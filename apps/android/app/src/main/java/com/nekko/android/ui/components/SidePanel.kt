@@ -94,10 +94,18 @@ class SidePanelState {
 }
 
 /** One destination in the panel. */
-data class PanelRow(val title: String, @DrawableRes val icon: Int, val tag: String, val detail: String? = null, val go: () -> Unit)
-
-/** A place the chat list can show (Show chats from). */
-data class PanelPlace(val id: String?, val name: String, val detail: String?, val selected: Boolean, val tag: String, val mark: @Composable () -> Unit)
+data class PanelRow(
+    val title: String,
+    @DrawableRes val icon: Int,
+    val tag: String,
+    val detail: String? = null,
+    /** A big row that opens in place (Code, More): its rows, shown while [open]. */
+    val children: List<PanelRow> = emptyList(),
+    val open: Boolean = false,
+    /** Drawn instead of [icon]: the Agents row's pixel Nekko. */
+    val mark: (@Composable () -> Unit)? = null,
+    val go: () -> Unit,
+)
 
 /** The account at the foot. */
 data class PanelAccount(val title: String, val detail: String)
@@ -136,13 +144,14 @@ fun SidePanelHost(
         ) { content(progress) }
         if (progress > 0f) {
             val blurs = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-            // Without RenderEffect the glass is nearly opaque paper, still fading out to the right.
-            val (near, mid) = if (blurs) 0.55f to 0.38f else 1f to 0.97f
+            // One even tint edge to edge (no sideways fade, whose edge read as a vertical line, 2026-12-07).
+            // Without RenderEffect there is no blur, so the tint is nearly opaque.
+            val tint = if (blurs) 0.45f else 0.95f
             Box(
                 Modifier
                     .fillMaxSize()
                     .alpha(progress)
-                    .background(Brush.horizontalGradient(0f to p.paper.copy(alpha = near), 0.62f to p.paper.copy(alpha = mid), 1f to Color.Transparent))
+                    .background(p.paper.copy(alpha = tint))
                     .background(Brush.radialGradient(listOf(p.accent.copy(alpha = 0.16f), Color.Transparent), center = androidx.compose.ui.geometry.Offset(widthPx * 0.6f, widthPx * 0.9f), radius = widthPx * 0.7f)),
             )
             // A tap beside the panel closes it.
@@ -186,7 +195,7 @@ fun SidePanelHost(
     }
 }
 
-/** What the panel holds: Search and New, the big rows, More, Show chats from, Chats, and the account with Settings. */
+/** What the panel holds: Search and New, the big rows (Code and More open in place), Agents, and the account with Settings. */
 @Composable
 fun SidePanelContent(
     progress: Float,
@@ -194,10 +203,6 @@ fun SidePanelContent(
     onSearch: () -> Unit,
     onNewChat: () -> Unit,
     big: List<PanelRow>,
-    more: List<PanelRow>,
-    moreOpen: Boolean,
-    places: List<PanelPlace>,
-    onPlace: (String?) -> Unit,
     chats: List<SessionSummary>,
     activity: Map<String, Activity>,
     onChat: (SessionSummary) -> Unit,
@@ -251,45 +256,26 @@ fun SidePanelContent(
                         .heightIn(min = 52.dp)
                         .graphicsLayer { alpha = t; translationX = if (reduce) 0f else -14.dp.toPx() * (1f - t) }
                         .clickable(role = Role.Button, onClick = row.go)
-                        .then(if (row.tag == "panel.more") Modifier.semantics { stateDescription = if (moreOpen) expanded else collapsed } else Modifier)
+                        .then(if (row.children.isNotEmpty()) Modifier.semantics { stateDescription = if (row.open) expanded else collapsed } else Modifier)
                         .then(if (i == 0) Modifier.semantics { selected = true } else Modifier)
                         .testTag(row.tag),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     // The desktop rail's colourful marks, Gentleface where it has them (ASSETS.md).
-                    Image(painterResource(row.icon), contentDescription = null, modifier = Modifier.size(26.dp))
+                    Box(Modifier.size(26.dp), contentAlignment = Alignment.Center) {
+                        row.mark?.invoke() ?: Image(painterResource(row.icon), contentDescription = null, modifier = Modifier.size(26.dp))
+                    }
                     Text(row.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, color = p.ink)
                 }
-                if (row.tag == "panel.more") {
-                    AnimatedVisibility(moreOpen, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
-                        Column { more.forEach { SmallRow(it) } }
-                    }
-                }
-            }
-            if (places.size > 1) {
-                Heading(stringResource(R.string.chats_show_chats_from))
-                places.forEach { pl ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 44.dp)
-                            .clickable(role = Role.Button) { onPlace(pl.id) }
-                            .semantics { selected = pl.selected }
-                            .testTag(pl.tag),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) { pl.mark() }
-                        Text(pl.name, color = p.ink, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                        pl.detail?.let { Text(it, color = p.inkFaint, style = MaterialTheme.typography.bodySmall, maxLines = 1) }
-                        Spacer(Modifier.weight(1f))
-                        if (pl.selected) Icon(painterResource(R.drawable.panel_glyph_check), contentDescription = null, tint = p.accent, modifier = Modifier.size(16.dp))
+                if (row.children.isNotEmpty()) {
+                    AnimatedVisibility(row.open, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+                        Column { row.children.forEach { SmallRow(it) } }
                     }
                 }
             }
             if (chats.isNotEmpty()) {
-                Heading(stringResource(R.string.chats_title))
+                Heading(stringResource(R.string.agents_title))
                 val shown = chats.take(chatCount)
                 // The glyph column is there only while a chat shown is working or needs you.
                 val glyphs = shown.any { activity[it.id] != null }
@@ -321,26 +307,47 @@ fun SidePanelContent(
                 }
             }
         }
-        AnimatedVisibility(accountOpen, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
-            Column(Modifier.padding(end = 20.dp)) { accountRows.forEach { SmallRow(it) } }
-        }
-        Row(Modifier.padding(end = 20.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(
+        Row(Modifier.padding(end = 20.dp, bottom = 8.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            // The account has depth: open, it lifts onto a raised surface and its rows grow up out of
+            // it, rather than sliding in from the bottom of the screen (Philip, 2026-12-07).
+            val lift by androidx.compose.animation.core.animateFloatAsState(if (accountOpen) 1f else 0f, spring(dampingRatio = 1f, stiffness = 500f), label = "account lift")
+            Column(
                 Modifier
                     .weight(1f)
-                    .heightIn(min = 56.dp)
-                    .clickable(role = Role.Button) { accountOpen = !accountOpen }
-                    .semantics { stateDescription = if (accountOpen) expanded else collapsed }
-                    .testTag("chats.menu.account"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    .graphicsLayer {
+                        shadowElevation = 12.dp.toPx() * lift
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp)
+                        clip = false
+                    }
+                    .background(p.surface.copy(alpha = lift), androidx.compose.foundation.shape.RoundedCornerShape(22.dp))
+                    .padding(horizontal = (12 * lift).dp, vertical = (4 * lift).dp),
             ) {
-                Box(Modifier.size(36.dp).clip(CircleShape).background(p.accent.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
-                    Image(painterResource(R.drawable.panel_nav_profile), contentDescription = null, modifier = Modifier.size(20.dp))
+                AnimatedVisibility(
+                    accountOpen,
+                    enter = if (reduce) fadeIn() else fadeIn() + expandVertically(expandFrom = Alignment.Bottom) +
+                        androidx.compose.animation.scaleIn(initialScale = 0.6f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)),
+                    exit = if (reduce) fadeOut() else fadeOut() + shrinkVertically(shrinkTowards = Alignment.Bottom) +
+                        androidx.compose.animation.scaleOut(targetScale = 0.6f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)),
+                ) {
+                    Column(Modifier.padding(top = 8.dp)) { accountRows.forEach { SmallRow(it) } }
                 }
-                Column(Modifier.weight(1f)) {
-                    Text(account.title, color = p.ink, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(account.detail, color = p.inkFaint, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .clickable(role = Role.Button) { accountOpen = !accountOpen }
+                        .semantics { stateDescription = if (accountOpen) expanded else collapsed }
+                        .testTag("chats.menu.account"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(Modifier.size(36.dp).clip(CircleShape).background(p.accent.copy(alpha = 0.16f + 0.1f * lift)), contentAlignment = Alignment.Center) {
+                        Image(painterResource(R.drawable.panel_nav_profile), contentDescription = null, modifier = Modifier.size(20.dp))
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(account.title, color = p.ink, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(account.detail, color = p.inkFaint, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
             Box(

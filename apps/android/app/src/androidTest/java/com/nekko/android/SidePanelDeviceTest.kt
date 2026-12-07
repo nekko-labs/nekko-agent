@@ -112,7 +112,7 @@ class SidePanelDeviceTest {
     @Test fun reachesEveryDestinationAndClosesWithBack() {
         show(chats = 3, dark = true)
         open()
-        for (tag in listOf("chats.menu.search", "panel.new", "computer.files", "chats.menu.pullRequests", "panel.more", "chats.menu.account", "chats.menu.settings")) {
+        for (tag in listOf("chats.menu.search", "panel.new", "computer.files", "panel.code", "panel.more", "chats.menu.account", "chats.menu.settings")) {
             assertTrue("$tag in the panel", has(tag))
         }
         assertEquals("three chats", 3, count("panel.recent"))
@@ -122,6 +122,10 @@ class SidePanelDeviceTest {
         settle()
         assertTrue("More opens in place", has("panel.connectors"))
         assertEquals("More is remembered", "true", store["side_panel_more"])
+        compose.onAllNodesWithTag("panel.code").onFirst().performClick()
+        settle()
+        for (tag in listOf("chats.menu.pullRequests", "panel.automations", "computer.logs")) assertTrue("$tag under Code", has(tag))
+        assertEquals("Code is remembered", "true", store["side_panel_code"])
         compose.onAllNodesWithTag("chats.menu.account").onFirst().performClick()
         settle()
         assertTrue("the account's rows", has("chats.menu.account.usage"))

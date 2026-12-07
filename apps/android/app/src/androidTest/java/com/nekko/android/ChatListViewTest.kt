@@ -352,7 +352,10 @@ class ChatListViewTest {
         assertEquals(ChatListView.GroupBy.COMPUTER, prefs.get(ChatListPrefs.VIEW).groupBy)
 
         // Show chats from one computer: only its chats, and it becomes the active one.
-        compose.onNodeWithTag("chats.menu").performClick()
+        // It is a page of the filter menu now (moved from the side panel, 2026-12-07).
+        compose.onNodeWithTag("chats.view").performClick()
+        settle()
+        compose.onNodeWithTag("chats.view.from").performClick()
         settle()
         shot("11-show-chats-from")
         compose.onNodeWithTag("chats.from.$officeId").performClick()

@@ -19,4 +19,6 @@
     <string name="panel_online">%1$d台オンライン</string>
     <string name="panel_untitled_chat">無題のチャット</string>
     <string name="panel_show_more">さらに表示</string>
+    <string name="agents_title">エージェント</string>
+    <string name="panel_code">コード</string>
 </resources>

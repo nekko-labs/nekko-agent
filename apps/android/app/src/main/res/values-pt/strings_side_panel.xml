@@ -19,4 +19,6 @@
     <string name="panel_online">%1$d online</string>
     <string name="panel_untitled_chat">Chat sem título</string>
     <string name="panel_show_more">Mostrar mais</string>
+    <string name="agents_title">Agentes</string>
+    <string name="panel_code">Código</string>
 </resources>

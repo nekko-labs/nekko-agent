@@ -19,4 +19,6 @@
     <string name="panel_online">%1$d 台在线</string>
     <string name="panel_untitled_chat">未命名聊天</string>
     <string name="panel_show_more">显示更多</string>
+    <string name="agents_title">智能体</string>
+    <string name="panel_code">代码</string>
 </resources>

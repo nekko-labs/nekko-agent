@@ -198,7 +198,6 @@ import com.nekko.android.ui.components.SidePanelHost
 import com.nekko.android.ui.components.SidePanelState
 import com.nekko.android.ui.components.SidePanelContent
 import com.nekko.android.ui.components.PanelRow
-import com.nekko.android.ui.components.PanelPlace
 import com.nekko.android.ui.components.PanelAccount
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -496,6 +495,8 @@ fun ChatsScreen(
     var sendingFeedback by remember { mutableStateOf(false) }
     val localMore = remember { MutableStateFlow(false) }
     val moreOpen by (phonePrefs?.flow(SIDE_PANEL_MORE) ?: localMore).collectAsStateWithLifecycle()
+    val localCode = remember { MutableStateFlow(false) }
+    val codeOpen by (phonePrefs?.flow(SIDE_PANEL_CODE) ?: localCode).collectAsStateWithLifecycle()
     val cloudView = (LocalContext.current.applicationContext as? com.nekko.android.NekkoApp)
         ?.let { runCatching { it.cloud }.getOrNull() }?.view?.collectAsStateWithLifecycle()?.value
 
@@ -510,51 +511,35 @@ fun ChatsScreen(
             "pro" -> stringResource(R.string.panel_plan_pro)
             else -> stringResource(R.string.panel_plan_free)
         }
-        val only = all.shown.singleOrNull()
-        val placeRows = buildList {
-            add(PanelPlace(null, stringResource(R.string.chats_all_computers), null, all.shown.size > 1, "chats.from.all") {
-                androidx.compose.foundation.Image(painterResource(R.drawable.panel_nav_computers), contentDescription = null, modifier = Modifier.size(18.dp))
-            })
-            all.places.forEach { pl ->
-                val conn = s.connOf(pl.id)
-                val detail = if (pl.isPhone || conn == RelayState.ONLINE) null else stringResource(connName(conn))
-                add(PanelPlace(pl.id, pl.name, detail, only?.id == pl.id, "chats.from.${pl.id}") {
-                    if (pl.isPhone) androidx.compose.foundation.Image(painterResource(R.drawable.panel_nav_phone), contentDescription = null, modifier = Modifier.size(18.dp))
-                    else Box(Modifier.size(8.dp).clip(RoundedCornerShape(50)).background(if (conn == RelayState.ONLINE) p.success else if (conn == RelayState.OFFLINE) p.warning else p.inkFaint))
-                })
-            }
-        }
         SidePanelContent(
             progress = sidePanel.progress.value,
             opens = sidePanel.opens,
             onSearch = go { searching = true },
             onNewChat = go { if (all.shown.singleOrNull()?.isPhone == true) onOpenPhone(null) else onNewChat() },
             big = listOf(
-                PanelRow(stringResource(R.string.chats_title), R.drawable.panel_nav_chats, "panel.chats", go = close),
+                // The agents (this list) wear the pixel Nekko, as the desktop's Agents rail item does.
+                PanelRow(stringResource(R.string.agents_title), R.drawable.panel_nav_chats, "panel.chats",
+                    mark = { com.nekko.android.ui.components.PixelCat(Modifier.size(26.dp)) }, go = close),
                 PanelRow(stringResource(R.string.panel_library), R.drawable.panel_nav_library, "computer.files", go = go { onRoute(com.nekko.android.ui.Routes.FILES) }),
-                PanelRow(stringResource(R.string.panel_git), R.drawable.panel_nav_git, "chats.menu.pullRequests", go = go(onPullRequests)),
-                // Kitts (the bots that replace Automations) get a big row here when they ship (design v2, frame 4).
-                PanelRow(stringResource(R.string.panel_more), R.drawable.panel_nav_more, "panel.more", go = {
-                    if (phonePrefs != null) phonePrefs.set(SIDE_PANEL_MORE, !moreOpen) else localMore.value = !moreOpen
+                // Code: the git provider's pull requests, the automations, the logs.
+                PanelRow(stringResource(R.string.panel_code), R.drawable.panel_nav_code, "panel.code", open = codeOpen, children = listOf(
+                    PanelRow(stringResource(R.string.panel_git), R.drawable.panel_nav_git, "chats.menu.pullRequests", go = go(onPullRequests)),
+                    // Kitts take this row's place when they ship (design v3).
+                    PanelRow(stringResource(R.string.settings_automations), R.drawable.panel_nav_automations, "panel.automations", go = go { onRoute(com.nekko.android.ui.Routes.AUTOMATIONS) }),
+                    PanelRow(stringResource(R.string.settings_logs), R.drawable.panel_nav_logs, "computer.logs", go = go { onRoute(com.nekko.android.ui.Routes.LOGS) }),
+                ), go = {
+                    if (phonePrefs != null) phonePrefs.set(SIDE_PANEL_CODE, !codeOpen) else localCode.value = !codeOpen
                 }),
-            ),
-            more = buildList {
+                PanelRow(stringResource(R.string.panel_more), R.drawable.panel_nav_more, "panel.more", open = moreOpen, children = buildList {
                 add(PanelRow(stringResource(R.string.chats_computers), R.drawable.panel_nav_computers, "panel.computers",
                     detail = if (s.computers.size > 1) stringResource(R.string.panel_online, online) else null, go = go(onComputers)))
                 if (phoneState?.available == true) add(PanelRow(stringResource(R.string.panel_models_phone), R.drawable.panel_nav_models, "panel.phoneModels", go = go { onRoute(com.nekko.android.ui.Routes.phoneProviders()) }))
                 add(PanelRow(stringResource(R.string.panel_connectors), R.drawable.panel_nav_connectors, "panel.connectors", go = go { onRoute(com.nekko.android.ui.Routes.CONNECTORS) }))
-                add(PanelRow(stringResource(R.string.settings_automations), R.drawable.panel_nav_automations, "panel.automations", go = go { onRoute(com.nekko.android.ui.Routes.AUTOMATIONS) }))
-                add(PanelRow(stringResource(R.string.settings_logs), R.drawable.panel_nav_logs, "computer.logs", go = go { onRoute(com.nekko.android.ui.Routes.LOGS) }))
                 add(PanelRow(stringResource(R.string.settings_send_feedback), R.drawable.panel_nav_feedback, "computer.feedback", go = go { sendingFeedback = true }))
-            },
-            moreOpen = moreOpen,
-            places = if (all.places.size > 1) placeRows else emptyList(),
-            onPlace = { id ->
-                close()
-                setFilter(id.orEmpty())
-                // A computer picked: it becomes the active one too, as on the iPhone.
-                if (id != null && id != ChatPlace.PHONE && id != s.activeId) scope.launch { repo.connect(id) }
-            },
+            }, go = {
+                    if (phonePrefs != null) phonePrefs.set(SIDE_PANEL_MORE, !moreOpen) else localMore.value = !moreOpen
+                }),
+            ),
             chats = all.chats.filter { !it.archived }.sortedByDescending { it.updatedAt },
             activity = all.activity,
             onChat = { chat -> close(); openChat(chat) },
@@ -579,7 +564,8 @@ fun ChatsScreen(
             topBar = {
                 Column(Modifier.onGloballyPositioned { barBottom = it.boundsInRoot().bottom }) {
                     CenterAlignedTopAppBar(
-                        title = { Text(stringResource(R.string.chats_title), style = MaterialTheme.typography.titleLarge) },
+                        // The desktop calls them agents; so does the side panel (2026-12-07).
+                        title = { Text(stringResource(R.string.agents_title), style = MaterialTheme.typography.titleLarge) },
                         colors = TopAppBarDefaults.topAppBarColors(containerColor = p.paper),
                         // A little shorter than the default, so the mode pill sits right under the title.
                         expandedHeight = 56.dp,
@@ -587,7 +573,19 @@ fun ChatsScreen(
                             ComputerPill(s, all, compact = pane != null, onOpen = { scope.launch { sidePanel.settle(true, reduceMotion) } })
                         },
                         actions = {
-                            if (active != null) ChatListViewMenu(view, setView, onReorder = { reordering = true }, places = all.places.size, onCustomize = onCustomize)
+                            if (active != null) {
+                                val only = all.shown.singleOrNull()
+                                val caption = onlineCaption(s.computers.count { s.connOf(it.id) == RelayState.ONLINE }, s.computers.size, stringResource(R.string.chats_n_of_m_online))
+                                val from = listOf(FromChoice(null, stringResource(R.string.chats_all_computers), caption, all.shown.size > 1)) +
+                                    all.places.map { pl ->
+                                        FromChoice(pl.id, pl.name, if (pl.isPhone) stringResource(R.string.chats_phone_own_models) else stringResource(connName(s.connOf(pl.id))), only?.id == pl.id)
+                                    }
+                                ChatListViewMenu(view, setView, onReorder = { reordering = true }, places = all.places.size, onCustomize = onCustomize, from = from, onFrom = { id ->
+                                    setFilter(id.orEmpty())
+                                    // A computer picked: it becomes the active one too, as on the iPhone.
+                                    if (id != null && id != ChatPlace.PHONE && id != s.activeId) scope.launch { repo.connect(id) }
+                                })
+                            }
                             IconButton(onClick = onSettings) {
                                 Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.chats_settings), tint = p.inkSoft)
                             }
@@ -773,6 +771,9 @@ fun ChatsScreen(
 
 /** The side panel's More, open or closed, kept on this phone (the iPhone's `sidePanel.more`). */
 private val SIDE_PANEL_MORE = PhonePrefs.boolean("side_panel_more", false)
+
+/** The side panel's Code (Git, Automations, Logs), open or closed, kept on this phone. */
+private val SIDE_PANEL_CODE = PhonePrefs.boolean("side_panel_code", false)
 
 /** The pill's second line once more than one computer is paired: "1 of 2 online" (the iPhone's, #1665). */
 internal fun onlineCaption(online: Int, count: Int, template: String = "%1\$d of %2\$d online"): String? =
@@ -1267,7 +1268,10 @@ private fun ShowMoreToggle(open: Boolean, hidden: Int, onToggle: () -> Unit) {
 }
 
 /** The view menu's pages: the menu itself, and the choices one of its rows opens in place. */
-private enum class ViewPage { MAIN, GROUP_BY, SORT_BY, ORDER, CARD_DETAILS, SHOW }
+private enum class ViewPage { MAIN, FROM, GROUP_BY, SORT_BY, ORDER, CARD_DETAILS, SHOW }
+
+/** One choice of Show chats from: a place, or every place (null id). */
+private data class FromChoice(val id: String?, val name: String, val detail: String?, val selected: Boolean)
 
 /**
  * Group by, sort by, and what is shown: the desktop Agents panel's view menu, as on the iPhone.
@@ -1284,6 +1288,9 @@ private fun ChatListViewMenu(
     places: Int = 1,
     /** Customize…, at the bottom as on the iPhone (#2426). */
     onCustomize: (() -> Unit)? = null,
+    /** Show chats from, with more than one place (moved here from the side panel, 2026-12-07). */
+    from: List<FromChoice> = emptyList(),
+    onFrom: (String?) -> Unit = {},
 ) {
     val p = Nekko.palette
     var open by remember { mutableStateOf(false) }
@@ -1343,6 +1350,10 @@ private fun ChatListViewMenu(
                     // Simple / Detailed first, as on the iPhone (#2117): the pill holds only the gauges now.
                     com.nekko.android.ui.simple.ModeMenuItems(onPicked = close)
                     HorizontalDivider(color = p.line)
+                    if (from.size > 1) {
+                        opens(stringResource(R.string.chats_show_chats_from), from.firstOrNull { it.selected }?.name, "chats.view.from", ViewPage.FROM)
+                        HorizontalDivider(color = p.line)
+                    }
                     opens(stringResource(R.string.chats_group_by), stringResource(groupName(view.groupBy)), "chats.view.groupBy", ViewPage.GROUP_BY)
                     opens(stringResource(R.string.chats_sort_by), stringResource(sortName(view.sortBy)), "chats.view.sortBy", ViewPage.SORT_BY)
                     // Manual order has no direction: it is whatever was dragged on the computer.
@@ -1371,6 +1382,22 @@ private fun ChatListViewMenu(
                             leadingIcon = { Icon(Icons.Filled.Tune, contentDescription = null, tint = p.inkSoft) },
                             onClick = { close(); onCustomize() },
                             modifier = Modifier.testTag("chats.view.customize"),
+                        )
+                    }
+                }
+                ViewPage.FROM -> {
+                    back(stringResource(R.string.chats_show_chats_from))
+                    from.forEach { f ->
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text(f.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    f.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkSoft, maxLines = 1) }
+                                }
+                            },
+                            trailingIcon = { Icon(Icons.Filled.Check, contentDescription = null, tint = if (f.selected) p.accent else Color.Transparent) },
+                            onClick = { close(); onFrom(f.id) },
+                            modifier = Modifier.semantics { selected = f.selected }.testTag(if (f.id == null) "chats.from.all" else "chats.from.${f.id}"),
                         )
                     }
                 }

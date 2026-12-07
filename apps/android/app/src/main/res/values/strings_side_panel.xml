@@ -20,4 +20,6 @@
     <string name="panel_online">%1$d online</string>
     <string name="panel_untitled_chat">Untitled chat</string>
     <string name="panel_show_more">Show more</string>
+    <string name="agents_title">Agents</string>
+    <string name="panel_code">Code</string>
 </resources>

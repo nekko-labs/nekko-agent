@@ -307,8 +307,9 @@ From New chat's folder picker, choose **Manage folders** to add a computer path 
 >
 > **The side panel** (Android): the pill at the top left of the chat list opens the same glass panel as
 > the iPhone's, with the same rows. Back closes it (it never opens from the left edge, which is Back).
+> **Show chats from** is in the Agents page's filter menu.
 >
-> **Pull requests** (Android): **Git** in the side panel, as on the iPhone: **Mine** and **Projects**,
+> **Pull requests** (Android): **Code → Git** in the side panel, as on the iPhone: **Mine** and **Projects**,
 > filters, **Add a repository**, and the same one-tap prompts. A prompt opens New chat on the
 > computer whose folder holds the repository, with the words filled in; nothing is sent until
 > **Start**.
