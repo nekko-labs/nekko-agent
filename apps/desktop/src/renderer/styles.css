@@ -4596,6 +4596,37 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
 .clean-start-greeting p { margin-top: 4px; font-size: var(--text-sm); color: var(--ink-faint); }
 /* Solid, readable controls above the decorative field. Never dim their text. */
 [data-clean-start] .clean-start-model { max-width: 100%; color: var(--ink); }
+
+/* The first chat: three starters and a coach line under the box (FirstPromptIntro.tsx). Wash, not borders; they rise 6px and fade in once. */
+.first-chat-starters { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 12px; }
+.first-chat-starter {
+  height: 32px; padding: 0 12px; border-radius: 16px; border: 0;
+  background: var(--q-wash); color: var(--ink-soft); font-size: 12.5px;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+  animation: first-chat-in var(--dur-med) var(--ease-out) calc(120ms + var(--i, 0) * 45ms) both;
+}
+.first-chat-starter:active { transform: scale(0.97); }
+.first-chat-starter:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ring); }
+.first-chat-starter[aria-pressed='true'] { background: var(--accent-soft); color: var(--ink); }
+@media (hover: hover) { .first-chat-starter:hover { background: var(--q-wash-strong); color: var(--ink); } }
+.first-chat-coach {
+  position: relative; display: flex; align-items: center; gap: 10px; max-width: 420px; margin: 16px auto 0; padding: 10px 28px 10px 12px;
+  border-radius: 12px; background: var(--q-wash); color: var(--ink); font-size: 12.5px; line-height: 1.45;
+  animation: first-chat-in var(--dur-med) var(--ease-out) 420ms both;
+}
+.first-chat-coach b { color: var(--accent); font-weight: 600; }
+.first-chat-coach p { margin: 0; min-width: 0; }
+.first-chat-coach-close {
+  position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: 6px;
+  background: none; color: var(--ink-faint); transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.first-chat-coach-close:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ring); }
+@media (hover: hover) { .first-chat-coach-close:hover { background: var(--q-wash); color: var(--ink); } }
+@keyframes first-chat-in { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) {
+  .first-chat-starter, .first-chat-coach { animation-name: first-chat-fade; transform: none; }
+  @keyframes first-chat-fade { from { opacity: 0; } }
+}
 [data-clean-start] .clean-start-model > div { flex-wrap: wrap; justify-content: center; }
 [data-clean-start] .clean-start-model :is(button[aria-haspopup='listbox'], .effort-slider) { background: var(--surface); color: var(--ink); border-color: var(--ink-faint); }
 [data-clean-start] .clean-start-model :is(.text-ink-faint, .text-ink-soft),
