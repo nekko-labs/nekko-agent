@@ -175,13 +175,16 @@ jobs:
           rm -f "$key"
           echo 'Notary credentials accepted by App Store Connect.'
 
-      # Same rule as macOS: no service principal means an unsigned build (a
-      # supported outcome); a partial set fails here rather than producing an
-      # installer that SmartScreen flags while the release looks fine.
+      # A release from nekko-labs is always signed (#4352, decision 0154): an
+      # unsigned installer makes SmartScreen say "unknown publisher" and fails
+      # electron-updater's publisher check on every signed install, while the
+      # release looks fine. So a missing service principal fails here, before
+      # building. A fork has no signing account and still builds unsigned.
       - name: Validate Windows signing configuration
         if: runner.os == 'Windows'
         shell: bash
         env:
+          REQUIRE_WINDOWS_SIGNING: ${{ github.repository == 'nekko-labs/nekko-agent' }}
           AZURE_SIGNING_TENANT_ID: ${{ secrets.AZURE_SIGNING_TENANT_ID }}
           AZURE_SIGNING_CLIENT_SECRET: ${{ secrets.AZURE_SIGNING_CLIENT_SECRET }}
           AZURE_SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
@@ -192,7 +195,12 @@ jobs:
           set -euo pipefail
           names=(AZURE_SIGNING_TENANT_ID AZURE_SIGNING_CLIENT_SECRET AZURE_SIGNING_ENDPOINT AZURE_SIGNING_ACCOUNT AZURE_SIGNING_PROFILE AZURE_SIGNING_PUBLISHER)
           if [ -z "${AZURE_SIGNING_CLIENT_ID:-}" ]; then
-            echo 'No Azure Artifact Signing configured, building unsigned.'
+            if [ "$REQUIRE_WINDOWS_SIGNING" = "true" ]; then
+              echo 'AZURE_SIGNING_CLIENT_ID is not set, so this release would ship an unsigned Windows installer. Refusing.' >&2
+              echo 'Restore the nekko-labs org secrets and variables listed in docs/signing.md, "Windows", then re-run this job.' >&2
+              exit 1
+            fi
+            echo 'No Azure Artifact Signing configured (not nekko-labs), building unsigned.'
             for name in "${names[@]}"; do
               if [ -n "${!name:-}" ]; then
                 echo "Note: $name is set but unused without AZURE_SIGNING_CLIENT_ID." >&2
@@ -425,15 +433,22 @@ jobs:
           echo 'The signed app starts.'
 
       - name: Verify the signed installer
-        if: runner.os == 'Windows' && env.AZURE_SIGNING_CLIENT_ID != ''
+        # On nekko-labs the validation step above already guarantees signing
+        # is configured, so this always runs there.
+        if: runner.os == 'Windows' && (github.repository == 'nekko-labs/nekko-agent' || env.AZURE_SIGNING_CLIENT_ID != '')
         shell: pwsh
         env:
           AZURE_SIGNING_PUBLISHER: ${{ vars.AZURE_SIGNING_PUBLISHER }}
         run: |
           $ErrorActionPreference = 'Stop'
+          # The installers (NSIS and the Setup card) and every .exe the app
+          # installs, including resources/bin/nekkod.exe and agent-browser.exe.
           $files = @(Get-ChildItem apps/desktop/release -Filter '*.exe' -File) +
-                   @(Get-ChildItem apps/desktop/release/win-unpacked -Filter '*.exe' -File)
-          if ($files.Count -lt 2) { throw 'Expected the installer and the app .exe to verify.' }
+                   @(Get-ChildItem apps/desktop/release/win-unpacked -Filter '*.exe' -File -Recurse)
+          # Only names every rebuildable tag has; whatever else is there is checked too.
+          foreach ($want in 'NekkoAgent-*.exe', 'NekkoAgent.exe') {
+            if (-not ($files | Where-Object Name -like $want)) { throw "Expected $want among the files to verify." }
+          }
           foreach ($f in $files) {
             $sig = Get-AuthenticodeSignature $f.FullName
             "$($f.Name): $($sig.Status) $($sig.SignerCertificate.Subject)"

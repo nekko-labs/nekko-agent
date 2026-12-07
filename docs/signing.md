@@ -14,7 +14,7 @@ worked.
 | Platform | Mechanism | Wired | Blocked on |
 | --- | --- | --- | --- |
 | macOS | Developer ID codesign + notarization + provisioning profile | ✅ live since v0.6.0; profile secret-required | nothing; the first signed release with the [profile](#provisioning-profile) is not verified yet |
-| Windows | Authenticode via Azure Artifact Signing | ✅ secret-gated | Azure identity validation + the secrets below |
+| Windows | Authenticode via Azure Artifact Signing | ✅ live since v0.10.1011; required on nekko-labs releases | nothing; the client secret expires 2028-11-22 ([rotate](#windows)) |
 | Linux | none (AppImage/deb are unsigned) | n/a | n/a |
 | Update feed (all) | Ed25519 signature beside each `latest*.yml` | ✅ secret-gated | Philip generating the release key ([below](#the-release-signing-key)) |
 
@@ -450,9 +450,16 @@ workflow passes the options as `-c` flags only when `AZURE_SIGNING_CLIENT_ID`
 is set, so a local `npm run dist` never tries to reach Azure. It signs the app
 `.exe`, the uninstaller and the NSIS installer, and then "Verify the signed
 installer" fails the job unless each one has a `Valid` signature from
-`CN=<AZURE_SIGNING_PUBLISHER>` with a timestamp. With no client id the build is
-unsigned (SmartScreen shows "unknown publisher") and the release still ships;
-a client id without the rest fails before packaging.
+`CN=<AZURE_SIGNING_PUBLISHER>` with a timestamp. That check covers both
+installers (NSIS and the Setup card) and every `.exe` under `win-unpacked`,
+including `resources/bin/nekkod.exe` and `agent-browser.exe`.
+
+A release from `nekko-labs/nekko-agent` is never unsigned (#4352, decision 0154):
+with no client id, "Validate Windows signing configuration" fails before
+building, and a client id without the rest fails there too. Only a fork, which
+has no signing account, still builds unsigned (SmartScreen then shows "unknown
+publisher"). If a release stops at that step, restore the org secrets and
+variables below and re-run the job.
 
 `AZURE_SIGNING_PUBLISHER` is also written into `app-update.yml`, and
 electron-updater refuses an update not signed by that publisher. Set it to the
