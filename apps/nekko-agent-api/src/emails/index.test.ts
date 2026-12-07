@@ -130,6 +130,34 @@ describe("templates", () => {
 });
 
 // ---------------------------------------------------------------------------
+// Wallets are named
+// ---------------------------------------------------------------------------
+
+describe("wallet names", () => {
+  const wallet = { brand: "Visa", last4: "1881", wallet: "apple_pay" };
+
+  it("payment_method_added names the wallet and still names a plain card", () => {
+    const t = TEMPLATES.payment_method_added;
+    expect(t(wallet).text).toContain("Apple Pay (Visa ending in 1881)");
+    expect(t({ brand: "Visa", last4: "4242", wallet: null }).text).toContain("Visa ending in 4242");
+    expect(t({ brand: "Visa", last4: "4242", wallet: null }).text).not.toContain("Apple Pay");
+  });
+
+  it("trial_started with a method says what is charged and when, and does not ask for a method", () => {
+    const out = TEMPLATES.trial_started({ trialEndsAt: "2026-12-21T00:00:00Z", hasPaymentMethod: true, ...wallet });
+    expect(out.text).toContain("Apple Pay (Visa ending in 1881) will be charged when the trial ends on 21 December 2026");
+    expect(out.text).not.toContain("add a payment method");
+    const none = TEMPLATES.trial_started({ trialEndsAt: "2026-12-21T00:00:00Z", hasPaymentMethod: false });
+    expect(none.text).toContain("add a payment method");
+  });
+
+  it("trial_ending names the wallet that will be charged", () => {
+    const out = TEMPLATES.trial_ending({ trialEndsAt: "2026-12-21T00:00:00Z", hasPaymentMethod: true, amountMinor: 100, currency: "usd", ...wallet });
+    expect(out.text).toContain("Apple Pay (Visa ending in 1881) will be charged");
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Date and money formatting
 // ---------------------------------------------------------------------------
 
