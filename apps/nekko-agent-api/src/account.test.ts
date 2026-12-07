@@ -336,4 +336,23 @@ describe("waitlist mode (Floop #4628)", () => {
     const res = await signIn(open, { email: "anyone@example.com" });
     expect(res.statusCode).toBe(201);
   });
+
+  it("allows an email that was invited via the team dashboard (invite_allow_list table)", async () => {
+    // Insert an unused invite row (migration 0030).
+    await db.query("insert into invite_allow_list (email) values ($1)", ["invited@example.com"]);
+    const a = waitlisted();
+    const res = await signIn(a, { email: "invited@example.com" });
+    expect(res.statusCode).toBe(201);
+    // The invite slot must be consumed.
+    const { rows } = await db.query<{ used_at: Date | null }>(
+      "select used_at from invite_allow_list where lower(email) = lower($1)", ["invited@example.com"]);
+    expect(rows[0]?.used_at).not.toBeNull();
+  });
+
+  it("refuses an email that is not invited when waitlist mode is on (not invited -> 403)", async () => {
+    const a = waitlisted();
+    const res = await signIn(a, { email: "stranger@example.com" });
+    expect(res.statusCode).toBe(403);
+    expect(res.json().error).toBe("account-not-available");
+  });
 });
