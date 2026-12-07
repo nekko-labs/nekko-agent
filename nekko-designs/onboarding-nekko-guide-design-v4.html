@@ -1,0 +1,1178 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Onboarding with Nekko as the guide v4: your AI so far, then your models</title>
+<style>
+  :root { --sp:1; --ease:cubic-bezier(.22,1,.36,1); --spring:cubic-bezier(.34,1.56,.64,1);
+    --d1:calc(120ms * var(--sp)); --d2:calc(180ms * var(--sp)); --d3:calc(240ms * var(--sp)); --d4:calc(320ms * var(--sp)); }
+  * { box-sizing:border-box; }
+  body { margin:0; width:6760px; padding:96px 120px 200px; background:#e6e5ec; font:14px/1.45 "Geist", -apple-system, "Segoe UI", system-ui, sans-serif; color:#1d1b22; }
+  button, input { font:inherit; color:inherit; }
+  button { cursor:pointer; }
+
+  /* ===== Canvas: three columns side by side, each a live prototype over its storyboard ===== */
+  .canvas-head { display:flex; align-items:flex-end; gap:48px; margin-bottom:72px; }
+  .canvas-head h1 { font-size:44px; margin:0; letter-spacing:-.02em; }
+  .canvas-head p { margin:8px 0 0; font-size:19px; color:#5d5966; max-width:1500px; }
+  .canvas-head .ctl { margin-left:auto; display:flex; gap:28px; font-size:17px; color:#3b3842; }
+  .analytics { width:1500px; background:#fff; border:1px solid #d6d4de; border-radius:16px; padding:18px 22px; font-size:15px; color:#3b3842; }
+  .analytics code { font:13.5px "Geist Mono", ui-monospace, monospace; background:#f1eff5; padding:1px 5px; border-radius:5px; color:#5a2352; }
+  .an-h { font-size:16px; margin-bottom:10px; } .an-h b { color:#1d1b22; }
+  .an-body { display:grid; grid-template-columns:1fr 520px; gap:24px; }
+  .an-body ul { margin:0; padding-left:20px; } .an-body li { margin-bottom:6px; line-height:1.45; }
+  .an-live .lead { font-size:13px; color:#6c6875; }
+  .an-live pre { margin:6px 0 0; background:#14151f; color:#e8e4ff; border-radius:12px; padding:12px 14px; font:13px/1.5 "Geist Mono", ui-monospace, monospace; min-height:150px; white-space:pre-wrap; transition:box-shadow .2s; }
+  .an-live pre.flash { box-shadow:0 0 0 3px #c084b5; }
+  .canvas-head label { display:flex; gap:8px; align-items:center; cursor:pointer; }
+  .canvas-head input { width:18px; height:18px; }
+  .cols { display:grid; grid-template-columns:repeat(3, 2040px); gap:200px; align-items:start; }
+  .col { position:relative; }
+  .col-head h2 { font-size:34px; margin:0; letter-spacing:-.015em; }
+  .col-head .tag { font-size:19px; color:#5d5966; margin-top:4px; }
+  .stats { display:flex; gap:56px; margin:22px 0 30px; }
+  .stat b { display:block; font-size:48px; line-height:1; letter-spacing:-.02em; }
+  .stat span { font-size:15px; color:#6c6875; }
+  .proto-row { display:flex; gap:40px; align-items:flex-start; }
+  .notes { width:1040px; padding-top:44px; }
+  .notes li { font-size:18px; color:#3b3842; margin:0 0 12px; line-height:1.4; }
+  .notes li b { color:#1d1b22; }
+  .notes ul { margin:0; padding-left:22px; }
+  .pbar { display:flex; align-items:center; gap:10px; height:34px; margin-bottom:10px; width:960px; }
+  .pbar button { font-size:14px; padding:6px 14px; border-radius:8px; border:0; background:#1d1b22; color:#fff; }
+  .pbar button.alt { background:#fff; color:#1d1b22; border:1px solid #d6d4de; }
+  .pbar .pstep { font-size:14px; color:#5d5966; margin-left:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .pbar .pstep b { color:#1d1b22; }
+  .pbar .live { font-size:12px; font-weight:600; color:#fff; background:#8a4a7f; border-radius:6px; padding:3px 8px; letter-spacing:.04em; }
+  .lane { font-size:20px; font-weight:400; margin:72px 0 22px; color:#6c6875; }
+  .lane b { font-weight:600; color:#1d1b22; }
+  .grid { display:grid; grid-template-columns:repeat(4, 480px); gap:64px 40px; }
+  .sb { margin:0; width:480px; cursor:pointer; position:relative; }
+  .sb:not(:last-child):not(:nth-child(4n))::after { content:'→'; position:absolute; right:-31px; top:136px; font-size:24px; color:#a19dab; }
+  .sb .mini { width:480px; height:300px; border-radius:12px; overflow:hidden; position:relative; box-shadow:0 12px 30px -16px rgba(40,10,40,.5), 0 0 0 1px rgba(0,0,0,.08); transition:transform .15s var(--ease), box-shadow .15s; }
+  .sb:hover .mini { transform:translateY(-3px); box-shadow:0 18px 36px -16px rgba(90,35,82,.6), 0 0 0 3px #b98aaf; }
+  .sb.current .mini { box-shadow:0 18px 36px -16px rgba(90,35,82,.6), 0 0 0 4px #8a4a7f; }
+  .sb .mini > .win { transform:scale(.5); transform-origin:0 0; box-shadow:none; border-radius:0; pointer-events:none; }
+  .sb figcaption { font-size:16px; color:#5d5966; margin-top:12px; line-height:1.4; }
+  .sb figcaption b { color:#1d1b22; font-weight:600; margin-right:6px; }
+  .sb figcaption .n { display:inline-grid; place-items:center; min-width:24px; height:24px; padding:0 6px; border-radius:12px; background:#1d1b22; color:#fff; font-size:12px; font-weight:600; margin-right:8px; }
+  .sb.current figcaption .n { background:#8a4a7f; }
+
+  /* ===== Themes (Dark Nekko is what a fresh install lands on) ===== */
+  .t-plum { --paper:#0b0c14; --win:#181a25; --surface:#14151f; --surface-2:#1d1f2c; --ink:#ffffff; --ink-soft:#a3a4b6; --ink-faint:#87899b; --line:#252735;
+    --accent:#c084b5; --accent-2:#c99bb3; --accent-soft:color-mix(in srgb, #5a2352 55%, #14151f); --success:#4ec98a; --info:#6bb8d4; --warning:#e0a44a;
+    --btn:#190019; --btn-ink:#f3e8ee; --btn-ring:#854f6c; --glow:#5a2352;
+    --nk-face:#16161c; --nk-line:#f3e8ee; --nk-eyes:#ffffff; --nk-mouth:#854f6c; }
+  .t-violet { --paper:#0d0b18; --win:#1c1836; --surface:#181430; --surface-2:#221d40; --ink:#f4f2ff; --ink-soft:#aca6cc; --ink-faint:#8a84ab; --line:#2a2548;
+    --accent:#c4b9ff; --accent-2:#8ae4f2; --accent-soft:color-mix(in srgb, #c4b9ff 18%, #181430); --success:#4ec98a; --info:#8ae4f2; --warning:#e0a44a;
+    --btn:#c4b9ff; --btn-ink:#120e26; --btn-ring:#c4b9ff; --glow:#4b3fa0;
+    --nk-face:#14112a; --nk-line:#e8e4ff; --nk-eyes:#ffffff; --nk-mouth:#8a7fd6; }
+  .t-light { --paper:#f6f5f9; --win:#ffffff; --surface:#ffffff; --surface-2:#f0eff5; --ink:#17171d; --ink-soft:#52525e; --ink-faint:#6c6c77; --line:#e3e2ea;
+    --accent:#5a2352; --accent-2:#8a4a7f; --accent-soft:color-mix(in srgb, #5a2352 12%, #fff); --success:#2e9a62; --info:#1f6680; --warning:#b7791f;
+    --btn:#5a2352; --btn-ink:#ffffff; --btn-ring:#5a2352; --glow:#e7c6dd;
+    --nk-face:#ffffff; --nk-line:#17171d; --nk-eyes:#17171d; --nk-mouth:transparent; }
+
+  /* ===== Window ===== */
+  .win { position:relative; width:960px; height:600px; border-radius:14px; overflow:hidden; background:var(--paper); color:var(--ink);
+    box-shadow:0 30px 80px -30px rgba(40,10,40,.55), 0 0 0 1px rgba(0,0,0,.1); font-size:14px; transition:background var(--d3); }
+  .tb { height:32px; display:flex; align-items:center; gap:8px; padding:0 0 0 12px; font-size:12px; color:var(--ink-faint); border-bottom:1px solid var(--line); background:var(--paper); position:relative; z-index:5; }
+  .tb .ctl { margin-left:auto; display:flex; height:100%; }
+  .tb .ctl i { width:42px; display:grid; place-items:center; font-style:normal; font-size:11px; color:var(--ink-faint); }
+  .stage { position:absolute; top:32px; left:0; right:0; bottom:0; overflow:hidden; }
+  .screen { position:absolute; inset:0; }
+  .screen.leaving { animation:fade-out var(--d1) var(--ease) forwards; pointer-events:none; z-index:0; }
+  .screen:not(.leaving) { z-index:1; }
+  @keyframes fade-out { to { opacity:0; } }
+
+  /* Motion vocabulary: everything lands in 120 to 320 ms on one ease-out curve; Nekko's own moves use a small spring. */
+  .in { animation:rise var(--d3) var(--ease) both; animation-delay:calc(var(--i, 0) * 32ms * var(--sp)); }
+  .in-left { animation:from-left var(--d3) var(--ease) both; }
+  .pop { animation:pop var(--d3) var(--spring) both; animation-delay:calc(var(--i, 0) * 32ms * var(--sp)); }
+  .deal { animation:deal var(--d3) var(--ease) both; animation-delay:calc((120ms + var(--i, 0) * 45ms) * var(--sp)); }
+  .kept { animation:none !important; }
+  @keyframes rise { from { opacity:0; transform:translateY(8px); } }
+  @keyframes from-left { from { opacity:0; transform:translateX(-14px); } }
+  @keyframes pop { from { opacity:0; transform:scale(.86); } }
+  @keyframes deal { from { opacity:0; transform:translate(-40px, -10px) rotate(-4deg) scale(.9); } }
+  .still *, .still *::before, .still *::after { animation:none !important; transition:none !important; }
+
+  /* ===== Nekko (the app's own 32-unit pixel head) ===== */
+  .nk { display:block; overflow:visible; }
+  .nk-face { fill:var(--nk-face); stroke:var(--nk-line); stroke-width:2; }
+  .nk-eyes, .nk-happy, .nk-alert { fill:var(--nk-eyes); }
+  .nk-mouth { fill:var(--nk-mouth); transform-box:fill-box; transform-origin:50% 0; }
+  .nk-paws .pf { fill:var(--nk-face); } .nk-paws .pl { fill:var(--nk-line); } .nk-paws .pt { fill:var(--nk-line); opacity:.55; }
+  .nk-happy, .nk-spark { display:none; }
+  .nk:is([data-face=smile], [data-face=laugh]) .nk-blink { display:none; }
+  .nk:is([data-face=smile], [data-face=laugh]) .nk-happy { display:inline; }
+  .nk[data-face=laugh] .nk-spark { display:inline; fill:var(--accent); animation:twinkle calc(700ms * var(--sp)) steps(2) infinite; }
+  @keyframes twinkle { 50% { opacity:.35; } }
+  .nk-eyes { transform:translate(calc(var(--lx, 0) * 1px), calc(var(--ly, .6) * 1px)); transition:transform var(--d1) var(--ease); }
+  .nk[data-look=right] .nk-eyes { --lx:2; --ly:-.6; }
+  .nk[data-look=down] .nk-eyes { --lx:0; --ly:2; }
+  .nk[data-look=up] .nk-eyes { --lx:1; --ly:-1.4; }
+  .nk-blink { transform-box:fill-box; transform-origin:center; animation:nk-blink 4.2s steps(1) infinite; }
+  @keyframes nk-blink { 0%, 95% { transform:none; } 96% { transform:scaleY(.2); } 98% { transform:none; } }
+  .nk.hop { animation:hop var(--d4) var(--spring); }
+  @keyframes hop { 40% { transform:translateY(-7px); } }
+  .talk .nk-mouth { animation:talk calc(80ms * var(--sp)) steps(1) 6 alternate; }
+  @keyframes talk { from { transform:scaleY(2.6); } to { transform:none; } }
+  .bob { animation:bob 2.6s ease-in-out infinite; }
+  @keyframes bob { 50% { transform:translateY(-4px); } }
+  .rm .bob, .rm .nk-blink { animation:none; }
+
+  /* ===== Common UI ===== */
+  .btn-p { height:32px; padding:0 14px; border-radius:9px; border:0; background:var(--btn); color:var(--btn-ink); box-shadow:inset 0 0 0 1px var(--btn-ring); font-weight:500; font-size:13px; display:inline-flex; align-items:center; gap:8px; justify-content:center; transition:transform var(--d1) var(--ease), filter var(--d1); }
+  .btn-p:hover { filter:brightness(1.25); } .btn-p:active { transform:scale(.97); }
+  .btn-p.lg { height:38px; padding:0 20px; font-size:14px; border-radius:11px; }
+  .btn-o { height:32px; padding:0 12px; border-radius:9px; border:1px solid var(--line); background:var(--surface); color:var(--ink); font-size:13px; display:inline-flex; align-items:center; gap:6px; }
+  .ghost { height:28px; padding:0 10px; border-radius:8px; border:0; background:none; color:var(--ink-soft); font-size:12px; }
+  .ghost:hover { background:var(--surface-2); color:var(--ink); }
+  .link { border:0; background:none; color:var(--ink-soft); font-size:12px; padding:4px 6px; }
+  .link:hover { color:var(--ink); text-decoration:underline; }
+  .h1 { font-size:24px; font-weight:600; letter-spacing:-.01em; margin:0; }
+  .sub { font-size:14px; color:var(--ink-soft); margin:6px 0 0; }
+  .fine { font-size:12px; color:var(--ink-faint); margin:10px 0 0; }
+  .card { border:1px solid var(--line); background:var(--surface); border-radius:14px; }
+  .input { height:40px; width:100%; border-radius:12px; border:1px solid var(--line); background:var(--surface); color:var(--ink); padding:0 14px; outline:none; transition:border-color var(--d1), box-shadow var(--d1); }
+  .input:focus { border-color:var(--accent); box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+  .pm { width:30px; height:30px; flex:none; border-radius:8px; display:grid; place-items:center; color:#fff; font-weight:700; font-size:13px; }
+  .pm svg { width:16px; height:16px; }
+  .sw { width:32px; height:18px; border-radius:9px; background:var(--line); position:relative; flex:none; transition:background var(--d2); border:0; padding:0; }
+  .sw::after { content:''; position:absolute; top:2px; left:2px; width:14px; height:14px; border-radius:7px; background:#fff; transition:transform var(--d2) var(--spring); }
+  .sw.on { background:var(--accent); } .sw.on::after { transform:translateX(14px); }
+  .spin { width:14px; height:14px; border-radius:50%; border:2px solid color-mix(in srgb, var(--accent) 25%, transparent); border-top-color:var(--accent); animation:spin .7s linear infinite; flex:none; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  .check { width:18px; height:18px; border-radius:50%; background:var(--success); display:grid; place-items:center; flex:none; }
+  .check svg { width:11px; height:11px; }
+  .ok-row { display:inline-flex; align-items:center; gap:8px; font-size:13px; color:var(--ink); padding:7px 12px 7px 8px; border-radius:20px; background:color-mix(in srgb, var(--success) 14%, transparent); }
+
+  /* ===== App chrome ===== */
+  .app { position:absolute; inset:0; display:flex; }
+  .rail { width:52px; flex:none; border-right:1px solid var(--line); display:flex; flex-direction:column; align-items:center; gap:6px; padding:10px 0; background:var(--paper); }
+  .rail i { width:32px; height:32px; border-radius:9px; display:grid; place-items:center; color:var(--ink-faint); }
+  .rail i.on { background:var(--accent-soft); color:var(--accent); }
+  .rail i svg { width:16px; height:16px; }
+  .rail .gap { flex:1; }
+  .main { flex:1; min-width:0; position:relative; display:flex; flex-direction:column;
+    background:radial-gradient(60% 50% at 50% 100%, color-mix(in srgb, var(--glow) 28%, transparent), transparent 70%), var(--paper); }
+  .gs-bar { height:34px; flex:none; display:flex; align-items:center; justify-content:center; gap:6px; background:var(--accent-soft); color:var(--accent); font-size:13px; border:0; width:100%; }
+  .ch-head { height:40px; flex:none; display:flex; align-items:center; gap:10px; padding:0 14px; border-bottom:1px solid var(--line); font-size:13px; color:var(--ink-soft); position:relative; z-index:3; }
+  .ch-head b { color:var(--ink); font-weight:500; }
+  .cs { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:0 24px 24px; position:relative; }
+  .greet { width:620px; display:flex; align-items:flex-end; gap:12px; position:relative; z-index:2; margin-bottom:-21px; padding-left:16px; }
+  .greet h2 { font-size:20px; font-weight:600; margin:0 0 32px; letter-spacing:-.01em; }
+  .greet.center { justify-content:center; padding-left:0; }
+  .greet.walking { margin-bottom:16px; }
+  .cmp { position:relative; z-index:1; width:620px; border-radius:16px; background:var(--surface); border:1px solid var(--line); box-shadow:0 18px 50px -24px rgba(0,0,0,.6); overflow:hidden; }
+  .cmp-in { padding:16px 16px 12px; min-height:64px; }
+  .cmp-input { width:100%; border:0; outline:none; background:none; color:var(--ink); font-size:14px; padding:4px 0; }
+  .cmp-input::placeholder { color:var(--ink-faint); }
+  .cmp-input:disabled::placeholder { color:color-mix(in srgb, var(--ink-faint) 70%, transparent); }
+  .cmp-foot { display:flex; align-items:center; gap:6px; padding:6px 8px; border-top:1px solid var(--line); min-height:44px; }
+  .cmp-foot .sp { flex:1; }
+  .plus { width:28px; height:28px; border-radius:8px; border:1px solid var(--line); background:none; color:var(--ink-soft); display:grid; place-items:center; }
+  .chip-model { height:28px; padding:0 10px; border-radius:8px; border:1px solid var(--line); background:var(--surface-2); color:var(--ink); font-size:12px; display:inline-flex; align-items:center; gap:6px; }
+  .chip-model .dot { width:8px; height:8px; border-radius:3px; }
+  .chip-model.shine { position:relative; overflow:hidden; animation:pop var(--d3) var(--spring) both; }
+  .chip-model.shine::after { content:''; position:absolute; inset:0; background:linear-gradient(100deg, transparent 30%, color-mix(in srgb, #fff 35%, transparent) 50%, transparent 70%); transform:translateX(-120%); animation:shine calc(520ms * var(--sp)) calc(160ms * var(--sp)) var(--ease) both; }
+  @keyframes shine { to { transform:translateX(120%); } }
+  .send { width:32px; height:32px; border-radius:10px; border:0; background:var(--btn); box-shadow:inset 0 0 0 1px var(--btn-ring); display:grid; place-items:center; padding:0; transition:transform var(--d1) var(--ease), opacity var(--d1); }
+  .send:disabled { opacity:.4; cursor:default; }
+  .send.ready { animation:ready 1.4s var(--ease) infinite; }
+  @keyframes ready { 0% { box-shadow:inset 0 0 0 1px var(--btn-ring), 0 0 0 0 color-mix(in srgb, var(--accent) 50%, transparent); } 70%, 100% { box-shadow:inset 0 0 0 1px var(--btn-ring), 0 0 0 8px transparent; } }
+  .starters { width:620px; display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; justify-content:center; }
+  .starter { height:32px; padding:0 12px; border-radius:16px; border:1px solid var(--line); background:color-mix(in srgb, var(--surface) 80%, transparent); color:var(--ink-soft); font-size:12.5px; transition:transform var(--d1) var(--ease), border-color var(--d1), color var(--d1); }
+  .starter:hover { transform:translateY(-1px); border-color:var(--accent); color:var(--ink); }
+  .starter.picked { border-color:var(--accent); color:var(--ink); background:var(--accent-soft); }
+  .tx { flex:1; overflow:hidden; display:flex; flex-direction:column; align-items:center; gap:16px; padding:26px 24px 0; }
+  .msg-u { width:620px; display:flex; justify-content:flex-end; }
+  .msg-u span { max-width:420px; padding:9px 14px; border-radius:14px 14px 4px 14px; background:var(--surface-2); border:1px solid var(--line); }
+  .msg-a { width:620px; display:flex; gap:10px; align-items:flex-start; }
+  .msg-a .av { width:26px; height:26px; border-radius:8px; background:var(--btn); display:grid; place-items:center; flex:none; box-shadow:inset 0 0 0 1px var(--btn-ring); }
+  .msg-a .lines { flex:1; display:flex; flex-direction:column; gap:7px; padding-top:4px; }
+  .msg-a .lines .t { font-size:13px; color:var(--ink-soft); display:flex; align-items:center; gap:8px; }
+  .shim { height:10px; border-radius:5px; background:linear-gradient(90deg, var(--surface-2), color-mix(in srgb, var(--surface-2) 40%, var(--line)), var(--surface-2)); background-size:200% 100%; animation:shim 1.2s linear infinite; }
+  @keyframes shim { to { background-position:-200% 0; } }
+  .dock { position:relative; display:flex; justify-content:center; padding:0 24px 18px; }
+  .dock .cmp { margin-top:0; }
+  .dock-nk { position:absolute; left:calc(50% - 310px + 10px); top:-46px; z-index:2; }
+
+  /* ===== Current: the wizard ===== */
+  .wz { position:absolute; inset:0; background:var(--paper); display:flex; flex-direction:column; z-index:4; }
+  .wz-head { height:46px; flex:none; display:grid; grid-template-columns:1fr auto 1fr; align-items:center; padding:0 14px; }
+  .wz-dots { grid-column:2; display:flex; gap:6px; }
+  .wz-dots i { width:10px; height:10px; border-radius:5px; background:var(--line); }
+  .wz-dots i.on { width:24px; background:var(--accent); } .wz-dots i.done { background:var(--accent-soft); }
+  .wz-tr { justify-self:end; display:flex; gap:6px; align-items:center; font-size:12px; color:var(--ink-soft); }
+  .wz-body { flex:1; min-height:0; overflow:hidden; display:flex; justify-content:center; align-items:center; padding:8px 24px; }
+  .wz-body.top { align-items:flex-start; }
+  .wz-col { width:576px; } .wz-col.wide { width:860px; }
+  .wz-foot { height:54px; flex:none; display:flex; align-items:center; gap:8px; padding:0 18px; }
+  .wz-foot .sp { flex:1; }
+  .c-welcome { text-align:center; }
+  .c-stage { position:relative; width:256px; height:180px; margin:0 auto 6px; }
+  .c-stage .c-cat { position:absolute; left:68px; top:24px; animation:c-hop-in calc(700ms * var(--sp)) var(--spring) both, bob 2.6s ease-in-out calc(1.6s * var(--sp)) infinite; }
+  .c-stage .c-cat .nk { animation:c-wave 1s ease-in-out calc(700ms * var(--sp)) 1; transform-origin:50% 90%; }
+  .c-stage .shadow { position:absolute; left:88px; bottom:6px; width:80px; height:8px; border-radius:50%; background:rgba(0,0,0,.4); }
+  .c-stage .hi { position:absolute; right:22px; top:12px; padding:4px 10px; border-radius:12px 12px 12px 3px; background:var(--accent); color:#190019; font-weight:600; font-size:13px; animation:pop calc(300ms * var(--sp)) var(--spring) calc(900ms * var(--sp)) both; }
+  .c-stage .spk { position:absolute; width:8px; height:8px; background:var(--accent); clip-path:polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%); animation:twinkle 2.2s steps(2) infinite; }
+  .c-rise { animation:rise calc(500ms * var(--sp)) var(--ease) calc(450ms * var(--sp)) both; }
+  @keyframes c-hop-in { from { opacity:0; transform:translateY(40px) scale(.7); } }
+  @keyframes c-wave { 25% { transform:rotate(-7deg); } 75% { transform:rotate(7deg); } }
+  .big-input { height:56px; font-size:20px; text-align:center; }
+  .pill { display:inline-flex; align-items:center; gap:8px; margin-top:14px; padding:6px 12px 6px 6px; border-radius:18px; background:var(--surface); border:1px solid var(--line); font-size:13px; color:var(--ink-soft); }
+  .grid3 { display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; margin-top:18px; }
+  .grid2 { display:grid; grid-template-columns:repeat(2, 1fr); gap:10px; margin-top:18px; }
+  .scard { border:1px solid var(--line); background:var(--surface); border-radius:16px; padding:12px 14px; text-align:left; }
+  .scard b { display:block; font-size:14px; font-weight:600; } .scard span { font-size:12px; color:var(--ink-soft); }
+  .scard .mono { display:block; margin-top:8px; font:11px "Geist Mono", ui-monospace, monospace; color:var(--ink-faint); }
+  .scard.on { background:var(--accent-soft); box-shadow:inset 0 0 0 1px var(--accent); }
+  .prov-card { display:flex; align-items:center; gap:12px; padding:10px 12px; border:1px solid var(--line); border-radius:12px; background:var(--surface); margin-top:8px; }
+  .prov-card .t { flex:1; min-width:0; } .prov-card .t b { font-size:13px; } .prov-card .t span { display:block; font-size:12px; color:var(--ink-soft); }
+  .sec-t { display:flex; align-items:center; gap:8px; font-size:13px; font-weight:600; margin-top:14px; }
+  .sec-t i { width:8px; height:8px; border-radius:4px; }
+  .sec-d { font-size:12px; color:var(--ink-soft); margin:2px 0 0; }
+  .steps3 { margin:8px 0 2px 42px; display:flex; flex-direction:column; gap:8px; font-size:12px; color:var(--ink-soft); }
+  .steps3 > div { display:flex; align-items:center; gap:8px; }
+  .steps3 .num { width:18px; height:18px; border-radius:9px; border:1px solid var(--line); display:grid; place-items:center; font-size:10px; }
+  .modal-back { position:absolute; inset:0; z-index:6; background:rgba(5,5,10,.6); display:grid; place-items:center; }
+  .modal { width:540px; border-radius:16px; background:var(--win); border:1px solid var(--line); padding:16px 18px; }
+  .modal .mh { display:flex; align-items:center; justify-content:space-between; font-weight:600; }
+  .demo { margin-top:12px; height:196px; border-radius:12px; background:var(--surface-2); position:relative; overflow:hidden; display:grid; place-items:center; }
+  .demo .dcmp { width:300px; height:58px; border-radius:12px; background:var(--surface); border:1px solid var(--line); position:relative; margin-top:40px; padding:10px 12px; font-size:12px; color:var(--ink-faint); }
+  .demo .dcmp .nkp { position:absolute; left:10px; top:-38px; }
+  .dots-row { display:flex; gap:5px; } .dots-row i { width:7px; height:7px; border-radius:4px; background:var(--line); } .dots-row i.on { width:18px; background:var(--accent); }
+  .m-foot { display:flex; align-items:center; gap:8px; margin-top:14px; }
+  .m-foot .sp { flex:1; }
+  .models-page { flex:1; overflow:hidden; padding:18px 28px; }
+  .models-page .ph { font-size:18px; font-weight:600; margin:0 0 2px; } .models-page .tabs { display:flex; gap:14px; font-size:12px; color:var(--ink-faint); border-bottom:1px solid var(--line); padding-bottom:8px; margin-bottom:10px; }
+  .models-page .tabs b { color:var(--ink); font-weight:500; }
+  .fps { width:680px; margin:0 auto; }
+  .fps .eyebrow { font-size:11px; color:var(--ink-faint); margin-top:2px; }
+  .fps .prog { display:flex; gap:14px; font-size:12px; color:var(--ink-faint); margin-top:6px; } .fps .prog b { color:var(--accent); font-weight:500; }
+  .pchoices { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; margin-top:12px; }
+  .pchoice { display:flex; gap:9px; align-items:center; padding:8px 10px; border:1px solid var(--line); border-radius:11px; background:var(--surface); text-align:left; }
+  .pchoice .pm { width:26px; height:26px; font-size:11px; }
+  .pchoice b { display:block; font-size:12px; } .pchoice small { font-size:11px; color:var(--ink-soft); }
+  .provider-step { animation:rise calc(200ms * var(--sp)) var(--ease) both; }
+  .radio-row { display:flex; gap:12px; align-items:center; padding:12px; border:1px solid var(--line); border-radius:12px; background:var(--surface); margin-top:8px; }
+  .radio-row .r { width:16px; height:16px; border-radius:8px; border:1.5px solid var(--ink-faint); flex:none; }
+  .radio-row.on { border-color:var(--accent); } .radio-row.on .r { border:5px solid var(--accent); }
+  .radio-row .t { flex:1; } .radio-row b { font-size:13px; } .radio-row span { display:block; font-size:12px; color:var(--ink-soft); }
+  .bars4 { display:flex; gap:4px; margin:4px 0 10px; } .bars4 i { width:24px; height:3px; border-radius:2px; background:var(--line); } .bars4 i.on { background:var(--accent); }
+
+  /* ===== Design A: Nekko talks you through it ===== */
+  .ga { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:30px 40px 70px;
+    background:radial-gradient(46% 52% at 50% 34%, color-mix(in srgb, var(--glow) 42%, transparent), transparent 72%), var(--paper); }
+  .ga-nk { position:relative; display:flex; flex-direction:column; align-items:center; z-index:2; }
+  .ga-nk.arrive { animation:arrive calc(360ms * var(--sp)) var(--spring) both; }
+  @keyframes arrive { from { opacity:0; transform:translateY(36px) scale(.6); } }
+  .ga-nk .shadow { width:56%; height:7px; border-radius:50%; background:rgba(0,0,0,.45); margin-top:2px; }
+  .t-light .ga-nk .shadow { background:rgba(23,23,29,.12); }
+  .ga-nk .say-hi { position:absolute; right:-46px; top:6px; padding:4px 10px; border-radius:12px 12px 12px 3px; background:var(--accent); color:var(--btn); font-weight:700; font-size:13px; animation:pop var(--d3) var(--spring) calc(260ms * var(--sp)) both; }
+  .ga-nk.wave .nk { animation:c-wave calc(520ms * var(--sp)) ease-in-out calc(240ms * var(--sp)) 1; transform-origin:50% 90%; }
+  .ga-hint { height:18px; margin-top:8px; font-size:12px; color:var(--accent); text-align:center; transition:opacity var(--d1); }
+  .ga-say { font-size:26px; font-weight:600; letter-spacing:-.015em; text-align:center; margin:10px 0 0; max-width:620px; line-height:1.25; }
+  .w { display:inline-block; animation:word var(--d2) var(--ease) both; animation-delay:calc(var(--w) * 24ms * var(--sp)); }
+  @keyframes word { from { opacity:0; transform:translateY(5px); filter:blur(3px); } }
+  .ga-sub { color:var(--ink-soft); font-size:14px; text-align:center; max-width:470px; margin:8px 0 0; }
+  .ga-act { margin-top:22px; display:flex; flex-direction:column; align-items:center; gap:10px; width:100%; max-width:820px; }
+
+  /* ===== Models: local first, local and/or cloud ===== */
+  .mp { display:grid; grid-template-columns:1fr 1fr; gap:12px; width:800px; text-align:left; }
+  .mp.stack { grid-template-columns:minmax(0, 1fr); width:auto; gap:8px; padding:10px; }
+  .mp-sec { min-width:0; }
+  .mp:not(.stack) .mp-h { flex-wrap:wrap; row-gap:2px; }
+  .mp:not(.stack) .mp-h .lead { flex-basis:100%; margin-left:16px; }
+  .defs .mopt .t span { white-space:normal; }
+  .mp-sec { border:1px solid var(--line); background:var(--surface); border-radius:16px; padding:12px; display:flex; flex-direction:column; gap:6px; }
+  .mp.stack .mp-sec { background:var(--surface-2); padding:10px; border-radius:12px; gap:7px; }
+  .mp-sec.local { border-color:color-mix(in srgb, var(--success) 45%, var(--line)); box-shadow:0 0 0 3px color-mix(in srgb, var(--success) 8%, transparent); }
+  .mp-h { display:flex; align-items:center; gap:8px; font-size:13px; }
+  .mp-h b { font-size:14px; font-weight:600; }
+  .mp-h .dot { width:8px; height:8px; border-radius:4px; flex:none; }
+  .mp-h .lead { margin-left:auto; }
+  .badge { font-size:10.5px; font-weight:600; padding:2px 7px; border-radius:6px; background:color-mix(in srgb, var(--success) 18%, transparent); color:var(--success); letter-spacing:.02em; }
+  .badge.opt { background:var(--surface-2); color:var(--ink-faint); }
+  .mp.stack .badge.opt { background:var(--surface); }
+  .lead { font-size:12px; color:var(--ink-faint); }
+  .mp-hw { font:11.5px "Geist Mono", ui-monospace, monospace; color:var(--ink-faint); margin-top:-2px; }
+  .mp-list { display:flex; flex-direction:column; gap:6px; }
+  .mp.stack .mp-list { flex-direction:row; flex-wrap:wrap; } .mp.stack .mopt.ext { flex-basis:100%; } .mp.stack .mp-list > * { flex:1; min-width:0; }
+  .mopt { display:flex; align-items:center; gap:10px; padding:8px 10px; border-radius:11px; border:1px solid var(--line); background:var(--surface-2); text-align:left; transition:transform var(--d1) var(--ease), border-color var(--d1), background var(--d1); }
+  .mp.stack .mopt { background:var(--surface); padding:7px 8px; gap:8px; }
+  .mopt:hover { transform:translateY(-1px); border-color:var(--accent); }
+  .mopt .pm { width:28px; height:28px; }
+  .mp.stack .mopt .pm { width:24px; height:24px; font-size:11px; }
+  .mopt .t { flex:1; min-width:0; }
+  .mopt .t b { display:block; font-size:13px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .mopt .t span { display:block; font-size:11.5px; color:var(--ink-soft); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .mopt .tick { width:18px; height:18px; border-radius:9px; border:1.5px solid var(--ink-faint); flex:none; display:grid; place-items:center; transition:background var(--d2), border-color var(--d2); }
+  .mopt .tick svg { width:11px; height:11px; opacity:0; transform:scale(.4); transition:opacity var(--d2), transform var(--d2) var(--spring); }
+  .mopt.on { border-color:var(--accent); background:var(--accent-soft); }
+  .mp.stack .mopt.on { background:var(--accent-soft); }
+  .mopt.on .tick { background:var(--accent); border-color:var(--accent); } .mopt.on .tick svg { opacity:1; transform:none; }
+  .mp-found { display:flex; align-items:center; gap:8px; font-size:12px; color:var(--ink-soft); }
+  .rows { width:600px; display:flex; flex-direction:column; gap:8px; text-align:left; }
+  .rows.in-cmp { width:auto; padding:12px; }
+  .srow { display:flex; align-items:center; gap:12px; padding:10px 12px; border-radius:12px; border:1px solid var(--line); background:var(--surface); transition:border-color var(--d2); }
+  .rows.in-cmp .srow { background:var(--surface-2); }
+  .srow .t { flex:1; min-width:0; } .srow .t b { font-size:13px; } .srow .t > span { display:block; font-size:12px; color:var(--ink-soft); }
+  .mini-track { height:4px; border-radius:2px; background:var(--line); margin-top:7px; overflow:hidden; }
+  .mini-track i { display:block; height:100%; width:calc(var(--p, 0) * 1%); background:linear-gradient(90deg, var(--accent-2), var(--accent)); }
+  .srow .st { display:flex; align-items:center; gap:8px; font-size:12px; color:var(--ink-soft); flex:none; min-width:64px; justify-content:flex-end; }
+  .srow .st .check { animation:pop var(--d3) var(--spring) both; }
+  .srow.done { border-color:color-mix(in srgb, var(--success) 50%, var(--line)); }
+  .srow .st .input { height:30px; width:160px; font-size:12px; padding:0 10px; }
+  /* ===== Your AI so far ===== */
+  .firstq { display:flex; gap:10px; justify-content:center; }
+  .firstq .choice { width:270px; flex-direction:column; align-items:flex-start; gap:2px; }
+  .pane .firstq .choice { width:auto; flex:1; padding:10px 12px; }
+  .firstq .choice > span { font-size:12px; color:var(--ink-soft); }
+  .have-wrap { display:grid; grid-template-rows:0fr; opacity:0; transition:grid-template-rows var(--d3) var(--ease), opacity var(--d2) var(--ease); width:100%; }
+  .have-wrap.open { grid-template-rows:1fr; opacity:1; }
+  .have-wrap > div { overflow:hidden; min-height:0; }
+  .have { display:flex; flex-direction:column; align-items:center; gap:8px; padding-top:12px; }
+  .have .q { font-size:15px; font-weight:600; }
+  .pane .have { align-items:stretch; padding-top:4px; }
+  .have-g { display:flex; align-items:center; gap:10px; }
+  .have-g .lead { width:118px; text-align:right; flex:none; }
+  .pane .have-g .lead { width:104px; text-align:left; }
+  .chipbtn.sm { height:32px; font-size:12.5px; padding:0 13px; }
+  .pane .chipbtn.sm { height:28px; font-size:12px; padding:0 10px; }
+  .have .chips { justify-content:flex-start; }
+  .defs { display:flex; gap:8px; }
+  .defs .mopt { width:230px; }
+  .ga-row { display:flex; gap:10px; align-items:center; justify-content:center; }
+  .ga-trail { position:absolute; top:16px; left:0; right:0; display:flex; justify-content:center; gap:6px; }
+  .tchip { height:24px; padding:0 10px 0 4px; border-radius:12px; background:var(--surface); border:1px solid var(--line); font-size:11.5px; color:var(--ink-soft); display:inline-flex; align-items:center; gap:6px; }
+  .tchip i { width:16px; height:16px; border-radius:8px; background:var(--accent-soft); color:var(--accent); display:grid; place-items:center; font-style:normal; font-size:9px; }
+  .ga-skip { position:absolute; top:12px; right:12px; z-index:3; }
+  .ga-paws { position:absolute; bottom:20px; left:0; right:0; display:flex; justify-content:center; gap:22px; font-size:11px; color:var(--ink-faint); }
+  .ga-paws span { display:flex; align-items:center; gap:5px; transition:color var(--d2); }
+  .ga-paws svg { width:12px; height:12px; fill:var(--line); }
+  .ga-paws .done svg { fill:color-mix(in srgb, var(--accent) 55%, var(--line)); }
+  .ga-paws .on { color:var(--ink); } .ga-paws .on svg { fill:var(--accent); animation:pop var(--d3) var(--spring) both; }
+  .bigin { height:50px; width:360px; border-radius:14px; border:1px solid var(--line); background:var(--surface); color:var(--ink); font-size:20px; text-align:center; outline:none; transition:border-color var(--d1), box-shadow var(--d1); }
+  .bigin:focus { border-color:var(--accent); box-shadow:0 0 0 4px color-mix(in srgb, var(--accent) 20%, transparent); }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; max-width:560px; }
+  .chipbtn { height:38px; padding:0 16px; border-radius:19px; border:1px solid var(--line); background:var(--surface); color:var(--ink); font-size:13.5px; transition:transform var(--d1) var(--ease), border-color var(--d1), background var(--d1); }
+  .chipbtn:hover { transform:translateY(-2px); border-color:var(--accent); }
+  .chipbtn.picked, .choice.picked, .tile.picked { background:var(--accent-soft); border-color:var(--accent); transform:scale(1.04); transition:transform var(--d2) var(--spring); }
+  .choices { display:grid; grid-template-columns:1fr 1fr; gap:10px; width:100%; }
+  .choice { display:flex; gap:12px; align-items:center; padding:14px; border-radius:14px; border:1px solid var(--line); background:var(--surface); text-align:left; transition:transform var(--d1) var(--ease), border-color var(--d1), background var(--d1); }
+  .choice:hover { transform:translateY(-2px); border-color:var(--accent); }
+  .choice b { display:block; font-size:14px; font-weight:600; } .choice > span > span { font-size:12px; color:var(--ink-soft); }
+  .choice .pm { width:36px; height:36px; border-radius:10px; font-size:15px; }
+  .browser { width:300px; border-radius:12px; border:1px solid var(--line); background:var(--surface); overflow:hidden; box-shadow:0 20px 40px -20px rgba(0,0,0,.6); }
+  .browser .bb { height:22px; display:flex; align-items:center; gap:4px; padding:0 8px; background:var(--surface-2); }
+  .browser .bb i { width:6px; height:6px; border-radius:3px; background:var(--line); }
+  .browser .bb span { margin-left:8px; height:10px; flex:1; border-radius:5px; background:var(--line); }
+  .browser .bc { padding:16px; display:flex; flex-direction:column; align-items:center; gap:10px; font-size:12px; color:var(--ink-soft); }
+  .browser .auth { height:26px; padding:0 12px; border-radius:8px; background:var(--accent); color:var(--btn); font-size:12px; font-weight:600; display:grid; place-items:center; animation:ready 1.4s var(--ease) infinite; }
+  .waitline { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--ink-soft); }
+  .keyrow { display:flex; gap:8px; width:420px; }
+  .seg { display:flex; gap:4px; padding:3px; border-radius:10px; background:var(--surface-2); }
+  .seg button { height:26px; padding:0 10px; border-radius:7px; border:0; background:none; color:var(--ink-soft); font-size:12px; }
+  .seg button.on { background:var(--surface); color:var(--ink); box-shadow:0 1px 3px rgba(0,0,0,.3); }
+  .track { width:420px; height:8px; border-radius:4px; background:var(--surface-2); position:relative; overflow:visible; }
+  .track .fill { position:absolute; left:0; top:0; bottom:0; border-radius:4px; background:linear-gradient(90deg, var(--accent-2), var(--accent)); width:calc(var(--p, 0) * 1%); }
+  .track-meta { width:420px; display:flex; justify-content:space-between; font-size:12px; color:var(--ink-soft); }
+  .extras { width:680px; display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+  .extras .xrow:first-child { grid-column:1 / -1; }
+  .xrow { display:flex; align-items:center; gap:10px; padding:8px 10px; border-radius:12px; border:1px solid var(--line); background:var(--surface); text-align:left; }
+  .xrow .t { flex:1; } .xrow b { font-size:13px; font-weight:500; } .xrow span { display:block; font-size:11.5px; color:var(--ink-soft); }
+  .xrow .ic { width:28px; height:28px; border-radius:8px; background:var(--accent-soft); color:var(--accent); display:grid; place-items:center; flex:none; }
+  .xrow .ic svg { width:14px; height:14px; }
+  .swatches { display:flex; gap:6px; }
+  .swatch { width:26px; height:26px; border-radius:8px; border:2px solid transparent; padding:0; overflow:hidden; display:grid; grid-template-columns:1fr 1fr; transition:transform var(--d1) var(--spring); }
+  .swatch.on { border-color:var(--accent); transform:scale(1.08); }
+  .swatch i { display:block; }
+  .coach { position:absolute; z-index:4; padding:9px 12px; border-radius:12px; background:var(--win); border:1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); font-size:12.5px; color:var(--ink); box-shadow:0 18px 40px -18px rgba(0,0,0,.7); max-width:270px; transform-origin:0 100%; animation:pop var(--d3) var(--spring) calc(260ms * var(--sp)) both; }
+  .coach::after { content:''; position:absolute; left:18px; bottom:-6px; width:10px; height:10px; background:var(--win); border-right:1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); border-bottom:1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); transform:rotate(45deg); }
+  .coach b { color:var(--accent); font-weight:600; }
+  .coach.flow { position:relative; margin-top:18px; max-width:420px; display:flex; gap:10px; align-items:center; padding-right:26px; transform-origin:50% 0; animation-delay:calc(420ms * var(--sp)); }
+  .coach.flow::after { left:calc(50% - 5px); bottom:auto; top:-6px; transform:rotate(225deg); }
+  .coach .cnk { flex:none; }
+  .coach .x { position:absolute; right:4px; top:3px; border:0; background:none; color:var(--ink-faint); font-size:12px; }
+
+  /* ===== Design B: set up in the chat ===== */
+  .bub { position:relative; max-width:400px; margin-bottom:38px; padding:11px 14px; border-radius:16px 16px 16px 5px; background:var(--win); border:1px solid color-mix(in srgb, var(--accent) 40%, var(--line)); font-size:14px; line-height:1.4;
+    box-shadow:0 18px 40px -20px rgba(0,0,0,.7); transform-origin:0 100%; overflow:hidden; }
+  .bub.fresh { animation:pop var(--d3) var(--spring) calc(120ms * var(--sp)) both; }
+  .bub .hint { display:block; margin-top:6px; font-size:12px; color:var(--accent); min-height:16px; transition:opacity var(--d1); }
+  .bub .mini-in { display:flex; gap:6px; margin-top:8px; }
+  .bub .mini-in input { flex:1; height:32px; border-radius:9px; border:1px solid var(--line); background:var(--surface); color:var(--ink); padding:0 10px; outline:none; }
+  .bub .mini-in input:focus { border-color:var(--accent); }
+  .tiles { display:grid; grid-template-columns:1fr 1fr; gap:8px; padding:12px; }
+  .tile { display:flex; gap:10px; align-items:center; padding:11px 12px; border-radius:12px; border:1px solid var(--line); background:var(--surface-2); text-align:left; transition:transform var(--d1) var(--ease), border-color var(--d1), background var(--d1); }
+  .tile:hover { transform:translateY(-2px); border-color:var(--accent); }
+  .tile b { display:block; font-size:13px; font-weight:600; } .tile > span > span { font-size:11.5px; color:var(--ink-soft); }
+  .pane { padding:14px 16px; display:flex; flex-direction:column; gap:10px; }
+  .pane .row { display:flex; gap:10px; align-items:center; }
+  .pane .row .t { flex:1; } .pane .row b { font-size:14px; } .pane .row .t span { display:block; font-size:12px; color:var(--ink-soft); }
+  .walkbar { position:absolute; left:0; top:0; height:2px; background:linear-gradient(90deg, var(--accent-2), var(--accent)); width:calc(var(--p, 0) * 1%); z-index:3; }
+  .walker { position:absolute; top:-41px; z-index:3; transform:translateX(-50%); left:calc(6.2px * var(--p, 0)); }
+  .walker .nk { animation:walk calc(260ms * var(--sp)) steps(2) infinite; }
+  @keyframes walk { 50% { transform:translateY(-2px) rotate(-3deg); } }
+  .setup-pill { margin-left:auto; height:26px; padding:0 10px 0 4px; border-radius:13px; border:1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); background:var(--accent-soft); color:var(--ink); font-size:12px; display:inline-flex; align-items:center; gap:6px; }
+  .setup-pill.fresh { animation:pop var(--d3) var(--spring) calc(500ms * var(--sp)) both, ready 1.4s var(--ease) calc(800ms * var(--sp)) 2; }
+  .setup-pill .ring { width:18px; height:18px; border-radius:9px; display:grid; place-items:center; background:conic-gradient(var(--accent) calc(var(--done) * 1%), var(--line) 0); }
+  .setup-pill .ring i { width:12px; height:12px; border-radius:6px; background:var(--accent-soft); }
+  .checklist { position:absolute; top:46px; right:12px; width:330px; z-index:6; border-radius:16px; background:var(--win); border:1px solid var(--line); padding:12px; box-shadow:0 24px 60px -20px rgba(0,0,0,.75); transform-origin:100% 0; animation:pop var(--d3) var(--spring) both; }
+  .checklist .head { display:flex; gap:10px; align-items:center; margin-bottom:8px; }
+  .checklist .head b { font-size:13px; } .checklist .head span { display:block; font-size:12px; color:var(--ink-soft); }
+  .crow { width:100%; display:flex; align-items:center; gap:10px; padding:7px 8px; border-radius:9px; border:0; background:none; text-align:left; font-size:13px; color:var(--ink); }
+  .crow:hover { background:var(--surface-2); }
+  .crow .cb { width:18px; height:18px; border-radius:9px; border:1.5px solid var(--ink-faint); display:grid; place-items:center; flex:none; transition:background var(--d2), border-color var(--d2); }
+  .crow .cb svg { width:11px; height:11px; opacity:0; transform:scale(.4); transition:opacity var(--d2), transform var(--d2) var(--spring); }
+  .crow.done .cb { background:var(--success); border-color:var(--success); } .crow.done .cb svg { opacity:1; transform:none; }
+  .crow.done .lbl { color:var(--ink-faint); text-decoration:line-through; }
+  .crow .lbl { flex:1; } .crow small { color:var(--ink-faint); font-size:11px; }
+</style>
+</head>
+<body>
+
+<header class="canvas-head">
+  <div>
+    <h1>Onboarding with Nekko as the guide</h1>
+    <p>Fresh install to first sent prompt. Each column: a live prototype (click and type in it), then its storyboard. Click a frame to jump the prototype there. v4: Nekko first asks if this is your first time using AI and what you already have; the answers preselect your models, local first.</p>
+  </div>
+  <aside class="analytics">
+    <div class="an-h"><b>Analytics</b> · <code>onboarding_profile</code>, sent once by the UI, only while usage reports are on</div>
+    <div class="an-body">
+      <ul>
+        <li><code>first_time_ai</code>: <code>true</code>, <code>false</code>, or left out if skipped</li>
+        <li><code>already_have</code>: any of <code>ollama</code>, <code>lmstudio</code>, <code>local_server</code>, <code>claude</code>, <code>chatgpt</code>, <code>gemini</code>, <code>api_key</code>, or <code>none</code></li>
+        <li><code>set_up_local</code>, <code>set_up_cloud</code>: what they connected; <code>start_on</code>: <code>auto</code>, <code>local</code> or <code>cloud</code></li>
+        <li>Answers are kept in settings and tailor setup either way. Sent at the end of setup if reports are on, or once when they’re turned on later. Fixed words only: never names, keys or accounts. Needs adding to the engine’s allow-list.</li>
+      </ul>
+      <div class="an-live"><span class="lead" data-event-from>Live preview: click through A or B</span><pre data-event>{}</pre></div>
+    </div>
+  </aside>
+  <div class="ctl"><label><input type="checkbox" id="slow"> Slow motion ×4</label><label><input type="checkbox" id="rm"> Reduce motion</label></div>
+</header>
+
+<div class="cols">
+  <section class="col" data-col="current">
+    <div class="col-head"><h2>Current</h2><div class="tag">13-step setup, then a 3-slide popup</div></div>
+    <div class="stats"><div class="stat"><b>17</b><span>screens to first prompt</span></div><div class="stat"><b>~22</b><span>clicks (Claude, no extras)</span></div><div class="stat"><b>4 / 13</b><span>setup screens with Nekko</span></div></div>
+    <div class="proto-row"><div data-proto="current"></div><div class="notes"><ul>
+      <li><b>Claude plans aren’t offered</b> in setup; only an API key. Plans connect from Models.</li>
+      <li><b>Motion:</b> only the welcome moves (700 ms hop, 1 s wave). Steps swap instantly.</li>
+      <li>Skipping setup leads to the Get started bar and the Models page’s own 3 steps.</li>
+    </ul></div></div>
+    <div data-board="current"></div>
+  </section>
+
+  <section class="col" data-col="a">
+    <div class="col-head"><h2>A · Nekko talks you through it</h2><div class="tag">A short conversation, then he hops into your first chat</div></div>
+    <div class="stats"><div class="stat"><b>8</b><span>screens + the chat</span></div><div class="stat"><b>~12</b><span>clicks (has Claude, no extras)</span></div><div class="stat"><b>Every</b><span>step, centre stage</span></div></div>
+    <div class="proto-row"><div data-proto="a"></div><div class="notes"><ul>
+      <li><b>“Is this your first time using AI?”</b> If not: what they already have, local and cloud, pick any. Kept for analytics.</li>
+      <li><b>“Which models should I run on?”</b> Preselected from those answers. On this computer comes first; Ollama they already run is used as it is.</li>
+      <li><b>One setup step:</b> the local model downloads while you sign in to the cloud. You can move on and let it finish.</li>
+      <li><b>Ready to run:</b> you pick what new chats start on (Auto, local, or cloud); the chip shows it.</li>
+      <li>One Nekko glides between steps (300 ms) and ends on the composer edge as the coach.</li>
+    </ul></div></div>
+    <div data-board="a"></div>
+  </section>
+
+  <section class="col" data-col="b">
+    <div class="col-head"><h2>B · Set up right in the chat</h2><div class="tag">No setup screen: the composer is the setup</div></div>
+    <div class="stats"><div class="stat"><b>1</b><span>screen to first prompt</span></div><div class="stat"><b>~8</b><span>clicks (has Claude, no extras)</span></div><div class="stat"><b>Over</b><span>the composer, in a bubble</span></div></div>
+    <div class="proto-row"><div data-proto="b"></div><div class="notes"><ul>
+      <li><b>Opens on the new chat screen</b> with Nekko asking if it’s your first time using AI; what you already have is picked right in the composer.</li>
+      <li>The composer then offers models, preselected from the answers: this computer first, cloud optional.</li>
+      <li><b>Nekko walks the composer’s edge</b> as the local download while cloud sign-ins sit in the composer.</li>
+      <li>The chip shines in with the model in use (Auto: local + cloud). Adding another model waits in <b>Finish setup</b>.</li>
+    </ul></div></div>
+    <div data-board="b"></div>
+  </section>
+</div>
+
+<script>
+/* ===================== helpers ===================== */
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const words = (line) => line.split(' ').map((w, i) => `<span class="w" style="--w:${i}">${w}</span>`).join(' ');
+// sp scales animation; tsp scales the simulated waits (reduced motion keeps real waits).
+const sp = () => Number(getComputedStyle(document.documentElement).getPropertyValue('--sp')) || 1;
+const tsp = () => (document.getElementById('slow')?.checked ? 4 : 1);
+const EASE = 'cubic-bezier(.22,1,.36,1)';
+
+const spark = (x, y) => `M${x} ${y - 1}H${x + 1}V${y}H${x}Z M${x - 1} ${y}H${x}V${y + 1}H${x - 1}Z M${x + 1} ${y}H${x + 2}V${y + 1}H${x + 1}Z M${x} ${y + 1}H${x + 1}V${y + 2}H${x}Z`;
+const SPARKS = [spark(-3, 2), spark(34, 9), spark(1, 14), spark(29, -1), spark(17, -5)].join(' ');
+const HEAD = 'M4 5H6V7H8V9H11V10H21V9H24V7H26V5H28V19H27V22H25V24H22V26H10V24H7V22H5V19H4Z';
+const HAPPY = 'M10 17V15H11V14H13V15H14V17H13V16H11V17Z M19 17V15H20V14H22V15H23V17H22V16H20V17Z';
+function nk({ size = 80, face = 'look', look = '', paws = false, cls = '' } = {}) {
+  return `<svg class="nk ${cls}" data-face="${face}" ${look ? `data-look="${look}"` : ''} viewBox="0 0 32 30" width="${size}" height="${Math.round(size * 30 / 32)}" shape-rendering="crispEdges" aria-hidden="true">
+    <path class="nk-spark" d="${SPARKS}"/>
+    <path class="nk-face" d="${HEAD}"/>
+    <g class="nk-blink"><g class="nk-eyes"><path d="M11 15H13V18H11Z M20 15H22V18H20Z"/></g></g>
+    <path class="nk-happy" d="${HAPPY}"/>
+    <path class="nk-mouth" d="M15 20H17V21H15Z"/>
+    ${paws ? `<g class="nk-paws" transform="translate(0 50) scale(1 -1)"><path class="pf" d="M6 24H11V28H6Z M21 24H26V28H21Z"/><path class="pl" d="M5 23H12V27H11V24H6V27H5Z M20 23H27V27H26V24H21V27H20Z"/><path class="pt" d="M7.5 24H8V25.5H7.5Z M9 24H9.5V25.5H9Z M22.5 24H23V25.5H22.5Z M24 24H24.5V25.5H24Z"/></g>` : ''}
+  </svg>`;
+}
+const ICON = {
+  chat: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z"/></svg>',
+  grid: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/></svg>',
+  cube: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 2l5.5 3v6L8 14l-5.5-3V5z M2.5 5L8 8l5.5-3 M8 8v6"/></svg>',
+  book: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 3h4a1.5 1.5 0 0 1 1.5 1.5V13a1.5 1.5 0 0 0-1.5-1.5H3z M13 3H9.5A1.5 1.5 0 0 0 8 4.5"/><path d="M13 3v8.5H9.5"/></svg>',
+  gear: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v2 M8 12.2v2 M1.8 8h2 M12.2 8h2 M3.6 3.6l1.4 1.4 M11 11l1.4 1.4 M3.6 12.4L5 11 M11 5l1.4-1.4"/></svg>',
+  key: '<svg viewBox="0 0 16 16" fill="none" stroke="#fff" stroke-width="1.6"><circle cx="5.5" cy="10.5" r="2.8"/><path d="M7.5 8.5L13 3 M11 5l1.5 1.5"/></svg>',
+  chipc: '<svg viewBox="0 0 16 16" fill="none" stroke="#fff" stroke-width="1.5"><rect x="4" y="4" width="8" height="8" rx="1.5"/><path d="M6 1.5v2 M10 1.5v2 M6 12.5v2 M10 12.5v2 M1.5 6h2 M1.5 10h2 M12.5 6h2 M12.5 10h2"/></svg>',
+  check: '<svg viewBox="0 0 16 16" fill="none" stroke="#0b0c14" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5l3 3 6-6.5"/></svg>',
+  plus: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 3v10 M3 8h10"/></svg>',
+  shield: '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 1.8l5 2v4c0 3-2.2 5.2-5 6.4C5.2 13 3 10.8 3 7.8v-4z"/></svg>',
+  mic: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="6" y="2" width="4" height="8" rx="2"/><path d="M3.5 8a4.5 4.5 0 0 0 9 0 M8 12.5V14"/></svg>',
+  import: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 2v8 M5 7l3 3 3-3 M3 12.5h10"/></svg>',
+  plug: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6 2v3 M10 2v3 M4 5h8v3a4 4 0 0 1-8 0z M8 12v2"/></svg>',
+  term: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M5 7l2 1.5L5 10 M8.5 10.5H11"/></svg>',
+  heart: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 13.5S2.5 10 2.5 6.2A2.8 2.8 0 0 1 8 5a2.8 2.8 0 0 1 5.5 1.2C13.5 10 8 13.5 8 13.5z"/></svg>',
+  mail: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="3.5" width="12" height="9" rx="1.5"/><path d="M2.5 4.5L8 9l5.5-4.5"/></svg>',
+  palette: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 2a6 6 0 1 0 0 12c1 0 1.3-.8.9-1.6-.5-.9.1-1.9 1.1-1.9H12a2 2 0 0 0 2-2A6 6 0 0 0 8 2z"/><circle cx="5.5" cy="7" r=".8"/><circle cx="8" cy="5" r=".8"/><circle cx="10.5" cy="7" r=".8"/></svg>',
+};
+const PAW = '<svg viewBox="0 0 8 8"><path d="M0 3H2V5H0Z M2 0H3.5V2.5H2Z M4.5 0H6V2.5H4.5Z M6 3H8V5H6Z M2 4H6V5H7V7H6V8H2V7H1V5H2Z"/></svg>';
+const PROV = {
+  claude: { name: 'Claude', plan: 'Claude plan', sub: 'Pro, Max or Team', chip: 'Claude · Opus', mark: 'C', color: '#bc694d', site: 'claude.ai' },
+  chatgpt: { name: 'ChatGPT', plan: 'ChatGPT plan', sub: 'Plus, Pro or Business', chip: 'ChatGPT · GPT', mark: 'G', color: '#167d65', site: 'chatgpt.com' },
+  key: { name: 'Anthropic', plan: 'Anthropic API key', sub: 'Billed per message', chip: 'Claude · API key', mark: ICON.key, color: '#354759' },
+  local: { name: 'this computer', plan: 'model on this computer', sub: 'Free and private', chip: 'Everyday · on this computer', mark: ICON.chipc, color: '#2f6b4f' },
+};
+const pm = (k, size) => `<span class="pm" style="background:${PROV[k].color}${size ? `;width:${size}px;height:${size}px` : ''}">${PROV[k].mark}</span>`;
+const WORK = { code: 'Code', design: 'Design', write: 'Writing & research', plan: 'Plans & docs', learn: 'Learning', explore: 'Just exploring' };
+const STARTERS = {
+  code: ['Fix the failing login test', 'Explain this repo to me', 'Review my last pull request'],
+  design: ['Turn this sketch into a page', 'Make an icon set', 'Critique my landing page'],
+  write: ['Summarize this PDF', 'Outline a blog post', 'Find sources on a topic'],
+  plan: ['Plan my week', 'Turn my notes into a doc', 'Build a budget spreadsheet'],
+  learn: ['Explain recursion simply', 'Quiz me on my notes', 'Make a study plan'],
+  explore: ['What can you do on my computer?', 'Tidy my Downloads folder', 'Plan my week'],
+};
+const starters = (S) => STARTERS[S.work] || STARTERS.explore;
+
+function rail(active = 0) {
+  return `<nav class="rail">${['chat', 'grid', 'cube', 'book'].map((k, i) => `<i class="${i === active ? 'on' : ''}">${ICON[k]}</i>`).join('')}<span class="gap"></span><i>${ICON.gear}</i></nav>`;
+}
+function composer({ inner, foot, morph = true, text = '', placeholder = 'Message Nekko Agent…  (/ for prompts, @ to attach files)', disabled = false, model = '', shine = false, extra = '', walk = null, sendable = true } = {}) {
+  const box = inner ?? `<div class="cmp-in"><input class="cmp-input" data-bind="text" data-enter-act="send" placeholder="${esc(placeholder)}" value="${esc(text)}" ${disabled ? 'disabled' : ''} data-focus></div>`;
+  const ft = foot ?? `<button class="plus">${ICON.plus}</button>${model ? `<span class="chip-model ${shine ? 'shine' : ''}"><i class="dot" style="background:var(--accent)"></i>${esc(model)} ▾</span>` : ''}<span class="sp"></span><button class="send ${text ? 'ready' : ''}" data-act="send" ${sendable && !disabled ? '' : 'disabled'}>${nk({ size: 22, face: 'smile' })}</button>`;
+  return `<div class="cmp" ${morph ? 'data-morph="cmp"' : ''}>${walk != null ? `<i class="walkbar" style="--p:${walk}"></i>` : ''}${box}<div class="cmp-foot">${ft}</div>${extra}</div>`;
+}
+function titlebar() {
+  return `<div class="tb"><svg viewBox="0 0 32 30" width="14" height="13" shape-rendering="crispEdges"><path d="${HEAD}" fill="var(--nk-face)" stroke="var(--nk-line)" stroke-width="2.4"/></svg>Nekko Agent<span class="ctl"><i><svg width="10" height="10" viewBox="0 0 10 10"><path d="M1 5h8" stroke="currentColor"/></svg></i><i>▢</i><i>✕</i></span></div>`;
+}
+
+/* ===================== CURRENT ===================== */
+const dots13 = (n) => Array.from({ length: 13 }, (_, i) => `<i class="${i + 1 === n ? 'on' : i + 1 < n ? 'done' : ''}"></i>`).join('');
+function wiz(n, inner, { primary = 'Next', skip = true, wide = false, top = false, skipLabel = 'Skip step', next = '@next' } = {}) {
+  return `<div class="wz">
+    <div class="wz-head"><div class="wz-dots">${dots13(n)}</div><div class="wz-tr"><span>English ▾</span><button class="ghost" data-go="cs1">Skip setup</button></div></div>
+    <div class="wz-body ${top ? 'top' : ''}"><div class="wz-col ${wide ? 'wide' : ''}">${inner}</div></div>
+    <div class="wz-foot">${n > 1 ? '<button class="ghost" data-back>Back</button>' : ''}<span class="sp"></span>${skip ? `<button class="ghost" data-go="${next}">${skipLabel}</button>` : ''}<button class="btn-p" data-go="${next}">${primary}</button></div>
+  </div>`;
+}
+const sc = (t, d, m, on) => `<div class="scard ${on ? 'on' : ''}"><b>${t}</b><span>${d}</span>${m ? `<span class="mono">${m}</span>` : ''}</div>`;
+function cleanStart(S, { bar = false, modal = '', disabled = false, text = '' } = {}) {
+  return `<div class="app">${rail(0)}<div class="main">
+    ${bar ? '<button class="gs-bar" data-go="cm1"><b>Get started:</b> connect your first model in Models →</button>' : ''}
+    <div class="cs">
+      <div class="greet"><div>${nk({ size: 72, paws: true })}</div><h2>${disabled ? 'What should Nekko Agent work on?' : 'What should we work on?'}</h2></div>
+      ${composer({ morph: false, text, disabled, placeholder: disabled ? 'Add a model provider in Models first' : undefined, model: disabled ? '' : 'Claude · Opus' })}
+      ${disabled ? '' : `<div class="starters">${starters({ work: 'code' }).map((s) => `<button class="starter" data-act="fill" data-text="${esc(s)}">${esc(s)}</button>`).join('')}</div>`}
+    </div></div>${modal}</div>`;
+}
+function introModal(i) {
+  const slides = [
+    ['Start with a question', 'Type anything into the box, the way you’d ask a colleague. Not sure where to begin? Pick a starter and it’s typed in for you, ready to edit.'],
+    ['Add your files', 'Drag a file or folder onto the message box to attach it. You can also click + to choose one, or type @ and the file’s name.'],
+    ['Send, and Nekko gets to work', 'Press Send (Nekko’s face) or Enter. Nekko reads your files, works out a plan and replies here. Before it runs a command or changes anything on your computer, it asks you first.'],
+  ];
+  const [t, b] = slides[i];
+  const next = ['c15', 'c16', 'c17'][i];
+  return `<div class="modal-back"><div class="modal">
+    <div class="mh">Send your first prompt <button class="ghost" data-go="c17">✕</button></div>
+    <div class="demo"><div class="dcmp"><span class="nkp">${nk({ size: 44, paws: true, face: i === 2 ? 'laugh' : 'look' })}</span>${i === 0 ? 'Plan my week|' : i === 1 ? '📎 report.pdf' : 'Fix the login test'}</div></div>
+    <div style="margin-top:12px;font-weight:600">${t}</div><div class="sub" style="font-size:13px">${b}</div>
+    <div class="m-foot"><div class="dots-row">${[0, 1, 2].map((k) => `<i class="${k === i ? 'on' : ''}"></i>`).join('')}</div><span class="sp"></span>
+      <button class="ghost" data-go="c17">Skip</button>${i ? '<button class="ghost" data-back>Back</button>' : ''}<button class="btn-p" data-go="${next}">${i === 2 ? 'Get started' : 'Next'}</button></div>
+  </div></div>`;
+}
+function sent(S, { nekFace = 'look', head = '', overlay = '', flip = true, chip = '' } = {}) {
+  return `<div class="app">${rail(0)}<div class="main">
+    ${head}
+    <div class="tx"><div class="msg-u"><span ${flip ? 'data-flip="msg"' : ''}>${esc(S.text || 'Fix the failing login test')}</span></div>
+      <div class="msg-a in" style="--i:4"><span class="av">${nk({ size: 18, face: 'smile' })}</span><div class="lines"><span class="t"><span class="spin"></span>Looking into it…</span><i class="shim" style="width:70%"></i><i class="shim" style="width:46%"></i></div></div></div>
+    <div class="dock"><div class="dock-nk" ${flip ? 'data-flip="nekko"' : ''}>${nk({ size: 60, paws: true, face: nekFace })}</div>${composer({ morph: false, model: chip || PROV[S.prov || 'claude'].chip })}</div>
+  </div>${overlay}</div>`;
+}
+function modelsPage(inner) {
+  return `<div class="app">${rail(2)}<div class="main"><div class="models-page"><div class="ph">Models</div><div class="tabs"><b>Cloud providers</b><span>Model Server</span><span>Routing</span></div>${inner}</div></div></div>`;
+}
+const SETUP_ILL = `<svg width="150" height="84" viewBox="0 0 200 112" fill="none" style="color:var(--accent);display:block;margin:0 auto"><ellipse cx="100" cy="59" rx="88" ry="43" stroke="currentColor" stroke-dasharray="4 7" opacity=".25"/><path d="M39 62h122M100 18v78" stroke="currentColor" opacity=".2"/><rect x="65" y="22" width="70" height="70" rx="23" fill="var(--accent-soft)" stroke="currentColor"/><path d="M82 66V43l12 7h12l12-7v23l-9 10H91z" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/><path d="M91 60h2m14 0h2m-13 8h8" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><circle cx="27" cy="62" r="9" fill="var(--surface-2)" stroke="currentColor"/><path d="m165 43 4 8 9 2-9 3-4 8-3-8-8-3 8-2z" fill="currentColor"/></svg>`;
+const fpsHead = (n, title, sub) => `<div class="fps provider-step">${SETUP_ILL}<div class="eyebrow" style="text-align:center">Your first agent · Step ${n} of 3</div><h1 class="h1" style="text-align:center;font-size:22px">${title}</h1><p class="sub" style="text-align:center">${sub}</p><div class="prog" style="justify-content:center">${['Choose', 'Connect', 'Start'].map((s, i) => i + 1 === n ? `<b>${i + 1}. ${s}</b>` : `<span>${i + 1}. ${s}</span>`).join('')}</div>`;
+const PCH = [['ChatGPT (subscription)', 'Sign in with your ChatGPT plan', '#167d65', 'G'], ['Claude', 'Your subscription or an API account', '#bc694d', 'C'], ['OpenRouter', 'Many models · pay for what you use', '#5555a6', 'O'], ['OpenAI', 'Use an API key · billed separately', '#354759', 'O'], ['Google Gemini', 'Google AI Studio API key', '#315db0', 'G'], ['Claude on Vertex AI', 'Claude on your Google Cloud project', '#315db0', 'V'], ['Ollama Cloud', 'Hosted models · API key', '#42424c', 'O'], ['Ollama', 'Connect Ollama on your computer', '#42424c', 'O'], ['LM Studio', 'Connect your LM Studio server', '#6850b8', 'L'], ['vLLM', 'Connect an existing vLLM server', '#246676', 'v'], ['OpenAI-compatible', 'Other services · custom connection', '#3b3d4d', '↗']];
+
+const CURRENT = {
+  key: 'current', motion: 'instant', start: 'c1',
+  order: ['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7', 'c8', 'c9', 'c10', 'c11', 'c12', 'c13', 'c14', 'c15', 'c16', 'c17', 'c18'],
+  rows: [
+    { title: '<b>Setup wizard</b> · opens over the app on first launch', frames: ['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7', 'c7b', 'c7c', 'c8', 'c9', 'c10', 'c11', 'c12', 'c13'] },
+    { title: '<b>First chat</b> · the new chat screen, with the intro modal on top', frames: ['c14', 'c15', 'c16', 'c17', 'c18'] },
+    { title: '<b>If setup was skipped</b> · the Get started bar, then the Models page’s own setup', frames: ['cs1', 'cm1', 'cm2', 'cm3', 'cm4', 'cm5'] },
+  ],
+  steps: {
+    c1: { label: 'Welcome', cap: 'Nekko hops in and waves; the only animated step.', html: () => wiz(1, `<div class="c-welcome"><div class="c-stage"><i class="spk" style="left:40px;top:40px"></i><i class="spk" style="left:200px;top:90px;animation-delay:.6s"></i><i class="spk" style="left:60px;top:130px;animation-delay:1.1s"></i><i class="spk" style="left:180px;top:30px;animation-delay:1.6s"></i><span class="hi">Hi!</span><div class="c-cat">${nk({ size: 120 })}</div><i class="shadow"></i></div>
+      <h1 class="h1 c-rise">Hi, I’m Nekko.</h1><p class="sub c-rise">I’m the agent that lives on your computer. Answer a few quick questions and I’ll set myself up the way you like to work.</p><p class="fine c-rise">About a minute. Every step is skippable, and you can change everything later.</p></div>`, { primary: 'Let’s go', skip: false }) },
+    c2: { label: 'Name', cap: 'Small Nekko; happy eyes once a name is typed.', html: (S) => wiz(2, `<div style="text-align:center">${`<div style="display:grid;place-items:center">${nk({ size: 64, face: S.name ? 'smile' : 'look' })}</div>`}<h1 class="h1" style="margin-top:10px">What should I call you?</h1><p class="sub">Your name, a nickname, anything you like.</p><input class="input big-input" style="margin-top:16px" placeholder="Your name" data-bind="name" value="${esc(S.name)}" data-focus><div class="pill">${nk({ size: 16 })} Hi ${esc(S.name) || 'there'}, what should we work on?</div></div>`) },
+    c3: { label: 'Email', cap: 'Optional; the skip button reads “No thanks”.', html: (S) => wiz(3, `<div style="text-align:center"><div style="display:grid;place-items:center">${nk({ size: 64 })}</div><h1 class="h1" style="margin-top:10px">What’s your email${S.name ? `, ${esc(S.name)}` : ''}?</h1><p class="sub">Optional. Only if you’d like to hear about big updates.</p><input class="input" style="margin-top:16px;height:48px" placeholder="you@example.com"><div class="card" style="margin-top:12px;padding:12px;text-align:left;display:flex;gap:10px"><span style="color:var(--accent)">${ICON.shield}</span><div><b style="font-size:13px">We never sell, share or spam.</b><div class="sub" style="font-size:12px;margin-top:2px">At most one email a month about new features and important fixes. We’ll send one email to confirm, and you can unsubscribe in one click. Privacy policy</div></div></div></div>`, { skipLabel: 'No thanks' }) },
+    c4: { label: 'Your work', cap: 'Six cards; sets the starting detail level.', html: () => wiz(4, `<h1 class="h1">What do you mostly do?</h1><p class="sub">Pick the closest. It only sets where I start, and you can change anything later.</p><div class="grid3">${sc('Developer', 'Code, terminals, pull requests', 'Starts Regular', true)}${sc('Designer', 'Interfaces, prototypes, assets', 'Starts Regular')}${sc('Writer or researcher', 'Drafts, sources, summaries', 'Starts Minimal')}${sc('Product or business', 'Plans, docs, spreadsheets', 'Starts Regular')}${sc('Student', 'Learning, notes, projects', 'Starts Minimal')}${sc('Just exploring', 'Show me what you can do', 'Starts Detailed · Monitors on')}</div>`, { wide: false }) },
+    c5: { label: 'Detail', cap: 'Three detail levels beside a replaying sample chat.', html: () => wiz(5, `<div style="display:flex;gap:28px"><div style="width:320px"><h1 class="h1">How much detail do you like?</h1><p class="sub">Same answer, three ways. Try each one.</p>${['Minimal|The answer, with fewer extras and no reply stats.', 'Regular|The answer, plus a tidy summary of what I did.|1', 'Detailed|Tool steps, available reasoning and reply stats.'].map((r) => { const [t, d, on] = r.split('|'); return `<div class="radio-row ${on ? 'on' : ''}"><i class="r"></i><div class="t"><b>${t}</b>${on ? ' <small style="color:var(--accent)">Suggested</small>' : ''}<span>${d}</span></div></div>`; }).join('')}<div class="radio-row" style="justify-content:space-between"><div class="t"><b>Show monitors</b><span>CPU, memory, GPU and agents at work.</span></div><i class="sw"></i></div></div>
+      <div class="card" style="flex:1;padding:14px;display:flex;flex-direction:column;gap:10px"><div class="msg-u" style="width:auto"><span>Fix the login test</span></div><div class="msg-a" style="width:auto"><span class="av">${nk({ size: 16, face: 'smile' })}</span><div class="lines"><i class="shim" style="width:80%"></i><i class="shim" style="width:60%"></i><span class="t">✓ Fixed 1 file · tests pass</span></div></div></div></div>`, { wide: true }) },
+    c6: { label: 'Look', cap: 'Theme presets and the “Nekko in your chats” switch.', html: () => wiz(6, `<h1 class="h1">Make it yours</h1><p class="sub">Pick a look. It applies right away, and you can change it any time in Settings → Appearance.</p><div class="grid3">${[['Dark Nekko', '#0b0c14', '#c084b5', 1], ['Nekko Dark', '#0d0b18', '#c4b9ff'], ['Light', '#f6f5f9', '#5a2352'], ['Paper', '#f4efe6', '#8a4a2f'], ['Midnight', '#05070d', '#6bb8d4'], ['System', '#1d1f2c', '#a3a4b6']].map(([n, bg, ac, on]) => `<div class="scard ${on ? 'on' : ''}" style="padding:8px"><div style="height:54px;border-radius:9px;background:${bg};position:relative;border:1px solid var(--line)"><i style="position:absolute;left:8px;bottom:8px;width:40%;height:8px;border-radius:4px;background:${ac}"></i></div><b style="margin-top:6px;font-size:13px">${n}</b></div>`).join('')}</div><div class="radio-row" style="margin-top:12px"><div class="t"><b>Nekko in your chats</b><span>Sits on each chat and watches you type.</span></div><i class="sw on"></i></div>`) },
+    c7: { label: 'Connect a model', cap: 'Online and local options; Claude is API key only here.', html: () => wiz(7, `<h1 class="h1">Connect a model</h1><p class="sub">Nekko Agent chats through providers you connect: a ChatGPT subscription, an API key, or a local server like Ollama or LM Studio.</p>
+      <div class="sec-t"><i style="background:var(--info)"></i>Online</div><p class="sec-d">Subscriptions first, so you run on a plan you already pay for instead of a metered key.</p>
+      ${[['ChatGPT / OpenAI', 'Runs on a ChatGPT Plus, Pro, or Business subscription, or an OpenAI API key billed per token.', 'chatgpt'], ['Claude', 'Use an Anthropic API key, billed per token to your Anthropic account.', 'claude', 'c7b'], ['OpenRouter', 'One API key, every hosted model - billed per token through OpenRouter.', null], ['Other OpenAI-compatible', 'Any endpoint that speaks the OpenAI API: a gateway, a proxy, or a server you run elsewhere.', null]].map(([t, d, k, go]) => `<div class="prov-card">${k ? pm(k) : '<span class="pm" style="background:#3b3d4d">↗</span>'}<div class="t"><b>${t}</b><span>${d}</span></div><button class="btn-o" ${go ? `data-go="${go}"` : ''}>Set up</button></div>`).join('')}
+      <div class="sec-t"><i style="background:var(--success)"></i>Local</div><p class="sec-d">Checking for Ollama, LM Studio, and vLLM on localhost…</p>`, { top: true }) },
+    c7b: { label: 'Claude API key', cap: 'Inside step 7: the 3-step key flow.', html: () => wiz(7, `<h1 class="h1">Connect a model</h1><p class="sub">Nekko Agent chats through providers you connect: a ChatGPT subscription, an API key, or a local server like Ollama or LM Studio.</p>
+      <div class="prov-card" style="flex-wrap:wrap;margin-top:16px">${pm('claude')}<div class="t"><b>Claude</b><span>Use an Anthropic API key, billed per token to your Anthropic account.</span></div><button class="btn-o">Close</button>
+      <div class="steps3" style="flex-basis:100%"><div><span class="num">1</span>Get a key from console.anthropic.com <button class="btn-o" style="height:26px;font-size:12px">Open console.anthropic.com</button></div><div><span class="num">2</span>Bring the key back <input class="input" style="height:30px;width:220px" type="password" value="sk-ant-api03-xxxxxxxx"><button class="btn-o" style="height:26px;font-size:12px">Paste</button></div><div><span class="num">3</span>Connect <button class="btn-p" style="height:26px;font-size:12px" data-go="c7c">Connect</button></div></div></div>`, { top: true }) },
+    c7c: { label: 'Connected', cap: 'Then “Use one as your default?”.', html: () => wiz(7, `<h1 class="h1">Connect a model</h1><p class="sub">Nekko Agent chats through providers you connect.</p>
+      <div class="prov-card" style="margin-top:16px">${pm('claude')}<div class="t"><b>Claude</b><span>Anthropic API key</span></div><span class="ok-row"><span class="check">${ICON.check}</span>Connected</span></div>
+      <div class="card" style="margin-top:12px;padding:12px"><b style="font-size:13px">Use one as your default?</b><div style="display:flex;gap:8px;margin-top:8px"><span class="chip-model">Claude ▾</span><span class="chip-model">claude-opus ▾</span><span class="sp" style="flex:1"></span><button class="ghost">Not now</button><button class="btn-p" style="height:28px">Use as default</button></div></div><p class="fine">You can add or tune providers any time in Models.</p>`, { top: true, next: 'c8' }) },
+    c8: { label: 'Your chats', cap: 'Import exports from Grok, ChatGPT or Claude.', html: () => wiz(8, `<h1 class="h1">Bring your chats with you</h1><p class="sub">Pick a data export from Grok, ChatGPT or Claude. Its chats come in as read-only history.</p><div class="grid3">${sc('Grok', 'Choose export…')}${sc('ChatGPT', 'Choose export…')}${sc('Claude', 'Choose export…')}</div>`) },
+    c9: { label: 'Dictation', cap: 'Local speech model settings.', html: () => wiz(9, `<h1 class="h1">Set up local dictation</h1><p class="sub">Talk instead of typing. The speech model runs on this computer.</p><div class="card" style="margin-top:16px;padding:14px;display:flex;flex-direction:column;gap:10px"><div style="display:flex;justify-content:space-between"><span>Speech model</span><span class="chip-model">Small · 180 MB ▾</span></div><div style="display:flex;justify-content:space-between"><span>Push to talk</span><span class="chip-model">Ctrl + Space</span></div><button class="btn-o" style="align-self:flex-start">Download</button></div>`) },
+    c10: { label: 'Meet your tools', cap: 'Agent CLIs and app connectors.', html: () => wiz(10, `<h1 class="h1">Meet your tools</h1><p class="sub">Nekko Agent can run as a subagent inside the agent CLIs you already use, and plug into your apps so chats and scheduled tasks can reach them.</p><div class="sec-t"><i style="background:var(--info)"></i>Use Nekko inside other tools</div><div class="grid2" style="grid-template-columns:repeat(4,1fr);margin-top:8px">${['Claude Code', 'Codex', 'Cursor', 'Windsurf'].map((t) => sc(t, '✓ Added', '', true)).join('')}</div><div class="sec-t"><i style="background:var(--accent)"></i>Connect your apps</div><div class="grid2" style="grid-template-columns:repeat(4,1fr);margin-top:8px">${['GitHub', 'Linear', 'Slack', 'Discord', 'Jira', 'Teams', 'Gmail', 'Drive'].map((t) => `<div class="scard" style="padding:8px 10px;font-size:12px">${t}</div>`).join('')}</div>`, { wide: true }) },
+    c11: { label: 'Work tracking', cap: 'Project management and pull requests.', html: () => wiz(11, `<h1 class="h1">Track the work</h1><p class="sub">Let chats file and follow issues and pull requests.</p><div class="radio-row" style="margin-top:16px"><div class="t"><b>Project management</b><span>Create and update issues from chats.</span></div><i class="sw"></i></div><div class="radio-row"><div class="t"><b>Pull requests</b><span>Watch checks and reviews on PRs a chat opens.</span></div><i class="sw on"></i></div>`) },
+    c12: { label: 'Help improve', cap: 'Usage and crash reports toggle.', html: () => wiz(12, `<h1 class="h1">Help improve Nekko Agent?</h1><p class="sub">Optional. Reports of which features get used and what breaks help us fix bugs and decide what to build. Never your chats or files.</p><div class="radio-row" style="margin-top:16px"><div class="t"><b>Send usage and crash reports</b></div><i class="sw on"></i></div>`) },
+    c13: { label: 'All set', cap: 'Three cards; each finishes the wizard.', html: (S) => wiz(13, `<div style="text-align:center"><div style="display:grid;place-items:center">${nk({ size: 72, face: 'smile' })}</div><h1 class="h1" style="margin-top:10px">Nice to meet you, ${esc(S.name || 'Sam')}!</h1><p class="sub">Here are three things to try first. Pick one to jump right in, or hit Finish.</p></div>${[['Start your first chat', 'Open a new agent session in the Agent tab.', 'c14'], ['Connect a model provider', 'Bring a subscription, an API key, or a local server in Models.', 'cm1'], ['Wire up your apps', 'Link GitHub, Slack, and more in Connectors.', '']].map(([t, d, g]) => `<button class="prov-card" style="width:100%;text-align:left" ${g ? `data-go="${g}"` : ''}><div class="t"><b>${t}</b><span>${d}</span></div><span style="color:var(--accent)">→</span></button>`).join('')}`, { primary: 'Finish', skip: false, next: 'c14' }) },
+    c14: { label: 'Intro 1 of 3', cap: '“Send your first prompt” opens over the new chat.', html: (S) => cleanStart(S, { modal: introModal(0) }) },
+    c15: { label: 'Intro 2 of 3', cap: 'Add your files.', html: (S) => cleanStart(S, { modal: introModal(1) }) },
+    c16: { label: 'Intro 3 of 3', cap: 'Send, and Nekko gets to work.', html: (S) => cleanStart(S, { modal: introModal(2) }) },
+    c17: { label: 'New chat', cap: 'The new chat screen: peeking Nekko, centred composer.', send: 'c18', html: (S) => cleanStart(S, { text: S.text }) },
+    c18: { label: 'First prompt sent', cap: 'Nekko moves to the composer’s left edge.', html: (S) => sent(S, { flip: false }) },
+    cs1: { label: 'Skipped setup', cap: 'Get started bar; the composer can’t send yet.', html: (S) => cleanStart(S, { bar: true, disabled: true }) },
+    cm1: { label: 'Models · Choose', cap: '11 provider cards, no mascot.', html: () => modelsPage(`${fpsHead(1, 'Bring your first agent to life', 'Choose where your agent gets its AI. Use an account you already have, or connect models on your computer.')}<div class="pchoices">${PCH.map(([t, d, c, m]) => `<button class="pchoice" ${t === 'Claude' ? 'data-go="cm2"' : ''}><span class="pm" style="background:${c}">${m}</span><span><b>${t}</b><small>${d}</small></span></button>`).join('')}</div></div>`) },
+    cm2: { label: 'Models · Connect', cap: '“How do you pay for Claude?”', html: () => modelsPage(`${fpsHead(2, 'Connect Claude', 'Follow the steps below. You can change your choice at any time.')}<div style="width:440px;margin:12px auto 0"><div class="bars4"><i class="on"></i><i></i><i></i><i></i></div><b>How do you pay for Claude?</b><div class="sub" style="font-size:12px;margin:0">You can add the other one later.</div><div class="radio-row on"><i class="r"></i><div class="t"><b>Claude subscription</b><span>Pro, Max or Team. Billed to your plan.</span></div><small style="color:var(--ink-faint)">Installs Claude Code</small></div><div class="radio-row"><i class="r"></i><div class="t"><b>API key or cloud account</b><span>Anthropic, Bedrock, Vertex or Foundry. Billed per token.</span></div></div><button class="btn-p" style="margin-top:10px" data-go="cm3">Continue</button></div></div>`) },
+    cm3: { label: 'Install + sign in', cap: 'Install Claude Code, then sign in.', html: () => modelsPage(`${fpsHead(2, 'Connect Claude', 'Follow the steps below. You can change your choice at any time.')}<div style="width:440px;margin:12px auto 0"><div class="bars4"><i class="on"></i><i class="on"></i><i class="on"></i><i></i></div><b>Sign in to Claude</b><div class="sub" style="font-size:12px;margin:0 0 10px">Claude Code is installed. Sign in with the account that has your plan.</div><button class="btn-p" data-go="cm4">Sign in with Claude</button></div></div>`) },
+    cm4: { label: 'Finish in browser', cap: 'Waiting for sign-in.', auto: { ms: 1800, go: 'cm5' }, html: () => modelsPage(`${fpsHead(2, 'Connect Claude', 'Follow the steps below. You can change your choice at any time.')}<div style="width:440px;margin:12px auto 0"><div class="bars4"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></div><b>Finish in your browser</b><div class="waitline" style="margin-top:8px"><span class="spin"></span>Waiting for sign-in</div><button class="ghost" style="margin-top:8px">Start again</button></div></div>`) },
+    cm5: { label: 'Connected', cap: '“Continue to my agent” opens a new chat.', html: () => modelsPage(`${fpsHead(3, 'Your provider is connected', 'Next, choose a model and give your agent its first task.')}<div class="card" style="width:440px;margin:14px auto 0;padding:14px"><div style="font-size:13px">You’re in control: your conversation is only sent when you send a message.</div><button class="link" style="padding-left:0">Import your Claude chats</button><div><button class="btn-p" data-go="c17">Continue to my agent</button></div></div></div>`) },
+  },
+};
+
+/* ===================== MODELS: local first, local and/or cloud ===================== */
+const LM = {
+  chat: { name: 'Everyday help', sub: 'Writing, questions, summaries', size: 2.1, color: '#2f6b4f' },
+  code: { name: 'Writing code', sub: 'Reading and changing code', size: 4.7, color: '#246676' },
+};
+const CLOUD = {
+  claude: ['Claude plan', 'Pro, Max or Team', 'Runs on the Claude plan you already pay for. What you send it goes to Anthropic.'],
+  chatgpt: ['ChatGPT plan', 'Plus, Pro or Business', 'Runs on the ChatGPT plan you already pay for. What you send it goes to OpenAI.'],
+  key: ['API key', 'Anthropic, OpenAI, OpenRouter, Gemini', 'Billed per message by whoever made the key.'],
+};
+const cloudName = (c) => (c === 'key' ? 'your API key' : PROV[c].name);
+// Safe for every mix: the per-mix lines below are built eagerly.
+const firstCloud = (S) => (S.cloud[0] ? cloudName(S.cloud[0]) : 'the cloud');
+// Local AI the person already runs: used as it is, nothing to download.
+const EXT = {
+  ollama: { name: 'Your Ollama models', short: 'Ollama', sub: '3 found on this computer · no download' },
+  lmstudio: { name: 'Your LM Studio models', short: 'LM Studio', sub: '2 found on this computer · no download' },
+  localsrv: { name: 'Your local server', short: 'your local server', sub: 'Found at localhost:8000 · no download' },
+};
+const lmName = (S) => (S.lm ? LM[S.lm].name : S.useExt ? EXT[S.ext].short : LM.chat.name);
+const hasLocal = (S) => !!(S.lm || S.useExt);
+const chosen = (S) => [...(S.useExt ? [EXT[S.ext].short] : []), ...(S.lm ? [LM[S.lm].name] : []), ...S.cloud.map((c) => (c === 'key' ? 'an API key' : PROV[c].name))];
+function summary(S) { const c = chosen(S); return c.length ? `Set up ${c.length > 2 ? `${c.length} models` : c.join(' and ')}` : 'Pick at least one'; }
+const mix = (S) => (hasLocal(S) && S.cloud.length ? 'both' : hasLocal(S) ? 'local' : 'cloud');
+function modelChip(S) {
+  // A start choice only applies while both kinds are set up.
+  const def = mix(S) === 'both' ? S.def || 'auto' : mix(S);
+  const local = S.lm ? LM[S.lm].name.split(' ')[0] : S.useExt ? EXT[S.ext].short : 'Everyday';
+  if (def === 'auto') return `Auto · ${local} + ${S.cloud[0] === 'key' ? 'API' : PROV[S.cloud[0]].name}`;
+  if (def === 'local') return `${lmName(S)} · this computer`;
+  return S.cloud[0] === 'key' ? 'Claude · API key' : PROV[S.cloud[0] || 'claude'].chip;
+}
+
+/* ----- Your AI so far: first time? what do you already have? (pick any) ----- */
+const HAVE = {
+  ollama: ['Ollama', 'local', 'ollama'], lmstudio: ['LM Studio', 'local', 'lmstudio'], localsrv: ['Another local server', 'local', 'local_server'],
+  claude: ['Claude', 'cloud', 'claude'], chatgpt: ['ChatGPT', 'cloud', 'chatgpt'], gemini: ['Gemini', 'cloud', 'gemini'], key: ['An API key', 'cloud', 'api_key'],
+  none: ['None of these', 'none', 'none'],
+};
+function firstQ(S) {
+  const b = (v, t, d) => `<button class="choice ${S.first === v ? 'picked' : ''}" data-act="first" data-v="${v}"><b>${t}</b><span>${d}</span></button>`;
+  return `<div class="firstq in" style="--i:5">${b('yes', 'Yes, it’s my first time', 'I’ll keep things simple')}${b('no', 'No, I’ve used AI before', 'Tell me what you already have')}</div>`;
+}
+function haveQ(S) {
+  const chip = (k) => `<button class="chipbtn sm ${S.have.includes(k) ? 'picked' : ''}" data-act="have" data-k="${k}">${HAVE[k][0]}</button>`;
+  const grp = (kind, title) => `<div class="have-g"><span class="lead">${title}</span><div class="chips">${Object.keys(HAVE).filter((k) => HAVE[k][1] === kind).map(chip).join('')}</div></div>`;
+  return `<div class="have-wrap ${S.first === 'no' ? 'open' : ''}" data-have-wrap><div><div class="have"><span class="q">What do you already have? Pick any.</span>${grp('local', 'On this computer')}${grp('cloud', 'In the cloud')}<div class="have-g"><span class="lead"></span><div class="chips">${chip('none')}</div></div></div></div></div>`;
+}
+const haveGo = (S, to, label = 'Continue', lg = true) => `<button class="btn-p ${lg ? 'lg' : ''}" data-act="have-go" data-to="${to}" data-need-first ${S.first ? '' : 'disabled'}>${label}</button>`;
+/** The answers preselect the model step: what they have is ticked; Ollama and friends are used as they are. */
+function applyHave(S) {
+  const h = S.have;
+  S.cloud = [...(h.includes('claude') ? ['claude'] : []), ...(h.includes('chatgpt') ? ['chatgpt'] : []), ...(h.includes('gemini') || h.includes('key') ? ['key'] : [])];
+  S.ext = h.includes('ollama') ? 'ollama' : h.includes('lmstudio') ? 'lmstudio' : h.includes('localsrv') ? 'localsrv' : '';
+  S.useExt = !!S.ext; S.lm = S.ext ? '' : 'chat';
+}
+function pickHint(S) {
+  if (S.first === 'yes') return 'New to AI? Start with Everyday help. It runs on this computer, free.';
+  const cloud = S.have.filter((k) => HAVE[k][1] === 'cloud').map((k) => HAVE[k][0]);
+  if (S.ext) return `You have ${EXT[S.ext].short}, so I’ll use it: nothing to download.${cloud.length ? ` I ticked ${cloud.join(' and ')} too.` : ''}`;
+  if (cloud.length) return `You have ${cloud.join(' and ')}, so I ticked ${cloud.length > 1 ? 'them' : 'it'}. I’d still start on this computer for quick, private jobs.`;
+  return 'I’d start right here on your computer. Add a cloud model too if you have one.';
+}
+/** What `onboarding_profile` would carry for this state (shown live on the canvas). */
+function profileEvent(S) {
+  const e = { event: 'onboarding_profile' };
+  if (S.first) e.first_time_ai = S.first === 'yes';
+  e.already_have = S.first === 'yes' ? '' : S.have.map((k) => HAVE[k][2]).join(',');
+  e.set_up_local = [...(S.useExt ? [HAVE[S.ext][2]] : []), ...(S.lm ? [S.lm === 'chat' ? 'everyday' : 'code'] : [])].join(',');
+  e.set_up_cloud = S.cloud.map((c) => (c === 'key' ? 'api_key' : c)).join(',');
+  e.start_on = mix(S) === 'both' ? S.def || 'auto' : chosen(S).length ? mix(S) : '';
+  return e;
+}
+
+const TICK = `<i class="tick">${ICON.check}</i>`;
+function picker(S, { stack = false } = {}) {
+  const lmOpt = (k, i) => `<button class="mopt in ${S.lm === k ? 'on' : ''}" style="--i:${i}" data-act="lm" data-lm="${k}" data-hint="${esc(k === 'chat' ? `A ${LM.chat.size} GB download. Works offline, and nothing you send leaves this computer.` : `Better at code. A ${LM.code.size} GB download; this PC has room for it.`)}"><span class="pm" style="background:${LM[k].color}">${ICON.chipc}</span><span class="t"><b>${LM[k].name}</b><span>${LM[k].sub} · ${LM[k].size} GB</span></span>${TICK}</button>`;
+  const extOpt = S.ext ? `<button class="mopt ext in ${S.useExt ? 'on' : ''}" style="--i:4" data-act="ext" data-hint="Already on this computer, so there’s nothing to download."><span class="pm" style="background:#42424c">${ICON.chipc}</span><span class="t"><b>${EXT[S.ext].name}</b><span>${EXT[S.ext].sub}</span></span>${TICK}</button>` : '';
+  const cOpt = (k, i) => `<button class="mopt in ${S.cloud.includes(k) ? 'on' : ''}" style="--i:${i}" data-act="cloud" data-c="${k}" data-hint="${esc(CLOUD[k][2])}">${pm(k)}<span class="t"><b>${CLOUD[k][0]}</b><span>${CLOUD[k][1]}</span></span>${TICK}</button>`;
+  return `<div class="mp ${stack ? 'stack' : ''}">
+    <div class="mp-sec local in" style="--i:3"><div class="mp-h"><i class="dot" style="background:var(--success)"></i><b>On this computer</b><span class="badge">Recommended</span><span class="lead">Free · private · works offline</span></div>
+      ${stack || S.ext ? '' : '<div class="mp-hw">This PC: 32 GB memory · RTX 4070 · runs both well</div>'}
+      <div class="mp-list">${extOpt}${lmOpt('chat', 5)}${lmOpt('code', 6)}</div></div>
+    <div class="mp-sec cloud in" style="--i:5"><div class="mp-h"><i class="dot" style="background:var(--info)"></i><b>In the cloud</b><span class="badge opt">Optional</span><span class="lead">For bigger jobs · pick any</span></div>
+      <div class="mp-list">${cOpt('claude', 6)}${cOpt('chatgpt', 7)}${cOpt('key', 8)}</div></div>
+  </div>`;
+}
+const setupBtn = (S, go, lg = true) => `<button class="btn-p ${lg ? 'lg' : ''}" data-go="${go}" data-need ${chosen(S).length ? '' : 'disabled'}><span data-summary>${summary(S)}</span></button>`;
+function rowStatus(S, k) {
+  const s = S.rs[k] || 'idle';
+  if (s === 'done') return `<span class="check">${ICON.check}</span>${k === 'local' ? 'Ready' : 'Connected'}`;
+  if (k === 'local') return `<span data-pct-n>${Math.round(S.p ?? 0)}%</span>`;
+  if (k === 'ext') return '<span class="spin"></span>Connecting…';
+  if (s === 'wait') return '<span class="spin"></span>In your browser…';
+  if (s === 'check') return '<span class="spin"></span>Checking your key…';
+  if (k === 'key') return '<input class="input" data-key placeholder="sk-ant-…"><button class="btn-p" style="height:30px" data-act="paste" data-c="key">Paste</button>';
+  return `<button class="btn-p" style="height:30px" data-act="signin" data-c="${k}">Sign in</button>`;
+}
+function setupRows(S, { inCmp = false } = {}) {
+  const r = [];
+  if (S.useExt) r.push(`<div class="srow in ${S.rs.ext === 'done' ? 'done' : ''}" style="--i:3" data-row="ext"><span class="pm" style="background:#42424c">${ICON.chipc}</span><div class="t"><b>${EXT[S.ext].name}</b><span>${EXT[S.ext].sub.split(' · ')[0]}</span></div><span class="st">${rowStatus(S, 'ext')}</span></div>`);
+  if (S.lm) {
+    const L = LM[S.lm], p = S.rs.local === 'done' ? 100 : S.p ?? 0;
+    r.push(`<div class="srow in ${S.rs.local === 'done' ? 'done' : ''}" style="--i:3" data-row="local"><span class="pm" style="background:${L.color}">${ICON.chipc}</span><div class="t"><b>${L.name}</b><span>On this computer · <span data-pct>${(L.size * p / 100).toFixed(1)} of ${L.size} GB</span></span><div class="mini-track" style="--p:${p}"><i></i></div></div><span class="st">${rowStatus(S, 'local')}</span></div>`);
+  }
+  S.cloud.forEach((c, i) => r.push(`<div class="srow in ${S.rs[c] === 'done' ? 'done' : ''}" style="--i:${4 + i}" data-row="${c}">${pm(c)}<div class="t"><b>${CLOUD[c][0]}</b><span>${c === 'key' ? 'Paste a key from your provider' : `Sign in at ${PROV[c].site}`}</span></div><span class="st">${rowStatus(S, c)}</span></div>`));
+  return `<div class="rows ${inCmp ? 'in-cmp' : ''}">${r.join('')}</div>`;
+}
+function defs(S) {
+  if (mix(S) !== 'both') return '';
+  const cur = S.def || 'auto', cn = S.cloud[0] === 'key' ? 'API model' : PROV[S.cloud[0]].name;
+  const o = [['auto', 'Auto', `${lmName(S)} for quick, private jobs; ${cn} for big ones`], ['local', lmName(S), 'Everything stays on this computer'], ['cloud', cn, 'The strongest answers, on your plan']];
+  return `<div class="lead in" style="--i:6">New chats start on</div><div class="defs in" style="--i:7">${o.map(([k, t, d]) => `<button class="mopt def ${cur === k ? 'on' : ''}" data-act="def" data-def="${k}"><span class="t"><b>${t}</b><span>${d}</span></span>${TICK}</button>`).join('')}</div>`;
+}
+const getLocal = (S) => (S.lm ? `Downloading ${LM[S.lm].name}` : `Connecting to ${lmName(S)}`);
+const setupLine = (S) => ({ both: `${getLocal(S)}. Sign in to ${firstCloud(S)} meanwhile and we’re done sooner.`, local: S.lm ? `${getLocal(S)}. This only happens once.` : `${getLocal(S)}…`, cloud: 'Sign in and I’ll be ready.' }[mix(S)]);
+const readySub = (S) => ({ both: `${lmName(S)} runs on this computer, so what you send it stays here. ${firstCloud(S)} takes the bigger jobs.`, local: `${lmName(S)} runs on this computer. Nothing you send leaves it, and I work offline.`, cloud: `Running on ${firstCloud(S)}. Add a model on this computer any time in Models.` }[mix(S)]);
+const readyRows = (S) => `<div class="ga-row in" style="--i:5;flex-wrap:wrap">${chosen(S).map((n) => `<span class="ok-row pop"><span class="check">${ICON.check}</span>${n === 'an API key' ? 'API key' : n}</span>`).join('')}</div>`;
+
+/* ===================== DESIGN A ===================== */
+const PAWS_A = ['Hello', 'You', 'Models', 'Extras', 'First chat'];
+function gaPaws(n) { return `<div class="ga-paws">${PAWS_A.map((l, i) => `<span class="${i === n ? 'on' : i < n ? 'done' : ''}">${PAW}${l}</span>`).join('')}</div>`; }
+function gaTrail(S, n) {
+  const c = [];
+  if (n >= 2 && S.name) c.push(`<span class="tchip in" style="--i:0"><i>✓</i>${esc(S.name)}</span>`);
+  if (n >= 2 && S.work) c.push(`<span class="tchip in" style="--i:1"><i>✓</i>${WORK[S.work]}</span>`);
+  if (n >= 2 && S.first) c.push(`<span class="tchip in" style="--i:2"><i>✓</i>${S.first === 'yes' ? 'New to AI' : 'Uses AI'}</span>`);
+  if (n >= 3 && S.connected) c.push(`<span class="tchip in" style="--i:2"><i>✓</i>${chosen(S).map((x) => (x === 'an API key' ? 'API key' : x)).join(' + ')}</span>`);
+  return `<div class="ga-trail">${c.join('')}</div>`;
+}
+function ga(S, { paw, size = 88, face = 'look', look = '', say, sub = '', act = '', hint = null, cls = '', hi = false, skip = true }) {
+  return `<div class="ga">
+    ${gaTrail(S, paw)}
+    ${skip ? '<button class="ghost ga-skip" data-go="a8">Skip to my first chat</button>' : ''}
+    <div class="ga-nk ${cls}" data-flip="nekko"><div class="bob">${nk({ size, face, look, cls: 'talk' })}</div><i class="shadow"></i>${hi ? '<span class="say-hi">Hi!</span>' : ''}</div>
+    ${hint != null ? `<div class="ga-hint" data-hint-out>${hint}</div>` : ''}
+    <h1 class="ga-say">${words(say)}</h1>
+    ${sub ? `<p class="ga-sub in" style="--i:4">${sub}</p>` : ''}
+    <div class="ga-act">${act}</div>
+    ${gaPaws(paw)}
+  </div>`;
+}
+function chatA(S, { coach = true, text = '' } = {}) {
+  const name = S.name ? `, ${esc(S.name)}` : '';
+  return `<div class="app"><div class="in-left" style="display:flex">${rail(0)}</div><div class="main">
+    <div class="cs">
+      <div class="greet"><div data-flip="nekko">${nk({ size: 72, paws: true, face: 'smile' })}</div><h2>${words(`What should we work on${name}?`)}</h2></div>
+      <div class="in" style="--i:3">${composer({ morph: false, text, model: modelChip(S) })}</div>
+      <div class="starters">${starters(S).map((s, i) => `<button class="starter deal ${text === s ? 'picked' : ''}" style="--i:${i}" data-act="fill" data-text="${esc(s)}">${esc(s)}</button>`).join('')}</div>
+      ${coach ? `<div class="coach flow" data-coach><span class="cnk">${nk({ size: 26, face: 'smile' })}</span><span><b>Your turn.</b> Type anything, or pick one above. Drop files on the box any time; I’ll ask before I change anything.</span><button class="x" data-act="close-coach">✕</button></div>` : ''}
+    </div></div></div>`;
+}
+
+const A = {
+  key: 'a', motion: 'fluid', start: 'a1',
+  order: ['a1', 'a2', 'a3', 'a3x', 'a4', 'a5', 'a6', 'a7', 'a8', 'a9'],
+  rows: [
+    { title: '<b>Main path</b> · has used AI and has a Claude plan: Everyday help here plus Claude', frames: ['a1', 'a2', 'a3', 'a3x', 'a4', 'a5', 'a6', 'a7', 'a8', 'a9'] },
+    { title: '<b>First time with AI</b> · one model on this computer, simple words', frames: ['a3y', 'a4y', 'a5o', 'a6o'] },
+    { title: '<b>Already runs Ollama</b> · used as it is, no download', frames: ['a3e', 'a4e', 'a5e'] },
+    { title: '<b>Only cloud</b> · local unticked', frames: ['a5c'] },
+  ],
+  steps: {
+    a1: { label: 'Hello', cap: 'Nekko pops up, says hi and waves.', html: (S) => ga(S, { paw: 0, size: 132, cls: 'arrive wave', hi: true, say: 'Hi, I’m Nekko.', sub: 'I’m the agent that lives on your computer. Give me about a minute and I’ll get myself ready for you.', act: `<button class="btn-p lg in" style="--i:6" data-go="a2">Let’s go</button>` }) },
+    a2: { label: 'Your name', cap: 'He watches you type; happy eyes once he has a name.', html: (S) => ga(S, { paw: 1, face: S.name ? 'smile' : 'look', look: 'down', say: 'First, what should I call you?', act: `<input class="bigin in" style="--i:5" data-bind="name" data-enter="a3" placeholder="Your name" value="${esc(S.name)}" data-focus autocomplete="off"><div class="ga-row in" style="--i:6"><button class="btn-p" data-go="a3">Continue</button><button class="link" data-go="a3">Skip</button></div>` }) },
+    a3: { label: 'What we’ll do', cap: 'One tap picks; he hops and moves on.', html: (S) => ga(S, { paw: 1, say: S.name ? `Nice to meet you, ${esc(S.name)}. What will we mostly do together?` : 'What will we mostly do together?', sub: 'It sets how much detail I show and what I suggest first. Change it any time.', act: `<div class="chips">${Object.entries(WORK).map(([k, v], i) => `<button class="chipbtn in ${S.work === k ? 'picked' : ''}" style="--i:${i + 5}" data-set="work=${k}" data-go="a3x" data-pick>${v}</button>`).join('')}</div>` }) },
+    a3x: { label: 'Your AI so far', cap: 'First time using AI? If not, what you already have (pick any).', html: (S) => ga(S, { paw: 1, size: 60, face: S.first ? 'smile' : 'look', say: 'Is this your first time using AI?', act: `${firstQ(S)}${haveQ(S)}<div class="ga-row in" style="--i:7">${haveGo(S, 'a4')}<button class="link" data-act="have-go" data-to="a4">Skip</button></div><p class="fine in" style="--i:8;margin:0">Your answers set me up. They’re shared only if you turn on usage reports.</p>` }) },
+    a4: { label: 'Your models', cap: 'Preselected from your answers; local first, any cloud models alongside.', html: (S) => ga(S, { paw: 2, size: 44, say: 'Which models should I run on?', hint: pickHint(S), act: `${picker(S)}<div class="ga-row in" style="--i:9">${setupBtn(S, 'a5')}<button class="link">More: LM Studio, vLLM, OpenRouter, your own server</button></div>` }) },
+    a5: { label: 'Setting up', cap: 'The local model downloads while you sign in to the cloud.', done: 'a6', enter: (P) => P.local(), html: (S) => ga(S, { paw: 2, size: 72, look: 'down', say: setupLine(S), act: `${setupRows(S)}<button class="link in" style="--i:8" data-go="a6">Keep going; I’ll finish in the background</button>` }) },
+    a6: { label: 'Ready to run', cap: 'He celebrates, names each model, and you pick what new chats start on.', enter: (P) => { P.S.connected = true; }, html: (S) => ga(S, { paw: 2, size: 92, face: 'laugh', say: 'I’m ready to run!', sub: readySub(S), act: `${readyRows(S)}${defs(S)}<button class="btn-p lg in" style="--i:8" data-go="a7">Continue</button>` }) },
+    a7: { label: 'Extras', cap: 'The other 8 wizard steps, as one optional list.', html: (S) => ga(S, { paw: 3, size: 60, say: 'A few extras, if you want them.', sub: 'Anything you leave off waits in Settings.', act: `<div class="extras">${[['palette', 'My look', 'Pick colours for the whole app', 'theme'], ['import', 'Bring your old chats', 'From a ChatGPT, Claude or Grok export', 0], ['mic', 'Talk to me', 'Local dictation, on this computer', 0], ['plug', 'Connect your apps', 'GitHub, Slack, Linear, Gmail…', 0], ['term', 'Use me inside Claude Code and Cursor', 'As a helper in tools you already use', 1], ['heart', 'Send usage and crash reports', 'Includes your setup answers; never your chats or files', 1], ['mail', 'Email me big updates', 'At most once a month', 0]].map(([ic, t, d, on], i) => `<div class="xrow in" style="--i:${i + 4}"><span class="ic">${ICON[ic]}</span><div class="t"><b>${t}</b><span>${d}</span></div>${on === 'theme' ? `<div class="swatches">${[['plum', '#0b0c14', '#c084b5'], ['violet', '#0d0b18', '#c4b9ff'], ['light', '#f6f5f9', '#5a2352']].map(([k, a, b]) => `<button class="swatch ${S.theme === k ? 'on' : ''}" data-act="theme" data-theme="${k}" title="${k}"><i style="background:${a}"></i><i style="background:${b}"></i></button>`).join('')}</div>` : `<button class="sw ${on ? 'on' : ''}" data-act="toggle"></button>`}</div>`).join('')}</div><div class="ga-row in" style="--i:11"><button class="btn-p lg" data-go="a8">Done</button><button class="link" data-go="a8">Later</button></div>` }) },
+    a8: { label: 'First chat', cap: 'He shrinks onto the composer edge; the chip shows the model in use.', send: 'a9', html: (S) => chatA(S, { text: S.text }) },
+    a9: { label: 'Sent', cap: 'He slides to his usual spot and laughs.', enter: (P) => P.later(1400, () => P.root.querySelectorAll('.stage [data-flip=nekko] .nk').forEach((n) => n.dataset.face = 'look')), html: (S) => sent(S, { nekFace: 'laugh', chip: modelChip(S) }) },
+  },
+};
+
+/* ===================== DESIGN B ===================== */
+function bChat(S, { bubble, bubbleExtra = '', fresh = false, face = 'look', look = '', inner, foot, text, model = '', shine = false, starters: st = false, walk = null, disabled = false, sendable = true }) {
+  return `<div class="app">${rail(0)}<div class="main">
+    <div class="cs">
+      <div class="greet center ${walk != null ? 'walking' : ''}"><div data-flip="nekko"${walk != null ? ' style="opacity:0"' : ''}>${nk({ size: 92, paws: true, face, look, cls: 'talk' })}</div>
+        <div class="bub ${fresh ? 'fresh' : ''}" data-morph="bub">${words(bubble)}${bubbleExtra}</div></div>
+      <div style="position:relative">${composer({ inner, foot, text, model, shine, disabled, sendable, walk })}${walk != null ? `<div class="walker" style="--p:${walk}" data-walker><div class="pop">${nk({ size: 46, face: 'smile' })}</div></div>` : ''}</div>
+      ${st ? `<div class="starters">${starters(S).map((s, i) => `<button class="starter deal ${text === s ? 'picked' : ''}" style="--i:${i}" data-act="fill" data-text="${esc(s)}">${esc(s)}</button>`).join('')}</div>` : ''}
+    </div></div></div>`;
+}
+function checklist(S) {
+  const rows = [['Pick your models', 1, ''], ['Tell Nekko your name', S.name ? 1 : 0, ''], ['Add another model', 0, 'Local or cloud'], ['Pick your look', 0, '10 s'], ['Bring your old chats', 0, '1 min'], ['Talk instead of typing', 0, '180 MB'], ['Connect your apps', 0, 'GitHub, Slack…'], ['Use Nekko inside Claude Code or Cursor', 0, ''], ['Help improve Nekko Agent', 0, '']];
+  const done = rows.filter((r) => r[1]).length;
+  return { done, total: rows.length, html: `<div class="checklist"><div class="head">${nk({ size: 40, face: 'smile' })}<div><b>Finish setting up · ${done} of ${rows.length}</b><span>No rush. Each one makes me more useful.</span></div></div>${rows.map(([t, d, m], i) => `<button class="crow ${d ? 'done' : ''} in" style="--i:${i + 1}" data-act="tick"><span class="cb">${ICON.check}</span><span class="lbl">${t}</span><small>${m}</small></button>`).join('')}</div>` };
+}
+function bSent(S, { open = false } = {}) {
+  const cl = checklist(S);
+  const pct = Math.round(cl.done / cl.total * 100);
+  const head = `<div class="ch-head"><b>${esc(S.text || 'Fix the failing login test')}</b><button class="setup-pill ${open ? '' : 'fresh'}" style="--done:${pct}" data-go="${open ? 'b6' : 'b7'}"><span class="ring"><i></i></span>Finish setup · ${cl.done} of ${cl.total}</button></div>`;
+  return sent(S, { nekFace: open ? 'smile' : 'laugh', head, overlay: open ? cl.html : '', chip: modelChip(S) });
+}
+const readyLineB = (S) => ({ both: `Ready! I’ll start on Auto: ${lmName(S)} here for quick, private jobs, ${firstCloud(S)} for big ones.`, local: `Ready! ${lmName(S)} runs right here, even offline.`, cloud: `Ready! I’m running on ${firstCloud(S)}.` }[mix(S)]);
+
+const B = {
+  key: 'b', motion: 'fluid', start: 'b0',
+  order: ['b0', 'b1', 'b2', 'b4', 'b5', 'b6', 'b7'],
+  rows: [
+    { title: '<b>Main path</b> · has used AI and has a Claude plan: Everyday help here plus Claude, all on the new chat screen', frames: ['b0', 'b1', 'b2', 'b4', 'b5', 'b6', 'b7'] },
+    { title: '<b>First time with AI</b> · one model on this computer; Nekko walks the progress bar', frames: ['b0y', 'b1y', 'b2o', 'b4o'] },
+    { title: '<b>Already runs Ollama</b> · used as it is, no download', frames: ['b0e', 'b1e', 'b2e'] },
+    { title: '<b>Only cloud</b> · local unticked', frames: ['b2c'] },
+  ],
+  steps: {
+    b0: { label: 'Hello', cap: 'Opens on the new chat screen; first, has this person used AI before?', html: (S) => bChat(S, { fresh: true, face: S.first ? 'smile' : 'look', bubble: 'Hi, I’m Nekko! Quick question before we start: is this your first time using AI?', bubbleExtra: '<span class="hint">Your answers set me up. They’re shared only if you turn on usage reports.</span>', inner: `<div class="pane">${firstQ(S)}${haveQ(S)}</div>`, foot: `<button class="link" data-act="have-go" data-to="b1">Skip</button><span class="sp"></span>${haveGo(S, 'b1', 'Continue', false)}` }) },
+    b1: { label: 'Your models', cap: 'The composer offers models, preselected from the answers, local first.', html: (S) => bChat(S, { bubble: 'Which models should I run on?', bubbleExtra: `<span class="hint" data-hint-out>${pickHint(S)}</span>`, inner: picker(S, { stack: true }), foot: `<button class="link">More: LM Studio, vLLM, OpenRouter…</button><button class="link" data-go="b5">Skip, I’ll look around</button><span class="sp"></span>${setupBtn(S, 'b2', false)}` }) },
+    b2: { label: 'Setting up', cap: 'Nekko walks the composer edge as the download; cloud sign-ins sit beside it.', done: 'b4', enter: (P) => P.local(), html: (S) => bChat(S, { look: 'down', bubble: setupLine(S), walk: S.lm && S.rs.local !== 'done' ? S.p ?? 0 : null, inner: setupRows(S, { inCmp: true }), foot: '<button class="link" data-back>← Change models</button><button class="link" data-go="b4">Keep going; finish in the background</button><span class="sp"></span>' }) },
+    b4: { label: 'Ready to run', cap: 'Back to a message box; the model chip shines in; he asks your name.', enter: (P) => { P.S.connected = true; }, html: (S) => bChat(S, { face: 'laugh', bubble: `${readyLineB(S)} What should I call you?`, bubbleExtra: `<div class="mini-in in" style="--i:6"><input data-bind="name" data-enter="b5" placeholder="Your name" value="${esc(S.name)}" data-focus autocomplete="off"><button class="btn-p" data-go="b5">OK</button><button class="link" data-go="b5">Skip</button></div>`, model: modelChip(S), shine: true, disabled: true }) },
+    b5: { label: 'Your turn', cap: 'Starters deal out from under Nekko; tips live in his bubble.', send: 'b6', html: (S) => bChat(S, { face: 'smile', bubble: S.name ? `Nice to meet you, ${esc(S.name)}. What should we work on? Pick one, or just type.` : 'What should we work on? Pick one, or just type.', bubbleExtra: '<span class="hint">Tip: drop files on the box any time. I’ll ask before I change anything.</span>', model: S.connected ? modelChip(S) : '', text: S.text, starters: true, sendable: !!S.connected }) },
+    b6: { label: 'Sent', cap: 'He settles at the composer’s edge; “Finish setup” waits in the header.', html: (S) => bSent(S) },
+    b7: { label: 'Finish setup', cap: 'The rest of setup, including adding another model, whenever you like.', html: (S) => bSent(S, { open: true }) },
+  },
+};
+
+// The branch frames are the same steps in another state (see BOARD_STATE).
+for (const [flow, id, base, label, cap] of [
+  [A, 'a3y', 'a3x', 'First time', '“Yes”: no list to fill in.'],
+  [A, 'a4y', 'a4', 'Kept simple', 'Everyday help on this computer, ticked; cloud left for later.'],
+  [A, 'a5o', 'a5', 'Downloading', 'Real progress, never a spinner alone.'],
+  [A, 'a6o', 'a6', 'Ready, offline', 'No cloud model, so no default to pick.'],
+  [A, 'a3e', 'a3x', 'Has Ollama and Claude', 'Pick any: local and cloud together.'],
+  [A, 'a4e', 'a4', 'Ollama, as it is', 'Their Ollama models are ticked; nothing to download.'],
+  [A, 'a5e', 'a5', 'Connected at once', 'Ollama connects in a moment; Claude signs in alongside.'],
+  [A, 'a5c', 'a5', 'Only cloud', 'Local unticked: a ChatGPT sign-in and an API key.'],
+  [B, 'b0y', 'b0', 'First time', '“Yes”: no list to fill in.'],
+  [B, 'b1y', 'b1', 'Kept simple', 'Everyday help on this computer, ticked.'],
+  [B, 'b2o', 'b2', 'Downloading', 'Nekko walks the composer’s top edge as the progress bar.'],
+  [B, 'b4o', 'b4', 'Ready, offline', 'The chip names the local model.'],
+  [B, 'b0e', 'b0', 'Has Ollama and Claude', 'Pick any: local and cloud together.'],
+  [B, 'b1e', 'b1', 'Ollama, as it is', 'Their Ollama models are ticked; nothing to download.'],
+  [B, 'b2e', 'b2', 'Connected at once', 'Ollama connects in a moment; Claude signs in alongside.'],
+  [B, 'b2c', 'b2', 'Only cloud', 'A ChatGPT sign-in and an API key, in the composer.'],
+]) flow.steps[id] = { ...flow.steps[base], label, cap };
+
+/* ===================== engine ===================== */
+const FLOWS = { current: CURRENT, a: A, b: B };
+// Local first: a model on this computer starts ticked; cloud starts empty.
+const fresh = () => ({ name: '', work: '', prov: 'claude', theme: 'plum', text: '', connected: false, lm: 'chat', cloud: [], rs: {}, def: '', first: '', have: [], ext: '', useExt: false });
+// The main path: has used AI before and has a Claude plan.
+const SAMPLE = () => ({ name: 'Sam', work: 'code', prov: 'claude', theme: 'plum', text: '', connected: true, p: 55, lm: 'chat', cloud: ['claude'], rs: {}, def: '', first: 'no', have: ['claude'], ext: '', useExt: false });
+const NEW = { first: 'yes', have: [], cloud: [] };
+const OLL = { have: ['ollama', 'claude'], ext: 'ollama', useExt: true, lm: '' };
+// A step's state when jumped to (and in its storyboard frame).
+const BOARD_STATE = { c17: { text: '' }, a8: { text: '' }, b5: { text: '' }, c2: { name: 'Sam' },
+  a1: { name: '', work: '', connected: false, first: '', have: [] }, a2: { name: 'Sam', work: '', connected: false, first: '', have: [] }, a3: { work: '', connected: false, first: '', have: [] },
+  a3x: { connected: false }, a3y: { connected: false, ...NEW }, a3e: { connected: false, ...OLL },
+  a4: { connected: false }, a4y: { connected: false, ...NEW }, a4e: { connected: false, ...OLL },
+  a5: { connected: false, rs: {} }, a5o: { connected: false, ...NEW, rs: {} }, a5e: { connected: false, ...OLL, rs: {} }, a5c: { connected: false, lm: '', have: ['chatgpt', 'key'], cloud: ['chatgpt', 'key'], rs: {} }, a6o: { ...NEW },
+  b0: { name: '', connected: false }, b0y: { name: '', connected: false, ...NEW }, b0e: { name: '', connected: false, ...OLL },
+  b1: { name: '', connected: false }, b1y: { name: '', connected: false, ...NEW }, b1e: { name: '', connected: false, ...OLL },
+  b2: { name: '', connected: false, rs: {} }, b2o: { name: '', connected: false, ...NEW, rs: {} }, b2e: { name: '', connected: false, ...OLL, rs: {} }, b2c: { name: '', connected: false, lm: '', have: ['chatgpt', 'key'], cloud: ['chatgpt', 'key'], rs: {} },
+  b4: { name: '' }, b4o: { name: '', ...NEW } };
+// Mid-flow moments only the storyboard shows (a download part way, a sign-in waiting).
+const BOARD_VIEW = { a5: { rs: { claude: 'wait' }, p: 55 }, a5o: { p: 40 }, a5e: { rs: { ext: 'done', claude: 'wait' } }, a5c: { rs: { chatgpt: 'wait' } }, b2: { p: 35 }, b2o: { p: 62 }, b2e: { rs: { ext: 'done' } }, b2c: { rs: { chatgpt: 'done' } } };
+
+function shell(theme, still) { return `<div class="win t-${theme} ${still ? 'still' : ''}">${titlebar()}<div class="stage"></div></div>`; }
+
+class Proto {
+  constructor(host, flow) {
+    this.flow = flow; this.timers = []; this.hist = [];
+    host.innerHTML = `<div class="pbar"><span class="live">LIVE</span><button data-p="restart">Restart</button><button class="alt" data-p="back">Back</button><span class="pstep"></span></div>${shell('plum')}`;
+    this.root = host.querySelector('.win'); this.stage = host.querySelector('.stage'); this.label = host.querySelector('.pstep');
+    host.querySelector('[data-p=restart]').onclick = () => this.restart();
+    host.querySelector('[data-p=back]').onclick = () => this.back();
+    this.root.addEventListener('click', (e) => this.click(e));
+    this.root.addEventListener('input', (e) => this.input(e));
+    this.root.addEventListener('keydown', (e) => this.key(e));
+    this.root.addEventListener('mousemove', (e) => this.track(e));
+    this.root.addEventListener('mouseover', (e) => this.hover(e));
+    this.restart();
+  }
+  restart() { this.S = fresh(); this.hist = []; this.cur = null; this.setTheme('plum'); this.go(this.flow.start, { initial: true }); }
+  jump(id, patch) { this.S = { ...fresh(), ...SAMPLE(), ...(BOARD_STATE[id] || {}), ...(patch || {}) }; this.S.rs = { ...this.S.rs }; this.S.cloud = [...this.S.cloud]; this.S.have = [...this.S.have]; delete this.S.p; this.hist = []; this.cur = null; this.go(id, { initial: true }); }
+  scr() { return this.stage.querySelector('.screen:not(.leaving)'); }
+  /** The picker's button names what will be set up, and waits for at least one model. */
+  refreshPick() {
+    const scr = this.scr();
+    scr.querySelectorAll('[data-summary]').forEach((e) => { e.textContent = summary(this.S); });
+    scr.querySelectorAll('[data-need]').forEach((b) => { b.disabled = !chosen(this.S).length; });
+    scr.querySelectorAll('[data-flip=nekko] .nk').forEach((n) => { n.classList.remove('hop'); void n.getBBox(); n.classList.add('hop'); });
+  }
+  setRow(k) {
+    const row = this.scr()?.querySelector(`[data-row="${k}"]`); if (!row) return;
+    row.querySelector('.st').innerHTML = rowStatus(this.S, k);
+    row.classList.toggle('done', this.S.rs[k] === 'done');
+  }
+  /** Every chosen model connected or downloaded: on to the step's `done`. */
+  checkDone() {
+    const keys = [...(this.S.useExt ? ['ext'] : []), ...(this.S.lm ? ['local'] : []), ...this.S.cloud];
+    const next = this.flow.steps[this.cur]?.done;
+    if (next && keys.every((k) => this.S.rs[k] === 'done')) this.later(500, () => this.go(next));
+  }
+  /** Download the local model: its row's bar, and in B Nekko walking the composer edge. */
+  local() {
+    // Local AI they already run connects in a moment; nothing to download.
+    if (this.S.useExt && this.S.rs.ext !== 'done') this.later(700, () => { this.S.rs.ext = 'done'; this.setRow('ext'); this.checkDone(); });
+    if (!this.S.lm || this.S.rs.local === 'done') return this.checkDone();
+    const size = LM[this.S.lm].size, from = this.S.p ?? 0, start = performance.now(), dur = 3400 * tsp() * (1 - from / 100);
+    const tick = (now) => {
+      const p = Math.min(100, from + ((now - start) / dur) * (100 - from)); this.S.p = p;
+      const scr = this.scr(), row = scr?.querySelector('[data-row=local]');
+      if (row) {
+        row.querySelector('.mini-track').style.setProperty('--p', p);
+        row.querySelector('[data-pct]').textContent = `${(size * p / 100).toFixed(1)} of ${size} GB`;
+        const n = row.querySelector('[data-pct-n]'); if (n) n.textContent = `${Math.round(p)}%`;
+      }
+      scr?.querySelectorAll('[data-walker], .walkbar').forEach((e) => e.style.setProperty('--p', p));
+      if (p < 100) { this.raf = requestAnimationFrame(tick); return; }
+      this.S.rs.local = 'done'; this.setRow('local');
+      scr?.querySelectorAll('[data-walker]').forEach((w) => w.animate([{ opacity: 1 }, { opacity: 0, transform: 'translate(-50%, -8px)' }], { duration: 200 * sp(), fill: 'forwards', easing: EASE }));
+      this.checkDone();
+    };
+    this.raf = requestAnimationFrame(tick);
+  }
+  later(ms, fn) { this.timers.push(setTimeout(fn, ms * tsp())); }
+  /** Outline the storyboard frame the prototype is showing. */
+  mark() { this.board?.querySelectorAll('.sb').forEach((f) => f.classList.toggle('current', f.dataset.jump === this.cur)); }
+  clear() { this.timers.forEach(clearTimeout); this.timers = []; cancelAnimationFrame(this.raf); }
+  back() { if (!this.hist.length) return; this.go(this.hist.pop(), { back: true }); }
+  resolve(id) { if (id !== '@next') return id; const o = this.flow.order; return o[o.indexOf(this.cur) + 1] || this.cur; }
+  go(id, { back = false, initial = false } = {}) {
+    id = this.resolve(id);
+    const step = this.flow.steps[id]; if (!step) return;
+    this.clear();
+    if (!back && !initial && this.cur) this.hist.push(this.cur);
+    this.cur = id;
+    this.swap(step.html(this.S), initial || this.flow.motion === 'instant' ? 'instant' : 'fluid');
+    const n = this.flow.order.indexOf(id);
+    this.label.innerHTML = `<b>${step.label}</b> · ${step.cap}`;
+    this.mark();
+    const f = this.stage.querySelector('.screen:not(.leaving) [data-focus]');
+    if (f) setTimeout(() => f.focus({ preventScroll: true }), 30);
+    if (step.auto) this.later(step.auto.ms, () => { Object.assign(this.S, step.auto.set || {}); this.go(step.auto.go); });
+    step.enter?.(this);
+    this.showEvent();
+  }
+  /** The analytics card's live preview of `onboarding_profile`, from the prototype last used. */
+  showEvent() {
+    if (this.flow.key === 'current' || !this.board) return;
+    const pre = document.querySelector('[data-event]'); if (!pre) return;
+    const next = JSON.stringify(profileEvent(this.S), null, 2);
+    document.querySelector('[data-event-from]').textContent = `Live preview, from ${this.flow.key === 'a' ? 'A' : 'B'}’s prototype`;
+    if (pre.textContent === next) return;
+    pre.textContent = next; pre.classList.remove('flash'); void pre.offsetWidth; pre.classList.add('flash');
+    clearTimeout(this.flashT); this.flashT = setTimeout(() => pre.classList.remove('flash'), 400);
+  }
+  swap(html, motion) {
+    const old = this.stage.querySelector('.screen:not(.leaving)');
+    const neu = document.createElement('div'); neu.className = 'screen'; neu.innerHTML = html;
+    if (motion === 'instant' || !old) { this.stage.innerHTML = ''; this.stage.appendChild(neu); return; }
+    const D = sp();
+    const rects = {}; old.querySelectorAll('[data-flip]').forEach((e) => { rects[e.dataset.flip] = e.getBoundingClientRect(); });
+    const morphs = {}; old.querySelectorAll('[data-morph]').forEach((e) => { morphs[e.dataset.morph] = e.getBoundingClientRect(); });
+    this.stage.appendChild(neu);
+    old.classList.add('leaving');
+    neu.querySelectorAll('[data-flip], [data-morph]').forEach((e) => {
+      const k = e.dataset.flip ? `[data-flip="${e.dataset.flip}"]` : `[data-morph="${e.dataset.morph}"]`;
+      const o = old.querySelector(k); if (o) o.style.visibility = 'hidden';
+    });
+    this.later(170, () => old.remove());
+    neu.querySelectorAll('[data-morph]').forEach((e) => {
+      const b = morphs[e.dataset.morph]; if (!b) return;
+      e.classList.add('kept'); const a = e.getBoundingClientRect();
+      e.animate([{ height: `${b.height}px`, width: `${b.width}px` }, { height: `${a.height}px`, width: `${a.width}px` }], { duration: 260 * D, easing: EASE });
+    });
+    neu.querySelectorAll('[data-flip]').forEach((e) => {
+      const b = rects[e.dataset.flip]; if (!b) return;
+      e.classList.add('kept'); const a = e.getBoundingClientRect();
+      const s = b.width / (a.width || 1), dx = b.left - a.left, dy = b.top - a.top;
+      if (Math.abs(dx) < 1 && Math.abs(dy) < 1 && Math.abs(1 - s) < .01) return;
+      e.animate([{ transformOrigin: '0 0', transform: `translate(${dx}px, ${dy}px) scale(${s})` }, { transformOrigin: '0 0', transform: 'none' }], { duration: 300 * D, easing: EASE });
+    });
+  }
+  click(e) {
+    const t = e.target.closest('[data-go], [data-back], [data-act], [data-set]');
+    if (!t || !this.root.contains(t)) return;
+    if (t.dataset.set) t.dataset.set.split(',').forEach((kv) => { const [k, v] = kv.split('='); this.S[k] = v; });
+    if (t.hasAttribute('data-back')) return this.back();
+    if (t.dataset.act) { this.act(t.dataset.act, t); return this.showEvent(); }
+    if (t.dataset.go) {
+      if (t.hasAttribute('data-pick')) {
+        t.classList.add('picked');
+        this.stage.querySelectorAll('.screen:not(.leaving) [data-flip=nekko] .nk').forEach((n) => { n.dataset.face = 'smile'; n.classList.remove('hop'); void n.getBBox(); n.classList.add('hop'); });
+        this.later(210, () => this.go(t.dataset.go));
+      } else this.go(t.dataset.go);
+    }
+  }
+  act(a, t) {
+    const scr = this.stage.querySelector('.screen:not(.leaving)');
+    if (a === 'fill') {
+      scr.querySelectorAll('.starter').forEach((s) => s.classList.toggle('picked', s === t));
+      const input = scr.querySelector('.cmp-input'); const text = t.dataset.text; this.S.text = text;
+      clearInterval(this.typer); let i = 0; input.value = '';
+      this.typer = setInterval(() => { i += 2; input.value = text.slice(0, i); if (i >= text.length) { clearInterval(this.typer); input.value = text; scr.querySelector('.send')?.classList.add('ready'); input.focus({ preventScroll: true }); } }, 14 * sp());
+      scr.querySelector('[data-coach]')?.animate([{ opacity: 1 }, { opacity: 0, transform: 'scale(.9)' }], { duration: 140 * sp(), fill: 'forwards', easing: EASE });
+    } else if (a === 'send') {
+      const step = this.flow.steps[this.cur];
+      const v = scr.querySelector('.cmp-input')?.value.trim();
+      if (step.send && v) { this.S.text = v; clearInterval(this.typer); this.go(step.send); }
+    } else if (a === 'paste') {
+      const input = scr.querySelector('[data-key]'); input.value = 'sk-ant-api03-••••••••••••';
+      this.later(250, () => { this.S.rs.key = 'check'; this.setRow('key'); });
+      this.later(950, () => { this.S.rs.key = 'done'; this.setRow('key'); this.checkDone(); });
+    } else if (a === 'signin') {
+      const c = t.dataset.c; this.S.rs[c] = 'wait'; this.setRow(c);
+      this.later(1800, () => { this.S.rs[c] = 'done'; this.setRow(c); this.checkDone(); });
+    } else if (a === 'lm') {
+      this.S.lm = this.S.lm === t.dataset.lm ? '' : t.dataset.lm;
+      scr.querySelectorAll('[data-act=lm]').forEach((b) => b.classList.toggle('on', b.dataset.lm === this.S.lm));
+      this.refreshPick();
+    } else if (a === 'cloud') {
+      const c = t.dataset.c; this.S.cloud = this.S.cloud.includes(c) ? this.S.cloud.filter((x) => x !== c) : [...this.S.cloud, c];
+      t.classList.toggle('on', this.S.cloud.includes(c)); this.refreshPick();
+    } else if (a === 'first') {
+      const v = t.dataset.v; this.S.first = v; if (v === 'yes') this.S.have = [];
+      scr.querySelectorAll('[data-act=first]').forEach((b) => b.classList.toggle('picked', b === t));
+      scr.querySelector('[data-have-wrap]')?.classList.toggle('open', v === 'no');
+      scr.querySelectorAll('[data-act=have]').forEach((b) => b.classList.toggle('picked', this.S.have.includes(b.dataset.k)));
+      scr.querySelectorAll('[data-need-first]').forEach((b) => { b.disabled = false; });
+      scr.querySelectorAll('[data-flip=nekko] .nk').forEach((n) => { n.dataset.face = 'smile'; n.classList.remove('hop'); void n.getBBox(); n.classList.add('hop'); });
+    } else if (a === 'have') {
+      // Pick any; "None of these" stands alone.
+      const k = t.dataset.k, h = this.S.have;
+      this.S.have = k === 'none' ? (h.includes('none') ? [] : ['none']) : h.includes(k) ? h.filter((x) => x !== k) : [...h.filter((x) => x !== 'none'), k];
+      scr.querySelectorAll('[data-act=have]').forEach((b) => b.classList.toggle('picked', this.S.have.includes(b.dataset.k)));
+    } else if (a === 'have-go') {
+      applyHave(this.S); this.go(t.dataset.to);
+    } else if (a === 'ext') {
+      this.S.useExt = !this.S.useExt; t.classList.toggle('on', this.S.useExt); this.refreshPick();
+    } else if (a === 'def') {
+      this.S.def = t.dataset.def; scr.querySelectorAll('[data-act=def]').forEach((b) => b.classList.toggle('on', b === t));
+    } else if (a === 'toggle') t.classList.toggle('on');
+    else if (a === 'theme') { this.setTheme(t.dataset.theme); scr.querySelectorAll('.swatch').forEach((s) => s.classList.toggle('on', s === t)); }
+    else if (a === 'tick') { t.classList.toggle('done'); }
+    else if (a === 'close-coach') scr.querySelector('[data-coach]')?.remove();
+  }
+  setTheme(k) { this.S && (this.S.theme = k); this.root.classList.remove('t-plum', 't-violet', 't-light'); this.root.classList.add(`t-${k}`); }
+  input(e) {
+    const b = e.target.dataset.bind; if (!b) return;
+    this.S[b] = e.target.value;
+    if (b === 'name') this.stage.querySelectorAll('.screen:not(.leaving) [data-flip=nekko] .nk').forEach((n) => { n.dataset.face = e.target.value ? 'smile' : (n.closest('.greet') ? 'laugh' : 'look'); });
+    if (b === 'text') this.stage.querySelector('.screen:not(.leaving) .send')?.classList.toggle('ready', !!e.target.value);
+  }
+  key(e) {
+    if (e.key !== 'Enter') return;
+    const t = e.target;
+    if (t.dataset.enter) { e.preventDefault(); this.go(t.dataset.enter); }
+    else if (t.dataset.enterAct) { e.preventDefault(); this.act(t.dataset.enterAct, t); }
+  }
+  track(e) {
+    this.stage.querySelectorAll('.screen:not(.leaving) .nk:not([data-look])').forEach((svg) => {
+      const r = svg.getBoundingClientRect(); if (r.width < 30) return;
+      const dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height * .55);
+      const d = Math.hypot(dx, dy), k = d ? Math.min(1, d / 160) / d * 2 : 0;
+      svg.style.setProperty('--lx', (dx * k).toFixed(2)); svg.style.setProperty('--ly', (dy * k * .8 + .3).toFixed(2));
+    });
+  }
+  hover(e) {
+    const h = e.target.closest('[data-hint]'); if (!h) return;
+    const out = this.stage.querySelector('.screen:not(.leaving) [data-hint-out]'); if (!out || out.textContent === h.dataset.hint) return;
+    out.style.opacity = 0; setTimeout(() => { out.textContent = h.dataset.hint; out.style.opacity = 1; }, 90 * sp());
+  }
+  progress(to, ms, onTick) {
+    const start = performance.now(), dur = ms * tsp();
+    const tick = (now) => {
+      const p = Math.min(100, ((now - start) / dur) * 100);
+      const scr = this.stage.querySelector('.screen:not(.leaving)');
+      scr?.querySelector('[data-progress]')?.style.setProperty('--p', p);
+      onTick?.(p, scr);
+      if (p < 100) this.raf = requestAnimationFrame(tick); else { this.S.connected = true; this.later(180, () => this.go(to)); }
+    };
+    this.raf = requestAnimationFrame(tick);
+  }
+}
+
+/* ===================== boards ===================== */
+const protos = {};
+for (const [key, flow] of Object.entries(FLOWS)) {
+  const boardHost = document.querySelector(`[data-board="${key}"]`);
+  let n = 0;
+  // Each storyboard frame carries data-frame (flow/step), the shape the proposed canvas design system reads.
+  boardHost.innerHTML = flow.rows.map((row) => `<h3 class="lane">${row.title}</h3><div class="grid">${row.frames.map((id) => {
+    const st = flow.steps[id]; n += 1;
+    const S = { ...SAMPLE(), ...(BOARD_STATE[id] || {}), ...(BOARD_VIEW[id] || {}) };
+    return `<figure class="sb" data-jump="${id}" data-frame="${key}/${id}"><div class="mini">${shell('plum', true).replace('<div class="stage"></div>', `<div class="stage"><div class="screen">${st.html(S)}</div></div>`)}</div><figcaption><span class="n">${n}</span><b>${st.label}</b>${st.cap}</figcaption></figure>`;
+  }).join('')}</div>`).join('');
+  protos[key] = new Proto(document.querySelector(`[data-proto="${key}"]`), flow);
+  protos[key].board = boardHost;
+  protos[key].mark();
+  boardHost.addEventListener('click', (e) => {
+    const f = e.target.closest('[data-jump]'); if (!f) return;
+    protos[key].jump(f.dataset.jump);
+  });
+}
+protos.a.showEvent();
+// Storyboard frames never take focus or clicks of their own.
+document.querySelectorAll('.sb input, .sb button').forEach((el) => { el.tabIndex = -1; });
+
+/* ===================== motion controls ===================== */
+const slow = document.getElementById('slow'), rm = document.getElementById('rm');
+const applyMotion = () => {
+  document.documentElement.style.setProperty('--sp', rm.checked ? '0.01' : slow.checked ? '4' : '1');
+  document.body.classList.toggle('rm', rm.checked);
+};
+rm.checked = matchMedia('(prefers-reduced-motion: reduce)').matches;
+slow.onchange = applyMotion; rm.onchange = applyMotion; applyMotion();
+</script>
+</body>
+</html>

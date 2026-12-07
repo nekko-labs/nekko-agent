@@ -1,0 +1,940 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Model Server Monitor: before and after</title>
+<style>
+:root{
+  --paper:#0b0c14;--win:#181a25;--surface:#14151f;--surface-2:#1d1f2c;--line:#252735;
+  --ink:#eaeaf4;--ink-soft:#a3a4b6;--ink-faint:#87899b;
+  --accent:#c084b5;--accent-soft:color-mix(in srgb,#c084b5 18%,transparent);
+  --success:#4ec98a;--danger:#e0574a;--warning:#e0a44a;--info:#6bb8d4;
+  --t-bg:#0c0c10;--t-ink:#d4d4dc;--t-red:#ef6a5d;--t-green:#4ec98a;--t-yellow:#e0a44a;
+  --mono:"Cascadia Mono","Geist Mono",ui-monospace,Consolas,monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:#07080d;color:var(--ink);font-family:Geist,Inter,system-ui,sans-serif;font-size:12px;line-height:1.4}
+header.top{padding:36px 28px 0;max-width:1180px}
+header.top h1{margin:0;font-size:22px;font-weight:600}
+header.top p{margin:8px 0 0;color:var(--ink-soft);font-size:13px;max-width:860px}
+section{padding:44px 28px 8px}
+section > h2{margin:0;font-size:17px;font-weight:600}
+section > p{margin:6px 0 0;color:var(--ink-soft);max-width:860px;font-size:13px}
+h3{margin:28px 0 0;font-size:13px;font-weight:600;color:var(--ink-soft)}
+.frames{display:flex;flex-wrap:wrap;gap:28px 20px;align-items:center;margin-top:14px;padding-top:12px}
+.frames.wrap{flex-wrap:wrap;align-items:flex-start;gap:28px 24px}
+figure{margin:0;display:flex;flex-direction:column;gap:8px;flex-shrink:0;position:relative}
+figcaption{display:flex;flex-direction:column;gap:2px;max-width:560px;font-size:12px}
+figcaption span{color:var(--ink-faint)}
+.tag{position:absolute;top:-10px;left:12px;z-index:2;font-size:10px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;padding:2px 8px;border-radius:6px}
+.tag.before{background:var(--surface-2);color:var(--ink-soft)}
+.tag.after{background:var(--accent-soft);color:var(--accent)}
+.term{background:var(--t-bg);border-radius:10px;outline:1px solid var(--line);overflow:hidden;box-shadow:0 8px 16px rgba(0,0,0,.45)}
+.tbar{height:26px;display:flex;align-items:center;gap:6px;padding:0 10px;background:var(--surface);color:var(--ink-faint);font-size:11px}
+.tbar i{width:9px;height:9px;border-radius:50%;background:var(--surface-2)}
+.tbar span{margin-left:8px}
+.term pre{margin:0;padding:8px 10px;font-family:var(--mono);font-size:10.5px;line-height:1.3;color:var(--t-ink);white-space:pre}
+.small .term pre,.term.small pre{font-size:9px}
+.arrow{display:flex;flex-direction:column;align-items:center;gap:4px;color:var(--ink-faint);flex-shrink:0;min-width:56px}
+.arrow small{font-size:10px;max-width:72px;text-align:center}
+kbd{font-family:var(--mono);font-size:11px;color:var(--ink);padding:2px 7px;border-radius:5px;background:var(--surface-2);outline:1px solid var(--line)}
+.vs{font-size:22px;color:var(--ink-faint);flex-shrink:0}
+.traywrap{width:300px;height:420px;border-radius:10px;outline:1px solid var(--line);background:linear-gradient(160deg,#1b1530,#0e1020);position:relative;overflow:hidden}
+.menu{position:absolute;right:16px;bottom:44px;width:248px;background:var(--surface);border-radius:8px;padding:4px;box-shadow:0 8px 16px rgba(0,0,0,.45);outline:1px solid rgba(255,255,255,.06)}
+.mi{padding:6px 10px;border-radius:5px;display:flex;justify-content:space-between;align-items:center}
+.mi.hl{background:var(--accent-soft)}
+.mi em{font-style:normal;font-size:10px;color:var(--accent)}
+.sep{height:1px;background:var(--line);margin:4px 6px}
+.taskbar{position:absolute;left:0;right:0;bottom:0;height:34px;background:rgba(10,10,16,.85);display:flex;justify-content:flex-end;align-items:center;gap:14px;padding:0 14px;color:var(--ink-soft)}
+.trayicon{font-family:var(--mono);font-size:10px;color:var(--accent);outline:1px solid var(--accent-soft);border-radius:4px;padding:1px 4px}
+.grid{display:flex;flex-wrap:wrap;gap:28px 24px;margin-top:14px;padding-top:12px}
+.grid figure{flex-shrink:1}
+.legend{display:flex;gap:16px;margin-top:10px;color:var(--ink-faint);font-size:12px;flex-wrap:wrap}
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>Model Server Monitor: before and after</h1>
+  <p>PR #4233. One live terminal screen for Nekko Agent, reached three ways. Every terminal frame is drawn by the real renderers with sample data: <b>Before</b> by main's <code>dev-banner.mjs</code> and <code>dev-status.mjs</code>, <b>After</b> by the PR's <code>apps/cli/src/monitor/screen.mjs</code>.</p>
+</header>
+
+<section>
+  <h2>1. Three ways in</h2>
+
+  <h3>npm run dev</h3>
+  <div class="frames">
+    <figure><div class="tag before">Before</div><div class="term "><div class="tbar"><i></i><i></i><i></i><span>npm run dev</span></div><pre>PS C:\code\nekko-agent&gt; npm run dev
+
+<span style="opacity:.55">&gt; nekko-agent-workspace@0.10.1004 dev</span>
+<span style="opacity:.55">&gt; npm install --no-save ... &amp;&amp; npm run build:dev &amp;&amp; npm run dev -w @nekko-agent/desktop</span>
+
+vite v6.3.5 building SSR bundle for development...
+transforming...
+✓ 412 modules transformed.
+out/main/index.js  1,204.33 kB
+✓ built in 2.41s
+dev server running for the electron renderer process at:
+  ➜  Local:   http://localhost:5173/
+  ➜  Network: use --host to expose
+starting electron app...
+nekkod 0.10.1024 starting, pid 18244
+[nekko] Press Enter or q to stop Nekko Agent cleanly (twice to force), r to restart after a pull.
+engine: nekkod ready on 127.0.0.1:1439
+
+<span style="color:#af87ff">   /\_/\    _   _      _    _             _                    _   </span>
+<span style="color:#af87ff">  ( o.o )  | \ | | ___| | _| | _____     / \   __ _  ___ _ __ | |_ </span>
+<span style="color:#af87ff">   &gt; ^ &lt;   |  \| |/ _ \ |/ / |/ / _ \   / _ \ / _` |/ _ \ '_ \| __|</span>
+<span style="color:#af87ff">  /|   |\  | |\  |  __/   &lt;|   &lt; (_) | / ___ \ (_| |  __/ | | | |_ </span>
+<span style="color:#af87ff"> (_|___|_) |_| \_|\___|_|\_\_|\_\___/ /_/   \_\__, |\___|_| |_|\__|</span>
+<span style="color:#af87ff">                                                |___/  dev build    </span>
+
+  <span style="color:var(--t-green)">●</span> Nekko Agent 0.10.1024 is running<span style="opacity:.55"> (pid 4242)</span>
+
+  <span style="opacity:.55">API       </span> http://127.0.0.1:1439
+  <span style="opacity:.55">Renderer  </span> http://localhost:5173 <span style="opacity:.55">(hot reload)</span>
+  <span style="opacity:.55">Data      </span> C:\Users\you\.nekko\nekko-agent
+
+  <span style="font-weight:700">q</span> or <span style="font-weight:700">Enter</span>  stop cleanly <span style="opacity:.55">(engine and model servers shut down first)</span>
+  <span style="font-weight:700">Ctrl+C</span>      same, and press again to force
+  <span style="font-weight:700">r</span>           restart with what is on disk <span style="opacity:.55">(after a git pull: installs, rebuilds, relaunches)</span>
+
+engine: model qwen3-8b-q4_k_m loaded on GPU
+slot update_slots: id 0 | task 4 | prompt done
+srv  log_server_r: request: POST /v1/chat/completions 127.0.0.1 200
+slot print_timing: id 0 | task 4 | 38.2 tokens per second
+[vite] hmr update /src/renderer/App.tsx
+Uncaught TypeError: x is undefined (App.tsx:12)
+slot launch_slot_: id 0 | task 5 | processing task
+
+ <span style="color:var(--t-green)">⠸ </span><span style="color:#af87ff">m(</span><span style="color:#ffffff">●</span><span style="color:#af5f87">.</span><span style="color:#ffffff">●</span><span style="color:#af87ff">)m </span>Building 1 · 1 waiting on you                                          <span style="font-weight:700">q</span><span style="opacity:.55"> stop · </span><span style="font-weight:700">r</span><span style="opacity:.55"> restart</span></pre></div><figcaption><b>Start-up chatter, a banner that scrolls away, untagged model noise</b><span>electron-vite and nekkod lines, then llama.cpp output mixed with app errors. The status line pins to the bottom row.</span></figcaption></figure>
+    <div class="vs">→</div>
+    <figure><div class="tag after">After</div><div class="term "><div class="tbar"><i></i><i></i><i></i><span>npm run dev</span></div><pre><span style="color:#af87ff">   /\_/\    _   _      _    _             _                    _   </span>
+<span style="color:#af87ff">  ( o.o )  | \ | | ___| | _| | _____     / \   __ _  ___ _ __ | |_ </span>
+<span style="color:#af87ff">   &gt; ^ &lt;   |  \| |/ _ \ |/ / |/ / _ \   / _ \ / _` |/ _ \ '_ \| __|</span>
+<span style="color:#af87ff">  /|   |\  | |\  |  __/   &lt;|   &lt; (_) | / ___ \ (_| |  __/ | | | |_ </span>
+<span style="color:#af87ff"> (_|___|_) |_| \_|\___|_|\_\_|\_\___/ /_/   \_\__, |\___|_| |_|\__|</span>
+<span style="color:#af87ff">                                                |___/              </span>
+<span style="color:#af87ff">╭─</span><span style="color:#af87ff;font-weight:700"> Nekko Agent · dev build </span><span style="color:#af87ff">───────────────────────────────────────────────────────────────────────╮</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span><span style="font-weight:700">Nekko Agent 0.10.1024 is running since 10:31:31</span><span style="opacity:.55"> · 2h 13m (pid 4242)</span>                          <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">⠸ </span><span style="color:#af87ff">m(</span><span style="color:#ffffff">●</span><span style="color:#af5f87">.</span><span style="color:#ffffff">●</span><span style="color:#af87ff">)m </span>Building 1 · 1 waiting on you                                                        <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">API        </span>http://127.0.0.1:1439<span style="opacity:.55"> · 1 connected · 345 requests</span>                                  <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Models     </span>http://127.0.0.1:11500/v1<span style="opacity:.55"> · 2 loaded</span>                                                <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Renderer   </span>http://localhost:5173<span style="opacity:.55"> (hot reload)</span>                                                  <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Data       </span>C:\Users\you\.nekko\nekko-agent                                                     <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Connected  </span>1 device (iPhone) · 1 API client                                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>qwen3-8b-q4_k_m             <span style="opacity:.55">GPU · 4.2 GB · loaded 12m ago</span>                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">slot update_slots: id 0 | task 4 | prompt done</span>                                             <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>gemma-3-4b                  <span style="opacity:.55">CPU · 2.5 GB · loaded 1m ago</span>                                     <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">system_info: n_threads = 8 | AVX2 = 1</span>                                                      <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="font-weight:700">q</span><span style="opacity:.55"> stop</span><span style="opacity:.55"> · </span><span style="font-weight:700">r</span><span style="opacity:.55"> restart</span><span style="opacity:.55"> · </span><span style="font-weight:700">u</span><span style="opacity:.55"> update</span><span style="opacity:.55"> · </span><span style="font-weight:700">m</span><span style="opacity:.55"> unload a model</span><span style="opacity:.55"> · </span><span style="font-weight:700">s</span><span style="opacity:.55"> settings</span><span style="opacity:.55"> · </span><span style="font-weight:700">↑↓</span><span style="opacity:.55"> scroll</span>                      <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">╰─────────────────────────────────────────────────────────────────────────────────────────────────╯</span>
+<span style="opacity:.55"> 12:37:51 </span><span style="color:#5fafd7">[engine]</span> nekkod ready on 127.0.0.1:1439
+<span style="opacity:.55"> 12:37:56 </span><span style="color:#af87ff">[app]</span> Window shown in 412 ms
+<span style="opacity:.55"> 12:38:11 </span><span style="color:#5fafd7">[engine]</span> 1 chat(s) were mid-reply when the app last closed
+<span style="opacity:.55"> 12:40:31 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" started a turn
+<span style="opacity:.55"> 12:41:11 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" uses a tool: Read
+<span style="opacity:.55"> 12:42:31 </span><span style="color:#d7af87">[codex]</span> "Write the release notes" finished
+<span style="opacity:.55"> 12:43:46 </span><span style="color:var(--t-green)">[update]</span> You are on the latest version (0.10.1024)
+<span style="opacity:.55"> 12:44:11 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" uses a tool: Bash
+<span style="opacity:.55"> 12:44:16 </span><span style="opacity:.55">[vite]</span> hmr update /src/renderer/App.tsx
+<span style="opacity:.55"> 12:44:23 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" is waiting on your approval: Bash
+<span style="opacity:.55"> 12:44:26 </span><span style="color:#87afaf">[electron]</span><span style="color:var(--t-red)"> Uncaught TypeError: x is undefined (App.tsx:12)</span></pre></div><figcaption><b>The box stays put, the logs scroll under it</b><span>No start-up chatter (the box says Starting up until the app reports in, see States). Tagged lines (engine, vite, electron, model, each agent), models in the box, r restart, u git pull.</span></figcaption></figure>
+  </div>
+
+  <h3>Tray</h3>
+  <div class="frames">
+    <figure><div class="tag before">Before</div><div class="traywrap"><div class="menu"><div class="mi">Open a new chat</div><div class="mi">Open Nekko Agent</div><div class="sep"></div><div class="mi">Stop Nekko service</div><div class="mi">Restart Nekko service</div><div class="sep"></div><div class="mi">Stop model server</div><div class="sep"></div><div class="mi">Send feedback…</div><div class="mi">Quit Nekko Agent</div></div><div class="taskbar"><span class="trayicon">m(●.●)m</span><span class="clock">12:44</span></div></div><figcaption><b>No way to watch the server</b><span>Start or stop it, nothing to see.</span></figcaption></figure>
+    <div class="vs">→</div>
+    <figure><div class="tag after">After</div><div class="traywrap"><div class="menu"><div class="mi">Open a new chat</div><div class="mi">Open Nekko Agent</div><div class="sep"></div><div class="mi">Stop Nekko service</div><div class="mi">Restart Nekko service</div><div class="sep"></div><div class="mi">Stop model server</div><div class="mi hl">Open Model Server Monitor<em>new</em></div><div class="sep"></div><div class="mi">Send feedback…</div><div class="mi">Quit Nekko Agent</div></div><div class="taskbar"><span class="trayicon">m(●.●)m</span><span class="clock">12:44</span></div></div><figcaption><b>Open Model Server Monitor</b><span>One new item under the model server.</span></figcaption></figure>
+    <div class="arrow"><kbd>click</kbd><small>a console opens</small><svg viewBox="0 0 40 12" width="40" height="12"><path d="M0 6h34M30 1l6 5-6 5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></div>
+    <figure><div class="tag after">After</div><div class="term "><div class="tbar"><i></i><i></i><i></i><span>Nekko Agent Monitor</span></div><pre><span style="color:#af87ff">   /\_/\    _   _      _    _             _                    _   </span>
+<span style="color:#af87ff">  ( o.o )  | \ | | ___| | _| | _____     / \   __ _  ___ _ __ | |_ </span>
+<span style="color:#af87ff">   &gt; ^ &lt;   |  \| |/ _ \ |/ / |/ / _ \   / _ \ / _` |/ _ \ '_ \| __|</span>
+<span style="color:#af87ff">  /|   |\  | |\  |  __/   &lt;|   &lt; (_) | / ___ \ (_| |  __/ | | | |_ </span>
+<span style="color:#af87ff"> (_|___|_) |_| \_|\___|_|\_\_|\_\___/ /_/   \_\__, |\___|_| |_|\__|</span>
+<span style="color:#af87ff">                                                |___/              </span>
+<span style="color:#af87ff">╭─</span><span style="color:#af87ff;font-weight:700"> Nekko Agent · Model Server Monitor </span><span style="color:#af87ff">────────────────────────────────────────────────────────────╮</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span><span style="font-weight:700">Nekko Agent 0.10.1024 is running since 10:31:31</span><span style="opacity:.55"> · 2h 13m (pid 4242)</span>                          <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">⠸ </span><span style="color:#af87ff">m(</span><span style="color:#ffffff">●</span><span style="color:#af5f87">.</span><span style="color:#ffffff">●</span><span style="color:#af87ff">)m </span>Building 1 · 1 waiting on you                                                        <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">API        </span>http://127.0.0.1:1439<span style="opacity:.55"> · 1 connected · 345 requests</span>                                  <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Models     </span>http://127.0.0.1:11500/v1<span style="opacity:.55"> · 2 loaded</span>                                                <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Connected  </span>1 device (iPhone) · 1 API client                                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>qwen3-8b-q4_k_m             <span style="opacity:.55">GPU · 4.2 GB · loaded 12m ago</span>                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">slot update_slots: id 0 | task 4 | prompt done</span>                                             <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>gemma-3-4b                  <span style="opacity:.55">CPU · 2.5 GB · loaded 1m ago</span>                                     <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">system_info: n_threads = 8 | AVX2 = 1</span>                                                      <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="font-weight:700">q</span><span style="opacity:.55"> close</span><span style="opacity:.55"> · </span><span style="font-weight:700">u</span><span style="opacity:.55"> update</span><span style="opacity:.55"> · </span><span style="font-weight:700">m</span><span style="opacity:.55"> unload a model</span><span style="opacity:.55"> · </span><span style="font-weight:700">s</span><span style="opacity:.55"> settings</span><span style="opacity:.55"> · </span><span style="font-weight:700">↑↓</span><span style="opacity:.55"> scroll</span>                                 <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">╰─────────────────────────────────────────────────────────────────────────────────────────────────╯</span>
+
+
+
+
+<span style="opacity:.55"> 12:37:51 </span><span style="color:#5fafd7">[engine]</span> nekkod ready on 127.0.0.1:1439
+<span style="opacity:.55"> 12:37:56 </span><span style="color:#af87ff">[app]</span> Window shown in 412 ms
+<span style="opacity:.55"> 12:38:11 </span><span style="color:#5fafd7">[engine]</span> 1 chat(s) were mid-reply when the app last closed
+<span style="opacity:.55"> 12:40:31 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" started a turn
+<span style="opacity:.55"> 12:41:11 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" uses a tool: Read
+<span style="opacity:.55"> 12:42:31 </span><span style="color:#d7af87">[codex]</span> "Write the release notes" finished
+<span style="opacity:.55"> 12:43:46 </span><span style="color:var(--t-green)">[update]</span> You are on the latest version (0.10.1024)
+<span style="opacity:.55"> 12:44:11 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" uses a tool: Bash
+<span style="opacity:.55"> 12:44:23 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" is waiting on your approval: Bash</pre></div><figcaption><b>The monitor in its own console</b><span>Runs on the app’s own Electron as Node: no Node or npm needed. q closes it, the app keeps running.</span></figcaption></figure>
+  </div>
+
+  <h3>nekko-agent monitor</h3>
+  <div class="frames">
+    <figure><div class="tag before">Before</div><div class="term "><div class="tbar"><i></i><i></i><i></i><span>Windows PowerShell</span></div><pre>PS C:\Users\you&gt; nekko-agent monitor
+Error: Unknown command: monitor
+PS C:\Users\you&gt; █
+
+
+
+
+
+
+
+
+
+
+</pre></div><figcaption><b>No such command</b><span>Only one-shot commands such as <code>nekko-agent local status</code>.</span></figcaption></figure>
+    <div class="vs">→</div>
+    <figure><div class="tag after">After</div><div class="term "><div class="tbar"><i></i><i></i><i></i><span>nekko-agent monitor  (80 columns)</span></div><pre><span style="color:#af87ff">   /\_/\    _   _      _    _             _                    _   </span>
+<span style="color:#af87ff">  ( o.o )  | \ | | ___| | _| | _____     / \   __ _  ___ _ __ | |_ </span>
+<span style="color:#af87ff">   &gt; ^ &lt;   |  \| |/ _ \ |/ / |/ / _ \   / _ \ / _` |/ _ \ '_ \| __|</span>
+<span style="color:#af87ff">  /|   |\  | |\  |  __/   &lt;|   &lt; (_) | / ___ \ (_| |  __/ | | | |_ </span>
+<span style="color:#af87ff"> (_|___|_) |_| \_|\___|_|\_\_|\_\___/ /_/   \_\__, |\___|_| |_|\__|</span>
+<span style="color:#af87ff">                                                |___/              </span>
+<span style="color:#af87ff">╭─</span><span style="color:#af87ff;font-weight:700"> Nekko Agent · Model Server Monitor </span><span style="color:#af87ff">────────────────────────────────────────╮</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span><span style="font-weight:700">Nekko Agent 0.10.1024 is running since 10:31:31</span><span style="opacity:.55"> · 2h 13m (pid 4242)</span>      <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">⠸ </span><span style="color:#af87ff">m(</span><span style="color:#ffffff">●</span><span style="color:#af5f87">.</span><span style="color:#ffffff">●</span><span style="color:#af87ff">)m </span>Building 1 · 1 waiting on you                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                           <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">API        </span>http://127.0.0.1:1439<span style="opacity:.55"> · 1 connected · 345 requests</span>              <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Models     </span>http://127.0.0.1:11500/v1<span style="opacity:.55"> · 2 loaded</span>                            <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Connected  </span>1 device (iPhone) · 1 API client                                <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                           <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>qwen3-8b-q4_k_m             <span style="opacity:.55">GPU · 4.2 GB · loaded 12m ago</span>                <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">slot update_slots: id 0 | task 4 | prompt done</span>                         <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>gemma-3-4b                  <span style="opacity:.55">CPU · 2.5 GB · loaded 1m ago</span>                 <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">system_info: n_threads = 8 | AVX2 = 1</span>                                  <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                           <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="font-weight:700">q</span><span style="opacity:.55"> close</span><span style="opacity:.55"> · </span><span style="font-weight:700">u</span><span style="opacity:.55"> update</span><span style="opacity:.55"> · </span><span style="font-weight:700">m</span><span style="opacity:.55"> unload a model</span><span style="opacity:.55"> · </span><span style="font-weight:700">s</span><span style="opacity:.55"> settings</span><span style="opacity:.55"> · </span><span style="font-weight:700">↑↓</span><span style="opacity:.55"> scroll</span>             <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">╰─────────────────────────────────────────────────────────────────────────────╯</span>
+
+
+
+
+<span style="opacity:.55"> 12:37:51 </span><span style="color:#5fafd7">[engine]</span> nekkod ready on 127.0.0.1:1439
+<span style="opacity:.55"> 12:37:56 </span><span style="color:#af87ff">[app]</span> Window shown in 412 ms
+<span style="opacity:.55"> 12:38:11 </span><span style="color:#5fafd7">[engine]</span> 1 chat(s) were mid-reply when the app last closed
+<span style="opacity:.55"> 12:40:31 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" started a turn
+<span style="opacity:.55"> 12:41:11 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" uses a tool: Read
+<span style="opacity:.55"> 12:42:31 </span><span style="color:#d7af87">[codex]</span> "Write the release notes" finished
+<span style="opacity:.55"> 12:43:46 </span><span style="color:var(--t-green)">[update]</span> You are on the latest version (0.10.1024)
+<span style="opacity:.55"> 12:44:11 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" uses a tool: Bash
+<span style="opacity:.55"> 12:44:23 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" is waiting on your approval: Bash</pre></div><figcaption><b>Any terminal, any width</b><span>Same screen; at 80 columns long lines are cut, never wrapped.</span></figcaption></figure>
+  </div>
+</section>
+
+<section>
+  <h2>2. Keys</h2>
+  <p>The installed app, opened from the tray. Each arrow is the key pressed.</p>
+
+  <h3>s settings</h3>
+  <div class="frames small">
+    <figure><div class="term "><div class="tbar"><i></i><i></i><i></i><span>Nekko Agent Monitor</span></div><pre><span style="color:#af87ff">╭─</span><span style="color:#af87ff;font-weight:700"> Nekko Agent · Model Server Monitor </span><span style="color:#af87ff">────────────────────────────────────────────────────────────╮</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span><span style="font-weight:700">Nekko Agent 0.10.1024 is running since 10:31:31</span><span style="opacity:.55"> · 2h 13m (pid 4242)</span>                          <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">⠸ </span><span style="color:#af87ff">m(</span><span style="color:#ffffff">●</span><span style="color:#af5f87">.</span><span style="color:#ffffff">●</span><span style="color:#af87ff">)m </span>Building 1 · 1 waiting on you                                                        <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">API        </span>http://127.0.0.1:1439<span style="opacity:.55"> · 1 connected · 345 requests</span>                                  <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Models     </span>http://127.0.0.1:11500/v1<span style="opacity:.55"> · 2 loaded</span>                                                <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Connected  </span>1 device (iPhone) · 1 API client                                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>qwen3-8b-q4_k_m             <span style="opacity:.55">GPU · 4.2 GB · loaded 12m ago</span>                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">slot update_slots: id 0 | task 4 | prompt done</span>                                             <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>gemma-3-4b                  <span style="opacity:.55">CPU · 2.5 GB · loaded 1m ago</span>                                     <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">system_info: n_threads = 8 | AVX2 = 1</span>                                                      <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="font-weight:700">q</span><span style="opacity:.55"> close</span><span style="opacity:.55"> · </span><span style="font-weight:700">u</span><span style="opacity:.55"> update</span><span style="opacity:.55"> · </span><span style="font-weight:700">m</span><span style="opacity:.55"> unload a model</span><span style="opacity:.55"> · </span><span style="font-weight:700">s</span><span style="opacity:.55"> settings</span><span style="opacity:.55"> · </span><span style="font-weight:700">↑↓</span><span style="opacity:.55"> scroll</span>                                 <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">╰─────────────────────────────────────────────────────────────────────────────────────────────────╯</span>
+
+
+<span style="opacity:.55"> 12:37:51 </span><span style="color:#5fafd7">[engine]</span> nekkod ready on 127.0.0.1:1439
+<span style="opacity:.55"> 12:37:56 </span><span style="color:#af87ff">[app]</span> Window shown in 412 ms
+<span style="opacity:.55"> 12:38:11 </span><span style="color:#5fafd7">[engine]</span> 1 chat(s) were mid-reply when the app last closed
+<span style="opacity:.55"> 12:40:31 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" started a turn
+<span style="opacity:.55"> 12:41:11 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" uses a tool: Read
+<span style="opacity:.55"> 12:42:31 </span><span style="color:#d7af87">[codex]</span> "Write the release notes" finished
+<span style="opacity:.55"> 12:43:46 </span><span style="color:var(--t-green)">[update]</span> You are on the latest version (0.10.1024)
+<span style="opacity:.55"> 12:44:11 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" uses a tool: Bash
+<span style="opacity:.55"> 12:44:23 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" is waiting on your approval: Bash</pre></div><figcaption><b>1. Watching</b><span>Model output stays in each model’s one-line sub-log.</span></figcaption></figure>
+    <div class="arrow"><kbd>s</kbd><svg viewBox="0 0 40 12" width="40" height="12"><path d="M0 6h34M30 1l6 5-6 5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></div>
+    <figure><div class="term "><div class="tbar"><i></i><i></i><i></i><span>Nekko Agent Monitor</span></div><pre><span style="color:#af87ff">╭─</span><span style="color:#af87ff;font-weight:700"> Nekko Agent · Model Server Monitor </span><span style="color:#af87ff">────────────────────────────────────────────────────────────╮</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span><span style="font-weight:700">Nekko Agent 0.10.1024 is running since 10:31:31</span><span style="opacity:.55"> · 2h 13m (pid 4242)</span>                          <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">⠸ </span><span style="color:#af87ff">m(</span><span style="color:#ffffff">●</span><span style="color:#af5f87">.</span><span style="color:#ffffff">●</span><span style="color:#af87ff">)m </span>Building 1 · 1 waiting on you                                                        <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">API        </span>http://127.0.0.1:1439<span style="opacity:.55"> · 1 connected · 345 requests</span>                                  <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Models     </span>http://127.0.0.1:11500/v1<span style="opacity:.55"> · 2 loaded</span>                                                <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Connected  </span>1 device (iPhone) · 1 API client                                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>qwen3-8b-q4_k_m             <span style="opacity:.55">GPU · 4.2 GB · loaded 12m ago</span>                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">slot update_slots: id 0 | task 4 | prompt done</span>                                             <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>gemma-3-4b                  <span style="opacity:.55">CPU · 2.5 GB · loaded 1m ago</span>                                     <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">system_info: n_threads = 8 | AVX2 = 1</span>                                                      <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="font-weight:700">q</span><span style="opacity:.55"> close</span><span style="opacity:.55"> · </span><span style="font-weight:700">u</span><span style="opacity:.55"> update</span><span style="opacity:.55"> · </span><span style="font-weight:700">m</span><span style="opacity:.55"> unload a model</span><span style="opacity:.55"> · </span><span style="font-weight:700">s</span><span style="opacity:.55"> settings</span><span style="opacity:.55"> · </span><span style="font-weight:700">↑↓</span><span style="opacity:.55"> scroll</span>                                 <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">╰─────────────────────────────────────────────────────────────────────────────────────────────────╯</span>
+
+<span style="font-weight:700"> Settings</span><span style="opacity:.55">  ·  ↑↓ choose · Space toggle · Esc close</span>
+
+<span style="opacity:.55">   Logs</span>
+ <span style="color:#af87ff">›</span> <span style="color:#af87ff">[x]</span> Show logs
+       [ ] Local model logs<span style="color:var(--t-yellow)">  (caution: a lot of noisy logs)</span>
+       <span style="color:#af87ff">[x]</span> Error logs
+       <span style="color:#af87ff">[x]</span> Electron app errors
+
+
+</pre></div><figcaption><b>2. Settings</b><span>Replaces the logs while open.</span></figcaption></figure>
+    <div class="arrow"><kbd>↓ Space</kbd><svg viewBox="0 0 40 12" width="40" height="12"><path d="M0 6h34M30 1l6 5-6 5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></div>
+    <figure><div class="term "><div class="tbar"><i></i><i></i><i></i><span>Nekko Agent Monitor</span></div><pre><span style="color:#af87ff">╭─</span><span style="color:#af87ff;font-weight:700"> Nekko Agent · Model Server Monitor </span><span style="color:#af87ff">────────────────────────────────────────────────────────────╮</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span><span style="font-weight:700">Nekko Agent 0.10.1024 is running since 10:31:31</span><span style="opacity:.55"> · 2h 13m (pid 4242)</span>                          <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">⠸ </span><span style="color:#af87ff">m(</span><span style="color:#ffffff">●</span><span style="color:#af5f87">.</span><span style="color:#ffffff">●</span><span style="color:#af87ff">)m </span>Building 1 · 1 waiting on you                                                        <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">API        </span>http://127.0.0.1:1439<span style="opacity:.55"> · 1 connected · 345 requests</span>                                  <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Models     </span>http://127.0.0.1:11500/v1<span style="opacity:.55"> · 2 loaded</span>                                                <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Connected  </span>1 device (iPhone) · 1 API client                                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>qwen3-8b-q4_k_m             <span style="opacity:.55">GPU · 4.2 GB · loaded 12m ago</span>                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">slot update_slots: id 0 | task 4 | prompt done</span>                                             <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>gemma-3-4b                  <span style="opacity:.55">CPU · 2.5 GB · loaded 1m ago</span>                                     <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">system_info: n_threads = 8 | AVX2 = 1</span>                                                      <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="font-weight:700">q</span><span style="opacity:.55"> close</span><span style="opacity:.55"> · </span><span style="font-weight:700">u</span><span style="opacity:.55"> update</span><span style="opacity:.55"> · </span><span style="font-weight:700">m</span><span style="opacity:.55"> unload a model</span><span style="opacity:.55"> · </span><span style="font-weight:700">s</span><span style="opacity:.55"> settings</span><span style="opacity:.55"> · </span><span style="font-weight:700">↑↓</span><span style="opacity:.55"> scroll</span>                                 <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">╰─────────────────────────────────────────────────────────────────────────────────────────────────╯</span>
+
+<span style="font-weight:700"> Settings</span><span style="opacity:.55">  ·  ↑↓ choose · Space toggle · Esc close</span>
+
+<span style="opacity:.55">   Logs</span>
+   <span style="color:#af87ff">[x]</span> Show logs
+ <span style="color:#af87ff">›</span>     <span style="color:#af87ff">[x]</span> Local model logs<span style="color:var(--t-yellow)">  (caution: a lot of noisy logs)</span>
+       <span style="color:#af87ff">[x]</span> Error logs
+       <span style="color:#af87ff">[x]</span> Electron app errors
+
+
+<span style="color:#5fafd7"> Local model logs are on: expect a lot of lines.</span></pre></div><figcaption><b>3. Local model logs on</b><span>With its caution, and a notice.</span></figcaption></figure>
+    <div class="arrow"><kbd>Esc</kbd><svg viewBox="0 0 40 12" width="40" height="12"><path d="M0 6h34M30 1l6 5-6 5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></div>
+    <figure><div class="term "><div class="tbar"><i></i><i></i><i></i><span>Nekko Agent Monitor</span></div><pre><span style="color:#af87ff">╭─</span><span style="color:#af87ff;font-weight:700"> Nekko Agent · Model Server Monitor </span><span style="color:#af87ff">────────────────────────────────────────────────────────────╮</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span><span style="font-weight:700">Nekko Agent 0.10.1024 is running since 10:31:31</span><span style="opacity:.55"> · 2h 13m (pid 4242)</span>                          <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">⠸ </span><span style="color:#af87ff">m(</span><span style="color:#ffffff">●</span><span style="color:#af5f87">.</span><span style="color:#ffffff">●</span><span style="color:#af87ff">)m </span>Building 1 · 1 waiting on you                                                        <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">API        </span>http://127.0.0.1:1439<span style="opacity:.55"> · 1 connected · 345 requests</span>                                  <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Models     </span>http://127.0.0.1:11500/v1<span style="opacity:.55"> · 2 loaded</span>                                                <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Connected  </span>1 device (iPhone) · 1 API client                                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>qwen3-8b-q4_k_m             <span style="opacity:.55">GPU · 4.2 GB · loaded 12m ago</span>                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">slot launch_slot_: id 0 | task 5 | processing task</span>                                         <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>gemma-3-4b                  <span style="opacity:.55">CPU · 2.5 GB · loaded 1m ago</span>                                     <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">system_info: n_threads = 8 | AVX2 = 1</span>                                                      <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="font-weight:700">q</span><span style="opacity:.55"> close</span><span style="opacity:.55"> · </span><span style="font-weight:700">u</span><span style="opacity:.55"> update</span><span style="opacity:.55"> · </span><span style="font-weight:700">m</span><span style="opacity:.55"> unload a model</span><span style="opacity:.55"> · </span><span style="font-weight:700">s</span><span style="opacity:.55"> settings</span><span style="opacity:.55"> · </span><span style="font-weight:700">↑↓</span><span style="opacity:.55"> scroll</span>                                 <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">╰─────────────────────────────────────────────────────────────────────────────────────────────────╯</span>
+<span style="opacity:.55"> 12:40:31 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" started a turn
+<span style="opacity:.55"> 12:41:11 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" uses a tool: Read
+<span style="opacity:.55"> 12:42:31 </span><span style="color:#d7af87">[codex]</span> "Write the release notes" finished
+<span style="opacity:.55"> 12:43:01 </span><span style="opacity:.55">[model:qwen3-8b-q4_k_m]</span> slot update_slots: id 0 | task 4 | prompt done
+<span style="opacity:.55"> 12:43:03 </span><span style="opacity:.55">[model:qwen3-8b-q4_k_m]</span> srv  log_server_r: request: POST /v1/chat/completions 127.0.0.1 2
+<span style="opacity:.55"> 12:43:21 </span><span style="opacity:.55">[model:qwen3-8b-q4_k_m]</span> slot print_timing: id 0 | task 4 | 38.2 tokens per second
+<span style="opacity:.55"> 12:43:31 </span><span style="opacity:.55">[model:gemma-3-4b]</span> system_info: n_threads = 8 | AVX2 = 1
+<span style="opacity:.55"> 12:43:46 </span><span style="color:var(--t-green)">[update]</span> You are on the latest version (0.10.1024)
+<span style="opacity:.55"> 12:44:01 </span><span style="opacity:.55">[model:qwen3-8b-q4_k_m]</span> slot launch_slot_: id 0 | task 5 | processing task
+<span style="opacity:.55"> 12:44:11 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" uses a tool: Bash
+<span style="opacity:.55"> 12:44:23 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" is waiting on your approval: Bash</pre></div><figcaption><b>4. Model lines in the log</b><span>Saved in ~/.nekko/monitor.json for every monitor.</span></figcaption></figure>
+  </div>
+
+  <h3>m unload a model</h3>
+  <div class="frames small">
+    <figure><div class="term "><div class="tbar"><i></i><i></i><i></i><span>Nekko Agent Monitor</span></div><pre><span style="color:#af87ff">╭─</span><span style="color:#af87ff;font-weight:700"> Nekko Agent · Model Server Monitor </span><span style="color:#af87ff">────────────────────────────────────────────────────────────╮</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span><span style="font-weight:700">Nekko Agent 0.10.1024 is running since 10:31:31</span><span style="opacity:.55"> · 2h 13m (pid 4242)</span>                          <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">⠸ </span><span style="color:#af87ff">m(</span><span style="color:#ffffff">●</span><span style="color:#af5f87">.</span><span style="color:#ffffff">●</span><span style="color:#af87ff">)m </span>Building 1 · 1 waiting on you                                                        <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">API        </span>http://127.0.0.1:1439<span style="opacity:.55"> · 1 connected · 345 requests</span>                                  <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Models     </span>http://127.0.0.1:11500/v1<span style="opacity:.55"> · 2 loaded</span>                                                <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Connected  </span>1 device (iPhone) · 1 API client                                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>qwen3-8b-q4_k_m             <span style="opacity:.55">GPU · 4.2 GB · loaded 12m ago</span>                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">slot update_slots: id 0 | task 4 | prompt done</span>                                             <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>gemma-3-4b                  <span style="opacity:.55">CPU · 2.5 GB · loaded 1m ago</span>                                     <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">system_info: n_threads = 8 | AVX2 = 1</span>                                                      <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="font-weight:700">q</span><span style="opacity:.55"> close</span><span style="opacity:.55"> · </span><span style="font-weight:700">u</span><span style="opacity:.55"> update</span><span style="opacity:.55"> · </span><span style="font-weight:700">m</span><span style="opacity:.55"> unload a model</span><span style="opacity:.55"> · </span><span style="font-weight:700">s</span><span style="opacity:.55"> settings</span><span style="opacity:.55"> · </span><span style="font-weight:700">↑↓</span><span style="opacity:.55"> scroll</span>                                 <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">╰─────────────────────────────────────────────────────────────────────────────────────────────────╯</span>
+
+<span style="font-weight:700"> Unload a model</span><span style="opacity:.55">  ·  ↑↓ choose · Enter unload · Esc cancel</span>
+
+   qwen3-8b-q4_k_m<span style="opacity:.55">  GPU</span><span style="opacity:.55">  4.2 GB</span>
+ <span style="color:#af87ff">›</span> <span style="font-weight:700">gemma-3-4b</span><span style="opacity:.55">  CPU</span><span style="opacity:.55">  2.5 GB</span>
+
+
+
+
+
+</pre></div><figcaption><b>5. Pick a model</b><span>Only shown while a model is loaded.</span></figcaption></figure>
+    <div class="arrow"><kbd>↓ Enter</kbd><svg viewBox="0 0 40 12" width="40" height="12"><path d="M0 6h34M30 1l6 5-6 5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></div>
+    <figure><div class="term "><div class="tbar"><i></i><i></i><i></i><span>Nekko Agent Monitor</span></div><pre><span style="color:#af87ff">╭─</span><span style="color:#af87ff;font-weight:700"> Nekko Agent · Model Server Monitor </span><span style="color:#af87ff">────────────────────────────────────────────────────────────╮</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span><span style="font-weight:700">Nekko Agent 0.10.1024 is running since 10:31:31</span><span style="opacity:.55"> · 2h 13m (pid 4242)</span>                          <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">⠸ </span><span style="color:#af87ff">m(</span><span style="color:#ffffff">●</span><span style="color:#af5f87">.</span><span style="color:#ffffff">●</span><span style="color:#af87ff">)m </span>Building 1 · 1 waiting on you                                                        <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">API        </span>http://127.0.0.1:1439<span style="opacity:.55"> · 1 connected · 345 requests</span>                                  <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Models     </span>http://127.0.0.1:11500/v1<span style="opacity:.55"> · 2 loaded</span>                                                <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Connected  </span>1 device (iPhone) · 1 API client                                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>qwen3-8b-q4_k_m             <span style="opacity:.55">GPU · 4.2 GB · loaded 12m ago</span>                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">slot update_slots: id 0 | task 4 | prompt done</span>                                             <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>gemma-3-4b                  <span style="opacity:.55">CPU · 2.5 GB · loaded 1m ago</span>                                     <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">system_info: n_threads = 8 | AVX2 = 1</span>                                                      <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="font-weight:700">q</span><span style="opacity:.55"> close</span><span style="opacity:.55"> · </span><span style="font-weight:700">u</span><span style="opacity:.55"> update</span><span style="opacity:.55"> · </span><span style="font-weight:700">m</span><span style="opacity:.55"> unload a model</span><span style="opacity:.55"> · </span><span style="font-weight:700">s</span><span style="opacity:.55"> settings</span><span style="opacity:.55"> · </span><span style="font-weight:700">↑↓</span><span style="opacity:.55"> scroll</span>                                 <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">╰─────────────────────────────────────────────────────────────────────────────────────────────────╯</span>
+<span style="opacity:.55"> 12:37:51 </span><span style="color:#5fafd7">[engine]</span> nekkod ready on 127.0.0.1:1439
+<span style="opacity:.55"> 12:37:56 </span><span style="color:#af87ff">[app]</span> Window shown in 412 ms
+<span style="opacity:.55"> 12:38:11 </span><span style="color:#5fafd7">[engine]</span> 1 chat(s) were mid-reply when the app last closed
+<span style="opacity:.55"> 12:40:31 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" started a turn
+<span style="opacity:.55"> 12:41:11 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" uses a tool: Read
+<span style="opacity:.55"> 12:42:31 </span><span style="color:#d7af87">[codex]</span> "Write the release notes" finished
+<span style="opacity:.55"> 12:43:46 </span><span style="color:var(--t-green)">[update]</span> You are on the latest version (0.10.1024)
+<span style="opacity:.55"> 12:44:11 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" uses a tool: Bash
+<span style="opacity:.55"> 12:44:23 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" is waiting on your approval: Bash
+<span style="opacity:.55"> 12:44:30 </span><span style="color:#87afaf">[monitor]</span> Unloading gemma-3-4b...
+<span style="color:#5fafd7"> Unloading gemma-3-4b...</span></pre></div><figcaption><b>6. Unloading</b><span>The app gets the command as a file.</span></figcaption></figure>
+    <div class="arrow"><small>app answers</small><svg viewBox="0 0 40 12" width="40" height="12"><path d="M0 6h34M30 1l6 5-6 5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></div>
+    <figure><div class="term "><div class="tbar"><i></i><i></i><i></i><span>Nekko Agent Monitor</span></div><pre><span style="color:#af87ff">╭─</span><span style="color:#af87ff;font-weight:700"> Nekko Agent · Model Server Monitor </span><span style="color:#af87ff">────────────────────────────────────────────────────────────╮</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span><span style="font-weight:700">Nekko Agent 0.10.1024 is running since 10:31:31</span><span style="opacity:.55"> · 2h 13m (pid 4242)</span>                          <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">⠸ </span><span style="color:#af87ff">m(</span><span style="color:#ffffff">●</span><span style="color:#af5f87">.</span><span style="color:#ffffff">●</span><span style="color:#af87ff">)m </span>Building 1 · 1 waiting on you                                                        <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">API        </span>http://127.0.0.1:1439<span style="opacity:.55"> · 1 connected · 345 requests</span>                                  <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Models     </span>http://127.0.0.1:11500/v1<span style="opacity:.55"> · 1 loaded</span>                                                <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Connected  </span>1 device (iPhone) · 1 API client                                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>qwen3-8b-q4_k_m             <span style="opacity:.55">GPU · 4.2 GB · loaded 12m ago</span>                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">slot update_slots: id 0 | task 4 | prompt done</span>                                             <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="font-weight:700">q</span><span style="opacity:.55"> close</span><span style="opacity:.55"> · </span><span style="font-weight:700">u</span><span style="opacity:.55"> update</span><span style="opacity:.55"> · </span><span style="font-weight:700">m</span><span style="opacity:.55"> unload a model</span><span style="opacity:.55"> · </span><span style="font-weight:700">s</span><span style="opacity:.55"> settings</span><span style="opacity:.55"> · </span><span style="font-weight:700">↑↓</span><span style="opacity:.55"> scroll</span>                                 <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">╰─────────────────────────────────────────────────────────────────────────────────────────────────╯</span>
+
+
+<span style="opacity:.55"> 12:37:51 </span><span style="color:#5fafd7">[engine]</span> nekkod ready on 127.0.0.1:1439
+<span style="opacity:.55"> 12:37:56 </span><span style="color:#af87ff">[app]</span> Window shown in 412 ms
+<span style="opacity:.55"> 12:38:11 </span><span style="color:#5fafd7">[engine]</span> 1 chat(s) were mid-reply when the app last closed
+<span style="opacity:.55"> 12:40:31 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" started a turn
+<span style="opacity:.55"> 12:41:11 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" uses a tool: Read
+<span style="opacity:.55"> 12:42:31 </span><span style="color:#d7af87">[codex]</span> "Write the release notes" finished
+<span style="opacity:.55"> 12:43:46 </span><span style="color:var(--t-green)">[update]</span> You are on the latest version (0.10.1024)
+<span style="opacity:.55"> 12:44:11 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" uses a tool: Bash
+<span style="opacity:.55"> 12:44:23 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" is waiting on your approval: Bash
+<span style="opacity:.55"> 12:44:30 </span><span style="color:#87afaf">[monitor]</span> Unloading gemma-3-4b...
+<span style="opacity:.55"> 12:44:31 </span><span style="color:#87afaf">[monitor]</span> Unloaded gemma-3-4b.</pre></div><figcaption><b>7. Unloaded</b><span>Its row goes; the log says so.</span></figcaption></figure>
+  </div>
+
+  <h3>u update</h3>
+  <div class="frames small">
+    <figure><div class="term "><div class="tbar"><i></i><i></i><i></i><span>Nekko Agent Monitor</span></div><pre><span style="color:#af87ff">╭─</span><span style="color:#af87ff;font-weight:700"> Nekko Agent · Model Server Monitor </span><span style="color:#af87ff">────────────────────────────────────────────────────────────╮</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span><span style="font-weight:700">Nekko Agent 0.10.1024 is running since 10:31:31</span><span style="opacity:.55"> · 2h 13m (pid 4242)</span>                          <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">⠸ </span><span style="color:#af87ff">m(</span><span style="color:#ffffff">●</span><span style="color:#af5f87">.</span><span style="color:#ffffff">●</span><span style="color:#af87ff">)m </span>Building 1 · 1 waiting on you                                                        <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">API        </span>http://127.0.0.1:1439<span style="opacity:.55"> · 1 connected · 345 requests</span>                                  <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Models     </span>http://127.0.0.1:11500/v1<span style="opacity:.55"> · 1 loaded</span>                                                <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Connected  </span>1 device (iPhone) · 1 API client                                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Update     </span><span style="opacity:.55">checking for a new version...</span>                                                       <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>qwen3-8b-q4_k_m             <span style="opacity:.55">GPU · 4.2 GB · loaded 12m ago</span>                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">slot update_slots: id 0 | task 4 | prompt done</span>                                             <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="font-weight:700">q</span><span style="opacity:.55"> close</span><span style="opacity:.55"> · </span><span style="font-weight:700">u</span><span style="opacity:.55"> update</span><span style="opacity:.55"> · </span><span style="font-weight:700">m</span><span style="opacity:.55"> unload a model</span><span style="opacity:.55"> · </span><span style="font-weight:700">s</span><span style="opacity:.55"> settings</span><span style="opacity:.55"> · </span><span style="font-weight:700">↑↓</span><span style="opacity:.55"> scroll</span>                                 <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">╰─────────────────────────────────────────────────────────────────────────────────────────────────╯</span>
+<span style="opacity:.55"> 12:37:51 </span><span style="color:#5fafd7">[engine]</span> nekkod ready on 127.0.0.1:1439
+<span style="opacity:.55"> 12:37:56 </span><span style="color:#af87ff">[app]</span> Window shown in 412 ms
+<span style="opacity:.55"> 12:38:11 </span><span style="color:#5fafd7">[engine]</span> 1 chat(s) were mid-reply when the app last closed
+<span style="opacity:.55"> 12:40:31 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" started a turn
+<span style="opacity:.55"> 12:41:11 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" uses a tool: Read
+<span style="opacity:.55"> 12:42:31 </span><span style="color:#d7af87">[codex]</span> "Write the release notes" finished
+<span style="opacity:.55"> 12:43:46 </span><span style="color:var(--t-green)">[update]</span> You are on the latest version (0.10.1024)
+<span style="opacity:.55"> 12:44:11 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" uses a tool: Bash
+<span style="opacity:.55"> 12:44:23 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" is waiting on your approval: Bash
+<span style="opacity:.55"> 12:44:30 </span><span style="color:#87afaf">[monitor]</span> Unloading gemma-3-4b...
+<span style="opacity:.55"> 12:44:31 </span><span style="color:#87afaf">[monitor]</span> Unloaded gemma-3-4b.
+<span style="color:#5fafd7"> Checking for a new version...</span></pre></div><figcaption><b>8. Checking</b><span>Installed app: check, download, install.</span></figcaption></figure>
+    <div class="arrow"><small>found</small><svg viewBox="0 0 40 12" width="40" height="12"><path d="M0 6h34M30 1l6 5-6 5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></div>
+    <figure><div class="term "><div class="tbar"><i></i><i></i><i></i><span>Nekko Agent Monitor</span></div><pre><span style="color:#af87ff">╭─</span><span style="color:#af87ff;font-weight:700"> Nekko Agent · Model Server Monitor </span><span style="color:#af87ff">────────────────────────────────────────────────────────────╮</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span><span style="font-weight:700">Nekko Agent 0.10.1024 is running since 10:31:31</span><span style="opacity:.55"> · 2h 13m (pid 4242)</span>                          <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">⠸ </span><span style="color:#af87ff">m(</span><span style="color:#ffffff">●</span><span style="color:#af5f87">.</span><span style="color:#ffffff">●</span><span style="color:#af87ff">)m </span>Building 1 · 1 waiting on you                                                        <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">API        </span>http://127.0.0.1:1439<span style="opacity:.55"> · 1 connected · 345 requests</span>                                  <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Models     </span>http://127.0.0.1:11500/v1<span style="opacity:.55"> · 1 loaded</span>                                                <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Connected  </span>1 device (iPhone) · 1 API client                                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Update     </span><span style="color:var(--t-green)">downloading 0.11.1000 </span><span style="color:#af87ff">██████░░░░░░░░░░ 40%</span>                                          <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>qwen3-8b-q4_k_m             <span style="opacity:.55">GPU · 4.2 GB · loaded 12m ago</span>                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">slot update_slots: id 0 | task 4 | prompt done</span>                                             <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="font-weight:700">q</span><span style="opacity:.55"> close</span><span style="opacity:.55"> · </span><span style="font-weight:700">u</span><span style="opacity:.55"> update</span><span style="opacity:.55"> · </span><span style="font-weight:700">m</span><span style="opacity:.55"> unload a model</span><span style="opacity:.55"> · </span><span style="font-weight:700">s</span><span style="opacity:.55"> settings</span><span style="opacity:.55"> · </span><span style="font-weight:700">↑↓</span><span style="opacity:.55"> scroll</span>                                 <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">╰─────────────────────────────────────────────────────────────────────────────────────────────────╯</span>
+<span style="opacity:.55"> 12:37:51 </span><span style="color:#5fafd7">[engine]</span> nekkod ready on 127.0.0.1:1439
+<span style="opacity:.55"> 12:37:56 </span><span style="color:#af87ff">[app]</span> Window shown in 412 ms
+<span style="opacity:.55"> 12:38:11 </span><span style="color:#5fafd7">[engine]</span> 1 chat(s) were mid-reply when the app last closed
+<span style="opacity:.55"> 12:40:31 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" started a turn
+<span style="opacity:.55"> 12:41:11 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" uses a tool: Read
+<span style="opacity:.55"> 12:42:31 </span><span style="color:#d7af87">[codex]</span> "Write the release notes" finished
+<span style="opacity:.55"> 12:43:46 </span><span style="color:var(--t-green)">[update]</span> You are on the latest version (0.10.1024)
+<span style="opacity:.55"> 12:44:11 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" uses a tool: Bash
+<span style="opacity:.55"> 12:44:23 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" is waiting on your approval: Bash
+<span style="opacity:.55"> 12:44:30 </span><span style="color:#87afaf">[monitor]</span> Unloading gemma-3-4b...
+<span style="opacity:.55"> 12:44:31 </span><span style="color:#87afaf">[monitor]</span> Unloaded gemma-3-4b.
+<span style="opacity:.55"> 12:44:31 </span><span style="color:var(--t-green)">[update]</span> 0.11.1000 is available: downloading</pre></div><figcaption><b>9. Downloading</b><span>An Update row with a bar.</span></figcaption></figure>
+    <div class="arrow"><small>done</small><svg viewBox="0 0 40 12" width="40" height="12"><path d="M0 6h34M30 1l6 5-6 5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></div>
+    <figure><div class="term "><div class="tbar"><i></i><i></i><i></i><span>Nekko Agent Monitor</span></div><pre><span style="color:#af87ff">╭─</span><span style="color:#af87ff;font-weight:700"> Nekko Agent · Model Server Monitor </span><span style="color:#af87ff">────────────────────────────────────────────────────────────╮</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span><span style="font-weight:700">Nekko Agent 0.10.1024 is running since 10:31:31</span><span style="opacity:.55"> · 2h 13m (pid 4242)</span>                          <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">⠸ </span><span style="color:#af87ff">m(</span><span style="color:#ffffff">●</span><span style="color:#af5f87">.</span><span style="color:#ffffff">●</span><span style="color:#af87ff">)m </span>Building 1 · 1 waiting on you                                                        <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">API        </span>http://127.0.0.1:1439<span style="opacity:.55"> · 1 connected · 345 requests</span>                                  <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Models     </span>http://127.0.0.1:11500/v1<span style="opacity:.55"> · 1 loaded</span>                                                <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Connected  </span>1 device (iPhone) · 1 API client                                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Update     </span><span style="color:var(--t-green)">0.11.1000 is ready: installing restarts Nekko Agent</span>                                 <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>qwen3-8b-q4_k_m             <span style="opacity:.55">GPU · 4.2 GB · loaded 12m ago</span>                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">slot update_slots: id 0 | task 4 | prompt done</span>                                             <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="font-weight:700">q</span><span style="opacity:.55"> close</span><span style="opacity:.55"> · </span><span style="font-weight:700">u</span><span style="opacity:.55"> update</span><span style="opacity:.55"> · </span><span style="font-weight:700">m</span><span style="opacity:.55"> unload a model</span><span style="opacity:.55"> · </span><span style="font-weight:700">s</span><span style="opacity:.55"> settings</span><span style="opacity:.55"> · </span><span style="font-weight:700">↑↓</span><span style="opacity:.55"> scroll</span>                                 <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">╰─────────────────────────────────────────────────────────────────────────────────────────────────╯</span>
+<span style="opacity:.55"> 12:37:56 </span><span style="color:#af87ff">[app]</span> Window shown in 412 ms
+<span style="opacity:.55"> 12:38:11 </span><span style="color:#5fafd7">[engine]</span> 1 chat(s) were mid-reply when the app last closed
+<span style="opacity:.55"> 12:40:31 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" started a turn
+<span style="opacity:.55"> 12:41:11 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" uses a tool: Read
+<span style="opacity:.55"> 12:42:31 </span><span style="color:#d7af87">[codex]</span> "Write the release notes" finished
+<span style="opacity:.55"> 12:43:46 </span><span style="color:var(--t-green)">[update]</span> You are on the latest version (0.10.1024)
+<span style="opacity:.55"> 12:44:11 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" uses a tool: Bash
+<span style="opacity:.55"> 12:44:23 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" is waiting on your approval: Bash
+<span style="opacity:.55"> 12:44:30 </span><span style="color:#87afaf">[monitor]</span> Unloading gemma-3-4b...
+<span style="opacity:.55"> 12:44:31 </span><span style="color:#87afaf">[monitor]</span> Unloaded gemma-3-4b.
+<span style="opacity:.55"> 12:44:31 </span><span style="color:var(--t-green)">[update]</span> 0.11.1000 is available: downloading
+<span style="opacity:.55"> 12:44:31 </span><span style="color:var(--t-green)">[update]</span> 0.11.1000 downloaded</pre></div><figcaption><b>10. Ready</b><span>Installing restarts Nekko Agent. Under npm run dev, u is git pull then the same restart as r.</span></figcaption></figure>
+  </div>
+
+  <h3>↑↓ scroll, q close</h3>
+  <div class="frames small">
+    <figure><div class="term "><div class="tbar"><i></i><i></i><i></i><span>Nekko Agent Monitor</span></div><pre><span style="color:#af87ff">╭─</span><span style="color:#af87ff;font-weight:700"> Nekko Agent · Model Server Monitor </span><span style="color:#af87ff">────────────────────────────────────────────────────────────╮</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span><span style="font-weight:700">Nekko Agent 0.10.1024 is running since 10:31:31</span><span style="opacity:.55"> · 2h 13m (pid 4242)</span>                          <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">⠸ </span><span style="color:#af87ff">m(</span><span style="color:#ffffff">●</span><span style="color:#af5f87">.</span><span style="color:#ffffff">●</span><span style="color:#af87ff">)m </span>Building 1 · 1 waiting on you                                                        <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">API        </span>http://127.0.0.1:1439<span style="opacity:.55"> · 1 connected · 345 requests</span>                                  <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Models     </span>http://127.0.0.1:11500/v1<span style="opacity:.55"> · 1 loaded</span>                                                <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Connected  </span>1 device (iPhone) · 1 API client                                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>qwen3-8b-q4_k_m             <span style="opacity:.55">GPU · 4.2 GB · loaded 12m ago</span>                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">slot launch_slot_: id 0 | task 5 | processing task</span>                                         <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="font-weight:700">q</span><span style="opacity:.55"> close</span><span style="opacity:.55"> · </span><span style="font-weight:700">u</span><span style="opacity:.55"> update</span><span style="opacity:.55"> · </span><span style="font-weight:700">m</span><span style="opacity:.55"> unload a model</span><span style="opacity:.55"> · </span><span style="font-weight:700">s</span><span style="opacity:.55"> settings</span><span style="opacity:.55"> · </span><span style="font-weight:700">↑↓</span><span style="opacity:.55"> scroll</span>                                 <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">╰─────────────────────────────────────────────────────────────────────────────────────────────────╯</span>
+<span style="color:#5fafd7"> ↑ 2 newer lines below · End to follow</span>
+<span style="opacity:.55"> 12:37:56 </span><span style="color:#af87ff">[app]</span> Window shown in 412 ms
+<span style="opacity:.55"> 12:38:11 </span><span style="color:#5fafd7">[engine]</span> 1 chat(s) were mid-reply when the app last closed
+<span style="opacity:.55"> 12:39:31 </span><span style="opacity:.55">[model:qwen3-8b-q4_k_m]</span> load_tensors: offloaded 37/37 layers to GPU
+<span style="opacity:.55"> 12:40:31 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" started a turn
+<span style="opacity:.55"> 12:41:11 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" uses a tool: Read
+<span style="opacity:.55"> 12:42:31 </span><span style="color:#d7af87">[codex]</span> "Write the release notes" finished
+<span style="opacity:.55"> 12:43:01 </span><span style="opacity:.55">[model:qwen3-8b-q4_k_m]</span> slot update_slots: id 0 | task 4 | prompt done
+<span style="opacity:.55"> 12:43:03 </span><span style="opacity:.55">[model:qwen3-8b-q4_k_m]</span> srv  log_server_r: request: POST /v1/chat/completions 127.0.0.1 2
+<span style="opacity:.55"> 12:43:21 </span><span style="opacity:.55">[model:qwen3-8b-q4_k_m]</span> slot print_timing: id 0 | task 4 | 38.2 tokens per second
+<span style="opacity:.55"> 12:43:31 </span><span style="opacity:.55">[model:gemma-3-4b]</span> system_info: n_threads = 8 | AVX2 = 1
+<span style="opacity:.55"> 12:43:46 </span><span style="color:var(--t-green)">[update]</span> You are on the latest version (0.10.1024)
+<span style="opacity:.55"> 12:44:01 </span><span style="opacity:.55">[model:qwen3-8b-q4_k_m]</span> slot launch_slot_: id 0 | task 5 | processing task</pre></div><figcaption><b>11. Scrolled back</b><span>PgUp/↑ hold the log; End follows again.</span></figcaption></figure>
+    <div class="arrow"><kbd>q</kbd><svg viewBox="0 0 40 12" width="40" height="12"><path d="M0 6h34M30 1l6 5-6 5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></div>
+    <figure><div class="term "><div class="tbar"><i></i><i></i><i></i><span>Windows PowerShell</span></div><pre>PS C:\Users\you&gt; nekko-agent monitor
+PS C:\Users\you&gt; █
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+</pre></div><figcaption><b>12. Closed</b><span>The console is yours again; the app keeps running.</span></figcaption></figure>
+    <div class="arrow"><kbd>q</kbd><small>under npm run dev</small><svg viewBox="0 0 40 12" width="40" height="12"><path d="M0 6h34M30 1l6 5-6 5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></div>
+    <figure><div class="term "><div class="tbar"><i></i><i></i><i></i><span>npm run dev</span></div><pre><span style="color:#af87ff">╭─</span><span style="color:#af87ff;font-weight:700"> Nekko Agent · dev build </span><span style="color:#af87ff">───────────────────────────────────────────────────────────────────────╮</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span><span style="font-weight:700">Nekko Agent 0.10.1024 is running since 10:31:31</span><span style="opacity:.55"> · 2h 13m (pid 4242)</span>                          <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-yellow)">⠸ </span><span style="color:#af87ff">m(</span><span style="color:#ffffff">◒</span><span style="color:#af5f87">.</span><span style="color:#ffffff">◒</span><span style="color:#af87ff">)m </span>Stopping cleanly... 3s                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">API        </span>http://127.0.0.1:1439<span style="opacity:.55"> · 1 connected · 345 requests</span>                                  <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Models     </span>http://127.0.0.1:11500/v1<span style="opacity:.55"> · 2 loaded</span>                                                <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Renderer   </span>http://localhost:5173<span style="opacity:.55"> (hot reload)</span>                                                  <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Data       </span>C:\Users\you\.nekko\nekko-agent                                                     <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Connected  </span>1 device (iPhone) · 1 API client                                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>qwen3-8b-q4_k_m             <span style="opacity:.55">GPU · 4.2 GB · loaded 12m ago</span>                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">slot update_slots: id 0 | task 4 | prompt done</span>                                             <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>gemma-3-4b                  <span style="opacity:.55">CPU · 2.5 GB · loaded 1m ago</span>                                     <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">system_info: n_threads = 8 | AVX2 = 1</span>                                                      <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="font-weight:700">q</span><span style="opacity:.55"> stop</span><span style="opacity:.55"> · </span><span style="font-weight:700">r</span><span style="opacity:.55"> restart</span><span style="opacity:.55"> · </span><span style="font-weight:700">u</span><span style="opacity:.55"> update</span><span style="opacity:.55"> · </span><span style="font-weight:700">m</span><span style="opacity:.55"> unload a model</span><span style="opacity:.55"> · </span><span style="font-weight:700">s</span><span style="opacity:.55"> settings</span><span style="opacity:.55"> · </span><span style="font-weight:700">↑↓</span><span style="opacity:.55"> scroll</span>                      <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">╰─────────────────────────────────────────────────────────────────────────────────────────────────╯</span>
+<span style="opacity:.55"> 12:40:31 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" started a turn
+<span style="opacity:.55"> 12:41:11 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" uses a tool: Read
+<span style="opacity:.55"> 12:42:31 </span><span style="color:#d7af87">[codex]</span> "Write the release notes" finished
+<span style="opacity:.55"> 12:43:46 </span><span style="color:var(--t-green)">[update]</span> You are on the latest version (0.10.1024)
+<span style="opacity:.55"> 12:44:11 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" uses a tool: Bash
+<span style="opacity:.55"> 12:44:16 </span><span style="opacity:.55">[vite]</span> hmr update /src/renderer/App.tsx
+<span style="opacity:.55"> 12:44:23 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" is waiting on your approval: Bash
+<span style="opacity:.55"> 12:44:26 </span><span style="color:#87afaf">[electron]</span><span style="color:var(--t-red)"> Uncaught TypeError: x is undefined (App.tsx:12)</span>
+<span style="opacity:.55"> 12:44:31 </span><span style="color:#af87ff">[nekko]</span> Stopping Nekko Agent cleanly...</pre></div><figcaption><b>13. Stopping cleanly</b><span>Under npm run dev, q stops the app; press again to force.</span></figcaption></figure>
+  </div>
+</section>
+
+<section>
+  <h2>3. States</h2>
+  <p>What the box and the cat line say in each situation.</p>
+  <div class="grid small">
+    <figure><div class="term "><div class="tbar"><i></i><i></i><i></i><span>Nekko Agent Monitor</span></div><pre><span style="color:#af87ff">╭─</span><span style="color:#af87ff;font-weight:700"> Nekko Agent · Model Server Monitor </span><span style="color:#af87ff">────────────────────────────────────────────────────────────╮</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">○ </span><span style="font-weight:700">Waiting for Nekko Agent... (is the app running?)</span>                                             <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">⠹ </span><span style="color:#af87ff">m(</span><span style="color:#ffffff">●</span><span style="color:#af5f87">.</span><span style="color:#ffffff">●</span><span style="color:#af87ff">)m </span>Waiting for Nekko Agent... (is the app running?) 9s                                  <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="font-weight:700">q</span><span style="opacity:.55"> close</span><span style="opacity:.55"> · </span><span style="font-weight:700">u</span><span style="opacity:.55"> update</span><span style="opacity:.55"> · </span><span style="font-weight:700">s</span><span style="opacity:.55"> settings</span><span style="opacity:.55"> · </span><span style="font-weight:700">↑↓</span><span style="opacity:.55"> scroll</span>                                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">╰─────────────────────────────────────────────────────────────────────────────────────────────────╯</span>
+
+
+
+
+
+
+
+
+
+
+
+
+</pre></div><figcaption><b>Waiting for the app</b><span>A monitor opened before Nekko Agent runs. It waits; nothing to press.</span></figcaption></figure>
+    <figure><div class="term "><div class="tbar"><i></i><i></i><i></i><span>Nekko Agent Monitor</span></div><pre><span style="color:#af87ff">╭─</span><span style="color:#af87ff;font-weight:700"> Nekko Agent · dev build </span><span style="color:#af87ff">───────────────────────────────────────────────────────────────────────╮</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">○ </span><span style="font-weight:700">Starting up Nekko Agent...</span>                                                                   <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">⠦ </span><span style="color:#af87ff">m(</span><span style="color:#ffffff">●</span><span style="color:#af5f87">.</span><span style="color:#ffffff">●</span><span style="color:#af87ff">)m </span>Starting up Nekko Agent... 6s                                                        <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="font-weight:700">q</span><span style="opacity:.55"> stop</span><span style="opacity:.55"> · </span><span style="font-weight:700">r</span><span style="opacity:.55"> restart</span><span style="opacity:.55"> · </span><span style="font-weight:700">u</span><span style="opacity:.55"> update</span><span style="opacity:.55"> · </span><span style="font-weight:700">s</span><span style="opacity:.55"> settings</span><span style="opacity:.55"> · </span><span style="font-weight:700">↑↓</span><span style="opacity:.55"> scroll</span>                                         <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">╰─────────────────────────────────────────────────────────────────────────────────────────────────╯</span>
+
+
+
+
+
+
+
+
+
+
+
+
+</pre></div><figcaption><b>Starting up (npm run dev)</b><span>Replaces the electron-vite and nekkod start-up chatter.</span></figcaption></figure>
+    <figure><div class="term "><div class="tbar"><i></i><i></i><i></i><span>Nekko Agent Monitor</span></div><pre><span style="color:#af87ff">╭─</span><span style="color:#af87ff;font-weight:700"> Nekko Agent · Model Server Monitor </span><span style="color:#af87ff">────────────────────────────────────────────────────────────╮</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span><span style="font-weight:700">Nekko Agent 0.10.1024 is running since 10:31:31</span><span style="opacity:.55"> · 2h 13m (pid 4242)</span>                          <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">z   </span><span style="color:#af87ff">m(</span><span style="color:#ffffff">-</span><span style="color:#af5f87">.</span><span style="color:#ffffff">-</span><span style="color:#af87ff">)m </span><span style="opacity:.55">Idle</span>                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">API        </span>http://127.0.0.1:1439<span style="opacity:.55"> · 1 connected · 345 requests</span>                                  <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Models     </span>http://127.0.0.1:11500/v1<span style="opacity:.55"> · 2 loaded</span>                                                <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Connected  </span>1 device (iPhone) · 1 API client                                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>qwen3-8b-q4_k_m             <span style="opacity:.55">GPU · 4.2 GB · loaded 12m ago</span>                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">slot update_slots: id 0 | task 4 | prompt done</span>                                             <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>gemma-3-4b                  <span style="opacity:.55">CPU · 2.5 GB · loaded 1m ago</span>                                     <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">system_info: n_threads = 8 | AVX2 = 1</span>                                                      <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="font-weight:700">q</span><span style="opacity:.55"> close</span><span style="opacity:.55"> · </span><span style="font-weight:700">u</span><span style="opacity:.55"> update</span><span style="opacity:.55"> · </span><span style="font-weight:700">m</span><span style="opacity:.55"> unload a model</span><span style="opacity:.55"> · </span><span style="font-weight:700">s</span><span style="opacity:.55"> settings</span><span style="opacity:.55"> · </span><span style="font-weight:700">↑↓</span><span style="opacity:.55"> scroll</span>                                 <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">╰─────────────────────────────────────────────────────────────────────────────────────────────────╯</span>
+<span style="opacity:.55"> 12:41:11 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" uses a tool: Read
+<span style="opacity:.55"> 12:42:31 </span><span style="color:#d7af87">[codex]</span> "Write the release notes" finished
+<span style="opacity:.55"> 12:43:46 </span><span style="color:var(--t-green)">[update]</span> You are on the latest version (0.10.1024)
+<span style="opacity:.55"> 12:44:11 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" uses a tool: Bash
+<span style="opacity:.55"> 12:44:23 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" is waiting on your approval: Bash</pre></div><figcaption><b>Idle</b><span>Nothing building: the cat dozes and opens an eye now and then.</span></figcaption></figure>
+    <figure><div class="term "><div class="tbar"><i></i><i></i><i></i><span>Nekko Agent Monitor</span></div><pre><span style="color:#af87ff">╭─</span><span style="color:#af87ff;font-weight:700"> Nekko Agent · Model Server Monitor </span><span style="color:#af87ff">────────────────────────────────────────────────────────────╮</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span><span style="font-weight:700">Nekko Agent 0.10.1024 is running since 10:31:31</span><span style="opacity:.55"> · 2h 13m (pid 4242)</span>                          <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">⠸ </span><span style="color:#af87ff">m(</span><span style="color:#ffffff">●</span><span style="color:#af5f87">.</span><span style="color:#ffffff">●</span><span style="color:#af87ff">)m </span>Building 2 · Verifying 1 · 1 waiting on you                                          <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">API        </span>http://127.0.0.1:1439<span style="opacity:.55"> · 1 connected · 345 requests</span>                                  <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Models     </span>http://127.0.0.1:11500/v1<span style="opacity:.55"> · 2 loaded</span>                                                <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Connected  </span>1 device (iPhone) · 1 API client                                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>qwen3-8b-q4_k_m             <span style="opacity:.55">GPU · 4.2 GB · loaded 12m ago</span>                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">slot update_slots: id 0 | task 4 | prompt done</span>                                             <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>gemma-3-4b                  <span style="opacity:.55">CPU · 2.5 GB · loaded 1m ago</span>                                     <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">system_info: n_threads = 8 | AVX2 = 1</span>                                                      <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="font-weight:700">q</span><span style="opacity:.55"> close</span><span style="opacity:.55"> · </span><span style="font-weight:700">u</span><span style="opacity:.55"> update</span><span style="opacity:.55"> · </span><span style="font-weight:700">m</span><span style="opacity:.55"> unload a model</span><span style="opacity:.55"> · </span><span style="font-weight:700">s</span><span style="opacity:.55"> settings</span><span style="opacity:.55"> · </span><span style="font-weight:700">↑↓</span><span style="opacity:.55"> scroll</span>                                 <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">╰─────────────────────────────────────────────────────────────────────────────────────────────────╯</span>
+<span style="opacity:.55"> 12:41:11 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" uses a tool: Read
+<span style="opacity:.55"> 12:42:31 </span><span style="color:#d7af87">[codex]</span> "Write the release notes" finished
+<span style="opacity:.55"> 12:43:46 </span><span style="color:var(--t-green)">[update]</span> You are on the latest version (0.10.1024)
+<span style="opacity:.55"> 12:44:11 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" uses a tool: Bash
+<span style="opacity:.55"> 12:44:23 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" is waiting on your approval: Bash</pre></div><figcaption><b>Working, and waiting on you</b><span>Counts per kind; an approval shows in the cat line and the log.</span></figcaption></figure>
+    <figure><div class="term "><div class="tbar"><i></i><i></i><i></i><span>Nekko Agent Monitor</span></div><pre><span style="color:#af87ff">╭─</span><span style="color:#af87ff;font-weight:700"> Nekko Agent · Model Server Monitor </span><span style="color:#af87ff">────────────────────────────────────────────────────────────╮</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span><span style="font-weight:700">Nekko Agent 0.10.1024 is running since 10:31:31</span><span style="opacity:.55"> · 2h 13m (pid 4242)</span>                          <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">⠸ </span><span style="color:#af87ff">m(</span><span style="color:#ffffff">●</span><span style="color:#af5f87">.</span><span style="color:#ffffff">●</span><span style="color:#af87ff">)m </span>Building 1 · 1 waiting on you                                                        <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">API        </span>http://127.0.0.1:1439<span style="opacity:.55"> · 1 connected · 345 requests</span>                                  <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Models     </span>http://127.0.0.1:11500/v1<span style="opacity:.55"> · 1 loaded</span>                                                <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Connected  </span>1 device (iPhone) · 1 API client                                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-yellow)">◌ </span>llama-3.2-3b                <span style="color:var(--t-yellow)">loading </span><span style="color:#af87ff">██████░░░░░░░░░░ 40%</span>                                     <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">llama_model_loader: loaded meta data with 30 key-value pairs</span>                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-yellow)">◌ </span>phi-4-mini                  <span style="color:var(--t-yellow)">queued</span>                                                           <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>qwen3-8b-q4_k_m             <span style="opacity:.55">GPU · 4.2 GB · loaded 12m ago</span>                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">slot update_slots: id 0 | task 4 | prompt done</span>                                             <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="font-weight:700">q</span><span style="opacity:.55"> close</span><span style="opacity:.55"> · </span><span style="font-weight:700">u</span><span style="opacity:.55"> update</span><span style="opacity:.55"> · </span><span style="font-weight:700">m</span><span style="opacity:.55"> unload a model</span><span style="opacity:.55"> · </span><span style="font-weight:700">s</span><span style="opacity:.55"> settings</span><span style="opacity:.55"> · </span><span style="font-weight:700">↑↓</span><span style="opacity:.55"> scroll</span>                                 <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">╰─────────────────────────────────────────────────────────────────────────────────────────────────╯</span>
+<span style="opacity:.55"> 12:42:31 </span><span style="color:#d7af87">[codex]</span> "Write the release notes" finished
+<span style="opacity:.55"> 12:43:46 </span><span style="color:var(--t-green)">[update]</span> You are on the latest version (0.10.1024)
+<span style="opacity:.55"> 12:44:11 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" uses a tool: Bash
+<span style="opacity:.55"> 12:44:23 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" is waiting on your approval: Bash</pre></div><figcaption><b>A model loading</b><span>A bar per load, queued loads listed, its latest line under it.</span></figcaption></figure>
+    <figure><div class="term "><div class="tbar"><i></i><i></i><i></i><span>Nekko Agent Monitor</span></div><pre><span style="color:#af87ff">╭─</span><span style="color:#af87ff;font-weight:700"> Nekko Agent · Model Server Monitor </span><span style="color:#af87ff">────────────────────────────────────────────────────────────╮</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span><span style="font-weight:700">Nekko Agent 0.10.1024 is running since 10:31:31</span><span style="opacity:.55"> · 2h 13m (pid 4242)</span>                          <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">⠸ </span><span style="color:#af87ff">m(</span><span style="color:#ffffff">●</span><span style="color:#af5f87">.</span><span style="color:#ffffff">●</span><span style="color:#af87ff">)m </span>Building 1 · 1 waiting on you                                                        <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">API        </span>http://127.0.0.1:1439<span style="opacity:.55"> · 1 connected · 345 requests</span>                                  <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Models     </span><span style="opacity:.55">model server stopped</span>                                                                <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Connected  </span>1 device (iPhone) · 1 API client                                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="font-weight:700">q</span><span style="opacity:.55"> close</span><span style="opacity:.55"> · </span><span style="font-weight:700">u</span><span style="opacity:.55"> update</span><span style="opacity:.55"> · </span><span style="font-weight:700">s</span><span style="opacity:.55"> settings</span><span style="opacity:.55"> · </span><span style="font-weight:700">↑↓</span><span style="opacity:.55"> scroll</span>                                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">╰─────────────────────────────────────────────────────────────────────────────────────────────────╯</span>
+
+<span style="opacity:.55"> 12:37:51 </span><span style="color:#5fafd7">[engine]</span> nekkod ready on 127.0.0.1:1439
+<span style="opacity:.55"> 12:37:56 </span><span style="color:#af87ff">[app]</span> Window shown in 412 ms
+<span style="opacity:.55"> 12:38:11 </span><span style="color:#5fafd7">[engine]</span> 1 chat(s) were mid-reply when the app last closed
+<span style="opacity:.55"> 12:40:31 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" started a turn
+<span style="opacity:.55"> 12:41:11 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" uses a tool: Read
+<span style="opacity:.55"> 12:42:31 </span><span style="color:#d7af87">[codex]</span> "Write the release notes" finished
+<span style="opacity:.55"> 12:43:46 </span><span style="color:var(--t-green)">[update]</span> You are on the latest version (0.10.1024)
+<span style="opacity:.55"> 12:44:11 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" uses a tool: Bash
+<span style="opacity:.55"> 12:44:23 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" is waiting on your approval: Bash</pre></div><figcaption><b>Model server stopped</b><span>No model rows; m is gone from the keys.</span></figcaption></figure>
+    <figure><div class="term "><div class="tbar"><i></i><i></i><i></i><span>Nekko Agent Monitor</span></div><pre><span style="color:#af87ff">╭─</span><span style="color:#af87ff;font-weight:700"> Nekko Agent · Model Server Monitor </span><span style="color:#af87ff">────────────────────────────────────────────────────────────╮</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span><span style="font-weight:700">Nekko Agent 0.10.1024 is running since 10:31:31</span><span style="opacity:.55"> · 2h 13m (pid 4242)</span>                          <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">⠸ </span><span style="color:#af87ff">m(</span><span style="color:#ffffff">●</span><span style="color:#af5f87">.</span><span style="color:#ffffff">●</span><span style="color:#af87ff">)m </span>Building 1 · 1 waiting on you                                                        <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">API        </span><span style="opacity:.55">http://127.0.0.1:1439</span><span style="opacity:.55"> (off: switch it on in Settings &gt; Server)</span>                      <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Models     </span>http://127.0.0.1:11500/v1<span style="opacity:.55"> · 2 loaded</span>                                                <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Connected  </span>1 device (iPhone) · 1 API client                                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>qwen3-8b-q4_k_m             <span style="opacity:.55">GPU · 4.2 GB · loaded 12m ago</span>                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">slot update_slots: id 0 | task 4 | prompt done</span>                                             <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>gemma-3-4b                  <span style="opacity:.55">CPU · 2.5 GB · loaded 1m ago</span>                                     <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">system_info: n_threads = 8 | AVX2 = 1</span>                                                      <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="font-weight:700">q</span><span style="opacity:.55"> close</span><span style="opacity:.55"> · </span><span style="font-weight:700">u</span><span style="opacity:.55"> update</span><span style="opacity:.55"> · </span><span style="font-weight:700">m</span><span style="opacity:.55"> unload a model</span><span style="opacity:.55"> · </span><span style="font-weight:700">s</span><span style="opacity:.55"> settings</span><span style="opacity:.55"> · </span><span style="font-weight:700">↑↓</span><span style="opacity:.55"> scroll</span>                                 <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">╰─────────────────────────────────────────────────────────────────────────────────────────────────╯</span>
+<span style="opacity:.55"> 12:41:11 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" uses a tool: Read
+<span style="opacity:.55"> 12:42:31 </span><span style="color:#d7af87">[codex]</span> "Write the release notes" finished
+<span style="opacity:.55"> 12:43:46 </span><span style="color:var(--t-green)">[update]</span> You are on the latest version (0.10.1024)
+<span style="opacity:.55"> 12:44:11 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" uses a tool: Bash
+<span style="opacity:.55"> 12:44:23 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" is waiting on your approval: Bash</pre></div><figcaption><b>API off</b><span>Says where to switch it on.</span></figcaption></figure>
+    <figure><div class="term "><div class="tbar"><i></i><i></i><i></i><span>Nekko Agent Monitor</span></div><pre><span style="color:#af87ff">╭─</span><span style="color:#af87ff;font-weight:700"> Nekko Agent · Model Server Monitor </span><span style="color:#af87ff">────────────────────────────────────────────────────────────╮</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span><span style="font-weight:700">Nekko Agent 0.10.1024 is running since 10:31:31</span><span style="opacity:.55"> · 2h 13m (pid 4242)</span>                          <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">⠸ </span><span style="color:#af87ff">m(</span><span style="color:#ffffff">●</span><span style="color:#af5f87">.</span><span style="color:#ffffff">●</span><span style="color:#af87ff">)m </span>Building 1 · 1 waiting on you                                                        <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">API        </span><span style="opacity:.55">http://127.0.0.1:1439</span><span style="color:var(--t-yellow)"> (not running: port 1439 is in use)</span>                            <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Models     </span>http://127.0.0.1:11500/v1<span style="opacity:.55"> · 2 loaded</span>                                                <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Connected  </span>1 device (iPhone) · 1 API client                                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>qwen3-8b-q4_k_m             <span style="opacity:.55">GPU · 4.2 GB · loaded 12m ago</span>                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">slot update_slots: id 0 | task 4 | prompt done</span>                                             <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>gemma-3-4b                  <span style="opacity:.55">CPU · 2.5 GB · loaded 1m ago</span>                                     <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">system_info: n_threads = 8 | AVX2 = 1</span>                                                      <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="font-weight:700">q</span><span style="opacity:.55"> close</span><span style="opacity:.55"> · </span><span style="font-weight:700">u</span><span style="opacity:.55"> update</span><span style="opacity:.55"> · </span><span style="font-weight:700">m</span><span style="opacity:.55"> unload a model</span><span style="opacity:.55"> · </span><span style="font-weight:700">s</span><span style="opacity:.55"> settings</span><span style="opacity:.55"> · </span><span style="font-weight:700">↑↓</span><span style="opacity:.55"> scroll</span>                                 <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">╰─────────────────────────────────────────────────────────────────────────────────────────────────╯</span>
+<span style="opacity:.55"> 12:41:11 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" uses a tool: Read
+<span style="opacity:.55"> 12:42:31 </span><span style="color:#d7af87">[codex]</span> "Write the release notes" finished
+<span style="opacity:.55"> 12:43:46 </span><span style="color:var(--t-green)">[update]</span> You are on the latest version (0.10.1024)
+<span style="opacity:.55"> 12:44:11 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" uses a tool: Bash
+<span style="opacity:.55"> 12:44:23 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" is waiting on your approval: Bash</pre></div><figcaption><b>API not running</b><span>Says why it could not start.</span></figcaption></figure>
+    <figure><div class="term "><div class="tbar"><i></i><i></i><i></i><span>Nekko Agent Monitor</span></div><pre><span style="color:#af87ff">╭─</span><span style="color:#af87ff;font-weight:700"> Nekko Agent · Model Server Monitor </span><span style="color:#af87ff">────────────────────────────────────────────────────────────╮</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span><span style="font-weight:700">Nekko Agent 0.10.1024 is running since 10:31:31</span><span style="opacity:.55"> · 2h 13m (pid 4242)</span>                          <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">⠸ </span><span style="color:#af87ff">m(</span><span style="color:#ffffff">●</span><span style="color:#af5f87">.</span><span style="color:#ffffff">●</span><span style="color:#af87ff">)m </span>Building 1 · 1 waiting on you                                                        <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">API        </span>http://127.0.0.1:1439<span style="opacity:.55"> · 1 connected · 345 requests</span>                                  <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Models     </span>http://127.0.0.1:11500/v1<span style="opacity:.55"> · 2 loaded</span>                                                <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Connected  </span>1 device (iPhone) · 1 API client                                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>qwen3-8b-q4_k_m             <span style="opacity:.55">GPU · 4.2 GB · loaded 12m ago</span>                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">slot update_slots: id 0 | task 4 | prompt done</span>                                             <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>gemma-3-4b                  <span style="opacity:.55">CPU · 2.5 GB · loaded 1m ago</span>                                     <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">system_info: n_threads = 8 | AVX2 = 1</span>                                                      <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="font-weight:700">q</span><span style="opacity:.55"> close</span><span style="opacity:.55"> · </span><span style="font-weight:700">u</span><span style="opacity:.55"> update</span><span style="opacity:.55"> · </span><span style="font-weight:700">m</span><span style="opacity:.55"> unload a model</span><span style="opacity:.55"> · </span><span style="font-weight:700">s</span><span style="opacity:.55"> settings</span><span style="opacity:.55"> · </span><span style="font-weight:700">↑↓</span><span style="opacity:.55"> scroll</span>                                 <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">╰─────────────────────────────────────────────────────────────────────────────────────────────────╯</span>
+<span style="opacity:.55"> 12:43:46 </span><span style="color:var(--t-green)">[update]</span> You are on the latest version (0.10.1024)
+<span style="opacity:.55"> 12:44:11 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" uses a tool: Bash
+<span style="opacity:.55"> 12:44:23 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" is waiting on your approval: Bash
+<span style="opacity:.55"> 12:44:27 </span><span style="color:#87afaf">[electron]</span><span style="color:var(--t-red)"> Uncaught TypeError: x is undefined (App.tsx:12)</span>
+<span style="opacity:.55"> 12:44:29 </span><span style="color:#5fafd7">[engine]</span><span style="color:var(--t-red)"> model server exited (code 3221225477)</span></pre></div><figcaption><b>Errors in the logs</b><span>Electron app errors and engine errors in red, each tagged.</span></figcaption></figure>
+    <figure><div class="term "><div class="tbar"><i></i><i></i><i></i><span>Nekko Agent Monitor</span></div><pre><span style="color:#af87ff">╭─</span><span style="color:#af87ff;font-weight:700"> Nekko Agent · Model Server Monitor </span><span style="color:#af87ff">────────────────────────────────────────────────────────────╮</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span><span style="font-weight:700">Nekko Agent 0.10.1024 is running since 10:31:31</span><span style="opacity:.55"> · 2h 13m (pid 4242)</span>                          <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">⠸ </span><span style="color:#af87ff">m(</span><span style="color:#ffffff">●</span><span style="color:#af5f87">.</span><span style="color:#ffffff">●</span><span style="color:#af87ff">)m </span>Building 1 · 1 waiting on you<span style="color:var(--t-yellow)"> · a window is not responding</span>                           <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">API        </span>http://127.0.0.1:1439<span style="opacity:.55"> · 1 connected · 345 requests</span>                                  <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Models     </span>http://127.0.0.1:11500/v1<span style="opacity:.55"> · 2 loaded</span>                                                <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Connected  </span>1 device (iPhone) · 1 API client                                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>qwen3-8b-q4_k_m             <span style="opacity:.55">GPU · 4.2 GB · loaded 12m ago</span>                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">slot update_slots: id 0 | task 4 | prompt done</span>                                             <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>gemma-3-4b                  <span style="opacity:.55">CPU · 2.5 GB · loaded 1m ago</span>                                     <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">system_info: n_threads = 8 | AVX2 = 1</span>                                                      <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="font-weight:700">q</span><span style="opacity:.55"> close</span><span style="opacity:.55"> · </span><span style="font-weight:700">u</span><span style="opacity:.55"> update</span><span style="opacity:.55"> · </span><span style="font-weight:700">m</span><span style="opacity:.55"> unload a model</span><span style="opacity:.55"> · </span><span style="font-weight:700">s</span><span style="opacity:.55"> settings</span><span style="opacity:.55"> · </span><span style="font-weight:700">↑↓</span><span style="opacity:.55"> scroll</span>                                 <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">╰─────────────────────────────────────────────────────────────────────────────────────────────────╯</span>
+<span style="opacity:.55"> 12:41:11 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" uses a tool: Read
+<span style="opacity:.55"> 12:42:31 </span><span style="color:#d7af87">[codex]</span> "Write the release notes" finished
+<span style="opacity:.55"> 12:43:46 </span><span style="color:var(--t-green)">[update]</span> You are on the latest version (0.10.1024)
+<span style="opacity:.55"> 12:44:11 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" uses a tool: Bash
+<span style="opacity:.55"> 12:44:23 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" is waiting on your approval: Bash</pre></div><figcaption><b>A window not responding</b><span>Added to the cat line while the app still beats.</span></figcaption></figure>
+    <figure><div class="term "><div class="tbar"><i></i><i></i><i></i><span>Nekko Agent Monitor</span></div><pre><span style="color:#af87ff">╭─</span><span style="color:#af87ff;font-weight:700"> Nekko Agent · Model Server Monitor </span><span style="color:#af87ff">────────────────────────────────────────────────────────────╮</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span><span style="font-weight:700">Nekko Agent 0.10.1024 is running since 10:31:31</span><span style="opacity:.55"> · 2h 13m (pid 4242)</span>                          <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-yellow)">⠸ </span><span style="color:#af87ff">m(</span><span style="color:#ffffff">•</span><span style="color:#af5f87">.</span><span style="color:#ffffff">●</span><span style="color:#af87ff">)m </span><span style="color:var(--t-yellow)">The engine is not answering</span>                                                          <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">API        </span>http://127.0.0.1:1439<span style="opacity:.55"> · 1 connected · 345 requests</span>                                  <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Models     </span>http://127.0.0.1:11500/v1<span style="opacity:.55"> · 2 loaded</span>                                                <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Connected  </span>1 device (iPhone) · 1 API client                                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>qwen3-8b-q4_k_m             <span style="opacity:.55">GPU · 4.2 GB · loaded 12m ago</span>                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">slot update_slots: id 0 | task 4 | prompt done</span>                                             <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>gemma-3-4b                  <span style="opacity:.55">CPU · 2.5 GB · loaded 1m ago</span>                                     <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">system_info: n_threads = 8 | AVX2 = 1</span>                                                      <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="font-weight:700">q</span><span style="opacity:.55"> close</span><span style="opacity:.55"> · </span><span style="font-weight:700">u</span><span style="opacity:.55"> update</span><span style="opacity:.55"> · </span><span style="font-weight:700">m</span><span style="opacity:.55"> unload a model</span><span style="opacity:.55"> · </span><span style="font-weight:700">s</span><span style="opacity:.55"> settings</span><span style="opacity:.55"> · </span><span style="font-weight:700">↑↓</span><span style="opacity:.55"> scroll</span>                                 <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">╰─────────────────────────────────────────────────────────────────────────────────────────────────╯</span>
+<span style="opacity:.55"> 12:41:11 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" uses a tool: Read
+<span style="opacity:.55"> 12:42:31 </span><span style="color:#d7af87">[codex]</span> "Write the release notes" finished
+<span style="opacity:.55"> 12:43:46 </span><span style="color:var(--t-green)">[update]</span> You are on the latest version (0.10.1024)
+<span style="opacity:.55"> 12:44:11 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" uses a tool: Bash
+<span style="opacity:.55"> 12:44:23 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" is waiting on your approval: Bash</pre></div><figcaption><b>The engine not answering</b><span>The app beats, the engine does not.</span></figcaption></figure>
+    <figure><div class="term "><div class="tbar"><i></i><i></i><i></i><span>Nekko Agent Monitor</span></div><pre><span style="color:#af87ff">╭─</span><span style="color:#af87ff;font-weight:700"> Nekko Agent · Model Server Monitor </span><span style="color:#af87ff">────────────────────────────────────────────────────────────╮</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-yellow)">○ </span><span style="font-weight:700">Nekko Agent 0.10.1024 is running since 10:31:31</span><span style="opacity:.55"> · 2h 13m (pid 4242)</span>                          <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-red)">! </span><span style="color:#af87ff">m(</span><span style="color:#ffffff">•</span><span style="color:#af5f87">.</span><span style="color:#ffffff">●</span><span style="color:#af87ff">)m </span><span style="color:var(--t-red)">No word from the app for 7s: it may be frozen</span>                                        <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">API        </span>http://127.0.0.1:1439<span style="opacity:.55"> · 1 connected · 345 requests</span>                                  <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Models     </span>http://127.0.0.1:11500/v1<span style="opacity:.55"> · 2 loaded</span>                                                <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Connected  </span>1 device (iPhone) · 1 API client                                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>qwen3-8b-q4_k_m             <span style="opacity:.55">GPU · 4.2 GB · loaded 12m ago</span>                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">slot update_slots: id 0 | task 4 | prompt done</span>                                             <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>gemma-3-4b                  <span style="opacity:.55">CPU · 2.5 GB · loaded 1m ago</span>                                     <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">system_info: n_threads = 8 | AVX2 = 1</span>                                                      <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="font-weight:700">q</span><span style="opacity:.55"> close</span><span style="opacity:.55"> · </span><span style="font-weight:700">u</span><span style="opacity:.55"> update</span><span style="opacity:.55"> · </span><span style="font-weight:700">m</span><span style="opacity:.55"> unload a model</span><span style="opacity:.55"> · </span><span style="font-weight:700">s</span><span style="opacity:.55"> settings</span><span style="opacity:.55"> · </span><span style="font-weight:700">↑↓</span><span style="opacity:.55"> scroll</span>                                 <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">╰─────────────────────────────────────────────────────────────────────────────────────────────────╯</span>
+<span style="opacity:.55"> 12:41:11 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" uses a tool: Read
+<span style="opacity:.55"> 12:42:31 </span><span style="color:#d7af87">[codex]</span> "Write the release notes" finished
+<span style="opacity:.55"> 12:43:46 </span><span style="color:var(--t-green)">[update]</span> You are on the latest version (0.10.1024)
+<span style="opacity:.55"> 12:44:11 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" uses a tool: Bash
+<span style="opacity:.55"> 12:44:23 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" is waiting on your approval: Bash</pre></div><figcaption><b>Frozen</b><span>No heartbeat for 3 s or more: still eyes, red, and how long.</span></figcaption></figure>
+    <figure><div class="term "><div class="tbar"><i></i><i></i><i></i><span>Nekko Agent Monitor</span></div><pre><span style="color:#af87ff">╭─</span><span style="color:#af87ff;font-weight:700"> Nekko Agent · Model Server Monitor </span><span style="color:#af87ff">────────────────────────────────────────────────────────────╮</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span><span style="font-weight:700">Nekko Agent 0.10.1024 is running since 10:31:31</span><span style="opacity:.55"> · 2h 13m (pid 4242)</span>                          <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">⠸ </span><span style="color:#af87ff">m(</span><span style="color:#ffffff">●</span><span style="color:#af5f87">.</span><span style="color:#ffffff">●</span><span style="color:#af87ff">)m </span>Building 1 · 1 waiting on you                                                        <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">API        </span>http://127.0.0.1:1439<span style="opacity:.55"> · 1 connected · 345 requests</span>                                  <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Models     </span>http://127.0.0.1:11500/v1<span style="opacity:.55"> · 2 loaded</span>                                                <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Connected  </span>1 device (iPhone) · 1 API client                                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Update     </span><span style="color:var(--t-red)">The download was interrupted. Press u to try again.</span>                                 <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>qwen3-8b-q4_k_m             <span style="opacity:.55">GPU · 4.2 GB · loaded 12m ago</span>                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">slot update_slots: id 0 | task 4 | prompt done</span>                                             <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>gemma-3-4b                  <span style="opacity:.55">CPU · 2.5 GB · loaded 1m ago</span>                                     <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">system_info: n_threads = 8 | AVX2 = 1</span>                                                      <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="font-weight:700">q</span><span style="opacity:.55"> close</span><span style="opacity:.55"> · </span><span style="font-weight:700">u</span><span style="opacity:.55"> update</span><span style="opacity:.55"> · </span><span style="font-weight:700">m</span><span style="opacity:.55"> unload a model</span><span style="opacity:.55"> · </span><span style="font-weight:700">s</span><span style="opacity:.55"> settings</span><span style="opacity:.55"> · </span><span style="font-weight:700">↑↓</span><span style="opacity:.55"> scroll</span>                                 <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">╰─────────────────────────────────────────────────────────────────────────────────────────────────╯</span>
+<span style="opacity:.55"> 12:42:31 </span><span style="color:#d7af87">[codex]</span> "Write the release notes" finished
+<span style="opacity:.55"> 12:43:46 </span><span style="color:var(--t-green)">[update]</span> You are on the latest version (0.10.1024)
+<span style="opacity:.55"> 12:44:11 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" uses a tool: Bash
+<span style="opacity:.55"> 12:44:23 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" is waiting on your approval: Bash</pre></div><figcaption><b>Update failed</b><span>The update row says what went wrong.</span></figcaption></figure>
+    <figure><div class="term "><div class="tbar"><i></i><i></i><i></i><span>Nekko Agent Monitor</span></div><pre><span style="color:#af87ff">╭─</span><span style="color:#af87ff;font-weight:700"> Nekko Agent · Model Server Monitor </span><span style="color:#af87ff">────────────────────────────────────────────────────────────╮</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span><span style="font-weight:700">Nekko Agent 0.10.1024 is running since 10:31:31</span><span style="opacity:.55"> · 2h 13m (pid 4242)</span>                          <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">⠸ </span><span style="color:#af87ff">m(</span><span style="color:#ffffff">●</span><span style="color:#af5f87">.</span><span style="color:#ffffff">●</span><span style="color:#af87ff">)m </span>Building 1 · 1 waiting on you                                                        <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">API        </span>http://127.0.0.1:1439<span style="opacity:.55"> · 1 connected · 345 requests</span>                                  <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Models     </span>http://127.0.0.1:11500/v1<span style="opacity:.55"> · 2 loaded</span>                                                <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Connected  </span>1 device (iPhone) · 1 API client                                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>qwen3-8b-q4_k_m             <span style="opacity:.55">GPU · 4.2 GB · loaded 12m ago</span>                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">slot update_slots: id 0 | task 4 | prompt done</span>                                             <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>gemma-3-4b                  <span style="opacity:.55">CPU · 2.5 GB · loaded 1m ago</span>                                     <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">system_info: n_threads = 8 | AVX2 = 1</span>                                                      <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="font-weight:700">q</span><span style="opacity:.55"> close</span><span style="opacity:.55"> · </span><span style="font-weight:700">u</span><span style="opacity:.55"> update</span><span style="opacity:.55"> · </span><span style="font-weight:700">m</span><span style="opacity:.55"> unload a model</span><span style="opacity:.55"> · </span><span style="font-weight:700">s</span><span style="opacity:.55"> settings</span><span style="opacity:.55"> · </span><span style="font-weight:700">↑↓</span><span style="opacity:.55"> scroll</span>                                 <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">╰─────────────────────────────────────────────────────────────────────────────────────────────────╯</span>
+
+
+
+
+<span style="opacity:.55"> Logs are off: press s to turn them on.</span></pre></div><figcaption><b>Logs off</b><span>From settings; errors can stay on.</span></figcaption></figure>
+    <figure><div class="term "><div class="tbar"><i></i><i></i><i></i><span>Nekko Agent Monitor</span></div><pre><span style="color:#af87ff">╭─</span><span style="color:#af87ff;font-weight:700"> Nekko Agent · dev build </span><span style="color:#af87ff">───────────────────────────────────────────────────────────────────────╮</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span><span style="font-weight:700">Nekko Agent 0.10.1024 is running since 10:31:31</span><span style="opacity:.55"> · 2h 13m (pid 4242)</span>                          <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-yellow)">⠸ </span><span style="color:#af87ff">m(</span><span style="color:#ffffff">◒</span><span style="color:#af5f87">.</span><span style="color:#ffffff">◒</span><span style="color:#af87ff">)m </span>Stopping cleanly... 3s                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">API        </span>http://127.0.0.1:1439<span style="opacity:.55"> · 1 connected · 345 requests</span>                                  <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Models     </span>http://127.0.0.1:11500/v1<span style="opacity:.55"> · 2 loaded</span>                                                <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Renderer   </span>http://localhost:5173<span style="opacity:.55"> (hot reload)</span>                                                  <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Data       </span>C:\Users\you\.nekko\nekko-agent                                                     <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Connected  </span>1 device (iPhone) · 1 API client                                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>qwen3-8b-q4_k_m             <span style="opacity:.55">GPU · 4.2 GB · loaded 12m ago</span>                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">slot update_slots: id 0 | task 4 | prompt done</span>                                             <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>gemma-3-4b                  <span style="opacity:.55">CPU · 2.5 GB · loaded 1m ago</span>                                     <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">system_info: n_threads = 8 | AVX2 = 1</span>                                                      <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="font-weight:700">q</span><span style="opacity:.55"> stop</span><span style="opacity:.55"> · </span><span style="font-weight:700">r</span><span style="opacity:.55"> restart</span><span style="opacity:.55"> · </span><span style="font-weight:700">u</span><span style="opacity:.55"> update</span><span style="opacity:.55"> · </span><span style="font-weight:700">m</span><span style="opacity:.55"> unload a model</span><span style="opacity:.55"> · </span><span style="font-weight:700">s</span><span style="opacity:.55"> settings</span><span style="opacity:.55"> · </span><span style="font-weight:700">↑↓</span><span style="opacity:.55"> scroll</span>                      <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">╰─────────────────────────────────────────────────────────────────────────────────────────────────╯</span>
+<span style="opacity:.55"> 12:44:16 </span><span style="opacity:.55">[vite]</span> hmr update /src/renderer/App.tsx
+<span style="opacity:.55"> 12:44:23 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" is waiting on your approval: Bash
+<span style="opacity:.55"> 12:44:26 </span><span style="color:#87afaf">[electron]</span><span style="color:var(--t-red)"> Uncaught TypeError: x is undefined (App.tsx:12)</span></pre></div><figcaption><b>Stopping (npm run dev)</b><span>q under npm run dev stops the app cleanly.</span></figcaption></figure>
+    <figure><div class="term "><div class="tbar"><i></i><i></i><i></i><span>Nekko Agent Monitor</span></div><pre><span style="color:#af87ff">╭─</span><span style="color:#af87ff;font-weight:700"> Nekko Agent · Model Server Monitor </span><span style="color:#af87ff">────────────────────────────────────────────────────────────╮</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-yellow)">○ </span><span style="font-weight:700">Nekko Agent 0.10.1024 is running since 10:31:31</span><span style="opacity:.55"> · 2h 13m (pid 4242)</span>                          <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">○ </span><span style="color:#af87ff">m(</span><span style="color:#ffffff">-</span><span style="color:#af5f87">.</span><span style="color:#ffffff">-</span><span style="color:#af87ff">)m </span><span style="opacity:.55">Nekko Agent has stopped</span>                                                              <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">API        </span>http://127.0.0.1:1439<span style="opacity:.55"> · 1 connected · 345 requests</span>                                  <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Models     </span>http://127.0.0.1:11500/v1<span style="opacity:.55"> · 2 loaded</span>                                                <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">Connected  </span>1 device (iPhone) · 1 API client                                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>qwen3-8b-q4_k_m             <span style="opacity:.55">GPU · 4.2 GB · loaded 12m ago</span>                                    <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">slot update_slots: id 0 | task 4 | prompt done</span>                                             <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="color:var(--t-green)">● </span>gemma-3-4b                  <span style="opacity:.55">CPU · 2.5 GB · loaded 1m ago</span>                                     <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="opacity:.55">  └ </span><span style="opacity:.55">system_info: n_threads = 8 | AVX2 = 1</span>                                                      <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span>                                                                                               <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">│ </span><span style="font-weight:700">q</span><span style="opacity:.55"> close</span><span style="opacity:.55"> · </span><span style="font-weight:700">u</span><span style="opacity:.55"> update</span><span style="opacity:.55"> · </span><span style="font-weight:700">m</span><span style="opacity:.55"> unload a model</span><span style="opacity:.55"> · </span><span style="font-weight:700">s</span><span style="opacity:.55"> settings</span><span style="opacity:.55"> · </span><span style="font-weight:700">↑↓</span><span style="opacity:.55"> scroll</span>                                 <span style="color:#af87ff"> │</span>
+<span style="color:#af87ff">╰─────────────────────────────────────────────────────────────────────────────────────────────────╯</span>
+<span style="opacity:.55"> 12:41:11 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" uses a tool: Read
+<span style="opacity:.55"> 12:42:31 </span><span style="color:#d7af87">[codex]</span> "Write the release notes" finished
+<span style="opacity:.55"> 12:43:46 </span><span style="color:var(--t-green)">[update]</span> You are on the latest version (0.10.1024)
+<span style="opacity:.55"> 12:44:11 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" uses a tool: Bash
+<span style="opacity:.55"> 12:44:23 </span><span style="color:#afd787">[claude-code]</span> "Fix the build" is waiting on your approval: Bash</pre></div><figcaption><b>Stopped</b><span>The last heartbeat said quitting, so it stopped, not froze.</span></figcaption></figure>
+  </div>
+</section>
+<div style="height:60px"></div>
+</body>
+</html>

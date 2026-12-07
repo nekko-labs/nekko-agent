@@ -31,6 +31,15 @@ export interface BillingDetails {
   companyName?: string | null;
   taxIdType?: string | null;
   taxIdValue?: string | null;
+  /**
+   * VIES verification status for EU VAT numbers.
+   * 'verified' = VIES confirmed valid (reverse charge applies when eligible).
+   * 'invalid'  = VIES confirmed invalid (standard VAT applies).
+   * 'pending'  = VIES was unreachable; standard VAT applied conservatively; retried later.
+   * null       = not checked (uk_vat or other non-EU type, or never attempted).
+   */
+  taxIdViesStatus?: "verified" | "invalid" | "pending" | null;
+  taxIdVerifiedAt?: string | null;
   addressLine1?: string | null;
   addressLine2?: string | null;
   addressCity?: string | null;
@@ -51,6 +60,34 @@ export interface UpcomingInvoicePreview {
   date: string;
 }
 
+/**
+ * Consumer-facing display price for a plan interval.
+ * Always the tax-inclusive total the consumer pays (EU Price Indication Directive).
+ */
+export interface DisplayPrice {
+  /** Total amount the consumer pays including any applicable tax (minor units). */
+  amountMinor: number;
+  currency: string;
+  /** Whether the original catalog price already included the tax. */
+  taxIncluded: boolean;
+  /**
+   * Human-readable tax label shown next to the price, e.g. "incl. 20% VAT".
+   * Empty string when no tax applies in the buyer's country.
+   */
+  taxLabel: string;
+}
+
+/**
+ * EU/EEA/GB statutory withdrawal right window.
+ * Shown only to non-company buyers in EU/EEA/GB within the 14-day period after contract start.
+ */
+export interface WithdrawalInfo {
+  /** True when within the 14-day window and not yet withdrawn. */
+  eligible: boolean;
+  /** ISO date-time when the 14-day window closes, or null when not applicable. */
+  until: string | null;
+}
+
 /** Full billing account state returned by GET /v1/billing/account. */
 export interface BillingAccount {
   mode: "simulated" | "stripe";
@@ -67,11 +104,23 @@ export interface BillingAccount {
   earlyCardBonusDays: number;
   prices: { monthly: number; yearly: number; currency: string };
   /**
+   * Consumer-facing display prices including tax for the buyer's country.
+   * Always shown with tax included (EU Price Indication Directive).
+   * null when no billing country is set.
+   */
+  display: { monthly: DisplayPrice; yearly: DisplayPrice } | null;
+  /**
    * True when the buyer's billing country is in the EU, EEA or GB and they are
    * not a registered company. The UI must collect `withdrawalWaiver: true` on
    * the next trial start or plan change before the API will accept it.
    */
   requiresWithdrawalWaiver: boolean;
+  /**
+   * Statutory 14-day withdrawal right window (Directive (EU) 2023/2673).
+   * Only present for EU/EEA/GB non-company buyers; null for all others.
+   * The UI shows "Withdraw from contract here" when eligible === true.
+   */
+  withdrawal: WithdrawalInfo | null;
 }
 
 /** Preview of a plan change. */

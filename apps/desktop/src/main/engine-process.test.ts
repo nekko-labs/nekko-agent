@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { exitName, findDaemon, isMissingDllExit, nativeConfig } from './engine-process.js';
+import { exitName, findDaemon, isMissingDllExit, lastEngineError, nativeConfig } from './engine-process.js';
 
 describe("the daemon's native config", () => {
   const facts = { isPackaged: true, appPath: '/a', userData: '/u', version: '0.8.1', resourcesPath: '/r', exePath: '/r/../NekkoAgent.exe', pid: 42 };
@@ -37,6 +37,34 @@ describe('how a crashed daemon is named in a report', () => {
     expect(exitName(1, null)).toBe('1');
     expect(exitName(null, 'SIGSEGV')).toBe('SIGSEGV');
     expect(exitName(null, null)).toBe('unknown');
+  });
+});
+
+describe('what a crashed daemon last said', () => {
+  it('joins a panic with its message on the next line, past the backtrace note', () => {
+    const lines = [
+      '2026-12-07T10:00:00Z  INFO nekkod: listening',
+      "thread 'tokio-runtime-worker' panicked at crates/nekkod/src/chat.rs:120:9:",
+      'index out of bounds: the len is 0 but the index is 0',
+      'note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace',
+    ];
+    expect(lastEngineError(lines, '')).toBe("thread 'tokio-runtime-worker' panicked at crates/nekkod/src/chat.rs:120:9: index out of bounds: the len is 0 but the index is 0");
+  });
+
+  it('keeps an older one-line panic, an abort, or else the last ERROR line', () => {
+    expect(lastEngineError(["thread 'main' panicked at 'boom', src/main.rs:5:5"], '')).toBe("thread 'main' panicked at 'boom', src/main.rs:5:5");
+    expect(lastEngineError(["thread 'main' has overflowed its stack", 'fatal runtime error: stack overflow'], '')).toBe('fatal runtime error: stack overflow');
+    expect(lastEngineError(['\x1b[31mERROR\x1b[0m nekkod: store: disk full', ' INFO nekkod: retrying'], '')).toBe('ERROR nekkod: store: disk full');
+    expect(lastEngineError([' INFO nekkod: fine', 'WARN slow'], '')).toBeUndefined();
+  });
+
+  it('shows the home folder as ~, either slash and any case', () => {
+    const home = 'C:\\Users\\Ada';
+    expect(lastEngineError(['ERROR open c:/users/ada/.nekko/x.db failed; C:\\Users\\Ada\\y'], home)).toBe('ERROR open ~/.nekko/x.db failed; ~\\y');
+  });
+
+  it('cuts a long error short', () => {
+    expect(lastEngineError([`ERROR ${'x'.repeat(2000)}`], '')!.length).toBe(600);
   });
 });
 

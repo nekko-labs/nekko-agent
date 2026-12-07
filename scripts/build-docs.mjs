@@ -331,7 +331,7 @@ ${rendered.html}
     </dialog>
     <script src="/docs.js?v=${ASSET_VERSION}" defer></script>
     <script src="/analytics-config.js?v=1" defer></script>
-    <script src="/analytics.js?v=6" defer></script>
+    <script src="/analytics.js?v=7" defer></script>
   </body>
 </html>
 `;
@@ -652,7 +652,7 @@ ${sections}
       <a href="/privacy">Privacy</a>
     </footer>
     <script src="/analytics-config.js?v=1" defer></script>
-    <script src="/analytics.js?v=6" defer></script>
+    <script src="/analytics.js?v=7" defer></script>
     <script src="/pixelwave.js?v=1" defer></script>
     <script>
       // The rail marks the release being read: the last section whose top has passed the nav.
