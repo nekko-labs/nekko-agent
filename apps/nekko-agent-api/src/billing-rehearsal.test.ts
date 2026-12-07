@@ -24,7 +24,7 @@
  */
 
 import { PGlite } from "@electric-sql/pglite";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { issueToken } from "./auth.js";
 import type { Db } from "./db.js";
 import type { LifecycleEvent } from "./lifecycle-events.js";
@@ -142,6 +142,7 @@ beforeEach(async () => {
   });
 });
 afterEach(async () => {
+  vi.restoreAllMocks();
   await app.close();
   await db.close();
 });
@@ -324,6 +325,12 @@ describe("billing rehearsal: full lifecycle", () => {
     await turnBillingOn(staff.token);
     const u = await createUser("vat@example.de");
 
+    // Stub VIES so the EU VAT number resolves as verified (no real network call in CI).
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ valid: true, requestIdentifier: "REF-REHEARSAL-7" }),
+    } as Response);
+
     // Set billing details as a German company with a VAT number.
     const detailsR = await call(u.token, "PUT", "/v1/billing/details", {
       invoiceName: "Muster GmbH",
@@ -411,13 +418,27 @@ describe("billing rehearsal: full lifecycle", () => {
     await call(u.token, "POST", "/v1/billing/payment-method", { test: "visa-declines" });
     await advanceSubscriptionBy(u.id, 10);
 
-    // Run trial job - should fail to charge, emit payment_failed.
+    // Run trial job - card declines, subscription goes to past_due, payment_failed fires.
     await runJob();
-    expect(captured("trial_expired").length + captured("payment_failed").length).toBeGreaterThanOrEqual(1);
+    expect(captured("payment_failed").length).toBeGreaterThanOrEqual(1);
 
-    // Plan should drop to Free (or trial_expired fires).
+    // The user keeps Pro access during the retry window.
+    const meAfterFirst = (await call(u.token, "GET", "/v1/auth/me")).json();
+    expect(meAfterFirst.account.plan).toBe("pro");
+
+    // Exhaust all retries: advance next_retry_at to the past and run the job 3 more times.
+    for (let i = 0; i < 3; i++) {
+      await db.query(
+        "update sim_subscriptions set next_retry_at = now() - interval '1 hour' where user_id = $1",
+        [u.id],
+      );
+      await runJob();
+    }
+
+    // After max retries, plan drops to Free.
     const me = (await call(u.token, "GET", "/v1/auth/me")).json();
-    expect(["free"]).toContain(me.account.plan);
+    expect(me.account.plan).toBe("free");
+    expect(captured("payment_failed").length).toBeGreaterThanOrEqual(2);
   });
 
   it("step 11: data export includes billing section", async () => {

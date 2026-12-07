@@ -15,6 +15,7 @@ import type {
   SendOptions,
   AgentEvent,
   AgentReplay,
+  EngineCrash,
   IndexStatus,
   UpdateInfo,
   TerminalEvent,
@@ -101,6 +102,7 @@ const api: NekkoApi = {
   cloudVerifyCode: (email, code) => inv(IpcChannels.cloudVerifyCode, email, code),
   cloudBeginOAuth: (provider) => inv(IpcChannels.cloudBeginOAuth, provider),
   cloudCancelOAuth: () => inv(IpcChannels.cloudCancelOAuth),
+  cloudAvailability: () => inv(IpcChannels.cloudAvailability),
   cloudProviders: () => inv(IpcChannels.cloudProviders),
   cloudSignOut: () => inv(IpcChannels.cloudSignOut),
   getPersonalProjectIcons: () => inv(IpcChannels.cloudProjectIcons),
@@ -602,7 +604,7 @@ const api: NekkoApi = {
     return () => bus.removeListener(AGENT_REPLAY, listener);
   },
   onEngineRecovered: (cb) => {
-    const listener = (_: unknown, exit: string) => cb(String(exit));
+    const listener = (_: unknown, crash: EngineCrash) => cb(crash);
     bus.on(IpcEvents.engineRecovered, listener);
     return () => bus.removeListener(IpcEvents.engineRecovered, listener);
   },

@@ -273,13 +273,22 @@ async function showTrialStart(root, active, billing) {
   if (billing.prices) {
     const price = el('div', null, box);
     price.className = 'trial-price';
-    // Show placeholder; real trial length comes from API
-    price.textContent = formatMoney(billing.prices.monthly, billing.prices.currency) + ' / month after trial';
+    // Prefer display prices (tax-inclusive for EU/UK consumers) over raw catalog prices.
+    const monthlyDisplay = billing.display?.monthly;
+    const yearlyDisplay = billing.display?.yearly;
+    const monthlyAmt = monthlyDisplay ? monthlyDisplay.amountMinor : billing.prices.monthly;
+    const monthlyCurrency = monthlyDisplay ? monthlyDisplay.currency : billing.prices.currency;
+    const monthlyLabel = monthlyDisplay?.taxLabel ? ' ' + monthlyDisplay.taxLabel : '';
+    price.textContent = formatMoney(monthlyAmt, monthlyCurrency) + monthlyLabel + ' / month after trial';
+    price.dataset.testid = 'billing-price-display';
     if (billing.prices.yearly) {
       const yearly = el('div', null, box);
       yearly.className = 'trial-detail';
-      yearly.textContent = 'Or ' + formatMoney(billing.prices.yearly, billing.prices.currency) + ' / year (save ' +
-        Math.round(100 - (billing.prices.yearly / (billing.prices.monthly * 12)) * 100) + '%)';
+      const yearlyAmt = yearlyDisplay ? yearlyDisplay.amountMinor : billing.prices.yearly;
+      const yearlyCurrency = yearlyDisplay ? yearlyDisplay.currency : billing.prices.currency;
+      const yearlyLabel = yearlyDisplay?.taxLabel ? ' ' + yearlyDisplay.taxLabel : '';
+      yearly.textContent = 'Or ' + formatMoney(yearlyAmt, yearlyCurrency) + yearlyLabel + ' / year (save ' +
+        Math.round(100 - ((billing.prices.yearly / (billing.prices.monthly * 12)) * 100)) + '%)';
     }
   }
 
@@ -318,6 +327,65 @@ async function showTrialStart(root, active, billing) {
   startBtn.style.marginTop = '12px';
 }
 
+/**
+ * Renders the statutory withdrawal section for EU/EEA/GB consumers within the
+ * 14-day window (Directive (EU) 2023/2673).
+ * Shows a clearly labelled button, then a 2-step confirmation dialog.
+ * Only called when billing.withdrawal.eligible === true.
+ */
+function showWithdrawSection(root, billing) {
+  if (!billing.withdrawal?.eligible) return;
+
+  el('div', null, root).className = 'rule';
+
+  const section = el('div', null, root);
+  section.className = 'withdraw-section';
+  section.dataset.testid = 'withdraw-section';
+
+  const heading = el('h2', 'Right of withdrawal', section);
+  void heading;
+
+  const until = billing.withdrawal.until ? formatDate(billing.withdrawal.until) : null;
+  const infoText = until
+    ? 'You may withdraw from your subscription contract without reason until ' + until + '.'
+    : 'You may withdraw from your subscription contract without reason within the statutory period.';
+
+  el('p', infoText, section).className = 'withdraw-info';
+
+  const btn = el('button', 'Withdraw from contract here', section);
+  btn.className = 'btn btn-ghost withdraw-btn';
+  btn.dataset.testid = 'withdraw-btn';
+
+  btn.onclick = () => {
+    btn.remove();
+    const confirmBox = el('div', null, section);
+    confirmBox.className = 'confirm-box withdraw-confirm';
+
+    el('p', 'Are you sure you want to withdraw from your contract? This will cancel your subscription immediately.', confirmBox);
+
+    const actRow = el('div', null, confirmBox);
+    actRow.className = 'actions';
+
+    const confirmBtn = action(actRow, 'Yes, withdraw from contract', async () => {
+      confirmBtn.disabled = true;
+      try {
+        await api('/v1/billing/withdraw', 'POST');
+        confirmBox.replaceChildren();
+        el('p', 'Your contract has been withdrawn. You will receive a confirmation by email.', confirmBox).className = 'withdraw-done';
+        setTimeout(() => show('plan'), 2500);
+      } catch (e) {
+        feedback(confirmBox, e.message ?? 'Could not process withdrawal. Please contact support.');
+        confirmBtn.disabled = false;
+      }
+    }, 'btn btn-danger');
+
+    action(actRow, 'Cancel', () => {
+      confirmBox.remove();
+      section.appendChild(btn);
+    }, 'btn btn-ghost');
+  };
+}
+
 async function showTrialing(root, active, billing, noCard) {
   const daysLeft = daysUntil(billing.trialEndsAt);
   const planBlock = el('div', null, root);
@@ -348,6 +416,14 @@ async function showTrialing(root, active, billing, noCard) {
     const ui = billing.upcomingInvoice;
     const upcoming = el('div', null, root);
     upcoming.className = 'upcoming-invoice';
+    // Show consumer-facing display price when available (EU Price Indication Directive).
+    const displayMonthly = billing.display?.monthly;
+    if (displayMonthly?.taxLabel) {
+      const taxNote = el('div', null, root);
+      taxNote.className = 'price-tax-note';
+      taxNote.dataset.testid = 'billing-price-display';
+      taxNote.textContent = formatMoney(displayMonthly.amountMinor, displayMonthly.currency) + ' / month ' + displayMonthly.taxLabel;
+    }
     upcoming.innerHTML = 'First charge: <strong>' + formatMoney(ui.totalMinor, ui.currency) + '</strong> on ' + formatDate(ui.date);
   }
 
@@ -361,6 +437,8 @@ async function showTrialing(root, active, billing, noCard) {
   }
 
   action(actDiv, 'Cancel trial', () => showCancelConfirm(root, active, 'trial'), 'btn btn-ghost');
+
+  showWithdrawSection(root, billing);
 }
 
 async function showActive(root, active, billing) {
@@ -372,7 +450,15 @@ async function showActive(root, active, billing) {
   const info = el('div', null, planBlock);
   info.className = 'plan-info';
   el('div', 'Nekko Cloud Pro', info).className = 'plan-name';
-  el('div', planDetailLine(billing), info).className = 'plan-detail';
+  // Show inclusive price label alongside interval detail for EU/UK consumers.
+  let detailLine = planDetailLine(billing);
+  const displayInterval = billing.interval === 'month' ? billing.display?.monthly : billing.display?.yearly;
+  if (displayInterval?.taxLabel) {
+    detailLine += ' · ' + formatMoney(displayInterval.amountMinor, displayInterval.currency) + ' ' + displayInterval.taxLabel;
+  }
+  const detailEl = el('div', detailLine, info);
+  detailEl.className = 'plan-detail';
+  if (displayInterval?.taxLabel) detailEl.dataset.testid = 'billing-price-display';
   if (billing.mode === 'simulated') el('span', 'Test mode', planBlock).className = 'test-tag';
 
   if (state === 'active-cancels') {
@@ -405,6 +491,8 @@ async function showActive(root, active, billing) {
 
     action(actDiv, 'Cancel subscription', () => showCancelConfirm(root, active, 'subscription'), 'btn btn-ghost');
   }
+
+  showWithdrawSection(root, billing);
 
   el('div', null, root).className = 'rule';
   el('h2', 'Payment method', root);
@@ -1041,7 +1129,93 @@ function showDeleteNow(root, active) {
 // -------------------------------------------------------------------------
 // Auth
 // -------------------------------------------------------------------------
-function login() {
+
+/** Show the Coming soon waitlist form. When prefillEmail is set (from a 403 account-not-available),
+ * the email field is pre-filled. A "Beta tester? Sign in" link lets existing accounts bypass it. */
+function showComingSoon(prefillEmail) {
+  nav.hidden = true;
+  nav.replaceChildren();
+  main.replaceChildren();
+  account = null;
+
+  const root = main;
+  const wrap = el('div', null, root);
+  wrap.className = 'coming-soon-wrap';
+
+  const mark = el('div', null, wrap);
+  mark.className = 'coming-soon-mark';
+  mark.setAttribute('aria-label', 'Nekko Cloud');
+
+  el('h1', 'Nekko Cloud is coming soon', wrap).className = 'coming-soon-title';
+  el('p', 'Your chats, Library and settings on every device. Reach your computers from anywhere.', wrap).className = 'coming-soon-lede';
+  el('p', 'Join the waitlist and get an early-access offer when we open.', wrap).className = 'coming-soon-sub';
+
+  const form = el('form', null, wrap);
+  form.className = 'coming-soon-form';
+
+  const emailInp = el('input', null, form);
+  emailInp.type = 'email';
+  emailInp.name = 'email';
+  emailInp.placeholder = 'you@example.com';
+  emailInp.className = 'cs-email-input';
+  emailInp.required = true;
+  emailInp.autocomplete = 'email';
+  if (prefillEmail) emailInp.value = prefillEmail;
+
+  const mktLabel = el('label', null, form);
+  mktLabel.className = 'cs-mkt-label';
+  const mktCheck = el('input', null, mktLabel);
+  mktCheck.type = 'checkbox';
+  mktCheck.name = 'marketing';
+  el('span', 'Also send me product news', mktLabel);
+
+  const submitBtn = el('button', 'Join the waitlist', form);
+  submitBtn.type = 'submit';
+  submitBtn.className = 'btn btn-primary cs-submit';
+
+  const legal = el('p', null, wrap);
+  legal.className = 'coming-soon-legal';
+  legal.innerHTML = 'By joining you agree to our <a href="/privacy">Privacy policy</a>.';
+
+  const signinLink = el('p', null, wrap);
+  signinLink.className = 'coming-soon-signin';
+  signinLink.innerHTML = 'Beta tester? <a href="#" id="cs-signin-link">Sign in</a>';
+  document.getElementById('cs-signin-link').onclick = function(e) { e.preventDefault(); login(true); };
+
+  let done = false;
+  form.onsubmit = async function(e) {
+    e.preventDefault();
+    if (done) return;
+    const email = emailInp.value.trim();
+    if (!email) return;
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Joining...';
+    try {
+      const res = await fetch('https://nekko-agent-api.fly.dev/v1/signups', {
+        method: 'POST',
+        headers: {'content-type': 'application/json'},
+        body: JSON.stringify({email, list: 'cloud', source: 'account', marketing: mktCheck.checked, policyVersion: '2026-12-07'}),
+      });
+      if (!res.ok) throw new Error('Join failed');
+      done = true;
+      wrap.replaceChildren();
+      el('h1', "You're on the list", wrap).className = 'coming-soon-title';
+      el('p', "We'll email you when Nekko Cloud opens.", wrap).className = 'coming-soon-lede';
+      const sl2 = el('p', null, wrap);
+      sl2.className = 'coming-soon-signin';
+      sl2.innerHTML = 'Beta tester? <a href="#" id="cs-signin-link2">Sign in</a>';
+      document.getElementById('cs-signin-link2').onclick = function(e2) { e2.preventDefault(); login(true); };
+    } catch (err) {
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'Join the waitlist';
+      const fb = el('p', 'Something went wrong. Please try again.', wrap);
+      fb.className = 'coming-soon-error';
+      setTimeout(() => fb.remove(), 4000);
+    }
+  };
+}
+
+function login(skipAvailabilityCheck) {
   nav.hidden = true;
   nav.replaceChildren();
   main.replaceChildren();
@@ -1053,20 +1227,42 @@ function login() {
   if (offerCode) {
     callout = document.createElement('div');
     callout.className = 'offer-callout';
-    el('div', '🎁', callout).style.fontSize = '20px';
+    el('div', null, callout).style.fontSize = '20px';
     el('div', 'Offer applied: ' + offerCode, callout).className = 'offer-text';
   }
 
-  signIn(main, async a => {
-    account = a;
-    // If ?to=close is in URL (Play Store deletion link), go straight to Close account
-    const to = params2.get('to');
-    if (to === 'close') await show('close');
-    else await show('overview');
-  }, callout);
+  if (!skipAvailabilityCheck) {
+    // Check if sign-up is in waitlist mode; show Coming soon if so.
+    fetch('https://nekko-agent-api.fly.dev/v1/cloud/availability', {cache: 'no-store'})
+      .then(r => r.json())
+      .then(data => {
+        if (data && data.signups === 'waitlist') { showComingSoon(); return; }
+        doSignIn();
+      })
+      .catch(() => doSignIn()); // On error, fall through to sign-in (safe for beta testers)
+    return;
+  }
+
+  doSignIn();
+
+  function doSignIn() {
+    signIn(main, async a => {
+      account = a;
+      const to = params2.get('to');
+      if (to === 'close') await show('close');
+      else await show('overview');
+    }, callout, function onError(err) {
+      // 403 account-not-available: beta sign-up is closed for this email.
+      if (err && err.code === 'account-not-available') {
+        const emailInput = main.querySelector('input[type="email"]');
+        const prefill = emailInput ? emailInput.value.trim() : '';
+        showComingSoon(prefill);
+      }
+    });
+  }
 }
 
 // -------------------------------------------------------------------------
 // Bootstrap
 // -------------------------------------------------------------------------
-login();
+login(false);

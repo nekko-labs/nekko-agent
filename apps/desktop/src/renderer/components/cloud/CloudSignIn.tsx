@@ -22,7 +22,7 @@ export function hasBeenWelcomed() {
   try { return localStorage.getItem(WELCOMED_KEY) === '1'; } catch { return false; }
 }
 
-type Step = 'welcome' | 'account' | 'in' | 'plan' | 'trial-legal' | 'checkout' | 'stripe' | 'sync' | 'done';
+type Step = 'welcome' | 'waitlist' | 'account' | 'in' | 'plan' | 'trial-legal' | 'checkout' | 'stripe' | 'sync' | 'done';
 type SyncState = { state: 'working' } | { state: 'key'; key: string } | { state: 'join' } | { state: 'on' } | { state: 'error'; message: string };
 const PROVIDER_NAMES: Record<CloudOAuthProvider, string> = { github: 'GitHub', google: 'Google', apple: 'Apple' };
 const PROVIDER_ORDER: CloudOAuthProvider[] = ['github', 'google', 'apple'];
@@ -58,6 +58,11 @@ const SYNCING = ['idle', 'syncing', 'paused', 'error'];
  * or an emailed code), You're in, Choose a plan, Sync with the recovery key,
  * All set. One frosted window whose picture morphs from step to step.
  *
+ * When Nekko Cloud sign-up is in waitlist mode (GET /v1/cloud/availability
+ * returns "waitlist"), the Create account path leads to a Coming soon step
+ * instead (Floop #4628). Beta testers who already have an account keep their
+ * sign-in path unchanged.
+ *
  * Supabase Auth checks who you are; the engine keeps the resulting device
  * token, and the renderer never sees it. A code already sent lives in the
  * parent (`pending`), so closing this window and opening it again goes
@@ -78,7 +83,7 @@ export function CloudSignIn({ status, pending, onPending, onClose, start = 'acco
   const [intent, setIntent] = useState<'create' | 'signin'>(firstRun ? 'create' : 'signin');
   const [sub, setSub] = useState<'start' | 'code'>(pending ? 'code' : 'start');
   const [email, setEmail] = useState(pending?.email ?? '');
-  const [busy, setBusy] = useState<'' | 'email' | 'code' | 'checkout' | CloudOAuthProvider>('');
+  const [busy, setBusy] = useState<'' | 'email' | 'code' | 'checkout' | 'waitlist' | CloudOAuthProvider>('');
   const [error, setError] = useState('');
   const [resendIn, setResendIn] = useState(pending ? Math.max(0, RESEND_AFTER_S - Math.floor((Date.now() - pending.sentAt) / 1000)) : 0);
   const [providers, setProviders] = useState<CloudOAuthProvider[]>([]);
@@ -92,6 +97,12 @@ export function CloudSignIn({ status, pending, onPending, onClose, start = 'acco
   const [keyConfirmed, setKeyConfirmed] = useState(false);
   // Whether this account needed a plan when it signed in; fixes the step dots from then on.
   const [planNeeded, setPlanNeeded] = useState<boolean | null>(null);
+  // Whether Nekko Cloud sign-up is in waitlist mode; null while loading.
+  const [signupMode, setSignupMode] = useState<'waitlist' | 'open' | null>(null);
+  // Waitlist form state
+  const [waitlistEmail, setWaitlistEmail] = useState('');
+  const [waitlistMarketing, setWaitlistMarketing] = useState(false);
+  const [waitlistDone, setWaitlistDone] = useState(false);
 
   const go = (next: Step, d: 'fwd' | 'back' = 'fwd') => { setDir(d); setError(''); setStepRaw(next); };
   const signedIn = !!status?.signedIn;
@@ -110,6 +121,15 @@ export function CloudSignIn({ status, pending, onPending, onClose, start = 'acco
   useEffect(() => {
     let live = true;
     void Promise.resolve(window.nekko?.cloudProviders?.()).then((l) => { if (live) setProviders(visibleProviders(l)); }).catch(() => {});
+    return () => { live = false; };
+  }, []);
+
+  // Read sign-up availability once; fall back to "open" on any error so beta testers are never blocked.
+  useEffect(() => {
+    let live = true;
+    void Promise.resolve(window.nekko?.cloudAvailability?.())
+      .then((a) => { if (live) setSignupMode(a?.signups === 'waitlist' ? 'waitlist' : 'open'); })
+      .catch(() => { if (live) setSignupMode('open'); });
     return () => { live = false; };
   }, []);
 
@@ -180,6 +200,40 @@ export function CloudSignIn({ status, pending, onPending, onClose, start = 'acco
     await window.nekko.openPath(authUrl);
   });
 
+  /** Sign-in hit 403 account-not-available: show Coming soon with the email prefilled. */
+  const goToWaitlistFromError = (prefillEmail: string) => {
+    setWaitlistEmail(prefillEmail);
+    setWaitlistDone(false);
+    go('waitlist');
+  };
+
+  /** Route the sign-in attempt: if 403 account-not-available, go to Coming soon. */
+  const runWithWaitlistFallback = (what: typeof busy, emailVal: string, work: () => Promise<unknown>) =>
+    run(what, async () => {
+      try {
+        await work();
+      } catch (e) {
+        const msg = cloudError(e);
+        if (msg.includes('account-not-available') || msg.toLowerCase().includes('invite-only')) {
+          goToWaitlistFromError(emailVal);
+          return;
+        }
+        throw e;
+      }
+    });
+
+  const submitWaitlist = () => run('waitlist', async () => {
+    const cleanEmail = waitlistEmail.trim();
+    if (!validEmail(cleanEmail)) { setError('Enter a valid email address.'); return; }
+    await fetch('https://nekko-agent-api.fly.dev/v1/signups', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: cleanEmail, list: 'cloud', source: 'app-desktop', marketing: waitlistMarketing, policyVersion: '2026-12-07' }),
+    }).then((r) => { if (!r.ok) throw new Error('Join failed'); });
+    setWaitlistDone(true);
+    setError('');
+  });
+
   const afterPlan = () => go(canSync ? 'sync' : 'done');
   const afterIn = () => {
     void attributeSavedReferral((c) => window.nekko.cloudReferralAttribute(c));
@@ -236,12 +290,13 @@ export function CloudSignIn({ status, pending, onPending, onClose, start = 'acco
   const syncOn = sync?.state === 'on' || sync?.state === 'key' || (signedIn && SYNCING.includes(phase));
   const scene: WelcomeScene | null =
     step === 'welcome' ? 'welcome'
-      : step === 'account' ? (waitingForBrowser ? 'browser' : sub === 'code' ? 'code' : 'account')
-        : step === 'in' ? 'in'
-          : step === 'plan' || step === 'trial-legal' || step === 'stripe' ? 'plan'
-            : step === 'sync' ? 'sync'
-              : step === 'done' ? (syncOn ? 'done' : 'in')
-                : null;
+      : step === 'waitlist' ? 'account'
+        : step === 'account' ? (waitingForBrowser ? 'browser' : sub === 'code' ? 'code' : 'account')
+          : step === 'in' ? 'in'
+            : step === 'plan' || step === 'trial-legal' || step === 'stripe' ? 'plan'
+              : step === 'sync' ? 'sync'
+                : step === 'done' ? (syncOn ? 'done' : 'in')
+                  : null;
 
   // The step dots, first run only.
   const dots: Step[] = [
@@ -257,6 +312,7 @@ export function CloudSignIn({ status, pending, onPending, onClose, start = 'acco
     if (step === 'account' && sub === 'code') return () => { onPending(null); setDir('back'); setSub('start'); setError(''); };
     if (step === 'account' && waitingForBrowser) return null;
     if (step === 'account' && firstRun) return () => go('welcome', 'back');
+    if (step === 'waitlist' && !waitlistDone) return () => go('welcome', 'back');
     if (step === 'trial-legal') return () => go('plan', 'back');
     if ((step === 'checkout' && checkout === 'ready') || step === 'stripe') return () => go('plan', 'back');
     return null;
@@ -280,8 +336,47 @@ export function CloudSignIn({ status, pending, onPending, onClose, start = 'acco
                 <h1 id="cw-title">Your way, on every device</h1>
                 <p className="cloud-lede">Your profile, computers, fleet and settings follow you to every device.</p>
                 <div className="cw-stagger mt-(--q-group) flex flex-col gap-2">
-                  <button className="btn btn-primary w-full" onClick={() => { setIntent('create'); go('account'); }} data-testid="cw-create">Create your account</button>
+                  <button className="btn btn-primary w-full" onClick={() => {
+                    setIntent('create');
+                    if (signupMode === 'waitlist') {
+                      setWaitlistEmail(''); setWaitlistDone(false); go('waitlist');
+                    } else {
+                      go('account');
+                    }
+                  }} data-testid="cw-create">Create your account</button>
                   <button className="btn btn-ghost w-full text-ink-soft! text-xs!" onClick={() => { setIntent('signin'); go('account'); }} data-testid="cw-have-account">I already have an account</button>
+                </div>
+              </>
+            )}
+
+            {step === 'waitlist' && !waitlistDone && (
+              <>
+                <h1 id="cw-title">Nekko Cloud is coming soon</h1>
+                <p className="cloud-lede">Your chats, Library and settings on every device. Reach your computers from anywhere.</p>
+                <p className="text-xs text-ink-soft mt-2">Join the waitlist and get an early-access offer when we open.</p>
+                <form onSubmit={(e) => { e.preventDefault(); void submitWaitlist(); }} className="mt-(--q-group) space-y-2">
+                  <input className="input w-full" type="email" autoComplete="email" placeholder="you@example.com" aria-label="Email"
+                    value={waitlistEmail} onChange={(e) => setWaitlistEmail(e.target.value)} data-testid="waitlist-email" />
+                  <label className="flex items-start gap-2 text-xs text-ink-soft cursor-pointer">
+                    <input type="checkbox" className="mt-0.5" checked={waitlistMarketing} onChange={(e) => setWaitlistMarketing(e.target.checked)} data-testid="waitlist-marketing" />
+                    <span>Also send me product news</span>
+                  </label>
+                  <button className={`btn ${validEmail(waitlistEmail.trim()) ? 'btn-primary' : 'btn-ghost'} w-full`} type="submit" disabled={!!busy || !validEmail(waitlistEmail.trim())} data-testid="waitlist-join">
+                    {busy === 'waitlist' ? 'Joining...' : 'Join the waitlist'}
+                  </button>
+                </form>
+                <p className="cloud-fineprint mt-3">
+                  <span>By joining you agree to our <a href="https://nekkoagent.com/privacy" target="_blank" rel="noopener noreferrer" className="text-accent-text hover:underline">Privacy policy</a>.</span>
+                </p>
+              </>
+            )}
+
+            {step === 'waitlist' && waitlistDone && (
+              <>
+                <h1 id="cw-title">You're on the list</h1>
+                <p className="cloud-lede">We'll email you when Nekko Cloud opens.</p>
+                <div className="cw-stagger mt-(--q-group)">
+                  <button className="btn btn-ghost w-full" onClick={() => { setIntent('signin'); go('account'); }} data-testid="cw-signin-after-waitlist">I already have an account</button>
                 </div>
               </>
             )}
@@ -301,12 +396,15 @@ export function CloudSignIn({ status, pending, onPending, onClose, start = 'acco
               <>
                 <h1 id="cw-title">{intent === 'create' ? 'Create your account' : 'Sign in to Nekko Cloud'}</h1>
                 <p className="cloud-lede">{intent === 'create' ? 'Pick how you\'d like to sign in. It\'s the same for signing in later.' : 'Keep your chats on every device, end-to-end encrypted. Nekko Labs can\'t read them.'}</p>
+                {signupMode === 'waitlist' && intent !== 'create' && (
+                  <p className="text-xs text-info-text mt-1 mb-2">Nekko Cloud is in limited beta. <button className="underline text-info-text hover:text-ink" onClick={() => { setWaitlistEmail(email); setWaitlistDone(false); go('waitlist'); }}>Join the waitlist</button> if you don't have an account yet.</p>
+                )}
                 <ProviderButtons providers={providers} disabled={!!busy} onPick={(p) => void beginOAuth(p)} />
                 <form onSubmit={(e) => { e.preventDefault(); void sendCode(); }} className={providers.length ? 'space-y-2' : 'mt-(--q-group) space-y-2'}>
                   <input className="input w-full" type="email" autoComplete="email" placeholder="you@example.com" aria-label="Email"
                     value={email} onChange={(e) => setEmail(e.target.value)} data-testid="cloud-email" />
                   <button className={`btn ${validEmail(email) ? 'btn-primary' : 'btn-ghost'} w-full`} type="submit" disabled={!!busy || !validEmail(email)} data-testid="cloud-send-code">
-                    {busy === 'email' ? 'Sending…' : 'Email me a sign-in code'}
+                    {busy === 'email' ? 'Sending...' : 'Email me a sign-in code'}
                   </button>
                 </form>
               </>
@@ -314,7 +412,7 @@ export function CloudSignIn({ status, pending, onPending, onClose, start = 'acco
 
             {step === 'account' && !waitingForBrowser && sub === 'code' && (
               <CodeStep email={email} busy={busy === 'code'} resendIn={resendIn}
-                onVerify={(code) => run('code', () => window.nekko.cloudVerifyCode(email.trim(), code))}
+                onVerify={(code) => runWithWaitlistFallback('code', email.trim(), () => window.nekko.cloudVerifyCode(email.trim(), code))}
                 onResend={() => void sendCode()}
                 onCancel={() => { onPending(null); setDir('back'); setSub('start'); setError(''); }} />
             )}
@@ -350,7 +448,7 @@ export function CloudSignIn({ status, pending, onPending, onClose, start = 'acco
                   onClick={() => void confirmTrial()}
                   data-testid="cw-trial-confirm"
                 >
-                  {busy === 'checkout' ? 'Starting…' : 'Start free trial'}
+                  {busy === 'checkout' ? 'Starting...' : 'Start free trial'}
                 </button>
               </>
             )}
@@ -439,7 +537,7 @@ function SyncStep({ sync, email, onRetry, onKeyDone, onSkip }: {
     return (
       <>
         <h1 id="cw-title">Set up encrypted sync</h1>
-        <p className="cloud-lede">You’re signed in, but this computer doesn’t have your encryption key yet. In Settings &gt; Nekko Cloud &gt; Sync, approve it from another device that already syncs, or use your recovery key.</p>
+        <p className="cloud-lede">You're signed in, but this computer doesn't have your encryption key yet. In Settings &gt; Nekko Cloud &gt; Sync, approve it from another device that already syncs, or use your recovery key.</p>
         <button className="btn btn-primary mt-(--q-group) w-full" onClick={onSkip} data-testid="cw-continue">Continue</button>
       </>
     );
@@ -511,7 +609,7 @@ function CodeStep({ email, busy, resendIn, onVerify, onResend, onCancel }: {
         ))}
       </div>
       <button className="btn btn-primary mt-5 w-full" disabled={busy || code.length < 6} onClick={() => onVerify(code)} data-testid="cloud-verify">
-        {busy ? 'Signing in…' : 'Sign in'}
+        {busy ? 'Signing in...' : 'Sign in'}
       </button>
       <div className="mt-3 flex justify-between text-xs">
         <button className="text-ink-faint hover:text-ink-soft" onClick={onCancel} data-testid="cloud-code-cancel">Cancel</button>

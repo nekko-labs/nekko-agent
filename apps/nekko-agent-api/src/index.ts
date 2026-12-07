@@ -24,6 +24,8 @@ import { startWatchdog } from "./watchdog.js";
 import { supabaseProviderLookup } from "./auth-providers.js";
 import { supabaseAdminDeleter, supabaseVerifier } from "./supabase.js";
 import { githubAppConfigFromEnv } from "./github-app.js";
+import { vapidFromEnv, createPushDispatch, sendDailyDigest } from "./push.js";
+import { processNewsletterBatch } from "./team-dashboard.js";
 
 const url = process.env.DATABASE_URL;
 if (!url) {
@@ -167,10 +169,20 @@ if (relay) console.log("relay tickets: on");
 else console.warn("NEKKO_RELAY_SIGNING_KEY not set: Nekko Cloud Relay is off (the /v1/relay routes are absent).");
 // Nekko team accounts (comma-separated); unset uses the four team addresses in features.ts.
 const staffEmails = process.env.NEKKO_STAFF_EMAILS ? process.env.NEKKO_STAFF_EMAILS.split(",") : undefined;
+const rawSignupMode = process.env.NEKKO_CLOUD_SIGNUP_MODE;
+const cloudSignupMode: "waitlist" | "open" | undefined =
+  rawSignupMode === "waitlist" || rawSignupMode === "open" ? rawSignupMode : undefined;
+if (rawSignupMode && !cloudSignupMode) console.warn(`NEKKO_CLOUD_SIGNUP_MODE="${rawSignupMode}" is not recognised; ignoring (use "waitlist" or "open").`);
 // Invite-only (#2932): when either is set, only accounts with a proven email in them may sign in or keep using a token.
 const accountsAllowedDomains = parseList(process.env.NEKKO_ACCOUNTS_ALLOWED_DOMAINS);
 const accountsAllowedEmails = parseList(process.env.NEKKO_ACCOUNTS_ALLOWED_EMAILS);
-if (!accountsAllowedDomains.length && !accountsAllowedEmails.length) console.warn("NEKKO_ACCOUNTS_ALLOWED_DOMAINS / _EMAILS not set: any account with a proven email may sign in.");
+if (!accountsAllowedDomains.length && !accountsAllowedEmails.length) {
+  if (cloudSignupMode === "open") {
+    console.warn("NEKKO_ACCOUNTS_ALLOWED_DOMAINS / _EMAILS not set and NEKKO_CLOUD_SIGNUP_MODE=open: any new account may sign in.");
+  } else {
+    console.log("Cloud sign-up: waitlist mode (no allow-list set, NEKKO_CLOUD_SIGNUP_MODE not open). Set NEKKO_CLOUD_SIGNUP_MODE=open to allow new accounts.");
+  }
+}
 // Memory (README "Memory"): the heap cap comes from start.sh, the request budget from the machine.
 const memoryGate = new MemoryGate({ budgetBytes: budgetForMachine() });
 const memory = memoryReport(memoryGate.budgetBytes);
@@ -209,7 +221,43 @@ const sweepClosed = () => sweepClosedAccounts(db, { driver: closureDriver, delet
 startupJobs.push(sweepClosed);
 setInterval(sweepClosed, 60 * 60 * 1000).unref();
 
-const app = buildServer({ db, memoryGate, hypergateBridge, relayPresence, relay, accountsAllowedDomains, accountsAllowedEmails, billingProvider, stripe, staffEmails, privacyReviewers: parseList(process.env.NEKKO_PRIVACY_REVIEWER_SUBJECTS), fleetEnabled: process.env.NEKKO_FLEET_ENABLED === "1", orgsEnabled: process.env.NEKKO_ORGS_ENABLED === "1", orgsAllowedEmails, allowedOrigins, logger: true, signIn, machines, mailer, publicUrl: process.env.PUBLIC_URL || undefined, deleteAuthUser, alert, githubApp, lifecycleSink });
+// Web Push (migration 0030): staff get push notifications on new signups, feedback and privacy cases.
+// Generate keys with: node -e "const { generateKeyPairSync } = require('node:crypto'); const kp = generateKeyPairSync('ec', { namedCurve: 'P-256' }); console.log('public:', kp.publicKey.export({ type: 'spki', format: 'der' }).subarray(27).toString('base64url')); console.log('private:', kp.privateKey.export({ type: 'pkcs8', format: 'der' }).subarray(36).toString('base64url'));"
+// Fly secret names: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT (e.g. mailto:hello@nekkoagent.com)
+const vapid = vapidFromEnv(process.env);
+if (!vapid) console.warn("VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY / VAPID_SUBJECT not set: staff push notifications are off.");
+const pushDispatch = vapid ? createPushDispatch(db, vapid) : undefined;
+
+// Newsletter worker: polls every 15 seconds for pending send items (migration 0030).
+// SCREENSHOT_SIGNING_KEY: a random 32-byte hex string for screenshot URL signing.
+const screenshotSigningKey = process.env.SCREENSHOT_SIGNING_KEY;
+if (!screenshotSigningKey) console.warn("SCREENSHOT_SIGNING_KEY not set: screenshot URLs won't work.");
+const postalAddress = process.env.NEKKO_POSTAL_ADDRESS ?? "Nekko Labs LLC";
+
+const newsletterTick = () => processNewsletterBatch(db, mailer, process.env.PUBLIC_URL || DEFAULT_PUBLIC_URL, postalAddress, pushDispatch)
+  .catch(failed("newsletter send batch"));
+setInterval(newsletterTick, 15 * 1000).unref();
+
+// Daily email digest (00:05 UTC): staff who opted in get a summary email.
+if (mailer) {
+  const digest = () => sendDailyDigest(db, mailer).catch(failed("daily digest email"));
+  const msUntilDigest = () => {
+    const now = new Date();
+    const target = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 0, 5, 0, 0));
+    if (target <= now) target.setUTCDate(target.getUTCDate() + 1);
+    return target.getTime() - now.getTime();
+  };
+  setTimeout(function run() { void digest(); setTimeout(run, 24 * 60 * 60 * 1000).unref(); }, msUntilDigest()).unref();
+}
+
+// Audit log retention: entries older than 1 year are deleted daily.
+const purgeAuditLog = () => db.query("delete from staff_audit_log where created_at < now() - interval '1 year'", [])
+  .then((r) => { if ((r.rows as unknown[]).length) console.log("audit log entries pruned"); })
+  .catch(failed("audit log retention"));
+startupJobs.push(purgeAuditLog);
+setInterval(purgeAuditLog, 24 * 60 * 60 * 1000).unref();
+
+const app = buildServer({ db, memoryGate, hypergateBridge, relayPresence, relay, accountsAllowedDomains, accountsAllowedEmails, cloudSignupMode, billingProvider, stripe, staffEmails, privacyReviewers: parseList(process.env.NEKKO_PRIVACY_REVIEWER_SUBJECTS), fleetEnabled: process.env.NEKKO_FLEET_ENABLED === "1", orgsEnabled: process.env.NEKKO_ORGS_ENABLED === "1", orgsAllowedEmails, allowedOrigins, logger: true, signIn, machines, mailer, publicUrl: process.env.PUBLIC_URL || undefined, deleteAuthUser, alert, githubApp, lifecycleSink, pushDispatch, teamDashboard: { screenshotSigningKey: screenshotSigningKey ?? undefined, vapid, postalAddress, adminEmails: parseList(process.env.NEKKO_ADMIN_EMAILS) } });
 const port = Number(process.env.PORT ?? 4320);
 await app.listen({ host: "0.0.0.0", port });
 // A wedged process is killed so Fly restarts it: its health check alone never does (README "Liveness").

@@ -45,6 +45,16 @@ const PM_FAIL = { brand: 'Visa', last4: '0002', expMonth: 1, expYear: 2024 };
 const UPCOMING = { subtotalMinor: 999, taxMinor: 0, totalMinor: 999, currency: 'usd', date: D30 };
 const BASE = { mode: 'simulated', plan: 'pro', status: 'none', interval: null, trialEndsAt: null, currentPeriodEnd: null, cancelAtPeriodEnd: false, paymentMethod: null, billingDetails: null, upcomingInvoice: null, earlyCardBonusAvailable: false, earlyCardBonusDays: 0, prices: PRICES, requiresWithdrawalWaiver: false };
 
+// Tax-inclusive price display for EU consumer (DE, 19% VAT). Amounts are placeholder-only.
+const DE_DISPLAY = {
+  monthly: { amountMinor: 1190, currency: 'usd', taxIncluded: false, taxLabel: 'incl. 19% EU VAT' },
+  yearly:  { amountMinor: 11900, currency: 'usd', taxIncluded: false, taxLabel: 'incl. 19% EU VAT' },
+};
+// Withdrawal window open (EU consumer, within 14 days).
+const WITHDRAWAL_OPEN  = { eligible: true,  until: D14 };
+// Withdrawal window closed.
+const WITHDRAWAL_CLOSED = { eligible: false, until: null };
+
 const BILLING_STATES = {
   'free': { ...BASE, plan: 'free', status: 'none' },
   'free-waiver': { ...BASE, plan: 'free', status: 'none', requiresWithdrawalWaiver: true },
@@ -53,6 +63,11 @@ const BILLING_STATES = {
   'active-monthly': { ...BASE, status: 'active', interval: 'month', currentPeriodEnd: D30, paymentMethod: PM_VISA, upcomingInvoice: UPCOMING },
   'cancels-at-period-end': { ...BASE, status: 'active', interval: 'month', currentPeriodEnd: D30, cancelAtPeriodEnd: true, paymentMethod: PM_VISA },
   'past-due': { ...BASE, status: 'past_due', interval: 'month', paymentMethod: PM_FAIL },
+  // EU/UK compliance states (#4636 and #4638)
+  'trial-eu-prices':     { ...BASE, status: 'trialing', trialEndsAt: D14, display: DE_DISPLAY },
+  'trial-eu-card-prices':{ ...BASE, status: 'trialing', trialEndsAt: D14, paymentMethod: PM_VISA, display: DE_DISPLAY },
+  'active-withdrawal':   { ...BASE, status: 'active', interval: 'month', currentPeriodEnd: D30, paymentMethod: PM_VISA, upcomingInvoice: UPCOMING, display: DE_DISPLAY, withdrawal: WITHDRAWAL_OPEN },
+  'active-no-withdrawal':{ ...BASE, status: 'active', interval: 'month', currentPeriodEnd: D30, paymentMethod: PM_VISA, upcomingInvoice: UPCOMING, display: DE_DISPLAY, withdrawal: WITHDRAWAL_CLOSED },
 };
 
 const billing = BILLING_STATES[billingKey] || BILLING_STATES['free'];
@@ -368,6 +383,55 @@ async function main() {
         await shot(p, `${theme}-15-account-closing-reopen`, 600);
         await ctx.close();
       }
+
+      // --- EU/UK compliance evidence (#4636 tax-inclusive prices, #4638 withdrawal) ---
+
+      // 16. Tax-inclusive price line (trialing, no card, EU user DE 19% VAT)
+      {
+        const { p, ctx } = await open(theme);
+        await gotoBilling(p, theme, 'trial-eu-prices');
+        await p.waitForSelector('[data-testid="billing-status-trialing"]', { timeout: 10000 });
+        await shot(p, `${theme}-16-eu-tax-price-trialing`, 600);
+        await ctx.close();
+      }
+
+      // 17. Tax-inclusive price line (active monthly, EU user - shown in interval row)
+      {
+        const { p, ctx } = await open(theme);
+        await gotoBilling(p, theme, 'active-withdrawal');
+        await p.waitForSelector('[data-testid="billing-price-display"]', { timeout: 10000 });
+        await shot(p, `${theme}-17-eu-tax-price-active`, 600);
+        await ctx.close();
+      }
+
+      // 18. Withdrawal button visible (active, EU consumer, within 14-day window)
+      {
+        const { p, ctx } = await open(theme);
+        await gotoBilling(p, theme, 'active-withdrawal');
+        await p.waitForSelector('[data-testid="billing-withdraw-btn"]', { timeout: 10000 });
+        await shot(p, `${theme}-18-withdrawal-button`, 600);
+        await ctx.close();
+      }
+
+      // 19. Withdrawal confirm step (after clicking the button)
+      {
+        const { p, ctx } = await open(theme);
+        await gotoBilling(p, theme, 'active-withdrawal');
+        await p.waitForSelector('[data-testid="billing-withdraw-btn"]', { timeout: 10000 });
+        await p.click('[data-testid="billing-withdraw-btn"]');
+        await p.waitForSelector('[data-testid="billing-withdrawal-confirm"]', { timeout: 5000 });
+        await shot(p, `${theme}-19-withdrawal-confirm-step`, 600);
+        await ctx.close();
+      }
+
+      // 20. Withdrawal window closed (after 14 days, button absent)
+      {
+        const { p, ctx } = await open(theme);
+        await gotoBilling(p, theme, 'active-no-withdrawal');
+        await p.waitForSelector('[data-testid="billing-status-active"]', { timeout: 10000 });
+        await shot(p, `${theme}-20-withdrawal-window-closed`, 600);
+        await ctx.close();
+      }
     }
 
     // Narrow window (400px wide, light theme)
@@ -377,6 +441,16 @@ async function main() {
       await p.goto(`http://127.0.0.1:4372/?${params}`);
       await p.waitForSelector('[data-testid="account-billing"]', { timeout: 15000 });
       await shot(p, 'light-narrow-active', 600);
+      await ctx.close();
+    }
+
+    // EU withdrawal button at narrow (390px) width
+    {
+      const { p, ctx } = await open('light', 390, H);
+      const params = new URLSearchParams({ theme: 'light', billing: 'active-withdrawal', mode: 'billing-only', extra: '{}' });
+      await p.goto(`http://127.0.0.1:4372/?${params}`);
+      await p.waitForSelector('[data-testid="billing-withdraw-btn"]', { timeout: 15000 });
+      await shot(p, 'light-390-withdrawal-button', 600);
       await ctx.close();
     }
 
