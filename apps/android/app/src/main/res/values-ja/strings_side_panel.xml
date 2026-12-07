@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="panel_menu">メニュー</string>
+    <string name="panel_close_menu">メニューを閉じる</string>
+    <string name="panel_expanded">展開</string>
+    <string name="panel_collapsed">折りたたみ</string>
+    <string name="panel_library">ライブラリ</string>
+    <string name="panel_git">Git</string>
+    <string name="panel_more">その他</string>
+    <string name="panel_connectors">コネクタ</string>
+    <string name="panel_models_phone">このスマートフォンのモデル</string>
+    <string name="panel_profile">プロフィール</string>
+    <string name="panel_customization">カスタマイズ</string>
+    <string name="panel_sign_in">Nekko Cloudにサインイン</string>
+    <string name="panel_sign_in_detail">すべてのデバイスでチャットを保持</string>
+    <string name="panel_plan_free">Free</string>
+    <string name="panel_plan_pro">Pro</string>
+    <string name="panel_plan_team">Enterprise</string>
+    <string name="panel_online">%1$d台オンライン</string>
+    <string name="panel_untitled_chat">無題のチャット</string>
+    <string name="panel_show_more">さらに表示</string>
+</resources>

@@ -64,10 +64,86 @@
     <string name="cloud_plan_free">Free</string>
     <string name="cloud_sign_out">Sign out</string>
     <string name="cloud_account_footer">Signing out keeps the synced chats on this phone.</string>
+    <string name="cloud_account_manage">Manage account</string>
+
+    <!-- Account screen (#4284) -->
+    <string name="account_title">Account</string>
+    <string name="account_section_plan">Plan</string>
+    <string name="account_plan_free">Nekko Cloud Free</string>
+    <string name="account_plan_trial">Nekko Cloud Trial</string>
+    <string name="account_plan_pro">Nekko Cloud Pro</string>
+    <string name="account_plan_enterprise">Nekko Cloud Enterprise</string>
+    <string name="account_manage_billing">Manage billing</string>
+    <string name="account_manage_billing_sub">Manage your account at nekkoagent.com</string>
+    <string name="account_section_email_prefs">Email preferences</string>
+    <string name="account_pref_marketing">Product news and updates</string>
+    <string name="account_pref_product_updates">Feature announcements</string>
+    <string name="account_section_devices">Signed-in devices</string>
+    <string name="account_devices_current">this device</string>
+    <string name="account_devices_sign_out">Sign out</string>
+    <string name="account_devices_sign_out_others">Sign out all other devices</string>
+    <string name="account_devices_sign_out_others_confirm">Sign out %1$d other devices?</string>
+    <string name="account_devices_sign_out_others_confirm_msg">Those devices will need to sign in again to use Nekko Cloud.</string>
+    <string name="account_devices_revoked_count">Signed out %1$d device(s).</string>
+    <string name="account_section_data">Data</string>
+    <string name="account_download_data">Download my data</string>
+    <string name="account_download_data_sub">A copy of your account, chats and preferences</string>
+    <string name="account_downloading">Preparing export…</string>
+    <string name="account_close_account">Close account</string>
+    <string name="account_close_account_sub">14-day grace period, then deleted</string>
+    <string name="account_delete_account">Delete account</string>
+    <string name="account_delete_account_sub">Permanent, takes effect immediately</string>
+
+    <!-- Close account screen (#4284) -->
+    <string name="account_close_title">Close your account</string>
+    <string name="account_close_section_deleted">What gets deleted</string>
+    <string name="account_close_item_account">Your account and sign-in</string>
+    <string name="account_close_item_chats">Synced chats and files</string>
+    <string name="account_close_item_subscription">Subscription (cancelled now)</string>
+    <string name="account_close_section_kept">Kept by law</string>
+    <string name="account_close_item_invoices">Invoices and payment records (7 years)</string>
+    <string name="account_close_grace">Your account will be deleted in 14 days. You can reopen it any time before then by signing in again.</string>
+    <string name="account_close_confirm_btn">Close account</string>
+    <string name="account_close_working">Closing account…</string>
+
+    <!-- Delete account screen (#4284) -->
+    <string name="account_delete_title">Delete your account</string>
+    <string name="account_delete_body">This is permanent. Your account, synced chats and subscription will be deleted immediately. Invoices are kept for 7 years as required by law.</string>
+    <string name="account_delete_confirm_label">Type your email address to confirm</string>
+    <string name="account_delete_confirm_btn">Delete account</string>
+    <string name="account_delete_working">Deleting account…</string>
+
+    <!-- Reopen account screen (#4284) -->
+    <string name="account_reopen_title">Your account is closing</string>
+    <string name="account_reopen_body">You started closing this account. It will be permanently deleted on %1$s unless you reopen it now.</string>
+    <string name="account_reopen_btn">Reopen account</string>
+    <string name="account_reopen_working">Reopening…</string>
+    <string name="account_reopen_sign_out">Sign out instead</string>
+
+    <!-- Play billing note (not shown in UI, referenced in PR description) -->
+    <!-- Google Play policy on external links: account management (not subscription purchase) links are permitted
+         under the User Choice Billing and External Payments policy. The in-app Manage billing row opens
+         nekkoagent.com/account to manage the subscription, which is allowed because it manages an existing
+         subscription rather than initiating a new purchase of a digital good available in-app. -->
+
+    <!-- Signed-in devices screen (#4284) -->
+    <string name="account_sessions_title">Signed-in devices</string>
+    <string name="account_sessions_empty">No other devices.</string>
+    <string name="account_sessions_revoke_title">Sign out %1$s?</string>
+    <string name="account_sessions_revoke_msg">That device will need to sign in again.</string>
+    <string name="account_sessions_revoke_btn">Sign out</string>
+    <string name="account_sessions_last_used">Last used %1$s</string>
+    <string name="account_sessions_never_used">Never used</string>
+    <string name="account_sessions_has_sync">syncs chats</string>
 
     <string name="welcome_cloud_title">Connect with Nekko Cloud</string>
     <string name="welcome_cloud_body">Sign in with the account you use on your computer. Every computer on it shows up here, from anywhere, with nothing to pair or install.</string>
     <string name="welcome_cloud_open">Open Nekko Cloud</string>
     <string name="welcome_tailscale_title">Or pair over Tailscale</string>
     <string name="welcome_tailscale_body">Install Tailscale on your computer and this phone, signed in to the same tailnet. Then turn Remote access on in Nekko Agent on the computer and choose Pair a phone.</string>
+
+    <!-- Coming soon and waitlist (#4628) -->
+    <string name="cloud_coming_soon_title">Nekko Cloud is coming soon</string>
+    <string name="cloud_coming_soon_body">We\'re opening Nekko Cloud gradually. Join the waitlist and we\'ll reach out when it\'s your turn.</string>
+    <string name="cloud_join_waitlist">Join the waitlist</string>
 </resources>

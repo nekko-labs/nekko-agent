@@ -27,3 +27,4 @@ The board still holds **live snapshots** of the app's real pages. The user pins 
 
 Not done: the Design tab is still an experimental page; pinned notes and live pages are not visible to agents (#2681); a design in a subfolder (`nekko-designs/login/index.html`) is listed in Library but is not adopted by the board; images are not adopted; the board does not watch the folder while it is open.
 
+Planned next: designs as boards of live frames on a real canvas, built from the app's own components. See [Canvas design system (proposed)](canvas-design-system.md) (#4344).

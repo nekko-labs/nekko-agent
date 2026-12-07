@@ -1,6 +1,6 @@
 // Synthetic bridge only. No host, provider requests, credentials or external I/O.
-// A Claude Agent chat with one Claude Code reply and one routed local reply.
-// Expert mode keeps both turns’ model statistics visible in the comparison.
+// A Claude Agent chat: Claude Code's reply has the speaker header (decision 0148);
+// a turn routed to a local model in the same chat does not. Both keep their model statistics.
 // Run: NEKKO_FIXTURE=claude-code-response-fixture.tsx NEKKO_SANDBOX=claude-code-response-sandbox.cjs node chat-search-integration.cjs
 import React from 'react';
 import { createRoot } from 'react-dom/client';

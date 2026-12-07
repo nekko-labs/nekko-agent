@@ -166,6 +166,7 @@ Providers, local models, the Model Server, training.
 
 Working in a codebase: files, editor, diffs, pull requests, design workspace.
 
+- [Canvas design system (proposed)](code/canvas-design-system.md) (5 KB)
 - [Completion PR verification follow-up](code/completion-pr-verification-follow-up.md) (1 KB)
 - [Continue dependent work with GitHub PR stacks](code/continue-dependent-work-with-github-pr-stacks.md) (6 KB)
 - [Designing: draw it or describe it (Design tab)](code/designing-draw-it-or-describe-it-design-tab.md) (2 KB)

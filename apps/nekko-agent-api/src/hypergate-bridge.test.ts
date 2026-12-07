@@ -24,7 +24,7 @@ beforeEach(async () => {
   const pair = await generateKeyPair("ES256");
   const jwks = { keys: [{ ...(await exportJWK(pair.publicKey)), kid: "k1", alg: "ES256" }] };
   const fetchUser = async () => ({ id: "auth-user-1", email: "ada@example.com", email_confirmed_at: "2026-01-01T00:00:00Z" });
-  app = buildServer({ db, allowedOrigins: [], signIn: { supabaseUrl: URL_, supabaseAnonKey: "anon", verify: supabaseVerifier({ url: URL_, jwks, fetchUser }) } });
+  app = buildServer({ db, allowedOrigins: [], cloudSignupMode: "open", signIn: { supabaseUrl: URL_, supabaseAnonKey: "anon", verify: supabaseVerifier({ url: URL_, jwks, fetchUser }) } });
   jwt = await new SignJWT({ sub: "auth-user-1", email: "ada@example.com", role: "authenticated", is_anonymous: false, amr: [{ method: "otp" }] })
     .setProtectedHeader({ alg: "ES256", kid: "k1" }).setIssuer(`${URL_}/auth/v1`).setAudience("authenticated").setIssuedAt().setExpirationTime("1h").sign(pair.privateKey);
 });

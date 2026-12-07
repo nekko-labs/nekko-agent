@@ -65,4 +65,70 @@
     <string name="welcome_cloud_open">Nekko Cloud を開く</string>
     <string name="welcome_tailscale_title">または Tailscale でペアリング</string>
     <string name="welcome_tailscale_body">コンピュータとこのスマートフォンに Tailscale を入れ、同じ tailnet にサインインします。次にコンピュータの Nekko Agent でリモートアクセスをオンにし、スマートフォンをペアリング を選びます。</string>
+    <string name="cloud_account_manage">アカウントを管理</string>
+
+    <!-- Account screen (#4284) -->
+    <string name="account_title">アカウント</string>
+    <string name="account_section_plan">プラン</string>
+    <string name="account_plan_free">Nekko Cloud Free</string>
+    <string name="account_plan_trial">Nekko Cloud Trial</string>
+    <string name="account_plan_pro">Nekko Cloud Pro</string>
+    <string name="account_plan_enterprise">Nekko Cloud Enterprise</string>
+    <string name="account_manage_billing">請求を管理</string>
+    <string name="account_manage_billing_sub">nekkoagent.com でアカウントを管理</string>
+    <string name="account_section_email_prefs">メール設定</string>
+    <string name="account_pref_marketing">製品ニュースとアップデート</string>
+    <string name="account_pref_product_updates">機能のお知らせ</string>
+    <string name="account_section_devices">サインイン済みデバイス</string>
+    <string name="account_devices_current">このデバイス</string>
+    <string name="account_devices_sign_out">サインアウト</string>
+    <string name="account_devices_sign_out_others">他のすべてのデバイスをサインアウト</string>
+    <string name="account_devices_sign_out_others_confirm">他の %1$d デバイスをサインアウトしますか？</string>
+    <string name="account_devices_sign_out_others_confirm_msg">それらのデバイスは Nekko Cloud を使用するために再度サインインする必要があります。</string>
+    <string name="account_devices_revoked_count">%1$d デバイスをサインアウトしました。</string>
+    <string name="account_section_data">データ</string>
+    <string name="account_download_data">データをダウンロード</string>
+    <string name="account_download_data_sub">アカウント、チャット、設定のコピー</string>
+    <string name="account_downloading">エクスポートを準備中…</string>
+    <string name="account_close_account">アカウントを閉鎖</string>
+    <string name="account_close_account_sub">14 日間の猶予期間後に削除</string>
+    <string name="account_delete_account">アカウントを削除</string>
+    <string name="account_delete_account_sub">永続的、即時に有効</string>
+    <!-- Close account screen (#4284) -->
+    <string name="account_close_title">アカウントを閉鎖する</string>
+    <string name="account_close_section_deleted">削除されるもの</string>
+    <string name="account_close_item_account">アカウントとサインイン</string>
+    <string name="account_close_item_chats">同期済みチャットとファイル</string>
+    <string name="account_close_item_subscription">サブスクリプション（即時キャンセル）</string>
+    <string name="account_close_section_kept">法律により保持</string>
+    <string name="account_close_item_invoices">請求書と支払い記録（7 年）</string>
+    <string name="account_close_grace">アカウントは 14 日後に削除されます。その前にいつでも再度サインインすることで再開できます。</string>
+    <string name="account_close_confirm_btn">アカウントを閉鎖</string>
+    <string name="account_close_working">アカウントを閉鎖中…</string>
+    <!-- Delete account screen (#4284) -->
+    <string name="account_delete_title">アカウントを削除する</string>
+    <string name="account_delete_body">これは永続的です。アカウント、同期済みチャット、サブスクリプションは即時に削除されます。請求書は法律により 7 年間保持されます。</string>
+    <string name="account_delete_confirm_label">確認のためメールアドレスを入力</string>
+    <string name="account_delete_confirm_btn">アカウントを削除</string>
+    <string name="account_delete_working">アカウントを削除中…</string>
+    <!-- Reopen account screen (#4284) -->
+    <string name="account_reopen_title">アカウントが閉鎖中です</string>
+    <string name="account_reopen_body">このアカウントの閉鎖を開始しました。今すぐ再開しない限り、%1$s に永久に削除されます。</string>
+    <string name="account_reopen_btn">アカウントを再開</string>
+    <string name="account_reopen_working">再開中…</string>
+    <string name="account_reopen_sign_out">代わりにサインアウト</string>
+    <!-- Signed-in devices screen (#4284) -->
+    <string name="account_sessions_title">サインイン済みデバイス</string>
+    <string name="account_sessions_empty">他のデバイスはありません。</string>
+    <string name="account_sessions_revoke_title">%1$s をサインアウトしますか？</string>
+    <string name="account_sessions_revoke_msg">そのデバイスは再度サインインする必要があります。</string>
+    <string name="account_sessions_revoke_btn">サインアウト</string>
+    <string name="account_sessions_last_used">最後に使用 %1$s</string>
+    <string name="account_sessions_never_used">未使用</string>
+    <string name="account_sessions_has_sync">チャットを同期</string>
+
+    <!-- Coming soon and waitlist (#4628) -->
+    <string name="cloud_coming_soon_title">Nekko Cloud は近日公開</string>
+    <string name="cloud_coming_soon_body">Nekko Cloud は段階的に公開しています。ウェイトリストに登録すると、順番になったらお知らせします。</string>
+    <string name="cloud_join_waitlist">ウェイトリストに登録</string>
 </resources>

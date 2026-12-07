@@ -92,7 +92,7 @@ Nekko Cloud: Sync: each chat belongs to the computer that started it
 | PR Workflow | PR and issue chips, PR watches, the PR lifecycle in chat |
 | Connectors | Connectors and repositories in a chat's environment |
 | Library | The Library, designs, the design canvas and board |
-| Design System | Tokens, themes, icons, brand, quiet surfaces |
+| Design System | Tokens, themes, icons, brand, Agent theme |
 | Monitors | The Monitors panel and dock, simulators |
 | Live Activity | iPhone Live Activities |
 | Voice | Dictation, hands-free voice, CarPlay |

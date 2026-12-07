@@ -53,6 +53,7 @@ export const MONITORS: Array<{ key: MonitorKey; label: string; blurb: string }> 
   { key: 'hardware', label: 'Hardware', blurb: 'Local resource monitors' },
   { key: 'utilization', label: 'Utilization', blurb: 'Tokens and model usage' },
   { key: 'budget', label: 'Budget', blurb: 'Monthly spend against your advisory budget' },
+  { key: 'git', label: 'Git', blurb: 'Your open pull requests, their checks, and branches that can go' },
 ];
 
 export type ComposerSide = 'top' | 'bottom';

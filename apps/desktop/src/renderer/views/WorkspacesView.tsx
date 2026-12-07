@@ -203,11 +203,11 @@ function projectOfWorkspace(w: Workspace, sessions: SessionSummary[], terminals:
  * hide the ?, so only the events that end the wait (an answer, a tool result,
  * done, error) move it on. `undefined` keeps whatever the card showed.
  */
-export function statusFromEvent(type: AgentEvent['type'], prev?: AgentStatus): AgentStatus | null | undefined {
+export function statusFromEvent(type: AgentEvent['type'], prev?: AgentStatus, turnStarted = false): AgentStatus | null | undefined {
   switch (type) {
     // News about the chat, not a turn: it can come after `done`, and nothing
     // would then clear a "working" it set (hub.rs files these as Kind::Meta).
-    case 'session_meta':
+    case 'session_meta': return turnStarted && prev !== 'input' ? 'working' : undefined;
     case 'compaction':
     case 'claude_code_background':
     case 'limit_reset': return undefined;
@@ -743,7 +743,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
     const known = new Set(sessions.map((s) => s.id));
     const off = window.nekko.onAgentEvent((e: AgentEvent) => {
       setStatuses((prev) => {
-        const next = statusFromEvent(e.type, prev.get(e.sessionId));
+        const next = statusFromEvent(e.type, prev.get(e.sessionId), e.type === 'session_meta' && e.turnStarted);
         // Most events (every token) leave the status as it was; keeping the
         // same Map then means the view, and every pane in it, does not re-render.
         if (next === undefined || (next === null ? !prev.has(e.sessionId) : prev.get(e.sessionId) === next)) return prev;
@@ -768,8 +768,9 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
     return m;
   }, [sessions]);
   // A sub-agent has no card of its own: its question, or its work, lifts the parent's.
-  const chatStatus = (id: string): AgentStatus | undefined =>
-    statusWithSubagents(statuses.get(id), (childrenOf.get(id) ?? []).map((kid) => statuses.get(kid.id)));
+  const ownStatus = (s: SessionSummary): AgentStatus | undefined => statuses.get(s.id) ?? (s.queue?.length ? 'working' : undefined);
+  const chatStatus = (s: SessionSummary): AgentStatus | undefined =>
+    statusWithSubagents(ownStatus(s), (childrenOf.get(s.id) ?? []).map(ownStatus));
 
   // Closing a workspace only closes its windows, not the saved conversation.
   // Keep those chats reachable without reopening every transcript at startup.
@@ -817,7 +818,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
       ...savedChats.filter((s) => chatGroupOf(s) === key).map((s): Entry => ({ key: CHAT_KEY + s.id, w: null, s, t: null })),
     ]
       // Recency is the time the card shows (last reply), never the save time: filing a chat saves it.
-      .map((e) => ({ e, order: e.s?.order ?? e.t?.order, at: e.s ? -activityAt(e.s, chatStatus(e.s.id)) : e.t?.createdAt ?? 0 }))
+      .map((e) => ({ e, order: e.s?.order ?? e.t?.order, at: e.s ? -activityAt(e.s, chatStatus(e.s)) : e.t?.createdAt ?? 0 }))
       .sort(bySidebarOrder<{ order?: number; at: number }>((x) => x.at))
       .map((x) => x.e);
   const findEntry = (key: string): Entry | null =>
@@ -836,7 +837,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
   const byProjectOrder = view.groupBy === 'project' && shows === 'agents';
   const sortCards = (items: Entry[]) => {
     const byTime = compareCards(view.sortBy === 'manual' ? { sortBy: 'updated', direction: 'desc' } : view);
-    const cmp = (a: Entry, b: Entry) => byTime(sortable(a, a.s ? chatStatus(a.s.id) : undefined), sortable(b, b.s ? chatStatus(b.s.id) : undefined));
+    const cmp = (a: Entry, b: Entry) => byTime(sortable(a, a.s ? chatStatus(a.s) : undefined), sortable(b, b.s ? chatStatus(b.s) : undefined));
     return [...items].sort(view.sortBy === 'manual' ? byPanelOrder(panelOrder, panelKey, cmp) : cmp);
   };
   const order = (items: Entry[]) => (view.sortBy === 'manual' && byProjectOrder ? items : sortCards(items));
@@ -887,8 +888,8 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
       ];
     }
     const groupOf = view.groupBy === 'status'
-      ? (e: Entry) => statusGroupOf(e.s, e.s ? chatStatus(e.s.id) : undefined)
-      : (e: Entry) => { const c = sortable(e, e.s ? chatStatus(e.s.id) : undefined); return dateGroupOf(view.sortBy === 'created' ? c.createdAt : c.updatedAt, now); };
+      ? (e: Entry) => statusGroupOf(e.s, e.s ? chatStatus(e.s) : undefined)
+      : (e: Entry) => { const c = sortable(e, e.s ? chatStatus(e.s) : undefined); return dateGroupOf(view.sortBy === 'created' ? c.createdAt : c.updatedAt, now); };
     const defs = view.groupBy === 'status' ? STATUS_GROUPS : DATE_GROUPS;
     return [
       ...defs.flatMap((d): PanelGroup[] => {
@@ -1449,7 +1450,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
           const archivedGroup = b.key === ARCHIVED_GROUP;
           const isCollapsed = archivedGroup ? !showArchived.has(b.key) : collapsed.has(b.key);
           const archivedOpen = archivedGroup || showArchived.has(b.key);
-          const activity = view.groupBy === 'status' ? groupActivityOf(b.key, items.map((e) => (e.s ? chatStatus(e.s.id) : undefined))) : null;
+          const activity = view.groupBy === 'status' ? groupActivityOf(b.key, items.map((e) => (e.s ? chatStatus(e.s) : undefined))) : null;
           const tipHere = showTips && archived.some((s) => s.id === archiveTipSessionId);
           const visible = visibleItems(b);
           const archivedShown = archivedClusters(b);
@@ -1585,7 +1586,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
                           workspace={w}
                           session={s}
                           terminal={entry.t}
-                          status={s ? chatStatus(s.id) : undefined}
+                          status={s ? chatStatus(s) : undefined}
                           {...cardGroupProps(s?.chatGroup)}
                           hideDoneGlyph={view.groupBy === 'status' && b.key === 'status:done'}
                           isActive={(s?.id ?? entry.t?.id) === selectedId}

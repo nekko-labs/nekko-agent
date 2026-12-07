@@ -31,7 +31,7 @@ Not mentioned in the app or the user docs; they are for people to find. Each is 
 
 1. **Snowball.** On a new chat, tap the greeting Nekko three times within 1.5 seconds and he throws a snowball: it arcs up and away and bursts into a puff of flakes. Under reduced motion it just appears where it would land, then goes. The tap count restarts after each throw.
 2. **Snow piles up.** The drift along the bottom starts low and slowly grows over the first hour the app is open (it starts over on relaunch). Under reduced motion it stays at a fixed middle height.
-3. **Aurora.** Between 22:00 and 04:00 local time, a faint aurora in the theme's two accents shimmers along the top of the window (checked every five minutes). Under reduced motion it is still.
+3. **Aurora.** Between 22:00 and 04:00 local time, a faint aurora in the theme's two accents shimmers along the top of the window (checked every five minutes), drifting sideways and rising slightly as it goes. Under reduced motion it is still.
 4. **Christmas.** On December 24 and 25 the snowflake on Nekko's beanie becomes a holly sprig, and merged-PR confetti turns to trees, snowflakes and presents.
 5. **Oshogatsu.** From January 1 to 3 the empty wall's snowman gives way to a kagami mochi (two rice cakes and a mikan on a sanbo stand), and merged-PR confetti turns to kadomatsu and snowflakes.
 

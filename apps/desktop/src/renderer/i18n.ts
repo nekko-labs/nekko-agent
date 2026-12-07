@@ -19,7 +19,7 @@ export const isLanguage = (value: string): value is Language => languageCodes.ha
 export const languagePatch = (value: Language | '') => ({ language: value });
 
 // English defines the keys each shipped locale must provide.
-const en = {
+export const en = {
   'settings.languageAndHelp': 'Language and help',
   'settings.showTips': 'Show tips',
   'settings.setupWizard': 'Setup wizard',
@@ -36,6 +36,7 @@ const en = {
   'nav.models': 'Models',
   'nav.modelserver': 'Model Server',
   'nav.connectors': 'Connectors',
+  'nav.git': 'Git',
   'nav.memory': 'Memory',
   'nav.settings': 'Settings',
   'nav.feedback': 'Send feedback',
@@ -88,6 +89,7 @@ const es: Dict = {
   'nav.models': 'Modelos',
   'nav.modelserver': 'Servidor de modelos',
   'nav.connectors': 'Conectores',
+  'nav.git': 'Git',
   'nav.memory': 'Memoria',
   'nav.settings': 'Ajustes',
   'nav.feedback': 'Enviar comentarios',
@@ -136,6 +138,7 @@ const fr: Dict = {
   'nav.models': 'Modèles',
   'nav.modelserver': 'Serveur de modèles',
   'nav.connectors': 'Connecteurs',
+  'nav.git': 'Git',
   'nav.memory': 'Mémoire',
   'nav.settings': 'Paramètres',
   'nav.feedback': 'Envoyer un avis',
@@ -184,6 +187,7 @@ const de: Dict = {
   'nav.models': 'Modelle',
   'nav.modelserver': 'Modellserver',
   'nav.connectors': 'Konnektoren',
+  'nav.git': 'Git',
   'nav.memory': 'Speicher',
   'nav.settings': 'Einstellungen',
   'nav.feedback': 'Feedback senden',
@@ -232,6 +236,7 @@ const pt: Dict = {
   'nav.models': 'Modelos',
   'nav.modelserver': 'Servidor de modelos',
   'nav.connectors': 'Conectores',
+  'nav.git': 'Git',
   'nav.memory': 'Memória',
   'nav.settings': 'Configurações',
   'nav.feedback': 'Enviar feedback',
@@ -280,6 +285,7 @@ const ja: Dict = {
   'nav.models': 'モデル',
   'nav.modelserver': 'モデルサーバー',
   'nav.connectors': 'コネクタ',
+  'nav.git': 'Git',
   'nav.memory': 'メモリ',
   'nav.settings': '設定',
   'nav.feedback': 'フィードバックを送信',
@@ -328,6 +334,7 @@ const zh: Dict = {
   'nav.models': '模型',
   'nav.modelserver': '模型服务器',
   'nav.connectors': '连接器',
+  'nav.git': 'Git',
   'nav.memory': '记忆',
   'nav.settings': '设置',
   'nav.feedback': '发送反馈',

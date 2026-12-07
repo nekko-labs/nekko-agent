@@ -1,93 +1,26 @@
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { describe, expect, it, vi } from 'vitest';
-import { APPROVE_TOOL, WATCH_TOOL, TITLE_TOOL, GENERATE_IMAGE_TOOL, EDIT_IMAGE_TOOL, MEDIA_MODELS_TOOL, GENERATE_VIDEO_TOOL, askNekkod, callNekkod, handleBridgeMessage, offeredTools } from './bridge.js';
-
-const prompt = { tool_name: 'Bash', input: { command: 'ls' }, tool_use_id: 'toolu_1' };
+import { WATCH_TOOL, TITLE_TOOL, GENERATE_IMAGE_TOOL, EDIT_IMAGE_TOOL, MEDIA_MODELS_TOOL, GENERATE_VIDEO_TOOL, callNekkod, handleBridgeMessage, offeredTools } from './bridge.js';
 
 function reply(status: number, body: unknown): typeof fetch {
   return vi.fn(async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
 }
 
-describe('askNekkod', () => {
-  it('posts the prompt with the bridge token and relays an allow', async () => {
-    const fetchImpl = reply(200, { behavior: 'allow', updatedInput: { command: 'ls' } });
-    await expect(askNekkod('http://127.0.0.1:9/', 'tok', prompt, fetchImpl)).resolves.toEqual({
-      behavior: 'allow',
-      updatedInput: { command: 'ls' },
-    });
-    const [url, init] = (fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls[0];
-    expect(url).toBe('http://127.0.0.1:9/harness/approve');
-    expect(init.headers.Authorization).toBe('Bearer tok');
-    expect(JSON.parse(init.body)).toEqual(prompt);
-  });
-
-  it('relays a deny with its message', async () => {
-    await expect(askNekkod('http://x', 't', prompt, reply(200, { behavior: 'deny', message: 'No.' }))).resolves.toEqual({
-      behavior: 'deny',
-      message: 'No.',
-    });
-  });
-
-  it('waits on a real socket with no headers timeout, as a person answering takes', async () => {
-    // Node's fetch gave up after 300 s without response headers ("fetch failed"),
-    // which denied any approval the user took longer than five minutes to answer.
-    const server = createServer((req, res) => {
-      let body = '';
-      req.on('data', (c) => (body += c));
-      req.on('end', () => setTimeout(() => res.end(JSON.stringify({ behavior: 'allow', updatedInput: JSON.parse(body).input })), 50));
-    });
-    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-    const { port } = server.address() as AddressInfo;
-    const globalFetch = vi.spyOn(globalThis, 'fetch');
-    try {
-      await expect(askNekkod(`http://127.0.0.1:${port}`, 'tok', prompt)).resolves.toEqual({ behavior: 'allow', updatedInput: { command: 'ls' } });
-      expect(globalFetch).not.toHaveBeenCalled();
-    } finally {
-      globalFetch.mockRestore();
-      server.close();
-    }
-  });
-
-  it('denies when nekkod refuses, is unreachable or answers nonsense', async () => {
-    for (const fetchImpl of [
-      reply(401, { error: 'unauthorized' }),
-      reply(200, { behavior: 'allow' }),
-      reply(200, { whatever: true }),
-      vi.fn(async () => {
-        throw new Error('ECONNREFUSED');
-      }) as unknown as typeof fetch,
-    ]) {
-      const d = await askNekkod('http://x', 't', prompt, fetchImpl);
-      expect(d.behavior).toBe('deny');
-    }
-  });
-});
-
 describe('handleBridgeMessage', () => {
-  const allow = vi.fn(async () => ({ behavior: 'allow' as const, updatedInput: {} }));
-
-  it('lists only the approve tool', async () => {
-    const r = (await handleBridgeMessage({ id: 1, method: 'tools/list' }, allow)) as any;
-    expect(r.result.tools).toEqual([APPROVE_TOOL]);
+  it('lists only the Nekko tools it was told to offer: permission prompts never come here', async () => {
+    const r = (await handleBridgeMessage({ id: 1, method: 'tools/list' })) as any;
+    expect(r.result.tools).toEqual([]);
+    expect(JSON.stringify(r)).not.toContain('approve');
   });
 
-  it('answers approve with the decision as JSON text, the permission-prompt contract', async () => {
-    const r = (await handleBridgeMessage({ id: 2, method: 'tools/call', params: { name: 'approve', arguments: prompt } }, allow)) as any;
-    expect(allow).toHaveBeenCalledWith(prompt);
-    expect(JSON.parse(r.result.content[0].text)).toEqual({ behavior: 'allow', updatedInput: {} });
-  });
-
-  it('denies an unknown tool and ignores notifications', async () => {
-    const r = (await handleBridgeMessage({ id: 3, method: 'tools/call', params: { name: 'other' } }, allow)) as any;
-    expect(JSON.parse(r.result.content[0].text).behavior).toBe('deny');
-    await expect(handleBridgeMessage({ method: 'notifications/initialized' }, allow)).resolves.toBeUndefined();
+  it('refuses an unknown tool as an error and ignores notifications', async () => {
+    const r = (await handleBridgeMessage({ id: 3, method: 'tools/call', params: { name: 'approve', arguments: {} } })) as any;
+    expect(r.result.isError).toBe(true);
+    expect(r.result.content[0].text).toContain('Unknown tool');
+    await expect(handleBridgeMessage({ method: 'notifications/initialized' })).resolves.toBeUndefined();
   });
 });
 
 describe('the Nekko watch tool on the bridge', () => {
-  const allow = vi.fn(async () => ({ behavior: 'allow' as const, updatedInput: {} }));
-
   it('is offered only when nekkod asks for it, and never an unknown name', () => {
     expect(offeredTools(undefined)).toEqual([]);
     expect(offeredTools('')).toEqual([]);
@@ -95,27 +28,27 @@ describe('the Nekko watch tool on the bridge', () => {
     expect(offeredTools('agent_watch, agent_watch,run_shell')).toEqual([WATCH_TOOL]);
   });
 
-  it('lists approve alone without it, and both with it', async () => {
-    const without = (await handleBridgeMessage({ id: 1, method: 'tools/list' }, allow)) as any;
-    expect(without.result.tools.map((t: any) => t.name)).toEqual(['approve']);
-    const withWatch = (await handleBridgeMessage({ id: 1, method: 'tools/list' }, allow, [WATCH_TOOL])) as any;
-    expect(withWatch.result.tools.map((t: any) => t.name)).toEqual(['approve', 'agent_watch']);
+  it('lists the watch only when offered', async () => {
+    const without = (await handleBridgeMessage({ id: 1, method: 'tools/list' })) as any;
+    expect(without.result.tools).toEqual([]);
+    const withWatch = (await handleBridgeMessage({ id: 1, method: 'tools/list' }, [WATCH_TOOL])) as any;
+    expect(withWatch.result.tools.map((t: any) => t.name)).toEqual(['agent_watch']);
   });
 
   it('runs an offered call through nekkod and marks a refusal as an error', async () => {
     const run = vi.fn(async () => ({ ok: true as const, text: 'Watch armed: w1.' }));
     const msg = { id: 2, method: 'tools/call', params: { name: 'agent_watch', arguments: { action: 'list' } } };
-    const r = (await handleBridgeMessage(msg, allow, [WATCH_TOOL], run)) as any;
+    const r = (await handleBridgeMessage(msg, [WATCH_TOOL], run)) as any;
     expect(run).toHaveBeenCalledWith({ name: 'agent_watch', input: { action: 'list' } });
     expect(r.result).toEqual({ content: [{ type: 'text', text: 'Watch armed: w1.' }] });
-    const refused = (await handleBridgeMessage(msg, allow, [WATCH_TOOL], async () => ({ ok: false, error: 'Not on a Claude plan.' }))) as any;
+    const refused = (await handleBridgeMessage(msg, [WATCH_TOOL], async () => ({ ok: false, error: 'Not on a Claude plan.' }))) as any;
     expect(refused.result.isError).toBe(true);
     expect(refused.result.content[0].text).toBe('Not on a Claude plan.');
   });
 
   it('does not run the watch when it was not offered', async () => {
     const run = vi.fn(async () => ({ ok: true as const, text: 'should not run' }));
-    const r = (await handleBridgeMessage({ id: 3, method: 'tools/call', params: { name: 'agent_watch', arguments: {} } }, allow, [], run)) as any;
+    const r = (await handleBridgeMessage({ id: 3, method: 'tools/call', params: { name: 'agent_watch', arguments: {} } }, [], run)) as any;
     expect(run).not.toHaveBeenCalled();
     expect(r.result.content[0].text).toContain('Unknown tool');
   });
@@ -134,26 +67,24 @@ describe('the Nekko watch tool on the bridge', () => {
 
 
 describe('the in-turn title tool on the bridge', () => {
-  const allow = vi.fn(async () => ({ behavior: 'allow' as const, updatedInput: {} }));
-
   it('registers naming only when requested, independently of watches', async () => {
     expect(offeredTools('set_chat_title,set_chat_title,unknown')).toEqual([TITLE_TOOL]);
     const tools = offeredTools('agent_watch,set_chat_title');
     expect(tools).toEqual([WATCH_TOOL, TITLE_TOOL]);
-    const listed = await handleBridgeMessage({ id: 1, method: 'tools/list' }, allow, tools) as any;
-    expect(listed.result.tools).toEqual([APPROVE_TOOL, WATCH_TOOL, TITLE_TOOL]);
+    const listed = await handleBridgeMessage({ id: 1, method: 'tools/list' }, tools) as any;
+    expect(listed.result.tools).toEqual([WATCH_TOOL, TITLE_TOOL]);
     expect(TITLE_TOOL.inputSchema.required).toEqual(['title']);
   });
 
   it('runs only offered naming calls and surfaces daemon refusals', async () => {
     const msg = { id: 2, method: 'tools/call', params: { name: 'set_chat_title', arguments: { title: 'Fix chat naming' } } };
     const run = vi.fn(async () => ({ ok: true as const, text: 'Chat title updated.' }));
-    await handleBridgeMessage(msg, allow, [], run);
+    await handleBridgeMessage(msg, [], run);
     expect(run).not.toHaveBeenCalled();
-    const answer = await handleBridgeMessage(msg, allow, [TITLE_TOOL], run) as any;
+    const answer = await handleBridgeMessage(msg, [TITLE_TOOL], run) as any;
     expect(run).toHaveBeenCalledWith({ name: 'set_chat_title', input: { title: 'Fix chat naming' } });
     expect(answer.result.content[0].text).toBe('Chat title updated.');
-    const refused = await handleBridgeMessage(msg, allow, [TITLE_TOOL], async () => ({ ok: false, error: 'Title already chosen.' })) as any;
+    const refused = await handleBridgeMessage(msg, [TITLE_TOOL], async () => ({ ok: false, error: 'Title already chosen.' })) as any;
     expect(refused.result.isError).toBe(true);
   });
 
@@ -169,8 +100,6 @@ describe('the in-turn title tool on the bridge', () => {
 });
 
 describe('the picture tools on the bridge', () => {
-  const allow = async () => ({ behavior: 'allow' as const, updatedInput: {} });
-
   it('are offered only when nekkod names them', () => {
     expect(offeredTools('agent_watch')).toEqual([WATCH_TOOL]);
     expect(offeredTools('generate_image,edit_image,media_models')).toEqual([GENERATE_IMAGE_TOOL, EDIT_IMAGE_TOOL, MEDIA_MODELS_TOOL]);
@@ -193,7 +122,7 @@ describe('the picture tools on the bridge', () => {
   it('answer with the text and the pictures as MCP image content', async () => {
     const run = vi.fn(async () => ({ ok: true as const, text: 'Made the picture.', images: ['iVBORw0KGgo='] }));
     const msg = { id: 9, method: 'tools/call', params: { name: 'generate_image', arguments: { prompt: 'a kite' } } };
-    const r = (await handleBridgeMessage(msg, allow, [GENERATE_IMAGE_TOOL], run)) as any;
+    const r = (await handleBridgeMessage(msg, [GENERATE_IMAGE_TOOL], run)) as any;
     expect(r.result).toEqual({ content: [{ type: 'text', text: 'Made the picture.' }, { type: 'image', data: 'iVBORw0KGgo=', mimeType: 'image/png' }] });
   });
 

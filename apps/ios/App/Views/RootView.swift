@@ -35,6 +35,8 @@ enum Route: Hashable {
     case connectors
     /// The selected git provider's pull requests, with one-tap prompts (decision 0058).
     case pullRequests
+    /// Settings → Account: plan (read-only), manage billing, download data, devices, close/delete account.
+    case account
 }
 
 struct RootView: View {
@@ -263,6 +265,7 @@ struct RouteView: View {
         case .phoneProvider(let id): PhoneProviderDetailView(providerId: id)
         case .connectors: ConnectorsView()
         case .pullRequests: PullRequestsView(path: $path)
+        case .account: AccountView()
         }
     }
 }

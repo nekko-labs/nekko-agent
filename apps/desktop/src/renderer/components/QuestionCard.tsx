@@ -76,6 +76,8 @@ function StepQuestionCard({
   /** Which row the keyboard is on. Follows the mouse so the two never disagree. */
   const [cursor, setCursor] = useState(0);
   const rootRef = useRef<HTMLDivElement>(null);
+  const nextRef = useRef<HTMLButtonElement>(null);
+  const acting = useRef(false);
   // Mirrors of the two answer stores, written by the same handlers that set
   // them so they are current *within* an event rather than one render behind.
   // A pick and a send can land in the same keystroke; see `goNext`.
@@ -125,6 +127,11 @@ function StepQuestionCard({
   const chosen = picked[q.id] ?? [];
   const note = notes[q.id] ?? '';
   const otherShown = !!otherOpen[q.id] || !!note;
+  const actionKind = actions && pendingAction(q, chosen, actionNotes.current)?.action?.kind;
+  const actionLabel = actionKind === 'pickFolder' ? 'Choose folder…'
+    : actionKind === 'addFolder' ? 'Add folder'
+      : actionKind === 'connectRepo' ? 'Choose repository…' : undefined;
+  const offersFolder = actions && q.options.some(o => o.action?.kind === 'pickFolder' || o.action?.kind === 'addFolder');
   const hasAnswer = chosen.length > 0 || !!note.trim() || !!(photoReason && photo);
   /** The option rows plus the "Something else" row the keyboard also walks. */
   const rowCount = q.options.length + 1;
@@ -189,10 +196,17 @@ function StepQuestionCard({
    * adding a folder the agent found, or the repository list in place of the
    * options. A cancelled or failed action keeps the user on this question.
    */
-  const goNext = useCallback(() => {
+  const goNext = useCallback((confirmAction = false) => {
+    if (acting.current || submitted.current) return;
     const opt = actions && pendingAction(q, pickedRef.current[q.id] ?? [], actionNotes.current);
     if (!opt?.action) {
       advance();
+      return;
+    }
+    // Enter on the card can choose an answer, but may not run an environment action.
+    // Only the explicitly labeled button opts in, including keyboard activation of it.
+    if (!confirmAction) {
+      nextRef.current?.focus({ preventScroll: true });
       return;
     }
     if (opt.action.kind === 'connectRepo') {
@@ -200,6 +214,7 @@ function StepQuestionCard({
       return;
     }
     const action = opt.action;
+    acting.current = true;
     setSending(true);
     setError('');
     actions!.run(action)
@@ -208,8 +223,8 @@ function StepQuestionCard({
         actionNotes.current = { ...actionNotes.current, [q.id]: { label: opt.label, note } };
         advance();
       })
-      .catch((e) => setError(String(e).replace(/^Error:s*/, '')))
-      .finally(() => setSending(false));
+      .catch((e) => setError(String(e).replace(/^Error:\s*/, '')))
+      .finally(() => { acting.current = false; setSending(false); });
   }, [actions, advance, q]);
 
   const repoPicked = useCallback(async (repo: RemoteRepo) => {
@@ -235,7 +250,7 @@ function StepQuestionCard({
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (submitted.current || readingPhoto) return;
+    if (submitted.current || acting.current || readingPhoto || repoFor === q.id) return;
     const target = e.target as HTMLElement | null;
     if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
       // Typing an answer: Enter commits it, everything else is text.
@@ -248,7 +263,10 @@ function StepQuestionCard({
     // A tabbed-to button already turns Enter and Space into its own click;
     // handling them again here would toggle the pick twice.
     const onButton = target?.tagName === 'BUTTON';
-    if (onButton && (e.key === 'Enter' || e.key === ' ')) return;
+    if (onButton && (e.key === 'Enter' || e.key === ' ')) {
+      if (e.repeat && actionLabel && target === nextRef.current) e.preventDefault();
+      return;
+    }
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       const delta = e.key === 'ArrowDown' ? 1 : -1;
@@ -317,6 +335,8 @@ function StepQuestionCard({
           <span className={`${compact ? 'text-xs' : tone === 'attention' ? 'text-sm font-semibold' : 'text-xs'} font-medium text-ink`}>{q.question}</span>
           <span className="text-2xs text-ink-soft">{q.multiSelect ? 'pick any' : 'pick one'}</span>
         </div>
+
+        {offersFolder && <p className="mb-2 text-xs text-ink-soft">The agent is asking for a folder. You can skip this request.</p>}
 
         {repoFor === q.id && actions ? (
           <div className="flex max-h-72 min-h-0 flex-col" data-question-repos>
@@ -420,11 +440,11 @@ function StepQuestionCard({
 
       {error && <p className="mt-2 text-xs text-danger" role="alert">{error}</p>}
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        <button type="button" data-question-next
+        <button type="button" ref={nextRef} data-question-next
           className="btn btn-primary ml-auto px-3 py-1 text-xs disabled:opacity-40"
-          disabled={(!hasAnswer && !photoReason) || sending || readingPhoto || repoFor === q.id} onClick={goNext}
+          disabled={(!hasAnswer && !photoReason) || sending || readingPhoto || repoFor === q.id} onClick={() => goNext(!!actionLabel)}
           title={last && !complete ? 'Skipped questions are sent as unanswered' : undefined}>
-          {sending ? 'Sending…' : last ? (photo ? 'Send answers with photo' : photoReason ? 'Send without photo' : 'Send answers') : photoReason && !photo ? 'Next without photo' : 'Next'}
+          {sending ? 'Sending…' : actionLabel ?? (last ? (photo ? 'Send answers with photo' : photoReason ? 'Send without photo' : 'Send answers') : photoReason && !photo ? 'Next without photo' : 'Next')}
         </button>
       </div>
     </div>

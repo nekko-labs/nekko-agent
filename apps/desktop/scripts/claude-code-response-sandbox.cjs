@@ -12,6 +12,8 @@ app.setPath('userData', path.join(dir, 'profile'));
 app.setPath('sessionData', path.join(dir, 'profile'));
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
+// Each window is destroyed before the next opens: stay up until the report is written.
+app.on('window-all-closed', () => {});
 app.whenReady().then(async () => {
   session.defaultSession.webRequest.onBeforeRequest((request, done) => done({ cancel: !/^(file:|data:|blob:)/.test(request.url) }));
   session.defaultSession.setPermissionRequestHandler((_contents, _permission, done) => done(false));
@@ -46,8 +48,8 @@ app.whenReady().then(async () => {
       })()`);
       check(label + ': no horizontal overflow', layout.noOverflow);
       check(label + ': both turns retain their own model and provider', JSON.stringify(layout.provenance) === JSON.stringify(['Model: opus (cc)', 'Model: qwen3-8b (local)']));
-      check(label + ': expected first elements', layout.first.length === 2 && layout.first[0] === !before && layout.first[1]);
-      check(label + ': only baseline has a speaker badge', JSON.stringify(layout.marks) === JSON.stringify(before ? ['CCClaude Code'] : []));
+      check(label + ': expected first elements', layout.first.length === 2 && layout.first[0] === before && layout.first[1]);
+      check(label + (before ? ': baseline has no speaker header' : ': only the Claude Code reply has the speaker header'), JSON.stringify(layout.marks) === JSON.stringify(before ? [] : ['CCClaude Code']));
       fs.writeFileSync(path.join(dir, 'reply-' + (before ? 'before-' : 'after-') + label + '.png'), (await win.capturePage(undefined, { stayHidden: true, stayAwake: false })).toPNG());
     } catch (e) {
       report.errors.push(String(e && e.stack || e));
