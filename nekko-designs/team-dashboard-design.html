@@ -1,0 +1,992 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nekko Cloud · Team dashboard design</title>
+<style>
+/* ---- Design system tokens (Light Nekko) ---- */
+:root {
+  --paper: #FFFBFE;
+  --surface: #F5F0F7;
+  --surface-2: #EDE7EF;
+  --line: #E0D8E3;
+  --ink: #241E26;
+  --ink-soft: #5A5262;
+  --ink-faint: #9A93A0;
+  --accent: #5A2352;
+  --accent-soft: #F3E8F1;
+  --accent-text: #5A2352;
+  --info: #1F6680;
+  --info-soft: #E6F4F9;
+  --success: #2D6A4F;
+  --success-text: #1B4332;
+  --success-soft: #D8F3DC;
+  --warning: #B45309;
+  --warning-soft: #FEF3C7;
+  --danger: #B91C1C;
+  --danger-text: #991B1B;
+  --danger-soft: #FEE2E2;
+  --neutral: #6B7280;
+  --neutral-soft: #F3F4F6;
+  --shadow-float: 0 4px 24px rgba(0,0,0,.08), 0 1px 4px rgba(0,0,0,.06);
+  --dur-fast: 120ms;
+  --dur-med: 200ms;
+  --ease-out: cubic-bezier(0.16,1,0.3,1);
+  font: 14px/1.5 system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+/* ---- Canvas layout ---- */
+* { box-sizing: border-box; }
+body { margin: 0; padding: 32px; background: #E8E3EA; color: var(--ink); }
+.canvas-header { margin-bottom: 32px; }
+.canvas-header small { font-size: 11px; letter-spacing: .1em; color: var(--ink-faint); text-transform: uppercase; }
+.canvas-header h1 { font-size: 24px; font-weight: 600; letter-spacing: -.03em; margin: 4px 0 0; }
+.canvas-row { display: flex; flex-wrap: wrap; gap: 24px; margin-bottom: 24px; align-items: flex-start; }
+.frame { background: var(--paper); border-radius: 16px; overflow: hidden; box-shadow: 0 2px 8px rgba(0,0,0,.08); flex-shrink: 0; }
+.frame-label { font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-faint); padding: 10px 20px 0; font-weight: 600; }
+.frame.phone { width: 360px; }
+.frame.desktop { width: 900px; }
+.frame.medium { width: 580px; }
+
+/* ---- Shell ---- */
+.shell { display: flex; height: 100%; min-height: 460px; }
+.sidebar { width: 200px; flex-shrink: 0; border-right: 1px solid var(--line); padding: 20px 0; display: flex; flex-direction: column; gap: 2px; }
+.sidebar-logo { padding: 0 16px 16px; font-size: 13px; font-weight: 600; color: var(--accent); letter-spacing: -.02em; display: flex; align-items: center; gap: 6px; }
+.sidebar-logo-mark { width: 20px; height: 20px; background: var(--accent); border-radius: 6px; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 11px; font-weight: 700; }
+.nav-item { display: flex; align-items: center; gap: 8px; padding: 8px 16px; font-size: 13px; color: var(--ink-soft); cursor: pointer; border-radius: 0; transition: background var(--dur-fast) var(--ease-out); }
+.nav-item:hover { background: var(--surface); }
+.nav-item.active { color: var(--accent); background: var(--accent-soft); font-weight: 500; }
+.nav-item .nav-icon { width: 16px; height: 16px; opacity: .6; }
+.nav-item.active .nav-icon { opacity: 1; }
+.nav-count { margin-left: auto; font-size: 11px; background: var(--surface-2); border-radius: 20px; padding: 1px 6px; color: var(--ink-faint); }
+.nav-count.alert { background: var(--danger-soft); color: var(--danger-text); }
+.main { flex: 1; overflow: auto; padding: 24px; }
+.page-title { font-size: 18px; font-weight: 600; letter-spacing: -.03em; margin: 0 0 20px; color: var(--ink); }
+
+/* ---- Components ---- */
+.btn { display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; height: 28px; font-size: 13px; font-weight: 500; border: none; border-radius: 6px; cursor: pointer; background: var(--surface); color: var(--ink-soft); transition: background var(--dur-fast) var(--ease-out); }
+.btn:hover { background: var(--surface-2); }
+.btn-primary { background: var(--accent); color: #fff; }
+.btn-primary:hover { background: #4a1b44; }
+.btn-primary:disabled { background: var(--surface-2); color: var(--ink-faint); cursor: default; }
+.btn-sm { height: 24px; padding: 0 10px; font-size: 12px; }
+.btn-danger { color: var(--danger-text); }
+.badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 20px; font-size: 11px; font-weight: 500; }
+.badge-new { background: var(--info-soft); color: var(--info); }
+.badge-triaged { background: var(--warning-soft); color: var(--warning); }
+.badge-replied { background: var(--success-soft); color: var(--success-text); }
+.badge-closed { background: var(--neutral-soft); color: var(--neutral); }
+.badge-pending { background: var(--warning-soft); color: var(--warning); }
+.badge-confirmed { background: var(--success-soft); color: var(--success-text); }
+.badge-invited { background: var(--info-soft); color: var(--info); }
+.badge-joined { background: var(--accent-soft); color: var(--accent-text); }
+.badge-pro { background: var(--accent-soft); color: var(--accent-text); }
+.badge-free { background: var(--neutral-soft); color: var(--neutral); }
+.badge-creator { background: #FEF3C7; color: #92400E; }
+.badge-press { background: #E0F2FE; color: #0369A1; }
+.badge-partner { background: var(--accent-soft); color: var(--accent-text); }
+.badge-draft { background: var(--neutral-soft); color: var(--neutral); }
+.badge-sent { background: var(--success-soft); color: var(--success-text); }
+.badge-sending { background: var(--info-soft); color: var(--info); }
+.table { width: 100%; border-collapse: collapse; }
+.table th { font-size: 11px; font-weight: 600; color: var(--ink-faint); text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+.table td { padding: 10px 10px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--ink); vertical-align: middle; }
+.table tr:last-child td { border-bottom: none; }
+.table tr:hover td { background: var(--surface); }
+.row-cb { width: 16px; height: 16px; border: 1.5px solid var(--line); border-radius: 4px; margin: 0; cursor: pointer; accent-color: var(--accent); }
+.stats-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; margin-bottom: 32px; }
+.stat-tile { padding: 16px; }
+.stat-label { font-size: 11px; font-weight: 600; color: var(--ink-faint); letter-spacing: .05em; text-transform: uppercase; margin-bottom: 6px; }
+.stat-value { font-size: 28px; font-weight: 600; letter-spacing: -.04em; color: var(--ink); line-height: 1; }
+.stat-sub { font-size: 12px; color: var(--ink-faint); margin-top: 4px; }
+.stat-trend { display: flex; align-items: center; gap: 4px; font-size: 12px; margin-top: 4px; }
+.trend-up { color: var(--success); }
+.trend-down { color: var(--danger); }
+.trend-flat { color: var(--ink-faint); }
+.section-rule { height: 1px; background: var(--line); margin: 20px 0; }
+.group-label { font-size: 12px; font-weight: 600; color: var(--ink-soft); margin-bottom: 8px; }
+.search-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; }
+.field { height: 32px; padding: 0 10px; border: none; border-radius: 6px; background: var(--surface); color: var(--ink); font-size: 13px; outline: none; }
+.field:focus { box-shadow: 0 0 0 2px var(--accent); }
+.field-sm { height: 28px; font-size: 12px; padding: 0 8px; }
+.filter-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; }
+.chip { padding: 3px 10px; border-radius: 20px; font-size: 12px; background: var(--surface-2); color: var(--ink-soft); cursor: pointer; border: none; }
+.chip.active { background: var(--accent-soft); color: var(--accent-text); }
+.action-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; }
+.inline-row { display: flex; align-items: center; gap: 8px; }
+.text-faint { color: var(--ink-faint); font-size: 12px; }
+.text-soft { color: var(--ink-soft); }
+.monospace { font-family: ui-monospace, 'Cascadia Code', 'Fira Code', monospace; font-size: 12px; }
+/* detail drawer */
+.detail-panel { background: var(--paper); border-left: 1px solid var(--line); width: 340px; flex-shrink: 0; padding: 20px; overflow: auto; }
+.detail-panel h3 { font-size: 14px; font-weight: 600; margin: 0 0 4px; }
+.split-layout { display: flex; min-height: 400px; }
+.split-left { flex: 1; overflow: auto; }
+/* toggle */
+.toggle-row { display: flex; align-items: center; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.toggle-row:last-child { border-bottom: none; }
+.toggle-label { font-size: 13px; font-weight: 500; }
+.toggle-desc { font-size: 12px; color: var(--ink-faint); margin-top: 1px; }
+.switch { position: relative; width: 36px; height: 20px; }
+.switch input { opacity: 0; width: 0; height: 0; }
+.switch-track { position: absolute; inset: 0; border-radius: 20px; background: var(--surface-2); transition: background var(--dur-med) var(--ease-out); cursor: pointer; }
+.switch-track.on { background: var(--accent); }
+.switch-knob { position: absolute; width: 16px; height: 16px; background: #fff; border-radius: 50%; top: 2px; left: 2px; transition: left var(--dur-med) var(--ease-out); box-shadow: 0 1px 2px rgba(0,0,0,.2); }
+.switch-knob.on { left: 18px; }
+/* audit log */
+.audit-entry { display: flex; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.audit-entry:last-child { border-bottom: none; }
+.audit-time { font-size: 11px; color: var(--ink-faint); flex-shrink: 0; min-width: 80px; }
+.audit-action { font-size: 12px; color: var(--ink-soft); font-weight: 500; }
+.audit-actor { font-size: 12px; color: var(--ink-faint); }
+/* progress bar */
+.progress-bar { height: 4px; background: var(--surface-2); border-radius: 4px; overflow: hidden; margin: 8px 0; }
+.progress-fill { height: 100%; background: var(--accent); border-radius: 4px; transition: width var(--dur-slow, 260ms) var(--ease-out); }
+/* empty / error */
+.empty-state { text-align: center; padding: 48px 20px; color: var(--ink-faint); font-size: 13px; }
+.empty-state .empty-icon { font-size: 24px; margin-bottom: 8px; }
+.error-state { background: var(--danger-soft); border-radius: 8px; padding: 12px 16px; color: var(--danger-text); font-size: 13px; display: flex; align-items: center; gap: 8px; }
+/* phone nav */
+.phone-nav { display: flex; border-top: 1px solid var(--line); background: var(--paper); }
+.phone-nav-item { flex: 1; padding: 10px 4px 8px; text-align: center; font-size: 10px; color: var(--ink-faint); cursor: pointer; }
+.phone-nav-item.active { color: var(--accent); }
+.phone-nav-icon { font-size: 18px; display: block; margin-bottom: 2px; }
+/* screenshot thumb */
+.ss-thumb { width: 72px; height: 54px; background: var(--surface-2); border-radius: 6px; display: inline-block; vertical-align: middle; overflow: hidden; position: relative; cursor: pointer; }
+.ss-thumb::after { content: "PNG"; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 10px; color: var(--ink-faint); font-weight: 600; }
+/* newsletter editor */
+.editor-layout { display: flex; gap: 0; min-height: 420px; }
+.editor-pane { flex: 1; padding: 16px; border-right: 1px solid var(--line); }
+.editor-pane textarea { width: 100%; height: 240px; resize: none; border: none; background: var(--surface); border-radius: 6px; padding: 10px; font-size: 13px; color: var(--ink); font-family: ui-monospace, monospace; outline: none; }
+.preview-pane { flex: 1; padding: 16px; overflow: auto; }
+.preview-email { max-width: 420px; }
+.preview-email-header { font-size: 18px; font-weight: 700; color: var(--accent); margin-bottom: 12px; }
+.preview-email-body { font-size: 13px; color: var(--ink-soft); line-height: 1.6; }
+.preview-email-btn { display: inline-block; margin: 16px 0; background: var(--accent); color: #fff; padding: 10px 18px; border-radius: 999px; font-size: 13px; font-weight: 600; }
+.preview-email-footer { font-size: 11px; color: var(--ink-faint); margin-top: 20px; border-top: 1px solid var(--line); padding-top: 12px; }
+/* contact detail */
+.detail-field { margin-bottom: 14px; }
+.detail-field label { display: block; font-size: 11px; font-weight: 600; color: var(--ink-faint); margin-bottom: 4px; letter-spacing: .05em; text-transform: uppercase; }
+.detail-field .value { font-size: 13px; color: var(--ink); }
+/* phone header */
+.phone-header { padding: 16px 20px 10px; display: flex; align-items: center; justify-content: space-between; }
+.phone-header h2 { font-size: 16px; font-weight: 600; margin: 0; }
+/* notification iOS notice */
+.ios-notice { background: var(--info-soft); border-radius: 8px; padding: 12px 14px; display: flex; gap: 10px; align-items: flex-start; margin: 16px 0; font-size: 12px; color: var(--info); }
+.ios-notice-icon { font-size: 20px; flex-shrink: 0; }
+/* send confirm overlay */
+.modal-overlay { position: absolute; inset: 0; background: rgba(0,0,0,.35); display: flex; align-items: center; justify-content: center; border-radius: 16px; }
+.modal { background: var(--paper); border-radius: 12px; padding: 24px; max-width: 340px; width: 100%; box-shadow: var(--shadow-float); }
+.modal h3 { margin: 0 0 8px; font-size: 16px; font-weight: 600; }
+.modal p { margin: 0 0 20px; font-size: 13px; color: var(--ink-soft); }
+.modal-actions { display: flex; gap: 8px; justify-content: flex-end; }
+</style>
+
+<div class="canvas-header">
+  <small>Nekko Cloud / Design study / Internal team dashboard</small>
+  <h1>Team dashboard</h1>
+  <p style="color:var(--ink-soft);font-size:13px;margin:4px 0 0">Placeholder data only. No real names or emails. Staff-only section at nekkoagent.com/admin.</p>
+</div>
+
+<!-- Row 1: Sign-in and Overview -->
+<div class="canvas-row">
+
+<!-- Frame: Sign-in -->
+<div class="frame medium">
+  <div class="frame-label">01 / Sign-in</div>
+  <div style="padding:40px 48px;display:flex;flex-direction:column;gap:0;min-height:420px;justify-content:center">
+    <div style="font-size:11px;letter-spacing:.1em;color:var(--ink-faint);text-transform:uppercase;font-weight:600;margin-bottom:4px">Admin</div>
+    <h2 style="font-size:22px;font-weight:600;letter-spacing:-.04em;margin:0 0 6px">Sign in to Nekko Cloud</h2>
+    <p style="font-size:13px;color:var(--ink-soft);margin:0 0 24px">Staff accounts only. Use your team email to get a one-time code.</p>
+    <div class="detail-field">
+      <label>Email address</label>
+      <input class="field" style="width:100%" value="travis@nekkolabs.com" disabled>
+    </div>
+    <button class="btn btn-primary" style="width:100%;justify-content:center;height:36px;font-size:14px;margin-top:8px">Send code</button>
+    <div style="height:32px"></div>
+    <div class="section-rule"></div>
+    <div style="padding:20px;background:var(--surface);border-radius:10px;text-align:center">
+      <div style="font-size:13px;color:var(--ink-faint)">Not a team account?</div>
+      <div style="font-size:13px;color:var(--ink-soft);margin-top:4px">This section is not available.</div>
+      <a href="#" style="font-size:12px;color:var(--accent);display:block;margin-top:8px">Go to your account →</a>
+    </div>
+  </div>
+</div>
+
+<!-- Frame: Overview (desktop shell) -->
+<div class="frame desktop">
+  <div class="frame-label">02 / Overview</div>
+  <div class="shell">
+    <!-- sidebar -->
+    <nav class="sidebar">
+      <div class="sidebar-logo"><div class="sidebar-logo-mark">N</div>Admin</div>
+      <div class="nav-item active"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg>Overview</div>
+      <div class="nav-item"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="6" r="3"/><path d="M2 14c0-3.3 2.7-6 6-6s6 2.7 6 6"/></svg>Waitlist <span class="nav-count">342</span></div>
+      <div class="nav-item"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="6" r="3"/><path d="M2 14c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="m11 12 .8.8L13 11" stroke="white" stroke-width="1.5"/></svg>Users <span class="nav-count">87</span></div>
+      <div class="nav-item"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 4h12v9a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4z"/><path d="m2 4 6 5 6-5"/></svg>Feedback <span class="nav-count alert">14</span></div>
+      <div class="nav-item"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6"/><path d="M8 5v3l2 2"/></svg>Outreach</div>
+      <div class="nav-item"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 3h12v9H2z"/><path d="M5 7h6M5 10h4"/></svg>Newsletters</div>
+      <div style="flex:1"></div>
+      <div class="nav-item"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 2a6 6 0 0 1 6 6c0 1.5-.5 2.9-1.3 4L3.3 12A6 6 0 0 1 8 2z"/><circle cx="8" cy="14.5" r=".5" fill="currentColor"/></svg>Notifications</div>
+      <div class="nav-item"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 7h8M4 4h8M4 10h5"/></svg>Audit log</div>
+    </nav>
+    <main class="main">
+      <div class="page-title">Overview</div>
+      <!-- stats grid -->
+      <div class="stats-grid">
+        <div>
+          <div class="stat-label">Waitlist</div>
+          <div class="stat-value">3</div>
+          <div class="stat-sub">today</div>
+          <div class="stat-trend trend-up">↑ 18 / 7d</div>
+        </div>
+        <div>
+          <div class="stat-label">Beta accounts</div>
+          <div class="stat-value">1</div>
+          <div class="stat-sub">today</div>
+          <div class="stat-trend trend-flat">— 5 / 7d</div>
+        </div>
+        <div>
+          <div class="stat-label">Feedback open</div>
+          <div class="stat-value" style="color:var(--danger)">14</div>
+          <div class="stat-sub">unresolved</div>
+          <div class="stat-trend trend-down" style="color:var(--success)">↓ fewer is good</div>
+        </div>
+        <div>
+          <div class="stat-label">Privacy cases open</div>
+          <div class="stat-value">2</div>
+          <div class="stat-sub">unresolved</div>
+          <div class="stat-trend trend-flat">— no change</div>
+        </div>
+      </div>
+      <div class="section-rule"></div>
+      <div class="group-label">30-day trend</div>
+      <table class="table">
+        <thead><tr><th></th><th>Today</th><th>7 days</th><th>30 days</th></tr></thead>
+        <tbody>
+          <tr><td><span style="font-weight:500">Waitlist signups</span></td><td>3</td><td>18</td><td>72</td></tr>
+          <tr><td><span style="font-weight:500">Accounts created</span></td><td>1</td><td>5</td><td>21</td></tr>
+          <tr><td><span style="font-weight:500">Feedback received</span></td><td>4</td><td>22</td><td>88</td></tr>
+          <tr><td><span style="font-weight:500">Privacy cases filed</span></td><td>0</td><td>1</td><td>3</td></tr>
+        </tbody>
+      </table>
+    </main>
+  </div>
+</div>
+
+</div><!-- /canvas-row -->
+
+<!-- Row 2: Waitlist and User detail -->
+<div class="canvas-row">
+
+<!-- Frame: Waitlist -->
+<div class="frame desktop">
+  <div class="frame-label">03 / Waitlist and signups</div>
+  <div class="shell">
+    <nav class="sidebar">
+      <div class="sidebar-logo"><div class="sidebar-logo-mark">N</div>Admin</div>
+      <div class="nav-item"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg>Overview</div>
+      <div class="nav-item active"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="6" r="3"/><path d="M2 14c0-3.3 2.7-6 6-6s6 2.7 6 6"/></svg>Waitlist <span class="nav-count">342</span></div>
+      <div class="nav-item"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="6" r="3"/><path d="M2 14c0-3.3 2.7-6 6-6s6 2.7 6 6"/></svg>Users</div>
+      <div class="nav-item"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 4h12v9a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4z"/><path d="m2 4 6 5 6-5"/></svg>Feedback <span class="nav-count alert">14</span></div>
+      <div class="nav-item"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6"/><path d="M8 5v3l2 2"/></svg>Outreach</div>
+      <div class="nav-item"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 3h12v9H2z"/><path d="M5 7h6M5 10h4"/></svg>Newsletters</div>
+    </nav>
+    <main class="main">
+      <div class="page-title">Waitlist</div>
+      <div class="search-bar">
+        <input class="field" placeholder="Search email…" style="width:220px">
+        <div class="filter-chips">
+          <button class="chip active">All</button>
+          <button class="chip">Confirmed</button>
+          <button class="chip">Invited</button>
+          <button class="chip">Joined</button>
+          <button class="chip">Marketing ✓</button>
+        </div>
+        <div style="margin-left:auto;display:flex;gap:8px">
+          <button class="btn btn-sm">Export CSV</button>
+          <button class="btn btn-primary btn-sm">Invite selected (2)</button>
+        </div>
+      </div>
+      <table class="table">
+        <thead><tr>
+          <th style="width:28px"><input type="checkbox" class="row-cb"></th>
+          <th>Email</th><th>Source</th><th>Confirmed</th><th>Marketing</th><th>Status</th>
+        </tr></thead>
+        <tbody>
+          <tr>
+            <td><input type="checkbox" class="row-cb" checked></td>
+            <td class="monospace">alex@example.com</td>
+            <td class="text-faint">/</td>
+            <td class="text-faint">Nov 28</td>
+            <td style="text-align:center;color:var(--success)">✓</td>
+            <td><span class="badge badge-confirmed">Confirmed</span></td>
+          </tr>
+          <tr>
+            <td><input type="checkbox" class="row-cb" checked></td>
+            <td class="monospace">jordan@example.org</td>
+            <td class="text-faint">/pricing</td>
+            <td class="text-faint">Dec 1</td>
+            <td style="text-align:center;color:var(--success)">✓</td>
+            <td><span class="badge badge-confirmed">Confirmed</span></td>
+          </tr>
+          <tr>
+            <td><input type="checkbox" class="row-cb"></td>
+            <td class="monospace">riley@example.net</td>
+            <td class="text-faint">/</td>
+            <td class="text-faint text-soft" style="color:var(--warning)">Pending</td>
+            <td style="text-align:center;color:var(--ink-faint)">—</td>
+            <td><span class="badge badge-pending">Pending</span></td>
+          </tr>
+          <tr>
+            <td><input type="checkbox" class="row-cb"></td>
+            <td class="monospace">casey@example.io</td>
+            <td class="text-faint">/go/early</td>
+            <td class="text-faint">Nov 15</td>
+            <td style="text-align:center;color:var(--success)">✓</td>
+            <td><span class="badge badge-invited">Invited</span></td>
+          </tr>
+          <tr>
+            <td><input type="checkbox" class="row-cb"></td>
+            <td class="monospace">morgan@example.com</td>
+            <td class="text-faint">/</td>
+            <td class="text-faint">Oct 30</td>
+            <td style="text-align:center;color:var(--success)">✓</td>
+            <td><span class="badge badge-joined">Joined</span></td>
+          </tr>
+        </tbody>
+      </table>
+      <div style="padding:12px 10px;font-size:12px;color:var(--ink-faint)">342 signups · 2 selected</div>
+    </main>
+  </div>
+</div>
+
+</div><!-- /canvas-row -->
+
+<!-- Row 3: User detail + Feedback -->
+<div class="canvas-row">
+
+<!-- Frame: User detail -->
+<div class="frame medium">
+  <div class="frame-label">04 / User detail (minimal)</div>
+  <div class="shell">
+    <main class="main" style="padding:20px">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:20px">
+        <button class="btn btn-sm" style="color:var(--ink-faint)">← Back</button>
+        <div class="page-title" style="margin:0;flex:1">User</div>
+        <button class="btn btn-sm">Resend invite</button>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:20px">
+        <div class="detail-field"><label>Email</label><div class="value monospace">morgan@example.com</div></div>
+        <div class="detail-field"><label>Plan</label><div><span class="badge badge-pro">Pro</span></div></div>
+        <div class="detail-field"><label>Created</label><div class="value text-faint">Oct 30, 2026</div></div>
+        <div class="detail-field"><label>Last seen</label><div class="value text-faint">Dec 6, 2026</div></div>
+        <div class="detail-field"><label>Devices</label><div class="value">2</div></div>
+        <div class="detail-field"><label>Country</label><div class="value">JP</div></div>
+      </div>
+      <div class="section-rule"></div>
+      <div class="group-label">Staff audit trail (your views)</div>
+      <div class="audit-entry">
+        <div class="audit-time">Dec 7, 10:02</div>
+        <div><div class="audit-action">view_user</div><div class="audit-actor">travis@nekkolabs.com</div></div>
+      </div>
+      <div class="audit-entry">
+        <div class="audit-time">Dec 5, 09:14</div>
+        <div><div class="audit-action">view_user</div><div class="audit-actor">travis@nekkolabs.com</div></div>
+      </div>
+      <div style="font-size:12px;color:var(--ink-faint);margin-top:12px">No chat, synced, Library or machine content is accessible here.</div>
+    </main>
+  </div>
+</div>
+
+<!-- Frame: Feedback inbox with thread -->
+<div class="frame desktop">
+  <div class="frame-label">05 / Feedback inbox</div>
+  <div class="shell">
+    <nav class="sidebar">
+      <div class="sidebar-logo"><div class="sidebar-logo-mark">N</div>Admin</div>
+      <div class="nav-item"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg>Overview</div>
+      <div class="nav-item"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="6" r="3"/><path d="M2 14c0-3.3 2.7-6 6-6s6 2.7 6 6"/></svg>Waitlist</div>
+      <div class="nav-item"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="6" r="3"/><path d="M2 14c0-3.3 2.7-6 6-6s6 2.7 6 6"/></svg>Users</div>
+      <div class="nav-item active"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 4h12v9a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4z"/><path d="m2 4 6 5 6-5"/></svg>Feedback <span class="nav-count alert">14</span></div>
+      <div class="nav-item"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6"/><path d="M8 5v3l2 2"/></svg>Outreach</div>
+      <div class="nav-item"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 3h12v9H2z"/><path d="M5 7h6M5 10h4"/></svg>Newsletters</div>
+    </nav>
+    <div class="split-layout" style="flex:1">
+      <!-- list -->
+      <div class="split-left" style="max-width:340px;border-right:1px solid var(--line)">
+        <div style="padding:16px">
+          <div class="filter-chips" style="margin-bottom:0">
+            <button class="chip active">New (14)</button>
+            <button class="chip">Triaged</button>
+            <button class="chip">Replied</button>
+            <button class="chip">Closed</button>
+          </div>
+        </div>
+        <!-- feedback rows -->
+        <div style="border-bottom:1px solid var(--accent-soft);background:var(--accent-soft);padding:10px 16px;cursor:pointer">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px">
+            <span class="badge badge-new">New</span>
+            <span class="text-faint">Dec 6</span>
+          </div>
+          <div style="font-size:13px;font-weight:500;margin-bottom:2px">desktop · 1.4.0 · macOS 15</div>
+          <div style="font-size:12px;color:var(--ink-soft)">The model picker doesn't remember my last choice be…</div>
+        </div>
+        <div style="padding:10px 16px;cursor:pointer;border-bottom:1px solid var(--line)">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px">
+            <span class="badge badge-new">New</span>
+            <span class="text-faint">Dec 6</span>
+          </div>
+          <div style="font-size:13px;font-weight:500;margin-bottom:2px">ios · 1.3.9 · iOS 18</div>
+          <div style="font-size:12px;color:var(--ink-soft)">Crash on cold start after updating to 1.3.9 — h…</div>
+        </div>
+        <div style="padding:10px 16px;cursor:pointer;border-bottom:1px solid var(--line)">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px">
+            <span class="badge badge-triaged">Triaged</span>
+            <span class="text-faint">Dec 5</span>
+          </div>
+          <div style="font-size:13px;font-weight:500;margin-bottom:2px">web · —</div>
+          <div style="font-size:12px;color:var(--ink-soft)">Export button doesn't appear in Safari 17…</div>
+        </div>
+      </div>
+      <!-- detail drawer -->
+      <div class="detail-panel" style="flex:1;border-left:none;width:auto">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:16px">
+          <span class="badge badge-new">New</span>
+          <select class="field-sm field" style="margin-left:auto">
+            <option>Assign to…</option>
+            <option>travis@nekkolabs.com</option>
+            <option>philip@nekkolabs.com</option>
+          </select>
+          <select class="field-sm field">
+            <option>New</option>
+            <option>Triaged</option>
+            <option>Replied</option>
+            <option>Closed</option>
+          </select>
+        </div>
+        <div style="font-size:13px;color:var(--ink);margin-bottom:12px;padding:10px;background:var(--surface);border-radius:6px;line-height:1.6">The model picker doesn't remember my last choice between sessions. Every time I open the app it resets to Claude Sonnet. I switch to Opus for heavy tasks and have to do it every time — pretty annoying after a week of daily use.</div>
+        <div style="font-size:11px;color:var(--ink-faint);margin-bottom:12px">desktop · 1.4.0 · macOS 15.1 · arm64 · Dec 6, 2026</div>
+        <div style="display:flex;gap:8px;margin-bottom:16px">
+          <div class="ss-thumb"></div>
+          <div class="ss-thumb"></div>
+        </div>
+        <div class="detail-field"><label>Internal notes</label><textarea class="field" style="width:100%;height:60px;resize:none" placeholder="Notes visible only to staff…">Likely a regression from the settings migration in 1.4.0. Filed internally as bug #4299.</textarea></div>
+        <div class="section-rule"></div>
+        <div class="group-label">Reply by email</div>
+        <div class="detail-field"><label>To (enter recipient email)</label><input class="field" style="width:100%" placeholder="user@example.com"></div>
+        <div class="detail-field"><label>Subject</label><input class="field" style="width:100%" value="Re: model picker"></div>
+        <div class="detail-field"><label>Message</label><textarea class="field" style="width:100%;height:72px;resize:none">Thanks for the report — we've confirmed this is a bug in 1.4.0 and it'll be fixed in 1.4.1. Really appreciate you taking the time.</textarea></div>
+        <button class="btn btn-primary btn-sm" style="width:100%;justify-content:center">Send reply</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+</div><!-- /canvas-row -->
+
+<!-- Row 4: Outreach and Newsletter -->
+<div class="canvas-row">
+
+<!-- Frame: Outreach -->
+<div class="frame medium">
+  <div class="frame-label">06 / Outreach · contact list + detail</div>
+  <div class="shell">
+    <main class="main" style="padding:20px">
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:16px">
+        <div class="page-title" style="margin:0;flex:1">Outreach</div>
+        <button class="btn btn-primary btn-sm">+ Add contact</button>
+        <button class="btn btn-sm">Import CSV</button>
+      </div>
+      <div class="filter-chips" style="margin-bottom:12px">
+        <button class="chip active">All</button>
+        <button class="chip">Creator</button>
+        <button class="chip">Press</button>
+        <button class="chip">Partner</button>
+      </div>
+      <table class="table">
+        <thead><tr><th>Name</th><th>Type</th><th>Status</th><th>Last contact</th><th>Next step</th></tr></thead>
+        <tbody>
+          <tr style="background:var(--accent-soft)">
+            <td><span style="font-weight:500">Sam Reporter</span><div class="text-faint">sam@techpress.example.com</div></td>
+            <td><span class="badge badge-press">Press</span></td>
+            <td><span style="color:var(--success);font-size:12px">Active</span></td>
+            <td class="text-faint">Nov 15</td>
+            <td style="font-size:12px;max-width:160px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Send product demo by Dec 15</td>
+          </tr>
+          <tr>
+            <td><span style="font-weight:500">Ari Maker</span><div class="text-faint">ari@example.io</div></td>
+            <td><span class="badge badge-creator">Creator</span></td>
+            <td><span style="color:var(--success);font-size:12px">Active</span></td>
+            <td class="text-faint">Dec 1</td>
+            <td style="font-size:12px">Follow up on collab</td>
+          </tr>
+          <tr>
+            <td><span style="font-weight:500">Nexus Dev Tools</span><div class="text-faint">hello@nexusdevtools.example.com</div></td>
+            <td><span class="badge badge-partner">Partner</span></td>
+            <td><span style="color:var(--neutral);font-size:12px">Paused</span></td>
+            <td class="text-faint">Oct 20</td>
+            <td style="font-size:12px">Wait for Q1 2027</td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="section-rule"></div>
+      <div class="group-label">Sam Reporter · detail</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+        <div class="detail-field"><label>Name</label><input class="field" style="width:100%" value="Sam Reporter"></div>
+        <div class="detail-field"><label>Email</label><input class="field" style="width:100%" value="sam@techpress.example.com"></div>
+        <div class="detail-field"><label>Type</label>
+          <select class="field" style="width:100%"><option>Press</option><option>Creator</option><option>Partner</option><option>Customer</option></select>
+        </div>
+        <div class="detail-field"><label>Status</label>
+          <select class="field" style="width:100%"><option>Active</option><option>Paused</option><option>Done</option></select>
+        </div>
+      </div>
+      <div class="detail-field"><label>Notes</label><textarea class="field" style="width:100%;height:60px;resize:none">Covers productivity apps for TechPress. Positive on Nekko Agent from initial demo.</textarea></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px"><button class="btn btn-sm">Cancel</button><button class="btn btn-primary btn-sm">Save</button></div>
+    </main>
+  </div>
+</div>
+
+<!-- Frame: Newsletter editor + preview -->
+<div class="frame desktop">
+  <div class="frame-label">07 / Newsletter editor</div>
+  <div class="shell">
+    <nav class="sidebar">
+      <div class="sidebar-logo"><div class="sidebar-logo-mark">N</div>Admin</div>
+      <div class="nav-item"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg>Overview</div>
+      <div class="nav-item"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="6" r="3"/><path d="M2 14c0-3.3 2.7-6 6-6s6 2.7 6 6"/></svg>Waitlist</div>
+      <div class="nav-item"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="6" r="3"/><path d="M2 14c0-3.3 2.7-6 6-6s6 2.7 6 6"/></svg>Users</div>
+      <div class="nav-item"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 4h12v9a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4z"/><path d="m2 4 6 5 6-5"/></svg>Feedback <span class="nav-count alert">14</span></div>
+      <div class="nav-item"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6"/><path d="M8 5v3l2 2"/></svg>Outreach</div>
+      <div class="nav-item active"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 3h12v9H2z"/><path d="M5 7h6M5 10h4"/></svg>Newsletters</div>
+    </nav>
+    <main class="main" style="padding:0;display:flex;flex-direction:column">
+      <div style="padding:16px 20px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px">
+        <div style="flex:1">
+          <input class="field" style="width:360px;font-size:14px;font-weight:500" value="Nekko Agent December update">
+        </div>
+        <span class="badge badge-draft">Draft</span>
+        <span style="font-size:12px;color:var(--ink-faint);background:var(--surface);padding:3px 10px;border-radius:20px">1,247 subscribers</span>
+        <button class="btn btn-sm">Test send</button>
+        <button class="btn btn-primary btn-sm">Send now</button>
+        <button class="btn btn-sm">Schedule</button>
+      </div>
+      <div class="editor-layout" style="flex:1">
+        <div class="editor-pane">
+          <div style="font-size:11px;color:var(--ink-faint);margin-bottom:6px;font-weight:600;text-transform:uppercase;letter-spacing:.05em">Markdown</div>
+          <textarea># Nekko Agent December update
+
+Hi,
+
+December brings a faster model picker, iOS stability fixes, and the first glimpse of Nekko Cloud Relay.
+
+## What's new
+
+- **Model picker memory** — your last choice is remembered between sessions.
+- **iOS crash fix** — cold-start crash on 1.3.9 is fixed in 1.4.0.
+- **Cloud Relay preview** — available to Pro users next week.
+
+[Read the full changelog →](https://nekkoagent.com/changelog)
+
+Thanks for being part of the beta.
+Philip and the Nekko team</textarea>
+        </div>
+        <div class="preview-pane">
+          <div style="font-size:11px;color:var(--ink-faint);margin-bottom:6px;font-weight:600;text-transform:uppercase;letter-spacing:.05em">Preview</div>
+          <div class="preview-email">
+            <div class="preview-email-header">Nekko Agent</div>
+            <div class="preview-email-body">
+              <strong style="font-size:16px;color:var(--ink)">Nekko Agent December update</strong>
+              <p>Hi,</p>
+              <p>December brings a faster model picker, iOS stability fixes, and the first glimpse of Nekko Cloud Relay.</p>
+              <div class="preview-email-btn">Read the full changelog →</div>
+              <p style="font-size:13px">Thanks for being part of the beta.<br>Philip and the Nekko team</p>
+            </div>
+            <div class="preview-email-footer">
+              Nekko Labs LLC · PO Box (TBD) · <a href="#" style="color:var(--ink-faint)">hello@nekkoagent.com</a><br>
+              <a href="#" style="color:var(--ink-faint)">Unsubscribe</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+
+</div><!-- /canvas-row -->
+
+<!-- Row 5: Send confirm + progress, Notifications, Audit log -->
+<div class="canvas-row">
+
+<!-- Frame: Send confirmation + progress -->
+<div class="frame medium" style="position:relative">
+  <div class="frame-label">08 / Send confirmation + progress</div>
+  <div style="padding:20px;min-height:420px;display:flex;flex-direction:column;gap:20px">
+    <!-- confirmation modal -->
+    <div>
+      <div class="group-label">Send confirmation</div>
+      <div style="position:relative;border:1px solid var(--line);border-radius:12px;padding:24px;background:var(--surface)">
+        <h3 style="margin:0 0 8px;font-size:16px;font-weight:600">Send newsletter?</h3>
+        <p style="margin:0 0 16px;font-size:13px;color:var(--ink-soft)">This will send <strong>Nekko Agent December update</strong> to <strong>1,247 subscribers</strong> with marketing consent.</p>
+        <ul style="margin:0 0 16px;padding-left:18px;font-size:12px;color:var(--ink-faint)">
+          <li>Suppressed addresses are skipped automatically</li>
+          <li>Every email includes a one-click unsubscribe link</li>
+          <li>Sending cannot be undone once started</li>
+        </ul>
+        <div style="display:flex;justify-content:flex-end;gap:8px">
+          <button class="btn btn-sm">Cancel</button>
+          <button class="btn btn-primary btn-sm">Yes, send to 1,247</button>
+        </div>
+      </div>
+    </div>
+    <!-- progress view -->
+    <div>
+      <div class="group-label">In progress</div>
+      <div style="border:1px solid var(--line);border-radius:12px;padding:20px;background:var(--surface)">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px">
+          <span class="badge badge-sending">Sending</span>
+          <span style="font-size:13px;font-weight:500;flex:1">Nekko Agent December update</span>
+          <span class="text-faint">Started 10:02 AM</span>
+        </div>
+        <div class="progress-bar"><div class="progress-fill" style="width:62%"></div></div>
+        <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--ink-faint);margin-top:6px">
+          <span>773 / 1,247 delivered</span>
+          <span>3 failed · 471 remaining</span>
+        </div>
+      </div>
+    </div>
+    <!-- completed -->
+    <div>
+      <div class="group-label">Completed</div>
+      <div style="border:1px solid var(--success-soft);border-radius:12px;padding:20px;background:var(--success-soft)">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
+          <span class="badge badge-sent">Sent</span>
+          <span style="font-size:13px;font-weight:500;flex:1">November update</span>
+        </div>
+        <div style="font-size:12px;color:var(--success-text)">1,241 delivered · 2 failed · 4 skipped · finished in 8 min</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Frame: Notifications settings -->
+<div class="frame medium">
+  <div class="frame-label">09 / Notifications settings</div>
+  <div class="shell">
+    <main class="main" style="padding:20px">
+      <div class="page-title">Notifications</div>
+      <div style="background:var(--surface);border-radius:10px;padding:14px 16px;margin-bottom:20px;display:flex;align-items:center;gap:12px">
+        <div style="flex:1">
+          <div style="font-size:13px;font-weight:500">Enable on this device</div>
+          <div style="font-size:12px;color:var(--ink-faint);margin-top:2px">Desktop Chrome · Push subscribed</div>
+        </div>
+        <button class="btn btn-sm" style="color:var(--danger-text)">Disable</button>
+      </div>
+      <div class="ios-notice">
+        <div class="ios-notice-icon">📲</div>
+        <div>
+          <strong>iPhone / iPad:</strong> add this page to your Home Screen first (tap the Safari share icon, then <em>Add to Home Screen</em>), then open the app and return here to enable push. Requires iOS 16.4+.
+        </div>
+      </div>
+      <div class="group-label">Events</div>
+      <div class="toggle-row">
+        <div><div class="toggle-label">Waitlist signup</div><div style="font-size:12px;color:var(--ink-faint)">When a new signup is confirmed</div></div>
+        <div class="switch"><div class="switch-track on"></div><div class="switch-knob on"></div></div>
+      </div>
+      <div class="toggle-row">
+        <div><div class="toggle-label">Beta account created</div><div style="font-size:12px;color:var(--ink-faint)">When a new user account is created</div></div>
+        <div class="switch"><div class="switch-track on"></div><div class="switch-knob on"></div></div>
+      </div>
+      <div class="toggle-row">
+        <div><div class="toggle-label">Feedback received</div><div style="font-size:12px;color:var(--ink-faint)">When new feedback arrives</div></div>
+        <div class="switch"><div class="switch-track on"></div><div class="switch-knob on"></div></div>
+      </div>
+      <div class="toggle-row">
+        <div><div class="toggle-label">Privacy case filed</div><div style="font-size:12px;color:var(--ink-faint)">When a new data request is submitted</div></div>
+        <div class="switch"><div class="switch-track on"></div><div class="switch-knob on"></div></div>
+      </div>
+      <div class="toggle-row">
+        <div><div class="toggle-label">Newsletter finished</div><div style="font-size:12px;color:var(--ink-faint)">When a newsletter send completes</div></div>
+        <div class="switch"><div class="switch-track"></div><div class="switch-knob"></div></div>
+      </div>
+      <div class="section-rule"></div>
+      <div class="toggle-row">
+        <div><div class="toggle-label">Daily email digest</div><div style="font-size:12px;color:var(--ink-faint)">Summary of the past 24 hours, 06:00 JST</div></div>
+        <div class="switch"><div class="switch-track on"></div><div class="switch-knob on"></div></div>
+      </div>
+    </main>
+  </div>
+</div>
+
+</div><!-- /canvas-row -->
+
+<!-- Row 6: Audit log + empty + error states -->
+<div class="canvas-row">
+
+<!-- Frame: Audit log -->
+<div class="frame desktop">
+  <div class="frame-label">10 / Audit log</div>
+  <div class="shell">
+    <nav class="sidebar">
+      <div class="sidebar-logo"><div class="sidebar-logo-mark">N</div>Admin</div>
+      <div class="nav-item"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg>Overview</div>
+      <div class="nav-item"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="6" r="3"/><path d="M2 14c0-3.3 2.7-6 6-6s6 2.7 6 6"/></svg>Waitlist</div>
+      <div class="nav-item"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="6" r="3"/><path d="M2 14c0-3.3 2.7-6 6-6s6 2.7 6 6"/></svg>Users</div>
+      <div class="nav-item"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 4h12v9a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4z"/><path d="m2 4 6 5 6-5"/></svg>Feedback</div>
+      <div class="nav-item"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6"/><path d="M8 5v3l2 2"/></svg>Outreach</div>
+      <div class="nav-item"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 3h12v9H2z"/><path d="M5 7h6M5 10h4"/></svg>Newsletters</div>
+      <div style="flex:1"></div>
+      <div class="nav-item"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 2a6 6 0 0 1 6 6c0 1.5-.5 2.9-1.3 4L3.3 12A6 6 0 0 1 8 2z"/></svg>Notifications</div>
+      <div class="nav-item active"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 7h8M4 4h8M4 10h5"/></svg>Audit log</div>
+    </nav>
+    <main class="main">
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:16px">
+        <div class="page-title" style="margin:0;flex:1">Audit log</div>
+        <select class="field field-sm"><option>All actors</option><option>travis@nekkolabs.com</option><option>philip@nekkolabs.com</option></select>
+        <select class="field field-sm"><option>All actions</option><option>view_user</option><option>export_signups</option><option>send_invite</option></select>
+      </div>
+      <table class="table">
+        <thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Target</th><th>Detail</th></tr></thead>
+        <tbody>
+          <tr>
+            <td class="text-faint">Dec 7, 10:02</td>
+            <td class="monospace" style="font-size:12px">travis@nekkolabs.com</td>
+            <td><span style="font-size:12px;font-family:ui-monospace,monospace;color:var(--ink-soft)">view_user</span></td>
+            <td class="text-faint">user</td>
+            <td class="text-faint">—</td>
+          </tr>
+          <tr>
+            <td class="text-faint">Dec 7, 09:55</td>
+            <td class="monospace" style="font-size:12px">philip@nekkolabs.com</td>
+            <td><span style="font-size:12px;font-family:ui-monospace,monospace;color:var(--ink-soft)">send_invite</span></td>
+            <td class="text-faint">signup</td>
+            <td class="text-faint">2 invites sent</td>
+          </tr>
+          <tr>
+            <td class="text-faint">Dec 7, 09:40</td>
+            <td class="monospace" style="font-size:12px">travis@nekkolabs.com</td>
+            <td><span style="font-size:12px;font-family:ui-monospace,monospace;color:var(--ink-soft)">set_feedback_status</span></td>
+            <td class="text-faint">feedback</td>
+            <td class="text-faint">triaged</td>
+          </tr>
+          <tr>
+            <td class="text-faint">Dec 6, 18:12</td>
+            <td class="monospace" style="font-size:12px">philip@nekkolabs.com</td>
+            <td><span style="font-size:12px;font-family:ui-monospace,monospace;color:var(--ink-soft)">newsletter_send</span></td>
+            <td class="text-faint">newsletter</td>
+            <td class="text-faint">1,247 recipients</td>
+          </tr>
+          <tr>
+            <td class="text-faint">Dec 6, 14:30</td>
+            <td class="monospace" style="font-size:12px">travis@nekkolabs.com</td>
+            <td><span style="font-size:12px;font-family:ui-monospace,monospace;color:var(--ink-soft)">export_signups</span></td>
+            <td class="text-faint">signup</td>
+            <td class="text-faint">CSV · 312 rows</td>
+          </tr>
+          <tr>
+            <td class="text-faint">Dec 6, 11:05</td>
+            <td class="monospace" style="font-size:12px">philip@nekkolabs.com</td>
+            <td><span style="font-size:12px;font-family:ui-monospace,monospace;color:var(--ink-soft)">reply_feedback</span></td>
+            <td class="text-faint">feedback</td>
+            <td class="text-faint">replied</td>
+          </tr>
+        </tbody>
+      </table>
+      <div style="padding:12px 10px;font-size:12px;color:var(--ink-faint)">Kept 1 year. 847 entries total.</div>
+    </main>
+  </div>
+</div>
+
+<!-- Frame: Empty and error states -->
+<div class="frame medium">
+  <div class="frame-label">11 / Empty and error states</div>
+  <div style="padding:20px;display:flex;flex-direction:column;gap:16px">
+    <div>
+      <div class="group-label">Empty feedback inbox</div>
+      <div class="empty-state" style="border:1px solid var(--line);border-radius:10px">
+        <div class="empty-icon">📭</div>
+        <div>No feedback yet.</div>
+        <div class="text-faint" style="margin-top:4px">New messages appear here when users send feedback from the app.</div>
+      </div>
+    </div>
+    <div>
+      <div class="group-label">Empty waitlist</div>
+      <div class="empty-state" style="border:1px solid var(--line);border-radius:10px">
+        <div class="empty-icon">📋</div>
+        <div>No signups match this filter.</div>
+        <div class="text-faint" style="margin-top:4px">Try a different status or clear the search.</div>
+      </div>
+    </div>
+    <div>
+      <div class="group-label">API error</div>
+      <div class="error-state">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 2l6 12H2L8 2z"/><path d="M8 7v3M8 12v.5"/></svg>
+        Could not load. Check your connection and try again.
+        <button class="btn btn-sm" style="margin-left:auto">Retry</button>
+      </div>
+    </div>
+    <div>
+      <div class="group-label">Not staff</div>
+      <div style="text-align:center;padding:32px 20px;border:1px solid var(--line);border-radius:10px">
+        <div style="font-size:22px;font-weight:600;margin-bottom:8px;color:var(--ink)">Not available</div>
+        <div style="font-size:13px;color:var(--ink-soft)">This section is for Nekko Labs team accounts.</div>
+        <a href="#" style="font-size:13px;color:var(--accent);display:block;margin-top:12px">Go to your account →</a>
+      </div>
+    </div>
+  </div>
+</div>
+
+</div><!-- /canvas-row -->
+
+<!-- Row 7: Phone frames -->
+<div class="canvas-row">
+
+<!-- Phone: Overview -->
+<div class="frame phone">
+  <div class="frame-label">12 / Phone · Overview</div>
+  <div style="display:flex;flex-direction:column;min-height:600px">
+    <div class="phone-header">
+      <div style="font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-faint);font-weight:600">Admin</div>
+      <h2>Overview</h2>
+      <div style="width:40px"></div>
+    </div>
+    <div style="padding:0 20px;flex:1">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:20px">
+        <div style="padding:14px;background:var(--surface);border-radius:10px">
+          <div class="stat-label">Waitlist</div>
+          <div class="stat-value" style="font-size:24px">3</div>
+          <div class="stat-sub">today</div>
+          <div class="stat-trend trend-up">↑ 18 / 7d</div>
+        </div>
+        <div style="padding:14px;background:var(--surface);border-radius:10px">
+          <div class="stat-label">Accounts</div>
+          <div class="stat-value" style="font-size:24px">1</div>
+          <div class="stat-sub">today</div>
+          <div class="stat-trend trend-flat">— 5 / 7d</div>
+        </div>
+        <div style="padding:14px;background:var(--danger-soft);border-radius:10px">
+          <div class="stat-label" style="color:var(--danger-text)">Feedback open</div>
+          <div class="stat-value" style="font-size:24px;color:var(--danger)">14</div>
+          <div class="stat-sub" style="color:var(--danger-text)">unresolved</div>
+        </div>
+        <div style="padding:14px;background:var(--surface);border-radius:10px">
+          <div class="stat-label">Privacy cases</div>
+          <div class="stat-value" style="font-size:24px">2</div>
+          <div class="stat-sub">open</div>
+        </div>
+      </div>
+    </div>
+    <div class="phone-nav">
+      <div class="phone-nav-item active"><span class="phone-nav-icon">⊞</span>Overview</div>
+      <div class="phone-nav-item"><span class="phone-nav-icon">📋</span>Waitlist</div>
+      <div class="phone-nav-item"><span class="phone-nav-icon" style="position:relative">✉<span style="position:absolute;top:-4px;right:-2px;background:var(--danger);color:#fff;border-radius:50%;width:14px;height:14px;font-size:9px;display:flex;align-items:center;justify-content:center">14</span></span>Feedback</div>
+      <div class="phone-nav-item"><span class="phone-nav-icon">🔔</span>Notifs</div>
+    </div>
+  </div>
+</div>
+
+<!-- Phone: Feedback -->
+<div class="frame phone">
+  <div class="frame-label">13 / Phone · Feedback inbox</div>
+  <div style="display:flex;flex-direction:column;min-height:600px">
+    <div class="phone-header">
+      <div style="width:40px"></div>
+      <h2>Feedback</h2>
+      <div style="width:40px"></div>
+    </div>
+    <div style="padding:0 16px;display:flex;gap:6px;overflow-x:auto;padding-bottom:10px">
+      <button class="chip active">New (14)</button>
+      <button class="chip">Triaged</button>
+      <button class="chip">Replied</button>
+      <button class="chip">Closed</button>
+    </div>
+    <div style="flex:1;overflow:auto">
+      <div style="padding:12px 16px;border-bottom:1px solid var(--line)">
+        <div style="display:flex;justify-content:space-between;margin-bottom:4px">
+          <span class="badge badge-new">New</span>
+          <span class="text-faint">Dec 6</span>
+        </div>
+        <div style="font-size:13px;font-weight:500">desktop · 1.4.0 · macOS</div>
+        <div style="font-size:12px;color:var(--ink-soft);margin-top:2px">The model picker doesn't remember my last ch…</div>
+      </div>
+      <div style="padding:12px 16px;border-bottom:1px solid var(--line)">
+        <div style="display:flex;justify-content:space-between;margin-bottom:4px">
+          <span class="badge badge-new">New</span>
+          <span class="text-faint">Dec 6</span>
+        </div>
+        <div style="font-size:13px;font-weight:500">ios · 1.3.9 · iOS 18</div>
+        <div style="font-size:12px;color:var(--ink-soft);margin-top:2px">Crash on cold start after updating to 1.3.9…</div>
+      </div>
+      <div style="padding:12px 16px;border-bottom:1px solid var(--line)">
+        <div style="display:flex;justify-content:space-between;margin-bottom:4px">
+          <span class="badge badge-triaged">Triaged</span>
+          <span class="text-faint">Dec 5</span>
+        </div>
+        <div style="font-size:13px;font-weight:500">web</div>
+        <div style="font-size:12px;color:var(--ink-soft);margin-top:2px">Export button doesn't appear in Safari 17…</div>
+      </div>
+    </div>
+    <div class="phone-nav">
+      <div class="phone-nav-item"><span class="phone-nav-icon">⊞</span>Overview</div>
+      <div class="phone-nav-item"><span class="phone-nav-icon">📋</span>Waitlist</div>
+      <div class="phone-nav-item active"><span class="phone-nav-icon">✉</span>Feedback</div>
+      <div class="phone-nav-item"><span class="phone-nav-icon">🔔</span>Notifs</div>
+    </div>
+  </div>
+</div>
+
+<!-- Phone: Notifications -->
+<div class="frame phone">
+  <div class="frame-label">14 / Phone · Notifications</div>
+  <div style="display:flex;flex-direction:column;min-height:600px">
+    <div class="phone-header">
+      <div style="width:40px"></div>
+      <h2>Notifications</h2>
+      <div style="width:40px"></div>
+    </div>
+    <div style="padding:0 16px 20px;flex:1;overflow:auto">
+      <div class="ios-notice" style="margin-top:8px">
+        <div class="ios-notice-icon">📲</div>
+        <div style="font-size:12px">Add this page to your <strong>Home Screen</strong> (Safari share → Add to Home Screen) to enable push. Requires iOS 16.4+.</div>
+      </div>
+      <button class="btn btn-primary" style="width:100%;justify-content:center;margin-bottom:16px">Enable notifications</button>
+      <div class="group-label">Events</div>
+      <div class="toggle-row">
+        <div><div class="toggle-label">Waitlist signup</div></div>
+        <div class="switch"><div class="switch-track on"></div><div class="switch-knob on"></div></div>
+      </div>
+      <div class="toggle-row">
+        <div><div class="toggle-label">Beta account</div></div>
+        <div class="switch"><div class="switch-track on"></div><div class="switch-knob on"></div></div>
+      </div>
+      <div class="toggle-row">
+        <div><div class="toggle-label">Feedback received</div></div>
+        <div class="switch"><div class="switch-track on"></div><div class="switch-knob on"></div></div>
+      </div>
+      <div class="toggle-row">
+        <div><div class="toggle-label">Privacy case filed</div></div>
+        <div class="switch"><div class="switch-track on"></div><div class="switch-knob on"></div></div>
+      </div>
+      <div class="toggle-row">
+        <div><div class="toggle-label">Newsletter finished</div></div>
+        <div class="switch"><div class="switch-track"></div><div class="switch-knob"></div></div>
+      </div>
+      <div class="section-rule"></div>
+      <div class="toggle-row">
+        <div><div class="toggle-label">Daily email digest</div><div style="font-size:11px;color:var(--ink-faint)">06:00 JST summary</div></div>
+        <div class="switch"><div class="switch-track on"></div><div class="switch-knob on"></div></div>
+      </div>
+    </div>
+    <div class="phone-nav">
+      <div class="phone-nav-item"><span class="phone-nav-icon">⊞</span>Overview</div>
+      <div class="phone-nav-item"><span class="phone-nav-icon">📋</span>Waitlist</div>
+      <div class="phone-nav-item"><span class="phone-nav-icon">✉</span>Feedback</div>
+      <div class="phone-nav-item active"><span class="phone-nav-icon">🔔</span>Notifs</div>
+    </div>
+  </div>
+</div>
+
+</div><!-- /canvas-row -->
+
+</html>
