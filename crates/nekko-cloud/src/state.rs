@@ -37,6 +37,33 @@ impl Account {
             cloud_relay: a["features"]["cloud-relay"].as_bool().unwrap_or(false),
         }
     }
+
+    /// On the Nekko team for usage reports: staff, or a nekkolabs.com email.
+    /// It only marks this account's own reports `internal`, so an address that
+    /// is not really ours can at most hide its own data from our metrics.
+    pub fn is_team(&self) -> bool {
+        self.staff || self.email.trim().to_ascii_lowercase().ends_with("@nekkolabs.com")
+    }
+}
+
+#[cfg(test)]
+mod team_tests {
+    use super::*;
+
+    #[test]
+    fn a_nekkolabs_email_or_staff_is_the_team() {
+        let account = |email: &str, staff: bool| Account {
+            email: email.into(),
+            staff,
+            ..Account::from_api(&serde_json::Value::Null)
+        };
+        assert!(account("sam@nekkolabs.com", false).is_team());
+        assert!(account(" Sam@NekkoLabs.com ", false).is_team());
+        assert!(account("contractor@example.com", true).is_team(), "staff list");
+        assert!(!account("sam@example.com", false).is_team());
+        assert!(!account("sam@nekkolabs.com.evil.io", false).is_team());
+        assert!(!account("sam@notnekkolabs.com", false).is_team());
+    }
 }
 
 /// A file Library lists on this computer, as the app reported it (`library:sync`).

@@ -30,7 +30,7 @@ A second switch on the same card, **Link reports to my Nekko Cloud account**, is
 
 ## What a report contains
 
-Every report carries the app version, edition, OS and CPU type. Its UTC timestamp is recorded when the event happens, not when the batch is later sent; it also carries the local hour and weekday for that same instant, and your time zone (such as `Asia/Tokyo`). PostHog looks up the approximate location (city and country) from the IP address the report arrives from, and our PostHog project discards the IP address itself before storing anything.
+Every report carries the app version, edition, OS and CPU type, and whether the app is an installed release or was built from source. Its UTC timestamp is recorded when the event happens, not when the batch is later sent; it also carries the local hour and weekday for that same instant, and your time zone (such as `Asia/Tokyo`). PostHog looks up the approximate location (city and country) from the IP address the report arrives from, and our PostHog project discards the IP address itself before storing anything.
 
 If you turned reports on before 4 December 2026, you agreed to reports without location. Yours stay that way until you choose **Accept the updated reports** in Settings, or turn reports off.
 

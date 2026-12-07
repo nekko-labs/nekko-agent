@@ -573,7 +573,8 @@ async fn flush() {
 /// and record this start.
 pub fn start(ctx: Ctx) {
     let app = crate::feedback::info(&crate::small_services::app_info(&ctx.app.facts));
-    if let Value::Object(m) = app {
+    if let Value::Object(mut m) = app {
+        m.insert("build".into(), json!(crate::small_services::build_kind()));
         state().facts = m;
     }
     let previous = std::panic::take_hook();
@@ -612,7 +613,7 @@ pub fn start(ctx: Ctx) {
                     configure(&changes.borrow_and_update());
                 }
                 _ = tick.tick() => {
-                    set_internal(ctx.cloud.is_staff());
+                    set_internal(ctx.cloud.is_team());
                     set_account(ctx.cloud.signed_in_account_id());
                     // Today's local speed snapshot, when one is due (looks hourly).
                     crate::speed_snapshot::maybe_send(&ctx).await;
