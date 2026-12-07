@@ -33,7 +33,7 @@ export interface SkillDef {
   /**
    * Where a skill a workflow step can run comes from (`workflow:skillDefs`):
    * built in, installed from the marketplace, another tool's SKILL.md folder,
-   * or a Claude Code plugin (`<plugin>:<name>`).
+   * or a plugin, Claude Code's or Nekko's (`<plugin>:<name>`).
    */
   source?: 'builtin' | 'installed' | 'external' | 'plugin';
   /** The skill's `allowed-tools`, the default allowlist of a step that runs it. */
@@ -47,7 +47,8 @@ export interface SkillDef {
 export type SkillCategory = 'Research & planning' | 'Code quality' | 'Delivery' | 'Automation' | 'Imported';
 
 /** Agent tools whose SKILL.md folders Nekko Agent can read. */
-export type ExternalSkillTool = 'claude' | 'codex' | 'gemini' | 'agents' | 'claude-plugin';
+/** `nekko-plugin` is a skill from a Nekko plugin that is on (#4328). */
+export type ExternalSkillTool = 'claude' | 'codex' | 'gemini' | 'agents' | 'claude-plugin' | 'nekko-plugin';
 
 /** Where an imported skill came from; absent for built-in and marketplace skills. */
 export interface SkillOrigin {
@@ -55,8 +56,10 @@ export interface SkillOrigin {
   scope: 'user' | 'project';
   /** The skill's folder on disk. */
   dir: string;
-  /** A Claude Code plugin skill: its plugin, marketplace, version, and skill or command. */
+  /** A plugin skill: its plugin (a Nekko plugin's id), marketplace, version, and skill or command. */
   plugin?: string;
+  /** A Nekko plugin's name, as its Settings › Plugins row shows it. */
+  pluginName?: string;
   marketplace?: string;
   version?: string;
   kind?: 'skill' | 'command';

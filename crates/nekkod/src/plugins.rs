@@ -62,10 +62,6 @@ fn package(arg: Option<&Value>) -> Result<Package, String> {
     Err("give the package as { path } or { data }".into())
 }
 
-/// Whether this nekkod started in safe mode, with every plugin off.
-pub fn safe_mode() -> bool {
-    std::env::var("NEKKO_SAFE_MODE").is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
-}
 
 /// The most log events one call returns.
 const MAX_LOG_EVENTS: usize = 500;
@@ -91,7 +87,7 @@ fn route_blocking(data_dir: &Path, channel: &str, args: &[Value]) -> Result<Valu
         }
         "plugins:remove" => to_value(store.remove(&id()?)?),
         "plugins:contributions" => {
-            let safe = safe_mode();
+            let safe = nekko_plugins::safe_mode();
             let mut v = to_value(store.contributions(safe)?)?;
             v["safeMode"] = Value::Bool(safe);
             Ok(v)

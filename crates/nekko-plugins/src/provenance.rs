@@ -138,6 +138,11 @@ pub struct LogEvent {
     pub level: Level,
 }
 
+/// Whether this engine started in safe mode (`NEKKO_SAFE_MODE=1`), with every plugin off.
+pub fn safe_mode() -> bool {
+    std::env::var("NEKKO_SAFE_MODE").is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+}
+
 /// When the log passes this, it becomes `log.1.jsonl`.
 pub const LOG_MAX_BYTES: u64 = 256 * 1024;
 const LOG_FILE: &str = "log.jsonl";
