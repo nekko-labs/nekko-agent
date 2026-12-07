@@ -117,8 +117,15 @@ local unload MODEL_ID [--provider ID] | local start [--provider ID] | local stop
 train start NAME GOAL [--provider ID] [--model ID] [--workspace ID] [--json]
 train status|hint ID TEXT|stop ID [--json]
 watch [--session ID] [--json]
+monitor [--feed DIR]
 mcp
 ```
+
+`monitor` opens the Model Server Monitor: a live view of the app running on this
+computer, with its models, connections, agents and logs (see
+[Running models locally](local-models.md#watching-the-model-server-from-a-terminal)). It
+needs an interactive terminal and reads the folder the app fills while a monitor
+watches (`<data dir>/monitor`, or `--feed DIR`).
 
 Prompts may be positional, piped through stdin (`nekko-agent chat -`), or loaded
 from a file (`nekko-agent chat --file prompt.md`). `--quiet` suppresses human

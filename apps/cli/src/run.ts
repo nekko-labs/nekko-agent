@@ -13,6 +13,7 @@ import {
 import { runMcpServer } from './mcp.js';
 import { runBridgeServer } from './bridge.js';
 import { migrateCommand } from './migrate.js';
+import { runMonitor } from './monitor/main.mjs';
 import { resolveInstall } from './skills.js';
 import { VERSION } from './version.js';
 import {
@@ -75,6 +76,7 @@ Usage:
   nekko-agent computer serve --relay <wss://…>|list|revoke <device>
   nekko-agent train start|status|hint|stop [opts]
   nekko-agent local status|list|search|download|downloads|cancel|load|unload|start|stop
+  nekko-agent monitor [--feed <dir>]   Live view of the app: models, connections, logs
   nekko-agent mcp
   nekko-agent migrate [--dry-run] [--yes] [--keep-old]   Merge data from earlier installs
   nekko-agent --help | --version
@@ -212,6 +214,8 @@ export async function runCli(argv: string[]): Promise<void> {
   if (cmd === 'mcp') return runMcpServer({ url: value(flags, 'url'), token: value(flags, 'token') });
   // Before getClient: building a client opens the data root, which refuses to start while an earlier profile is unmerged.
   if (cmd === 'migrate') { process.exitCode = await migrateCommand(flags); return; }
+  // Reads the feed folder the running app fills (monitorFeed.ts); no client, no server needed.
+  if (cmd === 'monitor') { process.exitCode = await runMonitor({ feed: value(flags, 'feed'), dataDir: dataDir() }); return; }
   if (!['status', 'sessions', 'chat', 'watch', 'computer', 'workspace', 'prompts', 'tasks', 'scheduled-task', 'scheduled-tasks', 'workflow', 'workflows', 'skills', 'tools', 'models', 'local', 'train'].includes(cmd)) throw new CliError(`Unknown command: ${cmd}`, EXIT_CODES.usage);
   // `computer serve` stays up, with the model server, until it is stopped.
   const client = getClient({ url: value(flags, 'url'), token: value(flags, 'token'), longLived: cmd === 'computer' && _[1] === 'serve' });

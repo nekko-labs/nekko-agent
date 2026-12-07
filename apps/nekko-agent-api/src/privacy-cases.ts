@@ -3,7 +3,7 @@ import { authenticate } from "./auth.js";
 import type { Db } from "./db.js";
 
 /** Review metadata only. Closing a case cannot run account deletion or generate an export. */
-export function registerPrivacyCases(app: FastifyInstance, db: Db, reviewers: string[]): void {
+export function registerPrivacyCases(app: FastifyInstance, db: Db, reviewers: string[], pushDispatch?: (event: "privacy_case_filed") => void): void {
   const staff = async (id: string) => (await db.query("select 1 from users where id=$1 and email_verified and auth_subject::text = any($2::text[])", [id, reviewers])).rows.length > 0;
   const history = ", (select json_agg(json_build_object('state',e.state,'at',e.created_at) order by e.id) from privacy_case_events e where e.case_id=c.id) as history";
   app.addHook("onRequest", async (_req, reply) => { reply.header("Cache-Control", "no-store"); });
@@ -23,6 +23,7 @@ export function registerPrivacyCases(app: FastifyInstance, db: Db, reviewers: st
       await tx.query("insert into privacy_case_events(case_id,actor,state) values($1,$2,'received')", [rows[0].id,user.userId]);
       return rows[0].id;
     });
+    if (id) pushDispatch?.("privacy_case_filed");
     return id ? reply.code(201).send({id}) : reply.code(409).send({error:"already-open"});
   });
   app.get("/v1/staff/privacy/cases", async (req, reply) => {

@@ -6,11 +6,11 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::io;
 use std::path::PathBuf;
 use std::process::Stdio;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 
 /// How many stderr lines are kept for an exit's error message.
 const STDERR_TAIL: usize = 40;
@@ -165,10 +165,95 @@ pub fn interrupt_line(request_id: &str) -> Value {
     json!({ "type": "control_request", "request_id": request_id, "request": { "subtype": "interrupt" } })
 }
 
+/// Switch the live session's model (`None`: back to Claude Code's default).
+pub fn set_model_request(model: Option<&str>) -> Value {
+    json!({ "subtype": "set_model", "model": model })
+}
+
+/// Switch the live session's permission mode.
+pub fn set_permission_mode_request(mode: PermissionMode) -> Value {
+    json!({ "subtype": "set_permission_mode", "mode": mode.flag() })
+}
+
 /// Declining a control request Claude Code sent.
 pub fn control_error_line(request_id: &str, error: &str) -> Value {
     json!({ "type": "control_response", "response": { "subtype": "error", "request_id": request_id, "error": error } })
 }
+
+/// Answering a control request Claude Code sent (for `can_use_tool`, the
+/// decision: `{ behavior: "allow", updatedInput }` or `{ behavior: "deny", message }`).
+pub fn control_success_line(request_id: &str, response: Value) -> Value {
+    json!({ "type": "control_response", "response": { "subtype": "success", "request_id": request_id, "response": response } })
+}
+
+/// The `--permission-prompt-tool` value that sends permission prompts to the
+/// host on stdout as `can_use_tool` control requests (what the Agent SDK passes).
+pub const STDIO_PROMPTS: &str = "stdio";
+
+type WriteJob = (Vec<u8>, oneshot::Sender<io::Result<()>>);
+
+/// The child's stdin, shared: the turn writes messages and interrupts, and a
+/// permission answered later (a person took minutes) is written from its own
+/// task. One task owns the pipe, so lines never interleave.
+#[derive(Clone)]
+pub struct LineWriter {
+    tx: mpsc::UnboundedSender<WriteJob>,
+    closed: Arc<AtomicBool>,
+}
+
+impl LineWriter {
+    fn new(mut stdin: Option<ChildStdin>) -> Self {
+        let (tx, mut rx) = mpsc::unbounded_channel::<WriteJob>();
+        tokio::spawn(async move {
+            while let Some((bytes, ack)) = rx.recv().await {
+                let result = match stdin.as_mut() {
+                    Some(pipe) => match pipe.write_all(&bytes).await {
+                        Ok(()) => pipe.flush().await,
+                        Err(e) => Err(e),
+                    },
+                    None => Err(io::Error::new(io::ErrorKind::BrokenPipe, "stdin closed")),
+                };
+                let _ = ack.send(result);
+            }
+        });
+        Self { tx, closed: Arc::new(AtomicBool::new(false)) }
+    }
+
+    /// Write one stream-json line and wait until it is in the pipe.
+    pub async fn write(&self, line: &Value) -> io::Result<()> {
+        let broken = || io::Error::new(io::ErrorKind::BrokenPipe, "stdin closed");
+        if self.closed.load(Ordering::SeqCst) {
+            return Err(broken());
+        }
+        let mut bytes = serde_json::to_vec(line).map_err(io::Error::other)?;
+        bytes.push(b'\n');
+        let (ack, done) = oneshot::channel();
+        self.tx.send((bytes, ack)).map_err(|_| broken())?;
+        done.await.unwrap_or_else(|_| Err(broken()))
+    }
+
+    /// Queue one line without waiting for it to reach the pipe. Nothing
+    /// yields, so a caller whose future may be dropped (the turn's `recv`)
+    /// can never send a line without recording that it did. Lines keep their
+    /// order with [`LineWriter::write`].
+    pub fn queue(&self, line: &Value) -> io::Result<()> {
+        let broken = || io::Error::new(io::ErrorKind::BrokenPipe, "stdin closed");
+        if self.closed.load(Ordering::SeqCst) {
+            return Err(broken());
+        }
+        let mut bytes = serde_json::to_vec(line).map_err(io::Error::other)?;
+        bytes.push(b'\n');
+        let (ack, _) = oneshot::channel();
+        self.tx.send((bytes, ack)).map_err(|_| broken())
+    }
+
+    fn close(&self) {
+        self.closed.store(true, Ordering::SeqCst);
+    }
+}
+
+/// A permission prompt's answer, worked out by the host (it may wait on a person).
+pub type Answer = std::pin::Pin<Box<dyn std::future::Future<Output = Value> + Send>>;
 
 /// Callback type for background-task count and item changes.
 type BackgroundCallback = Box<dyn Fn(usize, usize, &[serde_json::Value]) + Send + Sync>;
@@ -196,10 +281,15 @@ pub fn new_output(output: &str, total: u64, seen: u64) -> Option<&str> {
 pub struct Session {
     child: Child,
     pid: Option<u32>,
-    stdin: Option<ChildStdin>,
+    stdin: LineWriter,
+    /// Permission prompts still being answered, by control `request_id`: a
+    /// `control_cancel_request` from Claude Code drops the answer.
+    answers: Arc<Mutex<HashMap<String, tokio::task::AbortHandle>>>,
     lines: mpsc::UnboundedReceiver<String>,
-    /// A line [`Session::readable`] looked at and left for [`recv`](crate::Transport::recv).
-    peeked: Option<String>,
+    /// Lines read but left for [`recv`](crate::Transport::recv), oldest
+    /// first: the one [`Session::readable`] looked at, and any that came
+    /// while [`Session::control`] waited for its answer.
+    held: VecDeque<String>,
     /// Background tasks Claude Code says are running (`background_tasks_changed`).
     background: usize,
     /// Ordered task ids from the latest `background_tasks_changed` (non-agent, non-ambient).
@@ -269,7 +359,7 @@ impl Session {
         }
         let mut child = cmd.spawn()?;
         let pid = child.id();
-        let stdin = child.stdin.take();
+        let stdin = LineWriter::new(child.stdin.take());
         let (tx, lines) = mpsc::unbounded_channel();
         if let Some(out) = child.stdout.take() {
             tokio::spawn(async move {
@@ -300,8 +390,9 @@ impl Session {
             child,
             pid,
             stdin,
+            answers: Arc::new(Mutex::new(HashMap::new())),
             lines,
-            peeked: None,
+            held: VecDeque::new(),
             background: 0,
             task_order: Vec::new(),
             task_meta: HashMap::new(),
@@ -328,13 +419,13 @@ impl Session {
     /// Wait for the next stdout line without taking it; false once the
     /// process is gone. Cancel-safe, as the channel's receive is.
     pub async fn readable(&mut self) -> bool {
-        if self.peeked.is_some() {
+        if !self.held.is_empty() {
             return true;
         }
         match self.lines.recv().await {
             Some(line) => {
                 self.note(&line);
-                self.peeked = Some(line);
+                self.held.push_back(line);
                 true
             }
             None => false,
@@ -344,8 +435,8 @@ impl Session {
     /// Drop the line [`Session::readable`] waited for, when it is only
     /// bookkeeping ([`is_passive`]) that no turn needs to see.
     pub fn skip_passive(&mut self) -> bool {
-        if self.peeked.as_deref().is_some_and(is_passive) {
-            self.peeked = None;
+        if self.held.front().is_some_and(|l| is_passive(l)) {
+            self.held.pop_front();
             return true;
         }
         false
@@ -365,6 +456,15 @@ impl Session {
     }
 
     fn note(&mut self, line: &str) {
+        // A prompt Claude Code withdrew, between turns as well as in one.
+        if line.contains("\"control_cancel_request\"")
+            && let Ok(v) = serde_json::from_str::<Value>(line)
+            && v.get("type").and_then(Value::as_str) == Some("control_cancel_request")
+            && let Some(id) = v.get("request_id").and_then(Value::as_str)
+        {
+            self.drop_answer(id);
+            return;
+        }
         const NOTED: &[&str] = &[
             "background_tasks_changed",
             "task_notification",
@@ -545,7 +645,8 @@ impl Session {
     /// End the child and everything it started (on Windows the spawned
     /// process is the `cmd` shim; Claude Code is its child).
     pub fn kill_tree(&mut self) {
-        self.stdin = None;
+        self.stdin.close();
+        self.drop_answers();
         if let Some(pid) = self.pid.take() {
             kill_tree(pid);
         }
@@ -610,18 +711,79 @@ impl Session {
         true
     }
 
-    /// Send `line` to Claude Code's stdin.
-    async fn send_line(&mut self, line: Value) -> io::Result<()> {
-        let stdin = self.stdin.as_mut().ok_or_else(|| io::Error::new(io::ErrorKind::BrokenPipe, "stdin closed"))?;
-        let mut bytes = serde_json::to_vec(&line).map_err(io::Error::other)?;
-        bytes.push(b'\n');
-        stdin.write_all(&bytes).await?;
-        stdin.flush().await
+    /// Answer the control request `request_id` once `answer` settles, from a
+    /// task of its own, so a prompt waiting on a person never holds up the
+    /// stream (or outlives the turn that saw it: a background sub-agent may
+    /// ask near a turn's end).
+    pub fn answer_later(&mut self, request_id: String, answer: Answer) {
+        let (writer, answers, id) = (self.stdin.clone(), self.answers.clone(), request_id.clone());
+        // Held while the task starts, so it cannot remove its entry before it is in.
+        let mut pending = self.answers.lock().unwrap_or_else(|e| e.into_inner());
+        let task = tokio::spawn(async move {
+            let response = answer.await;
+            answers.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
+            let _ = writer.write(&control_success_line(&id, response)).await;
+        });
+        pending.insert(request_id, task.abort_handle());
+    }
+
+    /// Send a control request (`set_model`, `set_permission_mode`) between
+    /// turns and wait up to `within` for Claude Code's answer: `Ok` with its
+    /// payload, `Err` with why not. Every other line that comes meanwhile is
+    /// kept, in order, for the next turn to read.
+    pub async fn control(&mut self, request: Value, within: std::time::Duration) -> Result<Value, String> {
+        let id = format!("nekko-{}", REQUEST_SEQ.fetch_add(1, Ordering::Relaxed) + 1);
+        let line = json!({ "type": "control_request", "request_id": id, "request": request });
+        self.stdin.write(&line).await.map_err(|e| format!("Claude Code is not taking input ({e})."))?;
+        let deadline = tokio::time::Instant::now() + within;
+        loop {
+            let line = match tokio::time::timeout_at(deadline, self.lines.recv()).await {
+                Ok(Some(line)) => line,
+                Ok(None) => return Err("Claude Code exited.".into()),
+                Err(_) => return Err("Claude Code did not answer in time.".into()),
+            };
+            self.note(&line);
+            if self.handle_poll_response(&line) {
+                continue;
+            }
+            if let Ok(v) = serde_json::from_str::<Value>(&line)
+                && v.get("type").and_then(Value::as_str) == Some("control_response")
+                && v.pointer("/response/request_id").and_then(Value::as_str) == Some(id.as_str())
+            {
+                let r = &v["response"];
+                return match r.get("subtype").and_then(Value::as_str) {
+                    Some("success") => Ok(r.get("response").cloned().unwrap_or(Value::Null)),
+                    _ => Err(r.get("error").and_then(Value::as_str).unwrap_or("Claude Code refused it.").to_string()),
+                };
+            }
+            self.held.push_back(line);
+        }
+    }
+
+    /// How many permission prompts are still being answered.
+    pub fn answers_pending(&self) -> usize {
+        self.answers.lock().unwrap_or_else(|e| e.into_inner()).len()
+    }
+
+    /// Stop answering one prompt: Claude Code withdrew it.
+    fn drop_answer(&self, request_id: &str) {
+        if let Some(task) = self.answers.lock().unwrap_or_else(|e| e.into_inner()).remove(request_id) {
+            task.abort();
+        }
+    }
+
+    fn drop_answers(&self) {
+        for (_, task) in self.answers.lock().unwrap_or_else(|e| e.into_inner()).drain() {
+            task.abort();
+        }
     }
 
     /// Send `get_task_output` for each running task with no outstanding poll,
     /// and drain any pending stop_task / background_tasks controls from the UI.
-    async fn try_send_task_polls(&mut self) {
+    /// Lines are queued, not awaited: this runs inside `recv`, whose future
+    /// the turn drops on every tick, and a poll sent but not recorded would
+    /// have its answer (the last output) ignored.
+    fn try_send_task_polls(&mut self) {
         let controls: Vec<PendingControl> = {
             let mut q = self.pending_controls.lock().unwrap_or_else(|e| e.into_inner());
             q.drain(..).collect()
@@ -637,7 +799,7 @@ impl Session {
                 }
             };
             if let Some(line) = line
-                && self.send_line(line).await.is_ok()
+                && self.stdin.queue(&line).is_ok()
             {
                 self.control_pending.insert(req_id);
             }
@@ -654,7 +816,7 @@ impl Session {
         for (tool_use_id, task_id) in tasks_to_poll {
             let req_id = format!("poll-{}", REQUEST_SEQ.fetch_add(1, Ordering::Relaxed) + 1);
             let line = Self::get_task_output_line(&task_id, &req_id);
-            if self.send_line(line).await.is_err() {
+            if self.stdin.queue(&line).is_err() {
                 break;
             }
             self.poll_pending.insert(req_id, TaskPoll { task_id, tool_use_id });
@@ -704,22 +866,26 @@ impl Drop for Session {
 
 impl crate::turn::Transport for Session {
     async fn send(&mut self, line: Value) -> io::Result<()> {
-        let stdin = self.stdin.as_mut().ok_or_else(|| io::Error::new(io::ErrorKind::BrokenPipe, "stdin closed"))?;
-        let mut bytes = serde_json::to_vec(&line).map_err(io::Error::other)?;
-        bytes.push(b'\n');
-        stdin.write_all(&bytes).await?;
-        stdin.flush().await
+        self.stdin.write(&line).await
+    }
+
+    fn answer_later(&mut self, request_id: String, answer: Answer) {
+        Session::answer_later(self, request_id, answer);
+    }
+
+    fn cancel_answer(&mut self, request_id: &str) {
+        self.drop_answer(request_id);
     }
 
     async fn recv(&mut self) -> Option<String> {
-        if let Some(line) = self.peeked.take() {
+        if let Some(line) = self.held.pop_front() {
             return Some(line);
         }
         loop {
             // Fire pending polls when the interval expires.
             let now = tokio::time::Instant::now();
             if self.poll_next.is_some_and(|t| now >= t) {
-                self.try_send_task_polls().await;
+                self.try_send_task_polls();
             }
             let line = if self.poll_next.is_some() {
                 if let Some(next) = self.poll_next {
@@ -785,7 +951,8 @@ impl crate::turn::Transport for Session {
 pub fn is_passive(line: &str) -> bool {
     let Ok(v) = serde_json::from_str::<Value>(line.trim()) else { return true };
     match v.get("type").and_then(Value::as_str) {
-        Some("command_lifecycle" | "rate_limit_event") => true,
+        // A withdrawn prompt: the session drops its answer as it reads the line.
+        Some("command_lifecycle" | "rate_limit_event" | "control_cancel_request") => true,
         Some("system") => !matches!(v.get("subtype").and_then(Value::as_str), Some("init" | "task_notification")),
         _ => false,
     }
@@ -900,7 +1067,7 @@ mod tests {
             effort: None,
             permission_mode: PermissionMode::AcceptEdits,
             mcp_config: Some("C:/data/harness/s1.mcp.json".into()),
-            permission_prompt_tool: Some("mcp__nekko_bridge__approve".into()),
+            permission_prompt_tool: Some(STDIO_PROMPTS.into()),
             add_dirs: vec!["D:/other".into()],
             config_dir: None,
             env: Vec::new(),
@@ -930,7 +1097,7 @@ mod tests {
                 "--mcp-config",
                 "C:/data/harness/s1.mcp.json",
                 "--permission-prompt-tool",
-                "mcp__nekko_bridge__approve",
+                "stdio",
                 "--add-dir",
                 "D:/other",
             ]

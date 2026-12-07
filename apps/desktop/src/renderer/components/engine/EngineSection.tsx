@@ -57,8 +57,8 @@ export function EngineSection({
   const [jobs, setJobs] = useState<DownloadJob[]>([]);
   const [busy, setBusy] = useState<'starting' | 'stopping' | null>(null);
   const [configOpen, setConfigOpen] = useState(false);
-  // Folded by default: the library below is what most visits are for.
-  const [serverOpen, setServerOpen] = useState(false);
+  // Open by default: what is in memory (or that nothing is) is the first thing this panel answers.
+  const [serverOpen, setServerOpen] = useState(true);
   const logRef = useRef<HTMLElement>(null);
   // A failed start opens Configure on the logs, so the reason is in view.
   const showLog = () => {
@@ -190,18 +190,26 @@ export function EngineSection({
     <section className="min-w-0 space-y-8">
       {error && <ServiceLoadState label="model server" error={error} retry={refresh} />}
       {/* The agent server moved to Settings > Server: this page is about models. */}
-      <div className="min-w-0">
+      {/* One raised panel, like Engines and System models above it: the
+          header, the server's settings behind Configure, and the models in
+          memory, open by default. */}
+      <div className="fold-panel" data-open={serverOpen ? '' : undefined} data-model-server-panel>
       {/* The header is the server's whole state: the dot and the Serving
           switch say whether it is up, the address is what other apps point
           at, and Configure (beside the title) holds everything else. There used to be a
-          "Running" row under it repeating the switch. */}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2" data-model-server>
+          "Running" row under it repeating the switch. A click on the header's
+          empty space folds it, like the other panels' headers. */}
+      <div
+        className="fold-panel-head"
+        data-model-server
+        onClick={(e) => { if (!(e.target as HTMLElement).closest('button, a, input, select, label')) setServerOpen((o) => !o); }}
+      >
         <StatusDot running={running && installed} busy={busy !== null} />
         {/* The header stays: it is the server's state. Folded beneath it are the loaded models. */}
-        <h2 className="text-base font-semibold">
-          <button type="button" className="flex items-center gap-2" aria-expanded={serverOpen} onClick={() => setServerOpen((o) => !o)}>
+        <h2 className="m-0">
+          <button type="button" className="fold-panel-title" aria-expanded={serverOpen} onClick={() => setServerOpen((o) => !o)}>
             Model server
-            <ChevronIcon className={`h-3.5 w-3.5 text-ink-faint transition-transform duration-150 ${serverOpen ? 'rotate-90' : ''}`} aria-hidden="true" />
+            <ChevronIcon className="fold-panel-chevron" aria-hidden="true" />
           </button>
         </h2>
         <button
@@ -245,9 +253,9 @@ export function EngineSection({
       {/* Server settings and logs: what you reach for when setting
           the server up or when a start fails, folded behind Configure. It
           opens itself when a start fails, on the logs. */}
-      <div id="model-server-configure" className="library-fold" data-open={configOpen ? '' : undefined} inert={!configOpen}>
+      <div id="model-server-configure" className="library-fold px-5" data-open={configOpen ? '' : undefined} inert={!configOpen}>
         <div>
-          <div className="mt-(--q-group) space-y-(--q-group) border-t border-line pt-(--q-group)" data-model-server-config>
+          <div className="mt-(--q-inline) mb-(--q-pad) space-y-(--q-group) border-t border-line pt-(--q-group)" data-model-server-config>
             <Shown id="engine">
               <section>
                 <h3 className="quiet-group-label">Server</h3>
@@ -271,15 +279,14 @@ export function EngineSection({
         </div>
       </div>
 
-      <div className="mt-3 min-w-0">
-        {/* The install card used to be the *whole* card until an engine existed,
-            which hid the library behind it — so a machine with twenty models
-            already on it showed "not installed" and nothing else. What we have is
-            true whether or not the runtime is downloaded; only running it isn't. */}
-        {!install.binPath && <EngineInstallCard install={install} onChanged={refresh} />}
-      </div>
+      {/* The install card used to be the *whole* card until an engine existed,
+          which hid the library behind it — so a machine with twenty models
+          already on it showed "not installed" and nothing else. What we have is
+          true whether or not the runtime is downloaded; only running it isn't. */}
+      {!install.binPath && <div className="min-w-0 px-5 pb-(--q-pad)"><EngineInstallCard install={install} onChanged={refresh} /></div>}
 
-      <div className="min-w-0">
+      {/* Notices about the engine itself, shown folded or open. */}
+      <div className="min-w-0 px-5 not-empty:pb-(--q-pad)" data-model-server-notices>
         {installed && (
           <>
 
@@ -355,15 +362,19 @@ export function EngineSection({
           </>
         )}
       </div>
-      </div>
       {/* What is running leads: "is it loaded, and how much does it hold" is
-          the question a load click is really asking. */}
+          the question a load click is really asking. Open by default, with
+          its empty line when nothing is in memory. */}
       {installed && serverOpen && (
-        <ErrorBoundary label="Running models">
-          <ResidentModels providerId={PROVIDER_ID} airllmBackend={status.airllmInstall?.available[0]?.backend} resident={status.resident} loading={status.loading} models={models} settings={status.settings} memory={status.memory} onChanged={refresh} />
-        </ErrorBoundary>
+        <div className="fold-panel-body">
+          <ErrorBoundary label="Running models">
+            <ResidentModels providerId={PROVIDER_ID} airllmBackend={status.airllmInstall?.available[0]?.backend} resident={status.resident} loading={status.loading} models={models} settings={status.settings} memory={status.memory} onChanged={refresh} />
+          </ErrorBoundary>
+        </div>
       )}
-      <div data-models-section="library" className="min-w-0 border-t border-line pt-8">
+      </div>
+      {/* The raised panels above set the library apart; no rule is needed. */}
+      <div data-models-section="library" className="min-w-0 pt-(--q-inline)">
         <h2 className="text-base font-semibold">Models</h2>
 
         <div className="mt-(--q-group)">

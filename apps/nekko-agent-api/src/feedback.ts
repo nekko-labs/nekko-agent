@@ -100,6 +100,7 @@ export function registerFeedback(
   db: Db,
   rateLimit: { max: number; windowMs: number },
   screenshotLimit: ScreenshotLimit = { max: 3, windowMs: HOUR, inFlight: 2 },
+  pushDispatch?: (event: "feedback_received") => void,
 ): void {
   const hits: Hits = new Map();
   const screenshotHits: Hits = new Map();
@@ -118,6 +119,7 @@ export function registerFeedback(
       return reply.code(400).send({ error: "bad-feedback" });
     }
     await store(db, parsed.value);
+    pushDispatch?.("feedback_received");
     return reply.code(202).send({ ok: true });
   });
 
@@ -150,6 +152,7 @@ export function registerFeedback(
         cleaned.push({ type: s.type, data });
       }
       await store(db, parsed.value, cleaned);
+      pushDispatch?.("feedback_received");
       return reply.code(202).send({ ok: true, screenshots: cleaned.length });
     },
   );

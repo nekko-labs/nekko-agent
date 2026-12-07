@@ -152,6 +152,19 @@
                 android:resource="@xml/camera_photos" />
         </provider>
 
+        <!-- Account screen → Download my data: the GDPR export JSON is written here, shared via
+             ACTION_SEND, then deleted. Separate authority from .photos so each provider is scoped
+             to its purpose (#4284). -->
+        <provider
+            android:name="com.nekko.android.AccountExportFileProvider"
+            android:authorities="${applicationId}.exports"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/account_export_paths" />
+        </provider>
+
         <!-- remoteMessaging: carries the conversation between the user's computer and this
              phone; no runtime permission and, unlike dataSync, no daily time limit. -->
         <service

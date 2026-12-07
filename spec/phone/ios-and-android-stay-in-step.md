@@ -185,4 +185,10 @@ Nothing is recorded as a true OS exclusive yet.
 
 | Feature | iPhone | Android | Follow-up |
 | --- | --- | --- | --- |
-| [Glass side panel](iphone-glass-side-panel.md) in place of the chat list's menu, and the connect sheet that lists what a service lets Nekko do | Implemented (#4273), simulator-tested | In review: #4297 (the same panel with Android's manners: no edge swipe, predictive back) | https://github.com/nekko-labs/nekko-agent/issues/4274 |
+| [Glass side panel](iphone-glass-side-panel.md) in place of the chat list's menu, and the connect sheet that lists what a service lets Nekko do | Implemented (#4273), simulator-tested | Implemented (#4297, merged): the same panel with Android's manners (no edge swipe, predictive back) | https://github.com/nekko-labs/nekko-agent/issues/4274 |
+
+## Nekko Cloud account screen (#4286 iOS / #4287 Android, 2026-12-07)
+
+| Feature | iPhone | Android | Follow-up |
+| --- | --- | --- | --- |
+| Account screen: profile (email, display name), plan label, Manage billing web link, email consent toggles, signed-in devices list, Download my data (GDPR export), Close account (14-day grace), Delete account (immediate; Play/App Store requirement), Reopen banner during grace period ([spec](../platform/nekko-cloud-data-rights.md)) | Built (#4286, 2026-12-07): `AccountView`, `AccountDataExportView`, `AccountProfileView`, `AccountSessionsView`, `AccountClosureView`, `AccountReopenView`; `CloudSync` extended with account management API methods; `closing: { deleteAt }` from `/v1/auth/me` parsed; NekkoKit unit-tested; app target CI-built; visual evidence pending (no Mac in CI environment) | Built (#4287, 2026-12-07): `AccountScreen`, `AccountSessionsScreen`, `AccountCloseScreen`, `AccountDeleteScreen`; new `accountProfile`, `updateProfile`, `accountSessions`, `revokeSession`, `revokeOtherSessions`, `exportDataBytes`, `closeAccount`, `cancelClosure`, `deleteAccount` methods in `CloudSync`; JVM unit tests | Visual evidence on device pending both platforms. |

@@ -313,7 +313,10 @@ From New chat's folder picker, choose **Manage folders** to add a computer path 
 > https. With more than one git provider connected, **Pull requests from** picks the one Pull
 > requests lists.
 >
-> **Pull requests** (Android): in the chat list's menu, as on the iPhone: **Mine** and **Projects**,
+> **The side panel** (Android): the pill at the top left of the chat list opens the same glass panel as
+> the iPhone's, with the same rows. Back closes it (it never opens from the left edge, which is Back).
+>
+> **Pull requests** (Android): **Git** in the side panel, as on the iPhone: **Mine** and **Projects**,
 > filters, **Add a repository**, and the same one-tap prompts. A prompt opens New chat on the
 > computer whose folder holds the repository, with the words filled in; nothing is sent until
 > **Start**.

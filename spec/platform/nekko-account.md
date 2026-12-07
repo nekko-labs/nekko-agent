@@ -78,6 +78,18 @@ Prices and renewal amounts come from the billing API at runtime. No price or
 trial length is hard-coded in the UI. Bonus days shown as "+N days" where N
 comes from the API.
 
+**Tax-inclusive prices (EU Price Indication Directive, Floop #4636):** All price
+displays must prefer `billing.display.monthly` / `billing.display.yearly` over
+the raw catalog price when non-null. The `taxLabel` field (e.g. "incl. 20% EU
+VAT") must be shown next to the amount.
+
+**Withdrawal button (Directive (EU) 2023/2673, Floop #4638):** When
+`billing.withdrawal.eligible === true`, show a clearly labelled **"Withdraw from
+contract here"** button (not hidden, not in fine print). This button must be
+present in Settings > Account (desktop/Local Web UI) and at nekkoagent.com/account.
+Clicking it shows a 2-step confirmation before calling `POST /v1/billing/withdraw`.
+On success show a confirmation message; the account moves to canceled.
+
 Cancellation is at most: one optional reason question, then confirm. No
 retention flow. No guilt copy. No hidden button.
 
@@ -157,8 +169,33 @@ Settings > Account > Delete account / Download my data (phone):
 
 ## Status
 
-- Planned: implementation by tasks F (desktop), G (web), H (phones).
-- Designs committed to nekko-designs/ (this PR).
+- Task F (desktop and Local Web UI): in progress.
+- **Task G (web account pages): shipped in PR #4289. `nekkoagent.com/account` is live. Tracking: Floop #4589.**
+  - Sections: Overview, Plan and billing (all states), Invoices, Billing details, Data and consent, Close account.
+  - Sign-in: email OTP + OAuth providers.
+  - Legal UX: age confirmation, EU/EEA/GB withdrawal waiver, renewal disclosure, all from API (no hard-coded values).
+  - Play Store deletion URL: `nekkoagent.com/account/delete`.
+  - `/console` staff tools (Organizations, cases, Hypergate setup) remain at `/console`; `/account` links to it for staff.
+- Task H (phone apps): planned.
 - Billing API (simulated provider): task A.
 - Legal pages: task D.
 - Welcome letter: task B.
+
+### iPhone (task H, 2026-12-07, PR #4286)
+
+Implemented in `apps/ios/App/Views/Account*.swift` and `CloudSync+account management`:
+
+- `AccountView`: Settings > Account; plan chip (Free/Trial/Pro/Enterprise); manage billing link with US vs non-US wording via `StoreKit.Storefront.current?.countryCode`; navigation to sub-screens.
+- `AccountDataExportView`: calls `GET /v1/account/export`; offers the JSON file via `ShareLink`; temp file deleted on dismiss.
+- `AccountProfileView`: marketing and product-update consent toggles via `GET/PUT /v1/account/profile`.
+- `AccountSessionsView`: signed-in devices via `GET /v1/account/sessions`; per-device sign-out and "Sign out all others".
+- `AccountClosureView`: two paths (close with 14-day grace via `POST /v1/account/closure`; delete now via `DELETE /v1/account` with email confirmation); explains what is deleted and what is kept for tax law; signs out locally after either action.
+- `AccountReopenView`: shown as a sheet after sign-in when `closing: { deleteAt }` is present in `/v1/auth/me`; calls `POST /v1/account/closure/cancel` to reopen.
+- `CloudSync.Account` gains `closing: AccountClosing?`; `account(_:)` parser updated.
+- Settings profile row now links to `Route.account` (the new Account screen); the existing Nekko Cloud sync screen is reachable from within Account.
+
+Unverified: visual evidence (no Mac in this environment); physical device tests.
+
+### Android (task H, 2026-12-07, PR #4287)
+
+Built in `nekko-cloud/android-account` (#4287). `AccountScreen`, `AccountSessionsScreen`, `AccountCloseScreen`, `AccountDeleteScreen`; account management methods in `CloudSync` (Kotlin); JVM unit tests. Visual evidence on device pending.

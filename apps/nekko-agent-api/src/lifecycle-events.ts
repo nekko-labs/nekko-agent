@@ -15,6 +15,8 @@ export type LifecycleEventKind =
   | "plan_changed"
   | "subscription_canceled"
   | "subscription_resumed"
+  | "renewal_reminder"
+  | "contract_withdrawn"
   | "account_closing"
   | "account_reopened"
   | "account_deleted";

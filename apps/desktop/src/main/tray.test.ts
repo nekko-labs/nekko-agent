@@ -18,13 +18,17 @@ describe('desktop tray', () => {
     vi.useFakeTimers();
     const answers: Record<string, unknown> = { 'engine:running': true, 'engine:installedBin': '/llama' };
     const engine = { running: true, start: vi.fn(), endpoint: vi.fn().mockResolvedValue({}), stop: vi.fn(async () => { engine.running = false; }), call: vi.fn(async (channel: string) => channel in answers ? answers[channel] : { running: true, install: { binPath: '/llama' }, ok: true }) };
-    const newChat = vi.fn(); const feedback = vi.fn(); const showUi = vi.fn(); const serviceStarted = vi.fn();
-    const result = createDesktopTray({ iconPath: '/icon', engine: engine as unknown as EngineProcess, newChat, feedback, showUi, serviceStarted, quit: vi.fn(), onError: vi.fn() });
+    const newChat = vi.fn(); const feedback = vi.fn(); const showUi = vi.fn(); const serviceStarted = vi.fn(); const openMonitor = vi.fn();
+    const result = createDesktopTray({ iconPath: '/icon', engine: engine as unknown as EngineProcess, newChat, feedback, openMonitor, showUi, serviceStarted, quit: vi.fn(), onError: vi.fn() });
     await settle();
     let menu = mocks.menus.at(-1)!;
     expect(menu[0].label).toBe('Open a new chat');
     menu[0].click(); await settle(); expect(newChat).toHaveBeenCalledOnce();
     menu.find(i => i.label === 'Send feedback…').click(); expect(feedback).toHaveBeenCalledOnce();
+    // The Model Server Monitor sits with the model server's own item.
+    const monitorAt = menu.findIndex(i => i.label === 'Open Model Server Monitor');
+    expect(menu[monitorAt - 1].label).toMatch(/model server/);
+    menu[monitorAt].click(); expect(openMonitor).toHaveBeenCalledOnce();
     menu = mocks.menus.at(-1)!;
     menu.find(i => i.label === 'Stop model server').click(); await settle();
     expect(engine.call).toHaveBeenCalledWith('runtime:stop', 'nekko-engine', true);
@@ -42,7 +46,7 @@ describe('desktop tray', () => {
     running: true, start: vi.fn(), endpoint: vi.fn(), stop: vi.fn(),
     call: vi.fn((channel: string) => channel === 'runner:list' ? runners() : Promise.resolve({ running: false, install: {} })),
   });
-  const open = (engine: object, onError = vi.fn()) => createDesktopTray({ iconPath: '/icon', engine: engine as unknown as EngineProcess, newChat: vi.fn(), feedback: vi.fn(), showUi: vi.fn(), serviceStarted: vi.fn(), quit: vi.fn(), onError });
+  const open = (engine: object, onError = vi.fn()) => createDesktopTray({ iconPath: '/icon', engine: engine as unknown as EngineProcess, newChat: vi.fn(), feedback: vi.fn(), openMonitor: vi.fn(), showUi: vi.fn(), serviceStarted: vi.fn(), quit: vi.fn(), onError });
   const running = { slots: [{ state: 'running', job: null, since: 0, drainEndsAt: null }], awake: true };
 
   it('shows the CI runner dot and line while a VM runs', async () => {

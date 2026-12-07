@@ -43,17 +43,17 @@ Welcome to Nekko Agent.
 
 I'm Philip, the founder of Nekko Labs. I wanted to send a quick note to say hello and explain what you've just signed up for.
 
-Nekko Agent is an AI assistant that runs on your computer. It can use local AI models - so your data stays on your device - or connect to online services when you want more power. Either way, you can see exactly what context it has and what guardrails are in place. No black boxes.
+Nekko Agent is an AI assistant that runs on your computer. It can use AI models that run on your own machine, so your data stays there, or connect to online services when you want more power. Either way, you can see what it is working with.
 
-With your Nekko account, your setup follows you. Your preferences, your connected services, your model choices - they sync from your phone to your computer and back. If you started a Pro trial, that's active across all your devices too.
+With Nekko Cloud Pro, your chats, Library and settings follow you to every device you sign in on, and Relay lets you reach your computers from anywhere. If you started a Pro trial, you have all of that now.
 
 Three things worth trying first:
 
-1. Ask it something about your files. Drag a folder into the chat and ask a question - it will tell you exactly what it read.
-2. Try switching models. The model picker is in the bottom of the chat. See how local and online compare for your use.
-3. Set a guardrail. In Settings, you can tell Nekko what it should never do. It sticks to it.
+1. Ask it about your own work. Open a project folder and ask a question about it.
+2. Try a different model. Switch between a model on your computer and an online one and see which suits you.
+3. Hand it a task. Watch each step as it works, and stop it whenever you like.
 
-If you have questions, reply to this email. It reaches a real person - me or someone on the small team here. We're not a big company and we read everything.
+If you have questions, reply to this email. It reaches a real person: me, or someone on our small team. We read everything.
 
 You can also find help at nekkoagent.com/docs.
 
@@ -65,15 +65,15 @@ Founder, Nekko Labs`;
 <p>Hi,</p>
 <p>Welcome to Nekko Agent.</p>
 <p>I'm Philip, the founder of Nekko Labs. I wanted to send a quick note to say hello and explain what you've just signed up for.</p>
-<p>Nekko Agent is an AI assistant that runs on your computer. It can use local AI models - so your data stays on your device - or connect to online services when you want more power. Either way, you can see exactly what context it has and what guardrails are in place. No black boxes.</p>
-<p>With your Nekko account, your setup follows you. Your preferences, your connected services, your model choices - they sync from your phone to your computer and back. If you started a Pro trial, that's active across all your devices too.</p>
+<p>Nekko Agent is an AI assistant that runs on your computer. It can use AI models that run on your own machine, so your data stays there, or connect to online services when you want more power. Either way, you can see what it is working with.</p>
+<p>With Nekko Cloud Pro, your chats, Library and settings follow you to every device you sign in on, and Relay lets you reach your computers from anywhere. If you started a Pro trial, you have all of that now.</p>
 <p style="font-weight:600;margin-bottom:4px">Three things worth trying first:</p>
 <ol style="padding-left:20px;line-height:1.8">
-  <li><strong>Ask it something about your files.</strong> Drag a folder into the chat and ask a question - it will tell you exactly what it read.</li>
-  <li><strong>Try switching models.</strong> The model picker is in the bottom of the chat. See how local and online compare for your use.</li>
-  <li><strong>Set a guardrail.</strong> In Settings, you can tell Nekko what it should never do. It sticks to it.</li>
+  <li><strong>Ask it about your own work.</strong> Open a project folder and ask a question about it.</li>
+  <li><strong>Try a different model.</strong> Switch between a model on your computer and an online one and see which suits you.</li>
+  <li><strong>Hand it a task.</strong> Watch each step as it works, and stop it whenever you like.</li>
 </ol>
-<p>If you have questions, reply to this email. It reaches a real person - me or someone on the small team here. We're not a big company and we read everything.</p>
+<p>If you have questions, reply to this email. It reaches a real person: me, or someone on our small team. We read everything.</p>
 <p>You can also find help at <a href="${esc(`${settings.baseUrl}/docs`)}" style="color:#5a2352">${esc(settings.baseUrl)}/docs</a>.</p>
 ${button("Go to your account", accountUrl)}
 <p style="color:#52525e">Philip<br><span style="font-size:13px">Founder, Nekko Labs</span></p>`;
@@ -99,9 +99,9 @@ export function tplTrialStarted(data: Data, settings: EmailSettings = DEFAULT_EM
 
 Your Nekko Pro trial is now active${dateStr}.
 
-During the trial you have full access to Pro features: priority models, more context, and faster responses.
+During the trial you have everything in Pro: your chats, Library and settings on every device, Relay to reach your computers from anywhere, and Nekko Cloud machines for your phone.
 
-To keep Pro after the trial ends, add a payment method at any time. If you don't, your account drops to Free automatically - your data stays and nothing is deleted.
+To keep Pro after the trial ends, add a payment method at any time. If you don't, your account drops to Free automatically. Your data stays and nothing is deleted.
 
 ${billingUrl}
 
@@ -111,8 +111,8 @@ Founder, Nekko Labs`;
   const bodyHtml = `
 <p>Hi,</p>
 <p>Your Nekko Pro trial is now active${esc(dateStr)}.</p>
-<p>During the trial you have full access to Pro features: priority models, more context, and faster responses.</p>
-<p>To keep Pro after the trial ends, add a payment method at any time. If you don't, your account drops to Free automatically - your data stays and nothing is deleted.</p>
+<p>During the trial you have everything in Pro: your chats, Library and settings on every device, Relay to reach your computers from anywhere, and Nekko Cloud machines for your phone.</p>
+<p>To keep Pro after the trial ends, add a payment method at any time. If you don't, your account drops to Free automatically. Your data stays and nothing is deleted.</p>
 ${button("Manage billing", billingUrl)}`;
 
   return {
@@ -136,22 +136,30 @@ export function tplTrialEnding(data: Data, settings: EmailSettings = DEFAULT_EMA
   const subject = "Your Nekko Pro trial ends in 3 days";
 
   if (hasCard) {
-    // They already have a card: reassure them they're set
+    // California ARL / best practice: state the first charge DATE, AMOUNT and how to cancel.
+    const amountMinor = num(data, "amountMinor");
+    const currency = str(data, "currency") || "usd";
+    const amountStr = amountMinor > 0 ? formatMoney(amountMinor, currency) : "";
+    const chargeDate = str(data, "firstChargeAt") || str(data, "trialEndsAt");
+    const chargeDateStr = chargeDate ? formatDate(chargeDate) : dateStr;
+
+    const chargeNote = amountStr
+      ? `Your card will be charged ${amountStr} on ${chargeDateStr}.`
+      : `Your first charge will occur on ${chargeDateStr}.`;
+
     const bodyText = `Hi,
 
-Your Nekko Pro trial ends on ${dateStr}. You're all set - your payment method is on file and Pro continues automatically.
+Your Nekko Pro trial ends on ${dateStr}. ${chargeNote} Pro continues automatically after that.
 
-Nothing you need to do. Your first invoice will arrive after the trial period.
-
-${billingUrl}
+To cancel before you are charged, go to ${billingUrl} and choose Cancel subscription.
 
 Philip
 Founder, Nekko Labs`;
 
     const bodyHtml = `
 <p>Hi,</p>
-<p>Your Nekko Pro trial ends on ${esc(dateStr)}. You're all set - your payment method is on file and Pro continues automatically.</p>
-<p>Nothing you need to do. Your first invoice will arrive after the trial period.</p>
+<p>Your Nekko Pro trial ends on ${esc(dateStr)}. ${esc(chargeNote)} Pro continues automatically after that.</p>
+<p>To cancel before you are charged, <a href="${esc(billingUrl)}" style="color:#5a2352">manage your subscription here</a>.</p>
 ${button("View billing", billingUrl)}`;
 
     return {
@@ -170,7 +178,7 @@ ${button("View billing", billingUrl)}`;
 
 Your Nekko Pro trial ends on ${dateStr}.
 
-After that, your account moves to Free - all your data stays and nothing is deleted. You can add a payment method any time to continue with Pro.${bonusLine}
+After that, your account moves to Free. All your data stays and nothing is deleted. You can add a payment method any time to continue with Pro.${bonusLine}
 
 ${billingUrl}
 
@@ -184,7 +192,7 @@ Founder, Nekko Labs`;
   const bodyHtml = `
 <p>Hi,</p>
 <p>Your Nekko Pro trial ends on ${esc(dateStr)}.</p>
-<p>After that, your account moves to Free - all your data stays and nothing is deleted. You can add a payment method any time to continue with Pro.</p>
+<p>After that, your account moves to Free. All your data stays and nothing is deleted. You can add a payment method any time to continue with Pro.</p>
 ${bonusHtml}
 ${button("Add a payment method", billingUrl)}`;
 
@@ -580,6 +588,105 @@ Founder, Nekko Labs`;
 }
 
 // ---------------------------------------------------------------------------
+// renewal_reminder - 30 days before annual renewal (California ARL requires 15-60 days)
+// ---------------------------------------------------------------------------
+
+export function tplRenewalReminder(data: Data, settings: EmailSettings = DEFAULT_EMAIL_SETTINGS): EmailContent {
+  const renewalAt = str(data, "renewalAt");
+  const amountMinor = num(data, "amountMinor");
+  const currency = str(data, "currency") || "usd";
+  const dateStr = renewalAt ? formatDate(renewalAt) : "in 30 days";
+  const amountStr = amountMinor > 0 ? formatMoney(amountMinor, currency) : "";
+  const billingUrl = `${settings.baseUrl}/account/billing`;
+
+  const subject = "Your Nekko Pro annual plan renews soon";
+
+  const chargeNote = amountStr
+    ? `Your card will be charged ${amountStr} on ${dateStr}.`
+    : `Your plan renews on ${dateStr}.`;
+
+  const bodyText = `Hi,
+
+Your Nekko Pro annual subscription renews on ${dateStr}. ${amountStr ? `The charge will be ${amountStr}.` : ""}
+
+Nothing to do if you want to continue. To cancel before you are charged, go to ${billingUrl} and choose Cancel subscription.
+
+Philip
+Founder, Nekko Labs`;
+
+  const bodyHtml = `
+<p>Hi,</p>
+<p>Your Nekko Pro annual subscription renews on ${esc(dateStr)}. ${amountStr ? `The charge will be ${esc(amountStr)}.` : ""}</p>
+<p>Nothing to do if you want to continue. To cancel before you are charged, <a href="${esc(billingUrl)}" style="color:#5a2352">manage your subscription here</a>.</p>
+${button("View billing", billingUrl)}
+<p style="color:#52525e;font-size:13px">This renewal reminder is sent 30 days before your annual charge, as required by law. ${esc(chargeNote)}</p>`;
+
+  return {
+    subject,
+    text: textLayout(bodyText, settings),
+    html: htmlLayout(bodyHtml, settings),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// contract_withdrawn - statutory withdrawal acknowledgement (Directive (EU) 2023/2673)
+// ---------------------------------------------------------------------------
+
+export function tplContractWithdrawn(data: Data, settings: EmailSettings = DEFAULT_EMAIL_SETTINGS): EmailContent {
+  const withdrawnAt = str(data, "withdrawnAt");
+  const refundMinor = num(data, "refundMinor");
+  const currency = str(data, "currency") || "usd";
+  const dateStr = withdrawnAt ? formatDate(withdrawnAt) : new Date().toLocaleDateString();
+  const billingUrl = `${settings.baseUrl}/account/billing`;
+  const subject = "Your withdrawal from contract is confirmed";
+
+  const refundLine = refundMinor > 0
+    ? `\n\nA refund of ${formatMoney(refundMinor, currency)} will be processed to your original payment method. Please allow 5-10 business days for it to appear.`
+    : "";
+
+  const bodyText = `Hi,
+
+We have received and confirmed your withdrawal from your Nekko Cloud Pro subscription contract.
+
+Withdrawal confirmed: ${dateStr}
+Your subscription has been cancelled immediately and you will not be charged again.${refundLine}
+
+This email is your durable acknowledgement of the withdrawal as required by Directive (EU) 2023/2673.
+
+If you change your mind, you can start a new subscription at ${billingUrl}.
+
+Philip
+Founder, Nekko Labs`;
+
+  const refundHtml = refundMinor > 0
+    ? `<p>A refund of <strong>${esc(formatMoney(refundMinor, currency))}</strong> will be processed to your original payment method. Please allow 5-10 business days.</p>`
+    : "";
+
+  const bodyHtml = `
+<p>Hi,</p>
+<p>We have received and confirmed your withdrawal from your Nekko Cloud Pro subscription contract.</p>
+<table style="width:100%;border-collapse:collapse;margin:16px 0;font-size:14px">
+  <tr>
+    <td style="padding:8px 0;color:#52525e;border-bottom:1px solid #e5dde8">Withdrawal confirmed</td>
+    <td style="padding:8px 0;text-align:right;border-bottom:1px solid #e5dde8">${esc(dateStr)}</td>
+  </tr>
+  <tr>
+    <td style="padding:8px 0;color:#52525e">Subscription status</td>
+    <td style="padding:8px 0;text-align:right">Cancelled immediately</td>
+  </tr>
+</table>
+${refundHtml}
+<p style="font-size:13px;color:#52525e">This email is your durable acknowledgement of the withdrawal as required by Directive (EU) 2023/2673. Keep it for your records.</p>
+${button("Go to your account", billingUrl)}`;
+
+  return {
+    subject,
+    text: textLayout(bodyText, settings),
+    html: htmlLayout(bodyHtml, settings),
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Dispatch table: maps LifecycleEventKind to its template function
 // ---------------------------------------------------------------------------
 
@@ -599,6 +706,8 @@ export const TEMPLATES: Record<LifecycleEventKind, TemplateFn> = {
   plan_changed: tplPlanChanged,
   subscription_canceled: tplSubscriptionCanceled,
   subscription_resumed: tplSubscriptionResumed,
+  renewal_reminder: tplRenewalReminder,
+  contract_withdrawn: tplContractWithdrawn,
   account_closing: tplAccountClosing,
   account_reopened: tplAccountReopened,
   account_deleted: tplAccountDeleted,
