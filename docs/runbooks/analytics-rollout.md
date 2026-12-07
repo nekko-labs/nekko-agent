@@ -535,6 +535,29 @@ For dashboard
 - Until the first rollout events arrive, an actor-filtered tile is correctly
   empty. Do not weaken the filter to make it display historical data.
 
+- Count opted-in installs, not events, on every "who uses what" tile (controls
+  clicked, app versions, models, screens). An event count lets one busy install
+  fill a bar: someone who opens Models 50 times is 50. Use **Unique users**
+  (with person profiles off, each `distinct_id` is its own person, so this is
+  unique installs) or `uniq(distinct_id)` in SQL, and keep an event-count tile
+  only when the title says **clicks** or **turns**.
+- Never leave the **Other (i.e. all remaining values)** bucket on a breakdown.
+  It sums every value past the tile's breakdown limit, so on clicks it was the
+  biggest bar (3,152 in early December 2026) and hid what people click. Raise
+  the limit, or use a table, or a SQL tile with `LIMIT`.
+- Group app versions by release: `replaceRegexpOne(toString(properties.version),
+  '[-+].*$', '')`. Desktop development builds before #4104 sent
+  `0.10.1011-dev.15+g9a5305bb.dirty` and the like, which is 0.10.1011 plus local
+  commits. Source runs of the Local Web UI and the CLI reported the manifests'
+  stale `0.10.1004` until the engine learned to read its checkout's newest
+  release tag (2026-12-07), so `0.10.1004` before then overcounts that release.
+- Turn `model` is always set on events from 2026-12-07 on (a list id, an
+  `unlisted <architecture> <parameters> <quantization>` description, `<provider>
+  default`, or `<provider> local file`). Older events can have no `model`;
+  label those **model not recorded (before 2026-12-07)**, not unknown model.
+- Turn on **Show values on series** on bar tiles, so the numbers are on the
+  bars rather than only on hover.
+
 After editing a tile, reread its saved query and run it. Check the name,
 description, complete filter definition, date boundary, and empty-versus-zero
 state.
