@@ -10,7 +10,7 @@
 
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { renderScreen, DEFAULT_SETTINGS, SETTINGS, keysFor } from './screen.mjs';
+import { renderScreen, DEFAULT_SETTINGS, SETTINGS, canReopen, keysFor } from './screen.mjs';
 import { openFeed, KEEP_LINES } from './feed.mjs';
 import { STALE_MS, TICK_MS } from './status.mjs';
 
@@ -143,6 +143,11 @@ export function startMonitor(opts) {
   };
 
   const onKey = (k) => {
+    if (k.toLowerCase() === 'o' && canReopen({ now: Date.now(), status, stoppingSince })) {
+      try { feed.send({ cmd: 'show-window', pid: status.pid }); }
+      catch { say('Could not ask Nekko Agent to reopen.'); }
+      return;
+    }
     const visibleCount = () => logs.length;
     if (overlay) {
       const count = overlay.kind === 'settings' ? SETTINGS.length : (status?.models?.resident?.length ?? 0);
