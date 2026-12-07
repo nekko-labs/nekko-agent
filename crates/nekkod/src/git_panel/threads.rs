@@ -29,11 +29,11 @@ async fn fetch_github(ctx: &crate::routes::Ctx, url: &str) -> Result<Value, Stri
       }}
       reviewThreads(first:100) {{
         nodes {{
-          id isResolved path line diffHunk
+          id isResolved path line
           viewerCanResolve
           comments(first:100) {{
             nodes {{
-              id body createdAt author {{ login }} viewerDidAuthor
+              id body createdAt author {{ login }} viewerDidAuthor diffHunk
             }}
           }}
         }}
@@ -64,7 +64,8 @@ async fn fetch_github(ctx: &crate::routes::Ctx, url: &str) -> Result<Value, Stri
         let can_resolve = rt.get("viewerCanResolve").and_then(Value::as_bool).unwrap_or(false);
         let path = rt.get("path").and_then(Value::as_str).map(str::to_string);
         let line = rt.get("line").and_then(Value::as_u64);
-        let diff_hunk = rt.get("diffHunk").and_then(Value::as_str).map(str::to_string);
+        // The thread's first comment carries the diff lines it is about.
+        let diff_hunk = rt.pointer("/comments/nodes/0/diffHunk").and_then(Value::as_str).map(str::to_string);
 
         let comments = map_comments(
             rt.pointer("/comments/nodes").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default(),

@@ -289,6 +289,8 @@ export interface AppSettings {
   pullRequests?: { linkIssue?: boolean; includePrompt?: boolean; includeScreenshots?: boolean; watchUntilMergeReady?: boolean };
   theme: ThemeMode;
   navOrder?: string[];
+  /** Which default placements `navOrder` already has (the renderer's NAV_ORDER_VERSION); absent reads as 1. */
+  navOrderVersion?: number;
   /** Optional sidebar shortcuts. Both remain available from Settings. */
   sidebarViews?: { skills?: boolean; connectors?: boolean };
   accent: string;

@@ -1,6 +1,6 @@
 import React, { Suspense, useEffect, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { navOrder, moveNav, rememberRail, rememberedRail, sidebarViewVisible } from './nav-order.js';
+import { navOrder, moveNav, rememberRail, rememberedRail, sidebarViewVisible, NAV_ORDER_VERSION, placeGitUnderLibrary } from './nav-order.js';
 import { useStore, viewEnabled, type View } from './store.js';
 import { isScreenWindow } from './displays.js';
 import { startCrashHelp } from './crashHelp.js';
@@ -72,12 +72,13 @@ const AgentCatIcon = (_p: { className?: string }) => <NekkoAvatar size={22} stat
 const NAV: Array<{ view: View; labelKey: MessageKey; Icon: (p: { className?: string }) => React.JSX.Element }> = [
   { view: 'command', labelKey: 'nav.command', Icon: AgentCatIcon },
   { view: 'artifacts', labelKey: 'nav.artifacts', Icon: ArtifactsColorIcon },
+  // Git sits under Library (2026-12-06); saved orders get the same move once (placeGitUnderLibrary).
+  { view: 'git', labelKey: 'nav.git', Icon: GitColorIcon },
   { view: 'skills', labelKey: 'nav.skills', Icon: SkillsColorIcon },
   { view: 'training', labelKey: 'nav.training', Icon: TrainingColorIcon },
   { view: 'workflows', labelKey: 'nav.workflows', Icon: AutomationsColorIcon },
   { view: 'design', labelKey: 'nav.design', Icon: DesignColorIcon },
   { view: 'models', labelKey: 'nav.models', Icon: ModelsColorIcon },
-  { view: 'git', labelKey: 'nav.git', Icon: GitColorIcon },
   { view: 'connectors', labelKey: 'nav.connectors', Icon: ConnectorsColorIcon },
   { view: 'memory', labelKey: 'nav.memory', Icon: MemoryColorIcon },
   { view: 'settings', labelKey: 'nav.settings', Icon: SettingsColorIcon },
@@ -118,9 +119,19 @@ export function App() {
     const previous = settings;
     const nextOrder = moveNav(order, from, to);
     useStore.setState({ settings: { ...settings!, navOrder: nextOrder } });
-    try { useStore.setState({ settings: await window.nekko.updateSettings({ navOrder: nextOrder }) }); }
+    try { useStore.setState({ settings: await window.nekko.updateSettings({ navOrder: nextOrder, navOrderVersion: NAV_ORDER_VERSION }) }); }
     catch (e) { useStore.setState({ settings: previous }); useStore.getState().pushToast('error', (e as Error).message); }
   };
+  // A rail order saved before Git moved under Library gets that move once, then is left to the person.
+  const savedOrder = settings?.navOrder;
+  const savedVersion = settings?.navOrderVersion;
+  useEffect(() => {
+    if (!settingsLoaded || !savedOrder || (savedVersion ?? 1) >= NAV_ORDER_VERSION) return;
+    const placed = placeGitUnderLibrary(navOrder(NAV.map(n => n.view), savedOrder));
+    void window.nekko.updateSettings({ navOrder: placed, navOrderVersion: NAV_ORDER_VERSION })
+      .then((next) => useStore.setState({ settings: next }))
+      .catch(() => { /* the next launch tries again */ });
+  }, [settingsLoaded, savedOrder, savedVersion]);
   const mobileNav = MOBILE_NAV.filter((v) => viewEnabled(v, settings));
 
   // The frame is on screen: the launch cover can lift (main.tsx).

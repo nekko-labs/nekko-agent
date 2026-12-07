@@ -67,8 +67,9 @@ pub async fn fetch_prs(ctx: &crate::routes::Ctx, token: Option<&str>) -> Result<
     let viewer_login: Option<String> =
         result.as_ref().and_then(|v| v.pointer("/data/viewer/login")).and_then(Value::as_str).map(str::to_string);
 
+    let from_connector = github_connector_token(&crate::settings::current(ctx).await);
     let (connected, via) = if token.is_some() {
-        (true, Some("connector"))
+        (true, Some(if from_connector { "connector" } else { "env" }))
     } else if result.is_some() {
         // Got a response from gh CLI even without a connector token.
         (true, Some("gh"))
@@ -223,6 +224,17 @@ fn map_gh_pr(node: &Value, viewer: &str) -> Option<Value> {
     Some(pr)
 }
 
+/// Whether the token came from a connected GitHub connector, not GH_TOKEN/GITHUB_TOKEN.
+fn github_connector_token(settings: &Value) -> bool {
+    settings.get("connectors").and_then(Value::as_array).is_some_and(|list| {
+        list.iter().any(|c| {
+            c.get("kind").and_then(Value::as_str) == Some("github")
+                && c.get("connected").and_then(Value::as_bool) == Some(true)
+                && c.get("token").and_then(Value::as_str).is_some_and(|t| !t.trim().is_empty())
+        })
+    })
+}
+
 /// Map a GitHub statusCheckRollup to our `ci` string and optional check counts.
 pub fn map_ci_status(rollup: Option<&Value>) -> (&'static str, Option<Value>) {
     let Some(rollup) = rollup.filter(|v| !v.is_null()) else {
@@ -232,7 +244,8 @@ pub fn map_ci_status(rollup: Option<&Value>) -> (&'static str, Option<Value>) {
     let state = rollup.get("state").and_then(Value::as_str).unwrap_or("").to_uppercase();
     let nodes = rollup.pointer("/contexts/nodes").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
 
-    if nodes.is_empty() && state.is_empty() {
+    // GitHub rolls a commit with no checks up as SUCCESS with no contexts (seen live, #4256).
+    if nodes.is_empty() && !matches!(state.as_str(), "PENDING" | "EXPECTED") {
         return ("none", None);
     }
 
@@ -633,6 +646,16 @@ mod tests {
         let (ci, checks) = map_ci_status(None);
         assert_eq!(ci, "none");
         assert!(checks.is_none());
+    }
+
+    #[test]
+    fn a_commit_with_no_checks_has_none_even_when_github_says_success() {
+        // What GitHub answered for a sandbox PR with no workflows (#4256).
+        let (ci, checks) = map_ci_status(Some(&json!({ "state": "SUCCESS", "contexts": { "nodes": [] } })));
+        assert_eq!(ci, "none");
+        assert!(checks.is_none());
+        let (ci, _) = map_ci_status(Some(&json!({ "state": "PENDING", "contexts": { "nodes": [] } })));
+        assert_eq!(ci, "running", "required checks not started yet");
     }
 
     #[test]

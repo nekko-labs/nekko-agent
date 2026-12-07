@@ -36,6 +36,8 @@ export function GitView() {
   const ready = groups.find((g) => g.key === 'ready')?.prs ?? [];
   const pickedReady = ready.filter((pr) => picked.has(pr.id));
   const total = groups.reduce((n, g) => n + g.prs.length, 0);
+  // Counted in the current scope, like the PRs beside it.
+  const shownRepos = new Set(groups.flatMap((g) => g.prs.map((p) => p.repo))).size;
   const repos = hygieneInScope(hygiene, scope);
   const mergePicked = async () => {
     for (const pr of pickedReady) await merge(pr, pr.defaultMethod, 'now');
@@ -46,7 +48,7 @@ export function GitView() {
     <div className="git-page">
       <header className="git-page__head">
         <h1>Git</h1>
-        <span className="git-faint">{total} open across {new Set(list.prs.map((p) => p.repo)).size} repos{list.checkedAt ? ` · read ${agoLabel(list.checkedAt, Date.now())}` : ''}</span>
+        <span className="git-faint">{total} open across {shownRepos} repo{shownRepos === 1 ? '' : 's'}{list.checkedAt ? ` · read ${agoLabel(list.checkedAt, Date.now())}` : ''}</span>
         <button type="button" className="git-icon-btn" title="Read again" aria-label="Read pull requests again" disabled={loading} onClick={() => void load(true)}><GfRefreshIcon className="h-4 w-4" /></button>
         <ScopeBar prs={list.prs} scope={scope} onChange={setScope} className="git-page__scope" />
       </header>

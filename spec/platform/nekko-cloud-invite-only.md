@@ -8,9 +8,11 @@ status: in-progress
 
 Tracking: [#2932](https://github.com/nekko-labs/nekko-agent/issues/2932), go-live checklist [#2733](https://github.com/nekko-labs/nekko-agent/issues/2733). Decision: [0106](../../docs/decisions/0106-nekko-cloud-is-invite-only-behind-an-account-gate.md).
 
+Coming soon and waitlist: [#4628](https://github.com/nekko-labs/nekko-agent/issues/4628). Decision: [0154](../../docs/decisions/0154-coming-soon-waitlist-while-nekko-cloud-is-beta-only.md).
+
 ## Goal
 
-Nekko Cloud is switched on in production, but only accounts tied to Nekko Labs can use it. Everyone else is told it is invite-only for now.
+Nekko Cloud is switched on in production, but only accounts tied to Nekko Labs can use it. Everyone else sees a coming-soon screen and can join the waitlist; they are told it is invite-only for now.
 
 ## Acceptance criteria
 
@@ -18,9 +20,14 @@ Nekko Cloud is switched on in production, but only accounts tied to Nekko Labs c
 - Matching is case-insensitive; a domain matches exactly, so `mail.nekkolabs.com` and `evilnekkolabs.com` do not match `nekkolabs.com`.
 - Every route that takes a Nekko Cloud token refuses a token whose account is not allowed (401), so narrowing the list cuts off existing devices.
 - Healthz, beta signups, feedback, donations, the billing webhook and the public auth config stay open.
-- Unset, behavior is unchanged.
-- Desktop and iPhone show "Nekko Cloud is invite-only for now. This account isn't on the list yet." for the 403.
+- With no env vars set (production default), behavior defaults to waitlist mode: new sign-ups are refused (403 `account-not-available`) and existing accounts (users row with matching `auth_subject`) are allowed through. Answers `open` only when `NEKKO_CLOUD_SIGNUP_MODE=open` is explicitly set.
+- `GET /v1/cloud/availability` returns `{ "signups": "waitlist" | "open" }`. Public, any CORS origin. Defaults to `waitlist`.
+- Signups posted to `/v1/signups` with `list: "cloud"` in waitlist mode get `early_access: true` in the database.
+- Desktop and iPhone show "Nekko Cloud is coming soon" with a "Join the waitlist" action when availability is waitlist or the sign-in returns `account-not-available`.
+- Android shows the same coming-soon composable when the sign-in returns `account-not-available`.
+- The pricing page shows "Coming soon" for the Pro price and replaces the CTA with "Join the waitlist" linking to `/account?source=pricing` in waitlist mode.
+- `isBetaAllowed(db, subject, email)` in `auth.ts` is the single gate function; PR #4309 (team dashboard) adds the `invite_allow_list` table check to it without touching any other file.
 
 ## Status
 
-Implemented in the API (`apps/nekko-agent-api`), the desktop sign-in error and iPhone `CloudSync`. Android has no Nekko Cloud sign-in yet, so it has nothing to map. Production still needs `NEKKO_ACCOUNTS_ALLOWED_DOMAINS=nekkolabs.com` set before the Supabase secrets (needs Philip). Not verified against a real Supabase project; the Swift change is uncompiled (no Xcode on the author's machine).
+Implemented in the API (`apps/nekko-agent-api`), desktop (`CloudSignIn.tsx`), iPhone (`CloudViews.swift`), Android (`CloudScreen.kt`), and website (`account/app.js`, `account/session.js`, `pricing.js`). No DB-backed allow-list table added; PR #4309 owns that via migration 0030. Production does not have `NEKKO_CLOUD_SIGNUP_MODE=open` set, so it defaults to waitlist mode on deploy.

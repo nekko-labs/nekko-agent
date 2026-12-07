@@ -62,7 +62,7 @@ describe('Gentleface controls', () => {
     const controls = {
       'components/ModePanel.tsx': ['BrainCircuitIcon', 'ShieldQuestionIcon'],
       'components/PaneFrame.tsx': ['ArchiveIcon'],
-      'components/cloud/SyncSettings.tsx': ['LogOutIcon'],
+      'components/cloud/AccountSettings.tsx': ['LogOutIcon'],
       'components/RemoteAccess.tsx': ['RouterIcon', 'LogOutIcon'],
       'views/WorkflowsView.tsx': ['WorkflowIcon'],
       'components/MonitorsDock.tsx': ['GfCloseIcon', 'GfMinusIcon'],
