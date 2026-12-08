@@ -53,6 +53,7 @@ final class LibraryTests: XCTestCase {
         // A page opens in the isolated web view.
         row(app, "Checkout design").tap()
         XCTAssertTrue(app.descendants(matching: .any)["library.item.web"].waitForExistence(timeout: 15), "the page opens")
+        XCTAssertTrue(app.webViews.staticTexts["Checkout"].waitForExistence(timeout: 20), "the page's own text renders")
         sleep(1)
         attach(app, "library-page")
         app.buttons["library.item.done"].tap()
