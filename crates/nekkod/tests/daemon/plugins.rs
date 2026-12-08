@@ -515,6 +515,7 @@ async fn a_new_plugin_starts_from_a_template_is_validated_and_installs_from_its_
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
     let d = start_with(&root);
+    let changes = record_channel(d.port, "plugins:changed");
 
     let (code, out) =
         post(d.port, "plugins:template", json!(["panel", { "id": "com.example.hello", "name": "Hello" }]), Some(TOKEN))
@@ -561,6 +562,14 @@ async fn a_new_plugin_starts_from_a_template_is_validated_and_installs_from_its_
     let fingerprint = inspection["fingerprint"].as_str().unwrap().to_string();
     let (_, out) = post(d.port, "plugins:install", json!([pkg, fingerprint]), Some(TOKEN)).await;
     assert_eq!(out["status"], "installed", "{out}");
+    // Every app hears it, so open windows load the new version (#4342); validating says nothing.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while changes.lock().unwrap().is_empty() && std::time::Instant::now() < deadline {
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(*changes.lock().unwrap(), vec![json!({ "id": "com.example.dusk" })]);
+    let (_, again) = post(d.port, "plugins:install", json!([pkg]), Some(TOKEN)).await;
+    assert_eq!(again["status"], "unchanged", "{again}");
 
     let (code, err) =
         post(d.port, "plugins:template", json!(["widget", { "id": "com.example.x", "name": "X" }]), Some(TOKEN)).await;

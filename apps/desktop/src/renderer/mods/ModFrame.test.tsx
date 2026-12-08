@@ -58,6 +58,20 @@ describe('ModFrame', () => {
     expect(host.textContent).toContain('GPU wall left its page');
   });
 
+  it('loads a new version of the plugin as a new page, with a new bridge (#4342)', () => {
+    act(() => useStore.setState({ pluginGrants: { 'com.example.gpu': [] }, pluginContent: { 'com.example.gpu': 'v1' } }));
+    const first = mount()!;
+    act(() => { first.dispatchEvent(new Event('load')); });
+    act(() => useStore.setState({ pluginContent: { 'com.example.gpu': 'v2' } }));
+    const second = host.querySelector('iframe')!;
+    expect(second).not.toBe(first);
+    const post = vi.fn();
+    Object.defineProperty(second, 'contentWindow', { configurable: true, value: { postMessage: post } });
+    act(() => { second.dispatchEvent(new Event('load')); });
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(host.textContent).not.toContain('left its page');
+  });
+
   it('waits for the grants, and shows the placeholder without an entry', () => {
     act(() => useStore.setState({ pluginGrants: {} }));
     expect(mount()).toBeNull();

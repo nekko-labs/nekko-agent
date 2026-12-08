@@ -4330,6 +4330,7 @@ impl TurnTools {
             "set_chat_title" => return Ok(self.set_title(id, &input).await),
             "remember" => return Ok(self.remember(call, id, &input).await),
             turn::plan::RECALL_MEMORY => return Ok(self.recall_memory(id, &input).await),
+            turn::plan::VALIDATE_PLUGIN => return Ok(self.validate_plugin(id, &input).await),
             "complete_session" => return Ok(self.archive(id, &input).await),
             "ask_user" => return Ok(self.ask(call).await),
             turn::secret::REQUEST_SECRET => return Ok(self.request_secret(call).await),
@@ -5098,6 +5099,43 @@ impl TurnTools {
                 result(id, format!("Memory {action}: {}", js::display(&note["title"])))
             }
             Err(e) => error(id, format!("Memory was not saved: {e}")),
+        }
+    }
+
+    /// `validate_plugin` (#4342): the plugin check `nekko-agent plugin validate`
+    /// runs, on a folder or file this chat may read. Nothing is installed.
+    async fn validate_plugin(&self, id: &str, input: &Value) -> Value {
+        let Some(ctx) = &self.native else {
+            return error(id, "validate_plugin is not available in this chat.");
+        };
+        let path = match nekko_tools::resolve_path(input.get("path"), ctx) {
+            Ok(p) => p,
+            Err(e) => return error(id, e),
+        };
+        match nekko_tools::assert_readable(&path, ctx) {
+            Ok(()) => {}
+            Err(nekko_tools::Blocked::Message(m)) => return error(id, m),
+            Err(_) => return error(id, format!("{path} is outside this chat's folders.")),
+        }
+        let arg = json!({ "path": path });
+        let report = tokio::task::spawn_blocking(move || crate::plugins::validate(Some(&arg))).await;
+        match report {
+            Ok(Ok(r)) => {
+                let m = r.manifest.as_ref();
+                let out = json!({
+                    "ok": r.ok,
+                    "errors": r.errors,
+                    "warnings": r.warnings,
+                    "id": m.map(|m| m.id.clone()),
+                    "version": m.map(|m| m.version.clone()),
+                    "level": m.map(|m| m.level.as_str()),
+                    "levelReasons": r.level_reasons.iter().map(|x| format!("{}: {}", x.level.as_str(), x.because)).collect::<Vec<_>>(),
+                    "files": r.files,
+                });
+                result(id, js::stringify(&out))
+            }
+            Ok(Err(e)) => error(id, e),
+            Err(e) => error(id, e.to_string()),
         }
     }
 

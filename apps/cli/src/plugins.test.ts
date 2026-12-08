@@ -7,6 +7,7 @@ import {
   connectorsCommand,
   describeValidation,
   namesFor,
+  pluginsDev,
   pluginsCommand,
   type PluginClient,
   type PluginToolAccess,
@@ -458,5 +459,93 @@ describe("nekko-agent plugin create and validate (#4342)", () => {
     expect(res).toMatchObject({ exitCode: 1 });
     expect("output" in res && String(res.output)).toContain("It does not install yet.");
     expect(describeValidation({ ...validation, manifest: undefined, files: 1, bytes: 10 }, "x")).toContain("1 file, 0.0 KB");
+  });
+});
+
+describe("nekko-agent plugin dev (#4342)", () => {
+  const fakeIo = (answers: boolean[] = []) => {
+    let change: () => void = () => {};
+    let stop: () => void = () => {};
+    const lines: string[] = [];
+    const io = {
+      watch: vi.fn((_f: string, cb: () => void) => { change = cb; return () => {}; }),
+      confirm: vi.fn(async () => answers.shift() ?? false),
+      interactive: true,
+      print: (l: string) => lines.push(l),
+      stopped: new Promise<void>((done) => { stop = done; }),
+      debounceMs: 5,
+      pollMs: 5,
+    };
+    return { io, lines, save: () => change(), stop: () => stop() };
+  };
+  const tick = (ms = 40) => new Promise((r) => setTimeout(r, ms));
+
+  it("asks before the first install, then reinstalls on each save and prints the log", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "nekko-dev-"));
+    const installed = { ...plugin, id: "local.hello", name: "Hello", version: "0.1.0", level: "mod" as const };
+    const pluginsInstall = vi
+      .fn()
+      .mockResolvedValueOnce({ status: "needsApproval", inspection: { ...inspection, installed: undefined, fingerprint: "fp1" } })
+      .mockResolvedValueOnce({ status: "installed", plugin: installed })
+      .mockResolvedValue({ status: "updated", plugin: installed, from: "0.1.0" });
+    const later = Date.now() + 60_000;
+    const c = client({
+      pluginsInstall,
+      pluginsLog: vi.fn(async () => [
+        { at: later, event: "toolRun" as const, plugin: "local.hello", name: "Hello", version: "0.1.0", level: "mod" as const, detail: { tool: "read_file", detail: "notes.md", answer: "ran" } as never },
+        { at: later, event: "toolRun" as const, plugin: "com.other", name: "Other", version: "1.0.0", level: "mod" as const },
+      ]),
+    });
+    const f = fakeIo([true]);
+    const done = pluginsDev(c, folder, f.io);
+    await tick();
+    expect(f.io.confirm).toHaveBeenCalledWith("Install it? [y/N] ");
+    expect(pluginsInstall).toHaveBeenNthCalledWith(2, { path: folder }, "fp1");
+    f.save(); f.save(); f.save();
+    await tick();
+    expect(pluginsInstall).toHaveBeenCalledTimes(3); // the burst of saves is one reinstall
+    f.stop();
+    expect(await done).toBe(0);
+    const text = f.lines.join("\n");
+    expect(text).toContain("installed 0.1.0  Hello (local.hello)");
+    expect(text).toContain("reinstalled 0.1.0");
+    expect(text).toContain("log      toolRun 0.1.0  read_file: ran (notes.md)");
+    expect(text).not.toContain("com.other");
+    expect(text.match(/toolRun/g)).toHaveLength(1);
+    expect(text.match(/warning/g)).toHaveLength(1); // said once, not on every save
+  });
+
+  it("stops when the first install isn't approved, and reports problems without installing", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "nekko-dev-"));
+    const c = client({
+      pluginsInstall: vi.fn(async () => ({ status: "needsApproval" as const, inspection })),
+    });
+    const f = fakeIo([false]);
+    expect(await pluginsDev(c, folder, f.io)).toBe(4);
+    expect(f.lines.join("\n")).toContain("not installed: it wasn't approved");
+    expect(f.io.watch).not.toHaveBeenCalled();
+
+    const h = fakeIo();
+    h.io.interactive = false;
+    expect(await pluginsDev(c, folder, h.io)).toBe(4);
+    expect(h.lines.join("\n")).toContain(`approve it with nekko-agent plugins install ${folder} --approve abc123`);
+    expect(h.io.confirm).not.toHaveBeenCalled();
+
+    const bad = client({
+      pluginsValidate: vi.fn(async () => ({ ...validation, ok: false, manifest: undefined, errors: ["nekko.json is not valid JSON"] })),
+    });
+    const g = fakeIo();
+    const run = pluginsDev(bad, folder, g.io);
+    await tick();
+    g.stop();
+    await run;
+    expect(g.lines.join("\n")).toContain("problem  nekko.json is not valid JSON");
+    expect(bad.pluginsInstall).not.toHaveBeenCalled();
+  });
+
+  it("works only on a folder", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "nekko-dev-")), "x.nekko");
+    writeFileSync(file, "PK");
+    await expect(pluginsDev(client(), file, fakeIo().io)).rejects.toThrow("is not a folder");
   });
 });

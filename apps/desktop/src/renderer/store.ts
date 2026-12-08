@@ -383,6 +383,8 @@ interface UiState {
   pluginThemes: number;
   /** Plugins' panels, monitors and commands from the surface registry (`plugins:surfaces`, #4332). */
   pluginSurfaces: SurfaceEntry[];
+  /** Each plugin's content hash, so its open panels load again when it changes (`plugin dev`, #4342). */
+  pluginContent: Record<string, string>;
   /** The permissions each plugin that is on was granted at install, by plugin id (#4333). */
   pluginGrants: Record<string, string[]>;
   loadPluginSurfaces: () => Promise<void>;
@@ -1074,13 +1076,18 @@ export const useStore = create<UiState>((set, get) => ({
 
   pluginThemes: 0,
   pluginSurfaces: [],
+  pluginContent: {},
   pluginGrants: {},
   loadPluginSurfaces: async () => {
     try {
       const [registry, plugins] = await Promise.all([window.nekko.pluginSurfaces(), window.nekko.listPlugins()]);
       const grants: Record<string, string[]> = {};
-      for (const p of plugins) if (p.enabled && !registry.safeMode) grants[p.id] = [...p.permissions];
-      set({ pluginSurfaces: registry.items.filter((i) => i.from), pluginGrants: grants });
+      const content: Record<string, string> = {};
+      for (const p of plugins) {
+        if (p.enabled && !registry.safeMode) grants[p.id] = [...p.permissions];
+        content[p.id] = p.contentHash;
+      }
+      set({ pluginSurfaces: registry.items.filter((i) => i.from), pluginGrants: grants, pluginContent: content });
     } catch {
       // An engine without the registry (an older one) has no plugin surfaces.
       set({ pluginSurfaces: [], pluginGrants: {} });

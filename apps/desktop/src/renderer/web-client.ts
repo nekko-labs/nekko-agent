@@ -53,6 +53,7 @@ function makeWebClient(): NekkoApi {
   const changesCbs = new Set<(e: { sessionId: string }) => void>();
   const gitChangedCbs = new Set<(e: { path: string }) => void>();
   const pluginAskCbs = new Set<() => void>();
+  const pluginsChangedCbs = new Set<(e: { id: string }) => void>();
   const customizationsCbs = new Set<(doc: import('@nekko-agent/shared').Customizations) => void>();
   const tasksCbs = new Set<(t: import('@nekko-agent/shared').AutomationTask[]) => void>();
   const trainingCbs = new Set<(r: import('@nekko-agent/shared').TrainingRun[]) => void>();
@@ -82,6 +83,7 @@ function makeWebClient(): NekkoApi {
     else if (channel === IpcEvents.changesUpdated) changesCbs.forEach((cb) => cb(payload));
     else if (channel === IpcEvents.gitChanged) gitChangedCbs.forEach((cb) => cb(payload));
     else if (channel === IpcEvents.customizationsChanged) customizationsCbs.forEach((cb) => cb(payload));
+    else if (channel === IpcEvents.pluginsChanged) pluginsChangedCbs.forEach((cb) => cb(payload));
     else if (channel === IpcEvents.pluginToolAsk || channel === IpcEvents.pluginToolAskDone) pluginAskCbs.forEach((cb) => cb());
     else if (channel === IpcEvents.tasksUpdated) tasksCbs.forEach((cb) => cb(payload));
     else if (channel === IpcEvents.backgroundUpdated) backgroundCbs.forEach((cb) => cb(payload));
@@ -999,6 +1001,10 @@ function makeWebClient(): NekkoApi {
     onCustomizationsChanged: (cb) => {
       customizationsCbs.add(cb);
       return () => customizationsCbs.delete(cb);
+    },
+    onPluginsChanged: (cb) => {
+      pluginsChangedCbs.add(cb);
+      return () => pluginsChangedCbs.delete(cb);
     },
     onPluginToolAsks: (cb) => {
       pluginAskCbs.add(cb);

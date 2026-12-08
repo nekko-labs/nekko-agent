@@ -669,6 +669,11 @@ const api: NekkoApi = {
     bus.on(IpcEvents.customizationsChanged, listener);
     return () => bus.removeListener(IpcEvents.customizationsChanged, listener);
   },
+  onPluginsChanged: (cb) => {
+    const listener = (_: unknown, e: { id: string }) => cb(e);
+    bus.on(IpcEvents.pluginsChanged, listener);
+    return () => bus.removeListener(IpcEvents.pluginsChanged, listener);
+  },
   onPluginToolAsks: (cb) => {
     const listener = () => cb();
     bus.on(IpcEvents.pluginToolAsk, listener);

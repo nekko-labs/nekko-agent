@@ -15,7 +15,7 @@ import { runBridgeServer } from './bridge.js';
 import { migrateCommand } from './migrate.js';
 import { runMonitor } from './monitor/main.mjs';
 import { resolveInstall } from './skills.js';
-import { connectorsCommand, pluginsCommand } from './plugins.js';
+import { connectorsCommand, nodeDevIo, pluginsCommand, pluginsDev, PLUGINS_USAGE } from './plugins.js';
 import { VERSION } from './version.js';
 import {
   downloadModel,
@@ -74,7 +74,7 @@ Usage:
   nekko-agent workspace list|add|remove|index|search [opts]
   nekko-agent prompts|tasks|skills|tools|models [opts]
   nekko-agent plugins list|inspect <file>|install <file> [--approve <fingerprint>]|enable|disable|remove <id>|contributions [<id>]|surfaces [<slot>]|log|claude-code
-  nekko-agent plugin create <folder> [--template theme|skills|mcp|panel]|validate <folder|file>
+  nekko-agent plugin create <folder> [--template theme|skills|mcp|panel]|validate <folder|file>|dev <folder>
   nekko-agent connectors list [--json]
   nekko-agent scheduled-task list|run <name>|trigger <command>|runs [--json]   (alias: workflow)
   nekko-agent computer serve --relay <wss://…>|list|revoke <device>
@@ -435,6 +435,12 @@ export async function runCli(argv: string[]): Promise<void> {
       throw new CliError('Usage: nekko-agent scheduled-task list|run <name>|trigger <command>|runs', EXIT_CODES.usage);
     }
     if (cmd === 'plugins' || cmd === 'plugin') {
+      if (_[1] === 'dev') {
+        if (!_[2]) throw new CliError(PLUGINS_USAGE, EXIT_CODES.usage);
+        const code = await pluginsDev(client, _[2], nodeDevIo());
+        if (code) process.exitCode = code;
+        return;
+      }
       const res = await pluginsCommand(client, _.slice(1), value(flags, 'approve'), json, {
         template: value(flags, 'template'),
         id: value(flags, 'id'),
