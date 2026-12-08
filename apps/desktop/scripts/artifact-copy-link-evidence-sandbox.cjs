@@ -1,6 +1,6 @@
-// Hidden renderer-only evidence for Copy link and Copy share link on chat
-// artifact cards (#4738, #4739): the right-click menu, and the explanation a
-// signed-out computer gets for Copy share link. The menu is opened by a DOM
+// Hidden renderer-only evidence for Copy link and Share… on chat
+// artifact cards (#4738, #4739): the right-click menu, and the Share panel a
+// signed-out computer gets. The menu is opened by a DOM
 // contextmenu event, never OS input. Launch through layout-evidence-integration.cjs
 // with NEKKO_LAYOUT_SANDBOX=artifact-copy-link-evidence-sandbox.cjs. Never shows
 // or focuses a window, never reads host files (readFile is stubbed in the page).
@@ -122,12 +122,12 @@ app.whenReady().then(async () => {
     report.metrics.written = await run('window.__written');
     report.metrics.toast = await run(`[...document.querySelectorAll('[role="status"],[data-toast]')].map(e => e.textContent).join(' | ')`);
     await capture('artifact-link-copied');
-    // Signed out, then the explanation for Copy share link.
+    // Signed out, then the Share panel's Free view.
     await openMenu();
     await wait(400);
-    report.metrics.pressedShare = await press('Copy share link');
+    report.metrics.pressedShare = await press('Share');
     await wait(500);
-    report.metrics.explainer = await run(`(document.querySelector('[data-share-explainer]') || {}).textContent || null`);
+    report.metrics.explainer = await run(`(document.querySelector('[data-share-panel]') || {}).textContent || null`);
     await capture('artifact-share-explainer');
   } catch (e) { report.errors.push(String(e && e.stack || e)); }
   fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 2));
