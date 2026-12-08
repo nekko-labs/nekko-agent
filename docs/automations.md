@@ -79,16 +79,13 @@ runs and answers with its own models.
 - **Who replies.** The `nekko-agent` bot, when this computer is signed in to Nekko Cloud and the
   [nekko-agent GitHub App](https://github.com/apps/nekko-agent) is installed on the repo; otherwise
   your own GitHub account.
-- **This computer only answers your own mentions.** When a computer polls GitHub itself (without
-  Nekko Cloud routing), it skips any `@nekko-agent` comment written by a different GitHub account.
-  With Nekko Cloud, requests from anyone who has access are routed to your computers: Cloud uses
-  the webhook instead of polling, so it sees all mentions and routes each one to the right person's
-  fleet.
-- **Cloud routing.** When you are signed in to Nekko Cloud, your computers also listen for
-  requests that Cloud routes to them directly, without going through the GitHub poll. This delivers
-  requests in a few seconds instead of a minute and lets Cloud pick the best of your computers
-  (idle first, then one that already has the repo). Cloud adds the eyes reaction before the request
-  arrives on your computer, so the template skips the claim step for routed requests.
+- **It only answers your own mentions.** A computer answers `@nekko-agent` comments written by the
+  GitHub account its GitHub connection belongs to, never a teammate's: their requests run on their
+  own computers.
+- **Faster with Nekko Cloud.** When this computer is signed in to Nekko Cloud with your GitHub
+  account, it also waits for requests Nekko Cloud sends it, so your mention is picked up within
+  seconds instead of at the next check. Nekko Cloud sends each request to one of your computers with
+  this automation on for that repo, preferring one nobody is using.
 - **Not yet.** Pull requests from forks get a one-line reply and are not checked out. `fix` and
   `update` say they are not answered from a computer yet, and `approve` reviews without approving.
 

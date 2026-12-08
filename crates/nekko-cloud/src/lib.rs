@@ -621,15 +621,20 @@ impl Cloud {
         self.vault.get("token").is_some()
     }
 
-    /// Long-poll for one offer (decision 0168). Returns `None` on timeout or
-    /// when not signed in; propagates HTTP errors.
-    pub async fn nekko_app_poll(&self, repos: &[String], idle: bool) -> Option<nekko_app::Offer> {
-        let token = self.token().ok()?;
-        nekko_app::poll_offers(&self.api, &token, repos, idle).await.ok().flatten()
+    /// Long-poll for one offer (decision 0168): `Ok(None)` when the wait ended
+    /// with nothing, `Err` (with the HTTP status, 0 for a network failure or
+    /// no sign-in) so the caller can back off.
+    pub async fn nekko_app_poll(
+        &self,
+        repos: &[String],
+        idle: bool,
+    ) -> Result<Option<nekko_app::Offer>, (u16, String)> {
+        let token = self.token().map_err(|e| (0, e))?;
+        nekko_app::poll_offers(&self.api, &token, repos, idle).await.map_err(|e| (e.status, e.message))
     }
 
-    /// Accept an offer. Returns `true` when accepted, `false` on 409 (gone).
-    /// Returns `false` on any error so the loop can drop the offer and move on.
+    /// Accept an offer. `true` when it is ours; `false` when it is gone (409)
+    /// or the accept failed, so the loop drops it (Cloud re-offers it).
     pub async fn nekko_app_accept(&self, offer_id: &str) -> bool {
         let Ok(token) = self.token() else { return false };
         nekko_app::accept_offer(&self.api, &token, offer_id).await.unwrap_or(false)
@@ -642,10 +647,10 @@ impl Cloud {
         let _ = nekko_app::heartbeat_offer(&self.api, &token, offer_id).await;
     }
 
-    /// Mark an offer done. `status` is `"ok"` or `"error"`.
-    pub async fn nekko_app_done(&self, offer_id: &str, status: &str, error: Option<&str>) {
+    /// Say how an offered run went.
+    pub async fn nekko_app_done(&self, offer_id: &str, outcome: nekko_app::OfferOutcome, error: Option<&str>) {
         let Ok(token) = self.token() else { return };
-        let _ = nekko_app::done_offer(&self.api, &token, offer_id, status, error).await;
+        let _ = nekko_app::done_offer(&self.api, &token, offer_id, outcome, error).await;
     }
 
     fn key_id(&self) -> u32 {

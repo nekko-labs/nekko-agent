@@ -489,8 +489,12 @@ fn is_own_comment(owner: &Value, comment: &Value) -> bool {
 /// Fetch this token's GitHub identity, cached in `pollState.owner`.
 /// Returns `None` when the fetch fails so the caller can fail closed.
 async fn fetch_owner(http: &dyn Http, token: &str, settings: &Value) -> Option<Value> {
-    // Return the cached value if present.
-    if let Some(o) = settings.pointer("/pollState/owner").filter(|v| !v.is_null() && v.is_object()) {
+    // The cached owner, while it belongs to this same token: reconnecting
+    // GitHub as another account must not keep answering the old one's mentions.
+    let tag = token_tag(token);
+    if let Some(o) = settings.pointer("/pollState/owner").filter(|v| v.is_object())
+        && o.get("tokenTag").and_then(Value::as_str) == Some(tag.as_str())
+    {
         return Some(o.clone());
     }
     let res = http.send(get("https://api.github.com/user".into(), token)).await.ok()?;
@@ -500,7 +504,16 @@ async fn fetch_owner(http: &dyn Http, token: &str, settings: &Value) -> Option<V
     let data = js::parse_json(&res.body).ok()?;
     let login = data.get("login").and_then(Value::as_str).filter(|s| !s.is_empty())?;
     let id = data.get("id").cloned()?;
-    Some(json!({ "login": login, "id": id }))
+    Some(json!({ "login": login, "id": id, "tokenTag": tag }))
+}
+
+/// A short, non-secret tag for a token, to tell when the connector's token
+/// changed. Not a hash anyone could reverse into the token.
+fn token_tag(token: &str) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    token.hash(&mut h);
+    format!("{:08x}", h.finish() & 0xffff_ffff)
 }
 
 /// What a request on a PR needs to know about the PR itself: whether its head

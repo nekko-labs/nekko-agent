@@ -4,148 +4,159 @@
 //! **Answer @nekko-agent** workflow (`answer-nekko-agent-mentions`) with a
 //! `github_mention` trigger that names a repo, it holds
 //! `GET /v1/nekko-app/offers?wait=25&repos=<repos>&idle=<0|1>` open. Cloud
-//! sends offers for `@nekko-agent` requests it has routed to this computer.
+//! offers the requests of this computer's owner that it routed here.
 //!
-//! For each accepted offer the loop dispatches a `github_mention` connector
-//! event into the workflow engine with `payload.claimed = true` (the template
-//! then skips `github.claimComment` because Cloud already added the reaction).
-//! While the run is in progress the loop sends a heartbeat every 30 s. When
-//! the run ends it sends `done`.
-//!
-//! The loop runs until the tokio runtime drops (daemon shutdown). Between
-//! iterations it checks whether Cloud is signed in and eligible workflows exist;
-//! if not, it sleeps 15 s before checking again.
+//! An accepted offer is dispatched into the workflow engine as the same
+//! `github_mention` connector event the poll would make, with
+//! `payload.claimed = "true"` (the template then skips `github.claimComment`:
+//! Cloud already added the reaction). While the run goes, a heartbeat renews
+//! the lease every 30 s; when it ends, `done` says whether it answered.
 
 use nekko_automation::workflows::Workflows;
 use nekko_cloud::Cloud;
-use nekko_cloud::nekko_app::offer_to_event;
-use serde_json::{Value, json};
+use nekko_cloud::nekko_app::{OfferOutcome, offer_to_event};
+use serde_json::Value;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
-/// The template id that this loop watches for (must match shared/src/workflows.ts).
+/// The template id this loop serves (must match shared/src/workflows.ts).
 const ANSWER_TEMPLATE: &str = "answer-nekko-agent-mentions";
 /// Heartbeat interval while a run is in progress.
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(30);
-/// How often the loop rechecks eligibility when nothing is running.
+/// How often the loop rechecks whether it should poll at all.
 const IDLE_CHECK_INTERVAL: Duration = Duration::from_secs(15);
+/// The longest pause after failed polls.
+const MAX_BACKOFF: Duration = Duration::from_secs(60);
+/// The pause when Cloud says the Nekko App is off for this account (404).
+const SWITCHED_OFF_PAUSE: Duration = Duration::from_secs(5 * 60);
 
-/// Async predicate: returns `true` when the computer is idle.
+/// Async predicate: `true` when the computer is idle (no chat replying, nobody at the keyboard).
 pub type ActivityFn = Arc<dyn Fn() -> Pin<Box<dyn Future<Output = bool> + Send>> + Send + Sync>;
 
 /// Start the offers poll loop in the background.
-///
-/// `activity` is called before each poll to report whether the computer is
-/// idle (no chat running, nobody at the keyboard). The flag is forwarded to
-/// Cloud so it can prefer idle computers when routing.
 pub fn start(cloud: Arc<Cloud>, workflows: Arc<Workflows>, activity: ActivityFn) {
     tokio::spawn(async move {
+        let mut failures: u32 = 0;
         loop {
-            // Check whether to poll at all.
-            let repos = eligible_repos(&workflows);
+            let repos = eligible_repos_in(&workflows.snapshot());
             if repos.is_empty() || !cloud.nekko_app_enabled() {
+                failures = 0;
                 tokio::time::sleep(IDLE_CHECK_INTERVAL).await;
                 continue;
             }
-
-            // Forward activity state so Cloud can prefer idle computers.
             let idle = (activity)().await;
-
-            // Long-poll: blocks up to ~25 s server-side.
-            let offer = cloud.nekko_app_poll(&repos, idle).await;
-
-            let offer = match offer {
-                Some(o) => o,
-                // Timeout with no offer; loop immediately.
-                None => continue,
+            let offer = match cloud.nekko_app_poll(&repos, idle).await {
+                Ok(Some(o)) => {
+                    failures = 0;
+                    o
+                }
+                Ok(None) => {
+                    failures = 0;
+                    continue;
+                }
+                Err((status, why)) => {
+                    failures = failures.saturating_add(1);
+                    let pause = pause_after(status, failures);
+                    eprintln!("nekko-app offers: poll failed ({status}): {why}; next try in {}s", pause.as_secs());
+                    tokio::time::sleep(pause).await;
+                    continue;
+                }
             };
-
-            // Drop offers whose accept window has closed.
-            let now = now_ms();
-            if offer.accept_by_ms > 0.0 && now > offer.accept_by_ms {
+            // Only a repo this computer serves (Cloud should never send another).
+            let repo = offer.request.get("repo").and_then(Value::as_str).unwrap_or("");
+            if !repos.iter().any(|r| r.eq_ignore_ascii_case(repo)) {
+                eprintln!("nekko-app offers: ignored an offer for {repo}, which this computer does not serve");
                 continue;
             }
-
-            let offer_id = offer.offer_id.clone();
-            if !cloud.nekko_app_accept(&offer_id).await {
-                // 409: another computer accepted it first.
+            if offer.accept_by_ms > 0.0 && now_ms() > offer.accept_by_ms {
                 continue;
             }
-
-            // Build the connector event and dispatch it into the engine.
-            let event = offer_to_event(&offer.request);
-            let result = run_offer(cloud.clone(), workflows.clone(), offer_id.clone(), event).await;
-            let (status, error) = match &result {
-                Ok(()) => ("ok", None),
-                Err(e) => ("error", Some(e.as_str())),
-            };
-            cloud.nekko_app_done(&offer_id, status, error).await;
+            if !cloud.nekko_app_accept(&offer.offer_id).await {
+                continue;
+            }
+            let (outcome, error) = run_offer(&cloud, &workflows, &offer.offer_id, offer_to_event(&offer.request)).await;
+            cloud.nekko_app_done(&offer.offer_id, outcome, error.as_deref()).await;
         }
     });
 }
 
-/// Dispatch the event into the engine and heartbeat every 30 s while the
-/// run is in progress. `dispatch_event` awaits the full run before returning,
-/// so the heartbeat is a background task that runs concurrently and is
-/// cancelled once dispatch returns.
-async fn run_offer(cloud: Arc<Cloud>, workflows: Arc<Workflows>, offer_id: String, event: Value) -> Result<(), String> {
-    // Heartbeat task: fires every HEARTBEAT_INTERVAL while the run is active.
+/// How long to wait after `failures` failed polls in a row.
+fn pause_after(status: u16, failures: u32) -> Duration {
+    if status == 404 {
+        return SWITCHED_OFF_PAUSE;
+    }
+    let secs = 2u64.saturating_pow(failures.min(6)).min(MAX_BACKOFF.as_secs());
+    Duration::from_secs(secs)
+}
+
+/// Run the event's workflows, renewing the lease meanwhile; how it went.
+async fn run_offer(
+    cloud: &Arc<Cloud>,
+    workflows: &Arc<Workflows>,
+    offer_id: &str,
+    event: Value,
+) -> (OfferOutcome, Option<String>) {
     let hb_cloud = cloud.clone();
-    let hb_offer = offer_id.clone();
+    let hb_offer = offer_id.to_string();
     let heartbeat = tokio::spawn(async move {
         let mut interval = tokio::time::interval(HEARTBEAT_INTERVAL);
-        interval.tick().await; // immediate tick; consume it so first real beat is after one interval
+        interval.tick().await; // the first tick is immediate
         loop {
             interval.tick().await;
             hb_cloud.nekko_app_heartbeat(&hb_offer).await;
         }
     });
-
-    // Runs the full workflow; blocks until all matched workflow runs complete.
-    workflows.dispatch_event(&event).await;
-
-    // Cancel the heartbeat task once the run finishes.
+    let runs = workflows.dispatch_event(&event).await;
     heartbeat.abort();
     let _ = heartbeat.await;
-    Ok(())
+    outcome_of(&runs)
 }
 
-/// The repo names watched by enabled Answer @nekko-agent workflows with an
-/// enabled `github_mention` connector trigger that specifies a repo.
-fn eligible_repos(workflows: &Arc<Workflows>) -> Vec<String> {
-    let snap = workflows.snapshot();
-    let Some(list) = snap.get("workflows").and_then(Value::as_array) else {
-        return Vec::new();
-    };
-    let mut repos = std::collections::HashSet::new();
-    for wf in list {
-        if wf.get("enabled") != Some(&json!(true)) {
+/// `Answered` when a workflow ran and none failed.
+fn outcome_of(runs: &[Value]) -> (OfferOutcome, Option<String>) {
+    if runs.is_empty() {
+        return (
+            OfferOutcome::Failed,
+            Some("no Answer @nekko-agent workflow on this computer took the request".into()),
+        );
+    }
+    match runs.iter().find(|r| r.get("status").and_then(Value::as_str) != Some("success")) {
+        None => (OfferOutcome::Answered, None),
+        Some(r) => (
+            OfferOutcome::Failed,
+            Some(r.get("message").and_then(Value::as_str).unwrap_or("the run did not finish").to_string()),
+        ),
+    }
+}
+
+/// The repos served by enabled Answer @nekko-agent workflows: their enabled
+/// `github_mention` connector triggers that name a repo. A trigger with no
+/// `enabled` flag is on, as the engine treats it.
+fn eligible_repos_in(snapshot: &Value) -> Vec<String> {
+    let mut repos: Vec<String> = Vec::new();
+    for wf in snapshot.get("workflows").and_then(Value::as_array).into_iter().flatten() {
+        if !nekko_js::truthy(wf.get("enabled")) || wf.get("templateId").and_then(Value::as_str) != Some(ANSWER_TEMPLATE)
+        {
             continue;
         }
-        if wf.pointer("/templateId").and_then(Value::as_str) != Some(ANSWER_TEMPLATE) {
-            continue;
-        }
-        let Some(triggers) = wf.get("triggers").and_then(Value::as_array) else {
-            continue;
-        };
-        for t in triggers {
-            if t.get("kind").and_then(Value::as_str) != Some("connector") {
-                continue;
-            }
-            if t.get("event").and_then(Value::as_str) != Some("github_mention") {
-                continue;
-            }
-            if t.get("enabled") != Some(&json!(true)) {
-                continue;
-            }
-            if let Some(repo) = t.get("repo").and_then(Value::as_str).filter(|r| !r.is_empty()) {
-                repos.insert(repo.to_string());
+        for t in wf.get("triggers").and_then(Value::as_array).into_iter().flatten() {
+            let on = t.get("enabled") != Some(&Value::Bool(false));
+            let mention = t.get("kind").and_then(Value::as_str) == Some("connector")
+                && t.get("connector").and_then(Value::as_str) == Some("github")
+                && t.get("event").and_then(Value::as_str) == Some("github_mention");
+            if let Some(repo) = t.get("repo").and_then(Value::as_str).map(str::trim).filter(|r| !r.is_empty())
+                && on
+                && mention
+                && !repos.iter().any(|r| r.eq_ignore_ascii_case(repo))
+            {
+                repos.push(repo.to_string());
             }
         }
     }
-    repos.into_iter().collect()
+    repos.sort();
+    repos
 }
 
 fn now_ms() -> f64 {
@@ -157,73 +168,47 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn make_wf(enabled: bool, template: &str, triggers: Value) -> Value {
-        json!({
-            "enabled": enabled,
-            "templateId": template,
-            "triggers": triggers,
-        })
+    fn wf(enabled: bool, template: &str, triggers: Value) -> Value {
+        json!({ "enabled": enabled, "templateId": template, "triggers": triggers })
     }
 
-    fn gh_trigger(repo: &str, enabled: bool) -> Value {
-        json!({
-            "kind": "connector",
-            "event": "github_mention",
-            "enabled": enabled,
-            "repo": repo,
-        })
-    }
-
-    fn repos_from_snap(snap: &Value) -> std::collections::HashSet<String> {
-        let Some(list) = snap.get("workflows").and_then(Value::as_array) else {
-            return Default::default();
-        };
-        let mut repos = std::collections::HashSet::new();
-        for wf in list {
-            if wf.get("enabled") != Some(&json!(true)) {
-                continue;
-            }
-            if wf.pointer("/templateId").and_then(Value::as_str) != Some(ANSWER_TEMPLATE) {
-                continue;
-            }
-            let Some(triggers) = wf.get("triggers").and_then(Value::as_array) else {
-                continue;
-            };
-            for t in triggers {
-                if t.get("kind").and_then(Value::as_str) != Some("connector") {
-                    continue;
-                }
-                if t.get("event").and_then(Value::as_str) != Some("github_mention") {
-                    continue;
-                }
-                if t.get("enabled") != Some(&json!(true)) {
-                    continue;
-                }
-                if let Some(r) = t.get("repo").and_then(Value::as_str).filter(|r| !r.is_empty()) {
-                    repos.insert(r.to_string());
-                }
-            }
+    fn trigger(repo: &str, enabled: Option<bool>) -> Value {
+        let mut t = json!({ "kind": "connector", "connector": "github", "event": "github_mention", "repo": repo });
+        if let Some(e) = enabled {
+            t["enabled"] = json!(e);
         }
-        repos
+        t
     }
 
     #[test]
-    fn eligible_repos_decision_logic() {
+    fn serves_enabled_answer_workflows_only() {
         let snap = json!({ "workflows": [
-            // Included: enabled answer template, enabled trigger.
-            make_wf(true, ANSWER_TEMPLATE, json!([gh_trigger("alice/app", true)])),
-            // Excluded: trigger disabled.
-            make_wf(true, ANSWER_TEMPLATE, json!([gh_trigger("alice/off", false)])),
-            // Excluded: wrong template.
-            make_wf(true, "some-other-template", json!([gh_trigger("alice/other", true)])),
-            // Excluded: workflow disabled.
-            make_wf(false, ANSWER_TEMPLATE, json!([gh_trigger("alice/disabled", true)])),
-            // Included: second repo.
-            make_wf(true, ANSWER_TEMPLATE, json!([gh_trigger("alice/app2", true)])),
+            wf(true, ANSWER_TEMPLATE, json!([trigger("alice/app", Some(true))])),
+            // No flag: on, as the engine treats it.
+            wf(true, ANSWER_TEMPLATE, json!([trigger("alice/noflag", None)])),
+            wf(true, ANSWER_TEMPLATE, json!([trigger("alice/off", Some(false))])),
+            wf(true, "some-other-template", json!([trigger("alice/other", Some(true))])),
+            wf(false, ANSWER_TEMPLATE, json!([trigger("alice/disabled", Some(true))])),
+            wf(true, ANSWER_TEMPLATE, json!([trigger("Alice/App", Some(true)), { "kind": "connector", "connector": "github", "event": "pr_opened", "repo": "alice/pr" }])),
         ]});
-        let repos = repos_from_snap(&snap);
-        assert_eq!(repos.len(), 2);
-        assert!(repos.contains("alice/app"));
-        assert!(repos.contains("alice/app2"));
+        assert_eq!(eligible_repos_in(&snap), ["alice/app", "alice/noflag"]);
+        assert!(eligible_repos_in(&json!({})).is_empty());
+    }
+
+    #[test]
+    fn a_run_that_failed_or_never_started_is_reported_failed() {
+        assert_eq!(outcome_of(&[json!({ "status": "success" })]), (OfferOutcome::Answered, None));
+        let (o, why) = outcome_of(&[json!({ "status": "failure", "message": "\"Review\" failed: model offline" })]);
+        assert_eq!(o, OfferOutcome::Failed);
+        assert_eq!(why.as_deref(), Some("\"Review\" failed: model offline"));
+        assert_eq!(outcome_of(&[]).0, OfferOutcome::Failed);
+    }
+
+    #[test]
+    fn backs_off_and_pauses_long_when_switched_off() {
+        assert_eq!(pause_after(0, 1), Duration::from_secs(2));
+        assert_eq!(pause_after(502, 3), Duration::from_secs(8));
+        assert_eq!(pause_after(502, 20), MAX_BACKOFF);
+        assert_eq!(pause_after(404, 1), SWITCHED_OFF_PAUSE);
     }
 }

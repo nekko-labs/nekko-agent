@@ -723,3 +723,28 @@ async fn a_new_reaction_claims_the_request_and_a_repeat_does_not() {
     assert_eq!(out["isError"], true);
     assert!(http.urls().is_empty());
 }
+
+#[tokio::test]
+async fn a_new_token_looks_the_owner_up_again() {
+    let comment = |id: u64, login: &str, uid: u64| {
+        json!({
+            "id": id, "body": "@nekko-agent help", "created_at": "2026-01-01T00:03:00Z", "updated_at": "2026-01-01T00:03:00Z",
+            "author_association": "OWNER", "user": { "login": login, "id": uid, "type": "User" },
+            "html_url": format!("https://github.com/o/r/issues/1#issuecomment-{id}"),
+            "issue_url": "https://api.github.com/repos/o/r/issues/1",
+        })
+    };
+    let first =
+        Scripted::new(vec![(200, json!([comment(3, "alice", 42)])), (200, json!({ "login": "alice", "id": 42 }))]);
+    let out =
+        poll(&first, "github", "alice-token", &json!({ "repo": "o/r", "event": "github_mention" }), T0).await.unwrap();
+    assert_eq!(ids(&out), ["mention:3"]);
+    // Reconnected as bob: the cached alice must not answer, and bob is looked up.
+    let settings = json!({ "repo": "o/r", "event": "github_mention", "pollState": out["pollState"] });
+    let second =
+        Scripted::new(vec![(200, json!([comment(3, "alice", 42)])), (200, json!({ "login": "bob", "id": 7 }))]);
+    let again = poll(&second, "github", "bob-token", &settings, T0).await.unwrap();
+    assert!(second.urls().contains(&"GET https://api.github.com/user".to_string()));
+    assert!(ids(&again).is_empty());
+    assert_eq!(again["pollState"]["owner"]["login"], "bob");
+}

@@ -78,14 +78,15 @@ impl Automation {
         let Some(cloud) = self.cloud.get().cloned() else { return };
         let workflows = self.workflows.clone();
         let dispatch = self.dispatch.clone();
-        // Activity: call the router's `activity:state` channel and read the
-        // `idle` field, which the run-policy sets (same rule as the phone picker).
+        // Idle: `activity:state` says nobody is using the computer, which means
+        // no input within the automations' idle threshold and no chat replying
+        // (the phone picker's rule). Unknown reads as busy.
         let activity: crate::nekko_app_offers::ActivityFn = Arc::new(move || {
             let dispatch = dispatch.clone();
             Box::pin(async move {
                 let Some(d) = dispatch.get() else { return false };
-                let r = d("activity:state".into(), vec![json!({ "idleAfterSeconds": 30.0 })]).await;
-                r.ok().and_then(|v| v.get("idle").and_then(Value::as_bool)).unwrap_or(false)
+                let r = d("activity:state".into(), vec![]).await;
+                r.ok().and_then(|v| v.get("userActive").and_then(Value::as_bool)).is_some_and(|active| !active)
             })
         });
         crate::nekko_app_offers::start(cloud, workflows, activity);
