@@ -785,7 +785,8 @@ export type AgentEvent =
       /** Tool round trips the reply took. */
       steps?: number;
     }
-  | { type: 'error'; sessionId: string; message: string }
+  /** Provider that handled the failed turn, when known. Older engines omit it. */
+  | { type: 'error'; sessionId: string; message: string; providerId?: string }
   /**
    * A model call failed in a way worth trying again (the provider was
    * overloaded, a stream went quiet, the network dropped) and the loop is about

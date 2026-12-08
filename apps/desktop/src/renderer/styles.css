@@ -5628,3 +5628,36 @@ html[data-library-transition="list"]::view-transition-new(library-list) { animat
 .agent-app-mark .provider-mark-inline { width: 16px; height: 16px; }
 .agent-app-install { animation: fade var(--dur-med) var(--ease-out) both; }
 @media (prefers-reduced-motion: reduce) { .agent-app-install { animation: none; } }
+
+/* Billing notices (Settings, Account): open in place over --dur-med; a dismissed row fades, then the gap closes. */
+.billing-notice { display: grid; grid-template-rows: 1fr; animation: billing-notice-open var(--dur-med) var(--ease-out) both; }
+.billing-notice > .billing-notice-row { overflow: hidden; min-height: 0; }
+.billing-notice.leaving { animation: billing-notice-close 330ms var(--ease-out) both; }
+.billing-notice-row { display: flex; align-items: flex-start; gap: var(--q-inline); padding: var(--q-inline) 0; font-size: 0.875rem; color: var(--ink); }
+.billing-notice-dot { flex: none; width: 8px; height: 8px; margin-top: 7px; border-radius: 9999px; background: var(--info); }
+.billing-notice[data-severity='warning'] .billing-notice-dot { background: var(--warning); }
+.billing-notice[data-severity='urgent'] .billing-notice-dot { background: var(--danger); }
+.billing-notice[data-severity='urgent'] .billing-notice-row { color: var(--danger-text); }
+@keyframes billing-notice-open { from { grid-template-rows: 0fr; opacity: 0; transform: translateY(4px); } to { grid-template-rows: 1fr; opacity: 1; transform: none; } }
+@keyframes billing-notice-close { 0% { grid-template-rows: 1fr; opacity: 1; } 48% { grid-template-rows: 1fr; opacity: 0; } 100% { grid-template-rows: 0fr; opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .billing-notice { animation-name: billing-notice-fade; }
+  .billing-notice.leaving { animation-name: billing-notice-fade-out; }
+  @keyframes billing-notice-fade { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes billing-notice-fade-out { from { opacity: 1; } to { opacity: 0; } }
+}
+
+/* Trial step motion: short, decelerating, no bounce; Reduce Motion keeps only the fades. */
+.trial-open { animation: trial-open var(--dur-med) var(--ease-out) both; }
+.trial-swap { animation: trial-fade var(--dur-med) var(--ease-out) both; }
+.trial-arrive { animation: trial-fade var(--dur-med) var(--ease-out) both; }
+.trial-done-mark { font-weight: 600; animation: trial-fade var(--dur-med) var(--ease-out) both; }
+.trial-spinner { width: 12px; height: 12px; border-radius: 9999px; border: 2px solid currentColor; border-top-color: transparent; animation: trial-spin 800ms linear infinite; }
+.trial-focus:focus-visible, .trial-focus:focus { outline: none; box-shadow: 0 0 0 3px var(--ring); border-radius: 6px; }
+@keyframes trial-open { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes trial-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes trial-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .trial-open { animation-name: trial-fade; }
+  .trial-spinner { animation: none; border-top-color: currentColor; opacity: 0.5; }
+}

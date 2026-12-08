@@ -57,4 +57,42 @@ describe('desktop and website say the same thing', () => {
     const helpers = await import(/* @vite-ignore */ pathToFileURL(resolve(__dirname, '../../../website/account/helpers.js')).href) as { testMethodLabel: (id: string) => string };
     for (const c of desk.TEST_CARDS) expect(c.label).toBe(helpers.testMethodLabel(c.id));
   });
+
+  it('requiresWaiverForCountry matches the website for all EEA+UK codes and common others', () => {
+    const webFn = web.requiresWaiverForCountry as (country: string, isCompany: boolean) => boolean;
+    const countryCases = [
+      'DE', 'FR', 'GB', 'IS', 'LI', 'NO', 'AT', 'BE', 'NL', // EEA+UK
+      'US', 'JP', 'AU', 'CA', 'BR', '', // non-EEA
+    ];
+    for (const c of countryCases) {
+      expect(desk.requiresWaiverForCountry(c, false)).toBe(webFn(c, false));
+      expect(desk.requiresWaiverForCountry(c, true)).toBe(webFn(c, true));
+    }
+    // Company buyers never require the waiver.
+    expect(desk.requiresWaiverForCountry('DE', true)).toBe(false);
+    // Case-insensitive.
+    expect(desk.requiresWaiverForCountry('de', false)).toBe(true);
+  });
+
+  it('the waiver country list is the same on the server, the website and the desktop', async () => {
+    const { readFileSync } = await import('node:fs');
+    const literal = [
+      'AT','BE','BG','CY','CZ','DE','DK','EE','ES','FI','FR','GR','HR','HU','IE','IT','LT','LU','LV','MT','NL','PL','PT','RO','SE','SI','SK',
+      'IS','LI','NO','GB',
+    ].sort();
+    expect(literal).toHaveLength(31);
+    expect([...desk.EEA_AND_UK_CODES].sort()).toEqual(literal);
+    expect([...(web.EEA_AND_UK as unknown as Set<string>)].sort()).toEqual(literal);
+    // The server's list, read from its source: EU_COUNTRIES plus the names added in EEA_AND_UK.
+    const tax = readFileSync(resolve(__dirname, '../../../nekko-agent-api/src/tax.ts'), 'utf8');
+    const codes = (src: string) => src.match(/"[A-Z]{2}"/g)!.map((c) => c.slice(1, 3));
+    const eu = codes(tax.match(/EU_COUNTRIES = new Set<CountryCode>\(\[([\s\S]*?)\]\)/)![1]);
+    const extra = codes(tax.match(/EEA_AND_UK[^=]*= new Set<CountryCode>\(\[([^\]]*)\]\)/)![1]);
+    expect([...eu, ...extra].sort()).toEqual(literal);
+  });
+
+  it('country label and placeholder are the strings the website step shows', () => {
+    expect(desk.COUNTRY_LABEL).toBe('Billing country');
+    expect(desk.COUNTRY_PLACEHOLDER).toBe('Choose your billing country');
+  });
 });

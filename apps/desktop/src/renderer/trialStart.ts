@@ -129,3 +129,31 @@ export const TEST_CARDS: { id: string; label: string }[] = [
   { id: 'amex-success', label: 'Amex ending 8431 (succeeds)' },
   { id: 'visa-declines', label: 'Visa ending 0002 (declines)' },
 ];
+
+/**
+ * EU/EEA/UK countries where the statutory withdrawal-right waiver is required
+ * for non-company buyers. Mirrors EEA_AND_UK in trial-helpers.js and
+ * EEA_AND_UK in simulated-billing.ts.
+ */
+export const EEA_AND_UK_CODES: ReadonlySet<string> = new Set([
+  'AT','BE','BG','CY','CZ','DE','DK','EE','ES','FI','FR','GR','HR','HU',
+  'IE','IT','LT','LU','LV','MT','NL','PL','PT','RO','SE','SI','SK',
+  'IS','LI','NO','GB',
+]);
+
+/**
+ * Returns true when the billing country requires a withdrawal waiver for a
+ * non-company buyer. Mirrors requiresWaiverForCountry() in trial-helpers.js
+ * and requiresWaiver() in simulated-billing.ts.
+ */
+export function requiresWaiverForCountry(country: string, isCompany: boolean): boolean {
+  if (!country) return false;
+  if (isCompany) return false;
+  return EEA_AND_UK_CODES.has(country.toUpperCase());
+}
+
+/** Label for the billing country selector (must stay in sync with the website). */
+export const COUNTRY_LABEL = 'Billing country';
+
+/** Placeholder for the billing country selector (must stay in sync with the website). */
+export const COUNTRY_PLACEHOLDER = 'Choose your billing country';

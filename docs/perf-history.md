@@ -40,6 +40,18 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #4461 Bound local Vitest concurrency (2026-12-08)
+Area: perf harness
+Result: improvement in sampled peak committed memory
+Conditions: Windows, 32 logical CPUs, Node 26.14, existing dependency install; same 23 desktop renderer files (159 passing tests), one sequential run per setting. Sampled the runner and its descendants' private bytes about every 150 ms. No uncapped stress run.
+
+| Metric | Explicit 8 workers | Local default (4 workers) |
+|---|---:|---:|
+| Peak sampled private commit | 1215.3 MiB | 702.3 MiB |
+| Elapsed including sampler | 4.70 s | 3.25 s |
+
+Fewer simultaneous forks reduce the memory needed for transforms and imports. These short runs do not establish a full-suite speed difference. The limit applies per invocation, not across worktrees. For a smaller run use `npx vitest run --maxWorkers=2 <file>`; an explicit worker count overrides the local default. GitHub Actions retains its own scheduling. Source: [#4461](https://github.com/nekko-labs/nekko-agent/issues/4461).
+
 ### #4202 CLI and MCP list chats from summaries (2026-12-06)
 Area: engine daemon
 Result: improvement (a failure becomes a sub-second listing)

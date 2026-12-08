@@ -2,12 +2,12 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { createPortal } from 'react-dom';
 import { FusionStrategyControl } from '../FusionSettings.js';
 import { pickerPlacement } from './pickerPlacement.js';
-import { MODEL_LIST_TIMEOUT_MS, filteredModelGroups, isModelPickerEscape, modelRowLabel, nextFavoriteModels, shouldDismissModelPickerPointer, withTimeout } from './modelPickerInteractions.js';
+import { MODEL_LIST_TIMEOUT_MS, filteredModelGroups, isModelPickerEscape, modelRowLabel, nextFavoriteModels, servesLocalModels, shouldDismissModelPickerPointer, withTimeout } from './modelPickerInteractions.js';
 import type { AutoQuality, FusionStrategy, ModelInfo, ProviderConfig } from '@nekko-agent/shared';
 import { agentAppPlan } from '@nekko-agent/shared';
 import {
   AUTO_MODEL_ID, AUTO_QUALITIES, AUTO_QUALITY_META, blockLabel, claudePlanNote, claudeSpentRunsOnCredits, claudePlanUsageNotice, formatModelPriceLabel,
-  isLocalProvider, limitsKeyFor, modelPricing, resolveClaudeAlias, resolveModelAvailability, shortModelName,
+  limitsKeyFor, modelPricing, resolveClaudeAlias, resolveModelAvailability, shortModelName,
 } from '@nekko-agent/shared';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore } from '../../store.js';
@@ -136,7 +136,7 @@ export function ModelPicker({
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
   }, [open, expanded]);
-  const bothKinds = scope === 'all' && providers.some((p) => isLocalProvider(p.kind)) && providers.some((p) => !isLocalProvider(p.kind));
+  const bothKinds = scope === 'all' && providers.some((p) => servesLocalModels(p)) && providers.some((p) => !servesLocalModels(p));
   const twoColumns = bothKinds && !narrow;
   const ref = useRef<HTMLDivElement>(null);
   const popupRef = useRef<HTMLDivElement>(null);
@@ -144,7 +144,7 @@ export function ModelPicker({
   useLayoutEffect(() => {
     if (!open || expanded) return;
     const position = () => {
-      if (ref.current) setPlacement(pickerPlacement(ref.current.getBoundingClientRect(), window.innerWidth, window.innerHeight, twoColumns ? 640 : 416));
+      if (ref.current) setPlacement(pickerPlacement(ref.current.getBoundingClientRect(), window.innerWidth, window.innerHeight, twoColumns ? 760 : 480));
     };
     position();
     window.addEventListener('resize', position);
@@ -194,7 +194,7 @@ export function ModelPicker({
   const modelsOf = (pid: string): ModelInfo[] =>
     byProvider[pid] ?? (pid === providerId ? models : []);
   const q = query.trim().toLowerCase();
-  const visibleProviders = providers.filter((p) => scope === 'all' || (scope !== 'fusion' && isLocalProvider(p.kind) === (scope === 'local')));
+  const visibleProviders = providers.filter((p) => scope === 'all' || (scope !== 'fusion' && servesLocalModels(p) === (scope === 'local')));
   const groups = filteredModelGroups(visibleProviders, modelsOf, query);
   const starred = groups.flatMap((g) =>
     g.models
@@ -239,7 +239,7 @@ export function ModelPicker({
     modelId === AUTO_MODEL_ID ? (fusionActive ? 'Fusion' : 'Auto · this provider')
       : claudeCodeResolved
         ? claudeCodeResolved
-        : currentModel ? modelRowLabel(currentModel, !!currentProvider && isLocalProvider(currentProvider.kind)).name
+        : currentModel ? modelRowLabel(currentModel, !!currentProvider && servesLocalModels(currentProvider)).name
         // An agent app's one model is the app: its list may not have landed yet.
         : currentProvider?.kind === 'acp-agent' && modelId ? currentProvider.label
         : modelId ?? 'No model';
@@ -291,7 +291,7 @@ export function ModelPicker({
     const key = `${p.id}::${m.id}`;
     const fav = favSet.has(key);
     const selected = p.id === providerId && modelId === m.id;
-    const local = isLocalProvider(p.kind);
+    const local = servesLocalModels(p);
     const price = formatModelPriceLabel({ modelId: m.id, auth: p.auth, isLocal: local, pricing: modelPricing(m) });
     // A blocked model stays in the list and says why. Hiding it makes a model
     // that exists look like one the app never heard of.
@@ -442,8 +442,8 @@ export function ModelPicker({
   };
 
   const columns = [
-    { id: 'cloud', label: 'Cloud', Icon: CloudIcon, providers: visibleProviders.filter((p) => !isLocalProvider(p.kind)) },
-    { id: 'local', label: 'Local', Icon: LaptopIcon, providers: visibleProviders.filter((p) => isLocalProvider(p.kind)) },
+    { id: 'cloud', label: 'Cloud', Icon: CloudIcon, providers: visibleProviders.filter((p) => !servesLocalModels(p)) },
+    { id: 'local', label: 'Local', Icon: LaptopIcon, providers: visibleProviders.filter((p) => servesLocalModels(p)) },
   ].filter((column) => column.providers.length > 0);
 
   const stacked = columns.length === 2 && narrow;
