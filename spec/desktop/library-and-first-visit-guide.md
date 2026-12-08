@@ -177,7 +177,7 @@ With Library sync open to the account, each tile's preview has a small cloud in 
 
 ## Copy link on every file (#4738, #4739)
 
-Library tiles (a Copy link button in Cards layout), rows, the open file's header, the design canvas and the file pane have a visible **Copy link**, and a right-click on a tile, row or header opens a menu with **Copy link** and **Copy share link**. The link is `nekko-agent://library/open?path=...` and opens that file in Library on this computer; a file that is not there says so. Copy share link explains that sharing with others needs Nekko Cloud or your own server until sharing is built. Details and boundaries: [Chat artifact cards](../chat/chat-artifact-cards-and-session-local-documents.md#copy-link-and-copy-share-link-on-every-artifact-4738-4739).
+Library tiles (a Copy link button in Cards layout), rows, the open file's header, the design canvas and the file pane have a visible **Copy link**, and a right-click on a tile, row or header opens a menu with **Copy link** and **Copy share link**. The link is `nekko-agent://library/open?path=...` and opens that file in Library on this computer; a file that is not there is first looked for in the other worktrees of its repo and in git, read only (a copy from git opens view only with a line saying where it came from, #4465), and only then says so, with what was checked. Copy share link explains that sharing with others needs Nekko Cloud or your own server until sharing is built. Details and boundaries: [Chat artifact cards](../chat/chat-artifact-cards-and-session-local-documents.md#copy-link-and-copy-share-link-on-every-artifact-4738-4739).
 
 ## Privacy and boundaries
 
