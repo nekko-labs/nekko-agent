@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { ONBOARDING_VERSION, type AppSettings } from '@nekko-agent/shared';
-import { useStore } from '../../store.js';
+import { useStore, type DevState } from '../../store.js';
 import { EXPERIMENTAL_FLAGS, saveSettings } from '../../settingsIndex.js';
 import { SettingRow, SettingsSection } from '../SettingsSection.js';
 import { Toggle } from '../primitives/Toggle.js';
 import { StatusDot } from '../primitives/Badge.js';
 import { resetPatch } from '../onboarding/onboardingReplay.js';
-import { changedFlagCount, flagChanged, flagsResetPatch, REPLAY_STEPS } from './developerPage.js';
+import { changedFlagCount, DEV_STATES, flagChanged, flagsResetPatch, REPLAY_STEPS } from './developerPage.js';
 
 /** Write `patch` now and offer Undo, which writes `undo` back. */
 async function saveWithUndo(patch: Partial<AppSettings>, undo: Partial<AppSettings>, message: string) {
@@ -16,10 +16,22 @@ async function saveWithUndo(patch: Partial<AppSettings>, undo: Partial<AppSettin
 
 /**
  * Settings > Developer (issue #4404, option A): replay or reset setup, the
- * experimental flags, and the developer switches. Every build shows it.
+ * experimental flags, hard-to-reach screens, and the developer switches.
+ * Every build shows it.
  */
+
+/** Show a state's screen. It lives only in this window: Restore or a reload ends it. */
+function openState(state: DevState) {
+  const { setDevState, newChat, openModelsSection } = useStore.getState();
+  setDevState(state);
+  if (state === 'firstChat') void newChat();
+  // The guided screen sits in the Local section, below the cloud list.
+  else openModelsSection('local');
+}
+
 export function DeveloperSettings({ settings }: { settings: AppSettings }) {
   const [step, setStep] = useState<string>(REPLAY_STEPS[0].id);
+  const devState = useStore((s) => s.devState);
   const changed = changedFlagCount(settings);
 
   const resetSetup = () => {
@@ -79,6 +91,20 @@ export function DeveloperSettings({ settings }: { settings: AppSettings }) {
       </SettingsSection>
 
       {/* Literal aria-labels, as Settings had them, so click reports keep these names (click-labels.mjs). */}
+      <SettingsSection
+        id="dev-states"
+        title="Open a state"
+        help="Show a screen that is hard to reach once used. Nothing is saved; Restore or a reload ends it."
+        actions={devState && <button type="button" className="btn btn-ghost py-1 text-xs" onClick={() => useStore.getState().setDevState(null)}>Restore</button>}
+      >
+        <div className="flex flex-wrap items-center gap-2 py-(--q-inline)">
+          {DEV_STATES.map((s) => (
+            <button key={s.id} type="button" className="btn btn-ghost py-1 text-xs" aria-pressed={devState === s.id} onClick={() => openState(s.id)}>{s.label}</button>
+          ))}
+        </div>
+        <p className="text-xs text-ink-faint">First local model shows the guided screen whatever is installed. Downloads started from it are real.</p>
+      </SettingsSection>
+
       <SettingsSection id="developer-controls" title="Controls">
         <SettingRow
           title="Show server controls"

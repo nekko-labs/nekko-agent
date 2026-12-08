@@ -17,6 +17,7 @@ area: desktop
 
 - **Setup**: pick a page (Hello, Updates, You, Models, Make it yours) and **Replay** opens setup there. **Reset** forgets setup's progress and accepted Terms, so the next launch opens it from the start, with Undo in a toast. It keeps the answers (name, uses) and models, so a **You** page left unchanged does not re-seed What shows. Your old chats is not offered: it only exists while a chat export is in Downloads.
 - **Experimental**: one switch per flag in `EXPERIMENTAL_FLAGS`, with its description and **Changed** beside any that is on (every flag defaults to off). **Reset all** turns them all off, with Undo. The sidebar follows at once. This replaces the Experimental section that was under System.
+- **Open a state**: show a screen that is hard to reach once used (see below).
 - **Controls**: Show server controls and Show model-switch token notice, moved as they were from System > Developer.
 
 ## Replaying setup `[implemented; unit-tested, fixture-verified]`
@@ -27,6 +28,13 @@ area: desktop
 - Setup opens by itself only on the first settings load. Before, any later settings refresh (about 15 callers) reopened setup once a page had been saved.
 - Pages still do their real work when confirmed: Updates can join the update list, Models saves providers, Make it yours saves the theme and the usage-report choice, and finishing opens a new chat.
 
+## Open a state `[implemented; unit-tested, fixture-verified]`
+
+- **First chat** opens a new chat as someone's first: greeting by name, the three starters from setup and the coach line, even with earlier chats or after the coach was dismissed. It still waits for the new-chat screen and for setup to close.
+- **First local model** opens Models at the Local section with the guided first-model screen at its first step, whatever is installed: models already on disk are hidden. Downloads started from it are real (the section says so), and a model it downloads carries on to the next steps.
+- While a state is on, the title bar shows **Simulating First chat · Restore** (or First local model), since the state takes you off the Settings page; clicking it ends the state. The section has **Restore** too. No pill for changed flags: people who turned on an experimental surface would see it for good.
+- The state lives only in the window and is never saved: a reload ends it too. Opening a state writes no settings. Dismissing the coach while simulating saves that choice, as it would for real.
+
 ## Privacy and safety
 
 - Everything stays on this computer: the page writes the same local settings as the rest of Settings and makes no network call of its own. Replayed setup pages make their usual calls only when confirmed.
@@ -34,7 +42,6 @@ area: desktop
 
 ## Not yet
 
-- **Open a state** (first chat, first local model) and its title bar pill are the second layer of #4404.
 - Engine failed, signed out, offline and memory low have no single place to fake them; #4453 tracks them.
 - iPhone and Android pages: #4451, #4452.
-- Verified by unit tests and a hidden Electron fixture; not run in a packaged release build.
+- Verified by unit tests and a hidden Electron fixture; not run in a packaged release build, and the pill on Windows and Linux title bars only in that fixture's macOS layout.

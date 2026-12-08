@@ -1257,7 +1257,10 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
   line-height: 1.3;
 }
 
-.developer-server-controls {
+.developer-server-controls { display: flex; align-items: center; gap: 8px; }
+/* The trailing title-bar controls: the developer server controls and the
+   simulated-state pill. Empty (neither on) it takes no room. */
+.titlebar-trailing {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1268,19 +1271,20 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
   padding-right: 12px;
   white-space: nowrap;
 }
-.titlebar-mac .developer-server-controls { margin-right: 12px; }
+.titlebar-trailing:empty { display: none; }
+.titlebar-mac .titlebar-trailing { margin-right: 12px; }
 /* The Agents controls share the title bar row. Keep them clear of the
-   Windows/Linux caption buttons unless the developer controls already do:
+   Windows/Linux caption buttons unless the trailing controls already do:
    their width, read from the Window Controls Overlay (138px when it reports
    none), then an 8px gap between the View button and Minimise. */
-.titlebar:not(.titlebar-mac):not(:has(.developer-server-controls)) #command-titlebar-slot { margin-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 138px)) + 8px); }
-.titlebar-mac:not(:has(.developer-server-controls)) #command-titlebar-slot { margin-right: 12px; }
+.titlebar:not(.titlebar-mac):not(:has(.titlebar-trailing:not(:empty))) #command-titlebar-slot { margin-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 138px)) + 8px); }
+.titlebar-mac:not(:has(.titlebar-trailing:not(:empty))) #command-titlebar-slot { margin-right: 12px; }
 /* The strip is 46px with 12px top padding (mark and heading centred at 29px),
    but the native caption buttons keep their 38px band (`TITLEBAR_HEIGHT`).
    Hold the trailing controls in that band, pulling them back over the padding. */
 .titlebar:not(.titlebar-mac) { padding-top: 12px; }
 .titlebar:not(.titlebar-mac) #command-titlebar-slot,
-.titlebar:not(.titlebar-mac) .developer-server-controls { align-self: flex-start; height: 38px; margin-top: -12px; align-items: flex-end; }
+.titlebar:not(.titlebar-mac) .titlebar-trailing { align-self: flex-start; height: 38px; margin-top: -12px; align-items: flex-end; }
 /* Inside that band every control centres on one line, so the labels (All,
    Focus, Panels...) share a text line even though the pills differ in height. */
 .titlebar:not(.titlebar-mac) #command-titlebar-slot > .wall-toolbar-titlebar,
