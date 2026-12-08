@@ -7,8 +7,10 @@ import { SlideToggle, type SlideOption } from './SlideToggle.js';
 import { LinesSkeleton } from '../Skeleton.js';
 import { useServedAlive } from '../../servedPreviewHooks.js';
 import { CopyLinkButton, useArtifactMenu } from '../ArtifactLinkMenu.js';
+import { downloadTextFile } from '../downloadTextFile.js';
+import { useStore } from '../../store.js';
 import {
-  FRAME, ZOOM, dotSpacing, fitView, frameSize, isAnimating, keyAction, readPreviewHand, readPreviewState, readPreviewTargets, readPreviewWheel, readPreviewZoomKey, wheelZoom, zoomAt,
+  FRAME, ZOOM, dotSpacing, fitView, frameSize, isAnimating, keyAction, readPreviewHand, readPreviewPan, readPreviewState, readPreviewTargets, readPreviewWheel, readPreviewZoomKey, wheelZoom, zoomAt,
   zoomKey, zoomKeyAction,
   type CanvasSize, type CanvasView,
 } from './designCanvasView.js';
@@ -28,14 +30,14 @@ const isField = (t: EventTarget | null) => t instanceof HTMLElement && (t.isCont
  * A design on a canvas: the page at its full size on a dotted surface. The
  * design always takes clicks and hover, so a prototype responds at once. The
  * canvas moves by dragging the space around the design, or anywhere while
- * Space is held, and by scrolling anywhere (over the design too, unless the
+ * Space or the middle mouse button is held, and by scrolling anywhere (over the design too, unless the
  * spot has its own scroll box); a pinch or Ctrl/Cmd+scroll zooms. A design
  * that moves gets Play/Pause; one saved more than once gets its versions.
  *
  * The page runs where every served page does: an opaque-origin sandbox with
  * no network. The canvas only posts it five words (probe, pause, play, targets,
  * untargets) and believes nothing it says beyond a size, whether it is moving,
- * a capped scroll step, whether Space is down, a zoom key (in, out, fit) and
+ * a capped scroll step, a middle-button press, whether Space is down, a zoom key (in, out, fit) and
  * boxes cut to its own frame.
  *
  * Ctrl/Cmd with +, - or 0 zoom and fit the design wherever the keyboard is,
@@ -71,9 +73,21 @@ export function DesignCanvas({ path, title, versions, onVersion, onSource }: {
   const [dragging, setDragging] = useState(false);
   // Space held, in the canvas or in the design: the whole surface drags.
   const [hand, setHand] = useState(false);
+  const handRef = useRef(hand);
+  handRef.current = hand;
   // What the page last said, whether its size was taken, and whether the person has moved the view.
   const page = useRef<{ last: PreviewState | null; sized: boolean; moved: boolean }>({ last: null, sized: false, moved: false });
-  const drag = useRef<{ dx: number; dy: number } | null>(null);
+  const drag = useRef<{ id: number; dx: number; dy: number } | null>(null);
+  const previewDrag = useRef<{ dx: number; dy: number; timeout: ReturnType<typeof setTimeout> | undefined } | null>(null);
+  const stopPreviewDrag = () => {
+    const d = previewDrag.current;
+    if (!d) return;
+    clearTimeout(d.timeout);
+    previewDrag.current = null;
+    if (frame.current) frame.current.style.pointerEvents = handRef.current ? 'none' : 'auto';
+    setDragging(false);
+  };
+  const pushToast = useStore((s) => s.pushToast);
   const servedFor = useRef('');
 
   useEffect(() => {
@@ -83,6 +97,7 @@ export function DesignCanvas({ path, title, versions, onVersion, onSource }: {
     // Only a different design starts the view over; the same one served again keeps the person's place.
     if (servedFor.current !== path) {
       servedFor.current = path;
+      stopPreviewDrag();
       page.current = { last: null, sized: false, moved: false };
       setServed(null); setFailed(false); setSize(FRAME); setView(null); setMotion({ animating: false, paused: false }); setHand(false); setTargets([]);
     }
@@ -112,6 +127,22 @@ export function DesignCanvas({ path, title, versions, onVersion, onSource }: {
       if (down !== null) { setHand(down); return; }
       const zoom = readPreviewZoomKey(e.data);
       if (zoom) { zoomByKey(zoom); return; }
+      const pan = readPreviewPan(e.data, latest.current.size);
+      if (pan) {
+        const v = viewRef.current;
+        if (v && !drag.current && !previewDrag.current) {
+          const box = frame.current.getBoundingClientRect();
+          // Turn off hit testing before the next move, so the host owns the gesture.
+          frame.current.style.pointerEvents = 'none';
+          previewDrag.current = {
+            dx: box.left + pan.x * v.z - v.x, dy: box.top + pan.y * v.z - v.y,
+            // A page can post this itself. Never leave it inert without real input.
+            timeout: setTimeout(stopPreviewDrag, 1000),
+          };
+          setDragging(true);
+        }
+        return;
+      }
       const wheel = readPreviewWheel(e.data, latest.current.size);
       if (wheel) {
         const v = latest.current.view;
@@ -131,14 +162,40 @@ export function DesignCanvas({ path, title, versions, onVersion, onSource }: {
       p.last = state;
       setMotion((m) => ({ animating: m.animating || animating, paused: state.paused }));
     };
+    const onMove = (e: PointerEvent) => {
+      const d = previewDrag.current;
+      if (!d || !e.isTrusted || e.pointerType !== 'mouse') return;
+      if (!(e.buttons & 4)) { stopPreviewDrag(); return; }
+      if (d.timeout !== undefined) {
+        clearTimeout(d.timeout);
+        d.timeout = undefined;
+        // Some browsers do not expose the pointer to this document until its first move.
+        try { wrap.current?.setPointerCapture(e.pointerId); } catch { /* Window listeners still track it. */ }
+      }
+      move((v) => ({ ...v, x: e.clientX - d.dx, y: e.clientY - d.dy }));
+    };
     window.addEventListener('message', onMessage);
-    return () => window.removeEventListener('message', onMessage);
+    window.addEventListener('pointermove', onMove, true);
+    window.addEventListener('pointerup', stopPreviewDrag, true);
+    window.addEventListener('pointercancel', stopPreviewDrag, true);
+    window.addEventListener('lostpointercapture', stopPreviewDrag, true);
+    window.addEventListener('blur', stopPreviewDrag);
+    return () => {
+      window.removeEventListener('message', onMessage);
+      window.removeEventListener('pointermove', onMove, true);
+      window.removeEventListener('pointerup', stopPreviewDrag, true);
+      window.removeEventListener('pointercancel', stopPreviewDrag, true);
+      window.removeEventListener('lostpointercapture', stopPreviewDrag, true);
+      window.removeEventListener('blur', stopPreviewDrag);
+      if (previewDrag.current) clearTimeout(previewDrag.current.timeout);
+    };
   }, []);
 
   // An opaque origin has no address to name, so the word goes to whatever is in this frame.
   const send = (command: PreviewCommand) => frame.current?.contentWindow?.postMessage({ nekkoPreview: command }, '*');
   const timers = useRef<Array<ReturnType<typeof setTimeout>>>([]);
   const probe = () => {
+    stopPreviewDrag();
     timers.current.forEach(clearTimeout);
     timers.current = PROBES_MS.map((ms) => setTimeout(() => send('probe'), ms));
     if (highlightRef.current) send('targets');
@@ -256,6 +313,20 @@ export function DesignCanvas({ path, title, versions, onVersion, onSource }: {
     };
   }, []);
 
+  const download = async () => {
+    try {
+      const file = await window.nekko.readFile(path);
+      if (file.truncated || file.binary) throw new Error('Not a complete text file');
+      downloadTextFile(path, file.content);
+    } catch {
+      pushToast('error', 'Could not download this design.');
+    }
+  };
+  const stopDrag = (e: React.PointerEvent) => {
+    if (drag.current?.id !== e.pointerId) return;
+    drag.current = null;
+    setDragging(false);
+  };
   const linkMenu = useArtifactMenu(path);
   if (failed) return <FilePane path={path} />;
 
@@ -268,8 +339,8 @@ export function DesignCanvas({ path, title, versions, onVersion, onSource }: {
       {linkMenu.menu}
       <div className="flex flex-wrap items-center gap-4 px-5 py-2 text-xs" data-design-controls>
         {versionOptions.length > 1 && <SlideToggle label="Version" options={versionOptions} value={path} onChange={onVersion} />}
-        <span className="hidden text-2xs text-ink-faint lg:inline" data-design-hint>Hold Space to drag over the design</span>
-        <div className="ml-auto flex items-center gap-2">
+        <span className="hidden text-2xs text-ink-faint lg:inline" data-design-hint>Hold Space or middle-drag to pan</span>
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           <button type="button" className="ctl-toggle text-2xs" data-design-highlight aria-pressed={highlight} onClick={toggleHighlight}
             title={highlight ? 'Stop outlining what can be clicked' : 'Outline the links, buttons and fields in the design'}>
             <span className="ctl-dot" /> Highlight clickable
@@ -284,6 +355,7 @@ export function DesignCanvas({ path, title, versions, onVersion, onSource }: {
           <button type="button" className="btn btn-ghost tabular-nums" data-design-zoom aria-label={`Zoom ${percent}%. Fit to the window`} title="Fit to the window" onClick={fit}>{percent}%</button>
           <button type="button" className="btn btn-ghost" aria-label="Zoom in" title="Zoom in" disabled={(view?.z ?? 1) >= ZOOM.max} onClick={() => zoomBy(ZOOM.step)}>+</button>
           <CopyLinkButton path={path} className="btn btn-ghost" />
+          {served && <button type="button" className="btn btn-ghost" onClick={download} title="Download a copy of this file">Download</button>}
           <button type="button" className="btn btn-ghost" data-design-source onClick={onSource} title="Open the file itself: source, viewport sizes and Add to design board">Source</button>
         </div>
       </div>
@@ -297,16 +369,20 @@ export function DesignCanvas({ path, title, versions, onVersion, onSource }: {
         }}
         data-design-hand={hand || undefined}
         onPointerDown={(e) => {
-          // Reaches here from the space around the design, or from anywhere while Space is held.
+          // The iframe handles its own middle-button gesture unless Space has made it inert.
           const v = viewRef.current;
-          if (!v || e.button !== 0) return;
-          drag.current = { dx: e.clientX - v.x, dy: e.clientY - v.y };
+          if (!v || drag.current || (e.button !== 0 && e.button !== 1)) return;
+          if (e.button === 1) e.preventDefault();
+          stopPreviewDrag();
+          drag.current = { id: e.pointerId, dx: e.clientX - v.x, dy: e.clientY - v.y };
           setDragging(true);
           e.currentTarget.setPointerCapture(e.pointerId);
         }}
-        onPointerMove={(e) => { const d = drag.current; if (d) move((v) => ({ ...v, x: e.clientX - d.dx, y: e.clientY - d.dy })); }}
-        onPointerUp={() => { drag.current = null; setDragging(false); }}
-        onPointerCancel={() => { drag.current = null; setDragging(false); }}
+        onPointerMove={(e) => { const d = drag.current; if (d?.id === e.pointerId) move((v) => ({ ...v, x: e.clientX - d.dx, y: e.clientY - d.dy })); }}
+        onPointerUp={stopDrag}
+        onPointerCancel={stopDrag}
+        onLostPointerCapture={stopDrag}
+        onAuxClick={(e) => { if (e.button === 1) e.preventDefault(); }}
         // Double-click the space around the design to zoom in there; with Shift, out.
         onDoubleClick={(e) => {
           const box = e.currentTarget.getBoundingClientRect();

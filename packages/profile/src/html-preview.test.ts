@@ -363,6 +363,28 @@ describe('viewer control script', () => {
     expect(chord('=', { ctrlKey: true, altKey: true })).toBe(false);
     expect(sent.length).toBe(count);
   });
+
+  it('hands off only a trusted middle-button press and cancels the browser middle-click action', () => {
+    const postMessage = vi.fn();
+    const listeners: Record<string, (event: unknown) => void> = {};
+    const frame = { parent: { postMessage }, requestAnimationFrame: vi.fn(), cancelAnimationFrame: vi.fn() };
+    new Function('window', 'document', 'addEventListener', CONTROL_SHIM.slice(8, -9))(
+      frame, {}, (type: string, listener: (event: unknown) => void) => { listeners[type] = listener; },
+    );
+    const emit = (type: string, extra: Record<string, unknown> = {}) => {
+      const preventDefault = vi.fn();
+      listeners[type]({ pointerType: 'mouse', isTrusted: true, button: 1, clientX: 100, clientY: 200, preventDefault, stopPropagation: vi.fn(), ...extra });
+      return preventDefault;
+    };
+    expect(emit('pointerdown', { button: 0 })).not.toHaveBeenCalled();
+    expect(emit('pointerdown', { isTrusted: false })).not.toHaveBeenCalled();
+    expect(emit('pointerdown', { pointerType: 'touch' })).not.toHaveBeenCalled();
+    expect(postMessage).not.toHaveBeenCalled();
+    expect(emit('pointerdown')).toHaveBeenCalledOnce();
+    expect(postMessage).toHaveBeenCalledExactlyOnceWith({ nekkoPreview: 'pan', x: 100, y: 200 }, '*');
+    expect(emit('auxclick')).toHaveBeenCalledOnce();
+    expect(emit('auxclick', { button: 2 })).not.toHaveBeenCalled();
+  });;
 });
 
 describe('storage stand-in', () => {
