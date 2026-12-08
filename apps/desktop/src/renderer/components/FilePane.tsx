@@ -13,6 +13,7 @@ import { SlideToggle } from './library/SlideToggle.js';
 import { fileListed, locateMovedFile } from '../locateFile.js';
 import { LinesSkeleton } from './Skeleton.js';
 import { CopyLinkButton, useArtifactMenu } from './ArtifactLinkMenu.js';
+import { downloadTextFile } from './downloadTextFile.js';
 
 /** Fixed editor line height (px) so the comment gutter aligns row-for-row. */
 const LINE_H = 20;
@@ -504,14 +505,7 @@ function HostFilePane({ path, readOnly, onUnreadable }: { path: string; readOnly
             }}>Add to design board</button>
           )}
           {loaded && !truncated && !binary && (
-            <button className="chip chip-action text-2xs" onClick={() => {
-              const url = URL.createObjectURL(new Blob([content], { type: isHtml && /\.svg$/i.test(path) ? 'image/svg+xml' : 'text/plain;charset=utf-8' }));
-              const link = document.createElement('a');
-              link.href = url;
-              link.download = name;
-              link.click();
-              setTimeout(() => URL.revokeObjectURL(url), 1000);
-            }} title="Download a copy of this file">Download</button>
+            <button type="button" className="chip chip-action text-2xs" onClick={() => downloadTextFile(path, content)} title="Download a copy of this file">Download</button>
           )}
           {isMd && preview && (
             <button
