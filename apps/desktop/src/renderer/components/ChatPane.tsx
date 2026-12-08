@@ -95,7 +95,7 @@ import { PhotoViewer } from './PhotoViewer.js';
 import { ChatImages, imageFileName, loadRemoteImage, remoteImageEvidence, urlSeenIn, type ChatImageItem, type ChatImagesApi } from '../remoteImages.js';
 import { CompactionSummary } from './agent-console/CompactionSummary.js';
 import { promptHistory, recallPrompt, type HistoryCursor } from './agent-console/promptHistory.js';
-import { PERSISTED_INTERRUPTION, shouldShowPersistedInterruption, reconcileInterruptionNotice, describeInterruption, savedTurnFailure, subagentResumeRequest } from './agent-console/interruption.js';
+import { PERSISTED_INTERRUPTION, shouldShowPersistedInterruption, reconcileInterruptionNotice, describeInterruption, savedTurnFailure, subagentResumeRequest, usageLimitToastContext } from './agent-console/interruption.js';
 import { ContinueAtReset } from './agent-console/ContinueAtReset.js';
 import { DockSignIn } from './MonitorsDock.js';
 import { ClaudeSignInAgain } from './claude/ClaudeSignInAgain.js';
@@ -1366,7 +1366,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         case 'error':
           userPromptRef.current = false;
           if (e.message !== 'Stopped') {
-            useStore.getState().pushToast('error', describeInterruption(e.message || 'Something went wrong.', false).reason);
+            const { providers, pushToast } = useStore.getState();
+            const context = usageLimitToastContext(e, providers);
+            pushToast('error', describeInterruption(e.message || 'Something went wrong.', false).reason, context && { context });
           }
           setErrorNotice(e.message || 'Something went wrong.');
           endTurn();
