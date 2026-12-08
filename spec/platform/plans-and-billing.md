@@ -150,7 +150,27 @@ Defined in `src/lifecycle-events.ts` (byte-identical across all branches): `tria
 
 `runTrialJob(db, sink, now?)` runs hourly (and at startup). It fires `trial_ending` when the trial ends within 3 days (once per subscription), converts or expires trials that ended, charges the first invoice on conversion, and handles `past_due` retries (up to 3 attempts).
 
+**Renewals and endings** (added with the notices): an active subscription whose period has run out is charged again (a new invoice, `invoice_paid`, the yearly reminder flag reset), ends at once when it was set to cancel (`subscription_ended`, reason `canceled`), and goes past due with the same retries as a failed first charge when the method declines. When the retries run out the account drops to Free and `subscription_ended` (reason `payment_failed`) is raised. `payment_failed` carries the attempt number in its idempotency key, so each attempt sends its own email (before, only the first did).
+
 **Renewal reminder**: the job also fires `renewal_reminder` for annual subscriptions whose `current_period_end` falls within 30 days, when `renewal_reminder_sent_at` is null (sent once per period). California ARL (Business and Professions Code 17602) requires 15-60 days notice before an automatic annual charge. The column resets on each renewal so the reminder fires once per year.
+
+### Billing notices
+
+`GET /v1/billing/account` answers `notices`: what the account should be told right now, so every client words it the same. Derived from the subscription state and the clock (`src/billing-notices.ts`), never stored, so the same state gives the same notices. Each has a stable `id` (the kind and the date it is about), a `severity` (`info`, `warning`, `urgent`), `text` (English, the date written out, never an amount), `date`, an `action` (`add-payment-method`, `update-payment-method`, `resume`, `view-plan`), `dismissible`, and `neutralText`, the one sentence a phone outside the United States iPhone storefront shows instead ("Your account needs attention. Manage your account at nekkoagent.com."). A client may show an amount beside a notice only where it already has display prices.
+
+| Kind | When | Severity | Dismissible |
+|---|---|---|---|
+| `trial-ending`, no method | During the trial | info, warning in the last email window, urgent the last day | until urgent |
+| `trial-ending`, with method | In the last week of the trial | info | yes |
+| `payment-failed` | Past due; says the next retry date, or the date the account moves to Free on the last retry | urgent | no |
+| `payment-retries-ended` | The subscription ended because retries ran out, for 30 days | urgent | **never** |
+| `method-expiring` | The card expires within 30 days or before the next charge | warning | yes |
+| `cancels-on` | Cancel at period end is set | info | yes |
+| `renewal-coming` | A yearly plan renews within 30 days | info | yes |
+
+The email is the durable legal notice. A notice is an extra and never the only place a required sentence appears.
+
+**Schedules are configuration.** `NEKKO_BILLING_NOTICE_SCHEDULE` is JSON: `{"default": {...}, "byCountry": {"GB": {...}}}` with `trialEndingEmailDays`, `trialEndingNoticeDays`, `renewalReminderDays` and `methodExpiringDays`. The billing country picks the schedule for both the notices and the reminder emails, so a region whose rules start later (the UK's DMCC Act subscription rules are expected in early 2027) is switched on by setting, with no release and no date written in code. Whether the UK needs more than one reminder, and the cooling-off wording at renewal, is for a lawyer once the rules are in force; the schedule holds one number per reminder today.
 
 ### Consumer protection fields
 

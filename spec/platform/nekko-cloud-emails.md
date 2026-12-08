@@ -21,9 +21,10 @@ Every meaningful event in a Nekko account lifecycle sends one plain-text-and-HTM
 | `trial_expired` | Trial ends, no card, account drops to Free | Data is kept; can upgrade later |
 | `payment_method_added` | Card saved to account | Confirms the card; shows early-card bonus days when non-zero |
 | `invoice_paid` | Payment succeeds | Receipt with invoice number, total, link to view/download |
-| `payment_failed` | Payment fails | Tells them the amount, next retry date, link to update card |
+| `payment_failed` | A payment attempt fails (one email per attempt) | Tells them the amount, next retry date, link to update card |
 | `plan_changed` | Plan or interval changes | From/to plan names, effective date |
 | `subscription_canceled` | Subscription canceled | Access-until date; how to resume |
+| `subscription_ended` | The period of a canceled subscription ran out, or payment retries ran out | Says which, that the account is on Free and the data stays. Sent once per subscription |
 | `subscription_resumed` | Canceled subscription resumed | Confirms Pro is active again |
 | `renewal_reminder` | 30 days before an annual subscription renews | States renewal date, charge amount, how to cancel; sent once per period (`renewal_reminder_sent_at` guard); California ARL requires 15-60 days notice for automatic annual renewals |
 | `account_closing` | Account scheduled for deletion (14-day grace) | Delete date; sign in to cancel; delete now option |
@@ -72,7 +73,7 @@ The `account_created` template is a **draft** pending Philip's personal wording 
 ## Implemented vs planned
 
 **Implemented (Floop #4591 integration pass):**
-- All 15 event templates (added `renewal_reminder`)
+- All 16 event templates (added `renewal_reminder`, then `subscription_ended`)
 - `trial_ending` with-card variant updated with charge date, amount and cancel URL (California ARL)
 - `renewal_reminder` template and dispatch in `TEMPLATES`; `renewal_reminder_sent_at` column in `sim_subscriptions` (migration 0028); 30-day job in `runTrialJob`
 - Welcome letter (`account_created`) false claims removed: "guardrail" tip, "drag a folder", sync scope
