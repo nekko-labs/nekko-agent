@@ -25,10 +25,13 @@
 //! [`claude_code`] turns a Claude Code plugin (a folder or zip with
 //! `.claude-plugin/plugin.json`) into a package with its computed level.
 //!
+//! [`authoring`] writes starting folders for new plugins and validates them (#4342).
+//!
 //! The published JSON Schema and the TypeScript types are generated from this
 //! crate ([`schema`], [`typescript`]); `tests/generated.rs` keeps the committed
 //! copies current.
 
+pub mod authoring;
 mod checks;
 pub mod claude_code;
 mod consent;

@@ -74,6 +74,7 @@ Usage:
   nekko-agent workspace list|add|remove|index|search [opts]
   nekko-agent prompts|tasks|skills|tools|models [opts]
   nekko-agent plugins list|inspect <file>|install <file> [--approve <fingerprint>]|enable|disable|remove <id>|contributions [<id>]|surfaces [<slot>]|log|claude-code
+  nekko-agent plugin create <folder> [--template theme|skills|mcp|panel]|validate <folder|file>
   nekko-agent connectors list [--json]
   nekko-agent scheduled-task list|run <name>|trigger <command>|runs [--json]   (alias: workflow)
   nekko-agent computer serve --relay <wss://…>|list|revoke <device>
@@ -434,7 +435,11 @@ export async function runCli(argv: string[]): Promise<void> {
       throw new CliError('Usage: nekko-agent scheduled-task list|run <name>|trigger <command>|runs', EXIT_CODES.usage);
     }
     if (cmd === 'plugins' || cmd === 'plugin') {
-      const res = await pluginsCommand(client, _.slice(1), value(flags, 'approve'), json);
+      const res = await pluginsCommand(client, _.slice(1), value(flags, 'approve'), json, {
+        template: value(flags, 'template'),
+        id: value(flags, 'id'),
+        name: value(flags, 'name'),
+      });
       if ('usage' in res) throw new CliError(res.usage, EXIT_CODES.usage);
       if (res.exitCode) process.exitCode = res.exitCode;
       return void print(res.output, json);

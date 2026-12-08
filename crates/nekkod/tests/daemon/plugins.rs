@@ -372,17 +372,25 @@ async fn a_plugin_runs_tools_only_where_and_when_the_person_allows() {
     assert_eq!(out["isError"], false, "{out}");
     assert!(out["output"].as_str().unwrap().contains("hello from the folder"), "{out}");
 
-    let (_, out) = post(d.port, "plugins:runTool", json!([id, { "tool": "read_file", "input": { "path": ".env" } }]), Some(TOKEN)).await;
+    let (_, out) =
+        post(d.port, "plugins:runTool", json!([id, { "tool": "read_file", "input": { "path": ".env" } }]), Some(TOKEN))
+            .await;
     assert_eq!(out["isError"], true);
     assert!(out["output"].as_str().unwrap().contains("credentials"), "{out}");
 
     let outside = std::env::temp_dir().join("nekkod-plugin-tools-outside.txt");
     std::fs::write(&outside, "outside").unwrap();
-    let (_, out) =
-        post(d.port, "plugins:runTool", json!([id, { "tool": "read_file", "input": { "path": outside.to_string_lossy() } }]), Some(TOKEN)).await;
+    let (_, out) = post(
+        d.port,
+        "plugins:runTool",
+        json!([id, { "tool": "read_file", "input": { "path": outside.to_string_lossy() } }]),
+        Some(TOKEN),
+    )
+    .await;
     assert_eq!(out["isError"], true, "a path outside its folders is refused, not asked: {out}");
 
-    let (code, _) = post(d.port, "plugins:runTool", json!([id, { "tool": "mcp_call", "input": {} }]), Some(TOKEN)).await;
+    let (code, _) =
+        post(d.port, "plugins:runTool", json!([id, { "tool": "mcp_call", "input": {} }]), Some(TOKEN)).await;
     assert_ne!(code, 200, "only the runnable tools");
 
     // Under Guardrails a command still asks: its reach is read from its words.
@@ -403,7 +411,13 @@ async fn a_plugin_runs_tools_only_where_and_when_the_person_allows() {
     assert!(out["output"].as_str().unwrap().contains("ran-by-plugin"), "{out}");
 
     // Ask: the run waits for the person; no means it never runs.
-    post(d.port, "plugins:setToolAccess", json!([id, { "folders": [work.to_string_lossy()], "policy": "ask" }]), Some(TOKEN)).await;
+    post(
+        d.port,
+        "plugins:setToolAccess",
+        json!([id, { "folders": [work.to_string_lossy()], "policy": "ask" }]),
+        Some(TOKEN),
+    )
+    .await;
     let write = json!([id, { "tool": "write_file", "input": { "path": "made.txt", "content": "x" } }]);
     let run = tokio::spawn(async move { post(port, "plugins:runTool", write, Some(TOKEN)).await });
     let ask = loop {
@@ -476,7 +490,8 @@ async fn customizations_are_one_document_that_exports_as_a_style_plugin() {
     assert!(root.join("customizations.json").exists());
 
     let theme = json!({ "mode": "dark", "accent": "#6b4eff", "accent2": "#00c2a8", "paper": "#0b0c14" });
-    let (code, out) = post(d.port, "plugins:exportStyle", json!([{ "name": "Desk setup", "theme": theme }]), Some(TOKEN)).await;
+    let (code, out) =
+        post(d.port, "plugins:exportStyle", json!([{ "name": "Desk setup", "theme": theme }]), Some(TOKEN)).await;
     assert_eq!(code, 200, "{out}");
     assert_eq!(out["id"], "local.desk-setup");
     assert_eq!(out["fileName"], "desk-setup.nekko");
@@ -484,11 +499,71 @@ async fn customizations_are_one_document_that_exports_as_a_style_plugin() {
     let pkg = json!({ "data": out["data"] });
     let (_, inspection) = post(d.port, "plugins:inspect", json!([pkg]), Some(TOKEN)).await;
     assert_eq!(inspection["manifest"]["level"], "style", "{inspection}");
-    let (_, installed) = post(d.port, "plugins:install", json!([pkg, inspection["fingerprint"].clone()]), Some(TOKEN)).await;
+    let (_, installed) =
+        post(d.port, "plugins:install", json!([pkg, inspection["fingerprint"].clone()]), Some(TOKEN)).await;
     assert_eq!(installed["status"], "installed", "{installed}");
     let (_, c) = post(d.port, "plugins:contributions", json!([]), Some(TOKEN)).await;
     let kinds: Vec<&str> = c["items"].as_array().unwrap().iter().filter_map(|i| i["kind"].as_str()).collect();
     assert!(kinds.contains(&"pieces") && kinds.contains(&"theme"), "{c}");
     drop(d);
     let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_plugin_starts_from_a_template_is_validated_and_installs_from_its_folder() {
+    let root = std::env::temp_dir().join(format!("nekkod-plugin-authoring-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let d = start_with(&root);
+
+    let (code, out) =
+        post(d.port, "plugins:template", json!(["panel", { "id": "com.example.hello", "name": "Hello" }]), Some(TOKEN))
+            .await;
+    assert_eq!(code, 200, "{out}");
+    let folder = root.join("work/hello");
+    for (path, text) in out["files"].as_object().unwrap() {
+        let at = folder.join(path);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(at, text.as_str().unwrap()).unwrap();
+    }
+    let pkg = json!({ "path": folder.to_string_lossy() });
+
+    let (_, report) = post(d.port, "plugins:validate", json!([pkg]), Some(TOKEN)).await;
+    assert_eq!(report["ok"], true, "{report}");
+    assert_eq!(report["manifest"]["level"], "mod");
+    assert_eq!(report["levelReasons"][0]["because"], "panels");
+    assert_eq!(report["files"], 6);
+
+    // A mistake is reported, not thrown, and nothing is installed.
+    std::fs::write(
+        folder.join("nekko.json"),
+        r#"{ "format": 2, "kind": "plugin", "id": "Bad Id", "name": "X", "version": "1" }"#,
+    )
+    .unwrap();
+    let (code, report) = post(d.port, "plugins:validate", json!([pkg]), Some(TOKEN)).await;
+    assert_eq!(code, 200);
+    assert_eq!(report["ok"], false);
+    let errors = report["errors"].to_string();
+    assert!(errors.contains("reverse-DNS") && errors.contains("semver"), "{errors}");
+
+    // Its own folder inspects and installs like a package.
+    let (_, out) =
+        post(d.port, "plugins:template", json!(["theme", { "id": "com.example.dusk", "name": "Dusk" }]), Some(TOKEN))
+            .await;
+    let dusk = root.join("work/dusk");
+    std::fs::create_dir_all(&dusk).unwrap();
+    for (path, text) in out["files"].as_object().unwrap() {
+        std::fs::write(dusk.join(path), text.as_str().unwrap()).unwrap();
+    }
+    let pkg = json!({ "path": dusk.to_string_lossy() });
+    let (_, inspection) = post(d.port, "plugins:inspect", json!([pkg]), Some(TOKEN)).await;
+    assert_eq!(inspection["manifest"]["level"], "style", "{inspection}");
+    let fingerprint = inspection["fingerprint"].as_str().unwrap().to_string();
+    let (_, out) = post(d.port, "plugins:install", json!([pkg, fingerprint]), Some(TOKEN)).await;
+    assert_eq!(out["status"], "installed", "{out}");
+
+    let (code, err) =
+        post(d.port, "plugins:template", json!(["widget", { "id": "com.example.x", "name": "X" }]), Some(TOKEN)).await;
+    assert_ne!(code, 200);
+    assert!(err.to_string().contains("no \\\"widget\\\" template"), "{err}");
 }

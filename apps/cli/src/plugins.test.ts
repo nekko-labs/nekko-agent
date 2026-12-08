@@ -2,8 +2,11 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import type { PluginValidation } from "@nekko-agent/shared";
 import {
   connectorsCommand,
+  describeValidation,
+  namesFor,
   pluginsCommand,
   type PluginClient,
   type PluginToolAccess,
@@ -58,6 +61,18 @@ const inspection: PluginInspection = {
   needsApproval: true,
 };
 
+const validation: PluginValidation = {
+  ok: true,
+  errors: [],
+  warnings: ["\"license\" is missing: say how others may use it, like \"MIT\""],
+  manifest: { ...inspection.manifest, id: "local.hello", name: "Hello", version: "0.1.0", level: "mod" },
+  levelReasons: [{ level: "mod", because: "skills" }],
+  showsLevel: true,
+  connectors: [],
+  files: 3,
+  bytes: 2048,
+};
+
 function client(over: Partial<PluginClient> = {}): PluginClient {
   return {
     pluginsList: vi.fn(async () => [plugin]),
@@ -79,6 +94,10 @@ function client(over: Partial<PluginClient> = {}): PluginClient {
       nav: { order: null, views: null },
     })),
     pluginsExportStyle: vi.fn(async () => ({ id: "local.desk", fileName: "desk.nekko", data: Buffer.from("PK").toString("base64") })),
+    pluginsValidate: vi.fn(async () => validation),
+    pluginsTemplate: vi.fn(async (_kind: string, opts: { id: string; name: string }) => ({
+      files: { "nekko.json": JSON.stringify(opts), "skills/hello/SKILL.md": "---\nname: hello\n---\n" },
+    })),
     pluginsSurfaces: vi.fn(async () => ({
       items: [
         { id: "view.command", kind: "view" as const, label: "Agents", slots: ["rail" as const, "main" as const], platforms: ["desktop" as const] },
@@ -400,5 +419,44 @@ describe("nekko-agent plugins export-style", () => {
     expect(opts.name).toBe("Desk setup");
     expect(opts.theme).toMatchObject({ mode: "dark" });
     expect(readFileSync(file, "utf8")).toBe("PK");
+  });
+});
+
+describe("nekko-agent plugin create and validate (#4342)", () => {
+  it("names the plugin after its folder", () => {
+    expect(namesFor("/tmp/My GPU-panel!")).toEqual({ name: "My gpu panel", id: "local.my-gpu-panel" });
+    expect(namesFor("/tmp/___")).toEqual({ name: "My plugin", id: "local.plugin" });
+  });
+
+  it("writes the engine's template into a new folder, and refuses a folder with files", async () => {
+    const c = client();
+    const folder = join(mkdtempSync(join(tmpdir(), "nekko-create-")), "hello-kit");
+    const res = await pluginsCommand(c, ["create", folder], undefined, false, { template: "skills" });
+    expect(c.pluginsTemplate).toHaveBeenCalledWith("skills", { id: "local.hello-kit", name: "Hello kit" });
+    expect(readFileSync(join(folder, "skills/hello/SKILL.md"), "utf8")).toContain("name: hello");
+    expect("output" in res && String(res.output)).toContain(`nekko-agent plugins validate ${folder}`);
+    await expect(pluginsCommand(c, ["create", folder], undefined, false, {})).rejects.toThrow("is not empty");
+    await expect(
+      pluginsCommand(c, ["create", folder + "-2"], undefined, false, { template: "widget" }),
+    ).rejects.toThrow('There is no "widget" template');
+  });
+
+  it("validates a folder and says whether it installs, failing the command when it doesn't", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "nekko-validate-"));
+    const ok = await pluginsCommand(client(), ["validate", folder], undefined, false);
+    expect(ok).toMatchObject({ exitCode: undefined });
+    const text = "output" in ok ? String(ok.output) : "";
+    expect(text).toContain("Hello 0.1.0 (local.hello)");
+    expect(text).toContain("Mod: skills");
+    expect(text).toContain("Worth fixing:");
+    expect(text).toContain(`It installs: nekko-agent plugins install ${folder}`);
+
+    const bad = client({
+      pluginsValidate: vi.fn(async () => ({ ...validation, ok: false, errors: ['"version" must be semver, like 1.2.0'] })),
+    });
+    const res = await pluginsCommand(bad, ["validate", folder], undefined, false);
+    expect(res).toMatchObject({ exitCode: 1 });
+    expect("output" in res && String(res.output)).toContain("It does not install yet.");
+    expect(describeValidation({ ...validation, manifest: undefined, files: 1, bytes: 10 }, "x")).toContain("1 file, 0.0 KB");
   });
 });
