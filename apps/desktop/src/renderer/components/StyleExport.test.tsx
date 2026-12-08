@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('./primitives/Modal.js', () => ({
   Modal: ({ children }: { children: React.ReactNode }) => <div role="dialog">{children}</div>,
 }));
-const saved = vi.fn(async () => {});
+const saved = vi.fn(async (_patch: unknown) => {});
 vi.mock('../settingsIndex.js', () => ({ saveSettings: (p: unknown) => saved(p) }));
 
 import { setPluginThemePresets } from '@nekko-agent/shared';
