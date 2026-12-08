@@ -254,3 +254,21 @@ textarea.field-input{height:72px;padding:8px 12px;resize:vertical;line-height:1.
 @keyframes notice-open{from{grid-template-rows:0fr;opacity:0;transform:translateY(4px)}to{grid-template-rows:1fr;opacity:1;transform:none}}
 @keyframes notice-close{0%{grid-template-rows:1fr;opacity:1}48%{grid-template-rows:1fr;opacity:0}100%{grid-template-rows:0fr;opacity:0}}
 @media (prefers-reduced-motion:reduce){.notice-wrap{animation-name:notice-fade}.notice-wrap.leaving{animation-name:notice-fade-out}@keyframes notice-fade{from{opacity:0}to{opacity:1}}@keyframes notice-fade-out{from{opacity:1}to{opacity:0}}}
+/* Trial step motion (docs/design-system.md: short, decelerating, no bounce; --ease-out, --dur-*) */
+.ts-btn.ts-pressed:disabled{opacity:.85;cursor:progress}
+.ts-spinner{width:14px;height:14px;border-radius:50%;border:2px solid currentColor;border-top-color:transparent;animation:ts-spin 800ms linear infinite}
+.ts-done-mark{font-weight:600;animation:ts-fade-in var(--dur-med) var(--ease-out) both}
+.ts-press-label{animation:ts-fade-in var(--dur-med) var(--ease-out) both}
+.ts-swap{animation:ts-fade-in var(--dur-med) var(--ease-out) both}
+.ts-arrive{animation:ts-fade-in var(--dur-med) var(--ease-out) both}
+.check-row.required-waiver:not([hidden]){animation:ts-open var(--dur-med) var(--ease-out) both}
+.ts .feedback{animation:ts-open var(--dur-med) var(--ease-out) both}
+.ts .feedback:focus,.page-title:focus{outline:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 38%,transparent);border-radius:6px}
+.ts-btn{transition:opacity var(--dur-fast) var(--ease-out),transform var(--dur-fast) var(--ease-out)}
+@keyframes ts-spin{to{transform:rotate(360deg)}}
+@keyframes ts-fade-in{from{opacity:0}to{opacity:1}}
+@keyframes ts-open{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){
+  .ts-spinner{animation:none;border-top-color:currentColor;opacity:.5}
+  .ts .feedback,.check-row.required-waiver:not([hidden]){animation-name:ts-fade-in}
+}

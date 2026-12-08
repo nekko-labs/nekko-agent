@@ -18,12 +18,15 @@ const billing: TrialStartBilling = {
   trialDays: 7, trialDaysWithMethod: 10, earlyCardBonusDays: 3,
 };
 
+const setReduce = (reduce: boolean) => { window.matchMedia = vi.fn(() => ({ matches: reduce })) as unknown as typeof window.matchMedia; };
 let root: Root | undefined;
 let host: HTMLElement;
 beforeEach(() => {
   vi.clearAllMocks();
   api.mockImplementation(route(() => Promise.resolve({})));
   (window as unknown as { nekko: object }).nekko = { openPath };
+  // Reduce Motion is on unless a test turns it off: the beat after Started is skipped.
+  setReduce(true);
   host = document.createElement('div');
   document.body.append(host);
 });
@@ -258,5 +261,67 @@ describe('desktop trial start', () => {
     render();
     expect(q('trial-country-label').contains(q('trial-country-select'))).toBe(true);
     expect((q('trial-country-select') as HTMLSelectElement).value).toBe('');
+  });
+});
+
+describe('desktop trial step motion and focus', () => {
+  const ready = async () => { tickAge(); await selectCountry('US'); };
+
+  it('pressing says Starting, switches every button off and a second press sends nothing', async () => {
+    let release!: (v: unknown) => void;
+    const gate = new Promise((r) => { release = r; });
+    api.mockImplementation(route(() => gate.then(() => ({ trialEndsAt: '2027-01-11T12:00:00Z', trialDays: 10, paymentMethod: null }))));
+    render();
+    await ready();
+    click(q('trial-no-card'));
+    click(q('trial-no-card'));
+    await flush();
+    expect(posts()).toHaveLength(1);
+    expect(q('trial-no-card').textContent).toContain('Starting');
+    expect(q('trial-no-card').getAttribute('aria-busy')).toBe('true');
+    expect((q('trial-use-card') as HTMLButtonElement).disabled).toBe(true);
+    expect((q('trial-no-card') as HTMLButtonElement).disabled).toBe(true);
+    release(undefined);
+    await flush();
+    expect(q('trial-started')).not.toBeNull();
+  });
+
+  it('on success focus moves to the confirmation headline', async () => {
+    api.mockImplementation(route(() => Promise.resolve({ trialEndsAt: '2027-01-11T12:00:00Z', trialDays: 7, paymentMethod: null })));
+    render();
+    await ready();
+    click(q('trial-no-card'));
+    await flush();
+    expect(document.activeElement).toBe(q('trial-started').querySelector('p'));
+  });
+
+  it('with motion on, the button says Started for a beat before the confirmation', async () => {
+    setReduce(false);
+    api.mockImplementation(route(() => Promise.resolve({ trialEndsAt: '2027-01-11T12:00:00Z', trialDays: 7, paymentMethod: null })));
+    render();
+    await ready();
+    click(q('trial-no-card'));
+    await flush();
+    expect(q('trial-no-card').textContent).toContain('Started');
+    expect(host.querySelector('[data-testid="trial-started"]')).toBeNull();
+    await act(async () => { await new Promise((r) => setTimeout(r, 450)); });
+    expect(q('trial-started')).not.toBeNull();
+  });
+
+  it('declined: the message takes focus, the button comes back and the choices are kept', async () => {
+    api.mockImplementation(route(() => Promise.reject(new Error('payment-method-declined'))));
+    render();
+    click([...host.querySelectorAll('[role=radio]')].find((e) => e.textContent?.includes('Yearly'))!);
+    await ready();
+    click(q('trial-use-card'));
+    click(q('trial-card-start'));
+    await flush();
+    const alert = host.querySelector('[role=alert]') as HTMLElement;
+    expect(alert.textContent).toContain('declined');
+    expect(document.activeElement).toBe(alert);
+    expect(q('trial-card-start').textContent).toBe('Start free trial');
+    expect((q('trial-card-start') as HTMLButtonElement).disabled).toBe(false);
+    expect(host.querySelector('[role=radio][aria-checked=true]')?.textContent).toContain('Yearly');
+    expect((q('trial-country-select') as HTMLSelectElement).value).toBe('US');
   });
 });
