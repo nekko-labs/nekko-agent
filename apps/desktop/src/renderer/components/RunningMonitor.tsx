@@ -7,6 +7,7 @@ import { useStore } from '../store.js';
 import { stableSelector } from '../selectStable.js';
 import { useWatchedComputer } from './ResourceMonitor.js';
 import { SimulatorRows } from './Simulators.js';
+import { MonitorLiveRows } from './MonitorLiveRows.js';
 import { StatusIcon, agentStatusOfLane } from './WorkspaceCard.js';
 import { ENGINE_PROVIDER_ID } from './engine/localModelShortcuts.js';
 import { SettingsIcon } from '../gentleface-icons.js';
@@ -200,7 +201,7 @@ export function RunningMonitor({ tasks, running, now, onOpenChat, totalLabel = '
   const quiet = !agentGroups.length && !resident.length && !runningTasks.length && !jobs.length && !browsers.length && !builds.length;
   return <div className="monitors-dock__metrics running-monitor" data-running-monitor>
     {total && <div className="running-monitor__total" data-running-total><span>{totalLabel}</span><Usage {...total} /></div>}
-    {sections}
+    <MonitorLiveRows key={computer ? `remote:${computer}` : 'local'}>{sections}</MonitorLiveRows>
     {quiet && <p className="monitors-dock__note running-monitor__quiet" data-running-quiet>{local ? 'No agent work, models or automations running.' : 'No models loaded on that computer.'}</p>}
   </div>;
 }
@@ -270,7 +271,7 @@ function Section({ name, label, count, usage, summary, children }: { name: strin
       <span className="running-monitor__label">{label}{count != null && <span className="running-monitor__count"> · {count}</span>}</span>
       {usage ? <Usage {...usage} /> : summary && <span className="running-monitor__usage">{summary.filter(Boolean).join(' · ')}</span>}
     </button>
-    <Fold open={open}>{children}</Fold>
+    <Fold open={open}><MonitorLiveRows visible={open}>{children}</MonitorLiveRows></Fold>
   </section>;
 }
 
@@ -331,7 +332,7 @@ function ChatProcesses({ group, title, status, onOpen, onStopped }: { group: Pro
       </span>
     </button>
     <Fold open={open}>
-      {shown.map((l) => <ProcessLineRow key={l.key} line={l} stopping={stopping} onStop={stop} />)}
+      <MonitorLiveRows visible={open}>{shown.map((l) => <ProcessLineRow key={l.key} line={l} stopping={stopping} onStop={stop} />)}</MonitorLiveRows>
       {more > 0 && <button type="button" className="monitors-dock__text-button running-monitor__more" onClick={() => setAll(true)}>{more} more</button>}
       <button type="button" className="monitors-dock__text-button running-monitor__open-chat" onClick={onOpen} title={`Open ${title}`}>Open chat</button>
     </Fold>
