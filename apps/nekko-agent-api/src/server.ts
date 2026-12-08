@@ -22,6 +22,8 @@ import { registerPrivacyCases } from "./privacy-cases.js";
 import { registerOrgs } from "./orgs.js";
 import { registerRelay, type RelayOptions } from "./relay.js";
 import { registerRunners, type RunnersOptions } from "./runners.js";
+import { registerBlobs } from "./blobs.js";
+import { FolderBlobStore } from "./blob-store.js";
 import { registerShares } from "./shares.js";
 import { Presence, registerPresence } from "./presence.js";
 import type { RelayPresence } from "./relay-presence.js";
@@ -122,6 +124,12 @@ export interface ServerOptions {
    * new signups, feedback and privacy cases. Created in index.ts from VAPID keys.
    */
   pushDispatch?: (event: PushEvent) => void;
+  /**
+   * Directory for the development blob store (FolderBlobStore). When set, enables sealed-file
+   * storage for Library items up to 2 GB (issue #4434). Without it, the blob routes report 503.
+   * Set via NEKKO_BLOB_STORE_DIR.
+   */
+  blobStoreDir?: string;
   /** Request logging, redacted (see LOG_SERIALIZERS); an object adds pino options such as a stream (tests). */
   logger?: boolean | { stream: { write(line: string): void } };
 }
@@ -349,7 +357,10 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
     registerHypergate(scope, opts.db, features, { max: sync.max, timeWindow: sync.windowMs });
     const reviewers = opts.privacyReviewers ?? [];
     if (reviewers.length) scope.register(async privacy => registerPrivacyCases(privacy, opts.db, reviewers, opts.pushDispatch));
-    registerSync(scope, opts.db);
+    const blobStore = opts.blobStoreDir ? new FolderBlobStore(opts.blobStoreDir) : null;
+    if (blobStore) blobStore.registerRoutes(scope);
+    registerSync(scope, opts.db, { hasBlobs: !!blobStore, blobStore: blobStore ?? undefined });
+    registerBlobs(scope, opts.db, features, blobStore);
     registerShares(scope, opts.db, features);
     if (opts.fleetEnabled) registerFleet(scope, opts.db);
     if (opts.orgsEnabled) registerOrgs(scope, opts.db, { allowedEmails: opts.orgsAllowedEmails });
