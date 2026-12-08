@@ -105,7 +105,7 @@ describe("storage by kind", () => {
     );
     await db.query("insert into library_shares (id, user_id, blob) values ($1, $2, $3)", ["A".repeat(22), u.id, Buffer.alloc(9)]);
     const usage = (await call(a, u.token, "GET", "/v1/sync/state")).json().usage;
-    expect(usage.parts).toEqual({ chats: 140, library: 70, revisions: 30, shares: 9 });
+    expect(usage.parts).toMatchObject({ chats: 140, library: 70, revisions: 30, shares: 9 });
   });
 });
 

@@ -46,7 +46,7 @@ After signing in on another computer, open Settings > Nekko Cloud > Sync. That c
 
 ## Plans
 
-- **Pro and Enterprise** can turn sync on (5 GB and 20 GB of encrypted storage per account).
+- **Pro and Enterprise** can turn sync on. Without the blob store: 5 GB (Pro) and 20 GB (Enterprise) of encrypted storage. With the blob store: 25 GB per account (both plans), with Library files up to 2 GB each (#4434).
 - **Free** keeps everything on your own devices, as today.
 - **Downgrading never locks you out.** If a Pro plan ends, your devices can still download and decrypt what was synced, and you can delete it; only new uploads stop.
 - **Delete everything synced** removes every record, keyring and device from Nekko Cloud at once. Your account stays, and your chats stay on your devices.
@@ -179,17 +179,33 @@ All sync routes take `Authorization: Bearer nk_…`. Writes answer `402 {"error"
 | `PUT /v1/sync/keyrings/:keyId/wraps/:deviceId` `{wrap, proof?}` | Add a wrap to the current epoch: for an approved device (holds the keys), or to itself after a restore with the epoch's proof (which then counts the token as holding the keys). Never over an existing wrap |
 | `POST /v1/sync/keyrings/:keyId/proof` `{proof}` | Show the current epoch's proof: `204` and the token holds the keys (with its device's wrap); `403 bad-proof` on a mismatch, `409` for an older epoch |
 | `GET /v1/sync/keyrings/:keyId` | The recovery wrap, and this device's wrap |
-| `POST /v1/sync/push` `{objects[]}` | Up to 200 sealed revisions; per object `ok`, `conflict` or `stale-key`. Holds the keys |
+| `POST /v1/sync/push` `{objects[], blobs?[]}` | Up to 200 sealed revisions; optional `blobs` (1-4 ready blob ids) for `library` only; per object `ok`, `conflict` or `stale-key`. Holds the keys |
 | `GET /v1/sync/pull?since=&limit=` | Changes after a sequence number, oldest first |
 | `GET /v1/sync/objects/:collection/:objectId` | One object, out of order (a new epoch's account record) |
 | `DELETE /v1/sync` | Delete everything synced. Holds the keys, or signed in within the last 10 minutes |
 | `POST /v1/donations` `{id, blob, deleteHash}` | Unauthenticated; not logged |
 | `DELETE /v1/donations/:id` with `x-delete-token` | Withdraw a donation |
 
+**Sealed-file storage** (requires the blob store and the `library-cloud` feature flag; requires a paid plan and a keyed device; `503 blob-store-unavailable` when no store is configured):
+
+| Route | What it does |
+| --- | --- |
+| `POST /v1/sync/blobs` `{collection, objectId, size}` | Start a multipart upload for a sealed file (up to 2 GB) in the `library` collection. Returns `{id, parts, partSize, expiresAt}`. Each part is at most 8,388,640 bytes; the last may be smaller. Reserves `size` bytes against the account's quota. |
+| `POST /v1/sync/blobs/:id/parts` `{parts[{n, md5}]}` | Sign upload URLs for the named parts. Returns `{links[{n, url, expiresAt}]}`. The URL is a short-lived signed token; the client PUTs the bytes directly to it. |
+| `GET /v1/sync/blobs/:id` | Resume status: `{state, uploaded[]}`, where `uploaded` is the list of part numbers already received. |
+| `POST /v1/sync/blobs/:id/complete` `{parts[{n, etag}]}` | Complete the upload. All parts must be present. Idempotent if already complete. Moves `size` bytes from reserved to blob quota. |
+| `DELETE /v1/sync/blobs/:id` | Abort an in-progress upload and release its reservation. |
+| `POST /v1/sync/blobs/:id/download` | Get a short-lived signed read URL for a blob the caller's account has referenced in a pushed revision. Returns `{url, expiresAt}`. |
+| `PUT /v1/store/parts?token=…` | (FolderBlobStore only) Receive one sealed part; streams bytes to disk, verifies byte count and MD5. Returns `{etag}`. |
+| `GET /v1/store/read?token=…` | (FolderBlobStore only) Stream a sealed file; supports `Range` with `206`. |
+
+The `state` field on `GET /v1/sync/state` gains `limits.fileBytes` (the maximum file size the service accepts for blobs; `INLINE_BYTES` = 8 MB when no store is configured, 2 GB with one) and `usage.parts.{files, uploading}` (committed blob bytes and in-progress reserved bytes, respectively).
+
 ## What's built
 
 - [x] Encryption format and reference implementation (`crates/nekko-sync`), with tests for tampering, relabelling, rollback, rotation, wrong devices and recovery-key typos; vectors cross-checked against Node's `crypto`.
 - [x] Nekko Cloud: Supabase sign-in, device tokens, the storage API, Pro and Enterprise gating, quotas, revocation, delete everything, anonymous donations (`apps/nekko-agent-api`), and `npm run dev:local`, the whole service with a stand-in Supabase on one machine.
+- [x] Sealed-file storage for Library blobs up to 2 GB on paid plans (#4434, service side): multipart upload routes, signed upload and download URLs (HMAC-SHA256), quota accounting (25 GB per account when a store is configured), old-revision freeing before a quota refusal, async deletion retry queue, and purge-job integration. `FolderBlobStore` streams bytes to/from disk with no full-body buffer; a real S3-compatible store can drop in by implementing the `BlobStore` interface. No client uses these routes yet.
 - [x] The sync engine (`crates/nekko-cloud`) in nekkod, tested with three devices against the local service (`tests/live.rs`): sign-in, turn on, recovery-key restore, approval by join code, edits both ways, revoke, rotate and seal again, deletes, and no plaintext on the server. `tests/attacks.rs` runs the internal review's attacks through a proxy that rewrites the server's answers: a keyring from an untrusted key, a swapped key at approval, a lowered rollback guard and a replayed revision, writes under an old epoch, and a withheld account record. Each is refused.
 - [x] An internal adversarial review ([reports/crypto-review-internal-2026-10-22.md](../reports/crypto-review-internal-2026-10-22.md)) and its fixes ([decision 0008](decisions/0008-authenticated-wraps-and-join-codes.md)).
 - [x] Settings → Sync and the sign-in screen on the computer, with the animated sync picture, the recovery key and kit, devices, approve and remove.
