@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseCustomizations, parseLayoutDoc, resolveSlots, type LayoutDoc } from './ui-layout.js';
+import { parseLayoutDoc, resolveSlots, type LayoutDoc } from './ui-layout.js';
 
 const EXPERT: LayoutDoc = {
   id: 'nekko.expert',
@@ -61,25 +61,5 @@ describe('parseLayoutDoc', () => {
     expect(parseLayoutDoc({ ...EXPERT, visibility: { a: 'show', b: 'loud' } })?.visibility).toEqual({ a: 'show' });
     expect(parseLayoutDoc({ name: 'x' })).toBeNull();
     expect(parseLayoutDoc('{')).toBeNull();
-  });
-});
-
-describe('parseCustomizations', () => {
-  it('fills every default from nothing', () => {
-    const c = parseCustomizations({});
-    expect(c.layout).toBe('nekko.simple');
-    expect(c.theme.textScale).toBe(1);
-    expect(c.placements).toEqual({});
-    expect(parseCustomizations('not json')).toEqual(c);
-  });
-
-  it('falls back field by field', () => {
-    for (const textScale of ['big', Number.NaN, 10]) expect(parseCustomizations({ theme: { textScale } }).theme.textScale).toBe(1);
-    expect(parseCustomizations({ theme: { textScale: 1.25 } }).theme.textScale).toBe(1.25);
-    expect(parseCustomizations({ visibility: { a: 'expert', b: 7 } }).visibility).toEqual({ a: 'expert' });
-    expect(parseCustomizations({ deviceOnly: ['theme', 'secrets'] }).deviceOnly).toEqual(['theme']);
-    expect(parseCustomizations({ mods: { 'com.x.y': { enabled: true }, bad: 1 } }).mods).toEqual({ 'com.x.y': { enabled: true } });
-    expect(parseCustomizations({ placements: { a: 'rail', b: { slot: 'main', layout: 'nekko.expert' }, c: 5 } }).placements)
-      .toEqual({ a: 'rail', b: { slot: 'main', layout: 'nekko.expert' } });
   });
 });

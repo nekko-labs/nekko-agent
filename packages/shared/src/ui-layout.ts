@@ -1,9 +1,8 @@
 /*
  * Layout and customization documents (spec platform/plugins). A layout
- * names which surfaces fill each slot; Simple and Expert are the official ones.
- * Customizations are one person's preferences on top: what shows, where things
- * were moved, theme, nav and which mods are on. Parsers never throw; bad fields
- * fall back to defaults so a damaged document can never blank the app.
+ * names which surfaces fill each slot. A person's own preferences are the
+ * customizations document (customizations.ts, #4335). Parsers never throw;
+ * bad fields fall back to defaults so a damaged document can never blank the app.
  */
 
 /** Same values as Simple mode's SimpleVisibility: both modes, Expert only, or neither. */
@@ -23,21 +22,7 @@ export interface LayoutDoc {
 /** Where a person moved a surface: a slot in any layout, or in one layout only. */
 export type Placement = string | { slot: string; layout?: string };
 
-export interface Customizations {
-  format: 1;
-  layout: string;
-  visibility: Record<string, SlotVisibility>;
-  nav: { order: string[]; hidden: string[] };
-  theme: { preset: string | null; accent: string | null; accent2: string | null; fontSans: string | null; fontMono: string | null; textScale: number };
-  board: { arrangement?: string };
-  placements: Record<string, Placement>;
-  mods: Record<string, { enabled: boolean }>;
-  /** Top-level fields this device keeps to itself instead of following sync. */
-  deviceOnly: Array<keyof Omit<Customizations, 'format' | 'deviceOnly'>>;
-}
-
 const VIS = new Set<string>(['show', 'expert', 'hide']);
-const SYNCED_FIELDS = ['layout', 'visibility', 'nav', 'theme', 'board', 'placements', 'mods'] as const;
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const str = (v: unknown, max = 200): v is string => typeof v === 'string' && v.length > 0 && v.length <= max;
@@ -53,7 +38,6 @@ const record = <T>(v: unknown, keep: (x: unknown) => x is T): Record<string, T> 
   return { ...out };
 };
 const isVis = (x: unknown): x is SlotVisibility => typeof x === 'string' && VIS.has(x);
-const isPlacement = (x: unknown): x is Placement => str(x, 64) || (isObj(x) && str(x.slot, 64) && (x.layout === undefined || str(x.layout, 128)));
 
 export function parseLayoutDoc(raw: unknown): LayoutDoc | null {
   const v = json(raw);
@@ -67,26 +51,6 @@ export function parseLayoutDoc(raw: unknown): LayoutDoc | null {
     if (Number.isInteger(v.board.zones) && (v.board.zones as number) >= 1 && (v.board.zones as number) <= 64) doc.board.zones = v.board.zones as number;
   }
   return doc;
-}
-
-export function parseCustomizations(raw: unknown): Customizations {
-  const v = json(raw);
-  const c = isObj(v) ? v : {};
-  const theme = isObj(c.theme) ? c.theme : {};
-  const nav = isObj(c.nav) ? c.nav : {};
-  const orNull = (x: unknown) => (str(x) ? x : null);
-  const scale = typeof theme.textScale === 'number' && theme.textScale >= 0.75 && theme.textScale <= 1.5 ? theme.textScale : 1;
-  return {
-    format: 1,
-    layout: str(c.layout, 128) ? c.layout : 'nekko.simple',
-    visibility: record(c.visibility, isVis),
-    nav: { order: strings(nav.order), hidden: strings(nav.hidden) },
-    theme: { preset: orNull(theme.preset), accent: orNull(theme.accent), accent2: orNull(theme.accent2), fontSans: orNull(theme.fontSans), fontMono: orNull(theme.fontMono), textScale: scale },
-    board: isObj(c.board) && str(c.board.arrangement, 32) ? { arrangement: c.board.arrangement } : {},
-    placements: record(c.placements, isPlacement),
-    mods: record(c.mods, (x): x is { enabled: boolean } => isObj(x) && typeof x.enabled === 'boolean'),
-    deviceOnly: strings(c.deviceOnly).filter((f): f is (typeof SYNCED_FIELDS)[number] => (SYNCED_FIELDS as readonly string[]).includes(f)),
-  };
 }
 
 /**

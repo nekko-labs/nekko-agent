@@ -21,7 +21,7 @@ Why this and not the modes: [decision 0144](../../docs/decisions/0144-a-show-or-
   - *Message box:* Privacy Shield (the strip above the box; off, Incognito and Automate ride the **+** menu), Prompt suggestions, Model name and picker, Effort, Approvals, Mode panel, Cost and limits, Tools and MCP menus, Internet switch (stays while a chat's internet is off), Usage ring, Usage numbers (new: was Detailed's count beside the ring; off, the numbers are in the ring's tooltip).
   - *Elsewhere in the app:* Connected computers, Model and tokens on window cards, CI runners, Model server details, Advanced settings (Settings' Tools group; off, it folds behind *Show advanced settings*, and the Phone and computers page waits for a first computer).
 - **Defaults** are what Simple showed: on for Changes, Agent Monitor, Hardware strip, Pull request status, Model, Effort, Approvals, Usage ring and Connected computers (each when it applies); off for everything else. 10 of 25 desktop pieces on.
-- **Kept on this computer** in `nekko.pieces`, shared by every window, only the choices that differ from the defaults.
+- **Kept by the engine** since #4335 (2026-12-08), as the `pieces` of the person's customizations document, with a copy in `nekko.pieces` for the first frame; every window follows the engine. A Style plugin that is on can set pieces too: its choices replace the defaults, the person's own stay over them.
 
 ## Settings > Appearance > What shows
 

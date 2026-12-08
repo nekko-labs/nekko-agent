@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -73,6 +73,12 @@ function client(over: Partial<PluginClient> = {}): PluginClient {
     pluginsRemove: vi.fn(async () => plugin),
     pluginsToolAccess: vi.fn(async () => ({ folders: [], policy: "ask" as const })),
     pluginsSetToolAccess: vi.fn(async (_id: string, access: PluginToolAccess) => access),
+    customizationsGet: vi.fn(async () => ({
+      format: 1 as const, pieces: { model: "hide" as const }, placements: {}, deviceOnly: [],
+      theme: { mode: "dark" as const, preset: "dark", accent: null, accent2: null, fontSans: null, fontMono: null, textScale: null },
+      nav: { order: null, views: null },
+    })),
+    pluginsExportStyle: vi.fn(async () => ({ id: "local.desk", fileName: "desk.nekko", data: Buffer.from("PK").toString("base64") })),
     pluginsSurfaces: vi.fn(async () => ({
       items: [
         { id: "view.command", kind: "view" as const, label: "Agents", slots: ["rail" as const, "main" as const], platforms: ["desktop" as const] },
@@ -380,5 +386,19 @@ describe("nekko-agent plugins tools", () => {
     expect(c.pluginsSetToolAccess).toHaveBeenCalledWith("com.example.runner", { policy: "guardrails", folders: ["/tmp/work"] });
     expect((set as { output: string }).output).toContain("  /tmp/work");
     expect(await pluginsCommand(c, ["tools", "com.example.runner", "yolo"], undefined, false)).toHaveProperty("usage");
+  });
+});
+
+describe("nekko-agent plugins export-style", () => {
+  it("writes your look as a Style plugin, with the theme resolved from your preset", async () => {
+    const c = client();
+    const dir = mkdtempSync(join(tmpdir(), "nekko-export-"));
+    const file = join(dir, "desk.nekko");
+    const out = await pluginsCommand(c, ["export-style", file, "Desk", "setup"], undefined, false);
+    expect((out as { output: string }).output).toContain("nekko-agent plugins install");
+    const opts = (c.pluginsExportStyle as ReturnType<typeof vi.fn>).mock.calls[0][0];
+    expect(opts.name).toBe("Desk setup");
+    expect(opts.theme).toMatchObject({ mode: "dark" });
+    expect(readFileSync(file, "utf8")).toBe("PK");
   });
 });

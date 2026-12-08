@@ -163,8 +163,12 @@ export function pieceChoice(item: SimpleItem, on: boolean): SimpleVisibility | n
   return item.default === 'hide' ? null : 'hide';
 }
 
-/** Saved choices, keeping only known ids with values that item offers. Never throws. */
-export function parseSimpleChoices(raw: unknown): Record<string, SimpleVisibility> {
+/**
+ * Saved choices, keeping only known ids with values that item offers. Never
+ * throws. A choice equal to the default is dropped, unless `keepDefaults`: a
+ * Style plugin can move the default, so the person's own Show must stay.
+ */
+export function parseSimpleChoices(raw: unknown, keepDefaults = false): Record<string, SimpleVisibility> {
   let value = raw;
   if (typeof raw === 'string') {
     try { value = JSON.parse(raw); } catch { return {}; }
@@ -173,7 +177,7 @@ export function parseSimpleChoices(raw: unknown): Record<string, SimpleVisibilit
   const out: Record<string, SimpleVisibility> = {};
   for (const [id, v] of Object.entries(value)) {
     const item = BY_ID.get(id);
-    if (item && simpleOptions(item).includes(v as SimpleVisibility) && v !== item.default) out[id] = v as SimpleVisibility;
+    if (item && simpleOptions(item).includes(v as SimpleVisibility) && (keepDefaults || v !== item.default)) out[id] = v as SimpleVisibility;
   }
   return out;
 }

@@ -150,7 +150,15 @@ MCP servers are **Connectors**, next to the built-in connectors (GitHub, Slack, 
   - Each run is in the plugin log as `toolRun` (the tool, what it touched, the answer; never file contents) and in the audit trail as `audit/plugin-<id>.jsonl`. Turning the plugin off or removing it cancels its runs and says no to its questions.
   - The install sheet adds a line about running tools to the Full access warning, and says Nekko hasn't checked who made it when the plugin isn't verified.
   - Not yet: the security review of all this (#4337), an OS sandbox for plugin commands, and the question on phones.
+- **Your look as one document, and as a Style plugin (2026-12-08, #4335, first of three PRs):**
+  - Simple and Expert are gone ([0144](../../docs/decisions/0144-a-show-or-hide-switch-per-piece-replaces-simple-and-detailed.md)), so there are no `nekko.simple` and `nekko.expert` layout documents: a person's look is their What shows switches, theme, rail and placements ([0157](../../docs/decisions/0157-everything-is-a-plugin-with-levels-computed-from-its-contents.md): Style builds on What shows).
+  - The engine keeps it as one document (`crates/nekko-plugins/src/style.rs`, nekkod `customizations:get`, `customizations:update`, event `customizations:changed`): `pieces` (What shows), `theme` (mode, preset, accents, fonts, text size), `nav` (the rail's order and optional views), `placements` and `deviceOnly`. The theme and rail stay in `settings.json`, where the app reads them; pieces, placements and device-only fields are `customizations.json`. Bad fields are dropped, never fatal.
+  - The desktop's What shows choices moved from this computer's storage into the engine; the first window to reach an engine with none hands its choices over, so nothing changes on screen. A copy stays on the computer for the first frame, and every window follows `customizations:changed`.
+  - **Export your look…** in Settings › Plugins (or `nekko-agent plugins export-style <file> [<name>]`) writes a Style plugin with `plugins:exportStyle`: the person's pieces as on or off, and the theme on screen as colours (mode, accents and surfaces). Its id is `local.<name>`, its version grows with time, so exporting again under the same name updates the earlier one where it is installed. The engine reads the package back with the normal checks and refuses anything that isn't Style. Fonts, text size and the rail stay on the computer: a plugin has no field for them.
+  - Importing is installing it. Installing one of your own exports (a `local.` Style plugin) switches to its theme.
+  - A Style plugin's pieces now apply while it is on, under the person's own choices: they replace the defaults, a piece the person switched stays their way, and turning the plugin off takes its choices away.
+  - Next: the `prefs` collection in encrypted sync with "this device only" pins and first-join pinning, then Settings › Look and layout (the rest of #4335).
 - **Planned (#1326):**
-  - Style choices and custom layouts (#4335, #4336).
+  - Custom layouts (#4336).
   - The security review, the catalog, browsing and the Verified badge (#4337 to #4339).
   - The phones (#4340, #4341), and the authoring CLI and skill (#4342).

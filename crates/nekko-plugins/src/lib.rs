@@ -37,6 +37,7 @@ mod manifest;
 mod package;
 mod provenance;
 pub mod sandbox;
+pub mod style;
 mod signatures;
 mod store;
 pub mod surfaces;

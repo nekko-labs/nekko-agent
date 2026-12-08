@@ -429,6 +429,9 @@ const api: NekkoApi = {
   pluginToolAccess: (id) => inv(IpcChannels.pluginsToolAccess, id),
   setPluginToolAccess: (id, access) => inv(IpcChannels.pluginsSetToolAccess, id, access),
   pluginToolAsks: () => inv(IpcChannels.pluginsToolAsks),
+  getCustomizations: () => inv(IpcChannels.customizationsGet),
+  updateCustomizations: (patch) => inv(IpcChannels.customizationsUpdate, patch),
+  exportStylePlugin: (opts) => inv(IpcChannels.pluginsExportStyle, opts),
   answerPluginToolAsk: async (id, approved) => { await inv(IpcChannels.pluginsAnswerToolAsk, id, approved); },
   listExternalSkills: () => inv(IpcChannels.skillsExternal),
   skillTargets: () => inv(IpcChannels.skillsTargets),
@@ -660,6 +663,11 @@ const api: NekkoApi = {
     const listener = (_: unknown, e: { sessionId: string }) => cb(e);
     bus.on(IpcEvents.changesUpdated, listener);
     return () => bus.removeListener(IpcEvents.changesUpdated, listener);
+  },
+  onCustomizationsChanged: (cb) => {
+    const listener = (_: unknown, doc: import('@nekko-agent/shared').Customizations) => cb(doc);
+    bus.on(IpcEvents.customizationsChanged, listener);
+    return () => bus.removeListener(IpcEvents.customizationsChanged, listener);
   },
   onPluginToolAsks: (cb) => {
     const listener = () => cb();

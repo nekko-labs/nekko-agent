@@ -74,6 +74,7 @@ mod model_tunnel;
 mod native;
 mod oauth;
 mod pair_lobby;
+mod customizations;
 mod plugin_tools;
 mod plugins;
 // Prompt integration for Orchestrate is separate from its read-only projection.
