@@ -336,6 +336,7 @@ const api: NekkoApi = {
   getGitStatus: (id, force) => inv(IpcChannels.workspaceGitStatus, id, force),
   getWorkspaceIcon: (id) => inv(IpcChannels.workspaceIcon, id),
   getWorkspaceProjectKey: (id) => inv(IpcChannels.workspaceProjectKey, id),
+  locateInRepo: (request) => inv(IpcChannels.repoLocate, request),
   getChatProject: (id) => inv(IpcChannels.workspaceChatProject, id),
   previewProjectIconPublish: (request) => inv(IpcChannels.workspacePreviewProjectIconPublish, request),
   publishProjectIcon: (request, confirmation) => inv(IpcChannels.workspacePublishProjectIcon, request, confirmation),
