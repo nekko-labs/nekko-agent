@@ -141,10 +141,10 @@ describe("displayPrice (EU Price Indication Directive)", () => {
 // #4636: GET /v1/billing/account exposes display field
 // ---------------------------------------------------------------------------
 describe("GET /v1/billing/account display prices", () => {
-  it("returns display: null when no billing country is set", async () => {
+  it("returns display: null when no billing country is set (free user, no trial)", async () => {
     await setupBilling();
-    const u = await createUser("eu-user@test.com");
-    await call(u.token, "POST", "/v1/billing/trial", { ageConfirmed: true, withdrawalWaiver: true });
+    const u = await createUser("free-no-country@test.com");
+    // No trial started, no country set: display must be null for a free-plan user.
     const r = await call(u.token, "GET", "/v1/billing/account");
     expect(r.statusCode).toBe(200);
     const body = r.json();
@@ -550,37 +550,175 @@ describe("POST /v1/billing/trial buyerCountry: EU/UK withdrawal waiver for first
     expect(det[0]?.address_country).toBe("FR");
   });
 
-  it("methodCountry overrides buyerCountry for the waiver check (simulates payment method country mismatch)", async () => {
+  it("visa-de method (card from Germany) overrides buyerCountry=US for the waiver check", async () => {
     await setupBilling();
     const u = await createUser("method-country-de@test.com");
-    // Buyer declares US but the payment method is from DE.
+    // Buyer declares US but the payment method (visa-de) is a German card.
+    // The method's country is authoritative: waiver must be required.
     const r = await call(u.token, "POST", "/v1/billing/trial", {
       ageConfirmed: true,
       buyerCountry: "US",
-      methodCountry: "DE",
-      // No waiver -> should be 422 because DE requires it.
+      method: "visa-de",
+      // withdrawalWaiver intentionally omitted
     });
     expect(r.statusCode).toBe(422);
     expect(r.json().error).toBe("withdrawal-waiver-required");
+    // The trial must NOT be consumed on a waiver refusal.
+    const { rows: hashes } = await db.query<{ email_hash: string }>("select email_hash from trial_email_hashes");
+    expect(hashes).toHaveLength(0);
 
     // Retry with the waiver provided.
     const r2 = await call(u.token, "POST", "/v1/billing/trial", {
       ageConfirmed: true,
       buyerCountry: "US",
-      methodCountry: "DE",
+      method: "visa-de",
       withdrawalWaiver: true,
     });
     expect(r2.statusCode).toBe(201);
   });
 
-  it("non-EU country with no buyerCountry and no existing details does not require a waiver", async () => {
+  it("visa-de method country (DE) is saved to billing details when only method is provided, not buyerCountry", async () => {
     await setupBilling();
-    const u = await createUser("no-country-fresh@test.com");
-    // No country at all: should be allowed without waiver (can't know EU status).
+    const u = await createUser("method-only-country@test.com");
     const r = await call(u.token, "POST", "/v1/billing/trial", {
       ageConfirmed: true,
+      method: "visa-de",
+      withdrawalWaiver: true,
     });
     expect(r.statusCode).toBe(201);
+    // The method's country (DE) must be saved because it is the applied country.
+    const { rows: det } = await db.query<{ address_country: string }>(
+      "select address_country from sim_billing_details where user_id = $1",
+      [u.id],
+    );
+    expect(det[0]?.address_country).toBe("DE");
+  });
+
+  it("method country wins over declared buyerCountry when both differ, for the saved country", async () => {
+    await setupBilling();
+    const u = await createUser("both-countries@test.com");
+    // Method is from DE (EEA), buyer declares US.
+    const r = await call(u.token, "POST", "/v1/billing/trial", {
+      ageConfirmed: true,
+      buyerCountry: "US",
+      method: "visa-de",
+      withdrawalWaiver: true,
+    });
+    expect(r.statusCode).toBe(201);
+    // The method country (DE) is authoritative and should be saved.
+    const { rows: det } = await db.query<{ address_country: string }>(
+      "select address_country from sim_billing_details where user_id = $1",
+      [u.id],
+    );
+    expect(det[0]?.address_country).toBe("DE");
+  });
+
+  it("returns 422 billing-country-required when no country at all is available (card-free path)", async () => {
+    await setupBilling();
+    const u = await createUser("no-country-free@test.com");
+    const r = await call(u.token, "POST", "/v1/billing/trial", {
+      ageConfirmed: true,
+      // No buyerCountry, no method, no prior billing details
+    });
+    expect(r.statusCode).toBe(422);
+    expect(r.json().error).toBe("billing-country-required");
+    // The trial must NOT be consumed.
+    const { rows: hashes } = await db.query<{ email_hash: string }>("select email_hash from trial_email_hashes");
+    expect(hashes).toHaveLength(0);
+  });
+
+  it("returns 422 billing-country-required when method has no country and buyerCountry is absent (with-card path)", async () => {
+    await setupBilling();
+    const u = await createUser("no-country-card@test.com");
+    // visa-success has no country attached; buyerCountry also not supplied.
+    const r = await call(u.token, "POST", "/v1/billing/trial", {
+      ageConfirmed: true,
+      method: "visa-success",
+      // No buyerCountry
+    });
+    expect(r.statusCode).toBe(422);
+    expect(r.json().error).toBe("billing-country-required");
+    const { rows: hashes } = await db.query<{ email_hash: string }>("select email_hash from trial_email_hashes");
+    expect(hashes).toHaveLength(0);
+  });
+
+  it("existing billing-details country satisfies the country requirement without buyerCountry in the request", async () => {
+    await setupBilling();
+    const u = await createUser("existing-country-satisfies@test.com");
+    // Country already on file from a prior PUT /v1/billing/details.
+    await setCountry(u.token, "US");
+    const r = await call(u.token, "POST", "/v1/billing/trial", {
+      ageConfirmed: true,
+      // No buyerCountry needed since the account already has US on file.
+    });
+    expect(r.statusCode).toBe(201);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #4642: buyerCountry strict ISO 3166-1 alpha-2 validation
+// ---------------------------------------------------------------------------
+describe("POST /v1/billing/trial buyerCountry: strict ISO 3166-1 alpha-2 validation", () => {
+  async function tryWithCountry(token: string, buyerCountry: unknown) {
+    return call(token, "POST", "/v1/billing/trial", { ageConfirmed: true, buyerCountry } as Record<string, unknown>);
+  }
+
+  it("rejects the full country name 'Germany' with 400 bad-country-code", async () => {
+    await setupBilling();
+    const u = await createUser("val-germany@test.com");
+    const r = await tryWithCountry(u.token, "Germany");
+    expect(r.statusCode).toBe(400);
+    expect(r.json().error).toBe("bad-country-code");
+  });
+
+  it("rejects a single letter 'D' with 400 bad-country-code", async () => {
+    await setupBilling();
+    const u = await createUser("val-d@test.com");
+    const r = await tryWithCountry(u.token, "D");
+    expect(r.statusCode).toBe(400);
+    expect(r.json().error).toBe("bad-country-code");
+  });
+
+  it("rejects 'ZZ' (two letters but not an assigned country code) with 400 bad-country-code", async () => {
+    await setupBilling();
+    const u = await createUser("val-zz@test.com");
+    const r = await tryWithCountry(u.token, "ZZ");
+    expect(r.statusCode).toBe(400);
+    expect(r.json().error).toBe("bad-country-code");
+  });
+
+  it("accepts lowercase 'de' (normalised to DE)", async () => {
+    await setupBilling();
+    const u = await createUser("val-de-lower@test.com");
+    const r = await tryWithCountry(u.token, "de");
+    // DE is EEA; waiver is required, so 422 withdrawal-waiver-required (not 400).
+    expect(r.statusCode).toBe(422);
+    expect(r.json().error).toBe("withdrawal-waiver-required");
+  });
+
+  it("accepts ' DE ' with leading and trailing spaces (trimmed to DE)", async () => {
+    await setupBilling();
+    const u = await createUser("val-de-spaces@test.com");
+    const r = await tryWithCountry(u.token, " DE ");
+    // Same as above: valid country, waiver required.
+    expect(r.statusCode).toBe(422);
+    expect(r.json().error).toBe("withdrawal-waiver-required");
+  });
+
+  it("rejects a numeric value with 400 bad-country-code", async () => {
+    await setupBilling();
+    const u = await createUser("val-number@test.com");
+    const r = await tryWithCountry(u.token, 49);
+    expect(r.statusCode).toBe(400);
+    expect(r.json().error).toBe("bad-country-code");
+  });
+
+  it("rejects an object with 400 bad-country-code", async () => {
+    await setupBilling();
+    const u = await createUser("val-object@test.com");
+    const r = await tryWithCountry(u.token, { code: "DE" });
+    expect(r.statusCode).toBe(400);
+    expect(r.json().error).toBe("bad-country-code");
   });
 });
 
@@ -614,6 +752,7 @@ describe("POST /v1/billing/trial offer code (simulated catalog)", () => {
     const u = await createUser("offer-valid@test.com");
     const r = await callOffers(u.token, "POST", "/v1/billing/trial", {
       ageConfirmed: true,
+      buyerCountry: "US",
       code: "extra-week",
     });
     expect(r.statusCode).toBe(201);
@@ -635,6 +774,7 @@ describe("POST /v1/billing/trial offer code (simulated catalog)", () => {
     const u = await createUser("offer-title-only@test.com");
     const r = await callOffers(u.token, "POST", "/v1/billing/trial", {
       ageConfirmed: true,
+      buyerCountry: "US",
       code: "title-only",
     });
     expect(r.statusCode).toBe(201);
@@ -650,6 +790,7 @@ describe("POST /v1/billing/trial offer code (simulated catalog)", () => {
     const u = await createUser("offer-unknown@test.com");
     const r = await callOffers(u.token, "POST", "/v1/billing/trial", {
       ageConfirmed: true,
+      buyerCountry: "US",
       code: "not-a-real-code",
     });
     expect(r.statusCode).toBe(201);
@@ -671,6 +812,7 @@ describe("POST /v1/billing/trial offer code (simulated catalog)", () => {
     const u = await createUser("offer-none@test.com");
     const r = await callOffers(u.token, "POST", "/v1/billing/trial", {
       ageConfirmed: true,
+      buyerCountry: "US",
     });
     expect(r.statusCode).toBe(201);
     expect(r.json()).not.toHaveProperty("codeStatus");
@@ -684,7 +826,7 @@ describe("payment_failed lifecycle event", () => {
   it("fires payment_failed and sets past_due when trial ends with a declining card", async () => {
     await setupBilling();
     const u = await createUser("decline-trial@test.com");
-    await call(u.token, "POST", "/v1/billing/trial", { ageConfirmed: true });
+    await call(u.token, "POST", "/v1/billing/trial", { ageConfirmed: true, buyerCountry: "US" });
     await call(u.token, "POST", "/v1/billing/payment-method", { test: "visa-declines" });
 
     // Expire the trial so the job fires.

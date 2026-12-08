@@ -22,8 +22,8 @@ import type { Db } from "./db.js";
 import { featuresFor, type Features } from "./features.js";
 import type { LifecycleSink } from "./lifecycle-events.js";
 import { noLifecycleSink } from "./lifecycle-events.js";
-import { DEFAULT_SETTINGS, type BillingSettings, type Interval } from "./offers.js";
-import { validateTaxIdFormat, computeTax, displayPrice, EU_COUNTRIES } from "./tax.js";
+import { DEFAULT_SETTINGS, normalizeCode, type BillingSettings, type Interval } from "./offers.js";
+import { validateTaxIdFormat, computeTax, displayPrice, EU_COUNTRIES, VALID_COUNTRY_CODES } from "./tax.js";
 import { renderInvoiceHtml, renderInvoicePdf } from "./invoice-renderer.js";
 import type {
   BillingProvider, BillingAccount, BillingDetails, WalletId,
@@ -708,26 +708,26 @@ export class SimulatedBillingProvider implements BillingProvider {
         interval?: unknown; code?: unknown; method?: unknown;
         ageConfirmed?: unknown; withdrawalWaiver?: unknown; termsVersion?: unknown;
         // buyerCountry: the billing country the buyer declared at checkout (ISO 3166-1 alpha-2).
-        // Required for first-time buyers to allow the EU/EEA/UK withdrawal waiver check.
+        // Required whenever no country is already on file for the account.
+        // Must be a valid ISO 3166-1 alpha-2 code; anything else is a 400 error.
         buyerCountry?: unknown;
-        // methodCountry: the country attached to the payment method (from the payment
-        // provider's card metadata). In the simulated path this is a test-only override
-        // that lets tests assert that a method's country can trigger the waiver even when
-        // the declared buyerCountry would not. In the real Stripe path the card's billing
-        // address country is authoritative.
-        methodCountry?: unknown;
       };
       const interval: Interval = body.interval === "year" ? "year" : "month";
 
-      // Normalise the country codes: uppercase 2-letter ISO 3166-1 alpha-2 or null.
-      const buyerCountry: string | null =
-        typeof body.buyerCountry === "string" && body.buyerCountry.trim().length >= 2
-          ? body.buyerCountry.trim().toUpperCase().slice(0, 2)
-          : null;
-      const methodCountry: string | null =
-        typeof body.methodCountry === "string" && body.methodCountry.trim().length >= 2
-          ? body.methodCountry.trim().toUpperCase().slice(0, 2)
-          : null;
+      // Validate buyerCountry: must be a real ISO 3166-1 alpha-2 code or absent.
+      // Accepts lowercase and leading/trailing whitespace; rejects full country names,
+      // single-letter codes, and codes not in the maintained ISO 3166-1 set.
+      let buyerCountry: string | null = null;
+      if (body.buyerCountry !== undefined && body.buyerCountry !== null) {
+        if (typeof body.buyerCountry !== "string") {
+          return reply.code(400).send({ error: "bad-country-code", detail: "buyerCountry must be a string ISO 3166-1 alpha-2 code." });
+        }
+        const upper = body.buyerCountry.trim().toUpperCase();
+        if (!/^[A-Z]{2}$/.test(upper) || !VALID_COUNTRY_CODES.has(upper)) {
+          return reply.code(400).send({ error: "bad-country-code", detail: "buyerCountry must be a valid ISO 3166-1 alpha-2 code." });
+        }
+        buyerCountry = upper;
+      }
 
       let methodId: TestMethodId | null = null;
       if (body.method !== undefined && body.method !== null) {
@@ -755,12 +755,26 @@ export class SimulatedBillingProvider implements BillingProvider {
       if (!user?.email_verified) return reply.code(403).send({ error: "email-not-verified" });
 
       // Resolve the effective billing country for the waiver check.
-      // Priority: method country (authoritative in real Stripe) > buyer's declaration >
-      // an existing billing country on file (from a previous PUT /v1/billing/details).
-      // Note: the waiver check is NOT deferred behind the email-hash check so that an
-      // EU/EEA/GB first-time buyer who omits the waiver does not consume their one trial.
+      // Priority (highest to lowest):
+      //   1. The payment method's card country (TEST_METHODS[id].country, baked in at code time).
+      //      In the real Stripe path this comes from card.country on the PaymentMethod object.
+      //      It is impossible for a client to supply this through the request body.
+      //   2. The buyer's declared country (buyerCountry in the request).
+      //   3. A country already on file from a previous PUT /v1/billing/details.
+      // Note: the checks below are NOT deferred behind the email-hash check so that an
+      // EU/EEA/GB first-time buyer who omits the waiver or country does not consume their trial.
+      const methodCountry: string | null = methodId ? (TEST_METHODS[methodId].country ?? null) : null;
       const details = await getDetails(db, caller.userId);
       const effectiveCountry = methodCountry ?? buyerCountry ?? details?.address_country ?? null;
+
+      // Country required: without a country we cannot determine whether a withdrawal waiver is
+      // needed. Refuse rather than silently allowing a buyer who might be in the EU/EEA/UK.
+      if (effectiveCountry === null) {
+        return reply.code(422).send({
+          error: "billing-country-required",
+          detail: "Provide buyerCountry (ISO 3166-1 alpha-2) so we can apply the correct consumer-protection rules.",
+        });
+      }
 
       // Withdrawal waiver: required for EU/EEA/GB non-business buyers.
       // 422 Unprocessable Entity: the request was well-formed but the waiver consent is missing.
@@ -780,14 +794,14 @@ export class SimulatedBillingProvider implements BillingProvider {
         return reply.code(402).send({ error: "payment-method-declined", method: methodId });
       }
 
-      // Offer code: check the simulated catalog; an unknown code does not block the trial.
-      // The real Stripe path uses lookupOffer() against Stripe Promotion Codes.
+      // Offer code: validate with normalizeCode from offers.ts (the same pattern the Stripe path
+      // uses via lookupOffer). An unknown or malformed code does not block the trial.
       let offerCode: string | null = null;
       let codeStatus: "applied" | "unknown" | null = null;
       let offerTrialDays = 0;
       if (body.code !== undefined && body.code !== null) {
-        const rawCode = typeof body.code === "string" ? body.code.trim().toLowerCase() : "";
-        const validFmt = /^[a-z0-9][a-z0-9-]{1,39}$/.test(rawCode);
+        const rawCode = normalizeCode(body.code);
+        const validFmt = rawCode !== null;
         if (validFmt) {
           const offer = catalog.offers?.[rawCode];
           if (offer) {
@@ -823,18 +837,21 @@ export class SimulatedBillingProvider implements BillingProvider {
         );
         await tx.query("update users set plan = 'pro', updated_at = now() where id = $1", [caller.userId]);
         if (methodId) await savePaymentMethod(tx, caller.userId, methodId);
-        // Save the declared billing country to billing details when it is not already set.
-        // This lets GET /v1/billing/account return tax-inclusive display prices and the
-        // correct requiresWithdrawalWaiver flag for first-time EU/EEA/UK buyers immediately
-        // after the trial starts, without requiring a separate PUT /v1/billing/details call.
-        if (buyerCountry) {
+        // Save the applied billing country to billing details when not already set.
+        // The applied country is the method's country when the method carries one (authoritative,
+        // mirrors Stripe's card.country), otherwise the buyer's declared country.
+        // We use COALESCE so an existing country (from PUT /v1/billing/details) is preserved.
+        // This lets GET /v1/billing/account return tax-inclusive display prices and the correct
+        // requiresWithdrawalWaiver flag immediately after the trial starts.
+        const appliedCountry = methodCountry ?? buyerCountry;
+        if (appliedCountry) {
           await tx.query(
             `insert into sim_billing_details (user_id, address_country)
              values ($1, $2)
              on conflict (user_id) do update set
                address_country = coalesce(sim_billing_details.address_country, excluded.address_country),
                updated_at = now()`,
-            [caller.userId, buyerCountry],
+            [caller.userId, appliedCountry],
           );
         }
       });

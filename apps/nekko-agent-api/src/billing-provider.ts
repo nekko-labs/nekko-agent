@@ -220,7 +220,16 @@ export type TestMethodId =
   | "apple-pay-success"
   | "apple-pay-declines"
   | "google-pay-success"
-  | "google-pay-declines";
+  | "google-pay-declines"
+  /**
+   * Test methods that carry a billing-address country.
+   * The simulated provider reads this to enforce EU/EEA/UK withdrawal-waiver rules
+   * in the same way the real Stripe path uses the card's billing country.
+   * These are purely test-time fixtures: a real client cannot supply a method country
+   * through the API request body.
+   */
+  | "visa-de"
+  | "mastercard-gb";
 
 /**
  * Decoded test method into stored brand/last4/exp.
@@ -228,16 +237,25 @@ export type TestMethodId =
  * A wallet method stands for a card inside a wallet: the brand and last4 are the
  * wallet's device card, as Stripe reports them next to `card.wallet.type`.
  * `wallet` is null for a card entered directly.
+ *
+ * `country` is the billing-address country attached to the payment method.
+ * When present the simulated provider uses it as the authoritative country for
+ * EU/EEA/UK waiver checks (mirroring what Stripe returns in card.country).
+ * It is a code-time fixture only — no API request body can supply this value.
  */
-export const TEST_METHODS: Record<TestMethodId, { brand: string; last4: string; expMonth: number; expYear: number; declines: boolean; wallet: WalletId | null }> = {
-  "visa-success":       { brand: "Visa",       last4: "4242", expMonth: 12, expYear: 2029, declines: false, wallet: null },
-  "visa-declines":      { brand: "Visa",       last4: "0002", expMonth: 12, expYear: 2029, declines: true,  wallet: null },
-  "mastercard-success": { brand: "Mastercard", last4: "4444", expMonth: 12, expYear: 2029, declines: false, wallet: null },
-  "amex-success":       { brand: "Amex",       last4: "8431", expMonth: 12, expYear: 2029, declines: false, wallet: null },
-  "apple-pay-success":  { brand: "Visa",       last4: "1881", expMonth: 12, expYear: 2029, declines: false, wallet: "apple_pay" },
-  "apple-pay-declines": { brand: "Visa",       last4: "1882", expMonth: 12, expYear: 2029, declines: true,  wallet: "apple_pay" },
-  "google-pay-success": { brand: "Mastercard", last4: "5511", expMonth: 12, expYear: 2029, declines: false, wallet: "google_pay" },
-  "google-pay-declines":{ brand: "Mastercard", last4: "5512", expMonth: 12, expYear: 2029, declines: true,  wallet: "google_pay" },
+export const TEST_METHODS: Record<TestMethodId, { brand: string; last4: string; expMonth: number; expYear: number; declines: boolean; wallet: WalletId | null; country?: string }> = {
+  "visa-success":        { brand: "Visa",       last4: "4242", expMonth: 12, expYear: 2029, declines: false, wallet: null },
+  "visa-declines":       { brand: "Visa",       last4: "0002", expMonth: 12, expYear: 2029, declines: true,  wallet: null },
+  "mastercard-success":  { brand: "Mastercard", last4: "4444", expMonth: 12, expYear: 2029, declines: false, wallet: null },
+  "amex-success":        { brand: "Amex",       last4: "8431", expMonth: 12, expYear: 2029, declines: false, wallet: null },
+  "apple-pay-success":   { brand: "Visa",       last4: "1881", expMonth: 12, expYear: 2029, declines: false, wallet: "apple_pay" },
+  "apple-pay-declines":  { brand: "Visa",       last4: "1882", expMonth: 12, expYear: 2029, declines: true,  wallet: "apple_pay" },
+  "google-pay-success":  { brand: "Mastercard", last4: "5511", expMonth: 12, expYear: 2029, declines: false, wallet: "google_pay" },
+  "google-pay-declines": { brand: "Mastercard", last4: "5512", expMonth: 12, expYear: 2029, declines: true,  wallet: "google_pay" },
+  /** German card: EEA country, requires withdrawal waiver. */
+  "visa-de":             { brand: "Visa",       last4: "4911", expMonth: 12, expYear: 2029, declines: false, wallet: null, country: "DE" },
+  /** UK card: requires withdrawal waiver. */
+  "mastercard-gb":       { brand: "Mastercard", last4: "4815", expMonth: 12, expYear: 2029, declines: false, wallet: null, country: "GB" },
 };
 
 /**
