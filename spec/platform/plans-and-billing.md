@@ -146,15 +146,15 @@ Sequential numbers: `NL-YYYY-NNNNNN` with no gaps (allocated atomically via `inv
 
 ### Lifecycle events
 
-Defined in `src/lifecycle-events.ts` (byte-identical across all branches): `trial_started`, `trial_ending` (3 days out, once; with-card copy includes first charge date, amount and cancel URL per California ARL), `trial_converted`, `trial_expired`, `payment_method_added`, `invoice_paid`, `payment_failed`, `plan_changed`, `subscription_canceled`, `subscription_resumed`, `renewal_reminder` (see below), `contract_withdrawn` (Floop #4638; fires when a consumer exercises the statutory 14-day right of withdrawal; email confirms withdrawal date and refund amount on a durable medium per Directive (EU) 2023/2673), `account_closing`, `account_reopened`, `account_deleted`.
+Defined in `src/lifecycle-events.ts` (byte-identical across all branches): `trial_started`, `trial_ending` (a configured number of days out, once, never for a trial already set to cancel; the subject reads the days left from the event; with-card copy includes first charge date, amount and cancel URL per California ARL), `trial_converted`, `trial_expired`, `payment_method_added`, `invoice_paid`, `payment_failed`, `plan_changed`, `subscription_canceled`, `subscription_resumed`, `renewal_reminder` (see below), `contract_withdrawn` (Floop #4638; fires when a consumer exercises the statutory 14-day right of withdrawal; email confirms withdrawal date and refund amount on a durable medium per Directive (EU) 2023/2673), `account_closing`, `account_reopened`, `account_deleted`.
 
 ### Trial job
 
-`runTrialJob(db, sink, now?)` runs hourly (and at startup). It fires `trial_ending` when the trial ends within 3 days (once per subscription), converts or expires trials that ended, charges the first invoice on conversion, and handles `past_due` retries (up to 3 attempts).
+`runTrialJob(db, sink, now?)` runs hourly (and at startup). It fires `trial_ending` when the trial ends within the configured window (`trialEndingEmailDays`, once per subscription; none for a trial set to cancel), converts or expires trials that ended (a trial set to cancel ends on Free with `subscription_ended`, reason `canceled`, and is never charged), charges the first invoice on conversion, and handles `past_due` retries (up to 3 attempts).
 
-**Renewals and endings** (added with the notices): an active subscription whose period has run out is charged again (a new invoice, `invoice_paid`, the yearly reminder flag reset), ends at once when it was set to cancel (`subscription_ended`, reason `canceled`), and goes past due with the same retries as a failed first charge when the method declines. When the retries run out the account drops to Free and `subscription_ended` (reason `payment_failed`) is raised. `payment_failed` carries the attempt number in its idempotency key, so each attempt sends its own email (before, only the first did).
+**Renewals and endings** (added with the notices): an active subscription whose period has run out is charged again (a new invoice, `invoice_paid`, the yearly reminder flag reset), ends at once when it was set to cancel (`subscription_ended`, reason `canceled`), and goes past due with the same retries as a failed first charge when the method declines. When the retries run out the account drops to Free and `subscription_ended` (reason `payment_failed`) is raised. `payment_failed` carries the billing period and the attempt number in its idempotency key, so each attempt of each period sends its own email, and the third (last) carries `final: true` so the email says the account moves to Free instead of promising another try. `renewal_reminder`, `subscription_canceled`, `subscription_resumed` and `plan_changed` keys also carry the period or the time, so a second cycle is not skipped as a duplicate.
 
-**Renewal reminder**: the job also fires `renewal_reminder` for annual subscriptions whose `current_period_end` falls within 30 days, when `renewal_reminder_sent_at` is null (sent once per period). California ARL (Business and Professions Code 17602) requires 15-60 days notice before an automatic annual charge. The column resets on each renewal so the reminder fires once per year.
+**Renewal reminder**: the job also fires `renewal_reminder` for annual subscriptions whose `current_period_end` falls within the configured window (`renewalReminderDays`), when `renewal_reminder_sent_at` is null (sent once per period). California ARL (Business and Professions Code 17602) requires 15-60 days notice before an automatic annual charge. The column resets on each renewal so the reminder fires once per year.
 
 ### Billing notices
 
@@ -185,6 +185,38 @@ Stored on `sim_subscriptions` (and required from the client on the relevant rout
 
 `NEKKO_BILLING_PROVIDER=simulated`, `NEKKO_BILLING_SIM_CATALOG`, `NEKKO_SELLER_NAME`, `NEKKO_SELLER_COUNTRY`, `NEKKO_SELLER_CITY`, `NEKKO_SELLER_REGION`, `NEKKO_SELLER_POSTAL`, `NEKKO_SELLER_LINE1`, `NEKKO_SELLER_TAX_REGISTRATIONS` (JSON object of `{type: registrationNumber}`).
 
+## Billing pushes to phones (planned, not built)
+
+Status: planned. Nothing here is built, and the server sends no push to a phone today. Email stays the only legal notice: a push is an extra and never the only place a required sentence appears. The storyboards (stories 7 and 12) show the moment; the email inventory is in [Nekko Cloud lifecycle emails](nekko-cloud-emails.md).
+
+**What is sent.** Three moments, each one push at most per notice id:
+
+| Moment | Source | Notice kind |
+| --- | --- | --- |
+| A payment did not go through | `payment_failed` | `payment-failed` |
+| Payment retries ran out | `subscription_ended`, reason `payment_failed` | `payment-retries-ended` |
+| The trial ends tomorrow and there is no payment method | `trial_ending` notice, urgent from one day out | `trial-ending`, no method |
+
+Nothing else is pushed: no receipt, no renewal, no cancellation, no marketing.
+
+**Wording.** Always neutral, the same on both phones and for every moment: title "Nekko Cloud account", body "Your account needs attention. Manage your account at nekkoagent.com." (the body is `neutralText` in `billing-notices.ts`, `NEUTRAL_NOTICE_TEXT`). No price, no date, no plan name, no amount, no call to buy. Tapping it opens the phone's Account screen, which shows the notice's neutral text and a link out to https://nekkoagent.com/account.
+
+**Store rules.** The iOS and Android apps sell nothing and show no price. On an iPhone storefront outside the United States the screen has no call to buy and no price: only the neutral sentence and the link to https://nekkoagent.com/account. Where the store allows a link out (the United States storefront) it is still a plain link to the account page, never a purchase button. Android follows the same wording. A user can turn billing pushes off in the notification settings; that never stops the email.
+
+**What exists today.** The Cloud API's `src/push.ts` is Web Push (VAPID) for staff alerts only; it holds no phone tokens and cannot reach a phone. Phone pushes are sent by the Relay server (`apps/relay-server/src/push.ts`): APNs for iPhone (a `.p8` key through `APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_BUNDLE_ID`, `APNS_PRODUCTION`) and FCM for Android (`FCM_SERVICE_ACCOUNT`). Both are optional there and the relay logs "push disabled" without them. A push starts only from a paired computer: its `notify` frame names a kind (`needs-you`, `finished`, `failed`, `runner`, `test`) and the relay picks a fixed, content-free body. Tokens are registered per device and per room with `register-push` and live in the relay's memory (one machine, rooms are in memory), not in the Cloud API's database.
+
+**What is missing.**
+
+1. A billing kind in the relay: a new kind with the fixed title and body above, and a per-phone setting so a phone can opt out.
+2. A server-to-relay path. The relay has one internal route for the Cloud API (`GET /presence`, shared secret). A billing push needs a second, authenticated route (or a Cloud API owned token table) so the Cloud API can ask for a push to an account's phones. The relay today has no account-to-phone map for that, only rooms; the `/account` channel knows devices of an account, not their push tokens.
+3. Phone registration against the account: today a token is registered against a computer's room, so an account with no paired computer, or with the computer off, has no registered phone. Billing pushes need the token held per account.
+4. Android: no FCM token registration exists in the app (only live-connection notices), so no Android phone can receive a push at all. Needs the Firebase project, `google-services` configuration in the app, and token registration.
+5. Credentials: whether the production relay has the APNs key and the FCM service account set as Fly secrets is not known from this repository (they are secrets). The iPhone also needs the push entitlement on the signed build and a registered token on a physical phone.
+6. A job trigger and once-per-notice-id memory in the Cloud API (the trial job already raises the events; a push sink would sit beside the email sink and use the same keys).
+7. Native screens: the neutral Account notice and the notification setting on both phones, and the phone side of the store-safe wording.
+
+**Verification when built.** The relay takes an injected push sender, so the whole path (billing event, relay kind, per-device filtering, wording, no price in the payload, nothing sent to a phone that opted out) can be tested without a device or the store networks, with a fake sender, as the existing relay push tests do. Real delivery to a physical iPhone and an Android phone stays unverified until a signed build and real credentials exist.
+
 ## Status
 
 - Implemented: switches, team accounts, Checkout, Portal, webhook and account deletion in the Cloud API (`apps/nekko-agent-api`, `src/features.ts`, `src/billing.ts`), with tests against a stand-in Stripe.
@@ -198,7 +230,7 @@ Stored on `sim_subscriptions` (and required from the client on the relevant rout
 - Implemented: referral codes and links, attribution, credit on the first paid invoice with the cap, and Invite friends in Settings > Sync (migration 0023).
 - Implemented: `scripts/stripe-setup.mjs`, tested against a stand-in Stripe. Never run against a real account yet.
 - Implemented (Floop #4583): simulated billing provider, card-free trial, in-app invoices with HTML+PDF, tax with reverse charge, age confirmation, EU/EEA/GB withdrawal waiver (migration 0025, `src/simulated-billing.ts`, `src/billing-provider.ts`, `src/tax.ts`, `src/invoice-renderer.ts`, `src/lifecycle-events.ts`).
-- Planned: a docs page at launch; phones; Enterprise seats per organization; real Stripe integration (task J, wires `StripeProvider` for every route).
+- Planned: a docs page at launch; phones (billing pushes: see "Billing pushes to phones" above); Enterprise seats per organization; real Stripe integration (task J, wires `StripeProvider` for every route).
 - Not done, needs Philip: a Stripe account, then `scripts/stripe-setup.mjs --offers <private file> --apply`, the webhook endpoint (with `invoice.paid`), and the Fly secrets it prints.
 - Unfinished / release blockers: PDF renderer does not support CJK characters (HTML invoice does); task J maps every simulated route to its Stripe equivalent.
 - Consumer protection fields to validate in the UI before accepting: `ageConfirmed: true` on every trial start; `withdrawalWaiver: true` on trial start and plan change for EU/EEA/GB non-company buyers. Annual renewal reminder event will be added in task I.

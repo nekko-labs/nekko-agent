@@ -110,9 +110,9 @@ Status: OTP via Supabase's built-in mailer until custom SMTP is configured (`doc
 
 | Email | Trigger | Sender | Type |
 |---|---|---|---|
-| trial_started | Pro trial begins | Resend | Transactional |
+| trial_started | Pro trial begins; with a method it names the method charged on the end date, without one it asks for a method before the end date | Resend | Transactional |
 | payment_method_added | Card added to account; mentions early-card bonus days if granted | Resend | Transactional |
-| trial_ending | 3 days before trial ends; two variants: with card (charge date, amount, cancel URL) and without card (add payment prompt) | Resend | Transactional |
+| trial_ending | The configured days before the trial ends (default 3, set per billing country by `NEKKO_BILLING_NOTICE_SCHEDULE`); two variants: with card (charge date, amount, cancel URL) and without card (add a method to keep Pro, else Free and the data is kept); none for a trial already set to cancel | Resend | Transactional |
 
 Status: templates built; billing events wired to lifecycle emails (#4291).
 
@@ -121,6 +121,10 @@ Status: templates built; billing events wired to lifecycle emails (#4291).
 **With card:** trial ends, first invoice is paid, subscription becomes active. Emails: `trial_converted`, `invoice_paid`.
 
 **Without card:** trial ends, account drops to Free. Data is kept. User can upgrade at any time. Email: `trial_expired`.
+
+**Canceled during the trial:** nothing is charged. The account drops to Free on the end date and `subscription_ended` (reason `canceled`) is sent. No charge reminder goes out.
+
+Every billing email, its in-app notice, desktop notification and phone push is in the inventory in [Nekko Cloud lifecycle emails](../platform/nekko-cloud-emails.md#inventory-email-notice-desktop-notification-phone-push).
 
 ### 08 Active subscription
 
@@ -133,8 +137,8 @@ Invoices are numbered `NL-YYYY-NNNNNN`, viewable and downloadable as HTML and PD
 | Email | Trigger | Sender | Type |
 |---|---|---|---|
 | invoice_paid | Each successful payment | Resend | Transactional |
-| renewal_reminder | 30 days before annual subscription renews; once per period | Resend | Transactional (California ARL required for annual plans) |
-| payment_failed | Payment fails; states amount, retry date, update-card URL | Resend | Transactional |
+| renewal_reminder | The configured days (default 30) before an annual subscription renews; once per period | Resend | Transactional (California ARL required for annual plans) |
+| payment_failed | Payment fails; states amount, retry date, update-card URL; the last failure says the account moves to Free instead | Resend | Transactional |
 
 ### 09 Plan changes
 

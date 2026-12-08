@@ -24,7 +24,7 @@ import type { LifecycleSink } from "./lifecycle-events.js";
 import { noLifecycleSink } from "./lifecycle-events.js";
 import { DEFAULT_SETTINGS, type BillingSettings, type Interval } from "./offers.js";
 import { validateTaxIdFormat, computeTax, displayPrice, EU_COUNTRIES } from "./tax.js";
-import { deriveNotices, noticeConfigFromEnv, scheduleFor, DEFAULT_NOTICE_CONFIG, type NoticeConfig } from "./billing-notices.js";
+import { deriveNotices, daysUntil, noticeConfigFromEnv, scheduleFor, DEFAULT_NOTICE_CONFIG, type NoticeConfig } from "./billing-notices.js";
 import { renderInvoiceHtml, renderInvoicePdf } from "./invoice-renderer.js";
 import type {
   BillingProvider, BillingAccount, BillingDetails, WalletId,
@@ -486,6 +486,11 @@ export class SimulatedBillingProvider implements BillingProvider {
     const endingSoon = trialing.filter((s) =>
       new Date(s.trial_ends_at!) <= addDays(now, scheduleFor(this.settings.notices, s.country).trialEndingEmailDays));
     for (const sub of endingSoon as (SubRow & { email: string })[]) {
+      // A trial the person already canceled ends without a charge, so no reminder of one goes out.
+      if (sub.cancel_at_period_end) {
+        await db.query("update sim_subscriptions set trial_ending_notified_at = $1 where id = $2", [now.toISOString(), sub.id]);
+        continue;
+      }
       const pm = await getPaymentMethod(db, sub.user_id);
       const { monthlyCents, yearlyCents, currency } = this.settings.catalog.pro;
       const chargeAmount = sub.interval === "year" ? yearlyCents : monthlyCents;
@@ -494,7 +499,10 @@ export class SimulatedBillingProvider implements BillingProvider {
           trialEndsAt: sub.trial_ends_at,
           hasPaymentMethod: !!pm,
           ...(pm ? { brand: pm.brand, last4: pm.last4, wallet: pmWallet(pm) } : {}),
-          bonusDays: this.settings.catalog.trial.earlyCardBonusDays,
+          // Days left, so the subject follows the configured schedule and never a fixed number.
+          daysLeft: daysUntil(sub.trial_ends_at!, now),
+          // The early-card bonus is offered once, and only to a trial with no method.
+          bonusDays: !pm && !sub.early_card_bonus_granted ? this.settings.catalog.trial.earlyCardBonusDays : 0,
           // Required by California ARL: first charge date, amount and currency must be in trial_ending.
           firstChargeAt: sub.trial_ends_at,
           amountMinor: chargeAmount,
@@ -518,7 +526,8 @@ export class SimulatedBillingProvider implements BillingProvider {
     for (const sub of upcomingRenewals as (SubRow & { email: string })[]) {
       const { yearlyCents, currency } = this.settings.catalog.pro;
       await sink({ kind: "renewal_reminder", userId: sub.user_id, email: sub.email,
-        key: sub.id, data: {
+        // One per period: the period end is part of the key, so next year's reminder is not skipped.
+        key: `${sub.id}:${new Date(sub.current_period_end).toISOString().slice(0, 10)}`, data: {
           renewalAt: sub.current_period_end,
           amountMinor: yearlyCents,
           currency,
@@ -540,7 +549,16 @@ export class SimulatedBillingProvider implements BillingProvider {
       const newPeriodStart = new Date(sub.trial_ends_at ?? now);
       const newPeriodEnd = periodEnd(newPeriodStart, sub.interval as Interval);
 
-      if (pm && TEST_METHODS[pm.test_method as TestMethodId]?.declines === false) {
+      if (sub.cancel_at_period_end) {
+        // The trial was canceled: nothing is charged, the account moves to Free and says so.
+        await db.query(
+          `update sim_subscriptions set status = 'canceled', canceled_at = $1, updated_at = $1 where id = $2`,
+          [now.toISOString(), sub.id],
+        );
+        await db.query("update users set plan = 'free', updated_at = $1 where id = $2", [now.toISOString(), sub.user_id]);
+        await sink({ kind: "subscription_ended", userId: sub.user_id, email: sub.email,
+          key: sub.id, data: { reason: "canceled", endedAt: now.toISOString() } }).catch(() => {});
+      } else if (pm && TEST_METHODS[pm.test_method as TestMethodId]?.declines === false) {
         // Convert: advance subscription, create invoice.
         await db.query(
           `update sim_subscriptions set status = 'active', trial_ends_at = null,
@@ -565,7 +583,7 @@ export class SimulatedBillingProvider implements BillingProvider {
           [newPeriodStart.toISOString(), newPeriodEnd.toISOString(), nextRetryAt, now.toISOString(), sub.id],
         );
         await sink({ kind: "payment_failed", userId: sub.user_id, email: sub.email,
-          key: `${sub.id}:1`, data: { invoiceId: null, total: amount, currency, nextRetryAt } }).catch(() => {});
+          key: `${sub.id}:${newPeriodEnd.toISOString().slice(0, 10)}:1`, data: { invoiceId: null, total: amount, currency, nextRetryAt, attempt: 1, final: false } }).catch(() => {});
       } else {
         // No card at trial end: expire, drop to free.
         await db.query(
@@ -618,7 +636,7 @@ export class SimulatedBillingProvider implements BillingProvider {
           [start.toISOString(), end.toISOString(), nextRetryAt, now.toISOString(), sub.id],
         );
         await sink({ kind: "payment_failed", userId: sub.user_id, email: sub.email,
-          key: `${sub.id}:1`, data: { invoiceId: null, total: amount, currency, nextRetryAt } }).catch(() => {});
+          key: `${sub.id}:${end.toISOString().slice(0, 10)}:1`, data: { invoiceId: null, total: amount, currency, nextRetryAt, attempt: 1, final: false } }).catch(() => {});
       }
     }
 
@@ -661,7 +679,9 @@ export class SimulatedBillingProvider implements BillingProvider {
         );
         // One email per attempt: the attempt number is part of the key.
         await sink({ kind: "payment_failed", userId: sub.user_id, email: sub.email,
-          key: `${sub.id}:${sub.retry_count + 1}`, data: { invoiceId: null, total: amount, currency, nextRetryAt } }).catch(() => {});
+          key: `${sub.id}:${new Date(sub.current_period_end).toISOString().slice(0, 10)}:${sub.retry_count + 1}`,
+          // The third failure is the last: nothing is tried after it, so the email says what happens instead.
+          data: { invoiceId: null, total: amount, currency, nextRetryAt, attempt: sub.retry_count + 1, final: sub.retry_count + 1 >= 3 } }).catch(() => {});
       }
     }
   }
@@ -863,7 +883,9 @@ export class SimulatedBillingProvider implements BillingProvider {
       const tm = methodId ? TEST_METHODS[methodId] : null;
       const methodData: Record<string, string | null> = tm ? { brand: tm.brand, last4: tm.last4, wallet: tm.wallet } : {};
       await sink({ kind: "trial_started", userId: caller.userId, email: user.email,
-        key: id, data: { trialEndsAt: trialEndsAt.toISOString(), interval, hasPaymentMethod: !!tm, ...methodData } }).catch(() => {});
+        key: id, data: { trialEndsAt: trialEndsAt.toISOString(), interval, hasPaymentMethod: !!tm, ...methodData,
+          // Offered only to a trial that starts with no method.
+          bonusDays: tm ? 0 : catalog.trial.earlyCardBonusDays } }).catch(() => {});
       if (tm) {
         await sink({ kind: "payment_method_added", userId: caller.userId, email: user.email,
           key: id, data: { ...methodData, bonusDays, bonusDaysGranted: bonusDays } }).catch(() => {});
@@ -1050,14 +1072,14 @@ export class SimulatedBillingProvider implements BillingProvider {
           await createAndPayInvoice(db, caller.userId, userRow[0]?.email ?? caller.email, updatedSub, charged, currency, pm, settings, lines, now);
         }
         await sink({ kind: "plan_changed", userId: caller.userId, email: userRow[0]?.email ?? caller.email,
-          key: `${sub.id}:year`, data: { fromPlan: "pro", toPlan: "pro", fromInterval: "month", toInterval: "year", effectiveAt: now.toISOString() } }).catch(() => {});
+          key: `${sub.id}:year:${Date.now()}`, data: { fromPlan: "pro", toPlan: "pro", fromInterval: "month", toInterval: "year", effectiveAt: now.toISOString() } }).catch(() => {});
         return { effectiveAt: now.toISOString(), toInterval: "year" };
       } else {
         // Downgrade: at period end.
         await db.query("update sim_subscriptions set interval = 'month', updated_at = now() where id = $1", [sub.id]);
         const { rows: userRow } = await db.query<{ email: string }>("select email from users where id = $1", [caller.userId]);
         await sink({ kind: "plan_changed", userId: caller.userId, email: userRow[0]?.email ?? caller.email,
-          key: `${sub.id}:month`, data: { fromPlan: "pro", toPlan: "pro", fromInterval: "year", toInterval: "month", effectiveAt: sub.current_period_end } }).catch(() => {});
+          key: `${sub.id}:month:${Date.now()}`, data: { fromPlan: "pro", toPlan: "pro", fromInterval: "year", toInterval: "month", effectiveAt: sub.current_period_end } }).catch(() => {});
         return { effectiveAt: sub.current_period_end, toInterval: "month" };
       }
     });
@@ -1078,7 +1100,7 @@ export class SimulatedBillingProvider implements BillingProvider {
       );
       const { rows: userRow } = await db.query<{ email: string }>("select email from users where id = $1", [caller.userId]);
       await sink({ kind: "subscription_canceled", userId: caller.userId, email: userRow[0]?.email ?? caller.email,
-        key: sub.id, data: { endsAt: sub.current_period_end, reason } }).catch(() => {});
+        key: `${sub.id}:${Date.now()}`, data: { endsAt: sub.current_period_end, reason } }).catch(() => {});
       return { cancelAtPeriodEnd: true, endsAt: sub.current_period_end };
     });
 
@@ -1091,7 +1113,7 @@ export class SimulatedBillingProvider implements BillingProvider {
       await db.query("update sim_subscriptions set cancel_at_period_end = false, updated_at = now() where id = $1", [sub.id]);
       const { rows: userRow } = await db.query<{ email: string }>("select email from users where id = $1", [caller.userId]);
       await sink({ kind: "subscription_resumed", userId: caller.userId, email: userRow[0]?.email ?? caller.email,
-        key: sub.id, data: {} }).catch(() => {});
+        key: `${sub.id}:${Date.now()}`, data: {} }).catch(() => {});
       return { cancelAtPeriodEnd: false };
     });
 

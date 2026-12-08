@@ -25,7 +25,7 @@ After the trial starts you can:
 - **Switch billing interval** - change between monthly and yearly billing at any time. A preview shows the proration before you confirm.
 - **Cancel** - choose Cancel subscription. Your Pro access lasts until the end of the current period, then the account drops to Free. Your data is kept.
 - **Resume** - if you canceled but the period has not ended, you can undo the cancellation from the same screen.
-- **Notices** - the plan shows what needs your attention right now: a trial ending, a payment that did not go through and when we try again, a card about to expire, a cancellation date, a yearly renewal coming. The same words show on nekkoagent.com/account and in the app. The trial, payment, cancellation and renewal notices also arrive by email.
+- **Notices** - the plan shows what needs your attention right now: a trial ending, a payment that did not go through and when we try again, a card about to expire, a cancellation date, a yearly renewal coming. The same words show on nekkoagent.com/account and in the app. The trial, payment, cancellation and renewal notices also arrive by email, and the email is the one that counts; a card about to expire is shown as a notice only. When your last payment attempt fails, the email says your account moves to the Free plan if it is not fixed. A trial you cancel is never charged: it ends on the Free plan on its end date and your data is kept.
 - **Update your payment method** - add or replace a card in Settings > Sync > Billing.
 - **Invoice address** - add your billing name, address and tax ID (VAT number) for the invoices. EU business buyers with a VAT number outside the seller's country are shown as reverse charge.
 
