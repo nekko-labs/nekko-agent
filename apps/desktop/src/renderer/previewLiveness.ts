@@ -40,6 +40,19 @@ export function staticFallbackPath(live: Pick<LivePreview, 'url'>, known: readon
   return null;
 }
 
+/**
+ * The page a dev-server link means as a path under the chat's folder (`/nekko-designs/checkout.html` becomes
+ * `nekko-designs/checkout.html`, `/docs/` becomes `docs/index.html`), for the locate chain when the server is
+ * gone and no file the chat touched matches (#4465). Null for the bare root or a link that names no page.
+ */
+export function pageUnderFolder(live: Pick<LivePreview, 'url'>): string | null {
+  let pathname: string;
+  try { pathname = decodeURIComponent(new URL(live.url).pathname); } catch { return null; }
+  const tail = normalizePath(pathname).replace(/^\/+/, '');
+  if (!tail || tail.split('/').includes('..')) return null;
+  return /\.html?$/i.test(tail) ? tail : `${tail.replace(/\/+$/, '')}/index.html`;
+}
+
 /** Where a dev-server link's card is: probing it, up, down, or waiting for it to come back. */
 export type DevLinkPhase = 'checking' | 'up' | 'down' | 'starting' | 'gave-up';
 

@@ -3,7 +3,7 @@ import { useStore } from '../store.js';
 import { notificationSessionId, parseWorkflowRunLink } from '../notifications.js';
 import { hypergateConnectPort } from '../deepLinks.js';
 import { parseArtifactLink } from '../artifactLinks.js';
-import { fileListed } from '../locateFile.js';
+import { fileListed, locateFile } from '../locateFile.js';
 import { offerLinkCode, saveOffer } from '../offerCode.js';
 import { openSettingsPage } from '../settingsPage.js';
 import { Modal } from './primitives/index.js';
@@ -68,10 +68,16 @@ export function DeepLinkListener() {
       const artifactPath = parseArtifactLink(url);
       if (artifactPath) {
         void (async () => {
-          const listed = await fileListed(artifactPath, (dir) => window.nekko.listDir(dir));
+          const listDir = (dir: string) => window.nekko.listDir(dir);
+          const listed = await fileListed(artifactPath, listDir);
           if (listed === false) {
-            useStore.getState().pushToast('error', 'That file is not on this computer. The link may come from another computer, or the file was moved or deleted.');
-            return;
+            // The same chain as a link in a chat (#4465): other folders, the repo's worktrees, then git. The pane
+            // asks again for the same file and gets the remembered answer, with its "from" line.
+            const out = await locateFile(artifactPath, listDir, window.nekko.locateInRepo);
+            if (!out.found) {
+              useStore.getState().pushToast('error', `That file is not on this computer. The link may come from another computer, or the file was moved or deleted. ${out.notFound.checked}`);
+              return;
+            }
           }
           useStore.getState().openInLibrary(artifactPath);
         })();

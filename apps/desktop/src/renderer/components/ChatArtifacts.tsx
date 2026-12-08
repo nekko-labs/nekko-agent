@@ -4,14 +4,14 @@ import { LOCAL_IMAGE_EXT } from '../localImages.js';
 import { LocalImageCard } from './LocalImageCard.js';
 import type { ChatArtifact } from '../chatArtifacts.js';
 import { mainCheckoutPath } from '../artifactPaths.js';
-import { fileListed, locateMovedFile, type ListDir } from '../locateFile.js';
+import { fileListed, locateFile, locateMovedFile, type ListDir } from '../locateFile.js';
 import { GfArrowUpRightIcon } from '../gentleface-icons.js';
 import { artifactKind } from '../artifactsIndex.js';
 import { useStore } from '../store.js';
 import { MarkdownSandbox, safeHref } from './Markdown.js';
 import { isolatedDocument, SERVED_PREVIEW_SANDBOX } from './ArtifactPreview.js';
 import { useDevLink, useServedAlive } from '../servedPreviewHooks.js';
-import { restartRequest, staticFallbackPath, startProgress, type DevLinkPhase } from '../previewLiveness.js';
+import { pageUnderFolder, restartRequest, staticFallbackPath, startProgress, type DevLinkPhase } from '../previewLiveness.js';
 import { ContextAction, ContextMenu } from './ContextMenu.js';
 import { CopyLinkButton, useArtifactMenu } from './ArtifactLinkMenu.js';
 
@@ -136,12 +136,14 @@ function useFollowMoved(artifacts: ChatArtifact[], sandbox: boolean): ChatArtifa
   });
 }
 
-export function ChatArtifacts({ artifacts: named, sessionId, knownPaths, working }: {
+export function ChatArtifacts({ artifacts: named, sessionId, knownPaths, working, basePath }: {
   artifacts: ChatArtifact[]; sessionId: string;
   /** Files the chat's tools named: where a stopped dev server's page may be served from instead. */
   knownPaths?: readonly string[];
   /** The chat is running a turn (a restart it was asked for is under way). */
   working?: boolean;
+  /** The chat's folder: where a stopped dev server's page is looked for when the chat never touched its file. */
+  basePath?: string;
 }) {
   const sandbox = React.useContext(MarkdownSandbox);
   const artifacts = useFollowMoved(named, sandbox);
@@ -149,7 +151,7 @@ export function ChatArtifacts({ artifacts: named, sessionId, knownPaths, working
   // Columns of cards at most 320 px wide, not one card across the whole transcript.
   return <div className="chat-artifact-grid my-2 grid gap-2" aria-label="Response artifacts">
     {artifacts.map(artifact => artifact.live
-      ? <LivePreviewCard key={artifact.path} artifact={artifact} sessionId={sessionId} knownPaths={knownPaths} working={working} />
+      ? <LivePreviewCard key={artifact.path} artifact={artifact} sessionId={sessionId} knownPaths={knownPaths} working={working} basePath={basePath} />
       : LOCAL_IMAGE_EXT.test(artifact.path)
       ? <LocalImageCard key={artifact.path} src={artifact.path} title={artifact.title} sessionId={sessionId} />
       : HTML_EXT.test(artifact.path)
@@ -304,19 +306,30 @@ export function HtmlRenderingCard({ artifact, sessionId }: { artifact: ChatArtif
  * served by the app instead; otherwise the card says so and offers to ask
  * Nekko to start it again, then shows where that stands until it answers.
  */
-export function LivePreviewCard({ artifact, sessionId, knownPaths, working }: { artifact: ChatArtifact; sessionId?: string; knownPaths?: readonly string[]; working?: boolean }) {
+export function LivePreviewCard({ artifact, sessionId, knownPaths, working, basePath }: { artifact: ChatArtifact; sessionId?: string; knownPaths?: readonly string[]; working?: boolean; basePath?: string }) {
   const live = artifact.live!;
   const sandbox = React.useContext(MarkdownSandbox);
   const href = safeHref(live.url);
   const { phase, recheck, asked } = useDevLink(live.url, !!href && !sandbox && !!sessionId);
   const [at, setAt] = React.useState<{ x: number; y: number } | null>(null);
+  const [saved, setSaved] = React.useState<string | null>(null);
   if (!href) return null;
   if (phase === 'down' || phase === 'starting' || phase === 'gave-up') {
     const fallback = staticFallbackPath(live, knownPaths ?? []);
     if (fallback && sessionId) {
       return <HtmlRenderingCard artifact={{ path: fallback, title: artifact.title, filename: fallback.split(/[\\/]/).at(-1) ?? fallback }} sessionId={sessionId} />;
     }
-    if (sessionId) return <StoppedPreviewCard artifact={artifact} phase={phase} working={!!working} onAsk={() => {
+    // The page may still be saved somewhere (another worktree, git): looked for on a click, never while rendering (#4465).
+    const page = basePath ? pageUnderFolder(live) : null;
+    const openSaved = page && basePath ? async () => {
+      const listDir = (dir: string) => window.nekko.listDir(dir);
+      const wanted = `${basePath.replaceAll('\\', '/').replace(/\/+$/, '')}/${page}`;
+      if ((await fileListed(wanted, listDir)) !== false) { useStore.getState().openInLibrary(wanted, sessionId); return; }
+      const out = await locateFile(wanted, listDir, window.nekko.locateInRepo);
+      if (out.found) useStore.getState().openInLibrary(wanted, sessionId);
+      else setSaved(out.notFound.checked);
+    } : undefined;
+    if (sessionId) return <StoppedPreviewCard artifact={artifact} phase={phase} working={!!working} saved={saved} onOpenSaved={openSaved} onAsk={() => {
       useStore.setState({ composerInbox: { sessionId, text: restartRequest(live.url), run: true } });
       asked();
     }} onCheck={recheck} />;
@@ -340,8 +353,12 @@ export function LivePreviewCard({ artifact, sessionId, knownPaths, working }: { 
 }
 
 /** The dev server a reply linked to is not running: say so, and bring it back through the chat. */
-export function StoppedPreviewCard({ artifact, phase, working, onAsk, onCheck }: {
+export function StoppedPreviewCard({ artifact, phase, working, onAsk, onCheck, onOpenSaved, saved }: {
   artifact: ChatArtifact; phase: DevLinkPhase; working: boolean; onAsk: () => void; onCheck: () => void;
+  /** Looks for the page the link names among the repo's worktrees and git, and opens it. Only offered when the link names a page. */
+  onOpenSaved?: () => void;
+  /** What was checked when that found nothing. */
+  saved?: string | null;
 }) {
   const live = artifact.live!;
   const starting = phase === 'starting';
@@ -361,9 +378,11 @@ export function StoppedPreviewCard({ artifact, phase, working, onAsk, onCheck }:
       </span>
     </div>
       {!starting && <div className="flex flex-wrap items-center gap-2 pl-12">
+        {onOpenSaved && <button type="button" className="btn btn-ghost text-xs" onClick={onOpenSaved} data-live-open-saved>Open the saved page</button>}
         <button type="button" className="btn btn-ghost text-xs" onClick={onCheck} data-live-check>Check again</button>
         <button type="button" className="btn btn-primary text-xs" onClick={onAsk} data-live-restart>Ask Nekko to start it again</button>
       </div>}
+    {saved && <p className="pl-12 text-2xs text-ink-faint" role="status" data-live-saved-missing>No saved copy of that page. {saved}</p>}
     {starting && <div className="flex flex-col gap-1" role="status" data-live-progress>
       <div className="h-1 w-full overflow-hidden rounded-full bg-surface-2" role="progressbar" aria-label="Starting the preview server" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.percent}>
         <div className="h-full rounded-full bg-accent" style={{ width: `${progress.percent}%`, transition: 'width var(--dur-slow) var(--ease-out)' }} />
