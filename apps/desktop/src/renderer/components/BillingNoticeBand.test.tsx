@@ -4,7 +4,7 @@ import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { BillingNoticeBand } from './BillingNoticeBand.js';
 import { BillingNoticeList } from './cloud/BillingNoticeList.js';
-import { setBillingNotices, type BillingNotice } from '../billingNotices.js';
+import { resetDismissedBillingNotices, setBillingNotices, type BillingNotice } from '../billingNotices.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -15,7 +15,7 @@ const mk = (over: Partial<BillingNotice>): BillingNotice => ({
 
 describe('billing notice band and list', () => {
   let root: Root | undefined;
-  afterEach(() => { act(() => root?.unmount()); root = undefined; localStorage.clear(); setBillingNotices([]); });
+  afterEach(() => { act(() => root?.unmount()); root = undefined; resetDismissedBillingNotices(); setBillingNotices([]); });
   const mount = (el: React.ReactElement) => {
     const host = document.createElement('div');
     document.body.append(host);

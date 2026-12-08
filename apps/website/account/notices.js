@@ -6,7 +6,8 @@
  */
 import {el} from './ui.js';
 
-const DISMISSED_KEY = 'nekko.dismissedBillingNotices';
+/** Notices hidden in this tab. A reload brings a dismissible notice back: nothing is written to the device. */
+const dismissed = new Set();
 
 /** The words on each notice's button. */
 export const NOTICE_ACTION_LABELS = {
@@ -20,28 +21,19 @@ export function noticeActionLabel(action) {
   return NOTICE_ACTION_LABELS[action] ?? '';
 }
 
-function readDismissed(storage) {
-  try {
-    const v = JSON.parse(storage?.getItem(DISMISSED_KEY) ?? '[]');
-    return Array.isArray(v) ? v.filter(x => typeof x === 'string') : [];
-  } catch {
-    return [];
-  }
+/** Hide a dismissible notice for this visit. One that cannot be dismissed is never hidden. */
+export function dismissNotice(notice) {
+  if (notice?.dismissible) dismissed.add(notice.id);
 }
 
-/** Remember a dismissed notice id. Only a dismissible notice is ever remembered. */
-export function dismissNotice(notice, storage = globalThis.localStorage) {
-  if (!notice?.dismissible) return;
-  try {
-    const ids = readDismissed(storage).filter(id => id !== notice.id).slice(-49);
-    storage?.setItem(DISMISSED_KEY, JSON.stringify([...ids, notice.id]));
-  } catch { /* private mode: the notice simply comes back */ }
+/** Forget every dismissal (tests). */
+export function resetDismissed() {
+  dismissed.clear();
 }
 
 /** The notices to show: a dismissed one stays hidden, unless it cannot be dismissed. */
-export function visibleNotices(notices, storage = globalThis.localStorage) {
-  const dismissed = readDismissed(storage);
-  return (Array.isArray(notices) ? notices : []).filter(n => !n.dismissible || !dismissed.includes(n.id));
+export function visibleNotices(notices) {
+  return (Array.isArray(notices) ? notices : []).filter(n => !n.dismissible || !dismissed.has(n.id));
 }
 
 /**
@@ -49,8 +41,8 @@ export function visibleNotices(notices, storage = globalThis.localStorage) {
  * runs the fitting action; pass null for an action that is already on screen.
  * The region is polite: it opens without taking focus.
  */
-export function renderNotices(parent, notices, onAction, storage = globalThis.localStorage) {
-  const list = visibleNotices(notices, storage);
+export function renderNotices(parent, notices, onAction) {
+  const list = visibleNotices(notices);
   if (!list.length) return null;
   const region = el('div', null, parent);
   region.className = 'notices';
@@ -78,7 +70,7 @@ export function renderNotices(parent, notices, onAction, storage = globalThis.lo
       x.className = 'notice-dismiss';
       x.setAttribute('aria-label', 'Dismiss: ' + n.text);
       x.onclick = () => {
-        dismissNotice(n, storage);
+        dismissNotice(n);
         wrap.classList.add('leaving');
         // Fade first, then the gap closes (see account.css).
         setTimeout(() => wrap.remove(), 330);

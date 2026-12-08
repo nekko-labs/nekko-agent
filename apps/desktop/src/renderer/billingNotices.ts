@@ -39,28 +39,25 @@ export function noticeActionLabel(action: string): string {
   return (NOTICE_ACTION_LABELS as Record<string, string>)[action] ?? '';
 }
 
-const DISMISSED_KEY = 'nekko.dismissedBillingNotices';
+/** Notices hidden since the app opened. A restart brings a dismissible notice back: nothing is written to the device. */
+const dismissed = new Set<string>();
 
-function readDismissed(): string[] {
-  try {
-    const v = JSON.parse(localStorage.getItem(DISMISSED_KEY) ?? '[]');
-    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
-  } catch { return []; }
-}
-
-/** Remember a dismissed notice. A notice that cannot be dismissed is never remembered. */
+/** Hide a dismissible notice. One that cannot be dismissed is never hidden. */
 export function dismissBillingNotice(notice: BillingNotice): void {
   if (!notice.dismissible) return;
-  try {
-    const ids = readDismissed().filter((id) => id !== notice.id).slice(-49);
-    localStorage.setItem(DISMISSED_KEY, JSON.stringify([...ids, notice.id]));
-  } catch { /* storage blocked: the notice just comes back */ }
+  dismissed.add(notice.id);
+  emit();
+}
+
+/** Forget every dismissal (tests). */
+export function resetDismissedBillingNotices(): void {
+  dismissed.clear();
   emit();
 }
 
 /** The notices to show: a dismissed one stays hidden, unless it cannot be dismissed. */
-export function visibleBillingNotices(notices: BillingNotice[], dismissed: string[] = readDismissed()): BillingNotice[] {
-  return notices.filter((n) => !n.dismissible || !dismissed.includes(n.id));
+export function visibleBillingNotices(notices: BillingNotice[]): BillingNotice[] {
+  return notices.filter((n) => !n.dismissible || !dismissed.has(n.id));
 }
 
 // ---- the one shared copy ----

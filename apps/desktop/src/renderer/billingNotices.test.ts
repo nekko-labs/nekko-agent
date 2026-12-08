@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 import {
-  NOTICE_ACTION_LABELS, dismissBillingNotice, noticeActionLabel, refreshBillingNotices,
+  NOTICE_ACTION_LABELS, dismissBillingNotice, noticeActionLabel, refreshBillingNotices, resetDismissedBillingNotices,
   setBillingNotices, visibleBillingNotices, type BillingNotice,
 } from './billingNotices.js';
 
@@ -17,7 +17,7 @@ const mk = (over: Partial<BillingNotice>): BillingNotice => ({
   date: '2027-04-01T00:00:00.000Z', action: 'resume', dismissible: true, neutralText: 'n', ...over,
 });
 
-afterEach(() => { localStorage.clear(); setBillingNotices([]); vi.restoreAllMocks(); });
+afterEach(() => { resetDismissedBillingNotices(); setBillingNotices([]); vi.restoreAllMocks(); });
 
 describe('billing notices in the app', () => {
   it('words the buttons the way nekkoagent.com/account does', () => {
