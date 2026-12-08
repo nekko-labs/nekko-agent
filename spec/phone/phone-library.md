@@ -37,7 +37,7 @@ Library lists every artifact the account's computers have synced through Nekko C
 
 ### When Library has nothing to read from
 
-The page says what Library needs, in the words the desktop's Copy share link uses (#4739): **Nekko Cloud, or a server of your own.** One short explanation, then the two ways, each with one action:
+The page says what Library needs, in the words the desktop's Share panel uses (#4739): **Nekko Cloud, or a server of your own.** One short explanation, then the two ways, each with one action:
 
 1. **Nekko Cloud.** "Your computers keep Library backed up to Nekko Cloud, sealed with keys only your devices hold, and it shows up here."
    - Signed out: **Sign in to Nekko Cloud** opens the app's sign-in (which shows Coming soon and the waitlist to anyone who is not yet invited, [invite-only](../platform/nekko-cloud-invite-only.md)).

@@ -10,6 +10,7 @@ import { emailHash } from "./retention.js";
 import { type DeleteAuthUser, InvalidSession, type SupabaseIdentity, type VerifyAccessToken } from "./supabase.js";
 import { type LifecycleSink, noLifecycleSink } from "./lifecycle-events.js";
 import { markInviteUsed } from "./invite-allow-list.js";
+import { linkGithubIdentity } from "./github-offers.js";
 
 export interface SignInConfig {
   /** Public: the app signs in to Supabase Auth with these. */
@@ -267,6 +268,9 @@ export function registerAccount(
     try {
       const user = await userForIdentity(db, identity);
       const token = await issueToken(db, user.id, clean(body.label, 60) || null, purpose as TokenPurpose | null);
+      // Link the GitHub identity Supabase Auth recorded for this user (decision
+      // 0168). Never from the request body: the client could claim anyone's.
+      if (identity.github) await linkGithubIdentity(db, user.id, identity.github);
       if (user.isNew) {
         void lifecycleSink({ kind: "account_created", userId: user.id, email: user.email, key: user.id });
         // Mark the invite row as used so the slot is consumed (migration 0030).

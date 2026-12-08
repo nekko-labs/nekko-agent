@@ -103,17 +103,17 @@ app.whenReady().then(async () => {
     await check(`(layoutFixture.read ?? []).every(p => /\\.(png|jpe?g|gif|webp|svg|md|markdown|txt)$/i.test(p)) && JSON.stringify([...new Set(layoutFixture.listed)].sort()) === ${js(JSON.stringify(['/work', '/work/.scratch', '/work/nekko-designs', '/work/nekko-designs/settings', '/work/office', '/work/reports', '/work/site']))}`, 'folders-are-listed-and-only-images-read');
     await radio('Layout', 'Full cards'); await sleep(600);
     await shot('desktop-cards');
-    await check(`(() => { const tile = t => [...document.querySelectorAll('[data-library-tile]')].find(e => e.querySelector('.library-tile-title').textContent === t); return !/Open chat/.test(tile('Hero').textContent) && /Open file/.test(tile('Hero').textContent) && /Open chat/.test(tile('Checkout design').textContent); })()`, 'folder-card-has-no-chat-to-open');
+    await check(`(() => { const tile = t => [...document.querySelectorAll('[data-library-tile]')].find(e => e.querySelector('.library-tile-title').textContent === t); return /Open file/.test(tile('Hero').textContent) && ![...document.querySelectorAll('[data-library-tile]')].some(t => /Open chat/.test(t.textContent)); })()`, 'cards-have-no-open-chat');
     await radio('Layout', 'List'); await sleep(600);
     await shot('desktop-list');
     await radio('Layout', 'Large icons'); await sleep(600);
     if (!baseline) {
     await run(`${row('Onboarding')}.click()`); await sleep(700);
     await shot('desktop-folder-design-preview');
-    await check(`(() => { const bar = document.querySelector('[data-library-back]').parentElement; const open = [...bar.querySelectorAll('button')].find(b => b.textContent.trim() === 'Open file'); return !/Open chat/.test(bar.textContent) && open.classList.contains('btn-primary'); })()`, 'folder-design-preview-leads-with-open-file');
+    await check(`(() => { const bar = document.querySelector('[data-library-back]').parentElement; const share = bar.querySelector('[data-share-open]'); return !/Open chat/.test(bar.textContent) && !/Copy link/.test(bar.textContent) && share.classList.contains('btn-primary'); })()`, 'design-preview-leads-with-share');
     await run(`${row('Checkout design')}.click()`); await sleep(700);
     await shot('desktop-claude-design-preview');
-    await check(`(() => { const bar = document.querySelector('[data-library-back]').parentElement; return /Open chat/.test(bar.textContent) && bar.textContent.includes('/work/reports/checkout-design.html'); })()`, 'claude-code-design-opens-its-chat');
+    await check(`(() => { const bar = document.querySelector('[data-library-back]').parentElement; return !/Open chat/.test(bar.textContent) && bar.textContent.includes('/work/reports/checkout-design.html'); })()`, 'claude-code-design-opens-without-open-chat');
     await run(`document.querySelector('[data-library-back]').click()`); await sleep(300);
     }
     win.setContentSize(430, 932); await sleep(400);

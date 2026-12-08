@@ -181,12 +181,38 @@ describe('model chip name priority', () => {
   });
 });
 
-it('renders four accessible icon filters and disables Fusion when Auto is not allowed', () => {
-  const html = renderToStaticMarkup(<ModelPicker expanded open providers={[]} providerId={null} modelId={null} models={[]} allowAuto={false} onOpenChange={() => {}} onProvider={() => {}} onModel={() => {}} />);
+it('renders three accessible icon filters, with no Fusion tab', () => {
+  const html = renderToStaticMarkup(<ModelPicker expanded open providers={[]} providerId={null} modelId={null} models={[]} onOpenChange={() => {}} onProvider={() => {}} onModel={() => {}} />);
   expect(html).toContain('aria-label="Model source"');
-  for (const label of ['All', 'Fusion', 'Cloud', 'Local']) expect(html).toContain(`</svg>${label}</button>`);
-  expect(html).toMatch(/disabled="" title="Auto routing is not available here"/);
+  for (const label of ['All', 'Cloud', 'Local']) expect(html).toContain(`</svg>${label}</button>`);
+  expect(html).not.toContain('</svg>Fusion</button>');
   expect(html).toContain('aria-pressed="true"');
+});
+
+describe('Fusion as the third row (#4478)', () => {
+  const two = [
+    { id: 'cloud', kind: 'openai' as const, label: 'Cloud', enabled: true, baseUrl: 'https://api.example' },
+    { id: 'local', kind: 'ollama' as const, label: 'Ollama', enabled: true, baseUrl: 'http://127.0.0.1:11434' },
+  ];
+  const props = { expanded: true, open: true, providers: two, providerId: 'cloud', modelId: 'm', models: [{ id: 'm', providerId: 'cloud', name: 'Model' }, { id: 'n', providerId: 'cloud', name: 'Other' }], onOpenChange: () => {}, onProvider: () => {}, onModel: () => {} };
+  it('offers no Auto row', () => {
+    const out = renderToStaticMarkup(<ModelPicker {...props} fusion={<div>Fusion row</div>} />);
+    expect(out).not.toContain('Auto · this provider');
+    expect(out).not.toContain('Picks models without changing provider');
+  });
+  it('draws the Fusion row after the Cloud and Local columns', () => {
+    const out = renderToStaticMarkup(<ModelPicker {...props} fusion={<div data-test-fusion>Fusion row</div>} />);
+    expect(out).toContain('data-model-fusion');
+    expect(out.indexOf('data-model-column="local"')).toBeGreaterThan(-1);
+    expect(out.indexOf('data-test-fusion')).toBeGreaterThan(out.indexOf('data-model-column="local"'));
+  });
+  it('leaves the Fusion row out where routing is not offered', () => {
+    expect(renderToStaticMarkup(<ModelPicker {...props} allowAuto={false} fusion={<div data-test-fusion />} />)).not.toContain('data-test-fusion');
+  });
+  it('still names a chat that is on Auto from before', () => {
+    const chip = renderToStaticMarkup(<ModelPicker {...props} expanded={false} open={false} modelId="__auto__" />);
+    expect(chip).toContain('Auto · this provider');
+  });
 });
 
 describe('account switcher', () => {

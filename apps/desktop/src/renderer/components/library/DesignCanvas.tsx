@@ -6,9 +6,7 @@ import { FilePane } from '../FilePane.js';
 import { SlideToggle, type SlideOption } from './SlideToggle.js';
 import { LinesSkeleton } from '../Skeleton.js';
 import { useServedAlive } from '../../servedPreviewHooks.js';
-import { CopyLinkButton, useArtifactMenu } from '../ArtifactLinkMenu.js';
-import { downloadTextFile } from '../downloadTextFile.js';
-import { useStore } from '../../store.js';
+import { useArtifactMenu } from '../ArtifactLinkMenu.js';
 import {
   FRAME, ZOOM, dotSpacing, fitView, frameSize, isAnimating, keyAction, readPreviewHand, readPreviewPan, readPreviewState, readPreviewTargets, readPreviewWheel, readPreviewZoomKey, wheelZoom, zoomAt,
   zoomKey, zoomKeyAction,
@@ -48,12 +46,11 @@ const isField = (t: EventTarget | null) => t instanceof HTMLElement && (t.isCont
  * fling never re-renders the canvas per pointer event.
  * A host that cannot serve the page shows the ordinary file pane instead.
  */
-export function DesignCanvas({ path, title, versions, onVersion, onSource }: {
+export function DesignCanvas({ path, title, versions, onVersion }: {
   path: string;
   title: string;
   versions?: readonly DesignVersion[];
   onVersion: (path: string) => void;
-  onSource: () => void;
 }) {
   const wrap = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
@@ -87,7 +84,6 @@ export function DesignCanvas({ path, title, versions, onVersion, onSource }: {
     if (frame.current) frame.current.style.pointerEvents = handRef.current ? 'none' : 'auto';
     setDragging(false);
   };
-  const pushToast = useStore((s) => s.pushToast);
   const servedFor = useRef('');
 
   useEffect(() => {
@@ -313,21 +309,12 @@ export function DesignCanvas({ path, title, versions, onVersion, onSource }: {
     };
   }, []);
 
-  const download = async () => {
-    try {
-      const file = await window.nekko.readFile(path);
-      if (file.truncated || file.binary) throw new Error('Not a complete text file');
-      downloadTextFile(path, file.content);
-    } catch {
-      pushToast('error', 'Could not download this design.');
-    }
-  };
   const stopDrag = (e: React.PointerEvent) => {
     if (drag.current?.id !== e.pointerId) return;
     drag.current = null;
     setDragging(false);
   };
-  const linkMenu = useArtifactMenu(path);
+  const linkMenu = useArtifactMenu(path, title);
   if (failed) return <FilePane path={path} />;
 
   const versionOptions: ReadonlyArray<SlideOption<string>> = (versions ?? []).map((v) => ({ id: v.path, label: `Version ${v.version}`, content: `v${v.version}` }));
@@ -354,9 +341,6 @@ export function DesignCanvas({ path, title, versions, onVersion, onSource }: {
           <button type="button" className="btn btn-ghost" aria-label="Zoom out" title="Zoom out" disabled={(view?.z ?? 1) <= ZOOM.min} onClick={() => zoomBy(1 / ZOOM.step)}>−</button>
           <button type="button" className="btn btn-ghost tabular-nums" data-design-zoom aria-label={`Zoom ${percent}%. Fit to the window`} title="Fit to the window" onClick={fit}>{percent}%</button>
           <button type="button" className="btn btn-ghost" aria-label="Zoom in" title="Zoom in" disabled={(view?.z ?? 1) >= ZOOM.max} onClick={() => zoomBy(ZOOM.step)}>+</button>
-          <CopyLinkButton path={path} className="btn btn-ghost" />
-          {served && <button type="button" className="btn btn-ghost" onClick={download} title="Download a copy of this file">Download</button>}
-          <button type="button" className="btn btn-ghost" data-design-source onClick={onSource} title="Open the file itself: source, viewport sizes and Add to design board">Source</button>
         </div>
       </div>
       <div
