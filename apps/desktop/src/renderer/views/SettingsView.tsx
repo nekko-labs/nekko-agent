@@ -15,8 +15,8 @@ import { openWhatsNew } from '../whatsNew.js';
 import { hasNotices, OpenSourceLicenses } from '../components/OpenSourceLicenses.js';
 import { ThemePresetPicker } from '../components/ThemePresetPicker.js';
 import { pixelWaveFor } from '../components/PixelWaveBackground.js';
-import { DEFAULT_SPEC_METHODOLOGY, SPEC_METHODOLOGIES, ORCHESTRATION_STRATEGIES, DEFAULT_ORCHESTRATION, MAX_OUTPUT_TOKENS_RANGE, clampMaxOutputTokens, ONBOARDING_VERSION, updateChecks, DEFAULT_TURN_WRAPPER } from '@nekko-agent/shared';
-import { ArchiveIcon, CloudIcon, GlobeIcon, PhoneIcon, ShieldIcon, SlidersIcon, SunIcon, RobotIcon, UserIcon, WandIcon, WrenchIcon } from '../icons.js';
+import { DEFAULT_SPEC_METHODOLOGY, SPEC_METHODOLOGIES, ORCHESTRATION_STRATEGIES, DEFAULT_ORCHESTRATION, MAX_OUTPUT_TOKENS_RANGE, clampMaxOutputTokens, updateChecks, DEFAULT_TURN_WRAPPER } from '@nekko-agent/shared';
+import { ArchiveIcon, CloudIcon, CodeIcon, GlobeIcon, PhoneIcon, ShieldIcon, SlidersIcon, SunIcon, RobotIcon, UserIcon, WandIcon, WrenchIcon } from '../icons.js';
 import { VoiceSettings } from '../components/VoiceSettings.js';
 import { RemoteAccess } from '../components/RemoteAccess.js';
 import { ComputersSection } from '../components/ComputersSection.js';
@@ -27,7 +27,8 @@ import { OrganizationSettings } from '../components/cloud/OrganizationSettings.j
 import { ConnectionsSettings } from '../components/ConnectionsSettings.js';
 import { UsageReportsSection } from '../components/UsageReports.js';
 import { GitHubStarSupport } from '../components/GitHubStarSupport.js';
-import { EXPERIMENTAL_FLAGS, saveSettings, SETTINGS_TARGET_EVENT, takeSettingsTarget } from '../settingsIndex.js';
+import { saveSettings, SETTINGS_TARGET_EVENT, takeSettingsTarget } from '../settingsIndex.js';
+import { DeveloperSettings } from '../components/developer/DeveloperSettings.js';
 import { DelegationRouteSettings } from '../components/DelegationRouteSettings.js';
 import { PictureModelSettings } from '../components/PictureModelSettings.js';
 import { useT } from '../i18n.js';
@@ -84,7 +85,7 @@ const CHAT_MODES: Array<{ value: ChatMode; label: string; desc: string }> = [
 /**
  * You first (Profile), then helping the team, then your Nekko Cloud account.
  * The rest sit under two rail labels: how Nekko Agent works, then privacy and
- * the devices it reaches. Each group is its own page.
+ * the devices it reaches, with Developer last. Each group is its own page.
  */
 export const SETTINGS_GROUPS = [
   { id: 'profile', label: 'Profile', icon: UserIcon },
@@ -100,6 +101,7 @@ export const SETTINGS_GROUPS = [
   { id: 'connections', label: 'Connections', icon: GlobeIcon, section: 'Privacy and devices' },
   { id: 'phone', label: 'Phone and computers', icon: PhoneIcon, section: 'Privacy and devices' },
   { id: 'system', label: 'System', icon: SettingsIcon, section: 'Privacy and devices' },
+  { id: 'developer', label: 'Developer', icon: CodeIcon, section: 'Privacy and devices' },
 ] as const;
 /** The rail label a group sits under, if any (the first three have none). */
 export const groupSection = (g: (typeof SETTINGS_GROUPS)[number]): string | undefined => ('section' in g ? g.section : undefined);
@@ -232,11 +234,8 @@ export function SettingsView() {
 
   const update = saveSettings;
 
-  /** Reopen the first-run wizard: clear the completion flag, then show it. */
-  const replaySetup = async () => {
-    await update({ onboarding: { version: ONBOARDING_VERSION } });
-    useStore.getState().setOnboardingOpen(true);
-  };
+  /** Reopen the first-run wizard from its first page, keeping the theme and the accepted Terms. */
+  const replaySetup = () => useStore.getState().replayOnboarding();
 
   const updateGuardrail = async (rule: GuardrailRule) => {
     if (!settings) return;
@@ -520,31 +519,12 @@ export function SettingsView() {
             <SettingsGroup id="system">
               <ErrorBoundary label="Nekko Agent service"><ServiceManagement settings={settings} update={update} /></ErrorBoundary>
               <ErrorBoundary label="Updates"><UpdatesSection settings={settings} update={update} /></ErrorBoundary>
-              <SettingsSection id="developer" title="Developer">
-                <SettingRow
-                  title="Show server controls"
-                  detail="Desktop only. Agent and model server toggles and Restart server in the title bar."
-                  control={<Toggle aria-label="Show server controls" on={settings.developer?.serverControls === true} onChange={(v) => update({ developer: { ...settings.developer, serverControls: v } })} />}
-                />
-                <SettingRow
-                  title="Show model-switch token notice"
-                  detail="Estimate the next turn's input tokens when you change the model or effort in a chat."
-                  control={<Toggle aria-label="Show model-switch token notice" on={settings.developer?.showContextChangeNotice !== false} onChange={(v) => update({ developer: { ...settings.developer, showContextChangeNotice: v } })} />}
-                />
-              </SettingsSection>
-              <SettingsSection id="experimental" title="Experimental" help="In-progress surfaces, kept out of the sidebar until you switch them on.">
-                {EXPERIMENTAL_FLAGS.map((f) => (
-                  <SettingRow
-                    key={f.key}
-                    title={f.label}
-                    detail={f.desc}
-                    control={<Toggle aria-label={f.label} on={settings.experimental?.[f.key] === true} onChange={(v) => update({ experimental: { ...settings.experimental, [f.key]: v } })} />}
-                  />
-                ))}
-              </SettingsSection>
               <ErrorBoundary label="Backup"><BackupSection settings={settings} onSettings={(s) => { useStore.setState({ settings: s }); applyTheme(); }} /></ErrorBoundary>
               <ErrorBoundary label="Import chats"><ImportChatsSection /></ErrorBoundary>
               <ErrorBoundary label="Data and privacy"><DataSection onSettings={(s) => { useStore.setState({ settings: s }); applyTheme(); }} /></ErrorBoundary>
+            </SettingsGroup>
+            <SettingsGroup id="developer">
+              <ErrorBoundary label="Developer"><DeveloperSettings settings={settings} /></ErrorBoundary>
             </SettingsGroup>
             <p className="mt-(--q-section) text-center text-2xs text-ink-faint">Nekko Agent · open source · MIT</p>
           </div>

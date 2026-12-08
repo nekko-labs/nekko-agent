@@ -132,7 +132,7 @@ Marketing copy must not claim more than the layers that have shipped. "Models in
 
 ## Delivery
 
-Four slices ([decision 0131](../../docs/decisions/0131-profiles-own-their-cloud-sign-in-and-share-the-wall.md)), each with its own issue under #2498, behind Settings > Experimental until slice 3:
+Four slices ([decision 0131](../../docs/decisions/0131-profiles-own-their-cloud-sign-in-and-share-the-wall.md)), each with its own issue under #2498, behind Settings > Developer > Experimental until slice 3:
 
 1. **Profiles, switcher and tagging.** `[implemented 2026-11-30 behind Experimental; engine tagging unit-tested, the rail, switcher, editor and Settings > Profiles checked in the hidden full-app fixture; not yet run against a live engine]` Deleting a profile moves its chats to the first remaining one rather than deleting them, until isolation gives a profile its own folder. The profile list, icon (cats and uploads) and colour, the rail switcher and its window, the editor, Settings > Profiles, `profileId` on chats (new chats take the active profile; sub-agents and forks inherit), Move to profile.
 2. **Mixed wall.** The profile mark on wall windows and agent cards; the All / Grouped / one-profile view. `[agent cards implemented 2026-12-01: the chat's profile mark leads the card's second line, before the computer (spec/agents/project-avatars-on-agent-rows.md); wall windows and the view not yet]`

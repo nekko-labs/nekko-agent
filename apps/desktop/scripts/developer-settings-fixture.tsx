@@ -1,0 +1,34 @@
+// The full App after setup, as any build shows it: Settings > Developer needs no
+// dev-server flag. Stub bridge: no network, nekkod or real data.
+const screens = { placement: 'empty-first', displays: [{ id: '1', label: '1', bounds: { x: 0, y: 0, width: 1728, height: 1117 }, main: true, primary: true, enabled: true, self: true, scaleFactor: 2 }] };
+const current = async () => screens;
+const displays = { displayId: null, list: current, toggle: current, setPlacement: current, toggleDesktop: current, setSpacesMode: current, go: async () => 'ok', report: () => {}, claim: async () => 'main', onChange: () => () => {}, onPlaced: () => () => {} };
+(window as any).nekkoChrome = { platform: 'darwin', systemLanguages: ['en-US'], titleBarHeight: 38, setTitleBarOverlay: () => {}, onPageReloading: () => {}, serviceControl: async () => ({}), reportNotificationVisibility: () => {}, displays };
+const settings: any = {
+  providers: [], workspaceFolders: [], workspaces: [], theme: 'system', mascotEnabled: true, experimental: {}, agent: {},
+  userName: 'Philip', uses: ['code'],
+  onboarding: { version: 1, completedAt: 1, steps: { welcome: 'done', updates: 'skipped', you: 'done' }, terms: { version: '2026-12-07', at: 1 } },
+};
+const bridge: any = {
+  getAppInfo: async () => ({ version: '0.0.0-fixture', platform: 'darwin' }),
+  getSettings: async () => ({ ...settings }),
+  updateSettings: async (p: any) => ({ ...Object.assign(settings, p) }),
+  updatesJoin: async () => ({ ok: true }),
+  downloadsDir: () => '/Downloads',
+  listDir: async () => [],
+  cloudStatus: async () => ({ signedIn: false }),
+  importBatches: async () => [],
+  listProviders: async () => [], probeProviders: async () => [], listConnectors: async () => [], listRunners: async () => [], listSessionSummaries: async () => [], listModels: async () => [], listTerminals: async () => [],
+  pendingInput: async () => ({}), runningSessions: async () => [], listTasks: async () => [],
+  listInstalledSkills: async () => [], listExternalSkills: async () => [], listTools: async () => [], getMcpStatus: async () => [], listSkills: async () => [],
+};
+Object.assign(window, { nekko: new Proxy(bridge, { get(t, k: string) { if (k in t) return t[k]; if (k.startsWith('on')) return () => () => {}; return () => Promise.resolve(null); } }) });
+(async () => {
+  const [{ createRoot }, React, { App }, { UpdateProvider }, { openSettingsGroup }] = await Promise.all([import('react-dom/client'), import('react'), import('../src/renderer/App'), import('../src/renderer/components/UpdateBanner'), import('../src/renderer/settingsIndex')]);
+  await import('@fontsource-variable/geist');
+  await import('@fontsource-variable/geist-mono');
+  await import('../src/renderer/styles.css');
+  // StrictMode, as main.tsx has it: effects run cleanup once before the real mount.
+  createRoot(document.getElementById('root')!).render(React.createElement(React.StrictMode, null, React.createElement(UpdateProvider, null, React.createElement(App))));
+  (window as any).developerFixture = { settings, openSettings: openSettingsGroup };
+})();
