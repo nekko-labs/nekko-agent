@@ -804,7 +804,7 @@ function navSettings() {
       website: form.elements.website?.value || '',
       // Product updates are their own unticked choice; the API records which policy text was agreed to.
       marketing: Boolean(form.elements.marketing?.checked),
-      policyVersion: '2026-12-05',
+      policyVersion: '2026-12-07',
     };
     button.disabled = true;
     let res;
