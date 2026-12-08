@@ -143,6 +143,37 @@ app.whenReady().then(async () => {
     const D_nearBottom = report.measures.D_scrollAfter >= D_scrollH2 - clientH - 5;
     check('D: view scrolled to near the new bottom', D_nearBottom);
 
+    // -----------------------------------------------------------------------
+    // Scenario E: Shift+Enter on a line followed by blank lines (blank-line
+    // adjustment). The caret is at the end of the first line of a draft where
+    // five blank lines follow before real text. After Shift+Enter the new caret
+    // is on an empty line surrounded by more blank lines. Without the blank-line
+    // adjustment the editor would scroll further than needed because it would use
+    // the first visible character's rect (five lines below the caret). With the
+    // adjustment the scroll change must be near zero.
+    // -----------------------------------------------------------------------
+    const E_DRAFT = [
+      'First line here',
+      '', '', '', '', '', // five blank lines
+      ...Array.from({ length: 24 }, (_, i) => `Line ${i + 7}: some text here`),
+    ].join('\n');
+    await run(`window.composerScrollFixture.setDraft(${JSON.stringify(E_DRAFT)})`);
+    // Let React re-render.
+    await sleep(300);
+    // Place caret at the end of the first line and scroll it into view (top).
+    const E_firstLineLen = 'First line here'.length;
+    const E_scrollBefore = await run(`window.composerScrollFixture.placeCaretAndReveal(${E_firstLineLen})`);
+    report.measures.E_scrollBefore = E_scrollBefore;
+    await shiftEnter();
+    report.measures.E_scrollAfter = await run('window.composerScrollFixture.scrollTop()');
+    report.measures.E_caretVisible = await run('window.composerScrollFixture.isCaretVisible()');
+    report.measures.E_delta = Math.abs(report.measures.E_scrollAfter - report.measures.E_scrollBefore);
+    // The new line is still near the top of the visible area. Scroll change must
+    // be small (at most one line height). Without the blank-line adjustment the
+    // editor would scroll down several line heights toward the first text node.
+    check('E: caret visible after Shift+Enter with blank lines following', report.measures.E_caretVisible);
+    check('E: scrollTop does not jump past blank lines (blank-line rect adjustment)', report.measures.E_delta <= 30);
+
     report.background = { focused: win.isFocused(), bounds: win.getBounds() };
   } catch (e) {
     report.errors.push(String(e));

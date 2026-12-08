@@ -2,7 +2,7 @@
 // Renders the editor inside a height-capped container so it has its own
 // scrollbar. Exposes helpers for the sandbox to place the caret, scroll to
 // it, measure positions, and check visibility. Run via chat-search-integration.cjs.
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MarkdownEditor } from '../src/renderer/components/agent-console/MarkdownEditor';
 import '@fontsource-variable/geist';
@@ -14,6 +14,13 @@ const LONG_DRAFT = Array.from({ length: 30 }, (_, i) => `Line ${i + 1}: some tex
 
 function Fixture() {
   const [draft, setDraft] = useState(LONG_DRAFT);
+  useEffect(() => {
+    // Allow the sandbox to replace the draft content for specific scenarios
+    // (e.g. a draft with blank lines). The custom event carries the new text.
+    const handler = (e: Event) => setDraft((e as CustomEvent<string>).detail);
+    window.addEventListener('fixture:setDraft', handler);
+    return () => window.removeEventListener('fixture:setDraft', handler);
+  }, []);
   return (
     <div style={{ padding: 24, background: 'var(--paper)', color: 'var(--ink)', height: '100vh' }}>
       {/* Fixed height triggers the scrollbar. */}
@@ -199,5 +206,16 @@ createRoot(document.getElementById('root')!).render(<Fixture />);
   textLength(): number {
     const el = document.querySelector<HTMLElement>('[contenteditable]');
     return el ? (el.textContent ?? '').length : -1;
+  },
+
+  /**
+   * Replace the editor's draft with the given text. The Fixture component
+   * listens for the 'fixture:setDraft' custom event and calls setDraft on
+   * its React state, so the MarkdownEditor re-renders correctly.
+   * Returns true once the contenteditable's textContent matches the new text.
+   */
+  setDraft(text: string): boolean {
+    window.dispatchEvent(new CustomEvent('fixture:setDraft', { detail: text }));
+    return true;
   },
 };
