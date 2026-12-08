@@ -123,7 +123,7 @@ Agents now make video, sound, large images and data files. With an 8 MB limit mo
 
 ### Unfinished
 
-Everything. Order of work and the questions still open (storage vendor, the Enterprise number, storage region, smaller copies of videos, the default limits) are in the report.
+Built so far: only the sealed-file format in `crates/nekko-sync`, pinned by vectors and used by nothing yet (#4435). Everything else is unbuilt. Order of work and the questions still open (storage vendor, the Enterprise number, storage region, smaller copies of videos, the default limits) are in the report.
 
 ## Sharing from the app (#4739)
 
