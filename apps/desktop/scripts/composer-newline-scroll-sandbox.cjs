@@ -30,73 +30,118 @@ app.whenReady().then(async () => {
   win.webContents.on('console-message', (e) => { if (e.level === 'error') report.errors.push(String(e.message).slice(0, 300)); });
   const run = (s) => win.webContents.executeJavaScript(s, true);
   const check = (name, ok) => { report.checks.push({ name, passed: !!ok }); };
-  // Send Shift+Enter via input events (not OS input).
+
+  // Send Shift+Enter via input events (not OS input, never steals focus).
   const shiftEnter = async () => {
     win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Return', modifiers: ['shift'] });
     win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Return', modifiers: ['shift'] });
     // Wait for the rAF-scheduled revealEditorCaret to run.
     await sleep(300);
   };
+
   try {
     await win.loadFile(path.join(out, 'index.html'));
     win.showInactive();
     await win.webContents.executeJavaScript('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))', true);
     await sleep(800);
+
     // Verify the fixture loaded.
     const loaded = await run('typeof window.composerScrollFixture === "object"');
     check('fixture-loaded', loaded);
     if (!loaded) throw new Error('Fixture helpers not found');
+
     // Constrain the editor to 100px so the 30-line draft overflows and the
     // editor has its own scrollbar -- matching what composerSizing does in the
-    // real app. This is needed for scrollTop to change at all.
+    // real app.
     await run('(()=>{const e=document.querySelector("[contenteditable]");if(e){e.style.height="100px";e.style.overflowY="auto";}})()');
     await sleep(100);
 
-    // --- Test 1: Shift+Enter near the top should NOT jump to the bottom ---
-    // Place the caret at character offset 6 (line 1 of 30), scrollTop reset to 0.
-    const topPlaced = await run('window.composerScrollFixture.placeCaret(6)');
-    check('caret-placed-at-top', topPlaced);
-    await sleep(100);
-    const beforeTop = await run('window.composerScrollFixture.scrollTop()');
-    const scrollH = await run('window.composerScrollFixture.scrollHeight()');
-    report.measures.topBefore = beforeTop;
-    report.measures.scrollHeight = scrollH;
-    await shiftEnter();
-    const afterTop = await run('window.composerScrollFixture.scrollTop()');
-    report.measures.topAfter = afterTop;
-    // scrollTop must stay near 0 (less than half the scroll height).
-    const didNotJump = afterTop < Math.max(1, scrollH * 0.5);
-    check('shift-enter-at-top-stays-near-top', didNotJump);
-
-    // --- Test 2: Shift+Enter at the bottom should scroll to show the new line ---
-    const bottomPlaced = await run('window.composerScrollFixture.placeCaretAtBottom()');
-    check('caret-placed-at-bottom', bottomPlaced);
-    await sleep(100);
-    const scrollH2 = await run('window.composerScrollFixture.scrollHeight()');
-    report.measures.scrollHeightBeforeBottom = scrollH2;
-    await shiftEnter();
-    const afterBottom = await run('window.composerScrollFixture.scrollTop()');
-    const scrollH3 = await run('window.composerScrollFixture.scrollHeight()');
     const clientH = await run('window.composerScrollFixture.clientHeight()');
-    report.measures.bottomAfter = afterBottom;
-    report.measures.scrollHeightAfterBottom = scrollH3;
     report.measures.clientHeight = clientH;
-    // After inserting a new line at the bottom the scroll area grew. The view
-    // should be near the new bottom (within 5px of scrollHeight - clientHeight).
-    const newBottomVisible = afterBottom >= scrollH3 - clientH - 5;
-    check('shift-enter-at-bottom-scrolls-to-show-new-line', newBottomVisible);
 
-    // --- Test 3: Shift+Enter in the middle should not jump to the bottom ---
-    const midOffset = await run('Math.floor(document.querySelector("[contenteditable]").textContent.length / 2)');
-    await run('window.composerScrollFixture.placeCaret(' + midOffset + ')');
-    await sleep(100);
-    const scrollHMid = await run('window.composerScrollFixture.scrollHeight()');
-    report.measures.midOffset = midOffset;
+    // -----------------------------------------------------------------------
+    // Scenario A: Shift+Enter near the top (line 1 of the draft).
+    // The caret is on line 1, the editor is scrolled to the top (scrollTop=0).
+    // After the key the new line is still near the top of the visible area --
+    // scrollTop must stay near 0.
+    // -----------------------------------------------------------------------
+    const topScrollBefore = await run('window.composerScrollFixture.placeCaretAndReveal(6)');
+    report.measures.A_scrollBefore = topScrollBefore;
+    report.measures.A_scrollHeight = await run('window.composerScrollFixture.scrollHeight()');
     await shiftEnter();
-    const afterMid = await run('window.composerScrollFixture.scrollTop()');
-    report.measures.midAfter = afterMid;
-    const midDidNotJump = afterMid < Math.max(1, scrollHMid * 0.5);
-    check('shift-enter-in-middle-stays-near-caret', midDidNotJump);
+    report.measures.A_scrollAfter = await run('window.composerScrollFixture.scrollTop()');
+    report.measures.A_caretVisible = await run('window.composerScrollFixture.isCaretVisible()');
+    // Check 1: caret is visible after the key press.
+    check('A: caret visible after Shift+Enter at top', report.measures.A_caretVisible);
+    // Check 2: scroll delta is small (at most ~one line height, not jumping to bottom).
+    const A_delta = Math.abs(report.measures.A_scrollAfter - report.measures.A_scrollBefore);
+    report.measures.A_delta = A_delta;
+    check('A: scrollTop change is at most one line height', A_delta <= 30);
+
+    // -----------------------------------------------------------------------
+    // Scenario B: Shift+Enter in the middle of the draft (caret scrolled into view).
+    // The editor is scrolled so the caret's line is in the middle of the visible
+    // area. After the key the caret moves to the new line, which is still visible.
+    // -----------------------------------------------------------------------
+    const midOffset = await run('Math.floor(window.composerScrollFixture.textLength() / 2)');
+    report.measures.B_offset = midOffset;
+    const midScrollBefore = await run(`window.composerScrollFixture.placeCaretAndReveal(${midOffset})`);
+    report.measures.B_scrollBefore = midScrollBefore;
+    report.measures.B_scrollHeight = await run('window.composerScrollFixture.scrollHeight()');
+    await shiftEnter();
+    report.measures.B_scrollAfter = await run('window.composerScrollFixture.scrollTop()');
+    report.measures.B_caretVisible = await run('window.composerScrollFixture.isCaretVisible()');
+    // Check 3: caret is visible after the key press.
+    check('B: caret visible after Shift+Enter in middle (scrolled)', report.measures.B_caretVisible);
+    // Check 4: scroll delta is small (the new line fits or requires at most one
+    // line height of scrolling, never jumping to the bottom of the draft).
+    const B_delta = Math.abs(report.measures.B_scrollAfter - report.measures.B_scrollBefore);
+    report.measures.B_delta = B_delta;
+    check('B: scrollTop change is at most one line height', B_delta <= 30);
+
+    // -----------------------------------------------------------------------
+    // Scenario C: Shift+Enter on the last visible line of a mid-draft view.
+    // The caret is on the line just above the penultimate line visible (so the
+    // new line created by the split falls just below the bottom edge). The view
+    // must scroll down by approximately one line to reveal it.
+    // -----------------------------------------------------------------------
+    const lastLineOff = await run('window.composerScrollFixture.lastLineOffset()');
+    // Go to the second-to-last line's start (one \n before lastLineOff).
+    const text = await run('(document.querySelector("[contenteditable]")||{}).textContent||""');
+    const secondLastOff = Math.max(0, lastLineOff - 1);
+    const secondLastActual = await run(`(()=>{const t=(document.querySelector("[contenteditable]")||{}).textContent||"";const nl=t.lastIndexOf("\\n",t.lastIndexOf("\\n",t.length-2)-1);return nl<0?0:nl+1;})()`);
+    report.measures.C_offset = secondLastActual;
+    const C_scrollBefore = await run(`window.composerScrollFixture.placeCaretAndReveal(${secondLastActual})`);
+    report.measures.C_scrollBefore = C_scrollBefore;
+    report.measures.C_scrollHeight = await run('window.composerScrollFixture.scrollHeight()');
+    await shiftEnter();
+    report.measures.C_scrollAfter = await run('window.composerScrollFixture.scrollTop()');
+    report.measures.C_caretVisible = await run('window.composerScrollFixture.isCaretVisible()');
+    // Check 5: caret is visible after the key press.
+    check('C: caret visible after Shift+Enter on second-to-last line', report.measures.C_caretVisible);
+    const C_delta = Math.abs(report.measures.C_scrollAfter - report.measures.C_scrollBefore);
+    report.measures.C_delta = C_delta;
+    check('C: scrollTop change is at most one line height', C_delta <= 30);
+
+    // -----------------------------------------------------------------------
+    // Scenario D: Shift+Enter at the very end of the draft.
+    // The caret is at the last character, the editor is scrolled to the bottom.
+    // After inserting a new line the view must scroll to show the new last line.
+    // -----------------------------------------------------------------------
+    const D_scrollBefore = await run('window.composerScrollFixture.placeCaretAtEnd()');
+    report.measures.D_scrollBefore = D_scrollBefore;
+    const D_scrollH = await run('window.composerScrollFixture.scrollHeight()');
+    report.measures.D_scrollHeight = D_scrollH;
+    await shiftEnter();
+    report.measures.D_scrollAfter = await run('window.composerScrollFixture.scrollTop()');
+    const D_scrollH2 = await run('window.composerScrollFixture.scrollHeight()');
+    report.measures.D_scrollHeightAfter = D_scrollH2;
+    report.measures.D_caretVisible = await run('window.composerScrollFixture.isCaretVisible()');
+    // Check 6: caret is visible after inserting a new line at the end.
+    check('D: caret visible after Shift+Enter at end of draft', report.measures.D_caretVisible);
+    // Check 7: the view scrolled to near the new bottom.
+    const D_nearBottom = report.measures.D_scrollAfter >= D_scrollH2 - clientH - 5;
+    check('D: view scrolled to near the new bottom', D_nearBottom);
 
     report.background = { focused: win.isFocused(), bounds: win.getBounds() };
   } catch (e) {
