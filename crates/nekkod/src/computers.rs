@@ -454,6 +454,26 @@ impl Computers {
         !lock(&self.list).is_empty()
     }
 
+    /// Connected computers available for a cross-computer hygiene query:
+    /// `(id, name, client)` triples for computers that are online. The caller
+    /// decides the timeout; the read switch is not checked here because
+    /// `gitPanel:worktreesByRepo` is in `COMPUTER_ACCESS.read` and the remote
+    /// gate enforces it.
+    pub fn online_for_hygiene(&self) -> Vec<(String, String, Client)> {
+        let list = lock(&self.list);
+        let links = lock(&self.links);
+        list.iter()
+            .filter_map(|p| {
+                let client = links.get(&p.id)?;
+                if client.status().state == State::Online {
+                    Some((p.id.clone(), p.name.clone(), client.clone()))
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
+
     /// Read a computer's chat list. False when it could not be read.
     async fn refreshed(self: &Arc<Self>, id: &str) -> bool {
         let Ok(client) = self.client(id) else { return false };
@@ -542,7 +562,13 @@ impl Computers {
         let client = self.client(id)?;
         let limit = if federation::LONG.contains(&channel) { TURN_LIMIT } else { CALL_LIMIT };
         let mut reply = client.call_for(channel, Value::Array(args), limit).await.map_err(|e| e.to_string())?;
-        federation::qualify_chats(id, &mut reply);
+        if channel == "models:list" {
+            // A model's own id is the provider's identifier. The composer compares it
+            // to the chat's modelId and sends it back unchanged. Only providerId is scoped.
+            federation::qualify_ids(id, &mut reply);
+        } else {
+            federation::qualify_chats(id, &mut reply);
+        }
         Ok(reply)
     }
 

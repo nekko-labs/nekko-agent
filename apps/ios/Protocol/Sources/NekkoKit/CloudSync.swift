@@ -106,6 +106,13 @@ public final class CloudSync {
     private var reachByObject: [String: ReachRecord] = [:]
     /// Told, on the main actor, whenever the set of reach records changes.
     @ObservationIgnored public var onReachChange: (@MainActor ([ReachRecord]) -> Void)?
+    /// The artifacts the account's computers synced (#4388), newest change first: metadata only. The bytes and
+    /// thumbnails are files (`libraryFiles`), never held here. Empty unless the account's `library-cloud` feature is on.
+    public private(set) var libraryEntries: [LibraryEntry] = []
+    /// The account's `library-cloud` switch, as last read. Off: no Library record is read or kept.
+    public private(set) var libraryEnabled = false
+    private let libraryFiles: LibraryFiles?
+    private var libraryDirty = false
     /// The account already syncs (a key epoch exists on the server).
     public var accountSyncs: Bool { remoteKeyId != nil }
     /// The newest key epoch on the server.
@@ -165,6 +172,10 @@ public final class CloudSync {
         /// False/nil if this build still needs to backfill discarded or previously skipped reach records.
         var reachBackfilled: Bool?
         var chatGroupsBackfilled: Bool?
+        /// False/nil until a pull has run from the start with Library on: older builds passed these records by.
+        var libraryBackfilled: Bool?
+        /// The account's `library-cloud` switch, as last read.
+        var library: Bool?
         var chatGroupNames: [String: String]?
         /// The account's `cloud-machines` switch, as last read, so the machines screens show from launch.
         var machines: Bool?
@@ -177,13 +188,14 @@ public final class CloudSync {
     /// - Parameter key: this iPhone's agreement key, made on first use (a Secure Enclave key on a device).
     /// - Parameter retry: when a brief Nekko Cloud stall is tried again (tests pass `.instant` or their own sleep).
     public init(api: URL, http: CloudHTTP = URLSessionCloudHTTP(), secrets: SecureStore, files: OfflineFiles?,
-                deviceLabel: String, retry: CloudRetry = CloudRetry(),
+                deviceLabel: String, retry: CloudRetry = CloudRetry(), libraryFiles: LibraryFiles? = nil,
                 key: @escaping () throws -> SyncAgreementKey) {
         self.api = api
         self.retry = retry
         self.http = http
         self.secrets = secrets
         self.files = files
+        self.libraryFiles = libraryFiles
         self.deviceLabel = deviceLabel
         self.key = key
         state = secrets.get("cloud.state").flatMap { try? JSONDecoder().decode(State.self, from: Data($0.utf8)) } ?? State()
@@ -194,7 +206,90 @@ public final class CloudSync {
         chats = Self.decodeChats(files?.load("cloud", "chats"))
         if state.account != nil, secrets.get("cloud.token") != nil {
             reachByObject = secrets.get("cloud.reach").flatMap { try? JSONValue.parse(Data($0.utf8)) }.map(Self.decodeReach) ?? [:]
+            libraryEnabled = state.library ?? false
+            if libraryEnabled { libraryEntries = Self.decodeLibrary(files?.load("cloud", "library")) }
         }
+    }
+
+    // MARK: Library records (#4388)
+
+    private func clearLibrary() {
+        libraryFiles?.removeAll()
+        libraryEntries = []
+        libraryDirty = false
+        // Whatever cleared the Library also forgets that it was on, so the next read starts a backfill once, not twice.
+        libraryEnabled = false
+        files?.save("cloud", "library", .array([]))
+    }
+
+    private func saveLibrary() {
+        guard libraryDirty else { return }
+        libraryDirty = false
+        files?.save("cloud", "library", Self.encodeLibrary(libraryEntries))
+    }
+
+    /// The kept file of a Library entry, or nil when its bytes are not on this iPhone.
+    public func libraryURL(_ entry: LibraryEntry) -> URL? { libraryFiles?.url(entry.id, name: entry.fileName) }
+
+    /// The entry's thumbnail image bytes (PNG or WebP), read from disk when asked.
+    public func libraryThumbnail(_ entry: LibraryEntry) -> Data? { entry.hasThumb ? libraryFiles?.thumbnail(entry.id) : nil }
+
+    /// Keep one opened, verified record: its bytes go to disk now, and the index follows.
+    private func applyLibrary(_ record: LibraryRecord, id: String) {
+        switch record {
+        case .deleted:
+            libraryFiles?.remove(id)
+            if libraryEntries.contains(where: { $0.id == id }) {
+                libraryEntries.removeAll { $0.id == id }
+                libraryDirty = true
+            }
+        case .file(let f):
+            let name = LibraryRecord.safeName(f.path)
+            libraryFiles?.remove(id)
+            if let data = f.data, let libraryFiles, !libraryFiles.write(id, name: name, data: data) {
+                // Not kept: no row for bytes that are not on the phone.
+                if libraryEntries.contains(where: { $0.id == id }) {
+                    libraryEntries.removeAll { $0.id == id }
+                    libraryDirty = true
+                }
+                return
+            }
+            var hasThumb = false
+            if let t = f.thumb, let libraryFiles { hasThumb = libraryFiles.writeThumbnail(id, data: t) }
+            let entry = LibraryEntry(id: id, deviceId: f.deviceId, device: f.device, path: f.path, title: f.title, kind: f.kind,
+                                     chat: f.chat, modifiedAt: f.modifiedAt, size: f.size, thumbOnly: f.data == nil,
+                                     hasThumb: hasThumb, fileName: name)
+            libraryEntries.removeAll { $0.id == id }
+            libraryEntries.append(entry)
+            libraryEntries.sort { ($0.modifiedAt, $0.id) > ($1.modifiedAt, $1.id) }
+            libraryDirty = true
+        }
+    }
+
+    static func encodeLibrary(_ entries: [LibraryEntry]) -> JSONValue {
+        .array(entries.map { e in
+            .object(["id": .string(e.id), "deviceId": .string(e.deviceId), "device": .string(e.device), "path": .string(e.path),
+                     "title": .string(e.title), "kind": .string(e.kind), "chat": .string(e.chat), "modifiedAt": .double(e.modifiedAt),
+                     "size": .int(e.size), "thumbOnly": .bool(e.thumbOnly), "hasThumb": .bool(e.hasThumb), "fileName": .string(e.fileName)])
+        })
+    }
+
+    static func decodeLibrary(_ v: JSONValue?) -> [LibraryEntry] {
+        (v?.array ?? []).compactMap { e in
+            guard let id = e.str("id"), let deviceId = e.str("deviceId"), let path = e.str("path"), let kind = e.str("kind"),
+                  LibraryKind(rawValue: kind) != nil else { return nil }
+            return LibraryEntry(id: id, deviceId: deviceId, device: e.str("device") ?? "", path: path, title: e.str("title") ?? "", kind: kind,
+                                chat: e.str("chat") ?? "", modifiedAt: e.dbl("modifiedAt") ?? 0, size: e.long("size") ?? 0,
+                                thumbOnly: e.flag("thumbOnly"), hasThumb: e.flag("hasThumb"),
+                                fileName: e.str("fileName") ?? LibraryRecord.safeName(path))
+        }
+    }
+
+    /// The days of free trial Nekko Cloud offers, for the United States storefront's line. Nil when billing is off
+    /// (the call answers 404), the call fails, or no trial is on offer.
+    public func trialDays() async -> Int? {
+        guard let v = try? await request("GET", path("/v1/billing/plans")) else { return nil }
+        return v.long("trialDays").flatMap { $0 > 0 ? Int(exactly: $0) : nil }
     }
 
     // MARK: Reach records (decision 0128)
@@ -375,6 +470,10 @@ public final class CloudSync {
         state.account = nil
         account = nil
         clearReach()
+        clearLibrary()
+        libraryEnabled = false
+        state.library = false
+        state.libraryBackfilled = false
         state.reachBackfilled = false
         devices = []
         boundDevice = nil
@@ -395,6 +494,14 @@ public final class CloudSync {
         account = a
         state.machines = me["account"]?["features"]?["cloud-machines"]?.bool ?? false
         fleetEnabled = state.machines ?? false
+        let library = me["account"]?["features"]?["library-cloud"]?.bool ?? false
+        if library != libraryEnabled {
+            libraryEnabled = library
+            state.library = library
+            // Records read while it was off were not kept; read them again from the start.
+            state.libraryBackfilled = false
+            if !library { clearLibrary() }
+        }
         let remote = try await request("GET", path("/v1/sync/state"), token: t)
         // A number the server sends that doesn't fit is treated as missing, never trapped on.
         remoteKeyId = remote.long("currentKeyId").flatMap { UInt32(exactly: $0) }.flatMap { $0 >= 1 ? $0 : nil }
@@ -557,11 +664,13 @@ public final class CloudSync {
             // Keep revision watermarks: a backfill must not accept rolled-back records.
             let backfillReach = state.reachBackfilled != true
             let backfillChatGroups = state.chatGroupsBackfilled != true
-            if backfillReach || backfillChatGroups { state.cursor = 0 }
+            let backfillLibrary = libraryEnabled && state.libraryBackfilled != true
+            if backfillReach || backfillChatGroups || backfillLibrary { state.cursor = 0 }
             for _ in 0..<3 {
                 if try await pull(token: t, backfillReach: backfillReach) {
                     state.reachBackfilled = true
                     state.chatGroupsBackfilled = true
+                    if libraryEnabled { state.libraryBackfilled = true }
                     save()
                     break
                 }
@@ -667,6 +776,7 @@ public final class CloudSync {
             applyMergedPins(into: &byId)
             chats = byId.values.sorted { $0.updatedAt > $1.updatedAt }
             files?.save("cloud", "chats", Self.encodeChats(chats))
+            saveLibrary()
             save()
         }
         while true {
@@ -691,7 +801,9 @@ public final class CloudSync {
         if let seen = state.revisions[oid] {
             if seen > rev { return }
             let backfillChat = state.chatGroupsBackfilled != true && collection == "chat"
-            if seen == rev, !backfillChat, !(backfillReach && collection == "reach" && reachByObject[oid] == nil) { return }
+            // A Library record already applied is read again only when its file is not kept (after a sign-out or a switch).
+            let backfillLibrary = collection == "library" && libraryEnabled && !libraryEntries.contains { $0.id == oid }
+            if seen == rev, !backfillChat, !backfillLibrary, !(backfillReach && collection == "reach" && reachByObject[oid] == nil) { return }
         }
         guard let kr = keyring(kid) else { return }
         switch collection {
@@ -744,6 +856,15 @@ public final class CloudSync {
             } else {
                 return
             }
+        case "library":
+            // With the account's feature off, nothing is read or kept.
+            guard libraryEnabled,
+                  let plain = try? SyncCrypto.openRecord(keyring: kr, account: accountId, keyId: kid, collection: collection,
+                                                         objectId: oid, revision: UInt64(rev), blob: o.str("blob") ?? ""),
+                  let v = try? JSONValue.parse(plain), let record = LibraryRecord.parse(v),
+                  // The record must be the one filed under this computer's file: the server can't swap files.
+                  (try? SyncCrypto.objectId(keyring: kr, collection: collection, localId: record.localId)) == oid else { return }
+            applyLibrary(record, id: oid)
         case "pins":
             // Per-device pins record (decision 0139): store other devices' pin decisions for LWW merge in pull.
             guard let plain = try? SyncCrypto.openRecord(keyring: kr, account: accountId, keyId: kid, collection: collection,
@@ -1017,6 +1138,7 @@ public final class CloudSync {
         secrets.set("cloud.joinCode", nil)
         joinCode = nil
         chats = []
+        clearLibrary()
         files?.remove("cloud")
         clearReach()
     }
@@ -1025,6 +1147,8 @@ public final class CloudSync {
     private func resetSync() {
         state = State(account: state.account, keysAccount: state.account?.id)
         clearReach()
+        clearLibrary()
+        libraryEnabled = false
         waitingForApproval = false
         save()
     }

@@ -128,6 +128,34 @@ test('a superseded cancelled batch leaves newer statuses alone; API failures nev
   }
 });
 
+test('an old failing re-run never overwrites a newer success, but still posts elsewhere', () => {
+  const calls = [];
+  const request = args => {
+    calls.push(args);
+    if (args[1].includes('git/ref')) return 'd'.repeat(40);
+    if (args[1].includes(`commits/${'a'.repeat(40)}/statuses`)) return 'success https://example.test/run/2';
+    return 'null null';
+  };
+  assert.deepEqual(reportBatch({ ...inputs, result: 'failure' }, request), { state: 'failure', reported: 1, superseded: false });
+  const posts = calls.filter(args => args.includes('POST'));
+  assert.equal(posts.length, 1);
+  assert.ok(posts[0][3].includes('b'.repeat(40)));
+  // Only a newer success is protected, and never from the same run's own url.
+  const own = args => args[1].includes('git/ref') ? 'd'.repeat(40) : `success ${inputs.url}`;
+  assert.equal(reportBatch({ ...inputs, result: 'failure' }, own).reported, 2);
+  const old = args => args[1].includes('git/ref') ? 'd'.repeat(40) : 'failure https://example.test/run/2';
+  assert.equal(reportBatch({ ...inputs, result: 'failure' }, old).reported, 2);
+  const all = args => args[1].includes('git/ref') ? 'd'.repeat(40) : 'success https://example.test/run/2';
+  assert.deepEqual(reportBatch({ ...inputs, result: 'failure' }, all), { state: 'failure', reported: 0, superseded: true });
+});
+
+test('the current batch still posts red even over an earlier success', () => {
+  const calls = [];
+  const request = args => { calls.push(args); return args[1].includes('git/ref') ? inputs.sha : 'success https://example.test/run/0'; };
+  assert.deepEqual(reportBatch({ ...inputs, result: 'failure' }, request), { state: 'failure', reported: 2, superseded: false });
+  assert.deepEqual(states(calls), ['state=failure', 'state=failure']);
+});
+
 test('invalid batch input is rejected in full before any status write', () => {
   const uncalled = () => assert.fail('No requests for invalid input');
   for (const value of ['', 'not JSON', '{}', '[]', '[null]', JSON.stringify([{ number: 0, sha: 'a'.repeat(40) }]),

@@ -408,9 +408,7 @@ struct ChatView: View {
         .sheet(isPresented: $showModels) {
             if chat.isImageChat { ImageChatSettingsSheet(chat: chat) }
             else {
-                ModelPicker(selected: (chat.session?.providerId, chat.modelId)) { p, m in
-                    act { try await chat.setOptions(providerId: p, modelId: m) }
-                }
+                ChatModelPicker(chat: chat)
             }
         }
         .sheet(isPresented: $showChanges) { ChangesView(chat: chat) }
@@ -1430,11 +1428,14 @@ struct Composer: View {
                     }
                 actionRow
                 .padding(.horizontal, 4)
-                // The desktop's details row: effort and model, then the context ring at the right.
-                let parts = ModelEffortButton.parts(prefs, chat)
-                if parts.model || parts.effort || prefs.shows("context") {
+                // Workspace and mode sit below the message actions, with context at the trailing edge.
+                if chat.session?.workspaceId != nil || (!chat.isImageChat && prefs.shows("asks")) || prefs.shows("context") {
+                    ComposerRowSeparator().padding(.horizontal, 8)
                     HStack(spacing: 0) {
-                        if parts.model || parts.effort { ModelEffortButton(chat: chat) }
+                        ViewThatFits(in: .horizontal) {
+                            workspaceLine(namedMode: true).fixedSize(horizontal: true, vertical: false)
+                            workspaceLine(namedMode: false)
+                        }
                         Spacer(minLength: 8)
                         if prefs.shows("context") {
                             ContextGauge(reading: chat.contextReading(draft: ContextReading.draftTokens(text)), countShown: prefs.expertMode, animated: !chat.running)
@@ -1442,7 +1443,7 @@ struct Composer: View {
                                 .task(id: chat.providerId) { if let p = chat.providerId { _ = try? await store.loadModels(p) } }
                         }
                     }
-                    .padding(.horizontal, 4).padding(.top, -6)
+                    .padding(.horizontal, 4)
                 }
             }
             .frame(maxWidth: .infinity)
@@ -1523,67 +1524,65 @@ struct Composer: View {
         }
     }
 
-    /// +, the folder and the mode, the action row's left end.
-    private func leading(modeNamed: Bool) -> some View {
-        HStack(spacing: 4) {
-                Menu {
-                    // As on the desktop's create menu: another agent, a photo or a video chat, or a terminal beside this one.
-                    Button { app.requestNewChat(.agent) } label: { Label(NewChatKind.agent.title, systemImage: NewChatKind.agent.symbol) }
-                        .accessibilityIdentifier("composer.newAgent")
-                    Button { app.requestNewChat(.photo) } label: { Label(NewChatKind.photo.title, systemImage: NewChatKind.photo.symbol) }
-                        .accessibilityIdentifier("composer.newPhoto")
-                    Button { app.requestNewChat(.video) } label: { Label(NewChatKind.video.title, systemImage: NewChatKind.video.symbol) }
-                        .accessibilityIdentifier("composer.newVideo")
-                    if prefs.shows("terminal") {
-                        Button(action: openTerminals) { Label("Terminal", systemImage: "terminal") }
-                            .disabled(chat.savedAt != nil)
-                            .accessibilityIdentifier("composer.terminal")
-                    }
-                    if !chat.isImageChat {
-                        Button { pickingRepo = true } label: { Label("Add repository", systemImage: "arrow.down.to.line") }
-                            .disabled(chat.savedAt != nil || store.conn != .online)
-                            .accessibilityIdentifier("composer.addRepository")
-                    }
-                    Divider()
-                    if !store.pcSettings.prompts.isEmpty {
-                        Menu {
-                            ForEach(store.pcSettings.prompts) { p in Button("/\(p.name)") { prompt = p; skill = nil } }
-                        } label: { Label("Saved prompts", systemImage: "text.badge.star") }
-                    }
-                    if !chat.isImageChat && !chat.skills.isEmpty {
-                        Menu {
-                            ForEach(chat.skills) { s in Button("/\(s.name)") { skill = s; prompt = nil } }
-                        } label: { Label("Skills on \(store.active?.name ?? "computer")", systemImage: "wand.and.stars") }
-                    }
-                    // A PhotosPicker inside a Menu never opens its sheet: the menu closing dismisses it.
-                    Button { pickingPhotos = true } label: {
-                        Label(chat.isImageChat ? "Photos to edit" : "Photos", systemImage: "photo.on.rectangle")
-                    }
-                    // Asked for by the user, so iOS shows its paste prompt only then.
-                    Button { pasteImages() } label: { Label("Paste image", systemImage: "doc.on.clipboard") }
-                        .disabled(!UIPasteboard.general.hasImages)
-                } label: {
-                    ComposerGlyph(name: "plus").foregroundStyle(palette.inkSoft)
-                        .frame(width: 44, height: 44).contentShape(Rectangle())
-                }
-                .accessibilityLabel("Add")
-                .accessibilityIdentifier("composer.add")
-                // The desktop composer's order: +, the folder, the mode by name (its icon alone when the
-                // row is narrow), in Simple and Expert alike; mic and Send at the right.
-                ComposerFolderMenu(chat: chat, openFiles: openFiles)
-                if !chat.isImageChat && prefs.shows("asks") { AsksFirstMenu(chat: chat, iconOnly: !modeNamed) }
+    private var addMenu: some View {
+        Menu {
+            // As on the desktop's create menu: another agent, a photo or a video chat, or a terminal beside this one.
+            Button { app.requestNewChat(.agent) } label: { Label(NewChatKind.agent.title, systemImage: NewChatKind.agent.symbol) }
+                .accessibilityIdentifier("composer.newAgent")
+            Button { app.requestNewChat(.photo) } label: { Label(NewChatKind.photo.title, systemImage: NewChatKind.photo.symbol) }
+                .accessibilityIdentifier("composer.newPhoto")
+            Button { app.requestNewChat(.video) } label: { Label(NewChatKind.video.title, systemImage: NewChatKind.video.symbol) }
+                .accessibilityIdentifier("composer.newVideo")
+            if prefs.shows("terminal") {
+                Button(action: openTerminals) { Label("Terminal", systemImage: "terminal") }
+                    .disabled(chat.savedAt != nil)
+                    .accessibilityIdentifier("composer.terminal")
             }
+            if !chat.isImageChat {
+                Button { pickingRepo = true } label: { Label("Add repository", systemImage: "arrow.down.to.line") }
+                    .disabled(chat.savedAt != nil || store.conn != .online)
+                    .accessibilityIdentifier("composer.addRepository")
+            }
+            Divider()
+            if !store.pcSettings.prompts.isEmpty {
+                Menu {
+                    ForEach(store.pcSettings.prompts) { p in Button("/\(p.name)") { prompt = p; skill = nil } }
+                } label: { Label("Saved prompts", systemImage: "text.badge.star") }
+            }
+            if !chat.isImageChat && !chat.skills.isEmpty {
+                Menu {
+                    ForEach(chat.skills) { s in Button("/\(s.name)") { skill = s; prompt = nil } }
+                } label: { Label("Skills on \(store.active?.name ?? "computer")", systemImage: "wand.and.stars") }
+            }
+            // A PhotosPicker inside a Menu never opens its sheet: the menu closing dismisses it.
+            Button { pickingPhotos = true } label: {
+                Label(chat.isImageChat ? "Photos to edit" : "Photos", systemImage: "photo.on.rectangle")
+            }
+            // Asked for by the user, so iOS shows its paste prompt only then.
+            Button { pasteImages() } label: { Label("Paste image", systemImage: "doc.on.clipboard") }
+                .disabled(!UIPasteboard.general.hasImages)
+        } label: {
+            ComposerGlyph(name: "plus").foregroundStyle(palette.inkSoft)
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .accessibilityLabel("Add")
+        .accessibilityIdentifier("composer.add")
     }
 
-    /// The box's action row: +, the folder and the mode at the left, mic and Send at the right.
+    private func workspaceLine(namedMode: Bool) -> some View {
+        HStack(spacing: 4) {
+            ComposerFolderMenu(chat: chat, openFiles: openFiles)
+            if !chat.isImageChat && prefs.shows("asks") { AsksFirstMenu(chat: chat, iconOnly: !namedMode) }
+        }
+    }
+
+    /// The same message actions as New chat; a running chat can queue or stop instead of Send.
     private var actionRow: some View {
         HStack(alignment: .center, spacing: 4) {
-            // The mode goes by name when the row has room for it, else as its icon.
-            ViewThatFits(in: .horizontal) {
-                leading(modeNamed: true)
-                leading(modeNamed: false)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            addMenu
+            let parts = ModelEffortButton.parts(prefs, chat)
+            if parts.model || parts.effort { ModelEffortButton(chat: chat) }
+            Spacer(minLength: 0)
                 // Listening (tap mode) keeps its stop button while earlier segments are transcribed.
                 if dictation.recording && !prefs.dictationHold {
                     Button { dictation.stopListening() } label: {

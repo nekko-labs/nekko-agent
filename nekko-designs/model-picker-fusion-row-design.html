@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Model picker: Fusion as the third row · Nekko Agent</title>
+<style>
+  :root { --paper:#0b0c14; --panel:#161722; --raise:#1e2030; --line:#2a2c3d; --ink:#eceaf3; --soft:#b5b3c4; --faint:#7d7b90; --accent:#c48fc0; --ok:#5cc28a; --warn:#e0b25c; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink); font:14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  header { padding:28px 32px 8px; }
+  h1 { margin:0 0 6px; font-size:20px; font-weight:600; }
+  header p { margin:0; color:var(--faint); max-width:900px; }
+  .canvas { display:flex; flex-wrap:wrap; gap:32px; padding:24px 32px 48px; align-items:flex-start; }
+  .frame { flex:none; }
+  .label { font-size:12px; color:var(--soft); margin:0 0 8px; max-width:520px; }
+  .label b { color:var(--ink); font-weight:600; }
+  .pop { background:var(--panel); border-radius:14px; padding:8px; box-shadow:0 12px 40px rgba(0,0,0,.45); }
+  .w-wide { width:640px; } .w-narrow { width:360px; }
+  .tabs { display:flex; gap:4px; padding:4px; }
+  .tab { padding:4px 10px; border-radius:8px; color:var(--soft); font-size:13px; }
+  .tab.on { background:var(--raise); color:var(--ink); }
+  .search { flex:1; background:var(--raise); border-radius:8px; padding:5px 10px; color:var(--faint); font-size:12px; margin-right:6px; }
+  .cols { display:grid; grid-template-columns:1fr 1fr; }
+  .col + .col { box-shadow:inset 1px 0 0 var(--line); }
+  .colh { font-size:12px; color:var(--soft); padding:8px 14px 4px; }
+  .fam { font-size:14px; font-weight:600; padding:6px 14px 2px; }
+  .fam span { font-weight:400; color:var(--faint); font-size:12px; margin-left:6px; }
+  .row { display:flex; align-items:center; gap:8px; padding:6px 14px; font-size:12.5px; }
+  .row .meta { margin-left:auto; color:var(--faint); font-size:11px; }
+  .row.sel .name { color:var(--accent); }
+  .dot { width:6px; height:6px; border-radius:50%; background:var(--ok); }
+  .rule { box-shadow:inset 0 1px 0 var(--line); margin-top:8px; padding-top:8px; }
+  .fusion-head { display:flex; align-items:center; gap:10px; padding:8px 14px; }
+  .fusion-head .t { font-size:12.5px; font-weight:600; }
+  .fusion-head .s { font-size:11px; color:var(--faint); }
+  .sw { margin-left:auto; width:34px; height:20px; border-radius:10px; background:var(--line); position:relative; flex:none; }
+  .sw::after { content:""; position:absolute; top:3px; left:3px; width:14px; height:14px; border-radius:50%; background:#fff; }
+  .sw.on { background:var(--accent); } .sw.on::after { left:17px; }
+  .sw.off-dis { opacity:.4; }
+  .ctl { display:flex; align-items:center; padding:6px 14px; font-size:12px; color:var(--soft); }
+  .ctl .v { margin-left:auto; color:var(--ink); }
+  .ctl .sel { margin-left:auto; background:var(--raise); border-radius:8px; padding:4px 10px; color:var(--ink); }
+  .hint { padding:0 14px 6px; font-size:11px; color:var(--faint); }
+  .link { padding:6px 14px 4px; font-size:11px; color:var(--faint); }
+  .planned { border:1px dashed var(--warn); border-radius:10px; margin:4px 8px; }
+  .planned .tag { color:var(--warn); font-size:10px; padding:6px 14px 0; text-transform:uppercase; letter-spacing:.06em; }
+  .chip { display:inline-flex; gap:6px; align-items:center; border:1px solid var(--line); border-radius:9px; padding:4px 10px; font-size:12px; margin-top:8px; }
+  .chip .c { color:var(--faint); font-size:10px; }
+  .muted { color:var(--faint); }
+  /* phones */
+  .phone { width:300px; height:620px; border-radius:38px; background:#000; padding:10px; box-shadow:0 12px 40px rgba(0,0,0,.5); }
+  .screen { width:100%; height:100%; border-radius:30px; background:var(--paper); overflow:hidden; position:relative; }
+  .sheet { position:absolute; left:0; right:0; bottom:0; top:70px; background:var(--panel); border-radius:16px 16px 0 0; padding:10px 0; }
+  .grab { width:36px; height:5px; border-radius:3px; background:var(--line); margin:0 auto 8px; }
+  .sheet h3 { margin:0; font-size:15px; text-align:center; font-weight:600; padding-bottom:8px; }
+  .seg { display:flex; margin:0 14px 8px; background:var(--raise); border-radius:9px; padding:2px; }
+  .seg div { flex:1; text-align:center; font-size:12px; padding:4px 0; border-radius:7px; color:var(--soft); }
+  .seg div.on { background:var(--line); color:var(--ink); }
+  .md-seg { display:flex; margin:0 14px 8px; border:1px solid var(--line); border-radius:18px; overflow:hidden; }
+  .md-seg div { flex:1; text-align:center; font-size:12px; padding:6px 0; color:var(--soft); }
+  .md-seg div + div { border-left:1px solid var(--line); }
+  .md-seg div.on { background:#3a2f45; color:var(--ink); }
+  .sec { font-size:11px; color:var(--faint); padding:10px 16px 4px; text-transform:uppercase; letter-spacing:.05em; }
+  .md-sw { margin-left:auto; width:40px; height:24px; border-radius:12px; background:var(--accent); position:relative; flex:none; }
+  .md-sw::after { content:""; position:absolute; top:4px; left:20px; width:16px; height:16px; border-radius:50%; background:#2a1b2f; }
+  .notes { flex-basis:100%; max-width:900px; color:var(--soft); font-size:13px; }
+  .notes h2 { font-size:14px; color:var(--ink); margin:0 0 6px; }
+  .notes li { margin:3px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Model picker: Fusion as the third row</h1>
+  <p>No Auto row and no Fusion tab. Row one is search and All / Cloud / Local, row two is the Cloud and Local columns, and row three is Fusion: a switch for this chat, with routing controls under it. Subagents moved here from the footer. Issue #4478.</p>
+</header>
+
+<div class="canvas">
+
+  <!-- 1 -->
+  <div class="frame">
+    <p class="label"><b>1 · Desktop, Fusion off.</b> The chat is on a picked model. The Fusion row says what off means. Subagents stays visible because it applies to every chat (outside Fusion it stays on this provider).</p>
+    <div class="pop w-wide">
+      <div class="tabs"><div class="search">Search models</div><div class="tab on">All</div><div class="tab">Cloud</div><div class="tab">Local</div></div>
+      <div class="cols">
+        <div class="col"><div class="colh">☁ Cloud</div><div class="fam">Claude <span>Personal · Max</span></div>
+          <div class="row sel"><span class="name">Opus 5.5</span><span class="meta">✓</span></div>
+          <div class="row"><span class="name">Sonnet 5.5</span></div><div class="row"><span class="name">Haiku 5.5</span></div>
+          <div class="fam">ChatGPT <span>Plus</span></div><div class="row"><span class="name">GPT-5.5</span></div></div>
+        <div class="col"><div class="colh">▭ Local</div><div class="fam">Model Server</div>
+          <div class="row"><span class="dot"></span><span class="name">Qwen 3 8B</span><span class="meta">Free</span></div>
+          <div class="row"><span class="name">Qwen 3 32B</span><span class="meta">Free</span></div>
+          <div class="row"><span class="name">Gemma 4 12B</span><span class="meta">Free</span></div></div>
+      </div>
+      <div class="rule">
+        <div class="fusion-head"><span>⤳</span><div><div class="t">Fusion</div><div class="s">Off: this chat stays on the model above</div></div><div class="sw"></div></div>
+        <div class="ctl">Subagents<span class="v">Auto ▾</span></div>
+        <div class="link">Model tiers and routing settings ›</div>
+      </div>
+      <div class="rule"><div class="ctl">Effort<span class="v">High ▾</span></div></div>
+    </div>
+    <span class="chip">Opus 5.5 <span class="c">▾</span></span>
+  </div>
+
+  <!-- 2 -->
+  <div class="frame">
+    <p class="label"><b>2 · Desktop, Fusion on.</b> The switch reveals Strategy in place. The chip reads Fusion. The Auto profile chip is gone in Fusion chats: the strategy decides, and the profile was ignored there.</p>
+    <div class="pop w-wide">
+      <div class="tabs"><div class="search">Search models</div><div class="tab on">All</div><div class="tab">Cloud</div><div class="tab">Local</div></div>
+      <div class="cols">
+        <div class="col"><div class="colh">☁ Cloud</div><div class="fam">Claude <span>Personal · Max</span></div>
+          <div class="row"><span class="name">Opus 5.5</span></div><div class="row"><span class="name">Sonnet 5.5</span></div></div>
+        <div class="col"><div class="colh">▭ Local</div><div class="fam">Model Server</div>
+          <div class="row"><span class="dot"></span><span class="name">Qwen 3 8B</span><span class="meta">Free</span></div>
+          <div class="row"><span class="name">Qwen 3 32B</span><span class="meta">Free</span></div></div>
+      </div>
+      <div class="rule">
+        <div class="fusion-head"><span>⤳</span><div><div class="t">Fusion</div><div class="s">Routes each reply across your providers</div></div><div class="sw on"></div></div>
+        <div class="ctl">Fusion strategy<span class="sel">Balanced ⌄</span></div>
+        <div class="hint">Match capability to the task, then prefer value. Rules only; no extra model call.</div>
+        <div class="ctl">Subagents<span class="v">Auto · prefer local · Medium ▾</span></div>
+        <div class="link">Model tiers and routing settings ›</div>
+      </div>
+    </div>
+    <span class="chip">Fusion <span class="c">▾</span></span>
+  </div>
+
+  <!-- 3 -->
+  <div class="frame">
+    <p class="label"><b>3 · Planned controls, same row.</b> When task sizing ships (model-routing-task-sizing-design.html), "How Fusion judges a task" joins the row under Strategy. It is not in the build until it works.</p>
+    <div class="pop w-wide">
+      <div class="fusion-head"><span>⤳</span><div><div class="t">Fusion</div><div class="s">Routes each reply across your providers</div></div><div class="sw on"></div></div>
+      <div class="ctl">Fusion strategy<span class="sel">Balanced ⌄</span></div>
+      <div class="planned"><div class="tag">Planned</div>
+        <div class="ctl">Judge each task<span class="sel">Smart sizing · this computer ⌄</span></div>
+        <div class="hint">Laya sizes the message locally, can only raise the tier. Nothing leaves the machine.</div></div>
+      <div class="ctl">Subagents<span class="v">Auto · prefer local ▾</span></div>
+      <div class="link">Model tiers and routing settings ›</div>
+    </div>
+  </div>
+
+  <!-- 4 -->
+  <div class="frame">
+    <p class="label"><b>4 · Narrow window (Local Web UI on a phone, under 600px).</b> Cloud, Local and Fusion stack in one scroll, Fusion third.</p>
+    <div class="pop w-narrow">
+      <div class="tabs"><div class="tab on">All</div><div class="tab">Cloud</div><div class="tab">Local</div></div>
+      <div class="colh">☁ Cloud</div><div class="fam">Claude</div>
+      <div class="row sel"><span class="name">Opus 5.5</span><span class="meta">✓</span></div><div class="row"><span class="name">Sonnet 5.5</span></div>
+      <div class="rule"><div class="colh">▭ Local</div><div class="fam">Model Server</div>
+        <div class="row"><span class="dot"></span><span class="name">Qwen 3 8B</span><span class="meta">Free</span></div></div>
+      <div class="rule">
+        <div class="fusion-head"><span>⤳</span><div><div class="t">Fusion</div><div class="s">Off: this chat stays on the model above</div></div><div class="sw"></div></div>
+        <div class="ctl">Subagents<span class="v">Auto ▾</span></div>
+        <div class="link">Model tiers and routing settings ›</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5 -->
+  <div class="frame">
+    <p class="label"><b>5 · iPhone, proposed.</b> The computer's model sheet gets the same three parts: segmented All / Cloud / Local, the list, then a Fusion section. Phone-only chats have no Fusion (one provider on the phone).</p>
+    <div class="phone"><div class="screen"><div class="sheet">
+      <div class="grab"></div><h3>Model</h3>
+      <div class="seg"><div class="on">All</div><div>Cloud</div><div>Local</div></div>
+      <div class="sec">Claude · on Mac Studio</div>
+      <div class="row sel"><span class="name">Opus 5.5</span><span class="meta" style="color:var(--accent)">✓</span></div>
+      <div class="row"><span class="name">Sonnet 5.5</span></div>
+      <div class="sec">Model Server</div>
+      <div class="row"><span class="dot"></span><span class="name">Qwen 3 8B</span></div>
+      <div class="sec">Fusion</div>
+      <div class="fusion-head"><div><div class="t">Fusion</div><div class="s">Routes each reply across providers</div></div><div class="sw on"></div></div>
+      <div class="ctl">Strategy<span class="v">Balanced ›</span></div>
+      <div class="ctl">Subagents<span class="v">Auto ›</span></div>
+    </div></div></div>
+  </div>
+
+  <!-- 6 -->
+  <div class="frame">
+    <p class="label"><b>6 · Android, proposed.</b> Same order and words, Material controls: segmented button row, a list, then a Fusion section with a Material switch and list items that open pickers.</p>
+    <div class="phone" style="border-radius:28px"><div class="screen" style="border-radius:20px"><div class="sheet">
+      <div class="grab"></div><h3>Model</h3>
+      <div class="md-seg"><div class="on">✓ All</div><div>Cloud</div><div>Local</div></div>
+      <div class="sec">Claude · on Mac Studio</div>
+      <div class="row sel"><span class="name">Opus 5.5</span><span class="meta" style="color:var(--accent)">✓</span></div>
+      <div class="row"><span class="name">Sonnet 5.5</span></div>
+      <div class="sec">Model Server</div>
+      <div class="row"><span class="dot"></span><span class="name">Qwen 3 8B</span></div>
+      <div class="sec">Fusion</div>
+      <div class="fusion-head"><div><div class="t">Fusion</div><div class="s">Routes each reply across providers</div></div><div class="md-sw"></div></div>
+      <div class="ctl">Strategy<span class="v muted">Balanced</span></div>
+      <div class="ctl">Subagents<span class="v muted">Auto</span></div>
+    </div></div></div>
+  </div>
+
+  <!-- 7 -->
+  <div class="frame">
+    <p class="label"><b>7 · Edge states.</b> Offline or Incognito: the switch greys out and says why. A chat still on Auto from before keeps its chip and profile until a model or Fusion is picked.</p>
+    <div class="pop w-wide">
+      <div class="fusion-head"><span>⤳</span><div><div class="t">Fusion</div><div class="s">Offline chats stay on this computer</div></div><div class="sw off-dis"></div></div>
+      <div class="ctl">Subagents<span class="v">Auto ▾</span></div>
+    </div>
+    <span class="chip">Auto · this provider <span class="c">▾</span></span> <span class="chip"><span class="c">AUTO</span> Normal <span class="c">▾</span></span>
+  </div>
+
+  <div class="notes">
+    <h2>Decisions in this design</h2>
+    <ul>
+      <li>Turning Fusion off puts the chat on a real model on its provider (the default when it lives there, else the first that can run), not back on a hidden Auto.</li>
+      <li>Strategy and Subagents stay app-wide settings; only the switch is per chat, as before.</li>
+      <li>Phones (frames 5 and 6) are a proposal: today they offer neither Auto nor Fusion. Tracked as separate iPhone and Android issues.</li>
+    </ul>
+  </div>
+</div>
+</body>
+</html>

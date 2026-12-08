@@ -1,5 +1,5 @@
 import { HTML_PREVIEW_CHANNELS, type HtmlPreviewServed } from '@nekko-agent/shared';
-import { createHtmlPreviewServer, HtmlPreviewRefusal, type HtmlPreviewServerOptions } from '@nekko-agent/profile/html-preview';
+import { createHtmlPreviewServer, HtmlPreviewRefusal, probeLoopbackLink, type HtmlPreviewServerOptions } from '@nekko-agent/profile/html-preview';
 
 /**
  * The Local Web UI's answer to the HTML preview channels: pages are served on
@@ -31,6 +31,12 @@ export function localHtmlPreview(options: HtmlPreviewServerOptions) {
       } catch (e) {
         throw new Error(e instanceof HtmlPreviewRefusal ? e.message : 'The preview server could not start.');
       }
+    },
+    /** The yes-or-no channels: is a served page still served, and does a loopback dev server answer (#4740). */
+    async check(channel: string, args: unknown[]): Promise<boolean> {
+      if (channel === HTML_PREVIEW_CHANNELS.alive) return typeof args[0] === 'string' && server.hasPage(args[0]);
+      if (channel === HTML_PREVIEW_CHANNELS.probe) return probeLoopbackLink(args[0]);
+      return false;
     },
     close: () => server.close(),
   };

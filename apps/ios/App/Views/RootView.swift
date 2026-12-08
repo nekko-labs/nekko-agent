@@ -37,6 +37,8 @@ enum Route: Hashable {
     case pullRequests
     /// Settings → Account: plan (read-only), manage billing, download data, devices, close/delete account.
     case account
+    /// Library: the artifacts synced through Nekko Cloud (#4388).
+    case library
 }
 
 struct RootView: View {
@@ -98,8 +100,7 @@ struct RootView: View {
             // the screen in use, such as the Pair scanner mid-scan.
             .onChange(of: size) { old, new in
                 if old == .regular && new == .compact {
-                    let pushed = panes.paths[panes.layout.focusedId] ?? []
-                    path = (panes.layout.focusedChatId.map { [Route.chat($0)] } ?? []) + pushed
+                    path = panes.compactPath
                 } else if old == .compact && new == .regular, !path.isEmpty {
                     let carried = path
                     path = []
@@ -117,6 +118,7 @@ struct RootView: View {
                 app.takeShare()
                 takeNewChat()
             }
+            .onChange(of: app.backgroundReturn.pending, initial: true) { _, _ in takeNewChat() }
             // The Control Center control: New chat on the active computer, nothing typed.
             .onChange(of: app.newChatRequested, initial: true) { _, _ in takeNewChat() }
             .onChange(of: app.openSettings) { _, on in
@@ -129,12 +131,12 @@ struct RootView: View {
                 app.openPair = false
                 open(.pair)
             }
-            .onChange(of: app.openComputer) { _, id in
+            .onChange(of: app.openComputer, initial: true) { _, id in
                 guard let id else { return }
                 app.openComputer = nil
                 open(.computer(id))
             }
-            .onChange(of: app.openChat) { _, id in
+            .onChange(of: app.openChat, initial: true) { _, id in
                 guard let id else { return }
                 // A `?listen=1` for another chat is stale once this one opens.
                 if app.listenIn != id { app.listenIn = nil }
@@ -162,9 +164,21 @@ struct RootView: View {
 
     /// A cold launch from the control waits until the computers are loaded.
     private func takeNewChat() {
-        guard app.newChatRequested, store.ready else { return }
+        guard store.ready else { return }
+        let timedReturn = app.backgroundReturn.take()
+        guard app.newChatRequested || timedReturn else { return }
         app.newChatRequested = false
-        if !store.computers.isEmpty || phoneRuns { open(.newChat) } else { app.newChatKind = nil }
+        guard !store.computers.isEmpty || phoneRuns else { app.newChatKind = nil; return }
+        guard timedReturn else { open(.newChat); return }
+        // A timeout layers New chat over the draft rather than replacing its route.
+        if size == .regular {
+            panes.sync(computer: store.activeId, prefs: app.prefs)
+            let id = panes.layout.focusedId
+            let top = panes.paths[id]?.last ?? panes.layout.pane(id).flatMap { PaneHost.route($0.content) }
+            if top != .newChat { panes.push(.newChat) }
+        } else if path.last != .newChat {
+            path.append(.newChat)
+        }
     }
 
     /// This iPhone runs chats of its own, so the chat list shows with no computer paired.
@@ -191,11 +205,14 @@ struct RootView: View {
         } else if size == .regular {
             // An open folding phone, iPad, large landscape: two panes by posture
             // (Chats + Chat until another arrangement is picked).
-            PanesView(host: panes)
+            SidePanelHost(go: { r in if let r { open(r) } }, edgeSwipe: false) { PanesView(host: panes) }
         } else {
-            NavigationStack(path: $path) {
-                ChatsView(path: $path)
-                    .navigationDestination(for: Route.self) { destination($0) }
+            // The glass side panel (#4273) over the phone's screens; the edge swipe opens it on the chat list.
+            SidePanelHost(go: { r in if let r { open(r) } else { path = [] } }, edgeSwipe: path.isEmpty) {
+                NavigationStack(path: $path) {
+                    ChatsView(path: $path)
+                        .navigationDestination(for: Route.self) { destination($0) }
+                }
             }
         }
     }
@@ -253,6 +270,7 @@ struct RouteView: View {
         case .connectors: ConnectorsView()
         case .pullRequests: PullRequestsView(path: $path)
         case .account: AccountView()
+        case .library: LibraryView(path: $path)
         }
     }
 }

@@ -51,6 +51,6 @@ describe('the daemon\'s ACP app table', () => {
 
   it('refuses unattended turns for the apps billed on a consumer plan', () => {
     const refused = rows().filter((r) => r.unattended === 'Refused').map((r) => r.id);
-    expect(refused).toEqual(['codex', 'copilot']);
+    expect(refused).toEqual(['codex', 'copilot', 'antigravity']);
   });
 });

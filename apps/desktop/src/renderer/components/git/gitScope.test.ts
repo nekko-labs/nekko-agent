@@ -91,18 +91,18 @@ describe('scope', () => {
 
 describe('cleanup', () => {
   const repo = (over: Partial<GitRepoHygiene>): GitRepoHygiene => ({
-    repo: 'nekko-labs/nekko-agent', path: '/c/nekko-agent', provider: 'github', state: 'done', branches: { local: 31, remote: 212 }, worktrees: { local: 14 }, candidates: [], kept: [], ...over,
+    repo: 'nekko-labs/nekko-agent', path: '/c/nekko-agent', provider: 'github', state: 'done', branches: { local: 31, remote: 212 }, worktrees: { local: 14, remote: [] }, candidates: [], kept: [], ...over,
   });
   const item = (kind: 'localBranch' | 'remoteBranch' | 'worktree', name: string, reason: 'merged' | 'gone' | 'stale' | 'idle', safe = reason !== 'stale') =>
     ({ id: `${kind}:/c/nekko-agent:${name}`, kind, repoPath: '/c/nekko-agent', name, reason, sha: 'abc', safe });
   const repos = [
     repo({ candidates: [item('remoteBranch', 'a', 'merged'), item('localBranch', 'b', 'gone'), item('localBranch', 'c', 'stale'), item('worktree', '.worktrees/d', 'idle')] }),
-    repo({ repo: 'nekko-labs/vaizer', path: '/c/vaizer', state: 'checking', branches: { local: 0, remote: 0 }, worktrees: { local: 0 } }),
-    repo({ repo: 'acme/infra', path: '/c/infra', state: 'error', error: 'no access', branches: { local: 3, remote: 9 }, worktrees: { local: 1 } }),
+    repo({ repo: 'nekko-labs/vaizer', path: '/c/vaizer', state: 'checking', branches: { local: 0, remote: 0 }, worktrees: { local: 0, remote: [] } }),
+    repo({ repo: 'acme/infra', path: '/c/infra', state: 'error', error: 'no access', branches: { local: 3, remote: 9 }, worktrees: { local: 1, remote: [] } }),
   ];
 
   it('adds up the counts and says how many repositories are still being checked', () => {
-    expect(hygieneTotals(repos)).toEqual({ branches: { local: 34, remote: 221, canGo: 3 }, worktrees: { local: 15, canGo: 1 }, pending: 1, errors: 1 });
+    expect(hygieneTotals(repos)).toEqual({ branches: { local: 34, remote: 221, canGo: 3 }, worktrees: { local: 15, remoteTotal: 0, remoteIdle: 0, canGo: 1 }, pending: 1, errors: 1 });
   });
 
   it('groups what can go by kind and reason, branches first, and preselects only the safe ones', () => {

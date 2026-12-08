@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Translated from values/strings_library.xml (scripts/translations.py fill, the rest by hand). -->
+<resources>
+    <string name="library_title">资料库</string>
+    <string name="library_back">返回</string>
+    <string name="library_search">搜索资料库</string>
+    <string name="library_kind_all">全部</string>
+    <string name="library_kind_doc">文档</string>
+    <string name="library_kind_web">页面</string>
+    <string name="library_kind_design">设计</string>
+    <string name="library_kind_diagram">图表</string>
+    <string name="library_kind_data">数据</string>
+    <string name="library_kind_office">办公室</string>
+    <string name="library_kind_image">图片</string>
+    <string name="library_empty">这里还没有内容。你的智能体在已开启 Nekko Cloud 同步的电脑上创建的内容会显示在这里。</string>
+    <string name="library_no_match">没有匹配的内容。</string>
+    <string name="library_failed">无法读取资料库。下拉可重试。</string>
+    <string name="library_row_description">%1$s，%2$s，来自%3$s，%4$s</string>
+    <string name="library_needs_title">资料库需要 Nekko Cloud 或你自己的服务器。</string>
+    <string name="library_cloud_title">Nekko Cloud</string>
+    <string name="library_cloud_body">你的电脑会把资料库备份到 Nekko Cloud，并用只有你的设备持有的密钥加密封存，然后显示在这里。</string>
+    <string name="library_state_set_up">在你的一台电脑上开启同步，然后添加这部手机。</string>
+    <string name="library_state_join">把这部手机添加到同步。</string>
+    <string name="library_state_waiting">正在等待一台电脑批准这部手机。</string>
+    <string name="library_open_sync">打开 Nekko Cloud 同步</string>
+    <string name="library_plan_line">资料库同步包含在 Nekko Cloud 套餐中。</string>
+    <string name="library_own_title">你自己的服务器</string>
+    <string name="library_own_body">免费开源：自己运行 Nekko Artifacts 服务器。</string>
+    <string name="library_how_to">如何运行</string>
+    <string name="library_share">共享</string>
+    <string name="library_open_with">用其他应用打开</string>
+    <string name="library_office_note">此文件会在手机上的其他应用中打开。</string>
+    <string name="library_no_app">这部手机上没有可以打开此文件的应用。</string>
+    <string name="library_too_big">此文件太大，无法同步。它在%1$s上。</string>
+    <string name="library_not_here">此文件不在这部手机上。它在%1$s上。</string>
+    <string name="library_unreadable">无法打开此文件。</string>
+    <string name="library_from">来自 %1$s</string>
+    <string name="library_image">资料库图片</string>
+</resources>

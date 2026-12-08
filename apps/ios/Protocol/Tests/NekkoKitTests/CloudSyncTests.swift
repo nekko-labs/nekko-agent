@@ -32,6 +32,8 @@ final class CloudSyncTests: XCTestCase {
         var proofs: [UInt32: String] = [:]
         var proven: UInt32?
         var sessions = 0
+        /// The account's feature switches, as `/v1/auth/me` answers them.
+        var features: JSONValue = .object([:])
         /// Change an answer before the phone sees it: (method, path, body).
         var rewrite: ((String, String, inout JSONValue) -> Void)?
         let lock = NSLock()
@@ -144,7 +146,8 @@ final class CloudSyncTests: XCTestCase {
         }
 
         func me() -> JSONValue {
-            .object(["id": .string(account), "email": .string("ada@example.com"), "plan": .string(plan), "canSync": .bool(plan != "free")])
+            .object(["id": .string(account), "email": .string("ada@example.com"), "plan": .string(plan), "canSync": .bool(plan != "free"),
+                      "features": features])
         }
     }
 

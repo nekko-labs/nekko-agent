@@ -152,7 +152,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenu
 import com.nekko.android.ui.panes.PaneSlot
-import com.nekko.android.ui.chat.ChatOptionsRow
+import com.nekko.android.ui.chat.ChatModelControl
+import com.nekko.android.ui.chat.FirstThatFits
+import com.nekko.android.ui.chat.ContextRing
 import com.nekko.android.ui.simple.LocalSimple
 import com.nekko.android.ui.simple.SimpleView
 import com.nekko.android.data.SimpleMode
@@ -864,24 +866,35 @@ private fun ChatScreenContent(
                                 dictation = dictationCommands,
                             )
                         },
-                        // The desktop composer's order after + (#2448): the chat's folder, then its tool policy.
-                        leading = { compact ->
-                            chat.workspaceId?.let { id ->
-                                val name = computers.workspaces.firstOrNull { it.id == id }?.name ?: stringResource(R.string.chats_folder)
-                                com.nekko.android.ui.chat.ComposerFolderChip(name, enabled = chat.savedAt == null, onOpenFiles = vm::openFiles, modifier = Modifier.weight(1f, fill = false), compact = compact)
-                            }
-                            if (chat.chatType != "image" && simple.shown("asks")) {
-                                com.nekko.android.ui.chat.ComposerAsksChip(chat.mode ?: vm.defaultMode, enabled = online, onClick = { showMode = true }, compact = compact)
-                            }
-                        },
-                        footer = {
+                        leading = {
                             if (chat.chatType == "image") {
                                 TextButton(onClick = { showImageSettings = true }, modifier = Modifier.testTag("image.settings")) {
-                                    Text(stringResource(R.string.image_settings) + " · " + (chat.imageParams?.modelId ?: stringResource(R.string.image_model)))
+                                    Text(stringResource(R.string.image_settings) + " · " + (chat.imageParams?.modelId ?: stringResource(R.string.image_model)), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
-                            } else {
-                                val draftTokens by vm.draftTokens.collectAsStateWithLifecycle()
-                                ChatOptionsRow(chat, enabled = online, onOpenModelEffort = { showModelEffort = true }, draftTokens = draftTokens)
+                            } else ChatModelControl(chat, online) { showModelEffort = true }
+                        },
+                        footer = {
+                            val asks = chat.chatType != "image" && simple.shown("asks")
+                            val context = chat.chatType != "image" && simple.shown("context")
+                            if (chat.workspaceId != null || asks || context) {
+                                HorizontalDivider(Modifier.testTag("composer.rowSeparator"), thickness = with(androidx.compose.ui.platform.LocalDensity.current) { 1.toDp() }, color = p.line)
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    FirstThatFits(Modifier.weight(1f), variants = listOf(false, true).map { compact ->
+                                        { _ ->
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                chat.workspaceId?.let { id ->
+                                                    val name = computers.workspaces.firstOrNull { it.id == id }?.name ?: stringResource(R.string.chats_folder)
+                                                    com.nekko.android.ui.chat.ComposerFolderChip(name, enabled = chat.savedAt == null, onOpenFiles = vm::openFiles, modifier = if (compact) Modifier.weight(1f, fill = false) else Modifier, compact = compact)
+                                                }
+                                                if (asks) com.nekko.android.ui.chat.ComposerAsksChip(chat.mode ?: vm.defaultMode, enabled = online, onClick = { showMode = true }, compact = compact)
+                                            }
+                                        }
+                                    })
+                                    if (context) {
+                                        val draftTokens by vm.draftTokens.collectAsStateWithLifecycle()
+                                        ContextRing(chat.contextGauge(draftTokens), ringOnly = !simple.expert)
+                                    }
+                                }
                             }
                         },
                     )

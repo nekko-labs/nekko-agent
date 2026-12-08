@@ -6,15 +6,26 @@ A Nekko account gives you synced chats across your devices, a Pro trial, and sel
 
 **Free** lets you use Nekko Agent with any model on your computer indefinitely. No account needed for the core app.
 
-**Pro** adds end-to-end encrypted chat sync across your devices, Nekko Cloud machines, and scheduled task runs. Pro starts with a free trial - no card required. The trial ends automatically; adding a card before it ends extends your trial by a few days.
+**Pro** adds end-to-end encrypted chat sync across your devices, Nekko Cloud machines, and scheduled task runs. Pro starts with a free trial. Add a payment method when you start and the trial is a few days longer; or start without a card and it ends automatically.
 
 ## Starting and managing a subscription
 
-Open **Settings > Sync** and choose **Upgrade to Pro**. The in-app flow starts your trial. You can:
+Start your trial in one step, in the app (**Settings > Account > Plan and billing**) or in a browser at nekkoagent.com/account, which works well on a phone:
+
+1. Choose **Monthly** or **Yearly**. The prices, the yearly saving and the number of free days are shown there.
+2. Choose your billing country, so the price shown includes tax where that applies. Confirm you are 18 or older (and, in the EU, EEA and UK, that you want the service to start now and understand you lose the 14-day right of withdrawal).
+3. Pay in one tap: **Apple Pay** or **Google Pay** where your device has them, or **Use a card**. You are not charged until the trial ends, and you can cancel before then.
+
+Prefer not to add a payment method yet? Choose **Start without a card**: the trial is shorter, and you can add a method any time before it ends.
+
+The app cannot use Apple Pay or Google Pay itself, so there it offers **Continue in your browser**. The phone apps link to the same page. While Nekko Cloud billing is in test mode, everything is marked Test and nothing real is charged.
+
+After the trial starts you can:
 
 - **Switch billing interval** - change between monthly and yearly billing at any time. A preview shows the proration before you confirm.
 - **Cancel** - choose Cancel subscription. Your Pro access lasts until the end of the current period, then the account drops to Free. Your data is kept.
 - **Resume** - if you canceled but the period has not ended, you can undo the cancellation from the same screen.
+- **Notices** - the plan shows what needs your attention right now: a trial ending, a payment that did not go through and when we try again, a card about to expire, a cancellation date, a yearly renewal coming. The same words show on nekkoagent.com/account and in the app. The trial, payment, cancellation and renewal notices also arrive by email, and the email is the one that counts; a card about to expire is shown as a notice only. When your last payment attempt fails, the email says your account moves to the Free plan if it is not fixed. A trial you cancel is never charged: it ends on the Free plan on its end date and your data is kept.
 - **Update your payment method** - add or replace a card in Settings > Sync > Billing.
 - **Invoice address** - add your billing name, address and tax ID (VAT number) for the invoices. EU business buyers with a VAT number outside the seller's country are shown as reverse charge.
 

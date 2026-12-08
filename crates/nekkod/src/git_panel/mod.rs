@@ -83,6 +83,9 @@ pub const CHANNELS: &[&str] = &[
     "gitPanel:hygiene",
     "gitPanel:cleanup",
     "gitPanel:undoCleanup",
+    // Read-only summary for cross-computer hygiene (#4259); accessible to paired
+    // computers via COMPUTER_ACCESS.read (not to phones).
+    "gitPanel:worktreesByRepo",
 ];
 
 /// Per-process state shared across all gitPanel calls.
@@ -174,6 +177,7 @@ impl GitPanel {
                 let token = arg(0).as_str().ok_or("token required")?;
                 cleanup::undo(self.undo.clone(), token).await
             }
+            "gitPanel:worktreesByRepo" => hygiene::worktrees_by_repo(ctx).await,
             other => Err(format!("unknown channel {other}")),
         }
     }

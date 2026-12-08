@@ -83,11 +83,21 @@ struct ComposerPanel: ViewModifier {
     }
 }
 
+/// The only rule inside the panel: separates sending a message from its workspace settings.
+struct ComposerRowSeparator: View {
+    @Environment(\.palette) private var palette
+    @Environment(\.displayScale) private var scale
+
+    var body: some View {
+        Rectangle().fill(palette.line).frame(height: 1 / scale).accessibilityHidden(true)
+    }
+}
+
 extension View {
     func composerPanel(_ style: ComposerPanel.Style) -> some View { modifier(ComposerPanel(style: style)) }
 }
 
-/// The chat's folder after +, where the desktop composer has its folder picker. A phone can't
+/// The active chat’s folder in the workspace row. A phone can't
 /// change a chat's folder, so the menu opens its files instead.
 struct ComposerFolderMenu: View {
     let chat: ChatModel

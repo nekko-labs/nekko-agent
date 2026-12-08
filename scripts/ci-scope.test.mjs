@@ -28,6 +28,12 @@ test('a renderer change: capture only with deploy:windows on the PR; the speed c
   assert.deepEqual(pr(['apps/desktop/src/renderer/App.tsx'], ['deploy:windows']), p({ daemon_os: [], capture_os: ['windows-latest'], perf: true }));
 });
 
+test('either the perf wall navigation helper or the Local Web UI engine selects perf on its own', () => {
+  for (const file of ['apps/desktop/scripts/wall-view-navigation.cjs', 'apps/cli/src/engine.ts']) {
+    assert.equal(pr([file]).perf, true, file);
+  }
+});
+
 test('a desktop main-process change skips perf, which measures the Local Web UI', () => {
   assert.equal(pr(['apps/desktop/src/main/index.ts']).perf, false);
 });
@@ -87,8 +93,9 @@ test('ci.yml runs the itests job from the scope, and gate waits for it and perf'
   assert.ok(job, 'an itests job');
   assert.match(job, /^ {4}if: needs\.scope\.outputs\.run == 'true' && needs\.scope\.outputs\.itests == 'true'$/m);
   assert.match(job, /^ {4}runs-on: ubuntu-latest$/m);
-  for (const script of ['itest-turn-variants', 'itest-relay-daemon', 'itest-messaging-daemon', 'itest-small-services', 'itest-mcp-http']) {
-    assert.ok(job.includes(`scripts/${script}.mjs`), `${script} runs`);
+  const commands = job.split(/\r?\n/).map(line => line.trim());
+  for (const command of ['itest-turn-variants.mjs', 'itest-relay-daemon.mjs', 'itest-messaging-daemon.mjs', 'itest-small-services.mjs', 'itest-file-recovery.mjs', 'itest-mcp-http.mjs --spawn hypergate']) {
+    assert.ok(commands.includes(`run: node scripts/${command}`), `${command} runs`);
   }
   const gate = yml.match(/^ {2}gate:\n {4}needs: \[([^\]]*)\]/m)?.[1];
   assert.ok(gate, 'a gate job');

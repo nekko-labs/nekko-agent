@@ -192,6 +192,18 @@ export interface GitKeptItem {
   reason: string;
 }
 
+/** One connected computer's worktrees for a repository. */
+export interface RemoteComputerWorktrees {
+  computerId: string;
+  name: string;
+  /** 'online': data is fresh; 'offline': computer not reachable; 'unreachable': call failed. */
+  state: 'online' | 'offline' | 'unreachable';
+  /** Linked worktrees on that computer (main checkout not counted). */
+  total: number;
+  /** Worktrees that pass that computer's idle check (quiet 3 days, clean, pushed or merged). */
+  idle: number;
+}
+
 /** One local repository's counts, filled in as the check reaches it. */
 export interface GitRepoHygiene {
   /** `owner/name` when the remote is a known host, else the folder's name. */
@@ -204,8 +216,12 @@ export interface GitRepoHygiene {
   error?: string;
   /** Local branches, and branches on the host (remote-tracking refs after a prune). */
   branches: { local: number; remote: number };
-  /** Linked worktrees on this computer (the main checkout not counted). */
-  worktrees: { local: number };
+  /**
+   * Linked worktrees. `local` counts this computer's; `remote` lists connected
+   * computers and cloud machines that share the same remote, with their counts.
+   * Absent while the check is waiting or checking.
+   */
+  worktrees: { local: number; remote: RemoteComputerWorktrees[] };
   candidates: GitCleanupItem[];
   kept: GitKeptItem[];
 }

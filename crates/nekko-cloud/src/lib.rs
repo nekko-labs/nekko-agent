@@ -32,6 +32,7 @@ mod fleet_link;
 pub mod github_app;
 mod http;
 pub mod library;
+pub mod nekko_app;
 mod org_records;
 mod orgs;
 mod pace;
@@ -613,6 +614,45 @@ impl Cloud {
         github_app::broker_token(&self.app_token_cache, &self.api, &cloud_token, repo, github_token).await
     }
 
+    // -------------------------------------------------------- Nekko App offers
+
+    /// Whether this computer is signed in to Nekko Cloud and may long-poll for offers.
+    pub fn nekko_app_enabled(&self) -> bool {
+        self.vault.get("token").is_some()
+    }
+
+    /// Long-poll for one offer (decision 0168): `Ok(None)` when the wait ended
+    /// with nothing, `Err` (with the HTTP status, 0 for a network failure or
+    /// no sign-in) so the caller can back off.
+    pub async fn nekko_app_poll(
+        &self,
+        repos: &[String],
+        idle: bool,
+    ) -> Result<Option<nekko_app::Offer>, (u16, String)> {
+        let token = self.token().map_err(|e| (0, e))?;
+        nekko_app::poll_offers(&self.api, &token, repos, idle).await.map_err(|e| (e.status, e.message))
+    }
+
+    /// Accept an offer. `true` when it is ours; `false` when it is gone (409)
+    /// or the accept failed, so the loop drops it (Cloud re-offers it).
+    pub async fn nekko_app_accept(&self, offer_id: &str) -> bool {
+        let Ok(token) = self.token() else { return false };
+        nekko_app::accept_offer(&self.api, &token, offer_id).await.unwrap_or(false)
+    }
+
+    /// Send a heartbeat for an in-flight offer (every ~30 s). Errors are
+    /// ignored; a missed heartbeat at most causes the offer to time out.
+    pub async fn nekko_app_heartbeat(&self, offer_id: &str) {
+        let Ok(token) = self.token() else { return };
+        let _ = nekko_app::heartbeat_offer(&self.api, &token, offer_id).await;
+    }
+
+    /// Say how an offered run went.
+    pub async fn nekko_app_done(&self, offer_id: &str, outcome: nekko_app::OfferOutcome, error: Option<&str>) {
+        let Ok(token) = self.token() else { return };
+        let _ = nekko_app::done_offer(&self.api, &token, offer_id, outcome, error).await;
+    }
+
     fn key_id(&self) -> u32 {
         lock(&self.state).key_id.unwrap_or(0)
     }
@@ -624,6 +664,14 @@ impl Cloud {
     /// Signed in with a Nekko team account (decision 0092).
     pub fn is_staff(&self) -> bool {
         self.account().is_some_and(|a| a.staff)
+    }
+
+    /// Signed in as someone on the Nekko team, for marking usage reports
+    /// `internal`: a staff account, or any account whose email (proven at
+    /// sign-in) is at nekkolabs.com. Wider than [`Self::is_staff`], which
+    /// unlocks unreleased features and stays a deliberate list.
+    pub fn is_team(&self) -> bool {
+        self.account().is_some_and(|a| a.is_team())
     }
 
     /// The signed-in account's id, for usage reports a person chose to link

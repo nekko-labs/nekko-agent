@@ -44,10 +44,10 @@ Issue [#4258](https://github.com/nekko-labs/nekko-agent/issues/4258). In an open
 ## Cleanup check `[UI implemented 2026-12-06; engine in the same change]`
 
 - Runs in the background when a Git surface first shows, over the Git repositories among the project folders (worktrees of one repository counted once), and fills in repository by repository; a failing repository says why and never blocks the rest.
-- **Counts**: branches on the host (remote-tracking refs after a prune) and on this computer; linked worktrees on this computer; how many can go.
+- **Counts**: branches on the host (remote-tracking refs after a prune) and on this computer; linked worktrees on this computer and on connected computers and cloud machines (summed from their `gitPanel:worktreesByRepo` channel); how many can go.
 - **What can go**: branches merged (their PR merged, or merged by ancestry), branches whose upstream is gone, branches with no commits in 30 days (offered, never preselected), and worktrees that are idle and clean or whose branch merged. Never the default branch, a checked-out branch or a branch with an open PR; those are **kept**, with the reason.
-- **Review** groups what can go by kind and reason, with the safe groups checked; each group opens to its items. **Delete** re-checks each item, removes it, and offers **Undo** in a toast (branches are recreated at their commit; a removed worktree comes back when its branch still exists).
-- **Planned**: worktrees on other computers and cloud machines. Today "cloud" means branches on the host.
+- **Review** groups what can go by kind and reason, with the safe groups checked; each group opens to its items. **Delete** re-checks each item, removes it, and offers **Undo** in a toast (branches are recreated at their commit; a removed worktree comes back when its branch still exists). Connected computers and cloud machines are shown informational in the review (cleanup there goes through that computer, never from here). An offline computer is shown as such, never as zero.
+- **Remote worktrees** (`gitPanel:worktreesByRepo`): a new read-only channel in `COMPUTER_ACCESS.read` (not callable by phones). Paired computers query it in parallel (10 s timeout each) during the hygiene check; repos are matched by normalised remote URL (`git@github.com:org/repo.git` and `https://github.com/org/repo.git` both yield `github.com/org/repo`).
 
 ## Connect step `[updated 2026-12-06; PR #4260 adds GHE, Gitea, Forgejo, Bitbucket, Azure]`
 
@@ -82,9 +82,8 @@ Run through the real `nekkod` against a private throwaway repository (`nekko-lab
 
 ## Not yet
 
-- **Send to agent** on a failing check or a comment (route it to the chat that owns the branch): designed, not built.
-- Worktree counts from other computers and cloud machines.
 - Live verification against a real GitLab account.
 - Live Docker integration tests for Gitea and Forgejo: test containers were not running at build time; the engine code exists and unit tests pass.
 - Bitbucket thread/comment API (not supported yet, the merge action works; threads return empty).
 - Azure DevOps thread/comment API (same, merge action works; threads return empty).
+- End-to-end test: two daemons in isolated dirs querying each other's `gitPanel:worktreesByRepo`.

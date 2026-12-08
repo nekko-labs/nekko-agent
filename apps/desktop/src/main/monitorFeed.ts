@@ -54,6 +54,7 @@ export interface MonitorFeedOptions {
   windows: Iterable<DevWindow>;
   info: { version: string; pid: number; startedAt: number; packaged: boolean; dataDir: string; renderer?: string };
   quitting(): boolean;
+  showWindow(): void;
   /** Under `npm run dev`, which reads this process's console itself: don't relay it twice. */
   devLaunch: boolean;
   now?: () => number;
@@ -376,7 +377,7 @@ export function startMonitorFeed(opts: MonitorFeedOptions): { stop: () => void; 
     try { names = readdirSync(dir).filter((n) => n.startsWith(MONITOR_FEED.cmdPrefix) && n.endsWith('.json')); } catch { return; }
     for (const name of names) {
       const path = join(dir, name);
-      let cmd: { cmd?: unknown; id?: unknown } | null = null;
+      let cmd: { cmd?: unknown; id?: unknown; pid?: unknown } | null = null;
       try { cmd = JSON.parse(readFileSync(path, 'utf8')); } catch { /* torn: drop it */ }
       try { rmSync(path, { force: true }); } catch { /* next time */ }
       if (cmd?.cmd === 'unload' && typeof cmd.id === 'string') {
@@ -390,6 +391,7 @@ export function startMonitorFeed(opts: MonitorFeedOptions): { stop: () => void; 
           })
           .catch((e) => push('monitor', `Could not unload ${id}: ${e instanceof Error ? e.message : String(e)}`, 'error'));
       } else if (cmd?.cmd === 'update') void runUpdate();
+      else if (cmd?.cmd === 'show-window' && cmd.pid === opts.info.pid && !opts.quitting()) opts.showWindow();
     }
   };
 

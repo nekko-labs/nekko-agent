@@ -3,8 +3,11 @@
  * Plain JS account management pages: plan, billing, invoices, data rights, account closure.
  * No framework. Tokens from /ds/tokens.css. No external resources.
  */
+import { renderNotices } from './notices.js';
 import {api, signIn, signOut, getToken, getBase} from './session.js';
 import {el, action, row, feedback, clearFeedback, successMsg} from './ui.js';
+import {renderTrialStart} from './trial-start.js';
+import {startRequest, shouldOpenTrialStart} from './trial-helpers.js';
 import {
   formatMoney, formatDate, daysUntil, intervalLabel, intervalPer,
   planDetailLine, derivePlanState, testMethodLabel, formatTaxRate,
@@ -13,6 +16,8 @@ import {
 const main = document.querySelector('main');
 const nav = document.querySelector('nav');
 let account = null;
+/** The interval a ?start=trial link asked for; used once by the trial step. */
+let pendingInterval = null;
 
 // URL params
 const params = new URLSearchParams(location.search);
@@ -110,6 +115,7 @@ async function showOverview(root, active) {
 
   // Plan block
   const planState = derivePlanState(billing);
+  if (billing?.notices?.length) renderNotices(root, billing.notices, () => show('plan'));
   const planBlock = el('div', null, root);
   planBlock.className = 'plan-block';
 
@@ -220,6 +226,9 @@ async function showPlan(root, active) {
 
   const state = derivePlanState(billing);
 
+  // What needs attention right now, in the API's words. The page's own buttons are the actions, so none repeat here.
+  renderNotices(root, billing.notices, null);
+
   if (state === 'free') {
     await showTrialStart(root, active, billing);
   } else if (state === 'trialing' || state === 'trialing-no-card') {
@@ -255,76 +264,14 @@ function getSavedOfferCode() {
 }
 
 async function showTrialStart(root, active, billing) {
-  el('p', 'Start a free trial of Nekko Cloud Pro. No card required.', root);
-
-  const offerCode = getSavedOfferCode();
-  if (offerCode) {
-    const oc = el('div', null, root);
-    oc.className = 'offer-callout';
-    el('div', '🎁', oc).style.fontSize = '20px';
-    const ot = el('div', null, oc);
-    ot.className = 'offer-text';
-    ot.textContent = 'Offer code saved: ' + offerCode;
-  }
-
-  const box = el('div', null, root);
-  box.className = 'trial-box';
-
-  if (billing.prices) {
-    const price = el('div', null, box);
-    price.className = 'trial-price';
-    // Prefer display prices (tax-inclusive for EU/UK consumers) over raw catalog prices.
-    const monthlyDisplay = billing.display?.monthly;
-    const yearlyDisplay = billing.display?.yearly;
-    const monthlyAmt = monthlyDisplay ? monthlyDisplay.amountMinor : billing.prices.monthly;
-    const monthlyCurrency = monthlyDisplay ? monthlyDisplay.currency : billing.prices.currency;
-    const monthlyLabel = monthlyDisplay?.taxLabel ? ' ' + monthlyDisplay.taxLabel : '';
-    price.textContent = formatMoney(monthlyAmt, monthlyCurrency) + monthlyLabel + ' / month after trial';
-    price.dataset.testid = 'billing-price-display';
-    if (billing.prices.yearly) {
-      const yearly = el('div', null, box);
-      yearly.className = 'trial-detail';
-      const yearlyAmt = yearlyDisplay ? yearlyDisplay.amountMinor : billing.prices.yearly;
-      const yearlyCurrency = yearlyDisplay ? yearlyDisplay.currency : billing.prices.currency;
-      const yearlyLabel = yearlyDisplay?.taxLabel ? ' ' + yearlyDisplay.taxLabel : '';
-      yearly.textContent = 'Or ' + formatMoney(yearlyAmt, yearlyCurrency) + yearlyLabel + ' / year (save ' +
-        Math.round(100 - ((billing.prices.yearly / (billing.prices.monthly * 12)) * 100)) + '%)';
-    }
-  }
-
-  const ageRow = el('label', null, box);
-  ageRow.className = 'check-row';
-  const ageCheck = el('input', null, ageRow);
-  ageCheck.type = 'checkbox';
-  el('span', 'I confirm I am 18 or older.', ageRow);
-
-  let waiverCheck = null;
-  if (billing.requiresWithdrawalWaiver) {
-    const wr = el('label', null, box);
-    wr.className = 'check-row required-waiver';
-    waiverCheck = el('input', null, wr);
-    waiverCheck.type = 'checkbox';
-    el('span', 'I want Nekko Cloud Pro to start now and understand I lose my 14-day right of withdrawal.', wr);
-  }
-
-  const legal = el('div', null, box);
-  legal.className = 'trial-legal';
-  legal.innerHTML = 'Your subscription renews monthly until cancelled. Cancel any time before the trial ends at no charge. ' +
-    'By starting you agree to the <a href="/subscription-terms">Subscription terms</a> and <a href="/privacy">Privacy policy</a>.';
-
-  const startBtn = action(box, 'Start free trial', async () => {
-    if (!ageCheck.checked) { feedback(box, 'Please confirm you are 18 or older.'); return; }
-    if (waiverCheck && !waiverCheck.checked) { feedback(box, 'Please accept the withdrawal waiver to continue.'); return; }
-    clearFeedback(box);
-    const body = {
-      ageConfirmed: true,
-      ...(offerCode ? {offerCode} : {}),
-      ...(waiverCheck ? {withdrawalWaiver: true} : {}),
-    };
-    await api('/v1/billing/trial', 'POST', body);
-    show('plan');
-  }, 'btn btn-primary');
-  startBtn.style.marginTop = '12px';
+  const request = startRequest(location.search);
+  renderTrialStart(root, billing, {
+    api,
+    email: account?.email,
+    interval: pendingInterval ?? request?.interval ?? 'month',
+    offerCode: getSavedOfferCode(),
+    onDone: () => show('plan'),
+  });
 }
 
 /**
@@ -397,13 +344,6 @@ async function showTrialing(root, active, billing, noCard) {
   el('div', daysLeft + ' remaining · Trial ends ' + formatDate(billing.trialEndsAt), info).className = 'plan-detail';
   if (billing.mode === 'simulated') el('span', 'Test mode', planBlock).className = 'test-tag';
 
-  if (noCard) {
-    const b = el('div', null, root);
-    b.className = 'banner info';
-    el('div', 'No payment method on file', b).className = 'banner-title';
-    el('div', 'Your trial will end on ' + formatDate(billing.trialEndsAt) + '. Add a card to continue automatically.', b).className = 'banner-text';
-  }
-
   if (billing.earlyCardBonusAvailable && billing.earlyCardBonusDays > 0) {
     const bonus = el('div', null, root);
     bonus.className = 'banner success';
@@ -461,13 +401,6 @@ async function showActive(root, active, billing) {
   if (displayInterval?.taxLabel) detailEl.dataset.testid = 'billing-price-display';
   if (billing.mode === 'simulated') el('span', 'Test mode', planBlock).className = 'test-tag';
 
-  if (state === 'active-cancels') {
-    const b = el('div', null, root);
-    b.className = 'banner warning';
-    el('div', 'Subscription cancels ' + formatDate(billing.currentPeriodEnd), b).className = 'banner-title';
-    el('div', 'Your access continues until then. Resume any time.', b).className = 'banner-text';
-  }
-
   if (billing.upcomingInvoice && state === 'active') {
     const ui = billing.upcomingInvoice;
     const upcoming = el('div', null, root);
@@ -513,11 +446,6 @@ async function showActive(root, active, billing) {
 }
 
 async function showPastDue(root, active, billing) {
-  const b = el('div', null, root);
-  b.className = 'banner danger';
-  el('div', 'Payment failed', b).className = 'banner-title';
-  el('div', 'We could not charge your card. Update your payment method to keep Pro access.', b).className = 'banner-text';
-
   if (billing.paymentMethod) {
     const pmRow = el('div', null, root);
     pmRow.className = 'pm-block';
@@ -546,7 +474,7 @@ function showAddPaymentMethod(root, active, billing, isFirst) {
 
     const addBtn = action(box, 'Add card', async () => {
       const testMethod = sel.value;
-      await api('/v1/billing/payment-method', 'POST', {testMethod});
+      await api('/v1/billing/payment-method', 'POST', {test: testMethod});
       successMsg(box, 'Payment method added.');
       setTimeout(() => show('plan'), 1200);
     }, 'btn btn-primary');
@@ -1147,7 +1075,7 @@ function showComingSoon(prefillEmail) {
   mark.setAttribute('aria-label', 'Nekko Cloud');
 
   el('h1', 'Nekko Cloud is coming soon', wrap).className = 'coming-soon-title';
-  el('p', 'Your chats, Library and settings on every device. Reach your computers from anywhere.', wrap).className = 'coming-soon-lede';
+  el('p', 'Your chats, Library and settings on every device, and soon, sharing by link. Reach your computers from anywhere.', wrap).className = 'coming-soon-lede';
   el('p', 'Join the waitlist and get an early-access offer when we open.', wrap).className = 'coming-soon-sub';
 
   const form = el('form', null, wrap);
@@ -1249,8 +1177,19 @@ function login(skipAvailabilityCheck) {
     signIn(main, async a => {
       account = a;
       const to = params2.get('to');
-      if (to === 'close') await show('close');
-      else await show('overview');
+      if (to === 'close') { await show('close'); return; }
+      // ?start=trial opens the trial step for an account with no subscription; for any other it does nothing.
+      const request = startRequest(location.search);
+      if (request) {
+        const billing = await api('/v1/billing/account').catch(() => null);
+        if (shouldOpenTrialStart(request, billing)) {
+          pendingInterval = request.interval;
+          await show('plan');
+          pendingInterval = null;
+          return;
+        }
+      }
+      await show('overview');
     }, callout, function onError(err) {
       // 403 account-not-available: beta sign-up is closed for this email.
       if (err && err.code === 'account-not-available') {

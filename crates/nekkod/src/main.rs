@@ -23,6 +23,7 @@ mod awake;
 mod background;
 
 mod boot;
+mod builds;
 mod catalog;
 mod chat_client;
 mod chat_secrets;
@@ -72,6 +73,7 @@ mod model_feed;
 mod model_server;
 mod model_tunnel;
 mod native;
+mod nekko_app_offers;
 mod oauth;
 mod pair_lobby;
 // Prompt integration for Orchestrate is separate from its read-only projection.
@@ -242,6 +244,7 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     let settings = settings::Settings::new(data_dir.clone(), hub.clone());
     let accounts = Arc::new(accounts::Accounts::new(data_dir.clone(), hub.clone(), settings.store.clone()));
     simulators::init(&data_dir, hub.clone(), settings.store.clone(), sessions.clone());
+    processes::start_auto_stop(settings.store.clone());
     // Older builds signed in to Claude plans; delete what they left (claude_plan.rs).
     match claude_plan::migrate(&data_dir, &settings.store, nekko_oauth::now_ms()) {
         Ok(done) if !done.is_empty() => eprintln!(
@@ -528,6 +531,7 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     // starts before the last run's leftovers are written off.
     boot::start(&ctx, cfg.auto_start_engine);
     automation.start();
+    automation.start_nekko_app_offers();
     if let Some(n) = &ctx.native {
         n.start(ctx.clone());
     }
@@ -662,6 +666,9 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     terminals.close_all();
     mcp.stop_all();
     processes.kill_all();
+    // Build daemons agents started (a Gradle daemon leaves the daemon's
+    // session on macOS and Linux, so the final sweep would miss it).
+    let _ = tokio::task::spawn_blocking(crate::processes::stop_build_daemons).await;
     let _ = simulators_down.await;
     Ok(())
 }

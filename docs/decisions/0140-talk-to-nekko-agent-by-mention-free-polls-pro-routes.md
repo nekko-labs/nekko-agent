@@ -5,7 +5,7 @@ date: 2026-12-02
 
 # 0140. Talk to Nekko Agent by `@nekko-agent`: Free answers from your own computer by polling, Pro gets Cloud routing and sync
 
-Proposed and accepted by Philip on 2026-12-02. Amends [0130](0130-one-nekko-github-app-and-cloud-automations-only-decide.md) (commands, and who gets Cloud routing). Spec: [Talking to Nekko Agent on GitHub and in chat apps](../../spec/automation/nekko-agent-mentions.md).
+Proposed and accepted by Philip on 2026-12-02. Amended by [0168](0168-nekko-agent-answers-on-the-requesters-own-computers.md) (answers on the requester's own computers). Amends [0130](0130-one-nekko-github-app-and-cloud-automations-only-decide.md) (commands, and who gets Cloud routing). Spec: [Talking to Nekko Agent on GitHub and in chat apps](../../spec/automation/nekko-agent-mentions.md).
 
 ## Context
 
