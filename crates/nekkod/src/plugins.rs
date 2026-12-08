@@ -51,6 +51,7 @@ pub const CHANNELS: &[&str] = &[
     "plugins:contributions",
     "plugins:log",
     "plugins:claudeCode",
+    "plugins:surfaces",
 ];
 
 /// One store change at a time, from any client.
@@ -171,6 +172,18 @@ fn route_blocking(data_dir: &Path, channel: &str, args: &[Value]) -> Result<Valu
             let mut v = to_value(store.contributions(safe)?)?;
             v["safeMode"] = Value::Bool(safe);
             Ok(v)
+        }
+        // The surface registry: official surfaces, then the panels, monitors
+        // and commands the plugins that are on add (#4332).
+        "plugins:surfaces" => {
+            let safe = nekko_plugins::safe_mode();
+            let c = store.contributions(safe)?;
+            Ok(serde_json::json!({
+                "items": nekko_plugins::surfaces::surfaces(&c.items),
+                "slots": nekko_plugins::surfaces::SLOTS.iter().map(|(id, about)| serde_json::json!({ "id": id, "about": about })).collect::<Vec<_>>(),
+                "problems": c.problems,
+                "safeMode": safe,
+            }))
         }
         "plugins:log" => {
             let limit = args.first().and_then(Value::as_u64).map_or(100, |n| n as usize).min(MAX_LOG_EVENTS);

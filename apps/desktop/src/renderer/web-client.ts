@@ -750,6 +750,7 @@ function makeWebClient(): NekkoApi {
     pluginContributions: () => call(IpcChannels.pluginsContributions),
     pluginLog: (limit) => call(IpcChannels.pluginsLog, limit),
     claudeCodePlugins: () => call(IpcChannels.pluginsClaudeCode),
+    pluginSurfaces: () => call(IpcChannels.pluginsSurfaces),
         listExternalSkills: () => call(IpcChannels.skillsExternal),
     skillTargets: () => call(IpcChannels.skillsTargets),
     detectAgentApps: (apps) => call(IpcChannels.agentAppsDetect, apps),

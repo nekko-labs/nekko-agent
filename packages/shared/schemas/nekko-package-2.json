@@ -278,9 +278,12 @@
                 "type": "array",
                 "minItems": 1,
                 "items": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 64
+                  "enum": [
+                    "main",
+                    "board.pane",
+                    "chat.footer",
+                    "settings.section"
+                  ]
                 }
               },
               "entry": {
@@ -315,9 +318,9 @@
                 "type": "array",
                 "minItems": 1,
                 "items": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 64
+                  "enum": [
+                    "dock.monitors"
+                  ]
                 }
               },
               "entry": {

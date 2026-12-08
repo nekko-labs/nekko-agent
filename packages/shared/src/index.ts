@@ -13,6 +13,7 @@ export * from './feedback.js';
 export * from './nekko-plugin.generated.js';
 export * from './plugins.js';
 export * from './ui-layout.js';
+export * from './surfaces.js';
 export * from './computers.js';
 export * from './connections.js';
 export * from './telemetry.js';

@@ -1,4 +1,4 @@
-import type { PluginLevel, PluginManifest } from './nekko-plugin.generated.js';
+import type { PluginLevel, PluginManifest, SurfaceEntry, SurfaceSlot } from './nekko-plugin.generated.js';
 
 /*
  * What nekkod's `plugins:*` channels answer (#4324 to #4326, decision 0157).
@@ -181,4 +181,13 @@ export function pluginHooksFrom(items: PluginContribution[]): PluginHookRow[] {
       pluginName: c.from.name,
     };
   });
+}
+
+/** The surface registry as the engine sends it (`plugins:surfaces`, #4332). */
+export interface PluginSurfaces {
+  /** Official surfaces first, then what the plugins that are on add. */
+  items: SurfaceEntry[];
+  slots: Array<{ id: SurfaceSlot; about: string }>;
+  problems: string[];
+  safeMode: boolean;
 }

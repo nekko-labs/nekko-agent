@@ -424,6 +424,7 @@ const api: NekkoApi = {
   pluginContributions: () => inv(IpcChannels.pluginsContributions),
   pluginLog: (limit) => inv(IpcChannels.pluginsLog, limit),
   claudeCodePlugins: () => inv(IpcChannels.pluginsClaudeCode),
+  pluginSurfaces: () => inv(IpcChannels.pluginsSurfaces),
   listExternalSkills: () => inv(IpcChannels.skillsExternal),
   skillTargets: () => inv(IpcChannels.skillsTargets),
   detectAgentApps: (apps) => inv(IpcChannels.agentAppsDetect, apps),

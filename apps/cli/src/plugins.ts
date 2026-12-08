@@ -12,6 +12,7 @@ import {
   type PluginInstallOutcome,
   type PluginLevel,
   type PluginLogEvent,
+  type PluginSurfaces,
 } from "@nekko-agent/shared";
 
 export type {
@@ -40,6 +41,7 @@ export interface PluginClient {
   pluginsContributions(): Promise<PluginContributions>;
   pluginsLog(limit?: number): Promise<PluginLogEvent[]>;
   pluginsClaudeCode(): Promise<ClaudeCodePlugin[]>;
+  pluginsSurfaces(): Promise<PluginSurfaces>;
 }
 
 export const PLUGINS_USAGE = `Usage:
@@ -49,6 +51,7 @@ export const PLUGINS_USAGE = `Usage:
   nekko-agent plugins claude-code
   nekko-agent plugins enable|disable|remove <id>
   nekko-agent plugins contributions [<id>]
+  nekko-agent plugins surfaces [<slot>]
   nekko-agent plugins log`;
 
 /** Packages are 20 MB at most; the engine checks again. */
@@ -188,6 +191,25 @@ export async function pluginsCommand(
           : "No plugin adds anything right now.",
       );
     for (const p of c.problems) lines.push(`Left out: ${p}`);
+    return { output: lines.join("\n") };
+  }
+  if (sub === "surfaces") {
+    const reg = await client.pluginsSurfaces();
+    const slot = target;
+    if (slot && !reg.slots.some((s) => s.id === slot))
+      throw new Error(
+        `${slot} is not a slot. Slots: ${reg.slots.map((s) => s.id).join(", ")}`,
+      );
+    const items = slot
+      ? reg.items.filter((i) => i.slots.includes(slot as never))
+      : reg.items;
+    if (json) return { output: { ...reg, items } };
+    const lines = items.map(
+      (i) =>
+        `${i.kind.padEnd(8)} ${i.id.padEnd(28)} ${i.label}  [${i.slots.join(", ")}]${i.from ? `  from ${i.from.name}` : ""}`,
+    );
+    if (reg.safeMode) lines.unshift("Safe mode: every plugin is off.");
+    for (const p of reg.problems) lines.push(`Left out: ${p}`);
     return { output: lines.join("\n") };
   }
   if (sub === "claude-code") {

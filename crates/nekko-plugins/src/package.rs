@@ -228,7 +228,7 @@ mod tests {
     #[test]
     fn named_files_must_be_in_the_package() {
         let m = manifest(serde_json::json!({
-            "panels": [{ "id": "p", "label": "P", "slots": ["side"], "entry": "p.html" }],
+            "panels": [{ "id": "p", "label": "P", "slots": ["board.pane"], "entry": "p.html" }],
             "skills": [{ "path": "skills/review" }],
             "settings": "settings.html"
         }));

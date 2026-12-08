@@ -70,6 +70,15 @@ function client(over: Partial<PluginClient> = {}): PluginClient {
       enabled,
     })),
     pluginsRemove: vi.fn(async () => plugin),
+    pluginsSurfaces: vi.fn(async () => ({
+      items: [
+        { id: "view.command", kind: "view" as const, label: "Agents", slots: ["rail" as const, "main" as const], platforms: ["desktop" as const] },
+        { id: "com.example.gpu:wall", kind: "panel" as const, label: "GPU wall", slots: ["board.pane" as const], platforms: ["desktop" as const], from: { plugin: "com.example.gpu", name: "GPU kit", version: "1.0.0", level: "mod" as const, verified: false } },
+      ],
+      slots: [{ id: "rail" as const, about: "" }, { id: "main" as const, about: "" }, { id: "board.pane" as const, about: "" }],
+      problems: [],
+      safeMode: false,
+    })),
     pluginsContributions: vi.fn(async () => ({
       safeMode: false,
       problems: [],
@@ -341,5 +350,19 @@ describe("nekko-agent connectors", () => {
       "output" in json && (json.output as Array<{ id: string }>)[1].id,
     ).toBe("com-example-notes-notes");
     expect("usage" in (await connectorsCommand(c, ["add"], false))).toBe(true);
+  });
+});
+
+describe("nekko-agent plugins surfaces", () => {
+  it("lists the registry, or only what may sit in one slot", async () => {
+    const all = await pluginsCommand(client(), ["surfaces"], undefined, false);
+    expect("output" in all && String(all.output).split("\n")).toEqual([
+      "view     view.command                 Agents  [rail, main]",
+      "panel    com.example.gpu:wall         GPU wall  [board.pane]  from GPU kit",
+    ]);
+    const pane = await pluginsCommand(client(), ["surfaces", "board.pane"], undefined, false);
+    expect("output" in pane && String(pane.output)).toContain("com.example.gpu:wall");
+    expect("output" in pane && String(pane.output)).not.toContain("view.command");
+    await expect(pluginsCommand(client(), ["surfaces", "nowhere"], undefined, false)).rejects.toThrow(/nowhere is not a slot/);
   });
 });
