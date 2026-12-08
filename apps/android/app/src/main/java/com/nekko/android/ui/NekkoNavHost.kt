@@ -114,6 +114,8 @@ object Routes {
     const val AUTOMATIONS = "settings/automations"
     const val USAGE = "settings/usage"
     const val FILES = "settings/files"
+    /** Library: the artifacts synced through Nekko Cloud (#4388). */
+    const val LIBRARY = "library"
     const val LOGS = "settings/logs"
     const val PROVIDERS = "settings/providers"
     const val CONNECTORS = "settings/connectors"
@@ -432,6 +434,14 @@ fun NekkoNavHost(
             }
             composable(Routes.LOGS) {
                 LogsScreen(repo = repo, onBack = { nav.popBackStack() })
+            }
+            composable(Routes.LIBRARY) {
+                val app = LocalContext.current.applicationContext as com.nekko.android.NekkoApp
+                com.nekko.android.ui.screens.LibraryScreen(
+                    app = app,
+                    onBack = { nav.popBackStack() },
+                    onCloud = { nav.navigate(Routes.CLOUD) { launchSingleTop = true } },
+                )
             }
             composable(Routes.FILES) {
                 FilesScreen(repo = repo, onBack = { nav.popBackStack() })

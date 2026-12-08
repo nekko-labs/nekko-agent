@@ -51,6 +51,9 @@ class NekkoApp : Application() {
     /** Nekko Cloud on this phone (#2835): sign-in, sync, and the account's computers (decision 0128). */
     lateinit var cloud: com.nekko.protocol.CloudSync
         private set
+    /** The Library files synced through Nekko Cloud (#4388), in the no-backup folder. */
+    lateinit var libraryFiles: com.nekko.android.data.LibraryFileStore
+        private set
     /** Every Nekko Cloud call runs here, on the main thread: [com.nekko.protocol.CloudSync] takes one caller at a time. */
     val cloudScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     /** The browser sign-in on its way back to `nekko-agent://cloud-callback`. */
@@ -126,12 +129,14 @@ class NekkoApp : Application() {
         com.nekko.android.connection.Notices.migrate(phonePrefs)
         newChatDefaults = NewChatDefaults(phonePrefs)
         paneLayouts = PaneLayouts(phonePrefs)
+        libraryFiles = com.nekko.android.data.LibraryFileStore(this)
         cloud = com.nekko.protocol.CloudSync(
             api = com.nekko.android.data.NEKKO_CLOUD_API,
             http = com.nekko.android.data.DirectCloudHTTP(),
             secrets = AndroidSecureStore(this).asCloudSecrets(),
             files = com.nekko.android.data.CloudFileStore(this),
             deviceLabel = deviceName(),
+            library = libraryFiles,
             key = com.nekko.android.data.CloudDeviceKey(AndroidSecureStore(this))::get,
         )
         // Launch (after unlock), each foreground, and every 3 minutes while open.

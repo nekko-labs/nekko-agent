@@ -94,4 +94,4 @@ The phone apps sell nothing and show no price, ever. What they may say about get
 ## Status
 
 - iPhone: not built yet (#4388).
-- Android: not built yet (#4388).
+- Android: layer built, in review (#4388). Library screen, sync, file store, 8 protocol tests + 11 device tests all pass. The 500 MB cap is NOT built (redesigned in #4434; recorded as Unfinished in that PR).
