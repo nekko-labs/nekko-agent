@@ -52,6 +52,24 @@ What it turns on: scheduled tasks, workflows and auto-continue, Nekko's own tool
 
 You can add more than one Claude account, subscription or API. See [Accounts and switching](accounts.md) for how, and for what Anthropic's terms allow with several Claude accounts.
 
+## Google AI plan (Gemini)
+
+A Google AI Pro or Ultra plan (Google One, including the 5 TB plan that comes with AI Pro) runs in Nekko Agent through Google's own **Antigravity CLI** (`agy`), the way a Claude plan runs through Claude Code. Gemini CLI no longer serves these plans, and Google's terms do not let other apps use the CLI's Google login, so Nekko never signs in to Google and never reads that login. A Google Workspace account is not covered by these plans.
+
+1. Open **Models › Agent apps**. On **Antigravity CLI**, choose **Install**: Nekko shows Google's install command and runs it in a terminal you can see.
+2. Choose **Open in terminal**. `agy` opens Google's sign-in in your browser the first time.
+3. Choose **Add to model picker**. The picker now has a **Google AI plan** group: pick it and the chat runs in your Antigravity CLI, with Nekko's transcript and approvals.
+
+Limits: one Google account at a time (sign in as someone else inside `agy` with `/logout`); scheduled tasks and other turns nobody sends are refused, as for a ChatGPT plan; it cannot use Nekko's local models.
+
+### Privacy with Antigravity
+
+Read this before you use it on code you would not share.
+
+- **Google may use your chats.** For personal accounts, Antigravity's terms say Google uses your prompts, code and replies to improve its products and models, and that people at Google may review them. To opt out, run `agy`, open `/config` and turn off **Enable Telemetry**. Google says it still uses your data to run the service and keep it safe.
+- **`agy` can act on its own.** Its default mode, `auto`, reads and edits files in your project and runs commands in its own sandbox without asking, and may read files outside the project. For Nekko's approvals to see every change, switch `agy` to the `default` mode (it asks first) in `/config`, or with Shift+Tab in the terminal.
+- **What Nekko does.** Nekko starts only the official `agy`, never with its skip-permissions flag. Anything `agy` asks permission for, or asks Nekko to read, write or run, follows your chat's mode and stays inside the chat's folders. Nekko never reads your Google sign-in (it stays in your system keychain), Antigravity's settings or its saved conversations. Work `agy` does inside its own sandbox without asking does not pass through Nekko.
+
 ## ChatGPT on your phone
 
 The iPhone and Android apps can run their own chats (**This iPhone** or **This phone**, no computer needed) on your ChatGPT plan too.

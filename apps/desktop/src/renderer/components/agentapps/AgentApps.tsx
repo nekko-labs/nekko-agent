@@ -106,6 +106,18 @@ export function AgentApps() {
     }
   };
 
+  // A subscription app (Antigravity CLI) joins the model picker once its chat provider exists.
+  const inPicker = (app: AgentAppDef) => providers.some((p) => p.id === acpProviderId(app.id));
+  const addToPicker = async (app: AgentAppDef) => {
+    try {
+      await window.nekko.saveProvider(acpAgentProvider(app));
+      await refreshProviders();
+      pushToast('success', `${app.plan ?? app.name} is in the model picker.`);
+    } catch (e) {
+      pushToast('error', `Could not save: ${String(e)}`);
+    }
+  };
+
   const rows = AGENT_APPS.map((app) => ({
     app,
     plan: agentAppRowPlan(app, found?.[app.id], {
@@ -135,7 +147,9 @@ export function AgentApps() {
             onOpen={(withModels) => open(app, withModels)}
             onClaudeSetup={() => openAddProvider('claude-code')}
             onUseModels={(action) => setDialog({ app, action })}
-            localModel={chatApps.has(app.id) ? localModelOf(app) : null}
+            localModel={chatApps.has(app.id) && !app.plan ? localModelOf(app) : null}
+            inPicker={chatApps.has(app.id) && app.plan ? inPicker(app) : null}
+            onAddToPicker={() => void addToPicker(app)}
             onLocalModel={(on) => void setLocalModel(app, on)}
           />
         ))}
@@ -157,8 +171,8 @@ export function AgentApps() {
 
 /** One app: what is true of it now on the row, what can be done on its trailing actions. */
 export function AgentAppRow({
-  app, plan, status = null, installOpen = false, localModel = null,
-  onToggleInstall = () => {}, onCopy = () => {}, onInstall = () => {}, onOpen = () => {}, onClaudeSetup = () => {}, onUseModels = () => {}, onLocalModel = () => {},
+  app, plan, status = null, installOpen = false, localModel = null, inPicker = null,
+  onToggleInstall = () => {}, onCopy = () => {}, onInstall = () => {}, onOpen = () => {}, onClaudeSetup = () => {}, onUseModels = () => {}, onLocalModel = () => {}, onAddToPicker = () => {},
 }: {
   app: AgentAppDef;
   plan: AgentAppRowPlan;
@@ -173,12 +187,15 @@ export function AgentAppRow({
   /** Whether its chats run on a local model; null where the app can't run a chat here. */
   localModel?: boolean | null;
   onLocalModel?: (on: boolean) => void;
+  /** A subscription app: whether it is in the model picker yet; null for every other app. */
+  inPicker?: boolean | null;
+  onAddToPicker?: () => void;
 }) {
   const applied = !!status?.applied['use-nekko'];
   const detail = plan.state === 'checking' ? 'Checking…'
     : plan.state === 'missing' ? 'Not installed'
     : !app.bin ? 'A plain shell'
-    : [plan.version, applied ? "On Nekko's models" : plan.models === 'not-yet' ? "Nekko's models: not available yet" : null].filter(Boolean).join(' · ') || 'Installed';
+    : [plan.version, applied ? "On Nekko's models" : plan.models === 'not-yet' ? "Nekko's models: not available yet" : null, inPicker ? `${app.plan} in the model picker` : null].filter(Boolean).join(' · ') || 'Installed';
   const action = 'btn btn-ghost gap-2 text-xs';
   return (
     <div data-agent-app={app.id} data-state={plan.state}>
@@ -199,6 +216,10 @@ export function AgentAppRow({
             <a className={action} href={plan.homepage} target="_blank" rel="noreferrer">Get {app.name}</a>
           )}
           {plan.claudeSetup && <button type="button" className={action} onClick={onClaudeSetup}>Claude setup</button>}
+          {inPicker === false && plan.state === 'installed' && (
+            <button type="button" className={action} onClick={onAddToPicker}
+              title={`Sign in once with Open in terminal, then chats can run on your ${app.plan} from the model picker.`}>Add to model picker</button>
+          )}
           {plan.open && <button type="button" className={action} onClick={() => onOpen(false)}>{app.bin ? 'Open in terminal' : 'Open terminal'}</button>}
           {plan.models === 'env' && <button type="button" className={action} onClick={() => onOpen(true)} title="Starts it in a terminal that points at the Model Server">Open on Nekko's models</button>}
           {plan.models === 'writer' && (

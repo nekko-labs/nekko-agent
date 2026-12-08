@@ -16,7 +16,7 @@
 pub enum Unattended {
     /// Runs an unattended turn when admission lets it, as any agent does.
     Allowed,
-    /// The app is used on a consumer plan (a ChatGPT or Copilot subscription),
+    /// The app is used on a consumer plan (a ChatGPT, Copilot or Google AI subscription),
     /// whose terms are written for a person at the keyboard. An unattended
     /// turn is refused unless the user opts that provider in (it signed in with
     /// an API key, say).
@@ -64,6 +64,7 @@ pub const APPS: &[AppDef] = &[
     app!("copilot", "Copilot CLI", "copilot", ["copilot", "--acp"], preview: true, Refused),
     app!("dsh", "DeepSeek Harness", "dsh", ["dsh", "acp"], preview: true, Allowed),
     app!("qwen-code", "Qwen Code", "qwen", ["qwen", "--acp"], preview: false, Allowed),
+    app!("antigravity", "Antigravity CLI", "agy", ["agy", "acp"], preview: true, Refused),
 ];
 
 /// The app with this catalog id.
@@ -92,7 +93,7 @@ mod tests {
 
     #[test]
     fn consumer_plan_apps_refuse_unattended_turns() {
-        for id in ["codex", "copilot"] {
+        for id in ["codex", "copilot", "antigravity"] {
             assert_eq!(app(id).unwrap().unattended, Unattended::Refused, "{id}");
         }
         assert_eq!(app("opencode").unwrap().unattended, Unattended::Allowed);

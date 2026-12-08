@@ -67,6 +67,17 @@ describe('Agent apps page rows', () => {
     expect(row('opencode', { installed: false }, { localModel: false })).not.toContain('data-agent-local-model');
   });
 
+  it('offers Add to model picker for an installed subscription app until it is there, and no Local model switch', () => {
+    const add = row('antigravity', { installed: true, version: '1.6.0' }, { inPicker: false });
+    expect(add).toContain('>Add to model picker<');
+    expect(add).not.toContain('data-agent-local-model');
+    const added = row('antigravity', { installed: true, version: '1.6.0' }, { inPicker: true });
+    expect(added).not.toContain('>Add to model picker<');
+    expect(added).toContain('Google AI plan in the model picker');
+    expect(row('antigravity', { installed: false }, { inPicker: false })).not.toContain('>Add to model picker<');
+    expect(row('opencode', { installed: true })).not.toContain('>Add to model picker<');
+  });
+
   it('tags a preview app', () => {
     expect(row('droid', { installed: true, version: '0.1.0' })).toContain('data-agent-preview');
     expect(row('opencode', { installed: true })).not.toContain('data-agent-preview');

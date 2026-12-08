@@ -4,6 +4,7 @@ import { FusionStrategyControl } from '../FusionSettings.js';
 import { pickerPlacement } from './pickerPlacement.js';
 import { MODEL_LIST_TIMEOUT_MS, filteredModelGroups, isModelPickerEscape, modelRowLabel, nextFavoriteModels, shouldDismissModelPickerPointer, withTimeout } from './modelPickerInteractions.js';
 import type { AutoQuality, FusionStrategy, ModelInfo, ProviderConfig } from '@nekko-agent/shared';
+import { agentAppPlan } from '@nekko-agent/shared';
 import {
   AUTO_MODEL_ID, AUTO_QUALITIES, AUTO_QUALITY_META, blockLabel, claudePlanNote, claudeSpentRunsOnCredits, claudePlanUsageNotice, formatModelPriceLabel,
   isLocalProvider, limitsKeyFor, modelPricing, resolveClaudeAlias, resolveModelAvailability, shortModelName,
@@ -89,8 +90,9 @@ export function ModelPicker({
 }) {
   // A provider switched off on the Models page is neither listed nor contacted. Agent apps
   // (OpenCode, Hermes, ...) are not models, so the picker never lists them; a chat already
-  // running on one still names it in the chip.
-  const providers = useMemo(() => allProviders.filter((p) => p.kind !== 'acp-agent' && p.enabled !== false && (!filterProviders || filterProviders(p))), [allProviders, filterProviders]);
+  // running on one still names it in the chip. The exception is an app that is how a
+  // subscription runs (Antigravity CLI for a Google AI plan), listed as Claude Code is.
+  const providers = useMemo(() => allProviders.filter((p) => (p.kind !== 'acp-agent' || !!agentAppPlan(p)) && p.enabled !== false && (!filterProviders || filterProviders(p))), [allProviders, filterProviders]);
   const [menu, setMenu] = useState<{x: number; y: number; pid: string; mid: string} | null>(null);
   // Only what the picker shows: the whole settings object is replaced on every save.
   const settings = useStore(useShallow((s) => s.settings && { favoriteModels: s.settings.favoriteModels, defaultProviderId: s.settings.defaultProviderId, defaultModelId: s.settings.defaultModelId }));
