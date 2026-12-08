@@ -20,13 +20,13 @@ final class LibraryTests: XCTestCase {
     }
 
     private func row(_ app: XCUIApplication, _ title: String) -> XCUIElement {
-        app.buttons.matching(NSPredicate(format: "identifier == 'library.row' AND label BEGINSWITH %@", title)).firstMatch
+        app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'library.row' AND label BEGINSWITH %@", title)).firstMatch
     }
 
     func testTheListOpensAFileAndFiltersByKind() {
         let app = launch()
         XCTAssertTrue(row(app, "Launch notes").waitForExistence(timeout: 15), "the list")
-        XCTAssertEqual(app.buttons.matching(identifier: "library.row").count, 5, "every synced file")
+        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "library.row").count, 5, "every synced file")
         XCTAssertFalse(app.buttons["library.action"].exists, "no needs page while there is something to read")
         sleep(1)
         attach(app, "library-list")
@@ -72,7 +72,7 @@ final class LibraryTests: XCTestCase {
         XCTAssertTrue(app.buttons["library.run"].exists, "your own server")
         XCTAssertTrue(app.staticTexts["Nekko Cloud"].exists)
         XCTAssertTrue(app.staticTexts["Your own server"].exists)
-        XCTAssertFalse(app.buttons["library.row"].exists, "no list")
+        XCTAssertFalse(app.descendants(matching: .any)["library.row"].exists, "no list")
         sleep(1)
         attach(app, "library-needs")
         auditAccessibility(app, "library-needs")

@@ -152,6 +152,7 @@ struct LibraryScreen: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isButton)
         .accessibilityLabel("\(e.displayTitle), \(e.libraryKind?.singular ?? ""), \(e.device), \(e.modified.formatted(date: .abbreviated, time: .omitted))")
         .accessibilityIdentifier("library.row")
     }
