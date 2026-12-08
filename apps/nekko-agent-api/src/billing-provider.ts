@@ -229,7 +229,8 @@ export type TestMethodId =
    * through the API request body.
    */
   | "visa-de"
-  | "mastercard-gb";
+  | "mastercard-gb"
+  | "visa-us";
 
 /**
  * Decoded test method into stored brand/last4/exp.
@@ -241,7 +242,7 @@ export type TestMethodId =
  * `country` is the billing-address country attached to the payment method.
  * When present the simulated provider uses it as the authoritative country for
  * EU/EEA/UK waiver checks (mirroring what Stripe returns in card.country).
- * It is a code-time fixture only — no API request body can supply this value.
+ * It is a code-time fixture only: no API request body can supply this value.
  */
 export const TEST_METHODS: Record<TestMethodId, { brand: string; last4: string; expMonth: number; expYear: number; declines: boolean; wallet: WalletId | null; country?: string }> = {
   "visa-success":        { brand: "Visa",       last4: "4242", expMonth: 12, expYear: 2029, declines: false, wallet: null },
@@ -256,6 +257,8 @@ export const TEST_METHODS: Record<TestMethodId, { brand: string; last4: string; 
   "visa-de":             { brand: "Visa",       last4: "4911", expMonth: 12, expYear: 2029, declines: false, wallet: null, country: "DE" },
   /** UK card: requires withdrawal waiver. */
   "mastercard-gb":       { brand: "Mastercard", last4: "4815", expMonth: 12, expYear: 2029, declines: false, wallet: null, country: "GB" },
+  /** US-issued card: outside the region, so it never asks for the waiver by itself. */
+  "visa-us":             { brand: "Visa",       last4: "4012", expMonth: 12, expYear: 2029, declines: false, wallet: null, country: "US" },
 };
 
 /**

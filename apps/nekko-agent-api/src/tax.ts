@@ -54,6 +54,13 @@ export const EU_COUNTRIES = new Set<CountryCode>([
 ]);
 
 /**
+ * Countries where the EU/EEA/UK consumer rules apply (the statutory withdrawal waiver is asked):
+ * the 27 EU member states, Iceland, Liechtenstein, Norway and the United Kingdom.
+ * Every client keeps its own copy of this list; a test in each fails if a copy drifts.
+ */
+export const EEA_AND_UK: ReadonlySet<CountryCode> = new Set<CountryCode>([...EU_COUNTRIES, "IS", "LI", "NO", "GB"]);
+
+/**
  * Standard VAT/GST/consumption tax rate per country, as a fraction (0.20 = 20%).
  * These are correct as of 2026-12-07; they must be updated when rates change.
  */

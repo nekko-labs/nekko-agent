@@ -17,7 +17,7 @@ import { pgliteDb } from "./test-db.js";
 import { SimulatedBillingProvider, simSettingsFromEnv } from "./simulated-billing.js";
 import type { SimCatalog } from "./simulated-billing.js";
 import type { LifecycleEvent } from "./lifecycle-events.js";
-import { computeTax, displayPrice } from "./tax.js";
+import { computeTax, displayPrice, EEA_AND_UK } from "./tax.js";
 
 // ---------------------------------------------------------------------------
 // Catalog (placeholder amounts only; not real prices).
@@ -554,7 +554,7 @@ describe("POST /v1/billing/trial buyerCountry: EU/UK withdrawal waiver for first
     await setupBilling();
     const u = await createUser("method-country-de@test.com");
     // Buyer declares US but the payment method (visa-de) is a German card.
-    // The method's country is authoritative: waiver must be required.
+    // Where a card was issued is not where the buyer lives, but any in-region signal asks for the waiver.
     const r = await call(u.token, "POST", "/v1/billing/trial", {
       ageConfirmed: true,
       buyerCountry: "US",
@@ -594,7 +594,7 @@ describe("POST /v1/billing/trial buyerCountry: EU/UK withdrawal waiver for first
     expect(det[0]?.address_country).toBe("DE");
   });
 
-  it("method country wins over declared buyerCountry when both differ, for the saved country", async () => {
+  it("a card country in the region is saved even when the buyer declared another country", async () => {
     await setupBilling();
     const u = await createUser("both-countries@test.com");
     // Method is from DE (EEA), buyer declares US.
@@ -605,7 +605,7 @@ describe("POST /v1/billing/trial buyerCountry: EU/UK withdrawal waiver for first
       withdrawalWaiver: true,
     });
     expect(r.statusCode).toBe(201);
-    // The method country (DE) is authoritative and should be saved.
+    // The in-region signal is the one saved, so the consumer rules keep applying.
     const { rows: det } = await db.query<{ address_country: string }>(
       "select address_country from sim_billing_details where user_id = $1",
       [u.id],
@@ -652,6 +652,111 @@ describe("POST /v1/billing/trial buyerCountry: EU/UK withdrawal waiver for first
       // No buyerCountry needed since the account already has US on file.
     });
     expect(r.statusCode).toBe(201);
+  });
+});
+
+
+describe("POST /v1/billing/trial: any in-region signal asks for the waiver", () => {
+  const post = (token: string, payload: object) =>
+    call(token, "POST", "/v1/billing/trial", { ageConfirmed: true, ...payload });
+  const countryOf = async (userId: string) =>
+    (await db.query<{ address_country: string }>("select address_country from sim_billing_details where user_id = $1", [userId])).rows[0]?.address_country;
+  const hashes = async () => (await db.query("select 1 from trial_email_hashes")).rows.length;
+
+  it("declared DE with a US-issued card needs the waiver, and DE is saved", async () => {
+    await setupBilling();
+    const u = await createUser("mix-de-us-card@test.com");
+    const no = await post(u.token, { buyerCountry: "DE", method: "visa-us" });
+    expect(no.statusCode).toBe(422);
+    expect(no.json().error).toBe("withdrawal-waiver-required");
+    expect(await hashes()).toBe(0);
+    const yes = await post(u.token, { buyerCountry: "DE", method: "visa-us", withdrawalWaiver: true });
+    expect(yes.statusCode).toBe(201);
+    expect(await countryOf(u.id)).toBe("DE");
+    expect((await call(u.token, "GET", "/v1/billing/account")).json().requiresWithdrawalWaiver).toBe(true);
+  });
+
+  it("declared US with a German card needs the waiver, and DE is saved", async () => {
+    await setupBilling();
+    const u = await createUser("mix-us-de-card@test.com");
+    expect((await post(u.token, { buyerCountry: "US", method: "visa-de" })).statusCode).toBe(422);
+    expect((await post(u.token, { buyerCountry: "US", method: "visa-de", withdrawalWaiver: true })).statusCode).toBe(201);
+    expect(await countryOf(u.id)).toBe("DE");
+  });
+
+  it("a country on file outside the region does not hide a declared EU country", async () => {
+    await setupBilling();
+    const u = await createUser("mix-file-us-declared-de@test.com");
+    await setCountry(u.token, "US");
+    expect((await post(u.token, { buyerCountry: "FR" })).statusCode).toBe(422);
+    expect((await post(u.token, { buyerCountry: "FR", withdrawalWaiver: true })).statusCode).toBe(201);
+    expect(await countryOf(u.id)).toBe("FR");
+  });
+
+  it("a country on file inside the region is not hidden by a declared US country", async () => {
+    await setupBilling();
+    const u = await createUser("mix-file-de-declared-us@test.com");
+    await setCountry(u.token, "DE");
+    const r = await post(u.token, { buyerCountry: "US", method: "visa-us" });
+    expect(r.statusCode).toBe(422);
+    expect(r.json().error).toBe("withdrawal-waiver-required");
+  });
+
+  it("two outside-region signals ask for no waiver", async () => {
+    await setupBilling();
+    const u = await createUser("mix-us-us@test.com");
+    expect((await post(u.token, { buyerCountry: "US", method: "visa-us" })).statusCode).toBe(201);
+    expect(await countryOf(u.id)).toBe("US");
+  });
+
+  it("a company buyer is never asked, whatever the signals", async () => {
+    await setupBilling();
+    const u = await createUser("mix-company@test.com");
+    await call(u.token, "PUT", "/v1/billing/details", { addressCountry: "DE", isCompany: true });
+    expect((await post(u.token, { buyerCountry: "DE", method: "visa-de" })).statusCode).toBe(201);
+  });
+
+  it("withdrawal right applies after a mixed-signal start", async () => {
+    await setupBilling();
+    const u = await createUser("mix-withdraw@test.com");
+    await post(u.token, { buyerCountry: "US", method: "visa-de", withdrawalWaiver: true });
+    expect((await call(u.token, "POST", "/v1/billing/withdraw")).statusCode).toBe(200);
+  });
+});
+
+describe("the waiver country list", () => {
+  it("is the EU 27 plus IS, LI, NO and GB, exactly", () => {
+    const expected = [
+      "AT","BE","BG","CY","CZ","DE","DK","EE","ES","FI","FR","GR","HR","HU","IE","IT","LT","LU","LV","MT","NL","PL","PT","RO","SE","SI","SK",
+      "IS","LI","NO","GB",
+    ];
+    expect([...EEA_AND_UK].sort()).toEqual([...expected].sort());
+    expect(EEA_AND_UK.size).toBe(31);
+  });
+});
+
+describe("GET /v1/billing/plans?country= (price before the trial starts)", () => {
+  it("returns tax-inclusive display prices and the waiver flag for a country, and stores nothing", async () => {
+    await setupBilling();
+    const r = await call(null, "GET", "/v1/billing/plans?country=de");
+    expect(r.statusCode).toBe(200);
+    const b = r.json();
+    expect(b.country).toBe("DE");
+    expect(b.requiresWithdrawalWaiver).toBe(true);
+    expect(b.display.monthly.taxLabel).toBeTruthy();
+    expect(b.display.monthly.amountMinor).toBeGreaterThan(TEST_CATALOG.pro.monthlyCents);
+    expect((await db.query("select 1 from sim_billing_details")).rows.length).toBe(0);
+  });
+  it("adds nothing for no country, an unknown code, or a non-string", async () => {
+    await setupBilling();
+    for (const q of ["", "?country=ZZ", "?country=Germany", "?country[]=DE"]) {
+      const b = (await call(null, "GET", "/v1/billing/plans" + q)).json();
+      expect(b.display).toBeUndefined();
+    }
+  });
+  it("says no waiver for a US country", async () => {
+    await setupBilling();
+    expect((await call(null, "GET", "/v1/billing/plans?country=US")).json().requiresWithdrawalWaiver).toBe(false);
   });
 });
 
@@ -728,7 +833,7 @@ describe("POST /v1/billing/trial buyerCountry: strict ISO 3166-1 alpha-2 validat
 const CATALOG_WITH_OFFERS: SimCatalog = {
   ...TEST_CATALOG,
   offers: {
-    "extra-week": { title: "Extra week", detail: "7 extra trial days", trialDays: 14 },
+    "extra-week": { title: "Extra week", detail: "Extra trial days", trialDays: TEST_CATALOG.pro.trialDays + 7 },
     "title-only": { title: "Title only", detail: "No extra days" },
   },
 };
@@ -759,7 +864,7 @@ describe("POST /v1/billing/trial offer code (simulated catalog)", () => {
     const body = r.json();
     expect(body.codeStatus).toBe("applied");
     // Offer provides 14 days; standard is 7; expect 14.
-    expect(body.trialDays).toBe(14);
+    expect(body.trialDays).toBe(TEST_CATALOG.pro.trialDays + 7);
     // Subscription row must carry the offer code.
     const { rows: sub } = await db.query<{ offer_code: string }>(
       "select offer_code from sim_subscriptions where user_id = $1",

@@ -23,7 +23,7 @@ import { featuresFor, type Features } from "./features.js";
 import type { LifecycleSink } from "./lifecycle-events.js";
 import { noLifecycleSink } from "./lifecycle-events.js";
 import { DEFAULT_SETTINGS, normalizeCode, type BillingSettings, type Interval } from "./offers.js";
-import { validateTaxIdFormat, computeTax, displayPrice, EU_COUNTRIES, VALID_COUNTRY_CODES } from "./tax.js";
+import { validateTaxIdFormat, computeTax, displayPrice, EEA_AND_UK, VALID_COUNTRY_CODES } from "./tax.js";
 import { renderInvoiceHtml, renderInvoicePdf } from "./invoice-renderer.js";
 import type {
   BillingProvider, BillingAccount, BillingDetails, WalletId,
@@ -96,13 +96,6 @@ export function simSettingsFromEnv(
 
 const uid = () => randomBytes(12).toString("base64url");
 const emailHash = (email: string) => createHash("sha256").update(email.toLowerCase()).digest("hex");
-
-/**
- * Countries where EU/EEA/UK consumer-protection rules apply:
- * EU 27 member states + EEA non-EU (IS, LI, NO) + United Kingdom.
- * Used to determine whether a withdrawal waiver is required.
- */
-const EEA_AND_UK: ReadonlySet<string> = new Set([...EU_COUNTRIES, "IS", "LI", "NO", "GB"]);
 
 function requiresWaiver(country: string | null | undefined, isCompany: boolean | undefined): boolean {
   if (!country) return false;
@@ -621,6 +614,24 @@ export class SimulatedBillingProvider implements BillingProvider {
       return caller;
     }
 
+    // Consumer-facing prices for a country: tax included where the law asks for it, with the label.
+    // Null when no country is known. Used by the account answer and by the country preview below.
+    function displayPricesFor(country: string | null) {
+      if (!country) return null;
+      const one = (amount: number) => {
+        const d = displayPrice(amount, country, catalog.tax.collectingIn, catalog.tax.consumerPricesIncludeTaxIn, settings.sellerCountry);
+        return { amountMinor: d.amountMinor, currency: catalog.pro.currency, taxIncluded: d.taxIncluded, taxLabel: d.taxLabel };
+      };
+      return { monthly: one(catalog.pro.monthlyCents), yearly: one(catalog.pro.yearlyCents) };
+    }
+
+    function previewFor(raw: unknown): { country: string; display: ReturnType<typeof displayPricesFor>; requiresWithdrawalWaiver: boolean } | Record<string, never> {
+      if (typeof raw !== "string") return {};
+      const country = raw.trim().toUpperCase();
+      if (!VALID_COUNTRY_CODES.has(country)) return {};
+      return { country, display: displayPricesFor(country), requiresWithdrawalWaiver: requiresWaiver(country, false) };
+    }
+
     // ---- GET /v1/billing/account ----
     app.get("/v1/billing/account", async (req, reply) => {
       const caller = await gate(req, reply);
@@ -651,22 +662,7 @@ export class SimulatedBillingProvider implements BillingProvider {
           totalMinor: taxRes.totalMinor, currency: catalog.pro.currency, date: dueDate ?? "" };
       }
 
-      // Compute consumer-facing display prices for the buyer's country.
-      const buyerCountry = details?.address_country ?? null;
-      const displayMonthly = displayPrice(
-        catalog.pro.monthlyCents, buyerCountry,
-        catalog.tax.collectingIn, catalog.tax.consumerPricesIncludeTaxIn,
-        settings.sellerCountry,
-      );
-      const displayYearly = displayPrice(
-        catalog.pro.yearlyCents, buyerCountry,
-        catalog.tax.collectingIn, catalog.tax.consumerPricesIncludeTaxIn,
-        settings.sellerCountry,
-      );
-      const displayPrices = buyerCountry ? {
-        monthly: { amountMinor: displayMonthly.amountMinor, currency: catalog.pro.currency, taxIncluded: displayMonthly.taxIncluded, taxLabel: displayMonthly.taxLabel },
-        yearly: { amountMinor: displayYearly.amountMinor, currency: catalog.pro.currency, taxIncluded: displayYearly.taxIncluded, taxLabel: displayYearly.taxLabel },
-      } : null;
+      const displayPrices = displayPricesFor(details?.address_country ?? null);
 
       const account: BillingAccount = {
         mode: "simulated",
@@ -754,22 +750,19 @@ export class SimulatedBillingProvider implements BillingProvider {
       const user = userRow[0];
       if (!user?.email_verified) return reply.code(403).send({ error: "email-not-verified" });
 
-      // Resolve the effective billing country for the waiver check.
-      // Priority (highest to lowest):
-      //   1. The payment method's card country (TEST_METHODS[id].country, baked in at code time).
-      //      In the real Stripe path this comes from card.country on the PaymentMethod object.
-      //      It is impossible for a client to supply this through the request body.
-      //   2. The buyer's declared country (buyerCountry in the request).
-      //   3. A country already on file from a previous PUT /v1/billing/details.
-      // Note: the checks below are NOT deferred behind the email-hash check so that an
-      // EU/EEA/GB first-time buyer who omits the waiver or country does not consume their trial.
+      // Three signals about where the buyer lives: the method's card country (a code-time fixture
+      // here, card.country in Stripe; no request field can set it), the country the buyer declared,
+      // and a country already on file. Where a card was issued is not where a consumer lives, so
+      // no signal outranks another for the consumer rules: the waiver applies when ANY of them is
+      // in the EU/EEA/UK and the buyer is not a company. The checks run before the email-hash
+      // insert, so a 422 never uses up the one trial per verified email.
       const methodCountry: string | null = methodId ? (TEST_METHODS[methodId].country ?? null) : null;
       const details = await getDetails(db, caller.userId);
-      const effectiveCountry = methodCountry ?? buyerCountry ?? details?.address_country ?? null;
+      const onFile = details?.address_country?.toUpperCase() ?? null;
+      const signals = [buyerCountry, methodCountry, onFile].filter((c): c is string => c !== null);
 
-      // Country required: without a country we cannot determine whether a withdrawal waiver is
-      // needed. Refuse rather than silently allowing a buyer who might be in the EU/EEA/UK.
-      if (effectiveCountry === null) {
+      // Without any country the rules that apply are unknown. Refuse rather than skip them.
+      if (signals.length === 0) {
         return reply.code(422).send({
           error: "billing-country-required",
           detail: "Provide buyerCountry (ISO 3166-1 alpha-2) so we can apply the correct consumer-protection rules.",
@@ -778,7 +771,7 @@ export class SimulatedBillingProvider implements BillingProvider {
 
       // Withdrawal waiver: required for EU/EEA/GB non-business buyers.
       // 422 Unprocessable Entity: the request was well-formed but the waiver consent is missing.
-      if (requiresWaiver(effectiveCountry, details?.is_company) && body.withdrawalWaiver !== true) {
+      if (signals.some((c) => requiresWaiver(c, details?.is_company)) && body.withdrawalWaiver !== true) {
         return reply.code(422).send({
           error: "withdrawal-waiver-required",
           detail: "EU/EEA/GB law requires you to confirm you want the service to start immediately and understand you lose your 14-day right of withdrawal.",
@@ -837,21 +830,18 @@ export class SimulatedBillingProvider implements BillingProvider {
         );
         await tx.query("update users set plan = 'pro', updated_at = now() where id = $1", [caller.userId]);
         if (methodId) await savePaymentMethod(tx, caller.userId, methodId);
-        // Save the applied billing country to billing details when not already set.
-        // The applied country is the method's country when the method carries one (authoritative,
-        // mirrors Stripe's card.country), otherwise the buyer's declared country.
-        // We use COALESCE so an existing country (from PUT /v1/billing/details) is preserved.
-        // This lets GET /v1/billing/account return tax-inclusive display prices and the correct
-        // requiresWithdrawalWaiver flag immediately after the trial starts.
-        const appliedCountry = methodCountry ?? buyerCountry;
-        if (appliedCountry) {
+        // One country is stored, for tax, display prices and the withdrawal right. An EU/EEA/UK
+        // signal wins so the consumer rules keep applying after the trial starts: the country on
+        // file first (kept), then the declared one, then the method's. With none in the region,
+        // the one on file is kept, else the declared one, else the method's.
+        const inRegion = [onFile, buyerCountry, methodCountry].find((c) => c !== null && EEA_AND_UK.has(c));
+        const stored = inRegion ?? onFile ?? buyerCountry ?? methodCountry;
+        if (stored && stored !== onFile) {
           await tx.query(
             `insert into sim_billing_details (user_id, address_country)
              values ($1, $2)
-             on conflict (user_id) do update set
-               address_country = coalesce(sim_billing_details.address_country, excluded.address_country),
-               updated_at = now()`,
-            [caller.userId, appliedCountry],
+             on conflict (user_id) do update set address_country = excluded.address_country, updated_at = now()`,
+            [caller.userId, stored],
           );
         }
       });
@@ -1344,6 +1334,10 @@ export class SimulatedBillingProvider implements BillingProvider {
         trialDaysWithMethod: catalog.pro.trialDays + catalog.trial.earlyCardBonusDays,
         wallets: SIMULATED_WALLETS,
         mode: "simulated",
+        // Read-only preview for a buyer who has no country on file yet: `?country=DE` adds the
+        // tax-inclusive prices a consumer there must see before the trial starts, and whether the
+        // waiver is asked. A missing or unknown country adds nothing. Nothing is stored.
+        ...previewFor((req.query as { country?: unknown } | undefined)?.country),
       };
     });
 

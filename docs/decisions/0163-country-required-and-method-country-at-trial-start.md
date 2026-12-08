@@ -59,16 +59,22 @@ cover the scenario where the card's billing country triggers the waiver. This
 mirrors the real Stripe path where `card.country` on a confirmed PaymentMethod is
 the authoritative source, not anything the client sends.
 
-**Country resolution priority** (highest first):
-1. `TEST_METHODS[methodId].country` (code-time fixture; mirrors Stripe `card.country`).
-2. `buyerCountry` in the request (ISO 3166-1 alpha-2; validated strictly against the
-   full set of 249 known codes; 400 `bad-country-code` for anything else).
-3. Existing `address_country` in `sim_billing_details`.
+**Signals, not a priority**: the server has up to three signals about where the buyer
+lives: the method's card country (`TEST_METHODS[id].country`; `card.country` in Stripe),
+the declared `buyerCountry`, and a country already on file. Where a card was issued is
+not where a consumer lives, so none of them outranks another for the consumer rules. The
+withdrawal waiver is required when ANY signal is in the EU/EEA/UK list and the buyer is
+not a company. A buyer who declares Germany and pays with a US card is asked; a buyer who
+declares the US and pays with a German card is asked.
 
-**Saved country**: `methodCountry ?? buyerCountry` (the method's country is
-preferred as authoritative). An existing country on file is never overwritten
-(COALESCE in the upsert). `buyerCountry` alone is saved when no method country is
-present.
+**One stored country**: tax, display prices and the withdrawal right read one country,
+`sim_billing_details.address_country`. A country in the region wins so the consumer rules
+keep applying after the trial starts: the one on file (kept, never overwritten), then the
+declared one, then the method's. With no signal in the region, the one on file is kept,
+else the declared one, else the method's. A country on file outside the region is replaced
+by a declared or card country inside it. The real provider needs two non-conflicting pieces
+of evidence for the EU VAT place of supply (for example billing country and the card's
+issuing country); the simulated provider records one country and does not model that.
 
 **ISO 3166-1 alpha-2 validation**: `buyerCountry` is validated against
 `VALID_COUNTRY_CODES` in `tax.ts` (249 entries). A string that is the right length
@@ -92,3 +98,9 @@ normalisation. A non-string returns 400.
 - If 422 `billing-country-required` turns out to be too aggressive (e.g. it fires
   for server-side flows that never had a UI), the fix is to pass the country from
   the server context, not to drop the check.
+- `GET /v1/billing/plans?country=XX` answers the tax-inclusive display prices and
+  `requiresWithdrawalWaiver` for a country, read-only and storing nothing, so a first-time
+  buyer sees the price including tax for the chosen country before the pay button.
+- Clients built before this change send no country and now get 422 `billing-country-required`
+  until they are updated. Land this before the clients and release them together.
+- For a lawyer: see the "For a lawyer" list in the spec. The waiver wording is not changed here.
