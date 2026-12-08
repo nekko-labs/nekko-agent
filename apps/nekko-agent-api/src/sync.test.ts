@@ -1,5 +1,8 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { issueToken } from "./auth.js";
@@ -454,6 +457,80 @@ describe("push and pull", () => {
     }
     expect((await call(a, u.token, "GET", "/v1/sync/state")).json()).toMatchObject({ currentKeyId: null, devices: [], device: null });
     await setup(a, u.token);
+  });
+});
+
+describe("push with per-object blobs", () => {
+  it("links blobs to their revision when pushed inside the object entry", async () => {
+    const blobDir = await mkdtemp(join(tmpdir(), "nekko-sync-blobs-test-"));
+    try {
+      const a = buildServer({ db, allowedOrigins: [], donationRateLimit: { max: 3, windowMs: 60_000 }, blobStoreDir: blobDir });
+      const u = await user("pro");
+      await setup(a, u.token);
+      await db.query("insert into feature_flags (key, state) values ('library-cloud', 'on') on conflict (key) do update set state = 'on'", []);
+
+      const objId = oid();
+      const blobSize = 1000;
+      const blobData = randomBytes(blobSize);
+      const md5 = createHash("md5").update(blobData).digest("hex");
+
+      // Start, upload and complete a blob.
+      const startResp = await a.inject({
+        method: "POST", url: "/v1/sync/blobs",
+        headers: { authorization: `Bearer ${u.token}` },
+        payload: { collection: "library", objectId: objId, size: blobSize },
+      });
+      expect(startResp.statusCode).toBe(201);
+      const { id: blobId } = startResp.json() as { id: string };
+
+      const linksResp = await a.inject({
+        method: "POST", url: `/v1/sync/blobs/${blobId}/parts`,
+        headers: { authorization: `Bearer ${u.token}` },
+        payload: { parts: [{ n: 1, md5 }] },
+      });
+      const partUrl = (linksResp.json() as { links: { url: string }[] }).links[0].url;
+      await a.inject({ method: "PUT", url: partUrl, payload: blobData, headers: { "content-type": "application/octet-stream" } });
+      await a.inject({
+        method: "POST", url: `/v1/sync/blobs/${blobId}/complete`,
+        headers: { authorization: `Bearer ${u.token}` },
+        payload: { parts: [{ n: 1, etag: md5 }] },
+      });
+
+      // Push a library object with the blob id inside the object entry (per-object blobs).
+      const pushResp = await a.inject({
+        method: "POST", url: "/v1/sync/push",
+        headers: { authorization: `Bearer ${u.token}` },
+        payload: {
+          objects: [{
+            collection: "library",
+            objectId: objId,
+            revision: 1,
+            keyId: 1,
+            blob: vectors.records[1].blob,
+            blobs: [blobId],
+          }],
+        },
+      });
+      expect(pushResp.statusCode).toBe(200);
+      expect((pushResp.json() as { results: { status: string }[] }).results[0].status).toBe("ok");
+
+      // The blob must be linked to the revision.
+      const { rows } = await db.query<{ blob_id: string }>(
+        "select blob_id from sync_blob_refs where user_id = $1 and object_id = $2 and revision = 1",
+        [u.id, objId],
+      );
+      expect(rows.map(r => r.blob_id)).toContain(blobId);
+
+      // The download link must now be grantable (linked to a current revision).
+      const dlResp = await a.inject({
+        method: "POST", url: `/v1/sync/blobs/${blobId}/download`,
+        headers: { authorization: `Bearer ${u.token}` },
+        payload: {},
+      });
+      expect(dlResp.statusCode).toBe(200);
+    } finally {
+      await rm(blobDir, { recursive: true, force: true });
+    }
   });
 });
 

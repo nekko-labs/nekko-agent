@@ -29,7 +29,7 @@ create table sync_blob_refs (
   object_id  text not null,
   revision   bigint not null check (revision >= 1),
   blob_id    text not null references sync_blobs (id) on delete cascade,
-  primary key (user_id, collection, object_id, revision)
+  primary key (user_id, collection, object_id, revision, blob_id)
 );
 create index sync_blob_refs_blob on sync_blob_refs (blob_id);
 

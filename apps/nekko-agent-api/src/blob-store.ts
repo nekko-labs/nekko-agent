@@ -333,14 +333,22 @@ export class FolderBlobStore implements BlobStore {
         return reply.send(createReadStream(filePath));
       }
 
-      const rangeMatch = /^bytes=(\d+)-(\d+)$/.exec(rangeHeader);
-      if (!rangeMatch) {
+      // Support "bytes=start-end" and "bytes=start-" (open-ended, to end of file).
+      const rangeMatchBoth = /^bytes=(\d+)-(\d+)$/.exec(rangeHeader);
+      const rangeMatchOpen = /^bytes=(\d+)-$/.exec(rangeHeader);
+      if (!rangeMatchBoth && !rangeMatchOpen) {
         reply.header("content-range", `bytes */${totalBytes}`);
         return reply.code(416).send({ error: "invalid-range" });
       }
 
-      const start = Number(rangeMatch[1]);
-      const end = Number(rangeMatch[2]);
+      let start: number, end: number;
+      if (rangeMatchBoth) {
+        start = Number(rangeMatchBoth[1]);
+        end = Number(rangeMatchBoth[2]);
+      } else {
+        start = Number(rangeMatchOpen![1]);
+        end = totalBytes - 1;
+      }
 
       if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start || end >= totalBytes) {
         reply.header("content-range", `bytes */${totalBytes}`);

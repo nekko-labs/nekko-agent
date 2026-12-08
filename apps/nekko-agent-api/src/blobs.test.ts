@@ -410,10 +410,11 @@ describe("blob store configured", () => {
 
   it("quota accounting: used includes blob_bytes and reserved_bytes", async () => {
     const size = PART_BYTES;
+    const objId = oid();
 
     // Start upload; reserved_bytes goes up.
     const start = await call(a, u.token, "POST", "/v1/sync/blobs", {
-      collection: "library", objectId: oid(), size,
+      collection: "library", objectId: objId, size,
     });
     const { id } = start.json();
 
@@ -426,11 +427,24 @@ describe("blob store configured", () => {
     await a.inject({ method: "PUT", url: linksResp.json().links[0].url, payload: data, headers: { "content-type": "application/octet-stream" } });
     await call(a, u.token, "POST", `/v1/sync/blobs/${id}/complete`, { parts: [{ n: 1, etag: md5 }] });
 
-    // After complete: blob_bytes goes up, reserved goes down.
+    // After complete: uploading drops to 0. The blob is counted for quota (blob_bytes in
+    // sync_usage = size) but files = 0 in the display split until it is linked to a revision.
     const stateAfterComplete = await call(a, u.token, "GET", "/v1/sync/state");
     const parts = stateAfterComplete.json().usage.parts;
-    expect(parts.files).toBe(size);
     expect(parts.uploading).toBe(0);
+    expect(parts.files).toBe(0); // not linked to a revision yet
+
+    // Link to a current revision; now files = size.
+    await db.query(
+      "insert into sync_objects (user_id, collection, object_id, revision, key_id, blob) values ($1, 'library', $2, 1, 1, $3)",
+      [u.id, objId, randomBytes(305)],
+    );
+    await db.query(
+      "insert into sync_blob_refs (user_id, collection, object_id, revision, blob_id) values ($1, 'library', $2, 1, $3)",
+      [u.id, objId, id],
+    );
+    const stateAfterLink = await call(a, u.token, "GET", "/v1/sync/state");
+    expect(stateAfterLink.json().usage.parts.files).toBe(size);
   });
 
   it("old kept-revision blobs freed before refusing a new upload", async () => {
@@ -818,5 +832,210 @@ describe("blob store configured", () => {
       [`${u.id}/${id}`],
     );
     expect(queueRows.length).toBe(1);
+  });
+
+  // -------------------------------------------------------------------------
+  // Defect 1: sync_blob_refs PK must include blob_id
+  // -------------------------------------------------------------------------
+
+  it("can link two blobs to the same revision (file + preview)", async () => {
+    const objId = oid();
+    const size = 1000;
+
+    async function makeBlobId() {
+      const data = randomBytes(size);
+      const md5 = createHash("md5").update(data).digest("hex");
+      const start = await call(a, u.token, "POST", "/v1/sync/blobs", {
+        collection: "library", objectId: objId, size,
+      });
+      const { id } = start.json() as { id: string };
+      const linksResp = await call(a, u.token, "POST", `/v1/sync/blobs/${id}/parts`, { parts: [{ n: 1, md5 }] });
+      await a.inject({ method: "PUT", url: (linksResp.json() as { links: { url: string }[] }).links[0].url, payload: data, headers: { "content-type": "application/octet-stream" } });
+      await call(a, u.token, "POST", `/v1/sync/blobs/${id}/complete`, { parts: [{ n: 1, etag: md5 }] });
+      return id;
+    }
+
+    const blobId1 = await makeBlobId();
+    const blobId2 = await makeBlobId();
+
+    await db.query(
+      "insert into sync_objects (user_id, collection, object_id, revision, key_id, blob) values ($1, 'library', $2, 1, 1, $3)",
+      [u.id, objId, randomBytes(305)],
+    );
+    // Insert first ref.
+    await db.query(
+      "insert into sync_blob_refs (user_id, collection, object_id, revision, blob_id) values ($1, 'library', $2, 1, $3)",
+      [u.id, objId, blobId1],
+    );
+    // Insert second ref - with the wrong PK (missing blob_id) this would throw a PK violation.
+    await db.query(
+      "insert into sync_blob_refs (user_id, collection, object_id, revision, blob_id) values ($1, 'library', $2, 1, $3)",
+      [u.id, objId, blobId2],
+    );
+
+    const { rows } = await db.query<{ blob_id: string }>(
+      "select blob_id from sync_blob_refs where user_id = $1 and collection = 'library' and object_id = $2 and revision = 1",
+      [u.id, objId],
+    );
+    expect(rows.map(r => r.blob_id)).toHaveLength(2);
+    expect(rows.map(r => r.blob_id)).toContain(blobId1);
+    expect(rows.map(r => r.blob_id)).toContain(blobId2);
+  });
+
+  // -------------------------------------------------------------------------
+  // Defect 2: push blobs must be per-object, not top-level
+  // -------------------------------------------------------------------------
+
+  it("push: blobs is per-object; rejects blobs on non-library collections and more than 4", async () => {
+    // A syntactically valid record blob that passes the bytes check but not crypto.
+    const fakeBlob = randomBytes(305).toString("base64url");
+    const blobId1 = oid();
+
+    // With the OLD code: top-level blobs with 2 objects returns a specific error.
+    // After the fix: top-level blobs is ignored; error is something else (not blobs-specific).
+    const twoObjOldStyle = await call(a, u.token, "POST", "/v1/sync/push", {
+      objects: [
+        { collection: "library", objectId: oid(), revision: 1, keyId: 1, blob: fakeBlob },
+        { collection: "library", objectId: oid(), revision: 1, keyId: 1, blob: fakeBlob },
+      ],
+      blobs: [blobId1],
+    });
+    // After fix: the error must NOT be the old top-level-blobs restriction.
+    expect((twoObjOldStyle.json() as { error: string }).error).not.toBe("blobs may only be named on a single library object push");
+
+    // After fix: per-object blobs on a non-library collection is rejected.
+    const chatWithBlobs = await call(a, u.token, "POST", "/v1/sync/push", {
+      objects: [{ collection: "chat", objectId: oid(), revision: 1, keyId: 1, blob: fakeBlob, blobs: [blobId1] }],
+    });
+    expect(chatWithBlobs.statusCode).toBe(400);
+    expect((chatWithBlobs.json() as { error: string }).error).toMatch(/library/);
+
+    // After fix: more than 4 blobs per object is rejected.
+    const tooMany = await call(a, u.token, "POST", "/v1/sync/push", {
+      objects: [{ collection: "library", objectId: oid(), revision: 1, keyId: 1, blob: fakeBlob, blobs: [blobId1, blobId1, blobId1, blobId1, blobId1] }],
+    });
+    expect(tooMany.statusCode).toBe(400);
+  });
+
+  // -------------------------------------------------------------------------
+  // Defect 3: usage.parts.files and versions must be computed correctly
+  // -------------------------------------------------------------------------
+
+  it("usage.parts.files and versions split current vs history blobs correctly", async () => {
+    const objId = oid();
+    const size = 1000;
+    const data = randomBytes(size);
+    const md5 = createHash("md5").update(data).digest("hex");
+
+    const start = await call(a, u.token, "POST", "/v1/sync/blobs", {
+      collection: "library", objectId: objId, size,
+    });
+    const { id: blobId } = start.json() as { id: string };
+    const linksResp = await call(a, u.token, "POST", `/v1/sync/blobs/${blobId}/parts`, { parts: [{ n: 1, md5 }] });
+    await a.inject({ method: "PUT", url: (linksResp.json() as { links: { url: string }[] }).links[0].url, payload: data, headers: { "content-type": "application/octet-stream" } });
+    await call(a, u.token, "POST", `/v1/sync/blobs/${blobId}/complete`, { parts: [{ n: 1, etag: md5 }] });
+
+    // Link the blob to a history-only revision (superseded, not current).
+    await db.query(
+      "insert into sync_object_history (user_id, collection, object_id, revision, key_id, blob, superseded_at) values ($1, 'library', $2, 1, 1, $3, now())",
+      [u.id, objId, randomBytes(305)],
+    );
+    await db.query(
+      "insert into sync_blob_refs (user_id, collection, object_id, revision, blob_id) values ($1, 'library', $2, 1, $3)",
+      [u.id, objId, blobId],
+    );
+
+    // History-only: files=0, versions=size.
+    const state1 = await call(a, u.token, "GET", "/v1/sync/state");
+    const p1 = (state1.json() as { usage: { parts: { files: number; versions: number } } }).usage.parts;
+    expect(p1.files).toBe(0);
+    expect(p1.versions).toBe(size);
+
+    // Also link to a current revision.
+    await db.query(
+      "insert into sync_objects (user_id, collection, object_id, revision, key_id, blob) values ($1, 'library', $2, 2, 1, $3)",
+      [u.id, objId, randomBytes(305)],
+    );
+    await db.query(
+      "insert into sync_blob_refs (user_id, collection, object_id, revision, blob_id) values ($1, 'library', $2, 2, $3)",
+      [u.id, objId, blobId],
+    );
+
+    // Current-linked: files=size, versions=0 (blob now has a current revision ref).
+    const state2 = await call(a, u.token, "GET", "/v1/sync/state");
+    const p2 = (state2.json() as { usage: { parts: { files: number; versions: number } } }).usage.parts;
+    expect(p2.files).toBe(size);
+    expect(p2.versions).toBe(0);
+  });
+
+  // -------------------------------------------------------------------------
+  // Defect 4: sweepClosedAccounts must queue sealed files before deleting user
+  // -------------------------------------------------------------------------
+
+  it("sweepClosedAccounts queues sealed files for deletion before cascade-removing the user", async () => {
+    const { sweepClosedAccounts } = await import("./account-management.js");
+
+    const size = 1000;
+    const data = randomBytes(size);
+    const md5 = createHash("md5").update(data).digest("hex");
+    const objId = oid();
+
+    const start = await call(a, u.token, "POST", "/v1/sync/blobs", {
+      collection: "library", objectId: objId, size,
+    });
+    const { id: blobId } = start.json() as { id: string };
+    const linksResp = await call(a, u.token, "POST", `/v1/sync/blobs/${blobId}/parts`, { parts: [{ n: 1, md5 }] });
+    await a.inject({ method: "PUT", url: (linksResp.json() as { links: { url: string }[] }).links[0].url, payload: data, headers: { "content-type": "application/octet-stream" } });
+    await call(a, u.token, "POST", `/v1/sync/blobs/${blobId}/complete`, { parts: [{ n: 1, etag: md5 }] });
+
+    // Schedule the user for deletion past the deadline.
+    await db.query("update users set delete_at = now() - interval '1 hour' where id = $1", [u.id]);
+
+    await sweepClosedAccounts(db, {});
+
+    // User row is gone.
+    const { rows: users } = await db.query("select id from users where id = $1", [u.id]);
+    expect(users.length).toBe(0);
+
+    // A prefix-delete key for this user must be in the queue (key = userId, no slash).
+    const { rows: queueRows } = await db.query<{ key: string }>(
+      "select key from sync_blob_deletes where key = $1",
+      [u.id],
+    );
+    expect(queueRows.length).toBe(1);
+  });
+
+  // -------------------------------------------------------------------------
+  // Additional: open-ended range bytes=N- must be supported
+  // -------------------------------------------------------------------------
+
+  it("GET /v1/store/read: open-ended range bytes=N- serves from N to end", async () => {
+    const size = 500;
+    const data = randomBytes(size);
+    const md5 = createHash("md5").update(data).digest("hex");
+    const objId = oid();
+
+    const start = await call(a, u.token, "POST", "/v1/sync/blobs", { collection: "library", objectId: objId, size });
+    const { id } = start.json() as { id: string };
+    const linksResp = await call(a, u.token, "POST", `/v1/sync/blobs/${id}/parts`, { parts: [{ n: 1, md5 }] });
+    await a.inject({ method: "PUT", url: (linksResp.json() as { links: { url: string }[] }).links[0].url, payload: data, headers: { "content-type": "application/octet-stream" } });
+    await call(a, u.token, "POST", `/v1/sync/blobs/${id}/complete`, { parts: [{ n: 1, etag: md5 }] });
+
+    await db.query(
+      "insert into sync_objects (user_id, collection, object_id, revision, key_id, blob) values ($1, 'library', $2, 1, 1, $3)",
+      [u.id, objId, randomBytes(305)],
+    );
+    await db.query(
+      "insert into sync_blob_refs (user_id, collection, object_id, revision, blob_id) values ($1, 'library', $2, 1, $3)",
+      [u.id, objId, id],
+    );
+    const dlResp = await call(a, u.token, "POST", `/v1/sync/blobs/${id}/download`, {});
+    const readUrl = (dlResp.json() as { url: string }).url;
+
+    const rangeResp = await a.inject({ method: "GET", url: readUrl, headers: { range: "bytes=100-" } });
+    expect(rangeResp.statusCode).toBe(206);
+    expect(rangeResp.headers["content-range"]).toBe(`bytes 100-${size - 1}/${size}`);
+    const got = Buffer.from(rangeResp.rawPayload);
+    expect(got.equals(data.slice(100))).toBe(true);
   });
 });

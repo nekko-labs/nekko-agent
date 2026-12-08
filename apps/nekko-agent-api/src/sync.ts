@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { authenticate, type Caller, type Plan, SYNC_PLANS } from "./auth.js";
-import { blobLimits, blobsUsed, linkBlobsToRevision, BLOB_QUOTA } from "./blobs.js";
+import { blobLimits, linkBlobsToRevision, BLOB_QUOTA } from "./blobs.js";
 import type { BlobStore } from "./blob-store.js";
 import type { Db } from "./db.js";
 import { bodyWeight, ensureClient, holdMemory, pageWeight } from "./memory-gate.js";
@@ -399,30 +399,28 @@ export function registerSync(app: FastifyInstance, db: Db, opts: SyncOptions = {
     if (!Array.isArray(objects) || objects.length < 1 || objects.length > MAX_PUSH) {
       return reply.code(400).send({ error: `objects must hold 1 to ${MAX_PUSH} records` });
     }
-    // Optional blobs field: at most 4 blob ids for a library object.
-    const blobsField = body.blobs;
-    let pushBlobs: string[] | null = null;
-    if (blobsField !== undefined) {
-      if (!Array.isArray(blobsField) || blobsField.length < 1 || blobsField.length > 4) {
-        return reply.code(400).send({ error: "blobs must be an array of 1 to 4 ids" });
-      }
-      for (const bid of blobsField as unknown[]) {
-        if (typeof bid !== "string" || !OBJECT_ID.test(bid)) return reply.code(400).send({ error: "bad blob id" });
-      }
-      pushBlobs = blobsField as string[];
-    }
-    const parsed: { collection: string; objectId: string; revision: number; keyId: number; blob: Buffer }[] = [];
+    // Each object may carry its own blobs array (library collection only, 1-4 ids).
+    const parsed: { collection: string; objectId: string; revision: number; keyId: number; blob: Buffer; blobIds?: string[] }[] = [];
     for (const o of objects as Record<string, unknown>[]) {
       const blob = bytes(o?.blob, MIN_OBJECT_BYTES, MAX_OBJECT_BYTES);
       if (typeof o?.collection !== "string" || !COLLECTION.test(o.collection) || typeof o.objectId !== "string" || !OBJECT_ID.test(o.objectId)
         || !isPositiveInt(o.revision) || !isPositiveInt(o.keyId, 1_000_000) || !blob) {
         return reply.code(400).send({ error: "bad object" });
       }
-      parsed.push({ collection: o.collection, objectId: o.objectId, revision: o.revision, keyId: o.keyId, blob });
-    }
-    // blobs are only allowed on a single library object push.
-    if (pushBlobs && (parsed.length !== 1 || parsed[0].collection !== LIBRARY_COLLECTION)) {
-      return reply.code(400).send({ error: "blobs may only be named on a single library object push" });
+      let blobIds: string[] | undefined;
+      if (o.blobs !== undefined) {
+        if (o.collection !== LIBRARY_COLLECTION) {
+          return reply.code(400).send({ error: "blobs may only be named on library objects" });
+        }
+        if (!Array.isArray(o.blobs) || (o.blobs as unknown[]).length < 1 || (o.blobs as unknown[]).length > 4) {
+          return reply.code(400).send({ error: "blobs must be an array of 1 to 4 ids" });
+        }
+        for (const bid of o.blobs as unknown[]) {
+          if (typeof bid !== "string" || !OBJECT_ID.test(bid)) return reply.code(400).send({ error: "bad blob id" });
+        }
+        blobIds = o.blobs as string[];
+      }
+      parsed.push({ collection: o.collection, objectId: o.objectId, revision: o.revision, keyId: o.keyId, blob, blobIds });
     }
     const quota = hasBlobs ? BLOB_QUOTA[caller.plan] : SYNC_QUOTA[caller.plan];
     return db.transaction(async (tx) => {
@@ -443,12 +441,13 @@ export function registerSync(app: FastifyInstance, db: Db, opts: SyncOptions = {
         // Roll the whole push back.
         throw Object.assign(new Error("quota"), { statusCode: 413 });
       }
-      // Link any named blobs to the written revision.
-      if (pushBlobs && pushBlobs.length > 0) {
-        const obj = parsed[0];
-        const written = results[0];
+      // Link per-object blobs to their written revisions.
+      for (let i = 0; i < parsed.length; i++) {
+        const obj = parsed[i];
+        if (!obj.blobIds || obj.blobIds.length === 0) continue;
+        const written = results[i];
         if (written && (written as Record<string, unknown>).status === "ok") {
-          const err = await linkBlobsToRevision(tx, caller.userId, obj.collection, obj.objectId, obj.revision, pushBlobs);
+          const err = await linkBlobsToRevision(tx, caller.userId, obj.collection, obj.objectId, obj.revision, obj.blobIds);
           if (err) throw Object.assign(new Error(JSON.stringify(err.body)), { statusCode: err.code });
         }
       }
@@ -738,7 +737,7 @@ async function writeOne(tx: Db, userId: string, o: PushObject, have: { revision:
 
 /** What the account's storage holds by kind, for Settings → Storage: every collection but Library is a chat's. */
 async function storageParts(db: Db, userId: string): Promise<{ chats: number; library: number; revisions: number; shares: number; files: number; versions: number; uploading: number }> {
-  const [mainResult, blobUsage] = await Promise.all([
+  const [mainResult, blobResult] = await Promise.all([
     db.query<{ chats: string; library: string; revisions: string }>(
       `select coalesce(sum(octet_length(blob)) filter (where collection <> $2), 0) as chats,
               coalesce(sum(octet_length(blob)) filter (where collection = $2), 0) as library,
@@ -746,19 +745,49 @@ async function storageParts(db: Db, userId: string): Promise<{ chats: number; li
          from sync_objects where user_id = $1`,
       [userId, LIBRARY_COLLECTION],
     ),
-    blobsUsed(db, userId),
+    // files: bytes of ready blobs named by a current revision.
+    // versions: bytes of ready blobs named only by history revisions (not current).
+    // uploading: reserved_bytes from sync_usage.
+    db.query<{ files: string; versions: string; uploading: string }>(
+      `with
+         current_blobs as (
+           select distinct r.blob_id
+           from sync_blob_refs r
+           where r.user_id = $1
+             and exists (
+               select 1 from sync_objects o
+               where o.user_id = r.user_id and o.collection = r.collection
+                 and o.object_id = r.object_id and o.revision = r.revision
+             )
+         ),
+         history_only_blobs as (
+           select distinct r.blob_id
+           from sync_blob_refs r
+           where r.user_id = $1
+             and r.blob_id not in (select blob_id from current_blobs)
+             and exists (
+               select 1 from sync_object_history h
+               where h.user_id = r.user_id and h.collection = r.collection
+                 and h.object_id = r.object_id and h.revision = r.revision
+             )
+         )
+       select
+         coalesce((select sum(b.bytes) from sync_blobs b join current_blobs c on c.blob_id = b.id where b.state = 'ready'), 0) as files,
+         coalesce((select sum(b.bytes) from sync_blobs b join history_only_blobs ho on ho.blob_id = b.id where b.state = 'ready'), 0) as versions,
+         coalesce((select reserved_bytes from sync_usage where user_id = $1), 0) as uploading`,
+      [userId],
+    ),
   ]);
   const r = mainResult.rows[0];
-  // files and uploading come from sync_usage blob counters. The files/versions split
-  // (current vs history blobs) is a later enhancement; blob_bytes covers both.
+  const bp = blobResult.rows[0] ?? { files: "0", versions: "0", uploading: "0" };
   return {
     chats: Number(r?.chats ?? 0),
     library: Number(r?.library ?? 0),
     revisions: Number(r?.revisions ?? 0),
     shares: await shareBytes(db, userId),
-    files: blobUsage.blobBytes,
-    versions: 0,
-    uploading: blobUsage.reservedBytes,
+    files: Number(bp.files),
+    versions: Number(bp.versions),
+    uploading: Number(bp.uploading),
   };
 }
 
