@@ -37,7 +37,7 @@ The panel's **Library** row (`panel.library`) opens the artifacts the account's 
 - **Opening a file** is full screen and read-only, with Share (the system share sheet, for the file): images in the chat's zoomable image view, Markdown and text documents in the chat's Markdown renderer, pages and designs in an isolated web view (a non-persistent store, no script handlers, no network through the preview's rule list, every navigation away cancelled), diagrams in the Mermaid view, data as monospaced text, anything else (office files, PDFs) in Quick Look, and a thumbnail-only file shows its thumbnail and says which computer has it.
 - **Tests.** `LibraryTests` in the Protocol package (records, refusals, gate and store rules, viewer choice, sync, backfill, sign-out); `LibraryTests` UI tests over a Debug fixture (`-uiTestLibrary`) for the list, the kind filter, three viewers and the needs pages.
 
-Not done on the iPhone, and not checked on a device or a Mac:
+Checked by CI only (unit tests and the fixture UI tests on the CI simulator, Native iOS run 48032365163); not run on a device or by a person on a Mac. Not done on the iPhone:
 
 - The 500 MB cap and fetching a file again on open (`GET /v1/sync/objects/library/<id>`) are left out: files stay until the record is deleted or the phone signs out.
 - A design's versions are listed as separate rows; data opens as text, not a table; links inside an opened page do nothing, instead of asking first.
