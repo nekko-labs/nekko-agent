@@ -18,13 +18,15 @@ app.whenReady().then(async () => {
   const report = { checks: [], errors: [] };
   win.on('focus', () => report.errors.push('Unexpected window focus'));
   win.webContents.on('console-message', (e) => { if (e.level === 'error') report.errors.push(e.message.slice(0, 400)); });
+  // JSON.stringify leaves <, >, / and U+2028/2029 raw; escape them before splicing into evaluated code.
+  const js = (v) => JSON.stringify(v).replace(/[<>/\u2028\u2029]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
   const run = (code) => win.webContents.executeJavaScript(code, true);
   const check = (name, passed) => { report.checks.push({ name, passed: !!passed }); if (!passed) throw Error(name); };
   const wait = async (code, what) => { for (let i = 0; i < 150; i++) { if (await run(code)) return; await sleep(100); } throw Error(`Timed out: ${what}`); };
   const text = () => run('document.body.innerText');
-  const press = (label) => run(`(() => { const b = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === ${JSON.stringify(label)}); if (!b) throw Error('No button ' + ${JSON.stringify(label)}); b.click(); })()`);
+  const press = (label) => run(`(() => { const b = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === ${js(label)}); if (!b) throw Error('No button ' + ${js(label)}); b.click(); })()`);
   const calls = () => run('window.fixture.fx.calls');
-  const set = (s) => run(`window.fixture.fx.status = ${JSON.stringify(s)}`);
+  const set = (s) => run(`window.fixture.fx.status = ${js(s)}`);
   const shot = async (name) => {
     win.webContents.invalidate();
     await run('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
