@@ -303,9 +303,19 @@ async fn a_plugins_panels_monitors_and_commands_join_the_surface_registry() {
     assert!(items[official]["path"].as_str().unwrap().ends_with("panel.html"));
     assert_eq!(items[official + 2]["slots"], json!(["palette"]));
 
+    // The frame's files come from the engine, only for an active plugin (#4333).
+    let (_, page) = post(d.port, "plugins:asset", json!(["com.example.gpu", "panel.html"]), Some(TOKEN)).await;
+    assert_eq!(page["mime"], "text/html; charset=utf-8", "{page}");
+    assert_eq!(page["data"], base64::engine::general_purpose::STANDARD.encode(b"<p>gpu</p>"));
+    assert!(page["csp"].as_str().unwrap().contains("connect-src 'none'"));
+    let (code, _) = post(d.port, "plugins:asset", json!(["com.example.gpu", "nekko.json"]), Some(TOKEN)).await;
+    assert_ne!(code, 200, "the manifest is never served");
+
     post(d.port, "plugins:setEnabled", json!(["com.example.gpu", false]), Some(TOKEN)).await;
     let (_, reg) = post(d.port, "plugins:surfaces", json!([]), Some(TOKEN)).await;
     assert_eq!(reg["items"].as_array().unwrap().len(), official, "off takes its surfaces away");
+    let (code, _) = post(d.port, "plugins:asset", json!(["com.example.gpu", "panel.html"]), Some(TOKEN)).await;
+    assert_ne!(code, 200, "an off plugin serves nothing");
     drop(d);
     let _ = std::fs::remove_dir_all(&root);
 }

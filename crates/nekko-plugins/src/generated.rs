@@ -271,16 +271,18 @@ export const PLUGIN_MONITOR_SLOTS: readonly SurfaceSlot[] = [{monitor}];\n\
 \n\
 /** One surface: official ids are `<kind>.<name>`, a plugin's are `<plugin id>:<part>`. */\n\
 export interface SurfaceEntry {{\n\
-  id: string;\n\
-  kind: SurfaceKind;\n\
-  label: string;\n\
-  hint?: string;\n\
-  /** Where it may sit; the first is where it goes unless moved. */\n\
-  slots: SurfaceSlot[];\n\
-  platforms: PluginPlatform[];\n\
-  /** The plugin it came from; absent for official surfaces. */\n\
-  from?: {{ plugin: string; name: string; version: string; level: PluginLevel; verified: boolean }};\n\
-  path?: string;\n\
+\x20\x20id: string;\n\
+\x20\x20kind: SurfaceKind;\n\
+\x20\x20label: string;\n\
+\x20\x20hint?: string;\n\
+\x20\x20/** Where it may sit; the first is where it goes unless moved. */\n\
+\x20\x20slots: SurfaceSlot[];\n\
+\x20\x20platforms: PluginPlatform[];\n\
+\x20\x20/** The plugin it came from; absent for official surfaces. */\n\
+\x20\x20from?: {{ plugin: string; name: string; version: string; level: PluginLevel; verified: boolean }};\n\
+\x20\x20path?: string;\n\
+\x20\x20/** A plugin panel's or monitor's page inside its package. */\n\
+\x20\x20entry?: string;\n\
 }}\n\
 \n\
 export const OFFICIAL_SURFACES: readonly SurfaceEntry[] = [\n{rows}];\n",

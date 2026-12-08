@@ -1,0 +1,109 @@
+import { useEffect, useRef, useState } from 'react';
+import type { PluginPermission, SurfaceEntry } from '@nekko-agent/shared';
+import { modFrameUrl } from '../../modPolicy.js';
+import { windowChrome } from '../chrome.js';
+import { MissingSurface } from '../components/MissingSurface.js';
+import { useStore } from '../store.js';
+import { createBridgeHost } from './bridge.js';
+import { modHandlers } from './handlers.js';
+
+/*
+ * A plugin's panel or monitor in its sandbox (#4333, spec platform/plugins).
+ *
+ * The frame loads nekko-mod://<plugin>/<entry> with `sandbox="allow-scripts"`
+ * and no `allow-same-origin`, so it has an opaque origin: no cookies, storage,
+ * engine token, preload or Node, and only the files and hosts the engine's
+ * content policy allows. Its one way to the app is a MessagePort handed over
+ * once, on its first load: if the frame later loads anything else (it
+ * navigated away, or reloaded itself), the port is closed and never handed
+ * over again, so no other page can pick up the plugin's permissions.
+ *
+ * Protocol for the page: `message` event `{ type: 'nekko-bridge', version: 1,
+ * theme }` with the port in `ports[0]`; calls `{ id, method, params }` answer
+ * `{ id, result }` or `{ id, error: { code, message } }`; the app sends
+ * `{ type: 'theme', theme }` when the look changes.
+ */
+
+/** The app's look, so a panel can match it. */
+const THEME_VARS = ['--paper', '--surface', '--surface-2', '--ink', '--ink-soft', '--ink-faint', '--line', '--accent', '--accent-2', '--accent-soft', '--font-sans', '--font-mono'];
+
+export function themeForFrame(): { mode: string; vars: Record<string, string> } {
+  const root = document.documentElement;
+  const style = getComputedStyle(root);
+  const vars: Record<string, string> = {};
+  for (const v of THEME_VARS) {
+    const value = style.getPropertyValue(v).trim();
+    if (value) vars[v] = value;
+  }
+  return { mode: root.getAttribute('data-theme') ?? 'light', vars };
+}
+
+export function ModFrame({ surface }: { surface: SurfaceEntry }) {
+  const plugin = surface.from?.plugin ?? '';
+  const name = surface.from?.name ?? plugin;
+  const granted = useStore((s) => s.pluginGrants[plugin]);
+  // A change in what the plugin may do loads the page again, with a bridge for the new grants.
+  const grantsKey = granted ? granted.join(',') : null;
+  const url = surface.entry ? modFrameUrl(plugin, surface.entry) : null;
+  const ref = useRef<HTMLIFrameElement>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [left, setLeft] = useState(false);
+
+  useEffect(() => {
+    const frame = ref.current;
+    if (!frame || !url || !granted) return;
+    let loads = 0;
+    let port: MessagePort | null = null;
+    let stop: (() => void) | null = null;
+    const close = () => { stop?.(); stop = null; port = null; };
+    const onLoad = () => {
+      loads += 1;
+      if (loads > 1) { close(); setLeft(true); return; }
+      const channel = new MessageChannel();
+      port = channel.port1;
+      stop = createBridgeHost(channel.port1, { granted: granted as PluginPermission[], handlers: modHandlers({ id: plugin, name }) });
+      // An opaque origin can't be named as a target; the first-load rule above keeps the port with this page.
+      frame.contentWindow?.postMessage({ type: 'nekko-bridge', version: 1, theme: themeForFrame() }, '*', [channel.port2]);
+    };
+    // The look follows the app: a theme or preset change re-sends it.
+    const observer = new MutationObserver(() => port?.postMessage({ type: 'theme', theme: themeForFrame() }));
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-preset', 'style'] });
+    frame.addEventListener('load', onLoad);
+    return () => { frame.removeEventListener('load', onLoad); observer.disconnect(); close(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- grantsKey stands for granted
+  }, [url, grantsKey, plugin, name, attempt]);
+
+  if (!surface.from || !url) return <MissingSurface id={surface.id} compact />;
+  // Frames load through the desktop's nekko-mod:// handler; a browser tab has none.
+  if (!windowChrome) {
+    return (
+      <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 p-3 text-center text-sm text-ink-soft" role="note">
+        <strong className="text-ink">{surface.label}</strong>
+        <span>Plugin panels open in the Nekko desktop app.</span>
+      </div>
+    );
+  }
+  if (granted === undefined) return <div className="h-full w-full" aria-busy="true" />;
+  if (left) {
+    return (
+      <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 p-3 text-center text-sm text-ink-soft" role="note" data-mod-frame-left={surface.id}>
+        <strong className="text-ink">{surface.label} left its page</strong>
+        <span className="max-w-md">The panel from {name} opened something else, so Nekko disconnected it.</span>
+        <button type="button" className="btn btn-ghost mt-1" onClick={() => { setLeft(false); setAttempt((n) => n + 1); }}>Reload panel</button>
+      </div>
+    );
+  }
+  return (
+    <iframe
+      key={`${attempt}:${grantsKey}`}
+      ref={ref}
+      src={url}
+      title={`${surface.label} (from ${name})`}
+      sandbox="allow-scripts"
+      referrerPolicy="no-referrer"
+      allow=""
+      className="block h-full w-full border-0 bg-transparent"
+      data-mod-frame={surface.id}
+    />
+  );
+}

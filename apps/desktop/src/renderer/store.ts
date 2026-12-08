@@ -4,7 +4,7 @@ import { showSubagentsWorking } from './components/SubagentsWorkingDialog.js';
 import { needsProviderSetup } from './components/providers/providerSetup.js';
 import { create } from 'zustand';
 import { rememberSplashColours } from './splash.js';
-import type { ThemePreset, AppSettings, ComputerCatalog, ComputerStatus, Session, SessionSummary, ProviderConfig, ProviderKind, ModelInfo, TerminalInfo, InstalledSkillRecord, SkillDef, PrInfo, HypergateInfo } from '@nekko-agent/shared';
+import type { ThemePreset, AppSettings, ComputerCatalog, ComputerStatus, Session, SessionSummary, ProviderConfig, ProviderKind, ModelInfo, TerminalInfo, InstalledSkillRecord, SkillDef, PrInfo, HypergateInfo, SurfaceEntry } from '@nekko-agent/shared';
 import { setPluginThemePresets, themePresetFromPlugin, computerIdOf, AUTO_ARCHIVE_CHOICES, agentsToAutoArchive, autoArchiveDays, DEFAULT_IMAGE_CHAT_PARAMS, isArchived, getMarketSkill, marketToSkillDef, normalizeInstallTarget, summarizeSession, withSubagents, workingSubagents } from '@nekko-agent/shared';
 import type { MascotMood } from './components/Mascot.js';
 import { setPageZoom, syncTitleBarOverlay } from './chrome.js';
@@ -380,6 +380,11 @@ interface UiState {
   loadPluginThemes: () => Promise<void>;
   /** How many times the plugin themes were loaded, so the picker re-renders. */
   pluginThemes: number;
+  /** Plugins' panels, monitors and commands from the surface registry (`plugins:surfaces`, #4332). */
+  pluginSurfaces: SurfaceEntry[];
+  /** The permissions each plugin that is on was granted at install, by plugin id (#4333). */
+  pluginGrants: Record<string, string[]>;
+  loadPluginSurfaces: () => Promise<void>;
   /** The preset whose colours `applyTheme` applied: System resolves to Nekko Dark or Lilac. */
   resolvedPreset: string | undefined;
   /** Settings > Style: the user's fonts folder and the families loaded from it. */
@@ -904,6 +909,7 @@ export const useStore = create<UiState>((set, get) => ({
       get().applyTheme();
       void get().loadCustomFonts();
       void get().loadPluginThemes();
+      void get().loadPluginSurfaces();
       if (!get().activeProviderId && settings.defaultProviderId) {
         set({ activeProviderId: settings.defaultProviderId, activeModelId: settings.defaultModelId ?? null });
       }
@@ -1066,6 +1072,19 @@ export const useStore = create<UiState>((set, get) => ({
     }),
 
   pluginThemes: 0,
+  pluginSurfaces: [],
+  pluginGrants: {},
+  loadPluginSurfaces: async () => {
+    try {
+      const [registry, plugins] = await Promise.all([window.nekko.pluginSurfaces(), window.nekko.listPlugins()]);
+      const grants: Record<string, string[]> = {};
+      for (const p of plugins) if (p.enabled && !registry.safeMode) grants[p.id] = [...p.permissions];
+      set({ pluginSurfaces: registry.items.filter((i) => i.from), pluginGrants: grants });
+    } catch {
+      // An engine without the registry (an older one) has no plugin surfaces.
+      set({ pluginSurfaces: [], pluginGrants: {} });
+    }
+  },
   loadPluginThemes: async () => {
     try {
       const { items } = await window.nekko.pluginContributions();
