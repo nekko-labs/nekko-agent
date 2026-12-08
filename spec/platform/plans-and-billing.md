@@ -8,6 +8,8 @@ status: in-progress
 
 Tracking: [#2724](https://github.com/nekko-labs/nekko-agent/issues/2724). Decision: [0092](../../docs/decisions/0092-unreleased-cloud-features-sit-behind-a-team-switch.md). Plans and prices: [spec-web-and-hosted.md §6](../../spec-web-and-hosted.md).
 
+Storyboards for the whole payment flow, with the email, notice, notification and motion at each moment: [nekko-designs/billing-storyboards-design.html](../../nekko-designs/billing-storyboards-design.html).
+
 ## Goal
 
 Someone on the free plan can subscribe to Nekko Cloud Pro, then manage or cancel it themselves, without anyone setting a plan by hand. Until launch none of it is visible: billing starts **off** and only the Nekko Agent team can switch it on.
