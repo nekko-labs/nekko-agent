@@ -338,7 +338,7 @@ final class LiveRelayTests: XCTestCase {
         XCTAssertTrue(prefilled.waitForExistence(timeout: 5))
         XCTAssertEqual(prefilled.value as? String, shared)
         leaveNew.tap()
-        app.navigationBars["Chats"].buttons["New chat"].tap()
+        app.navigationBars["Agents"].buttons["New chat"].tap()
         XCTAssertTrue(prefilled.waitForExistence(timeout: 5))
         XCTAssertEqual(prefilled.value as? String, shared)
     }
