@@ -704,6 +704,43 @@ import type { LifecycleEventKind } from "../lifecycle-events.js";
 
 export type TemplateFn = (data: Data, settings?: EmailSettings) => EmailContent;
 
+// ---------------------------------------------------------------------------
+// subscription_ended
+// ---------------------------------------------------------------------------
+
+export function tplSubscriptionEnded(data: Data, settings: EmailSettings = DEFAULT_EMAIL_SETTINGS): EmailContent {
+  const forPayment = str(data, "reason") === "payment_failed";
+  const billingUrl = `${settings.baseUrl}/account/billing`;
+  const subject = "Your Nekko Pro subscription has ended";
+  const why = forPayment
+    ? "We could not take your payment after several tries, so your Nekko Pro subscription has ended."
+    : "Your Nekko Pro subscription has ended, as you asked.";
+  const rest = "Your account is now on the Free plan. All your data stays. You can start Pro again from your account page.";
+
+  const bodyText = `Hi,
+
+${why}
+
+${rest}
+
+${billingUrl}
+
+Philip
+Founder, Nekko Labs`;
+
+  const bodyHtml = `
+<p>Hi,</p>
+<p>${esc(why)}</p>
+<p>${esc(rest)}</p>
+${button("View your account", billingUrl)}`;
+
+  return {
+    subject,
+    text: textLayout(bodyText, settings),
+    html: htmlLayout(bodyHtml, settings),
+  };
+}
+
 export const TEMPLATES: Record<LifecycleEventKind, TemplateFn> = {
   account_created: tplAccountCreated,
   trial_started: tplTrialStarted,
@@ -717,6 +754,7 @@ export const TEMPLATES: Record<LifecycleEventKind, TemplateFn> = {
   subscription_canceled: tplSubscriptionCanceled,
   subscription_resumed: tplSubscriptionResumed,
   renewal_reminder: tplRenewalReminder,
+  subscription_ended: tplSubscriptionEnded,
   contract_withdrawn: tplContractWithdrawn,
   account_closing: tplAccountClosing,
   account_reopened: tplAccountReopened,

@@ -24,6 +24,7 @@ import type { LifecycleSink } from "./lifecycle-events.js";
 import { noLifecycleSink } from "./lifecycle-events.js";
 import { DEFAULT_SETTINGS, type BillingSettings, type Interval } from "./offers.js";
 import { validateTaxIdFormat, computeTax, displayPrice, EU_COUNTRIES } from "./tax.js";
+import { deriveNotices, noticeConfigFromEnv, scheduleFor, DEFAULT_NOTICE_CONFIG, type NoticeConfig } from "./billing-notices.js";
 import { renderInvoiceHtml, renderInvoicePdf } from "./invoice-renderer.js";
 import type {
   BillingProvider, BillingAccount, BillingDetails, WalletId,
@@ -31,7 +32,7 @@ import type {
   PaymentMethodSummary, TestMethodId, UpcomingInvoicePreview,
   WithdrawalInfo,
 } from "./billing-provider.js";
-import { TEST_METHODS, SIMULATED_WALLETS, WALLET_LABELS } from "./billing-provider.js";
+import { TEST_METHODS, SIMULATED_WALLETS, WALLET_LABELS, describePaymentMethod } from "./billing-provider.js";
 
 // ---------------------------------------------------------------------------
 // Settings
@@ -61,6 +62,8 @@ export interface SimSettings {
   sellerCountry: string;
   sellerAddress: Record<string, string>;
   sellerTaxRegistrations: Record<string, string>;
+  /** Reminder schedules by region (configuration, see billing-notices.ts). */
+  notices: NoticeConfig;
 }
 
 export function simSettingsFromEnv(
@@ -75,6 +78,7 @@ export function simSettingsFromEnv(
       trialDays: catalog.pro.trialDays,
       earlyCardBonusDays: catalog.trial.earlyCardBonusDays,
     },
+    notices: env.NEKKO_BILLING_NOTICE_SCHEDULE ? noticeConfigFromEnv(env.NEKKO_BILLING_NOTICE_SCHEDULE) : DEFAULT_NOTICE_CONFIG,
     sellerName: env.NEKKO_SELLER_NAME ?? "Nekko Labs LLC",
     sellerCountry: env.NEKKO_SELLER_COUNTRY ?? "NL",
     sellerAddress: {
@@ -108,6 +112,11 @@ function requiresWaiver(country: string | null | undefined, isCompany: boolean |
   if (!country) return false;
   if (isCompany) return false;
   return EEA_AND_UK.has(country.toUpperCase());
+}
+
+/** Timestamps may come back as Date objects or strings depending on the driver. */
+function isoOrNull(v: string | Date | null | undefined): string | null {
+  return v ? new Date(v).toISOString() : null;
 }
 
 function addDays(date: Date, days: number): Date {
@@ -467,13 +476,15 @@ export class SimulatedBillingProvider implements BillingProvider {
    */
   async runTrialJob(db: Db, sink: LifecycleSink = noLifecycleSink, now: Date = new Date()): Promise<void> {
     // --- Notify trials ending in 3 days (once) ---
-    const inThreeDays = addDays(now, 3);
-    const { rows: endingSoon } = await db.query<SubRow>(
-      `select s.*, u.email from sim_subscriptions s join users u on u.id = s.user_id
-       where s.status = 'trialing' and s.trial_ends_at <= $1 and s.trial_ends_at > $2
-         and s.trial_ending_notified_at is null`,
-      [inThreeDays.toISOString(), now.toISOString()],
+    // The window is per billing country (settings.notices), so a region with its own rules is switched on by configuration.
+    const { rows: trialing } = await db.query<SubRow & { email: string; country: string | null }>(
+      `select s.*, u.email, d.address_country as country from sim_subscriptions s join users u on u.id = s.user_id
+       left join sim_billing_details d on d.user_id = s.user_id
+       where s.status = 'trialing' and s.trial_ends_at > $1 and s.trial_ending_notified_at is null`,
+      [now.toISOString()],
     );
+    const endingSoon = trialing.filter((s) =>
+      new Date(s.trial_ends_at!) <= addDays(now, scheduleFor(this.settings.notices, s.country).trialEndingEmailDays));
     for (const sub of endingSoon as (SubRow & { email: string })[]) {
       const pm = await getPaymentMethod(db, sub.user_id);
       const { monthlyCents, yearlyCents, currency } = this.settings.catalog.pro;
@@ -495,14 +506,15 @@ export class SimulatedBillingProvider implements BillingProvider {
 
     // --- Renewal reminder for annual subscriptions (30 days before renewal; California ARL requires 15-60 days) ---
     // Window: renewal is in the future but no more than 30 days away. Idempotent via renewal_reminder_sent_at.
-    const inThirtyDays = addDays(now, 30);
-    const { rows: upcomingRenewals } = await db.query<SubRow>(
-      `select s.*, u.email from sim_subscriptions s join users u on u.id = s.user_id
-       where s.status = 'active' and s.interval = 'year'
-         and s.current_period_end > $1 and s.current_period_end <= $2
-         and s.renewal_reminder_sent_at is null`,
-      [now.toISOString(), inThirtyDays.toISOString()],
+    const { rows: yearly } = await db.query<SubRow & { email: string; country: string | null }>(
+      `select s.*, u.email, d.address_country as country from sim_subscriptions s join users u on u.id = s.user_id
+       left join sim_billing_details d on d.user_id = s.user_id
+       where s.status = 'active' and s.interval = 'year' and s.cancel_at_period_end = false
+         and s.current_period_end > $1 and s.renewal_reminder_sent_at is null`,
+      [now.toISOString()],
     );
+    const upcomingRenewals = yearly.filter((s) =>
+      new Date(s.current_period_end) <= addDays(now, scheduleFor(this.settings.notices, s.country).renewalReminderDays));
     for (const sub of upcomingRenewals as (SubRow & { email: string })[]) {
       const { yearlyCents, currency } = this.settings.catalog.pro;
       await sink({ kind: "renewal_reminder", userId: sub.user_id, email: sub.email,
@@ -553,7 +565,7 @@ export class SimulatedBillingProvider implements BillingProvider {
           [newPeriodStart.toISOString(), newPeriodEnd.toISOString(), nextRetryAt, now.toISOString(), sub.id],
         );
         await sink({ kind: "payment_failed", userId: sub.user_id, email: sub.email,
-          key: sub.id, data: { invoiceId: null, total: amount, currency, nextRetryAt } }).catch(() => {});
+          key: `${sub.id}:1`, data: { invoiceId: null, total: amount, currency, nextRetryAt } }).catch(() => {});
       } else {
         // No card at trial end: expire, drop to free.
         await db.query(
@@ -563,6 +575,50 @@ export class SimulatedBillingProvider implements BillingProvider {
         await db.query("update users set plan = 'free', updated_at = $1 where id = $2", [now.toISOString(), sub.user_id]);
         await sink({ kind: "trial_expired", userId: sub.user_id, email: sub.email,
           key: sub.id, data: { trialEndsAt: sub.trial_ends_at } }).catch(() => {});
+      }
+    }
+
+    // --- Renew or end subscriptions whose period has run out ---
+    const { rows: due } = await db.query<SubRow & { email: string }>(
+      `select s.*, u.email from sim_subscriptions s join users u on u.id = s.user_id
+       where s.status = 'active' and s.current_period_end <= $1`,
+      [now.toISOString()],
+    );
+    for (const sub of due) {
+      if (sub.cancel_at_period_end) {
+        // Canceled earlier: the period ran out, so the account moves to Free.
+        await db.query("update sim_subscriptions set status = 'canceled', canceled_at = $1, updated_at = $1 where id = $2",
+          [now.toISOString(), sub.id]);
+        await db.query("update users set plan = 'free', updated_at = $1 where id = $2", [now.toISOString(), sub.user_id]);
+        await sink({ kind: "subscription_ended", userId: sub.user_id, email: sub.email,
+          key: sub.id, data: { reason: "canceled", endedAt: now.toISOString() } }).catch(() => {});
+        continue;
+      }
+      const pm = await getPaymentMethod(db, sub.user_id);
+      const { monthlyCents, yearlyCents, currency } = this.settings.catalog.pro;
+      const amount = sub.interval === "year" ? yearlyCents : monthlyCents;
+      const start = new Date(sub.current_period_end);
+      const end = periodEnd(start, sub.interval as Interval);
+      if (pm && TEST_METHODS[pm.test_method as TestMethodId]?.declines === false) {
+        await db.query(
+          `update sim_subscriptions set current_period_start = $1, current_period_end = $2,
+             renewal_reminder_sent_at = null, updated_at = $3 where id = $4`,
+          [start.toISOString(), end.toISOString(), now.toISOString(), sub.id],
+        );
+        const renewed = { ...sub, current_period_start: start.toISOString(), current_period_end: end.toISOString() };
+        const inv = await createAndPayInvoice(db, sub.user_id, sub.email, renewed, amount, currency, pm, this.settings, [], now);
+        await sink({ kind: "invoice_paid", userId: sub.user_id, email: sub.email,
+          key: inv.id, data: { invoiceId: inv.id, number: inv.number, total: inv.total_minor, currency } }).catch(() => {});
+      } else {
+        // The charge failed: past due, access continues, the retries start.
+        const nextRetryAt = addDays(now, 3).toISOString();
+        await db.query(
+          `update sim_subscriptions set status = 'past_due', current_period_start = $1, current_period_end = $2,
+             retry_count = 1, next_retry_at = $3, renewal_reminder_sent_at = null, updated_at = $4 where id = $5`,
+          [start.toISOString(), end.toISOString(), nextRetryAt, now.toISOString(), sub.id],
+        );
+        await sink({ kind: "payment_failed", userId: sub.user_id, email: sub.email,
+          key: `${sub.id}:1`, data: { invoiceId: null, total: amount, currency, nextRetryAt } }).catch(() => {});
       }
     }
 
@@ -592,6 +648,8 @@ export class SimulatedBillingProvider implements BillingProvider {
         await db.query("update sim_subscriptions set status = 'canceled', canceled_at = $1, updated_at = $1 where id = $2",
           [now.toISOString(), sub.id]);
         await db.query("update users set plan = 'free', updated_at = $1 where id = $2", [now.toISOString(), sub.user_id]);
+        await sink({ kind: "subscription_ended", userId: sub.user_id, email: sub.email,
+          key: sub.id, data: { reason: "payment_failed", endedAt: now.toISOString() } }).catch(() => {});
       } else if (pm && TEST_METHODS[pm.test_method as TestMethodId]?.declines === true) {
         // Card still declines: increment retry, reschedule, fire payment_failed again.
         const { monthlyCents, yearlyCents, currency } = this.settings.catalog.pro;
@@ -601,8 +659,9 @@ export class SimulatedBillingProvider implements BillingProvider {
           "update sim_subscriptions set retry_count = retry_count + 1, next_retry_at = $1, updated_at = $2 where id = $3",
           [nextRetryAt, now.toISOString(), sub.id],
         );
+        // One email per attempt: the attempt number is part of the key.
         await sink({ kind: "payment_failed", userId: sub.user_id, email: sub.email,
-          key: sub.id, data: { invoiceId: null, total: amount, currency, nextRetryAt } }).catch(() => {});
+          key: `${sub.id}:${sub.retry_count + 1}`, data: { invoiceId: null, total: amount, currency, nextRetryAt } }).catch(() => {});
       }
     }
   }
@@ -668,6 +727,30 @@ export class SimulatedBillingProvider implements BillingProvider {
         yearly: { amountMinor: displayYearly.amountMinor, currency: catalog.pro.currency, taxIncluded: displayYearly.taxIncluded, taxLabel: displayYearly.taxLabel },
       } : null;
 
+      // What the account should be told right now. A subscription that ended after its retries ran out
+      // has no live row, so it is read separately.
+      let endedForPayment: { canceledAt: string } | null = null;
+      if (!sub) {
+        const { rows: ended } = await db.query<{ canceled_at: string }>(
+          `select canceled_at from sim_subscriptions where user_id = $1 and canceled_at is not null and retry_count >= 3
+           order by canceled_at desc limit 1`, [caller.userId]);
+        if (ended[0]) endedForPayment = { canceledAt: new Date(ended[0].canceled_at).toISOString() };
+      }
+      const pmWalletId = pmWallet(pm);
+      const notices = deriveNotices({
+        status: sub ? (sub.status as BillingAccount["status"]) : "none",
+        interval: sub ? (sub.interval as "month" | "year") : null,
+        trialEndsAt: isoOrNull(sub?.trial_ends_at),
+        currentPeriodEnd: isoOrNull(sub?.current_period_end),
+        cancelAtPeriodEnd: sub?.cancel_at_period_end ?? false,
+        method: pm ? { label: describePaymentMethod({ brand: pm.brand, last4: pm.last4, wallet: pmWalletId }), expMonth: pm.exp_month, expYear: pm.exp_year } : null,
+        retryCount: sub?.retry_count ?? 0,
+        nextRetryAt: isoOrNull(sub?.next_retry_at),
+        endedForPayment,
+        earlyCardBonusAvailable: hasEarlyBonusAvailable,
+        earlyCardBonusDays: catalog.trial.earlyCardBonusDays,
+      }, new Date(), scheduleFor(settings.notices, buyerCountry));
+
       const account: BillingAccount = {
         mode: "simulated",
         plan: caller.plan,
@@ -688,6 +771,7 @@ export class SimulatedBillingProvider implements BillingProvider {
         display: displayPrices,
         requiresWithdrawalWaiver: requiresWaiver(details?.address_country, details?.is_company),
         withdrawal: withdrawalInfo(sub, details),
+        notices,
       };
       return account;
     });

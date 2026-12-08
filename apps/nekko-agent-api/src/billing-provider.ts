@@ -12,6 +12,7 @@ import type { Features } from "./features.js";
 import type { LifecycleSink } from "./lifecycle-events.js";
 import type { Interval } from "./offers.js";
 import type { Plan } from "./auth.js";
+import type { BillingNotice } from "./billing-notices.js";
 
 export type { Interval };
 
@@ -152,6 +153,12 @@ export interface BillingAccount {
    * The UI shows "Withdraw from contract here" when eligible === true.
    */
   withdrawal: WithdrawalInfo | null;
+  /**
+   * What the account should be told right now, derived from the subscription
+   * (see billing-notices.ts). Most urgent first. Clients show these words as
+   * they are and never keep their own copies.
+   */
+  notices: BillingNotice[];
 }
 
 /** Preview of a plan change. */
