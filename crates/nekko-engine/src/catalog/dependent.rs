@@ -17,6 +17,40 @@ pub(super) fn dependent_hint(id: &str, tags: &[String], quants: &[Value]) -> boo
     hint(id) || tags.iter().any(|t| hint(t)) || (!quants.is_empty() && quants.iter().all(|q| q["dependent"] == true))
 }
 
+/// A repo or model name without its owner, draft words and build suffixes:
+/// `exalandru/Qwen4-35B-A3B-Dflash2-MLX-8bit` and `Qwen4-35B-A3B-Instruct-Q4_K_M` are both `qwen4-35b-a3b`.
+/// Same rule as `draftStem` in the desktop's `draftModels.ts`.
+pub(super) fn draft_stem(name: &str) -> String {
+    // A quantization (`Q8_0`, `Q4_K_M`, `IQ4_XS`) goes whole first: its parts would read as words.
+    let repo = name.rsplit('/').next().unwrap_or(name).to_ascii_lowercase();
+    let quant = regex!(r"(^|[-_ .])i?q\d+(?:_[a-z\d]+)*(?=$|[-_ .])", "");
+    let mut cleaned = String::new();
+    let mut last = 0;
+    for m in quant.find_iter(&repo) {
+        let lead = repo[m.start()..].chars().next().filter(|c| "-_ .".contains(*c)).map_or(0, char::len_utf8);
+        cleaned.push_str(&repo[last..m.start() + lead]);
+        last = m.end();
+    }
+    cleaned.push_str(&repo[last..]);
+    let repo = cleaned.replace(['_', ' ', '.'], "-");
+    repo.split('-')
+        .filter(|t| {
+            !t.is_empty()
+                && !test(
+                    regex!(r"^(dflash\d*|draft|model|mlx|gguf|\d+bit|bf16|fp?\d+|q\d+|iq\d+|k|m|s|l|xl|xs|instruct|it|chat)$", ""),
+                    t,
+                )
+        })
+        .collect::<Vec<_>>()
+        .join("-")
+}
+
+/// Whether a base's name belongs to a draft's stem: the same stem, or the stem and more.
+pub(super) fn stem_matches(stem: &str, base: &str) -> bool {
+    let base = draft_stem(base);
+    stem.chars().any(|c| c.is_ascii_digit()) && (base == stem || base.starts_with(&format!("{stem}-")))
+}
+
 fn artifact(repo: &str, q: &Value) -> Option<Value> {
     Some(json!({ "repo": repo, "quant": q["label"].as_str()?, "file": q["file"].as_str()?,
         "sizeBytes": q["sizeBytes"].as_u64().filter(|n| *n > 0)? }))
@@ -125,7 +159,26 @@ impl Catalog {
             }
             return Some(out);
         }
-        if !facts.as_ref().is_some_and(|f| f["lora"] == true) {
+        // Any other draft head: downloadable on its own, base or not. Its base is matched by
+        // name only to point at it; the load still validates the pairing before it runs.
+        let lora = facts.as_ref().is_some_and(|f| f["lora"] == true);
+        if !lora && (test(regex!(r"dflash|draft", "i"), id) || draft_arch(arch)) {
+            if facts.as_ref().is_some_and(|f| !f["unknownWeightType"].is_null()) {
+                return unsupported("This draft build uses weights the local runtime cannot read.");
+            }
+            let stem = draft_stem(id);
+            let mut out = json!({ "kind": "draft" });
+            if let Some(m) = library.iter().find(|m| {
+                healthy(m)
+                    && (m["format"] == "mlx") == mlx
+                    && m["modality"] != "draft"
+                    && ["sourceRepo", "name"].iter().any(|k| stem_matches(&stem, m[*k].as_str().unwrap_or_default()))
+            }) {
+                out["installedBase"] = installed(m);
+            }
+            return Some(out);
+        }
+        if !lora {
             return (hinted || draft_arch(arch) || facts.as_ref().is_some_and(|f| f["adapter"] == true))
                 .then(|| {
                     unsupported(if mlx {

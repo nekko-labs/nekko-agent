@@ -19,12 +19,13 @@ app.whenReady().then(async () => {
   win.webContents.on('console-message', e => { if (e.level === 'error') report.errors.push(e.message); });
   const run = source => win.webContents.executeJavaScript(source);
   const wait = async (source) => { for (let i = 0; i < 80; i++) { if (await run(source)) return; await sleep(100); } throw Error(`Timed out: ${source}`); };
-  const capture = async (name, width, height, theme) => {
+  const capture = async (name, width, height, theme, at) => {
     win.setContentSize(width, height);
     await run(`fixture.theme('${theme}')`);
     await sleep(450);
     // Only the local section is in the shot: the cloud list above it is another page's evidence.
     await run(`(() => { document.querySelector('[data-models-section=cloud]').style.display = 'none'; document.querySelector('.models-workspace').scrollTop = 0; })()`);
+    if (at) await run(`document.querySelector('${at}').scrollIntoView({ block: 'start' })`);
     await sleep(450);
     // A hidden window hands back its last composited frame, which can trail the DOM by a state: take one to flush it.
     await win.capturePage(undefined, { stayHidden: true }).catch(() => null);
@@ -64,6 +65,28 @@ app.whenReady().then(async () => {
       await check('The side menu opens System models', "document.querySelector('[data-models-section=system]').open");
       await sleep(1200);
       await capture('desktop-dark-open', 1280, 1100, 'dark');
+      // Models and Decision models are panels too, a section apart; then a model's setup with
+      // flyx installed and a DFlash head named for Qwen3.5-9B on disk.
+      await run("document.querySelector('[data-models-section=system]').open=false");
+      await check('Models and Decision models are raised panels', "['[data-models-section=library]','[data-decisions-subgroup]'].every(s => { const e = document.querySelector(s); const c = getComputedStyle(e); return e.classList.contains('fold-panel') && c.boxShadow !== 'none' && c.borderTopWidth === '0px'; })");
+      await check('Decision models sit a section (40) below Models', "Math.round(document.querySelector('[data-decisions-subgroup]').getBoundingClientRect().top - document.querySelector('[data-models-section=library]').getBoundingClientRect().bottom) === 40");
+      await check('No Runs on line above the list', "!document.querySelector('[data-engine-line]')");
+      await run(`(() => {
+        const status = window.nekko.engineStatus;
+        window.nekko.engineStatus = async () => { const s = await status(); return { ...s, engines: s.engines.map(e => e.id === 'flyx' ? { ...e, installed: true, version: 'v0.2.3' } : e) }; };
+        const list = window.nekko.engineModels;
+        window.nekko.engineModels = async () => [...await list(), { id: 'qwen-dflash', path: '/fixture/Qwen3.5-9B-DFlash2-Q8_0.gguf', name: 'Qwen3.5-9B-DFlash2-Q8_0', architecture: 'dflash', modality: 'draft', sizeBytes: 520 * 1024 ** 2, addedAt: 20, managed: true, loaded: false }];
+        window.nekko.engineSaveModelPreset = async () => ({ ok: true });
+        fixture.mount(false, 'setup');
+      })()`);
+      await wait("[...document.querySelectorAll('[data-model-family]')].some(b => b.textContent.includes('Qwen3.5'))");
+      await run("[...document.querySelectorAll('[data-model-family]')].find(b => b.textContent.includes('Qwen3.5')).click()");
+      await check('An opened model leads with its setup: variant, engine and draft', "(() => { const s = document.querySelector('[data-model-setup]'); return !!s && !!s.querySelector('select[aria-label=\"Variant to set up\"]') && !!s.querySelector('select[data-model-setup-engine]') && [...s.querySelectorAll('select[data-model-setup-draft] option')].some(o => o.textContent.includes('DFlash2')); })()");
+      await capture('setup-dark', 1280, 1100, 'dark', '[data-model-family-open]');
+      await run("document.querySelector('[data-models-section=library]').open=false; document.querySelector('[data-decisions-subgroup]').open=true");
+      await sleep(600);
+      await capture('decision-models-dark', 1280, 1100, 'dark', '[data-models-section=library]');
+      await capture('decision-models-light', 1280, 1100, 'light', '[data-models-section=library]');
     }
   } catch (error) {
     report.errors.push(error.stack || String(error));
