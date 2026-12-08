@@ -164,7 +164,7 @@ What the account should be told right now comes from the API (`notices` on `GET 
 - **Setting**: Settings, Notifications, **Billing notifications** (on by default, shown while Desktop notifications is on; Desktop notifications off silences both). Turning it off never stops the emails.
 - **Not a legal notice**: the email stays the durable notice (trial ending, failed payment); this is an extra and no notice is ever only here.
 - **Web**: nekkoagent.com/account is not an installed app and has no service worker, so there is no Web Push for customers in this work. Adding one would need a service worker, a subscription store and the VAPID path the team dashboard uses; it is not planned.
-- **Phones**: see [billing pushes on phones](plans-and-billing.md#billing-pushes-on-phones) (planned, not built).
+- **Phones**: see [billing pushes on phones](plans-and-billing.md#billing-pushes-to-phones-planned-not-built) (planned, not built).
 
 Status: implemented.
 
