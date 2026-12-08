@@ -123,6 +123,8 @@ export interface ServerOptions {
    * webhook route is absent. Set via NEKKO_GITHUB_APP_WEBHOOK_SECRET.
    */
   webhookConfig?: WebhookConfig;
+  /** Tests: GitHub API calls made by the webhook inbox and the offers routes. */
+  githubFetch?: typeof fetch;
   /** Lifecycle email sink; without it account events are silently dropped. */
   lifecycleSink?: LifecycleSink;
   /** Team dashboard (staff admin section); merged options. */
@@ -397,8 +399,8 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
   if (opts.githubApp) registerGitHubApp(app, opts.db, features, opts.githubApp);
   if (opts.webhookConfig) {
     if (opts.publicUrl) setPublicUrl(opts.publicUrl);
-    registerWebhook(app, opts.db, opts.webhookConfig);
-    registerGithubOffers(app, opts.db, features, opts.webhookConfig);
+    registerWebhook(app, opts.db, opts.webhookConfig, opts.githubFetch);
+    registerGithubOffers(app, opts.db, features, opts.webhookConfig, opts.githubFetch);
   }
   // Team dashboard: staff-only admin section (migration 0030, decision 0153).
   registerTeamDashboard(app, opts.db, {

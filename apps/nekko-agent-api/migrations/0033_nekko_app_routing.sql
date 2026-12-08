@@ -37,6 +37,7 @@ create table if not exists pending_github_requests (
   offer_expires_at   timestamptz,
   lease_until        timestamptz,
   attempts           int         not null default 0,
+  hinted_at          timestamptz, -- when the once-a-day reply went out for it
   created_at         timestamptz not null default now(),
   updated_at         timestamptz not null default now(),
   unique (repo, comment_id)

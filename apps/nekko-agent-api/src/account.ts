@@ -10,6 +10,7 @@ import { emailHash } from "./retention.js";
 import { type DeleteAuthUser, InvalidSession, type SupabaseIdentity, type VerifyAccessToken } from "./supabase.js";
 import { type LifecycleSink, noLifecycleSink } from "./lifecycle-events.js";
 import { markInviteUsed } from "./invite-allow-list.js";
+import { linkGithubIdentity } from "./github-offers.js";
 
 export interface SignInConfig {
   /** Public: the app signs in to Supabase Auth with these. */
@@ -267,18 +268,9 @@ export function registerAccount(
     try {
       const user = await userForIdentity(db, identity);
       const token = await issueToken(db, user.id, clean(body.label, 60) || null, purpose as TokenPurpose | null);
-      // Link GitHub identity if the client passes it from a GitHub OAuth sign-in.
-      // The client reads these from supabase.session.user.identities[*].identity_data
-      // when provider is "github". Values are only written, never cleared here.
-      const rawGithubUserId = typeof body.githubUserId === "number" ? body.githubUserId : null;
-      const rawGithubLogin = typeof body.githubLogin === "string" && body.githubLogin.length <= 100 ? body.githubLogin.trim() : null;
-      if (rawGithubUserId && rawGithubUserId > 0) {
-        await db.query(
-          `update users set github_user_id = $1, github_login = $2, updated_at = now()
-             where id = $3 and github_user_id is null`,
-          [rawGithubUserId, rawGithubLogin || null, user.id],
-        ).catch(() => {}); // ignore unique conflict: another account holds this GitHub id
-      }
+      // Link the GitHub identity Supabase Auth recorded for this user (decision
+      // 0168). Never from the request body: the client could claim anyone's.
+      if (identity.github) await linkGithubIdentity(db, user.id, identity.github);
       if (user.isNew) {
         void lifecycleSink({ kind: "account_created", userId: user.id, email: user.email, key: user.id });
         // Mark the invite row as used so the slot is consumed (migration 0030).

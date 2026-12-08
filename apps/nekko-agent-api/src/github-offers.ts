@@ -35,7 +35,7 @@ import type { Db } from "./db.js";
 import type { Features } from "./features.js";
 import { featuresFor } from "./features.js";
 import type { GitHubAppConfig } from "./github-app.js";
-import { makeInstallationToken, postComment, postEyesReaction, quietMentions } from "./github-app-util.js";
+import { hasEyesReaction, makeInstallationToken, postComment, postEyesReaction, quietMentions } from "./github-app-util.js";
 import type { WebhookConfig } from "./github-webhook.js";
 
 export type FetchFn = typeof fetch;
@@ -175,24 +175,7 @@ export async function routeRequest(
   );
   if (!updated.rows.length) return; // raced with another update
 
-  // Post eyes reaction as bot.
-  void (async () => {
-    try {
-      const payload = row.payload as Record<string, unknown>;
-      const token = await makeInstallationToken(
-        appConfig,
-        row.installation_id,
-        { issues: "write", pull_requests: "write" },
-        fetcher,
-      );
-      if (token) {
-        await postEyesReaction(token, row.repo, String(payload.commentId ?? row.comment_id), fetcher);
-      }
-    } catch (e) {
-      // Eyes reaction is best-effort; the offer proceeds regardless.
-      console.error("github-offers: eyes reaction failed", e);
-    }
-  })();
+  void claimWithEyes(appConfig, row, fetcher);
 
   // Notify the waiter.
   waiter.lastOffered = Date.now();
@@ -216,6 +199,60 @@ export async function routeRequest(
   }, OFFER_TIMEOUT_MS + 500);
 }
 
+/**
+ * Link the GitHub identity Supabase Auth recorded for an account (never one a
+ * client sent), then hand that person's waiting requests to the account, so
+ * the next poll from one of their computers picks them up. This is how a
+ * sign-in "resumes" a request (decision 0168). A GitHub id already linked to
+ * another account is left there.
+ */
+export async function linkGithubIdentity(db: Db, userId: string, github: { id: number; login: string | null }): Promise<void> {
+  await db
+    .query(
+      `update users set github_user_id = $1, github_login = $2, updated_at = now()
+         where id = $3 and (github_user_id is null or github_user_id = $1)`,
+      [github.id, github.login, userId],
+    )
+    .catch(() => {}); // unique index: another account holds this GitHub id
+  await db.query(
+    `update pending_github_requests
+        set requester_user_id = $1, state = 'waiting', attempts = 0, updated_at = now()
+      where github_user_id = $2
+        and requester_user_id is null
+        and state in ('waiting', 'failed')
+        and created_at > now() - interval '24 hours'
+        and exists (select 1 from users where id = $1 and github_user_id = $2)`,
+    [userId, github.id],
+  );
+}
+
+/**
+ * The bot's eyes reaction on the request's comment: says it was picked up, and
+ * keeps the requester's own polling computer from answering it too.
+ * Best-effort; the offer goes ahead either way.
+ */
+async function claimWithEyes(appConfig: GitHubAppConfig, row: PendingRequestRow, fetcher: FetchFn): Promise<void> {
+  try {
+    const payload = row.payload as Record<string, unknown>;
+    const token = await makeInstallationToken(appConfig, row.installation_id, { issues: "write" }, fetcher);
+    if (token) await postEyesReaction(token, row.repo, String(payload.commentId ?? row.comment_id), fetcher);
+  } catch (e) {
+    console.error("github-offers: eyes reaction failed", e instanceof Error ? e.message : e);
+  }
+}
+
+/** A request someone already picked up: an eyes reaction on its comment, by anyone. */
+async function alreadyClaimed(appConfig: GitHubAppConfig, row: PendingRequestRow, fetcher: FetchFn): Promise<boolean> {
+  try {
+    const token = await makeInstallationToken(appConfig, row.installation_id, { issues: "read" }, fetcher);
+    if (!token) return false;
+    const payload = row.payload as Record<string, unknown>;
+    return await hasEyesReaction(token, row.repo, String(payload.commentId ?? row.comment_id), fetcher);
+  } catch {
+    return false;
+  }
+}
+
 // -------------------------------------------------------------------------
 // Daily-reply sweep (called on a timer from index.ts)
 // -------------------------------------------------------------------------
@@ -231,12 +268,22 @@ export async function sweepDailyReplies(
   webhookConfig: WebhookConfig,
   fetcher: FetchFn = fetch,
 ): Promise<void> {
-  // Find unclaimed requests older than grace period.
+  // A lease that lapsed (the computer went away mid-run): back to waiting, so
+  // the person's next waiting computer picks it up.
+  await db.query(
+    `update pending_github_requests
+       set state = 'waiting', offered_to = null, lease_until = null, updated_at = now()
+       where state = 'leased' and lease_until < now()`,
+  );
+
+  // Requests nobody picked up within the grace period, not yet replied to.
   const { rows } = await db.query<PendingRequestRow>(
     `select * from pending_github_requests
        where state in ('waiting','failed')
+         and hinted_at is null
          and created_at < now() - interval '3 minutes'
          and created_at > now() - interval '24 hours'
+       order by created_at
        limit 20`,
   );
 
@@ -245,6 +292,11 @@ export async function sweepDailyReplies(
     const githubUserId = Number(row.github_user_id);
     const issueNumber = Number(payload.number ?? 0);
     if (!issueNumber) continue;
+    // Their own polling computer answered it: nothing to say.
+    if (await alreadyClaimed(webhookConfig.appConfig, row, fetcher)) {
+      await db.query("update pending_github_requests set state = 'done', updated_at = now() where id = $1", [row.id]);
+      continue;
+    }
 
     // Check daily reply limit.
     const { rows: replied } = await db.query(
@@ -252,7 +304,11 @@ export async function sweepDailyReplies(
          where github_user_id = $1 and replied_at > now() - interval '24 hours'`,
       [githubUserId],
     );
-    if (replied.length) continue;
+    if (replied.length) {
+      // Already told today; don't look at this one again.
+      await db.query("update pending_github_requests set hinted_at = now() where id = $1", [row.id]);
+      continue;
+    }
 
     // Build the reply.
     const resumeToken = makeResumeToken(webhookConfig.secret, row.id);
@@ -286,9 +342,10 @@ export async function sweepDailyReplies(
       [githubUserId],
     );
 
-    // Mark the request expired so it doesn't get a second reply.
+    // Keep it waiting (signing in with GitHub can still send it to a computer
+    // within the day), but never reply about it again.
     await db.query(
-      "update pending_github_requests set state = 'expired', updated_at = now() where id = $1",
+      "update pending_github_requests set hinted_at = now(), state = 'waiting', updated_at = now() where id = $1",
       [row.id],
     );
   }
@@ -340,32 +397,38 @@ export function registerGithubOffers(
     const repoSet = new Set(rawRepos.split(",").map((r) => r.trim()).filter(Boolean));
     const idle = query.idle === "1";
 
-    // Check if there is already an offered/waiting request for this user+repo.
+    // A request of this person's for one of this computer's repos that is
+    // already waiting (it came in while no computer was waiting, or the person
+    // has just linked GitHub): offer the oldest one now, unless someone
+    // (their own polling computer) has picked it up meanwhile.
     const { rows: pending } = await db.query<PendingRequestRow>(
       `select * from pending_github_requests
          where requester_user_id = $1
            and state = 'waiting'
+           and repo = any($2::text[])
+           and attempts < $3
            and created_at > now() - interval '24 hours'
          order by created_at
-         limit 1`,
-      [caller.userId],
+         limit 5`,
+      [caller.userId, [...repoSet], MAX_ATTEMPTS],
     );
-    const existing = pending.find((r) => repoSet.has(r.repo));
-    if (existing) {
-      // Offer it immediately.
-      const acceptBy = new Date(Date.now() + OFFER_TIMEOUT_MS).toISOString();
-      await db.query(
+    for (const existing of pending) {
+      if (await alreadyClaimed(appConfig, existing, fetcher)) {
+        await db.query("update pending_github_requests set state = 'done', updated_at = now() where id = $1 and state = 'waiting'", [existing.id]);
+        continue;
+      }
+      const offerExpires = new Date(Date.now() + OFFER_TIMEOUT_MS);
+      const taken = await db.query(
         `update pending_github_requests
            set state = 'offered', offered_to = $2, offer_expires_at = $3,
                attempts = attempts + 1, updated_at = now()
-           where id = $1 and state = 'waiting'`,
-        [existing.id, caller.deviceId, new Date(Date.now() + OFFER_TIMEOUT_MS)],
+           where id = $1 and state = 'waiting'
+           returning id`,
+        [existing.id, caller.deviceId, offerExpires],
       );
-      return reply.code(200).send({
-        offerId: existing.id,
-        acceptBy,
-        request: existing.payload,
-      });
+      if (!taken.rows.length) continue; // another computer of theirs got it first
+      void claimWithEyes(appConfig, existing, fetcher);
+      return reply.code(200).send({ offerId: existing.id, acceptBy: offerExpires.toISOString(), request: existing.payload });
     }
 
     // No work right now; set up long-poll.
@@ -484,84 +547,35 @@ export function registerGithubOffers(
   });
 
   // ---- GET /v1/nekko-app/resume?r=<token> ----
-  // Verifies the resume token, starts GitHub OAuth if needed, links identity,
-  // re-routes the pending request, and shows a result page.
+  // The "Set up Nekko Cloud" link in the daily reply. It links nothing and
+  // routes nothing: the reply is public, so anyone can open it. Signing in to
+  // Nekko Agent with GitHub links the person's own, Supabase-verified GitHub
+  // identity, and that hands their waiting requests to their computers
+  // (`linkGithubIdentity`). This page only says how, and what is waiting.
   app.get("/v1/nekko-app/resume", async (req, reply) => {
     const query = req.query as Record<string, string>;
-    const rawToken = query.r ?? "";
-    const payload = verifyResumeToken(webhookConfig.secret, rawToken);
+    const payload = verifyResumeToken(webhookConfig.secret, query.r ?? "");
+    const page = (title: string, body: string) => reply.code(200).type("text/html; charset=utf-8").send(htmlPage(title, body));
     if (!payload) {
       return reply.code(400).type("text/html; charset=utf-8").send(
-        htmlPage("Link expired", "<p>This link has expired or is invalid. The request is kept for 24 hours from when it was made.</p>"),
+        htmlPage("Link expired", "<p>This link has expired. A request is kept for 24 hours from when it was made; mention @&#8203;nekko-agent again to ask again.</p>"),
       );
     }
-
-    // Check the caller is signed in.
-    const caller = await authenticate(db, req);
-    if (!caller) {
-      // Redirect to sign-in then back here.
-      const returnTo = `${_publicUrl}/v1/nekko-app/resume?r=${encodeURIComponent(rawToken)}`;
-      // The app handles the redirect to sign-in; we just show a page.
-      return reply.code(200).type("text/html; charset=utf-8").send(
-        htmlPage("Sign in to continue",
-          `<p>Sign in to Nekko Cloud, then <a href="${returnTo}">return to this link</a> to send your pending request to your computer.</p>` +
-          `<p>Don't have an account? <a href="https://nekkoagent.com">Set up Nekko Cloud</a>.</p>`,
-        ),
-      );
+    const { rows } = await db.query<PendingRequestRow>("select * from pending_github_requests where id = $1", [payload.id]);
+    const pending = rows[0];
+    if (!pending || !["waiting", "failed", "offered", "leased"].includes(pending.state)) {
+      return page("Already handled", "<p>This request was already answered or has expired.</p>");
     }
-
-    // Fetch the pending request.
-    const { rows } = await db.query<PendingRequestRow>(
-      "select * from pending_github_requests where id = $1",
-      [payload.id],
-    );
-    const req2 = rows[0];
-    if (!req2 || !["waiting", "failed"].includes(req2.state)) {
-      return reply.code(200).type("text/html; charset=utf-8").send(
-        htmlPage("Already handled", "<p>This request was already answered or has expired.</p>"),
-      );
-    }
-
-    // Link the GitHub identity if the user has one and we don't have it yet.
-    // We know the github_user_id from the pending request.
-    const githubUserId = Number(req2.github_user_id);
-    const { rows: existing } = await db.query<{ github_user_id: number | null }>(
-      "select github_user_id from users where id = $1",
-      [caller.userId],
-    );
-    if (existing[0] && !existing[0].github_user_id && githubUserId) {
-      const payload2 = req2.payload as Record<string, unknown>;
-      const login = String(payload2.author ?? "");
-      await db.query(
-        `update users set github_user_id = $1, github_login = $2, updated_at = now()
-           where id = $3 and github_user_id is null`,
-        [githubUserId, login || null, caller.userId],
-      ).catch(() => {}); // ignore unique conflict; another identity is already linked
-      // Update the pending request to link to this user.
-      await db.query(
-        "update pending_github_requests set requester_user_id = $1, updated_at = now() where id = $2",
-        [caller.userId, req2.id],
-      );
-    }
-
-    // Try to route to a waiting device.
-    const updatedRow = { ...req2, requester_user_id: caller.userId };
-    const preWaiter = pickWaiter(caller.userId, req2.repo);
-    if (preWaiter) {
-      await routeRequest(db, appConfig, updatedRow as PendingRequestRow, fetcher);
-      return reply.code(200).type("text/html; charset=utf-8").send(
-        htmlPage("Request sent",
-          "<p>Your request has been sent to one of your computers running Nekko Agent. It should answer shortly.</p>",
-        ),
-      );
-    }
-
-    return reply.code(200).type("text/html; charset=utf-8").send(
-      htmlPage("No computer available",
-        "<p>No computer is currently running Nekko Agent with the Answer @​nekko-agent automation on. " +
-        "Turn it on and your request will be answered (it's kept for 24 hours).</p>" +
-        `<p><a href="https://nekkoagent.com/docs/automations#answer-nekko-agent">How to turn it on</a></p>`,
-      ),
+    const repo = escapeHtml(pending.repo);
+    return page(
+      "Answer from your computers",
+      `<p>Your request on <b>${repo}</b> is waiting for one of your computers, for up to 24 hours.</p>` +
+        "<ol>" +
+        `<li><a href="https://nekkoagent.com/download">Install Nekko Agent</a> on a computer that has a clone of ${repo}.</li>` +
+        "<li>Sign in to Nekko Cloud there with <b>GitHub</b> (Settings, then Sync). That links your GitHub account, and nobody else can.</li>" +
+        `<li>Turn on <b>Answer @&#8203;nekko-agent</b> for ${repo} (Automations, then New scheduled task).</li>` +
+        "</ol>" +
+        "<p>As soon as that computer is on, it picks this request up and answers on GitHub.</p>",
     );
   });
 
@@ -624,6 +638,10 @@ export async function tryRouteNewRequest(
 // -------------------------------------------------------------------------
 // Simple HTML page helpers (for the resume flow)
 // -------------------------------------------------------------------------
+
+function escapeHtml(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+}
 
 function htmlPage(title: string, body: string): string {
   return `<!doctype html>

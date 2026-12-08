@@ -12,7 +12,8 @@ import { PGlite } from "@electric-sql/pglite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { issueToken } from "./auth.js";
 import type { Db } from "./db.js";
-import { makeResumeToken, verifyResumeToken } from "./github-offers.js";
+import { makeResumeToken, sweepDailyReplies, verifyResumeToken } from "./github-offers.js";
+import { githubIdentityOf } from "./supabase.js";
 import { migrate } from "./migrate.js";
 import { buildServer } from "./server.js";
 import { pgliteDb } from "./test-db.js";
@@ -36,6 +37,31 @@ const noopFetch = async (_url: RequestInfo | URL, _init?: RequestInit): Promise<
     headers: { "content-type": "application/json" },
   });
 };
+
+/**
+ * A stand-in for api.github.com that records every call. `claimed` says
+ * whether the comment already has an eyes reaction.
+ */
+function stubGithub() {
+  const stub = {
+    claimed: false,
+    calls: [] as string[],
+    fetch: (async (url: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+      const u = String(url);
+      const method = init?.method ?? "GET";
+      stub.calls.push(`${method} ${u.replace("https://api.github.com", "")}`);
+      const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+      if (u.includes("/access_tokens")) return json(201, { token: "ghs_fake", expires_at: "2099-01-01T00:00:00Z" });
+      if (u.includes("/reactions") && method === "GET") return json(200, stub.claimed ? [{ content: "eyes" }] : []);
+      if (u.includes("/reactions")) return json(201, { content: "eyes" });
+      if (u.includes("/comments") && method === "POST") return json(201, { id: 1 });
+      return json(200, {});
+    }) as typeof fetch,
+  };
+  return stub;
+}
+let gh = stubGithub();
+beforeEach(() => { gh = stubGithub(); });
 
 /** Insert a user with the nekko-app feature on (via feature_flags). */
 async function setupUser(db: Db, email: string, githubUserId?: number): Promise<{ userId: string; token: string; deviceId: string }> {
@@ -103,7 +129,7 @@ describe("GET /v1/account/github", () => {
     pg = new PGlite();
     db = pgliteDb(pg);
     await migrate(db);
-    app = buildServer({ db, allowedOrigins: [], webhookConfig: webhookConfig(), githubApp: { clientId: "Iv23test", privateKey: testPrivateKeyPem } });
+    app = buildServer({ db, allowedOrigins: [], webhookConfig: webhookConfig(), githubApp: { clientId: "Iv23test", privateKey: testPrivateKeyPem }, githubFetch: gh.fetch });
     await app.ready();
   });
 
@@ -135,7 +161,7 @@ describe("DELETE /v1/account/github", () => {
     pg = new PGlite();
     db = pgliteDb(pg);
     await migrate(db);
-    app = buildServer({ db, allowedOrigins: [], webhookConfig: webhookConfig(), githubApp: { clientId: "Iv23test", privateKey: testPrivateKeyPem } });
+    app = buildServer({ db, allowedOrigins: [], webhookConfig: webhookConfig(), githubApp: { clientId: "Iv23test", privateKey: testPrivateKeyPem }, githubFetch: gh.fetch });
     await app.ready();
   });
 
@@ -159,7 +185,7 @@ describe("POST /v1/nekko-app/offers/:id/accept", () => {
     pg = new PGlite();
     db = pgliteDb(pg);
     await migrate(db);
-    app = buildServer({ db, allowedOrigins: [], webhookConfig: webhookConfig(), githubApp: { clientId: "Iv23test", privateKey: testPrivateKeyPem } });
+    app = buildServer({ db, allowedOrigins: [], webhookConfig: webhookConfig(), githubApp: { clientId: "Iv23test", privateKey: testPrivateKeyPem }, githubFetch: gh.fetch });
     await app.ready();
   });
 
@@ -234,7 +260,7 @@ describe("POST /v1/nekko-app/offers/:id/heartbeat", () => {
     pg = new PGlite();
     db = pgliteDb(pg);
     await migrate(db);
-    app = buildServer({ db, allowedOrigins: [], webhookConfig: webhookConfig(), githubApp: { clientId: "Iv23test", privateKey: testPrivateKeyPem } });
+    app = buildServer({ db, allowedOrigins: [], webhookConfig: webhookConfig(), githubApp: { clientId: "Iv23test", privateKey: testPrivateKeyPem }, githubFetch: gh.fetch });
     await app.ready();
   });
 
@@ -281,7 +307,7 @@ describe("POST /v1/nekko-app/offers/:id/done", () => {
     pg = new PGlite();
     db = pgliteDb(pg);
     await migrate(db);
-    app = buildServer({ db, allowedOrigins: [], webhookConfig: webhookConfig(), githubApp: { clientId: "Iv23test", privateKey: testPrivateKeyPem } });
+    app = buildServer({ db, allowedOrigins: [], webhookConfig: webhookConfig(), githubApp: { clientId: "Iv23test", privateKey: testPrivateKeyPem }, githubFetch: gh.fetch });
     await app.ready();
   });
 
@@ -329,7 +355,7 @@ describe("GET /v1/nekko-app/offers (no-wait)", () => {
     pg = new PGlite();
     db = pgliteDb(pg);
     await migrate(db);
-    app = buildServer({ db, allowedOrigins: [], webhookConfig: webhookConfig(), githubApp: { clientId: "Iv23test", privateKey: testPrivateKeyPem } });
+    app = buildServer({ db, allowedOrigins: [], webhookConfig: webhookConfig(), githubApp: { clientId: "Iv23test", privateKey: testPrivateKeyPem }, githubFetch: gh.fetch });
     await app.ready();
   });
 
@@ -391,7 +417,7 @@ describe("GitHub identity linking at sign-in", () => {
     pg = new PGlite();
     db = pgliteDb(pg);
     await migrate(db);
-    app = buildServer({ db, allowedOrigins: [], webhookConfig: webhookConfig(), githubApp: { clientId: "Iv23test", privateKey: testPrivateKeyPem } });
+    app = buildServer({ db, allowedOrigins: [], webhookConfig: webhookConfig(), githubApp: { clientId: "Iv23test", privateKey: testPrivateKeyPem }, githubFetch: gh.fetch });
     await app.ready();
   });
 
@@ -425,5 +451,136 @@ describe("GitHub identity linking at sign-in", () => {
     await db.query("insert into users (email, github_user_id) values ('b@test.com', null)", []);
     const { rows } = await db.query("select count(*) as n from users where github_user_id is null", []);
     expect(Number((rows[0] as Record<string, unknown>).n)).toBeGreaterThanOrEqual(2);
+  });
+});
+
+/* ------------------------------------------------------------------------ *
+ * Decision 0168 safety: identity comes only from Supabase Auth, the public
+ * resume link links nothing, and nobody is told to set up what already answered.
+ * ------------------------------------------------------------------------ */
+
+/** A waiting request whose author may not have an account yet. */
+async function waitingRequest(db: Db, repo: string, githubUserId: number, opts: { userId?: string; commentId?: string; ageMinutes?: number } = {}): Promise<number> {
+  const commentId = opts.commentId ?? String(githubUserId);
+  const payload = { repo, number: 7, isPr: false, commentId, command: "ask", text: "why?", author: "someone", authorId: githubUserId, authorAssociation: "OWNER", htmlUrl: `https://github.com/${repo}/issues/7#issuecomment-${commentId}`, isFork: false };
+  const { rows } = await db.query<{ id: number }>(
+    `insert into pending_github_requests (repo, comment_id, github_user_id, requester_user_id, installation_id, payload, created_at)
+       values ($1, $2, $3, $4, 42, $5, now() - make_interval(mins => $6)) returning id`,
+    [repo, commentId, githubUserId, opts.userId ?? null, JSON.stringify(payload), opts.ageMinutes ?? 0],
+  );
+  return rows[0].id;
+}
+
+describe("decision 0168: who gets linked and routed", () => {
+  let pg: PGlite;
+  let db: Db;
+
+  beforeEach(async () => {
+    pg = new PGlite();
+    db = pgliteDb(pg);
+    await migrate(db);
+  });
+  afterEach(async () => { await pg.close(); });
+
+  it("reads the GitHub identity only from Supabase Auth's identities", () => {
+    expect(githubIdentityOf({ identities: [{ provider: "github", identity_data: { provider_id: "583231", user_name: "octocat" } }] })).toEqual({ id: 583231, login: "octocat" });
+    expect(githubIdentityOf({ identities: [{ provider: "google", identity_data: { provider_id: "583231" } }] })).toBeUndefined();
+    expect(githubIdentityOf({ identities: [{ provider: "github", identity_data: { provider_id: "not-a-number" } }] })).toBeUndefined();
+    expect(githubIdentityOf(null)).toBeUndefined();
+  });
+
+  it("sign-in links the verified GitHub id, ignores one the client sends, and hands over waiting requests", async () => {
+    const app = buildServer({
+      db, allowedOrigins: [], cloudSignupMode: "open",
+      signIn: { supabaseUrl: "https://x.supabase.co", supabaseAnonKey: "anon", verify: async () => ({ subject: "sub-1", email: "me@test.com", emailVerified: true, github: { id: 777, login: "me" } }) },
+    });
+    await app.ready();
+    const mine = await waitingRequest(db, "o/r", 777);
+    const someoneElses = await waitingRequest(db, "o/r", 999);
+    const res = await app.inject({ method: "POST", url: "/v1/auth/session", payload: { accessToken: "x.y.z", githubUserId: 999, githubLogin: "victim" } });
+    expect([200, 201]).toContain(res.statusCode);
+    const { rows: [u] } = await db.query<{ id: string; github_user_id: string; github_login: string }>("select id, github_user_id, github_login from users where email = 'me@test.com'", []);
+    expect(Number(u.github_user_id)).toBe(777);
+    expect(u.github_login).toBe("me");
+    const { rows } = await db.query<{ id: string; requester_user_id: string | null }>("select id, requester_user_id from pending_github_requests order by id", []);
+    expect(rows.find((r) => Number(r.id) === mine)?.requester_user_id).toBe(u.id);
+    expect(rows.find((r) => Number(r.id) === someoneElses)?.requester_user_id).toBeNull();
+    await app.close();
+  });
+
+  it("a GitHub id already linked to another account stays there", async () => {
+    await db.query("insert into users (email, github_user_id, github_login) values ('owner@test.com', 777, 'me')", []);
+    const app = buildServer({
+      db, allowedOrigins: [], cloudSignupMode: "open",
+      signIn: { supabaseUrl: "https://x.supabase.co", supabaseAnonKey: "anon", verify: async () => ({ subject: "sub-2", email: "other@test.com", emailVerified: true, github: { id: 777, login: "me" } }) },
+    });
+    await app.ready();
+    await waitingRequest(db, "o/r", 777);
+    expect([200, 201]).toContain((await app.inject({ method: "POST", url: "/v1/auth/session", payload: { accessToken: "x.y.z" } })).statusCode);
+    const { rows } = await db.query<{ github_user_id: string | null }>("select github_user_id from users where email = 'other@test.com'", []);
+    expect(rows[0].github_user_id).toBeNull();
+    const { rows: pending } = await db.query<{ requester_user_id: string | null }>("select requester_user_id from pending_github_requests", []);
+    expect(pending[0].requester_user_id).toBeNull();
+    await app.close();
+  });
+
+  it("the public resume link links and routes nothing, even for a signed-in caller", async () => {
+    const app = buildServer({ db, allowedOrigins: [], webhookConfig: webhookConfig(), githubApp: { clientId: "Iv23test", privateKey: testPrivateKeyPem }, githubFetch: gh.fetch });
+    await app.ready();
+    const { token, userId } = await setupUser(db, "clicker@test.com");
+    const id = await waitingRequest(db, "o/<script>", 4242);
+    const res = await app.inject({ method: "GET", url: `/v1/nekko-app/resume?r=${encodeURIComponent(makeResumeToken(WEBHOOK_SECRET, id))}`, headers: { authorization: `Bearer ${token}` } });
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toContain("Sign in to Nekko Cloud");
+    expect(res.body).not.toContain("<script>");
+    const { rows: [u] } = await db.query<{ github_user_id: string | null }>("select github_user_id from users where id = $1", [userId]);
+    expect(u.github_user_id).toBeNull();
+    const { rows: [p] } = await db.query<{ requester_user_id: string | null; state: string }>("select requester_user_id, state from pending_github_requests where id = $1", [id]);
+    expect(p).toEqual({ requester_user_id: null, state: "waiting" });
+    await app.close();
+  });
+
+  it("a waiting request for another repo does not hide one for this computer's repo, and a claimed one is not offered", async () => {
+    const app = buildServer({ db, allowedOrigins: [], webhookConfig: webhookConfig(), githubApp: { clientId: "Iv23test", privateKey: testPrivateKeyPem }, githubFetch: gh.fetch });
+    await app.ready();
+    const { token, userId } = await setupUser(db, "fleet@test.com", 31);
+    await waitingRequest(db, "o/other", 31, { userId, commentId: "1", ageMinutes: 10 });
+    const mine = await waitingRequest(db, "o/mine", 31, { userId, commentId: "2", ageMinutes: 5 });
+    const res = await app.inject({ method: "GET", url: "/v1/nekko-app/offers?wait=0&repos=o/mine", headers: { authorization: `Bearer ${token}` } });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().offerId).toBe(mine);
+
+    const claimed = await waitingRequest(db, "o/mine", 31, { userId, commentId: "3" });
+    gh.claimed = true;
+    const again = await app.inject({ method: "GET", url: "/v1/nekko-app/offers?wait=0&repos=o/mine", headers: { authorization: `Bearer ${token}` } });
+    expect(again.statusCode).toBe(204);
+    const { rows: [p] } = await db.query<{ state: string }>("select state from pending_github_requests where id = $1", [claimed]);
+    expect(p.state).toBe("done");
+    await app.close();
+  });
+
+  it("the daily reply skips what was already answered, goes out once, and keeps the request waiting", async () => {
+    const answered = await waitingRequest(db, "o/r", 501, { commentId: "10", ageMinutes: 5 });
+    gh.claimed = true;
+    await sweepDailyReplies(db, webhookConfig(), gh.fetch);
+    expect(gh.calls.some((c) => c.startsWith("POST /repos/o/r/issues/7/comments"))).toBe(false);
+    expect((await db.query<{ state: string }>("select state from pending_github_requests where id = $1", [answered])).rows[0].state).toBe("done");
+
+    gh.claimed = false;
+    const fresh = await waitingRequest(db, "o/r", 502, { commentId: "11", ageMinutes: 5 });
+    await waitingRequest(db, "o/r", 502, { commentId: "12", ageMinutes: 4 });
+    await sweepDailyReplies(db, webhookConfig(), gh.fetch);
+    await sweepDailyReplies(db, webhookConfig(), gh.fetch);
+    expect(gh.calls.filter((c) => c.startsWith("POST /repos/o/r/issues/7/comments"))).toHaveLength(1);
+    const { rows: [p] } = await db.query<{ state: string; hinted_at: Date | null }>("select state, hinted_at from pending_github_requests where id = $1", [fresh]);
+    expect(p.state).toBe("waiting");
+    expect(p.hinted_at).not.toBeNull();
+  });
+
+  it("a lapsed lease goes back to waiting", async () => {
+    const id = await waitingRequest(db, "o/r", 601, { commentId: "20" });
+    await db.query("update pending_github_requests set state = 'leased', lease_until = now() - interval '1 minute', offered_to = 'dev' where id = $1", [id]);
+    await sweepDailyReplies(db, webhookConfig(), gh.fetch);
+    expect((await db.query<{ state: string }>("select state from pending_github_requests where id = $1", [id])).rows[0].state).toBe("waiting");
   });
 });

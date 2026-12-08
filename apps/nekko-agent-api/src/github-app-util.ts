@@ -81,6 +81,27 @@ export async function postEyesReaction(
 /**
  * Post a comment to an issue or PR.
  */
+/** Whether anyone has put an eyes reaction on the comment (someone picked it up). */
+export async function hasEyesReaction(
+  token: string,
+  repo: string,
+  commentId: string,
+  fetcher: FetchFn = fetch,
+): Promise<boolean> {
+  const res = await fetcher(`${GITHUB_API}/repos/${repo}/issues/comments/${commentId}/reactions?content=eyes&per_page=1`, {
+    redirect: "error",
+    signal: AbortSignal.timeout(10_000),
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28",
+    },
+  });
+  if (!res.ok) return false;
+  const list = (await res.json().catch(() => [])) as unknown;
+  return Array.isArray(list) && list.length > 0;
+}
+
 export async function postComment(
   token: string,
   repo: string,
