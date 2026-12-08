@@ -151,8 +151,7 @@ struct LibraryScreen: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        // A Button already reads as one element; .accessibilityElement(children: .ignore) here wrapped it
-        // in a second one that took the label and id, leaving the tappable button without either.
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(e.displayTitle), \(e.libraryKind?.singular ?? ""), \(e.device), \(e.modified.formatted(date: .abbreviated, time: .omitted))")
         .accessibilityIdentifier("library.row")
     }
@@ -169,7 +168,7 @@ struct LibraryScreen: View {
             VStack(alignment: .leading, spacing: 20) {
                 Text("Library shows what your agents make: documents, pages, designs, diagrams, data and images. It needs somewhere to read them from.")
                     .font(.body).foregroundStyle(palette.inkSoft)
-                way(title: "Nekko Cloud") {
+                way(title: "Nekko Cloud", id: "library.cloud") {
                     Text(cloudText).font(.body).foregroundStyle(palette.ink)
                     if let label = actionLabel {
                         Button { act(page.action) } label: { Text(label).frame(maxWidth: .infinity, minHeight: 44) }
@@ -177,7 +176,7 @@ struct LibraryScreen: View {
                             .accessibilityIdentifier("library.action")
                     }
                 }
-                way(title: "Your own server") {
+                way(title: "Your own server", id: "library.server") {
                     Text("Free and open source: run the Nekko Artifacts server yourself.").font(.body).foregroundStyle(palette.ink)
                     Button {
                         if let url = URL(string: Self.serverReadme) { openURL(url) }
@@ -190,9 +189,7 @@ struct LibraryScreen: View {
         }
     }
 
-    // No accessibilityIdentifier on these containers: SwiftUI hands a container's id to the buttons
-    // inside it, replacing library.row, library.action and library.run, and UI tests lose them.
-    private func way<Content: View>(title: LocalizedStringKey, @ViewBuilder content: () -> Content) -> some View {
+    private func way<Content: View>(title: LocalizedStringKey, id: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(title).font(.headline).foregroundStyle(palette.ink).accessibilityAddTraits(.isHeader)
             content()
@@ -200,6 +197,9 @@ struct LibraryScreen: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        // An identifier on a container would replace its children's (the action buttons), so it keeps them apart.
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(id)
     }
 
     /// What Nekko Cloud would do for Library in this state. Never a price, and no number but the API's.
