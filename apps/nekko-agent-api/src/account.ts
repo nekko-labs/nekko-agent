@@ -267,6 +267,18 @@ export function registerAccount(
     try {
       const user = await userForIdentity(db, identity);
       const token = await issueToken(db, user.id, clean(body.label, 60) || null, purpose as TokenPurpose | null);
+      // Link GitHub identity if the client passes it from a GitHub OAuth sign-in.
+      // The client reads these from supabase.session.user.identities[*].identity_data
+      // when provider is "github". Values are only written, never cleared here.
+      const rawGithubUserId = typeof body.githubUserId === "number" ? body.githubUserId : null;
+      const rawGithubLogin = typeof body.githubLogin === "string" && body.githubLogin.length <= 100 ? body.githubLogin.trim() : null;
+      if (rawGithubUserId && rawGithubUserId > 0) {
+        await db.query(
+          `update users set github_user_id = $1, github_login = $2, updated_at = now()
+             where id = $3 and github_user_id is null`,
+          [rawGithubUserId, rawGithubLogin || null, user.id],
+        ).catch(() => {}); // ignore unique conflict: another account holds this GitHub id
+      }
       if (user.isNew) {
         void lifecycleSink({ kind: "account_created", userId: user.id, email: user.email, key: user.id });
         // Mark the invite row as used so the slot is consumed (migration 0030).

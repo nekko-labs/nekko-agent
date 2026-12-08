@@ -30,6 +30,8 @@ import type { RelayPresence } from "./relay-presence.js";
 import { registerSync } from "./sync.js";
 import { BusyError, budgetForMachine, MemoryGate, registerMemoryGate } from "./memory-gate.js";
 import { type GitHubAppConfig, registerGitHubApp } from "./github-app.js";
+import { registerWebhook, type WebhookConfig } from "./github-webhook.js";
+import { registerGithubOffers, setPublicUrl } from "./github-offers.js";
 import { type LifecycleSink, noLifecycleSink } from "./lifecycle-events.js";
 import { registerTeamDashboard, type TeamDashboardOptions } from "./team-dashboard.js";
 import type { PushEvent } from "./push.js";
@@ -115,6 +117,12 @@ export interface ServerOptions {
    * the /v1/github/app-token route is absent and `nekko-app` stays unavailable.
    */
   githubApp?: GitHubAppConfig;
+  /**
+   * Webhook inbox config (decision 0168 phase 4): HMAC secret and App config
+   * for the POST /hooks/github route and the routing engine. Without it the
+   * webhook route is absent. Set via NEKKO_GITHUB_APP_WEBHOOK_SECRET.
+   */
+  webhookConfig?: WebhookConfig;
   /** Lifecycle email sink; without it account events are silently dropped. */
   lifecycleSink?: LifecycleSink;
   /** Team dashboard (staff admin section); merged options. */
@@ -387,6 +395,11 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
   const bridge = opts.hypergateBridge;
   if (bridge) app.register(async (scope) => { await registerHypergateBridge(scope, opts.db, features, bridge, opts.signIn); });
   if (opts.githubApp) registerGitHubApp(app, opts.db, features, opts.githubApp);
+  if (opts.webhookConfig) {
+    if (opts.publicUrl) setPublicUrl(opts.publicUrl);
+    registerWebhook(app, opts.db, opts.webhookConfig);
+    registerGithubOffers(app, opts.db, features, opts.webhookConfig);
+  }
   // Team dashboard: staff-only admin section (migration 0030, decision 0153).
   registerTeamDashboard(app, opts.db, {
     mailer: opts.mailer,
