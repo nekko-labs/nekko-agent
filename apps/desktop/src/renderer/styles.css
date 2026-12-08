@@ -4149,6 +4149,9 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
 .claude-wiz-notice[data-tone="blocked"] strong > svg { color: var(--danger); }
 .claude-wiz-notice[data-tone="confirm"] { background: var(--warning-soft); }
 .claude-wiz-notice[data-tone="confirm"] strong > svg { color: var(--warning); }
+.claude-wiz-protections { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 0; padding: 0; list-style: none; }
+.claude-wiz-protections li { display: flex; align-items: flex-start; gap: 8px; }
+.claude-wiz-protections li > svg { flex: none; margin-top: 2px; color: var(--success); }
 .claude-wiz-fields { margin-top: 8px; }
 .claude-wiz-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .claude-wiz-back { padding: 0; border: 0; background: none; font: inherit; font-size: var(--text-sm); color: var(--ink-soft); cursor: pointer; }
