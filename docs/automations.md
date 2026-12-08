@@ -82,10 +82,11 @@ runs and answers with its own models.
 - **It only answers your own mentions.** A computer answers `@nekko-agent` comments written by the
   GitHub account its GitHub connection belongs to, never a teammate's: their requests run on their
   own computers.
-- **Faster with Nekko Cloud.** When this computer is signed in to Nekko Cloud with your GitHub
-  account, it also waits for requests Nekko Cloud sends it, so your mention is picked up within
-  seconds instead of at the next check. Nekko Cloud sends each request to one of your computers with
-  this automation on for that repo, preferring one nobody is using.
+- **Instant routing with Nekko Cloud.** When the person who asked is signed in to Nekko Cloud with
+  their GitHub account, Nekko Cloud sends their request within seconds to one of their computers
+  with this automation on for that repo, preferring one nobody is using, instead of waiting for the
+  next check. It only ever uses the asker's own computers. If none picks it up, the bot replies once
+  (at most once a day per person) with how to set things up, and the request waits for a day.
 - **Not yet.** Pull requests from forks get a one-line reply and are not checked out. `fix` and
   `update` say they are not answered from a computer yet, and `approve` reviews without approving.
 
