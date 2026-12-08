@@ -13,6 +13,8 @@ import type {
 } from '@nekko-agent/shared';
 import { useStore } from '../../store.js';
 import { formatBytes } from '../runtimes/verdict.js';
+import { StatusDot } from '../primitives/index.js';
+import { FoldSub } from './FoldSub.js';
 
 const EXAMPLE_STATE = 'Hi, I was charged twice for my March invoice and the second charge still has not been refunded after a week. Please fix this today.';
 const EXAMPLE_QUESTIONS = JSON.stringify({
@@ -70,69 +72,69 @@ export function DecisionModels() {
   };
 
   const folders = installed.filter((m) => m.external);
+  const loadedName = status?.local.loaded ? (catalog.find((e) => e.id === status.local.model)?.name ?? installed.find((m) => m.id === status.local.model)?.name) : undefined;
   return (
-    <div className="space-y-5">
-      <p className="text-xs text-ink-faint">
-        Decision models answer typed questions about a text or JSON state (pick one option, score on a scale, true or false) with calibrated probabilities, in one pass and without generating text. Agents use them for routing, triage and guardrails. One is loaded at a time.
+    <div className="min-w-0">
+      <p className="text-xs text-ink-soft" title="Pick one option, score on a scale, or true or false, in one pass and without generating text. One is loaded at a time.">
+        Answer typed questions about a text or JSON state with calibrated probabilities, for routing, triage and guardrails.
       </p>
 
+      {catalog.length > 0 && <h4 className="mt-(--q-group) mb-(--q-heading) quiet-group-label">On this machine</h4>}
       {catalog.map((entry) => (
         <CatalogCard key={entry.id} entry={entry} have={installed.find((m) => m.id === entry.id)} status={status} busy={busy} act={act} refresh={refresh} />
       ))}
+      {status && !status.local.available && <p className="py-(--q-tight) text-xs text-ink-faint">{status.local.reason}</p>}
 
-      <div className="rounded-lg border border-line p-3 text-xs" data-decision-folders>
-        <div className="text-sm font-semibold">Your own exports</div>
-        <p className="mt-1 text-ink-soft">A folder with an ONNX export of a Laya checkpoint, its tokenizer.json and rl_agent_config.json, read where it is. docs/decision-models.md has the recipe.</p>
-        {folders.map((m) => (
-          <FolderModel key={m.id} model={m} status={status} busy={busy} act={act} />
-        ))}
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          <input
-            className="input min-w-0 flex-1 py-1 text-xs"
-            aria-label="Export folder"
-            placeholder="Add an export folder, e.g. C:\models\laya-en-onnx"
-            value={folder}
-            onChange={(e) => setFolder(e.target.value)}
-          />
-          <button
-            className="btn btn-outline py-1 text-xs"
-            disabled={!folder.trim() || busy !== null}
-            onClick={() => void act('folder', () => window.nekko.decisionsAddFolder(folder)).then((r) => { if (r.ok) setFolder(''); })}
-          >
-            Add folder
-          </button>
-        </div>
-        {status && !status.local.available && <p className="mt-2 text-ink-faint">{status.local.reason}</p>}
+      <div className="mt-(--q-group)">
+        <FoldSub title="Your own exports" meta={folders.length ? `${folders.length} folder${folders.length === 1 ? '' : 's'}` : 'An ONNX export of a Laya checkpoint'} data-decision-folders>
+          <p className="text-xs text-ink-faint">A folder with the ONNX export, its tokenizer.json and rl_agent_config.json, read where it is. docs/decision-models.md has the recipe.</p>
+          {folders.map((m) => (
+            <FolderModel key={m.id} model={m} status={status} busy={busy} act={act} />
+          ))}
+          <div className="mt-(--q-inline) flex flex-wrap items-center gap-2">
+            <input
+              className="quiet-field min-w-0 flex-1 py-1 text-xs"
+              aria-label="Export folder"
+              placeholder="Add an export folder, e.g. C:\models\laya-en-onnx"
+              value={folder}
+              onChange={(e) => setFolder(e.target.value)}
+            />
+            <button
+              className="btn btn-ghost py-1 text-xs"
+              disabled={!folder.trim() || busy !== null}
+              onClick={() => void act('folder', () => window.nekko.decisionsAddFolder(folder)).then((r) => { if (r.ok) setFolder(''); })}
+            >
+              Add folder
+            </button>
+          </div>
+        </FoldSub>
+
+        <FoldSub title="TypeSafe Jev" meta={status?.typesafe.configured ? 'Hosted · key saved' : 'Hosted · needs a key'} data-decision-typesafe>
+          <p className="text-xs text-ink-faint">TypeSafe&apos;s hosted decision model, with the same questions and answers. Requests go to api.typesafe.ai with your key from console.typesafe.ai.</p>
+          <div className="mt-(--q-inline) flex flex-wrap items-center gap-2">
+            <input
+              className="quiet-field min-w-0 flex-1 py-1 text-xs"
+              type="password"
+              autoComplete="off"
+              aria-label="TypeSafe API key"
+              placeholder={settings?.typesafeApiKey ? 'A key is saved. Paste a new one to replace it.' : 'TypeSafe API key'}
+              value={key}
+              onChange={(e) => setKey(e.target.value)}
+            />
+            <button className="btn btn-ghost py-1 text-xs" disabled={!key.trim()} onClick={() => void saveKey()}>Save key</button>
+            {settings?.typesafeApiKey && !key.trim() && (
+              <button className="btn btn-ghost py-1 text-xs text-ink-faint" onClick={() => void saveKey()}>Remove key</button>
+            )}
+            {status?.typesafe.configured && (
+              <button className="btn btn-ghost py-1 text-xs" disabled={busy !== null} onClick={() => void act('typesafe', () => window.nekko.decisionsCheckTypesafe())}>Check key</button>
+            )}
+          </div>
+        </FoldSub>
+
+        <FoldSub title="Try it" meta={loadedName ? `${loadedName} is loaded` : status?.typesafe.configured ? 'Jev is ready' : 'Load a model first'} data-decision-try>
+          <DecisionPlayground status={status} />
+        </FoldSub>
       </div>
-
-      <div className="rounded-lg border border-line p-3 text-xs">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm font-semibold">TypeSafe Jev</span>
-          <span className="chip">hosted</span>
-          {status?.typesafe.configured && <span className="chip" style={{ color: 'var(--success)' }}>key set</span>}
-        </div>
-        <p className="mt-1 text-ink-soft">TypeSafe's hosted decision model, with the same questions and answers. Requests go to api.typesafe.ai with your key; keys come from console.typesafe.ai.</p>
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          <input
-            className="input min-w-0 flex-1 py-1 text-xs"
-            type="password"
-            autoComplete="off"
-            aria-label="TypeSafe API key"
-            placeholder={settings?.typesafeApiKey ? 'A key is saved. Paste a new one to replace it.' : 'TypeSafe API key'}
-            value={key}
-            onChange={(e) => setKey(e.target.value)}
-          />
-          <button className="btn btn-outline py-1 text-xs" disabled={!key.trim()} onClick={() => void saveKey()}>Save key</button>
-          {settings?.typesafeApiKey && !key.trim() && (
-            <button className="btn btn-ghost py-1 text-xs text-ink-faint" onClick={() => void saveKey()}>Remove key</button>
-          )}
-          {status?.typesafe.configured && (
-            <button className="btn btn-ghost py-1 text-xs" disabled={busy !== null} onClick={() => void act('typesafe', () => window.nekko.decisionsCheckTypesafe())}>Check key</button>
-          )}
-        </div>
-      </div>
-
-      <DecisionPlayground status={status} />
     </div>
   );
 }
@@ -172,33 +174,24 @@ function DecisionPlayground({ status }: { status: DecisionStatus | null }) {
   };
 
   return (
-    <div className="rounded-lg border border-line p-3 text-xs">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-sm font-semibold">Try it</span>
-        <div role="radiogroup" aria-label="Decision provider" className="inline-flex rounded-lg border border-line p-0.5">
-          {(['local', 'typesafe'] as const).map((p) => (
-            <button
-              key={p}
-              role="radio"
-              aria-checked={provider === p}
-              onClick={() => setProvider(p)}
-              className={`rounded-md px-2 py-0.5 text-2xs font-medium ${provider === p ? 'bg-surface-2 text-ink' : 'text-ink-faint hover:text-ink'}`}
-            >
-              {p === 'local' ? 'Laya (local)' : 'Jev (TypeSafe)'}
-            </button>
-          ))}
-        </div>
+    <div className="min-w-0 text-xs">
+      <div role="radiogroup" aria-label="Decision provider" className="flex flex-wrap gap-1">
+        {(['local', 'typesafe'] as const).map((p) => (
+          <button key={p} type="button" role="radio" aria-checked={provider === p} className="quiet-tab" onClick={() => setProvider(p)}>
+            {p === 'local' ? 'Laya (local)' : 'Jev (TypeSafe)'}
+          </button>
+        ))}
       </div>
-      <label className="mt-2 block">State<textarea className="input mt-1 min-h-16 w-full text-xs" value={state} onChange={(e) => setState(e.target.value)} /></label>
-      <label className="mt-2 block">Questions (JSON)<textarea className="input mt-1 min-h-40 w-full font-mono text-xs" spellCheck={false} value={questions} onChange={(e) => setQuestions(e.target.value)} /></label>
-      <div className="mt-2 flex flex-wrap items-center gap-2">
+      <label className="mt-(--q-inline) block text-ink-faint">State<textarea className="quiet-field mt-(--q-tight) min-h-16 w-full text-xs" value={state} onChange={(e) => setState(e.target.value)} /></label>
+      <label className="mt-(--q-inline) block text-ink-faint">Questions (JSON)<textarea className="quiet-field mt-(--q-tight) min-h-40 w-full font-mono text-xs" spellCheck={false} value={questions} onChange={(e) => setQuestions(e.target.value)} /></label>
+      <div className="mt-(--q-inline) flex flex-wrap items-center gap-2">
         <button className="btn btn-primary py-1 text-xs" disabled={running || !ready} onClick={() => void run()}>{running ? 'Deciding…' : 'Decide'}</button>
         {!ready && <span className="text-ink-faint">{provider === 'local' ? 'Load Laya above first.' : 'Save a TypeSafe key above first.'}</span>}
         {result && <span className="text-ink-faint">{result.model} · {result.latencyMs} ms</span>}
       </div>
-      {error && <p role="alert" className="mt-2 text-ink-soft">{error}</p>}
+      {error && <p role="alert" className="mt-(--q-inline) text-danger-text">{error}</p>}
       {result && (
-        <div className="mt-3 space-y-3">
+        <div className="mt-(--q-group) space-y-(--q-group)">
           {Object.entries(result.answers).map(([id, a]) => <AnswerCard key={id} id={id} answer={a} />)}
         </div>
       )}
@@ -220,7 +213,7 @@ function AnswerCard({ id, answer }: { id: string; answer: DecisionAnswer }) {
     <div>
       <div className="flex items-baseline gap-2">
         <span className="font-mono text-xs">{id}</span>
-        <span className="chip">{answer.type}</span>
+        <span className="text-ink-faint">{answer.type}</span>
         <span className="font-semibold">{headline}</span>
         {answer.confidence !== undefined && <span className="text-ink-faint">confidence {Math.round(answer.confidence * 100)}%</span>}
       </div>
@@ -228,8 +221,8 @@ function AnswerCard({ id, answer }: { id: string; answer: DecisionAnswer }) {
         {bars.map(([label, p]) => (
           <div key={label} className="flex items-center gap-2">
             <span className="w-24 shrink-0 truncate text-ink-faint">{label}</span>
-            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-2">
-              <div className="h-full rounded-full" style={{ width: `${Math.round(p * 100)}%`, background: 'var(--accent)' }} />
+            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-(--q-wash)">
+              <div className="h-full rounded-full bg-info transition-[width] duration-(--dur-med)" style={{ width: `${Math.round(p * 100)}%` }} />
             </div>
             <span className="w-10 shrink-0 text-right tabular-nums text-ink-faint">{Math.round(p * 100)}%</span>
           </div>
@@ -249,19 +242,19 @@ function FolderModel({ model, status, busy, act }: {
   const loaded = !!status?.local.loaded && !!status.local.dir && status.local.dir.replace(/[\/]+$/, '').toLowerCase() === model.dir.replace(/[\/]+$/, '').toLowerCase();
   const [precision, setPrecision] = useState<DecisionPrecision>(model.precisions[0]);
   return (
-    <div className="mt-2 rounded-md border border-line px-3 py-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="font-medium">{model.name}</span>
-        <span className="min-w-0 truncate text-ink-faint" title={model.dir}>{model.dir}</span>
-        {loaded && <span className="chip" style={{ color: 'var(--success)' }}>loaded</span>}
+    <div className="py-(--q-inline)" data-decision-folder={model.id}>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="text-sm font-medium">{model.name}</span>
+        {loaded && <LoadedWord />}
+        <span className="min-w-0 truncate text-xs text-ink-faint" title={model.dir}>{model.dir}</span>
       </div>
       {loaded && status?.local.ep && (
-        <p className="mt-0.5 text-ink-faint">
+        <p className="mt-(--q-tight) text-xs text-ink-faint">
           Running {status.local.precision} on {status.local.ep}{status.local.loadMs ? `, loaded in ${(status.local.loadMs / 1000).toFixed(1)} s` : ''}
         </p>
       )}
-      <div className="mt-1 flex flex-wrap items-center gap-2">
-        <select className="input w-auto py-1 text-xs" aria-label="Precision" value={precision} onChange={(e) => setPrecision(e.target.value as DecisionPrecision)} disabled={loaded}>
+      <div className="mt-(--q-inline) flex flex-wrap items-center gap-2">
+        <select className="models-inline-select" aria-label="Precision" value={precision} onChange={(e) => setPrecision(e.target.value as DecisionPrecision)} disabled={loaded}>
           {model.precisions.map((p) => <option key={p} value={p}>{p}</option>)}
         </select>
         {status?.local.available && !loaded && (
@@ -269,11 +262,16 @@ function FolderModel({ model, status, busy, act }: {
             {busy === model.id ? 'Loading…' : 'Load'}
           </button>
         )}
-        {loaded && <button className="btn btn-outline py-1 text-xs" disabled={busy !== null} onClick={() => void act(model.id, () => window.nekko.decisionsUnload())}>Unload</button>}
+        {loaded && <button className="btn btn-ghost py-1 text-xs" disabled={busy !== null} onClick={() => void act(model.id, () => window.nekko.decisionsUnload())}>Unload</button>}
         <button className="btn btn-ghost py-1 text-xs text-ink-faint" disabled={busy !== null} onClick={() => void act(model.id, () => window.nekko.decisionsDelete(model.id))}>Remove from list</button>
       </div>
     </div>
   );
+}
+
+/** A loaded model's status: a dot and a word. */
+function LoadedWord() {
+  return <span className="inline-flex items-center gap-1 text-xs text-success-text"><StatusDot tone="success" size={6} />Loaded</span>;
 }
 
 /** One catalog model: its precisions, the download, and loading what is on disk. */
@@ -300,29 +298,27 @@ export function CatalogCard({ entry, have, status, busy, act, refresh }: {
   const variant = entry.variants.find((v) => v.precision === precision) ?? recommended;
   const bytes = variant.bytes + entry.shared.reduce((n, f) => n + f.bytes, 0);
   return (
-    <div className="rounded-lg border border-line p-3 text-xs" data-decision-model={entry.id}>
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-sm font-semibold">{entry.name}</span>
-        <span className="chip">{entry.license}</span>
-        <span className="text-ink-faint">{entry.publisher}{entry.source ? ` · ${entry.source}` : ''}</span>
-        {loaded && <span className="chip" style={{ color: 'var(--success)' }}>loaded</span>}
+    <div className="py-(--q-inline)" data-decision-model={entry.id}>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="text-sm font-medium" title={[entry.publisher, entry.license, entry.source].filter(Boolean).join(' · ')}>{entry.name}</span>
+        {loaded && <LoadedWord />}
+        {have && (
+          <span className="text-xs text-ink-faint">
+            On disk: {have.precisions.join(', ')} · {formatBytes(have.sizeBytes)}
+            {loaded && status?.local.ep && ` · running ${status.local.precision} on ${status.local.ep}${status.local.loadMs ? `, loaded in ${(status.local.loadMs / 1000).toFixed(1)} s` : ''}`}
+          </span>
+        )}
       </div>
-      <p className="mt-1 text-ink-soft">{entry.description}</p>
-      {have && (
-        <p className="mt-1 text-ink-faint">
-          On disk: {have.precisions.join(', ')} · {formatBytes(have.sizeBytes)}
-          {loaded && status?.local.ep && ` · running ${status.local.precision} on ${status.local.ep}${status.local.loadMs ? `, loaded in ${(status.local.loadMs / 1000).toFixed(1)} s` : ''}`}
-        </p>
-      )}
-      {(!entry.unavailable || have) && <div className="mt-2 flex flex-wrap items-center gap-2">
-        <select className="input w-auto py-1 text-xs" disabled={downloading} aria-label={`${entry.name} precision`} value={precision} onChange={(e) => setPrecision(e.target.value as DecisionPrecision)}>
+      <p className="mt-(--q-tight) text-xs text-ink-soft">{entry.description}</p>
+      {(!entry.unavailable || have) && <div className="mt-(--q-inline) flex flex-wrap items-center gap-2">
+        <select className="models-inline-select" disabled={downloading} aria-label={`${entry.name} precision`} value={precision} onChange={(e) => setPrecision(e.target.value as DecisionPrecision)}>
           {entry.variants.map((v) => (
             <option key={v.precision} value={v.precision}>{v.precision}{v.recommended ? ' (recommended)' : ''} · {formatBytes(v.bytes)}</option>
           ))}
         </select>
         {!entry.unavailable && !have?.precisions.includes(precision) && (
           <button
-            className="btn btn-outline py-1 text-xs"
+            className={`btn ${have ? 'btn-ghost' : 'btn-primary'} py-1 text-xs`}
             disabled={busy !== null || downloading}
             onClick={() => void download.run(() => act(entry.id, () => window.nekko.decisionsDownload(entry.id, precision)))}
           >
@@ -336,7 +332,7 @@ export function CatalogCard({ entry, have, status, busy, act, refresh }: {
           </button>
         )}
         {loaded && (
-          <button className="btn btn-outline py-1 text-xs" disabled={busy !== null} onClick={() => void act(entry.id, () => window.nekko.decisionsUnload())}>Unload</button>
+          <button className="btn btn-ghost py-1 text-xs" disabled={busy !== null} onClick={() => void act(entry.id, () => window.nekko.decisionsUnload())}>Unload</button>
         )}
         {have && (
           <button
@@ -348,7 +344,7 @@ export function CatalogCard({ entry, have, status, busy, act, refresh }: {
           </button>
         )}
       </div>}
-      {entry.unavailable && !have && <p className="mt-2 text-ink-faint">{entry.unavailable}</p>}
+      {entry.unavailable && !have && <p className="mt-(--q-tight) text-xs text-ink-faint">{entry.unavailable}</p>}
     </div>
   );
 }

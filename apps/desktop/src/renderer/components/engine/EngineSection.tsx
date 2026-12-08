@@ -14,7 +14,6 @@ import { ResidentModels } from './ResidentModels.js';
 import { EngineServerSettings } from './EngineServerSettings.js';
 import { UseWithOpenClaw } from './UseWithOpenClaw.js';
 import { ModelFolders } from './ModelFolders.js';
-import { prefersMlx } from './engineRows.js';
 import { DecisionModels } from './DecisionModels.js';
 import { ServerPowerSwitch } from '../server/ServerPowerSwitch.js';
 import { ServiceLoadState } from '../ServiceLoadState.js';
@@ -373,45 +372,49 @@ export function EngineSection({
         </div>
       )}
       </div>
-      {/* The raised panels above set the library apart; no rule is needed. */}
-      <div data-models-section="library" className="min-w-0 pt-(--q-inline)">
-        <h2 className="text-base font-semibold">Models</h2>
-
-        <div className="mt-(--q-group)">
+      {/* Models and Decision models are raised panels like Engines and the
+          Model server above: the header row folds each, Models starts open. */}
+      <details data-models-section="library" className="fold-panel mt-(--q-group)" open>
+        <summary className="fold-panel-head">
+          <span className="fold-panel-title"><ChevronIcon className="fold-panel-chevron" aria-hidden="true" />Models</span>
+          <span className="ml-auto text-xs text-ink-faint" data-fold-summary>{models.length} on this machine</span>
+        </summary>
+        <div className="fold-panel-body">
           <ErrorBoundary label="Model folders">
             <ModelFolders models={models} onChanged={refresh} />
           </ErrorBoundary>
-        </div>
-
-        <div className="mt-(--q-group)">
-          <ErrorBoundary label="Model library">
-            <ModelsHome
-              providerId={PROVIDER_ID}
-              models={models}
-              jobs={modelJobs}
-              canLoad={installed}
-              memory={status.memory}
-              resident={status.resident}
-              settings={status.settings}
-              onChanged={refresh}
-              onOpenModel={onOpenModel}
-              mlx={Boolean(status.mlxInstall?.available.length)}
-              preferMlx={prefersMlx(status)}
-              airllmBackend={status.airllmInstall?.available[0]?.backend}
-              engines={status.engines}
-            />
-          </ErrorBoundary>
-        </div>
-
-        <section data-decisions-subgroup className="mt-(--q-section)">
-          <h3 className="text-sm font-semibold">Decision models</h3>
-          <div className="mt-3">
-            <ErrorBoundary label="Decision models">
-              <DecisionModels />
+          <div className="mt-(--q-group)">
+            <ErrorBoundary label="Model library">
+              <ModelsHome
+                providerId={PROVIDER_ID}
+                models={models}
+                jobs={modelJobs}
+                canLoad={installed}
+                memory={status.memory}
+                resident={status.resident}
+                settings={status.settings}
+                onChanged={refresh}
+                onOpenModel={onOpenModel}
+                mlx={Boolean(status.mlxInstall?.available.length)}
+                airllmBackend={status.airllmInstall?.available[0]?.backend}
+                engines={status.engines}
+              />
             </ErrorBoundary>
           </div>
-        </section>
-      </div>
+        </div>
+      </details>
+
+      <details data-decisions-subgroup className="fold-panel mt-(--q-section)">
+        <summary className="fold-panel-head">
+          <span className="fold-panel-title"><ChevronIcon className="fold-panel-chevron" aria-hidden="true" />Decision models</span>
+          <span className="ml-auto text-xs text-ink-faint" data-fold-summary>Routing, triage and guardrails</span>
+        </summary>
+        <div className="fold-panel-body">
+          <ErrorBoundary label="Decision models">
+            <DecisionModels />
+          </ErrorBoundary>
+        </div>
+      </details>
     </section>
   );
 }
