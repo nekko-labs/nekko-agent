@@ -192,7 +192,14 @@
 .monitors-dock__meter-head strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .monitors-dock__temp { display: inline-flex; flex-shrink: 0; align-items: center; gap: 4px; font-size: var(--text-2xs); font-variant-numeric: tabular-nums; }
 .monitors-dock__bar { height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
-.monitors-dock__bar > span { display: block; height: 100%; border-radius: inherit; }
+.monitors-dock__bar > span { display: block; width: 100%; height: 100%; border-radius: inherit; }
+.monitors-dock__bar > span, .monitors-dock__split-bar > span {
+  transform-origin: left;
+  transition: transform var(--dur-slow) var(--ease-out), background-color var(--dur-slow) var(--ease-out);
+}
+@media (prefers-reduced-motion: reduce) {
+  .monitors-dock__bar > span, .monitors-dock__split-bar > span { transition: none; }
+}
 .monitors-dock__reading { color: var(--ink-faint); font-size: var(--text-2xs); font-variant-numeric: tabular-nums; }
 .monitors-dock__resize { position: absolute; top: 0; bottom: 0; left: -9px; width: 10px; z-index: 5; cursor: col-resize; touch-action: none; }
 .monitors-dock[data-dock-side='left'] .monitors-dock__resize { left: auto; right: -9px; }
@@ -282,10 +289,8 @@
 .monitors-dock__spend-hint { color: var(--ink-faint); font-size: var(--text-2xs); line-height: 1.35; }
 .monitors-dock__split { display: grid; gap: 4px; }
 .monitors-dock__split .monitors-dock__note { margin-top: 0; }
-.monitors-dock__split-bar { display: flex; gap: 2px; height: 6px; border-radius: 3px; overflow: hidden; background: var(--surface-2); }
-.monitors-dock__split-bar > span { display: block; height: 100%; }
-.monitors-dock__split-bar > [data-part='actual'] { background: var(--accent); }
-.monitors-dock__split-bar > [data-part='theoretical'] { background: var(--success); }
+.monitors-dock__split-bar { height: 6px; border-radius: 3px; overflow: hidden; background: var(--success); }
+.monitors-dock__split-bar > span { display: block; height: 100%; background: var(--accent); }
 /* Beats the generic two-column `.monitors-dock__metrics dl`: one row per line item. */
 .monitors-dock__metrics .monitors-dock__breakdown { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; margin: 0; }
 .monitors-dock__breakdown > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid var(--line); min-width: 0; }
@@ -368,7 +373,37 @@
 .monitors-dock__budget .monitors-dock__metric-row strong { flex-shrink: 0; max-width: 100%; margin-left: auto; }
 
 /* The Running monitor (#4008, #4062): one line per kind that opens to its rows; an agent opens again. */
-.running-monitor { gap: 2px; }
+.running-monitor { gap: 0; }
+.running-monitor > .monitor-live-row > .monitor-live-row__clip > section { margin-top: 2px; }
+.running-monitor > .running-monitor__total { margin-bottom: 2px; }
+/* A data change opens/closes just its row; ordinary updates retain the same node. */
+.monitor-live-row {
+  display: grid;
+  grid-template-rows: 1fr;
+  min-width: 0;
+  opacity: 1;
+  transition: grid-template-rows var(--dur-med) var(--ease-out), opacity var(--dur-fast) var(--ease-out) 40ms;
+}
+.monitor-live-row__clip { display: grid; min-height: 0; min-width: 0; overflow: clip; overflow-clip-margin: 2px; }
+.monitor-live-row[data-exiting] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 160ms var(--ease-out), opacity 160ms var(--ease-out);
+}
+@starting-style {
+  .monitor-live-row:not([data-exiting]) { grid-template-rows: 0fr; opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .monitor-live-row, .monitor-live-row[data-exiting] {
+    grid-template-rows: 1fr;
+    transition: opacity var(--dur-fast) var(--ease-out);
+    /* Override the renderer reset only for this opacity-only transition. */
+    transition-duration: var(--dur-fast) !important;
+  }
+  @starting-style {
+    .monitor-live-row:not([data-exiting]) { grid-template-rows: 1fr; }
+  }
+}
 .running-monitor__total { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 0 4px 4px; color: var(--ink-soft); font-weight: 500; }
 .running-monitor__section { display: grid; min-width: 0; }
 .running-monitor button.running-monitor__summary, .running-monitor button.running-monitor__agent { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; min-height: 28px; padding: 4px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); font: inherit; text-align: left; transition: background-color var(--dur-fast) var(--ease-out); }

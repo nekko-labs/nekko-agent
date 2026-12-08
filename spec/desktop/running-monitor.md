@@ -70,6 +70,10 @@ With nothing but the app running, one faint line says so: "No agent work, models
 
 **Cost.** The monitor reads `processes:list` and the engine every 5 s, only while it is on screen and the window is visible; the CI runner list is pushed, not polled. Auto stop reads the process table once a minute whatever is on screen (Nekko's command lines read once each), and an orphan's environment at most every 30 s.
 
+## Live monitor updates [implemented, #4496]
+
+On desktop and Local Web UI, Hardware, Utilization and Budget meter fills ease to their next readings without waiting to update the numbers or accessible values. In Running, newly reported agent and process rows and other changing groups open and fade in; removed rows fade and close, and cannot receive focus or be operated while leaving. A row that returns during its exit goes back to its live state rather than duplicating. Reduced motion snaps meter fills to the latest value and keeps only row fades. The update cadence, watched-computer scope and data sent by the host are unchanged. Native phone monitors are not changed by this work.
+
 ## The monitor chip moves to the title bar `[implemented 2026-12-06; unit tests (RunningMonitor.test.tsx for the summary, WhatShowsSettings.test.tsx); hidden-window captures in dark and light against synthetic data (titlebar-hud-sandbox.cjs), before and after]`
 
 **User intent (Philip, 2026-12-06).** Remove the hardware strip under the chat's header (CPU, Memory, GPU and VRAM dials and the Loaded count), since the Hardware monitor already shows the same. Show the bottom-right monitor chip in the top left instead, after the update control, and after a small divider give it a short summary of what is running: memory used, agents running, local models loaded.
