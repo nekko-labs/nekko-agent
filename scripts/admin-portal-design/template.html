@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en" data-ds-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nekko Agent admin portal: storyboards, screens and demo</title>
+<style>
+/*FONTS*/
+/*TOKENS*/
+/*PORTAL_CSS*/
+/* ---- The canvas around the frames ---- */
+:root{--canvas:#ecebf1}
+:root[data-ds-theme='dusk']{--canvas:#05060b}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--canvas);color:var(--ink);font:14px/1.45 Geist,-apple-system,"Segoe UI",system-ui,sans-serif;transition:background .26s}
+.dc-top{position:sticky;top:0;z-index:100;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 24px;padding:10px 32px;background:color-mix(in srgb,var(--canvas) 88%,transparent);backdrop-filter:blur(10px)}
+.dc-top h1{font-size:16px;font-weight:600;margin:0;letter-spacing:-.01em}
+.dc-top p{margin:0;color:var(--ink-soft);font-size:12px}
+.dc-seg{display:inline-flex;gap:4px;padding:3px;border-radius:10px;background:color-mix(in srgb,var(--ink) 6%,transparent)}
+.dc-seg button{border:0;background:none;color:var(--ink-soft);font:inherit;font-size:12px;padding:4px 12px;border-radius:8px;cursor:pointer}
+.dc-seg button[aria-pressed='true']{background:var(--surface);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.dc-controls{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.dc-section{padding:8px 32px 80px;max-width:100%}
+.dc-intro{max-width:880px;color:var(--ink-soft);font-size:13px;margin:16px 0 0}
+h2.dc-band{font-size:16px;font-weight:600;margin:48px 0 4px;scroll-margin-top:72px}
+p.dc-band{color:var(--ink-soft);font-size:13px;margin:0 0 16px;max-width:880px}
+.dc-who{display:inline-block;font-size:11px;font-weight:500;color:var(--accent);background:var(--accent-soft);border-radius:6px;padding:1px 6px;margin-right:6px}
+.dc-strip{display:flex;gap:24px;align-items:flex-start;overflow-x:auto;padding:4px 4px 16px;margin:0 -4px}
+.dc-grid{display:flex;flex-wrap:wrap;gap:28px 24px;align-items:flex-start}
+.dc-fig{margin:0;flex:none}
+.dc-fig figcaption{font-size:12px;color:var(--ink-soft);margin:0 0 8px;min-height:34px;display:flex;gap:8px;align-items:flex-start;line-height:1.4}
+.dc-grid .dc-fig figcaption{min-height:0;font-weight:500}
+.dc-fig figcaption b{flex:none;width:18px;height:18px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:600;color:var(--on-accent);background:var(--accent)}
+.dc-frame{position:relative;border-radius:12px;overflow:hidden;background:var(--paper);box-shadow:0 1px 3px rgba(0,0,0,.08),0 0 0 1px color-mix(in srgb,var(--ink) 6%,transparent)}
+.dc-stage{transform-origin:top left;background:var(--paper);color:var(--ink);overflow:hidden}
+.dc-stage > div{height:100%}
+.dc-map{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:20px 40px;max-width:1280px;margin-top:8px}
+.dc-map h3{font-size:14px;font-weight:600;margin:0 0 6px}
+.dc-map ul{margin:0;padding:0;list-style:none;font-size:13px;color:var(--ink-soft)}
+.dc-map li{padding:3px 0}
+.dc-map li b{font-weight:500;color:var(--ink)}
+.dc-list{max-width:880px;font-size:13px;color:var(--ink-soft);padding-left:18px;margin:8px 0}
+.dc-list li{padding:3px 0}
+.dc-list b{color:var(--ink);font-weight:500}
+.dc-jump{display:flex;gap:4px 14px;flex-wrap:wrap;font-size:12px;margin-top:12px}
+.dc-jump a{color:var(--accent);text-decoration:none}
+.dc-demo{position:fixed;inset:0;top:var(--dc-top,52px);background:var(--paper)}
+.dc-demo > div{height:100%}
+body.is-demo{overflow:hidden}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header class="dc-top" id="top">
+  <div>
+    <h1>Nekko Agent admin portal</h1>
+    <p>One place to run the business, and for each customer to run their organization and fleet. Every frame is the real interface on sample data.</p>
+  </div>
+  <div class="dc-controls">
+    <div class="dc-seg" role="group" aria-label="View">
+      <button type="button" data-tab="story" aria-pressed="true">Storyboards</button>
+      <button type="button" data-tab="screens" aria-pressed="false">Screens</button>
+      <button type="button" data-tab="demo" aria-pressed="false">Interactive demo</button>
+    </div>
+    <div class="dc-seg" role="group" aria-label="Theme">
+      <button type="button" data-theme="light" aria-pressed="true">Light Nekko</button>
+      <button type="button" data-theme="dusk" aria-pressed="false">Dusk</button>
+    </div>
+  </div>
+</header>
+<main id="canvas"></main>
+
+<template id="map">
+  <h2 class="dc-band">0. Where each piece lives</h2>
+  <p class="dc-band">One address, <b>nekkoagent.com/admin</b>, two scopes. The switcher at the top of the menu moves between them. Only Nekko Labs staff can sign in for now; when organizations are let in, their owners and admins see the organization scope and nothing else.</p>
+  <div class="dc-map">
+    <div><h3>Nekko Labs (staff)</h3><ul>
+      <li><b>Overview</b>: what needs a person, then monitors</li>
+      <li><b>Customers</b>: revenue against cost, health, payment</li>
+      <li><b>Revenue</b>: what moved it, failed payments, disputes</li>
+      <li><b>Waitlist, Users</b>: as today</li>
+      <li><b>Feedback, Social, Outreach</b>: the three inboxes</li>
+      <li><b>Newsletters, Notifications</b>: as today</li>
+      <li><b>Service health, Audit log, Staff, Feature switches</b></li>
+    </ul></div>
+    <div><h3>An organization (customers)</h3><ul>
+      <li><b>Overview</b>: attention, spend, seats, fleet</li>
+      <li><b>People and seats</b>: roles, invitations, unused seats</li>
+      <li><b>Billing</b>: plan, payment, invoices</li>
+      <li><b>Budgets and limits</b>: organization, team, person</li>
+      <li><b>Usage</b>: what ran where and what it cost</li>
+      <li><b>Security and sign-in</b></li>
+    </ul></div>
+    <div><h3>Its fleet</h3><ul>
+      <li><b>Fleet</b>: a square per machine, capacity, tasks</li>
+      <li><b>Machines</b>: filter, select, act; one machine in depth</li>
+      <li><b>Allocation</b>: how much, and stepping aside for people</li>
+      <li><b>Routing</b>: our machines against cloud models</li>
+    </ul></div>
+    <div><h3>Who sees what</h3><ul>
+      <li><b>Staff</b> see everything, and every look into a customer is logged</li>
+      <li><b>Owner, Admin</b>: people, fleet, limits</li>
+      <li><b>Billing</b>: invoices, payment, limits, spend</li>
+      <li><b>Member</b>: their own limit and machines</li>
+      <li>Never shown to anyone here: chats, files, screens</li>
+    </ul></div>
+  </div>
+  <nav class="dc-jump" aria-label="Storyboards">
+    <a href="#morning">1. Monday morning</a><a href="#listening">2. Listening</a><a href="#company">3. A company moves in</a><a href="#budgets">4. A limit that says what it stops</a><a href="#fleet">5. A fleet of 4,200</a><a href="#aside">6. Someone sits down</a><a href="#small">7. Small teams and one person</a><a href="#proposes">What this proposes</a>
+  </nav>
+</template>
+
+<template id="proposes">
+  <h2 class="dc-band" id="proposes">What this design proposes (to confirm)</h2>
+  <ul class="dc-list">
+    <li><b>One portal, two scopes.</b> The staff dashboard at /admin grows into the admin portal; the organization console lives in the same place and is shown to staff first.</li>
+    <li><b>Attention before monitors.</b> The overview leads with a short list of things a person should do, each one step from where it is fixed. Product analytics stay in PostHog.</li>
+    <li><b>Cost beside revenue for every customer.</b> The page other tools leave out: who costs more in models and machines than they pay.</li>
+    <li><b>Limits that say what they stop.</b> "Stop at the limit" and "Alert only" are different switches. At the limit the default is to keep working on the organization's own machines.</li>
+    <li><b>A task counts three times.</b> Toward its person, their team and the organization; the first limit reached acts.</li>
+    <li><b>Seats never appear on an invoice by surprise.</b> New people wait for approval; unused seats are one filter away.</li>
+    <li><b>A fleet reports how busy it is, never what it is doing.</b> Machines send hardware, load and whether a person is present. Chats, files and screens stay sealed as they are today. This is a new, opt-in channel beside the sealed computer list.</li>
+    <li><b>Leave fast, return slowly.</b> Pause within 100 ms of a key press, free graphics memory within 5 s, move the work after 10 min, come back after 5 quiet minutes. All four are the organization's to change.</li>
+    <li><b>The person at the machine has a say the admin sets.</b> A snooze capped by policy, and whether they may leave the fleet. They can lower their share, never raise it.</li>
+    <li><b>Every setting says where it came from.</b> One machine lists each rule that applies and the policy, pool or default behind it.</li>
+    <li><b>Monitors only for what can be measured.</b> A few drawn here wait for their data: first-task activation, email bounces and complaints, disputes. They appear when their source is connected, and are left out until then.</li>
+    <li><b>Sample numbers.</b> Prices, customers, people and volumes here are invented.</li>
+  </ul>
+</template>
+
+<script>
+/*BUNDLE*/
+</script>
+</body>
+</html>

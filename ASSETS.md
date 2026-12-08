@@ -1,13 +1,8 @@
 # Credits
-
 Nekko Agent stands on a lot of other people's work. This page names the parts a package manager can't see for us (icons, fonts, downloaded runtimes, models, vendored code), and the larger projects that shape the app.
-
 The full list of every package and crate, with each license text, ships inside the app: in the desktop app, open **Settings**, then **Open-source licenses** under Updates. The Android app lists its own under **Settings**, then **About**. Models you choose to download carry their own licenses, shown before you download them.
-
 Our own names, logo, app icon and mascot are not third-party and not MIT licensed: see [Trademarks and brand assets](TRADEMARKS.md).
-
 Thank you to everyone who built and maintains these.
-
 | Name | Used for | Version | License | License file | Source |
 | --- | --- | --- | --- | --- | --- |
 | Electron and Chromium | The desktop app's window and browser engine | see package-lock.json | MIT | - | [electronjs.org](https://www.electronjs.org) |
@@ -68,11 +63,8 @@ Thank you to everyone who built and maintains these.
 | Qwen3.8-27B-DFlash2 (GGUF, z-lab) | The DFlash2 speculative-decoding head for stock Qwen3.8-27B on CUDA; downloaded automatically when the base model is in the library. 1.14 GB. | Q4_K_M (SHA-256 1a25c56858e1ebe93f2718ac1d49d1151f9323325c1bbfd6209370f4db131ebd) | Apache-2.0 | - | [z-lab/Qwen3.8-27B-DFlash2-GGUF](https://huggingface.co/z-lab/Qwen3.8-27B-DFlash2-GGUF) |
 | Qwen3.8-27B-DSpine-b16 (tencent) | The DSpine speculative-decoding drafter for Qwen3.8-27B on flyx; folder download, ~3.8 GB. | b16 | Apache-2.0 | - | [tencent/Qwen3.8-27B-DSpine-b16](https://huggingface.co/tencent/Qwen3.8-27B-DSpine-b16) |
 | Qwen3.8-27B-QUASAR-NVFP4 (jesdga) | A Basalt pack for Qwen3.8-27B (a QUASAR-QAT NVFP4 fine-tune, Apache-2.0 like Qwen3.8-27B); a single `.basalt` file (~19.7 GB, SHA-256 5ec89e71b4bd461a5abf607825d3cd99e74d2476b8ba087fd690f09a067919ba). Pinned at commit 10c9a90e0bf9e0809c37ae439c735647b835b74e. Downloaded only when selected. | QUASAR-NVFP4 | Apache-2.0 | - | [jesdga/Qwen3.8-27B-Basalt](https://huggingface.co/jesdga/Qwen3.8-27B-Basalt) |
-
 ## GitHub contributor profile avatars
-
 The marketing homepage uses public GitHub profile avatars solely to credit the repository's contributors, with a link to each profile. Philip approved this use for the contributor section. These are user-owned profile images, not MIT-licensed project assets; no blanket reuse license is claimed. They are fetched at website build time, served first-party, regenerated on each deploy, and never committed. An unavailable image falls back to initials. Source: the [GitHub contributors API](https://docs.github.com/en/rest/repos/repos#list-repository-contributors) and each linked profile. Applicable [GitHub terms, sections D and H](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service). Removal or correction requests: hello@nekkoagent.com.
-
 ## Approval-choice icons (#2095)
-
 Gentleface 0.3.0 `hand`, `shield-check`, and `running` (line-round/solid-round, 16px), by andaja, MIT. Source: <https://gentleface.com/icons.json> and `https://gentleface.com/svg/{line-round,solid-round}/16/{hand,shield-check,running}.svg`. Vendored in `apps/desktop/src/renderer/gentleface-icons.tsx`; the line paths are identical in `apps/ios/App/Assets.xcassets/PermissionIcons/` and Android `res/drawable/permission_*.xml`. The pull request status glyphs (`git-pull-request`, `-draft`, `-closed`, `git-merge`, line-round 16px) are likewise copied for the phones' chat rows, in `apps/ios/App/Assets.xcassets/PrIcons/` and Android `res/drawable/pr_*.xml` (2026-11-09). `folder-open` (line-round 16px) is copied for the phone composers' folder control, in `apps/ios/App/Assets.xcassets/ComposerIcons/` and Android `res/drawable/composer_folder.xml` (2026-11-10). Native adaptation changes only the container and template tint, not the artwork. Copyright/permission notices ship in the desktop Gentleface LICENSE, iOS `PermissionIcons-LICENSE.txt`, and Android `res/raw/license_gentleface_mit.txt` (listed in Licenses). No network fetch at runtime.
+| Gentleface icons in the admin portal | Seven line-round 16px control icons (search, open, refresh, download, sign out, menu, play) in the staff-only admin portal at nekkoagent.com/admin, copied by name from the desktop icon set | 0.3.0 | MIT | apps/desktop/src/renderer/assets/gentleface/LICENSE | [gentleface.com](https://www.gentleface.com) |
