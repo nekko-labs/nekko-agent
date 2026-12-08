@@ -4,9 +4,9 @@ import XCTest
 /// and what the page says when there is nothing to read from.
 @MainActor
 final class LibraryTests: XCTestCase {
-    private func launch(_ extra: String...) -> XCUIApplication {
+    private func launch(theme: String = "light", _ extra: String...) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-uiTestLibrary", "-splash", "NO", "-appLock", "NO", "-onboarded", "YES", "-theme", "light",
+        app.launchArguments = ["-uiTestLibrary", "-splash", "NO", "-appLock", "NO", "-onboarded", "YES", "-theme", theme,
                                "-AppleLanguages", "(en)"] + extra
         app.launch()
         return app
@@ -63,6 +63,44 @@ final class LibraryTests: XCTestCase {
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Studio Mac'")).firstMatch.exists, "names its computer")
         XCTAssertFalse(app.buttons["library.item.share"].exists, "nothing to share")
         attach(app, "library-thumbnail-only")
+    }
+
+    /// The list and a document in dark (the journey above runs in light).
+    func testTheListAndADocumentInDark() throws {
+        try XCTSkipUnless(uiTestThemes.contains("dark"), "this run checks light only")
+        let app = launch(theme: "dark")
+        XCTAssertTrue(row(app, "Launch notes").waitForExistence(timeout: 15), "the list")
+        sleep(1)
+        attach(app, "library-list-dark")
+        row(app, "Launch notes").tap()
+        XCTAssertTrue(app.descendants(matching: .any)["library.item.markdown"].waitForExistence(timeout: 10), "the document opens")
+        sleep(1)
+        attach(app, "library-document-dark")
+    }
+
+    /// The side panel's Library row in the real app, no fixture: it opened the computer's files before #4388
+    /// and opens this page now, which on a fresh install names both ways to fill it. Runs on both revisions
+    /// for the PR's before/after pair, so it uses only what main's UI tests already have.
+    func testThePanelLibraryRowEvidence() {
+        for theme in uiTestThemes {
+            let app = XCUIApplication()
+            app.launchArguments = ["-splash", "NO", "-appLock", "NO", "-onboarded", "YES", "-uiTestReset", "YES",
+                                   "-theme", theme, "-AppleLanguages", "(en)", "-uiTestChatSearch"]
+            app.launch()
+            let menu = app.buttons["chats.menu"].firstMatch
+            XCTAssertTrue(menu.waitForExistence(timeout: 15), "the chat list")
+            let deadline = Date().addingTimeInterval(10)
+            while Date() < deadline, !(menu.isHittable && app.frame.contains(CGPoint(x: menu.frame.midX, y: menu.frame.midY))) {
+                RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+            }
+            menu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            let library = app.buttons["panel.library"].firstMatch
+            XCTAssertTrue(library.waitForExistence(timeout: 5), "the panel opens")
+            library.tap()
+            sleep(2)
+            attach(app, "panel-library-\(theme)")
+            app.terminate()
+        }
     }
 
     func testWithoutNekkoCloudThePageNamesBothWays() {
