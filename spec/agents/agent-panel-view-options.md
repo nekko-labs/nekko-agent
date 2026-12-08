@@ -130,17 +130,9 @@ Acceptance: the card bottoms meet the horizontal scrollbar, with no unused panel
 - The engine adds `backgroundWatchCount` to chat summaries, kept apart from `activeWatchCount`, which phones and live cards read as "Watching PR". Phones are unchanged. Every window re-reads its list on `claude_code_background`.
 - The count lives in memory with the Claude Code child, so it goes with the child. No new storage, permissions or network use.
 
-## Subagents under their parent (2026-11-03)
+## Subagents under their parent
 
-`[implemented; unit tested; checked in an isolated hidden renderer, not in the packaged app]`
-
-A subagent used to leave the panel the moment it had a reply and stopped running, and landed in the saved-chats list instead, so afterwards you could not see how the work was split. Now every subagent stays under its parent, in the order it was started, by the same rule as the rest of the panel: details show while they are relevant.
-
-- A **working** subagent always has a row.
-- A **finished** subagent keeps its row, with its done mark, while its chat is working or open, or while one of its subagents is open.
-- Otherwise finished subagents fold away, and the card's **N sub-agents** line, which now counts all of them, stands in. Opening the chat brings them back.
-
-Archived subagents do not appear. A subagent whose parent is archived stays in saved chats, as before.
+A **Done** chat in the desktop and Local Web UI Agents panel shows only its **N sub-agents** count by default, even in a view grouped by project, computer or date. Selecting the parent or one of its direct subagents opens the child list by default. A working or waiting subagent keeps its parent out of Done. **Agents panel → View options → Show → Collapse Done subagents** is on by default. Turning it off shows child lists by default again. The view setting is saved and Reset to defaults turns it back on. The count toggles the whole tree; manual choices are remembered per chat, including existing manual folds. This only changes sidebar visibility: subagents remain saved under their parent, archived children stay out of the list, and the existing Show more and Always expand subagents setting still govern how many rows an open list shows. No new permissions, host changes, network use or native phone UI changes. Packaged builds are unverified.
 
 ## Scheduled Tasks navigation icon (2026-11 panel polish)
 
