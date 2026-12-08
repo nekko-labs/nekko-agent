@@ -199,7 +199,7 @@ Preview all templates locally: `node apps/nekko-agent-api/scripts/email-preview.
 
 ## Bugs and inconsistencies found during mapping
 
-1. **`payment_failed` event not raised in simulated billing provider.** The template (`tplPaymentFailed`) and the event kind exist, but `simulated-billing.ts` never calls `sink({ kind: "payment_failed", ... })`. The email will not send in any test or staging run; only a real Stripe webhook would trigger it. Needs a sim-side raise for local QA.
+1. ~~`payment_failed` event not raised in the simulated provider.~~ Fixed: it is raised for every failed attempt, one email each, and `subscription_ended` covers retries running out and a canceled period ending.
 
 2. **Supabase OTP emails use Supabase's built-in mailer** (only reaches Supabase org members in test), not the Resend custom SMTP. Until `scripts/supabase-auth-config.mjs` is applied to production with a Resend SMTP password, real users cannot receive sign-in codes.
 

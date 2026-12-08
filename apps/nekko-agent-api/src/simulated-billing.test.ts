@@ -112,7 +112,7 @@ describe("trial", () => {
   it("starts a trial for a free verified account", async () => {
     await turnOn();
     const u = await user("tester@example.com");
-    const r = await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true });
+    const r = await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true, buyerCountry: "US" });
     expect(r.statusCode).toBe(201);
     const body = r.json();
     expect(body.trialDays).toBe(7);
@@ -131,8 +131,8 @@ describe("trial", () => {
   it("refuses a second trial for the same email", async () => {
     await turnOn();
     const u = await user("tester@example.com");
-    expect((await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true })).statusCode).toBe(201);
-    expect((await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true })).statusCode).toBe(409);
+    expect((await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true, buyerCountry: "US" })).statusCode).toBe(201);
+    expect((await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true, buyerCountry: "US" })).statusCode).toBe(409);
 
     // Simulate: delete user and re-sign-up with same email.
     await db.query("delete from users where id = $1", [u.id]);
@@ -140,7 +140,7 @@ describe("trial", () => {
       "insert into users (email, email_verified, plan) values ('tester@example.com', true, 'free') returning id",
     );
     const newToken = await issueToken(db, rows[0].id);
-    const r = await call(newToken, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true });
+    const r = await call(newToken, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true, buyerCountry: "US" });
     expect(r.statusCode).toBe(409);
     expect(r.json().error).toBe("trial-already-used");
   });
@@ -148,7 +148,7 @@ describe("trial", () => {
   it("refuses trial for unverified email", async () => {
     await turnOn();
     const u = await user("unverified@example.com", { verified: false });
-    expect((await call(u.token, "POST", "/v1/billing/trial", { ageConfirmed: true })).statusCode).toBe(403);
+    expect((await call(u.token, "POST", "/v1/billing/trial", { ageConfirmed: true, buyerCountry: "US" })).statusCode).toBe(403);
   });
 
   it("refuses trial for a user already on a paid plan", async () => {
@@ -160,7 +160,7 @@ describe("trial", () => {
   it("supports yearly interval", async () => {
     await turnOn();
     const u = await user("yearly@example.com");
-    const r = await call(u.token, "POST", "/v1/billing/trial", { interval: "year", ageConfirmed: true });
+    const r = await call(u.token, "POST", "/v1/billing/trial", { interval: "year", ageConfirmed: true, buyerCountry: "US" });
     expect(r.statusCode).toBe(201);
     expect(r.json().interval).toBe("year");
   });
@@ -199,7 +199,7 @@ describe("one-step trial", () => {
 
   it("starts the trial and attaches an Apple Pay method with the bonus at once", async () => {
     const u = await user("applepay@example.com");
-    const r = await call(u.token, "POST", "/v1/billing/trial", { interval: "year", method: "apple-pay-success", ageConfirmed: true });
+    const r = await call(u.token, "POST", "/v1/billing/trial", { interval: "year", method: "apple-pay-success", ageConfirmed: true, buyerCountry: "US" });
     expect(r.statusCode).toBe(201);
     const body = r.json();
     expect(body.trialDays).toBe(10);
@@ -218,7 +218,7 @@ describe("one-step trial", () => {
 
   it("names Google Pay the same way", async () => {
     const u = await user("googlepay@example.com");
-    const r = await call(u.token, "POST", "/v1/billing/trial", { method: "google-pay-success", ageConfirmed: true });
+    const r = await call(u.token, "POST", "/v1/billing/trial", { method: "google-pay-success", ageConfirmed: true, buyerCountry: "US" });
     expect(r.statusCode).toBe(201);
     expect(r.json().paymentMethod).toMatchObject({ brand: "Mastercard", wallet: "google_pay" });
     const acc = (await call(u.token, "GET", "/v1/billing/account")).json();
@@ -227,7 +227,7 @@ describe("one-step trial", () => {
 
   it("fires trial_started then payment_method_added, with the wallet and the final end date", async () => {
     const u = await user("events@example.com");
-    const r = await call(u.token, "POST", "/v1/billing/trial", { method: "apple-pay-success", ageConfirmed: true });
+    const r = await call(u.token, "POST", "/v1/billing/trial", { method: "apple-pay-success", ageConfirmed: true, buyerCountry: "US" });
     const kinds = events.map((e) => e.kind);
     expect(kinds).toEqual(["trial_started", "payment_method_added"]);
     expect(events[0].data).toMatchObject({ trialEndsAt: r.json().trialEndsAt, hasPaymentMethod: true, wallet: "apple_pay" });
@@ -236,7 +236,7 @@ describe("one-step trial", () => {
 
   it("without a method it is the card-free trial of the base length and one event", async () => {
     const u = await user("nocard@example.com");
-    const r = await call(u.token, "POST", "/v1/billing/trial", { ageConfirmed: true });
+    const r = await call(u.token, "POST", "/v1/billing/trial", { ageConfirmed: true, buyerCountry: "US" });
     expect(r.statusCode).toBe(201);
     expect(r.json()).toMatchObject({ trialDays: 7, bonusDaysGranted: 0, paymentMethod: null });
     expect(daysFromNow(r.json().trialEndsAt)).toBe(7);
@@ -248,14 +248,14 @@ describe("one-step trial", () => {
 
   it("a declining method at start creates nothing and keeps the trial available", async () => {
     const u = await user("declined@example.com");
-    const r = await call(u.token, "POST", "/v1/billing/trial", { method: "apple-pay-declines", ageConfirmed: true });
+    const r = await call(u.token, "POST", "/v1/billing/trial", { method: "apple-pay-declines", ageConfirmed: true, buyerCountry: "US" });
     expect(r.statusCode).toBe(402);
     expect(r.json().error).toBe("payment-method-declined");
     expect(events).toEqual([]);
     const acc = (await call(u.token, "GET", "/v1/billing/account")).json();
     expect(acc).toMatchObject({ status: "none", plan: "free", paymentMethod: null });
     // Choosing another method works: the one trial was not used up.
-    const ok = await call(u.token, "POST", "/v1/billing/trial", { method: "visa-success", ageConfirmed: true });
+    const ok = await call(u.token, "POST", "/v1/billing/trial", { method: "visa-success", ageConfirmed: true, buyerCountry: "US" });
     expect(ok.statusCode).toBe(201);
   });
 
@@ -292,8 +292,8 @@ describe("one-step trial", () => {
 
   it("one trial per email still holds, and a second start leaves the first method alone", async () => {
     const u = await user("once@example.com");
-    expect((await call(u.token, "POST", "/v1/billing/trial", { method: "apple-pay-success", ageConfirmed: true })).statusCode).toBe(201);
-    const second = await call(u.token, "POST", "/v1/billing/trial", { method: "google-pay-success", ageConfirmed: true });
+    expect((await call(u.token, "POST", "/v1/billing/trial", { method: "apple-pay-success", ageConfirmed: true, buyerCountry: "US" })).statusCode).toBe(201);
+    const second = await call(u.token, "POST", "/v1/billing/trial", { method: "google-pay-success", ageConfirmed: true, buyerCountry: "US" });
     expect(second.statusCode).toBe(409);
     const acc = (await call(u.token, "GET", "/v1/billing/account")).json();
     expect(acc.paymentMethod.wallet).toBe("apple_pay");
@@ -302,7 +302,7 @@ describe("one-step trial", () => {
   it("is atomic: a failure while attaching the method leaves no trial behind", async () => {
     const u = await user("atomic@example.com");
     await db.query("alter table sim_payment_methods add constraint test_force_fail check (last4 <> '1881')");
-    const r = await call(u.token, "POST", "/v1/billing/trial", { method: "apple-pay-success", ageConfirmed: true });
+    const r = await call(u.token, "POST", "/v1/billing/trial", { method: "apple-pay-success", ageConfirmed: true, buyerCountry: "US" });
     expect(r.statusCode).toBeGreaterThanOrEqual(500);
     const { rows: subs } = await db.query("select 1 from sim_subscriptions where user_id = $1", [u.id]);
     const { rows: hashes } = await db.query("select 1 from trial_email_hashes");
@@ -315,7 +315,7 @@ describe("one-step trial", () => {
 
   it("the receipt and the account view name the wallet", async () => {
     const u = await user("receipt@example.com");
-    await call(u.token, "POST", "/v1/billing/trial", { method: "google-pay-success", ageConfirmed: true });
+    await call(u.token, "POST", "/v1/billing/trial", { method: "google-pay-success", ageConfirmed: true, buyerCountry: "US" });
     await db.query("update sim_subscriptions set trial_ends_at = now() - interval '1 hour' where user_id = $1", [u.id]);
     await PROVIDER.runTrialJob(db, async () => {}, new Date());
     const list = (await call(u.token, "GET", "/v1/billing/invoices")).json().invoices;
@@ -327,7 +327,7 @@ describe("one-step trial", () => {
 
   it("a wallet added later is named too", async () => {
     const u = await user("later@example.com");
-    await call(u.token, "POST", "/v1/billing/trial", { ageConfirmed: true });
+    await call(u.token, "POST", "/v1/billing/trial", { ageConfirmed: true, buyerCountry: "US" });
     const r = await call(u.token, "POST", "/v1/billing/payment-method", { test: "apple-pay-success" });
     expect(r.json()).toMatchObject({ wallet: "apple_pay", bonusDaysGranted: 3 });
     const pm = events.find((e) => e.kind === "payment_method_added");
@@ -363,7 +363,7 @@ describe("withdrawal waiver", () => {
     await setBilling(staff.token, "on");
     const u = await user(email);
     // Set an EU billing country before starting a trial.
-    await call(u.token, "POST", "/v1/billing/trial", { ageConfirmed: true });
+    await call(u.token, "POST", "/v1/billing/trial", { ageConfirmed: true, buyerCountry: "US" });
     // Now save EU billing details.
     await call(u.token, "PUT", "/v1/billing/details", { addressCountry: "DE", isCompany: false });
     return u;
@@ -373,7 +373,7 @@ describe("withdrawal waiver", () => {
     const staff = await user("philip@nekkolabs.com");
     await setBilling(staff.token, "on");
     const u = await user("eu-waiver@example.com");
-    await call(u.token, "POST", "/v1/billing/trial", { ageConfirmed: true });
+    await call(u.token, "POST", "/v1/billing/trial", { ageConfirmed: true, buyerCountry: "US" });
     await call(u.token, "PUT", "/v1/billing/details", { addressCountry: "DE", isCompany: false });
     const acc = await call(u.token, "GET", "/v1/billing/account");
     expect(acc.json().requiresWithdrawalWaiver).toBe(true);
@@ -383,7 +383,7 @@ describe("withdrawal waiver", () => {
     const staff = await user("philip@nekkolabs.com");
     await setBilling(staff.token, "on");
     const u = await user("eu-co@example.com");
-    await call(u.token, "POST", "/v1/billing/trial", { ageConfirmed: true });
+    await call(u.token, "POST", "/v1/billing/trial", { ageConfirmed: true, buyerCountry: "US" });
     await call(u.token, "PUT", "/v1/billing/details", { addressCountry: "DE", isCompany: true });
     const acc = await call(u.token, "GET", "/v1/billing/account");
     expect(acc.json().requiresWithdrawalWaiver).toBe(false);
@@ -393,7 +393,7 @@ describe("withdrawal waiver", () => {
     const staff = await user("philip@nekkolabs.com");
     await setBilling(staff.token, "on");
     const u = await user("us-user@example.com");
-    await call(u.token, "POST", "/v1/billing/trial", { ageConfirmed: true });
+    await call(u.token, "POST", "/v1/billing/trial", { ageConfirmed: true, buyerCountry: "US" });
     await call(u.token, "PUT", "/v1/billing/details", { addressCountry: "US" });
     const acc = await call(u.token, "GET", "/v1/billing/account");
     expect(acc.json().requiresWithdrawalWaiver).toBe(false);
@@ -403,7 +403,7 @@ describe("withdrawal waiver", () => {
     const staff = await user("philip@nekkolabs.com");
     await setBilling(staff.token, "on");
     const u = await user("eu-change@example.com");
-    await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true });
+    await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true, buyerCountry: "US" });
     await call(u.token, "PUT", "/v1/billing/details", { addressCountry: "FR", isCompany: false });
 
     // Without waiver -> 422.
@@ -421,7 +421,7 @@ describe("withdrawal waiver", () => {
     await setBilling(staff.token, "on");
     const u = await user("eu-waiver-stored@example.com");
     await call(u.token, "POST", "/v1/billing/trial", {
-      ageConfirmed: true, withdrawalWaiver: true, termsVersion: "2026-01", interval: "month",
+      ageConfirmed: true, withdrawalWaiver: true, termsVersion: "2026-01", interval: "month", buyerCountry: "US",
     });
 
     const { rows } = await db.query<{ age_confirmed_at: string | null; withdrawal_waiver_at: string | null; withdrawal_waiver_terms: string | null }>(
@@ -440,7 +440,7 @@ describe("payment methods", () => {
     const staff = await user("philip@nekkolabs.com");
     await setBilling(staff.token, "on");
     const u = await user("pm-tester@example.com");
-    await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true });
+    await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true, buyerCountry: "US" });
     return u;
   }
 
@@ -490,7 +490,7 @@ describe("billing details", () => {
     const staff = await user("philip@nekkolabs.com");
     await setBilling(staff.token, "on");
     const u = await user("details@example.com");
-    await call(u.token, "POST", "/v1/billing/trial", { ageConfirmed: true });
+    await call(u.token, "POST", "/v1/billing/trial", { ageConfirmed: true, buyerCountry: "US" });
     return u;
   }
 
@@ -535,7 +535,7 @@ describe("cancel and resume", () => {
     const staff = await user("philip@nekkolabs.com");
     await setBilling(staff.token, "on");
     const u = await user("cancel@example.com");
-    await call(u.token, "POST", "/v1/billing/trial", { ageConfirmed: true });
+    await call(u.token, "POST", "/v1/billing/trial", { ageConfirmed: true, buyerCountry: "US" });
     return u;
   }
 
@@ -571,7 +571,7 @@ describe("plan change", () => {
     const staff = await user("philip@nekkolabs.com");
     await setBilling(staff.token, "on");
     const u = await user("change@example.com");
-    await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true });
+    await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true, buyerCountry: "US" });
     return u;
   }
 
@@ -621,7 +621,7 @@ describe("trial job", () => {
     const staff = await user("philip@nekkolabs.com");
     await setBilling(staff.token, "on");
     const u = await user("convert@example.com");
-    await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true });
+    await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true, buyerCountry: "US" });
     await call(u.token, "POST", "/v1/billing/payment-method", { test: "visa-success" });
 
     // Backdate the trial end to now.
@@ -651,7 +651,7 @@ describe("trial job", () => {
     const staff = await user("philip@nekkolabs.com");
     await setBilling(staff.token, "on");
     const u = await user("expire@example.com");
-    await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true });
+    await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true, buyerCountry: "US" });
 
     await db.query(
       "update sim_subscriptions set trial_ends_at = now() - interval '1 hour' where user_id = $1",
@@ -670,7 +670,7 @@ describe("trial job", () => {
     const staff = await user("philip@nekkolabs.com");
     await setBilling(staff.token, "on");
     const u = await user("ending@example.com");
-    await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true });
+    await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true, buyerCountry: "US" });
 
     // Set trial to end in 2 days (within the 3-day window).
     const twoDays = new Date(Date.now() + 2 * 86400000);
@@ -693,7 +693,7 @@ describe("trial job", () => {
     const staff = await user("philip@nekkolabs.com");
     await setBilling(staff.token, "on");
     const u = await user("decline@example.com");
-    await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true });
+    await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true, buyerCountry: "US" });
     await call(u.token, "POST", "/v1/billing/payment-method", { test: "visa-declines" });
 
     await db.query(
@@ -717,7 +717,7 @@ describe("invoices", () => {
     const staff = await user("philip@nekkolabs.com");
     await setBilling(staff.token, "on");
     const u = await user("inv@example.com");
-    await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true });
+    await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true, buyerCountry: "US" });
     await call(u.token, "POST", "/v1/billing/payment-method", { test: "visa-success" });
     await db.query("update sim_subscriptions set trial_ends_at = now() - interval '1 hour' where user_id = $1", [u.id]);
     await PROVIDER.runTrialJob(db, async () => {}, new Date());
@@ -749,7 +749,7 @@ describe("invoices", () => {
     // Create a second invoice via the job (needs a second user to have a new trial).
     const u2 = await user("inv2@example.com");
     const staff2 = await user("philip2@nekkolabs.com");
-    await call(u2.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true });
+    await call(u2.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true, buyerCountry: "US" });
     await call(u2.token, "POST", "/v1/billing/payment-method", { test: "visa-success" });
     await db.query("update sim_subscriptions set trial_ends_at = now() - interval '1 hour' where user_id = $1", [u2.id]);
     await PROVIDER.runTrialJob(db, async () => {}, new Date());
@@ -912,7 +912,7 @@ describe("cancelBillingNow", () => {
     const staff = await user("philip@nekkolabs.com");
     await setBilling(staff.token, "on");
     const u = await user("cancel-now@example.com");
-    await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true });
+    await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true, buyerCountry: "US" });
 
     expect((await db.query<{ plan: string }>("select plan from users where id = $1", [u.id])).rows[0].plan).toBe("pro");
     await PROVIDER.cancelBillingNow(u.id, db);

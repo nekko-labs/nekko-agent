@@ -22,8 +22,9 @@ import type { Db } from "./db.js";
 import { featuresFor, type Features } from "./features.js";
 import type { LifecycleSink } from "./lifecycle-events.js";
 import { noLifecycleSink } from "./lifecycle-events.js";
-import { DEFAULT_SETTINGS, type BillingSettings, type Interval } from "./offers.js";
-import { validateTaxIdFormat, computeTax, displayPrice, EU_COUNTRIES } from "./tax.js";
+import { DEFAULT_SETTINGS, normalizeCode, type BillingSettings, type Interval } from "./offers.js";
+import { validateTaxIdFormat, computeTax, displayPrice, EEA_AND_UK, VALID_COUNTRY_CODES } from "./tax.js";
+import { deriveNotices, noticeConfigFromEnv, scheduleFor, DEFAULT_NOTICE_CONFIG, type NoticeConfig } from "./billing-notices.js";
 import { renderInvoiceHtml, renderInvoicePdf } from "./invoice-renderer.js";
 import type {
   BillingProvider, BillingAccount, BillingDetails, WalletId,
@@ -31,7 +32,7 @@ import type {
   PaymentMethodSummary, TestMethodId, UpcomingInvoicePreview,
   WithdrawalInfo,
 } from "./billing-provider.js";
-import { TEST_METHODS, SIMULATED_WALLETS, WALLET_LABELS } from "./billing-provider.js";
+import { TEST_METHODS, SIMULATED_WALLETS, WALLET_LABELS, describePaymentMethod } from "./billing-provider.js";
 
 // ---------------------------------------------------------------------------
 // Settings
@@ -61,6 +62,8 @@ export interface SimSettings {
   sellerCountry: string;
   sellerAddress: Record<string, string>;
   sellerTaxRegistrations: Record<string, string>;
+  /** Reminder schedules by region (configuration, see billing-notices.ts). */
+  notices: NoticeConfig;
 }
 
 export function simSettingsFromEnv(
@@ -75,6 +78,7 @@ export function simSettingsFromEnv(
       trialDays: catalog.pro.trialDays,
       earlyCardBonusDays: catalog.trial.earlyCardBonusDays,
     },
+    notices: env.NEKKO_BILLING_NOTICE_SCHEDULE ? noticeConfigFromEnv(env.NEKKO_BILLING_NOTICE_SCHEDULE) : DEFAULT_NOTICE_CONFIG,
     sellerName: env.NEKKO_SELLER_NAME ?? "Nekko Labs LLC",
     sellerCountry: env.NEKKO_SELLER_COUNTRY ?? "NL",
     sellerAddress: {
@@ -97,17 +101,15 @@ export function simSettingsFromEnv(
 const uid = () => randomBytes(12).toString("base64url");
 const emailHash = (email: string) => createHash("sha256").update(email.toLowerCase()).digest("hex");
 
-/**
- * Countries where EU/EEA/UK consumer-protection rules apply:
- * EU 27 member states + EEA non-EU (IS, LI, NO) + United Kingdom.
- * Used to determine whether a withdrawal waiver is required.
- */
-const EEA_AND_UK: ReadonlySet<string> = new Set([...EU_COUNTRIES, "IS", "LI", "NO", "GB"]);
-
 function requiresWaiver(country: string | null | undefined, isCompany: boolean | undefined): boolean {
   if (!country) return false;
   if (isCompany) return false;
   return EEA_AND_UK.has(country.toUpperCase());
+}
+
+/** Timestamps may come back as Date objects or strings depending on the driver. */
+function isoOrNull(v: string | Date | null | undefined): string | null {
+  return v ? new Date(v).toISOString() : null;
 }
 
 function addDays(date: Date, days: number): Date {
@@ -467,13 +469,15 @@ export class SimulatedBillingProvider implements BillingProvider {
    */
   async runTrialJob(db: Db, sink: LifecycleSink = noLifecycleSink, now: Date = new Date()): Promise<void> {
     // --- Notify trials ending in 3 days (once) ---
-    const inThreeDays = addDays(now, 3);
-    const { rows: endingSoon } = await db.query<SubRow>(
-      `select s.*, u.email from sim_subscriptions s join users u on u.id = s.user_id
-       where s.status = 'trialing' and s.trial_ends_at <= $1 and s.trial_ends_at > $2
-         and s.trial_ending_notified_at is null`,
-      [inThreeDays.toISOString(), now.toISOString()],
+    // The window is per billing country (settings.notices), so a region with its own rules is switched on by configuration.
+    const { rows: trialing } = await db.query<SubRow & { email: string; country: string | null }>(
+      `select s.*, u.email, d.address_country as country from sim_subscriptions s join users u on u.id = s.user_id
+       left join sim_billing_details d on d.user_id = s.user_id
+       where s.status = 'trialing' and s.trial_ends_at > $1 and s.trial_ending_notified_at is null`,
+      [now.toISOString()],
     );
+    const endingSoon = trialing.filter((s) =>
+      new Date(s.trial_ends_at!) <= addDays(now, scheduleFor(this.settings.notices, s.country).trialEndingEmailDays));
     for (const sub of endingSoon as (SubRow & { email: string })[]) {
       const pm = await getPaymentMethod(db, sub.user_id);
       const { monthlyCents, yearlyCents, currency } = this.settings.catalog.pro;
@@ -495,14 +499,15 @@ export class SimulatedBillingProvider implements BillingProvider {
 
     // --- Renewal reminder for annual subscriptions (30 days before renewal; California ARL requires 15-60 days) ---
     // Window: renewal is in the future but no more than 30 days away. Idempotent via renewal_reminder_sent_at.
-    const inThirtyDays = addDays(now, 30);
-    const { rows: upcomingRenewals } = await db.query<SubRow>(
-      `select s.*, u.email from sim_subscriptions s join users u on u.id = s.user_id
-       where s.status = 'active' and s.interval = 'year'
-         and s.current_period_end > $1 and s.current_period_end <= $2
-         and s.renewal_reminder_sent_at is null`,
-      [now.toISOString(), inThirtyDays.toISOString()],
+    const { rows: yearly } = await db.query<SubRow & { email: string; country: string | null }>(
+      `select s.*, u.email, d.address_country as country from sim_subscriptions s join users u on u.id = s.user_id
+       left join sim_billing_details d on d.user_id = s.user_id
+       where s.status = 'active' and s.interval = 'year' and s.cancel_at_period_end = false
+         and s.current_period_end > $1 and s.renewal_reminder_sent_at is null`,
+      [now.toISOString()],
     );
+    const upcomingRenewals = yearly.filter((s) =>
+      new Date(s.current_period_end) <= addDays(now, scheduleFor(this.settings.notices, s.country).renewalReminderDays));
     for (const sub of upcomingRenewals as (SubRow & { email: string })[]) {
       const { yearlyCents, currency } = this.settings.catalog.pro;
       await sink({ kind: "renewal_reminder", userId: sub.user_id, email: sub.email,
@@ -553,7 +558,7 @@ export class SimulatedBillingProvider implements BillingProvider {
           [newPeriodStart.toISOString(), newPeriodEnd.toISOString(), nextRetryAt, now.toISOString(), sub.id],
         );
         await sink({ kind: "payment_failed", userId: sub.user_id, email: sub.email,
-          key: sub.id, data: { invoiceId: null, total: amount, currency, nextRetryAt } }).catch(() => {});
+          key: `${sub.id}:1`, data: { invoiceId: null, total: amount, currency, nextRetryAt } }).catch(() => {});
       } else {
         // No card at trial end: expire, drop to free.
         await db.query(
@@ -563,6 +568,50 @@ export class SimulatedBillingProvider implements BillingProvider {
         await db.query("update users set plan = 'free', updated_at = $1 where id = $2", [now.toISOString(), sub.user_id]);
         await sink({ kind: "trial_expired", userId: sub.user_id, email: sub.email,
           key: sub.id, data: { trialEndsAt: sub.trial_ends_at } }).catch(() => {});
+      }
+    }
+
+    // --- Renew or end subscriptions whose period has run out ---
+    const { rows: due } = await db.query<SubRow & { email: string }>(
+      `select s.*, u.email from sim_subscriptions s join users u on u.id = s.user_id
+       where s.status = 'active' and s.current_period_end <= $1`,
+      [now.toISOString()],
+    );
+    for (const sub of due) {
+      if (sub.cancel_at_period_end) {
+        // Canceled earlier: the period ran out, so the account moves to Free.
+        await db.query("update sim_subscriptions set status = 'canceled', canceled_at = $1, updated_at = $1 where id = $2",
+          [now.toISOString(), sub.id]);
+        await db.query("update users set plan = 'free', updated_at = $1 where id = $2", [now.toISOString(), sub.user_id]);
+        await sink({ kind: "subscription_ended", userId: sub.user_id, email: sub.email,
+          key: sub.id, data: { reason: "canceled", endedAt: now.toISOString() } }).catch(() => {});
+        continue;
+      }
+      const pm = await getPaymentMethod(db, sub.user_id);
+      const { monthlyCents, yearlyCents, currency } = this.settings.catalog.pro;
+      const amount = sub.interval === "year" ? yearlyCents : monthlyCents;
+      const start = new Date(sub.current_period_end);
+      const end = periodEnd(start, sub.interval as Interval);
+      if (pm && TEST_METHODS[pm.test_method as TestMethodId]?.declines === false) {
+        await db.query(
+          `update sim_subscriptions set current_period_start = $1, current_period_end = $2,
+             renewal_reminder_sent_at = null, updated_at = $3 where id = $4`,
+          [start.toISOString(), end.toISOString(), now.toISOString(), sub.id],
+        );
+        const renewed = { ...sub, current_period_start: start.toISOString(), current_period_end: end.toISOString() };
+        const inv = await createAndPayInvoice(db, sub.user_id, sub.email, renewed, amount, currency, pm, this.settings, [], now);
+        await sink({ kind: "invoice_paid", userId: sub.user_id, email: sub.email,
+          key: inv.id, data: { invoiceId: inv.id, number: inv.number, total: inv.total_minor, currency } }).catch(() => {});
+      } else {
+        // The charge failed: past due, access continues, the retries start.
+        const nextRetryAt = addDays(now, 3).toISOString();
+        await db.query(
+          `update sim_subscriptions set status = 'past_due', current_period_start = $1, current_period_end = $2,
+             retry_count = 1, next_retry_at = $3, renewal_reminder_sent_at = null, updated_at = $4 where id = $5`,
+          [start.toISOString(), end.toISOString(), nextRetryAt, now.toISOString(), sub.id],
+        );
+        await sink({ kind: "payment_failed", userId: sub.user_id, email: sub.email,
+          key: `${sub.id}:1`, data: { invoiceId: null, total: amount, currency, nextRetryAt } }).catch(() => {});
       }
     }
 
@@ -592,6 +641,8 @@ export class SimulatedBillingProvider implements BillingProvider {
         await db.query("update sim_subscriptions set status = 'canceled', canceled_at = $1, updated_at = $1 where id = $2",
           [now.toISOString(), sub.id]);
         await db.query("update users set plan = 'free', updated_at = $1 where id = $2", [now.toISOString(), sub.user_id]);
+        await sink({ kind: "subscription_ended", userId: sub.user_id, email: sub.email,
+          key: sub.id, data: { reason: "payment_failed", endedAt: now.toISOString() } }).catch(() => {});
       } else if (pm && TEST_METHODS[pm.test_method as TestMethodId]?.declines === true) {
         // Card still declines: increment retry, reschedule, fire payment_failed again.
         const { monthlyCents, yearlyCents, currency } = this.settings.catalog.pro;
@@ -601,8 +652,9 @@ export class SimulatedBillingProvider implements BillingProvider {
           "update sim_subscriptions set retry_count = retry_count + 1, next_retry_at = $1, updated_at = $2 where id = $3",
           [nextRetryAt, now.toISOString(), sub.id],
         );
+        // One email per attempt: the attempt number is part of the key.
         await sink({ kind: "payment_failed", userId: sub.user_id, email: sub.email,
-          key: sub.id, data: { invoiceId: null, total: amount, currency, nextRetryAt } }).catch(() => {});
+          key: `${sub.id}:${sub.retry_count + 1}`, data: { invoiceId: null, total: amount, currency, nextRetryAt } }).catch(() => {});
       }
     }
   }
@@ -619,6 +671,24 @@ export class SimulatedBillingProvider implements BillingProvider {
       if (!caller) { reply.code(401).send({ error: "unauthenticated" }); return null; }
       if (!(await visible(caller.userId))) { reply.code(404).send({ error: "not-found" }); return null; }
       return caller;
+    }
+
+    // Consumer-facing prices for a country: tax included where the law asks for it, with the label.
+    // Null when no country is known. Used by the account answer and by the country preview below.
+    function displayPricesFor(country: string | null) {
+      if (!country) return null;
+      const one = (amount: number) => {
+        const d = displayPrice(amount, country, catalog.tax.collectingIn, catalog.tax.consumerPricesIncludeTaxIn, settings.sellerCountry);
+        return { amountMinor: d.amountMinor, currency: catalog.pro.currency, taxIncluded: d.taxIncluded, taxLabel: d.taxLabel };
+      };
+      return { monthly: one(catalog.pro.monthlyCents), yearly: one(catalog.pro.yearlyCents) };
+    }
+
+    function previewFor(raw: unknown): { country: string; display: ReturnType<typeof displayPricesFor>; requiresWithdrawalWaiver: boolean } | Record<string, never> {
+      if (typeof raw !== "string") return {};
+      const country = raw.trim().toUpperCase();
+      if (!VALID_COUNTRY_CODES.has(country)) return {};
+      return { country, display: displayPricesFor(country), requiresWithdrawalWaiver: requiresWaiver(country, false) };
     }
 
     // ---- GET /v1/billing/account ----
@@ -651,22 +721,32 @@ export class SimulatedBillingProvider implements BillingProvider {
           totalMinor: taxRes.totalMinor, currency: catalog.pro.currency, date: dueDate ?? "" };
       }
 
-      // Compute consumer-facing display prices for the buyer's country.
       const buyerCountry = details?.address_country ?? null;
-      const displayMonthly = displayPrice(
-        catalog.pro.monthlyCents, buyerCountry,
-        catalog.tax.collectingIn, catalog.tax.consumerPricesIncludeTaxIn,
-        settings.sellerCountry,
-      );
-      const displayYearly = displayPrice(
-        catalog.pro.yearlyCents, buyerCountry,
-        catalog.tax.collectingIn, catalog.tax.consumerPricesIncludeTaxIn,
-        settings.sellerCountry,
-      );
-      const displayPrices = buyerCountry ? {
-        monthly: { amountMinor: displayMonthly.amountMinor, currency: catalog.pro.currency, taxIncluded: displayMonthly.taxIncluded, taxLabel: displayMonthly.taxLabel },
-        yearly: { amountMinor: displayYearly.amountMinor, currency: catalog.pro.currency, taxIncluded: displayYearly.taxIncluded, taxLabel: displayYearly.taxLabel },
-      } : null;
+      const displayPrices = displayPricesFor(buyerCountry);
+
+      // What the account should be told right now. A subscription that ended after its retries ran out
+      // has no live row, so it is read separately.
+      let endedForPayment: { canceledAt: string } | null = null;
+      if (!sub) {
+        const { rows: ended } = await db.query<{ canceled_at: string }>(
+          `select canceled_at from sim_subscriptions where user_id = $1 and canceled_at is not null and retry_count >= 3
+           order by canceled_at desc limit 1`, [caller.userId]);
+        if (ended[0]) endedForPayment = { canceledAt: new Date(ended[0].canceled_at).toISOString() };
+      }
+      const pmWalletId = pmWallet(pm);
+      const notices = deriveNotices({
+        status: sub ? (sub.status as BillingAccount["status"]) : "none",
+        interval: sub ? (sub.interval as "month" | "year") : null,
+        trialEndsAt: isoOrNull(sub?.trial_ends_at),
+        currentPeriodEnd: isoOrNull(sub?.current_period_end),
+        cancelAtPeriodEnd: sub?.cancel_at_period_end ?? false,
+        method: pm ? { label: describePaymentMethod({ brand: pm.brand, last4: pm.last4, wallet: pmWalletId }), expMonth: pm.exp_month, expYear: pm.exp_year } : null,
+        retryCount: sub?.retry_count ?? 0,
+        nextRetryAt: isoOrNull(sub?.next_retry_at),
+        endedForPayment,
+        earlyCardBonusAvailable: hasEarlyBonusAvailable,
+        earlyCardBonusDays: catalog.trial.earlyCardBonusDays,
+      }, new Date(), scheduleFor(settings.notices, buyerCountry));
 
       const account: BillingAccount = {
         mode: "simulated",
@@ -688,6 +768,7 @@ export class SimulatedBillingProvider implements BillingProvider {
         display: displayPrices,
         requiresWithdrawalWaiver: requiresWaiver(details?.address_country, details?.is_company),
         withdrawal: withdrawalInfo(sub, details),
+        notices,
       };
       return account;
     });
@@ -707,8 +788,27 @@ export class SimulatedBillingProvider implements BillingProvider {
       const body = (req.body ?? {}) as {
         interval?: unknown; code?: unknown; method?: unknown;
         ageConfirmed?: unknown; withdrawalWaiver?: unknown; termsVersion?: unknown;
+        // buyerCountry: the billing country the buyer declared at checkout (ISO 3166-1 alpha-2).
+        // Required whenever no country is already on file for the account.
+        // Must be a valid ISO 3166-1 alpha-2 code; anything else is a 400 error.
+        buyerCountry?: unknown;
       };
       const interval: Interval = body.interval === "year" ? "year" : "month";
+
+      // Validate buyerCountry: must be a real ISO 3166-1 alpha-2 code or absent.
+      // Accepts lowercase and leading/trailing whitespace; rejects full country names,
+      // single-letter codes, and codes not in the maintained ISO 3166-1 set.
+      let buyerCountry: string | null = null;
+      if (body.buyerCountry !== undefined && body.buyerCountry !== null) {
+        if (typeof body.buyerCountry !== "string") {
+          return reply.code(400).send({ error: "bad-country-code", detail: "buyerCountry must be a string ISO 3166-1 alpha-2 code." });
+        }
+        const upper = body.buyerCountry.trim().toUpperCase();
+        if (!/^[A-Z]{2}$/.test(upper) || !VALID_COUNTRY_CODES.has(upper)) {
+          return reply.code(400).send({ error: "bad-country-code", detail: "buyerCountry must be a valid ISO 3166-1 alpha-2 code." });
+        }
+        buyerCountry = upper;
+      }
 
       let methodId: TestMethodId | null = null;
       if (body.method !== undefined && body.method !== null) {
@@ -735,10 +835,28 @@ export class SimulatedBillingProvider implements BillingProvider {
       const user = userRow[0];
       if (!user?.email_verified) return reply.code(403).send({ error: "email-not-verified" });
 
+      // Three signals about where the buyer lives: the method's card country (a code-time fixture
+      // here, card.country in Stripe; no request field can set it), the country the buyer declared,
+      // and a country already on file. Where a card was issued is not where a consumer lives, so
+      // no signal outranks another for the consumer rules: the waiver applies when ANY of them is
+      // in the EU/EEA/UK and the buyer is not a company. The checks run before the email-hash
+      // insert, so a 422 never uses up the one trial per verified email.
+      const methodCountry: string | null = methodId ? (TEST_METHODS[methodId].country ?? null) : null;
+      const details = await getDetails(db, caller.userId);
+      const onFile = details?.address_country?.toUpperCase() ?? null;
+      const signals = [buyerCountry, methodCountry, onFile].filter((c): c is string => c !== null);
+
+      // Without any country the rules that apply are unknown. Refuse rather than skip them.
+      if (signals.length === 0) {
+        return reply.code(422).send({
+          error: "billing-country-required",
+          detail: "Provide buyerCountry (ISO 3166-1 alpha-2) so we can apply the correct consumer-protection rules.",
+        });
+      }
+
       // Withdrawal waiver: required for EU/EEA/GB non-business buyers.
       // 422 Unprocessable Entity: the request was well-formed but the waiver consent is missing.
-      const details = await getDetails(db, caller.userId);
-      if (requiresWaiver(details?.address_country, details?.is_company) && body.withdrawalWaiver !== true) {
+      if (signals.some((c) => requiresWaiver(c, details?.is_company)) && body.withdrawalWaiver !== true) {
         return reply.code(422).send({
           error: "withdrawal-waiver-required",
           detail: "EU/EEA/GB law requires you to confirm you want the service to start immediately and understand you lose your 14-day right of withdrawal.",
@@ -754,9 +872,32 @@ export class SimulatedBillingProvider implements BillingProvider {
         return reply.code(402).send({ error: "payment-method-declined", method: methodId });
       }
 
+      // Offer code: validate with normalizeCode from offers.ts (the same pattern the Stripe path
+      // uses via lookupOffer). An unknown or malformed code does not block the trial.
+      let offerCode: string | null = null;
+      let codeStatus: "applied" | "unknown" | null = null;
+      let offerTrialDays = 0;
+      if (body.code !== undefined && body.code !== null) {
+        const rawCode = normalizeCode(body.code);
+        const validFmt = rawCode !== null;
+        if (validFmt) {
+          const offer = catalog.offers?.[rawCode];
+          if (offer) {
+            offerCode = rawCode;
+            codeStatus = "applied";
+            offerTrialDays = typeof offer.trialDays === "number" && offer.trialDays > 0 ? offer.trialDays : 0;
+          } else {
+            codeStatus = "unknown";
+          }
+        } else {
+          codeStatus = "unknown";
+        }
+      }
+
       const now = new Date();
       const bonusDays = methodId ? catalog.trial.earlyCardBonusDays : 0;
-      const trialDays = catalog.pro.trialDays + bonusDays;
+      const baseDays = catalog.pro.trialDays + bonusDays;
+      const trialDays = Math.max(baseDays, offerTrialDays);
       const trialEndsAt = addDays(now, trialDays);
       const id = uid();
       const termsVersion = typeof body.termsVersion === "string" ? body.termsVersion : null;
@@ -767,13 +908,27 @@ export class SimulatedBillingProvider implements BillingProvider {
         await tx.query(
           `insert into sim_subscriptions (id, user_id, plan, status, interval, trial_ends_at,
              current_period_start, current_period_end, age_confirmed_at, withdrawal_waiver_at, withdrawal_waiver_terms,
-             last_contract_change_at, early_card_bonus_granted)
-           values ($1,$2,'pro','trialing',$3,$4,$5,$6,$7,$8,$9,$5,$10)`,
+             last_contract_change_at, early_card_bonus_granted, offer_code)
+           values ($1,$2,'pro','trialing',$3,$4,$5,$6,$7,$8,$9,$5,$10,$11)`,
           [id, caller.userId, interval, trialEndsAt.toISOString(), now.toISOString(), trialEndsAt.toISOString(),
-           now.toISOString(), waiverAt, termsVersion, bonusDays > 0],
+           now.toISOString(), waiverAt, termsVersion, bonusDays > 0, offerCode],
         );
         await tx.query("update users set plan = 'pro', updated_at = now() where id = $1", [caller.userId]);
         if (methodId) await savePaymentMethod(tx, caller.userId, methodId);
+        // One country is stored, for tax, display prices and the withdrawal right. An EU/EEA/UK
+        // signal wins so the consumer rules keep applying after the trial starts: the country on
+        // file first (kept), then the declared one, then the method's. With none in the region,
+        // the one on file is kept, else the declared one, else the method's.
+        const inRegion = [onFile, buyerCountry, methodCountry].find((c) => c !== null && EEA_AND_UK.has(c));
+        const stored = inRegion ?? onFile ?? buyerCountry ?? methodCountry;
+        if (stored && stored !== onFile) {
+          await tx.query(
+            `insert into sim_billing_details (user_id, address_country)
+             values ($1, $2)
+             on conflict (user_id) do update set address_country = excluded.address_country, updated_at = now()`,
+            [caller.userId, stored],
+          );
+        }
       });
 
       const tm = methodId ? TEST_METHODS[methodId] : null;
@@ -788,6 +943,7 @@ export class SimulatedBillingProvider implements BillingProvider {
       return reply.code(201).send({
         trialEndsAt: trialEndsAt.toISOString(), interval, trialDays, bonusDaysGranted: bonusDays,
         paymentMethod: tm ? { brand: tm.brand, last4: tm.last4, expMonth: tm.expMonth, expYear: tm.expYear, wallet: tm.wallet } : null,
+        ...(codeStatus !== null ? { codeStatus } : {}),
       });
     });
 
@@ -1263,6 +1419,10 @@ export class SimulatedBillingProvider implements BillingProvider {
         trialDaysWithMethod: catalog.pro.trialDays + catalog.trial.earlyCardBonusDays,
         wallets: SIMULATED_WALLETS,
         mode: "simulated",
+        // Read-only preview for a buyer who has no country on file yet: `?country=DE` adds the
+        // tax-inclusive prices a consumer there must see before the trial starts, and whether the
+        // waiver is asked. A missing or unknown country adds nothing. Nothing is stored.
+        ...previewFor((req.query as { country?: unknown } | undefined)?.country),
       };
     });
 
