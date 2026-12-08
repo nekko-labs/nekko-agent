@@ -477,6 +477,12 @@ export interface AppSettings {
    */
   desktopNotifications?: boolean;
   /**
+   * OS notifications for urgent billing notices (a payment that failed, retries
+   * that ran out, a trial ending tomorrow with no payment method). Default on;
+   * `false` switches off. Needs `desktopNotifications`. Emails are always sent.
+   */
+  billingNotifications?: boolean;
+  /**
    * "Pause all automations": schedules, events and connector polls start no
    * workflow run and no scheduled task fires. Run buttons and the CLI still work.
    */

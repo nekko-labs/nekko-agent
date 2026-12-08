@@ -5,6 +5,7 @@ import { hypergateConnectPort } from '../deepLinks.js';
 import { parseArtifactLink } from '../artifactLinks.js';
 import { fileListed } from '../locateFile.js';
 import { offerLinkCode, saveOffer } from '../offerCode.js';
+import { openSettingsPage } from '../settingsPage.js';
 import { Modal } from './primitives/index.js';
 import { feedbackLinkSource, openFeedback } from './FeedbackSheet.js';
 
@@ -42,6 +43,10 @@ export function DeepLinkListener() {
       const feedbackFrom = feedbackLinkSource(url);
       if (feedbackFrom) {
         openFeedback(feedbackFrom);
+        return;
+      }
+      if (url === 'nekko-agent://settings/account') {
+        openSettingsPage('account');
         return;
       }
       if (url === 'nekko-agent://settings') {

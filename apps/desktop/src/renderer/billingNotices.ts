@@ -90,6 +90,15 @@ export async function refreshBillingNotices(force = false, now = Date.now()): Pr
   }
 }
 
+/** Every notice the API gave, dismissed or not (a dismissal hides a row, it does not un-tell a notification). */
+export function rawBillingNotices(): BillingNotice[] { return current; }
+
+/** Run `cb` whenever the notices change. */
+export function subscribeBillingNotices(cb: () => void): () => void {
+  listeners.add(cb);
+  return () => { listeners.delete(cb); };
+}
+
 /** The visible notices, most urgent first (the API already orders them). */
 export function useBillingNotices(): BillingNotice[] {
   return useSyncExternalStore(

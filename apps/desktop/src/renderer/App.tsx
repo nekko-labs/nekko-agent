@@ -41,6 +41,7 @@ import { MergedWorktreeNotice } from './components/StorageAudit.js';
 import { LowDiskNotice } from './components/LowDiskNotice.js';
 import { BillingNoticeBand } from './components/BillingNoticeBand.js';
 import { useBillingNoticesSync } from './billingNotices.js';
+import { useBillingNotifications } from './billingNotifications.js';
 import { openSettingsPage } from './settingsPage.js';
 import { ProfileSwitcher } from './components/profiles/ProfileSwitcher.js';
 import { profilesEnabled } from './profiles.js';
@@ -91,6 +92,7 @@ const MOBILE_NAV: View[] = ['command', 'training', 'workflows', 'settings'];
 
 export function App() {
   useBillingNoticesSync();
+  useBillingNotifications();
   const { view, setView, settings, settingsLoaded, providers, providersLoaded, onboardingOpen, refreshSessions, refreshTerminals } = useStore(
     useShallow((s) => ({
       view: s.view,

@@ -31,6 +31,7 @@ import { registerLibraryThumbnails } from './libraryThumbnails.js';
 import { offerLegacyCleanup } from './legacyPrompt.js';
 import { createCloseIntent, readWParam, WM_CLOSE, WM_SYSCOMMAND } from './closeIntent.js';
 import { startMainNotifications, createNativeNotificationPoster } from './notifications.js';
+import { BILLING_NOTICE_CHANNEL, BILLING_NOTIFICATION_LINK, billingNotificationFor } from '../billingNotifications.js';
 import { runCeremonyWindow } from './webauthnWindow.js';
 import { configurePlatformAuthenticator } from './webauthnPlatform.js';
 import { WEBAUTHN_CEREMONY_CHANNEL } from '../webauthnCeremony.js';
@@ -768,6 +769,14 @@ app.whenReady().then(async () => {
     const owned = focused && applicationWindows.has(focused.webContents.id) ? focused : null;
     const id = owned?.webContents.id;
     return notificationWindowContext(owned, id != null ? notificationSessions.get(id) ?? null : null, id != null ? notificationViews.get(id) ?? null : null);
+  });
+  // A billing notice that first appeared (see billingNotifications.ts). The words come from the kind, never from the page.
+  const postHeld = holdNotices(foreground, nativeNotifications.post);
+  ipcMain.on(BILLING_NOTICE_CHANNEL, (event, kind: unknown, id: unknown) => {
+    if (!trustedNotificationReporter(applicationWindows.has(event.sender.id), event.senderFrame, event.sender.mainFrame)) return;
+    const text = billingNotificationFor(kind);
+    if (!text || typeof id !== 'string' || id.length === 0 || id.length > 80) return;
+    postHeld({ sessionId: `billing:${id}`, kind: 'billing-notice', ...text, link: BILLING_NOTIFICATION_LINK });
   });
   ipcMain.on(NOTIFICATION_VISIBILITY_CHANNEL, (event, report: unknown) => {
     if (!trustedNotificationReporter(applicationWindows.has(event.sender.id), event.senderFrame, event.sender.mainFrame)) return;
