@@ -10,7 +10,8 @@ final class MemoryLibraryFiles: LibraryFiles {
     var bytes: [String: Data] = [:]
     var thumbs: [String: Data] = [:]
     var removedAll = 0
-    func write(_ id: String, name: String, data: Data) -> Bool { bytes["\(id)/\(name)"] = data; return true }
+    var writes = 0
+    func write(_ id: String, name: String, data: Data) -> Bool { writes += 1; bytes["\(id)/\(name)"] = data; return true }
     func writeThumbnail(_ id: String, data: Data) -> Bool { thumbs[id] = data; return true }
     func url(_ id: String, name: String) -> URL? { bytes["\(id)/\(name)"] == nil ? nil : URL(fileURLWithPath: "/library/\(id)/\(name)") }
     func thumbnail(_ id: String) -> Data? { thumbs[id] }
@@ -20,8 +21,6 @@ final class MemoryLibraryFiles: LibraryFiles {
     }
     func removeAll() { bytes = [:]; thumbs = [:]; removedAll += 1 }
 }
-
-final class LibraryServed: @unchecked Sendable { var count = 0 }
 
 final class LibraryRecordTests: XCTestCase {
     let thumb = "data:image/png;base64,iVBORw0KGgo="
@@ -342,29 +341,33 @@ extension CloudSyncTests {
         let fake = FakeCloud()
         let mac = try computer(fake)
         try sealLibrary(fake, mac, rev: 1)
+        let store = MemoryLibraryFiles()
+        let p = libraryPhone(fake, store: store)
+        try await signedIn(fake, mac, p)
+        XCTAssertEqual(p.libraryEntries, [], "the feature is off: the cursor passed the record")
+        XCTAssertEqual(store.writes, 0)
+        fake.features = .object(["library-cloud": .bool(true)])
+        try await p.refresh()
+        try await p.sync()
+        XCTAssertEqual(p.libraryEntries.count, 1)
+        XCTAssertEqual(store.writes, 1, "the backfill read the record once")
+        try await p.sync()
+        try await p.sync()
+        XCTAssertEqual(store.writes, 1, "and never again")
+    }
+
+    func testARelaunchDoesNotBackfillAgain() async throws {
+        let fake = FakeCloud()
+        fake.features = .object(["library-cloud": .bool(true)])
+        let mac = try computer(fake)
+        try sealLibrary(fake, mac, rev: 1)
         let (key, secrets, files, store) = (SyncCrypto.SoftwareKey(), MemorySecrets(), MemoryOfflineFiles(), MemoryLibraryFiles())
         let p = libraryPhone(fake, key: key, secrets: secrets, files: files, store: store)
         try await signedIn(fake, mac, p)
-        XCTAssertEqual(p.libraryEntries, [], "the feature is off: the cursor passed the record")
-        fake.features = .object(["library-cloud": .bool(true)])
-        try await p.refresh()
-        let served = LibraryServed()
-        fake.rewrite = { method, path, body in
-            if method == "GET", path == "/v1/sync/pull" {
-                served.count += (body["objects"]?.array ?? []).filter { $0.str("collection") == "library" }.count
-            }
-        }
-        try await p.sync()
-        XCTAssertEqual(p.libraryEntries.count, 1)
-        XCTAssertEqual(served.count, 1, "the backfill pulled the record once")
-        try await p.sync()
-        try await p.sync()
-        XCTAssertEqual(served.count, 1, "and never again")
-        // A relaunch with the same state does not start another.
+        XCTAssertEqual(store.writes, 1)
         let again = libraryPhone(fake, key: key, secrets: secrets, files: files, store: store)
-        try await again.refresh()
         try await again.sync()
-        XCTAssertEqual(served.count, 1, "not after a relaunch either")
+        XCTAssertEqual(store.writes, 1, "the saved state says Library was read from the start")
         XCTAssertEqual(again.libraryEntries.count, 1)
     }
 
