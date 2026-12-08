@@ -15,6 +15,18 @@ const MAX_PATH = 4096;
 /** A rooted path: `/home/me/a.html`, `C:\\Users\\me\\a.html` or `\\\\server\\share\\a.html`. */
 const ABSOLUTE = /^(?:\/(?!\/)|[A-Za-z]:[\\/]|\\\\[^\\/])/;
 
+/** The website page that hands a Library link to the app (apps/website/open.html). */
+export const SITE_OPEN = 'https://nekkoagent.com/open';
+
+/**
+ * The link Copy link copies when the file is not shared: an https URL anyone
+ * can click, which opens the file in Library on the computer that made it. The
+ * path rides in the #fragment, so it never reaches the website's server or logs.
+ */
+export function openLink(path: string): string {
+  return `${SITE_OPEN}#path=${encodeURIComponent(path)}`;
+}
+
 /** The link that opens `path` in Library on this computer. */
 export function artifactLink(path: string): string {
   return `${LIBRARY_OPEN}?path=${encodeURIComponent(path)}`;

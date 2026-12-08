@@ -127,7 +127,7 @@ Built so far: only the sealed-file format in `crates/nekko-sync`, pinned by vect
 
 ## Sharing from the app (#4739)
 
-The app's Copy share link (artifacts, designs and Library files) checks the account: signed out is asked to sign in, Free is pointed at the plans, and a Pro or Team account with the `library-cloud` switch on is told the app cannot send a share yet. The explanation also points to running your own artifact server. The sealed upload to `POST /v1/shares` from the app, and the link page, are what is missing.
+The app's Share panel (artifacts, designs and Library files; Copy share link until 2026-12-08) checks the account: signed out is asked to sign in, Free is pointed at the plans, and a Pro or Team account with the `library-cloud` switch on is told the app cannot send a share yet. The explanation also points to running your own artifact server. The sealed upload to `POST /v1/shares` from the app, and the link page, are what is missing.
 
 ## Status
 

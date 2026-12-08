@@ -137,11 +137,12 @@ app.whenReady().then(async () => {
 
     if (canvasControls) {
       const isBefore = canvasControls === 'before';
-      const download = `[data-design-controls] button[title="Download a copy of this file"]`;
-      await check(`!!document.querySelector(${js(download)}) === ${!isBefore}`, 'canvas-download-matches-revision');
+      // Download lives in the right-click menu now (#4485), not on the canvas bar.
+      const openMenu = `(() => { const v = document.querySelector('[data-design-view]'); const r = v.getBoundingClientRect(); v.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 40, clientY: r.top + 20 })); })()`;
+      const download = `[...document.querySelectorAll('[data-artifact-menu] [role="menuitem"]')].find(b => b.textContent.trim() === 'Download a copy')`;
+      await check(`![...document.querySelectorAll('[data-design-controls] button')].some(b => /Download|Copy link|Source/.test(b.textContent))`, 'canvas-bar-has-no-download-link-or-source');
       await win.setContentSize(430, 932); await sleep(500);
       await shot('canvas-controls-narrow');
-      if (!isBefore) await check(`(() => { const b = document.querySelector(${js(download)}).getBoundingClientRect(); return b.width > 0 && b.left >= 0 && b.right <= innerWidth; })()`, 'download-fits-narrow-window');
       win.setContentSize(1440, 900); await sleep(500);
       if (!isBefore) {
         await click('[role="radio"][title="Version 2"]'); await sleep(500);
@@ -154,7 +155,8 @@ app.whenReady().then(async () => {
             item.once('done', (_evt, state) => { clearTimeout(timeout); resolve({ state, name: item.getFilename() }); });
           });
         });
-        await click(download);
+        await run(openMenu); await sleep(300);
+        await run(`${download}.click()`);
         const { state, name } = await saved;
         // On Windows Chromium can still hold the destination open when it emits 'done'.
         await sleep(300);
@@ -310,12 +312,12 @@ app.whenReady().then(async () => {
       await shot('design-v1');
 
       // Source shows the file itself, and Canvas comes back.
-      await click('[data-design-source]'); await sleep(1500);
-      await check(`!document.querySelector('[data-design-canvas]') && !!document.querySelector('[data-served-preview]') && !!document.querySelector('[data-design-back]')`, 'source-opens-the-file-pane');
+      await click('[role="radiogroup"][aria-label="Show the design as"] [role="radio"]:last-of-type'); await sleep(1500);
+      await check(`!document.querySelector('[data-design-canvas]') && !!document.querySelector('[data-served-preview]') && !!document.querySelector('[aria-label="Show the design as"]')`, 'source-opens-the-file-pane');
       await check(`JSON.stringify(layoutFixture.asked.at(-1)) === ${js(JSON.stringify({ p: file('checkout-design.html'), internet: false, controls: false }))}`, 'file-pane-page-has-no-viewer-script');
       await check(`!!document.querySelector('[data-file-read-only]') && !document.querySelector('[data-preview-edit]') && !document.querySelector('[aria-label="Undo (Ctrl+Z)"]')`, 'a-design-opens-view-only');
       await shot('design-source');
-      await click('[data-design-back]'); await sleep(1500);
+      await click('[role="radiogroup"][aria-label="Show the design as"] [role="radio"]:first-of-type'); await sleep(1500);
       await check(`!!document.querySelector('[data-design-canvas] iframe')`, 'canvas-comes-back');
 
       // A still design.
