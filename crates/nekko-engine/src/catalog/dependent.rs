@@ -45,10 +45,11 @@ pub(super) fn draft_stem(name: &str) -> String {
         .join("-")
 }
 
-/// Whether a base's name belongs to a draft's stem: the same stem, or the stem and more.
+/// Whether a base's name belongs to a draft's stem: the stem as whole words, so a folder name
+/// that kept its owner (`alexcovo_Qwen4-35B-A3B-OBLITERATED`) still matches.
 pub(super) fn stem_matches(stem: &str, base: &str) -> bool {
-    let base = draft_stem(base);
-    stem.chars().any(|c| c.is_ascii_digit()) && (base == stem || base.starts_with(&format!("{stem}-")))
+    let base = format!("-{}-", draft_stem(base));
+    stem.chars().any(|c| c.is_ascii_digit()) && base.contains(&format!("-{stem}-"))
 }
 
 fn artifact(repo: &str, q: &Value) -> Option<Value> {
@@ -255,5 +256,19 @@ impl Catalog {
             }
         }
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_draft_stem_matches_whole_words_of_a_base_name() {
+        let stem = draft_stem("exalandru/Qwen4-35B-A3B-Dflash2-MLX-8bit");
+        assert!(stem_matches(&stem, "alexcovo_Qwen4-35B-A3B-OBLITERATED-MLX-4bit-text"));
+        assert!(stem_matches(&stem, "unsloth/Qwen4-35B-A3B-GGUF"));
+        assert!(!stem_matches(&stem, "Qwen4-35B-A3B2"));
+        assert!(!stem_matches(&stem, "Qwen4-7B"));
     }
 }

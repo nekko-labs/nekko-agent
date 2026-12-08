@@ -79,7 +79,7 @@ export function DecisionModels() {
         Answer typed questions about a text or JSON state with calibrated probabilities, for routing, triage and guardrails.
       </p>
 
-      {catalog.length > 0 && <h4 className="mt-(--q-group) mb-(--q-heading) quiet-group-label">On this machine</h4>}
+      {catalog.length > 0 && <h4 className="mt-(--q-group) mb-(--q-heading) quiet-group-label">Run locally</h4>}
       {catalog.map((entry) => (
         <CatalogCard key={entry.id} entry={entry} have={installed.find((m) => m.id === entry.id)} status={status} busy={busy} act={act} refresh={refresh} />
       ))}
