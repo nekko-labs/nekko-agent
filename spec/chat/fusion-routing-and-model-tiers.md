@@ -11,12 +11,25 @@ Implemented and locally verified in [PR #2737](https://github.com/nekko-labs/nek
 
 Choosing a ChatGPT model must not silently choose a local provider for its delegates. Model selection, provider-switching permission, and relative model capability are independent.
 
-- A pinned model or **Auto · this provider** keeps automatic replies and subagents on that configured provider/account.
+- A pinned model (or a chat still on **Auto · this provider**, which the picker no longer offers) keeps automatic replies and subagents on that configured provider/account.
 - **Fusion** explicitly enables both existing per-chat flags: `autoModel: true` and `autoProviderSwitch: true`. Both must be true booleans; missing flags, stale switching flags on a pinned model, and the global subagent preference do not grant permission.
 - The daemon requires Fusion for *every* change of configured provider, including cloud-to-cloud, local-to-local, agent-supplied targets, saved exact routes, and resuming a child. It checks the persisted parent and target before discovery/creation/admission. A same-provider exact model remains allowed without Fusion.
 - Cloud-only, offline/incognito, endpoint/provider/model validation, and sandbox restrictions still win. Fusion does not clear privacy settings. Explicit cross-provider picks in a non-Fusion chat fail visibly without starting a child or silently replacing that exact route.
 - Automatic local preferences in a non-Fusion chat resolve on the current provider instead. The Subagents control explains this effective boundary.
-- Picking a concrete model or Auto from the composer clears stale `autoProviderSwitch`. Selecting Fusion enables the two flags without rewriting global privacy defaults.
+- Picking a concrete model from the composer clears stale `autoProviderSwitch`. Turning Fusion on enables the two flags without rewriting global privacy defaults.
+
+## In the model picker (#4478)
+
+`[implemented 2026-12-08 in the shared desktop/Local Web UI renderer; unit tests and an isolated Electron fixture at 1200px and 390px; not yet seen in a packaged app]` Design: [model-picker-fusion-row-design.html](../../nekko-designs/model-picker-fusion-row-design.html).
+
+- The picker has three rows: search with **All / Cloud / Local** (the Fusion source tab is gone), the Cloud and Local columns, then **Fusion**. On a window under 600px wide the three stack in one scroll, Fusion last.
+- There is no **Auto · this provider** row. A chat already on it keeps working, its chip still says so, and its Auto profile chip (Cheap / Normal / Quality) stays until it picks a model or turns Fusion on.
+- The Fusion row is a switch for this chat. Off, it says "Off: this chat stays on the model above". On, it shows **Fusion strategy** under it. **Subagents** always shows there (it applies to every chat; hidden in a subagent's own chat), followed by a link to Settings › Agents › Fusion routing for model tiers.
+- Turning Fusion off puts the chat on a concrete model on its provider: the default model when it lives there, else the first chat model that can run now. It never falls back to a hidden Auto.
+- Offline and incognito chats grey the switch out with the reason ("Offline chats stay on this computer", "Incognito chats stay on one model").
+- A Fusion chat has no Auto profile chip: with a strategy set, `pickAcrossProviders` ranks by strategy and ignores the profile.
+- Pickers that cannot route (a workflow step, the new-window and bulk model pickers) show no Fusion row and, now, no Auto either.
+- Phones: [#4479](https://github.com/nekko-labs/nekko-agent/issues/4479) (iPhone), [#4480](https://github.com/nekko-labs/nekko-agent/issues/4480) (Android).
 
 ## Strategies
 

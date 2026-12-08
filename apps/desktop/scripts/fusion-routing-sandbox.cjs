@@ -46,6 +46,7 @@ app.whenReady().then(async () => {
   for (const theme of ['light', 'dark']) for (const width of [1200, 390]) {
     const win = await open('picker', theme, width);
     const run = (s) => win.webContents.executeJavaScript(s);
+    await capture(win, `picker-closed-${theme}-${width}`);
     await run(`document.querySelector('[data-subagent-model-control] button').click()`);
     await wait(win, "document.querySelector('[data-subagent-choice=\"auto-local\"]')");
     await capture(win, `picker-${theme}-${width}`);
@@ -62,7 +63,9 @@ app.whenReady().then(async () => {
       await sleep(100);
     }
     if (!baseline) {
-      await check(win, 'Footer does not overlap routing options', `(() => { const footer = document.querySelector('[data-subagent-model-control]').getBoundingClientRect(); const rows = [...document.querySelectorAll('[aria-label="Model"] > button')]; return rows.every(r => r.getBoundingClientRect().bottom <= footer.top + 1); })()`);
+      await check(win, 'No Auto row and no Fusion tab', "!document.body.innerText.includes('Auto · this provider') && ![...document.querySelectorAll('[aria-label=\"Model source\"] button')].some(b => b.textContent === 'Fusion')");
+      await check(win, 'Fusion row sits under the model columns', `(() => { const row = document.querySelector('[data-fusion-row]').getBoundingClientRect(); return [...document.querySelectorAll('[data-model-column]')].every(c => c.getBoundingClientRect().top < row.top); })()`);
+      await check(win, 'Subagents live in the Fusion row', "!!document.querySelector('[data-fusion-row] [data-subagent-model-control]')");
       await check(win, 'Pinned chat explains provider boundary', "document.body.innerText.includes('Provider locked')");
       await check(win, 'All capability targets available', "document.querySelector('[aria-label=\"Subagent capability target\"]').options.length === 5");
       await run(`const select = document.querySelector('[aria-label="Subagent capability target"]'); select.value = 'medium'; select.dispatchEvent(new Event('change', { bubbles: true }));`);
@@ -70,14 +73,20 @@ app.whenReady().then(async () => {
       await run(`document.querySelector('[data-subagent-choice="auto-local"]').click()`);
       await wait(win, "window.integration.state().settings.orchestration.subagentModel === 'auto-local'");
       await check(win, 'Local preference preserves Medium but not Fusion permission', "window.integration.state().settings.orchestration.subagentTier === 'medium' && !window.integration.state().fusion");
-      await run(`document.querySelectorAll('button[role="option"]').forEach(b => { if(b.textContent.startsWith('Fusion')) b.click(); })`);
+      await run(`(() => { const b = document.querySelector('[data-subagent-model-control] button'); if (b.getAttribute('aria-expanded') === 'true') b.click(); })()`);
+      await run(`document.querySelector('[aria-label="Fusion for this chat"]').click()`);
       await wait(win, 'window.integration.state().fusion');
-      await check(win, 'Fusion explicitly enabled', "document.body.innerText.includes('Fusion') && window.integration.state().model === '__auto__'");
-      await run('window.integration.reopen()');
-      await sleep(80);
-      await run(`document.querySelectorAll('button[role="option"]').forEach(b => { if(b.textContent.includes('Auto · this provider')) b.click(); })`);
+      await check(win, 'Fusion switch on shows the strategy', "window.integration.state().model === '__auto__' && !!document.querySelector('[data-fusion-row] [aria-label=\"Fusion strategy\"]')");
+      await capture(win, `picker-fusion-on-${theme}-${width}`);
+      await run(`document.querySelector('[aria-label="Fusion for this chat"]').click()`);
       await wait(win, '!window.integration.state().fusion');
-      await check(win, 'Auto removes provider permission', "window.integration.state().model === '__auto__' && document.body.innerText.includes('Auto · this provider')");
+      await check(win, 'Fusion off lands on a concrete model', "window.integration.state().model === 'gpt-5' && !document.querySelector('[data-fusion-row] [aria-label=\"Fusion strategy\"]')");
+    } else {
+      await run(`(() => { const b = document.querySelector('[data-subagent-model-control] button'); if (b.getAttribute('aria-expanded') === 'true') b.click(); })()`);
+      await run(`document.querySelectorAll('button[role="option"]').forEach(b => { if(b.textContent.startsWith('Fusion')) b.click(); })`);
+      await run('window.integration.reopen()');
+      await sleep(120);
+      await capture(win, `picker-fusion-on-${theme}-${width}`);
     }
     win.destroy();
     const settings = await open('settings', theme, width);
