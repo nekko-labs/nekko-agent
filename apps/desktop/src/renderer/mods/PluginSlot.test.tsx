@@ -72,4 +72,19 @@ describe('PluginSlot', () => {
     act(() => placements.takePlacements({ [notes.id]: 'rail' }));
     expect(shown(footer)).toEqual([]);
   });
+
+  it('offers a move from the panel header when it has another place, and not for a monitor', async () => {
+    act(() => useStore.setState({ pluginSurfaces: [monitor, notes, page, wallOnly] }));
+    const settings = mount('settings.section');
+    const pick = settings.querySelector<HTMLSelectElement>(`[data-place-select="${notes.id}"]`)!;
+    expect([...pick.options].map((o) => o.value)).toEqual(['settings.section', 'chat.footer']);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(pick, 'chat.footer');
+      pick.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(update).toHaveBeenLastCalledWith({ placements: { [notes.id]: 'chat.footer' } });
+    expect(shown(settings)).toEqual([]);
+    act(() => root?.unmount()); host.remove();
+    expect(mount('dock.monitors').querySelector('[data-place-select]')).toBeNull();
+  });
 });

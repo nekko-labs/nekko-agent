@@ -1,7 +1,8 @@
 import React from 'react';
 import { placeOf, type SurfaceEntry } from '@nekko-agent/shared';
 import { useStore } from '../store.js';
-import { usePlacements } from '../placements.js';
+import { movables, usePlacements } from '../placements.js';
+import { PlaceSelect } from '../components/EditLayoutSection.js';
 import { ModFrame } from './ModFrame.js';
 
 /*
@@ -22,14 +23,17 @@ export function usePluginSlot(slot: string): SurfaceEntry[] {
 /** Every plugin surface in `slot`, each titled with its plugin, at a fixed height. */
 export function PluginSlot({ slot, height, className = '' }: { slot: string; height: number; className?: string }) {
   const items = usePluginSlot(slot);
+  const placements = usePlacements();
   if (!items.length) return null;
+  const movable = new Map(movables(items, placements).map((m) => [m.surface.id, m]));
   return (
     <div className={`flex flex-col gap-(--q-inline) ${className}`} data-plugin-slot={slot}>
       {items.map((s) => (
         <section key={s.id} className="overflow-hidden rounded-xl border border-line bg-surface" data-plugin-surface={s.id}>
           <header className="flex items-center gap-2 border-b border-line px-3 py-1.5 text-xs text-ink-soft">
             <span className="font-medium text-ink">{s.label}</span>
-            <span className="truncate">from {s.from?.name ?? s.from?.plugin}</span>
+            <span className="min-w-0 flex-1 truncate">from {s.from?.name ?? s.from?.plugin}</span>
+            {movable.get(s.id) && <PlaceSelect item={movable.get(s.id)!} compact />}
           </header>
           <div style={{ height }}><ModFrame surface={s} /></div>
         </section>

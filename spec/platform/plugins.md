@@ -174,8 +174,9 @@ MCP servers are **Connectors**, next to the built-in connectors (GitHub, Slack, 
   - `main`: the panel joins the rail after the app's destinations (the cube icon, the panel's name) and fills the main area in its frame; the title bar says its name. `dock.monitors`: after the dock's own monitors. `chat.footer`: under the message box of each chat. `settings.section`: at the end of Settings › Plugins. Each is titled with its name and plugin (`renderer/mods/PluginSlot.tsx`) and draws in its sandboxed frame, as on the wall.
   - Effort (`control.effort`) can sit in `titlebar.end`: then the active chat draws its Effort gauge in the title bar and the message box and model menu leave it out. Turning Effort off in What shows hides it in both places.
   - The desktop follows `placements` from `customizations:changed`, with a copy on this computer for the first frame (`renderer/placements.ts`, `setPlacement` saves through `customizations:update`).
-  - Not yet: a way to move them in the app (Edit layout, second PR) and custom layouts (third PR). Until then placements come from another computer or `customizations:update`.
+  - **Edit layout (second PR):** Settings › Look and layout › **Edit layout** (`EditLayoutSection.tsx`) lists Effort and each plugin panel that has more than one place, each with a menu of its places (Its own page, Under the message box, Settings › Plugins, Message box, Title bar) and Put back once moved. A plugin panel's header has the same menu where it sits. Choosing where a piece starts removes its placement rather than saving it, so a piece that was never moved keeps following its plugin's first place. Monitors have only the dock, and the app's own pages and panels stay where they are.
+  - Not yet: custom layouts (third PR).
 - **Planned (#1326):**
-  - Edit layout and custom layouts (#4336, second and third PRs).
+  - Custom layouts (#4336, third PR).
   - The security review, the catalog, browsing and the Verified badge (#4337 to #4339).
   - The phones (#4340, #4341).
