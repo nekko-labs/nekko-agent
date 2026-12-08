@@ -151,7 +151,8 @@ struct LibraryScreen: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
+        // A Button already reads as one element; .accessibilityElement(children: .ignore) here wrapped it
+        // in a second one that took the label and id, leaving the tappable button without either.
         .accessibilityLabel("\(e.displayTitle), \(e.libraryKind?.singular ?? ""), \(e.device), \(e.modified.formatted(date: .abbreviated, time: .omitted))")
         .accessibilityIdentifier("library.row")
     }
