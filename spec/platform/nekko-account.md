@@ -157,7 +157,7 @@ What the account should be told right now comes from the API (`notices` on `GET 
 
 ### OS notifications for urgent notices
 
-- **What notifies**: an urgent notice of kind `payment-failed`, `payment-retries-ended` or `trial-ending` (no method, the last day), when it first appears on this device, **once per notice id** (remembered in local storage; a new failure has a new id and tells again). Nothing else notifies: info and warning notices, a card expiring and a renewal are in the app only.
+- **What notifies**: an urgent notice of kind `payment-failed`, `payment-retries-ended` or `trial-ending` (no method, the last day), when it first appears on this device, **once per notice id** (remembered in the app settings; a new failure has a new id and tells again). Nothing else notifies: info and warning notices, a card expiring and a renewal are in the app only.
 - **The words** are fixed in the app, not taken from the page: "Payment did not go through" / "Update your payment method to keep Nekko Cloud Pro. Open Settings, Account."; "Nekko Cloud Pro has ended" / "The payment could not be taken, so your account is on the Free plan. Your data is kept."; "Your trial ends tomorrow" / "Add a payment method to keep Pro, or move to the Free plan. Your data is kept." No amount.
 - **Where**: in the desktop app the shell posts the native notification (the same path as chat notifications, held while something is full screen); in a browser tab (Local Web UI) the page posts a web notification once the browser has been given permission. Clicking either opens Settings, Account (`nekko-agent://settings/account`).
 - **Not while you are looking**: with the window in front the band already shows it, so the notice is remembered as told and no notification pops up.

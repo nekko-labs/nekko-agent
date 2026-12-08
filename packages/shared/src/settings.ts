@@ -482,6 +482,8 @@ export interface AppSettings {
    * `false` switches off. Needs `desktopNotifications`. Emails are always sent.
    */
   billingNotifications?: boolean;
+  /** Ids of the billing notices already notified on this computer (at most 99), so each notifies once. */
+  billingNoticesTold?: string[];
   /**
    * "Pause all automations": schedules, events and connector polls start no
    * workflow run and no scheduled task fires. Run buttons and the CLI still work.

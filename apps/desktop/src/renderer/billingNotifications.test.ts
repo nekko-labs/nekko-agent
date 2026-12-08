@@ -8,41 +8,59 @@ const mk = (over: Partial<BillingNotice>): BillingNotice => ({
   action: 'update-payment-method', dismissible: false, neutralText: 'n', ...over,
 });
 
-afterEach(() => { localStorage.clear(); setBillingNotices([]); });
+afterEach(() => { setBillingNotices([]); });
+
+/** A tiny stand-in for the settings the hook keeps the told ids in. */
+function world() {
+  let told: string[] = [];
+  const post = vi.fn();
+  const pass = (o: { enabled?: boolean; windowHidden?: boolean } = {}) =>
+    tellAboutBilling({ enabled: true, windowHidden: true, ...o, told, post, remember: (ids) => { told = ids; } });
+  return { post, pass, told: () => told };
+}
 
 describe('telling about billing', () => {
-  it('posts once per notice id, even across passes and restarts of the store', () => {
-    const post = vi.fn();
+  it('posts once per notice id, across passes and restarts', () => {
+    const w = world();
     setBillingNotices([mk({})]);
-    tellAboutBilling({ enabled: true, windowHidden: true, post });
-    tellAboutBilling({ enabled: true, windowHidden: true, post });
-    expect(post).toHaveBeenCalledTimes(1);
-    expect(post).toHaveBeenCalledWith('payment-failed', 'payment-failed:2027-04-01');
+    w.pass();
+    w.pass();
+    expect(w.post).toHaveBeenCalledTimes(1);
+    expect(w.post).toHaveBeenCalledWith('payment-failed', 'payment-failed:2027-04-01');
+    expect(w.told()).toEqual(['payment-failed:2027-04-01']);
   });
 
   it('a new failure with a new id tells again', () => {
-    const post = vi.fn();
+    const w = world();
     setBillingNotices([mk({})]);
-    tellAboutBilling({ enabled: true, windowHidden: true, post });
+    w.pass();
     setBillingNotices([mk({ id: 'payment-failed:2027-05-01' })]);
-    tellAboutBilling({ enabled: true, windowHidden: true, post });
-    expect(post).toHaveBeenCalledTimes(2);
+    w.pass();
+    expect(w.post).toHaveBeenCalledTimes(2);
   });
 
   it('does not pop one up while the window is in front, and does not tell later either', () => {
-    const post = vi.fn();
+    const w = world();
     setBillingNotices([mk({})]);
-    tellAboutBilling({ enabled: true, windowHidden: false, post });
-    tellAboutBilling({ enabled: true, windowHidden: true, post });
-    expect(post).not.toHaveBeenCalled();
+    w.pass({ windowHidden: false });
+    w.pass();
+    expect(w.post).not.toHaveBeenCalled();
+    expect(w.told()).toHaveLength(1);
   });
 
   it('posts nothing when switched off, and tells later when switched on', () => {
-    const post = vi.fn();
+    const w = world();
     setBillingNotices([mk({})]);
-    tellAboutBilling({ enabled: false, windowHidden: true, post });
-    expect(post).not.toHaveBeenCalled();
-    tellAboutBilling({ enabled: true, windowHidden: true, post });
-    expect(post).toHaveBeenCalledTimes(1);
+    w.pass({ enabled: false });
+    expect(w.post).not.toHaveBeenCalled();
+    expect(w.told()).toEqual([]);
+    w.pass();
+    expect(w.post).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps at most 99 ids', () => {
+    const w = world();
+    for (let i = 0; i < 120; i++) { setBillingNotices([mk({ id: 'payment-failed:' + i })]); w.pass(); }
+    expect(w.told().length).toBe(99);
   });
 });
