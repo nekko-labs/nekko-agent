@@ -56,6 +56,25 @@ export function getBase() { return base; }
  *  When onError is provided it is called with the thrown error; callers can redirect to Coming soon
  *  when the error code is "account-not-available". */
 export function signIn(root, done, offerCallout, onError) {
+  // OAuth implicit-flow callback: Supabase returns #access_token=... after a provider redirect.
+  // Complete the sign-in here instead of showing the email form again.
+  const hashParams = new URLSearchParams(location.hash.slice(1));
+  const oauthAccessToken = hashParams.get('access_token');
+  if (oauthAccessToken) {
+    // Remove the fragment so it is not re-processed if the user navigates back.
+    history.replaceState(null, '', location.pathname + location.search);
+    root.replaceChildren();
+    el('p', 'Completing sign-in...', root);
+    void api('/v1/auth/session', 'POST', {accessToken: oauthAccessToken, label: 'Nekko account web'})
+      .then(session => { token = session.token; return done(session.account); })
+      .catch(err => {
+        if (onError && err && err.code === 'account-not-available') { onError(err); return; }
+        // Any other failure falls through to the regular email sign-in form.
+        signIn(root, done, offerCallout, onError);
+      });
+    return;
+  }
+
   root.replaceChildren();
   if (offerCallout) root.append(offerCallout);
   const h1 = el('h1', 'Sign in to your Nekko account', root);
@@ -118,10 +137,20 @@ export function signIn(root, done, offerCallout, onError) {
       btn.className = 'provider-btn';
       btn.type = 'button';
       btn.onclick = () => {
-        // OAuth: redirect to Supabase's OAuth endpoint
+        // OAuth: redirect to Supabase's OAuth endpoint.
         const url = new URL(cfg.supabaseUrl + '/auth/v1/authorize');
         url.searchParams.set('provider', p.id);
-        url.searchParams.set('redirect_to', location.origin + '/account');
+        // Carry allow-listed trial deep-link params through the OAuth round-trip so
+        // the buyer lands on the trial step after signing in via Google / GitHub / Apple.
+        const curSearch = new URLSearchParams(location.search);
+        const redirectTo = new URL(location.origin + '/account');
+        if (curSearch.get('start') === 'trial') {
+          redirectTo.searchParams.set('start', 'trial');
+          if (curSearch.get('interval') === 'year') {
+            redirectTo.searchParams.set('interval', 'year');
+          }
+        }
+        url.searchParams.set('redirect_to', redirectTo.toString());
         location.assign(url.href);
       };
     }
