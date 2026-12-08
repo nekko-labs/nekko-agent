@@ -1,7 +1,7 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
 import { mkdir, rename, rm, stat, unlink, readdir } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, resolve, sep } from "node:path";
 import { pipeline, Transform } from "node:stream";
 import { promisify } from "node:util";
 import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
@@ -146,27 +146,37 @@ export class FolderBlobStore implements BlobStore {
   private readonly hmacKey: Buffer;
 
   constructor(dir: string) {
-    this.dir = dir;
+    this.dir = resolve(dir);
     this.hmacKey = randomBytes(32);
   }
 
+  /**
+   * A path under the store folder. The ids are already checked by safeKeyParts and
+   * safePrefix; this is the one place a bad id could reach the disk, so the resolved
+   * path must also stay inside the folder (the same check as the artifact server's).
+   */
+  private inside(...parts: string[]): string {
+    const path = resolve(this.dir, ...parts);
+    if (!path.startsWith(this.dir + sep)) throw new Error(`blob path outside the store folder: ${path}`);
+    return path;
+  }
+
   private blobDir(key: string): string {
-    const [userId, blobId] = safeKeyParts(key);
-    return join(this.dir, userId, blobId);
+    return this.inside(...safeKeyParts(key));
   }
 
   private partsDir(key: string): string {
-    return join(this.blobDir(key), "parts");
+    return this.inside(...safeKeyParts(key), "parts");
   }
 
   private partPath(key: string, n: number): string {
     // n is a positive integer; no path traversal possible.
     if (!Number.isInteger(n) || n < 1) throw new Error(`invalid part number: ${n}`);
-    return join(this.partsDir(key), String(n));
+    return this.inside(...safeKeyParts(key), "parts", String(n));
   }
 
   private completePath(key: string): string {
-    return join(this.blobDir(key), "complete");
+    return this.inside(...safeKeyParts(key), "complete");
   }
 
   async startUpload(key: string, _bytes: number): Promise<string> {
@@ -238,8 +248,7 @@ export class FolderBlobStore implements BlobStore {
   }
 
   async deletePrefix(prefix: string): Promise<void> {
-    safePrefix(prefix);
-    const dir = join(this.dir, prefix);
+    const dir = this.inside(safePrefix(prefix));
     try { await rm(dir, { recursive: true, force: true }); } catch { /* ignore */ }
   }
 

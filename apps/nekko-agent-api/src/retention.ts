@@ -61,8 +61,9 @@ export async function purgeSignups(db: Db): Promise<{ unconfirmed: number; undel
 export const FEEDBACK_SCREENSHOT_DAYS = 90;
 
 /**
- * Cleans up sealed files for the blob store (issue #4434). Called by the
- * six-hourly purge alongside purgeSignups and purgeFeedbackScreenshots.
+ * Cleans up sealed files for the blob store (issue #4434). Meant for the
+ * six-hourly purge alongside purgeSignups; not scheduled yet, because no
+ * deployed server configures a store (every blob route answers 503).
  *
  * 1. Abandons upload sessions idle for 7 days: queues their keys for store
  *    deletion, releases their reservation.
