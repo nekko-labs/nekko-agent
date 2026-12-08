@@ -2,7 +2,7 @@ import { PROMPT_SAVE_ACTIONS, recordPromptRun, type PromptSaveKind } from '../pr
 import { SavePromptDialog } from './SavePromptDialog.js';
 import { PromptReuseTip } from './PromptReuseTip.js';
 import { TurnStrategyRow } from './agent-console/TurnStrategyRow';
-import { fusionEnabled, fusionStrategy } from '@nekko-agent/shared';
+import { fusionEnabled, fusionStrategy, isChatModel } from '@nekko-agent/shared';
 import { useChatEngine, useDropCodeModeOnClaudeAgent } from './codeModeLock.js';
 import { ContextChangeNotice, showContextChangeNotice } from './ContextChangeNotice.js';
 import { useClaudePlan } from '../providerAccounts.js';
@@ -71,6 +71,7 @@ import {
 } from './agent-console/index.js';
 import type { PendingApproval } from './agent-console/index.js';
 import { SubagentModelControl } from './SubagentModelControl.js';
+import { FusionRow } from './agent-console/FusionRow.js';
 import { replyIconState } from './agent-console/ReplyStatus.js';
 import { LiveTurn, producedTokens, useProducedTokens } from './agent-console/LiveTurn.js';
 import { quietFor, turnActivityLabel } from './agent-console/TurnActivityStatus.js';
@@ -95,7 +96,7 @@ import { PhotoViewer } from './PhotoViewer.js';
 import { ChatImages, imageFileName, loadRemoteImage, remoteImageEvidence, urlSeenIn, type ChatImageItem, type ChatImagesApi } from '../remoteImages.js';
 import { CompactionSummary } from './agent-console/CompactionSummary.js';
 import { promptHistory, recallPrompt, type HistoryCursor } from './agent-console/promptHistory.js';
-import { PERSISTED_INTERRUPTION, shouldShowPersistedInterruption, reconcileInterruptionNotice, describeInterruption, savedTurnFailure, subagentResumeRequest } from './agent-console/interruption.js';
+import { PERSISTED_INTERRUPTION, shouldShowPersistedInterruption, reconcileInterruptionNotice, describeInterruption, savedTurnFailure, subagentResumeRequest, usageLimitToastContext } from './agent-console/interruption.js';
 import { ContinueAtReset } from './agent-console/ContinueAtReset.js';
 import { DockSignIn } from './MonitorsDock.js';
 import { ClaudeSignInAgain } from './claude/ClaudeSignInAgain.js';
@@ -520,7 +521,7 @@ const TranscriptRowView = memo(function TranscriptRowView({
         chronological
       />
       </MarkdownSession.Provider>
-      {row.message.role === 'assistant' && <ChatArtifacts artifacts={chatArtifacts(row.message.content, basePath, knownPaths).filter(artifact => !artifact.inlineImage)} sessionId={sessionId} knownPaths={knownPaths} working={streaming} />}
+      {row.message.role === 'assistant' && <ChatArtifacts artifacts={chatArtifacts(row.message.content, basePath, knownPaths).filter(artifact => !artifact.inlineImage)} sessionId={sessionId} knownPaths={knownPaths} working={streaming} basePath={basePath} />}
       {/* A PR card right after the message that first names it. */}
       {row.prUrls.map((u) => <PrCard key={u} url={u} info={prByUrl.get(u)} event="created" sessionId={sessionId} />)}
     </>
@@ -1366,7 +1367,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         case 'error':
           userPromptRef.current = false;
           if (e.message !== 'Stopped') {
-            useStore.getState().pushToast('error', describeInterruption(e.message || 'Something went wrong.', false).reason);
+            const { providers, pushToast } = useStore.getState();
+            const context = usageLimitToastContext(e, providers);
+            pushToast('error', describeInterruption(e.message || 'Something went wrong.', false).reason, context && { context });
           }
           setErrorNotice(e.message || 'Something went wrong.');
           endTurn();
@@ -3071,10 +3074,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     session, onSessionChange: setSession, modelId: autoPick?.modelId ?? (modelId === AUTO_MODEL_ID ? undefined : modelId ?? undefined),
     onChanged: () => { if (session?.messages.length && contextChangeNoticeEnabled) { contextNoticeTrigger.current = document.activeElement as HTMLElement; setContextChangeNotice('effort'); } },
   };
-  const autoQualityControl = modelId === AUTO_MODEL_ID ? (
+  // Only a chat still on Auto · this provider has a profile; Fusion's strategy ignores it (#4478).
+  const autoQualityControl = modelId === AUTO_MODEL_ID && !autoSwitch ? (
     <AutoQualityMenu
-      strategy={fusionStrategy(settings?.fusion)}
-      onStrategy={(strategy) => { void window.nekko.updateSettings({ fusion: { ...settings?.fusion, strategy } }).then(() => useStore.getState().refreshSettings()).catch((e) => useStore.getState().pushToast('error', String(e))); }}
       quality={autoQuality}
       onPick={(q) => {
         window.nekko
@@ -3082,15 +3084,37 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
           .then((s) => { if (s) setSession(s); })
           .catch(() => {});
       }}
-      followCapacity={autoSwitch}
-      onFollowCapacity={(v) => {
-        window.nekko
-          .setSessionOptions(sessionId, { autoProviderSwitch: v })
-          .then((s) => { if (s) setSession(s); })
-          .catch(() => {});
-      }}
     />
   ) : null;
+  const toastError = (e: unknown) => useStore.getState().pushToast('error', String(e));
+  const fusionOn = () => {
+    setModelId(AUTO_MODEL_ID);
+    pickedModel.current = providerId ? { sessionId, providerId, modelId: AUTO_MODEL_ID } : null;
+    void window.nekko.setSessionOptions(sessionId, { autoModel: true, autoProviderSwitch: true }).then((s) => { if (s) setSession(s); }).catch(toastError);
+  };
+  // Off lands on a real model on this chat's provider, never back on a hidden Auto: the default when
+  // it lives here, else the first model that can run now.
+  const fusionOff = () => {
+    const defaults = useStore.getState().settings;
+    const home = defaults?.defaultProviderId === providerId ? runnableModels.find((m) => m.id === defaults?.defaultModelId) : undefined;
+    const next = home ?? runnableModels.find(isChatModel) ?? models.find(isChatModel);
+    if (!providerId || !next) { toastError('No model on this provider to stay on. Pick one above.'); return; }
+    setModelId(next.id);
+    pickedModel.current = { sessionId, providerId, modelId: next.id };
+    void window.nekko.setSessionOptions(sessionId, { autoModel: false, autoProviderSwitch: false, providerId, modelId: next.id })
+      .then((s) => { if (s) { setSession(s); useStore.getState().rememberModel(providerId, next.id); } })
+      .catch(toastError);
+  };
+  const fusionRow = (
+    <FusionRow
+      active={autoSwitch}
+      unavailable={session?.offline ? 'Offline chats stay on this computer' : session?.incognito ? 'Incognito chats stay on one model' : undefined}
+      onToggle={(on) => (on ? fusionOn() : fusionOff())}
+      strategy={fusionStrategy(settings?.fusion)}
+      onStrategy={(strategy) => { void window.nekko.updateSettings({ fusion: { ...settings?.fusion, strategy } }).then(() => useStore.getState().refreshSettings()).catch(toastError); }}
+      subagents={!session?.parentSessionId && <SubagentModelControl fusionAllowed={autoSwitch} chatProviderKind={providerKind} />}
+    />
+  );
   const movePromptToNewChat = async () => {
     if (!session) throw new Error('Missing source chat');
     const created = await window.nekko.createSession(session.workspaceId);
@@ -3149,17 +3173,12 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       needsChoice={needsModel}
       unavailableModel={needsModel ? unavailableModel : null}
       fusionActive={autoSwitch}
-      onFusion={() => {
-        setModelId(AUTO_MODEL_ID);
-        pickedModel.current = providerId ? { sessionId, providerId, modelId: AUTO_MODEL_ID } : null;
-        void window.nekko.setSessionOptions(sessionId, { autoModel: true, autoProviderSwitch: true }).then((s) => { if (s) setSession(s); }).catch((e) => useStore.getState().pushToast('error', String(e)));
-      }}
+      fusion={fusionRow}
       leading={showEffort && <EffortChipGauge {...effortProps} />}
       footer={<>
         {/* Effort rides the model menu, as the phone's Model and effort panel has it. */}
         {showEffort && <div className="mt-1 shrink-0 border-t border-line px-1"><EffortSection {...effortProps} /></div>}
         {autoQualityControl && <div className="mt-1 shrink-0 border-t border-line px-1 pt-1">{autoQualityControl}</div>}
-        {!session?.parentSessionId && <div className="mt-1 shrink-0 border-t border-line px-1 pt-1"><SubagentModelControl fusionAllowed={autoSwitch} chatProviderKind={providerKind} /></div>}
       </>}
       onProvider={setProviderId}
       onModel={(pid, v) => {

@@ -240,7 +240,7 @@ export const CLOUD_OPTIONS: CloudOption[] = [
   { id: 'chatgpt', name: 'ChatGPT plan', sub: 'Plus, Pro or Business', how: 'plan', site: 'chatgpt.com', matches: (p) => p.kind === 'chatgpt' },
   { id: 'anthropic', name: 'Claude API', sub: 'Anthropic API key', how: 'key', matches: (p) => p.kind === 'anthropic' },
   { id: 'openai', name: 'OpenAI', sub: 'OpenAI API key', how: 'key', matches: (p) => p.kind === 'openai' },
-  { id: 'gemini', name: 'Google Gemini', sub: 'AI Studio API key', how: 'key', matches: (p) => providerMarkKind(p) === 'gemini' },
+  { id: 'gemini', name: 'Google Gemini', sub: 'AI Studio API key', how: 'key', matches: (p) => p.kind === 'openai-compat' && providerMarkKind(p) === 'gemini' },
   { id: 'openrouter', name: 'OpenRouter', sub: 'Hundreds of models, one key', how: 'key', matches: (p) => p.kind === 'openrouter' },
   { id: 'ollama-cloud', name: 'Ollama Cloud', sub: 'Hosted models, API key', how: 'key', matches: (p) => providerMarkKind(p) === 'ollama-cloud' },
   { id: 'openai-compat', name: 'OpenAI-compatible', sub: 'Any other service', how: 'key', matches: (p) => p.kind === 'openai-compat' && providerMarkKind(p) === 'openai-compat' },

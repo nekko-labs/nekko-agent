@@ -121,10 +121,17 @@ export interface ComposerInbox {
   run: boolean;
 }
 
+export interface ToastContext {
+  at: number;
+  providerId?: string;
+  label?: string;
+}
+
 export interface Toast {
   id: string;
   kind: 'info' | 'error' | 'success';
   message: string;
+  context?: ToastContext;
   /** How many times this same message arrived while it showed (absent means once). */
   count?: number;
   /** Dismissed and playing its exit; removed once that ends. */
@@ -137,6 +144,8 @@ export interface Toast {
 export type ToastEnd = 'action' | 'timeout' | 'dismissed' | 'overflow';
 
 export interface ToastOptions {
+  /** Optional metadata, kept separate from the message and refreshed on a repeat. */
+  context?: ToastContext;
   /** A button on the toast. Pressing it runs `run`, then the toast leaves with reason `action`. */
   action?: { label: string; run: () => void };
   /**
@@ -386,8 +395,9 @@ interface UiState {
   claudePlanSheet: boolean;
   setClaudePlanSheet: (open: boolean) => void;
   /** A provider kind the Models page should open Add provider on (a notice's action), consumed once. */
-  addProviderKind: ProviderKind | null;
-  openAddProvider: (kind: ProviderKind) => void;
+  /** `gemini`: the Gemini card (a Google AI plan or an AI Studio key), which has no provider kind of its own. */
+  addProviderKind: ProviderKind | 'gemini' | null;
+  openAddProvider: (kind: ProviderKind | 'gemini') => void;
   /** A section of the Models page to scroll to once it shows (the Agent apps page, #3775), consumed once. */
   modelsJump: string | null;
   openModelsSection: (section: string) => void;
@@ -802,9 +812,17 @@ export const useStore = create<UiState>((set, get) => ({
     // the newest spot with a count instead of stacking a copy. A toast with its
     // own action or end handler stands alone: each one undoes its own change.
     const own = !!(options?.action || options?.onEnd);
-    const same = own ? undefined : get().toasts.find((t) => t.kind === kind && t.message === message && !t.leaving && !toastHandlers.has(t.id));
+    const context = options?.context;
+    const same = own ? undefined : get().toasts.find((t) =>
+      t.kind === kind && t.message === message && !t.leaving && !toastHandlers.has(t.id)
+      && !!t.context === !!context && t.context?.providerId === context?.providerId);
     const id = same?.id ?? `t_${Date.now().toString(36)}_${(toastSeq++).toString(36)}`;
-    const toast: Toast = same ? { ...same, count: (same.count ?? 1) + 1 } : { id, kind, message, ...(options?.action ? { action: options.action.label } : {}) };
+    const toast: Toast = {
+      id, kind, message,
+      ...(context ? { context } : {}),
+      ...(same ? { count: (same.count ?? 1) + 1 } : {}),
+      ...(options?.action ? { action: options.action.label } : {}),
+    };
     if (own) toastHandlers.set(id, options!);
     set((s) => ({ toasts: [...s.toasts.filter((t) => t.id !== id), toast] }));
     // At most a few on screen: older ones leave as a new one arrives.

@@ -69,6 +69,13 @@ async function routes(page, billing, { decline = false } = {}) {
     if (u.pathname.endsWith('/auth/v1/otp')) return json(route, {});
     if (u.pathname.endsWith('/auth/v1/verify')) return json(route, { access_token: 'mock' });
     if (u.pathname.endsWith('/v1/auth/session')) return json(route, { token: 'mock', account: { id: 'u1', email: EMAIL, plan: 'free', canSync: true } }, 201);
+    if (u.pathname.endsWith('/v1/billing/plans')) {
+      // The read-only price preview for a country (placeholder numbers).
+      const country = u.searchParams.get('country');
+      const incl = ['DE', 'FR', 'GB'].includes(country);
+      const one = (n) => ({ amountMinor: incl ? Math.round(n * 1.2) : n, currency: incl ? 'eur' : 'usd', taxIncluded: incl, taxLabel: incl ? 'incl. 20% VAT' : '' });
+      return json(route, { plans: [], country, display: { monthly: one(100), yearly: one(1000) }, requiresWithdrawalWaiver: incl });
+    }
     if (u.pathname.endsWith('/v1/billing/account')) return json(route, billing);
     if (u.pathname.endsWith('/v1/billing/trial') && req.method() === 'POST') {
       const body = req.postDataJSON();
@@ -126,7 +133,7 @@ const report = [];
 async function measure(page, label) {
   const m = await page.evaluate(() => {
     const vw = document.documentElement.clientWidth;
-    const small = [...document.querySelectorAll('main button, main label.check-row, main a.ts-link')]
+    const small = [...document.querySelectorAll('main button, main select, main label.check-row:not([hidden]), main a.ts-link')]
       .filter((e) => e.offsetParent !== null && e.closest('.ts'))
       .map((e) => ({ text: (e.textContent || '').trim().slice(0, 30), h: Math.round(e.getBoundingClientRect().height) }))
       .filter((e) => e.h < 48);
@@ -152,15 +159,27 @@ async function main() {
       await page.waitForTimeout(300);
       await shot(page, `step-${device}-${theme}`);
       if (theme === 'light') await measure(page, `step ${device}`);
+      // The country picked in the EU: the waiver appears and the prices include tax.
+      if (await page.locator('select[name=billing-country]').count()) {
+        await page.locator('select[name=billing-country]').selectOption('DE');
+        await page.waitForTimeout(300);
+        await shot(page, `step-${device}-${theme}-eu`);
+        if (theme === 'light') await measure(page, `step ${device} with a country and the waiver`);
+      }
       await ctx.close();
     }
     // Only the new flow has these states.
-    const { ctx, page } = await open(browser, base, 'iphone', 'light', euFree, { query: '?start=trial&interval=year' });
+    const { ctx, page } = await open(browser, base, 'iphone', 'light', free, { query: '?start=trial&interval=year' });
     await page.waitForTimeout(500);
     const deep = await page.locator('h1').first().textContent();
     console.log('  deep link title:', deep);
     await shot(page, 'state-deep-link-yearly-eu-iphone-light');
     if (await page.locator('[data-wallet=apple_pay]').count()) {
+      // By keyboard and by its label: focus the labelled picker and type the country name.
+      await page.getByLabel('Billing country').focus();
+      await page.keyboard.type('Germany');
+      await page.waitForTimeout(300);
+      console.log('  picker by label, value after typing:', await page.getByLabel('Billing country').inputValue());
       await page.locator('input[name=age]').check();
       await page.locator('input[name=waiver]').check();
       await shot(page, 'state-confirmed-iphone-light');
@@ -172,6 +191,7 @@ async function main() {
 
     const dec = await open(browser, base, 'android', 'light', free, { decline: true, query: '?start=trial' });
     if (await dec.page.locator('[data-action=card]').count()) {
+      await dec.page.locator('select[name=billing-country]').selectOption('US');
       await dec.page.locator('input[name=age]').check();
       await dec.page.locator('[data-action=card]').click();
       await dec.page.locator('[data-card=visa-declines]').click();

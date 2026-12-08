@@ -37,6 +37,8 @@ enum Route: Hashable {
     case pullRequests
     /// Settings → Account: plan (read-only), manage billing, download data, devices, close/delete account.
     case account
+    /// Library: the artifacts synced through Nekko Cloud (#4388).
+    case library
 }
 
 struct RootView: View {
@@ -268,6 +270,7 @@ struct RouteView: View {
         case .connectors: ConnectorsView()
         case .pullRequests: PullRequestsView(path: $path)
         case .account: AccountView()
+        case .library: LibraryView(path: $path)
         }
     }
 }

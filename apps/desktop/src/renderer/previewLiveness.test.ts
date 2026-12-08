@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nextDevLinkPhase, restartRequest, staticFallbackPath, startProgress, START_GIVE_UP_MS, type DevLinkPhase } from './previewLiveness.js';
+import { nextDevLinkPhase, pageUnderFolder, restartRequest, staticFallbackPath, startProgress, START_GIVE_UP_MS, type DevLinkPhase } from './previewLiveness.js';
 
 const live = (path: string) => ({ url: `http://localhost:5173${path}` });
 
@@ -69,5 +69,18 @@ describe('restartRequest', () => {
     expect(text).toContain('http://localhost:5173/pricing');
     expect(text).toMatch(/same command/);
     expect(text).not.toContain('\u2014');
+  });
+});
+
+describe('pageUnderFolder', () => {
+  it('names the page a link means under the chat folder', () => {
+    expect(pageUnderFolder(live('/nekko-designs/checkout.html'))).toBe('nekko-designs/checkout.html');
+    expect(pageUnderFolder(live('/docs/'))).toBe('docs/index.html');
+    expect(pageUnderFolder(live('/docs/guide?x=1'))).toBe('docs/guide/index.html');
+  });
+  it('has nothing to look for at the root or on a way out of the folder', () => {
+    expect(pageUnderFolder(live('/'))).toBeNull();
+    expect(pageUnderFolder(live('/a/../../secret.html'))).not.toMatch(/\.\./);
+    expect(pageUnderFolder({ url: 'not a url' })).toBeNull();
   });
 });

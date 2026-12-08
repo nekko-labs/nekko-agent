@@ -1,7 +1,7 @@
 import type { CloudStatus } from '@nekko-agent/shared';
 
 /**
- * Where "Copy share link" stands for this account. A share is a link other
+ * Where sharing with other people stands for this account. A share is a link other
  * people can open, so it needs somewhere to live: Nekko Cloud (Pro or Team,
  * with the Library cloud switch on for the account) or a server the user runs
  * (apps/artifact-server).

@@ -54,7 +54,9 @@ export function draftModelCandidates(target: LocalModel, models: LocalModel[]): 
     if (draft.id === target.id || (draft.format ?? 'gguf') !== format) return false;
     // A head is bound to one target. Never admit it through the ordinary-draft heuristic.
     if (/dflash/i.test(draft.architecture ?? '') || (format === 'mlx' && draft.modality === 'draft')) {
-      return stock && !!dflash2DraftName(draft);
+      if (stock) return !!dflash2DraftName(draft);
+      // A GGUF head named for this base: llama.cpp checks the pairing when it loads. MLX DFlash2 runs the stock pairing only.
+      return format === 'gguf' && /dflash/i.test(draft.architecture ?? '') && !dflash2DraftName(draft) && draftFitsByName(draft, target);
     }
     // Google's Gemma 4 drafter names its target's architecture (`gemma4-assistant`).
     if (target.architecture && draft.architecture === `${target.architecture}-assistant`) return true;
@@ -62,4 +64,35 @@ export function draftModelCandidates(target: LocalModel, models: LocalModel[]): 
     return !!target.architecture && draft.architecture === target.architecture &&
       (draft.modality === 'draft' || draft.modality === 'chat' || !draft.modality) && draft.sizeBytes <= target.sizeBytes / 4;
   });
+}
+
+const STEM_NOISE = /^(dflash\d*|draft|model|mlx|gguf|\d+bit|bf16|fp?\d+|q\d+|iq\d+|k|m|s|l|xl|xs|instruct|it|chat)$/;
+
+/**
+ * A repo or model name without its owner, draft words and build suffixes:
+ * `exalandru/Qwen4-35B-A3B-Dflash2-MLX-8bit` and `Qwen4-35B-A3B-Instruct-Q4_K_M` are both
+ * `qwen4-35b-a3b`. Same rule as `draft_stem` in the engine's catalog.
+ */
+export function draftStem(name: string): string {
+  // A quantization (`Q8_0`, `Q4_K_M`, `IQ4_XS`) goes whole first: its parts would read as words.
+  const repo = (name.split('/').pop() ?? name).toLowerCase().replace(/(^|[-_ .])i?q\d+(?:_[a-z\d]+)*(?=$|[-_ .])/g, '$1').replace(/[_ .]/g, '-');
+  return repo.split('-').filter((t) => t && !STEM_NOISE.test(t)).join('-');
+}
+
+/** Whether a base's name belongs to a draft's stem: the same stem, or the stem and more. */
+export function stemMatches(stem: string, base: string): boolean {
+  const b = draftStem(base);
+  return /\d/.test(stem) && (b === stem || b.startsWith(`${stem}-`));
+}
+
+/** A draft and a base made for each other by name, read from the repo each came from when known. */
+export function draftFitsByName(draft: Pick<LocalModel, 'name' | 'sourceRepo'>, base: Pick<LocalModel, 'name' | 'sourceRepo'>): boolean {
+  const stem = draftStem(draft.sourceRepo ?? draft.name);
+  return [base.sourceRepo, base.name].some((n) => !!n && stemMatches(stem, n));
+}
+
+/** Drafts on disk named for this base that it cannot load with yet (an MLX head outside the stock pairing). */
+export function namedDraftsNotRunnable(target: LocalModel, models: LocalModel[]): LocalModel[] {
+  const runnable = new Set(draftModelCandidates(target, models).map((m) => m.id));
+  return models.filter((m) => !runnable.has(m.id) && m.id !== target.id && (m.modality === 'draft' || /dflash/i.test(m.architecture ?? '')) && draftFitsByName(m, target));
 }

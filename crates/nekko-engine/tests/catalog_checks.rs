@@ -398,3 +398,35 @@ async fn dflash2_offers_the_stock_runtime_build_and_accounts_for_its_projector()
         json!({"repo":base, "quant":"Q4_K_M", "file":base_file, "sizeBytes":16_700_000_000u64})
     );
 }
+
+#[tokio::test]
+async fn another_draft_head_downloads_alone_and_names_a_matching_installed_base() {
+    let draft = "someone/Qwen4-35B-A3B-DFlash2-GGUF";
+    let draft_file = "Qwen4-35B-A3B-DFlash2-Q8_0.gguf";
+    let mut docs = Map::new();
+    docs.insert(
+        format!("{HF_API}/models/{draft}/tree/main?recursive=true"),
+        json!([{"type":"file", "path":draft_file, "size":500_000_000u64}]),
+    );
+    let files = HashMap::from([(
+        hf_file_url(draft, draft_file),
+        gguf_bytes(&[("general.architecture", "dflash")], &[], &[("draft.weight", 0)]),
+    )]);
+    let catalog = Catalog::new(
+        Arc::new(Hub { json: docs, files, byte_reads: Mutex::default() }),
+        Box::new(|| None),
+        Box::new(|| false),
+    );
+    let model = catalog.model(draft).await;
+    let build = &model["quants"][0];
+    // Nothing on disk yet: still a draft, with no reason that would block its download.
+    let alone = catalog.companion(&model, build, &[], false).await.unwrap();
+    assert_eq!(alone["kind"], "draft");
+    assert!(alone["reason"].is_null() && alone["installedBase"].is_null());
+    let rows = [
+        json!({"id":"other", "name":"Qwen4-8B-Instruct-Q4_K_M", "modality":"chat"}),
+        json!({"id":"base", "name":"Qwen4-35B-A3B-Instruct-Q4_K_M", "modality":"chat"}),
+    ];
+    let paired = catalog.companion(&model, build, &rows, false).await.unwrap();
+    assert_eq!(paired["installedBase"]["id"], "base");
+}

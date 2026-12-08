@@ -40,6 +40,25 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #4468 Speed-first local test workers (2026-12-08)
+Area: perf harness | Result: mixed
+
+Windows, 32 logical CPUs, 303 renderer component files, 2,585 passing assertions per run. Same installed checkout; 100 ms sampling of summed private bytes across the runner tree. Order 8,10,10,8,8,10. Eight workers took 17.31, 13.30 and 40.24 s; ten took 12.11, 11.89 and 12.24 s. Median peak commit: 1402.6 MiB at eight, 1496.9 MiB at ten. Choose ten as the local ceiling for speed, not as a fixed speedup: other local work and caching can affect elapsed time. Use `--maxWorkers=4` under pressure; separate invocations still have separate pools.
+
+Same test selection, overlapping-run experiment (single, split, split, single): one eight-worker run took 14.38 and 13.58 s at 1360.7 and 1343.1 MiB peak; two concurrent four-worker shards took 17.38 and 14.00 s at 2439.1 and 1580.1 MiB combined peak. Every selection produced the same assertions/statuses. Prefer one bulk run to overlapping runs over the same work. No full-suite or CI speed claim. [Investigation #4468](https://github.com/nekko-labs/nekko-agent/issues/4468).
+
+### #4461 Bound local Vitest concurrency (2026-12-08)
+Area: perf harness
+Result: improvement in sampled peak committed memory
+Conditions: Windows, 32 logical CPUs, Node 26.14, existing dependency install; same 23 desktop renderer files (159 passing tests), one sequential run per setting. Sampled the runner and its descendants' private bytes about every 150 ms. No uncapped stress run.
+
+| Metric | Explicit 8 workers | Local default (4 workers) |
+|---|---:|---:|
+| Peak sampled private commit | 1215.3 MiB | 702.3 MiB |
+| Elapsed including sampler | 4.70 s | 3.25 s |
+
+Fewer simultaneous forks reduce the memory needed for transforms and imports. These short runs do not establish a full-suite speed difference. The limit applies per invocation, not across worktrees. For a smaller run use `npx vitest run --maxWorkers=2 <file>`; an explicit worker count overrides the local default. GitHub Actions retains its own scheduling. Source: [#4461](https://github.com/nekko-labs/nekko-agent/issues/4461).
+
 ### #4202 CLI and MCP list chats from summaries (2026-12-06)
 Area: engine daemon
 Result: improvement (a failure becomes a sub-second listing)

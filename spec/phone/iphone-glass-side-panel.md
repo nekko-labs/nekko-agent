@@ -26,6 +26,23 @@ Philip asked (2026-12-07) for a seamless, faded-glass side panel with fluid moti
 - **Agents:** the 10 most recently active chats from where the list shows, with our working and needs-you glyphs (the glyph column appears only while one shows). **Show more** adds the next 10 in place, until there are no more; the panel starts at 10 again each time it opens. A tap opens the chat.
 - **Foot:** the account row (the Nekko Cloud email and plan, or Sign in) and the Settings gear. Tapping the account lifts it onto a raised surface and its rows (Profile, Customization, Usage and limits) grow up out of it, scaling from its edge, in one spring with no overshoot; tapping again folds them back in (Philip, 2026-12-07: not a slide in from the bottom of the screen).
 
+### Library `[2026-12-07, #4388, iPhone built, checked by CI only]`
+
+The panel's **Library** row (`panel.library`) opens the artifacts the account's computers synced through Nekko Cloud; the file browser moved to **Files** under Code. The contract is [Phones: Library lists your artifacts](phone-library.md); this is what the iPhone does.
+
+- **Reading.** `CloudSync` reads the `library` collection: a file, a thumbnail-only file, or a tombstone. A record is kept only when it opens, is version 1, has a known kind and an absolute path, a thumbnail that is a bounded PNG or WebP data URL, and hashes back to the object id it was filed under. Anything else is ignored. Each file's bytes go to disk as its record is applied, in app-private storage left out of backups (`LibraryFileStore`); the index the page observes holds metadata only, and thumbnails are read from disk when a row appears.
+- **When it is read.** Only while `account.features["library-cloud"]` is true. Turning it off, signing out, forgetting everything and removal from sync remove the files and the index. A phone that passed these records before this version, or while the feature was off, pulls again from the start once (`libraryBackfilled`).
+- **The page** is `LibraryGate` (NekkoKit, unit tested) drawn by `LibraryScreen`: the list, or what Library needs. The list shows a thumbnail (or the kind's glyph), the title and one line (computer, chat, date), with a kind filter (only kinds present, hidden for one), search over title, chat and computer, pull to refresh and the hairline skeleton while the first sync runs. The needs page names Nekko Cloud and a server of your own in every state, each with one action; **How to run it** opens the artifact server's readme.
+- **Store rules.** United States storefront only: the trial line with the number `GET /v1/billing/plans` answers (the call is 404 while billing is off, which reads as no offer), else **See plans at nekkoagent.com**. Every other or unknown storefront: no offer, no price, no call to buy, and the Account screen's neutral link. No number of days or price is written in the app.
+- **Opening a file** is full screen and read-only, with Share (the system share sheet, for the file): images in the chat's zoomable image view, Markdown and text documents in the chat's Markdown renderer, pages and designs in an isolated web view (a non-persistent store, no script handlers, no network through the preview's rule list, every navigation away cancelled), diagrams in the Mermaid view, data as monospaced text, anything else (office files, PDFs) in Quick Look, and a thumbnail-only file shows its thumbnail and says which computer has it.
+- **Tests.** `LibraryTests` in the Protocol package (records, refusals, gate and store rules, viewer choice, sync, backfill, sign-out); `LibraryTests` UI tests over a Debug fixture (`-uiTestLibrary`) for the list, the kind filter, three viewers and the needs pages.
+
+Checked by CI only (unit tests and the fixture UI tests on the CI simulator, Native iOS run 48032365163); not run on a device or by a person on a Mac. Not done on the iPhone:
+
+- The 500 MB cap and fetching a file again on open (`GET /v1/sync/objects/library/<id>`) are left out: files stay until the record is deleted or the phone signs out.
+- A design's versions are listed as separate rows; data opens as text, not a table; links inside an opened page do nothing, instead of asking first.
+- Your own artifact server is explained, not read.
+
 ### Connecting a service
 
 Connect on the Connectors page opens a sheet: the service's mark, **Connect GitHub** (or the service), one line on what it is for, then what it lets Nekko do, each with a check (for a git provider: pull requests, checks, prompts in one tap; for a task tool: your open tasks). Then only the fields it needs (address, email) and its token, one **Connect** button that waits for a token, and where to get the token. A refusal shows the service's own words above the button. The close button reads Cancel to VoiceOver. Storage and checks are unchanged ([connectors](iphone-connectors-and-pull-requests.md)).
@@ -35,6 +52,7 @@ Connect on the Connectors page opens a sheet: the service's mark, **Connect GitH
 - The panel opens from the button and from the left edge of the chat list, and closes by a tap beside it (SidePanelTests).
 - Search, New chat, Agents, Library, Code, More, the account and Settings are in it; Code holds Git, Automations, Logs and Files, and More holds Computers (SidePanelTests).
 - The menu button shows no name and no count, and keeps `chats.menu` and its label (SidePanelTests, ChatStatusTests).
+- Library opens the synced artifacts, or says what it needs, naming Nekko Cloud and a server of your own, with no price or offer outside the United States storefront (LibraryTests).
 - Git opens Pull requests and closes the panel; Search opens the chat list's search (SidePanelTests).
 - The connect sheet lists what the service lets Nekko do and keeps Connect off until a token is typed (SidePanelTests).
 - The accessibility identifiers the older menu had (`chats.menu`, `chats.menu.search`, `chats.menu.settings`, `chats.menu.account`, `computer.logs`, `computer.feedback`, `chats.menu.pullRequests`) stay on the same destinations.

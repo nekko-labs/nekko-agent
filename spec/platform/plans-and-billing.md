@@ -8,6 +8,8 @@ status: in-progress
 
 Tracking: [#2724](https://github.com/nekko-labs/nekko-agent/issues/2724). Decision: [0092](../../docs/decisions/0092-unreleased-cloud-features-sit-behind-a-team-switch.md). Plans and prices: [spec-web-and-hosted.md §6](../../spec-web-and-hosted.md).
 
+Storyboards for the whole payment flow, with the email, notice, notification and motion at each moment: [nekko-designs/billing-storyboards-design.html](../../nekko-designs/billing-storyboards-design.html).
+
 ## Goal
 
 Someone on the free plan can subscribe to Nekko Cloud Pro, then manage or cancel it themselves, without anyone setting a plan by hand. Until launch none of it is visible: billing starts **off** and only the Nekko Agent team can switch it on.
@@ -83,10 +85,75 @@ When `NEKKO_BILLING_PROVIDER=simulated` is set, a `SimulatedBillingProvider` rep
 
 The main way to start is one request that carries the interval and a payment method: `POST /v1/billing/trial` with `interval` (`month` or `year`) and an optional `method` (a named test method, wallets included). With a method, the trial and the method are created in one database transaction, so a failure leaves neither behind: no trial without its method and no method without its trial.
 
-- **Length**: the base trial days plus the early-card bonus, granted at once (`early_card_bonus_granted` is set, so adding a method later grants nothing more). The answered `trialEndsAt` and `trialDays` already include the bonus, and `bonusDaysGranted` says how much it was. Without a method the answer is the card-free trial of the base length, and the bonus stays on offer for adding a method during the trial.
+#### Request fields
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `interval` | `"month"` or `"year"` | yes | Billing interval for the subscription. |
+| `ageConfirmed` | `true` | yes | 18+ confirmation. |
+| `method` | string | no | Named test method id (see [Simulated payment methods](#simulated-payment-methods)). Omit for a card-free start. |
+| `buyerCountry` | string | no | ISO 3166-1 alpha-2 billing country declared by the buyer in the UI. Must be a known code (e.g. `"DE"`, `"US"`); case-insensitive and leading/trailing space is trimmed. Required if no country is on file and no method carries a country. |
+| `withdrawalWaiver` | `true` | no | Statutory withdrawal-right waiver. Required for non-company buyers in EU/EEA/GB. The UI reads `requiresWithdrawalWaiver` from `GET /v1/billing/account` to know when to show the checkbox. |
+| `termsVersion` | string | no | Version token for the terms the buyer accepted (stored; not validated by the server). |
+| `code` | string | no | Offer or referral code. Unknown or malformed codes produce `codeStatus: "unknown"` and do not block the trial. |
+
+**Country signals (none outranks another for the consumer rules):**
+1. The payment method's card country (`TEST_METHODS[id].country`, set in code; `card.country` on a Stripe PaymentMethod). A client cannot supply it.
+2. `buyerCountry` in the request.
+3. An `address_country` already on file from `PUT /v1/billing/details`.
+
+If there is no signal at all, the request is refused with 422 `billing-country-required` before anything is written. The country and waiver checks run before the email-hash insert, so a refusal never uses up the one trial per verified email. Clients built before this change send no country and get this 422 until they are updated.
+
+**The waiver is asked when any signal is in the EU/EEA/UK and the buyer is not a company.** Where a card was issued is not where a consumer lives, so a buyer who declares Germany and pays with a US card is asked, and so is a buyer who declares the US and pays with a German card. The list is the 27 EU member states, Iceland, Liechtenstein, Norway and the United Kingdom. The server owns it (`EEA_AND_UK` in `tax.ts`); the website and the desktop app keep a copy for showing the checkbox, and a test in each fails if a copy drifts. A client that omits the country or lies cannot lower the outcome: the card and the account still count.
+
+**One country is stored** in `sim_billing_details.address_country`, for tax, display prices and the withdrawal right. A country in the region wins so the consumer rules keep applying after the start: the one on file (kept), then the declared one, then the method's. With none in the region, the one on file is kept, else the declared one, else the method's. A buyer who already has a country on file does not need to send `buyerCountry`.
+
+**What the simulated provider can and cannot know.** It knows the declared country, the fixture country of a named test method, and the country on file. It cannot know the buyer's real location, the issuing country of a real card, or an IP address. It does not model the two pieces of evidence the EU VAT place of supply asks for. **What the real Stripe provider must do** (task J): collect the billing country with the payment method (the Payment Element with `billing_details.address.country`, or the address element) before the Subscription is created, read `card.country` from the confirmed SetupIntent method, and apply the waiver when any of the two or the account's country is in the region. For tax it needs two non-conflicting pieces of evidence (for example billing country and card country) and must fall back to asking the buyer when they conflict. A buyer with no method (card-free start) is still asked for the country in the step.
+
+**Price before the trial.** `GET /v1/billing/plans?country=XX` (signed in or out) adds `country`, `display` (the tax-inclusive prices for that country, with the tax label) and `requiresWithdrawalWaiver`, and stores nothing. A first-time buyer has no country on file, so `display` on the account is null until the trial starts; clients call this once the buyer picks a country and show those prices and the terms line before the pay button. An unknown or malformed country adds nothing. The Stripe provider must answer the same from its own tax calculation.
+
+#### Response (201)
+
+| Field | Type | Description |
+|---|---|---|
+| `trialEndsAt` | ISO date-time string | When the trial ends (includes early-card bonus when a method was provided). |
+| `interval` | `"month"` or `"year"` | The interval chosen at start. |
+| `trialDays` | number | Total trial days granted (base + bonus, or offer days when larger). |
+| `bonusDaysGranted` | number | How many early-card bonus days were included (`0` without a method). |
+| `paymentMethod` | object or `null` | `{ brand, last4, expMonth, expYear, wallet }` when a method was provided. |
+| `codeStatus` | `"applied"` or `"unknown"` | Present only when `code` was sent. `"applied"` means the offer extended the trial; `"unknown"` means the code was not recognised but the trial still started. |
+
+#### Error responses
+
+| Status | Error code | Condition |
+|---|---|---|
+| 400 | `bad-country-code` | `buyerCountry` is present but is not a valid ISO 3166-1 alpha-2 code (wrong length, unknown code, non-string, etc.). |
+| 400 | `bad-test-method` | `method` is present but is not a known test method id. |
+| 403 | `email-not-verified` | The caller's email address has not been verified. |
+| 409 | `already-subscribed` | The caller is already on Pro or has an active subscription. |
+| 409 | `trial-already-used` | This email address has already been used for a trial. |
+| 402 | `payment-method-declined` | The named method is a declining fixture. Nothing is created; the trial per email is not consumed. |
+| 422 | `age-confirmation-required` | `ageConfirmed: true` was not sent. |
+| 422 | `billing-country-required` | No country could be determined (no method country, no `buyerCountry`, no country on file). Trial is not consumed. |
+| 422 | `withdrawal-waiver-required` | The effective country is in the EU/EEA/GB, the buyer is not a registered company, and `withdrawalWaiver: true` was not sent. Trial is not consumed. |
+
+**Check order** (each check that fires returns immediately; nothing is written until all checks pass and the method is not declining):
+1. `interval` present and valid
+2. `bad-test-method` check
+3. `already-subscribed` / `already-active` check
+4. `age-confirmation-required` check
+5. `email-not-verified` check
+6. Country resolution (`billing-country-required` when no country at all)
+7. `withdrawal-waiver-required` check
+8. `trial-already-used` check (email-hash insert)
+9. `payment-method-declined` check
+10. Transaction: insert subscription, save method, save country, update plan
+
+Decision: [0163](../../docs/decisions/0163-country-required-and-method-country-at-trial-start.md).
+
+- **Length**: the base trial days plus the early-card bonus, granted at once (`early_card_bonus_granted` is set, so adding a method later grants nothing more). The answered `trialEndsAt` and `trialDays` already include the bonus, and `bonusDaysGranted` says how much it was. With an offer code that provides more days, `trialDays` is the max of the two. Without a method the answer is the card-free trial of the base length, and the bonus stays on offer for adding a method during the trial.
 - **Declined at start**: a declining method is a failed setup, as a failed SetupIntent is. The answer is 402 `payment-method-declined`, nothing is created and the one trial per email is not used up, so the buyer can pick another method. (Adding a declining method to a trial that already exists still attaches it and fails at the first charge, so `past_due` can be rehearsed.)
 - **Unknown method**: 400 `bad-test-method`, nothing is created.
-- **Unchanged**: age confirmation (422 `age-confirmation-required`), the withdrawal waiver where required (422 `withdrawal-waiver-required`), the verified-email requirement (403), one trial per verified email (409 `trial-already-used`) and one subscription per account (409 `already-subscribed`). The checks run before anything is written.
 - **Lifecycle events**: `trial_started` (with the final end date, `hasPaymentMethod` and the method) then `payment_method_added` (with `bonusDaysGranted`), the same two events the two separate calls would send.
 - **What clients read** from `GET /v1/billing/account` (and, signed out, `GET /v1/billing/plans`): `trialDays` (without a method), `trialDaysWithMethod` (the base days plus the bonus) and `wallets`. Clients show these numbers and never hard-code a trial length.
 
@@ -94,7 +161,24 @@ Stripe mapping for task J: confirm a SetupIntent first (the Express Checkout Ele
 
 ### Simulated payment methods
 
-The simulated provider **never accepts real card numbers**. Only named test methods are valid: `visa-success`, `visa-declines`, `mastercard-success`, `amex-success`, and the wallet methods `apple-pay-success`, `apple-pay-declines`, `google-pay-success`, `google-pay-declines`. Any other value returns 400 `bad-test-method`. This enforces decision #4034.
+The simulated provider **never accepts real card numbers**. Only named test methods are valid:
+
+| Method id | Brand | Last 4 | Wallet | Card country | Behaviour |
+|---|---|---|---|---|---|
+| `visa-success` | Visa | 4242 | | | Succeeds |
+| `visa-declines` | Visa | 0002 | | | Declines |
+| `mastercard-success` | Mastercard | 4444 | | | Succeeds |
+| `amex-success` | Amex | 8431 | | | Succeeds |
+| `apple-pay-success` | Visa | 1881 | `apple_pay` | | Succeeds |
+| `apple-pay-declines` | Visa | 1882 | `apple_pay` | | Declines |
+| `google-pay-success` | Mastercard | 5511 | `google_pay` | | Succeeds |
+| `google-pay-declines` | Mastercard | 5512 | `google_pay` | | Declines |
+| `visa-de` | Visa | 4911 | | `DE` | Succeeds; triggers EU waiver check |
+| `mastercard-gb` | Mastercard | 4815 | | `GB` | Succeeds; triggers UK waiver check |
+
+Any other value returns 400 `bad-test-method`. This enforces decision #4034.
+
+`visa-de` and `mastercard-gb` carry a `country` field in their `TEST_METHODS` definition. The simulated provider reads this as the method's card billing country (mirroring `card.country` from a Stripe PaymentMethod). This is a code-time fixture only; a client cannot supply a method country through the request body.
 
 A wallet method stands for a card inside a wallet. It carries `wallet` (`apple_pay` or `google_pay`, Stripe's `card.wallet.type` values) beside the card brand and last four, and that is what makes everything name it correctly: the payment method in `GET /v1/billing/account` (`paymentMethod.wallet`), the receipt ("Paid with Apple Pay (Visa) ending 1881"), and the lifecycle emails ("Apple Pay (Visa ending in 1881) will be charged ..."). A card typed in has `wallet: null`.
 
@@ -144,13 +228,33 @@ Sequential numbers: `NL-YYYY-NNNNNN` with no gaps (allocated atomically via `inv
 
 ### Lifecycle events
 
-Defined in `src/lifecycle-events.ts` (byte-identical across all branches): `trial_started`, `trial_ending` (3 days out, once; with-card copy includes first charge date, amount and cancel URL per California ARL), `trial_converted`, `trial_expired`, `payment_method_added`, `invoice_paid`, `payment_failed`, `plan_changed`, `subscription_canceled`, `subscription_resumed`, `renewal_reminder` (see below), `contract_withdrawn` (Floop #4638; fires when a consumer exercises the statutory 14-day right of withdrawal; email confirms withdrawal date and refund amount on a durable medium per Directive (EU) 2023/2673), `account_closing`, `account_reopened`, `account_deleted`.
+Defined in `src/lifecycle-events.ts` (byte-identical across all branches): `trial_started`, `trial_ending` (a configured number of days out, once, never for a trial already set to cancel; the subject reads the days left from the event; with-card copy includes first charge date, amount and cancel URL per California ARL), `trial_converted`, `trial_expired`, `payment_method_added`, `invoice_paid`, `payment_failed`, `plan_changed`, `subscription_canceled`, `subscription_resumed`, `renewal_reminder` (see below), `contract_withdrawn` (Floop #4638; fires when a consumer exercises the statutory 14-day right of withdrawal; email confirms withdrawal date and refund amount on a durable medium per Directive (EU) 2023/2673), `account_closing`, `account_reopened`, `account_deleted`.
 
 ### Trial job
 
-`runTrialJob(db, sink, now?)` runs hourly (and at startup). It fires `trial_ending` when the trial ends within 3 days (once per subscription), converts or expires trials that ended, charges the first invoice on conversion, and handles `past_due` retries (up to 3 attempts).
+`runTrialJob(db, sink, now?)` runs hourly (and at startup). It fires `trial_ending` when the trial ends within the configured window (`trialEndingEmailDays`, once per subscription; none for a trial set to cancel), converts or expires trials that ended (a trial set to cancel ends on Free with `subscription_ended`, reason `canceled`, and is never charged), charges the first invoice on conversion, and handles `past_due` retries (up to 3 attempts).
 
-**Renewal reminder**: the job also fires `renewal_reminder` for annual subscriptions whose `current_period_end` falls within 30 days, when `renewal_reminder_sent_at` is null (sent once per period). California ARL (Business and Professions Code 17602) requires 15-60 days notice before an automatic annual charge. The column resets on each renewal so the reminder fires once per year.
+**Renewals and endings** (added with the notices): an active subscription whose period has run out is charged again (a new invoice, `invoice_paid`, the yearly reminder flag reset), ends at once when it was set to cancel (`subscription_ended`, reason `canceled`), and goes past due with the same retries as a failed first charge when the method declines. When the retries run out the account drops to Free and `subscription_ended` (reason `payment_failed`) is raised. `payment_failed` carries the billing period and the attempt number in its idempotency key, so each attempt of each period sends its own email, and the third (last) carries `final: true` so the email says the account moves to Free instead of promising another try. `renewal_reminder`, `subscription_canceled`, `subscription_resumed` and `plan_changed` keys also carry the period or the time, so a second cycle is not skipped as a duplicate.
+
+**Renewal reminder**: the job also fires `renewal_reminder` for annual subscriptions whose `current_period_end` falls within the configured window (`renewalReminderDays`), when `renewal_reminder_sent_at` is null (sent once per period). California ARL (Business and Professions Code 17602) requires 15-60 days notice before an automatic annual charge. The column resets on each renewal so the reminder fires once per year.
+
+### Billing notices
+
+`GET /v1/billing/account` answers `notices`: what the account should be told right now, so every client words it the same. Derived from the subscription state and the clock (`src/billing-notices.ts`), never stored, so the same state gives the same notices. Each has a stable `id` (the kind and the date it is about), a `severity` (`info`, `warning`, `urgent`), `text` (English, the date written out, never an amount), `date`, an `action` (`add-payment-method`, `update-payment-method`, `resume`, `view-plan`), `dismissible`, and `neutralText`, the one sentence a phone outside the United States iPhone storefront shows instead ("Your account needs attention. Manage your account at nekkoagent.com."). A client may show an amount beside a notice only where it already has display prices.
+
+| Kind | When | Severity | Dismissible |
+|---|---|---|---|
+| `trial-ending`, no method | During the trial | info, warning in the last email window, urgent the last day | until urgent |
+| `trial-ending`, with method | In the last week of the trial | info | yes |
+| `payment-failed` | Past due; says the next retry date, or the date the account moves to Free on the last retry | urgent | no |
+| `payment-retries-ended` | The subscription ended because retries ran out, for 30 days | urgent | **never** |
+| `method-expiring` | The card expires within 30 days or before the next charge | warning | yes |
+| `cancels-on` | Cancel at period end is set | info | yes |
+| `renewal-coming` | A yearly plan renews within 30 days | info | yes |
+
+The email is the durable legal notice. A notice is an extra and never the only place a required sentence appears.
+
+**Schedules are configuration.** `NEKKO_BILLING_NOTICE_SCHEDULE` is JSON: `{"default": {...}, "byCountry": {"GB": {...}}}` with `trialEndingEmailDays`, `trialEndingNoticeDays`, `renewalReminderDays` and `methodExpiringDays`. The billing country picks the schedule for both the notices and the reminder emails, so a region whose rules start later (the UK's DMCC Act subscription rules are expected in early 2027) is switched on by setting, with no release and no date written in code. Whether the UK needs more than one reminder, and the cooling-off wording at renewal, is for a lawyer once the rules are in force; the schedule holds one number per reminder today.
 
 ### Consumer protection fields
 
@@ -162,6 +266,38 @@ Stored on `sim_subscriptions` (and required from the client on the relevant rout
 ### New env vars
 
 `NEKKO_BILLING_PROVIDER=simulated`, `NEKKO_BILLING_SIM_CATALOG`, `NEKKO_SELLER_NAME`, `NEKKO_SELLER_COUNTRY`, `NEKKO_SELLER_CITY`, `NEKKO_SELLER_REGION`, `NEKKO_SELLER_POSTAL`, `NEKKO_SELLER_LINE1`, `NEKKO_SELLER_TAX_REGISTRATIONS` (JSON object of `{type: registrationNumber}`).
+
+## Billing pushes to phones (planned, not built)
+
+Status: planned. Nothing here is built, and the server sends no push to a phone today. Email stays the only legal notice: a push is an extra and never the only place a required sentence appears. The storyboards (stories 7 and 12) show the moment; the email inventory is in [Nekko Cloud lifecycle emails](nekko-cloud-emails.md).
+
+**What is sent.** Three moments, each one push at most per notice id:
+
+| Moment | Source | Notice kind |
+| --- | --- | --- |
+| A payment did not go through | `payment_failed` | `payment-failed` |
+| Payment retries ran out | `subscription_ended`, reason `payment_failed` | `payment-retries-ended` |
+| The trial ends tomorrow and there is no payment method | `trial_ending` notice, urgent from one day out | `trial-ending`, no method |
+
+Nothing else is pushed: no receipt, no renewal, no cancellation, no marketing.
+
+**Wording.** Always neutral, the same on both phones and for every moment: title "Nekko Cloud account", body "Your account needs attention. Manage your account at nekkoagent.com." (the body is `neutralText` in `billing-notices.ts`, `NEUTRAL_NOTICE_TEXT`). No price, no date, no plan name, no amount, no call to buy. Tapping it opens the phone's Account screen, which shows the notice's neutral text and a link out to https://nekkoagent.com/account.
+
+**Store rules.** The iOS and Android apps sell nothing and show no price. On an iPhone storefront outside the United States the screen has no call to buy and no price: only the neutral sentence and the link to https://nekkoagent.com/account. Where the store allows a link out (the United States storefront) it is still a plain link to the account page, never a purchase button. Android follows the same wording. A user can turn billing pushes off in the notification settings; that never stops the email.
+
+**What exists today.** The Cloud API's `src/push.ts` is Web Push (VAPID) for staff alerts only; it holds no phone tokens and cannot reach a phone. Phone pushes are sent by the Relay server (`apps/relay-server/src/push.ts`): APNs for iPhone (a `.p8` key through `APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_BUNDLE_ID`, `APNS_PRODUCTION`) and FCM for Android (`FCM_SERVICE_ACCOUNT`). Both are optional there and the relay logs "push disabled" without them. A push starts only from a paired computer: its `notify` frame names a kind (`needs-you`, `finished`, `failed`, `runner`, `test`) and the relay picks a fixed, content-free body. Tokens are registered per device and per room with `register-push` and live in the relay's memory (one machine, rooms are in memory), not in the Cloud API's database.
+
+**What is missing.**
+
+1. A billing kind in the relay: a new kind with the fixed title and body above, and a per-phone setting so a phone can opt out.
+2. A server-to-relay path. The relay has one internal route for the Cloud API (`GET /presence`, shared secret). A billing push needs a second, authenticated route (or a Cloud API owned token table) so the Cloud API can ask for a push to an account's phones. The relay today has no account-to-phone map for that, only rooms; the `/account` channel knows devices of an account, not their push tokens.
+3. Phone registration against the account: today a token is registered against a computer's room, so an account with no paired computer, or with the computer off, has no registered phone. Billing pushes need the token held per account.
+4. Android: no FCM token registration exists in the app (only live-connection notices), so no Android phone can receive a push at all. Needs the Firebase project, `google-services` configuration in the app, and token registration.
+5. Credentials: whether the production relay has the APNs key and the FCM service account set as Fly secrets is not known from this repository (they are secrets). The iPhone also needs the push entitlement on the signed build and a registered token on a physical phone.
+6. A job trigger and once-per-notice-id memory in the Cloud API (the trial job already raises the events; a push sink would sit beside the email sink and use the same keys).
+7. Native screens: the neutral Account notice and the notification setting on both phones, and the phone side of the store-safe wording.
+
+**Verification when built.** The relay takes an injected push sender, so the whole path (billing event, relay kind, per-device filtering, wording, no price in the payload, nothing sent to a phone that opted out) can be tested without a device or the store networks, with a fake sender, as the existing relay push tests do. Real delivery to a physical iPhone and an Android phone stays unverified until a signed build and real credentials exist.
 
 ## Status
 
@@ -176,12 +312,15 @@ Stored on `sim_subscriptions` (and required from the client on the relevant rout
 - Implemented: referral codes and links, attribution, credit on the first paid invoice with the cap, and Invite friends in Settings > Sync (migration 0023).
 - Implemented: `scripts/stripe-setup.mjs`, tested against a stand-in Stripe. Never run against a real account yet.
 - Implemented (Floop #4583): simulated billing provider, card-free trial, in-app invoices with HTML+PDF, tax with reverse charge, age confirmation, EU/EEA/GB withdrawal waiver (migration 0025, `src/simulated-billing.ts`, `src/billing-provider.ts`, `src/tax.ts`, `src/invoice-renderer.ts`, `src/lifecycle-events.ts`).
-- Planned: a docs page at launch; phones; Enterprise seats per organization; real Stripe integration (task J, wires `StripeProvider` for every route).
+- Planned: a docs page at launch; phones (billing pushes: see "Billing pushes to phones" above); Enterprise seats per organization; real Stripe integration (task J, wires `StripeProvider` for every route).
 - Not done, needs Philip: a Stripe account, then `scripts/stripe-setup.mjs --offers <private file> --apply`, the webhook endpoint (with `invoice.paid`), and the Fly secrets it prints.
 - Unfinished / release blockers: PDF renderer does not support CJK characters (HTML invoice does); task J maps every simulated route to its Stripe equivalent.
 - Consumer protection fields to validate in the UI before accepting: `ageConfirmed: true` on every trial start; `withdrawalWaiver: true` on trial start and plan change for EU/EEA/GB non-company buyers. Annual renewal reminder event will be added in task I.
 - Implemented (Nekko Cloud one-step trial): wallet test methods, `wallets`, `trialDays` and `trialDaysWithMethod` on the account and plans answers, and the one-step start on `POST /v1/billing/trial`, with the website step, the deep link and the desktop step described in [Nekko account](nekko-account.md#start-a-trial-in-one-step).
-- Unverified (one-step trial): no real wallet, Apple Pay domain registration or Google Pay production access has been tried; the billing country is unknown for a first-time buyer, so the EU/UK withdrawal waiver can only be asked once the account has a billing country (see the decision); the legal weight of the terms line and the trial-start email wording has not had a lawyer's review.
+- Unverified (one-step trial): no real wallet, Apple Pay domain registration or Google Pay production access has been tried; the legal weight of the terms line and the trial-start email wording has not had a lawyer's review.
+- Implemented (decision 0163, API): `POST /v1/billing/trial` accepts `buyerCountry`, asks the waiver when any country signal is in the EU/EEA/UK, refuses with 422 `billing-country-required` when there is none, and keeps both refusals from using up the trial. `GET /v1/billing/plans?country=XX` previews tax-inclusive prices. Offer codes (`code`) are honoured in the simulated path: looked up in the catalog, applied as the larger of the base days and the offer's, saved as `offer_code`, answered as `codeStatus`. The website and desktop steps that collect the country, and the sign-in carry-through, are in [Nekko account](nekko-account.md) once the clients land.
+- For a lawyer: (1) Nekko Cloud is a digital service. For services the 14-day right is not lost by a tick box: the buyer asks for the service to start now and owes a proportionate amount if they withdraw (Consumer Rights Directive Articles 16(a) and 14(3)), not the digital-content waiver in 16(m), which the Court of Justice read strictly in C-234/25 (Sky Österreich, 9 July 2026). The server's refund rule already works that way, but the checkbox text says the buyer loses the right, which may misstate it. The wording is unchanged here. (2) Whether the pay button's label meets the "order with obligation to pay" rule (Article 8(2); C-400/22 Conny) when a method is attached at trial start.
+- Unfinished (EU/UK): the real Stripe provider does not exist yet, so country evidence, the tax-inclusive preview and the waiver are simulated only.
 - Implemented (Floop #4636): tax-inclusive display prices in `GET /v1/billing/account` (`display` field); desktop/Local Web UI and nekkoagent.com/account show inclusive prices with label when present.
 - Implemented (Floop #4637): VIES check on `PUT /v1/billing/details` for `eu_vat` tax IDs; reverse charge now requires `tax_id_vies_status = 'verified'`; pending/unavailable never blocks saving.
 - Implemented (Floop #4638): statutory withdrawal function (`POST /v1/billing/withdraw`); 14-day window tracked per subscription; "Withdraw from contract here" button in desktop/Local Web UI and nekkoagent.com/account; `contract_withdrawn` lifecycle event and durable-medium email.

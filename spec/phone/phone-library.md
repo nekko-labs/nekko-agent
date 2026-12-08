@@ -37,7 +37,7 @@ Library lists every artifact the account's computers have synced through Nekko C
 
 ### When Library has nothing to read from
 
-The page says what Library needs, in the words the desktop's Copy share link uses (#4739): **Nekko Cloud, or a server of your own.** One short explanation, then the two ways, each with one action:
+The page says what Library needs, in the words the desktop's Share panel uses (#4739): **Nekko Cloud, or a server of your own.** One short explanation, then the two ways, each with one action:
 
 1. **Nekko Cloud.** "Your computers keep Library backed up to Nekko Cloud, sealed with keys only your devices hold, and it shows up here."
    - Signed out: **Sign in to Nekko Cloud** opens the app's sign-in (which shows Coming soon and the waitlist to anyone who is not yet invited, [invite-only](../platform/nekko-cloud-invite-only.md)).
@@ -65,7 +65,7 @@ The phone apps sell nothing and show no price, ever. What they may say about get
 - **Keeping them.** The phone keeps a small index (what a row shows, and the thumbnail) and each file's bytes as a file in the app's private storage, in a folder the system does not back up. A record's bytes are written to disk as it is read and are never held in memory for the list. A tombstone removes the file and its row. Signing out, forgetting everything synced, and removing the phone from sync remove all of them.
 - **First run after the update.** A phone that synced before this version has already passed the `library` records in its pull. Once, it pulls again from the start for this collection only (the same way chat groups and computer reach were backfilled), then never again.
 - **When the list shows.** Signed in, this phone holds the sync keys, the account can sync, and the account's `library-cloud` feature is on (`account.features` from `/v1/auth/me`). Anything else shows the page above. With the feature off for an account the phone keeps no Library files and reads none: no trace, as on the desktop.
-- **Limits.** The phone keeps at most 500 MB of Library files; past that the oldest-opened files keep their row and thumbnail and fetch their bytes again when opened (`GET /v1/sync/objects/library/<id>`). A record is at most 16 MiB sealed; larger is refused.
+- **Limits.** A record is at most 16 MiB sealed; larger is refused. `[Changed 2026-12-08 (#4434)]` The 500 MB limit first written here is withdrawn before either phone built it: it could not hold one large file. In this version a phone keeps what it synced. What replaces it is designed in [Large files and 25 GB](../platform/library-on-nekko-cloud.md#large-files-and-25-gb-4434) and not built: contents of large files download when opened, into a cache of 2 GB by default that the system may reclaim, with **Keep on this phone** for files to hold on to.
 
 ## Acceptance criteria
 
@@ -93,5 +93,5 @@ The phone apps sell nothing and show no price, ever. What they may say about get
 
 ## Status
 
-- iPhone: not built yet (#4388).
-- Android: not built yet (#4388).
+- iPhone: built, in review (#4388, PR #4444). Checked by CI only: the NekkoKit and NekkoProtocol unit tests (records, every refusal, gate and store rules, sync, backfill, sign-out) and the Library UI tests on the CI simulator (list, kind filter, three viewers, both needs pages, dark, the side panel row) passed on Native iOS run 48032365163. Not run on a device or by a person on a Mac. Not built: the 500 MB cache cap and fetch-on-open (redesigned in #4434), listing from your own artifact server, versions and recently deleted, sharing, Open chat. Data opens as monospaced text, not a table. Design versions list as separate rows. Links in an opened page do nothing instead of asking first.
+- Android: layer built, in review (#4388). Library screen with kind filter, search, pull to refresh, and five viewers (Markdown, sandboxed HTML, Mermaid, CSV table, system open-with). pdf/svg/excalidraw/drawio go to the system viewer. Design versions collapse to one row. TalkBack semantics and 48 dp touch targets. Files in app-private no-backup storage; sign-out clears them. Not built: 500 MB cache cap and fetch-on-open (redesigned in #4434), listing from own artifact server, versions and recently deleted, sharing thumb-only files, Open chat.

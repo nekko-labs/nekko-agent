@@ -117,4 +117,12 @@ describe('agent apps', () => {
     expect(familyOf(apps[0]).name).toBe('Agent apps');
     expect(accountFamilies([...apps, p('lm', 'lmstudio', 'LM Studio')]).map((f) => [f.name, f.providers.length])).toEqual([['Agent apps', 2], ['LM Studio', 1]]);
   });
+
+  it('lists Antigravity CLI as its own Google AI plan family, apart from the other apps and a Gemini key', () => {
+    const agy = p('acp-antigravity', 'acp-agent', 'Antigravity CLI', { acpAgent: { appId: 'antigravity' } });
+    expect(familyOf(agy)).toEqual({ id: 'plan:antigravity', name: 'Google AI plan' });
+    const key = p('g', 'openai-compat', 'Gemini', { baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai' });
+    expect(accountFamilies([agy, key, p('acp-opencode', 'acp-agent', 'OpenCode', { acpAgent: { appId: 'opencode' } })]).map((f) => f.name))
+      .toEqual(['Google AI plan', 'Gemini', 'Agent apps']);
+  });
 });

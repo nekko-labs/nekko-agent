@@ -62,6 +62,8 @@ If you turn on step-up (Settings, Security), raising a chat's mode from a comput
 
 **Missing a running agent?** Click **Refresh** (just left of the view options in the Agents sidebar). It checks for changes to enabled Nekko Cloud sync data and reads live activity from connected computers. Synced chat history is not live activity. A computer that doesn't answer within 15 seconds is listed as not refreshed, so the button never waits on it for long. If a computer can’t be reached, check **Settings > Computers**. For a Tailscale route, make sure Tailscale is connected on both computers and the other computer is awake.
 
+**Continuing a live chat.** Open the chat from the Agents panel and reply as usual if the other computer is online and allows changes. The reply uses the model and account on the computer that owns the chat. You do not need that model or account set up here. If its model is no longer available, choose another from that computer’s providers in the chat.
+
 **Watching another computer.** Once a computer is connected, the Monitors panel has a switch beside its title. Pick the computer, and Hardware, Local models and Utilization all read that one: its CPU, memory and GPU, the models its Model Server holds, and its cloud plans' quota and token use. A model's Settings, Open Model Server and Manage providers stay with this computer, so they hide while you watch another.
 
 **Its Model Server from here.** While the Monitors panel watches a connected computer, Local models can load a model there, unload one or all, and set how many stay loaded, when an idle one unloads and whether a chat may load one, unless that Model Server keeps its own model settings.

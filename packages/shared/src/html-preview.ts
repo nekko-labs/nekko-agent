@@ -67,6 +67,13 @@ export interface PreviewWheel {
   zoom: boolean;
 }
 
+/** A middle-button press in the preview, in the frame's own CSS pixels. */
+export interface PreviewPan {
+  nekkoPreview: 'pan';
+  x: number;
+  y: number;
+}
+
 /**
  * A piece of text the person changed by clicking it in a page served with
  * `edit` (posted up as this message): an element of

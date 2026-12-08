@@ -668,6 +668,33 @@ select:not([multiple]):not([size]) {
   .fold-panel-body { animation-name: inline-terminal-fade; }
 }
 
+/* A subsection inside a panel (FoldSub): a quiet row with a turning chevron, like Model folders. */
+.fold-sub { min-width: 0; }
+.fold-sub > summary {
+  display: flex; align-items: center; gap: 8px; margin: 0 -8px; padding: var(--q-inline) 8px; border-radius: 8px;
+  cursor: pointer; list-style: none; user-select: none; font-size: var(--text-sm); font-weight: 500; color: var(--ink);
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+.fold-sub > summary::-webkit-details-marker { display: none; }
+.fold-sub > summary:hover { background: var(--q-wash); }
+.fold-sub > summary:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ring); }
+.fold-sub-chevron { width: 14px; height: 14px; flex: none; color: var(--ink-faint); transition: transform var(--dur-med) var(--ease-out); }
+.fold-sub[open] > summary .fold-sub-chevron { transform: rotate(90deg); }
+.fold-sub-meta { min-width: 0; font-size: var(--text-xs); font-weight: 400; color: var(--ink-faint); }
+.fold-sub-body { min-width: 0; padding: var(--q-tight) 0 var(--q-inline) 20px; animation: inline-terminal-in var(--dur-med) var(--ease-out); }
+@media (prefers-reduced-motion: reduce) {
+  .fold-sub > summary, .fold-sub-chevron { transition: none; }
+  .fold-sub-body { animation-name: inline-terminal-fade; }
+}
+
+/* An opened model's setup: variant, engine and draft side by side, each a small label over its pick. */
+.models-setup { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 20px; min-width: 0; }
+.models-setup-field { display: grid; gap: 4px; min-width: 0; font-size: var(--text-xs); }
+.models-setup-field > span:first-child { color: var(--ink-faint); }
+.models-setup-field select { min-width: 160px; max-width: 100%; }
+.models-setup-value { min-height: 28px; display: inline-flex; align-items: center; color: var(--ink); }
+.models-setup-note { flex-basis: 100%; font-size: var(--text-xs); color: var(--ink-soft); }
+
 /* The Models search: one field, the catalog format riding inside it at the end. */
 .models-search {
   display: flex; align-items: center; gap: 8px; min-width: 0;
@@ -4149,6 +4176,9 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
 .claude-wiz-notice[data-tone="blocked"] strong > svg { color: var(--danger); }
 .claude-wiz-notice[data-tone="confirm"] { background: var(--warning-soft); }
 .claude-wiz-notice[data-tone="confirm"] strong > svg { color: var(--warning); }
+.claude-wiz-protections { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 0; padding: 0; list-style: none; }
+.claude-wiz-protections li { display: flex; align-items: flex-start; gap: 8px; }
+.claude-wiz-protections li > svg { flex: none; margin-top: 2px; color: var(--success); }
 .claude-wiz-fields { margin-top: 8px; }
 .claude-wiz-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .claude-wiz-back { padding: 0; border: 0; background: none; font: inherit; font-size: var(--text-sm); color: var(--ink-soft); cursor: pointer; }
@@ -5625,3 +5655,36 @@ html[data-library-transition="list"]::view-transition-new(library-list) { animat
 .agent-app-mark .provider-mark-inline { width: 16px; height: 16px; }
 .agent-app-install { animation: fade var(--dur-med) var(--ease-out) both; }
 @media (prefers-reduced-motion: reduce) { .agent-app-install { animation: none; } }
+
+/* Billing notices (Settings, Account): open in place over --dur-med; a dismissed row fades, then the gap closes. */
+.billing-notice { display: grid; grid-template-rows: 1fr; animation: billing-notice-open var(--dur-med) var(--ease-out) both; }
+.billing-notice > .billing-notice-row { overflow: hidden; min-height: 0; }
+.billing-notice.leaving { animation: billing-notice-close 330ms var(--ease-out) both; }
+.billing-notice-row { display: flex; align-items: flex-start; gap: var(--q-inline); padding: var(--q-inline) 0; font-size: 0.875rem; color: var(--ink); }
+.billing-notice-dot { flex: none; width: 8px; height: 8px; margin-top: 7px; border-radius: 9999px; background: var(--info); }
+.billing-notice[data-severity='warning'] .billing-notice-dot { background: var(--warning); }
+.billing-notice[data-severity='urgent'] .billing-notice-dot { background: var(--danger); }
+.billing-notice[data-severity='urgent'] .billing-notice-row { color: var(--danger-text); }
+@keyframes billing-notice-open { from { grid-template-rows: 0fr; opacity: 0; transform: translateY(4px); } to { grid-template-rows: 1fr; opacity: 1; transform: none; } }
+@keyframes billing-notice-close { 0% { grid-template-rows: 1fr; opacity: 1; } 48% { grid-template-rows: 1fr; opacity: 0; } 100% { grid-template-rows: 0fr; opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .billing-notice { animation-name: billing-notice-fade; }
+  .billing-notice.leaving { animation-name: billing-notice-fade-out; }
+  @keyframes billing-notice-fade { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes billing-notice-fade-out { from { opacity: 1; } to { opacity: 0; } }
+}
+
+/* Trial step motion: short, decelerating, no bounce; Reduce Motion keeps only the fades. */
+.trial-open { animation: trial-open var(--dur-med) var(--ease-out) both; }
+.trial-swap { animation: trial-fade var(--dur-med) var(--ease-out) both; }
+.trial-arrive { animation: trial-fade var(--dur-med) var(--ease-out) both; }
+.trial-done-mark { font-weight: 600; animation: trial-fade var(--dur-med) var(--ease-out) both; }
+.trial-spinner { width: 12px; height: 12px; border-radius: 9999px; border: 2px solid currentColor; border-top-color: transparent; animation: trial-spin 800ms linear infinite; }
+.trial-focus:focus-visible, .trial-focus:focus { outline: none; box-shadow: 0 0 0 3px var(--ring); border-radius: 6px; }
+@keyframes trial-open { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes trial-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes trial-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .trial-open { animation-name: trial-fade; }
+  .trial-spinner { animation: none; border-top-color: currentColor; opacity: 0.5; }
+}

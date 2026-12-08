@@ -9,7 +9,7 @@ area: phone
 
 **Status `[implemented 2026-11-05 on the native iPhone app; the filter logic (NekkoKit `ModelScope`) has unit tests passing in the Linux Swift container; the SwiftUI views compile and run only on the macOS CI (Native iOS), where the UI test `ModelTabsTests` switches the tabs over a seeded computer (`-uiTestModelTabs`: one cloud provider, one local) and checks each tab's rows; this iPhone's own picker is not driven by a test; Android implemented 2026-11-07 (#2113), see below]`**
 
-**What the desktop does** (`apps/desktop/src/renderer/components/agent-console/ModelPicker.tsx`): a "Model source" group of four segments at the top of the picker, **All**, **Fusion**, **Cloud**, **Local**, opening on All every time. Cloud and Local filter the providers by `isLocalProvider` (`LOCAL_PROVIDER_KINDS`: llama.cpp, Ollama, LM Studio, vLLM), and the starred, recent and default rows follow the filter. Every segment stays on offer when it has nothing to list; the list then says there are no models. Fusion is Auto routing and is disabled where Auto is not offered.
+**What the desktop does** (`apps/desktop/src/renderer/components/agent-console/ModelPicker.tsx`): a "Model source" group at the top of the picker, opening on All every time. Since #4478 it is three segments, **All**, **Cloud**, **Local**, and Fusion is a switch in the picker's third row instead of a segment (it had four, with **Fusion**, before). Cloud and Local filter the providers by `isLocalProvider` (`LOCAL_PROVIDER_KINDS`: llama.cpp, Ollama, LM Studio, vLLM), and the starred, recent and default rows follow the filter. Every segment stays on offer when it has nothing to list; the list then says there are no models.
 
 **On the iPhone:**
 

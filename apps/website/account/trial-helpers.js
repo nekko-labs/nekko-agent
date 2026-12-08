@@ -10,6 +10,29 @@
  */
 import {formatMoney, formatDate} from './helpers.js';
 
+/**
+ * Countries where the EU/EEA/UK consumer-protection withdrawal waiver applies:
+ * EU 27 member states, EEA non-EU (IS, LI, NO), and the United Kingdom.
+ * Must stay in sync with the EEA_AND_UK set in simulated-billing.ts.
+ */
+export const EEA_AND_UK = new Set([
+  'AT','BE','BG','CY','CZ','DE','DK','EE','ES','FI','FR','GR','HR','HU',
+  'IE','IT','LT','LU','LV','MT','NL','PL','PT','RO','SE','SI','SK',
+  'IS','LI','NO','GB',
+]);
+
+/**
+ * Returns true when the billing country requires a withdrawal waiver from a
+ * non-company buyer. Mirrors requiresWaiver() in simulated-billing.ts.
+ * `isCompany` defaults to false (conservative: show the waiver unless the user
+ * has declared they are buying on behalf of a company).
+ */
+export function requiresWaiverForCountry(country, isCompany) {
+  if (!country) return false;
+  if (isCompany) return false;
+  return EEA_AND_UK.has(country.toUpperCase());
+}
+
 /** The test method each wallet button starts, while billing is simulated. */
 export const WALLET_TEST_METHOD = {
   apple_pay: 'apple-pay-success',

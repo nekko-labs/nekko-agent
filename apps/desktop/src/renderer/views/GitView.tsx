@@ -92,19 +92,24 @@ function HygieneTable({ repos, running, checkedAt, onRecheck, onReview }: { repo
       {repos.length === 0 && <p className="git-faint">{running ? 'Looking for repositories…' : 'No repositories in your folders. Add a project folder to check its branches.'}</p>}
       {repos.length > 0 && (
         <table className="git-table">
-          <thead><tr><th>Repo</th><th title="On the host / on this computer">Branches</th><th title="On this computer">Worktrees</th><th>Can go</th></tr></thead>
+          <thead><tr><th>Repo</th><th title="On the host / on this computer">Branches</th><th title="This computer / other computers">Worktrees</th><th>Can go</th></tr></thead>
           <tbody>
-            {repos.map((r) => (
-              <tr key={r.path} data-state={r.state}>
-                <td title={r.path}>{gitRepoName(r.repo)}</td>
-                {r.state === 'error' ? <td colSpan={3} className="git-error">{r.error ?? 'Could not check'}</td>
-                  : r.state === 'done' ? <>
-                    <td>{r.branches.remote} / {r.branches.local}</td>
-                    <td>{r.worktrees.local}</td>
-                    <td className={r.candidates.length ? 'git-go' : 'git-faint'}>{r.candidates.length}</td>
-                  </> : <td colSpan={3} className="git-faint"><span className="git-dotspin" aria-hidden />{r.state === 'checking' ? 'checking' : 'waiting'}</td>}
-              </tr>
-            ))}
+            {repos.map((r) => {
+              const remoteOnline = r.worktrees.remote.filter((cw) => cw.state === 'online');
+              const remoteTotal = remoteOnline.reduce((n, cw) => n + cw.total, 0);
+              const remoteLabel = remoteOnline.length > 0 ? ` + ${remoteTotal} on ${remoteOnline.length > 1 ? `${remoteOnline.length} others` : remoteOnline[0]!.name}` : '';
+              return (
+                <tr key={r.path} data-state={r.state}>
+                  <td title={r.path}>{gitRepoName(r.repo)}</td>
+                  {r.state === 'error' ? <td colSpan={3} className="git-error">{r.error ?? 'Could not check'}</td>
+                    : r.state === 'done' ? <>
+                      <td>{r.branches.remote} / {r.branches.local}</td>
+                      <td title={remoteLabel ? `This computer: ${r.worktrees.local}${remoteLabel}` : undefined}>{r.worktrees.local}{remoteLabel && <span className="git-faint"> {remoteLabel}</span>}</td>
+                      <td className={r.candidates.length ? 'git-go' : 'git-faint'}>{r.candidates.length}</td>
+                    </> : <td colSpan={3} className="git-faint"><span className="git-dotspin" aria-hidden />{r.state === 'checking' ? 'checking' : 'waiting'}</td>}
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       )}

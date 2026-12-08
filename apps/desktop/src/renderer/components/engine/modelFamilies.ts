@@ -108,8 +108,11 @@ export function gpuGuidance(sizeBytes: number | undefined, memory?: EngineMemory
   return 'Too big';
 }
 
-/** What a family makes: text (chat, code, vision, embeddings), pictures, or video. */
-export type FamilyKind = 'chat' | 'image' | 'video';
+/** What a family makes: text (chat, code, vision, embeddings), pictures, or video; or a draft that speeds a chat model up. */
+export type FamilyKind = 'chat' | 'image' | 'video' | 'draft';
+
+/** A speculative-decoding draft by its name: DFlash heads and `-draft` models. */
+const DRAFT_NAME = /dflash|(?:^|[ /_.-])draft(?:[ /_.-]|$)/i;
 
 /** Video diffusion families (sd.cpp runs Wan, LTX and HunyuanVideo). */
 const VIDEO_NAME = /(?:^|[ /_.-])(?:wan[-_ ]?\d|ltx[-_ ]?(?:v|video|\d)|hunyuan[-_ ]?video|cogvideo|mochi[-_ ]?\d|text-to-video|image-to-video)/i;
@@ -122,7 +125,8 @@ const IMAGE_TASK = /^(?:text|image|image-text)-to-image$/;
  * Video is checked first: a Wan file on disk is classified `image` (the engine
  * runs it on its picture runtime), but what it makes is video.
  */
-function kindOf(names: string[], tags: string[], tasks: string[], imageOnDisk: boolean): FamilyKind {
+function kindOf(names: string[], tags: string[], tasks: string[], imageOnDisk: boolean, draftOnDisk = false): FamilyKind {
+  if (draftOnDisk || names.some(n => DRAFT_NAME.test(n))) return 'draft';
   if (tags.includes('video') || tasks.some(t => VIDEO_TASK.test(t)) || names.some(n => VIDEO_NAME.test(n))) return 'video';
   if (tags.includes('image') || tasks.some(t => IMAGE_TASK.test(t)) || imageOnDisk || names.some(n => modelModality({ name: n }) === 'image')) return 'image';
   return 'chat';
@@ -135,6 +139,7 @@ export function familyKind(f: ModelFamily): FamilyKind {
     f.catalog.flatMap(m => m.tags),
     f.catalog.map(m => m.pipelineTag ?? ''),
     f.local.some(m => m.modality === 'image'),
+    f.local.length > 0 && f.local.every(m => m.modality === 'draft' || /dflash/i.test(m.architecture ?? '')),
   );
 }
 
@@ -192,7 +197,7 @@ export function shelveCatalog(
   const more: CatalogModel[] = [];
   for (const m of catalog) {
     if (setUp.has(m.id)) continue;
-    if (catalogKind(m) === 'chat' || onDisk.has(m.id)) listed.push(m);
+    if (catalogKind(m) === 'chat' || catalogKind(m) === 'draft' || onDisk.has(m.id)) listed.push(m);
     else if (MORE_PUBLISHERS.has(m.id.split('/')[0].toLowerCase()) && (m.downloads ?? 0) >= MORE_MIN_DOWNLOADS) more.push(m);
   }
   return { listed, more };

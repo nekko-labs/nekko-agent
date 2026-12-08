@@ -36,7 +36,7 @@ export function FusionSettingsControl({ settings, update }: { settings: AppSetti
     if (tier === 'suggested') delete modelTiers[key]; else modelTiers[key] = tier as ModelCapability;
     save({ ...settings.fusion, modelTiers });
   };
-  return <section className="min-w-0" data-fusion-settings>
+  return <section id="settings-fusion-routing" className="min-w-0" data-fusion-settings>
     <h3 className="text-sm font-medium">Fusion routing</h3>
     <p className="mb-3 mt-(--q-tight) text-xs text-ink-faint">These preferences apply only when a chat enables Fusion, also to the pictures and clips its agent makes when it names no model (a paid one still asks first). Auto alone stays on its selected provider, including subagents.</p>
     <FusionStrategyControl value={fusionStrategy(settings.fusion)} onChange={(strategy) => save({ ...settings.fusion, strategy })} />

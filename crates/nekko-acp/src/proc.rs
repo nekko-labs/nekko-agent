@@ -33,6 +33,13 @@ pub fn which(name: &str) -> Option<PathBuf> {
         }
         dirs.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
     }
+    #[cfg(windows)]
+    {
+        // Antigravity CLI's installer (agy), which a window opened before it ran has no PATH entry for.
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            dirs.push(Path::new(&local).join("agy").join("bin"));
+        }
+    }
     dirs.iter().flat_map(|d| candidates(d, name)).find(|p| runnable(p))
 }
 
