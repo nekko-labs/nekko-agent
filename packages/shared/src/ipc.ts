@@ -288,6 +288,7 @@ export const IpcChannels = {
   workspaceGitStatus: 'workspace:gitStatus',
   workspaceIcon: 'workspace:icon',
   workspaceProjectKey: 'workspace:projectKey',
+  repoLocate: 'repo:locate',
   workspaceChatProject: 'workspace:chatProject',
   workspacePreviewProjectIconPublish: 'workspace:previewProjectIconPublish',
   workspacePublishProjectIcon: 'workspace:publishProjectIcon',
@@ -1341,6 +1342,8 @@ export interface NekkoApi {
   /** A saved folder's own icon, read from the repo (`ICON_FILES` in crates/nekko-workspace/src/icon.rs), or null. */
   getWorkspaceIcon(id: string): Promise<import('./workspace.js').WorkspaceIcon | null>;
   getWorkspaceProjectKey(id: string): Promise<string | null>;
+  /** A file a link names that its folder no longer has: another worktree of its repo, or git (read only, no network). */
+  locateInRepo(request: { path: string; made: boolean }): Promise<import('./git.js').LocatedFile>;
   getChatProject(id: string): Promise<import('./workspace.js').ChatProject | null>;
   previewProjectIconPublish(request: import('./workspace.js').ProjectIconPublishRequest): Promise<import('./workspace.js').ProjectIconPublishPreview>;
   publishProjectIcon(request: import('./workspace.js').ProjectIconPublishRequest, confirmation: string): Promise<import('./workspace.js').ProjectIconPublication>;

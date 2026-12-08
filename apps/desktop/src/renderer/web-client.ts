@@ -661,6 +661,7 @@ function makeWebClient(): NekkoApi {
     getGitStatus: (id, force) => call(IpcChannels.workspaceGitStatus, id, force),
     getWorkspaceIcon: (id) => call(IpcChannels.workspaceIcon, id),
     getWorkspaceProjectKey: (id) => call(IpcChannels.workspaceProjectKey, id),
+    locateInRepo: (request) => call(IpcChannels.repoLocate, request),
     getChatProject: (id) => call(IpcChannels.workspaceChatProject, id),
     previewProjectIconPublish: (request) => call(IpcChannels.workspacePreviewProjectIconPublish, request),
     publishProjectIcon: (request, confirmation) => call(IpcChannels.workspacePublishProjectIcon, request, confirmation),
