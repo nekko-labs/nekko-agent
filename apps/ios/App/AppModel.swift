@@ -163,7 +163,12 @@ final class AppModel {
         let key = CloudDeviceKey(store: cloudKeychain)
         self.cloudKeychain = cloudKeychain
         cloudKey = key
-        cloud = CloudSync(api: Self.cloudURL, secrets: cloudKeychain, files: offlineFiles, deviceLabel: deviceName, key: { try key.get() })
+        let libraryFiles = LibraryFileStore()
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-uiTestReset") { libraryFiles.removeAll() }
+        #endif
+        cloud = CloudSync(api: Self.cloudURL, secrets: cloudKeychain, files: offlineFiles, deviceLabel: deviceName,
+                          libraryFiles: libraryFiles, key: { try key.get() })
         // Its keys have a Keychain service of their own, apart from the pairing keys.
         let phoneKeychain = KeychainStore(service: "dev.nekkolabs.nekkoagent.phone-providers")
         #if DEBUG

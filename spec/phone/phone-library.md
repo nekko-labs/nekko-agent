@@ -93,5 +93,5 @@ The phone apps sell nothing and show no price, ever. What they may say about get
 
 ## Status
 
-- iPhone: not built yet (#4388).
+- iPhone: built, in review (#4388, PR #4444). Checked by CI only: the NekkoKit and NekkoProtocol unit tests (records, every refusal, gate and store rules, sync, backfill, sign-out) and the Library UI tests on the CI simulator (list, kind filter, three viewers, both needs pages, dark, the side panel row) passed on Native iOS run 48032365163. Not run on a device or by a person on a Mac. Not built: the 500 MB cache cap and fetch-on-open (redesigned in #4434), listing from your own artifact server, versions and recently deleted, sharing, Open chat. Data opens as monospaced text, not a table. Design versions list as separate rows. Links in an opened page do nothing instead of asking first.
 - Android: layer built, in review (#4388). Library screen with kind filter, search, pull to refresh, and five viewers (Markdown, sandboxed HTML, Mermaid, CSV table, system open-with). pdf/svg/excalidraw/drawio go to the system viewer. Design versions collapse to one row. TalkBack semantics and 48 dp touch targets. Files in app-private no-backup storage; sign-out clears them. Not built: 500 MB cache cap and fetch-on-open (redesigned in #4434), listing from own artifact server, versions and recently deleted, sharing thumb-only files, Open chat.

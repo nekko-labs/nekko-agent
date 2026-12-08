@@ -151,7 +151,7 @@ struct SidePanelView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     // The agents (the chat list) wear the pixel Nekko, as the desktop's Agents rail item does.
                     big("Agents", mark: PixelCat(happy: false, shocked: false, blink: false), 0, selected: true, id: "panel.chats") { go(nil) }
-                    big("Library", mark: Image("nav-library").resizable().scaledToFit(), 1, id: "panel.library") { go(.files) }
+                    big("Library", mark: Image("nav-library").resizable().scaledToFit(), 1, id: "panel.library") { go(.library) }
                     big("Code", mark: Image("nav-code").resizable().scaledToFit(), 2, id: "panel.code") {
                         withAnimation(groupCurve) { codeOpen.toggle() }
                     }
