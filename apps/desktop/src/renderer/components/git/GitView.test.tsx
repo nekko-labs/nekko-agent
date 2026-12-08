@@ -27,7 +27,7 @@ function pr(over: Partial<GitPr> = {}): GitPr {
 
 const CONNECTED = [{ kind: 'github' as const, connected: true, via: 'gh' as const }, { kind: 'gitlab' as const, connected: false }];
 const HYGIENE: GitHygiene = { running: false, checkedAt: Date.now() - 120_000, repos: [{
-  repo: 'nekko-labs/nekko-agent', path: '/c/nekko-agent', provider: 'github', state: 'done', branches: { local: 31, remote: 212 }, worktrees: { local: 14 },
+  repo: 'nekko-labs/nekko-agent', path: '/c/nekko-agent', provider: 'github', state: 'done', branches: { local: 31, remote: 212 }, worktrees: { local: 14, remote: [] },
   candidates: [{ id: 'remoteBranch:/c/nekko-agent:old', kind: 'remoteBranch', repoPath: '/c/nekko-agent', name: 'old', reason: 'merged', sha: 'abc', safe: true }],
   kept: [],
 }] };
