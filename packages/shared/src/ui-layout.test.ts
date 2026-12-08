@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseLayoutDoc, resolveSlots, type LayoutDoc } from './ui-layout.js';
+import { parseLayoutDoc, placeOf, placesOf, resolveSlots, type LayoutDoc } from './ui-layout.js';
 
 const EXPERT: LayoutDoc = {
   id: 'nekko.expert',
@@ -61,5 +61,30 @@ describe('parseLayoutDoc', () => {
     expect(parseLayoutDoc({ ...EXPERT, visibility: { a: 'show', b: 'loud' } })?.visibility).toEqual({ a: 'show' });
     expect(parseLayoutDoc({ name: 'x' })).toBeNull();
     expect(parseLayoutDoc('{')).toBeNull();
+  });
+});
+
+describe('placeOf', () => {
+  const panel = { id: 'com.example.gpu:panel', slots: ['board.pane', 'dock.monitors', 'main'] };
+
+  it('starts in the first slot the surface declares, never the wall', () => {
+    expect(placeOf(panel, {})).toBe('dock.monitors');
+    expect(placeOf(panel, null)).toBe('dock.monitors');
+    expect(placeOf({ id: 'x', slots: ['board.pane'] }, {})).toBeNull();
+  });
+
+  it('follows where the person moved it, if the surface declares that slot', () => {
+    expect(placeOf(panel, { [panel.id]: 'main' })).toBe('main');
+    expect(placeOf(panel, { [panel.id]: { slot: 'main' } })).toBe('main');
+    expect(placeOf(panel, { [panel.id]: 'rail' })).toBe('dock.monitors');
+    expect(placeOf(panel, { [panel.id]: 'board.pane' })).toBe('dock.monitors');
+  });
+
+  it('leaves placements pinned to a layout to that layout', () => {
+    expect(placeOf(panel, { [panel.id]: { slot: 'main', layout: 'nekko.expert' } })).toBe('dock.monitors');
+  });
+
+  it('lists the places a surface can go', () => {
+    expect(placesOf(panel)).toEqual(['dock.monitors', 'main']);
   });
 });

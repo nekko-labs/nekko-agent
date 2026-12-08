@@ -2,7 +2,9 @@ import { PROMPT_SAVE_ACTIONS, recordPromptRun, type PromptSaveKind } from '../pr
 import { SavePromptDialog } from './SavePromptDialog.js';
 import { PromptReuseTip } from './PromptReuseTip.js';
 import { TurnStrategyRow } from './agent-console/TurnStrategyRow';
-import { fusionEnabled, fusionStrategy } from '@nekko-agent/shared';
+import { fusionEnabled, fusionStrategy, OFFICIAL_SURFACES } from '@nekko-agent/shared';
+import { usePlaceOf } from '../placements.js';
+import { PluginSlot } from '../mods/PluginSlot.js';
 import { useChatEngine, useDropCodeModeOnClaudeAgent } from './codeModeLock.js';
 import { ContextChangeNotice, showContextChangeNotice } from './ContextChangeNotice.js';
 import { useClaudePlan } from '../providerAccounts.js';
@@ -628,6 +630,9 @@ const LiveReplyStatus = memo(function LiveReplyStatus({
   return <ReplyStatus {...status} streaming={streaming} tps={liveRate?.rate ?? status.tps} estimatedRate={!!liveRate} status={label} iconState={iconState} quiet={quiet} elapsed={streaming ? elapsed : 0} nextWakeAt={nextWakeAt} now={now} />;
 });
 
+/** Effort, the one app piece a person can move (to the title bar). */
+const EFFORT_SURFACE = OFFICIAL_SURFACES.find((s) => s.id === 'control.effort') ?? null;
+
 function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCenter = false, surface = 'full', status, selected, header, cleanStart: cleanStartWanted = false }: {
   sessionId: string;
   /** What the agent is doing (rocket, Zz, ?), drawn in the far bottom-right corner of the window's footer. */
@@ -943,7 +948,17 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const [showJump, setShowJump] = useState(false);
   const showHardware = useShown('hardware');
   const showModel = useShown('model');
-  const showEffort = useShown('effort');
+  const effortShown = useShown('effort');
+  // Effort can move to the title bar (#4336): then only the active chat's
+  // composer hands it there, and the composer leaves it out.
+  const effortInTitleBar = usePlaceOf(EFFORT_SURFACE) === 'titlebar.end';
+  const showEffort = effortShown && !effortInTitleBar;
+  const chatIsActive = useStore((s) => s.activeSessionId === sessionId);
+  const [titleBarEffortSlot, setTitleBarEffortSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!effortShown || !effortInTitleBar || !chatIsActive) { setTitleBarEffortSlot(null); return; }
+    setTitleBarEffortSlot(document.getElementById('titlebar-effort-slot'));
+  }, [effortShown, effortInTitleBar, chatIsActive]);
   const showContext = useShown('context');
   const showContextCount = useShown('context-count');
   const showCost = useShown('cost');
@@ -4179,6 +4194,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
           </div>
         </div>
         )}
+        {/* Plugin panels placed under the chat (#4336). */}
+        {surface !== 'transcript' && !cleanStart && <PluginSlot slot="chat.footer" height={160} className="shrink-0 px-4 pb-2" />}
+        {surface !== 'transcript' && titleBarEffortSlot && createPortal(<span data-titlebar-effort><EffortSlider {...effortProps} /></span>, titleBarEffortSlot)}
         {/* Open PRs show their status and actions on their own PR card in the
             transcript, and on the plan sheet's PR chip. */}
       </section>

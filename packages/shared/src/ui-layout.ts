@@ -85,3 +85,23 @@ export function resolveSlots(
   }
   return { ...out };
 }
+
+/**
+ * Where a surface sits (#4336): the person's placement when it names one of
+ * the surface's own slots, else the first slot it declares. `board.pane` is
+ * not a place: a panel that may sit on the wall is always offered in the
+ * wall's + menu, and placed panels go where the other slots say. Null: only
+ * the wall.
+ */
+export function placeOf(surface: { id: string; slots: readonly string[] }, placements: Record<string, Placement> | null | undefined): string | null {
+  const places = surface.slots.filter((s) => s !== 'board.pane');
+  const p = placements?.[surface.id];
+  const chosen = typeof p === 'string' ? p : p && p.layout === undefined ? p.slot : null;
+  if (chosen && places.includes(chosen)) return chosen;
+  return places[0] ?? null;
+}
+
+/** The places a person may move a surface to: its own slots but the wall. Moving needs two. */
+export function placesOf(surface: { slots: readonly string[] }): string[] {
+  return surface.slots.filter((s) => s !== 'board.pane');
+}

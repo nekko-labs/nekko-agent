@@ -47,6 +47,9 @@ import { DeepLinkListener } from './components/DeepLink.js';
 import { CustomizeExperience } from './components/CustomizeExperience.js';
 import { CommandCenterView } from './views/CommandCenterView.js';
 import { MissingSurface } from './components/MissingSurface.js';
+import { usePluginSlot } from './mods/PluginSlot.js';
+import { ModFrame } from './mods/ModFrame.js';
+import { CubeIcon } from './icons.js';
 import { officialSurface, officialSurfaces, surfaceName } from '@nekko-agent/shared';
 import { ViewSkeleton } from './components/Skeleton.js';
 import { frameCommitted } from './framePainted.js';
@@ -147,7 +150,11 @@ export function App() {
     : order.map(v => NAV.find(n => n.view === v)!).filter(n => viewEnabled(n.view, settings) && sidebarViewVisible(n.view, settings?.sidebarViews));
   const railKey = visibleNav.map(n => n.view).join(',');
   useEffect(() => { if (settingsLoaded) rememberRail(railKey.split(',')); }, [settingsLoaded, railKey]);
-  const activeNavIndex = visibleNav.findIndex(n => n.view === (view === 'modelserver' ? 'models' : view));
+  // Plugin pages (#4336): panels placed in `main` join the rail after the destinations.
+  const pluginPage = useStore((s) => s.pluginPage);
+  const pluginPages = usePluginSlot('main');
+  const openPage = pluginPages.find((p) => p.id === pluginPage) ?? null;
+  const activeNavIndex = openPage ? -1 : visibleNav.findIndex(n => n.view === (view === 'modelserver' ? 'models' : view));
   const reorder = async (from: View, to: View) => {
     const previous = settings;
     const nextOrder = moveNav(order, from, to);
@@ -397,7 +404,7 @@ export function App() {
             {visibleNav.map(({ view: v, labelKey, Icon }, navIndex) => (
               <button
                 key={v}
-                className={`nav-item ${(view === 'modelserver' ? 'models' : view) === v ? 'active' : ''}`}
+                className={`nav-item ${!openPage && (view === 'modelserver' ? 'models' : view) === v ? 'active' : ''}`}
                 aria-label={t(labelKey)}
                 draggable={settingsLoaded}
                 title={`${t(labelKey)}. Drag to reorder, or use Alt+Up / Alt+Down.`}
@@ -417,6 +424,19 @@ export function App() {
               >
                 <span className="grid h-10 w-10 shrink-0 place-items-center"><Icon /></span>
                 <span className="rail-label text-sm font-medium">{t(labelKey)}</span>
+              </button>
+            ))}
+            {pluginPages.map((p) => (
+              <button
+                key={p.id}
+                className={`nav-item ${openPage?.id === p.id ? 'active' : ''}`}
+                aria-label={`${p.label}, from ${p.from?.name ?? p.from?.plugin}`}
+                title={`${p.label}, from ${p.from?.name ?? p.from?.plugin}`}
+                onClick={() => useStore.getState().setPluginPage(p.id)}
+                data-plugin-page={p.id}
+              >
+                <span className="grid h-10 w-10 shrink-0 place-items-center"><CubeIcon /></span>
+                <span className="rail-label text-sm font-medium">{p.label}</span>
               </button>
             ))}
             </div>
@@ -448,10 +468,10 @@ export function App() {
             </button>
           )}
           {/* Keyed on the wizard too: setup writes wall prefs (the Monitors panel) the open view loaded before it. */}
-          <ErrorBoundary key={`${view === 'modelserver' ? 'models' : view}${onboardingOpen ? ':setup' : ''}`} label={t(`nav.${view}`)}>
+          <ErrorBoundary key={`${openPage ? openPage.id : view === 'modelserver' ? 'models' : view}${onboardingOpen ? ':setup' : ''}`} label={openPage ? openPage.label : t(`nav.${view}`)}>
           {/* The Agents page is drawn before settings arrive: its panel, zones and toolbar
               paint at once, and only the chat list and each chat show loading. */}
-          {!settingsLoaded && view !== 'command' ? <ViewSkeleton /> : (
+          {openPage ? <div className="min-h-0 flex-1" data-plugin-page-body={openPage.id}><ModFrame surface={openPage} /></div> : !settingsLoaded && view !== 'command' ? <ViewSkeleton /> : (
           // A view whose code is not loaded yet shows its skeleton, which waits a beat so a quick load never flashes it.
           <Suspense fallback={<ViewSkeleton />}>
           <ViewBody view={view} />

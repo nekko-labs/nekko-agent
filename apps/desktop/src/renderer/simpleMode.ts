@@ -1,4 +1,5 @@
 import { createContext, useContext, useSyncExternalStore } from 'react';
+import { takePlacements } from './placements.js';
 import { useStore } from './store.js';
 import { everyPieceOn, localModelHost, localModelRunning, migrateModeChoices, parseSimpleChoices, parseWorkingSteps, SIMPLE_ITEMS, simpleShown, stepsFolded, type Customizations, type SimpleChoices, type SimpleContext, type SimpleVisibility, type WorkingSteps } from '@nekko-agent/shared';
 import { pluginPieces, subscribePluginPieces } from './pluginPieces.js';
@@ -79,6 +80,8 @@ export function connectEngine() {
   connected = true;
   const take = (doc: Customizations) => {
     followLook(doc);
+    // Where pieces were moved (#4336), from the same document.
+    takePlacements(doc?.placements);
     if (!doc?.pieces) return;
     const raw = canonical(parseSimpleChoices(doc.pieces, true));
     try {
