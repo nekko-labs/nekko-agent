@@ -31,13 +31,8 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 use tokio::sync::oneshot;
 
-pub const CHANNELS: &[&str] = &[
-    "plugins:runTool",
-    "plugins:toolAccess",
-    "plugins:setToolAccess",
-    "plugins:toolAsks",
-    "plugins:answerToolAsk",
-];
+pub const CHANNELS: &[&str] =
+    &["plugins:runTool", "plugins:toolAccess", "plugins:setToolAccess", "plugins:toolAsks", "plugins:answerToolAsk"];
 
 /// The event a question to the person goes out on, and the one saying it was answered.
 pub const ASK_EVENT: &str = "plugins:toolAsk";
@@ -190,7 +185,8 @@ async fn run_tool(ctx: &Ctx, data_dir: &Path, plugin: &str, tool: &str, input: V
     if folders.is_empty() {
         return Err(format!("Pick the folders {} may use in Settings › Plugins first", p.name));
     }
-    let call = ToolCall { id: format!("plugin_{}", NEXT.fetch_add(1, Ordering::Relaxed)), name: tool.to_string(), input };
+    let call =
+        ToolCall { id: format!("plugin_{}", NEXT.fetch_add(1, Ordering::Relaxed)), name: tool.to_string(), input };
     let detail = crate::audit::detail(tool, &call.input);
     let log = |answer: &str, is_error: bool| {
         store.log_tool_run(&p, json!({ "tool": tool, "detail": detail, "answer": answer, "isError": is_error }));
@@ -276,8 +272,8 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
         // [plugin, { folders, policy }]: from Settings or the CLI, never from the plugin.
         "plugins:setToolAccess" => {
             let plugin = id()?;
-            let access: ToolAccess =
-                serde_json::from_value(args.get(1).cloned().unwrap_or_default()).map_err(|_| "give folders and a policy")?;
+            let access: ToolAccess = serde_json::from_value(args.get(1).cloned().unwrap_or_default())
+                .map_err(|_| "give folders and a policy")?;
             let home = nekko_js::home_dir();
             let out = tokio::task::spawn_blocking(move || {
                 Store::new(&data_dir).set_tool_access(&plugin, &access, home.as_deref())

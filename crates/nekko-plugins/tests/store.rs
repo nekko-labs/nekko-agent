@@ -213,7 +213,9 @@ fn tool_access_takes_only_safe_existing_folders_for_a_plugin_with_tools_run() {
     assert_eq!(ToolAccess::default().policy, RunPolicy::Ask);
 
     let work = scratch();
-    let set = |folders: Vec<String>| store.set_tool_access("com.example.calm", &ToolAccess { folders, policy: RunPolicy::Ask }, None);
+    let set = |folders: Vec<String>| {
+        store.set_tool_access("com.example.calm", &ToolAccess { folders, policy: RunPolicy::Ask }, None)
+    };
     let got = set(vec![work.to_string_lossy().into(), work.to_string_lossy().into()]).unwrap();
     assert_eq!(got.folders, [std::fs::canonicalize(&work).unwrap().to_string_lossy().to_string()]);
     assert_eq!(store.tool_access("com.example.calm"), got);

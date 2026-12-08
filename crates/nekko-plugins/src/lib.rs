@@ -40,9 +40,9 @@ mod manifest;
 mod package;
 mod provenance;
 pub mod sandbox;
-pub mod style;
 mod signatures;
 mod store;
+pub mod style;
 pub mod surfaces;
 pub mod tool_access;
 

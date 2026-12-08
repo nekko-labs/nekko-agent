@@ -59,10 +59,11 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
         // [{ name, theme?, author? }] -> { id, fileName, data (base64) }
         "plugins:exportStyle" => {
             use base64::Engine as _;
-            let opts: style::ExportOptions =
-                serde_json::from_value(args.first().cloned().unwrap_or_default()).map_err(|_| "give the export a name")?;
+            let opts: style::ExportOptions = serde_json::from_value(args.first().cloned().unwrap_or_default())
+                .map_err(|_| "give the export a name")?;
             let local = blocking(move || style::load(&dir)).await?;
-            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+            let now =
+                std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
             let pieces = local.pieces.unwrap_or_default();
             let (id, bytes) = style::export(&pieces, &opts, &style::export_version(now))?;
             let file = format!("{}.nekko", id.trim_start_matches("local."));

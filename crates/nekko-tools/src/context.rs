@@ -207,7 +207,25 @@ pub struct ToolContext {
 }
 
 /// The variables a plain environment keeps.
-pub const PLAIN_ENV: &[&str] = &["PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "TMPDIR", "TEMP", "TMP", "SYSTEMROOT", "COMSPEC", "PATHEXT", "WINDIR", "USERPROFILE"];
+pub const PLAIN_ENV: &[&str] = &[
+    "PATH",
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "SHELL",
+    "LANG",
+    "LC_ALL",
+    "LC_CTYPE",
+    "TERM",
+    "TMPDIR",
+    "TEMP",
+    "TMP",
+    "SYSTEMROOT",
+    "COMSPEC",
+    "PATHEXT",
+    "WINDIR",
+    "USERPROFILE",
+];
 
 /// Removes every variable of this process but the [`PLAIN_ENV`] ones.
 pub fn plain_env_changes() -> Vec<crate::gitguard::EnvChange> {
