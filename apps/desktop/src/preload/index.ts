@@ -1,4 +1,5 @@
 import { setChatOptionsAndDefaults, settingsPatchWithModeReset } from '../chatDefaults.js';
+import { BILLING_NOTICE_CHANNEL } from '../billingNotifications.js';
 import { NOTIFICATION_VISIBILITY_CHANNEL } from '../notificationVisibility.js';
 import { contextBridge, ipcRenderer, webFrame, webUtils } from 'electron';
 import { homedir, hostname, userInfo } from 'node:os';
@@ -335,6 +336,7 @@ const api: NekkoApi = {
   getGitStatus: (id, force) => inv(IpcChannels.workspaceGitStatus, id, force),
   getWorkspaceIcon: (id) => inv(IpcChannels.workspaceIcon, id),
   getWorkspaceProjectKey: (id) => inv(IpcChannels.workspaceProjectKey, id),
+  locateInRepo: (request) => inv(IpcChannels.repoLocate, request),
   getChatProject: (id) => inv(IpcChannels.workspaceChatProject, id),
   previewProjectIconPublish: (request) => inv(IpcChannels.workspacePreviewProjectIconPublish, request),
   publishProjectIcon: (request, confirmation) => inv(IpcChannels.workspacePublishProjectIcon, request, confirmation),
@@ -583,6 +585,7 @@ const api: NekkoApi = {
   getClaudePlanUsage: (providerId) => inv(IpcChannels.claudePlanUsage, providerId),
   claudeBackgroundTasks: () => inv(IpcChannels.claudeBackgroundTasks),
   acpApps: () => inv(IpcChannels.acpApps),
+  acpSignIn: (appId) => inv(IpcChannels.acpSignIn, appId),
   getClaudeCodeStatus: (providerId, account) => inv(IpcChannels.claudeCodeStatus, providerId, account),
   getMcpStatus: () => inv(IpcChannels.mcpStatus),
   detectHypergate: (port?: number) => inv(IpcChannels.mcpHypergate, port),
@@ -761,6 +764,7 @@ if (process.env.NEKKO_PRESENTER === '1') {
 const chrome: WindowChromeBridge = {
   serviceControl: (action) => ipcRenderer.invoke(SERVICE_CONTROL_CHANNEL, action),
   reportNotificationVisibility: report => { if (process.isMainFrame) ipcRenderer.send(NOTIFICATION_VISIBILITY_CHANNEL, report); },
+  postBillingNotice: (kind, id) => { if (process.isMainFrame) ipcRenderer.send(BILLING_NOTICE_CHANNEL, kind, id); },
   deepLinksReady: () => { if (process.isMainFrame) ipcRenderer.send(DEEP_LINKS_READY_CHANNEL); },
   platform: process.platform,
   systemLanguages: process.argv.find((a) => a.startsWith(SYSTEM_LANGUAGES_ARG))?.slice(SYSTEM_LANGUAGES_ARG.length).split(',').filter(Boolean) ?? [],

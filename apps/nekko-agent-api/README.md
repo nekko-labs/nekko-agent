@@ -260,6 +260,7 @@ fly secrets set ALERT_EMAIL='<who gets alerts>'
   links the beta signup's user with the same email.
 - `api_tokens`, `sync_devices`, `sync_keyrings`, `sync_key_wraps`,
   `sync_objects`, `sync_usage`: encrypted sync (migration `0002`).
+- `sync_blobs`, `sync_blob_refs`, `sync_blob_deletes` (migration `0032`): sealed-file storage for Library blobs (issue #4434). `sync_blobs` tracks each upload's state, size and reservation; `sync_blob_refs` links a completed blob to the sync revision that named it; `sync_blob_deletes` is a retry queue for async store deletions (exponential backoff, 5 attempts). `sync_usage` gains `blob_bytes` (committed sealed files) and `reserved_bytes` (in-progress uploads); both count toward the 25 GB quota.
 - `donations`: sealed opt-in samples, with no user, device or IP column.
 - `feedback`: Send feedback notes (migration `0005`), with no user, device or
   IP column and only the day each arrived. Read them with
@@ -407,6 +408,18 @@ under Settings > Nekko Cloud, and try a checkout with Stripe's test card. Set it
 Account deletion deletes the Stripe customer first, which cancels the subscription;
 if Stripe can't be reached the deletion answers 502 `billing-teardown-failed` and
 deletes nothing.
+
+## Sealed-file storage (Library blobs up to 2 GB)
+
+Off unless `NEKKO_BLOB_STORE_DIR` is set (all blob routes answer `503` without it; inline limits stay at today's values). When set, the service uses `FolderBlobStore`, which writes sealed parts as files under that directory and signs short-lived upload and download URLs with an in-process HMAC key. This is the development and test store; it runs the full upload/download flow with no external dependencies.
+
+```bash
+NEKKO_BLOB_STORE_DIR=/tmp/nekko-blobs npm run dev:local
+```
+
+A paid plan and the `library-cloud` feature flag are both required to upload blobs. With the store configured, Pro and Enterprise accounts get 25 GB of combined storage (inline records + sealed files); the quota check includes both.
+
+For production, the `BlobStore` interface (`src/blob-store.ts`) is a drop-in point for an S3-compatible store. The vendor is not yet chosen: a future migration will add a secret and an implementation once it is approved. Set `NEKKO_BLOB_STORE_DIR` only for local development and testing.
 
 ## Local dev stack
 

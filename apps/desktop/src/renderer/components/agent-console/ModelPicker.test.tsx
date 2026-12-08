@@ -281,6 +281,13 @@ describe('agent apps', () => {
     expect(out).not.toContain('data-model-name="true">Hermes Agent<');
     expect(out).toContain('data-model-columns="1"');
   });
+  it('lists a subscription app (Antigravity CLI) under its plan, and still hides the others', () => {
+    const agy: ProviderConfig = { id: 'acp-antigravity', kind: 'acp-agent', label: 'Antigravity CLI', baseUrl: '', enabled: true, acpAgent: { appId: 'antigravity' } };
+    const out = renderToStaticMarkup(<ModelPicker {...props} providerId="acp-antigravity" models={[{ id: 'default', providerId: 'acp-antigravity', name: 'Antigravity CLI' }]} providers={[cloud, opencode, agy]} />);
+    expect(out).toContain('data-provider-heading="true">Google AI plan<');
+    expect(out).toContain('data-model-name="true">Antigravity CLI<');
+    expect(out).not.toContain('data-model-name="true">OpenCode<');
+  });
   it('still names the app on the chip of a chat already running on one', () => {
     const out = renderToStaticMarkup(<ModelPicker {...props} expanded={false} open={false} providers={[opencode]} />);
     expect(out).toMatch(/data-model-chip-name="true">OpenCode</);

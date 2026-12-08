@@ -1,3 +1,4 @@
+import type { LocatedFile } from '@nekko-agent/shared';
 import { mainCheckoutPath } from './artifactPaths.js';
 import { DESIGNS_FOLDER, readProjectDesignFolders } from './artifactsIndex.js';
 
@@ -58,4 +59,83 @@ export async function locateMovedFile(path: string, listDir: ListDir): Promise<s
     }
   }
   return null;
+}
+
+/**
+ * The whole chain for a file that is not where a link says (#4465). In order:
+ * the folder listings above, then the engine's `repo:locate` (the repo's other
+ * worktrees, then git as last fetched, copied read-only into the app's cache).
+ * It runs when a link is opened or a read has already failed, never on a render.
+ * Only a found file is remembered for the run; "nowhere" is asked again after a minute.
+ */
+
+export type LocateRepo = (request: { path: string; made: boolean }) => Promise<LocatedFile>;
+
+export interface FoundFile {
+  /** Where to open it. */
+  path: string;
+  /** Where it came from, one line; null for a file found in a folder listing (it is a real file on disk). */
+  from: string | null;
+  /** Copies out of git are never written to. */
+  readOnly: boolean;
+  /** A listing hit may repoint the window; a worktree or git copy opens in place and says where it is from. */
+  source: 'listing' | 'worktree' | 'git';
+}
+
+export interface NotFound {
+  /** What was looked at, as one short sentence. */
+  checked: string;
+}
+
+export type LocateOutcome = { found: FoundFile } | { found: null; notFound: NotFound };
+
+const MB = 1024 * 1024;
+
+/** The sentence under the dead end: what was looked at, and nothing that was not. */
+export function checkedSentence(result: Extract<LocatedFile, { found: false }> | null): string {
+  const base = 'Checked this folder and the designs folders nearby';
+  if (!result) return `${base}.`;
+  const { repos } = result.checked;
+  if (result.tooLarge) {
+    const mb = Math.max(1, Math.round(result.tooLarge.bytes / MB));
+    return `It is in git (${result.tooLarge.ref}) but too large to open here (${mb} MB).`;
+  }
+  if (!repos) return `${base}. It is not in a git repo Nekko could find.`;
+  return `${base}, the repo's other worktrees and its git history.`;
+}
+
+const asked = new Map<string, { at: number; out: Promise<LocateOutcome> }>();
+const NOWHERE_MS = 60_000;
+
+/** Forget what the chain remembered (tests, and a file the person says changed). */
+export function resetLocateCache(): void {
+  asked.clear();
+}
+
+/**
+ * Where a file is, or what was checked. `listDir` reads folders; `locateRepo` is the engine call (absent
+ * in a host that does not have it: the chain then stops after the listings, and says so).
+ */
+export function locateFile(path: string, listDir: ListDir, locateRepo?: LocateRepo, now = Date.now()): Promise<LocateOutcome> {
+  const key = path.replaceAll('\\', '/').toLowerCase();
+  const hit = asked.get(key);
+  if (hit && now - hit.at < NOWHERE_MS) return hit.out;
+  const out = (async (): Promise<LocateOutcome> => {
+    const moved = await locateMovedFile(path, listDir);
+    if (moved) return { found: { path: moved, from: null, readOnly: false, source: 'listing' } };
+    if (!locateRepo) return { found: null, notFound: { checked: checkedSentence(null) } };
+    let got: LocatedFile;
+    try {
+      got = await locateRepo({ path: path.replaceAll('\\', '/'), made: MADE_FILE.test(split(path)[1]) });
+    } catch {
+      return { found: null, notFound: { checked: checkedSentence(null) } };
+    }
+    if (got?.found) {
+      return { found: { path: got.path, from: got.label, readOnly: got.readOnly, source: got.source } };
+    }
+    return { found: null, notFound: { checked: checkedSentence(got ?? null) } };
+  })();
+  asked.set(key, { at: now, out });
+  void out.then((r) => { if (r.found) asked.set(key, { at: Infinity, out }); });
+  return out;
 }

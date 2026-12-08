@@ -395,8 +395,9 @@ interface UiState {
   claudePlanSheet: boolean;
   setClaudePlanSheet: (open: boolean) => void;
   /** A provider kind the Models page should open Add provider on (a notice's action), consumed once. */
-  addProviderKind: ProviderKind | null;
-  openAddProvider: (kind: ProviderKind) => void;
+  /** `gemini`: the Gemini card (a Google AI plan or an AI Studio key), which has no provider kind of its own. */
+  addProviderKind: ProviderKind | 'gemini' | null;
+  openAddProvider: (kind: ProviderKind | 'gemini') => void;
   /** A section of the Models page to scroll to once it shows (the Agent apps page, #3775), consumed once. */
   modelsJump: string | null;
   openModelsSection: (section: string) => void;

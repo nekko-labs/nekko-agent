@@ -5,6 +5,8 @@
 // non-focusable window; every request off this machine is cancelled and recorded.
 // Launch: NEKKO_LAYOUT_SANDBOX=design-canvas-sandbox.cjs NEKKO_LAYOUT_FRAME_SRC=web node layout-evidence-integration.cjs
 // NEKKO_DESIGN_BASELINE=1 (with NEKKO_TEST_SOURCE=<unchanged checkout>) captures the same designs in the old file pane.
+// NEKKO_CANVAS_CONTROLS=after runs the download and middle-drag journey instead (uses Playwright Chromium).
+// For a matched baseline use =before with the unchanged renderer bundle and preview-server build.
 const { app, BrowserWindow, session } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -14,6 +16,7 @@ const out = process.env.NEKKO_INTEGRATION_OUT;
 if (!out) throw Error('Launch through layout-evidence-integration.cjs');
 app.setPath('userData', path.join(out, 'profile'));
 const baseline = process.env.NEKKO_DESIGN_BASELINE === '1';
+const canvasControls = process.env.NEKKO_CANVAS_CONTROLS;
 const repo = path.resolve(__dirname, '../../..');
 // U+2028/2029 are legal in string literals since ES2019, so only HTML-sensitive characters are escaped.
 const js = (v) => JSON.stringify(v).replace(/[<>/]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
@@ -49,7 +52,7 @@ app.whenReady().then(async () => {
   for (const [name, html] of Object.entries(DESIGNS)) fs.writeFileSync(path.join(folder, name), html);
   const project = path.join(out, 'proj').replaceAll('\\', '/');
   const file = name => `${project}/nekko-designs/${name}`;
-  const { createHtmlPreviewServer } = await import(pathToFileURL(path.join(repo, 'packages/profile/dist/html-preview.js')).href);
+  const { createHtmlPreviewServer } = await import(pathToFileURL(path.join(repo, 'packages/profile/dist', process.env.NEKKO_CANVAS_PREVIEW || 'html-preview.js')).href);
   const server = createHtmlPreviewServer({ host: '127.0.0.1' });
   // Each design served twice: for the canvas (with the viewer's script) and for the file pane (without).
   const urls = {};
@@ -84,7 +87,7 @@ app.whenReady().then(async () => {
     for (let i = 0; i < 80 && !await run('!!window.layoutFixture'); i++) await sleep(100);
     await sleep(500);
     const listing = Object.keys(DESIGNS).map(name => ({ name, path: file(name), dir: false }));
-    await run(`(() => {
+    const prepare = `(() => {
       document.querySelector('.zones-intro button[aria-label="Close"]')?.click();
       localStorage.setItem('nekko.libraryIntroSeen', '1');
       localStorage.removeItem('nekko.libraryLayout'); localStorage.removeItem('nekko.libraryCollapsed');
@@ -107,7 +110,8 @@ app.whenReady().then(async () => {
       f.store.setState({ settings: { ...f.store.getState().settings, theme: 'dark', workProfile: 'designer', workspaces: [{ id: 'w1', name: 'Shop', path: ${js(project)}, addedAt: 1 }] } }); f.store.getState().applyTheme();
       f.store.getState().refreshSessions();
       f.store.getState().setView('artifacts');
-    })()`);
+    })()`;
+    await run(prepare);
     await sleep(1200);
     win.setContentSize(1440, 900); await sleep(2600);
     await shot('library');
@@ -131,10 +135,101 @@ app.whenReady().then(async () => {
     await check(`document.querySelector('[data-design-canvas] iframe').getAttribute('sandbox') === 'allow-scripts allow-forms allow-modals' && ${frameStyle}.pointerEvents === 'auto' && !document.querySelector('[data-design-interact]')`, 'sandboxed-and-clickable-from-the-start');
     await check(`[...document.querySelectorAll('[role="radiogroup"][aria-label="Version"] [role="radio"]')].map(r => r.textContent.trim() + (r.getAttribute('aria-checked') === 'true' ? '*' : '')).join(' ') === 'v1 v2 v3*'`, 'version-switcher-lists-all-three');
 
+    if (canvasControls) {
+      const isBefore = canvasControls === 'before';
+      const download = `[data-design-controls] button[title="Download a copy of this file"]`;
+      await check(`!!document.querySelector(${js(download)}) === ${!isBefore}`, 'canvas-download-matches-revision');
+      await win.setContentSize(430, 932); await sleep(500);
+      await shot('canvas-controls-narrow');
+      if (!isBefore) await check(`(() => { const b = document.querySelector(${js(download)}).getBoundingClientRect(); return b.width > 0 && b.left >= 0 && b.right <= innerWidth; })()`, 'download-fits-narrow-window');
+      win.setContentSize(1440, 900); await sleep(500);
+      if (!isBefore) {
+        await click('[role="radio"][title="Version 2"]'); await sleep(500);
+        const fileName = 'checkout-design-v2.html';
+        const savePath = path.join(out, fileName);
+        const saved = new Promise((resolve, reject) => {
+          const timeout = setTimeout(() => reject(Error('No download started')), 3000);
+          session.defaultSession.once('will-download', (_e, item) => {
+            item.setSavePath(savePath);
+            item.once('done', (_evt, state) => { clearTimeout(timeout); resolve({ state, name: item.getFilename() }); });
+          });
+        });
+        await click(download);
+        const { state, name } = await saved;
+        // On Windows Chromium can still hold the destination open when it emits 'done'.
+        await sleep(300);
+        report.checks['download-is-selected-original-html'] = state === 'completed' && name === fileName && fs.readFileSync(savePath, 'utf8') === DESIGNS[fileName];
+        if (!report.checks['download-is-selected-original-html']) throw Error('download-is-selected-original-html');
+      }
+      // Electron's hidden/offscreen window cannot hit-test an out-of-process iframe.
+      // Use the same App bundle and real loopback preview server in headless Chromium for input.
+      const { chromium } = require('playwright-core');
+      const browser = await chromium.launch({ executablePath: process.env.NEKKO_CANVAS_CHROMIUM });
+      try {
+        const tab = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+        await tab.route('**/*', route => {
+          const url = route.request().url();
+          return url.startsWith(origin) || url.startsWith('file:') ? route.continue() : route.abort();
+        });
+        await tab.goto(pathToFileURL(path.join(out, 'index.html')).href);
+        await tab.waitForFunction(() => !!window.layoutFixture);
+        await tab.evaluate(prepare);
+        await tab.getByText('Checkout design', { exact: true }).first().click();
+        const iframe = tab.locator('[data-design-canvas] iframe');
+        const inner = iframe.contentFrame();
+        await inner.getByText('Checkout, with the paying state').waitFor();
+        await tab.waitForFunction(() => document.querySelector('[data-design-canvas] iframe')?.style.width === '2880px');
+        const xy = () => iframe.evaluate(f => { const m = new DOMMatrix(f.style.transform); return [m.e, m.f]; });
+        const close = (a, b) => a.every((n, i) => Math.abs(n - b[i]) <= 2);
+        const box = await iframe.boundingBox();
+        const x = Math.round(box.x + box.width / 2), y = Math.round(box.y + 14);
+        await inner.locator('body').evaluate(body => {
+          body.addEventListener('pointerdown', e => { if (e.button === 1) body.dataset.middle = 'yes'; });
+        });
+        const first = await xy();
+        const frames = [await tab.screenshot()];
+        await tab.mouse.move(x, y);
+        await tab.mouse.down({ button: 'middle' });
+        for (let i = 1; i <= 8; i++) {
+          // The pointer leaves the original iframe bounds; later moves still follow it.
+          await tab.mouse.move(x - i * 18, y - i * 7);
+          await tab.waitForTimeout(55);
+          frames.push(await tab.screenshot());
+        }
+        await tab.mouse.up({ button: 'middle' });
+        await tab.waitForTimeout(160);
+        const last = await xy();
+        report.canvasDrag = { first, last };
+        if (isBefore) {
+          report.checks['middle-drag-reaches-html-but-does-not-pan-on-baseline'] = await inner.locator('body').getAttribute('data-middle') === 'yes' && close(last, first);
+        } else {
+          report.checks['middle-drag-pans-over-html-at-fit-scale'] = close(last, [first[0] - 144, first[1] - 56]);
+          const gif = path.join(out, 'canvas-middle-drag.gif');
+          for (let i = 0; i < 6; i++) frames.push(await tab.screenshot());
+          writeGif(gif, frames, 12); report.captures.push(gif);
+          await tab.mouse.move(x + 40, y + 40);
+          await tab.waitForTimeout(140);
+          report.checks['middle-release-ends-pan'] = close(await xy(), last);
+          await tab.locator('[data-design-zoom]').click();
+          await tab.waitForTimeout(160);
+          await tab.mouse.click(x, y + 40);
+          report.checks['left-click-still-reaches-html'] = await inner.locator('body').getAttribute('data-clicked') === 'yes';
+          const gutter = await xy();
+          await tab.mouse.move(x, box.y - 12);
+          await tab.mouse.down({ button: 'middle' });
+          await tab.mouse.move(x + 40, box.y + 32, { steps: 6 });
+          await tab.mouse.up({ button: 'middle' });
+          await tab.waitForTimeout(160);
+          report.checks['middle-drag-started-in-gutter-pans-into-html'] = close(await xy(), [gutter[0] + 40, gutter[1] + 44]);
+        }
+        for (const [label, ok] of Object.entries(report.checks)) if (!ok) throw Error(label);
+      } finally { await browser.close(); }
+    }
+
     // It is moving, so Play/Pause is offered, and pausing holds both the CSS animation and the frame loop.
-    await check(`document.querySelector('[data-design-playback]')?.textContent.trim() === 'Pause'`, 'pause-offered-for-a-moving-design');
+    if (!canvasControls) await check(`document.querySelector('[data-design-playback]')?.textContent.trim() === 'Pause'`, 'pause-offered-for-a-moving-design');
     const ticks = () => inDesign(`Number(document.getElementById('ticks').textContent)`);
-    if (!baseline) {
+    if (!baseline && !canvasControls) {
       const frames = [];
       for (let i = 0; i < 8; i++) { frames.push(await grab()); await sleep(90); }
       await click('[data-design-playback]'); await sleep(500);

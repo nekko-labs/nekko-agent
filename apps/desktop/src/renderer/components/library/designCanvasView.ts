@@ -1,4 +1,4 @@
-import type { PreviewState, PreviewTargets, PreviewWheel, PreviewZoomKey } from '@nekko-agent/shared';
+import type { PreviewPan, PreviewState, PreviewTargets, PreviewWheel, PreviewZoomKey } from '@nekko-agent/shared';
 
 /**
  * The arithmetic of the design canvas, kept apart from the component so it can
@@ -53,6 +53,14 @@ export function readPreviewWheel(data: unknown, frame: CanvasSize): PreviewWheel
     y: clamp(d.y, 0, frame.height),
     zoom: d.zoom === true,
   };
+}
+
+/** Only accept finite coordinates on the frame. The host tracks the actual drag. */
+export function readPreviewPan(data: unknown, frame: CanvasSize): PreviewPan | null {
+  if (!data || typeof data !== 'object') return null;
+  const d = data as Record<string, unknown>;
+  if (d.nekkoPreview !== 'pan' || !finite(d.x) || !finite(d.y)) return null;
+  return { nekkoPreview: 'pan', x: clamp(d.x, 0, frame.width), y: clamp(d.y, 0, frame.height) };
 }
 
 /** Space pressed (true) or let go (false) in the page, or null for anything else. */

@@ -146,9 +146,9 @@ describe("wallet names", () => {
   it("trial_started with a method says what is charged and when, and does not ask for a method", () => {
     const out = TEMPLATES.trial_started({ trialEndsAt: "2026-12-21T00:00:00Z", hasPaymentMethod: true, ...wallet });
     expect(out.text).toContain("Apple Pay (Visa ending in 1881) will be charged when the trial ends on 21 December 2026");
-    expect(out.text).not.toContain("add a payment method");
+    expect(out.text.toLowerCase()).not.toContain("add a payment method");
     const none = TEMPLATES.trial_started({ trialEndsAt: "2026-12-21T00:00:00Z", hasPaymentMethod: false });
-    expect(none.text).toContain("add a payment method");
+    expect(none.text).toContain("Add a payment method");
   });
 
   it("trial_ending names the wallet that will be charged", () => {
