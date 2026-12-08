@@ -16,7 +16,7 @@ const resources = vi.hoisted(() => ({ gpu: null as import('@nekko-agent/shared')
 vi.mock('./ResourceMonitor.js', () => ({ MonitorComputerSwitch: () => null, useWatchedComputer: () => resources.watched, useMonitors: () => ({ cpu: true, memory: true, gpu: true, vram: true }), useResourceSample: () => ({ system: { cpuPct: 18, memUsedMB: 2048, memTotalMB: 8192 }, gpu: resources.gpu }) }));
 import { ComputerModelServer, LocalModels, MonitorsDock, MonitorsToggle, readComputerUtilization } from './MonitorsDock.js';
 function render(minimized = false) {
-  const state = { ...DEFAULT_WALL_STATE, dock: { ...DEFAULT_WALL_STATE.dock, monitors: { running: false, utilization: false, budget: false, hardware: true }, minimized: { ...DEFAULT_WALL_STATE.dock.minimized, hardware: minimized } } };
+  const state = { ...DEFAULT_WALL_STATE, dock: { ...DEFAULT_WALL_STATE.dock, monitors: { running: false, utilization: false, budget: false, hardware: true, git: false }, minimized: { ...DEFAULT_WALL_STATE.dock.minimized, hardware: minimized } } };
   return renderToStaticMarkup(<MonitorsDock state={state} setState={vi.fn()} tasks={[]} running={new Set()} now={0} sessions={[]} providers={[]} usage={null} onOpenChat={vi.fn()} onOpenModels={vi.fn()} />);
 }
 describe('monitors panel show and hide', () => {
@@ -63,7 +63,7 @@ describe('wall dock presentation', () => {
   });
   it('clarifies stale quota without claiming an active refresh', () => {
     quota.byToken.plan = { updatedAt: 1000, staleAfterMs: 1000, windows: [] };
-    const state = { ...DEFAULT_WALL_STATE, dock: { ...DEFAULT_WALL_STATE.dock, monitors: { running: false, utilization: true, budget: false, hardware: false } } };
+    const state = { ...DEFAULT_WALL_STATE, dock: { ...DEFAULT_WALL_STATE.dock, monitors: { running: false, utilization: true, budget: false, hardware: false, git: false } } };
     const html = renderToStaticMarkup(<MonitorsDock state={state} setState={vi.fn()} tasks={[]} running={new Set()} now={5000} sessions={[]} providers={[{ id: 'plan', kind: 'chatgpt', label: 'Plan', baseUrl: '', enabled: true, auth: 'subscription', tokenKey: 'plan' }]} usage={null} onOpenChat={vi.fn()} onOpenModels={vi.fn()} />);
     expect(html).toContain('monitors-dock__utilization');
     expect(html).toContain('Refresh provider quota');
@@ -84,7 +84,7 @@ describe('wall dock presentation', () => {
     [100, 0, 'var(--danger)'],
   ])('shows ChatGPT quota used %s as %s left with usage-based warnings', (used, left, tone) => {
     quota.byToken = { synthetic: { windows: [{ label: '7-day', usedPercent: used, resetAt: 0 }], updatedAt: 0, staleAfterMs: 60000 } };
-    const state = { ...DEFAULT_WALL_STATE, dock: { ...DEFAULT_WALL_STATE.dock, monitors: { running: false, utilization: true, budget: false, hardware: false } } };
+    const state = { ...DEFAULT_WALL_STATE, dock: { ...DEFAULT_WALL_STATE.dock, monitors: { running: false, utilization: true, budget: false, hardware: false, git: false } } };
     const html = renderToStaticMarkup(<MonitorsDock state={state} setState={vi.fn()} tasks={[]} running={new Set()} now={0} sessions={[]} providers={[{ id: 'chatgpt', baseUrl: '', kind: 'openai', auth: 'subscription', tokenKey: 'synthetic', enabled: true, label: 'ChatGPT' }]} usage={null} onOpenChat={vi.fn()} onOpenModels={vi.fn()} />);
     expect(html).toContain(`${Math.round(left)}% left`);
     expect(html).toContain(`aria-valuenow="${left}"`);
@@ -94,7 +94,7 @@ describe('wall dock presentation', () => {
   it.each(['auth_expired', 'signed_out'] as const)('offers Sign in again right in the panel for %s', (kind) => {
     quota.byToken = {};
     (quota as any).problems = { chatgpt: { kind, at: 0 } };
-    const state = { ...DEFAULT_WALL_STATE, dock: { ...DEFAULT_WALL_STATE.dock, monitors: { running: false, utilization: true, budget: false, hardware: false } } };
+    const state = { ...DEFAULT_WALL_STATE, dock: { ...DEFAULT_WALL_STATE.dock, monitors: { running: false, utilization: true, budget: false, hardware: false, git: false } } };
     const html = renderToStaticMarkup(<MonitorsDock state={state} setState={vi.fn()} tasks={[]} running={new Set()} now={0} sessions={[]} providers={[{ id: 'chatgpt-sub', kind: 'chatgpt', label: 'ChatGPT', baseUrl: '', enabled: true, auth: 'subscription', tokenKey: 'chatgpt' }]} usage={null} onOpenChat={vi.fn()} onOpenModels={vi.fn()} />);
     expect(html).toContain('data-dock-signin');
     expect(html).toContain('>Sign in again</button>');
@@ -107,7 +107,7 @@ describe('wall dock presentation', () => {
     (quota as any).problems = {};
     emails.byToken = { 'chatgpt:a': 'davide@example.com', 'chatgpt:b': 'davide@work.example' };
     try {
-      const state = { ...DEFAULT_WALL_STATE, dock: { ...DEFAULT_WALL_STATE.dock, monitors: { running: false, utilization: true, budget: false, hardware: false } } };
+      const state = { ...DEFAULT_WALL_STATE, dock: { ...DEFAULT_WALL_STATE.dock, monitors: { running: false, utilization: true, budget: false, hardware: false, git: false } } };
       const providers = [
         { id: 'p1', kind: 'chatgpt' as const, label: 'ChatGPT', baseUrl: '', enabled: true, auth: 'subscription' as const, tokenKey: 'chatgpt:a' },
         { id: 'p2', kind: 'chatgpt' as const, label: 'ChatGPT', baseUrl: '', enabled: true, auth: 'subscription' as const, tokenKey: 'chatgpt:b' },
@@ -121,7 +121,7 @@ describe('wall dock presentation', () => {
     } finally { emails.byToken = {}; }
   });
   it('shortens subscription descriptors only in Utilization, keeping account names intact', () => {
-    const state = { ...DEFAULT_WALL_STATE, dock: { ...DEFAULT_WALL_STATE.dock, monitors: { running: false, utilization: true, budget: false, hardware: false } } };
+    const state = { ...DEFAULT_WALL_STATE, dock: { ...DEFAULT_WALL_STATE.dock, monitors: { running: false, utilization: true, budget: false, hardware: false, git: false } } };
     const providers: ProviderConfig[] = [
       { id: 'claude', kind: 'claude-code', label: 'Claude subscription · personal subscription', baseUrl: '', enabled: true },
       { id: 'chatgpt', kind: 'chatgpt', auth: 'subscription', label: 'ChatGPT (Subscription)', baseUrl: '', enabled: true },
@@ -138,13 +138,13 @@ describe('wall dock presentation', () => {
   it('tells a Claude plan card from an older build to use an API key, with no sign-in', () => {
     quota.byToken = {};
     (quota as any).problems = {};
-    const state = { ...DEFAULT_WALL_STATE, dock: { ...DEFAULT_WALL_STATE.dock, monitors: { running: false, utilization: true, budget: false, hardware: false } } };
+    const state = { ...DEFAULT_WALL_STATE, dock: { ...DEFAULT_WALL_STATE.dock, monitors: { running: false, utilization: true, budget: false, hardware: false, git: false } } };
     const html = renderToStaticMarkup(<MonitorsDock state={state} setState={vi.fn()} tasks={[]} running={new Set()} now={0} sessions={[]} providers={[{ id: 'old', kind: 'anthropic', label: 'Claude', baseUrl: '', enabled: true, auth: 'subscription' }]} usage={null} onOpenChat={vi.fn()} onOpenModels={vi.fn()} />);
     expect(html).toContain('Claude plan sign-in is no longer available');
     expect(html).not.toContain('data-dock-signin');
   });
   it('splits Budget into API spend and estimated savings, and never asks for a monthly budget', () => {
-    const state = { ...DEFAULT_WALL_STATE, dock: { ...DEFAULT_WALL_STATE.dock, monitors: { running: false, utilization: false, budget: true, hardware: false } } };
+    const state = { ...DEFAULT_WALL_STATE, dock: { ...DEFAULT_WALL_STATE.dock, monitors: { running: false, utilization: false, budget: true, hardware: false, git: false } } };
     const usage = { totalInput: 0, totalOutput: 0, totalCost: 0, byModel: {}, bySession: {}, byProvider: {}, bySessionCost: {}, daily: [{ date: '1970-01-01', input: 0, output: 0, cost: 0, avoidedCosts: { local: 1.23, subscription: 4.56, benchmarkTokens: 100, unpricedTokens: 200 } }], avoidedCosts: { local: 1.23, subscription: 4.56, benchmarkTokens: 100, unpricedTokens: 200 } };
     const html = renderToStaticMarkup(<MonitorsDock state={state} setState={vi.fn()} tasks={[]} running={new Set()} now={0} sessions={[]} providers={[]} usage={usage} onOpenChat={vi.fn()} onOpenModels={vi.fn()} />);
     // The Vitals panel is gone from the dock.
@@ -167,7 +167,7 @@ describe('wall dock presentation', () => {
     expect(html).not.toContain('Monthly budget (USD)');
   });
   it('filters Budget spend and tokens with the Insights time ranges', () => {
-    const state = { ...DEFAULT_WALL_STATE, dock: { ...DEFAULT_WALL_STATE.dock, monitors: { running: false, utilization: false, budget: true, hardware: false } } };
+    const state = { ...DEFAULT_WALL_STATE, dock: { ...DEFAULT_WALL_STATE.dock, monitors: { running: false, utilization: false, budget: true, hardware: false, git: false } } };
     const now = Date.parse('2026-10-08T12:00:00Z');
     const usage: import('@nekko-agent/shared').UsageSummary = { avoidedCosts: { subscription: 2200, local: 0, benchmarkTokens: 0, unpricedTokens: 0 }, totalInput: 0, totalOutput: 0, totalCost: 0, byModel: {}, bySession: {}, byProvider: {}, bySessionCost: {}, daily: [
       { date: '2026-10-08', input: 100, output: 50, cost: 1, bySessionCost: { recent: 1 }, localTokens: 42, modelIds: ['recent-local'], avoidedCosts: { local: 2.34, subscription: 5.67, benchmarkTokens: 42, unpricedTokens: 7 } },
@@ -243,7 +243,7 @@ describe('wall dock presentation', () => {
     expect(html).not.toContain('role="meter"');
   });
   it('gives Utilization and Running their Gentleface icons, lit like a restore button when the header is hovered', () => {
-    const state = { ...DEFAULT_WALL_STATE, dock: { ...DEFAULT_WALL_STATE.dock, monitors: { running: true, utilization: true, budget: false, hardware: false } } };
+    const state = { ...DEFAULT_WALL_STATE, dock: { ...DEFAULT_WALL_STATE.dock, monitors: { running: true, utilization: true, budget: false, hardware: false, git: false } } };
     const html = renderToStaticMarkup(<MonitorsDock state={state} setState={vi.fn()} tasks={[]} running={new Set()} now={0} sessions={[]} providers={[]} usage={null} onOpenChat={vi.fn()} onOpenModels={vi.fn()} />);
     expect(html).toContain('data-gf-icon="bar-chart-horizontal"');
     expect(html).toContain('data-gf-icon="bolt"');
@@ -256,7 +256,7 @@ describe('wall dock presentation', () => {
   it('leads each Utilization provider with its logo', () => {
     quota.byToken = {};
     (quota as any).problems = {};
-    const state = { ...DEFAULT_WALL_STATE, dock: { ...DEFAULT_WALL_STATE.dock, monitors: { running: false, utilization: true, budget: false, hardware: false } } };
+    const state = { ...DEFAULT_WALL_STATE, dock: { ...DEFAULT_WALL_STATE.dock, monitors: { running: false, utilization: true, budget: false, hardware: false, git: false } } };
     const providers = [
       { id: 'cg', kind: 'chatgpt' as const, label: 'ChatGPT', baseUrl: '', enabled: true, auth: 'subscription' as const, tokenKey: 'cg' },
       { id: 'or', kind: 'openrouter' as const, label: 'OpenRouter', baseUrl: '', enabled: true },
@@ -396,7 +396,7 @@ describe('monitors follow the computer switch', () => {
   it("swaps Utilization to the watched computer's, without this computer's providers or Manage providers", () => {
     resources.watched = 'gomi';
     try {
-      const state = { ...DEFAULT_WALL_STATE, dock: { ...DEFAULT_WALL_STATE.dock, monitors: { running: false, utilization: true, budget: false, hardware: false } } };
+      const state = { ...DEFAULT_WALL_STATE, dock: { ...DEFAULT_WALL_STATE.dock, monitors: { running: false, utilization: true, budget: false, hardware: false, git: false } } };
       const html = renderToStaticMarkup(<MonitorsDock state={state} setState={vi.fn()} tasks={[]} running={new Set()} now={0} sessions={[]} providers={[{ id: 'mine', kind: 'chatgpt', label: 'My ChatGPT', baseUrl: '', enabled: true, auth: 'subscription', tokenKey: 'mine' }]} usage={null} onOpenChat={vi.fn()} onOpenModels={vi.fn()} />);
       expect(html).toContain("Reading that computer&#x27;s providers…");
       expect(html).not.toContain('My ChatGPT');

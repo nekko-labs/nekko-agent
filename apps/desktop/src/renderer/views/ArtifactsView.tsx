@@ -12,6 +12,7 @@ import { LibraryArtwork, LibraryIntro, libraryIntroSeen, dismissLibraryIntro } f
 import { SlideToggle, type SlideOption } from '../components/library/SlideToggle.js';
 import { LibraryFileThumbnail } from '../components/library/LibraryFileThumbnail.js';
 import { DesignCanvas } from '../components/library/DesignCanvas.js';
+import { ArtifactMenu, CopyLinkButton } from '../components/ArtifactLinkMenu.js';
 import { TilePreview } from '../components/library/TilePreview.js';
 import { LibrarySyncGlyph, LibrarySyncSummary, useLibrarySync } from '../components/library/LibrarySync.js';
 import { fileComputer, fileSync, groupByComputer, remoteEntries } from '../components/library/librarySyncState.js';
@@ -160,6 +161,9 @@ export function ArtifactsView() {
   })));
   // A chat's "Open in Library" goes straight to its file: the first-visit guide waits for a visit of its own.
   const [showIntro, setShowIntro] = useState(() => !libraryIntroSeen() && !useStore.getState().libraryRequest);
+  // One right-click menu for every tile and row: Copy link and Copy share link for the file under the pointer.
+  const [linkMenu, setLinkMenu] = useState<{ path: string; x: number; y: number } | null>(null);
+  const menuFor = (path: string) => (ev: React.MouseEvent) => { ev.preventDefault(); setLinkMenu({ path, x: ev.clientX, y: ev.clientY }); };
   const closeIntro = () => { dismissLibraryIntro(); setShowIntro(false); };
   // The list from the previous visit: shown immediately for a zero-layout-shift
   // repeat visit, then kept as the floor while new batches arrive (#3043).
@@ -405,7 +409,7 @@ export function ArtifactsView() {
     // e.at is the timestamp of the message that produced/linked this specific file.
     const revision = e.at;
     return (
-      <div key={e.path} role="listitem" className={`group rounded-lg ${active ? 'bg-accent-soft' : 'hover:bg-surface-2'}`}>
+      <div key={e.path} role="listitem" className={`group rounded-lg ${active ? 'bg-accent-soft' : 'hover:bg-surface-2'}`} onContextMenu={menuFor(e.path)}>
         <button type="button" data-artifact-row className="flex w-full min-w-0 items-center gap-3 px-2 py-1 text-left" onClick={() => select(e)} title={e.path}>
           <LibraryFileThumbnail kind={e.kind} path={e.path} revision={revision} thumbnailData={e.source === 'cloud' ? remoteThumbs.get(e.path) : undefined} className="h-7 w-7 shrink-0 rounded-md" />
           <span className="min-w-0 flex-1">
@@ -432,7 +436,7 @@ export function ArtifactsView() {
   const tile = (e: ArtifactEntry) => {
     const n = idOf(e.path);
     return (
-    <div key={e.path} role="listitem" className="library-tile" data-library-tile>
+    <div key={e.path} role="listitem" className="library-tile" data-library-tile onContextMenu={menuFor(e.path)}>
       <button type="button" className="library-tile-main" onClick={() => select(e)} title={e.path}>
         <TilePreview revision={e.at} kind={e.kind} path={e.path} ext={extOf(e.filename)} className="library-tile-preview" mover={`library-preview-${n}`} badge={sync(e)} />
         <span className="library-tile-label" data-library-mover={`library-label-${n}`} data-library-mover-class="library-label">
@@ -450,6 +454,7 @@ export function ArtifactsView() {
           <button type="button" className="btn btn-ghost gap-1.5 px-2 py-0.5 text-2xs text-ink-soft" onClick={() => window.nekko.openPath(e.path)} title="Open with the system's default app">
             <ExternalIcon className="h-3 w-3" /> Open file
           </button>
+          <CopyLinkButton path={e.path} className="btn btn-ghost gap-1.5 px-2 py-0.5 text-2xs text-ink-soft" />
         </div>
       )}
     </div>
@@ -566,7 +571,7 @@ export function ArtifactsView() {
         <section className={`${listWide ? 'hidden' : selected ? 'flex' : 'hidden md:flex'} min-w-0 flex-1 flex-col`}>
           {selected ? (
             <>
-              <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2">
+              <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2" onContextMenu={menuFor(openPath)}>
                 <button type="button" className="btn btn-ghost shrink-0 gap-1 px-2 py-1 text-xs" data-library-back aria-label="Back to Library" title="Back to Library (Esc)" onClick={() => select(null)}>
                   <ChevronIcon className="h-3.5 w-3.5 rotate-180" /> Library
                 </button>
@@ -588,6 +593,7 @@ export function ArtifactsView() {
                 <button type="button" className={`btn ${selected.sessionId ? 'btn-outline' : 'btn-primary'} gap-2 py-1 text-xs`} onClick={() => window.nekko.openPath(openPath)} title="Open with the system's default app">
                   <ExternalIcon className="h-3.5 w-3.5" /> Open file
                 </button>
+                <CopyLinkButton path={openPath} />
                 {onCanvas && asFile && <button type="button" className="btn btn-ghost py-1 text-xs" data-design-back onClick={() => setAsFile(false)} title="Show the design on its canvas again">Canvas</button>}
               </div>
               <div className="min-h-0 flex-1 overflow-hidden" key={onCanvas && !asFile ? `canvas:${selected.path}` : `file:${openPath}`}>
@@ -631,6 +637,7 @@ export function ArtifactsView() {
           )}
         </section>
       </div>}
+      {linkMenu && <ArtifactMenu path={linkMenu.path} x={linkMenu.x} y={linkMenu.y} onClose={() => setLinkMenu(null)} />}
     </div>
   );
 }

@@ -117,6 +117,11 @@
     <priority>0.7</priority>
   </url>
   <url>
+    <loc>https://nekkoagent.com/docs/git-panel</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
     <loc>https://nekkoagent.com/docs/usage-reports</loc>
     <changefreq>weekly</changefreq>
     <priority>0.7</priority>
@@ -183,6 +188,11 @@
   </url>
   <url>
     <loc>https://nekkoagent.com/docs/accounts</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://nekkoagent.com/docs/account</loc>
     <changefreq>weekly</changefreq>
     <priority>0.7</priority>
   </url>

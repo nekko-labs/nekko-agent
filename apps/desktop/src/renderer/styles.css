@@ -131,7 +131,9 @@ html[data-app-inactive] .skeleton-group { animation-play-state: running !importa
   animation: winter-pile-up 3600s linear forwards;
 }
 @keyframes winter-pile-up { to { transform: scaleY(1); } }
-/* Twice the window's width, slid by transform: a background-position animation repaints the band every frame. */
+/* Twice the window's width, slid by transform: a background-position animation repaints the band every frame.
+   It drifts sideways and rises a little; it only moves up from top: 0, so its
+   opaque top edge never shows inside the window. */
 .winter-aurora {
   position: absolute;
   top: 0;
@@ -146,7 +148,7 @@ html[data-app-inactive] .skeleton-group { animation-play-state: running !importa
 }
 @keyframes winter-aurora {
   from { transform: translate3d(0, 0, 0); opacity: 0.05; }
-  to { transform: translate3d(-50%, 0, 0); opacity: 0.1; }
+  to { transform: translate3d(-50%, -24px, 0); opacity: 0.1; }
 }
 @media (prefers-reduced-motion: reduce) {
   .winter-flake { animation: none; top: 22%; opacity: 0.08; }
@@ -634,6 +636,59 @@ select:not([multiple]):not([size]) {
 /* What a Models row opens to (a folder's models, a model's details, a download's files): it fades in under its row. */
 .models-open-in { animation: inline-terminal-in var(--dur-med) var(--ease-out); }
 @media (prefers-reduced-motion: reduce) { .models-open-in { animation-name: inline-terminal-fade; } }
+
+/* A part of the Models page that opens (Engines, System models, Model server):
+   one raised surface with no border. Its header row is the toggle and its
+   chevron, after the title, turns when it opens. A folded panel lifts a little
+   further on hover, so it reads as something to open. */
+.fold-panel {
+  min-width: 0;
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+  transition: box-shadow var(--dur-fast) var(--ease-out);
+}
+.fold-panel-head {
+  display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; row-gap: 8px;
+  min-height: 48px; padding: 8px 20px; border-radius: 16px;
+  cursor: pointer; list-style: none; user-select: none;
+}
+.fold-panel-head::-webkit-details-marker { display: none; }
+.fold-panel-head:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ring); }
+.fold-panel-title { display: inline-flex; align-items: center; gap: 8px; font-size: var(--text-base); font-weight: 600; color: var(--ink); }
+.fold-panel-chevron { width: 14px; height: 14px; flex: none; color: var(--ink-faint); transition: transform var(--dur-med) var(--ease-out), color var(--dur-fast) var(--ease-out); }
+.fold-panel[open] .fold-panel-chevron, .fold-panel[data-open] .fold-panel-chevron { transform: rotate(90deg); }
+.fold-panel-body { padding: 0 20px 20px; animation: inline-terminal-in var(--dur-med) var(--ease-out); }
+@media (hover: hover) {
+  .fold-panel:not([open]):not([data-open]):has(> .fold-panel-head:hover) { box-shadow: var(--shadow-float); }
+  .fold-panel-head:hover .fold-panel-chevron { color: var(--ink); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fold-panel, .fold-panel-chevron { transition: none; }
+  .fold-panel-body { animation-name: inline-terminal-fade; }
+}
+
+/* The Models search: one field, the catalog format riding inside it at the end. */
+.models-search {
+  display: flex; align-items: center; gap: 8px; min-width: 0;
+  padding-left: 12px; border-radius: 8px; background: var(--q-wash);
+  transition: background var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
+}
+.models-search:focus-within { background: transparent; box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--ring); }
+.models-search input { flex: 1 1 auto; min-width: 0; padding: 8px 0; border: 0; background: transparent; color: var(--ink); font-size: var(--text-xs); outline: none; }
+.models-search input::placeholder { color: var(--ink-faint); }
+/* A select that reads as words with a caret: the format in the search, the sort beside the tabs. */
+select.models-inline-select:not([multiple]):not([size]) {
+  flex: none; padding: 4px 30px 4px 8px; border: 0; border-radius: 6px;
+  background-color: transparent; color: var(--ink-soft); font-size: var(--text-xs); outline: none; cursor: pointer;
+  background-position: right 8px center;
+  transition: color var(--dur-fast) ease, background-color var(--dur-fast) ease;
+}
+/* A value worth reading at a glance (the engine in use) is in ink. */
+select.models-inline-select-strong:not([multiple]):not([size]) { color: var(--ink); font-weight: 500; }
+select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink); background-color: var(--q-wash); }
+.models-inline-select:focus-visible { box-shadow: 0 0 0 2px var(--ring); }
+.models-search .models-inline-select { margin-right: 4px; }
 
 /* A card dragged into order in the Agents panel: a space with a line opens where
    it will land and the cards below glide down for it, following the pointer. The
@@ -1232,6 +1287,36 @@ select:not([multiple]):not([size]) {
   white-space: nowrap;
   -webkit-app-region: no-drag;
 }
+
+/* The resource chip, after the update control: the same 12px step and pill
+   height as the version pill, readings, a divider, then the Running summary. */
+.resource-hud-titlebar {
+  display: inline-flex;
+  min-width: 0;
+  margin-left: 12px;
+  -webkit-app-region: no-drag;
+}
+.resource-hud-titlebar__chip {
+  display: inline-flex;
+  min-width: 0;
+  min-height: 22px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--ink-faint);
+  font-size: var(--text-2xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transition: border-color 0.12s ease, color 0.12s ease;
+}
+.resource-hud-titlebar__chip:hover,
+.resource-hud-titlebar__chip[aria-expanded="true"] { border-color: var(--ink-faint); color: var(--ink-soft); }
+.resource-hud-titlebar__chip:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--ring); }
+.resource-hud-divider { flex: none; width: 1px; height: 12px; background: var(--line); }
 
 .titlebar-update-offer {
   padding: 2px;
@@ -2783,6 +2868,19 @@ select:not([multiple]):not([size]) {
 
 .fade-in { animation: fade 0.25s var(--ease-out); }
 @keyframes fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+/* Send feedback's ready hint (FeedbackSheet.tsx ReadyHint): the popover motion
+   in, then its arrow nudges up at Send three times and rests. Asked for by
+   name, so it is the one place an arrow repeats; it never loops. With OS
+   animations off only the fade is left. */
+.feedback-ready > div { animation: feedback-ready-in 200ms var(--ease-out) both; transform-origin: top right; }
+@keyframes feedback-ready-in { from { opacity: 0; transform: translateY(4px) scale(0.98); } to { opacity: 1; transform: none; } }
+.feedback-ready-arrow { animation: feedback-ready-nudge 420ms var(--ease-out) 260ms 3; }
+@keyframes feedback-ready-nudge { 0%, 100% { transform: translateY(0); } 40% { transform: translateY(-6px); } }
+@media (prefers-reduced-motion: reduce) {
+  .feedback-ready > div { animation-name: skeleton-wait; }
+  .feedback-ready-arrow { animation: none; }
+}
 
 /* Toasts arrive with the fade above and leave with a shorter ease-out the other
    way (TOAST_EXIT_MS in toastQueue.ts). With OS animations off they just go. */
@@ -4498,6 +4596,37 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
 .clean-start-greeting p { margin-top: 4px; font-size: var(--text-sm); color: var(--ink-faint); }
 /* Solid, readable controls above the decorative field. Never dim their text. */
 [data-clean-start] .clean-start-model { max-width: 100%; color: var(--ink); }
+
+/* The first chat: three starters and a coach line under the box (FirstPromptIntro.tsx). Wash, not borders; they rise 6px and fade in once. */
+.first-chat-starters { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 12px; }
+.first-chat-starter {
+  height: 32px; padding: 0 12px; border-radius: 16px; border: 0;
+  background: var(--q-wash); color: var(--ink-soft); font-size: 12.5px;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+  animation: first-chat-in var(--dur-med) var(--ease-out) calc(120ms + var(--i, 0) * 45ms) both;
+}
+.first-chat-starter:active { transform: scale(0.97); }
+.first-chat-starter:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ring); }
+.first-chat-starter[aria-pressed='true'] { background: var(--accent-soft); color: var(--ink); }
+@media (hover: hover) { .first-chat-starter:hover { background: var(--q-wash-strong); color: var(--ink); } }
+.first-chat-coach {
+  position: relative; display: flex; align-items: center; gap: 10px; max-width: 420px; margin: 16px auto 0; padding: 10px 28px 10px 12px;
+  border-radius: 12px; background: var(--q-wash); color: var(--ink); font-size: 12.5px; line-height: 1.45;
+  animation: first-chat-in var(--dur-med) var(--ease-out) 420ms both;
+}
+.first-chat-coach b { color: var(--accent); font-weight: 600; }
+.first-chat-coach p { margin: 0; min-width: 0; }
+.first-chat-coach-close {
+  position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: 6px;
+  background: none; color: var(--ink-faint); transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.first-chat-coach-close:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ring); }
+@media (hover: hover) { .first-chat-coach-close:hover { background: var(--q-wash); color: var(--ink); } }
+@keyframes first-chat-in { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) {
+  .first-chat-starter, .first-chat-coach { animation-name: first-chat-fade; transform: none; }
+  @keyframes first-chat-fade { from { opacity: 0; } }
+}
 [data-clean-start] .clean-start-model > div { flex-wrap: wrap; justify-content: center; }
 [data-clean-start] .clean-start-model :is(button[aria-haspopup='listbox'], .effort-slider) { background: var(--surface); color: var(--ink); border-color: var(--ink-faint); }
 [data-clean-start] .clean-start-model :is(.text-ink-faint, .text-ink-soft),
@@ -5051,8 +5180,6 @@ html[data-library-transition="list"]::view-transition-new(library-list) { animat
 .ws-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border-radius: 6px; font-size: 11px; color: var(--ink-soft); white-space: nowrap; }
 .ws-chip-on { color: var(--accent); font-weight: 500; }
 .ws-lines { display: inline-flex; gap: 4px; font-variant-numeric: tabular-nums; }
-.ws-hardware { display: flex; align-items: flex-start; gap: 12px; padding: 6px 12px; border-bottom: 1px solid var(--line); }
-.ws-loaded { margin-left: auto; align-self: center; font-size: 11px; color: var(--ink-soft); }
 .ws-transcript { display: flex; flex-direction: column; gap: 8px; padding: 12px; }
 .ws-user { align-self: flex-end; max-width: 85%; padding: 6px 10px; border-radius: 12px; background: var(--accent-soft); line-height: 1.45; }
 .ws-steps { display: flex; flex-direction: column; gap: 4px; }
@@ -5498,3 +5625,36 @@ html[data-library-transition="list"]::view-transition-new(library-list) { animat
 .agent-app-mark .provider-mark-inline { width: 16px; height: 16px; }
 .agent-app-install { animation: fade var(--dur-med) var(--ease-out) both; }
 @media (prefers-reduced-motion: reduce) { .agent-app-install { animation: none; } }
+
+/* Billing notices (Settings, Account): open in place over --dur-med; a dismissed row fades, then the gap closes. */
+.billing-notice { display: grid; grid-template-rows: 1fr; animation: billing-notice-open var(--dur-med) var(--ease-out) both; }
+.billing-notice > .billing-notice-row { overflow: hidden; min-height: 0; }
+.billing-notice.leaving { animation: billing-notice-close 330ms var(--ease-out) both; }
+.billing-notice-row { display: flex; align-items: flex-start; gap: var(--q-inline); padding: var(--q-inline) 0; font-size: 0.875rem; color: var(--ink); }
+.billing-notice-dot { flex: none; width: 8px; height: 8px; margin-top: 7px; border-radius: 9999px; background: var(--info); }
+.billing-notice[data-severity='warning'] .billing-notice-dot { background: var(--warning); }
+.billing-notice[data-severity='urgent'] .billing-notice-dot { background: var(--danger); }
+.billing-notice[data-severity='urgent'] .billing-notice-row { color: var(--danger-text); }
+@keyframes billing-notice-open { from { grid-template-rows: 0fr; opacity: 0; transform: translateY(4px); } to { grid-template-rows: 1fr; opacity: 1; transform: none; } }
+@keyframes billing-notice-close { 0% { grid-template-rows: 1fr; opacity: 1; } 48% { grid-template-rows: 1fr; opacity: 0; } 100% { grid-template-rows: 0fr; opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .billing-notice { animation-name: billing-notice-fade; }
+  .billing-notice.leaving { animation-name: billing-notice-fade-out; }
+  @keyframes billing-notice-fade { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes billing-notice-fade-out { from { opacity: 1; } to { opacity: 0; } }
+}
+
+/* Trial step motion: short, decelerating, no bounce; Reduce Motion keeps only the fades. */
+.trial-open { animation: trial-open var(--dur-med) var(--ease-out) both; }
+.trial-swap { animation: trial-fade var(--dur-med) var(--ease-out) both; }
+.trial-arrive { animation: trial-fade var(--dur-med) var(--ease-out) both; }
+.trial-done-mark { font-weight: 600; animation: trial-fade var(--dur-med) var(--ease-out) both; }
+.trial-spinner { width: 12px; height: 12px; border-radius: 9999px; border: 2px solid currentColor; border-top-color: transparent; animation: trial-spin 800ms linear infinite; }
+.trial-focus:focus-visible, .trial-focus:focus { outline: none; box-shadow: 0 0 0 3px var(--ring); border-radius: 6px; }
+@keyframes trial-open { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes trial-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes trial-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .trial-open { animation-name: trial-fade; }
+  .trial-spinner { animation: none; border-top-color: currentColor; opacity: 0.5; }
+}

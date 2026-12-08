@@ -10,6 +10,10 @@
 export const HTML_PREVIEW_CHANNELS = {
   serve: 'htmlPreview:serve',
   release: 'htmlPreview:release',
+  /** Whether a served page is still in the server's set (it keeps a bounded one). */
+  alive: 'htmlPreview:alive',
+  /** Whether something on this machine answers at a loopback address a reply linked to. */
+  probe: 'htmlPreview:probe',
 } as const;
 
 export interface HtmlPreviewOptions {

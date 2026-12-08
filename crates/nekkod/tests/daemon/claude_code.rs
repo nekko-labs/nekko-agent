@@ -1,14 +1,17 @@
 //! Claude Agent chats end to end: the real `nekkod`, with this test binary
 //! re-run as a fake `claude` (behind a `.cmd` / sh wrapper on a PATH that
 //! holds nothing else of the user's), so the dispatch, the saved transcript
-//! and session id, the approval bridge and Stop are exercised without ever
-//! starting the real Claude Code or touching anyone's sign-in.
+//! and session id, permission prompts on the stream, the tool bridge and Stop
+//! are exercised without ever starting the real Claude Code or touching
+//! anyone's sign-in.
 
 use crate::common::*;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
 const FAKE_CLAUDE: &str = "NEKKOD_TEST_FAKE_CLAUDE";
+/// What the fake reports for a Nekko tool call in a chat with no tool bridge.
+const NO_BRIDGE: &str = "This chat has no Nekko tool bridge.";
 
 /// Not a test of its own: with the env var set, this process is `claude -p`.
 pub fn fake_claude() {
@@ -79,13 +82,26 @@ pub fn fake_claude() {
     let usage = json!({ "input_tokens": 2, "cache_read_input_tokens": 20_000, "cache_creation_input_tokens": 1_000, "output_tokens": 5 });
     let assistant = |id: &str, content: Value| json!({ "type": "assistant", "message": { "id": id, "role": "assistant", "content": content, "usage": usage }, "parent_tool_use_id": null, "session_id": session });
     let rt = tokio::runtime::Runtime::new().unwrap();
-    // A permission prompt through the bridge, as Claude Code asks it.
-    let ask = |id: &str| -> Value {
+    let stdin = std::io::stdin();
+    let lines = std::cell::RefCell::new(stdin.lock().lines());
+    let prompt_tool = flag("--permission-prompt-tool").unwrap_or_default();
+    let next_line = || lines.borrow_mut().next();
+    // The model and permission mode the session runs on: launched with, then
+    // as `set_model` / `set_permission_mode` change them live.
+    let model = std::cell::RefCell::new(flag("--model").unwrap_or_default());
+    let mode = std::cell::RefCell::new(flag("--permission-mode").unwrap_or_default());
+    let asked = std::cell::Cell::new(0u32);
+    // One of Nekko's tools through the chat's tool bridge. A chat offered none
+    // has no bridge, so there is nothing to call.
+    let call_tool = |name: &str, input: Value| -> Value {
+        if url.is_empty() {
+            return json!({ "ok": false, "error": NO_BRIDGE });
+        }
         rt.block_on(async {
             reqwest::Client::new()
-                .post(format!("{url}/harness/approve"))
+                .post(format!("{url}/harness/tool"))
                 .bearer_auth(&token)
-                .json(&json!({ "tool_name": "Bash", "input": { "command": "rm -rf build" }, "tool_use_id": id }))
+                .json(&json!({ "name": name, "input": input }))
                 .send()
                 .await
                 .unwrap()
@@ -94,21 +110,33 @@ pub fn fake_claude() {
                 .unwrap()
         })
     };
-    // A read of `path` outside the project, as Claude Code asks it through the bridge.
-    let ask_read = |id: &str, path: &str| -> Value {
-        rt.block_on(async {
-            reqwest::Client::new()
-                .post(format!("{url}/harness/approve"))
-                .bearer_auth(&token)
-                .json(&json!({ "tool_name": "Read", "input": { "file_path": path }, "tool_use_id": id }))
-                .send()
-                .await
-                .unwrap()
-                .json()
-                .await
-                .unwrap()
-        })
+    // A permission prompt on the stream (`--permission-prompt-tool stdio`), as
+    // Claude Code sends it: a `can_use_tool` control request, then nothing
+    // until the host's `control_response` comes back on stdin.
+    let ask_for = |tool: &str, input: Value, id: &str| -> Value {
+        assert_eq!(prompt_tool, "stdio", "permission prompts go on Claude Code's own stream");
+        asked.set(asked.get() + 1);
+        let request_id = format!("cc-ask-{}", asked.get());
+        out(json!({ "type": "control_request", "request_id": request_id, "request": {
+            "subtype": "can_use_tool", "tool_name": tool, "input": input, "tool_use_id": id,
+            "permission_suggestions": [] } }));
+        loop {
+            let Some(Ok(line)) = next_line() else { return json!({ "behavior": "deny", "message": "stdin closed" }) };
+            let Ok(msg) = serde_json::from_str::<Value>(&line) else { continue };
+            if msg["type"] == "control_response" && msg["response"]["request_id"] == request_id.as_str() {
+                assert_eq!(msg["response"]["subtype"], "success", "{msg}");
+                return msg["response"]["response"].clone();
+            }
+            if msg["type"] == "control_request" {
+                out(
+                    json!({ "type": "control_response", "response": { "subtype": "success", "request_id": msg["request_id"], "response": {} } }),
+                );
+            }
+        }
     };
+    let ask = |id: &str| ask_for("Bash", json!({ "command": "rm -rf build" }), id);
+    // A read of `path` outside the project.
+    let ask_read = |id: &str, path: &str| ask_for("Read", json!({ "file_path": path }), id);
     let init = || {
         json!({
             "type": "system", "subtype": "init", "session_id": session, "model": "claude-opus-5-5",
@@ -117,11 +145,16 @@ pub fn fake_claude() {
         })
     };
     let replay = args.iter().any(|a| a == "--replay-user-messages");
-    let stdin = std::io::stdin();
-    let mut lines = stdin.lock().lines();
-    while let Some(Ok(line)) = lines.next() {
+    while let Some(Ok(line)) = next_line() {
         let Ok(msg) = serde_json::from_str::<Value>(&line) else { continue };
         if msg["type"] == "control_request" {
+            match msg["request"]["subtype"].as_str() {
+                Some("set_model") => *model.borrow_mut() = msg["request"]["model"].as_str().unwrap_or("default").into(),
+                Some("set_permission_mode") => {
+                    *mode.borrow_mut() = msg["request"]["mode"].as_str().unwrap_or_default().into()
+                }
+                _ => {}
+            }
             out(
                 json!({ "type": "control_response", "response": { "subtype": "success", "request_id": msg["request_id"], "response": {} } }),
             );
@@ -159,20 +192,22 @@ pub fn fake_claude() {
             }
             // Call even if unoffered: the daemon must enforce the same gates.
             let title = if text.starts_with("title probe blank") { "  " } else { "  Fix   chat naming  " };
-            let answer: Value = rt.block_on(async {
-                reqwest::Client::new()
-                    .post(format!("{url}/harness/tool"))
-                    .bearer_auth(&token)
-                    .json(&json!({ "name": "set_chat_title", "input": { "title": title } }))
-                    .send()
-                    .await
-                    .unwrap()
-                    .json()
-                    .await
-                    .unwrap()
-            });
+            let answer: Value = call_tool("set_chat_title", json!({ "title": title }));
             let reply = json!({ "probe": probe, "answer": answer }).to_string();
             out(assistant("m_title", json!([{ "type": "text", "text": reply }])));
+            out(result(&reply, "completed"));
+        } else if text == "switch probe" {
+            // Which process answers, on which model and permission mode.
+            let reply =
+                json!({ "pid": std::process::id(), "model": *model.borrow(), "mode": *mode.borrow() }).to_string();
+            out(assistant("m_switch", json!([{ "type": "text", "text": reply }])));
+            out(result(&reply, "completed"));
+        } else if text == "launch probe" {
+            // How permission prompts and Nekko's tools were wired at launch.
+            let reply =
+                json!({ "promptTool": prompt_tool, "mcpConfig": flag("--mcp-config").is_some(), "offered": offered })
+                    .to_string();
+            out(assistant("m_launch", json!([{ "type": "text", "text": reply }])));
             out(result(&reply, "completed"));
         } else if text == "shared directory probe" {
             let directories: Vec<&str> =
@@ -185,18 +220,7 @@ pub fn fake_claude() {
             // gets (made even when unoffered: the daemon must refuse it itself).
             let offered =
                 ["generate_image", "edit_image", "media_models"].iter().all(|t| offered.iter().any(|o| o == t));
-            let answer: Value = rt.block_on(async {
-                reqwest::Client::new()
-                    .post(format!("{url}/harness/tool"))
-                    .bearer_auth(&token)
-                    .json(&json!({ "name": "generate_image", "input": { "prompt": "a red kite", "size": "256x256" } }))
-                    .send()
-                    .await
-                    .unwrap()
-                    .json()
-                    .await
-                    .unwrap()
-            });
+            let answer: Value = call_tool("generate_image", json!({ "prompt": "a red kite", "size": "256x256" }));
             let reply = json!({ "offered": offered, "answer": answer }).to_string();
             out(assistant("m_pic", json!([{ "type": "text", "text": reply }])));
             out(result(&reply, "completed"));
@@ -316,18 +340,7 @@ pub fn fake_claude() {
             let reply = if listed || text == "watch anyway" {
                 let input =
                     json!({ "action": "create", "kind": "timer", "prompt": "Check the deploy.", "delay_seconds": 60 });
-                let answer: Value = rt.block_on(async {
-                    reqwest::Client::new()
-                        .post(format!("{url}/harness/tool"))
-                        .bearer_auth(&token)
-                        .json(&json!({ "name": "agent_watch", "input": input }))
-                        .send()
-                        .await
-                        .unwrap()
-                        .json()
-                        .await
-                        .unwrap()
-                });
+                let answer: Value = call_tool("agent_watch", input.clone());
                 if answer["ok"] == true {
                     format!("armed: {}", answer["text"].as_str().unwrap_or_default())
                 } else {
@@ -418,7 +431,7 @@ pub fn fake_claude() {
                 std::thread::sleep(std::time::Duration::from_millis(20));
             }
             if text == "delegate and stop" {
-                for line in lines.by_ref() {
+                while let Some(line) = next_line() {
                     let Ok(m) = serde_json::from_str::<Value>(&line.unwrap_or_default()) else { continue };
                     if m["type"] == "control_request" {
                         out(
@@ -579,7 +592,7 @@ pub fn fake_claude() {
                 json!({ "type": "stream_event", "event": { "type": "content_block_delta", "index": 0, "delta": { "type": "text_delta", "text": "1\n2" } }, "parent_tool_use_id": null }),
             );
             // Until the interrupt arrives.
-            for line in lines.by_ref() {
+            while let Some(line) = next_line() {
                 let Ok(m) = serde_json::from_str::<Value>(&line.unwrap_or_default()) else { continue };
                 if m["type"] == "control_request" {
                     out(
@@ -614,7 +627,7 @@ pub fn fake_claude() {
             // window has rolled past "line 1" (a stand-in for the 8 KiB limit).
             let mut written = String::new();
             let mut polls = 0;
-            for line in lines.by_ref() {
+            while let Some(line) = next_line() {
                 let Ok(m) = serde_json::from_str::<Value>(&line.unwrap_or_default()) else { continue };
                 if m["type"] != "control_request" {
                     continue;
@@ -1161,7 +1174,7 @@ async fn nekkos_watch_is_offered_to_claude_code_only_where_the_policy_allows() {
     assert_eq!(reply("cw1").await, "no watch tool");
     post(rig.d.port, "chat:turn", json!([spec_on(&rig, "cw2", "watch anyway", plan)]), Some(TOKEN)).await;
     let refused = reply("cw2").await;
-    assert!(refused.starts_with("refused: Nekko Agent does not offer agent_watch"), "{refused}");
+    assert_eq!(refused, format!("refused: {NO_BRIDGE}"), "nothing offered, so no bridge to call");
     assert_eq!(post(rig.d.port, "session:watches", json!(["s_cc"]), Some(TOKEN)).await.1, json!([]));
 
     // On an API key it is offered, arms a durable watch, and the chat lists it.
@@ -1271,13 +1284,10 @@ async fn permission_prompts_reach_nekko_approvals() {
     assert_eq!(asked[0]["by"], json!({ "via": "this computer" }));
     assert_eq!(asked[0]["detail"], json!({}), "a Claude Code command line is never kept");
 
-    // The daemon's own token is not a bridge token, and a browser may not call it.
-    let client = reqwest::Client::new();
+    // Prompts came on Claude Code's own stream: there is no approval route to call.
     let url = format!("http://127.0.0.1:{}/harness/approve", rig.d.port);
-    let res = client.post(&url).bearer_auth(TOKEN).json(&json!({})).send().await.unwrap();
-    assert_eq!(res.status().as_u16(), 401);
-    let res = client.post(&url).bearer_auth("x").header("Origin", "null").json(&json!({})).send().await.unwrap();
-    assert_eq!(res.status().as_u16(), 403);
+    let res = reqwest::Client::new().post(&url).bearer_auth("x").json(&json!({})).send().await.unwrap();
+    assert_eq!(res.status().as_u16(), 404);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1634,7 +1644,8 @@ async fn a_failed_turn_is_saved_until_the_next_turn_starts() {
     let (status, _) = post(rig.d.port, "chat:turn", json!([spec(&rig, "ccF", "out of tokens")]), Some(TOKEN)).await;
     assert_eq!(status, 200);
     let (events, _) = turn_record(&rig, "ccF", "s_cc").await;
-    assert!(events.iter().any(|e| e["type"] == "error"), "{events:?}");
+    let error = events.iter().find(|e| e["type"] == "error").unwrap_or_else(|| panic!("{events:?}"));
+    assert_eq!(error["providerId"], "cc", "{error}");
 
     let session = saved(&rig);
     assert_eq!(session["turnFailure"]["message"], "You've hit your usage limit.", "{session}");
@@ -1684,35 +1695,67 @@ async fn continue_after_a_lost_connection_carries_on_instead_of_resending_the_pr
     assert!(last.ends_with(": do the work"), "{last}");
 }
 
+/// A new model or permission mode reaches the running Claude Code with its own
+/// control requests, as `/model` would: no relaunch, the same process.
 #[tokio::test(flavor = "multi_thread")]
-async fn without_the_bridge_claude_code_never_starts() {
+async fn a_model_or_mode_change_applies_to_the_running_claude_code() {
+    let rig = rig("switch", "guardrails", true);
+    let probe = |turn: &'static str| {
+        let rig = &rig;
+        async move {
+            turn_record(rig, turn, "s_cc").await;
+            serde_json::from_str::<Value>(assistant_texts(&saved(rig)).last().unwrap()).unwrap()
+        }
+    };
+    post(rig.d.port, "chat:turn", json!([spec(&rig, "sw1", "switch probe")]), Some(TOKEN)).await;
+    let first = probe("sw1").await;
+    assert_eq!(first["mode"], "default", "{first}");
+    assert!(first["model"].as_str().unwrap().contains("opus"), "{first}");
+
+    let (status, body) = post(rig.d.port, "session:setOptions", json!(["s_cc", { "mode": "plan" }]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    let mut next = spec(&rig, "sw2", "switch probe");
+    // Another top-tier model, so the sub-agent model (a launch variable) stays.
+    next["opts"]["modelId"] = json!("claude-opus-5-1");
+    post(rig.d.port, "chat:turn", json!([next]), Some(TOKEN)).await;
+    let second = probe("sw2").await;
+    assert_eq!(second["pid"], first["pid"], "the same Claude Code, not a relaunch: {second}");
+    assert_eq!(second["mode"], "plan", "{second}");
+    assert_eq!(second["model"], "claude-opus-5-1", "{second}");
+}
+
+/// Permission prompts come on Claude Code's own stream, so a chat that offers
+/// no Nekko tools starts no tool bridge at all, and one with no CLI to run the
+/// bridge still runs (without Nekko's tools) and still asks.
+#[tokio::test(flavor = "multi_thread")]
+async fn permissions_come_on_the_stream_and_need_no_bridge() {
     let rig = rig("nobridge", "guardrails", false);
-    let (status, _) = post(rig.d.port, "chat:turn", json!([spec(&rig, "ccN", "hello")]), Some(TOKEN)).await;
+    let (status, _) = post(rig.d.port, "chat:turn", json!([spec(&rig, "ccN", "launch probe")]), Some(TOKEN)).await;
     assert_eq!(status, 200);
-    let (events, _) = turn_record(&rig, "ccN", "s_cc").await;
-    let all = &events;
-    let error = all.iter().find(|e| e["type"] == "error").expect("an error");
-    assert!(error["message"].as_str().unwrap().contains("approval bridge"), "{error}");
-    assert!(assistant_texts(&saved(&rig)).is_empty());
+    turn_record(&rig, "ccN", "s_cc").await;
+    let probe: Value = serde_json::from_str(assistant_texts(&saved(&rig)).last().unwrap()).unwrap();
+    assert_eq!(probe["promptTool"], "stdio");
+    assert_eq!(probe["mcpConfig"], false, "{probe}");
+
+    let (status, _) = post(rig.d.port, "chat:turn", json!([spec(&rig, "ccN2", "run rm")]), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    wait_pending(rig.d.port, "s_cc", "approval", "toolu_rm").await;
+    let (status, body) = post(rig.d.port, "tool:approve", json!(["s_cc", "toolu_rm", false]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    turn_record(&rig, "ccN2", "s_cc").await;
+    assert_eq!(assistant_texts(&saved(&rig)).last().unwrap(), "done: deny");
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_bridge_that_does_not_connect_stops_claude_code_before_it_acts() {
+async fn a_tool_bridge_that_does_not_connect_leaves_permissions_working() {
     let rig = rig_env("bridgedown", "guardrails", true, &[("NEKKOD_TEST_BRIDGE_DOWN", Some("1"))]);
-    // An attached file is not counted as given when nothing ran.
-    let file = rig.data.join("notes.txt");
-    std::fs::write(&file, "notes").unwrap();
-    let chat = json!({ "id": "s_cc", "title": "cc", "messages": [], "mode": "guardrails", "createdAt": 1, "updatedAt": 1, "attachedPaths": [file.to_string_lossy()] });
-    std::fs::write(rig.data.join("sessions/s_cc.json"), chat.to_string()).unwrap();
     let (status, _) = post(rig.d.port, "chat:turn", json!([spec(&rig, "ccD", "run rm")]), Some(TOKEN)).await;
     assert_eq!(status, 200);
-    let (events, _) = turn_record(&rig, "ccD", "s_cc").await;
-    let all = &events;
-    let k: Vec<&str> = all.iter().filter_map(|e| e["type"].as_str()).collect();
-    assert!(!k.contains(&"tool_call"), "nothing ran: {k:?}");
-    let error = all.iter().find(|e| e["type"] == "error").expect("an error");
-    assert!(error["message"].as_str().unwrap().contains("did not connect"), "{error}");
-    assert!(saved(&rig).get("claudeCodeAttached").is_none(), "{}", saved(&rig));
+    wait_pending(rig.d.port, "s_cc", "approval", "toolu_rm").await;
+    let (status, body) = post(rig.d.port, "tool:approve", json!(["s_cc", "toolu_rm", true]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    turn_record(&rig, "ccD", "s_cc").await;
+    assert_eq!(assistant_texts(&saved(&rig)).last().unwrap(), "done: allow");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -2075,7 +2118,7 @@ async fn picture_tools_reach_claude_code_only_where_the_policy_allows_them() {
                     .ends_with(".png"))
             );
         } else {
-            assert!(probe["answer"]["error"].as_str().unwrap().contains("does not offer generate_image"), "{probe}");
+            assert_eq!(probe["answer"]["error"], NO_BRIDGE, "nothing offered, so no bridge to call: {probe}");
         }
     }
     post(rig.d.port, "engine:stop", json!([]), Some(TOKEN)).await;

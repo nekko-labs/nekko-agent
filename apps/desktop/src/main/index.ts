@@ -7,10 +7,12 @@ import { fileURLToPath } from 'url';
 import { join, resolve, sep } from 'path';
 import { existsSync, readFileSync, writeFileSync } from 'fs';
 import { defaultUserDataDir, legacyUserDataDirs, migrateUserData, prepareUserDataRoot } from '@nekko-agent/profile/user-data';
-import { brandEnv, IpcChannels, IpcEvents, type ApiServerStatus, type AppSettings } from '@nekko-agent/shared';
+import { brandEnv, IpcChannels, IpcEvents, type AppSettings } from '@nekko-agent/shared';
 import { pickFolderDialog, registerIpc, shellBridge } from './ipc.js';
 import { fixedWindowBounds, initialWindowBounds, loadWindowBounds, MIN_WINDOW, saveWindowBounds, setWindowStateDir } from './windowState.js';
-import { registerDevLaunch, reportDevReady, reportDevStatus, type DevActivity } from './devLaunchProcess.js';
+import { registerDevLaunch } from './devLaunchProcess.js';
+import { startMonitorFeed } from './monitorFeed.js';
+import { openMonitorTerminal } from './monitorTerminal.js';
 import { preservePackagedProfile } from './appIdentity.js';
 import { resolveAppIcon } from './appIcon.js';
 import { handOverToInstaller, shouldHandOver } from './linuxSetup.js';
@@ -29,6 +31,7 @@ import { registerLibraryThumbnails } from './libraryThumbnails.js';
 import { offerLegacyCleanup } from './legacyPrompt.js';
 import { createCloseIntent, readWParam, WM_CLOSE, WM_SYSCOMMAND } from './closeIntent.js';
 import { startMainNotifications, createNativeNotificationPoster } from './notifications.js';
+import { BILLING_NOTICE_CHANNEL, BILLING_NOTIFICATION_LINK, billingNotificationFor } from '../billingNotifications.js';
 import { runCeremonyWindow } from './webauthnWindow.js';
 import { configurePlatformAuthenticator } from './webauthnPlatform.js';
 import { WEBAUTHN_CEREMONY_CHANNEL } from '../webauthnCeremony.js';
@@ -149,6 +152,7 @@ const DEFAULT_OVERLAY: TitleBarOverlayTheme = { color: '#0b0c14', symbolColor: '
  * (`nekko-agent://hypergate/connect`).
  */
 const PROTOCOLS = ['nekko-agent'] as const;
+const isWindowLink = (url: string | null) => url === 'nekko-agent://open' || url === 'nekko-agent://open/';
 
 /**
  * An `nekko-agent://` URL waiting for a window to hand it to.
@@ -181,6 +185,12 @@ function linkFromArgv(argv: string[]): string | null {
  * the result.
  */
 function deliverLink(url: string): void {
+  // The monitor link opens the window, not a route inside it. Startup already
+  // creates the window if a link arrives before the engine exists.
+  if (isWindowLink(url)) {
+    if (engine && !quitting) showWindowOverOthers();
+    return;
+  }
   trayCompanion?.dismiss();
   const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
   if (!win || win.webContents.isLoading() || !linksReady) {
@@ -719,12 +729,29 @@ app.whenReady().then(async () => {
     // Opt-in crash reports: the engine exiting on its own, once, by its exit
     // code. The windows no longer report each call it cut short.
     // Every window is told too, so one can offer to send a report (crashHelp.ts).
-    onRecovered: (exit) => {
-      void engine?.call(IpcChannels.telemetryCapture, 'error', { source: 'engine-exit', message: `EngineExit: nekkod exited (${exit})`, stack: '' }).catch(() => {});
-      for (const win of BrowserWindow.getAllWindows()) if (!win.isDestroyed()) win.webContents.send(IpcEvents.engineRecovered, exit);
+    // The report carries the exit code only; the last error goes to the
+    // windows, where it is shown in a note the person reads before sending.
+    onRecovered: (crash) => {
+      void engine?.call(IpcChannels.telemetryCapture, 'error', { source: 'engine-exit', message: `EngineExit: nekkod exited (${crash.exit})`, stack: '' }).catch(() => {});
+      for (const win of BrowserWindow.getAllWindows()) if (!win.isDestroyed()) win.webContents.send(IpcEvents.engineRecovered, crash);
     },
   });
   engine.start();
+  // The Model Server Monitor's feed (`nekko-agent monitor`, the tray's "Open
+  // Model Server Monitor", `npm run dev`): written only while a monitor
+  // watches. npm run dev hands it its own folder; otherwise <dataDir>/monitor.
+  const monitorDir = process.env.NEKKO_MONITOR_DIR || join(dataDir, 'monitor');
+  const monitorFeed = startMonitorFeed({
+    dir: monitorDir,
+    engine,
+    app,
+    windows: BrowserWindow.getAllWindows(),
+    info: { version: appVersion, pid: process.pid, startedAt: Date.now() - process.uptime() * 1000, packaged: app.isPackaged, dataDir, renderer: rendererUrl },
+    quitting: () => quitting,
+    showWindow: showWindowOverOthers,
+    devLaunch: Boolean(process.env.NEKKO_DEV_OWNER),
+  });
+  app.once('will-quit', () => monitorFeed.stop());
   // Opt-in usage reports (dropped while reports are off): the app opened.
   void engine.call(IpcChannels.telemetryCapture, 'app_opened', {}).catch(() => {});
   const nekkod = engine;
@@ -743,6 +770,14 @@ app.whenReady().then(async () => {
     const id = owned?.webContents.id;
     return notificationWindowContext(owned, id != null ? notificationSessions.get(id) ?? null : null, id != null ? notificationViews.get(id) ?? null : null);
   });
+  // A billing notice that first appeared (see billingNotifications.ts). The words come from the kind, never from the page.
+  const postHeld = holdNotices(foreground, nativeNotifications.post);
+  ipcMain.on(BILLING_NOTICE_CHANNEL, (event, kind: unknown, id: unknown) => {
+    if (!trustedNotificationReporter(applicationWindows.has(event.sender.id), event.senderFrame, event.sender.mainFrame)) return;
+    const text = billingNotificationFor(kind);
+    if (!text || typeof id !== 'string' || id.length === 0 || id.length > 80) return;
+    postHeld({ sessionId: `billing:${id}`, kind: 'billing-notice', ...text, link: BILLING_NOTIFICATION_LINK });
+  });
   ipcMain.on(NOTIFICATION_VISIBILITY_CHANNEL, (event, report: unknown) => {
     if (!trustedNotificationReporter(applicationWindows.has(event.sender.id), event.senderFrame, event.sender.mainFrame)) return;
     notificationSessions.set(event.sender.id, visibleNotificationSession(report));
@@ -760,7 +795,8 @@ app.whenReady().then(async () => {
   registerTitleBarOverlaySync();
   // A link that launched the app is already on this process's command line
   // (Windows/Linux); park it so the first load replays it.
-  pendingLink = linkFromArgv(process.argv);
+  const launchLink = linkFromArgv(process.argv);
+  pendingLink = isWindowLink(launchLink) ? null : launchLink;
   createWindow();
   // After the window: a click that launched the app is replayed here at once.
   if (process.platform === 'win32') Notification.handleActivation(details => nativeNotifications?.activated(details.arguments));
@@ -777,6 +813,10 @@ app.whenReady().then(async () => {
       showUi: showWindow,
       newChat: () => deliverLink('nekko-agent://chat/new'),
       feedback: () => deliverLink('nekko-agent://feedback?from=tray'),
+      openMonitor: () => {
+        try { openMonitorTerminal({ packaged: app.isPackaged, exePath: process.execPath, resourcesPath: app.isPackaged ? process.resourcesPath : undefined, appPath: app.getAppPath(), feedDir: monitorDir }); }
+        catch (e) { dialog.showErrorBox('Nekko Agent', e instanceof Error ? e.message : 'Could not open the Model Server Monitor.'); }
+      },
       serviceStarted: () => { for (const win of BrowserWindow.getAllWindows()) win.webContents.reload(); },
       quit: () => app.quit(),
       onError: message => dialog.showErrorBox('Nekko Agent', message),
@@ -795,16 +835,6 @@ app.whenReady().then(async () => {
     });
     memoryWatch = createMemoryWatch({ tray: desktopTray.tray, engine: service, quiet: async () => (await foreground?.quiet()) === true, onError: message => dialog.showErrorBox('Nekko Agent', message) });
   }
-
-  // Under `npm run dev`, hand the launcher what it needs for its banner.
-  void engine.call<ApiServerStatus>(IpcChannels.apiServerStatus)
-    .then((s) => reportDevReady({ version: appVersion, api: s ? { url: s.clientUrl, enabled: s.settings.enabled } : null, dataDir }))
-    .catch(() => reportDevReady({ version: appVersion, api: null, dataDir }));
-  // ...and, once a second, what the agents are doing, for its pinned status line.
-  reportDevStatus({
-    activity: () => engine ? engine.call<DevActivity>(IpcChannels.chatActivity) : Promise.reject(new Error('no engine')),
-    quitting: () => quitting,
-  }, app, BrowserWindow.getAllWindows());
 
   app.on('activate', () => {
     showWindow();

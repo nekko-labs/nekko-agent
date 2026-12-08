@@ -1,6 +1,9 @@
 package com.nekko.android.data
 
 import com.nekko.protocol.AUTO_MODEL_ID
+import com.nekko.protocol.Effort
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 /**
  * The phone's own defaults for new chats (Settings → New chats), stored in
@@ -26,10 +29,24 @@ class NewChatDefaults(private val prefs: PhonePrefs) {
         if (next.isEmpty()) prefs.reset(MODELS) else prefs.set(MODELS, encode(next))
     }
 
+    private fun efforts(): Map<String, Map<String, String>> = runCatching {
+        Json.decodeFromString<Map<String, Map<String, String>>>(prefs.get(EFFORTS))
+    }.getOrDefault(emptyMap())
+
+    fun effort(computerId: String, modelId: String): Effort? = Effort.parse(efforts()[computerId]?.get(modelId))
+
+    fun setEffort(computerId: String, modelId: String, value: Effort) {
+        val all = efforts()
+        val models = all[computerId].orEmpty() + (modelId to value.wire)
+        prefs.set(EFFORTS, Json.encodeToString(all + (computerId to models)))
+    }
+
     /** A computer was forgotten: drop everything the phone kept for it. */
     fun forget(computerId: String) {
         if (computerId() == computerId) setComputer(null)
         setModel(computerId, null)
+        val rest = efforts() - computerId
+        if (rest.isEmpty()) prefs.reset(EFFORTS) else prefs.set(EFFORTS, Json.encodeToString(rest))
     }
 
     /** For screens that redraw on change. */
@@ -37,6 +54,7 @@ class NewChatDefaults(private val prefs: PhonePrefs) {
     val modelsFlow get() = prefs.flow(MODELS)
 
     companion object {
+        private val EFFORTS = PhonePrefs.string("newChat.efforts", default = "{}")
         val COMPUTER = PhonePrefs.string("newChat.computer", default = "")
 
         /**

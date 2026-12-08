@@ -83,6 +83,30 @@ export interface OnboardingState {
   version: number;
   completedAt?: number;
   steps?: Record<string, 'done' | 'skipped'>;
+  /** The step setup is on (or was last on), so quitting part way resumes there. Cleared when setup finishes. */
+  step?: string;
+  /** The Terms of service and Privacy policy agreed to on the first page: which version, and when. */
+  terms?: { version: string; at: number };
+}
+
+/** The version of the Terms of service and Privacy policy shown on setup's first page. Bump it when either changes so the agreement is asked again. */
+export const ONBOARDING_TERMS_VERSION = '2026-12-07';
+
+/** What someone says they will use Nekko for (setup's "What will we do together?"). Several can be picked; the first picked also sets `workProfile`. */
+export const WORK_USES = ['code', 'design', 'writing', 'research', 'work', 'learn', 'fun', 'explore'] as const;
+export type WorkUse = (typeof WORK_USES)[number];
+
+/** The older single answer (`workProfile`) closest to a use, so anything that still reads it keeps working. */
+export function workProfileForUse(use: WorkUse): WorkProfile {
+  switch (use) {
+    case 'code': return 'developer';
+    case 'design': return 'designer';
+    case 'writing':
+    case 'research': return 'writer';
+    case 'work': return 'business';
+    case 'learn': return 'student';
+    default: return 'exploring';
+  }
 }
 
 /** Setup's "What do you mostly do?" answer. */
@@ -95,8 +119,9 @@ export type WallLayoutMode = 'grid' | 'focus';
 /** `fixedGrid`: Dynamic draws even rows and columns (`rows` x `cols`) instead of the free-form split tree. */
 export interface WallLayout { mode: WallLayoutMode; cols: number; rows: number; fixedGrid?: boolean }
 export type MonitorsSide = 'right' | 'left' | 'top' | 'bottom';
-/** The dock's monitors. unning replaced localModels and utomations on 2026-12-03 (#4008); sanitizeMonitorsDock migrates saved docks. */
-export type MonitorKey = 'running' | 'utilization' | 'budget' | 'hardware';
+/** The dock's monitors. 
+unning replaced localModels and utomations on 2026-12-03 (#4008); sanitizeMonitorsDock migrates saved docks. */
+export type MonitorKey = 'running' | 'utilization' | 'budget' | 'hardware' | 'git';
 export interface MonitorsDock {
   side: MonitorsSide;
   /** Whether the panel is open in Detailed. */
@@ -122,9 +147,10 @@ export const DEFAULT_MONITORS_DOCK: MonitorsDock = {
   // report. A Vitals panel was here until 2026-10-13, an Insights panel until
   // 2026-11-09, and Local models and Automations until 2026-12-03, when
   // Running took both in (sanitizeMonitorsDock migrates saved docks).
-  monitorOrder: ['running', 'hardware', 'utilization', 'budget'],
-  minimized: { running: false, hardware: false, utilization: false, budget: false },
-  monitors: { running: true, hardware: true, utilization: true, budget: true },
+  // Git (2026-12-06, #4240) comes last: your open pull requests and the cleanup check.
+  monitorOrder: ['running', 'hardware', 'utilization', 'budget', 'git'],
+  minimized: { running: false, hardware: false, utilization: false, budget: false, git: false },
+  monitors: { running: true, hardware: true, utilization: true, budget: true, git: true },
 };
 
 /** The saved Agent board wall; `root` is the renderer's split tree (`layout.ts`), checked on load. */
@@ -288,6 +314,8 @@ export interface AppSettings {
   pullRequests?: { linkIssue?: boolean; includePrompt?: boolean; includeScreenshots?: boolean; watchUntilMergeReady?: boolean };
   theme: ThemeMode;
   navOrder?: string[];
+  /** Which default placements `navOrder` already has (the renderer's NAV_ORDER_VERSION); absent reads as 1. */
+  navOrderVersion?: number;
   /** Optional sidebar shortcuts. Both remain available from Settings. */
   sidebarViews?: { skills?: boolean; connectors?: boolean };
   accent: string;
@@ -449,6 +477,14 @@ export interface AppSettings {
    */
   desktopNotifications?: boolean;
   /**
+   * OS notifications for urgent billing notices (a payment that failed, retries
+   * that ran out, a trial ending tomorrow with no payment method). Default on;
+   * `false` switches off. Needs `desktopNotifications`. Emails are always sent.
+   */
+  billingNotifications?: boolean;
+  /** Ids of the billing notices already notified on this computer (at most 99), so each notifies once. */
+  billingNoticesTold?: string[];
+  /**
    * "Pause all automations": schedules, events and connector polls start no
    * workflow run and no scheduled task fires. Run buttons and the CLI still work.
    */
@@ -466,6 +502,12 @@ export interface AppSettings {
    * A simulator no agent used (one you booted) is never shut down.
    */
   simulatorAutoShutdownMinutes?: number | null;
+  /**
+   * Stop a build daemon agents started (a Gradle or Kotlin daemon, an MSBuild
+   * node) once it has been idle this many minutes (#4243). Unset is 15; 0 is
+   * never. Never while a build runs, and never the adb server.
+   */
+  buildAutoStopMinutes?: number | null;
   /** Open the chat's Simulator panel when its agent starts using a simulator (default on). */
   simulatorPanelAutoOpen?: boolean;
   /**
@@ -531,6 +573,10 @@ export interface AppSettings {
   userEmailPending?: string | null;
   /** The closest of setup's "What do you mostly do?" cards; it only seeded the detail level. */
   workProfile?: WorkProfile;
+  /** What setup's "What will we do together?" picked, in the order picked: code, design, writing, research, work, learn, fun, explore. `workProfile` follows the first. The first-chat starters read this. */
+  uses?: WorkUse[];
+  /** Setup's "First time using AI?": true for "Yes, keep it simple", false for "No, I've used it", unset when not answered. */
+  firstTimeAI?: boolean;
   /**
    * The Agent board wall: the split tree of windows and the toolbar
    * switches, as the renderer saves them, so the desktop, web and phone

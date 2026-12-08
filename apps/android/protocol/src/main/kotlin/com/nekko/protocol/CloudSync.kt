@@ -47,6 +47,24 @@ fun interface CloudHTTP {
 /** A Nekko Cloud refusal in our own words: [message] is what the screen shows. */
 class CloudError(message: String, val status: Int = 0, val code: String = "") : Exception(message)
 
+/** Profile data from GET /v1/account/profile (#4282). */
+data class AccountProfile(
+    val displayName: String?,
+    val marketing: Boolean,
+    val productUpdates: Boolean,
+)
+
+/** One active sign-in session from GET /v1/account/sessions (#4282). */
+data class CloudSession(
+    val id: String,
+    val label: String?,
+    val purpose: String?,
+    val createdAt: String,
+    val lastUsedAt: String?,
+    val isCurrent: Boolean,
+    val hasSyncDevice: Boolean,
+)
+
 /**
  * Nekko Cloud on the phone (#2835, the iPhone's `CloudSync`): sign in (Supabase Auth proves who you are, the
  * device token comes from Nekko Cloud), join the account's end-to-end encrypted sync with the recovery key or
@@ -67,6 +85,8 @@ class CloudSync(
     private val deviceLabel: String,
     /** How long to wait before each retry of a brief Nekko Cloud stall, in milliseconds (tests pass tiny waits). */
     private val retryWaits: List<Long> = listOf(500, 2_000),
+    /** Where Library files are kept (#4388); null where nothing reads them (most tests). */
+    private val library: LibraryFiles? = null,
     /** This phone's agreement key, made on first use (a Keystore key from API 31). */
     private val key: suspend () -> SyncAgreementKey,
 ) {
@@ -83,7 +103,13 @@ class CloudSync(
     }
 
     @Serializable
-    data class Account(val id: String, val email: String, val plan: String, val canSync: Boolean)
+    data class Account(val id: String, val email: String, val plan: String, val canSync: Boolean,
+        val displayName: String? = null,
+        /** Non-null while in the 14-day grace period: ISO-8601 timestamp when the account will be deleted. */
+        val closing: String? = null,
+        /** The account's `library-cloud` feature (`features` from /v1/auth/me): Library files sync for it. */
+        val libraryCloud: Boolean = false,
+    )
 
     data class Device(
         val id: String,
@@ -118,6 +144,10 @@ class CloudSync(
         /** The account's computers that publish how to reach them (decision 0128); none while signed out. */
         val reach: List<Reach> = emptyList(),
         val chatGroupNames: Map<String, String> = emptyMap(),
+        /** The Library files read from the account's computers, newest change first; none unless Library is on for the account. */
+        val library: List<LibraryEntry> = emptyList(),
+        /** A sync has finished since this phone started or signed in (the Library page's first load is over). */
+        val synced: Boolean = false,
     ) {
         fun groupName(chat: Chat): String? = chat.chatGroup?.takeIf { it.isNotBlank() }?.let {
             if (CHAT_GROUP_ID.matches(it)) chatGroupNames[it] else it // Legacy chats stored a name directly.
@@ -137,6 +167,8 @@ class CloudSync(
         val cursor: Long = 0,
         val revisions: Map<String, Long> = emptyMap(),
         val chatGroupsBackfilled: Boolean = false,
+        /** The one-time pull from the start for the `library` collection, for phones that had already passed those records (#4388). */
+        val libraryBackfilled: Boolean = false,
         val chatGroupNames: Map<String, String> = emptyMap(),
         val waiting: Boolean = false,
         /** Other devices' pin decisions: deviceId → JSON of { chatId: { pinned: Bool, at: Double } }. Applied after each pull (decision 0139). */
@@ -158,6 +190,10 @@ class CloudSync(
     /** Each computer's `reach` record as its plaintext, by account device id. It holds room secrets, so it has its own sealed slot, not [State]. */
     private var reachRecords: Map<String, String> = emptyMap()
     private var reachDirty = false
+    /** The Library files' index (metadata only; bytes and thumbnails are files kept by [library]). */
+    private var libraryEntries: Map<String, LibraryEntry> = emptyMap()
+    private var libraryDirty = false
+    private var synced = false
     /** The newest key epoch on the server. */
     private var remoteKeyId: Long? = null
     /** The device the current token is bound to, per the server. */
@@ -176,6 +212,7 @@ class CloudSync(
         hasKeys = state.keyId?.let { keyring(it) } != null
         joinCode = if (state.waiting) secrets.get(JOIN_CODE) else null
         chats = decodeChats(files?.load())
+        libraryEntries = LibraryRecords.decodeIndex(library?.loadIndex()).associateBy { it.key }
         reachRecords = secrets.get(REACH)?.let { runCatching { (json.parseToJsonElement(it) as JsonObject).mapValues { e -> (e.value as JsonPrimitive).content } }.getOrNull() } ?: emptyMap()
         publish()
     }
@@ -199,7 +236,19 @@ class CloudSync(
             error = error, lastSyncAt = lastSyncAt, accountSyncs = remoteKeyId != null, waitingForApproval = state.waiting, joinCode = joinCode,
             // Signing out takes the account's computers away; they come back from the kept records on the next sign-in.
             reach = if (signedIn && hasKeys) reachList() else emptyList(),
+            library = if (signedIn && hasKeys && libraryOn()) libraryEntries.values.sortedByDescending { it.modifiedAt } else emptyList(),
+            synced = synced,
         )
+    }
+
+    /** Library is read and kept only when the account can sync and its `library-cloud` feature is on. */
+    private fun libraryOn() = signedIn && state.account?.canSync == true && state.account?.libraryCloud == true
+
+    /** Delete every Library file, thumbnail and the index from this phone. */
+    private suspend fun clearLibrary() {
+        libraryEntries = emptyMap()
+        libraryDirty = false
+        library?.clear()
     }
 
     private fun reachList(): List<Reach> =
@@ -296,12 +345,138 @@ class CloudSync(
         val t = secrets.get(TOKEN)
         secrets.set(TOKEN, null)
         hasToken = false
-        state = state.copy(keysAccount = state.keysAccount ?: state.account?.id, account = null)
+        state = state.copy(keysAccount = state.keysAccount ?: state.account?.id, account = null, libraryBackfilled = false)
         devices = emptyList()
         boundDevice = null
         proven = null
+        synced = false
+        // Library files leave with the sign-in; the next sign-in reads them again.
+        clearLibrary()
         save()
         if (t != null) runCatching { request("DELETE", path("/v1/auth/session"), token = t) }
+    }
+
+    // ---- Account management (/v1/account/*) ----
+
+    /** GET /v1/account/profile -- display name and email consent state. Needs #4282. */
+    suspend fun accountProfile(): AccountProfile {
+        val t = token()
+        val v = request("GET", path("/v1/account/profile"), token = t)
+        return AccountProfile(
+            displayName = v.str("displayName"),
+            marketing = v.bool("marketing") ?: false,
+            productUpdates = v.bool("productUpdates") ?: false,
+        )
+    }
+
+    /** PUT /v1/account/profile -- update display name or consent toggles. Needs #4282. */
+    suspend fun updateProfile(displayName: String? = null, marketing: Boolean? = null, productUpdates: Boolean? = null) {
+        val t = token()
+        val body = buildJsonObject {
+            if (displayName != null) put("displayName", displayName.trim().take(100))
+            if (marketing != null) put("marketing", marketing)
+            if (productUpdates != null) put("productUpdates", productUpdates)
+        }
+        request("PUT", path("/v1/account/profile"), body, token = t)
+    }
+
+    /** GET /v1/account/sessions -- list active sign-in tokens. Needs #4282. */
+    suspend fun accountSessions(): List<CloudSession> {
+        val t = token()
+        val v = request("GET", path("/v1/account/sessions"), token = t)
+        return v.arr("sessions").mapNotNull { e ->
+            val o = e as? JsonObject ?: return@mapNotNull null
+            CloudSession(
+                id = o.str("id") ?: return@mapNotNull null,
+                label = o.str("label"),
+                purpose = o.str("purpose"),
+                createdAt = o.str("createdAt") ?: "",
+                lastUsedAt = o.str("lastUsedAt"),
+                isCurrent = o.bool("isCurrent") ?: false,
+                hasSyncDevice = o.bool("hasSyncDevice") ?: false,
+            )
+        }
+    }
+
+    /** DELETE /v1/account/sessions/:id -- revoke one other token. Needs #4282. */
+    suspend fun revokeSession(sessionId: String) {
+        val t = token()
+        request("DELETE", path("/v1/account/sessions/$sessionId"), token = t)
+    }
+
+    /** POST /v1/account/sessions/revoke-others -- revoke every token except this one. Needs #4282. */
+    suspend fun revokeOtherSessions(): Int {
+        val t = token()
+        val v = request("POST", path("/v1/account/sessions/revoke-others"), token = t)
+        return v.long("revoked")?.toInt() ?: 0
+    }
+
+    /**
+     * GET /v1/account/export -- GDPR data export. The server returns a JSON attachment; this method
+     * reads the raw HTTP bytes through [http] and returns them. Needs #4282.
+     * Rate-limited to 3 per hour by the server (429 -> CloudError).
+     */
+    suspend fun exportDataBytes(): ByteArray {
+        val t = token()
+        val (status, body) = http.send("GET", path("/v1/account/export"), mapOf("Authorization" to "Bearer $t"), null)
+        if (status !in 200..299) {
+            val code = runCatching { (json.parseToJsonElement(body) as? JsonObject)?.str("error") }.getOrNull() ?: ""
+            if (status == 429) throw CloudError("Export is rate-limited. Try again in an hour.", status, code)
+            throw CloudError("Export failed. Try again in a moment.", status, code)
+        }
+        return body.toByteArray(Charsets.UTF_8)
+    }
+
+    /**
+     * POST /v1/account/closure -- cancels billing, revokes all tokens and starts a 14-day grace period.
+     * Returns the ISO-8601 `deleteAt` timestamp.
+     * Signs out locally: the server revoked all tokens, so no further API calls are possible without re-signing in.
+     * Needs #4282.
+     */
+    suspend fun closeAccount(): String {
+        val t = token()
+        val v = request("POST", path("/v1/account/closure"), token = t)
+        val deleteAt = v.str("deleteAt") ?: throw CloudError("Server sent no deletion date.")
+        // Server revoked all tokens including ours. Clear local credentials.
+        signOut()
+        return deleteAt
+    }
+
+    /**
+     * POST /v1/account/closure/cancel -- reopen the account during the grace period.
+     * Accepts tokens that belong to a closing account (the server uses "*" authenticate).
+     * Needs #4282.
+     */
+    suspend fun cancelClosure() {
+        val t = token()
+        request("POST", path("/v1/account/closure/cancel"), token = t)
+        // Refresh to clear the closing state from the view.
+        runCatching { refresh() }
+        publish()
+    }
+
+    /**
+     * DELETE /v1/account -- immediate hard-delete; sign out locally first so credentials are
+     * cleared even if the server call fails. The server revokes all tokens, destroys cloud machines
+     * and queues the Supabase user for deletion.
+     */
+    suspend fun deleteAccount() {
+        val t = secrets.get(TOKEN)
+        // Clear local credentials immediately: the account is gone regardless of the server answer.
+        secrets.set(TOKEN, null)
+        hasToken = false
+        state = State()
+        devices = emptyList()
+        remoteKeyId = null
+        boundDevice = null
+        proven = null
+        forgetKeys()
+        save()
+        if (t != null) {
+            try {
+                http.send("DELETE", path("/v1/account"), mapOf("Authorization" to "Bearer $t"), null)
+            } catch (_: Exception) { /* best effort; local credentials are already cleared */ }
+        }
     }
 
     // ---- State from the server ----
@@ -434,11 +609,17 @@ class CloudSync(
             val mine = state.keyId ?: 0
             if (remote < mine) throw CloudError("Nekko Cloud reports an older sync key than this phone holds. Nothing was synced.")
             if (remote > mine && !adopt(t, remote)) return
-            if (!state.chatGroupsBackfilled) state = state.copy(cursor = 0)
+            // Library switched off for the account: keep nothing, leave no trace.
+            if (!libraryOn() && (libraryEntries.isNotEmpty() || state.libraryBackfilled)) {
+                clearLibrary()
+                state = state.copy(libraryBackfilled = false)
+            }
+            val backfillLibrary = libraryOn() && !state.libraryBackfilled
+            if (!state.chatGroupsBackfilled || backfillLibrary) state = state.copy(cursor = 0)
             for (attempt in 0 until 3) {
                 if (pull(t)) {
-                    if (!state.chatGroupsBackfilled) {
-                        state = state.copy(chatGroupsBackfilled = true)
+                    if (!state.chatGroupsBackfilled || backfillLibrary) {
+                        state = state.copy(chatGroupsBackfilled = true, libraryBackfilled = state.libraryBackfilled || backfillLibrary)
                         save()
                     }
                     break
@@ -447,9 +628,12 @@ class CloudSync(
                 if (!adopt(t, remoteKeyId ?: 0)) return
             }
             error = null
+            synced = true
             lastSyncAt = System.currentTimeMillis()
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
+            // Removed from sync on another device: its Library files go too.
+            if (e is CloudError && e.message == REMOVED) clearLibrary()
             error = (e as? CloudError)?.message ?: "Couldn't sync. Try again."
             throw e
         } finally {
@@ -554,6 +738,10 @@ class CloudSync(
                 secrets.set(REACH, JsonObject(reachRecords.mapValues { JsonPrimitive(it.value) }).toString())
             }
             files?.save(encodeChats(chats))
+            if (libraryDirty) {
+                libraryDirty = false
+                library?.saveIndex(LibraryRecords.encodeIndex(libraryEntries.values))
+            }
             save()
         }
     }
@@ -624,6 +812,36 @@ class CloudSync(
                 if (deviceId == state.deviceId) return
                 val pinsVal = v["pins"] as? JsonObject ?: return
                 state = state.copy(devicePins = state.devicePins + (deviceId to pinsVal.toString()))
+            }
+            "library" -> {
+                // Only while Library is on for the account (#4388), and only where there is somewhere to keep it.
+                val files = library
+                if (files == null || !libraryOn()) return
+                val plain = runCatching { SyncCrypto.openRecord(kr, accountId, kid, collection, oid, rev, blob) }.getOrNull() ?: return
+                val rec = LibraryRecords.parse(plain) ?: return
+                val local = when (rec) {
+                    is LibraryRecord.File -> LibraryRecords.localId(rec.entry.deviceId, rec.entry.path)
+                    is LibraryRecord.Deleted -> LibraryRecords.localId(rec.deviceId, rec.path)
+                }
+                // The record must be the one filed under this file's id: the server can't swap one file for another.
+                if (runCatching { SyncCrypto.objectId(kr, "library", local) }.getOrNull() != oid) return
+                try {
+                    when (rec) {
+                        is LibraryRecord.File -> {
+                            // The bytes go to disk now and are not kept in memory.
+                            files.put(rec.entry.key, rec.data, rec.thumb)
+                            libraryEntries = libraryEntries + (rec.entry.key to rec.entry)
+                        }
+                        is LibraryRecord.Deleted -> {
+                            val key = LibraryRecords.key(rec.deviceId, rec.path)
+                            files.remove(key)
+                            libraryEntries = libraryEntries - key
+                        }
+                    }
+                } catch (e: java.io.IOException) {
+                    throw CloudError("Couldn't save a Library file on this phone.")
+                }
+                libraryDirty = true
             }
             else -> return
         }
@@ -801,6 +1019,8 @@ class CloudSync(
         reachDirty = false
         chats = emptyList()
         files?.remove()
+        synced = false
+        clearLibrary()
     }
 
     /** Forget sync (keys already gone), keeping the sign-in. */
@@ -932,7 +1152,17 @@ class CloudSync(
 
         internal fun account(v: JsonElement?): Account {
             val o = v as? JsonObject
-            return Account(o?.str("id").orEmpty(), o?.str("email").orEmpty(), o?.str("plan") ?: "free", o?.bool("canSync") ?: false)
+            val closingObj = o?.get("closing") as? JsonObject
+            val deleteAt = closingObj?.str("deleteAt")
+            return Account(
+                id = o?.str("id").orEmpty(),
+                email = o?.str("email").orEmpty(),
+                plan = o?.str("plan") ?: "free",
+                canSync = o?.bool("canSync") ?: false,
+                displayName = o?.str("displayName"),
+                closing = deleteAt,
+                libraryCloud = (o?.get("features") as? JsonObject)?.bool("library-cloud") ?: false,
+            )
         }
 
         private val CHAT_GROUP_ID = Regex("g_[a-z0-9]{6,32}")

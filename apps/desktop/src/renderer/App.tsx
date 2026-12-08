@@ -1,6 +1,6 @@
 import React, { Suspense, useEffect, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { navOrder, moveNav, rememberRail, rememberedRail, sidebarViewVisible } from './nav-order.js';
+import { navOrder, moveNav, rememberRail, rememberedRail, sidebarViewVisible, NAV_ORDER_VERSION, placeGitUnderLibrary } from './nav-order.js';
 import { useStore, viewEnabled, type View } from './store.js';
 import { isScreenWindow } from './displays.js';
 import { startCrashHelp } from './crashHelp.js';
@@ -39,6 +39,9 @@ import { AppNotices } from './components/AppNotices.js';
 import { RelayPairing } from './components/RelayPairing.js';
 import { MergedWorktreeNotice } from './components/StorageAudit.js';
 import { LowDiskNotice } from './components/LowDiskNotice.js';
+import { BillingNoticeBand } from './components/BillingNoticeBand.js';
+import { useBillingNoticesSync } from './billingNotices.js';
+import { useBillingNotifications } from './billingNotifications.js';
 import { openSettingsPage } from './settingsPage.js';
 import { ProfileSwitcher } from './components/profiles/ProfileSwitcher.js';
 import { profilesEnabled } from './profiles.js';
@@ -48,7 +51,7 @@ import { CommandCenterView } from './views/CommandCenterView.js';
 import { ViewSkeleton } from './components/Skeleton.js';
 import { frameCommitted } from './framePainted.js';
 import {
-  ArtifactsView, ConnectorsView, DesignBoardView, MemoryView, ModelsWorkspace, OnboardingView,
+  ArtifactsView, ConnectorsView, DesignBoardView, GitView, MemoryView, ModelsWorkspace, OnboardingView,
   SettingsView, SkillsView, TrainingView, WorkflowsView, prefetchViews,
 } from './lazyViews.js';
 import { ClaudePlanSheet } from './components/claude/ClaudeAgent.js';
@@ -60,6 +63,7 @@ import {
   DesignColorIcon,
   ModelsColorIcon,
   ConnectorsColorIcon,
+  GitColorIcon,
   MemoryColorIcon,
   SettingsColorIcon,
 } from './navIcons.js';
@@ -71,6 +75,8 @@ const AgentCatIcon = (_p: { className?: string }) => <NekkoAvatar size={22} stat
 const NAV: Array<{ view: View; labelKey: MessageKey; Icon: (p: { className?: string }) => React.JSX.Element }> = [
   { view: 'command', labelKey: 'nav.command', Icon: AgentCatIcon },
   { view: 'artifacts', labelKey: 'nav.artifacts', Icon: ArtifactsColorIcon },
+  // Git sits under Library (2026-12-06); saved orders get the same move once (placeGitUnderLibrary).
+  { view: 'git', labelKey: 'nav.git', Icon: GitColorIcon },
   { view: 'skills', labelKey: 'nav.skills', Icon: SkillsColorIcon },
   { view: 'training', labelKey: 'nav.training', Icon: TrainingColorIcon },
   { view: 'workflows', labelKey: 'nav.workflows', Icon: AutomationsColorIcon },
@@ -85,6 +91,8 @@ const NAV: Array<{ view: View; labelKey: MessageKey; Icon: (p: { className?: str
 const MOBILE_NAV: View[] = ['command', 'training', 'workflows', 'settings'];
 
 export function App() {
+  useBillingNoticesSync();
+  useBillingNotifications();
   const { view, setView, settings, settingsLoaded, providers, providersLoaded, onboardingOpen, refreshSessions, refreshTerminals } = useStore(
     useShallow((s) => ({
       view: s.view,
@@ -116,9 +124,19 @@ export function App() {
     const previous = settings;
     const nextOrder = moveNav(order, from, to);
     useStore.setState({ settings: { ...settings!, navOrder: nextOrder } });
-    try { useStore.setState({ settings: await window.nekko.updateSettings({ navOrder: nextOrder }) }); }
+    try { useStore.setState({ settings: await window.nekko.updateSettings({ navOrder: nextOrder, navOrderVersion: NAV_ORDER_VERSION }) }); }
     catch (e) { useStore.setState({ settings: previous }); useStore.getState().pushToast('error', (e as Error).message); }
   };
+  // A rail order saved before Git moved under Library gets that move once, then is left to the person.
+  const savedOrder = settings?.navOrder;
+  const savedVersion = settings?.navOrderVersion;
+  useEffect(() => {
+    if (!settingsLoaded || !savedOrder || (savedVersion ?? 1) >= NAV_ORDER_VERSION) return;
+    const placed = placeGitUnderLibrary(navOrder(NAV.map(n => n.view), savedOrder));
+    void window.nekko.updateSettings({ navOrder: placed, navOrderVersion: NAV_ORDER_VERSION })
+      .then((next) => useStore.setState({ settings: next }))
+      .catch(() => { /* the next launch tries again */ });
+  }, [settingsLoaded, savedOrder, savedVersion]);
   const mobileNav = MOBILE_NAV.filter((v) => viewEnabled(v, settings));
 
   // The frame is on screen: the launch cover can lift (main.tsx).
@@ -382,6 +400,7 @@ export function App() {
             the home indicator's inset included) */}
         <main className="relative flex min-w-0 flex-1 flex-col pb-[calc(4rem+env(safe-area-inset-bottom,0px))] md:pb-0">
           {settingsLoaded && <ErrorBoundary label="Worktree reminder"><MergedWorktreeNotice /></ErrorBoundary>}
+          <ErrorBoundary label="Billing notice"><BillingNoticeBand openAccount={() => openSettingsPage('account')} /></ErrorBoundary>
           {settingsLoaded && <ErrorBoundary label="Low disk"><LowDiskNotice openStorage={() => openSettingsPage('storage')} /></ErrorBoundary>}
           {providersLoaded && providers.length === 0 && view !== 'models' && view !== 'modelserver' && view !== 'settings' && (
             <button
@@ -407,6 +426,7 @@ export function App() {
           {view === 'design' && <DesignBoardView />}
           {(view === 'models' || view === 'modelserver') && <ModelsWorkspace />}
           {view === 'connectors' && <SettingsDestination><ConnectorsView /></SettingsDestination>}
+          {view === 'git' && <GitView />}
           {view === 'memory' && <MemoryView />}
           {view === 'settings' && <SettingsView />}
           </Suspense>)}
@@ -452,7 +472,8 @@ export function App() {
       <ErrorBoundary label="Updates"><UpdateBanner /></ErrorBoundary>
       <ErrorBoundary label="Notices"><AppNotices /></ErrorBoundary>
       <ErrorBoundary label="Pairing"><RelayPairing /></ErrorBoundary>
-      {view !== 'command' && <ErrorBoundary label="Resource monitor"><ResourceHud /></ErrorBoundary>}
+      {/* The desktop shell carries the resource chip in its title bar; elsewhere it floats bottom-right. */}
+      {!hasAppChrome && view !== 'command' && <ErrorBoundary label="Resource monitor"><ResourceHud /></ErrorBoundary>}
       <ErrorBoundary label="Command palette"><CommandPalette /></ErrorBoundary>
       <ErrorBoundary label="Links"><DeepLinkListener /></ErrorBoundary>
       <ErrorBoundary label="Claude plan"><ClaudePlanSheet /></ErrorBoundary>

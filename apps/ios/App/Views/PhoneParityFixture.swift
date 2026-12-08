@@ -10,14 +10,16 @@ struct PhoneParityFixture: View {
     @State private var path: [Route] = []
     @State private var step = 0
     var body: some View {
-        NavigationStack {
-            ChatsView(path: $path)
-                .safeAreaInset(edge: .bottom) {
-                    HStack {
-                        Button("Advance agent") { step = (step + 1) % 4; store.seedParityFixture(step: step) }
-                        NavigationLink("Folders") { FoldersView() }
-                    }.buttonStyle(.bordered).padding(8)
-                }
+        SidePanelHost(go: { r in if let r { path.append(r) } }, edgeSwipe: false) {
+            NavigationStack {
+                ChatsView(path: $path)
+                    .safeAreaInset(edge: .bottom) {
+                        HStack {
+                            Button("Advance agent") { step = (step + 1) % 4; store.seedParityFixture(step: step) }
+                            NavigationLink("Folders") { FoldersView() }
+                        }.buttonStyle(.bordered).padding(8)
+                    }
+            }
         }
         .task {
             prefs.chatListView = .standard
@@ -40,7 +42,13 @@ struct ChatSearchFixture: View {
     @Environment(ComputersStore.self) private var store
     @State private var path: [Route] = []
     var body: some View {
-        NavigationStack { ChatsView(path: $path) }
+        // The real panel and destinations, so the side panel's test can open them (#4273).
+        SidePanelHost(go: { r in path = r.map { [$0] } ?? [] }, edgeSwipe: path.isEmpty) {
+            NavigationStack(path: $path) {
+                ChatsView(path: $path)
+                    .navigationDestination(for: Route.self) { r in RouteView(route: r, path: $path, openChat: { path.append(.chat($0)) }) }
+            }
+        }
             .task {
                 prefs.chatListView = .standard
                 store.seedFinderFixture(older: ProcessInfo.processInfo.arguments.contains("-uiTestChatSearchOlder"))

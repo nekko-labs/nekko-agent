@@ -488,6 +488,32 @@ thing holding port 11434 might be a service you depend on.
 LM Studio is the exception that needs no such warning, since it has a real shutdown
 command rather than a process to kill.
 
+## Watching the model server from a terminal
+
+If you run Nekko Agent as a model server and rarely open its window, the **Model Server
+Monitor** shows what it is doing in a terminal. Open it from the tray menu (**Open Model
+Server Monitor**), or run `nekko-agent monitor` in any terminal on the same computer.
+
+At the top, a box says how long Nekko Agent has been running, where the API and the
+model server listen, which phones and API clients are connected, and what the agents are
+doing. Each local model has a row: loaded models say where they run and how big they
+are, and a model that is loading shows a progress bar. Under each model is the last line
+it logged.
+
+Below the box, the live log scrolls. Each line is tagged with where it came from: the
+engine, an agent and its chat, an update, or an error in the app.
+
+| Key | What it does |
+| --- | --- |
+| `m` | Pick a loaded model and unload it |
+| `u` | Check for a new version, download it and install it (Nekko Agent restarts) |
+| `s` | Settings: turn the log on or off, and choose whether to show local model logs (there are a lot of them), error logs and app errors |
+| `↑` `↓` | Scroll back through the log; `End` follows it again |
+| `q` | Close the monitor. Nekko Agent keeps running |
+
+Closing the monitor does not stop anything, and while no monitor is open the app does
+no extra work for it.
+
 ## Long tasks on a small context window
 
 A local model is often loaded with an 8k or 32k context, and an agent fills that in a few

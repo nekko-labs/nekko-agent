@@ -4,7 +4,7 @@ import { rm } from 'node:fs/promises';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CONTROL_SHIM, EDIT_SHIM, createHtmlPreviewServer, HtmlPreviewRefusal, MAX_SERVED_PAGES, previewPolicy, STORAGE_SHIM, withStorageShim, type HtmlPreviewServer } from './html-preview.js';
+import { CONTROL_SHIM, EDIT_SHIM, createHtmlPreviewServer, HtmlPreviewRefusal, MAX_SERVED_PAGES, previewPolicy, probeLoopbackLink, STORAGE_SHIM, withStorageShim, type HtmlPreviewServer } from './html-preview.js';
 
 const dirs: string[] = [];
 const servers: HtmlPreviewServer[] = [];
@@ -378,5 +378,42 @@ describe('storage stand-in', () => {
     const start = performance.now();
     expect(withStorageShim(hostile).startsWith(STORAGE_SHIM)).toBe(true);
     expect(performance.now() - start).toBeLessThan(500);
+  });
+});
+
+describe('a page in use stays served (#4740)', () => {
+  it('keeps the page being fetched when the set is full, and lets go of the one nobody asks for', async () => {
+    const { site } = design();
+    const s = createHtmlPreviewServer();
+    servers.push(s);
+    const used = await s.serve(join(site, 'index.html'), { internet: false });
+    const idle = await s.serve(join(site, 'index.html'), { internet: false });
+    for (let i = 0; i < MAX_SERVED_PAGES - 2; i++) await s.serve(join(site, 'index.html'), { internet: false });
+    // Asked for after the others: it is now the newest.
+    expect((await get(used.port, used.path)).status).toBe(200);
+    for (let i = 0; i < 2; i++) await s.serve(join(site, 'index.html'), { internet: false });
+    expect(s.hasPage(used.id)).toBe(true);
+    expect(s.hasPage(idle.id)).toBe(false);
+  });
+});
+
+describe('probeLoopbackLink', () => {
+  it('is true for a loopback address something listens on, false once it stops', async () => {
+    const { createServer } = await import('node:http');
+    const srv = createServer((_, res) => res.end('ok'));
+    await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+    const port = (srv.address() as { port: number }).port;
+    expect(await probeLoopbackLink(`http://127.0.0.1:${port}/pricing`)).toBe(true);
+    expect(await probeLoopbackLink(`http://localhost:${port}/`)).toBe(true);
+    await new Promise<void>((r) => srv.close(() => r()));
+    expect(await probeLoopbackLink(`http://127.0.0.1:${port}/pricing`, 500)).toBe(false);
+  });
+  it('never connects to anything that is not loopback http(s)', async () => {
+    expect(await probeLoopbackLink('http://example.com:80/')).toBe(false);
+    expect(await probeLoopbackLink('http://192.168.1.5:3000/')).toBe(false);
+    expect(await probeLoopbackLink('http://user:pw@localhost:3000/')).toBe(false);
+    expect(await probeLoopbackLink('ftp://localhost:21/')).toBe(false);
+    expect(await probeLoopbackLink('nonsense')).toBe(false);
+    expect(await probeLoopbackLink(42)).toBe(false);
   });
 });

@@ -180,3 +180,33 @@ Nothing is recorded as a true OS exclusive yet.
 | Feature | iPhone | Android | Follow-up |
 | --- | --- | --- | --- |
 | A chat running on another agent app over ACP ([spec](../agents/agent-apps.md), journey 4, desktop since #3776): its provider kind `acp-agent`, tool calls marked `executedBy: <app id>`, strategy `tools: "acp-agent"` | Transcript, tool rows, approvals, plan sheet and Stop come through unchanged; the strategy row is missing (the protocol layer drops the unknown `tools` value) and the provider mark is the generic one. Not built | Same: the strategy row is missing and the mark is generic. Not built | iPhone [#3789](https://github.com/nekko-labs/nekko-agent/issues/3789), Android [#3790](https://github.com/nekko-labs/nekko-agent/issues/3790) |
+
+## Navigation (iPhone first, 2026-12-07)
+
+| Feature | iPhone | Android | Follow-up |
+| --- | --- | --- | --- |
+| [Glass side panel](iphone-glass-side-panel.md) in place of the chat list's menu, and the connect sheet that lists what a service lets Nekko do | Implemented (#4273), simulator-tested | Implemented (#4297, merged): the same panel with Android's manners (no edge swipe, predictive back) | https://github.com/nekko-labs/nekko-agent/issues/4274 |
+
+## Nekko Cloud account screen (#4286 iOS / #4287 Android, 2026-12-07)
+
+| Feature | iPhone | Android | Follow-up |
+| --- | --- | --- | --- |
+| Account screen: profile (email, display name), plan label, Manage billing web link, email consent toggles, signed-in devices list, Download my data (GDPR export), Close account (14-day grace), Delete account (immediate; Play/App Store requirement), Reopen banner during grace period ([spec](../platform/nekko-cloud-data-rights.md)) | Built (#4286, 2026-12-07): `AccountView`, `AccountDataExportView`, `AccountProfileView`, `AccountSessionsView`, `AccountClosureView`, `AccountReopenView`; `CloudSync` extended with account management API methods; `closing: { deleteAt }` from `/v1/auth/me` parsed; NekkoKit unit-tested; app target CI-built; visual evidence pending (no Mac in CI environment) | Built (#4287, 2026-12-07): `AccountScreen`, `AccountSessionsScreen`, `AccountCloseScreen`, `AccountDeleteScreen`; new `accountProfile`, `updateProfile`, `accountSessions`, `revokeSession`, `revokeOtherSessions`, `exportDataBytes`, `closeAccount`, `cancelClosure`, `deleteAccount` methods in `CloudSync`; JVM unit tests | Visual evidence on device pending both platforms. |
+
+## Billing pushes (planned, 2026-12-08)
+
+Tracked privately with the Nekko Cloud launch tasks. Spec: [Billing pushes to phones](../platform/plans-and-billing.md#billing-pushes-to-phones-planned-not-built).
+
+| Feature | iPhone | Android | Follow-up |
+| --- | --- | --- | --- |
+| A neutral push for a failed payment, retries that ran out, and a trial ending tomorrow with no method: title "Nekko Cloud account", body "Your account needs attention. Manage your account at nekkoagent.com." No price, no buy button; outside the United States storefront no call to buy | Planned. APNs sender exists in the relay but nothing sends a billing kind; no account-level token registration | Planned. No FCM token registration at all yet, so this waits on Android push (#2121) | Server pieces: billing kind and server-to-relay route in the relay, account-level tokens. Email stays the only legal notice |
+
+## Library: artifacts synced through Nekko Cloud (#4388, 2026-12-08)
+
+| Feature | iPhone | Android | Follow-up |
+| --- | --- | --- | --- |
+| Library page: kind filter, search, pull to refresh, five viewers (Markdown, sandboxed HTML, Mermaid, CSV table, system open-with), FileProvider share; pdf/svg/excalidraw/drawio go to system viewer; design versions collapse to newest; TalkBack semantics; files in no-backup storage; sign-out clears them ([spec](phone-library.md)) | In progress on `phones/4388-library-ios`, landed by a parallel agent | Built (#4439, 2026-12-08, draft): synced through CloudSync, unit-tested and emulator-verified | No gap between apps once the iPhone branch lands. Shared unfinished: 500 MB cache cap and fetch-on-open (redesigned in #4434); listing from own artifact server; versions and recently deleted; sharing thumb-only files; Open chat. |
+
+## Unfinished
+
+- Billing pushes to phones (planned, nothing built): see [Billing pushes to phones](../platform/plans-and-billing.md#billing-pushes-to-phones-planned-not-built). Missing: a billing kind and an authenticated Cloud API to relay route, account-level push tokens, FCM token registration on Android, the neutral Account notice and notification setting on both phones, and confirmation that the production relay holds the APNs and FCM credentials. Real delivery is unverified on both phones.

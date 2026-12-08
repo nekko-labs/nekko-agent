@@ -942,27 +942,27 @@ impl Turns {
         answer.unwrap_or(false)
     }
 
-    /// `POST /harness/approve`: one of Claude Code's permission prompts, from
-    /// a chat's approval bridge. `None` when the token is not a live bridge's.
+    /// One of Claude Code's permission prompts, which it sends on the chat
+    /// child's own stream (`can_use_tool`, `--permission-prompt-tool stdio`).
     /// Decided by the chat's live mode (harness::decide); a prompt that needs
     /// a person waits in the chat's approvals like any tool call. Anything
-    /// that cannot be decided is denied: permissions fail closed.
-    pub async fn claude_code_approve(self: &Arc<Self>, token: &str, prompt: &Value) -> Option<Value> {
-        let entry = self.harness.bridge_session(token)?;
+    /// that cannot be decided is denied: permissions fail closed. `roots` are
+    /// the folders the child was launched with, the fallback for the live ones.
+    pub async fn claude_code_ask(self: &Arc<Self>, session_id: &str, roots: &[PathBuf], prompt: &Value) -> Value {
         let deny = |message: &str| json!({ "behavior": "deny", "message": message });
-        // Claude Code asks between Nekko turns when a background sub-agent
-        // needs permission: that work becomes a turn of its own to ask in.
-        if self.active_by_session(&entry.session_id).is_none() {
-            self.wake(&entry.session_id);
+        // A prompt is read by a turn (between turns, the idle watch wakes one
+        // to read it), so one normally runs; this covers one still starting.
+        if self.active_by_session(session_id).is_none() {
+            self.wake(session_id);
         }
-        let mut shared = self.active_by_session(&entry.session_id);
+        let mut shared = self.active_by_session(session_id);
         let until = tokio::time::Instant::now() + WAKE_WAIT;
-        while shared.is_none() && tokio::time::Instant::now() < until && self.by_session(&entry.session_id).is_some() {
+        while shared.is_none() && tokio::time::Instant::now() < until && self.by_session(session_id).is_some() {
             tokio::time::sleep(Duration::from_millis(25)).await;
-            shared = self.active_by_session(&entry.session_id);
+            shared = self.active_by_session(session_id);
         }
         let Some(shared) = shared else {
-            return Some(deny("No Nekko Agent turn is running for this chat, so nothing can approve this."));
+            return deny("No Nekko Agent turn is running for this chat, so nothing can approve this.");
         };
         let tool = str_at(prompt, "tool_name").or_else(|| str_at(prompt, "toolName")).unwrap_or_default().to_string();
         let input = prompt.get("input").filter(|i| i.is_object()).cloned().unwrap_or_else(|| json!({}));
@@ -976,13 +976,13 @@ impl Turns {
                 .unwrap_or_else(|| format!("claude_question_{}", crate::harness::new_token()));
             let request = match turn::parse_ask_request(&id, &input, nekko_js::now_ms()) {
                 Ok(request) => request,
-                Err(message) => return Some(deny(&message)),
+                Err(message) => return deny(&message),
             };
             let rx = self.pending.park_question(&shared.session_id, &request);
             shared.emit(json!({ "type": "question", "sessionId": shared.session_id, "request": request }));
             let answers = rx.await.unwrap_or_else(|_| json!([]));
             shared.emit(json!({ "type": "question_resolved", "sessionId": shared.session_id, "callId": id }));
-            return Some(claude_question_decision(&input, &request, &answers));
+            return claude_question_decision(&input, &request, &answers);
         }
         let mode = self.live_mode(&shared).await;
         let rules: Vec<nekko_tools::GuardrailRule> = self
@@ -1004,16 +1004,16 @@ impl Turns {
         };
         // The folders as they stand now, so a folder added or removed mid-chat
         // is allowed or revoked at once; the bridge's own roots are the fallback.
-        let roots = self.live_roots(&entry.session_id, &entry.roots);
-        let open = lock(&self.chat_access(&entry.session_id)).open;
+        let roots = self.live_roots(session_id, roots);
+        let open = lock(&self.chat_access(session_id)).open;
         match crate::harness::decide_in("Claude Code", &mode, &tool, &input, &rules, &roots, open) {
             crate::harness::Decision::Allow => {
                 note("allowed", json!({ "via": "mode" }));
-                Some(json!({ "behavior": "allow", "updatedInput": crate::harness::auto_run_input(&tool, &input) }))
+                json!({ "behavior": "allow", "updatedInput": crate::harness::auto_run_input(&tool, &input) })
             }
             crate::harness::Decision::Deny(message) => {
                 note("denied", json!({ "via": "rule" }));
-                Some(deny(&message))
+                deny(&message)
             }
             crate::harness::Decision::Ask { reason, severity, folders } => {
                 let id = str_at(prompt, "tool_use_id")
@@ -1027,10 +1027,10 @@ impl Turns {
                 if shared.unattended.is_on() {
                     if folders.is_empty() && lock(&shared.unattended.auto).contains(&id) {
                         note("approved", json!({ "via": "workflow policy" }));
-                        return Some(allow());
+                        return allow();
                     }
                     note("denied", json!({ "via": "workflow policy" }));
-                    return Some(deny(&turn::workflow_access::unattended_denial(&tool, &reason)));
+                    return deny(&turn::workflow_access::unattended_denial(&tool, &reason));
                 }
                 let call = json!({ "id": id, "name": tool, "input": input, "executedBy": "claude-code" });
                 let severity = json!(severity);
@@ -1052,10 +1052,10 @@ impl Turns {
                 }
                 if matches!(answer, Ok(true)) && !folders.is_empty() {
                     // Approved: those folders stay open for the rest of the chat.
-                    let access = self.chat_access(&entry.session_id);
+                    let access = self.chat_access(session_id);
                     lock(&access).grant(&folders);
                 }
-                Some(if answer.unwrap_or(false) { allow() } else { deny("The user denied this action.") })
+                if answer.unwrap_or(false) { allow() } else { deny("The user denied this action.") }
             }
         }
     }
@@ -1932,6 +1932,7 @@ impl Turns {
                 session: session.clone(),
                 incognito,
                 session_id: session_id.clone(),
+                provider_id: config.id.clone(),
                 stats: turn::TurnStats::new(identity, started_at as f64),
                 code_mode: code_mode.as_ref().map(|c| c.tally.clone()),
                 turn_from,
@@ -2220,7 +2221,7 @@ impl Turns {
         wake: bool,
         after_lost: bool,
     ) {
-        use crate::harness::{BRIDGE_SERVER, BRIDGE_TOOL, INTERRUPT_GRACE, Wanted, permission_mode, provider_account};
+        use crate::harness::{INTERRUPT_GRACE, Wanted, permission_mode, provider_account};
         use nekko_harness::{Mapped, Mapper, SessionStart, TurnExit, TurnInput};
 
         let session_id = shared.session_id.clone();
@@ -2320,11 +2321,28 @@ impl Turns {
         {
             tools.push(crate::media_tools::VIDEO_TOOL.to_string());
         }
+        // Nekko's tools reach Claude Code through the tool bridge
+        // (`nekko-agent mcp --bridge`); with no CLI to run it, the chat runs
+        // without them. Permissions never depend on it.
+        if !tools.is_empty() && !self.harness.bridge_available() {
+            tools.clear();
+        }
         // A child launched with other Nekko tools is relaunched (a provider
         // switch, or the policy changed), so its bridge lists the right ones.
-        let same_tools = self.harness.bridge_tools(&session_id).as_deref() == Some(&tools[..]);
-        let reuse =
+        let same_tools = self.harness.bridge_tools(&session_id).unwrap_or_default() == tools;
+        let mut reuse =
             slot.session.as_mut().is_some_and(|s| s.alive() && (wake || (wanted.matches(&s.spec) && same_tools)));
+        // A new model or permission mode applies to the live child, as Claude
+        // Code's own `/model` does, rather than costing a relaunch.
+        if !reuse
+            && !wake
+            && same_tools
+            && let Some(child) = slot.session.as_mut()
+            && child.alive()
+            && let Some(switch) = wanted.live_switch(&child.spec)
+        {
+            reuse = crate::harness::switch_live(child, &switch).await;
+        }
         if wake && !reuse {
             // The child that woke is gone: drop it, or its unread line would
             // wake the chat again at once.
@@ -2342,13 +2360,20 @@ impl Turns {
                 str_at(&s, "claudeCodeSessionId").filter(|_| same_account(&s)).map(str::to_string)
             };
             let mut spec = wanted.launch(bin, stored.as_deref());
-            // Every permission prompt goes to Nekko through the bridge; with
-            // no bridge Claude Code does not start (fail closed).
-            match self.harness.prepare_bridge_with(&session_id, &roots, &tools) {
-                Ok(config) => spec.mcp_config = Some(config),
-                Err(e) => return fail(&e, &history),
+            // What it starts (a build's daemons too) names this chat (owners::CHAT_ENV).
+            spec.env.push((nekko_tools::owners::CHAT_ENV.into(), Some(session_id.clone())));
+            // Every permission prompt comes to Nekko on the child's own stream
+            // (`can_use_tool`), answered by this turn's host below.
+            spec.permission_prompt_tool = Some(nekko_harness::STDIO_PROMPTS.into());
+            // Nekko's tools, where offered, ride on a per-chat MCP server.
+            if tools.is_empty() {
+                self.harness.drop_bridge(&session_id);
+            } else {
+                match self.harness.prepare_bridge_with(&session_id, &roots, &tools) {
+                    Ok(config) => spec.mcp_config = Some(config),
+                    Err(e) => return fail(&e, &history),
+                }
             }
-            spec.permission_prompt_tool = Some(BRIDGE_TOOL.into());
             if let SessionStart::New(id) = &spec.session {
                 // Saved before the launch, so a crash mid-turn still resumes.
                 if let Some(obj) = lock(session).as_object_mut() {
@@ -2487,6 +2512,15 @@ impl Turns {
         // the prompt again could run them twice. It is told to carry on instead.
         let carry_on = json!({ "role": "user", "content": CONTINUE_AFTER_LOST });
         let user = if after_lost { Some(carry_on) } else { user };
+        // Claude Code's permission prompts, decided by the chat's mode or the
+        // person, each from a task of its own so the stream keeps flowing.
+        let asks = {
+            let (me, id, roots) = (self.clone(), session_id.clone(), roots.clone());
+            move |prompt: Value| -> nekko_harness::Answer {
+                let (me, id, roots) = (me.clone(), id.clone(), roots.clone());
+                Box::pin(async move { me.claude_code_ask(&id, &roots, &prompt).await })
+            }
+        };
         let input = TurnInput {
             content: if wake {
                 None
@@ -2504,7 +2538,8 @@ impl Turns {
             cancel: &shared.cancel,
             steering: &shared.steering,
             interrupt_grace: INTERRUPT_GRACE,
-            require_mcp: Some(BRIDGE_SERVER),
+            asks: Some(&asks),
+            startup: (!reuse).then_some(crate::harness::STARTUP_SILENCE),
         };
         let mut seen: Option<String> = None;
         let mut model: Option<String> = None;
@@ -3433,6 +3468,7 @@ struct Forward {
     session: Arc<Mutex<Value>>,
     incognito: bool,
     session_id: String,
+    provider_id: String,
     stats: turn::TurnStats,
     /// A code-mode turn's savings, put on its stats as `codeMode`.
     code_mode: Option<Arc<nekko_codemode::Tally>>,
@@ -3493,6 +3529,9 @@ async fn forward(mut rx: mpsc::UnboundedReceiver<Out>, mut f: Forward) -> Option
                 continue;
             }
             Some(Out::Loop(mut e, s)) => {
+                if str_at(&e, "type") == Some("error") && !f.provider_id.is_empty() {
+                    e["providerId"] = json!(f.provider_id);
+                }
                 let s = s.or_else(|| if is_checkpoint(&e) { lock(&f.latest).take() } else { None });
                 shed_images(&f.store, &mut e).await;
                 (e, s)

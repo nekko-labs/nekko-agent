@@ -176,6 +176,9 @@ pub fn summarize(session: &Value) -> Option<Value> {
     if let Some(phase) = crate::phase::loop_phase(messages) {
         out.insert("phase".into(), json!(phase));
     }
+    if crate::phase::wrote_git(messages) {
+        out.insert("gitWrites".into(), json!(true));
+    }
     Some(Value::Object(out))
 }
 

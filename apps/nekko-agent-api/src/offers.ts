@@ -23,6 +23,12 @@ export interface BillingSettings {
   trialDays: number;
   /** Where a code's link lives; a code is appended. */
   linkBase: string;
+  /**
+   * Extra trial days when a payment method is added during the trial
+   * (early-card bonus). Default 0 in code; set via NEKKO_BILLING_EARLY_CARD_BONUS_DAYS.
+   * The actual value used in production is a server setting, never committed.
+   */
+  earlyCardBonusDays: number;
   referral: ReferralSettings;
 }
 
@@ -35,6 +41,7 @@ const int = (v: string | undefined, fallback: number, min = 0, max = 3650): numb
 export const DEFAULT_SETTINGS: BillingSettings = {
   trialDays: 0,
   linkBase: "https://nekkoagent.com/go/",
+  earlyCardBonusDays: 0,
   referral: { enabled: false, prefix: "r-", referredTrialDays: 0, referrerCreditMonths: 1, capPerYear: 6 },
 };
 
@@ -44,6 +51,7 @@ export function settingsFromEnv(env: Record<string, string | undefined> = proces
   return {
     trialDays: int(env.NEKKO_BILLING_TRIAL_DAYS, d.trialDays, 0, 730),
     linkBase: env.NEKKO_LINK_BASE?.startsWith("https://") ? env.NEKKO_LINK_BASE : d.linkBase,
+    earlyCardBonusDays: int(env.NEKKO_BILLING_EARLY_CARD_BONUS_DAYS, d.earlyCardBonusDays, 0, 90),
     referral: {
       enabled: env.NEKKO_REFERRALS_ENABLED === "true",
       prefix: d.referral.prefix,

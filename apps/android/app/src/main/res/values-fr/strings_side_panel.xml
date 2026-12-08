@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Translated from values/strings_side_panel.xml (scripts/translations.py fill). -->
+<resources>
+    <string name="panel_menu">Menu</string>
+    <string name="panel_close_menu">Fermer le menu</string>
+    <string name="panel_expanded">Développé</string>
+    <string name="panel_collapsed">Réduit</string>
+    <string name="panel_library">Bibliothèque</string>
+    <string name="panel_code">Code</string>
+    <string name="panel_files">Fichiers</string>
+    <string name="panel_git">Git</string>
+    <string name="panel_more">Plus</string>
+    <string name="panel_connectors">Connecteurs</string>
+    <string name="panel_models_phone">Modèles sur ce téléphone</string>
+    <string name="panel_profile">Profil</string>
+    <string name="panel_customization">Personnalisation</string>
+    <string name="panel_sign_in">Se connecter à Nekko Cloud</string>
+    <string name="panel_sign_in_detail">Gardez vos discussions sur tous vos appareils</string>
+    <string name="panel_plan_free">Free</string>
+    <string name="panel_plan_pro">Pro</string>
+    <string name="panel_plan_team">Enterprise</string>
+    <string name="panel_online">%1$d en ligne</string>
+    <string name="panel_untitled_chat">Discussion sans titre</string>
+    <string name="panel_show_more">Afficher plus</string>
+</resources>

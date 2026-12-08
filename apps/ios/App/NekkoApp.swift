@@ -49,6 +49,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         }
         let config = UISceneConfiguration(name: nil, sessionRole: connectingSceneSession.role)
         config.delegateClass = QuickActionScene.self
+        if !NativeFixtureRoute.isolated, !options.urlContexts.isEmpty || !options.userActivities.isEmpty || options.notificationResponse != nil {
+            AppModel.shared.backgroundReturn.cancel()
+        }
         // A cold launch from the quick action: the item arrives with the connection.
         if let item = options.shortcutItem { QuickAction.perform(item.type) }
         return config
@@ -210,7 +213,7 @@ private struct NativeAppContent: View {
                 }
             }
             .task(id: iconPreset) { if !NativeFixtureRoute.isolated { SeasonalIcon.sync(preset: iconPreset) } }
-        .onChange(of: phase) { _, p in
+        .onChange(of: phase, initial: true) { old, p in
             guard !NativeFixtureRoute.isolated else { return }
             switch p {
             case .active:
@@ -218,6 +221,7 @@ private struct NativeAppContent: View {
                 // The season may have ended since the last open.
                 SeasonalIcon.sync(preset: iconPreset)
             case .background:
+                guard old != p else { return }
                 app.didEnterBackground()
                 // Put the cat up while away, so the return opens on it rather than flashing the list first.
                 // With the app lock on, the lock cover is this same cat and plays the dissolve itself.

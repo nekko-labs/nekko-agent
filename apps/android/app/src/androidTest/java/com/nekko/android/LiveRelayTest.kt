@@ -39,7 +39,11 @@ import java.io.File
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.RuleChain
+import org.junit.rules.TestRule
+import org.junit.runner.Description
 import org.junit.runner.RunWith
+import org.junit.runners.model.Statement
 
 /**
  * The app on an emulator against a real relay, a headless agent and the fake
@@ -53,10 +57,32 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class LiveRelayTest {
-    @get:Rule val compose = createEmptyComposeRule()
-
     private val args = InstrumentationRegistry.getArguments()
     private val theme = args.getString("nekkoTheme") ?: "light"
+
+    // The scenario is stored here so the outer rule (closeScenarioRule) can close it
+    // AFTER the compose rule has finished its own teardown. The teardown order matters:
+    // closing the scenario first causes ActivityScenario.close() to send the activity
+    // through DESTROYED, which schedules recomposition frames the compose rule then drains
+    // via TestMonotonicFrameClock on a non-main coroutine. That makes
+    // LifecycleRegistry.removeObserver throw IllegalStateException (issue #4296).
+    // With closeScenarioRule as the outer rule, compose tears down first (draining all
+    // frames while the activity is still alive), then closeScenarioRule closes the scenario.
+    private var scenarioForTest: ActivityScenario<MainActivity>? = null
+
+    private val closeScenarioRule = object : TestRule {
+        override fun apply(base: Statement, description: Description): Statement =
+            object : Statement() {
+                override fun evaluate() {
+                    try { base.evaluate() } finally { scenarioForTest?.close() }
+                }
+            }
+    }
+
+    private val compose = createEmptyComposeRule()
+
+    @get:Rule
+    val rules: RuleChain = RuleChain.outerRule(closeScenarioRule).around(compose)
 
     @Test
     fun pairStreamDenyAndAnswerFromThePhone() {
@@ -75,7 +101,9 @@ class LiveRelayTest {
             app.phonePrefs.set(EXPERT_MODE, true)
         }
 
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        // Store in scenarioForTest so closeScenarioRule closes it after the compose
+        // rule's @After, preventing removeObserver from running off-main-thread.
+        ActivityScenario.launch(MainActivity::class.java).also { scenarioForTest = it }.let { scenario ->
             // First run, step 1: what the app does; step 2 is pairing.
             waitFor(hasText("Step 1 of 3"))
             shot("0-first-run")

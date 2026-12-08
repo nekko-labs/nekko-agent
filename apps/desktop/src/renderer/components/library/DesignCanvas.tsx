@@ -5,6 +5,8 @@ import { SERVED_PREVIEW_SANDBOX } from '../ArtifactPreview.js';
 import { FilePane } from '../FilePane.js';
 import { SlideToggle, type SlideOption } from './SlideToggle.js';
 import { LinesSkeleton } from '../Skeleton.js';
+import { useServedAlive } from '../../servedPreviewHooks.js';
+import { CopyLinkButton, useArtifactMenu } from '../ArtifactLinkMenu.js';
 import {
   FRAME, ZOOM, dotSpacing, fitView, frameSize, isAnimating, keyAction, readPreviewHand, readPreviewState, readPreviewTargets, readPreviewWheel, readPreviewZoomKey, wheelZoom, zoomAt,
   zoomKey, zoomKeyAction,
@@ -55,6 +57,8 @@ export function DesignCanvas({ path, title, versions, onVersion, onSource }: {
   const frame = useRef<HTMLIFrameElement>(null);
   const [served, setServed] = useState<HtmlPreviewServed | null>(null);
   const [failed, setFailed] = useState(false);
+  // Bumped when the preview server lets the page go: the canvas serves it again (#4740).
+  const [epoch, setEpoch] = useState(0);
   const [size, setSize] = useState<CanvasSize>(FRAME);
   // The view lives in a ref so a gesture can paint it without a render; `settled` re-renders when it rests.
   const viewRef = useRef<CanvasView | null>(null);
@@ -70,13 +74,18 @@ export function DesignCanvas({ path, title, versions, onVersion, onSource }: {
   // What the page last said, whether its size was taken, and whether the person has moved the view.
   const page = useRef<{ last: PreviewState | null; sized: boolean; moved: boolean }>({ last: null, sized: false, moved: false });
   const drag = useRef<{ dx: number; dy: number } | null>(null);
+  const servedFor = useRef('');
 
   useEffect(() => {
     let live = true;
     let id = '';
     const release = (served: string) => { void window.nekko.releaseHtmlPreview?.(served).catch(() => {}); };
-    page.current = { last: null, sized: false, moved: false };
-    setServed(null); setFailed(false); setSize(FRAME); setView(null); setMotion({ animating: false, paused: false }); setHand(false); setTargets([]);
+    // Only a different design starts the view over; the same one served again keeps the person's place.
+    if (servedFor.current !== path) {
+      servedFor.current = path;
+      page.current = { last: null, sized: false, moved: false };
+      setServed(null); setFailed(false); setSize(FRAME); setView(null); setMotion({ animating: false, paused: false }); setHand(false); setTargets([]);
+    }
     const serve = window.nekko.serveHtmlPreview;
     if (!serve) { setFailed(true); return; }
     serve(path, { internet: false, controls: true }).then((s) => {
@@ -86,7 +95,8 @@ export function DesignCanvas({ path, title, versions, onVersion, onSource }: {
       setServed(s);
     }).catch(() => { if (live) setFailed(true); });
     return () => { live = false; if (id) release(id); };
-  }, [path]);
+  }, [path, epoch]);
+  useServedAlive(served?.id ?? null, () => setEpoch((n) => n + 1));
 
   // The latest view and frame size, for gestures the page passes up between renders.
   const latest = useRef({ view, size });
@@ -246,6 +256,7 @@ export function DesignCanvas({ path, title, versions, onVersion, onSource }: {
     };
   }, []);
 
+  const linkMenu = useArtifactMenu(path);
   if (failed) return <FilePane path={path} />;
 
   const versionOptions: ReadonlyArray<SlideOption<string>> = (versions ?? []).map((v) => ({ id: v.path, label: `Version ${v.version}`, content: `v${v.version}` }));
@@ -253,7 +264,8 @@ export function DesignCanvas({ path, title, versions, onVersion, onSource }: {
   const placed = view ? `translate(${view.x}px, ${view.y}px) scale(${view.z})` : undefined;
   const dots = view ? dotSpacing(view.z) : 18;
   return (
-    <div className="flex h-full min-h-0 flex-col" data-design-view>
+    <div className="flex h-full min-h-0 flex-col" data-design-view onContextMenu={linkMenu.onContextMenu}>
+      {linkMenu.menu}
       <div className="flex flex-wrap items-center gap-4 px-5 py-2 text-xs" data-design-controls>
         {versionOptions.length > 1 && <SlideToggle label="Version" options={versionOptions} value={path} onChange={onVersion} />}
         <span className="hidden text-2xs text-ink-faint lg:inline" data-design-hint>Hold Space to drag over the design</span>
@@ -271,6 +283,7 @@ export function DesignCanvas({ path, title, versions, onVersion, onSource }: {
           <button type="button" className="btn btn-ghost" aria-label="Zoom out" title="Zoom out" disabled={(view?.z ?? 1) <= ZOOM.min} onClick={() => zoomBy(1 / ZOOM.step)}>−</button>
           <button type="button" className="btn btn-ghost tabular-nums" data-design-zoom aria-label={`Zoom ${percent}%. Fit to the window`} title="Fit to the window" onClick={fit}>{percent}%</button>
           <button type="button" className="btn btn-ghost" aria-label="Zoom in" title="Zoom in" disabled={(view?.z ?? 1) >= ZOOM.max} onClick={() => zoomBy(ZOOM.step)}>+</button>
+          <CopyLinkButton path={path} className="btn btn-ghost" />
           <button type="button" className="btn btn-ghost" data-design-source onClick={onSource} title="Open the file itself: source, viewport sizes and Add to design board">Source</button>
         </div>
       </div>

@@ -1,8 +1,10 @@
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { exitName, findDaemon, isMissingDllExit, nativeConfig } from './engine-process.js';
+import { copyWindowsDevDaemon, exitName, findDaemon, isMissingDllExit, lastEngineError, nativeConfig } from './engine-process.js';
 
 describe("the daemon's native config", () => {
   const facts = { isPackaged: true, appPath: '/a', userData: '/u', version: '0.8.1', resourcesPath: '/r', exePath: '/r/../NekkoAgent.exe', pid: 42 };
@@ -37,6 +39,34 @@ describe('how a crashed daemon is named in a report', () => {
     expect(exitName(1, null)).toBe('1');
     expect(exitName(null, 'SIGSEGV')).toBe('SIGSEGV');
     expect(exitName(null, null)).toBe('unknown');
+  });
+});
+
+describe('what a crashed daemon last said', () => {
+  it('joins a panic with its message on the next line, past the backtrace note', () => {
+    const lines = [
+      '2026-12-07T10:00:00Z  INFO nekkod: listening',
+      "thread 'tokio-runtime-worker' panicked at crates/nekkod/src/chat.rs:120:9:",
+      'index out of bounds: the len is 0 but the index is 0',
+      'note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace',
+    ];
+    expect(lastEngineError(lines, '')).toBe("thread 'tokio-runtime-worker' panicked at crates/nekkod/src/chat.rs:120:9: index out of bounds: the len is 0 but the index is 0");
+  });
+
+  it('keeps an older one-line panic, an abort, or else the last ERROR line', () => {
+    expect(lastEngineError(["thread 'main' panicked at 'boom', src/main.rs:5:5"], '')).toBe("thread 'main' panicked at 'boom', src/main.rs:5:5");
+    expect(lastEngineError(["thread 'main' has overflowed its stack", 'fatal runtime error: stack overflow'], '')).toBe('fatal runtime error: stack overflow');
+    expect(lastEngineError(['\x1b[31mERROR\x1b[0m nekkod: store: disk full', ' INFO nekkod: retrying'], '')).toBe('ERROR nekkod: store: disk full');
+    expect(lastEngineError([' INFO nekkod: fine', 'WARN slow'], '')).toBeUndefined();
+  });
+
+  it('shows the home folder as ~, either slash and any case', () => {
+    const home = 'C:\\Users\\Ada';
+    expect(lastEngineError(['ERROR open c:/users/ada/.nekko/x.db failed; C:\\Users\\Ada\\y'], home)).toBe('ERROR open ~/.nekko/x.db failed; ~\\y');
+  });
+
+  it('cuts a long error short', () => {
+    expect(lastEngineError([`ERROR ${'x'.repeat(2000)}`], '')!.length).toBe(600);
   });
 });
 
@@ -111,5 +141,68 @@ describe('finding the engine daemon', () => {
   it('reports none rather than guessing', () => {
     delete process.env.NEKKOD_PATH;
     expect(findDaemon(app())).toBeNull();
+  });
+});
+
+describe('copying a Windows dev daemon', () => {
+  it('keeps app-local DLLs but not the rest of the Cargo profile', () => {
+    const root = mkdtempSync(join(tmpdir(), 'nekkod-copy-'));
+    try {
+      const build = join(root, 'nekkod.exe');
+      writeFileSync(build, 'build one');
+      writeFileSync(join(root, 'runtime.DLL'), 'runtime');
+      writeFileSync(join(root, 'nekkod.pdb'), 'debug symbols');
+      const runtime = copyWindowsDevDaemon(build);
+      writeFileSync(build, 'build two');
+      expect(readFileSync(runtime.path, 'utf8')).toBe('build one');
+      expect(readdirSync(dirname(runtime.path)).sort()).toEqual(['nekkod.exe', 'runtime.DLL']);
+      runtime.dispose();
+      expect(existsSync(dirname(runtime.path))).toBe(false);
+      expect(readFileSync(build, 'utf8')).toBe('build two');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('removes an incomplete copy if the build is missing', () => {
+    const root = mkdtempSync(join(tmpdir(), 'nekkod-copy-missing-'));
+    try {
+      expect(() => copyWindowsDevDaemon(join(root, 'nekkod.exe'))).toThrow();
+      expect(readdirSync(root)).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it.runIf(process.platform === 'win32')('can replace the build while its copy is running', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'nekkod-lock-'));
+    try {
+      const build = join(root, 'nekkod.exe');
+      copyFileSync(process.execPath, build);
+      const runtime = copyWindowsDevDaemon(build);
+      const child = spawn(runtime.path, ['-e', 'process.stdin.resume(); console.log("ready");'], { windowsHide: true });
+      const closed = new Promise<void>(resolve => child.once('close', () => resolve()));
+      child.stdin?.on('error', () => {});
+      try {
+        const [output] = await Promise.race([
+          once(child.stdout, 'data'),
+          closed.then(() => { throw new Error('runtime copy exited before it was ready'); }),
+          once(child, 'error').then(([err]) => { throw err; }),
+        ]);
+        expect(String(output)).toContain('ready');
+        // Windows really is holding the running image open, but not the build.
+        expect(() => rmSync(runtime.path)).toThrow();
+        rmSync(build);
+        copyFileSync(process.execPath, build);
+        expect(child.exitCode).toBeNull();
+      } finally {
+        child.stdin?.end();
+        await closed;
+        runtime.dispose();
+      }
+      expect(existsSync(dirname(runtime.path))).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

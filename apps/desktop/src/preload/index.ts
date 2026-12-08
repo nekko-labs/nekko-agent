@@ -1,4 +1,5 @@
 import { setChatOptionsAndDefaults, settingsPatchWithModeReset } from '../chatDefaults.js';
+import { BILLING_NOTICE_CHANNEL } from '../billingNotifications.js';
 import { NOTIFICATION_VISIBILITY_CHANNEL } from '../notificationVisibility.js';
 import { contextBridge, ipcRenderer, webFrame, webUtils } from 'electron';
 import { homedir, hostname, userInfo } from 'node:os';
@@ -15,6 +16,7 @@ import type {
   SendOptions,
   AgentEvent,
   AgentReplay,
+  EngineCrash,
   IndexStatus,
   UpdateInfo,
   TerminalEvent,
@@ -101,6 +103,7 @@ const api: NekkoApi = {
   cloudVerifyCode: (email, code) => inv(IpcChannels.cloudVerifyCode, email, code),
   cloudBeginOAuth: (provider) => inv(IpcChannels.cloudBeginOAuth, provider),
   cloudCancelOAuth: () => inv(IpcChannels.cloudCancelOAuth),
+  cloudAvailability: () => inv(IpcChannels.cloudAvailability),
   cloudProviders: () => inv(IpcChannels.cloudProviders),
   cloudSignOut: () => inv(IpcChannels.cloudSignOut),
   getPersonalProjectIcons: () => inv(IpcChannels.cloudProjectIcons),
@@ -113,6 +116,7 @@ const api: NekkoApi = {
   cloudReferralAttribute: (code) => inv(IpcChannels.cloudReferralAttribute, code),
   cloudTeamFeatures: () => inv(IpcChannels.cloudTeamFeatures),
   cloudSetTeamFeature: (key, state) => inv(IpcChannels.cloudSetTeamFeature, key, state),
+  cloudApi: (method, path, body) => inv(IpcChannels.cloudApi, method, path, body !== undefined ? JSON.stringify(body) : undefined),
   connectionsStatus: () => inv(IpcChannels.connectionsStatus),
   connectionsEvents: (id, limit) => inv(IpcChannels.connectionsEvents, id, limit),
   connectionsClear: () => inv(IpcChannels.connectionsClear),
@@ -304,6 +308,7 @@ const api: NekkoApi = {
   // Electron hides File.path from the sandboxed renderer; webUtils is the
   // sanctioned way to learn where a dropped or pasted file lives on disk.
   pathForFile: (file) => { try { return webUtils.getPathForFile(file); } catch { return ''; } },
+  downloadsDir: () => `${homedir()}${process.platform === 'win32' ? '\\' : '/'}Downloads`,
   importAttachment: (sessionId, name, dataUrl) => inv(IpcChannels.attachmentImport, sessionId, name, dataUrl),
   openPath: (path) => inv(IpcChannels.openPath, path),
 
@@ -349,6 +354,8 @@ const api: NekkoApi = {
   // The main process serves these on loopback, not the engine (main/htmlPreview.ts).
   serveHtmlPreview: (path, options) => ipcRenderer.invoke(HTML_PREVIEW_CHANNELS.serve, path, options),
   releaseHtmlPreview: (id) => ipcRenderer.invoke(HTML_PREVIEW_CHANNELS.release, id),
+  htmlPreviewAlive: (id) => ipcRenderer.invoke(HTML_PREVIEW_CHANNELS.alive, id),
+  probePreviewLink: (url) => ipcRenderer.invoke(HTML_PREVIEW_CHANNELS.probe, url),
   // On-disk Library thumbnail cache (main/libraryThumbnails.ts, #3043).
   libraryThumbGet: (path, revision) => ipcRenderer.invoke(LIBRARY_THUMBNAIL_CHANNELS.get, path, revision),
   libraryThumbPut: (path, revision, data) => ipcRenderer.invoke(LIBRARY_THUMBNAIL_CHANNELS.put, path, revision, data),
@@ -379,6 +386,14 @@ const api: NekkoApi = {
   getPrChecks: (url) => inv(IpcChannels.prChecks, url),
   getPrInfo: (url) => inv(IpcChannels.prInfo, url),
   getIssueInfo: (url) => inv(IpcChannels.prInfo, url),
+  gitPanelPrs: (force) => inv(IpcChannels.gitPanelPrs, force === true),
+  gitPanelThreads: (url) => inv(IpcChannels.gitPanelThreads, url),
+  gitPanelComment: (req) => inv(IpcChannels.gitPanelComment, req),
+  gitPanelResolve: (req) => inv(IpcChannels.gitPanelResolve, req),
+  gitPanelMerge: (req) => inv(IpcChannels.gitPanelMerge, req),
+  gitPanelHygiene: (force) => inv(IpcChannels.gitPanelHygiene, force === true),
+  gitPanelCleanup: (ids) => inv(IpcChannels.gitPanelCleanup, ids),
+  gitPanelUndoCleanup: (token) => inv(IpcChannels.gitPanelUndoCleanup, token),
 
   gitDiff: (workspaceId, opts) => inv(IpcChannels.gitDiff, workspaceId, opts),
   gitLog: (workspaceId, opts) => inv(IpcChannels.gitLog, workspaceId, opts),
@@ -593,7 +608,7 @@ const api: NekkoApi = {
     return () => bus.removeListener(AGENT_REPLAY, listener);
   },
   onEngineRecovered: (cb) => {
-    const listener = (_: unknown, exit: string) => cb(String(exit));
+    const listener = (_: unknown, crash: EngineCrash) => cb(crash);
     bus.on(IpcEvents.engineRecovered, listener);
     return () => bus.removeListener(IpcEvents.engineRecovered, listener);
   },
@@ -747,6 +762,7 @@ if (process.env.NEKKO_PRESENTER === '1') {
 const chrome: WindowChromeBridge = {
   serviceControl: (action) => ipcRenderer.invoke(SERVICE_CONTROL_CHANNEL, action),
   reportNotificationVisibility: report => { if (process.isMainFrame) ipcRenderer.send(NOTIFICATION_VISIBILITY_CHANNEL, report); },
+  postBillingNotice: (kind, id) => { if (process.isMainFrame) ipcRenderer.send(BILLING_NOTICE_CHANNEL, kind, id); },
   deepLinksReady: () => { if (process.isMainFrame) ipcRenderer.send(DEEP_LINKS_READY_CHANNEL); },
   platform: process.platform,
   systemLanguages: process.argv.find((a) => a.startsWith(SYSTEM_LANGUAGES_ARG))?.slice(SYSTEM_LANGUAGES_ARG.length).split(',').filter(Boolean) ?? [],

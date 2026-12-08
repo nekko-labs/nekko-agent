@@ -40,6 +40,18 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #4461 Bound local Vitest concurrency (2026-12-08)
+Area: perf harness
+Result: improvement in sampled peak committed memory
+Conditions: Windows, 32 logical CPUs, Node 26.14, existing dependency install; same 23 desktop renderer files (159 passing tests), one sequential run per setting. Sampled the runner and its descendants' private bytes about every 150 ms. No uncapped stress run.
+
+| Metric | Explicit 8 workers | Local default (4 workers) |
+|---|---:|---:|
+| Peak sampled private commit | 1215.3 MiB | 702.3 MiB |
+| Elapsed including sampler | 4.70 s | 3.25 s |
+
+Fewer simultaneous forks reduce the memory needed for transforms and imports. These short runs do not establish a full-suite speed difference. The limit applies per invocation, not across worktrees. For a smaller run use `npx vitest run --maxWorkers=2 <file>`; an explicit worker count overrides the local default. GitHub Actions retains its own scheduling. Source: [#4461](https://github.com/nekko-labs/nekko-agent/issues/4461).
+
 ### #4202 CLI and MCP list chats from summaries (2026-12-06)
 Area: engine daemon
 Result: improvement (a failure becomes a sub-second listing)
@@ -2073,6 +2085,7 @@ speed. Source: [#152](https://github.com/nekko-labs/nekko-agent/pull/152).
 
 ## Unmeasured
 
+- Idle build daemons stop by themselves (2026-12-06, #4243): memory freed, not measured end to end with a real build. The case that started it, read on Windows 11 from the Nekko daemon's `processes:list` (private working set) at 13:23, six minutes after the last of 12 Android builds in 21 minutes: a Gradle 9.8.1 daemon held 1711 MB and the Kotlin 2.4.21 compile daemon under it 2336 MB, both `-Xmx3g`, both idle; Gradle's own timeouts would have kept them 3 and 2 hours. Auto stop now ends such daemons after 15 idle minutes (the default), and quitting ends them on every OS. Checked only against a fake Gradle daemon in the Windows daemon integration test (stopped 1 to 2 minutes after a 1 minute setting). Not measured: memory before and after auto stop with a real Gradle build, and the cost the next build pays to start the daemons again (a cold Gradle plus Kotlin start against a warm one on the same project).
 - Agents page frame before settings (2026-12-04, #4133): perceived-latency change, nothing timed. The Agents page no longer waits for `settings:get`, so its agent panel, toolbar and saved wall paint with the rest of the frame instead of a page-wide skeleton; the engine side of the same launch wait is #4132. Seen only in the hidden fixture (settings 3 s late): at 1.2 s the old build showed the generic skeleton, the new one the real wall with its chat window. Not measured: time to the frame on a real launch, or any change in the renderer's first-paint cost from mounting the wall earlier.
 - iPhone Mermaid idle teardown and cache pruning (2026-11-26, #3389): the renderer's WKWebView is now released after 60 s with no diagram drawn (and on a memory warning when idle), the memory cache is bounded to 48 MB of pixels as well as 120 drawings, and the disk cache is pruned to 30 days and 64 MB. The idle timer and the prune plan are unit-tested (`IdleReleaseTests`, `CachePrunerTests`), but the memory a live WebKit process holds, its release on a device, and the cache folder size over weeks of use are not measured. An Instruments Allocations/Activity Monitor reading of the app after drawing one diagram and then idling 70 s, before and after, and the size of `Caches/mermaid` on a heavily used phone, would settle it.
 - Nekko Cloud duplicate calls (2026-11-26, #3365): traffic-shape change. Counted against test stubs, not production: five `cloud:refresh` calls in a row made 2 stub calls (`/v1/auth/me`, `/v1/sync/state`) instead of 10, and six concurrent ones made 2 instead of 12; three overlapping iPhone `sync()` calls made 1 pull instead of 3, and a second sync 2 s after the first skipped `/v1/auth/me` and `/v1/sync/state` (the pull still ran). Wanted pictures are fetched 3 at a time (peak in-flight 3 in the unit test, with fake 15 ms fetches); the real wall-time effect is unmeasured. Not measured: how often real clients make these repeat calls.

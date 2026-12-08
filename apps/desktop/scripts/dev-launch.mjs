@@ -2,12 +2,15 @@ import { createHash, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 // Keep the downloaded runtime untouched: other worktrees may be using it.
 import { createRequire } from 'node:module';
-import { cpSync, existsSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { spawnSync, spawn, execFileSync } from 'node:child_process';
-import { devBanner } from './dev-banner.mjs';
-import { pinnedLine, statusLine, STALE_MS, TICK_MS } from './dev-status.mjs';
+import { spawnSync, spawn, execFile, execFileSync } from 'node:child_process';
+import { createInterface } from 'node:readline';
+import { classifyDevLine } from './dev-log.mjs';
+// The Model Server Monitor's screen, shared with `nekko-agent monitor` (plain JS, imported from source).
+import { startMonitor } from '../../cli/src/monitor/app.mjs';
+import { monitorSettingsFile } from '../../cli/src/monitor/main.mjs';
 import { devSigningIdentity } from './dev-signing.cjs';
 const require = createRequire(import.meta.url);
 if (process.env.ELECTRON_RUN_AS_NODE) throw new Error('Unset ELECTRON_RUN_AS_NODE before launching Nekko Agent');
@@ -15,13 +18,6 @@ const env = { ...process.env, NEKKO_DEV_OWNER: randomUUID() };
 // The app quits itself cleanly when this file appears (see devLaunchProcess.ts).
 const stopFile = join(tmpdir(), `nekko-dev-stop-${env.NEKKO_DEV_OWNER}`);
 env.NEKKO_DEV_STOP_FILE = stopFile;
-// The app writes this once its engine and API are up (see reportDevReady).
-const readyFile = join(tmpdir(), `nekko-dev-ready-${env.NEKKO_DEV_OWNER}`);
-env.NEKKO_DEV_READY_FILE = readyFile;
-// The app's main process writes a heartbeat here every second: what its agents
-// are doing, for the status line pinned under the logs (see reportDevStatus).
-const statusFile = join(tmpdir(), `nekko-dev-status-${env.NEKKO_DEV_OWNER}`);
-env.NEKKO_DEV_STATUS_FILE = statusFile;
 let ownedCache;
 /**
  * The cached runtime bakes the app icon in, so its ready marker records which
@@ -141,46 +137,57 @@ if (process.platform === 'win32') {
   try { env.ELECTRON_EXEC_PATH = await prepareWindowsRuntime(); }
   catch (e) { console.warn(`[nekko] Running as electron.exe (could not brand the dev runtime: ${e instanceof Error ? e.message : e})`); }
 }
+// The monitor feed: the app's main process writes its heartbeat, models,
+// connections and tagged logs here while this launcher watches (monitorFeed.ts).
+// A folder of this launch's own, so two checkouts never read each other's.
+const monitorDir = mkdtempSync(join(tmpdir(), 'nekko-dev-monitor-'));
+env.NEKKO_MONITOR_DIR = monitorDir;
 const cli = resolve(dirname(require.resolve('electron-vite')), '../bin/electron-vite.js');
-// In a terminal the launcher keeps the keyboard for its stop keys; electron-vite
+// In a terminal the launcher keeps the keyboard for its keys; electron-vite
 // and the app don't read stdin. Elsewhere (CI, an IDE task) nothing changes.
 const keys = process.stdin.isTTY;
+// The Model Server Monitor's screen: the art, the box with what is running,
+// and the children's output as tagged logs under it. Only in an interactive
+// terminal, and not with NEKKO_DEV_STATUS=off (plain logs, as before).
+const screen = keys && process.stdout.isTTY && process.env.NEKKO_DEV_STATUS !== 'off';
 const child = spawn(process.execPath, [cli, process.argv[2] || 'dev'], {
   env,
-  stdio: keys ? ['ignore', 'inherit', 'inherit'] : 'inherit',
+  stdio: screen ? ['ignore', 'pipe', 'pipe'] : keys ? ['ignore', 'inherit', 'inherit'] : 'inherit',
   // Its own process group off Windows, so a forced stop reaches every child.
   detached: process.platform !== 'win32',
 });
 let stopping = false;
-let stoppingSince = null;
-// The pinned status line: only in a terminal tall enough, and not when
-// NEKKO_DEV_STATUS=off (a terminal that mishandles scroll regions).
-const pinned = process.stdout.isTTY && process.env.NEKKO_DEV_STATUS !== 'off' ? pinnedLine(process.stdout) : null;
-let statusTimer;
-if (pinned) {
-  const color = !process.env.NO_COLOR;
-  const launchedAt = Date.now();
-  let report = null;
-  let frame = 0;
-  let tick = 0;
-  statusTimer = setInterval(() => {
-    // The file every fourth tick; the indicator steps only while it is fresh.
-    if (tick++ % 4 === 0) { try { report = JSON.parse(readFileSync(statusFile, 'utf8')); } catch {} }
-    const now = Date.now();
-    if (!report || now - report.at < STALE_MS || stoppingSince != null) frame++;
-    pinned.draw(statusLine({ now, startedAt: launchedAt, frame, report, stoppingSince, columns: process.stdout.columns, color }));
-  }, TICK_MS);
-  statusTimer.unref();
+let restarting = false;
+/** @type {ReturnType<typeof startMonitor> | null} */
+let monitor = null;
+/** The launcher's own words: into the monitor's log, or the terminal without one. */
+const say = (text, level = 'info') => { if (monitor) monitor.log('nekko', text, level); else console.log(`[nekko] ${text}`); };
+if (screen) {
+  monitor = startMonitor({
+    dir: monitorDir,
+    mode: 'dev',
+    settingsFile: monitorSettingsFile(),
+    onStop: () => { restarting = false; stop(); },
+    onRestart: () => { if (!stopping) { restarting = true; stop(); } },
+    onUpdate: () => update(),
+  });
+  // Children's output, a line at a time, tagged; start-up chatter is left out.
+  for (const stream of [child.stdout, child.stderr]) {
+    createInterface({ input: stream }).on('line', (line) => {
+      const entry = classifyDevLine(line);
+      if (entry) monitor?.log(entry.tag, entry.text, entry.level);
+    });
+  }
 }
 const cleanup = () => {
-  clearInterval(statusTimer);
-  pinned?.close();
+  const last = monitor?.close() ?? [];
+  monitor = null;
+  // The monitor drew on the alternate screen: leave the last lines behind in the terminal.
+  for (const e of last) console.log(`${new Date(e.at).toTimeString().slice(0, 8)} [${e.sub ? `${e.tag}:${e.sub}` : e.tag}] ${e.text}`);
   try { rmSync(stopFile, { force: true }); } catch {}
-  try { rmSync(readyFile, { force: true }); } catch {}
-  try { rmSync(statusFile, { force: true }); } catch {}
-  if (keys) try { process.stdin.setRawMode(false); } catch {}
+  try { rmSync(monitorDir, { recursive: true, force: true }); } catch {}
+  if (keys && !screen) try { process.stdin.setRawMode(false); } catch {}
 };
-let restarting = false;
 child.on('exit', code => {
   cleanup();
   if (restarting) {
@@ -208,11 +215,11 @@ const STOP_GRACE_MS = 10_000;
  * running after the grace period, or on a second request, is killed with its
  * whole process tree.
  */
-const stop = () => {
-  if (stopping) { console.log('\n[nekko] Forcing stop.'); killTree(); return; }
+function stop() {
+  if (stopping) { say('Forcing stop.', 'warn'); killTree(); return; }
   stopping = true;
-  stoppingSince = Date.now();
-  console.log('\n[nekko] Stopping Nekko Agent cleanly... (press again to force)');
+  monitor?.stopping();
+  say('Stopping Nekko Agent cleanly... (press again to force)');
   writeFileSync(stopFile, 'stop');
   const stopOwned = () => {
     if (ownedCache) for (const name of readdirSync(ownedCache).filter(n => /^launch-.*\.json$/.test(n))) {
@@ -222,36 +229,45 @@ const stop = () => {
   stopOwned();
   // Catch a launch that was still registering when shutdown arrived.
   const timer = setInterval(stopOwned, 100);
-  setTimeout(() => { clearInterval(timer); console.log('[nekko] Still running; forcing stop.'); killTree(); }, STOP_GRACE_MS).unref();
-};
-process.on('SIGINT', stop);
-process.on('SIGTERM', stop);
+  setTimeout(() => { clearInterval(timer); say('Still running; forcing stop.', 'warn'); killTree(); }, STOP_GRACE_MS).unref();
+}
+
+/**
+ * u: pull the latest (merging, never rebasing or discarding local work), then
+ * the same clean restart as r: installs, rebuilds and relaunches the engine
+ * and Electron with what was pulled.
+ */
+let pulling = false;
+function update() {
+  if (stopping || pulling) return;
+  pulling = true;
+  say('Pulling the latest...');
+  monitor?.say('Pulling the latest...');
+  // Not spawnSync: the screen keeps drawing while git works.
+  execFile('git', ['pull', '--no-rebase', '--no-edit'], { cwd: resolve('../..'), encoding: 'utf8' }, (error, stdout, stderr) => {
+    pulling = false;
+    for (const line of `${stdout ?? ''}${stderr ?? ''}`.split('\n')) if (line.trim()) say(line.trim(), error ? 'error' : 'info');
+    if (error) { say('git pull failed: Nekko Agent keeps running what it has. Fix the checkout, then press u again.', 'error'); return; }
+    if (/Already up to date/i.test(stdout ?? '')) { say('Already up to date: nothing to restart for.'); return; }
+    say('Pulled: restarting with what is on disk.');
+    restarting = true;
+    stop();
+  });
+}
+process.on('SIGINT', () => { restarting = false; stop(); });
+process.on('SIGTERM', () => { restarting = false; stop(); });
 process.on('exit', () => { cleanup(); killTree(); });
 
-if (keys) {
+if (keys && !screen) {
   // Raw mode: Ctrl+C arrives as a key here rather than as a signal.
   process.stdin.setRawMode(true);
   process.stdin.resume();
   process.stdin.on('data', (data) => {
     const key = data.toString();
     if (key.toLowerCase() === 'r' && !stopping) { restarting = true; stop(); }
+    else if (key.toLowerCase() === 'u' && !stopping) update();
     else if (key === '\r' || key === '\n' || key.toLowerCase() === 'q' || key === '\x03') { restarting = false; stop(); }
   });
-  console.log('[nekko] Press Enter or q to stop Nekko Agent cleanly (twice to force), r to restart after a pull.');
+  console.log('[nekko] Press Enter or q to stop Nekko Agent cleanly (twice to force), r to restart, u to pull the latest and restart.');
 }
-
-// Once the app reports in, say what is running and how to stop it, after
-// electron-vite's build chatter rather than lost in the middle of it.
-const READY_WAIT_MS = 120_000;
-const startedAt = Date.now();
-const readyPoll = setInterval(() => {
-  if (stopping || child.exitCode !== null) { clearInterval(readyPoll); return; }
-  let info = null;
-  try { info = JSON.parse(readFileSync(readyFile, 'utf8')); } catch {}
-  if (!info && Date.now() - startedAt < READY_WAIT_MS) return;
-  clearInterval(readyPoll);
-  if (!info) { console.log('[nekko] The app has not reported in yet. Press q or Enter to stop it.'); return; }
-  console.log(devBanner({ ...info, color: process.stdout.isTTY && !process.env.NO_COLOR }));
-}, 300);
-readyPoll.unref();
 }

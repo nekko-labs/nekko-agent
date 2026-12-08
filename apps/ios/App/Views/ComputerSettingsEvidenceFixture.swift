@@ -17,7 +17,8 @@ struct ComputerSettingsEvidenceFixture: View {
     @State private var ready = false
 
     var body: some View {
-        NavigationStack {
+        // The menu button opens the glass side panel (#4273).
+        SidePanelHost(go: { r in if let r { path.append(r) } }, edgeSwipe: false) { NavigationStack {
             ZStack {
                 Color.clear
                 if ready {
@@ -37,7 +38,7 @@ struct ComputerSettingsEvidenceFixture: View {
             .navigationDestination(for: Route.self) { route in
                 if case .computer(let id) = route { ComputerDetailView(computerId: id) }
             }
-        }
+        } }
         .environment(store)
         .safetyExitDialogs()
         .task {

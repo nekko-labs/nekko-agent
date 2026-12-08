@@ -133,10 +133,19 @@ pub enum Mapped {
         request_id: String,
         error: Option<String>,
     },
-    /// A control request from Claude Code. Nekko asks for none, so it is declined.
+    /// A control request from Claude Code: a permission prompt (`can_use_tool`,
+    /// with `--permission-prompt-tool stdio`) is answered by the turn's host;
+    /// anything else is declined.
     ControlRequest {
         request_id: String,
         subtype: String,
+        /// The whole `request` object (`tool_name`, `input`, `tool_use_id`, ...).
+        request: Value,
+    },
+    /// Claude Code withdrew a control request it sent (the prompt is moot:
+    /// the turn was interrupted, or the sub-agent that asked ended).
+    ControlCancel {
+        request_id: String,
     },
     /// Where a message Nekko wrote stands (`queued`, `started`, `completed`),
     /// by the `uuid` it was written with.
@@ -471,7 +480,11 @@ impl Mapper {
             Some("control_request") => out.push(Mapped::ControlRequest {
                 request_id: str_at(v, "request_id").unwrap_or_default().into(),
                 subtype: v.pointer("/request/subtype").and_then(Value::as_str).unwrap_or_default().into(),
+                request: v.get("request").cloned().unwrap_or(Value::Null),
             }),
+            Some("control_cancel_request") => {
+                out.push(Mapped::ControlCancel { request_id: str_at(v, "request_id").unwrap_or_default().into() })
+            }
             Some("command_lifecycle") => out.push(Mapped::Command {
                 uuid: str_at(v, "command_uuid").unwrap_or_default().into(),
                 state: str_at(v, "state").unwrap_or_default().into(),

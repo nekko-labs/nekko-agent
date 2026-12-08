@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The glass side panel (#4274), as the iPhone's (#4273). -->
+<resources>
+    <string name="panel_menu">Menu</string>
+    <string name="panel_close_menu">Close menu</string>
+    <string name="panel_expanded">Expanded</string>
+    <string name="panel_collapsed">Collapsed</string>
+    <string name="panel_library">Library</string>
+    <string name="panel_code">Code</string>
+    <string name="panel_files">Files</string>
+    <string name="panel_git">Git</string>
+    <string name="panel_more">More</string>
+    <string name="panel_connectors">Connectors</string>
+    <string name="panel_models_phone">Models on this phone</string>
+    <string name="panel_profile">Profile</string>
+    <string name="panel_customization">Customization</string>
+    <string name="panel_sign_in">Sign in to Nekko Cloud</string>
+    <string name="panel_sign_in_detail">Keep chats on every device</string>
+    <string name="panel_plan_free">Free</string>
+    <string name="panel_plan_pro">Pro</string>
+    <string name="panel_plan_team">Enterprise</string>
+    <string name="panel_online">%1$d online</string>
+    <string name="panel_untitled_chat">Untitled chat</string>
+    <string name="panel_show_more">Show more</string>
+</resources>

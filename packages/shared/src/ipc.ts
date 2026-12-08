@@ -343,6 +343,16 @@ export const IpcChannels = {
   prChecks: 'pr:checks',
   prInfo: 'pr:info',
 
+  // The Git panel (`git-panel.ts`): open PRs across hosts, merge, comments, cleanup.
+  gitPanelPrs: 'gitPanel:prs',
+  gitPanelThreads: 'gitPanel:threads',
+  gitPanelComment: 'gitPanel:comment',
+  gitPanelResolve: 'gitPanel:resolve',
+  gitPanelMerge: 'gitPanel:merge',
+  gitPanelHygiene: 'gitPanel:hygiene',
+  gitPanelCleanup: 'gitPanel:cleanup',
+  gitPanelUndoCleanup: 'gitPanel:undoCleanup',
+
   gitDiff: 'git:diff',
   gitLog: 'git:log',
   gitShow: 'git:show',
@@ -575,6 +585,7 @@ export const IpcChannels = {
   cloudBeginOAuth: 'cloud:beginOAuth',
   cloudCancelOAuth: 'cloud:cancelOAuth',
   cloudProviders: 'cloud:providers',
+  cloudAvailability: 'cloud:availability',
   cloudSignOut: 'cloud:signOut',
   cloudDeleteAccount: 'cloud:deleteAccount',
   cloudProjectIcons: 'cloud:projectIcons',
@@ -586,6 +597,8 @@ export const IpcChannels = {
   cloudReferralAttribute: 'cloud:referralAttribute',
   cloudTeamFeatures: 'cloud:teamFeatures',
   cloudSetTeamFeature: 'cloud:setTeamFeature',
+  // Generic account/billing/referral/offers API proxy (Floop #4585).
+  cloudApi: 'cloud:api',
   syncTurnOn: 'sync:turnOn',
   syncConfirmRecoveryKey: 'sync:confirmRecoveryKey',
   syncRestore: 'sync:restore',
@@ -679,7 +692,7 @@ export const IpcEvents = {
   deepLink: 'app:deepLink',
   /** The screen locked or the computer is going to sleep: stop listening (desktop only). */
   voiceLockStop: 'voice:lockStop',
-  /** Main: the engine exited on its own and is answering again; the payload is how it exited (`exitName`). */
+  /** Main: the engine exited on its own and is answering again; the payload is an `EngineCrash`. */
   engineRecovered: 'engine:recovered',
   /** SK-4: a phone signed itself out, stopped remote access or quit the app (`RemoteSafetyExit`). */
   remoteSafetyExit: 'remote:safetyExit',
@@ -709,6 +722,20 @@ export interface AgentReplay {
   at: number[];
   /** The oldest events were dropped. */
   truncated: boolean;
+}
+
+/**
+ * How the engine went down, as main tells the windows once it answers again
+ * (`engine:recovered`). The crash offer (renderer/crashHelp.ts) writes the
+ * feedback note's description from it.
+ */
+export interface EngineCrash {
+  /** How it exited (`exitName`): the signal, the code, or a Windows status in hex. */
+  exit: string;
+  /** The last error it printed before it stopped (a panic's place and message), home folder shown as `~`. */
+  lastError?: string;
+  /** How long it had been running when it stopped. */
+  ranForMs?: number;
 }
 
 /** The typed API the preload bridge exposes as window.nekko. */
@@ -746,6 +773,8 @@ export interface NekkoApi {
   cloudCancelOAuth(): Promise<import('./cloud.js').CloudStatus>;
   /** The OAuth sign-in providers switched on in Supabase; empty (email code only) when unknown. */
   cloudProviders(): Promise<import('./cloud.js').CloudOAuthProvider[]>;
+  /** Whether Nekko Cloud sign-up is open or waitlist-only; defaults to "open" on network failure. */
+  cloudAvailability(): Promise<{ signups: 'waitlist' | 'open' }>;
   cloudSignOut(): Promise<import('./cloud.js').CloudStatus>;
   /** Erase the Nekko Cloud account (`DELETE /v1/account`), then forget it on this device. */
   getPersonalProjectIcons(): Promise<import('./cloud.js').PersonalProjectIcons | null>;
@@ -764,6 +793,12 @@ export interface NekkoApi {
   /** Nekko team accounts only (decision 0092): each unreleased feature's switch. */
   cloudTeamFeatures(): Promise<import('./cloud.js').TeamFeatures>;
   cloudSetTeamFeature(key: import('./cloud.js').TeamFeatureKey, state: import('./cloud.js').TeamFeatureState): Promise<import('./cloud.js').TeamFeatures>;
+  /**
+   * Generic account/billing/referral/offers API proxy (Floop #4585).
+   * Forwards the request with the device token; path must start with
+   * /v1/account/, /v1/billing/, /v1/referrals/, /v1/offers/, or be exactly /v1/account.
+   */
+  cloudApi(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<unknown>;
   /** Settings > Connections: the switch and each connection's counts. */
   connectionsStatus(): Promise<import('./connections.js').ConnectionsStatus>;
   /** A connection's recent events, newest first. */
@@ -1257,6 +1292,8 @@ export interface NekkoApi {
    * with no home, such as an image copied from a browser; see importAttachment.
    */
   pathForFile(file: File): string;
+  /** The user's Downloads folder (desktop app only; setup looks there for a chat export). */
+  downloadsDir?(): string;
   /**
    * Save pasted bytes under the app's data dir so they can be attached like any
    * other file. Returns the saved path. `dataUrl` is a `data:<mime>;base64,` URL.
@@ -1341,6 +1378,10 @@ export interface NekkoApi {
   serveHtmlPreview?(path: string, options: import('./html-preview.js').HtmlPreviewOptions): Promise<import('./html-preview.js').HtmlPreviewServed>;
   /** Stop serving a page `serveHtmlPreview` returned. */
   releaseHtmlPreview?(id: string): Promise<void>;
+  /** Whether a page `serveHtmlPreview` returned is still served; false once the server let it go. */
+  htmlPreviewAlive?(id: string): Promise<boolean>;
+  /** Whether a loopback `http(s)` address (a dev server a reply linked to) accepts connections. Loopback only. */
+  probePreviewLink?(url: string): Promise<boolean>;
   /**
    * Read a Library thumbnail from the on-disk cache (main/libraryThumbnails.ts, #3043).
    * Returns a data URL (`data:image/webp;base64,...`) or null when not cached.
@@ -1411,6 +1452,23 @@ export interface NekkoApi {
   getPrInfo(url: string): Promise<import('./pr.js').PrInfo | null>;
   /** A GitHub issue's live state (open, completed, not planned), cached like a PR. */
   getIssueInfo(url: string): Promise<import('./pr.js').IssueInfo | null>;
+
+  /** Git panel: every open PR/MR you authored on the connected hosts (cached; `force` reads afresh). */
+  gitPanelPrs(force?: boolean): Promise<import('./git-panel.js').GitPrList>;
+  /** Git panel: a PR's review threads and conversation. */
+  gitPanelThreads(url: string): Promise<import('./git-panel.js').GitThreads>;
+  /** Git panel: comment on a PR, or reply in one of its threads. */
+  gitPanelComment(req: import('./git-panel.js').GitCommentRequest): Promise<import('./git-panel.js').GitActionResult>;
+  /** Git panel: resolve or reopen a review thread. */
+  gitPanelResolve(req: import('./git-panel.js').GitResolveRequest): Promise<import('./git-panel.js').GitActionResult>;
+  /** Git panel: merge now, turn on auto-merge, or merge as admin. */
+  gitPanelMerge(req: import('./git-panel.js').GitMergeRequest): Promise<import('./git-panel.js').GitActionResult>;
+  /** Git panel: the background branch and worktree cleanup check (starts one when none ran, or with `force`). */
+  gitPanelHygiene(force?: boolean): Promise<import('./git-panel.js').GitHygiene>;
+  /** Git panel: delete these cleanup items (ids from the check). */
+  gitPanelCleanup(ids: string[]): Promise<import('./git-panel.js').GitCleanupResult>;
+  /** Git panel: put back what a cleanup removed. */
+  gitPanelUndoCleanup(token: string): Promise<import('./git-panel.js').GitActionResult>;
 
   /**
    * Git in a workspace's folder (IO-33 FA-2). `workspaceId` is a saved folder's
@@ -1768,7 +1826,7 @@ export interface NekkoApi {
   /** The engine dropped events this window had not read yet (`ENGINE_LAGGED`). */
   onEngineLagged?(cb: () => void): () => void;
   /** Desktop only: the engine exited on its own and is back (main/engine-process.ts `onRecovered`). */
-  onEngineRecovered?(cb: (exit: string) => void): () => void;
+  onEngineRecovered?(cb: (crash: EngineCrash) => void): () => void;
   onOAuthStatus(cb: (s: OAuthStatus) => void): () => void;
   onIndexProgress(cb: (s: IndexStatus) => void): () => void;
   onUpdateEvent(cb: (u: UpdateInfo) => void): () => void;

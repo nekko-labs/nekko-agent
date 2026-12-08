@@ -1,0 +1,45 @@
+# Git panel
+
+The Git panel shows every open pull request you made on GitHub and every merge request on GitLab, across all your repositories, with their checks and comments. You can merge, reply and tidy up old branches without opening a browser.
+
+It lives in two places:
+
+- **The Git monitor** in the Monitors dock beside your agents. Turn it on or off with **Configure** in the dock.
+- **The Git page**, in the navigation rail.
+
+## Connect a Git host
+
+Open the Git page. With nothing connected it shows a tile for each host:
+
+- **GitHub**: if the GitHub CLI (`gh`) is signed in on this computer, **Connect** uses it in one click. Otherwise choose **Use a token** and paste a personal access token.
+- **GitLab**: paste a personal access token. For a self-managed GitLab, give its address too.
+- **Bitbucket, Gitea, Forgejo**: not supported yet. **Ask for it** opens a prefilled request you can submit.
+- **Another host**: name it (Azure DevOps, a company server) and ask for it the same way.
+
+You can also connect from **Connectors**.
+
+## Your pull requests
+
+Pull requests are grouped by what they need:
+
+- **Needs you**: a check failed, changes were requested, a review thread is open, or it conflicts.
+- **Ready to merge**: checks passed and nothing is missing.
+- **Waiting**: checks are running, a review is required, or it is a draft.
+
+All repositories show by default. Switch an organization off, or pick one repository from the dropdown, to narrow the list. Your choice is remembered on this computer.
+
+Press a pull request to open its comments in place: reply in a thread, resolve it, or add a comment.
+
+## Merging
+
+The merge button does the one thing that fits now: merge with the repository's default method when the pull request is ready, or turn on **Auto-merge** so it merges itself once checks and reviews pass. Its menu has the other methods.
+
+If your account may bypass the branch rules on a GitHub repository, the menu also offers **Merge as admin**. It asks once and says what it skips.
+
+On the Git page you can check several ready pull requests and merge them together.
+
+## Cleaning up branches and worktrees
+
+The panel checks your project folders in the background and counts branches on the host and on this computer, and the worktrees on this computer. It counts what can go: merged branches, branches whose remote branch was deleted, old branches with no recent commits, and idle worktrees with nothing uncommitted.
+
+**Review cleanup** lists them, grouped by why, with the safe ones checked. Branches with open pull requests, checked-out branches and worktrees with uncommitted changes are kept, and the review says so. After you delete, **Undo** puts the branches back.

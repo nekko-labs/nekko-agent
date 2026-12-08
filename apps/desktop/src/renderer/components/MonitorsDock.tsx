@@ -14,7 +14,9 @@ import { RangeToggles } from './RangeToggles.js';
 import type { InsightRange } from '../insightRanges.js';
 import { MonitorComputerSwitch, useMonitors, useResourceSample, useWatchedComputer } from './ResourceMonitor.js';
 import { BackgroundChip, useBackgroundState } from './BackgroundChip.js';
-import { ServerIcon, MoneyIcon, SlidersIcon, PanelIcon } from '../icons.js';
+import { ServerIcon, MoneyIcon, SlidersIcon, PanelIcon, BranchIcon } from '../icons.js';
+/** Off the entry chunk: the Agents page paints before the Git monitor is fetched. */
+const GitMonitor = React.lazy(() => import('./git/GitMonitor.js').then((m) => ({ default: m.GitMonitor })));
 import { ENGINE_PROVIDER_ID, loadLocalModel, localModelShortcuts, noteLocalModelsUsed, readRecentLocalModels } from './engine/localModelShortcuts.js';
 import { GfBarChartHorizontalIcon, GfBeachIcon, GfBoltIcon, GfCloseIcon, GfMinusIcon, GfPlayCircleIcon, SettingsIcon } from '../gentleface-icons.js';
 import { ProviderMark, providerMarkKind } from './providers/ProviderMark.js';
@@ -29,7 +31,7 @@ import { dockMinimizeTransition } from './dockMinimize.js';
 import { useWasDetailed } from '../simpleMode.js';
 import { EASE_OUT } from '../easing.js';
 
-const MONITOR_ICONS: Record<MonitorKey, (p: { className?: string }) => React.ReactElement> = { running: GfBoltIcon, utilization: GfBarChartHorizontalIcon, budget: MoneyIcon, hardware: ServerIcon };
+const MONITOR_ICONS: Record<MonitorKey, (p: { className?: string }) => React.ReactElement> = { running: GfBoltIcon, utilization: GfBarChartHorizontalIcon, budget: MoneyIcon, hardware: ServerIcon, git: BranchIcon };
 
 export interface MonitorsDockProps {
   state: CommandWallState;
@@ -387,6 +389,7 @@ export function MonitorsDock(props: MonitorsDockProps) {
             {p.key === 'utilization' && <Utilization providers={props.providers} usage={props.usage} now={props.now} onOpenModels={props.onOpenModels} />}
             {p.key === 'budget' && <Budget usage={props.usage} sessions={props.sessions} onOpenChat={props.onOpenChat} now={props.now} />}
             {p.key === 'hardware' && <Hardware providers={props.providers} />}
+            {p.key === 'git' && <React.Suspense fallback={null}><GitMonitor /></React.Suspense>}
           </ResizableMonitorBody>
         </section>
           </React.Fragment>;

@@ -1,0 +1,174 @@
+import {el, form, action} from './ui.js';
+// Loopback uses a same-origin local development proxy; no query parameter can redirect credentials.
+const local = ['127.0.0.1', 'localhost'].includes(location.hostname);
+const base = local ? location.origin : 'https://nekko-agent-api.fly.dev';
+let token = '';
+
+/**
+ * Where the provider sends the buyer back to. Only `start=trial` and `interval=year` are carried
+ * from the current URL (an allow-list), so the trial step survives Google, GitHub and Apple
+ * sign-in. Nothing else in the query goes into the redirect, and the fragment never does.
+ */
+export function oauthRedirectUrl(search, origin) {
+  const from = new URLSearchParams(search);
+  const to = new URL(origin + '/account');
+  if (from.get('start') === 'trial') {
+    to.searchParams.set('start', 'trial');
+    if (from.get('interval') === 'year') to.searchParams.set('interval', 'year');
+  }
+  return to;
+}
+
+export async function api(path, method = 'GET', body) {
+  const res = await fetch(base + path, {
+    method,
+    cache: 'no-store',
+    credentials: 'omit',
+    redirect: 'error',
+    headers: {
+      ...(token ? {Authorization: 'Bearer ' + token} : {}),
+      ...(body ? {'Content-Type': 'application/json'} : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    const messages = {
+      'account-not-available': 'Nekko Cloud is invite-only for this account.',
+      'already-open': 'You already have an open request of this type.',
+      'last-owner': 'The last owner cannot leave.',
+      'invite-exists': 'An invitation is already pending.',
+      'case-changed': 'This case changed. Refresh before reviewing it.',
+      'no-billing-account': 'This plan has no billing account.',
+      'trial-already-used': 'A trial has already been used on this account.',
+      'payment-method-declined': 'That payment method was declined. Try another way to pay.',
+      'missing-withdrawal-waiver': 'Please confirm the withdrawal waiver to continue.',
+      'age-not-confirmed': 'Please confirm you are 18 or older.',
+    };
+    const err = new Error(
+      messages[data.error] ||
+      data.message ||
+      ({
+        401: 'Your session is no longer valid. Sign in again.',
+        402: 'This action requires a Pro subscription.',
+        403: 'This action is not allowed for your account.',
+        404: 'This feature is unavailable.',
+        503: 'Cloud is temporarily unavailable.',
+      }[res.status]) ||
+      'The action was not completed. Refresh and try again.'
+    );
+    err.status = res.status;
+    err.code = data.error;
+    throw err;
+  }
+  return res.status === 204 ? null : res.json();
+}
+
+export function getToken() { return token; }
+export function getBase() { return base; }
+
+/** Sign in with email code (and OAuth providers if configured). Calls done(account) on success.
+ *  When onError is provided it is called with the thrown error; callers can redirect to Coming soon
+ *  when the error code is "account-not-available". */
+export function signIn(root, done, offerCallout, onError) {
+  // OAuth implicit-flow callback: Supabase returns #access_token=... after a provider redirect.
+  // Complete the sign-in here instead of showing the email form again.
+  const hashParams = new URLSearchParams(location.hash.slice(1));
+  const oauthAccessToken = hashParams.get('access_token');
+  if (oauthAccessToken) {
+    // Remove the fragment so it is not re-processed if the user navigates back.
+    history.replaceState(null, '', location.pathname + location.search);
+    root.replaceChildren();
+    el('p', 'Completing sign-in...', root);
+    void api('/v1/auth/session', 'POST', {accessToken: oauthAccessToken, label: 'Nekko account web'})
+      .then(session => { token = session.token; return done(session.account); })
+      .catch(err => {
+        if (onError && err && err.code === 'account-not-available') { onError(err); return; }
+        // Any other failure falls through to the regular email sign-in form.
+        signIn(root, done, offerCallout, onError);
+      });
+    return;
+  }
+
+  root.replaceChildren();
+  if (offerCallout) root.append(offerCallout);
+  const h1 = el('h1', 'Sign in to your Nekko account', root);
+  h1.className = 'sign-in-heading';
+  el('p', 'Manage billing, invoices and account settings.', root);
+
+  // Load auth config to know which providers are available
+  let cfg = null;
+  const loadConfig = api('/v1/auth/config').then(c => { cfg = c; }).catch(() => {});
+
+  form(root, 'Send code', [['email', 'Email address', 'email']], async ({email}) => {
+    if (!cfg) cfg = await api('/v1/auth/config');
+    const host = new URL(cfg.supabaseUrl);
+    if (local && ['127.0.0.1', 'localhost'].includes(host.hostname)) host.host = location.host;
+    else if (host.protocol !== 'https:' || !host.hostname.endsWith('.supabase.co'))
+      throw new Error('Sign-in provider is not configured.');
+
+    const auth = async (route, body) => {
+      const r = await fetch(host.origin + '/auth/v1/' + route, {
+        method: 'POST', credentials: 'omit', redirect: 'error',
+        headers: {apikey: cfg.supabaseAnonKey, 'content-type': 'application/json'},
+        body: JSON.stringify(body),
+      });
+      if (!r.ok) throw new Error(route === 'otp'
+        ? 'Could not send a code. Wait a moment and try again.'
+        : 'Code expired or incorrect. Request a new code.');
+      return r;
+    };
+
+    await auth('otp', {email, create_user: false});
+    root.replaceChildren();
+    el('h1', 'Check your email', root).className = 'sign-in-heading';
+    el('p', 'Enter the code sent to ' + email + '.', root);
+    form(root, 'Verify code', [['code', 'One-time code', 'text']], async ({code}) => {
+      const verified = await (await auth('verify', {email, token: code, type: 'email'})).json();
+      let session;
+      try {
+        session = await api('/v1/auth/session', 'POST', {accessToken: verified.access_token, label: 'Nekko account web'});
+      } catch (err) {
+        // Let the caller redirect to Coming soon instead of showing an inline error.
+        if (onError && err && err.code === 'account-not-available') { onError(err); return; }
+        throw err;
+      }
+      token = session.token;
+      await done(session.account);
+    });
+    action(root, 'Use another email', () => signIn(root, done, offerCallout, onError));
+  });
+
+  // Show OAuth provider buttons once config is loaded
+  loadConfig.then(() => {
+    if (!cfg || !root.isConnected) return;
+    const providers = cfg.providers ?? [];
+    if (!providers.length) return;
+    const divider = el('div', null, root);
+    divider.className = 'sign-in-divider';
+    el('span', 'or', divider);
+    for (const p of providers) {
+      const btn = el('button', 'Continue with ' + (p.name || p.id), root);
+      btn.className = 'provider-btn';
+      btn.type = 'button';
+      btn.onclick = () => {
+        // OAuth: redirect to Supabase's OAuth endpoint.
+        const url = new URL(cfg.supabaseUrl + '/auth/v1/authorize');
+        url.searchParams.set('provider', p.id);
+        // Carry the trial deep link through the round-trip (allow-list, see oauthRedirectUrl).
+        const redirectTo = oauthRedirectUrl(location.search, location.origin);
+        url.searchParams.set('redirect_to', redirectTo.toString());
+        location.assign(url.href);
+      };
+    }
+  }).catch(() => {});
+
+  const legal = el('p', null, root);
+  legal.className = 'sign-in-legal';
+  legal.innerHTML = 'By signing in you agree to our <a href="/terms">Terms</a> and <a href="/privacy">Privacy policy</a>.';
+}
+
+export async function signOut() {
+  await api('/v1/auth/session', 'DELETE').catch(e => {if (e.status !== 401) throw e;});
+  token = '';
+}

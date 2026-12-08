@@ -11,6 +11,20 @@ export function moveNav<T extends string>(order: readonly T[], from: T, to: T): 
   return next;
 }
 
+/**
+ * Bumped when a default placement must reach rail orders people already saved
+ * (`settings.navOrderVersion`). 2: Git moved under Library (2026-12-06).
+ */
+export const NAV_ORDER_VERSION = 2;
+
+/** Git right under Library, everything else where it was. An order without either is returned as is. */
+export function placeGitUnderLibrary<T extends string>(order: readonly T[]): T[] {
+  const rest = order.filter((v) => v !== 'git');
+  const at = rest.indexOf('artifacts' as T);
+  if (at < 0 || rest.length === order.length) return [...order];
+  return [...rest.slice(0, at + 1), 'git' as T, ...rest.slice(at + 1)];
+}
+
 const RAIL_KEY = 'nekko.rail';
 
 /** The rail's destinations as they last showed, so the next launch draws the rail before settings arrive. */
