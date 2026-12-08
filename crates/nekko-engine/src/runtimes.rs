@@ -969,6 +969,7 @@ impl Runtimes {
             ram_total: total * MB,
             ram_free: capacity::jmax(0.0, total - used) * MB,
         }
+        .with_live_unified_pool()
     }
 
     pub async fn status(&self, id: &str) -> Value {
