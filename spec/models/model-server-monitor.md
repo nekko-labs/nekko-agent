@@ -31,7 +31,7 @@ From the top:
    - **Update**, while one is being checked, downloaded or is ready.
    - **A row per local model**: loaded ones with where they run (GPU, GPU+CPU, CPU), their size and how long ago they loaded; loading ones with a load bar and percentage (or "queued"). Under each, its latest log line: the model's sub-log.
    - The keys.
-3. **The live logs**, newest at the bottom, each line `time [tag] text`. Tags say where a line came from: `engine` (nekkod), `app` (the main process), `vite`, `electron` (app errors), `update`, `monitor`, `nekko` (the dev launcher), `model:<id>` (a local model), and each agent by its provider (`claude-code`, `codex`, ...), with the chat's title: started a turn, uses a tool, is waiting on your approval, asked a question, finished, stopped with an error. Errors are red, warnings yellow. ↑↓, PgUp/PgDn, Home and End scroll; new lines never move a reader who scrolled back.
+3. **The live logs**, newest at the bottom, each line `time [tag] text`. Tags say where a line came from: `engine` (nekkod), `app` (the main process), `vite`, `electron` (app errors), `update`, `monitor`, `nekko` (the dev launcher), `model:<id>` (a local model), and each agent by its provider (`claude-code`, `codex`, ...), with the chat's title: started a turn, uses a tool, is waiting on your approval, asked a question, finished, stopped with an error. Errors are red, warnings yellow. ↑↓, PgUp/PgDn, Home and End scroll, and so does the mouse wheel or trackpad; the box and art stay put in every terminal (iTerm2 included, which otherwise scrolls its own history under the monitor). New lines never move a reader who scrolled back.
 
 ## Keys
 
