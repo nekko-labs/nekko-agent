@@ -99,13 +99,55 @@ class LibraryTest {
     @Test fun `each kind opens in its viewer`() {
         fun v(kind: String, path: String = "/p/a", thumbOnly: Boolean = false) = LibraryGate.viewer(entry("a", kind, 1.0).copy(path = path, thumbOnly = thumbOnly))
         assertEquals(LibraryGate.Viewer.IMAGE, v("image"))
+        assertEquals(LibraryGate.Viewer.IMAGE, v("image", "/p/photo.png"))
+        assertEquals("SVG is vector; Android BitmapFactory cannot decode it; open with the system", LibraryGate.Viewer.OFFICE, v("image", "/p/graphic.svg"))
         assertEquals(LibraryGate.Viewer.MARKDOWN, v("doc", "/p/a.md"))
+        assertEquals(LibraryGate.Viewer.MARKDOWN, v("doc", "/p/a.txt"))
+        assertEquals("PDF is binary; open with the system", LibraryGate.Viewer.OFFICE, v("doc", "/p/report.pdf"))
         assertEquals(LibraryGate.Viewer.WEB, v("web", "/p/a.html"))
         assertEquals(LibraryGate.Viewer.WEB, v("design", "/p/a.html"))
         assertEquals(LibraryGate.Viewer.DIAGRAM, v("diagram", "/p/a.mmd"))
+        assertEquals("Excalidraw is not Mermaid; open with the system", LibraryGate.Viewer.OFFICE, v("diagram", "/p/a.excalidraw"))
+        assertEquals("Draw.io is not Mermaid; open with the system", LibraryGate.Viewer.OFFICE, v("diagram", "/p/a.drawio"))
         assertEquals(LibraryGate.Viewer.TABLE, v("data", "/p/a.csv"))
         assertEquals(LibraryGate.Viewer.TEXT, v("data", "/p/a.json"))
         assertEquals(LibraryGate.Viewer.OFFICE, v("office", "/p/a.docx"))
         assertEquals(LibraryGate.Viewer.THUMB_ONLY, v("office", "/p/a.docx", thumbOnly = true))
+    }
+
+    @Test fun `design versions from the same computer collapse to one row showing the newest`() {
+        // Port of the desktop's designVersion and groupDesignVersions cases (artifactsIndex.ts).
+        fun design(path: String, at: Double, title: String = path.substringAfterLast('/').substringBeforeLast('.'), deviceId: String = "d1") =
+            LibraryEntry("k$path$deviceId", deviceId, "Mac", path, title, "design", "", at, 1, false, false)
+
+        // -v2, _v3, .v4 suffix variants all map to the same base, same as the desktop.
+        assertEquals("/p/checkout.html" to 1, LibraryGate.designVersion("/p/checkout.html"))
+        assertEquals("/p/checkout.html" to 2, LibraryGate.designVersion("/p/checkout-v2.html"))
+        assertEquals("/p/checkout.html" to 3, LibraryGate.designVersion("/p/checkout_v3.html"))
+        assertEquals("/p/checkout.html" to 4, LibraryGate.designVersion("/p/checkout.v4.html"))
+
+        val v1 = design("/designs/checkout.html", 1.0, "checkout")
+        val v2 = design("/designs/checkout-v2.html", 2.0, "checkout-v2")
+        val v3 = design("/designs/checkout_v3.html", 3.0, "checkout_v3")
+        val other = design("/designs/landing.html", 5.0, "landing")
+
+        // Three versions + an unrelated design: two rows.
+        val grouped = LibraryGate.groupDesigns(listOf(v1, v2, v3, other))
+        assertEquals(2, grouped.size)
+        val checkout = grouped.first { it.path.contains("checkout") }
+        assertEquals("newest version shown", v3.path, checkout.path)
+        assertEquals("version suffix stripped from title", "checkout", checkout.title)
+        assertEquals("landing is unchanged", "landing", grouped.first { it.path.contains("landing") }.title)
+
+        // A solo design is kept as-is; a design on a different computer is a separate group.
+        val solo = design("/designs/checkout.html", 10.0, "checkout", deviceId = "d2")
+        val mixed = LibraryGate.groupDesigns(listOf(v1, v2, solo))
+        assertEquals("d1 group collapses; d2 is separate", 2, mixed.size)
+
+        // Non-design entries are untouched.
+        val doc = entry("Plan", "doc", 9.0)
+        val withDoc = LibraryGate.groupDesigns(listOf(v1, v2, doc))
+        assertEquals(2, withDoc.size)
+        assertTrue(withDoc.any { it.kind == "doc" })
     }
 }

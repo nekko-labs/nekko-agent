@@ -199,26 +199,93 @@ object LibraryGate {
     fun kinds(entries: List<LibraryEntry>): List<String> =
         LibraryRecords.KINDS.filter { k -> entries.any { it.kind == k } }.let { if (it.size > 1) it else emptyList() }
 
-    /** The list after the kind filter and the search (title, chat and computer), newest change first. */
+    // ---- Design version grouping ----
+
+    /** `-v2`, `_v3`, `.v4` or ` v5` at the end of a file's stem: the same rule the desktop applies in artifactsIndex.ts. */
+    private val VERSION_SUFFIX = Regex("""^(.+?)[-_. ]v(\d{1,3})$""", RegexOption.IGNORE_CASE)
+
+    /**
+     * Which design [path] is a version of, and which version.
+     * A file without the suffix is version 1; `checkout-v2.html` is version 2 of `checkout.html`.
+     * Returns the normalised base path (lowercase) and the version number.
+     */
+    fun designVersion(path: String): Pair<String, Int> {
+        val slash = path.lastIndexOf('/')
+        val file = path.substring(slash + 1)
+        val dot = file.lastIndexOf('.')
+        val stem = if (dot > 0) file.substring(0, dot) else file
+        val ext = if (dot > 0) file.substring(dot) else ""
+        val m = VERSION_SUFFIX.matchEntire(stem) ?: return path.lowercase() to 1
+        val base = path.substring(0, slash + 1) + m.groupValues[1] + ext
+        return base.lowercase() to m.groupValues[2].toInt()
+    }
+
+    /**
+     * A design's versions from the same computer collapse to one row, the newest, with the version
+     * suffix stripped from its title. Matches the desktop's groupDesignVersions in artifactsIndex.ts.
+     * Designs on different computers are separate (they are on different disks and have separate records).
+     */
+    fun groupDesigns(entries: List<LibraryEntry>): List<LibraryEntry> {
+        // Key: device id paired with the normalised base design path.
+        val byDesign = mutableMapOf<Pair<String, String>, MutableList<LibraryEntry>>()
+        for (e in entries) {
+            if (e.kind != "design") continue
+            val (base) = designVersion(e.path)
+            byDesign.getOrPut(e.deviceId to base) { mutableListOf() }.add(e)
+        }
+        val seen = mutableSetOf<Pair<String, String>>()
+        val out = mutableListOf<LibraryEntry>()
+        for (e in entries) {
+            if (e.kind != "design") { out.add(e); continue }
+            val (base) = designVersion(e.path)
+            val key = e.deviceId to base
+            val group = byDesign[key]!!
+            if (group.size == 1) { out.add(e); continue }
+            if (!seen.add(key)) continue  // already emitted the representative
+            val newest = group.maxByOrNull { designVersion(it.path).second }!!
+            val cleanTitle = newest.title.replace(Regex("""[-_. ]v\d{1,3}$""", RegexOption.IGNORE_CASE), "")
+            out.add(newest.copy(title = cleanTitle))
+        }
+        return out
+    }
+
+    /** The list after design grouping, the kind filter and the search (title, chat and computer), newest change first. */
     fun filter(entries: List<LibraryEntry>, kind: String?, query: String): List<LibraryEntry> {
         val q = query.trim().lowercase()
-        return entries.filter { e ->
+        return groupDesigns(entries).filter { e ->
             (kind == null || e.kind == kind) &&
                 (q.isEmpty() || e.name.lowercase().contains(q) || e.chat.lowercase().contains(q) || e.device.lowercase().contains(q))
         }.sortedByDescending { it.modifiedAt }
     }
 
+    // ---- Viewer routing ----
+
     /** How a file opens. */
     enum class Viewer { IMAGE, MARKDOWN, WEB, DIAGRAM, TEXT, TABLE, OFFICE, THUMB_ONLY }
 
+    /**
+     * Which viewer opens [e].
+     *
+     * Binary formats that share a kind with text ones go to [Viewer.OFFICE] (the system's open-with):
+     * - `pdf` is kind `doc` on the desktop but its bytes are not text.
+     * - `svg` is kind `image` but Android's BitmapFactory cannot decode it.
+     * - `excalidraw` and `drawio` are kind `diagram` but are not Mermaid source.
+     */
     fun viewer(e: LibraryEntry): Viewer {
         if (e.thumbOnly) return Viewer.THUMB_ONLY
+        val ext = e.path.substringAfterLast('.', "").lowercase()
         return when (e.kind) {
-            "image" -> Viewer.IMAGE
-            "doc" -> if (e.path.substringAfterLast('.', "").lowercase() in setOf("md", "markdown", "txt", "")) Viewer.MARKDOWN else Viewer.TEXT
+            "image" -> if (ext == "svg") Viewer.OFFICE else Viewer.IMAGE
+            "doc" -> when (ext) {
+                "md", "markdown", "txt", "" -> Viewer.MARKDOWN
+                else -> Viewer.OFFICE  // pdf and any other binary under the doc kind
+            }
             "web", "design" -> Viewer.WEB
-            "diagram" -> Viewer.DIAGRAM
-            "data" -> if (e.path.substringAfterLast('.', "").lowercase() == "csv") Viewer.TABLE else Viewer.TEXT
+            "diagram" -> when (ext) {
+                "mmd", "mermaid", "" -> Viewer.DIAGRAM
+                else -> Viewer.OFFICE  // excalidraw, drawio: not Mermaid; open with the system
+            }
+            "data" -> if (ext == "csv") Viewer.TABLE else Viewer.TEXT  // json, tsv: readable as text
             else -> Viewer.OFFICE
         }
     }
