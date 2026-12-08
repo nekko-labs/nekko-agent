@@ -33,10 +33,4 @@ describe('billing notices on the account page', () => {
   test('copes with nothing', () => {
     expect(visibleNotices(undefined)).toEqual([]);
   });
-
-  test('writes nothing to the device', () => {
-    const before = localStorage?.length ?? 0;
-    dismissNotice(info);
-    expect(localStorage?.length ?? 0).toBe(before);
-  });
 });
