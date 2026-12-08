@@ -707,8 +707,27 @@ export class SimulatedBillingProvider implements BillingProvider {
       const body = (req.body ?? {}) as {
         interval?: unknown; code?: unknown; method?: unknown;
         ageConfirmed?: unknown; withdrawalWaiver?: unknown; termsVersion?: unknown;
+        // buyerCountry: the billing country the buyer declared at checkout (ISO 3166-1 alpha-2).
+        // Required for first-time buyers to allow the EU/EEA/UK withdrawal waiver check.
+        buyerCountry?: unknown;
+        // methodCountry: the country attached to the payment method (from the payment
+        // provider's card metadata). In the simulated path this is a test-only override
+        // that lets tests assert that a method's country can trigger the waiver even when
+        // the declared buyerCountry would not. In the real Stripe path the card's billing
+        // address country is authoritative.
+        methodCountry?: unknown;
       };
       const interval: Interval = body.interval === "year" ? "year" : "month";
+
+      // Normalise the country codes: uppercase 2-letter ISO 3166-1 alpha-2 or null.
+      const buyerCountry: string | null =
+        typeof body.buyerCountry === "string" && body.buyerCountry.trim().length >= 2
+          ? body.buyerCountry.trim().toUpperCase().slice(0, 2)
+          : null;
+      const methodCountry: string | null =
+        typeof body.methodCountry === "string" && body.methodCountry.trim().length >= 2
+          ? body.methodCountry.trim().toUpperCase().slice(0, 2)
+          : null;
 
       let methodId: TestMethodId | null = null;
       if (body.method !== undefined && body.method !== null) {
@@ -735,10 +754,17 @@ export class SimulatedBillingProvider implements BillingProvider {
       const user = userRow[0];
       if (!user?.email_verified) return reply.code(403).send({ error: "email-not-verified" });
 
+      // Resolve the effective billing country for the waiver check.
+      // Priority: method country (authoritative in real Stripe) > buyer's declaration >
+      // an existing billing country on file (from a previous PUT /v1/billing/details).
+      // Note: the waiver check is NOT deferred behind the email-hash check so that an
+      // EU/EEA/GB first-time buyer who omits the waiver does not consume their one trial.
+      const details = await getDetails(db, caller.userId);
+      const effectiveCountry = methodCountry ?? buyerCountry ?? details?.address_country ?? null;
+
       // Withdrawal waiver: required for EU/EEA/GB non-business buyers.
       // 422 Unprocessable Entity: the request was well-formed but the waiver consent is missing.
-      const details = await getDetails(db, caller.userId);
-      if (requiresWaiver(details?.address_country, details?.is_company) && body.withdrawalWaiver !== true) {
+      if (requiresWaiver(effectiveCountry, details?.is_company) && body.withdrawalWaiver !== true) {
         return reply.code(422).send({
           error: "withdrawal-waiver-required",
           detail: "EU/EEA/GB law requires you to confirm you want the service to start immediately and understand you lose your 14-day right of withdrawal.",
@@ -754,9 +780,32 @@ export class SimulatedBillingProvider implements BillingProvider {
         return reply.code(402).send({ error: "payment-method-declined", method: methodId });
       }
 
+      // Offer code: check the simulated catalog; an unknown code does not block the trial.
+      // The real Stripe path uses lookupOffer() against Stripe Promotion Codes.
+      let offerCode: string | null = null;
+      let codeStatus: "applied" | "unknown" | null = null;
+      let offerTrialDays = 0;
+      if (body.code !== undefined && body.code !== null) {
+        const rawCode = typeof body.code === "string" ? body.code.trim().toLowerCase() : "";
+        const validFmt = /^[a-z0-9][a-z0-9-]{1,39}$/.test(rawCode);
+        if (validFmt) {
+          const offer = catalog.offers?.[rawCode];
+          if (offer) {
+            offerCode = rawCode;
+            codeStatus = "applied";
+            offerTrialDays = typeof offer.trialDays === "number" && offer.trialDays > 0 ? offer.trialDays : 0;
+          } else {
+            codeStatus = "unknown";
+          }
+        } else {
+          codeStatus = "unknown";
+        }
+      }
+
       const now = new Date();
       const bonusDays = methodId ? catalog.trial.earlyCardBonusDays : 0;
-      const trialDays = catalog.pro.trialDays + bonusDays;
+      const baseDays = catalog.pro.trialDays + bonusDays;
+      const trialDays = Math.max(baseDays, offerTrialDays);
       const trialEndsAt = addDays(now, trialDays);
       const id = uid();
       const termsVersion = typeof body.termsVersion === "string" ? body.termsVersion : null;
@@ -767,13 +816,27 @@ export class SimulatedBillingProvider implements BillingProvider {
         await tx.query(
           `insert into sim_subscriptions (id, user_id, plan, status, interval, trial_ends_at,
              current_period_start, current_period_end, age_confirmed_at, withdrawal_waiver_at, withdrawal_waiver_terms,
-             last_contract_change_at, early_card_bonus_granted)
-           values ($1,$2,'pro','trialing',$3,$4,$5,$6,$7,$8,$9,$5,$10)`,
+             last_contract_change_at, early_card_bonus_granted, offer_code)
+           values ($1,$2,'pro','trialing',$3,$4,$5,$6,$7,$8,$9,$5,$10,$11)`,
           [id, caller.userId, interval, trialEndsAt.toISOString(), now.toISOString(), trialEndsAt.toISOString(),
-           now.toISOString(), waiverAt, termsVersion, bonusDays > 0],
+           now.toISOString(), waiverAt, termsVersion, bonusDays > 0, offerCode],
         );
         await tx.query("update users set plan = 'pro', updated_at = now() where id = $1", [caller.userId]);
         if (methodId) await savePaymentMethod(tx, caller.userId, methodId);
+        // Save the declared billing country to billing details when it is not already set.
+        // This lets GET /v1/billing/account return tax-inclusive display prices and the
+        // correct requiresWithdrawalWaiver flag for first-time EU/EEA/UK buyers immediately
+        // after the trial starts, without requiring a separate PUT /v1/billing/details call.
+        if (buyerCountry) {
+          await tx.query(
+            `insert into sim_billing_details (user_id, address_country)
+             values ($1, $2)
+             on conflict (user_id) do update set
+               address_country = coalesce(sim_billing_details.address_country, excluded.address_country),
+               updated_at = now()`,
+            [caller.userId, buyerCountry],
+          );
+        }
       });
 
       const tm = methodId ? TEST_METHODS[methodId] : null;
@@ -788,6 +851,7 @@ export class SimulatedBillingProvider implements BillingProvider {
       return reply.code(201).send({
         trialEndsAt: trialEndsAt.toISOString(), interval, trialDays, bonusDaysGranted: bonusDays,
         paymentMethod: tm ? { brand: tm.brand, last4: tm.last4, expMonth: tm.expMonth, expYear: tm.expYear, wallet: tm.wallet } : null,
+        ...(codeStatus !== null ? { codeStatus } : {}),
       });
     });
 

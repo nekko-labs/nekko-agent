@@ -470,6 +470,214 @@ describe("POST /v1/billing/withdraw", () => {
 });
 
 // ---------------------------------------------------------------------------
+// #4640: buyerCountry in POST /v1/billing/trial (EU/UK gap for first-time buyers)
+// ---------------------------------------------------------------------------
+describe("POST /v1/billing/trial buyerCountry: EU/UK withdrawal waiver for first-time buyers", () => {
+  it("returns 422 when EU buyerCountry is given but no waiver consent, and does not consume the trial", async () => {
+    await setupBilling();
+    const u = await createUser("first-de@test.com");
+    // No prior billing details (first-time buyer).
+    const r = await call(u.token, "POST", "/v1/billing/trial", {
+      ageConfirmed: true,
+      buyerCountry: "DE",
+      // withdrawalWaiver intentionally omitted
+    });
+    expect(r.statusCode).toBe(422);
+    expect(r.json().error).toBe("withdrawal-waiver-required");
+
+    // The trial must not have been consumed: the buyer can retry with the waiver.
+    const { rows: hashes } = await db.query<{ email_hash: string }>("select email_hash from trial_email_hashes");
+    expect(hashes).toHaveLength(0);
+
+    // Retry with the waiver: must succeed.
+    const r2 = await call(u.token, "POST", "/v1/billing/trial", {
+      ageConfirmed: true,
+      buyerCountry: "DE",
+      withdrawalWaiver: true,
+    });
+    expect(r2.statusCode).toBe(201);
+  });
+
+  it("accepts an EEA country (NO) with the waiver and saves the country to billing details", async () => {
+    await setupBilling();
+    const u = await createUser("first-no@test.com");
+    const r = await call(u.token, "POST", "/v1/billing/trial", {
+      ageConfirmed: true,
+      buyerCountry: "NO",
+      withdrawalWaiver: true,
+    });
+    expect(r.statusCode).toBe(201);
+    // Country must be persisted so GET /v1/billing/account picks it up.
+    const { rows: det } = await db.query<{ address_country: string }>(
+      "select address_country from sim_billing_details where user_id = $1",
+      [u.id],
+    );
+    expect(det[0]?.address_country).toBe("NO");
+  });
+
+  it("accepts a non-EU/UK country (US) with no waiver and does not persist a country row unless provided", async () => {
+    await setupBilling();
+    const u = await createUser("first-us@test.com");
+    const r = await call(u.token, "POST", "/v1/billing/trial", {
+      ageConfirmed: true,
+      buyerCountry: "US",
+      // No waiver needed for US
+    });
+    expect(r.statusCode).toBe(201);
+    const { rows: det } = await db.query<{ address_country: string }>(
+      "select address_country from sim_billing_details where user_id = $1",
+      [u.id],
+    );
+    expect(det[0]?.address_country).toBe("US");
+  });
+
+  it("does not overwrite an existing billing address country when buyerCountry is also given", async () => {
+    await setupBilling();
+    const u = await createUser("existing-country@test.com");
+    // User previously set their country to FR.
+    await setCountry(u.token, "FR");
+    // Now passes buyerCountry=DE in the trial request.
+    await call(u.token, "POST", "/v1/billing/trial", {
+      ageConfirmed: true,
+      buyerCountry: "DE",
+      withdrawalWaiver: true,
+    });
+    const { rows: det } = await db.query<{ address_country: string }>(
+      "select address_country from sim_billing_details where user_id = $1",
+      [u.id],
+    );
+    // Existing country (FR) wins; DE is not written.
+    expect(det[0]?.address_country).toBe("FR");
+  });
+
+  it("methodCountry overrides buyerCountry for the waiver check (simulates payment method country mismatch)", async () => {
+    await setupBilling();
+    const u = await createUser("method-country-de@test.com");
+    // Buyer declares US but the payment method is from DE.
+    const r = await call(u.token, "POST", "/v1/billing/trial", {
+      ageConfirmed: true,
+      buyerCountry: "US",
+      methodCountry: "DE",
+      // No waiver -> should be 422 because DE requires it.
+    });
+    expect(r.statusCode).toBe(422);
+    expect(r.json().error).toBe("withdrawal-waiver-required");
+
+    // Retry with the waiver provided.
+    const r2 = await call(u.token, "POST", "/v1/billing/trial", {
+      ageConfirmed: true,
+      buyerCountry: "US",
+      methodCountry: "DE",
+      withdrawalWaiver: true,
+    });
+    expect(r2.statusCode).toBe(201);
+  });
+
+  it("non-EU country with no buyerCountry and no existing details does not require a waiver", async () => {
+    await setupBilling();
+    const u = await createUser("no-country-fresh@test.com");
+    // No country at all: should be allowed without waiver (can't know EU status).
+    const r = await call(u.token, "POST", "/v1/billing/trial", {
+      ageConfirmed: true,
+    });
+    expect(r.statusCode).toBe(201);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #4641: Offer code honoured in POST /v1/billing/trial (simulated path)
+// ---------------------------------------------------------------------------
+const CATALOG_WITH_OFFERS: SimCatalog = {
+  ...TEST_CATALOG,
+  offers: {
+    "extra-week": { title: "Extra week", detail: "7 extra trial days", trialDays: 14 },
+    "title-only": { title: "Title only", detail: "No extra days" },
+  },
+};
+const SIM_SETTINGS_WITH_OFFERS = simSettingsFromEnv({}, CATALOG_WITH_OFFERS);
+const PROVIDER_WITH_OFFERS = new SimulatedBillingProvider(SIM_SETTINGS_WITH_OFFERS);
+
+describe("POST /v1/billing/trial offer code (simulated catalog)", () => {
+  let appOffers: ReturnType<typeof buildServer>;
+  beforeEach(() => {
+    appOffers = buildServer({ db, allowedOrigins: [], publicUrl: "https://api.test", billingProvider: PROVIDER_WITH_OFFERS });
+  });
+  afterEach(() => appOffers.close());
+
+  function callOffers(token: string | null, method: "GET" | "POST" | "PUT", url: string, payload?: object) {
+    return appOffers.inject({ method, url, headers: token ? { authorization: `Bearer ${token}` } : {}, payload });
+  }
+
+  it("applies a valid offer code with extra trial days and saves it to the subscription", async () => {
+    const staff = await createUser("philip@nekkolabs.com");
+    await callOffers(staff.token, "PUT", "/v1/staff/features/billing", { state: "on" });
+    const u = await createUser("offer-valid@test.com");
+    const r = await callOffers(u.token, "POST", "/v1/billing/trial", {
+      ageConfirmed: true,
+      code: "extra-week",
+    });
+    expect(r.statusCode).toBe(201);
+    const body = r.json();
+    expect(body.codeStatus).toBe("applied");
+    // Offer provides 14 days; standard is 7; expect 14.
+    expect(body.trialDays).toBe(14);
+    // Subscription row must carry the offer code.
+    const { rows: sub } = await db.query<{ offer_code: string }>(
+      "select offer_code from sim_subscriptions where user_id = $1",
+      [u.id],
+    );
+    expect(sub[0]?.offer_code).toBe("extra-week");
+  });
+
+  it("proceeds with the standard trial when the offer has no trialDays", async () => {
+    const staff = await createUser("philip@nekkolabs.com");
+    await callOffers(staff.token, "PUT", "/v1/staff/features/billing", { state: "on" });
+    const u = await createUser("offer-title-only@test.com");
+    const r = await callOffers(u.token, "POST", "/v1/billing/trial", {
+      ageConfirmed: true,
+      code: "title-only",
+    });
+    expect(r.statusCode).toBe(201);
+    const body = r.json();
+    expect(body.codeStatus).toBe("applied");
+    // No extra days from the offer; standard trial applies.
+    expect(body.trialDays).toBe(TEST_CATALOG.pro.trialDays);
+  });
+
+  it("sets codeStatus=unknown for an unrecognised code and does not block the trial", async () => {
+    const staff = await createUser("philip@nekkolabs.com");
+    await callOffers(staff.token, "PUT", "/v1/staff/features/billing", { state: "on" });
+    const u = await createUser("offer-unknown@test.com");
+    const r = await callOffers(u.token, "POST", "/v1/billing/trial", {
+      ageConfirmed: true,
+      code: "not-a-real-code",
+    });
+    expect(r.statusCode).toBe(201);
+    const body = r.json();
+    expect(body.codeStatus).toBe("unknown");
+    // Trial still uses the standard days.
+    expect(body.trialDays).toBe(TEST_CATALOG.pro.trialDays);
+    // No offer code saved on the subscription.
+    const { rows: sub } = await db.query<{ offer_code: string | null }>(
+      "select offer_code from sim_subscriptions where user_id = $1",
+      [u.id],
+    );
+    expect(sub[0]?.offer_code).toBeNull();
+  });
+
+  it("omits codeStatus from the response when no code is provided", async () => {
+    const staff = await createUser("philip@nekkolabs.com");
+    await callOffers(staff.token, "PUT", "/v1/staff/features/billing", { state: "on" });
+    const u = await createUser("offer-none@test.com");
+    const r = await callOffers(u.token, "POST", "/v1/billing/trial", {
+      ageConfirmed: true,
+    });
+    expect(r.statusCode).toBe(201);
+    expect(r.json()).not.toHaveProperty("codeStatus");
+  });
+});
+
+// ---------------------------------------------------------------------------
 // #lifecycle: payment_failed fires when trial ends with a declining card
 // ---------------------------------------------------------------------------
 describe("payment_failed lifecycle event", () => {
