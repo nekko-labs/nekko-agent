@@ -412,6 +412,7 @@
   "billing-invoices-list",
   "billing-invoices-load",
   "billing-manage",
+  "billing-notices",
   "billing-offer",
   "billing-payment-method",
   "billing-period-end",

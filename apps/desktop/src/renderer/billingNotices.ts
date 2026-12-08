@@ -98,6 +98,7 @@ export function useBillingNotices(): BillingNotice[] {
   return useSyncExternalStore(
     (cb) => { listeners.add(cb); return () => { listeners.delete(cb); }; },
     () => snapshot,
+    () => snapshot,
   );
 }
 
