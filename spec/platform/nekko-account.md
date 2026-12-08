@@ -144,6 +144,19 @@ tasks. Decision: [0159](../../docs/decisions/0159-trial-starts-in-one-step-with-
 Status: implemented against the simulated provider. Real wallets need the Stripe
 provider (task J); see [plans and billing](plans-and-billing.md#wallets-the-provider-can-take).
 
+## Billing notices in the apps
+
+What the account should be told right now comes from the API (`notices` on `GET /v1/billing/account`, see [plans and billing](plans-and-billing.md#billing-notices)), so nekkoagent.com/account, the desktop app and the Local Web UI say the same thing. Storyboards: [billing-storyboards-design.html](../../nekko-designs/billing-storyboards-design.html).
+
+- **Where they show**: at the top of the plan on nekkoagent.com/account (Overview and Plan and billing) and in Settings, Account, Plan and billing. One quiet row each: a status dot, the words, the fitting action, and Dismiss where that is safe. The page's own buttons are the actions on the plan page, so they are not repeated there.
+- **App-wide, one quiet place**: in the desktop app and Local Web UI an urgent notice (a payment that failed, retries that ran out, a trial ending tomorrow with no method) also shows as a band at the top of the window, the way low disk space does, with Open account. It is not shown inside Settings, where the same notice is already in the plan list. Only the most urgent one shows.
+- **Dismissing**: a dismissed notice stays hidden for that visit (the page) or until the app restarts, by its id; nothing is written to the device. A new notice for a new date has a new id and shows again. "Payment failed" and "retries ran out" have no dismiss control, ever. Dismissing never hides the email.
+- **How the app learns**: the engine's account read does not carry billing status, so the renderer reads the notices itself when the cloud status event says the account changed, when the window comes back, and every 10 minutes, with at least 30 seconds between reads. A 404 (billing off) shows nothing.
+- **Motion**: a notice opens in place (height and fade, 200ms, rising 4px) and a dismissed one fades (160ms) before the gap closes. The region is a polite live region: it opens without taking focus. Reduce Motion keeps only the fades.
+- **Shared wording**: the notice words are the API's. The button words (Add a payment method, Update payment method, Resume, View plan) are shared between the website and the app and a test compares them.
+
+Status: implemented against the simulated provider. Desktop OS notifications for the urgent ones follow in a separate change.
+
 ## Invoices
 
 Invoices are numbered sequentially per seller (`NL-YYYY-NNNNNN`). Each
