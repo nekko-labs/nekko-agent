@@ -213,7 +213,6 @@ struct LibraryScreen: View {
         case .needsPlan:
             switch page.offer {
             case .trial(let days):
-                if days == 1 { return "Try Nekko Cloud free for 1 day." }
                 return "Try Nekko Cloud free for \(days) days."
             case .seePlans: return "Library sync is part of a Nekko Cloud plan."
             case .neutral: return "Library sync is part of a Nekko Cloud plan."

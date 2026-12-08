@@ -21,6 +21,8 @@ final class MemoryLibraryFiles: LibraryFiles {
     func removeAll() { bytes = [:]; thumbs = [:]; removedAll += 1 }
 }
 
+final class LibraryServed: @unchecked Sendable { var count = 0 }
+
 final class LibraryRecordTests: XCTestCase {
     let thumb = "data:image/png;base64,iVBORw0KGgo="
 
@@ -66,6 +68,23 @@ final class LibraryRecordTests: XCTestCase {
         XCTAssertNil(LibraryRecord.parse(.object(["v": .int(1), "deleted": .bool(true), "deviceId": .string("d"), "path": .string("rel")])))
         XCTAssertNil(LibraryRecord.parse(file(data: "not base64url!")))
         XCTAssertNil(LibraryRecord.parse(file(data: SyncCrypto.base64url(Data(count: LibraryRecord.maxFileBytes + 1)))), "over 8 MB")
+    }
+
+    func testARecordWithoutItsComputerOrFileIsRefused() {
+        XCTAssertNil(LibraryRecord.parse(file(["deviceId": .string("")])), "no computer")
+        XCTAssertNil(LibraryRecord.parse(.object(["v": .int(1), "data": .string("")])), "no file")
+        XCTAssertNil(LibraryRecord.parse(file(["path": .string("/a\u{0}b")])), "a path with a NUL")
+        XCTAssertNil(LibraryRecord.parse(file(["path": .string("/" + String(repeating: "a", count: LibraryRecord.maxPath))])), "a path over the limit")
+        XCTAssertNil(LibraryRecord.parse(file(top: ["data": .int(5)])), "data that is not text")
+        for bad: JSONValue in [
+            .object(["v": .int(2), "deleted": .bool(true), "deviceId": .string("d"), "path": .string("/a")]),
+            .object(["v": .int(1), "deleted": .bool(true), "path": .string("/a")]),
+            .object(["v": .int(1), "deleted": .bool(true), "deviceId": .string("d")]),
+        ] { XCTAssertNil(LibraryRecord.parse(bad)) }
+        for kind in ["doc", "web", "design", "diagram", "data", "office", "image"] {
+            XCTAssertNotNil(LibraryRecord.parse(file(["kind": .string(kind)])), kind)
+        }
+        XCTAssertEqual(LibraryKind.allCases.count, 7)
     }
 
     func testAThumbnailThatIsNotABoundedImageIsDropped() {
@@ -303,6 +322,50 @@ extension CloudSyncTests {
         p.forgetAll()
         XCTAssertEqual(p.libraryEntries, [])
         XCTAssertTrue(store.bytes.isEmpty)
+    }
+
+    func testATombstoneFiledUnderAnotherObjectIdRemovesNothing() async throws {
+        let fake = FakeCloud()
+        fake.features = .object(["library-cloud": .bool(true)])
+        let mac = try computer(fake)
+        try sealLibrary(fake, mac, rev: 1)
+        let p = libraryPhone(fake)
+        try await signedIn(fake, mac, p)
+        XCTAssertEqual(p.libraryEntries.count, 1)
+        let other = try SyncCrypto.objectId(keyring: mac.keyring, collection: "library", localId: "dev-mac\n/elsewhere.html")
+        try sealLibrary(fake, mac, rev: 2, tombstone: true, oid: other)
+        try await p.sync()
+        XCTAssertEqual(p.libraryEntries.count, 1, "the server cannot delete a file by filing a tombstone under another id")
+    }
+
+    func testTheBackfillRunsOnceAndLaterSyncsDoNotReadLibraryAgain() async throws {
+        let fake = FakeCloud()
+        let mac = try computer(fake)
+        try sealLibrary(fake, mac, rev: 1)
+        let (key, secrets, files, store) = (SyncCrypto.SoftwareKey(), MemorySecrets(), MemoryOfflineFiles(), MemoryLibraryFiles())
+        let p = libraryPhone(fake, key: key, secrets: secrets, files: files, store: store)
+        try await signedIn(fake, mac, p)
+        XCTAssertEqual(p.libraryEntries, [], "the feature is off: the cursor passed the record")
+        fake.features = .object(["library-cloud": .bool(true)])
+        try await p.refresh()
+        let served = LibraryServed()
+        fake.rewrite = { method, path, body in
+            if method == "GET", path == "/v1/sync/pull" {
+                served.count += (body["objects"]?.array ?? []).filter { $0.str("collection") == "library" }.count
+            }
+        }
+        try await p.sync()
+        XCTAssertEqual(p.libraryEntries.count, 1)
+        XCTAssertEqual(served.count, 1, "the backfill pulled the record once")
+        try await p.sync()
+        try await p.sync()
+        XCTAssertEqual(served.count, 1, "and never again")
+        // A relaunch with the same state does not start another.
+        let again = libraryPhone(fake, key: key, secrets: secrets, files: files, store: store)
+        try await again.refresh()
+        try await again.sync()
+        XCTAssertEqual(served.count, 1, "not after a relaunch either")
+        XCTAssertEqual(again.libraryEntries.count, 1)
     }
 
     func testTheTrialDaysAreTheApisAndAbsentWhenBillingIsOff() async throws {

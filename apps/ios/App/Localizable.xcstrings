@@ -49813,64 +49813,78 @@
         }
       }
     },
-    "Try Nekko Cloud free for 1 day.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Teste Nekko Cloud 1 Tag kostenlos."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Prueba Nekko Cloud gratis durante 1 día."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Essayez Nekko Cloud gratuitement pendant 1 jour."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nekko Cloud を 1 日間無料でお試しください。"
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Experimente o Nekko Cloud grátis por 1 dia."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "免费试用 Nekko Cloud 1 天。"
-          }
-        }
-      }
-    },
     "Try Nekko Cloud free for %lld days.": {
       "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Try Nekko Cloud free for %lld day."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Try Nekko Cloud free for %lld days."
+                }
+              }
+            }
+          }
+        },
         "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Teste Nekko Cloud %lld Tage kostenlos."
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Teste Nekko Cloud %lld Tag kostenlos."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Teste Nekko Cloud %lld Tage kostenlos."
+                }
+              }
+            }
           }
         },
         "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Prueba Nekko Cloud gratis durante %lld días."
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Prueba Nekko Cloud gratis durante %lld día."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Prueba Nekko Cloud gratis durante %lld días."
+                }
+              }
+            }
           }
         },
         "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Essayez Nekko Cloud gratuitement pendant %lld jours."
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Essayez Nekko Cloud gratuitement pendant %lld jour."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Essayez Nekko Cloud gratuitement pendant %lld jours."
+                }
+              }
+            }
           }
         },
         "ja": {
@@ -49880,9 +49894,21 @@
           }
         },
         "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Experimente o Nekko Cloud grátis por %lld dias."
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Experimente o Nekko Cloud grátis por %lld dia."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Experimente o Nekko Cloud grátis por %lld dias."
+                }
+              }
+            }
           }
         },
         "zh-Hans": {
@@ -50209,6 +50235,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "无法在这台 iPhone 上隔离此页面，因此未打开。"
+          }
+        }
+      }
+    },
+    "Manage your account at nekkoagent.com": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verwalte dein Konto auf nekkoagent.com"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Administra tu cuenta en nekkoagent.com"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gérez votre compte sur nekkoagent.com"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "nekkoagent.com でアカウントを管理"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gerencie sua conta em nekkoagent.com"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 nekkoagent.com 管理你的账户"
           }
         }
       }

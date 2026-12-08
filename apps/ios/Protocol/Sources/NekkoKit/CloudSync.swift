@@ -217,6 +217,8 @@ public final class CloudSync {
         libraryFiles?.removeAll()
         libraryEntries = []
         libraryDirty = false
+        // Whatever cleared the Library also forgets that it was on, so the next read starts a backfill once, not twice.
+        libraryEnabled = false
         files?.save("cloud", "library", .array([]))
     }
 
@@ -244,7 +246,14 @@ public final class CloudSync {
         case .file(let f):
             let name = LibraryRecord.safeName(f.path)
             libraryFiles?.remove(id)
-            if let data = f.data, let libraryFiles, !libraryFiles.write(id, name: name, data: data) { return }
+            if let data = f.data, let libraryFiles, !libraryFiles.write(id, name: name, data: data) {
+                // Not kept: no row for bytes that are not on the phone.
+                if libraryEntries.contains(where: { $0.id == id }) {
+                    libraryEntries.removeAll { $0.id == id }
+                    libraryDirty = true
+                }
+                return
+            }
             var hasThumb = false
             if let t = f.thumb, let libraryFiles { hasThumb = libraryFiles.writeThumbnail(id, data: t) }
             let entry = LibraryEntry(id: id, deviceId: f.deviceId, device: f.device, path: f.path, title: f.title, kind: f.kind,
