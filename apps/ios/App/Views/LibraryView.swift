@@ -115,7 +115,6 @@ struct LibraryScreen: View {
                     }
                     .padding(.horizontal, 20)
                 }
-                .accessibilityIdentifier("library.list")
             }
         }
         .refreshable { await refresh() }
@@ -188,7 +187,6 @@ struct LibraryScreen: View {
             }
             .padding(20)
         }
-        .accessibilityIdentifier("library.needs")
     }
 
     private func way<Content: View>(title: LocalizedStringKey, id: String, @ViewBuilder content: () -> Content) -> some View {
@@ -199,6 +197,8 @@ struct LibraryScreen: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        // An identifier on a container would replace its children's (the action buttons), so it keeps them apart.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier(id)
     }
 
