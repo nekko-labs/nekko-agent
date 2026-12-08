@@ -57,6 +57,7 @@ import { OpenNewAgentsSettings } from '../components/ScreensControl.js';
 import { useShown } from '../simpleMode.js';
 import { forwardWheelToContent } from '../railWheel.js';
 import { AgentServerSection } from '../components/server/AgentServerSection.js';
+import { YourLookSection } from '../components/YourLookSection.js';
 import { ChoiceList, SettingRow, SettingsLabel, SettingsSection } from '../components/SettingsSection.js';
 import { RowsSkeleton } from '../components/Skeleton.js';
 
@@ -94,7 +95,7 @@ export const SETTINGS_GROUPS = [
   { id: 'account', label: 'Account', icon: UserIcon },
   { id: 'cloud', label: 'Sync', icon: CloudIcon },
   { id: 'general', label: 'General', icon: SunIcon, section: 'Nekko Agent' },
-  { id: 'customize', label: 'Appearance', icon: SlidersIcon, section: 'Nekko Agent' },
+  { id: 'customize', label: 'Look and layout', icon: SlidersIcon, section: 'Nekko Agent' },
   { id: 'agents', label: 'Agents', icon: RobotIcon, section: 'Nekko Agent' },
   { id: 'tools', label: 'Tools', icon: WrenchIcon, section: 'Nekko Agent' },
   { id: 'plugins', label: 'Plugins', icon: CubeIcon, section: 'Nekko Agent' },
@@ -378,6 +379,7 @@ export function SettingsView() {
               </div>}
             </SettingsGroup>
             <SettingsGroup id="customize">
+              <ErrorBoundary label="Your look"><YourLookSection /></ErrorBoundary>
               <SettingsSection id="appearance" title="Theme">
                 <ErrorBoundary label="Appearance"><ThemePresetPicker settings={settings} update={update} /></ErrorBoundary>
                 <SettingRow

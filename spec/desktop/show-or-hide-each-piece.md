@@ -23,7 +23,7 @@ Why this and not the modes: [decision 0144](../../docs/decisions/0144-a-show-or-
 - **Defaults** are what Simple showed: on for Changes, Agent Monitor, Hardware strip, Pull request status, Model, Effort, Approvals, Usage ring and Connected computers (each when it applies); off for everything else. 10 of 25 desktop pieces on.
 - **Kept by the engine** since #4335 (2026-12-08), as the `pieces` of the person's customizations document, with a copy in `nekko.pieces` for the first frame; every window follows the engine. A Style plugin that is on can set pieces too: its choices replace the defaults, the person's own stay over them.
 
-## Settings > Appearance > What shows
+## Settings > Look and layout > What shows
 
 `WhatShowsSettings.tsx`, also inside Customize > Experience. After Working steps.
 
@@ -49,7 +49,7 @@ The first-run **Detail** step keeps its three cards as a preset for the switches
 
 ## Agents wall settings
 
-Settings > Appearance > Agents wall no longer has **Wall layout** (Focused / Dynamic): the View menu's **Single agent** and **Multi-agent** (Ctrl/Cmd+Shift+1, 2) are the one place. **Fixed grid** says "Multi-agent lays windows out in even rows and columns" and is now a switch.
+Settings > Look and layout > Agents wall no longer has **Wall layout** (Focused / Dynamic): the View menu's **Single agent** and **Multi-agent** (Ctrl/Cmd+Shift+1, 2) are the one place. **Fixed grid** says "Multi-agent lays windows out in even rows and columns" and is now a switch.
 
 ## Not done
 
