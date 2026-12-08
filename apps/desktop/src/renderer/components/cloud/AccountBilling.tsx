@@ -34,6 +34,8 @@ import type { TrialLegalState } from './TrialLegal.js';
 import { TrialStart } from './TrialStart.js';
 import { TEST_CARDS, describeMethod } from '../../trialStart.js';
 import { cloudApi } from '../../cloudApiHelper.js';
+import { setBillingNotices, useBillingNotices, type BillingNotice as ApiNotice } from '../../billingNotices.js';
+import { BillingNoticeList } from './BillingNoticeList.js';
 import { readOffer, saveOffer, clearOffer, normalizeOfferCode } from '../../offerCode.js';
 
 // ----- API types (mirror billing-provider.ts, kept local) -----
@@ -61,6 +63,8 @@ interface BillingAccount {
   display: { monthly: DisplayPrice; yearly: DisplayPrice } | null;
   requiresWithdrawalWaiver: boolean;
   withdrawal: WithdrawalInfo | null;
+  /** What the account should be told right now, in the API's words. */
+  notices?: ApiNotice[];
 }
 interface ChangePreview {
   fromPlan: string; toPlan: string; fromInterval: string; toInterval: string;
@@ -111,6 +115,7 @@ export function AccountBilling({ status }: { status: CloudStatus }) {
     try {
       const ba = await cloudApi<BillingAccount>('GET', '/v1/billing/account');
       setBilling(ba);
+      setBillingNotices(ba.notices);
       setBillingError('');
     } catch (e) { setBillingError(cloudError(e)); }
   }, [status.signedIn]);
@@ -275,11 +280,26 @@ function BillingOverview({ billing, email, busy, setBusy, setBilling, onReload }
   };
 
   const { status, plan, interval, trialEndsAt, currentPeriodEnd, cancelAtPeriodEnd, paymentMethod } = billing;
+  const notices = useBillingNotices();
+  const noticeList = (
+    <BillingNoticeList
+      notices={notices}
+      onAction={(action) => {
+        if (action === 'resume') void resume();
+        else if (action === 'add-payment-method' || action === 'update-payment-method') {
+          const target = document.querySelector<HTMLElement>('[data-testid="billing-add-pm-btn"], [data-testid="billing-update-pm"]');
+          target?.scrollIntoView({ block: 'center' });
+          target?.focus();
+        }
+      }}
+    />
+  );
 
   // --- none: the one-step trial start ---
   if (status === 'none') {
     return (
       <div data-testid="billing-status-none">
+        {noticeList}
         <SettingRow
           title="Current plan"
           detail={statusLabel(billing)}
@@ -321,6 +341,7 @@ function BillingOverview({ billing, email, busy, setBusy, setBilling, onReload }
     const monthlyDisplay = billing.display?.monthly;
     return (
       <div data-testid="billing-status-trialing">
+        {noticeList}
         <SettingRow title="Current plan" detail="Trial" data-testid="billing-plan-label" />
         {trialEndsAt && (
           <SettingRow
@@ -377,6 +398,7 @@ function BillingOverview({ billing, email, busy, setBusy, setBilling, onReload }
     const activeDisplay = interval === 'year' ? billing.display?.yearly : billing.display?.monthly;
     return (
       <div data-testid={`billing-status-active${cancelAtPeriodEnd ? '-cancels' : ''}`}>
+        {noticeList}
         <SettingRow title="Current plan" detail={statusLabel(billing)} data-testid="billing-plan-label" />
         <SettingRow
           title="Billing interval"
@@ -508,14 +530,9 @@ function BillingOverview({ billing, email, busy, setBusy, setBilling, onReload }
   if (status === 'past_due') {
     return (
       <div data-testid="billing-status-past-due">
+        {noticeList}
         <SettingRow title="Current plan" detail={statusLabel(billing)} data-testid="billing-plan-label" />
-        <div className="mt-(--q-inline) rounded-xl border border-danger-text/20 bg-(--surface) px-(--q-pad) py-(--q-inline)">
-          <p className="text-sm font-medium text-danger-text">Payment failed</p>
-          <p className="mt-(--q-tight) text-xs text-ink-soft">
-            We could not charge the card on file. Update your payment method to keep your plan.
-          </p>
-          <AddPaymentMethod billing={billing} busy={busy} setBusy={setBusy} onReload={onReload} />
-        </div>
+        <AddPaymentMethod billing={billing} busy={busy} setBusy={setBusy} onReload={onReload} />
       </div>
     );
   }
@@ -523,6 +540,7 @@ function BillingOverview({ billing, email, busy, setBusy, setBilling, onReload }
   // --- canceled ---
   return (
     <div data-testid="billing-status-canceled">
+        {noticeList}
       <SettingRow title="Current plan" detail={statusLabel(billing)} data-testid="billing-plan-label" />
       <p className="mt-(--q-inline) text-xs text-ink-soft">Your subscription has ended. Start a new trial to get back on Pro.</p>
     </div>

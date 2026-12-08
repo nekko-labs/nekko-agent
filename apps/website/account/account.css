@@ -229,3 +229,23 @@ textarea.field-input{height:72px;padding:8px 12px;resize:vertical;line-height:1.
   .actions{flex-direction:column;align-items:stretch}
   .actions .btn{width:100%;justify-content:center}
 }
+
+/* Billing notices: opens in place (200ms), leaves in two steps (fade 160ms, then the gap closes) */
+.notices{display:grid;margin-bottom:14px}
+.notice-wrap{display:grid;grid-template-rows:1fr;animation:notice-open var(--dur-med) var(--ease-out) both}
+.notice-wrap>div{overflow:hidden;min-height:0}
+.notice-wrap.leaving{animation:notice-close 330ms var(--ease-out) both}
+.notice{display:flex;align-items:flex-start;gap:12px;padding:12px 16px;margin-bottom:8px;border-radius:12px;font-size:13px;line-height:1.5;color:var(--ink)}
+.notice.info{background:var(--info-soft)}
+.notice.warning{background:var(--warning-soft)}
+.notice.urgent{background:var(--danger-soft)}
+.notice-dot{flex:none;width:8px;height:8px;border-radius:50%;margin-top:7px;background:var(--info)}
+.notice.warning .notice-dot{background:var(--warning)}
+.notice.urgent .notice-dot{background:var(--danger)}
+.notice-text{flex:1;min-width:0}
+.notice-action,.notice-dismiss{flex:none;border:0;background:none;cursor:pointer;font-size:13px;font-weight:500;min-height:28px;padding:0 4px;border-radius:6px}
+.notice-action{color:var(--accent);text-decoration:underline}
+.notice-dismiss{color:var(--ink-faint)}
+@keyframes notice-open{from{grid-template-rows:0fr;opacity:0;transform:translateY(4px)}to{grid-template-rows:1fr;opacity:1;transform:none}}
+@keyframes notice-close{0%{grid-template-rows:1fr;opacity:1}48%{grid-template-rows:1fr;opacity:0}100%{grid-template-rows:0fr;opacity:0}}
+@media (prefers-reduced-motion:reduce){.notice-wrap{animation-name:notice-fade}.notice-wrap.leaving{animation-name:notice-fade-out}@keyframes notice-fade{from{opacity:0}to{opacity:1}}@keyframes notice-fade-out{from{opacity:1}to{opacity:0}}}
