@@ -110,11 +110,52 @@ export interface PluginContributions {
 
 export interface PluginLogEvent {
   at: number;
-  event: 'installed' | 'updated' | 'enabled' | 'disabled' | 'removed';
+  event: 'installed' | 'updated' | 'enabled' | 'disabled' | 'removed' | 'toolRun';
   plugin: string;
   name: string;
   version: string;
   level: PluginLevel;
+  /** For `toolRun`: the tool, what it touched (never file contents), the answer and whether it failed. */
+  detail?: PluginToolRunDetail;
+}
+
+/** One tool run a plugin asked for, as the plugin log keeps it (#4334). */
+export interface PluginToolRunDetail {
+  tool: string;
+  detail: string;
+  /** `approved` (the person said yes), `ran` (Guardrails let it through), `denied` or `refused` (it named a credential). */
+  answer: string;
+  isError: boolean;
+}
+
+/** The agent tools a plugin with `tools:run` may run (decision 0033). */
+export const PLUGIN_RUNNABLE_TOOLS = ['read_file', 'write_file', 'edit_file', 'list_dir', 'glob', 'grep', 'bash'] as const;
+export type PluginRunnableTool = (typeof PLUGIN_RUNNABLE_TOOLS)[number];
+
+/**
+ * What a plugin's tool runs may reach, as the person set it (#4334): only these
+ * folders, and `ask` (every run asks, where each plugin starts) or `guardrails`
+ * (only risky runs ask). A plugin never sets this itself.
+ */
+export interface PluginToolAccess {
+  folders: string[];
+  policy: 'ask' | 'guardrails';
+}
+
+/** A plugin's tool run waiting for the person's yes or no. */
+export interface PluginToolAsk {
+  id: string;
+  plugin: string;
+  name: string;
+  tool: string;
+  input: Record<string, unknown>;
+  reason: string;
+  severity: 'low' | 'medium' | 'high';
+}
+
+export interface PluginToolResult {
+  isError: boolean;
+  output: string;
 }
 
 /** A connector a plugin that is on brings, as the MCP lists show it (#4329). */

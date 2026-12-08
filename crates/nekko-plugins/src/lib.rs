@@ -40,6 +40,7 @@ pub mod sandbox;
 mod signatures;
 mod store;
 pub mod surfaces;
+pub mod tool_access;
 
 pub use checks::{is_host, is_part_id, is_plugin_id, is_semver, safe_package_path};
 pub use consent::{Consent, consent, permission_words};

@@ -199,3 +199,40 @@ fn a_plugin_without_panels_serves_no_files() {
     store.install(&pkg, Some(&inspection.fingerprint)).unwrap();
     assert!(store.asset("com.example.calm", "themes/calm.json", false).unwrap_err().contains("no panels"));
 }
+
+/// The folders a plugin's tool runs may use are the person's to pick (#4334).
+#[test]
+fn tool_access_takes_only_safe_existing_folders_for_a_plugin_with_tools_run() {
+    use nekko_plugins::tool_access::{RunPolicy, ToolAccess};
+    let data = scratch();
+    let store = Store::new(&data);
+    let pkg = package("1.0.0", r#", "permissions": ["tools:run"]"#, &[]);
+    let Outcome::NeedsApproval { inspection } = store.install(&pkg, None).unwrap() else { panic!() };
+    store.install(&pkg, Some(&inspection.fingerprint)).unwrap();
+    assert_eq!(store.tool_access("com.example.calm"), ToolAccess::default(), "nothing until the person picks");
+    assert_eq!(ToolAccess::default().policy, RunPolicy::Ask);
+
+    let work = scratch();
+    let set = |folders: Vec<String>| store.set_tool_access("com.example.calm", &ToolAccess { folders, policy: RunPolicy::Ask }, None);
+    let got = set(vec![work.to_string_lossy().into(), work.to_string_lossy().into()]).unwrap();
+    assert_eq!(got.folders, [std::fs::canonicalize(&work).unwrap().to_string_lossy().to_string()]);
+    assert_eq!(store.tool_access("com.example.calm"), got);
+
+    assert!(set(vec!["relative/path".into()]).unwrap_err().contains("not a full path"));
+    assert!(set(vec![work.join("missing").to_string_lossy().into()]).unwrap_err().contains("does not exist"));
+    assert!(set(vec![data.join("plugins").to_string_lossy().into()]).unwrap_err().contains("Nekko's own data"));
+
+    store.remove("com.example.calm").unwrap();
+    assert_eq!(store.tool_access("com.example.calm"), ToolAccess::default(), "removal drops it");
+}
+
+#[test]
+fn tool_access_is_refused_without_tools_run() {
+    use nekko_plugins::tool_access::ToolAccess;
+    let store = Store::new(&scratch());
+    let pkg = package("1.0.0", THEME, &[("themes/calm.json", "{}")]);
+    let Outcome::NeedsApproval { inspection } = store.install(&pkg, None).unwrap() else { panic!() };
+    store.install(&pkg, Some(&inspection.fingerprint)).unwrap();
+    let access = ToolAccess { folders: vec![scratch().to_string_lossy().into()], ..Default::default() };
+    assert!(store.set_tool_access("com.example.calm", &access, None).unwrap_err().contains("can't run tools"));
+}

@@ -32,6 +32,7 @@ import { NekkoAvatar } from './components/Mascot.js';
 import { ResourceHud } from './components/ResourceMonitor.js';
 import { Toasts } from './components/Toasts.js';
 import { StepUpSheet } from './components/security/StepUpSheet.js';
+import { PluginToolAskSheet } from './components/PluginToolAccess.js';
 import { installStepUpHandler } from './stepUp.js';
 import { CommandPalette } from './components/CommandPalette.js';
 import { UpdateBanner } from './components/UpdateBanner.js';
@@ -494,6 +495,7 @@ export function App() {
       <ErrorBoundary label="Claude plan"><ClaudePlanSheet /></ErrorBoundary>
       <ErrorBoundary label="Notifications"><Toasts /></ErrorBoundary>
       <ErrorBoundary label="Step-up"><StepUpSheet /></ErrorBoundary>
+      <ErrorBoundary label="Plugin tool requests"><PluginToolAskSheet /></ErrorBoundary>
     </div>
   );
 }

@@ -425,6 +425,11 @@ const api: NekkoApi = {
   pluginLog: (limit) => inv(IpcChannels.pluginsLog, limit),
   claudeCodePlugins: () => inv(IpcChannels.pluginsClaudeCode),
   pluginSurfaces: () => inv(IpcChannels.pluginsSurfaces),
+  pluginRunTool: (id, call) => inv(IpcChannels.pluginsRunTool, id, call),
+  pluginToolAccess: (id) => inv(IpcChannels.pluginsToolAccess, id),
+  setPluginToolAccess: (id, access) => inv(IpcChannels.pluginsSetToolAccess, id, access),
+  pluginToolAsks: () => inv(IpcChannels.pluginsToolAsks),
+  answerPluginToolAsk: async (id, approved) => { await inv(IpcChannels.pluginsAnswerToolAsk, id, approved); },
   listExternalSkills: () => inv(IpcChannels.skillsExternal),
   skillTargets: () => inv(IpcChannels.skillsTargets),
   detectAgentApps: (apps) => inv(IpcChannels.agentAppsDetect, apps),
@@ -655,6 +660,12 @@ const api: NekkoApi = {
     const listener = (_: unknown, e: { sessionId: string }) => cb(e);
     bus.on(IpcEvents.changesUpdated, listener);
     return () => bus.removeListener(IpcEvents.changesUpdated, listener);
+  },
+  onPluginToolAsks: (cb) => {
+    const listener = () => cb();
+    bus.on(IpcEvents.pluginToolAsk, listener);
+    bus.on(IpcEvents.pluginToolAskDone, listener);
+    return () => { bus.removeListener(IpcEvents.pluginToolAsk, listener); bus.removeListener(IpcEvents.pluginToolAskDone, listener); };
   },
   onGitChanged: (cb) => {
     const listener = (_: unknown, e: { path: string }) => cb(e);

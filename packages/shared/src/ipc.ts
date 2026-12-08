@@ -396,6 +396,12 @@ export const IpcChannels = {
   pluginsLog: 'plugins:log',
   pluginsClaudeCode: 'plugins:claudeCode',
   pluginsSurfaces: 'plugins:surfaces',
+  /** tools:run (#4334): a plugin's tool run, its folders and policy, and the questions waiting. */
+  pluginsRunTool: 'plugins:runTool',
+  pluginsToolAccess: 'plugins:toolAccess',
+  pluginsSetToolAccess: 'plugins:setToolAccess',
+  pluginsToolAsks: 'plugins:toolAsks',
+  pluginsAnswerToolAsk: 'plugins:answerToolAsk',
 
   vaizerCatalog: 'vaizer:catalog',
   vaizerSkillMd: 'vaizer:skillMd',
@@ -708,6 +714,10 @@ export const IpcEvents = {
   remoteSafetyExit: 'remote:safetyExit',
   /** Decision 0064: another Mac in an organization went offline mid-job, or a runner went into Error. */
   runnersFleetAlert: 'runners:fleetAlert',
+  /** A plugin's tool run is waiting for the person (`PluginToolAsk`). */
+  pluginToolAsk: 'plugins:toolAsk',
+  /** A plugin's question was answered, timed out or dropped: `{ id, approved }`. */
+  pluginToolAskDone: 'plugins:toolAskDone',
 } as const;
 
 /**
@@ -1525,6 +1535,15 @@ export interface NekkoApi {
   claudeCodePlugins(): Promise<import('./plugins.js').ClaudeCodePlugin[]>;
   /** The surface registry: official surfaces, then plugins' panels, monitors and commands (#4332). */
   pluginSurfaces(): Promise<import('./plugins.js').PluginSurfaces>;
+  /** Runs an agent tool for a plugin with `tools:run`, as the plugin, in its folders only (#4334). */
+  pluginRunTool(id: string, call: { tool: string; input: Record<string, unknown> }): Promise<import('./plugins.js').PluginToolResult>;
+  pluginToolAccess(id: string): Promise<import('./plugins.js').PluginToolAccess>;
+  /** Only from Settings or the CLI: never reachable from a plugin's frame. */
+  setPluginToolAccess(id: string, access: import('./plugins.js').PluginToolAccess): Promise<import('./plugins.js').PluginToolAccess>;
+  pluginToolAsks(): Promise<import('./plugins.js').PluginToolAsk[]>;
+  answerPluginToolAsk(id: string, approved: boolean): Promise<void>;
+  /** A plugin's question arrived or went away: re-read `pluginToolAsks()`. */
+  onPluginToolAsks?(cb: () => void): () => void;
   /** An app's config file and what Nekko has changed in it (OpenClaw first, #3774). */
   appConfigStatus(app: string): Promise<import('./app-config.js').AppConfigStatus>;
   appConfigPlan(app: string, action: import('./app-config.js').AppConfigAction, options?: import('./app-config.js').UseNekkoOptions): Promise<import('./app-config.js').AppConfigPlan>;
