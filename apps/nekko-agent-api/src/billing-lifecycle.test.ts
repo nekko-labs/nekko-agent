@@ -44,7 +44,7 @@ afterEach(async () => { await app.close(); await db.close(); });
 
 async function startTrial(email: string, method?: string) {
   const u = await user(email);
-  const r = await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true });
+  const r = await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true, buyerCountry: "US" });
   expect([200, 201]).toContain(r.statusCode);
   if (method) await call(u.token, "POST", "/v1/billing/payment-method", { test: method });
   return u;
@@ -170,8 +170,8 @@ describe("the lifecycle the notices rely on", () => {
     const a = await user("e5@example.com");
     const b = await user("e6@example.com");
     const post = (token: string, payload: object) => sinkApp.inject({ method: "POST", url: "/v1/billing/trial", headers: { authorization: `Bearer ${token}` }, payload });
-    await post(a.token, { interval: "month", ageConfirmed: true });
-    await post(b.token, { interval: "month", ageConfirmed: true, method: "visa-success" });
+    await post(a.token, { interval: "month", ageConfirmed: true, buyerCountry: "US" });
+    await post(b.token, { interval: "month", ageConfirmed: true, buyerCountry: "US", method: "visa-success" });
     await sinkApp.close();
     const started = sent.filter((e) => e.kind === "trial_started");
     expect(started.find((e) => e.data?.hasPaymentMethod === false)?.data?.bonusDays).toBe(3);
@@ -185,7 +185,7 @@ describe("the lifecycle the notices rely on", () => {
     await db.query("update sim_subscriptions set trial_ends_at = $1 where user_id = $2", [new Date(Date.now() + 5 * DAY).toISOString(), u.id]);
     await provider.runTrialJob(db, async (ev) => { events.push(ev as Ev); }, new Date());
     expect(events.some((e) => e.kind === "trial_ending")).toBe(false);
-    await db.query("insert into sim_billing_details (user_id, address_country) values ($1, 'GB')", [u.id]);
+    await db.query("update sim_billing_details set address_country = 'GB' where user_id = $1", [u.id]);
     await provider.runTrialJob(db, async (ev) => { events.push(ev as Ev); }, new Date());
     expect(events.some((e) => e.kind === "trial_ending")).toBe(true);
   });

@@ -85,10 +85,75 @@ When `NEKKO_BILLING_PROVIDER=simulated` is set, a `SimulatedBillingProvider` rep
 
 The main way to start is one request that carries the interval and a payment method: `POST /v1/billing/trial` with `interval` (`month` or `year`) and an optional `method` (a named test method, wallets included). With a method, the trial and the method are created in one database transaction, so a failure leaves neither behind: no trial without its method and no method without its trial.
 
-- **Length**: the base trial days plus the early-card bonus, granted at once (`early_card_bonus_granted` is set, so adding a method later grants nothing more). The answered `trialEndsAt` and `trialDays` already include the bonus, and `bonusDaysGranted` says how much it was. Without a method the answer is the card-free trial of the base length, and the bonus stays on offer for adding a method during the trial.
+#### Request fields
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `interval` | `"month"` or `"year"` | yes | Billing interval for the subscription. |
+| `ageConfirmed` | `true` | yes | 18+ confirmation. |
+| `method` | string | no | Named test method id (see [Simulated payment methods](#simulated-payment-methods)). Omit for a card-free start. |
+| `buyerCountry` | string | no | ISO 3166-1 alpha-2 billing country declared by the buyer in the UI. Must be a known code (e.g. `"DE"`, `"US"`); case-insensitive and leading/trailing space is trimmed. Required if no country is on file and no method carries a country. |
+| `withdrawalWaiver` | `true` | no | Statutory withdrawal-right waiver. Required for non-company buyers in EU/EEA/GB. The UI reads `requiresWithdrawalWaiver` from `GET /v1/billing/account` to know when to show the checkbox. |
+| `termsVersion` | string | no | Version token for the terms the buyer accepted (stored; not validated by the server). |
+| `code` | string | no | Offer or referral code. Unknown or malformed codes produce `codeStatus: "unknown"` and do not block the trial. |
+
+**Country signals (none outranks another for the consumer rules):**
+1. The payment method's card country (`TEST_METHODS[id].country`, set in code; `card.country` on a Stripe PaymentMethod). A client cannot supply it.
+2. `buyerCountry` in the request.
+3. An `address_country` already on file from `PUT /v1/billing/details`.
+
+If there is no signal at all, the request is refused with 422 `billing-country-required` before anything is written. The country and waiver checks run before the email-hash insert, so a refusal never uses up the one trial per verified email. Clients built before this change send no country and get this 422 until they are updated.
+
+**The waiver is asked when any signal is in the EU/EEA/UK and the buyer is not a company.** Where a card was issued is not where a consumer lives, so a buyer who declares Germany and pays with a US card is asked, and so is a buyer who declares the US and pays with a German card. The list is the 27 EU member states, Iceland, Liechtenstein, Norway and the United Kingdom. The server owns it (`EEA_AND_UK` in `tax.ts`); the website and the desktop app keep a copy for showing the checkbox, and a test in each fails if a copy drifts. A client that omits the country or lies cannot lower the outcome: the card and the account still count.
+
+**One country is stored** in `sim_billing_details.address_country`, for tax, display prices and the withdrawal right. A country in the region wins so the consumer rules keep applying after the start: the one on file (kept), then the declared one, then the method's. With none in the region, the one on file is kept, else the declared one, else the method's. A buyer who already has a country on file does not need to send `buyerCountry`.
+
+**What the simulated provider can and cannot know.** It knows the declared country, the fixture country of a named test method, and the country on file. It cannot know the buyer's real location, the issuing country of a real card, or an IP address. It does not model the two pieces of evidence the EU VAT place of supply asks for. **What the real Stripe provider must do** (task J): collect the billing country with the payment method (the Payment Element with `billing_details.address.country`, or the address element) before the Subscription is created, read `card.country` from the confirmed SetupIntent method, and apply the waiver when any of the two or the account's country is in the region. For tax it needs two non-conflicting pieces of evidence (for example billing country and card country) and must fall back to asking the buyer when they conflict. A buyer with no method (card-free start) is still asked for the country in the step.
+
+**Price before the trial.** `GET /v1/billing/plans?country=XX` (signed in or out) adds `country`, `display` (the tax-inclusive prices for that country, with the tax label) and `requiresWithdrawalWaiver`, and stores nothing. A first-time buyer has no country on file, so `display` on the account is null until the trial starts; clients call this once the buyer picks a country and show those prices and the terms line before the pay button. An unknown or malformed country adds nothing. The Stripe provider must answer the same from its own tax calculation.
+
+#### Response (201)
+
+| Field | Type | Description |
+|---|---|---|
+| `trialEndsAt` | ISO date-time string | When the trial ends (includes early-card bonus when a method was provided). |
+| `interval` | `"month"` or `"year"` | The interval chosen at start. |
+| `trialDays` | number | Total trial days granted (base + bonus, or offer days when larger). |
+| `bonusDaysGranted` | number | How many early-card bonus days were included (`0` without a method). |
+| `paymentMethod` | object or `null` | `{ brand, last4, expMonth, expYear, wallet }` when a method was provided. |
+| `codeStatus` | `"applied"` or `"unknown"` | Present only when `code` was sent. `"applied"` means the offer extended the trial; `"unknown"` means the code was not recognised but the trial still started. |
+
+#### Error responses
+
+| Status | Error code | Condition |
+|---|---|---|
+| 400 | `bad-country-code` | `buyerCountry` is present but is not a valid ISO 3166-1 alpha-2 code (wrong length, unknown code, non-string, etc.). |
+| 400 | `bad-test-method` | `method` is present but is not a known test method id. |
+| 403 | `email-not-verified` | The caller's email address has not been verified. |
+| 409 | `already-subscribed` | The caller is already on Pro or has an active subscription. |
+| 409 | `trial-already-used` | This email address has already been used for a trial. |
+| 402 | `payment-method-declined` | The named method is a declining fixture. Nothing is created; the trial per email is not consumed. |
+| 422 | `age-confirmation-required` | `ageConfirmed: true` was not sent. |
+| 422 | `billing-country-required` | No country could be determined (no method country, no `buyerCountry`, no country on file). Trial is not consumed. |
+| 422 | `withdrawal-waiver-required` | The effective country is in the EU/EEA/GB, the buyer is not a registered company, and `withdrawalWaiver: true` was not sent. Trial is not consumed. |
+
+**Check order** (each check that fires returns immediately; nothing is written until all checks pass and the method is not declining):
+1. `interval` present and valid
+2. `bad-test-method` check
+3. `already-subscribed` / `already-active` check
+4. `age-confirmation-required` check
+5. `email-not-verified` check
+6. Country resolution (`billing-country-required` when no country at all)
+7. `withdrawal-waiver-required` check
+8. `trial-already-used` check (email-hash insert)
+9. `payment-method-declined` check
+10. Transaction: insert subscription, save method, save country, update plan
+
+Decision: [0163](../../docs/decisions/0163-country-required-and-method-country-at-trial-start.md).
+
+- **Length**: the base trial days plus the early-card bonus, granted at once (`early_card_bonus_granted` is set, so adding a method later grants nothing more). The answered `trialEndsAt` and `trialDays` already include the bonus, and `bonusDaysGranted` says how much it was. With an offer code that provides more days, `trialDays` is the max of the two. Without a method the answer is the card-free trial of the base length, and the bonus stays on offer for adding a method during the trial.
 - **Declined at start**: a declining method is a failed setup, as a failed SetupIntent is. The answer is 402 `payment-method-declined`, nothing is created and the one trial per email is not used up, so the buyer can pick another method. (Adding a declining method to a trial that already exists still attaches it and fails at the first charge, so `past_due` can be rehearsed.)
 - **Unknown method**: 400 `bad-test-method`, nothing is created.
-- **Unchanged**: age confirmation (422 `age-confirmation-required`), the withdrawal waiver where required (422 `withdrawal-waiver-required`), the verified-email requirement (403), one trial per verified email (409 `trial-already-used`) and one subscription per account (409 `already-subscribed`). The checks run before anything is written.
 - **Lifecycle events**: `trial_started` (with the final end date, `hasPaymentMethod` and the method) then `payment_method_added` (with `bonusDaysGranted`), the same two events the two separate calls would send.
 - **What clients read** from `GET /v1/billing/account` (and, signed out, `GET /v1/billing/plans`): `trialDays` (without a method), `trialDaysWithMethod` (the base days plus the bonus) and `wallets`. Clients show these numbers and never hard-code a trial length.
 
@@ -96,7 +161,24 @@ Stripe mapping for task J: confirm a SetupIntent first (the Express Checkout Ele
 
 ### Simulated payment methods
 
-The simulated provider **never accepts real card numbers**. Only named test methods are valid: `visa-success`, `visa-declines`, `mastercard-success`, `amex-success`, and the wallet methods `apple-pay-success`, `apple-pay-declines`, `google-pay-success`, `google-pay-declines`. Any other value returns 400 `bad-test-method`. This enforces decision #4034.
+The simulated provider **never accepts real card numbers**. Only named test methods are valid:
+
+| Method id | Brand | Last 4 | Wallet | Card country | Behaviour |
+|---|---|---|---|---|---|
+| `visa-success` | Visa | 4242 | | | Succeeds |
+| `visa-declines` | Visa | 0002 | | | Declines |
+| `mastercard-success` | Mastercard | 4444 | | | Succeeds |
+| `amex-success` | Amex | 8431 | | | Succeeds |
+| `apple-pay-success` | Visa | 1881 | `apple_pay` | | Succeeds |
+| `apple-pay-declines` | Visa | 1882 | `apple_pay` | | Declines |
+| `google-pay-success` | Mastercard | 5511 | `google_pay` | | Succeeds |
+| `google-pay-declines` | Mastercard | 5512 | `google_pay` | | Declines |
+| `visa-de` | Visa | 4911 | | `DE` | Succeeds; triggers EU waiver check |
+| `mastercard-gb` | Mastercard | 4815 | | `GB` | Succeeds; triggers UK waiver check |
+
+Any other value returns 400 `bad-test-method`. This enforces decision #4034.
+
+`visa-de` and `mastercard-gb` carry a `country` field in their `TEST_METHODS` definition. The simulated provider reads this as the method's card billing country (mirroring `card.country` from a Stripe PaymentMethod). This is a code-time fixture only; a client cannot supply a method country through the request body.
 
 A wallet method stands for a card inside a wallet. It carries `wallet` (`apple_pay` or `google_pay`, Stripe's `card.wallet.type` values) beside the card brand and last four, and that is what makes everything name it correctly: the payment method in `GET /v1/billing/account` (`paymentMethod.wallet`), the receipt ("Paid with Apple Pay (Visa) ending 1881"), and the lifecycle emails ("Apple Pay (Visa ending in 1881) will be charged ..."). A card typed in has `wallet: null`.
 
@@ -235,7 +317,10 @@ Nothing else is pushed: no receipt, no renewal, no cancellation, no marketing.
 - Unfinished / release blockers: PDF renderer does not support CJK characters (HTML invoice does); task J maps every simulated route to its Stripe equivalent.
 - Consumer protection fields to validate in the UI before accepting: `ageConfirmed: true` on every trial start; `withdrawalWaiver: true` on trial start and plan change for EU/EEA/GB non-company buyers. Annual renewal reminder event will be added in task I.
 - Implemented (Nekko Cloud one-step trial): wallet test methods, `wallets`, `trialDays` and `trialDaysWithMethod` on the account and plans answers, and the one-step start on `POST /v1/billing/trial`, with the website step, the deep link and the desktop step described in [Nekko account](nekko-account.md#start-a-trial-in-one-step).
-- Unverified (one-step trial): no real wallet, Apple Pay domain registration or Google Pay production access has been tried; the billing country is unknown for a first-time buyer, so the EU/UK withdrawal waiver can only be asked once the account has a billing country (see the decision); the legal weight of the terms line and the trial-start email wording has not had a lawyer's review.
+- Unverified (one-step trial): no real wallet, Apple Pay domain registration or Google Pay production access has been tried; the legal weight of the terms line and the trial-start email wording has not had a lawyer's review.
+- Implemented (decision 0163, API): `POST /v1/billing/trial` accepts `buyerCountry`, asks the waiver when any country signal is in the EU/EEA/UK, refuses with 422 `billing-country-required` when there is none, and keeps both refusals from using up the trial. `GET /v1/billing/plans?country=XX` previews tax-inclusive prices. Offer codes (`code`) are honoured in the simulated path: looked up in the catalog, applied as the larger of the base days and the offer's, saved as `offer_code`, answered as `codeStatus`. The website and desktop steps that collect the country, and the sign-in carry-through, are in [Nekko account](nekko-account.md) once the clients land.
+- For a lawyer: (1) Nekko Cloud is a digital service. For services the 14-day right is not lost by a tick box: the buyer asks for the service to start now and owes a proportionate amount if they withdraw (Consumer Rights Directive Articles 16(a) and 14(3)), not the digital-content waiver in 16(m), which the Court of Justice read strictly in C-234/25 (Sky Österreich, 9 July 2026). The server's refund rule already works that way, but the checkbox text says the buyer loses the right, which may misstate it. The wording is unchanged here. (2) Whether the pay button's label meets the "order with obligation to pay" rule (Article 8(2); C-400/22 Conny) when a method is attached at trial start.
+- Unfinished (EU/UK): the real Stripe provider does not exist yet, so country evidence, the tax-inclusive preview and the waiver are simulated only.
 - Implemented (Floop #4636): tax-inclusive display prices in `GET /v1/billing/account` (`display` field); desktop/Local Web UI and nekkoagent.com/account show inclusive prices with label when present.
 - Implemented (Floop #4637): VIES check on `PUT /v1/billing/details` for `eu_vat` tax IDs; reverse charge now requires `tax_id_vies_status = 'verified'`; pending/unavailable never blocks saving.
 - Implemented (Floop #4638): statutory withdrawal function (`POST /v1/billing/withdraw`); 14-day window tracked per subscription; "Withdraw from contract here" button in desktop/Local Web UI and nekkoagent.com/account; `contract_withdrawn` lifecycle event and durable-medium email.
