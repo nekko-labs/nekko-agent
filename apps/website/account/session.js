@@ -4,6 +4,21 @@ const local = ['127.0.0.1', 'localhost'].includes(location.hostname);
 const base = local ? location.origin : 'https://nekko-agent-api.fly.dev';
 let token = '';
 
+/**
+ * Where the provider sends the buyer back to. Only `start=trial` and `interval=year` are carried
+ * from the current URL (an allow-list), so the trial step survives Google, GitHub and Apple
+ * sign-in. Nothing else in the query goes into the redirect, and the fragment never does.
+ */
+export function oauthRedirectUrl(search, origin) {
+  const from = new URLSearchParams(search);
+  const to = new URL(origin + '/account');
+  if (from.get('start') === 'trial') {
+    to.searchParams.set('start', 'trial');
+    if (from.get('interval') === 'year') to.searchParams.set('interval', 'year');
+  }
+  return to;
+}
+
 export async function api(path, method = 'GET', body) {
   const res = await fetch(base + path, {
     method,
@@ -140,16 +155,8 @@ export function signIn(root, done, offerCallout, onError) {
         // OAuth: redirect to Supabase's OAuth endpoint.
         const url = new URL(cfg.supabaseUrl + '/auth/v1/authorize');
         url.searchParams.set('provider', p.id);
-        // Carry allow-listed trial deep-link params through the OAuth round-trip so
-        // the buyer lands on the trial step after signing in via Google / GitHub / Apple.
-        const curSearch = new URLSearchParams(location.search);
-        const redirectTo = new URL(location.origin + '/account');
-        if (curSearch.get('start') === 'trial') {
-          redirectTo.searchParams.set('start', 'trial');
-          if (curSearch.get('interval') === 'year') {
-            redirectTo.searchParams.set('interval', 'year');
-          }
-        }
+        // Carry the trial deep link through the round-trip (allow-list, see oauthRedirectUrl).
+        const redirectTo = oauthRedirectUrl(location.search, location.origin);
         url.searchParams.set('redirect_to', redirectTo.toString());
         location.assign(url.href);
       };

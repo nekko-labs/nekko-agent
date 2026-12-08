@@ -97,11 +97,16 @@ a{color:var(--accent)}
 .ts-choices{display:grid;gap:8px}
 .ts-choice{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:56px;padding:8px 16px;border:0;border-radius:12px;background:var(--surface-2);color:var(--ink);font:inherit;text-align:left;cursor:pointer;transition:background .2s ease-out,color .2s ease-out}
 .ts-choice-name{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:14px;font-weight:500;min-width:0}
-.ts-choice-price{font-size:13px;color:var(--ink-soft);text-align:right;min-width:0}
+.ts-choice-price{font-size:13px;color:var(--ink-soft);text-align:right;min-width:0;overflow-wrap:anywhere}
 .ts-choice.on{background:var(--accent-soft);box-shadow:inset 0 0 0 1.5px var(--accent)}
 .ts-choice.on .ts-choice-name{color:var(--accent)}
 .ts-save{font-size:11px;font-weight:500;color:var(--success);background:color-mix(in srgb,var(--success) 12%,transparent);padding:2px 8px;border-radius:99px}
 .ts-confirms{display:grid}
+.check-row[hidden]{display:none}
+.ts-country-row{display:grid}
+.ts-country-label{display:grid;gap:4px;font-size:13px;color:var(--ink-soft)}
+.ts-country-select{width:100%;min-height:48px;padding:0 16px;border:0;border-radius:12px;background:var(--surface-2);color:var(--ink);font-size:14px;cursor:pointer}
+.ts-country-select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .ts .check-row{align-items:center;min-height:48px;margin:0;gap:12px}
 .ts .check-row input[type=checkbox]{width:22px;height:22px;margin:0}
 .ts-pay{display:grid;gap:8px}

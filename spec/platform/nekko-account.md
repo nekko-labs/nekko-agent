@@ -120,8 +120,26 @@ tasks. Decision: [0159](../../docs/decisions/0159-trial-starts-in-one-step-with-
   the one native to the device is on top. Then **Use a card** (the named test cards
   while billing is simulated). While simulated, each wallet is tagged Test, and a
   wallet tap starts a named test method. Nothing real is touched.
-- **Gates**: the age confirmation, and the withdrawal waiver where the API says it
-  is required, must be ticked before any payment button works.
+- **Billing country**: a labelled select with every ISO country, above the
+  confirmations, on the website and in the app, for every start (Start without a
+  card too). It starts on a placeholder (the browser language is not where someone
+  lives), is sent only in the trial request and the price preview, and never to
+  analytics. A native select, so it works by keyboard and screen reader and fits at
+  360px.
+- **Price before the button**: once a country is chosen the step asks the API for
+  that country's prices (`GET /v1/billing/plans?country=XX`, read-only) and shows the
+  tax-inclusive prices in the choices and in the terms line. In the EU, EEA and UK the
+  buttons stay locked until they arrive; if the lookup fails the step says so and
+  offers Try again.
+- **Gates**: the age confirmation, a country, and the withdrawal waiver where it
+  applies, must be ticked or chosen before any payment button works. The waiver box
+  shows for the EU 27, Iceland, Liechtenstein, Norway and the United Kingdom, when the
+  account already has such a country, or when the server asks for it after the
+  payment method's country does (422 `withdrawal-waiver-required`). The list is kept
+  in the API, the website and the app; a test fails if the three drift. The server
+  decides: it asks the waiver when any of the declared, card or on-file country is in
+  the list ([plans and billing](plans-and-billing.md)). The waiver wording is
+  unchanged and is on the lawyer list there.
 - **The terms line** names the chosen interval and price, says the plan renews
   until cancelled, gives the first charge date (today plus the with-method days),
   and links the Subscription terms and Privacy policy. It changes with the choice,
@@ -131,7 +149,10 @@ tasks. Decision: [0159](../../docs/decisions/0159-trial-starts-in-one-step-with-
 - **Started**: the trial end date, what will be charged and when (naming the
   wallet), and that an email comes before it ends.
 - **Deep link**: `https://nekkoagent.com/account?start=trial` (optionally
-  `&interval=year`) opens the step once signed in. For an account that already has
+  `&interval=year`) opens the step once signed in, also after a Google, GitHub or
+  Apple sign-in: only those two parameters are copied into the provider redirect,
+  and a token that comes back in the address fragment is removed from the address bar
+  at once, sent only to the sign-in call, and neither stored nor logged. For an account that already has
   a subscription or a paid plan it does nothing and the normal overview shows. The
   phone apps (which sell nothing and show no price) and the desktop link to it.
 - **Desktop and Local Web UI**: the same choices and wording (shared in meaning;
@@ -141,8 +162,11 @@ tasks. Decision: [0159](../../docs/decisions/0159-trial-starts-in-one-step-with-
 - **Width**: works at 360px, controls at least 48px tall, no horizontal scroll
   (measured in the evidence script).
 
-Status: implemented against the simulated provider. Real wallets need the Stripe
-provider (task J); see [plans and billing](plans-and-billing.md#wallets-the-provider-can-take).
+Status: implemented against the simulated provider, including the country, the
+waiver for the region and the price preview (decision
+[0165](../../docs/decisions/0165-the-trial-step-asks-for-the-billing-country-and-prices-it-before-the-pay-button.md)).
+Unverified: the screens in a real EU/UK browser, and a real Google, GitHub or Apple
+sign-in (not run here). Real wallets need the Stripe provider (task J); see [plans and billing](plans-and-billing.md#wallets-the-provider-can-take).
 
 ## Invoices
 

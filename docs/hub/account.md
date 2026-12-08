@@ -13,7 +13,7 @@ A Nekko account gives you synced chats across your devices, a Pro trial, and sel
 Start your trial in one step, in the app (**Settings > Account > Plan and billing**) or in a browser at nekkoagent.com/account, which works well on a phone:
 
 1. Choose **Monthly** or **Yearly**. The prices, the yearly saving and the number of free days are shown there.
-2. Confirm you are 18 or older (and, in the EU, EEA and UK, that you want the service to start now and give up the 14-day right of withdrawal).
+2. Choose your billing country, so the price shown includes tax where that applies. Confirm you are 18 or older (and, in the EU, EEA and UK, that you want the service to start now and understand you lose the 14-day right of withdrawal).
 3. Pay in one tap: **Apple Pay** or **Google Pay** where your device has them, or **Use a card**. You are not charged until the trial ends, and you can cancel before then.
 
 Prefer not to add a payment method yet? Choose **Start without a card**: the trial is shorter, and you can add a method any time before it ends.
