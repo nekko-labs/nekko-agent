@@ -94,4 +94,4 @@ The phone apps sell nothing and show no price, ever. What they may say about get
 ## Status
 
 - iPhone: not built yet (#4388).
-- Android: not built yet (#4388).
+- Android: layer built, in review (#4388). Library screen with kind filter, search, pull to refresh, and five viewers (Markdown, sandboxed HTML, Mermaid, CSV table, system open-with). pdf/svg/excalidraw/drawio go to the system viewer. Design versions collapse to one row. TalkBack semantics and 48 dp touch targets. Files in app-private no-backup storage; sign-out clears them. Not built: 500 MB cache cap and fetch-on-open (redesigned in #4434), listing from own artifact server, versions and recently deleted, sharing thumb-only files, Open chat.
