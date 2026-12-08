@@ -132,6 +132,52 @@ describe("the lifecycle the notices rely on", () => {
     expect(events.filter((e) => e.kind === "subscription_ended")).toHaveLength(1);
   });
 
+  it("the trial reminder carries the days left and the bonus only while it still applies", async () => {
+    await startTrial("e1@example.com");
+    await startTrial("e2@example.com", "visa-success");
+    await db.query("update sim_subscriptions set trial_ends_at = $1", [new Date(Date.now() + 7 * DAY).toISOString()]);
+    await run(new Date(Date.now() + 4.5 * DAY));
+    const te = events.filter((e) => e.kind === "trial_ending");
+    expect(te).toHaveLength(2);
+    expect(te.map((e) => e.data?.daysLeft)).toEqual([3, 3]);
+    expect(te.find((e) => e.data?.hasPaymentMethod === false)?.data?.bonusDays).toBe(3);
+    expect(te.find((e) => e.data?.hasPaymentMethod === true)?.data?.bonusDays).toBe(0);
+  });
+
+  it("a canceled trial gets no charge reminder and no charge, and ends with the ended email", async () => {
+    const u = await startTrial("e3@example.com", "visa-success");
+    await call(u.token, "POST", "/v1/billing/cancel");
+    await run(new Date(Date.now() + 5.5 * DAY));
+    expect(events.some((e) => e.kind === "trial_ending")).toBe(false);
+    await run(new Date(Date.now() + 40 * DAY));
+    expect(events.some((e) => e.kind === "trial_converted" || e.kind === "invoice_paid")).toBe(false);
+    expect(events.find((e) => e.kind === "subscription_ended")?.data?.reason).toBe("canceled");
+    expect((await call(u.token, "GET", "/v1/billing/account")).json().plan).toBe("free");
+  });
+
+  it("the third failed payment is marked final, and each period's emails have their own keys", async () => {
+    await startTrial("e4@example.com", "visa-declines");
+    let t = Date.now() + 40 * DAY;
+    for (let i = 0; i < 3; i++) { await run(new Date(t)); t += 4 * DAY; }
+    const failed = events.filter((e) => e.kind === "payment_failed");
+    expect(failed.map((e) => e.data?.final)).toEqual([false, false, true]);
+    expect(failed.every((e) => /^[^:]+:\d{4}-\d{2}-\d{2}:\d$/.test(e.key))).toBe(true);
+  });
+
+  it("start with no method offers the bonus, start with a method does not", async () => {
+    const sent: Ev[] = [];
+    const sinkApp = buildServer({ db, allowedOrigins: [], publicUrl: "https://api.test", billingProvider: PROVIDER, lifecycleSink: async (ev) => { sent.push(ev as Ev); } });
+    const a = await user("e5@example.com");
+    const b = await user("e6@example.com");
+    const post = (token: string, payload: object) => sinkApp.inject({ method: "POST", url: "/v1/billing/trial", headers: { authorization: `Bearer ${token}` }, payload });
+    await post(a.token, { interval: "month", ageConfirmed: true, buyerCountry: "US" });
+    await post(b.token, { interval: "month", ageConfirmed: true, buyerCountry: "US", method: "visa-success" });
+    await sinkApp.close();
+    const started = sent.filter((e) => e.kind === "trial_started");
+    expect(started.find((e) => e.data?.hasPaymentMethod === false)?.data?.bonusDays).toBe(3);
+    expect(started.find((e) => e.data?.hasPaymentMethod === true)?.data?.bonusDays).toBe(0);
+  });
+
   it("a region's reminder window comes from configuration", async () => {
     const cfg = JSON.stringify({ byCountry: { GB: { trialEndingEmailDays: 6 } } });
     const provider = new SimulatedBillingProvider(simSettingsFromEnv({ NEKKO_BILLING_NOTICE_SCHEDULE: cfg }, CATALOG));
