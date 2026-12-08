@@ -6,7 +6,7 @@ status: in-progress
 
 # User lifecycle: search to sign-up and email pipeline
 
-Tracking: Floop #4627. Design: [nekko-designs/user-lifecycle-diagram.html](../../nekko-designs/user-lifecycle-diagram.html). QA guide: [docs/runbooks/email-and-lifecycle-review.md](../../docs/runbooks/email-and-lifecycle-review.md).
+Tracking: Floop #4627. Design: [nekko-designs/user-lifecycle-diagram.html](../../nekko-designs/user-lifecycle-diagram.html). Billing storyboards (every story with its emails, notices, notifications and motion): [nekko-designs/billing-storyboards-design.html](../../nekko-designs/billing-storyboards-design.html). QA guide: [docs/runbooks/email-and-lifecycle-review.md](../../docs/runbooks/email-and-lifecycle-review.md).
 
 ## Intent
 

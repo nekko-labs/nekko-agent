@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  CLAUDE_CODE_PROVIDER_KIND, DEFAULT_ORCHESTRATION, MODEL_CAPABILITIES, SUBAGENT_MODEL_CHOICES, getStrategy, isChatModel, isLocalProvider, subagentModelChoice,
+  CLAUDE_CODE_PROVIDER_KIND, DEFAULT_ORCHESTRATION, MODEL_CAPABILITIES, SUBAGENT_MODEL_CHOICES, getStrategy, isChatModel, subagentModelChoice,
 } from '@nekko-agent/shared';
 import type { AppSettings, ModelInfo, OrchestrationSettings, ProviderConfig, SubagentModelChoice } from '@nekko-agent/shared';
 import { useStore } from '../store.js';
-import { MODEL_LIST_TIMEOUT_MS, matchesModelQuery, modelRowLabel, withTimeout } from './agent-console/modelPickerInteractions.js';
+import { MODEL_LIST_TIMEOUT_MS, matchesModelQuery, modelRowLabel, servesLocalModels, withTimeout } from './agent-console/modelPickerInteractions.js';
 import { CheckIcon } from '../icons.js';
 
 const CLAUDE_ONLY_TITLE = 'Claude Code chats run sub-agents on Claude models only';
@@ -99,7 +99,7 @@ export function SubagentModelControl({ settingsOverride, update, defaultOpen = f
   const q = query.trim().toLowerCase();
   const choice = route ? null : subagentModelChoice(orchestration);
   const choices = SUBAGENT_MODEL_CHOICES.filter((c) => !q || c.label.toLowerCase().includes(q) || c.description.toLowerCase().includes(q));
-  const column = (local: boolean) => providers.filter((p) => isLocalProvider(p.kind) === local);
+  const column = (local: boolean) => providers.filter((p) => servesLocalModels(p) === local);
   const pending = providers.some((p) => byProvider[p.id] === undefined);
   const providerRows = (p: ProviderConfig) => {
     const list = (byProvider[p.id] ?? []).filter((m) => !q || matchesModelQuery(m, q) || p.label.toLowerCase().includes(q));
@@ -108,7 +108,7 @@ export function SubagentModelControl({ settingsOverride, update, defaultOpen = f
       <p className="truncate px-3 pb-1 pt-2 text-2xs text-ink-faint">{p.label}</p>
       {list.map((m) => {
         const selected = route?.providerId === p.id && route.modelId === m.id;
-        const label = modelRowLabel(m, isLocalProvider(p.kind));
+        const label = modelRowLabel(m, servesLocalModels(p));
         const blocked = subagentRowBlocked(chatProviderKind, p.kind);
         return <button key={m.id} type="button" role="option" aria-selected={selected} className={`quiet-row text-xs${blocked ? ' text-ink-faint' : ''}`} title={blocked ? CLAUDE_ONLY_TITLE : `${label.name} · ${p.label}`} disabled={blocked} aria-disabled={blocked ? 'true' : undefined} onClick={blocked ? undefined : () => void save({ providerId: p.id, modelId: m.id })} data-subagent-model={`${p.id}::${m.id}`}>
           {m.loaded && <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: 'var(--success)' }} title="Loaded in memory" />}
