@@ -1,6 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { authenticate, type Caller, type Plan, SYNC_PLANS } from "./auth.js";
+import { escape, type Mailer } from "./confirmations.js";
 import type { Db } from "./db.js";
 import { featuresFor, type Features } from "./features.js";
 import { bodyWeight, ensureClient, holdMemory, pageWeight } from "./memory-gate.js";
@@ -12,7 +13,9 @@ import { type Answer, HISTORY_DAYS, SYNC_QUOTA, answer, b64url, bytes, isPositiv
  * bytes; the key travels in the link's #fragment, which a browser never sends
  * to a server, so this service stores and serves bytes it can't open.
  *
- * Anyone with the id gets the sealed bytes (`GET /v1/s/:id`). Only the owner
+ * Who gets the sealed bytes (`GET /v1/s/:id`) is the share's general access
+ * (#4485): anyone with the link, members of one org, or only the people it is
+ * addressed to, each signed in as that email. Only the owner
  * lists, deletes, restores and goes back to a version. Changing the file
  * needs the owner, or an edit link's token (the service keeps its SHA-256).
  * Writing needs Pro or Enterprise and the `library-cloud` switch; reading,
@@ -29,9 +32,23 @@ const EDIT_TOKEN = /^[A-Za-z0-9_-]{43}$/;
 
 const sha256 = (s: string) => createHash("sha256").update(s).digest();
 
+type Access = "people" | "org" | "link";
+type Role = "viewer" | "editor";
+const ACCESS: readonly Access[] = ["people", "org", "link"];
+const ROLES: readonly Role[] = ["viewer", "editor"];
+/** People one share may be addressed to. */
+export const MAX_SHARE_PEOPLE = 100;
+const EMAIL = /^[^\s@<>"]{1,64}@[^\s@<>"]{1,189}\.[^\s@<>"]{2,}$/;
+const NAME_MAX = 120;
+/** Where share links live; an invite email may only carry one of these, for its own share. */
+export const SHARE_SITE = "https://nekkoagent.com/s/";
+
 interface ShareRow {
   id: string;
   user_id: string;
+  access: Access;
+  link_role: Role;
+  org_id: string | null;
   revision: number;
   blob: Buffer;
   edit_hash: Buffer | null;
@@ -46,7 +63,14 @@ const summary = (r: Omit<ShareRow, "blob"> & { size: number }) => ({
   createdAt: iso(r.created_at), updatedAt: iso(r.updated_at), deletedAt: iso(r.deleted_at),
 });
 
-export function registerShares(app: FastifyInstance, db: Db, f: Features): void {
+export interface SharesOptions {
+  /** Sends the "shared with you" email; without it people are added and nobody is emailed. */
+  mailer?: Mailer;
+}
+
+const better = (a: Role | null, b: Role | null): Role | null => (a === "editor" || b === "editor" ? "editor" : a ?? b);
+
+export function registerShares(app: FastifyInstance, db: Db, f: Features, opts: SharesOptions = {}): void {
   const unauthenticated = (reply: FastifyReply) => { reply.code(401).send({ error: "unauthenticated" }); return null; };
 
   /** The signed-in caller, for owner routes. */
@@ -70,12 +94,29 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features): void 
   async function load(id: string): Promise<ShareHead | null> {
     if (!SHARE_ID.test(id)) return null;
     const { rows } = await db.query<ShareHead>(
-      "select id, user_id, revision, edit_hash, created_at, updated_at, deleted_at, octet_length(blob) as size from library_shares where id = $1", [id]);
+      `select id, user_id, access, link_role, org_id, revision, edit_hash, created_at, updated_at, deleted_at, octet_length(blob) as size
+         from library_shares where id = $1`, [id]);
     return rows[0] ?? null;
   }
   const loadHead = load;
 
-  /** The owner, or anyone holding the share's edit token. Null after replying. */
+  async function isMember(orgId: string, userId: string): Promise<boolean> {
+    const { rows } = await db.query("select 1 from org_members where org_id = $1 and user_id = $2", [orgId, userId]);
+    return rows.length > 0;
+  }
+
+  /** What a signed-in caller may do with a share: the owner edits; others by the people list and general access. */
+  async function admitted(caller: Caller, share: ShareHead): Promise<Role | null> {
+    if (caller.userId === share.user_id) return "editor";
+    const { rows } = await db.query<{ role: Role }>(
+      "select role from library_share_people where share_id = $1 and email = $2", [share.id, caller.email.toLowerCase()]);
+    let role: Role | null = rows[0]?.role ?? null;
+    if (share.access === "link") role = better(role, share.link_role);
+    else if (share.access === "org" && share.org_id && await isMember(share.org_id, caller.userId)) role = better(role, share.link_role);
+    return role;
+  }
+
+  /** The owner, anyone holding the share's edit token, or a signed-in editor. Null after replying. */
   async function editor(req: FastifyRequest, reply: FastifyReply, share: ShareHead): Promise<{ ownerPlan: Plan } | null> {
     const token = req.headers[EDIT_HEADER];
     if (typeof token === "string" && EDIT_TOKEN.test(token) && share.edit_hash && timingSafeEqual(sha256(token), Buffer.from(share.edit_hash))) {
@@ -84,6 +125,10 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features): void 
     }
     const caller = await authenticate(db, req);
     if (caller?.userId === share.user_id) return { ownerPlan: caller.plan };
+    if (caller && !share.deleted_at && await admitted(caller, share) === "editor") {
+      const { rows } = await db.query<{ plan: Plan }>("select plan from users where id = $1", [share.user_id]);
+      return { ownerPlan: rows[0]?.plan ?? "free" };
+    }
     reply.code(caller ? 404 : 401).send({ error: caller ? "not-found" : "unauthenticated" });
     return null;
   }
@@ -128,6 +173,42 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features): void 
   }
 
   const body = (req: FastifyRequest) => (req.body ?? {}) as Record<string, unknown>;
+
+  /** General access from a request body, checked against the caller's orgs. A string is the error to answer with. */
+  async function accessFrom(b: Record<string, unknown>, caller: Caller, current?: ShareHead): Promise<{ access: Access; linkRole: Role; orgId: string | null } | string> {
+    const access = (b.access ?? current?.access ?? "link") as Access;
+    const linkRole = (b.linkRole ?? current?.link_role ?? "viewer") as Role;
+    if (!ACCESS.includes(access) || !ROLES.includes(linkRole)) return "bad access";
+    if (access !== "org") return { access, linkRole, orgId: null };
+    const orgId = typeof b.orgId === "string" ? b.orgId : current?.org_id ?? null;
+    if (!orgId || !/^[0-9a-f-]{36}$/i.test(orgId) || !(await isMember(orgId, caller.userId))) return "not a member of that org";
+    return { access, linkRole, orgId };
+  }
+
+  /** What the owner's Share panel shows. */
+  async function detail(id: string) {
+    const { rows } = await db.query<Omit<ShareRow, "blob"> & { size: number; org_name: string | null }>(
+      `select s.id, s.user_id, s.access, s.link_role, s.org_id, s.revision, s.edit_hash, s.created_at, s.updated_at, s.deleted_at,
+              octet_length(s.blob) as size, o.name as org_name
+         from library_shares s left join orgs o on o.id = s.org_id where s.id = $1`, [id]);
+    const r = rows[0];
+    const people = await db.query<{ email: string; role: Role; added_at: Date; opened_at: Date | null; name: string | null }>(
+      `select p.email, p.role, p.added_at, p.opened_at, u.name from library_share_people p
+         left join users u on lower(u.email) = p.email where p.share_id = $1 order by p.added_at`, [id]);
+    return {
+      ...summary(r), access: r.access, linkRole: r.link_role, org: r.org_id ? { id: r.org_id, name: r.org_name } : null,
+      people: people.rows.map((p) => ({ email: p.email, name: p.name, role: p.role, addedAt: iso(p.added_at), openedAt: iso(p.opened_at) })),
+    };
+  }
+
+  /** The owner's share, or null after answering not found. */
+  async function owned(req: FastifyRequest, reply: FastifyReply): Promise<{ caller: Caller; share: ShareHead } | null> {
+    const caller = await owner(req, reply);
+    if (!caller) return null;
+    const share = await load((req.params as { id: string }).id);
+    if (!share || share.user_id !== caller.userId) { reply.code(404).send({ error: "not-found" }); return null; }
+    return { caller, share };
+  }
   const sealed = (v: unknown) => bytes(v, MIN_SHARE_BYTES, MAX_SHARE_BYTES);
   const bodyLimit = Math.ceil(MAX_SHARE_BYTES * 4 / 3) + 4096;
   // Who the preParsing hooks below already checked, so the handlers do not check again.
@@ -158,9 +239,12 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features): void 
     const raw = body(req).editHash;
     const editHash = raw === undefined ? null : bytes(raw, 32);
     if (!blob || (raw !== undefined && !editHash)) return reply.code(400).send({ error: "bad share" });
+    const general = await accessFrom(body(req), caller);
+    if (typeof general === "string") return reply.code(400).send({ error: general });
     const id = randomBytes(16).toString("base64url");
     const result = await db.transaction(async (tx): Promise<Answer> => {
-      await tx.query("insert into library_shares (id, user_id, blob, edit_hash) values ($1, $2, $3, $4)", [id, caller.userId, blob, editHash]);
+      await tx.query("insert into library_shares (id, user_id, blob, edit_hash, access, link_role, org_id) values ($1, $2, $3, $4, $5, $6, $7)",
+        [id, caller.userId, blob, editHash, general.access, general.linkRole, general.orgId]);
       if (await overQuota(tx, caller.userId, caller.plan)) throw Object.assign(new Error("quota"), { statusCode: 413 });
       return answer(201, { id, revision: 1 });
     }).catch((e: { statusCode?: number }) => {
@@ -186,12 +270,115 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features): void 
     const share = await load((req.params as { id: string }).id);
     if (!share) return reply.code(404).send({ error: "not-found" });
     if (share.deleted_at) return reply.code(410).send({ error: "no-longer-shared" });
+    let role: Role = share.link_role;
+    if (share.access !== "link") {
+      // A restricted share answers only a signed-in account it admits; the page asks the visitor to sign in.
+      const caller = await authenticate(db, req);
+      if (!caller) return reply.code(401).send({ error: "sign-in", access: share.access });
+      const admits = await admitted(caller, share);
+      if (!admits) return reply.code(403).send({ error: "no-access", access: share.access });
+      role = admits;
+      await db.query("update library_share_people set opened_at = coalesce(opened_at, now()) where share_id = $1 and email = $2",
+        [share.id, caller.email.toLowerCase()]);
+    }
     // Up to 10 MB, to anyone: it waits for memory like a sync page does, and the blob is read only once it has room.
     await holdMemory(app, req, pageWeight(share.size));
     const { rows } = await db.query<{ blob: Buffer; revision: number }>("select blob, revision from library_shares where id = $1 and deleted_at is null", [share.id]);
     ensureClient(req);
     if (!rows[0]) return reply.code(410).send({ error: "no-longer-shared" });
-    return { id: share.id, revision: rows[0].revision, blob: b64url(rows[0].blob) };
+    return { id: share.id, revision: rows[0].revision, blob: b64url(rows[0].blob), access: share.access, role };
+  });
+
+  // Names and emails to offer while the owner types: people in the owner's orgs and people they shared with before.
+  app.get("/v1/shares/suggest", async (req, reply) => {
+    const caller = await owner(req, reply);
+    if (!caller) return;
+    const q = String((req.query as { q?: unknown }).q ?? "").trim().toLowerCase().slice(0, 100);
+    const like = q.replace(/[\\%_]/g, (c) => "\\" + c) + "%";
+    const orgs = await db.query<{ id: string; name: string }>(
+      "select o.id, o.name from orgs o join org_members m on m.org_id = o.id where m.user_id = $1 order by o.name", [caller.userId]);
+    if (!q) return { people: [], orgs: orgs.rows };
+    const { rows } = await db.query<{ email: string; name: string | null; org: string | null }>(
+      `select email, max(name) as name, max(org) as org from (
+         select lower(u.email) as email, u.name, o.name as org from org_members mine
+           join org_members them on them.org_id = mine.org_id
+           join users u on u.id = them.user_id join orgs o on o.id = mine.org_id
+          where mine.user_id = $1 and them.user_id <> $1
+         union all
+         select p.email, u.name, null from library_share_people p join library_shares s on s.id = p.share_id
+           left join users u on lower(u.email) = p.email where s.user_id = $1
+       ) known
+       where email like $2 or lower(coalesce(name, '')) like $2 or lower(coalesce(name, '')) like '% ' || $2
+       group by email order by max(org) nulls last, email limit 8`, [caller.userId, like]);
+    return { people: rows.map((r) => ({ email: r.email, name: r.name, org: r.org })), orgs: orgs.rows };
+  });
+
+  // The owner's view of one share: general access, the people it is addressed to, when each opened it.
+  app.get("/v1/shares/:id", async (req, reply) => {
+    const own = await owned(req, reply);
+    if (!own) return;
+    return detail(own.share.id);
+  });
+
+  app.put("/v1/shares/:id/access", async (req, reply) => {
+    const own = await owned(req, reply);
+    if (!own) return;
+    const general = await accessFrom(body(req), own.caller, own.share);
+    if (typeof general === "string") return reply.code(400).send({ error: general });
+    await db.query("update library_shares set access = $2, link_role = $3, org_id = $4 where id = $1",
+      [own.share.id, general.access, general.linkRole, general.orgId]);
+    return detail(own.share.id);
+  });
+
+  /**
+   * The whole people list, as the owner's panel holds it: added people get the
+   * role given, changed roles change, and people left out are removed. With
+   * `notify` ({ link, title, note }), each newly added person is emailed the link.
+   * The link (and so its key) passes through this service and the mail provider
+   * to reach them and is stored by neither; it must be this share's own link.
+   */
+  app.put("/v1/shares/:id/people", async (req, reply) => {
+    const own = await owned(req, reply);
+    if (!own) return;
+    const { caller, share } = own;
+    if (!(await mayWrite(reply, caller.userId, caller.plan))) return;
+    const raw = body(req).people;
+    if (!Array.isArray(raw) || raw.length > MAX_SHARE_PEOPLE) return reply.code(400).send({ error: "bad people", max: MAX_SHARE_PEOPLE });
+    const people = new Map<string, Role>();
+    for (const p of raw as Array<{ email?: unknown; role?: unknown }>) {
+      const email = typeof p?.email === "string" ? p.email.trim().toLowerCase() : "";
+      const role = (p?.role ?? "viewer") as Role;
+      if (!EMAIL.test(email) || email.length > 254 || !ROLES.includes(role)) return reply.code(400).send({ error: "bad email", email });
+      people.set(email, role);
+    }
+    const notify = body(req).notify as { link?: unknown; title?: unknown; note?: unknown } | undefined;
+    if (notify !== undefined) {
+      const link = typeof notify?.link === "string" ? notify.link : "";
+      if (!link.startsWith(`${SHARE_SITE}${share.id}#`) || link.length > 400 || /\s/.test(link)) return reply.code(400).send({ error: "bad link" });
+      if (notify.title !== undefined && (typeof notify.title !== "string" || notify.title.length > NAME_MAX)) return reply.code(400).send({ error: "bad title" });
+      if (notify.note !== undefined && (typeof notify.note !== "string" || notify.note.length > 500)) return reply.code(400).send({ error: "bad note" });
+    }
+    const added = await db.transaction(async (tx) => {
+      const before = await tx.query<{ email: string }>("select email from library_share_people where share_id = $1", [share.id]);
+      const had = new Set(before.rows.map((r) => r.email));
+      await tx.query("delete from library_share_people where share_id = $1 and not (email = any($2::text[]))", [share.id, [...people.keys()]]);
+      for (const [email, role] of people) {
+        await tx.query(
+          `insert into library_share_people (share_id, email, role) values ($1, $2, $3)
+           on conflict (share_id, email) do update set role = excluded.role`, [share.id, email, role]);
+      }
+      return [...people.keys()].filter((e) => !had.has(e) && e !== caller.email.toLowerCase());
+    });
+    let emailed = 0;
+    if (notify && opts.mailer && added.length) {
+      const { rows } = await db.query<{ name: string | null }>("select name from users where id = $1", [caller.userId]);
+      const from = rows[0]?.name || caller.email;
+      const mailer = opts.mailer;
+      const sent = await Promise.all(added.map((to) => mailer(shareEmail(to, from, notify.link as string, notify.title as string | undefined, notify.note as string | undefined))
+        .then(() => true, () => false)));
+      emailed = sent.filter(Boolean).length;
+    }
+    return { ...(await detail(share.id)), emailed };
   });
 
   app.put("/v1/shares/:id", { ...limit, preParsing: replaceGate }, async (req, reply) => {
@@ -275,4 +462,21 @@ export async function purgeLibraryHistory(db: Db, now = new Date()): Promise<{ r
     const shares = await tx.query("delete from library_shares where deleted_at < $1 returning 1", [cutoff]);
     return { revisions: gone.rows.reduce((t, g) => t + Number(g.n), 0), versions: versions.rows.length, shares: shares.rows.length };
   });
+}
+
+/** "<name> shared <file> with you", with the share's own link. Nothing in it is stored. */
+export function shareEmail(to: string, from: string, link: string, title?: string, note?: string) {
+  const what = title ? `“${title}”` : "a file";
+  const subject = `${from} shared ${what} with you`;
+  const html = `<!doctype html><html><body style="margin:0;background:#fbf6f8;font-family:'Inter Tight',system-ui,-apple-system,'Segoe UI',sans-serif;color:#000">
+<div style="max-width:520px;margin:0 auto;padding:32px 24px">
+<p style="font-size:20px;font-weight:700;color:#5a2352;margin:0 0 24px">Nekko Agent</p>
+<p>${escape(from)} shared ${escape(what)} with you.</p>
+${note ? `<p style="white-space:pre-wrap;border-left:3px solid #e8e8ef;padding-left:12px;color:#52525e">${escape(note)}</p>` : ""}
+<p style="margin:28px 0"><a href="${escape(link)}" style="background:linear-gradient(115deg,#190019,#3a1438);color:#fff;text-decoration:none;font-weight:600;padding:12px 22px;border-radius:999px;display:inline-block">Open</a></p>
+<p style="color:#52525e;font-size:14px">Sign in to Nekko Cloud as ${escape(to)} to open it. The file is encrypted; the key is only in this link, so keep it to yourself.</p>
+<p style="color:#52525e;font-size:12px;margin-top:32px">Nekko Labs LLC &middot; <a href="mailto:hello@nekkoagent.com" style="color:#52525e">hello@nekkoagent.com</a></p>
+</div></body></html>`;
+  const text = `${from} shared ${what} with you.\n\n${note ? note + "\n\n" : ""}Open it: ${link}\n\nSign in to Nekko Cloud as ${to} to open it. The file is encrypted; the key is only in this link, so keep it to yourself.\n\nNekko Labs LLC`;
+  return { to, subject, html, text, headers: {} };
 }
