@@ -557,6 +557,7 @@ export const IpcChannels = {
   claudeBackgroundTasks: 'claude:backgroundTasks',
   /** The agent apps that can run in a chat over ACP, and whether each is installed here. */
   acpApps: 'acp:apps',
+  acpSignIn: 'acp:signIn',
   claudeCodeStatus: 'claude:codeStatus',
   mcpStatus: 'mcp:status',
   mcpHypergate: 'mcp:hypergate',
@@ -1780,6 +1781,8 @@ export interface NekkoApi {
   claudeBackgroundTasks(): Promise<Record<string, number>>;
   /** The agent apps that can run in a chat over ACP, and whether each is installed on this computer. */
   acpApps(): Promise<import('./agent-apps.js').AcpAppStatus[]>;
+  /** Whether an installed agent app is signed in, by its own answer (starts it once, briefly). */
+  acpSignIn(appId: string): Promise<import('./agent-apps.js').AcpSignInStatus>;
   /**
    * Whether the user's Claude Code is installed and signed in; records it for
    * `providerId`'s policy rows. Before a provider is saved, `account` names the

@@ -80,21 +80,13 @@ app.whenReady().then(async () => {
     win.setContentSize(1100, 1000);
     await sleep(400);
 
-    // Antigravity CLI: a Google AI plan joins the model picker from its row; Gemini is cloud, so no Local model switch.
-    await wait(`[...${row('antigravity')}.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Add to model picker')`, 'Add to model picker');
+    // Antigravity CLI is a Google AI plan: its row sets the plan up (which installs and signs in), no Install, no Local model switch.
+    await wait(`[...${row('antigravity')}.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Set up Google AI plan')`, 'Set up Google AI plan');
     ok(await run(`${row('antigravity')}.querySelector('[data-agent-mark=google]') !== null`), 'Antigravity CLI shows the Google mark');
     ok(!(await run(`!!${row('antigravity')}.querySelector('[data-agent-local-model]')`)), 'Antigravity CLI has no Local model switch');
-    await shot('antigravity-add-dark-1100', '[data-agent-app=antigravity]');
-    await pressIn('antigravity', 'Add to model picker');
-    await wait(`${row('antigravity')}.innerText.includes('Google AI plan in the model picker')`, 'the row to say it is in the picker');
-    const saved = (await calls()).find((x) => x.saved);
-    ok(saved && saved.saved.id === 'acp-antigravity' && saved.saved.kind === 'acp-agent' && saved.saved.acpAgent.appId === 'antigravity', 'Add to model picker saves the acp-antigravity provider');
-    ok(!(await rowText('antigravity')).includes('Add to model picker'), 'The button goes once it is added');
-    await shot('antigravity-added-dark-1100', '[data-agent-app=antigravity]');
-    await run("fixture.theme('light')");
-    await sleep(300);
-    await shot('antigravity-added-light-1100', '[data-agent-app=antigravity]');
-    await run("fixture.theme('dark')");
+    await shot('antigravity-setup-dark-1100', '[data-agent-app=antigravity]');
+    await pressIn('antigravity', 'Set up Google AI plan');
+    ok((await calls()).some((x) => x.openAddProvider === 'gemini'), 'Set up Google AI plan opens the Gemini setup');
 
     // Not installed: Install opens the command in full, nothing runs until Install in terminal.
     await pressIn('codex', 'Install');

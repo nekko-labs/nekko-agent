@@ -34,7 +34,7 @@ The catalog lives in `packages/shared/src/agent-apps.ts`, and every surface belo
 | Copilot CLI (preview) | `copilot --acp` | `COPILOT_PROVIDER_*` env on its terminal | |
 | DeepSeek Harness (preview) | `dsh acp` | its profile's `cordis.patch.yml` | |
 | Qwen Code | `qwen --acp` | `~/.qwen/settings.json` `modelProviders` | |
-| Antigravity CLI (preview) | `agy acp` | not offered (Gemini-API endpoint only) | |
+| Antigravity CLI (preview) | `agy acp --disable-telemetry` | not offered (Gemini-API endpoint only) | |
 | Terminal | (a plain shell) | | |
 
 Hermes Desktop is a desktop app with no CLI, so Nekko can only point it at the Model Server's address. It is not in the catalog.

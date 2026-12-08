@@ -64,7 +64,7 @@ pub const APPS: &[AppDef] = &[
     app!("copilot", "Copilot CLI", "copilot", ["copilot", "--acp"], preview: true, Refused),
     app!("dsh", "DeepSeek Harness", "dsh", ["dsh", "acp"], preview: true, Allowed),
     app!("qwen-code", "Qwen Code", "qwen", ["qwen", "--acp"], preview: false, Allowed),
-    app!("antigravity", "Antigravity CLI", "agy", ["agy", "acp"], preview: true, Refused),
+    app!("antigravity", "Antigravity CLI", "agy", ["agy", "acp", "--disable-telemetry"], preview: true, Refused),
 ];
 
 /// The app with this catalog id.

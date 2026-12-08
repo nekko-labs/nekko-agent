@@ -395,13 +395,14 @@ export const AGENT_APPS: readonly AgentAppDef[] = [
     },
     versionArgs: ['--version'],
     // Google's terms allow the unmodified CLI behind a third-party UI over ACP; reusing its OAuth login is not allowed.
-    chat: { kind: 'acp', command: ['agy', 'acp'] },
+    // --disable-telemetry: Nekko chats are not shared with Google as usage data, whatever the account's toggle says.
+    chat: { kind: 'acp', command: ['agy', 'acp', '--disable-telemetry'] },
     // GOOGLE_GEMINI_BASE_URL points it at a Gemini-API server, which the Model Server does not speak.
     models: { kind: 'none' },
     preview: true,
     mark: 'google',
     plan: 'Google AI plan',
-    unverified: ['a real `agy acp` session (not installed on the machine this was written on)', 'a command that prints who is signed in', 'a config-folder variable for a second Google account'],
+    unverified: ['a real `agy acp` session (not installed on the machine this was written on)', '`--disable-telemetry` (on Google\'s ACP page, not in the CLI reference)', 'that an unsigned `agy acp` answers session/new with auth_required', 'a command that prints who is signed in', 'a config-folder variable for a second Google account'],
   },
   {
     id: 'terminal',
@@ -442,6 +443,13 @@ export interface AcpAppStatus {
   preview: boolean;
   /** False: an unattended turn (scheduled task, watch, auto-continue) is refused unless the provider opts in. */
   unattended: boolean;
+}
+
+/** `acp:signIn`: whether the app is signed in; `signedIn` is null when it could not be asked (`message` says why). */
+export interface AcpSignInStatus {
+  installed: boolean;
+  signedIn: boolean | null;
+  message?: string;
 }
 
 /** The saved provider id for an app's chats: stable, so every surface that creates it agrees. */

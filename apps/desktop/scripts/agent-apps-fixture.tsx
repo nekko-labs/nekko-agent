@@ -74,6 +74,7 @@ const mount = () => {
     activeProjectId: 'w1',
     providers: [],
     refreshProviders: async () => {},
+    openAddProvider: (kind: string) => { fx.calls.push({ openAddProvider: kind }); },
     refreshTerminals: async () => {},
     openTerminalPane: () => {},
   } as never);

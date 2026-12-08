@@ -583,6 +583,7 @@ const api: NekkoApi = {
   getClaudePlanUsage: (providerId) => inv(IpcChannels.claudePlanUsage, providerId),
   claudeBackgroundTasks: () => inv(IpcChannels.claudeBackgroundTasks),
   acpApps: () => inv(IpcChannels.acpApps),
+  acpSignIn: (appId) => inv(IpcChannels.acpSignIn, appId),
   getClaudeCodeStatus: (providerId, account) => inv(IpcChannels.claudeCodeStatus, providerId, account),
   getMcpStatus: () => inv(IpcChannels.mcpStatus),
   detectHypergate: (port?: number) => inv(IpcChannels.mcpHypergate, port),
