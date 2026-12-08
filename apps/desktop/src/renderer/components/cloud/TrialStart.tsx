@@ -8,7 +8,7 @@
  * simulated). Wording is shared with the website: see ../../trialStart.ts.
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { cloudError } from '@nekko-agent/shared';
 import { ChoiceList } from '../SettingsSection.js';
 import { cloudApi } from '../../cloudApiHelper.js';
@@ -96,6 +96,11 @@ export function TrialStart({ billing, email, offerCode, onDone }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [started, setStarted] = useState<Started | null>(null);
+  // Which button was pressed, and whether it has finished: the label goes Start, Starting, Started.
+  const [pressed, setPressed] = useState<'card' | 'no-card' | null>(null);
+  const [done, setDone] = useState(false);
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  const resultRef = useRef<HTMLParagraphElement>(null);
 
   const withDays = trialDays(billing, true);
   const noCardDays = trialDays(billing, false);
@@ -125,9 +130,16 @@ export function TrialStart({ billing, email, offerCode, onDone }: {
   const simulated = billing.mode === 'simulated';
   const hasWallets = (billing.wallets?.length ?? 0) > 0;
 
-  const start = async (method: string | null) => {
+  // The message opens above the buttons and is read out: focus moves to it. Choices are kept.
+  useEffect(() => { if (error) errorRef.current?.focus(); }, [error]);
+  // The confirmation is read out: focus moves to its headline.
+  useEffect(() => { if (started) resultRef.current?.focus(); }, [started]);
+
+  const start = async (method: string | null, button: 'card' | 'no-card') => {
     if (!ok) return;
     setBusy(true);
+    setPressed(button);
+    setDone(false);
     setError('');
     try {
       const res = await cloudApi<Started>('POST', '/v1/billing/trial', {
@@ -138,6 +150,10 @@ export function TrialStart({ billing, email, offerCode, onDone }: {
         ...(countryCode ? { buyerCountry: countryCode } : {}),
         ...(waiverRequired && waiver ? { withdrawalWaiver: true } : {}),
       });
+      // Done: the button says Started for a beat (none with Reduce Motion), then the confirmation takes its place.
+      setDone(true);
+      const reduce = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (!reduce) await new Promise((r) => window.setTimeout(r, 360));
       setStarted(res);
     } catch (e) {
       const rawMsg = cloudError(e);
@@ -150,7 +166,7 @@ export function TrialStart({ billing, email, offerCode, onDone }: {
           ? 'That card was declined. Try another card, or continue in your browser to use a wallet.'
           : rawMsg);
       }
-    } finally { setBusy(false); }
+    } finally { setBusy(false); setPressed(null); setDone(false); }
   };
 
   if (started) {
@@ -160,8 +176,8 @@ export function TrialStart({ billing, email, offerCode, onDone }: {
       method: describeMethod(started.paymentMethod),
     });
     return (
-      <div className="mt-(--q-inline)" data-testid="trial-started">
-        <p className="text-sm font-medium text-ink">{text.title}</p>
+      <div className="trial-arrive mt-(--q-inline)" data-testid="trial-started">
+        <p ref={resultRef} tabIndex={-1} className="trial-focus text-sm font-medium text-ink">{text.title}</p>
         <p className="mt-(--q-tight) text-sm text-ink">{text.lead}</p>
         <p className="mt-(--q-tight) text-xs text-ink-soft">{text.next}</p>
         <button className="btn btn-primary mt-(--q-inline)" onClick={() => void onDone()} data-testid="trial-started-done">
@@ -219,7 +235,7 @@ export function TrialStart({ billing, email, offerCode, onDone }: {
           <span>I confirm I am 18 or older.</span>
         </label>
         {waiverRequired && (
-          <label className="flex items-start gap-2 text-xs" data-testid="trial-withdrawal-waiver">
+          <label className="trial-open flex items-start gap-2 text-xs" data-testid="trial-withdrawal-waiver">
             <input type="checkbox" className="mt-0.5 shrink-0" checked={waiver} onChange={(e) => setWaiver(e.target.checked)} />
             <span>I want Nekko Cloud Pro to start now and understand I lose my 14-day right of withdrawal.</span>
           </label>
@@ -252,7 +268,7 @@ export function TrialStart({ billing, email, offerCode, onDone }: {
       )}
 
       {cardOpen && (
-        <div className="mt-(--q-inline)" data-testid="trial-card-panel">
+        <div className="trial-open mt-(--q-inline)" data-testid="trial-card-panel">
           {simulated && (
             <>
               <p className="text-2xs text-ink-faint">Test mode. Pick a test card. No real card is used and nothing is charged.</p>
@@ -264,16 +280,16 @@ export function TrialStart({ billing, email, offerCode, onDone }: {
               />
             </>
           )}
-          <button className="btn btn-primary mt-(--q-inline)" disabled={!ok} onClick={() => void start(cardId)} data-testid="trial-card-start">
-            {busy ? 'Starting…' : 'Start free trial'}
+          <button className="btn btn-primary mt-(--q-inline)" disabled={!ok} aria-busy={pressed === 'card'} onClick={() => void start(cardId, 'card')} data-testid="trial-card-start">
+            <PressLabel idle="Start free trial" pressed={pressed === 'card'} done={done && pressed === 'card'} />
           </button>
         </div>
       )}
 
-      {error && <p role="alert" className="mt-(--q-tight) text-xs text-danger-text">{error}</p>}
+      {error && <p ref={errorRef} tabIndex={-1} role="alert" className="trial-open trial-focus mt-(--q-tight) text-xs text-danger-text">{error}</p>}
 
       <p className="mt-(--q-inline) text-2xs text-ink-faint" data-testid="trial-terms">
-        {termsText({ interval, price, days: withDays, endIso: endDate(now, withDays) })}{' '}
+        <span key={`${interval}-${price}`} className="trial-swap">{termsText({ interval, price, days: withDays, endIso: endDate(now, withDays) })}</span>{' '}
         By starting you agree to the{' '}
         <button type="button" className="underline" onClick={() => void window.nekko.openPath('https://nekkoagent.com/subscription-terms')}>Subscription terms</button>
         {' '}and{' '}
@@ -285,13 +301,25 @@ export function TrialStart({ billing, email, offerCode, onDone }: {
           type="button"
           className="text-xs text-ink-soft underline disabled:opacity-50"
           disabled={!ok}
-          onClick={() => void start(null)}
+          aria-busy={pressed === 'no-card'}
+          onClick={() => void start(null, 'no-card')}
           data-testid="trial-no-card"
         >
-          Start without a card
+          <PressLabel idle="Start without a card" pressed={pressed === 'no-card'} done={done && pressed === 'no-card'} />
         </button>
         <p className="mt-(--q-tight) text-2xs text-ink-faint">{noCardText({ days: noCardDays, endIso: endDate(now, noCardDays) })}</p>
       </div>
     </div>
+  );
+}
+
+/** A button's label through a press: the words, then a spinner and Starting, then a check and Started. */
+function PressLabel({ idle, pressed, done }: { idle: string; pressed: boolean; done: boolean }) {
+  if (!pressed) return <>{idle}</>;
+  return (
+    <span className="inline-flex items-center gap-2">
+      {done ? <span aria-hidden className="trial-done-mark">{'✓'}</span> : <span aria-hidden className="trial-spinner" />}
+      <span className="trial-swap">{done ? 'Started' : 'Starting…'}</span>
+    </span>
   );
 }

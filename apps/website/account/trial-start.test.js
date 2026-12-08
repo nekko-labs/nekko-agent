@@ -33,7 +33,9 @@ const check = (root, name) => { const c = q(root, `input[name=${name}]`); c.chec
 const selectCountry = (root, code) => { const sel = q(root, 'select[name=billing-country]'); sel.value = code; sel.dispatchEvent(new Event('change')); };
 const tick = () => new Promise(r => setTimeout(r, 0));
 
-beforeEach(() => { document.body.replaceChildren(); });
+// Reduce Motion is on unless a test turns it off: the beat after "Started" is skipped.
+const motion = (reduce) => { window.matchMedia = vi.fn(() => ({matches: reduce})); };
+beforeEach(() => { document.body.replaceChildren(); motion(true); });
 
 describe('trial start step', () => {
   test('headline has the API days and names the account', () => {
@@ -300,5 +302,96 @@ describe('trial start step', () => {
     await tick();
     for (const [path] of api.mock.calls) expect(path).toMatch(/^\/v1\/billing\/(plans|trial)/);
     expect(JSON.stringify(window.dataLayer ?? [])).not.toContain('US');
+  });
+});
+
+describe('trial step motion and focus', () => {
+  const ready = (root) => { check(root, 'age'); selectCountry(root, 'US'); };
+
+  test('pressing disables every payment button, says Starting, and a second tap does nothing', async () => {
+    let release;
+    const gate = new Promise(r => { release = r; });
+    const root = document.createElement('section');
+    root.innerHTML = '<p class="page-eyebrow"></p><h1 class="page-title">x</h1>';
+    document.body.replaceChildren(root);
+    const api = vi.fn(async (path, method) => {
+      if (method === 'GET') return previewFor(path);
+      await gate;
+      return {trialEndsAt: '2027-01-11T12:00:00Z', trialDays: 10, paymentMethod: null};
+    });
+    renderTrialStart(root, billing, {api, email: 'a@b.c', env: IPHONE, onDone: () => {}});
+    ready(root);
+    const wallet = q(root, '[data-wallet=apple_pay]');
+    wallet.click();
+    wallet.click();
+    q(root, '[data-action=no-card]').click();
+    await tick();
+    expect(posts(api)).toHaveLength(1);
+    expect(wallet.textContent).toContain('Starting');
+    expect(wallet.classList.contains('ts-pressed')).toBe(true);
+    expect(root.querySelector('.ts').getAttribute('aria-busy')).toBe('true');
+    for (const b of root.querySelectorAll('.ts-btn, .ts-link')) expect(b.disabled).toBe(true);
+    release();
+    await tick();
+    expect(q(root, '.page-title').textContent).toBe('Your trial has started');
+  });
+
+  test('success: the button says Started for a beat (none with Reduce Motion), then focus lands on the headline', async () => {
+    motion(false);
+    vi.useFakeTimers();
+    try {
+      const {root} = mount(billing);
+      ready(root);
+      const wallet = q(root, '[data-wallet=apple_pay]');
+      wallet.click();
+      await vi.advanceTimersByTimeAsync(10);
+      expect(wallet.textContent).toContain('Started');
+      expect(q(root, '.page-title').textContent).not.toBe('Your trial has started');
+      await vi.advanceTimersByTimeAsync(400);
+      expect(q(root, '.page-title').textContent).toBe('Your trial has started');
+      expect(document.activeElement).toBe(q(root, '.page-title'));
+      expect(q(root, '.ts').classList.contains('ts-arrive')).toBe(true);
+    } finally { vi.useRealTimers(); }
+  });
+
+  test('with Reduce Motion there is no wait before the confirmation', async () => {
+    const {root} = mount(billing);
+    ready(root);
+    q(root, '[data-wallet=apple_pay]').click();
+    await tick();
+    expect(q(root, '.page-title').textContent).toBe('Your trial has started');
+  });
+
+  test('declined: the message appears, takes focus, the button comes back and every choice is kept', async () => {
+    const root = document.createElement('section');
+    root.innerHTML = '<p class="page-eyebrow"></p><h1 class="page-title">x</h1>';
+    document.body.replaceChildren(root);
+    const api = vi.fn(async (path, method) => {
+      if (method === 'GET') return previewFor(path);
+      throw Object.assign(new Error('declined'), {code: 'payment-method-declined'});
+    });
+    renderTrialStart(root, billing, {api, email: 'a@b.c', env: IPHONE, onDone: () => {}});
+    q(root, '[data-interval=year]').click();
+    ready(root);
+    const wallet = q(root, '[data-wallet=apple_pay]');
+    wallet.click();
+    await tick();
+    const message = q(root, '.feedback');
+    expect(message.textContent).toContain('declined');
+    expect(document.activeElement).toBe(message);
+    expect(wallet.classList.contains('ts-pressed')).toBe(false);
+    expect(wallet.textContent).toContain('Apple Pay');
+    expect(wallet.disabled).toBe(false);
+    expect(q(root, '[data-interval=year]').getAttribute('aria-checked')).toBe('true');
+    expect(q(root, 'select[name=billing-country]').value).toBe('US');
+    expect(q(root, 'input[name=age]').checked).toBe(true);
+  });
+
+  test('changing the interval re-runs the terms crossfade', () => {
+    const {root} = mount(billing);
+    const terms = q(root, '.ts-terms span');
+    q(root, '[data-interval=year]').click();
+    expect(terms.classList.contains('ts-swap')).toBe(true);
+    expect(terms.textContent).toContain('renewing every year');
   });
 });

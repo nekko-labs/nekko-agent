@@ -159,6 +159,7 @@ tasks. Decision: [0159](../../docs/decisions/0159-trial-starts-in-one-step-with-
   a test compares them). An Electron window or a loopback page cannot hold a
   wallet, so wallets are one button, **Continue in your browser**, which opens the
   deep link with the chosen interval. Cards work in the app.
+- **Motion and states** (storyboards: [billing-storyboards-design.html](../../nekko-designs/billing-storyboards-design.html)): short, decelerating, no bounce, `--ease-out` and `--dur-*`. Choosing monthly or yearly crossfades the terms line (200ms). The waiver row and the card list open in place (200ms, rise 4px). Pressing a payment button scales it to 0.97 (120ms), turns every button off (so a second tap cannot submit twice), and its label goes Starting (a spinner), then Started (a check), a beat (360ms) before the confirmation replaces the step. A declined payment opens its message above the buttons (200ms), brings the button back and keeps every choice, and **focus moves to the message**. The started confirmation fades in (200ms) and **focus moves to its headline** so a screen reader reads it. Reduce Motion drops the scale, the rise, the spinner's spin and the beat, and keeps the fades.
 - **Width**: works at 360px, controls at least 48px tall, no horizontal scroll
   (measured in the evidence script).
 

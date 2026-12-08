@@ -8,6 +8,7 @@
  * spec/platform/plans-and-billing.md.
  */
 import {el, feedback, clearFeedback} from './ui.js';
+import {pressLabel, wait, reducedMotion, focusResult} from './trial-motion.js';
 import {testMethodLabel} from './helpers.js';
 import {
   WALLET_TEST_METHOD, WALLET_LABEL, TEST_CARDS, headline, trialDays, daysText, priceText, yearlySaving,
@@ -226,7 +227,7 @@ export function renderTrialStart(root, billing, ctx) {
     b.dataset.wallet = id;
     el('span', WALLET_LABEL[id], b);
     if (simulated) el('span', 'Test', b).className = 'test-tag';
-    b.onclick = () => start(WALLET_TEST_METHOD[id], id);
+    b.onclick = () => start(WALLET_TEST_METHOD[id], id, b);
     walletBtns.push(b);
   });
   const cardBtn = el('button', 'Use a card', pay);
@@ -257,7 +258,7 @@ export function renderTrialStart(root, billing, ctx) {
   cardGo.type = 'button';
   cardGo.className = 'ts-btn ts-btn-primary';
   cardGo.dataset.action = 'card-start';
-  cardGo.onclick = () => start(cardId, null);
+  cardGo.onclick = () => start(cardId, null, cardGo);
 
   // ---- Terms ----
   const terms = el('p', null, step);
@@ -278,7 +279,7 @@ export function renderTrialStart(root, billing, ctx) {
   noCardBtn.type = 'button';
   noCardBtn.className = 'ts-link';
   noCardBtn.dataset.action = 'no-card';
-  noCardBtn.onclick = () => start(null, null);
+  noCardBtn.onclick = () => start(null, null, noCardBtn);
   const noCardNote = el('p', null, quiet);
   noCardNote.className = 'ts-hint';
 
@@ -304,9 +305,16 @@ export function renderTrialStart(root, billing, ctx) {
       r.classList.toggle('on', on);
     }
     for (const [value, el2] of Object.entries(choicePriceEls)) el2.textContent = priceText(view, value);
-    termsCopy.textContent = termsText({
+    const termsNow = termsText({
       interval, price: priceText(view, interval), days: withDays, endIso: endDate(Date.now(), withDays),
     });
+    // The line says what the chosen interval costs: when it changes it crossfades in (200ms).
+    if (termsCopy.textContent && termsCopy.textContent !== termsNow) {
+      termsCopy.classList.remove('ts-swap');
+      void termsCopy.offsetWidth;
+      termsCopy.classList.add('ts-swap');
+    }
+    termsCopy.textContent = termsNow;
     noCardNote.textContent = noCardText({days: noCardDays, endIso: endDate(Date.now(), noCardDays)});
     const ok = confirmed() && !busy;
     for (const b of gated()) b.disabled = !ok;
@@ -315,9 +323,13 @@ export function renderTrialStart(root, billing, ctx) {
   ageCheck.onchange = paint;
   waiverCheck.onchange = paint;
 
-  async function start(method, wallet) {
+  async function start(method, wallet, pressed) {
     if (!confirmed() || busy) return;
-    busy = true; paint();
+    busy = true;
+    step.setAttribute('aria-busy', 'true');
+    // Press and processing: the pressed button says Starting and every button is off (no double submit).
+    const restore = pressed ? pressLabel(pressed, 'Starting') : () => {};
+    paint();
     clearFeedback(errSlot);
     const body = {
       interval,
@@ -329,9 +341,15 @@ export function renderTrialStart(root, billing, ctx) {
     };
     try {
       const res = await ctx.api('/v1/billing/trial', 'POST', body);
+      // Done: the button says Started for a beat, then the confirmation takes its place.
+      if (pressed) pressLabel(pressed, 'Started', true);
+      await wait(reducedMotion() ? 0 : 360);
+      step.removeAttribute('aria-busy');
       showStarted(res, interval);
     } catch (e) {
       busy = false;
+      step.removeAttribute('aria-busy');
+      restore();
       if (e.code === 'withdrawal-waiver-required') {
         // The payment method's country required the waiver even though the declared
         // country did not. Show the waiver box and let the buyer confirm.
@@ -340,6 +358,8 @@ export function renderTrialStart(root, billing, ctx) {
       }
       paint();
       feedback(errSlot, e.code === 'payment-method-declined' ? declinedText(wallet) : e.message);
+      // The message opens above the buttons and screen readers read it: focus moves to it. Choices are kept.
+      focusResult(errSlot.querySelector('.feedback'));
     }
   }
 
@@ -358,6 +378,9 @@ export function renderTrialStart(root, billing, ctx) {
     go.className = 'ts-btn ts-btn-primary';
     go.dataset.action = 'done';
     go.onclick = () => ctx.onDone();
+    step.classList.add('ts-arrive');
+    // Screen readers land on the result: focus moves to the headline (200ms fade in).
+    focusResult(t);
   }
 
   paintWaiver();
