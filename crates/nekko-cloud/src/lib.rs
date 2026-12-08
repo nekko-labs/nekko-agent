@@ -32,6 +32,7 @@ mod fleet_link;
 pub mod github_app;
 mod http;
 pub mod library;
+pub mod nekko_app;
 mod org_records;
 mod orgs;
 mod pace;
@@ -611,6 +612,40 @@ impl Cloud {
     pub async fn broker_github_token(&self, repo: &str, github_token: &str) -> Result<String, github_app::BrokerError> {
         let cloud_token = self.vault.get("token").ok_or(github_app::BrokerError::NotSignedIn)?;
         github_app::broker_token(&self.app_token_cache, &self.api, &cloud_token, repo, github_token).await
+    }
+
+    // -------------------------------------------------------- Nekko App offers
+
+    /// Whether this computer is signed in to Nekko Cloud and may long-poll for offers.
+    pub fn nekko_app_enabled(&self) -> bool {
+        self.vault.get("token").is_some()
+    }
+
+    /// Long-poll for one offer (decision 0168). Returns `None` on timeout or
+    /// when not signed in; propagates HTTP errors.
+    pub async fn nekko_app_poll(&self, repos: &[String], idle: bool) -> Option<nekko_app::Offer> {
+        let token = self.token().ok()?;
+        nekko_app::poll_offers(&self.api, &token, repos, idle).await.ok().flatten()
+    }
+
+    /// Accept an offer. Returns `true` when accepted, `false` on 409 (gone).
+    /// Returns `false` on any error so the loop can drop the offer and move on.
+    pub async fn nekko_app_accept(&self, offer_id: &str) -> bool {
+        let Ok(token) = self.token() else { return false };
+        nekko_app::accept_offer(&self.api, &token, offer_id).await.unwrap_or(false)
+    }
+
+    /// Send a heartbeat for an in-flight offer (every ~30 s). Errors are
+    /// ignored; a missed heartbeat at most causes the offer to time out.
+    pub async fn nekko_app_heartbeat(&self, offer_id: &str) {
+        let Ok(token) = self.token() else { return };
+        let _ = nekko_app::heartbeat_offer(&self.api, &token, offer_id).await;
+    }
+
+    /// Mark an offer done. `status` is `"ok"` or `"error"`.
+    pub async fn nekko_app_done(&self, offer_id: &str, status: &str, error: Option<&str>) {
+        let Ok(token) = self.token() else { return };
+        let _ = nekko_app::done_offer(&self.api, &token, offer_id, status, error).await;
     }
 
     fn key_id(&self) -> u32 {

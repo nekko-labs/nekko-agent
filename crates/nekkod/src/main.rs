@@ -73,6 +73,7 @@ mod model_feed;
 mod model_server;
 mod model_tunnel;
 mod native;
+mod nekko_app_offers;
 mod oauth;
 mod pair_lobby;
 // Prompt integration for Orchestrate is separate from its read-only projection.
@@ -530,6 +531,7 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     // starts before the last run's leftovers are written off.
     boot::start(&ctx, cfg.auto_start_engine);
     automation.start();
+    automation.start_nekko_app_offers();
     if let Some(n) = &ctx.native {
         n.start(ctx.clone());
     }

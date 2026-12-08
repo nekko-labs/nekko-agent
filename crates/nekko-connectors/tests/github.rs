@@ -490,8 +490,11 @@ async fn poll_mentions(comments: Value, cursor: f64) -> (Value, Scripted) {
 }
 
 /// The comment page, then the replies to each PR lookup a request on a PR makes.
+/// A GET /user response (alice, id 42) is inserted after comments because
+/// poll_mentions fetches the connector's GitHub identity after the comment listing.
 async fn poll_mentions_then(comments: Value, prs: Vec<(u16, Value)>, cursor: f64) -> (Value, Scripted) {
-    let http = Scripted::new([vec![(200, comments)], prs].concat());
+    let owner = json!({ "login": "alice", "id": 42 });
+    let http = Scripted::new([vec![(200, comments), (200, owner)], prs].concat());
     let settings = json!({ "repo": "o/r", "event": "github_mention" });
     let out = poll(&http, "github", "tok", &settings, cursor).await.unwrap();
     (out, http)
@@ -533,6 +536,7 @@ async fn mentions_fire_for_new_requests_from_people_with_write_access() {
         http.urls(),
         [
             "GET https://api.github.com/repos/o/r/issues/comments?since=2026-01-01T00%3A00%3A00.000Z&sort=updated&direction=asc&per_page=100",
+            "GET https://api.github.com/user",
             "GET https://api.github.com/repos/o/r/pulls/2",
         ]
     );
@@ -593,7 +597,8 @@ async fn a_request_on_a_pr_whose_lookup_fails_reads_as_an_untrusted_fork() {
         T0,
     )
     .await;
-    assert_eq!(http.urls().len(), 2);
+    // comments listing + GET /user + PR lookup (which 404s)
+    assert_eq!(http.urls().len(), 3);
     let p = &out["events"][0]["payload"];
     assert_eq!(p["is_fork"], true);
     assert_eq!(p["pr_author_association"], "");
@@ -605,6 +610,77 @@ async fn a_request_on_a_pr_whose_lookup_fails_reads_as_an_untrusted_fork() {
     )
     .await;
     assert_eq!(out["events"][0]["payload"]["is_fork"], true);
+}
+
+/* ----------------------- owner-only filter tests ---------------------- */
+
+#[tokio::test]
+async fn owner_filter_skips_mentions_from_other_accounts() {
+    // The connector token belongs to "alice" (id 42). "bob"'s comment must not fire.
+    let bob_comment = json!({
+        "id": 7, "body": "@nekko-agent review",
+        "created_at": "2026-01-01T00:07:00Z",
+        "updated_at": "2026-01-01T00:07:00Z",
+        "author_association": "OWNER",
+        "user": { "login": "bob", "id": 99, "type": "User" },
+        "html_url": "https://github.com/o/r/pull/2#issuecomment-7",
+        "issue_url": "https://api.github.com/repos/o/r/issues/2",
+    });
+    let owner = json!({ "login": "alice", "id": 42 });
+    let http = Scripted::new(vec![(200, json!([bob_comment])), (200, owner)]);
+    let settings = json!({ "repo": "o/r", "event": "github_mention" });
+    let out = poll(&http, "github", "tok", &settings, T0).await.unwrap();
+    // bob's comment is from a different account; no event fires.
+    assert!(ids(&out).is_empty(), "expected no events but got {:?}", ids(&out));
+    // Cursor still advances past bob's comment.
+    assert_eq!(out["nextCursor"], json!((T0 + 7.0 * 60_000.0) as i64));
+}
+
+#[tokio::test]
+async fn owner_identity_is_cached_in_poll_state_and_not_re_fetched() {
+    // First poll: GET /user is called because no pollState cached yet.
+    let alice_comment = json!({
+        "id": 3, "body": "@nekko-agent help",
+        "created_at": "2026-01-01T00:03:00Z",
+        "updated_at": "2026-01-01T00:03:00Z",
+        "author_association": "OWNER",
+        "user": { "login": "alice", "id": 42, "type": "User" },
+        "html_url": "https://github.com/o/r/issues/1#issuecomment-3",
+        "issue_url": "https://api.github.com/repos/o/r/issues/1",
+    });
+    let owner = json!({ "login": "alice", "id": 42 });
+    let http1 = Scripted::new(vec![(200, json!([alice_comment.clone()])), (200, owner.clone())]);
+    let settings1 = json!({ "repo": "o/r", "event": "github_mention" });
+    let out1 = poll(&http1, "github", "tok", &settings1, T0).await.unwrap();
+    assert_eq!(ids(&out1), ["mention:3"]);
+    // The owner was fetched.
+    assert!(http1.urls().contains(&"GET https://api.github.com/user".to_string()));
+    // pollState contains the cached owner.
+    let poll_state = &out1["pollState"];
+    assert_eq!(poll_state["owner"]["login"], "alice");
+    assert_eq!(poll_state["owner"]["id"], 42);
+
+    // Second poll: pass the pollState from the first poll. GET /user must NOT be called.
+    let new_cursor = out1["nextCursor"].as_f64().unwrap_or(T0);
+    // Need a later comment so the cursor advances and the event fires again.
+    let alice_comment2 = json!({
+        "id": 4, "body": "@nekko-agent help",
+        "created_at": "2026-01-01T00:04:00Z",
+        "updated_at": "2026-01-01T00:04:00Z",
+        "author_association": "OWNER",
+        "user": { "login": "alice", "id": 42, "type": "User" },
+        "html_url": "https://github.com/o/r/issues/1#issuecomment-4",
+        "issue_url": "https://api.github.com/repos/o/r/issues/1",
+    });
+    let http2 = Scripted::new(vec![(200, json!([alice_comment2]))]);
+    let settings2 = json!({ "repo": "o/r", "event": "github_mention", "pollState": poll_state });
+    let out2 = poll(&http2, "github", "tok", &settings2, new_cursor).await.unwrap();
+    // GET /user should NOT appear in the second poll's HTTP calls.
+    assert!(
+        !http2.urls().contains(&"GET https://api.github.com/user".to_string()),
+        "GET /user was called on second poll with cached owner"
+    );
+    assert_eq!(ids(&out2), ["mention:4"]);
 }
 
 /* --------------------------- claim comment --------------------------- */

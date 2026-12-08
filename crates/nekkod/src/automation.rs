@@ -16,8 +16,11 @@
 //! `nekko-tools`' shell, which kills the whole tree on a timeout.
 
 use crate::hub::Hub;
+pub use nekko_automation::tasks::CHANNELS as TASK_CHANNELS;
 use nekko_automation::tasks::{self, TaskHost, Tasks};
+pub use nekko_automation::training::{CHANNELS as TRAINING_CHANNELS, TOOL_CHANNEL as TRAINING_TOOL};
 use nekko_automation::training::{Training, TrainingHost};
+pub use nekko_automation::workflows::CHANNELS as WORKFLOW_CHANNELS;
 use nekko_automation::workflows::{ShellResult, WorkflowHost, Workflows};
 use nekko_cloud::Cloud;
 use nekko_store::SessionStore;
@@ -26,10 +29,6 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
-
-pub use nekko_automation::tasks::CHANNELS as TASK_CHANNELS;
-pub use nekko_automation::training::{CHANNELS as TRAINING_CHANNELS, TOOL_CHANNEL as TRAINING_TOOL};
-pub use nekko_automation::workflows::CHANNELS as WORKFLOW_CHANNELS;
 
 type BoxFut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -70,6 +69,26 @@ impl Automation {
     /// (decision 0140, phase 3). Called from main after both are built.
     pub fn set_cloud(&self, cloud: Arc<Cloud>) {
         let _ = self.cloud.set(cloud);
+    }
+
+    /// Start the Nekko App offer poll loop (decision 0168). Call after
+    /// `set_cloud` and `set_dispatcher` so the loop has everything it needs.
+    /// The loop runs until the tokio runtime drops (daemon shutdown).
+    pub fn start_nekko_app_offers(&self) {
+        let Some(cloud) = self.cloud.get().cloned() else { return };
+        let workflows = self.workflows.clone();
+        let dispatch = self.dispatch.clone();
+        // Activity: call the router's `activity:state` channel and read the
+        // `idle` field, which the run-policy sets (same rule as the phone picker).
+        let activity: crate::nekko_app_offers::ActivityFn = Arc::new(move || {
+            let dispatch = dispatch.clone();
+            Box::pin(async move {
+                let Some(d) = dispatch.get() else { return false };
+                let r = d("activity:state".into(), vec![json!({ "idleAfterSeconds": 30.0 })]).await;
+                r.ok().and_then(|v| v.get("idle").and_then(Value::as_bool)).unwrap_or(false)
+            })
+        });
+        crate::nekko_app_offers::start(cloud, workflows, activity);
     }
 
     pub fn start(&self) {
