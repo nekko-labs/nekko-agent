@@ -4,4 +4,4 @@ import { availableParallelism } from 'node:os';
 // retain Vitest's automatic pool size. An explicit --maxWorkers still wins.
 export const localWorkers = process.env.GITHUB_ACTIONS === 'true'
   ? {}
-  : { maxWorkers: Math.min(4, Math.max(1, availableParallelism() - 1)) };
+  : { maxWorkers: Math.min(10, Math.max(1, availableParallelism() - 1)) };
