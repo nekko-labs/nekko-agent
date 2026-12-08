@@ -54,6 +54,7 @@ import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Tune
 import com.nekko.android.data.ChatListPrefs
 import com.nekko.protocol.ChatGroupOrder
+import com.nekko.protocol.DraftStore
 import com.nekko.protocol.ChatSections
 import com.nekko.protocol.ChatSection
 import com.nekko.protocol.ChatListView
@@ -232,6 +233,7 @@ fun ChatsScreen(
     onRoute: (String) -> Unit = {},
 ) {
     val s by repo.state.collectAsStateWithLifecycle()
+    val drafts by repo.drafts.drafts.collectAsStateWithLifecycle()
     val outbox by repo.outbox.state.collectAsStateWithLifecycle()
     val p = Nekko.palette
     // The computer's monitors: a loaded local model brings them into Simple, the mode pill shows them,
@@ -533,8 +535,8 @@ fun ChatsScreen(
             onNewChat = go { if (all.shown.singleOrNull()?.isPhone == true) onOpenPhone(null) else onNewChat() },
             big = listOf(
                 PanelRow(stringResource(R.string.chats_title), R.drawable.panel_nav_chats, "panel.chats", go = close),
-                // Library keeps its destination in this layer; the next one points it at the Library page.
-                PanelRow(stringResource(R.string.panel_library), R.drawable.panel_nav_library, "panel.library", go = go { onRoute(com.nekko.android.ui.Routes.FILES) }),
+                // Library lists the artifacts synced through Nekko Cloud (#4388); the file browser is Files, under Code.
+                PanelRow(stringResource(R.string.panel_library), R.drawable.panel_nav_library, "panel.library", go = go { onRoute(com.nekko.android.ui.Routes.LIBRARY) }),
                 // Code opens in place and is remembered, as on the iPhone: Git, Automations, Logs and Files.
                 PanelRow(stringResource(R.string.panel_code), R.drawable.panel_code, "panel.code", go = {
                     if (phonePrefs != null) phonePrefs.set(SIDE_PANEL_CODE, !codeOpen) else localCode.value = !codeOpen
@@ -681,8 +683,21 @@ fun ChatsScreen(
                             // One place shown: say which. Every place: the rows (or the groups) say it.
                             all.shown.singleOrNull()?.let { only -> item(key = "header") { SectionHeader(stringResource(R.string.chats_on_computer, only.name)) } }
                             actionError?.let { msg -> item(key = "action-error") { Notice(msg, Tone.DANGER, Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) } }
+                            val newDraft = drafts[DraftStore.NEW_CHAT]?.takeIf {
+                                all.shown.any { place -> place.id == s.activeId } &&
+                                    (query.isBlank() || it.text.contains(query.trim(), ignoreCase = true))
+                            }
+                            if (newDraft != null) {
+                                item(key = "new-draft") {
+                                    Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onNewChat)
+                                        .testTag("chats.newDraft").padding(horizontal = 16.dp, vertical = 10.dp)) {
+                                        Text(stringResource(R.string.chats_group_draft), style = MaterialTheme.typography.labelMedium, color = p.inkSoft)
+                                        Text(newDraft.text.ifBlank { newChat }, maxLines = 1, overflow = TextOverflow.Ellipsis, color = p.ink)
+                                    }
+                                }
+                            }
                             if (query.isNotBlank()) {
-                                if (found.isEmpty()) {
+                                if (found.isEmpty() && newDraft == null) {
                                     item(key = "no-match") {
                                         Text(stringResource(R.string.chats_no_match, query.trim()), style = MaterialTheme.typography.bodyMedium, color = p.inkSoft,
                                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
@@ -702,7 +717,7 @@ fun ChatsScreen(
                                 }
                             } else if (all.chats.isEmpty() && s.conn == RelayState.ONLINE && s.summariesLoading) {
                                 item(key = "loading") { RowsSkeleton(Modifier.padding(horizontal = 16.dp)) }
-                            } else if (all.chats.isEmpty()) {
+                            } else if (all.chats.isEmpty() && newDraft == null) {
                                 item(key = "empty") {
                                     Text(
                                         stringResource(

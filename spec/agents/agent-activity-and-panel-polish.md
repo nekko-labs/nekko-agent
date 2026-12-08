@@ -166,7 +166,7 @@ Implemented: hovering or keyboard-focusing an individual activity step reveals i
 
 ## Persistent desktop subagent rows
 
-Implemented: all unarchived direct children retain their rows beneath the parent in the Agents panel, regardless of which chat is selected or whether the parent or child is working. Explicit group collapse and archive filtering still apply. Switching focus does not close, archive, route or restart any agent. Regression coverage checks child retention and an isolated Electron fixture switches to another parent and verifies the finished child remains listed.
+Superseded for Done chats: see [Subagents under their parent](agent-panel-view-options.md#subagents-under-their-parent). Unarchived direct children remain nested under the parent; folding the list or switching focus does not close, archive, route or restart an agent.
 
 ## Slimmer transcript between working steps (2026-11-27)
 

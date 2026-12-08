@@ -39,6 +39,9 @@ import { AppNotices } from './components/AppNotices.js';
 import { RelayPairing } from './components/RelayPairing.js';
 import { MergedWorktreeNotice } from './components/StorageAudit.js';
 import { LowDiskNotice } from './components/LowDiskNotice.js';
+import { BillingNoticeBand } from './components/BillingNoticeBand.js';
+import { useBillingNoticesSync } from './billingNotices.js';
+import { useBillingNotifications } from './billingNotifications.js';
 import { openSettingsPage } from './settingsPage.js';
 import { ProfileSwitcher } from './components/profiles/ProfileSwitcher.js';
 import { profilesEnabled } from './profiles.js';
@@ -88,6 +91,8 @@ const NAV: Array<{ view: View; labelKey: MessageKey; Icon: (p: { className?: str
 const MOBILE_NAV: View[] = ['command', 'training', 'workflows', 'settings'];
 
 export function App() {
+  useBillingNoticesSync();
+  useBillingNotifications();
   const { view, setView, settings, settingsLoaded, providers, providersLoaded, onboardingOpen, refreshSessions, refreshTerminals } = useStore(
     useShallow((s) => ({
       view: s.view,
@@ -395,6 +400,7 @@ export function App() {
             the home indicator's inset included) */}
         <main className="relative flex min-w-0 flex-1 flex-col pb-[calc(4rem+env(safe-area-inset-bottom,0px))] md:pb-0">
           {settingsLoaded && <ErrorBoundary label="Worktree reminder"><MergedWorktreeNotice /></ErrorBoundary>}
+          <ErrorBoundary label="Billing notice"><BillingNoticeBand openAccount={() => openSettingsPage('account')} /></ErrorBoundary>
           {settingsLoaded && <ErrorBoundary label="Low disk"><LowDiskNotice openStorage={() => openSettingsPage('storage')} /></ErrorBoundary>}
           {providersLoaded && providers.length === 0 && view !== 'models' && view !== 'modelserver' && view !== 'settings' && (
             <button

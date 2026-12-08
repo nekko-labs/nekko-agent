@@ -35,7 +35,7 @@ final class PanesTests: XCTestCase {
 
         // Second chat in the other pane: Replace with… → New chat on the list's pane.
         let list = app.otherElements.matching(paneIds).allElementsBoundByIndex
-            .first { $0.navigationBars["Chats"].exists }
+            .first { $0.navigationBars["Agents"].exists }
         let listPane = try XCTUnwrap(list, "the list pane")
         listPane.buttons["pane.menu"].firstMatch.tap()
         app.buttons["Replace with…"].firstMatch.tap()
@@ -174,7 +174,7 @@ final class PanesTests: XCTestCase {
         attach(app, "panes-11-after-tap")
 
         // Touching a pane still gives it the focus (the accent outline moves to it).
-        app.navigationBars["Chats"].staticTexts["Chats"].firstMatch.tap()
+        app.navigationBars["Agents"].staticTexts["Agents"].firstMatch.tap()
         attach(app, "panes-12-list-pane-focused")
         app.staticTexts.matching(contains("word1")).firstMatch.tap()
         attach(app, "panes-13-chat-pane-focused")

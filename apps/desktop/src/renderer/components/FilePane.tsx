@@ -10,8 +10,10 @@ import { MiddleTruncate } from './primitives/MiddleTruncate.js';
 import type { HLJSApi } from 'highlight.js';
 import { detectLanguage, HIGHLIGHT_MAX_CHARS, highlightHtml, languageName, loadHighlighter } from '../codeHighlight.js';
 import { SlideToggle } from './library/SlideToggle.js';
-import { fileListed, locateMovedFile } from '../locateFile.js';
+import { fileListed, locateFile } from '../locateFile.js';
 import { LinesSkeleton } from './Skeleton.js';
+import { CopyLinkButton, useArtifactMenu } from './ArtifactLinkMenu.js';
+import { downloadTextFile } from './downloadTextFile.js';
 
 /** Fixed editor line height (px) so the comment gutter aligns row-for-row. */
 const LINE_H = 20;
@@ -112,9 +114,10 @@ export function FilePane({ path, readOnly = false, onMoved }: {
   /** The file was found somewhere else (its worktree was removed, or a link guessed the wrong folder): point the window there. */
   onMoved?: (to: string) => void;
 }) {
-  // A file that can't be read is looked for (#3210): the main checkout of a removed worktree, or a designs
-  // folder nearby for a page named by its bare name. Only after a failed read, so opening a file costs nothing extra.
-  const [where, setWhere] = useState<{ asked: string; path: string; missing: boolean }>({ asked: path, path, missing: false });
+  // A file that can't be read is looked for (#3210, #4465): the main checkout of a removed worktree, a designs
+  // folder nearby, the repo's other worktrees, then git (a read-only copy in the app's cache). Only after a
+  // failed read, so opening a file costs nothing extra.
+  const [where, setWhere] = useState<{ asked: string; path: string; missing: boolean; from?: string | null; readOnly?: boolean; checked?: string }>({ asked: path, path, missing: false });
   const moved = useRef(onMoved);
   moved.current = onMoved;
   const current = where.asked === path ? where : { asked: path, path, missing: false };
@@ -126,30 +129,38 @@ export function FilePane({ path, readOnly = false, onMoved }: {
       const ls = (p: string) => listDir(p);
       // Still listed: it is there but unreadable (too big, locked), so the pane's own empty state stands.
       if ((await fileListed(tried, ls)) !== false) return;
-      const found = await locateMovedFile(tried, ls);
-      setWhere((w) => (w.path !== tried ? w : found ? { ...w, path: found } : { ...w, missing: true }));
-      if (found) moved.current?.(found);
+      const out = await locateFile(tried, ls, window.nekko?.locateInRepo);
+      setWhere((w) => {
+        if (w.path !== tried) return w;
+        if (!out.found) return { ...w, missing: true, checked: out.notFound.checked };
+        // A copy from another worktree or from git opens in place, with its "from" line: the window is not repointed.
+        return { ...w, path: out.found.path, from: out.found.from, readOnly: out.found.readOnly };
+      });
+      if (out.found && out.found.source === 'listing') moved.current?.(out.found.path);
     })();
   }, []);
-  if (current.missing) return <MissingFile path={current.path} />;
+  if (current.missing) return <MissingFile path={current.path} checked={current.checked} />;
   // File panes are independent host documents, not owned by the globally focused chat.
-  return <HostFilePane key={current.path} path={current.path} readOnly={readOnly} onUnreadable={unreadable} />;
+  return <HostFilePane key={current.path} path={current.path} readOnly={readOnly || !!current.readOnly} from={current.from ?? null} onUnreadable={unreadable} />;
 }
 
-/** A file that is gone and could not be found anywhere near: said plainly, never shown as an empty file. */
-function MissingFile({ path }: { path: string }) {
+/** A file that is gone and could not be found anywhere: said plainly, with what was checked, never shown as an empty file. */
+function MissingFile({ path, checked }: { path: string; checked?: string }) {
   const name = path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path;
+  const pushToast = useStore((s) => s.pushToast);
+  const copy = () => { void navigator.clipboard?.writeText(path).then(() => pushToast('success', 'Path copied.')).catch(() => {}); };
   return (
     <div className="flex h-full flex-col items-center justify-center gap-(--q-tight) p-(--q-pad) text-center" role="status" data-file-missing>
       <FileTypeIcon name={name} size={20} />
       <p className="mt-(--q-inline) text-sm font-medium text-ink">{name} isn't here anymore</p>
-      <p className="max-w-md text-xs text-ink-faint">It was moved or deleted, and there's no copy of it in a designs folder nearby.</p>
+      <p className="max-w-md text-xs text-ink-faint" data-file-checked>{checked ?? 'Checked this folder and the designs folders nearby.'}</p>
       <MiddleTruncate className="max-w-md font-mono text-xs text-ink-faint" text={path} />
+      <button type="button" className="chip chip-action" onClick={copy} data-file-copy-path>Copy path</button>
     </div>
   );
 }
 
-function HostFilePane({ path, readOnly, onUnreadable }: { path: string; readOnly: boolean; onUnreadable?: (path: string) => void }) {
+function HostFilePane({ path, readOnly, from = null, onUnreadable }: { path: string; readOnly: boolean; from?: string | null; onUnreadable?: (path: string) => void }) {
   const isMd = /\.(md|markdown)$/i.test(path);
   const isHtml = /\.(html?|svg)$/i.test(path);
   const isMermaid = /\.(mmd|mermaid)$/i.test(path);
@@ -399,6 +410,7 @@ function HostFilePane({ path, readOnly, onUnreadable }: { path: string; readOnly
   };
 
   // Ctrl/Cmd+S works wherever focus is in the pane, preview and comment box included.
+  const linkMenu = useArtifactMenu(path);
   const onPaneKeyDown = (e: React.KeyboardEvent) => {
     if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's') {
       e.preventDefault();
@@ -445,7 +457,7 @@ function HostFilePane({ path, readOnly, onUnreadable }: { path: string; readOnly
   return (
     <div className="flex h-full flex-col overflow-hidden outline-hidden" style={{ background: 'var(--paper)' }} tabIndex={-1} onKeyDown={onPaneKeyDown}>
       {/* A query container: in a narrow window the language and the save time drop out before the file name does. */}
-      <div className="@container flex items-center gap-2 border-b border-line px-3 py-1 text-xs">
+      <div className="@container flex items-center gap-2 border-b border-line px-3 py-1 text-xs" onContextMenu={linkMenu.onContextMenu}>
         <span className="shrink-0"><FileTypeIcon name={name} size={15} /></span>
         <MiddleTruncate text={name} tail={12} className="min-w-12 font-medium" />
         {comments.length > 0 && (
@@ -457,7 +469,10 @@ function HostFilePane({ path, readOnly, onUnreadable }: { path: string; readOnly
           </span>
         )}
         {editable && <SaveState dirty={dirty} saving={saving} saved={saved} autoSave={autoSave} />}
-        {readOnly && loaded && (
+        {from && loaded && (
+          <span className="min-w-0 truncate text-2xs text-ink-faint" data-file-from title={path}>{readOnly ? `${from} · view only` : from}</span>
+        )}
+        {readOnly && loaded && !from && (
           <span className="shrink-0 text-2xs text-ink-faint" data-file-read-only title="Designs are kept as versions: ask an agent for a new version to change one">View only</span>
         )}
 
@@ -502,14 +517,7 @@ function HostFilePane({ path, readOnly, onUnreadable }: { path: string; readOnly
             }}>Add to design board</button>
           )}
           {loaded && !truncated && !binary && (
-            <button className="chip chip-action text-2xs" onClick={() => {
-              const url = URL.createObjectURL(new Blob([content], { type: isHtml && /\.svg$/i.test(path) ? 'image/svg+xml' : 'text/plain;charset=utf-8' }));
-              const link = document.createElement('a');
-              link.href = url;
-              link.download = name;
-              link.click();
-              setTimeout(() => URL.revokeObjectURL(url), 1000);
-            }} title="Download a copy of this file">Download</button>
+            <button type="button" className="chip chip-action text-2xs" onClick={() => downloadTextFile(path, content)} title="Download a copy of this file">Download</button>
           )}
           {isMd && preview && (
             <button
@@ -541,9 +549,11 @@ function HostFilePane({ path, readOnly, onUnreadable }: { path: string; readOnly
               {saving ? 'Saving…' : 'Save'}
             </button>
           )}
+          <CopyLinkButton path={path} className="btn btn-ghost px-2 py-0.5 text-2xs" />
           <button className="rounded-sm p-1 text-ink-faint hover:text-ink" title="Reveal in OS"
             onClick={() => window.nekko.openPath(path)}><ExternalIcon className="h-3.5 w-3.5" /></button>
         </span>
+        {linkMenu.menu}
       </div>
 
       {truncated && (

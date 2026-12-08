@@ -4149,6 +4149,9 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
 .claude-wiz-notice[data-tone="blocked"] strong > svg { color: var(--danger); }
 .claude-wiz-notice[data-tone="confirm"] { background: var(--warning-soft); }
 .claude-wiz-notice[data-tone="confirm"] strong > svg { color: var(--warning); }
+.claude-wiz-protections { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 0; padding: 0; list-style: none; }
+.claude-wiz-protections li { display: flex; align-items: flex-start; gap: 8px; }
+.claude-wiz-protections li > svg { flex: none; margin-top: 2px; color: var(--success); }
 .claude-wiz-fields { margin-top: 8px; }
 .claude-wiz-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .claude-wiz-back { padding: 0; border: 0; background: none; font: inherit; font-size: var(--text-sm); color: var(--ink-soft); cursor: pointer; }
@@ -4596,6 +4599,37 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
 .clean-start-greeting p { margin-top: 4px; font-size: var(--text-sm); color: var(--ink-faint); }
 /* Solid, readable controls above the decorative field. Never dim their text. */
 [data-clean-start] .clean-start-model { max-width: 100%; color: var(--ink); }
+
+/* The first chat: three starters and a coach line under the box (FirstPromptIntro.tsx). Wash, not borders; they rise 6px and fade in once. */
+.first-chat-starters { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 12px; }
+.first-chat-starter {
+  height: 32px; padding: 0 12px; border-radius: 16px; border: 0;
+  background: var(--q-wash); color: var(--ink-soft); font-size: 12.5px;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+  animation: first-chat-in var(--dur-med) var(--ease-out) calc(120ms + var(--i, 0) * 45ms) both;
+}
+.first-chat-starter:active { transform: scale(0.97); }
+.first-chat-starter:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ring); }
+.first-chat-starter[aria-pressed='true'] { background: var(--accent-soft); color: var(--ink); }
+@media (hover: hover) { .first-chat-starter:hover { background: var(--q-wash-strong); color: var(--ink); } }
+.first-chat-coach {
+  position: relative; display: flex; align-items: center; gap: 10px; max-width: 420px; margin: 16px auto 0; padding: 10px 28px 10px 12px;
+  border-radius: 12px; background: var(--q-wash); color: var(--ink); font-size: 12.5px; line-height: 1.45;
+  animation: first-chat-in var(--dur-med) var(--ease-out) 420ms both;
+}
+.first-chat-coach b { color: var(--accent); font-weight: 600; }
+.first-chat-coach p { margin: 0; min-width: 0; }
+.first-chat-coach-close {
+  position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: 6px;
+  background: none; color: var(--ink-faint); transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.first-chat-coach-close:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ring); }
+@media (hover: hover) { .first-chat-coach-close:hover { background: var(--q-wash); color: var(--ink); } }
+@keyframes first-chat-in { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) {
+  .first-chat-starter, .first-chat-coach { animation-name: first-chat-fade; transform: none; }
+  @keyframes first-chat-fade { from { opacity: 0; } }
+}
 [data-clean-start] .clean-start-model > div { flex-wrap: wrap; justify-content: center; }
 [data-clean-start] .clean-start-model :is(button[aria-haspopup='listbox'], .effort-slider) { background: var(--surface); color: var(--ink); border-color: var(--ink-faint); }
 [data-clean-start] .clean-start-model :is(.text-ink-faint, .text-ink-soft),
@@ -5594,3 +5628,36 @@ html[data-library-transition="list"]::view-transition-new(library-list) { animat
 .agent-app-mark .provider-mark-inline { width: 16px; height: 16px; }
 .agent-app-install { animation: fade var(--dur-med) var(--ease-out) both; }
 @media (prefers-reduced-motion: reduce) { .agent-app-install { animation: none; } }
+
+/* Billing notices (Settings, Account): open in place over --dur-med; a dismissed row fades, then the gap closes. */
+.billing-notice { display: grid; grid-template-rows: 1fr; animation: billing-notice-open var(--dur-med) var(--ease-out) both; }
+.billing-notice > .billing-notice-row { overflow: hidden; min-height: 0; }
+.billing-notice.leaving { animation: billing-notice-close 330ms var(--ease-out) both; }
+.billing-notice-row { display: flex; align-items: flex-start; gap: var(--q-inline); padding: var(--q-inline) 0; font-size: 0.875rem; color: var(--ink); }
+.billing-notice-dot { flex: none; width: 8px; height: 8px; margin-top: 7px; border-radius: 9999px; background: var(--info); }
+.billing-notice[data-severity='warning'] .billing-notice-dot { background: var(--warning); }
+.billing-notice[data-severity='urgent'] .billing-notice-dot { background: var(--danger); }
+.billing-notice[data-severity='urgent'] .billing-notice-row { color: var(--danger-text); }
+@keyframes billing-notice-open { from { grid-template-rows: 0fr; opacity: 0; transform: translateY(4px); } to { grid-template-rows: 1fr; opacity: 1; transform: none; } }
+@keyframes billing-notice-close { 0% { grid-template-rows: 1fr; opacity: 1; } 48% { grid-template-rows: 1fr; opacity: 0; } 100% { grid-template-rows: 0fr; opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .billing-notice { animation-name: billing-notice-fade; }
+  .billing-notice.leaving { animation-name: billing-notice-fade-out; }
+  @keyframes billing-notice-fade { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes billing-notice-fade-out { from { opacity: 1; } to { opacity: 0; } }
+}
+
+/* Trial step motion: short, decelerating, no bounce; Reduce Motion keeps only the fades. */
+.trial-open { animation: trial-open var(--dur-med) var(--ease-out) both; }
+.trial-swap { animation: trial-fade var(--dur-med) var(--ease-out) both; }
+.trial-arrive { animation: trial-fade var(--dur-med) var(--ease-out) both; }
+.trial-done-mark { font-weight: 600; animation: trial-fade var(--dur-med) var(--ease-out) both; }
+.trial-spinner { width: 12px; height: 12px; border-radius: 9999px; border: 2px solid currentColor; border-top-color: transparent; animation: trial-spin 800ms linear infinite; }
+.trial-focus:focus-visible, .trial-focus:focus { outline: none; box-shadow: 0 0 0 3px var(--ring); border-radius: 6px; }
+@keyframes trial-open { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes trial-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes trial-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .trial-open { animation-name: trial-fade; }
+  .trial-spinner { animation: none; border-top-color: currentColor; opacity: 0.5; }
+}

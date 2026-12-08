@@ -2,7 +2,10 @@ import React, { useEffect, useState } from 'react';
 import { useStore } from '../store.js';
 import { notificationSessionId, parseWorkflowRunLink } from '../notifications.js';
 import { hypergateConnectPort } from '../deepLinks.js';
+import { parseArtifactLink } from '../artifactLinks.js';
+import { fileListed, locateFile } from '../locateFile.js';
 import { offerLinkCode, saveOffer } from '../offerCode.js';
+import { openSettingsPage } from '../settingsPage.js';
 import { Modal } from './primitives/index.js';
 import { feedbackLinkSource, openFeedback } from './FeedbackSheet.js';
 
@@ -42,6 +45,10 @@ export function DeepLinkListener() {
         openFeedback(feedbackFrom);
         return;
       }
+      if (url === 'nekko-agent://settings/account') {
+        openSettingsPage('account');
+        return;
+      }
       if (url === 'nekko-agent://settings') {
         useStore.getState().setView('settings');
         return;
@@ -55,6 +62,25 @@ export function DeepLinkListener() {
       }
       if (url === 'nekko-agent://chat/new') {
         void useStore.getState().newChat().catch(e => useStore.getState().pushToast('error', e.message));
+        return;
+      }
+      // A copied artifact link: open that file in Library, or say it is not on this computer.
+      const artifactPath = parseArtifactLink(url);
+      if (artifactPath) {
+        void (async () => {
+          const listDir = (dir: string) => window.nekko.listDir(dir);
+          const listed = await fileListed(artifactPath, listDir);
+          if (listed === false) {
+            // The same chain as a link in a chat (#4465): other folders, the repo's worktrees, then git. The pane
+            // asks again for the same file and gets the remembered answer, with its "from" line.
+            const out = await locateFile(artifactPath, listDir, window.nekko.locateInRepo);
+            if (!out.found) {
+              useStore.getState().pushToast('error', `That file is not on this computer. The link may come from another computer, or the file was moved or deleted. ${out.notFound.checked}`);
+              return;
+            }
+          }
+          useStore.getState().openInLibrary(artifactPath);
+        })();
         return;
       }
       // Notification links are handled by the notification listener.

@@ -55,7 +55,7 @@ export function PlanRow({ plan }: { plan: string }) {
         ) : (
           <>
             <div className="font-medium text-ink">Nekko Cloud Pro{pro && <span className="ml-2 font-normal text-ink-soft" data-testid="billing-price">{price(pro)}</span>}</div>
-            <div className="mt-(--q-tight) text-xs text-ink-faint">Synced chats, Nekko Cloud machines and organizations. For Enterprise, email hello@nekkoagent.com.</div>
+            <div className="mt-(--q-tight) text-xs text-ink-faint">Synced chats, Nekko Cloud machines, organizations and, soon, sharing artifacts and designs by link. For Enterprise, email hello@nekkoagent.com.</div>
             {code ? (
               <div className="mt-(--q-tight) text-xs text-ink-soft" data-testid="billing-offer">
                 Offer <b>{code}</b> applies at checkout.{' '}

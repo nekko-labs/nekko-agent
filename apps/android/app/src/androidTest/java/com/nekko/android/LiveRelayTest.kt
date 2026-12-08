@@ -144,6 +144,7 @@ class LiveRelayTest {
 
             send("Say hello")
             waitFor(hasText("Hello from your computer."), 30_000)
+            waitForInTranscript(hasContentDescription("sub-agents: ", substring = true), 10_000)
             shot("4-reply")
 
             // + sits inside the message box and begins with the desktop's create rows, then a terminal.

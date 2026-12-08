@@ -9,7 +9,15 @@ struct NewChatFixture: View {
     @State private var path: [Route] = []
     @State private var ready = false
 
-    var body: some View {
+    @ViewBuilder var body: some View {
+        if ProcessInfo.processInfo.arguments.contains("-uiTestDraftSelection") {
+            DraftSelectionFixture()
+        } else {
+            composerFixture
+        }
+    }
+
+    private var composerFixture: some View {
         NavigationStack {
             if ProcessInfo.processInfo.arguments.contains("-uiTestImageChat") {
                 ImageChatFixture()
@@ -26,6 +34,24 @@ struct NewChatFixture: View {
                                                      supportingWorkspaceIds: starred ? ["docs"] : []))
             ready = true
         }
+    }
+}
+
+/// Only supplies data. The actual root, stack, list and destination handle every tap.
+private struct DraftSelectionFixture: View {
+    @Environment(Prefs.self) private var prefs
+    @State private var store = ComputersStore(store: AutomaticMachineSecrets(),
+        makeConnection: { AutomaticMachineConnection(config: $0) }, deviceName: { "Test iPhone" })
+
+    var body: some View {
+        RootView().environment(store)
+            .task {
+                guard !store.ready else { return }
+                prefs.chatListView = .standard
+                store.load()
+                store.seedParityFixture()
+                store.drafts.set("draft", Draft(text: "Reply only in A new idea"))
+            }
     }
 }
 

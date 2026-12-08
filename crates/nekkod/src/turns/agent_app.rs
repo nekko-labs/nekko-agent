@@ -170,6 +170,32 @@ pub fn list_apps() -> Value {
     )
 }
 
+/// `acp:signIn`: whether an installed app is signed in, by asking it (see
+/// `nekko_acp::sign_in_state`). Answers `{ installed, signedIn, message? }`;
+/// `signedIn` is null when the app could not be asked.
+pub async fn sign_in_status(app_id: &str) -> Value {
+    let Some(app) = acp::app(app_id) else {
+        return json!({ "installed": false, "signedIn": null, "message": "Nekko does not know that app." });
+    };
+    if acp::which(app.bin).is_none() {
+        return json!({ "installed": false, "signedIn": false });
+    }
+    // A folder of Nekko's own, so the probe's empty session never lands in a project's history.
+    let cwd = std::env::temp_dir().join("nekko-sign-in-check");
+    if let Err(e) = std::fs::create_dir_all(&cwd) {
+        return json!({ "installed": true, "signedIn": null, "message": e.to_string() });
+    }
+    let launch = acp::Launch { command: app.command.iter().map(|s| s.to_string()).collect(), cwd, env: Vec::new() };
+    match tokio::time::timeout(std::time::Duration::from_secs(60), acp::sign_in_state(app.name, launch)).await {
+        Ok(acp::SignIn::SignedIn) => json!({ "installed": true, "signedIn": true }),
+        Ok(acp::SignIn::SignedOut) => json!({ "installed": true, "signedIn": false }),
+        Ok(acp::SignIn::Failed(e)) => json!({ "installed": true, "signedIn": null, "message": e }),
+        Err(_) => {
+            json!({ "installed": true, "signedIn": null, "message": format!("{} did not answer in time.", app.name) })
+        }
+    }
+}
+
 // ---- What the app asks of Nekko ----
 
 struct HostInner {
@@ -870,6 +896,15 @@ impl Turns {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn sign_in_status_names_only_apps_in_the_table() {
+        let unknown = sign_in_status("not-an-app").await;
+        assert_eq!(unknown["installed"], json!(false));
+        assert_eq!(unknown["signedIn"], Value::Null);
+        // The launch is the table's, with Google's telemetry off.
+        assert_eq!(acp::app("antigravity").unwrap().command, ["agy", "acp", "--disable-telemetry"]);
+    }
 
     #[test]
     fn an_answer_picks_a_one_time_option_never_a_standing_grant() {

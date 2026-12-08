@@ -542,7 +542,13 @@ impl Computers {
         let client = self.client(id)?;
         let limit = if federation::LONG.contains(&channel) { TURN_LIMIT } else { CALL_LIMIT };
         let mut reply = client.call_for(channel, Value::Array(args), limit).await.map_err(|e| e.to_string())?;
-        federation::qualify_chats(id, &mut reply);
+        if channel == "models:list" {
+            // A model's own id is the provider's identifier. The composer compares it
+            // to the chat's modelId and sends it back unchanged. Only providerId is scoped.
+            federation::qualify_ids(id, &mut reply);
+        } else {
+            federation::qualify_chats(id, &mut reply);
+        }
         Ok(reply)
     }
 

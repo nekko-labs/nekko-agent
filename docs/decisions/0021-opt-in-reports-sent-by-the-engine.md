@@ -1,6 +1,6 @@
 # 0021: Opt-in usage and crash reports, sent by the engine
 
-Date: 2026-10-24. Status: accepted.
+Date: 2026-10-24. Status: accepted; the "off by default" part is superseded by [0160](0160-usage-reports-are-on-by-default-in-setup.md).
 
 ## Context
 

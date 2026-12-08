@@ -110,6 +110,22 @@ describe('local models and provider headings', () => {
     expect(out).not.toContain('data-model-name="true">lmstudio/');
     expect(out).toMatch(/text-sm font-semibold text-ink"><span data-provider-heading="true">Nekko Agent engine/);
   });
+  it('lists a connected computer’s Model Server under Local, name first', () => {
+    // An openai-compat provider on loopback: only computerId says it is someone's machine, not a cloud.
+    const providers = [
+      { id: 'cc', kind: 'claude-code' as const, label: 'Claude subscription', enabled: true, baseUrl: '' },
+      { id: 'computer:win', kind: 'openai-compat' as const, label: 'studio-pc Model Server', enabled: true, baseUrl: 'http://127.0.0.1:5000/win/v1', computerId: 'win' },
+    ];
+    const path = 'C:\\Users\\alex\\.nekko\\nekko-agent\\models\\Qwen3-8B-Q4_K_M.gguf';
+    const models = [{ id: path, providerId: 'computer:win', name: 'Qwen3-8B-Q4_K_M', details: { path } }];
+    const out = renderToStaticMarkup(<ModelPicker expanded open providers={providers} providerId="computer:win" modelId={null} models={models} onOpenChange={() => {}} onProvider={() => {}} onModel={() => {}} />);
+    const local = out.slice(out.indexOf('data-model-column="local"'));
+    expect(out).toContain('data-model-column="local"');
+    expect(local).toContain('studio-pc Model Server');
+    expect(out.slice(0, out.indexOf('data-model-column="local"'))).not.toContain('studio-pc Model Server');
+    // Name on its own line above the path, not squeezed beside it.
+    expect(local).toMatch(/flex min-w-0 flex-1 flex-col"><span[^>]*data-model-name="true">Qwen3-8B-Q4_K_M</);
+  });
   it('keeps a cloud id with a slash as its name and price line', () => {
     const providers = [{ id: 'or', kind: 'openrouter' as const, label: 'OpenRouter', enabled: true, baseUrl: 'https://openrouter.ai/api/v1' }];
     const out = renderToStaticMarkup(<ModelPicker expanded open providers={providers} providerId="or" modelId={null} models={[{ id: 'meta/llama', providerId: 'or', name: 'meta/llama' }]} onOpenChange={() => {}} onProvider={() => {}} onModel={() => {}} />);
@@ -264,6 +280,13 @@ describe('agent apps', () => {
     expect(out).not.toContain('data-model-name="true">OpenCode<');
     expect(out).not.toContain('data-model-name="true">Hermes Agent<');
     expect(out).toContain('data-model-columns="1"');
+  });
+  it('lists a subscription app (Antigravity CLI) under its plan, and still hides the others', () => {
+    const agy: ProviderConfig = { id: 'acp-antigravity', kind: 'acp-agent', label: 'Antigravity CLI', baseUrl: '', enabled: true, acpAgent: { appId: 'antigravity' } };
+    const out = renderToStaticMarkup(<ModelPicker {...props} providerId="acp-antigravity" models={[{ id: 'default', providerId: 'acp-antigravity', name: 'Antigravity CLI' }]} providers={[cloud, opencode, agy]} />);
+    expect(out).toContain('data-provider-heading="true">Google AI plan<');
+    expect(out).toContain('data-model-name="true">Antigravity CLI<');
+    expect(out).not.toContain('data-model-name="true">OpenCode<');
   });
   it('still names the app on the chip of a chat already running on one', () => {
     const out = renderToStaticMarkup(<ModelPicker {...props} expanded={false} open={false} providers={[opencode]} />);

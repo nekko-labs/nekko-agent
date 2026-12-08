@@ -46,7 +46,7 @@ I'm Philip, the founder of Nekko Labs. I wanted to send a quick note to say hell
 
 Nekko Agent is an AI assistant that runs on your computer. It can use AI models that run on your own machine, so your data stays there, or connect to online services when you want more power. Either way, you can see what it is working with.
 
-With Nekko Cloud Pro, your chats, Library and settings follow you to every device you sign in on, and Relay lets you reach your computers from anywhere. If you started a Pro trial, you have all of that now.
+With Nekko Cloud Pro, your chats and settings follow you to every device you sign in on, and Relay lets you reach your computers from anywhere. If you started a Pro trial, you have all of that now.
 
 Three things worth trying first:
 
@@ -67,7 +67,7 @@ Founder, Nekko Labs`;
 <p>Welcome to Nekko Agent.</p>
 <p>I'm Philip, the founder of Nekko Labs. I wanted to send a quick note to say hello and explain what you've just signed up for.</p>
 <p>Nekko Agent is an AI assistant that runs on your computer. It can use AI models that run on your own machine, so your data stays there, or connect to online services when you want more power. Either way, you can see what it is working with.</p>
-<p>With Nekko Cloud Pro, your chats, Library and settings follow you to every device you sign in on, and Relay lets you reach your computers from anywhere. If you started a Pro trial, you have all of that now.</p>
+<p>With Nekko Cloud Pro, your chats and settings follow you to every device you sign in on, and Relay lets you reach your computers from anywhere. If you started a Pro trial, you have all of that now.</p>
 <p style="font-weight:600;margin-bottom:4px">Three things worth trying first:</p>
 <ol style="padding-left:20px;line-height:1.8">
   <li><strong>Ask it about your own work.</strong> Open a project folder and ask a question about it.</li>
@@ -96,16 +96,20 @@ export function tplTrialStarted(data: Data, settings: EmailSettings = DEFAULT_EM
   const billingUrl = `${settings.baseUrl}/account/billing`;
   const hasMethod = bool(data, "hasPaymentMethod");
   const method = describePaymentMethod({ brand: str(data, "brand"), last4: str(data, "last4"), wallet: str(data, "wallet") });
+  const bonusDays = num(data, "bonusDays");
+  const onDate = endsAt ? ` on ${formatDate(endsAt)}` : "";
+  // The with-method and without-method wording match the trial-ending notice in billing-notices.ts.
+  const bonusNote = bonusDays > 0 ? ` and get ${bonusDays} extra days` : "";
   const endNote = hasMethod
-    ? `${method} will be charged when the trial ends${endsAt ? ` on ${formatDate(endsAt)}` : ""}. To cancel before then, go to ${billingUrl} and choose Cancel subscription. Your data stays and nothing is deleted.`
-    : "To keep Pro after the trial ends, add a payment method at any time. If you don't, your account drops to Free automatically. Your data stays and nothing is deleted.";
+    ? `${method} will be charged when the trial ends${onDate}. To cancel before then, go to ${billingUrl} and choose Cancel subscription. Your data stays and nothing is deleted. We email you before the trial ends.`
+    : `Add a payment method before the trial ends${onDate} to keep Pro${bonusNote}. Without one your account moves to the Free plan${onDate}. Your data stays and nothing is deleted. We email you before the trial ends.`;
 
   const subject = "Your Nekko Pro trial has started";
   const bodyText = `Hi,
 
 Your Nekko Pro trial is now active${dateStr}.
 
-During the trial you have everything in Pro: your chats, Library and settings on every device, Relay to reach your computers from anywhere, and Nekko Cloud machines for your phone.
+During the trial you have everything in Pro: your chats and settings on every device, Relay to reach your computers from anywhere, Nekko Cloud machines for your phone, and, once they ship, your Library on every device and sharing artifacts and designs by link.
 
 ${endNote}
 
@@ -117,7 +121,7 @@ Founder, Nekko Labs`;
   const bodyHtml = `
 <p>Hi,</p>
 <p>Your Nekko Pro trial is now active${esc(dateStr)}.</p>
-<p>During the trial you have everything in Pro: your chats, Library and settings on every device, Relay to reach your computers from anywhere, and Nekko Cloud machines for your phone.</p>
+<p>During the trial you have everything in Pro: your chats and settings on every device, Relay to reach your computers from anywhere, Nekko Cloud machines for your phone, and, once they ship, your Library on every device and sharing artifacts and designs by link.</p>
 <p>${esc(endNote)}</p>
 ${button("Manage billing", billingUrl)}`;
 
@@ -139,7 +143,11 @@ export function tplTrialEnding(data: Data, settings: EmailSettings = DEFAULT_EMA
   const bonusDays = num(data, "bonusDays");
   const billingUrl = `${settings.baseUrl}/account/billing`;
 
-  const subject = "Your Nekko Pro trial ends in 3 days";
+  // The reminder days are configuration (NEKKO_BILLING_NOTICE_SCHEDULE), so the subject reads the days left from the event.
+  const daysLeft = num(data, "daysLeft");
+  const subject = daysLeft >= 2
+    ? `Your Nekko Pro trial ends in ${daysLeft} days`
+    : daysLeft === 1 ? "Your Nekko Pro trial ends tomorrow" : "Your Nekko Pro trial is ending soon";
 
   if (hasCard) {
     // California ARL / best practice: state the first charge DATE, AMOUNT and how to cancel.
@@ -159,7 +167,7 @@ export function tplTrialEnding(data: Data, settings: EmailSettings = DEFAULT_EMA
 
 Your Nekko Pro trial ends on ${dateStr}. ${chargeNote} Pro continues automatically after that.
 
-To cancel before you are charged, go to ${billingUrl} and choose Cancel subscription.
+To cancel before you are charged, go to ${billingUrl} and choose Cancel subscription. Cancel before then and you pay nothing.
 
 Philip
 Founder, Nekko Labs`;
@@ -167,7 +175,7 @@ Founder, Nekko Labs`;
     const bodyHtml = `
 <p>Hi,</p>
 <p>Your Nekko Pro trial ends on ${esc(dateStr)}. ${esc(chargeNote)} Pro continues automatically after that.</p>
-<p>To cancel before you are charged, <a href="${esc(billingUrl)}" style="color:#5a2352">manage your subscription here</a>.</p>
+<p>To cancel before you are charged, <a href="${esc(billingUrl)}" style="color:#5a2352">manage your subscription here</a>. Cancel before then and you pay nothing.</p>
 ${button("View billing", billingUrl)}`;
 
     return {
@@ -186,7 +194,7 @@ ${button("View billing", billingUrl)}`;
 
 Your Nekko Pro trial ends on ${dateStr}.
 
-After that, your account moves to Free. All your data stays and nothing is deleted. You can add a payment method any time to continue with Pro.${bonusLine}
+Add a payment method before then to keep Pro. Without one your account moves to the Free plan and your data is kept. Nothing is deleted.${bonusLine}
 
 ${billingUrl}
 
@@ -200,7 +208,7 @@ Founder, Nekko Labs`;
   const bodyHtml = `
 <p>Hi,</p>
 <p>Your Nekko Pro trial ends on ${esc(dateStr)}.</p>
-<p>After that, your account moves to Free. All your data stays and nothing is deleted. You can add a payment method any time to continue with Pro.</p>
+<p>Add a payment method before then to keep Pro. Without one your account moves to the Free plan and your data is kept. Nothing is deleted.</p>
 ${bonusHtml}
 ${button("Add a payment method", billingUrl)}`;
 
@@ -371,7 +379,11 @@ export function tplPaymentFailed(data: Data, settings: EmailSettings = DEFAULT_E
   const currency = str(data, "currency") || "USD";
   const totalStr = formatMoney(total, currency);
   const retryAt = str(data, "nextRetryAt");
-  const retryStr = retryAt ? ` We will try again on ${formatDate(retryAt)}.` : "";
+  // After the last try nothing is tried again, so the email says what happens instead (same as the notice).
+  const final = bool(data, "final");
+  const retryStr = retryAt
+    ? final ? ` If it is not fixed by ${formatDate(retryAt)}, your account moves to the Free plan.` : ` We will try again on ${formatDate(retryAt)}.`
+    : "";
   const billingUrl = `${settings.baseUrl}/account/billing`;
   const subject = "Action needed: payment failed";
 
@@ -605,7 +617,7 @@ export function tplRenewalReminder(data: Data, settings: EmailSettings = DEFAULT
   const renewalAt = str(data, "renewalAt");
   const amountMinor = num(data, "amountMinor");
   const currency = str(data, "currency") || "usd";
-  const dateStr = renewalAt ? formatDate(renewalAt) : "in 30 days";
+  const dateStr = renewalAt ? formatDate(renewalAt) : "the renewal date";
   const amountStr = amountMinor > 0 ? formatMoney(amountMinor, currency) : "";
   const billingUrl = `${settings.baseUrl}/account/billing`;
 
@@ -629,7 +641,7 @@ Founder, Nekko Labs`;
 <p>Your Nekko Pro annual subscription renews on ${esc(dateStr)}. ${amountStr ? `The charge will be ${esc(amountStr)}.` : ""}</p>
 <p>Nothing to do if you want to continue. To cancel before you are charged, <a href="${esc(billingUrl)}" style="color:#5a2352">manage your subscription here</a>.</p>
 ${button("View billing", billingUrl)}
-<p style="color:#52525e;font-size:13px">This renewal reminder is sent 30 days before your annual charge, as required by law. ${esc(chargeNote)}</p>`;
+<p style="color:#52525e;font-size:13px">This renewal reminder is sent before your annual charge, as required by law. ${esc(chargeNote)}</p>`;
 
   return {
     subject,
@@ -704,6 +716,43 @@ import type { LifecycleEventKind } from "../lifecycle-events.js";
 
 export type TemplateFn = (data: Data, settings?: EmailSettings) => EmailContent;
 
+// ---------------------------------------------------------------------------
+// subscription_ended
+// ---------------------------------------------------------------------------
+
+export function tplSubscriptionEnded(data: Data, settings: EmailSettings = DEFAULT_EMAIL_SETTINGS): EmailContent {
+  const forPayment = str(data, "reason") === "payment_failed";
+  const billingUrl = `${settings.baseUrl}/account/billing`;
+  const subject = "Your Nekko Pro subscription has ended";
+  const why = forPayment
+    ? "We could not take your payment after several tries, so your Nekko Pro subscription has ended."
+    : "Your Nekko Pro subscription has ended, as you asked.";
+  const rest = "Your account is now on the Free plan. All your data stays. You can start Pro again from your account page.";
+
+  const bodyText = `Hi,
+
+${why}
+
+${rest}
+
+${billingUrl}
+
+Philip
+Founder, Nekko Labs`;
+
+  const bodyHtml = `
+<p>Hi,</p>
+<p>${esc(why)}</p>
+<p>${esc(rest)}</p>
+${button("View your account", billingUrl)}`;
+
+  return {
+    subject,
+    text: textLayout(bodyText, settings),
+    html: htmlLayout(bodyHtml, settings),
+  };
+}
+
 export const TEMPLATES: Record<LifecycleEventKind, TemplateFn> = {
   account_created: tplAccountCreated,
   trial_started: tplTrialStarted,
@@ -717,6 +766,7 @@ export const TEMPLATES: Record<LifecycleEventKind, TemplateFn> = {
   subscription_canceled: tplSubscriptionCanceled,
   subscription_resumed: tplSubscriptionResumed,
   renewal_reminder: tplRenewalReminder,
+  subscription_ended: tplSubscriptionEnded,
   contract_withdrawn: tplContractWithdrawn,
   account_closing: tplAccountClosing,
   account_reopened: tplAccountReopened,

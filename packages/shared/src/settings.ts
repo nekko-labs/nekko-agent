@@ -83,6 +83,30 @@ export interface OnboardingState {
   version: number;
   completedAt?: number;
   steps?: Record<string, 'done' | 'skipped'>;
+  /** The step setup is on (or was last on), so quitting part way resumes there. Cleared when setup finishes. */
+  step?: string;
+  /** The Terms of service and Privacy policy agreed to on the first page: which version, and when. */
+  terms?: { version: string; at: number };
+}
+
+/** The version of the Terms of service and Privacy policy shown on setup's first page. Bump it when either changes so the agreement is asked again. */
+export const ONBOARDING_TERMS_VERSION = '2026-12-07';
+
+/** What someone says they will use Nekko for (setup's "What will we do together?"). Several can be picked; the first picked also sets `workProfile`. */
+export const WORK_USES = ['code', 'design', 'writing', 'research', 'work', 'learn', 'fun', 'explore'] as const;
+export type WorkUse = (typeof WORK_USES)[number];
+
+/** The older single answer (`workProfile`) closest to a use, so anything that still reads it keeps working. */
+export function workProfileForUse(use: WorkUse): WorkProfile {
+  switch (use) {
+    case 'code': return 'developer';
+    case 'design': return 'designer';
+    case 'writing':
+    case 'research': return 'writer';
+    case 'work': return 'business';
+    case 'learn': return 'student';
+    default: return 'exploring';
+  }
 }
 
 /** Setup's "What do you mostly do?" answer. */
@@ -95,7 +119,8 @@ export type WallLayoutMode = 'grid' | 'focus';
 /** `fixedGrid`: Dynamic draws even rows and columns (`rows` x `cols`) instead of the free-form split tree. */
 export interface WallLayout { mode: WallLayoutMode; cols: number; rows: number; fixedGrid?: boolean }
 export type MonitorsSide = 'right' | 'left' | 'top' | 'bottom';
-/** The dock's monitors. unning replaced localModels and utomations on 2026-12-03 (#4008); sanitizeMonitorsDock migrates saved docks. */
+/** The dock's monitors. 
+unning replaced localModels and utomations on 2026-12-03 (#4008); sanitizeMonitorsDock migrates saved docks. */
 export type MonitorKey = 'running' | 'utilization' | 'budget' | 'hardware' | 'git';
 export interface MonitorsDock {
   side: MonitorsSide;
@@ -452,6 +477,14 @@ export interface AppSettings {
    */
   desktopNotifications?: boolean;
   /**
+   * OS notifications for urgent billing notices (a payment that failed, retries
+   * that ran out, a trial ending tomorrow with no payment method). Default on;
+   * `false` switches off. Needs `desktopNotifications`. Emails are always sent.
+   */
+  billingNotifications?: boolean;
+  /** Ids of the billing notices already notified on this computer (at most 99), so each notifies once. */
+  billingNoticesTold?: string[];
+  /**
    * "Pause all automations": schedules, events and connector polls start no
    * workflow run and no scheduled task fires. Run buttons and the CLI still work.
    */
@@ -540,6 +573,10 @@ export interface AppSettings {
   userEmailPending?: string | null;
   /** The closest of setup's "What do you mostly do?" cards; it only seeded the detail level. */
   workProfile?: WorkProfile;
+  /** What setup's "What will we do together?" picked, in the order picked: code, design, writing, research, work, learn, fun, explore. `workProfile` follows the first. The first-chat starters read this. */
+  uses?: WorkUse[];
+  /** Setup's "First time using AI?": true for "Yes, keep it simple", false for "No, I've used it", unset when not answered. */
+  firstTimeAI?: boolean;
   /**
    * The Agent board wall: the split tree of windows and the toolbar
    * switches, as the renderer saves them, so the desktop, web and phone

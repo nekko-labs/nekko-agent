@@ -4,6 +4,7 @@ import { useStore } from '../store.js';
 import { inDesignPlace } from '../artifactsIndex.js';
 import { MarkdownSandbox, MarkdownSession } from './Markdown.js';
 import { ChatImages } from '../remoteImages.js';
+import { CopyLinkButton, useArtifactMenu } from './ArtifactLinkMenu.js';
 
 export function LocalImageCard({ src, title, basePath, sessionId: origin }: { src: string; title: string; basePath?: string; sessionId?: string }) {
   const sandbox = React.useContext(MarkdownSandbox);
@@ -23,10 +24,11 @@ export function LocalImageCard({ src, title, basePath, sessionId: origin }: { sr
     }).catch(() => { if (active) setPreview({ target, data: '', error: 'Could not read image' }); });
     return () => { active = false; };
   }, [target, sandbox]);
+  const { onContextMenu, menu } = useArtifactMenu(sandbox ? null : target);
   const current = !sandbox && preview?.target === target ? preview : null;
   const image = current?.data ? <img src={current.data} alt={title} referrerPolicy="no-referrer" draggable={false}
     className="block h-auto max-h-[640px] w-full object-contain" onError={() => setPreview({ target: current.target, data: '', error: 'Preview unavailable' })} /> : null;
-  return <span className="artifact-card my-2 inline-flex w-full max-w-[768px] min-w-0 flex-col overflow-hidden rounded-xl border align-middle" aria-label={title}>
+  return <span className="artifact-card my-2 inline-flex w-full max-w-[768px] min-w-0 flex-col overflow-hidden rounded-xl border align-middle" aria-label={title} onContextMenu={onContextMenu}>
     {current?.data && chat ? <button type="button" className="block w-full cursor-zoom-in focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--ring)"
       title="Open the photo viewer" aria-label={`Open ${title} in photo viewer`}
       onClick={() => chat.open([{ src: current.data, alt: title }], 0)}>
@@ -38,6 +40,8 @@ export function LocalImageCard({ src, title, basePath, sessionId: origin }: { sr
         onClick={() => { if (!sandbox && target) useStore.getState().openFilePane(target, sessionId); }}>Open source ↗</button>
       {target && inDesignPlace(target) && <button type="button" disabled={sandbox} className="shrink-0 text-xs underline disabled:opacity-50" data-open-in-library
         title={`Open ${target} in Library, full screen`} onClick={() => { if (!sandbox) useStore.getState().openInLibrary(target, sessionId); }}>Open in Library</button>}
+      {target && !sandbox && <CopyLinkButton path={target} className="shrink-0 text-xs underline" icon={false} />}
     </span>
+    {menu}
   </span>;
 }

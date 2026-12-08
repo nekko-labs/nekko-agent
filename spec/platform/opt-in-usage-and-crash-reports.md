@@ -7,17 +7,17 @@ area: platform
 
 `[implemented; unit-tested (engine allow-list, scrubbing, queue, onboarding step, Settings card); sends to the Nekko Agent PostHog project (686111), Discard client IP data on; a hand-sent `app_started` in the engine's batch shape arrived on 2026-10-24 with no IP or location stored; not yet sent from a running app or the packaged app]`
 
-**User intent:** let people who want to help send reports of which features get used and what breaks, roughly where and when (updated 2026-12-04, [decision 0145](../../docs/decisions/0145-usage-reports-include-approximate-location-and-an-optional-account-link.md): the line is "never your content", no longer "anonymous"). Off unless they say yes, and never personal data, never sold.
+**User intent:** let people who want to help send reports of which features get used and what breaks, roughly where and when (updated 2026-12-04, [decision 0145](../../docs/decisions/0145-usage-reports-include-approximate-location-and-an-optional-account-link.md): the line is "never your content", no longer "anonymous"). `[changed 2026-12-07, decision 0160]` On by default in setup, one switch to turn them off, never personal data, never sold. (Philip decided on by default; it needs lawyer review, Floop #4595, and GDPR/UK GDPR may require opt-in for EU and UK people, Floop #4754.)
 
 ## How people choose
 
-- **Onboarding:** a skippable **Help improve Nekko Agent?** step, just before the last one. The switch starts off, and skipping leaves it off. People who finished onboarding before this step existed are not asked again: the choice is in Settings.
+- **Onboarding:** **Help out the Nekko team** on the last page, **Make it yours** (onboarding v8, [first-run setup](../brand/first-run-setup.md)). The switch starts on; switching it off there records off; Done writes `telemetryChoice` (terms version and install id included). Someone who chose off before keeps off on a replayed setup. People who finished onboarding earlier are not asked again: their choice stays and is in Settings.
 - **Settings > General > Help improve Nekko Agent:** the same switch, with the same promises. It is the first card in General (moved from System on 2026-10-28 so it is easy to find).
 - **Settings > Connections > Usage and crash reports:** every send appears in its log, and All connections off stops it.
 
 ## The promises (shown wherever the choice is offered)
 
-- Off unless you turn it on. Turn it off any time in Settings.
+- On by default in setup. One switch turns it off, any time, in Settings.
 - Includes a random id, your approximate location (city and country, looked up from your IP address, which is not kept), your time zone and when you use the app, your app version, OS and hardware, which features, models, modes and settings you use, and how fast local models run on your computer.
 - Never your chats, prompts, files, folder names or model replies.
 - Error reports are scrubbed of secrets, personal details and file paths.

@@ -98,8 +98,7 @@ struct RootView: View {
             // the screen in use, such as the Pair scanner mid-scan.
             .onChange(of: size) { old, new in
                 if old == .regular && new == .compact {
-                    let pushed = panes.paths[panes.layout.focusedId] ?? []
-                    path = (panes.layout.focusedChatId.map { [Route.chat($0)] } ?? []) + pushed
+                    path = panes.compactPath
                 } else if old == .compact && new == .regular, !path.isEmpty {
                     let carried = path
                     path = []
@@ -204,11 +203,14 @@ struct RootView: View {
         } else if size == .regular {
             // An open folding phone, iPad, large landscape: two panes by posture
             // (Chats + Chat until another arrangement is picked).
-            PanesView(host: panes)
+            SidePanelHost(go: { r in if let r { open(r) } }, edgeSwipe: false) { PanesView(host: panes) }
         } else {
-            NavigationStack(path: $path) {
-                ChatsView(path: $path)
-                    .navigationDestination(for: Route.self) { destination($0) }
+            // The glass side panel (#4273) over the phone's screens; the edge swipe opens it on the chat list.
+            SidePanelHost(go: { r in if let r { open(r) } else { path = [] } }, edgeSwipe: path.isEmpty) {
+                NavigationStack(path: $path) {
+                    ChatsView(path: $path)
+                        .navigationDestination(for: Route.self) { destination($0) }
+                }
             }
         }
     }

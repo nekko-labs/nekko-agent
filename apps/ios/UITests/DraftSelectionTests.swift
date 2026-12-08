@@ -1,0 +1,67 @@
+import XCTest
+
+@MainActor
+final class DraftSelectionTests: XCTestCase {
+    func testSessionAndNewDraftOpenTheirOwnComposers() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestNewChat", "-uiTestDraftSelection", "-uiTestReset", "YES",
+                               "-splash", "NO", "-appLock", "NO", "-onboarded", "YES",
+                               "-theme", "light", "-AppleLanguages", "(en)"]
+        app.launch()
+        let newChat = app.navigationBars["Chats"].buttons["New chat"]
+        let prompt = app.input("newChat.prompt")
+        let reply = app.input("chat.message")
+        let draftRow = app.buttons["chats.newDraft"]
+        let text = "Keep this unsent New prompt"
+
+        XCTAssertTrue(newChat.waitForExistence(timeout: 10))
+        XCTAssertFalse(draftRow.exists)
+        newChat.tap()
+        XCTAssertTrue(prompt.waitForExistence(timeout: 5))
+        prompt.tap()
+        prompt.typeText(text)
+        expectValue(text, in: prompt)
+        backToChats(app, newChat)
+
+        let group = app.buttons["chats.group.status:draft"]
+        XCTAssertTrue(group.waitForExistence(timeout: 5))
+        if group.value as? String == "Collapsed" { group.tap() }
+        let session = app.staticTexts["A new idea"]
+        XCTAssertTrue(session.waitForExistence(timeout: 5))
+        attach(app, "draft-selection-list")
+        session.tap()
+        expectValue("Reply only in A new idea", in: reply)
+        XCTAssertFalse(prompt.exists)
+        attach(app, "draft-selection-session")
+        backToChats(app, newChat)
+
+        XCTAssertTrue(draftRow.waitForExistence(timeout: 5))
+        draftRow.tap()
+        expectValue(text, in: prompt)
+        XCTAssertFalse(reply.exists)
+        attach(app, "draft-selection-local-row")
+        backToChats(app, newChat)
+        newChat.tap()
+        expectValue(text, in: prompt)
+        attach(app, "draft-selection-toolbar-new")
+    }
+
+    private func expectValue(_ text: String, in element: XCUIElement) {
+        expectation(for: NSPredicate(format: "exists == true AND value == %@", text), evaluatedWith: element)
+        waitForExpectations(timeout: 8)
+    }
+
+    private func backToChats(_ app: XCUIApplication, _ newChat: XCUIElement) {
+        app.navigationBars.firstMatch.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(newChat.waitForExistence(timeout: 5))
+    }
+
+    private func attach(_ app: XCUIApplication, _ name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+}

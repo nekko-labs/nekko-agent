@@ -31,6 +31,7 @@ import { registerLibraryThumbnails } from './libraryThumbnails.js';
 import { offerLegacyCleanup } from './legacyPrompt.js';
 import { createCloseIntent, readWParam, WM_CLOSE, WM_SYSCOMMAND } from './closeIntent.js';
 import { startMainNotifications, createNativeNotificationPoster } from './notifications.js';
+import { BILLING_NOTICE_CHANNEL, BILLING_NOTIFICATION_LINK, billingNotificationFor } from '../billingNotifications.js';
 import { runCeremonyWindow } from './webauthnWindow.js';
 import { configurePlatformAuthenticator } from './webauthnPlatform.js';
 import { WEBAUTHN_CEREMONY_CHANNEL } from '../webauthnCeremony.js';
@@ -151,6 +152,7 @@ const DEFAULT_OVERLAY: TitleBarOverlayTheme = { color: '#0b0c14', symbolColor: '
  * (`nekko-agent://hypergate/connect`).
  */
 const PROTOCOLS = ['nekko-agent'] as const;
+const isWindowLink = (url: string | null) => url === 'nekko-agent://open' || url === 'nekko-agent://open/';
 
 /**
  * An `nekko-agent://` URL waiting for a window to hand it to.
@@ -183,6 +185,12 @@ function linkFromArgv(argv: string[]): string | null {
  * the result.
  */
 function deliverLink(url: string): void {
+  // The monitor link opens the window, not a route inside it. Startup already
+  // creates the window if a link arrives before the engine exists.
+  if (isWindowLink(url)) {
+    if (engine && !quitting) showWindowOverOthers();
+    return;
+  }
   trayCompanion?.dismiss();
   const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
   if (!win || win.webContents.isLoading() || !linksReady) {
@@ -740,6 +748,7 @@ app.whenReady().then(async () => {
     windows: BrowserWindow.getAllWindows(),
     info: { version: appVersion, pid: process.pid, startedAt: Date.now() - process.uptime() * 1000, packaged: app.isPackaged, dataDir, renderer: rendererUrl },
     quitting: () => quitting,
+    showWindow: showWindowOverOthers,
     devLaunch: Boolean(process.env.NEKKO_DEV_OWNER),
   });
   app.once('will-quit', () => monitorFeed.stop());
@@ -761,6 +770,14 @@ app.whenReady().then(async () => {
     const id = owned?.webContents.id;
     return notificationWindowContext(owned, id != null ? notificationSessions.get(id) ?? null : null, id != null ? notificationViews.get(id) ?? null : null);
   });
+  // A billing notice that first appeared (see billingNotifications.ts). The words come from the kind, never from the page.
+  const postHeld = holdNotices(foreground, nativeNotifications.post);
+  ipcMain.on(BILLING_NOTICE_CHANNEL, (event, kind: unknown, id: unknown) => {
+    if (!trustedNotificationReporter(applicationWindows.has(event.sender.id), event.senderFrame, event.sender.mainFrame)) return;
+    const text = billingNotificationFor(kind);
+    if (!text || typeof id !== 'string' || id.length === 0 || id.length > 80) return;
+    postHeld({ sessionId: `billing:${id}`, kind: 'billing-notice', ...text, link: BILLING_NOTIFICATION_LINK });
+  });
   ipcMain.on(NOTIFICATION_VISIBILITY_CHANNEL, (event, report: unknown) => {
     if (!trustedNotificationReporter(applicationWindows.has(event.sender.id), event.senderFrame, event.sender.mainFrame)) return;
     notificationSessions.set(event.sender.id, visibleNotificationSession(report));
@@ -778,7 +795,8 @@ app.whenReady().then(async () => {
   registerTitleBarOverlaySync();
   // A link that launched the app is already on this process's command line
   // (Windows/Linux); park it so the first load replays it.
-  pendingLink = linkFromArgv(process.argv);
+  const launchLink = linkFromArgv(process.argv);
+  pendingLink = isWindowLink(launchLink) ? null : launchLink;
   createWindow();
   // After the window: a click that launched the app is replayed here at once.
   if (process.platform === 'win32') Notification.handleActivation(details => nativeNotifications?.activated(details.arguments));

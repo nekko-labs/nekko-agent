@@ -3,6 +3,7 @@
  * Plain JS account management pages: plan, billing, invoices, data rights, account closure.
  * No framework. Tokens from /ds/tokens.css. No external resources.
  */
+import { renderNotices } from './notices.js';
 import {api, signIn, signOut, getToken, getBase} from './session.js';
 import {el, action, row, feedback, clearFeedback, successMsg} from './ui.js';
 import {renderTrialStart} from './trial-start.js';
@@ -114,6 +115,7 @@ async function showOverview(root, active) {
 
   // Plan block
   const planState = derivePlanState(billing);
+  if (billing?.notices?.length) renderNotices(root, billing.notices, () => show('plan'));
   const planBlock = el('div', null, root);
   planBlock.className = 'plan-block';
 
@@ -223,6 +225,9 @@ async function showPlan(root, active) {
   }
 
   const state = derivePlanState(billing);
+
+  // What needs attention right now, in the API's words. The page's own buttons are the actions, so none repeat here.
+  renderNotices(root, billing.notices, null);
 
   if (state === 'free') {
     await showTrialStart(root, active, billing);
@@ -339,13 +344,6 @@ async function showTrialing(root, active, billing, noCard) {
   el('div', daysLeft + ' remaining · Trial ends ' + formatDate(billing.trialEndsAt), info).className = 'plan-detail';
   if (billing.mode === 'simulated') el('span', 'Test mode', planBlock).className = 'test-tag';
 
-  if (noCard) {
-    const b = el('div', null, root);
-    b.className = 'banner info';
-    el('div', 'No payment method on file', b).className = 'banner-title';
-    el('div', 'Your trial will end on ' + formatDate(billing.trialEndsAt) + '. Add a card to continue automatically.', b).className = 'banner-text';
-  }
-
   if (billing.earlyCardBonusAvailable && billing.earlyCardBonusDays > 0) {
     const bonus = el('div', null, root);
     bonus.className = 'banner success';
@@ -403,13 +401,6 @@ async function showActive(root, active, billing) {
   if (displayInterval?.taxLabel) detailEl.dataset.testid = 'billing-price-display';
   if (billing.mode === 'simulated') el('span', 'Test mode', planBlock).className = 'test-tag';
 
-  if (state === 'active-cancels') {
-    const b = el('div', null, root);
-    b.className = 'banner warning';
-    el('div', 'Subscription cancels ' + formatDate(billing.currentPeriodEnd), b).className = 'banner-title';
-    el('div', 'Your access continues until then. Resume any time.', b).className = 'banner-text';
-  }
-
   if (billing.upcomingInvoice && state === 'active') {
     const ui = billing.upcomingInvoice;
     const upcoming = el('div', null, root);
@@ -455,11 +446,6 @@ async function showActive(root, active, billing) {
 }
 
 async function showPastDue(root, active, billing) {
-  const b = el('div', null, root);
-  b.className = 'banner danger';
-  el('div', 'Payment failed', b).className = 'banner-title';
-  el('div', 'We could not charge your card. Update your payment method to keep Pro access.', b).className = 'banner-text';
-
   if (billing.paymentMethod) {
     const pmRow = el('div', null, root);
     pmRow.className = 'pm-block';
@@ -1089,7 +1075,7 @@ function showComingSoon(prefillEmail) {
   mark.setAttribute('aria-label', 'Nekko Cloud');
 
   el('h1', 'Nekko Cloud is coming soon', wrap).className = 'coming-soon-title';
-  el('p', 'Your chats, Library and settings on every device. Reach your computers from anywhere.', wrap).className = 'coming-soon-lede';
+  el('p', 'Your chats, Library and settings on every device, and soon, sharing by link. Reach your computers from anywhere.', wrap).className = 'coming-soon-lede';
   el('p', 'Join the waitlist and get an early-access offer when we open.', wrap).className = 'coming-soon-sub';
 
   const form = el('form', null, wrap);

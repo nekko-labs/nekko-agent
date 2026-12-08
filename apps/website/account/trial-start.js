@@ -8,11 +8,60 @@
  * spec/platform/plans-and-billing.md.
  */
 import {el, feedback, clearFeedback} from './ui.js';
+import {pressLabel, wait, reducedMotion, focusResult} from './trial-motion.js';
 import {testMethodLabel} from './helpers.js';
 import {
   WALLET_TEST_METHOD, WALLET_LABEL, TEST_CARDS, headline, trialDays, daysText, priceText, yearlySaving,
   endDate, walletsForDevice, termsText, noCardText, startedText, describeMethod, declinedText,
+  requiresWaiverForCountry,
 } from './trial-helpers.js';
+
+/**
+ * Complete billing country list: all ISO 3166-1 alpha-2 codes, named with
+ * Intl.DisplayNames (falls back to the code itself when unavailable), sorted
+ * alphabetically by English display name.
+ *
+ * Generated at module load time so it reflects the browser's Intl data without
+ * embedding a static name table that can go stale. The code list is the same
+ * 249-entry VALID_COUNTRY_CODES set kept in apps/nekko-agent-api/src/tax.ts.
+ */
+const _ALL_COUNTRY_CODES = [
+  'AD','AE','AF','AG','AI','AL','AM','AO','AQ','AR','AS','AT','AU','AW','AX','AZ',
+  'BA','BB','BD','BE','BF','BG','BH','BI','BJ','BL','BM','BN','BO','BQ','BR','BS','BT','BV','BW','BY','BZ',
+  'CA','CC','CD','CF','CG','CH','CI','CK','CL','CM','CN','CO','CR','CU','CV','CW','CX','CY','CZ',
+  'DE','DJ','DK','DM','DO','DZ',
+  'EC','EE','EG','EH','ER','ES','ET',
+  'FI','FJ','FK','FM','FO','FR',
+  'GA','GB','GD','GE','GF','GG','GH','GI','GL','GM','GN','GP','GQ','GR','GS','GT','GU','GW','GY',
+  'HK','HM','HN','HR','HT','HU',
+  'ID','IE','IL','IM','IN','IO','IQ','IR','IS','IT',
+  'JE','JM','JO','JP',
+  'KE','KG','KH','KI','KM','KN','KP','KR','KW','KY','KZ',
+  'LA','LB','LC','LI','LK','LR','LS','LT','LU','LV','LY',
+  'MA','MC','MD','ME','MF','MG','MH','MK','ML','MM','MN','MO','MP','MQ','MR','MS','MT','MU','MV','MW','MX','MY','MZ',
+  'NA','NC','NE','NF','NG','NI','NL','NO','NP','NR','NU','NZ',
+  'OM',
+  'PA','PE','PF','PG','PH','PK','PL','PM','PN','PR','PS','PT','PW','PY',
+  'QA',
+  'RE','RO','RS','RU','RW',
+  'SA','SB','SC','SD','SE','SG','SH','SI','SJ','SK','SL','SM','SN','SO','SR','SS','ST','SV','SX','SY','SZ',
+  'TC','TD','TF','TG','TH','TJ','TK','TL','TM','TN','TO','TR','TT','TV','TW','TZ',
+  'UA','UG','UM','US','UY','UZ',
+  'VA','VC','VE','VG','VI','VN','VU',
+  'WF','WS',
+  'YE','YT',
+  'ZA','ZM','ZW',
+];
+
+function _buildBillingCountries() {
+  let dn;
+  try { dn = new Intl.DisplayNames(['en'], {type: 'region'}); } catch { dn = null; }
+  return _ALL_COUNTRY_CODES
+    .map(code => ({ code, name: (dn ? dn.of(code) : null) || code }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'en'));
+}
+
+const BILLING_COUNTRIES = _buildBillingCountries();
 
 /** What this browser can do, read once. No network. */
 export function deviceEnv() {
@@ -36,6 +85,19 @@ export function renderTrialStart(root, billing, ctx) {
   let cardOpen = false;
   let cardId = TEST_CARDS[0];
   let busy = false;
+  // No preselection: the buyer must actively choose their billing country.
+  // The browser language is not where someone lives and the country decides a legal step,
+  // so there is no pre-fill: the buyer chooses it.
+  let selectedCountry = '';
+  // What the buyer sees is priced for the chosen country: once one is picked, the API is asked
+  // (read-only, nothing stored) for the tax-inclusive prices there. `view` is billing with those.
+  let view = billing;
+  let priceReady = true;
+  let previewSeq = 0;
+  // waiverVisible tracks whether the waiver row is currently shown. It is shown when
+  // the server already says it is required (existing EU/EEA/UK user) or the buyer
+  // selected an EU/EEA/UK country in this step.
+  let waiverVisible = billing.requiresWithdrawalWaiver || requiresWaiverForCountry(selectedCountry, false);
 
   // The page title carries the headline, the eyebrow names the account.
   const title = root.querySelector('.page-title');
@@ -57,6 +119,7 @@ export function renderTrialStart(root, billing, ctx) {
   choices.setAttribute('role', 'radiogroup');
   choices.setAttribute('aria-label', 'Billing interval');
   const choiceBtns = {};
+  const choicePriceEls = {};
   const saving = yearlySaving(billing);
   for (const [value, name] of [['month', 'Monthly'], ['year', 'Yearly']]) {
     const b = el('button', null, choices);
@@ -68,9 +131,63 @@ export function renderTrialStart(root, billing, ctx) {
     left.className = 'ts-choice-name';
     el('span', name, left);
     if (value === 'year' && saving) el('span', 'Save ' + saving + '%', left).className = 'ts-save';
-    el('span', priceText(billing, value), b).className = 'ts-choice-price';
+    choicePriceEls[value] = el('span', priceText(billing, value), b);
+    choicePriceEls[value].className = 'ts-choice-price';
     b.onclick = () => { interval = value; paint(); };
     choiceBtns[value] = b;
+  }
+
+  // ---- Billing country ----
+  const countryRow = el('div', null, step);
+  countryRow.className = 'ts-country-row';
+  const countryLabel = el('label', null, countryRow);
+  countryLabel.className = 'ts-country-label';
+  const countryLabelText = el('span', 'Billing country', countryLabel);
+  void countryLabelText;
+  const countrySel = el('select', null, countryLabel);
+  countrySel.name = 'billing-country';
+  countrySel.className = 'ts-country-select';
+  // Blank placeholder: shown until the buyer makes a selection.
+  const blankOpt = el('option', 'Choose your billing country', countrySel);
+  blankOpt.value = '';
+  for (const {code, name} of BILLING_COUNTRIES) {
+    const o = el('option', name, countrySel);
+    o.value = code;
+  }
+  countrySel.value = selectedCountry;
+  countrySel.onchange = () => {
+    selectedCountry = countrySel.value;
+    waiverVisible = billing.requiresWithdrawalWaiver || requiresWaiverForCountry(selectedCountry, false);
+    // Leaving the region hides the waiver and clears the tick, so it must be given again.
+    if (!waiverVisible) waiverCheck.checked = false;
+    paintWaiver();
+    loadPreview();
+    paint();
+  };
+
+  // Tax-inclusive prices for the chosen country, before any button can be pressed. In the
+  // EU/EEA/UK the buttons stay locked until they have arrived; elsewhere a failure does not block.
+  function loadPreview() {
+    const seq = ++previewSeq;
+    // Until the answer arrives, show the plain catalog price rather than another country's.
+    view = {...billing, display: null};
+    priceReady = !selectedCountry || !requiresWaiverForCountry(selectedCountry, false);
+    if (!selectedCountry) { view = billing; return; }
+    ctx.api('/v1/billing/plans?country=' + encodeURIComponent(selectedCountry), 'GET').then(res => {
+      if (seq !== previewSeq) return;
+      if (res && res.display) view = {...billing, display: res.display};
+      priceReady = true;
+      paint();
+    }).catch(() => {
+      if (seq !== previewSeq) return;
+      feedback(errSlot, 'Could not load the price for this country.');
+      const retry = el('button', 'Try again', errSlot.querySelector('.feedback'));
+      retry.type = 'button';
+      retry.className = 'ts-link';
+      retry.dataset.action = 'retry-price';
+      retry.onclick = () => { clearFeedback(errSlot); loadPreview(); paint(); };
+      paint();
+    });
   }
 
   // ---- Confirmations gate the payment buttons ----
@@ -82,14 +199,18 @@ export function renderTrialStart(root, billing, ctx) {
   ageCheck.type = 'checkbox';
   ageCheck.name = 'age';
   el('span', 'I confirm I am 18 or older.', ageRow);
-  let waiverCheck = null;
-  if (billing.requiresWithdrawalWaiver) {
-    const wr = el('label', null, confirms);
-    wr.className = 'check-row required-waiver';
-    waiverCheck = el('input', null, wr);
-    waiverCheck.type = 'checkbox';
-    waiverCheck.name = 'waiver';
-    el('span', 'I want Nekko Cloud Pro to start now and understand I lose my 14-day right of withdrawal.', wr);
+
+  // Waiver row: always rendered, shown/hidden based on waiverVisible.
+  const waiverRow = el('label', null, confirms);
+  waiverRow.className = 'check-row required-waiver';
+  confirms.setAttribute('aria-live', 'polite');
+  const waiverCheck = el('input', null, waiverRow);
+  waiverCheck.type = 'checkbox';
+  waiverCheck.name = 'waiver';
+  el('span', 'I want Nekko Cloud Pro to start now and understand I lose my 14-day right of withdrawal.', waiverRow);
+
+  function paintWaiver() {
+    waiverRow.hidden = !waiverVisible;
   }
 
   // Errors show right above the buttons that caused them.
@@ -106,7 +227,7 @@ export function renderTrialStart(root, billing, ctx) {
     b.dataset.wallet = id;
     el('span', WALLET_LABEL[id], b);
     if (simulated) el('span', 'Test', b).className = 'test-tag';
-    b.onclick = () => start(WALLET_TEST_METHOD[id], id);
+    b.onclick = () => start(WALLET_TEST_METHOD[id], id, b);
     walletBtns.push(b);
   });
   const cardBtn = el('button', 'Use a card', pay);
@@ -137,11 +258,12 @@ export function renderTrialStart(root, billing, ctx) {
   cardGo.type = 'button';
   cardGo.className = 'ts-btn ts-btn-primary';
   cardGo.dataset.action = 'card-start';
-  cardGo.onclick = () => start(cardId, null);
+  cardGo.onclick = () => start(cardId, null, cardGo);
 
   // ---- Terms ----
   const terms = el('p', null, step);
   terms.className = 'trial-legal ts-terms';
+  terms.setAttribute('aria-live', 'polite');
   const termsCopy = el('span', null, terms);
   const links = el('span', null, terms);
   links.append(' By starting you agree to the ');
@@ -157,12 +279,17 @@ export function renderTrialStart(root, billing, ctx) {
   noCardBtn.type = 'button';
   noCardBtn.className = 'ts-link';
   noCardBtn.dataset.action = 'no-card';
-  noCardBtn.onclick = () => start(null, null);
+  noCardBtn.onclick = () => start(null, null, noCardBtn);
   const noCardNote = el('p', null, quiet);
   noCardNote.className = 'ts-hint';
 
   const gated = () => [...walletBtns, cardBtn, cardGo, noCardBtn];
-  const confirmed = () => ageCheck.checked && (!waiverCheck || waiverCheck.checked);
+  // Payments are gated on: age confirmed, waiver confirmed if visible, and a country selected.
+  const confirmed = () =>
+    ageCheck.checked &&
+    (!waiverVisible || waiverCheck.checked) &&
+    !!selectedCountry &&
+    priceReady;
 
   function paint() {
     for (const [value, b] of Object.entries(choiceBtns)) {
@@ -177,41 +304,69 @@ export function renderTrialStart(root, billing, ctx) {
       r.setAttribute('aria-checked', String(on));
       r.classList.toggle('on', on);
     }
-    termsCopy.textContent = termsText({
-      interval, price: priceText(billing, interval), days: withDays, endIso: endDate(Date.now(), withDays),
+    for (const [value, el2] of Object.entries(choicePriceEls)) el2.textContent = priceText(view, value);
+    const termsNow = termsText({
+      interval, price: priceText(view, interval), days: withDays, endIso: endDate(Date.now(), withDays),
     });
+    // The line says what the chosen interval costs: when it changes it crossfades in (200ms).
+    if (termsCopy.textContent && termsCopy.textContent !== termsNow) {
+      termsCopy.classList.remove('ts-swap');
+      void termsCopy.offsetWidth;
+      termsCopy.classList.add('ts-swap');
+    }
+    termsCopy.textContent = termsNow;
     noCardNote.textContent = noCardText({days: noCardDays, endIso: endDate(Date.now(), noCardDays)});
     const ok = confirmed() && !busy;
     for (const b of gated()) b.disabled = !ok;
     cardPanel.setAttribute('aria-busy', String(busy));
   }
   ageCheck.onchange = paint;
-  if (waiverCheck) waiverCheck.onchange = paint;
+  waiverCheck.onchange = paint;
 
-  async function start(method, wallet) {
+  async function start(method, wallet, pressed) {
     if (!confirmed() || busy) return;
-    busy = true; paint();
+    busy = true;
+    step.setAttribute('aria-busy', 'true');
+    // Press and processing: the pressed button says Starting and every button is off (no double submit).
+    const restore = pressed ? pressLabel(pressed, 'Starting') : () => {};
+    paint();
     clearFeedback(errSlot);
     const body = {
       interval,
       ageConfirmed: true,
       ...(method ? {method} : {}),
       ...(ctx.offerCode ? {code: ctx.offerCode} : {}),
-      ...(waiverCheck ? {withdrawalWaiver: true} : {}),
+      ...(selectedCountry ? {buyerCountry: selectedCountry} : {}),
+      ...(waiverVisible && waiverCheck.checked ? {withdrawalWaiver: true} : {}),
     };
     try {
       const res = await ctx.api('/v1/billing/trial', 'POST', body);
+      // Done: the button says Started for a beat, then the confirmation takes its place.
+      if (pressed) pressLabel(pressed, 'Started', true);
+      await wait(reducedMotion() ? 0 : 360);
+      step.removeAttribute('aria-busy');
       showStarted(res, interval);
     } catch (e) {
-      busy = false; paint();
+      busy = false;
+      step.removeAttribute('aria-busy');
+      restore();
+      if (e.code === 'withdrawal-waiver-required') {
+        // The payment method's country required the waiver even though the declared
+        // country did not. Show the waiver box and let the buyer confirm.
+        waiverVisible = true;
+        paintWaiver();
+      }
+      paint();
       feedback(errSlot, e.code === 'payment-method-declined' ? declinedText(wallet) : e.message);
+      // The message opens above the buttons and screen readers read it: focus moves to it. Choices are kept.
+      focusResult(errSlot.querySelector('.feedback'));
     }
   }
 
   function showStarted(res, chosen) {
     const t = root.querySelector('.page-title');
     const method = describeMethod(res.paymentMethod);
-    const text = startedText({endIso: res.trialEndsAt, price: priceText(billing, chosen), method});
+    const text = startedText({endIso: res.trialEndsAt, price: priceText(view, chosen), method});
     if (t) t.textContent = text.title;
     if (eyebrow) eyebrow.textContent = 'For ' + (ctx.email || 'your account');
     step.replaceChildren();
@@ -223,8 +378,12 @@ export function renderTrialStart(root, billing, ctx) {
     go.className = 'ts-btn ts-btn-primary';
     go.dataset.action = 'done';
     go.onclick = () => ctx.onDone();
+    step.classList.add('ts-arrive');
+    // Screen readers land on the result: focus moves to the headline (200ms fade in).
+    focusResult(t);
   }
 
+  paintWaiver();
   paint();
   return step;
 }

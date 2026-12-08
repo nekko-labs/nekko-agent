@@ -1932,6 +1932,7 @@ impl Turns {
                 session: session.clone(),
                 incognito,
                 session_id: session_id.clone(),
+                provider_id: config.id.clone(),
                 stats: turn::TurnStats::new(identity, started_at as f64),
                 code_mode: code_mode.as_ref().map(|c| c.tally.clone()),
                 turn_from,
@@ -3467,6 +3468,7 @@ struct Forward {
     session: Arc<Mutex<Value>>,
     incognito: bool,
     session_id: String,
+    provider_id: String,
     stats: turn::TurnStats,
     /// A code-mode turn's savings, put on its stats as `codeMode`.
     code_mode: Option<Arc<nekko_codemode::Tally>>,
@@ -3527,6 +3529,9 @@ async fn forward(mut rx: mpsc::UnboundedReceiver<Out>, mut f: Forward) -> Option
                 continue;
             }
             Some(Out::Loop(mut e, s)) => {
+                if str_at(&e, "type") == Some("error") && !f.provider_id.is_empty() {
+                    e["providerId"] = json!(f.provider_id);
+                }
                 let s = s.or_else(|| if is_checkpoint(&e) { lock(&f.latest).take() } else { None });
                 shed_images(&f.store, &mut e).await;
                 (e, s)

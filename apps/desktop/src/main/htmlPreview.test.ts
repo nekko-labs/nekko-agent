@@ -36,6 +36,8 @@ describe('html preview in the main process', () => {
     registerHtmlPreview(() => true);
     await expect(handler(HTML_PREVIEW_CHANNELS.serve)({ sender: { mainFrame: {} }, senderFrame: {} }, page(), {})).rejects.toThrow('main frame');
     await expect(handler(HTML_PREVIEW_CHANNELS.release)({ sender: { mainFrame: {} }, senderFrame: {} }, 'x')).rejects.toThrow('main frame');
+    await expect(handler(HTML_PREVIEW_CHANNELS.alive)({ sender: { mainFrame: {} }, senderFrame: {} }, 'x')).rejects.toThrow('main frame');
+    await expect(handler(HTML_PREVIEW_CHANNELS.probe)({ sender: { mainFrame: {} }, senderFrame: {} }, 'http://localhost:1/')).rejects.toThrow('main frame');
   });
 
   it('serves on loopback, internet only for a literal true, and releases', async () => {
@@ -47,6 +49,16 @@ describe('html preview in the main process', () => {
     expect(res.headers.get('content-security-policy')).not.toContain('https:');
     await handler(HTML_PREVIEW_CHANNELS.release)(event, served.id);
     expect((await fetch(served.url)).status).toBe(404);
+  });
+
+  it('says whether a page is still served, and probes only loopback addresses (#4740)', async () => {
+    registerHtmlPreview(() => true);
+    const served = await handler(HTML_PREVIEW_CHANNELS.serve)(event, page(), {});
+    expect(await handler(HTML_PREVIEW_CHANNELS.alive)(event, served.id)).toBe(true);
+    await handler(HTML_PREVIEW_CHANNELS.release)(event, served.id);
+    expect(await handler(HTML_PREVIEW_CHANNELS.alive)(event, served.id)).toBe(false);
+    expect(await handler(HTML_PREVIEW_CHANNELS.alive)(event, 42)).toBe(false);
+    expect(await handler(HTML_PREVIEW_CHANNELS.probe)(event, 'https://example.com/')).toBe(false);
   });
 
   it('passes a refusal on in words, never a stack', async () => {
