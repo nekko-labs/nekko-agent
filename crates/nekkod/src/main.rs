@@ -76,6 +76,7 @@ mod oauth;
 mod pair_lobby;
 mod customizations;
 mod plugin_tools;
+mod prefs_sync;
 mod plugins;
 // Prompt integration for Orchestrate is separate from its read-only projection.
 #[allow(dead_code)]
@@ -293,6 +294,7 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
             busy: Arc::new(move |id| busy.get().is_some_and(|t| t.running_sessions().iter().any(|s| s == id))),
         });
         cloud.attach_reusable(reusable::store(settings.store.clone(), data_dir.clone()));
+        cloud.attach_prefs(prefs_sync::store(settings.store.clone(), data_dir.clone(), hub.clone()));
         cloud
     };
     // Wire the Cloud client into the automation engine so GitHub actions can

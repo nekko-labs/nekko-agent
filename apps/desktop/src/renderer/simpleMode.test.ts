@@ -75,4 +75,19 @@ describe('What shows, kept by the engine', () => {
     expect(m.shownNow('model')).toBe(true);
     expect(m.shownNow('cost')).toBe(false);
   });
+
+  it('reads the settings again when the theme changed elsewhere, and only then', async () => {
+    const m = await load();
+    const { useStore } = await import('./store.js');
+    const refreshSettings = vi.fn(async () => {});
+    useStore.setState({ settings: { theme: 'light', themePreset: 'light' }, refreshSettings } as never);
+    m.connectEngine();
+    await flush();
+    const same = doc({});
+    same.theme = { ...same.theme, mode: 'light', preset: 'light' };
+    changed?.(same);
+    expect(refreshSettings).not.toHaveBeenCalled();
+    changed?.({ ...same, theme: { ...same.theme, preset: 'midnight' } });
+    expect(refreshSettings).toHaveBeenCalledWith(false);
+  });
 });
