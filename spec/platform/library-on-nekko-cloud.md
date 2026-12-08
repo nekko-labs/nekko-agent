@@ -77,6 +77,54 @@ Each sealed Library record also carries a small thumbnail (PNG or WebP, at most 
 
 Verified: 3 new Rust unit tests (file record carries thumbnail through, thumb-only record round-trips, non-data-URL thumbnails from app are refused); renderer TypeScript tests pass clean.
 
+## Large files and 25 GB (#4434)
+
+`[Planned 2026-12-08. Designed, not built: nothing below is in the app or the service yet. The limits that apply today are the ones above: 8 MB a file, Pro 5 GB, Enterprise 20 GB]` Design: [the report](../../reports/library-large-files-design-2026-12-08.md), screens in [nekko-designs/library-large-files-design.html](../../nekko-designs/library-large-files-design.html). Decision: [0162](../../docs/decisions/0162-large-library-files-are-sealed-in-chunks-and-stored-outside-the-database.md) (proposed).
+
+### User intent
+
+Philip, 2026-12-08: "let's up the storage cap. total library on paid can be 25gb. individual items can be up to 2gb. consider what technical design changes we need for the api to support this and the UX for showing progress bars, caching downloads, and chunking uploads, and processing on the backend thumbnails and previews."
+
+Agents now make video, sound, large images and data files. With an 8 MB limit most of them never leave the computer that made them, and every other device shows a thumbnail and nothing more.
+
+### What changes for people
+
+- **25 GB on a paid plan, 2 GB a file.** A file over 2 GB is listed and stays on its computer, and says so.
+- **Videos and Audio** join Library's kinds, and Data takes the large data files agents write.
+- **A big file shows up everywhere in seconds**, with its thumbnail and a preview, and says "Uploading from <computer>" until its contents arrive.
+- **Uploads show how far they are**, survive a restart, sleep or a dropped connection, and continue from where they stopped. The file's cloud is a ring that fills; the header gives the total and opens a short list with Pause, Resume and Cancel.
+- **Other computers stop copying everything.** Files up to 32 MB copy as today. A larger one is **On Nekko Cloud** until it is opened or kept on purpose (**Keep on this computer**); opened large files are a cache with a limit (10 GB), cleared from the Storage page.
+- **Phones fetch a large file when it is opened**, with a bar, Pause, and a question first on mobile data above 100 MB. What a phone has downloaded is a cache (2 GB by default) the system may reclaim; **Keep on this phone** holds a file outside it.
+- **Storage full** says what stopped. A file's own older versions are dropped before a new version of it is refused, and the Storage page offers **Clear older versions** with the size.
+
+### How it works
+
+- **The record becomes a manifest.** It stays `"v": 1`. A file too big to travel inline leaves `data` out and adds `content` (the sealed file's id, a key made for that one upload, size, chunk size, digest), and optionally `preview`. A build that does not know `content` lists it as the thumbnail-only record it already understands.
+- **The file is sealed in 4 MiB chunks**, each checked and opened by itself, so it streams in both directions and resumes anywhere.
+- **Sealed files live in object storage**, not the database. They upload in parts and download by range through short-lived links the service signs. No file bytes pass through the API.
+- **The owning computer makes the thumbnail and the preview** and uploads them before the file. Nekko Cloud never processes a file's contents: it holds no key that opens one.
+
+### Acceptance criteria
+
+- A 2 GB file made on one computer can be opened on a second computer and on both phones, byte for byte, and neither device nor the service ever holds it whole in memory.
+- An upload or download interrupted at any point (quit, sleep, network lost, link expired) continues without sending or fetching a finished part again.
+- A chunk that is changed, moved, repeated, taken from another file, or missing from the end is refused, and the file is never shown as complete.
+- The service refuses a file over the limit and an upload that would pass the plan's storage before any bytes are sent, and two computers uploading at once cannot pass the limit together.
+- A build from before this change lists a large file with its thumbnail and never fails on it.
+- Deleting a file, the 30-day purge, "Delete everything synced" and closing the account each remove the sealed files they should, and storage figures follow.
+- Progress is announced to screen readers as a value, not only drawn.
+
+### Privacy and security
+
+- The service additionally learns each sealed file's padded size, which opaque record it hangs from, and when its parts arrived. Never a name, kind, path, chat, contents, thumbnail, preview or key.
+- A signed link opens one sealed file for minutes and serves ciphertext.
+- A storage vendor becomes a subprocessor holding sealed customer data. The subprocessors page, the privacy policy and the DPA change before this is turned on for anyone.
+- Sharing by link keeps its 10 MB limit: a large file reaches only the owner's own devices.
+
+### Unfinished
+
+Everything. Order of work and the questions still open (storage vendor, the Enterprise number, storage region, smaller copies of videos, the default limits) are in the report.
+
 ## Sharing from the app (#4739)
 
 The app's Copy share link (artifacts, designs and Library files) checks the account: signed out is asked to sign in, Free is pointed at the plans, and a Pro or Team account with the `library-cloud` switch on is told the app cannot send a share yet. The explanation also points to running your own artifact server. The sealed upload to `POST /v1/shares` from the app, and the link page, are what is missing.
