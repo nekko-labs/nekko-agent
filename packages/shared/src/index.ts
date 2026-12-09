@@ -11,6 +11,7 @@ export * from './planCatalog.js';
 export * from './paymentMethods.js';
 export * from './feedback.js';
 export * from './nekko-plugin.generated.js';
+export * from './plugins.js';
 export * from './ui-layout.js';
 export * from './computers.js';
 export * from './connections.js';

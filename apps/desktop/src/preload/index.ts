@@ -422,6 +422,13 @@ const api: NekkoApi = {
   generateDesign: (workspaceId, input) => inv(IpcChannels.designGenerate, workspaceId, input),
 
   listInstalledSkills: () => inv(IpcChannels.skillsInstalled),
+  listPlugins: () => inv(IpcChannels.pluginsList),
+  inspectPlugin: (pkg) => inv(IpcChannels.pluginsInspect, pkg),
+  installPlugin: (pkg, approve) => inv(IpcChannels.pluginsInstall, pkg, approve),
+  setPluginEnabled: (id, enabled) => inv(IpcChannels.pluginsSetEnabled, id, enabled),
+  removePlugin: (id) => inv(IpcChannels.pluginsRemove, id),
+  pluginContributions: () => inv(IpcChannels.pluginsContributions),
+  pluginLog: (limit) => inv(IpcChannels.pluginsLog, limit),
   listExternalSkills: () => inv(IpcChannels.skillsExternal),
   skillTargets: () => inv(IpcChannels.skillsTargets),
   detectAgentApps: (apps) => inv(IpcChannels.agentAppsDetect, apps),

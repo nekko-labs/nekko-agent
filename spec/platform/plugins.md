@@ -5,7 +5,7 @@ area: platform
 
 # Plugins: Style, Mod and Full access levels, and Connectors
 
-`[Planned. Implemented 2026-12-07 in Rust (crates/nekko-plugins), unit-tested and not used by the app: manifest format 2 and the computed level, with the schema and TypeScript types generated from it (#4322); reading a .nekko zip and checking its signatures (#4323); installing, listing, turning on and off and removing plugins through nekkod's `plugins:*` RPC and `nekko-agent plugins` (#4324); the list of what the plugins that are on add, each piece with its plugin, and the plugin log (#4325). Implemented 2026-10-28 in TypeScript, unit-tested and not used by the app: the layout and customization documents, and the mod sandbox's policy and bridge. Nothing a person sees has changed.]`
+`[Planned. Implemented 2026-12-07 in Rust (crates/nekko-plugins), unit-tested and not used by the app: manifest format 2 and the computed level, with the schema and TypeScript types generated from it (#4322); reading a .nekko zip and checking its signatures (#4323); installing, listing, turning on and off and removing plugins through nekkod's `plugins:*` RPC and `nekko-agent plugins` (#4324); the list of what the plugins that are on add, each piece with its plugin, and the plugin log (#4325). Shown 2026-12-07: Settings › Plugins with the level badges and the consent sheet (#4326). Implemented 2026-10-28 in TypeScript, unit-tested and not used by the app: the layout and customization documents, and the mod sandbox's policy and bridge. What a plugin adds is not applied yet.]`
 
 **User intent.**
 - Philip, 2026-10-28: "Let's enable people to customize their UI however they want." People can rearrange, restyle, extend or replace the interface, and share what they make as a package in an open, non-proprietary format.
@@ -80,12 +80,18 @@ MCP servers are **Connectors**, next to the built-in connectors (GitHub, Slack, 
   - Format 1's TypeScript reader, signatures and schema were removed.
   - The plugin manager (#4324): `Store` keeps each version under `<data>/plugins/<id>/<version>/` and the list in `plugins/state.json`. Consent is a fingerprint over the package's content hash, level, permissions, hosts, connectors and hooks. A first install always needs it; an update installs quietly unless the level, permissions, hosts, connectors or hooks grow. nekkod answers `plugins:list|inspect|install|setEnabled|remove` (not yet allowed from the phones), and the CLI has `nekko-agent plugins list|inspect|install [--approve <fingerprint>]|enable|disable|remove`, which exits with code 4 while approval is needed. Not yet: a `plugins:changed` event, and anything a plugin adds being applied.
   - Where each piece came from (#4325): `Store::contributions` lists every theme, What shows choice, saved prompt, panel, monitor, command, settings page, layout, skill, hook and connector that a plugin that is on adds. Each piece has the id `<plugin id>:<part id>` (`origin_of` reads the plugin back), its file on disk and the plugin it came from (id, name, version, level, Verified). The list is computed each time from the plugins that are on, so turning a plugin off, removing it or safe mode takes everything away at once, and a plugin whose files are damaged is left out and reported. `plugins/log.jsonl` records each install, update, switch and removal under the plugin's id and name. nekkod answers `plugins:contributions` and `plugins:log`; nekkod started with `NEKKO_SAFE_MODE=1` lists no contributions. The CLI has `nekko-agent plugins contributions [<id>]` and `nekko-agent plugins log`. Not yet: the skills, hooks, connectors and themes features reading this list (#4327 to #4330), the audit trail naming the plugin when its hook or tool runs (#4330, #4334), and Shift at launch in the desktop.
+- **Shown in the desktop (2026-12-07, #4326):** Settings › Plugins ([design](../../nekko-designs/plugins-settings-design.html)).
+  - Lists the installed plugins with their level as a dot and a word (Style neutral, Mod Petrol, Full access in danger), the version and Verified by Nekko. Each has an on/off switch and Remove, which confirms first because the files are deleted.
+  - Install from file sends the `.nekko` bytes to `plugins:inspect`. The consent sheet shows the level and its plain words, then the engine's own lines: what it adds, what it asks to do, what it runs (`consent` in the inspection, made in Rust so the CLI and phones say the same), and whether Nekko verified it. An update that asks for more lists what grew first; one that asks for nothing new installs without the sheet.
+  - Full access gets the strongest warning in the app: a danger block saying it runs code and can read, change or send your files, and Install stays off until the person ticks that they trust its maker.
+  - A package that fails its checks shows the engine's reasons as they are.
+  - The page keeps no plugin state of its own; it only calls `plugins:*`, so the Local Web UI client has the same methods.
 - **Implemented, unit-tested, not used by the app (2026-10-28, #1327), in TypeScript:** `ui-layout.ts`, the layout and customization documents and slot resolution.
 - **Implemented, unit-tested, not used by the app, staying in the desktop:**
   - `apps/desktop/src/modPolicy.ts`: the sandbox content policy and path resolution;
   - `renderer/mods/bridge.ts`: the permission-checked bridge.
 - **Planned (#1326):**
-  - Settings › Plugins and themes (#4326, #4327).
+  - Themes (#4327).
   - Skills, Connectors, hooks and installing Claude Code plugins (#4328 to #4331).
   - The surface registry, Mod frames, `tools:run`, Style choices and custom layouts (#4332 to #4336).
   - The security review, the catalog, browsing and the Verified badge (#4337 to #4339).

@@ -1,0 +1,57 @@
+import React from 'react';
+import { describe, expect, it, vi } from 'vitest';
+import { renderToStaticMarkup } from 'react-dom/server';
+import type { PluginInspection } from '@nekko-agent/shared';
+
+vi.mock('./primitives/Modal.js', () => ({
+  Modal: ({ children }: { children: React.ReactNode }) => <div role="dialog">{children}</div>,
+}));
+
+import { ConsentSheet, fileToPackage } from './PluginsSettings.js';
+
+const inspection = (level: 'style' | 'mod' | 'full', over: Partial<PluginInspection> = {}): PluginInspection => ({
+  manifest: {
+    format: 2, kind: 'plugin', id: 'com.example.kit', name: 'Kit', version: '1.0.0', level,
+    author: { name: 'Example Labs' }, platforms: [], permissions: [], network: { hosts: [] }, contributes: {},
+  } as unknown as PluginInspection['manifest'],
+  consent: { adds: ['A theme: Calm'], asks: level === 'style' ? [] : ['See your list of chats'], runs: level === 'full' ? ['Runs fmt.sh after the agent uses a tool'] : [] },
+  levelReasons: [], signature: { verified: false, reason: 'no SIGNATURES file' },
+  contentHash: 'c', fingerprint: 'f', accessGrows: [], needsApproval: true, ...over,
+});
+const render = (i: PluginInspection) => renderToStaticMarkup(<ConsentSheet inspection={i} busy={false} onCancel={() => {}} onInstall={() => {}} />);
+const esc = (s: string) => renderToStaticMarkup(<>{s}</>);
+
+describe('Settings › Plugins', () => {
+  it('a_style_plugin_shows_what_it_adds_and_no_warning', () => {
+    const html = render(inspection('style'));
+    expect(html).toContain('Install Kit?');
+    expect(html).toContain('Safe, styling only');
+    expect(html).toContain('A theme: Calm');
+    expect(html).not.toContain('It asks to');
+    expect(html).not.toContain('runs code on your computer.');
+    expect(html).toMatch(/data-plugin-install="true"[^>]*>Install</);
+  });
+
+  it('full_access_gets_the_strongest_warning_and_install_waits_for_trust', () => {
+    const html = render(inspection('full'));
+    expect(html).toContain('This plugin runs code on your computer.');
+    expect(html).toContain('role="alert"');
+    expect(html).toContain('I trust Example Labs with full access to this computer');
+    expect(html).toContain('Runs fmt.sh after the agent uses a tool');
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*data-plugin-install="true"[^>]*>Install with full access</);
+  });
+
+  it('an_update_that_asks_for_more_says_what_grew_first', () => {
+    const html = render(inspection('mod', { installed: { id: 'com.example.kit', name: 'Kit', version: '0.9.0' } as PluginInspection['installed'], accessGrows: ['Asks to read what your chats say'] }));
+    expect(html).toContain('Update Kit to 1.0.0?');
+    expect(html.indexOf('This update also')).toBeLessThan(html.indexOf('It adds'));
+    expect(html).toContain('Asks to read what your chats say');
+    expect(html).toContain(esc('Not verified by Nekko. Install it only if you know where it came from.'));
+  });
+
+  it('a_picked_file_goes_to_the_engine_as_base64', async () => {
+    const bytes = new Uint8Array(70_000).map((_, i) => i % 251);
+    const pkg = await fileToPackage(new File([bytes], 'x.nekko'));
+    expect(pkg).toEqual({ data: Buffer.from(bytes).toString('base64') });
+  });
+});

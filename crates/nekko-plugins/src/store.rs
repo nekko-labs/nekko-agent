@@ -46,6 +46,8 @@ pub struct Installed {
 #[serde(rename_all = "camelCase")]
 pub struct Inspection {
     pub manifest: Manifest,
+    /// What it adds, asks for and runs, in plain words.
+    pub consent: crate::consent::Consent,
     /// Why the plugin sits at its level, highest first.
     pub level_reasons: Vec<crate::manifest::LevelReason>,
     pub signature: Verification,
@@ -136,23 +138,28 @@ pub fn fingerprint(pkg: &Package) -> String {
 pub fn access_growth(old: &Manifest, new: &Manifest) -> Vec<String> {
     let mut out = Vec::new();
     if new.level > old.level {
-        out.push(format!("its level goes from {} to {}", old.level.name(), new.level.name()));
+        out.push(format!("Goes from {} to {}", old.level.name(), new.level.name()));
     }
     for p in new.permissions.iter().filter(|p| !old.permissions.contains(p)) {
-        out.push(format!("it asks for the {p} permission"));
+        out.push(format!("Asks to {}", lower_first(crate::consent::permission_words(p))));
     }
     for h in new.network.hosts.iter().filter(|h| !old.network.hosts.contains(h)) {
-        out.push(format!("it can reach {h}"));
+        out.push(format!("Can reach {h}"));
     }
     let old_conn: BTreeSet<String> = old.contributes.connectors.iter().map(connector_line).collect();
     for c in new.contributes.connectors.iter().filter(|c| !old_conn.contains(&connector_line(c))) {
-        out.push(format!("its connector \"{}\" is new or changed", c.id));
+        out.push(format!("Adds or changes the {} connector", c.name));
     }
     let old_hooks: BTreeSet<String> = old.contributes.hooks.iter().map(hook_line).collect();
     for h in new.contributes.hooks.iter().filter(|h| !old_hooks.contains(&hook_line(h))) {
-        out.push(format!("its hook \"{}\" is new or changed", h.id));
+        out.push(format!("Adds or changes what runs {}: {}", crate::consent::event_words(&h.event), h.command));
     }
     out
+}
+
+fn lower_first(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map_or_else(String::new, |f| f.to_lowercase().chain(c).collect())
 }
 
 pub(crate) fn now_ms() -> u64 {
@@ -235,6 +242,7 @@ impl Store {
         let needs_approval = installed.is_none() || !access_grows.is_empty();
         Ok(Inspection {
             manifest: pkg.manifest.clone(),
+            consent: crate::consent::consent(&pkg.manifest),
             level_reasons: level_reasons(&pkg.manifest.contributes, &pkg.manifest.permissions),
             signature: pkg.signature.clone(),
             content_hash: content_hash(pkg),

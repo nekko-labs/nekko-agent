@@ -38,6 +38,13 @@ const inspection: PluginInspection = {
       connectors: [],
     },
   } as unknown as PluginInspection["manifest"],
+  consent: {
+    adds: [],
+    asks: [
+      "Use the agent's tools, such as commands and files, asking you first",
+    ],
+    runs: ["Runs run.sh before the agent uses a tool"],
+  },
   levelReasons: [{ level: "full", because: "it has hooks" }],
   signature: { verified: false, reason: "no SIGNATURES file" },
   contentHash: "c",
@@ -143,7 +150,7 @@ describe("nekko-agent plugins", () => {
     expect("exitCode" in res && res.exitCode).toBe(4);
     const text = "output" in res ? String(res.output) : "";
     expect(text).toContain("Full access");
-    expect(text).toContain("Hook h (beforeTool): runs run.sh");
+    expect(text).toContain("Runs run.sh before the agent uses a tool");
     expect(text).toContain(`--approve abc123`);
   });
 
