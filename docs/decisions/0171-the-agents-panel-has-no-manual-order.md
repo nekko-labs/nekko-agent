@@ -3,7 +3,7 @@ status: accepted
 date: 2026-12-09
 ---
 
-# 0170. The Agents panel has no manual order
+# 0171. The Agents panel has no manual order
 
 ## Context
 

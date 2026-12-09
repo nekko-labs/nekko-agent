@@ -33,6 +33,8 @@ html[data-app-inactive] .hairline-skeleton { animation: none; }
 @keyframes skeleton-wait { from { opacity: 0; } to { opacity: 1; } }
 /* The inactive-app pause (below) would hold a skeleton at opacity 0 for good: a launch behind another window, or a click away while loading, showed nothing. The fade runs once and is cheap. */
 html[data-app-inactive] .skeleton-group { animation-play-state: running !important; }
+/* A one-shot entrance, not a loop: held at its first frame, a group's rows would stay invisible in an unfocused window. */
+html[data-app-inactive] .rail .rail-child { animation-play-state: running !important; }
 
 /* Context menus remain neutral even when a preset gives the page a vivid tint. */
 .context-menu, .create-menu, .permissions-menu { background: #ffffff; color: #17191f; }
@@ -1157,6 +1159,17 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
   &.active::before { content: none; }
 }
 
+/* Code and More (components/NavRail): the head turns its chevron down when open,
+   and the rows inside arrive one after another, 30 ms apart. They sit on the
+   same 40px rows as the rest, so the sliding tile still lands square on them;
+   a smaller mark in softer ink says they belong to the head above. */
+.rail-chevron { width: 14px; height: 14px; flex: none; color: var(--ink-faint); transition: transform var(--dur-med) var(--ease-out); }
+.rail-group-head[aria-expanded='true'] .rail-chevron { transform: rotate(90deg); }
+.rail .rail-child { color: var(--ink-soft); animation: rail-child-in 180ms var(--ease-out) calc(var(--k, 0) * 30ms) both; }
+.rail .rail-child > span:first-child > * { transform: scale(0.82); }
+.rail .rail-child.active { color: var(--ink); }
+@keyframes rail-child-in { from { opacity: 0; translate: 0 -8px; } }
+
 .rail-label {
   white-space: nowrap;
   pointer-events: none;
@@ -1193,6 +1206,8 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
     transition-delay: 0s;
   }
   .rail-label { filter: none; transform: none; }
+  .rail-chevron { transition: none; }
+  .rail .rail-child { animation-name: inline-terminal-fade; animation-delay: 0s; }
 }
 
 @utility titlebar {
@@ -5050,12 +5065,8 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
   font-size: 14px;
 }
 .agents-breadcrumb .btn { flex-shrink: 0; }
-.settings-destination { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 /* Bars above the page's scroller reserve its scrollbar, so both centre on the same line. */
 .settings-bar { flex-shrink: 0; overflow: hidden; scrollbar-gutter: stable; }
-.settings-back-bar { max-width: 64rem; margin-inline: auto; padding: 8px 16px 0; }
-.settings-back-bar .btn { margin-left: -16px; }
-.settings-destination-content { flex: 1; min-height: 0; overflow-y: auto; }
 @media (max-width: 767px) {
   .settings-panel { flex-direction: column; gap: 0; padding-inline: 16px; }
   .settings-rail { width: auto; max-height: 40%; padding: 12px 0; border-bottom: 1px solid var(--line); }
