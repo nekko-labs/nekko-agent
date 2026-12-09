@@ -152,9 +152,10 @@ jobs:
       - if: runner.os == 'Linux'
         run: cargo fmt --all -- --check
       # Profiles' shell confinement (crates/nekko-tools/tests/confine_linux.rs)
-      # runs under bubblewrap, which the runner image does not include. Its
-      # tests skip where bwrap cannot start; NEKKO_EXPECT_BWRAP makes a skip a
-      # failure once this probe shows it can.
+      # runs under bubblewrap. ubuntu-latest ships it (0.11.1 on 2026-12-10), so
+      # the install is a no-op that keeps the tests running if the image drops
+      # it. They skip where bwrap cannot start; NEKKO_EXPECT_BWRAP makes a skip
+      # a failure once this probe shows it can.
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get install -y --no-install-recommends bubblewrap || { sudo apt-get update -q && sudo apt-get install -y --no-install-recommends bubblewrap; }
