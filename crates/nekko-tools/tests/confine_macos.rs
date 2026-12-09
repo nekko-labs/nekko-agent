@@ -87,10 +87,13 @@ async fn bash_cannot_read_or_write_another_profiles_folder_or_file() {
     assert_usable();
     let rig = Rig::new("bash");
     // Relative: the guardrail does not judge it.
-    let out = rig.bash("cat Work/notes/a.txt; cat vault.json; ls -A Work; echo done").await;
+    let out = rig.bash("cat Work/notes/a.txt; cat vault.json; echo done").await;
     assert!(!out.contains(MARK), "{out}");
-    assert!(!out.contains("notes"), "the folder was listed: {out}");
     assert!(out.contains("done"), "{out}");
+    // A listing names nothing in the folder (the error names the folder only).
+    let out = rig.bash("ls -A Work; echo done").await;
+    assert!(!out.lines().any(|l| l.trim() == "notes"), "the folder was listed: {out}");
+    assert!(out.contains("Operation not permitted"), "{out}");
     // Assembled at run time, as written and through /private.
     let real = std::fs::canonicalize(&rig.base).unwrap().join("Work/notes/a.txt");
     for p in [rig.path("Work/notes/a.txt"), real.to_string_lossy().into_owned()] {
