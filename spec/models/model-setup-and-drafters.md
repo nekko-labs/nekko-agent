@@ -1,0 +1,45 @@
+---
+title: "Models: a model's setup (variant, engine, draft), downloadable drafters, Decision models as a panel"
+area: models
+---
+
+# Models: a model's setup (variant, engine, draft), downloadable drafters, Decision models as a panel
+
+**Issue:** #4492 · **Status:** `[implemented 2026-12-09; unit-tested (draftModels.test.ts, DecisionModels.test.tsx, modelKinds.test.tsx, catalog_checks.rs); not yet checked in the packaged app]`
+
+## Why
+
+Philip, 2026-12-09, looking at a DFlash2 drafter (`exalandru/Qwen4-35B-A3B-Dflash2-MLX-8bit`) opened in the list:
+
+> the model page needs some simplification. I can't press the dflash2 drafter model. even if I don't have the base model yet, it should be downloadable. We should connect it to matching base models that show in the list. model search should default to all model file types. also include draft as a type. draft models should show under the corresponding compatible base models as a configuration near the top along with the engine. Instead of a parent engine selector at the models settings area, it should be selectable within each model to be loaded. so a user can select a combination of model, draft model, engine, etc. We should make models and decision models have a similar card style as the other sections. expandable subsections also need corresponding design. add more space between models and decision models. decision models needs a visual redesign with our updated design style.
+
+## What it does
+
+**A model's setup.** A model on this machine opens to its setup first: **Variant** (when the family has several files), **Engine** and **Draft model**, side by side, each a small label over its pick. Each pick is saved to that variant's load settings, so the load drawer below it, a chat and the engine starting all use the same combination.
+
+- **Engine** lists the installed engines that read the file's format: llama.cpp and flyx for GGUF; MLX, AirLLM and Basalt are the only engine for their formats, so they show as a word. Unset, a model loads on the engine in use (the Engines block still sets that default). The load honours the model's choice over a run option's and the global one (`engine` in the load settings; a change of engine reloads).
+- **Draft model** lists the drafts on disk that the load can use with this model (the stock Qwen3.8-27B DFlash2 pairing, GGUF DFlash heads named for this model, same-family small drafts). A draft named for this model that cannot load with it yet (an MLX DFlash2 head outside the stock pairing) is listed, disabled, with "this pairing cannot load yet". When a draft for this model is in the list from Hugging Face, the setup says so and links to it.
+- The **Runs on** line above the whole list is gone.
+
+**Drafters.** A drafter repository is a **Draft model** (DFlash2 draft when its name says DFlash) rather than "Requires a base model".
+
+- It downloads on its own, whether or not its base is on this machine (**Download draft**). When the stock base can be offered, **Download both** stays.
+- Opened in the list, it names the base models in the list it is made for ("Speeds up Qwen4 35B A3B"), each a link that opens that model. When none is in the list, it offers a search for its base.
+- Once on disk, a draft sits under the base it is named for. A draft and a base are matched by name: the repo's name without its owner, draft words and build suffixes (`exalandru/Qwen4-35B-A3B-Dflash2-MLX-8bit` and `Qwen4-35B-A3B-Instruct-Q4_K_M` are both `qwen4-35b-a3b`). A base matches when the draft's name appears in it as whole words, so a folder that kept its owner (`alexcovo_Qwen4-35B-A3B-OBLITERATED-MLX-4bit-text`) still counts. A search result that groups a drafter repo with its base never turns the base into a draft. Two drafts with the same name show their quantization or size in the Draft model menu. The match only points; the load still validates the pairing. The stock Qwen3.8-27B head keeps its exact-target check.
+
+**Search.** The format picker defaults to **All formats**: a search asks Hugging Face for GGUF, and MLX and Safetensors where this machine runs them, and alternates the answers, each repository once. With no search the starter list is GGUF as before. **Drafts** joins the kind tabs.
+
+**A model's page from Hugging Face.** The stat tiles, tag chips and details grid are one faint line (size, downloads, likes, updated, license, a Hugging Face link). Builds follow. **About this repository** and **Model card** are folds.
+
+**Panels and folds.** **Models** and **Decision models** are fold panels like Engines and the Model server, Models open by default, Decision models a section's gap (40) below it. Every subsection on the page that folds (Other sizes and builds, About this repository, Model card, and Decision models' own) is one shape: a quiet row with a turning chevron, its label and a faint summary, like Model folders.
+
+**Decision models** keep what they do, in the current design: one line of help; each model a row (name, a dot and "Loaded" when it is, what is on disk, its description, then precision, Download or Load, Unload, Delete), no bordered cards or chips; **Your own exports**, **TypeSafe Jev** and **Try it** are folds with a summary each (folder count, whether a key is saved, what is ready to try).
+
+## Privacy and data
+
+A search with All formats sends the same query to Hugging Face once per format (up to three times two requests). A drafter downloads only its own files unless Download both is pressed. Nothing else leaves the machine.
+
+## Not in this change
+
+- MLX DFlash2 heads other than the stock Qwen3.8-27B pairing still cannot load (mlx-vlm's pairing check); they download and pair by name only.
+- The phone apps' model screens keep their own layout.

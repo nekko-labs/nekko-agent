@@ -282,16 +282,35 @@ enum class Effort(val wire: String) {
 
         /** Anthropic's `output_config.effort`: Claude from the 4.7 generation on, Fable and Mythos always. */
         internal fun usesNativeEffort(modelId: String): Boolean {
-            var id = modelId.lowercase().trim()
-            id = id.substringAfterLast('/')
-            val at = id.indexOf("anthropic.")
-            if (at >= 0 && id.startsWith("claude-", at + 10)) id = id.substring(at + 10)
-            val m = CLAUDE.find(id) ?: return false
+            val m = claudeVersion(modelId) ?: return false
             val family = m.groupValues[1]
             if (family == "fable" || family == "mythos") return true
             val major = m.groupValues[2].toInt()
             val minor = m.groupValues[3].toIntOrNull() ?: 0
             return major > 4 || (major == 4 && minor >= 7)
+        }
+
+        private fun claudeVersion(modelId: String): MatchResult? {
+            var id = modelId.lowercase().trim()
+            id = id.substringAfterLast('/')
+            val at = id.indexOf("anthropic.")
+            if (at >= 0 && id.startsWith("claude-", at + 10)) id = id.substring(at + 10)
+            return CLAUDE.find(id)
+        }
+
+        fun recommended(modelId: String?): Effort {
+            if (!usesNativeEffort(modelId.orEmpty())) return NORMAL
+            val version = claudeVersion(modelId.orEmpty()) ?: return HIGH
+            val major = version.groupValues[2].toInt()
+            val minor = version.groupValues[3].toIntOrNull() ?: 0
+            return if (version.groupValues[1] == "opus" && (major > 5 || major == 5 && minor >= 5)) MEDIUM else HIGH
+        }
+
+        fun effective(setting: Effort?, modelId: String?): Effort = when (val value = setting ?: NORMAL) {
+            NORMAL -> recommended(modelId)
+            MAX, XHIGH -> if (value in levels(modelId)) value else HIGH
+            MEDIUM -> if (MEDIUM in levels(modelId)) MEDIUM else NORMAL
+            else -> value
         }
 
         internal fun isOpenAIReasoning(modelId: String): Boolean = OPENAI.containsMatchIn(modelId)

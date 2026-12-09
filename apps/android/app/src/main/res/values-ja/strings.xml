@@ -19,4 +19,5 @@
     <string name="plan_display_one">1 行を表示</string>
     <string name="plan_display_hidden">完全に非表示</string>
     <string name="plan_completed_group">完了（%1$d）</string>
+    <string name="effort_recommended">%1$s（推奨）</string>
 </resources>

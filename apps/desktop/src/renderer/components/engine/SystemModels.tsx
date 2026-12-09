@@ -3,11 +3,16 @@ import { ChevronIcon } from '../../icons.js';
 
 /** The OS or Nekko Voice runs these, independently of the local model server. Folded until asked for. */
 export function SystemModels() {
-  return <details data-models-section="system" className="group min-w-0 rounded-xl border border-line px-4 py-3">
-    <summary className="flex cursor-pointer list-none items-center gap-2 text-base font-semibold [&::-webkit-details-marker]:hidden">
-      <ChevronIcon className="h-3.5 w-3.5 text-ink-faint transition-transform duration-150 group-open:rotate-90" aria-hidden="true" />
-      System models
+  return <details data-models-section="system" className="fold-panel">
+    <summary className="fold-panel-head">
+      <span className="fold-panel-title">
+        System models
+        <ChevronIcon className="fold-panel-chevron" aria-hidden="true" />
+      </span>
+      <span className="ml-auto text-xs text-ink-faint" data-fold-summary>Speech and voice</span>
     </summary>
-    <VoiceSettings compact showHeading={false} />
+    <div className="fold-panel-body">
+      <VoiceSettings compact showHeading={false} />
+    </div>
   </details>;
 }

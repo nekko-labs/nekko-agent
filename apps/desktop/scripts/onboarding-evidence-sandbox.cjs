@@ -31,42 +31,53 @@ app.whenReady().then(async () => {
     await win.loadFile(path.join(out, 'index.html'));
     win.webContents.debugger.attach();
     await win.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
-    for (let i = 0; i < 100 && !(await run("!!document.querySelector('[role=dialog]')")); i++) await sleep(100);
+    for (let i = 0; i < 100 && !(await run("!!document.querySelector('[data-testid=\"Nekko Agent setup\"] .setup-welcome')")); i++) await sleep(100);
     report.checks.theme = await run('document.documentElement.dataset.theme');
+    await sleep(1200);
     await shot('1-welcome');
-    await click(label === 'before' ? 'Next' : "Let's go");
-    if (label === 'before') { await shot('2-next'); report.success = report.errors.length === 0; return; }
-    await sleep(200);
+    if (label === 'before') {
+      // main's wizard: Welcome, name, email, work, detail, look, then the end.
+      await click('Next');
+      for (const n of ['2-name', '3-email', '4-work', '5-detail', '6-look']) { await sleep(500); await shot(n); await click('Next'); }
+      report.success = report.errors.length === 0; return;
+    }
+    report.checks.noSkipSetup = !(await click('Skip setup'));
+    report.checks.noBackOnHello = await run("![...document.querySelectorAll('[role=dialog] button')].some(b => b.textContent.trim() === 'Back')");
+    report.checks.termsLine = await run("document.querySelector('[role=dialog]').textContent.includes('By clicking “Let’s go” you agree to the Terms of service and Privacy policy.')");
+    await click('Let’s go'); await sleep(400);
     report.checks.afterWelcome = await step();
-    await type('#setup-name', 'Philip');
-    await shot('2-name');
-    await click('Next'); await sleep(300);
-    await type('#setup-email', 'philip@');
-    await click('Next'); await sleep(300);
-    report.checks.stayedOnBadEmail = (await step()) === 'Email';
-    await shot('3-email-invalid');
-    await type('#setup-email', 'philip@example.com');
-    await shot('3-email');
-    await click('Next'); await sleep(300);
-    await run("[...document.querySelectorAll('[role=radio]')].find(b => b.textContent.includes('Developer')).click()");
-    await shot('4-work');
-    await click('Next'); await sleep(600);
-    await shot('5-detail-developer');
-    await run("[...document.querySelectorAll('[role=radio]')].find(b => b.textContent.startsWith('Regular')).click()");
-    await sleep(2600);
-    await shot('5-detail-regular');
-    await run("[...document.querySelectorAll('[role=radio]')].find(b => b.textContent.startsWith('Detailed')).click()");
-    await click('Next'); await sleep(400);
-    report.checks.simple = await run('window.onboardingFixture.simple()');
-    await shot('6-look');
-    report.checks.themeRowWraps = await run("(() => { const r = document.querySelector('.theme-swatch-row'); const b = [...r.children]; return new Set(b.map(x => x.offsetTop)).size > 1; })()");
-    // Through the existing steps to the end.
-    for (let i = 0; i < 6 && (await step()) !== 'All set'; i++) { await click('Skip step') || await click('Next'); await sleep(300); }
-    await shot('7-done');
-    report.checks.settings = await run('(({ userName, userEmail, workProfile, theme, commandWall }) => ({ userName, userEmail, workProfile, theme, dock: commandWall?.dock && { show: commandWall.dock.show, simpleShow: commandWall.dock.simpleShow } }))(window.onboardingFixture.settings)');
+    report.checks.terms = await run('window.onboardingFixture.settings.onboarding?.terms');
+    // Escape must not end setup.
+    await run("document.querySelector('[role=dialog]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
+    report.checks.escapeStays = !!(await run("!!document.querySelector('[data-testid=\"Nekko Agent setup\"]')"));
+    await shot('2-updates');
+    await run("[...document.querySelectorAll('[role=dialog] button')].find(b => b.textContent.includes('Nekko Cloud?')).click()");
+    await shot('2-updates-cloud');
+    await type('input[type=email]', 'philip@example.com');
+    await click('Keep me posted'); await sleep(2200);
     report.checks.joined = await run('window.onboardingFixture.joined');
+    report.checks.afterUpdates = await step();
+    await type('#setup-name', 'Philip');
+    for (const use of ['Software', 'Design']) await click(use);
+    await click('No, I’ve used it');
+    await shot('3-you');
+    await click('Continue'); await sleep(500);
+    report.checks.youSaved = await run('(({ userName, uses, workProfile, firstTimeAI }) => ({ userName, uses, workProfile, firstTimeAI }))(window.onboardingFixture.settings)');
+    await shot('4-models');
+    await click('Skip step'); await sleep(400);
+    report.checks.importStep = await step();
+    await shot('5-old-chats');
+    await click('Skip'); await sleep(400);
+    report.checks.lastStep = await step();
+    await shot('6-make-it-yours');
+    await run(`document.querySelector('[role=dialog] [role=switch][aria-label="Connect to the internet"]').click()`);
+    await shot('6-internet-off');
+    await click('Keep it on');
+    await click('Done'); await sleep(500);
+    report.checks.settings = await run('(({ userName, workProfile, defaultSavedModeId, telemetry, onboarding, commandWall }) => ({ userName, workProfile, defaultSavedModeId, telemetry: telemetry && { enabled: telemetry.enabled, terms: telemetry.terms }, completed: !!onboarding?.completedAt, step: onboarding?.step, dock: commandWall?.dock && { show: commandWall.dock.show } }))(window.onboardingFixture.settings)');
+    report.checks.closed = await run("!document.querySelector('[role=dialog][data-testid=\"Nekko Agent setup\"]')");
     if (win.isVisible() || win.isFocused()) report.errors.push('visible or focused');
-    report.success = report.errors.length === 0 && report.checks.stayedOnBadEmail && report.checks.themeRowWraps === false;
+    report.success = report.errors.length === 0 && (label === 'before' || (report.checks.noSkipSetup && report.checks.escapeStays && report.checks.closed));
   } catch (e) { report.errors.push(String(e.stack || e)); report.success = false; }
   finally {
     fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 2));

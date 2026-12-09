@@ -394,8 +394,9 @@ class ChatModesTest {
         settle()
         compose.onAllNodesWithTag("chats.menu").onFirst().performClick()
         settle()
-        assertTrue(compose.onAllNodes(hasText("Sign out or disconnect")).fetchSemanticsNodes().isNotEmpty())
-        assertEquals(0, compose.onAllNodes(hasText("Pair another computer")).fetchSemanticsNodes().size)
+        // The side panel (#4274): the safety exits left the menu, Search and the destinations are in it.
+        assertTrue(compose.onAllNodesWithTag("panel.chats").fetchSemanticsNodes().isNotEmpty())
+        assertEquals(0, compose.onAllNodes(hasText("Sign out or disconnect")).fetchSemanticsNodes().size)
         shot("chats-menu")
 
         compose.onAllNodesWithTag("chats.menu.search").onFirst().performClick()

@@ -37,7 +37,7 @@ function start(engine: FeedEngine, over: Partial<Parameters<typeof startMonitorF
   const feed = startMonitorFeed({
     dir, engine, app: app as never, windows: [],
     info: { version: '0.10.1024', pid: 42, startedAt: 1000, packaged: true, dataDir: '/data' },
-    quitting: () => false, devLaunch: true, ...over,
+    quitting: () => false, showWindow: () => {}, devLaunch: true, ...over,
   });
   stops.push(feed.stop);
   const attach = () => writeFileSync(join(dir, MONITOR_FEED.attached), '');
@@ -112,6 +112,25 @@ describe('the monitor feed', () => {
     expect(calls).toContainEqual(['engine:unload', 'qwen3-8b']);
     expect(readdirSync(dir).some((n) => n.startsWith(MONITOR_FEED.cmdPrefix))).toBe(false);
     expect(log().map((e) => e.text)).toContain('Unloaded qwen3-8b.');
+  });
+
+  it('reopens the window only for the watched process while it is not quitting', async () => {
+    vi.useFakeTimers();
+    const showWindow = vi.fn();
+    let quitting = false;
+    const { attach, dir } = start(fakeEngine(ENGINE), { showWindow, quitting: () => quitting });
+    attach();
+    const ask = (pid: number) => writeFileSync(join(dir, MONITOR_FEED.cmdPrefix + 'show.json'), JSON.stringify({ cmd: 'show-window', pid }));
+    ask(41);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(showWindow).not.toHaveBeenCalled();
+    ask(42);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(showWindow).toHaveBeenCalledTimes(1);
+    quitting = true;
+    ask(42);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(showWindow).toHaveBeenCalledTimes(1);
   });
 
   it('updates the installed app: check, download, install', async () => {

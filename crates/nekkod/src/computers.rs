@@ -165,6 +165,15 @@ struct HostLobby {
     stop: Arc<tokio::sync::Notify>,
 }
 
+/// Whether a connected computer's chat started there. A copy it holds of
+/// another computer's chat (one naming a `home`, decision 0112) is left out:
+/// this computer has that chat already, as its own, live from its computer,
+/// or as its own synced copy, and listing the other's copy too shows one chat
+/// twice under the wrong computer.
+fn belongs_there(chat: &Value) -> bool {
+    chat.get("home").and_then(|h| h.get("deviceId")).and_then(Value::as_str).is_none_or(str::is_empty)
+}
+
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -445,6 +454,26 @@ impl Computers {
         !lock(&self.list).is_empty()
     }
 
+    /// Connected computers available for a cross-computer hygiene query:
+    /// `(id, name, client)` triples for computers that are online. The caller
+    /// decides the timeout; the read switch is not checked here because
+    /// `gitPanel:worktreesByRepo` is in `COMPUTER_ACCESS.read` and the remote
+    /// gate enforces it.
+    pub fn online_for_hygiene(&self) -> Vec<(String, String, Client)> {
+        let list = lock(&self.list);
+        let links = lock(&self.links);
+        list.iter()
+            .filter_map(|p| {
+                let client = links.get(&p.id)?;
+                if client.status().state == State::Online {
+                    Some((p.id.clone(), p.name.clone(), client.clone()))
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
+
     /// Read a computer's chat list. False when it could not be read.
     async fn refreshed(self: &Arc<Self>, id: &str) -> bool {
         let Ok(client) = self.client(id) else { return false };
@@ -533,7 +562,13 @@ impl Computers {
         let client = self.client(id)?;
         let limit = if federation::LONG.contains(&channel) { TURN_LIMIT } else { CALL_LIMIT };
         let mut reply = client.call_for(channel, Value::Array(args), limit).await.map_err(|e| e.to_string())?;
-        federation::qualify_chats(id, &mut reply);
+        if channel == "models:list" {
+            // A model's own id is the provider's identifier. The composer compares it
+            // to the chat's modelId and sends it back unchanged. Only providerId is scoped.
+            federation::qualify_ids(id, &mut reply);
+        } else {
+            federation::qualify_chats(id, &mut reply);
+        }
         Ok(reply)
     }
 
@@ -553,7 +588,7 @@ impl Computers {
                 Value::Array(all)
             }
             ("sessions:summaries", Value::Array(mut all)) => {
-                all.extend(seen.values().flat_map(|s| s.summaries.clone()));
+                all.extend(seen.values().flat_map(|s| s.summaries.iter().filter(|c| belongs_there(c)).cloned()));
                 Value::Array(all)
             }
             (_, other) => other,
@@ -1265,6 +1300,23 @@ mod tests {
         let text = std::fs::read_to_string(dir.path().join("computers.json")).unwrap();
         assert!(!text.contains("s3cret") && !text.contains("r00m") && !text.contains("k3y"));
         assert_eq!(*lock(&computers(dir.path()).list), vec![paired("ab12cd34")]);
+    }
+
+    #[test]
+    fn a_computers_copies_of_other_computers_chats_are_not_listed_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = computers(dir.path());
+        lock(&c.list).push(paired("ab12cd34"));
+        lock(&c.seen).entry("ab12cd34".into()).or_default().summaries = vec![
+            json!({ "id": "@ab12cd34:s_mine" }),
+            json!({ "id": "@ab12cd34:s_empty", "home": { "deviceId": "", "device": "" } }),
+            // Its synced copy of this computer's own chat, and of a third computer's.
+            json!({ "id": "@ab12cd34:s_here", "home": { "deviceId": "dev-here", "device": "Desk" } }),
+            json!({ "id": "@ab12cd34:s_third", "home": { "deviceId": "dev-3", "device": "Laptop" } }),
+        ];
+        let merged = c.merged("sessions:summaries", json!([{ "id": "s_here" }]));
+        let ids: Vec<&str> = merged.as_array().unwrap().iter().filter_map(|s| s["id"].as_str()).collect();
+        assert_eq!(ids, ["s_here", "@ab12cd34:s_mine", "@ab12cd34:s_empty"]);
     }
 
     #[tokio::test]

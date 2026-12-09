@@ -114,6 +114,8 @@ object Routes {
     const val AUTOMATIONS = "settings/automations"
     const val USAGE = "settings/usage"
     const val FILES = "settings/files"
+    /** Library: the artifacts synced through Nekko Cloud (#4388). */
+    const val LIBRARY = "library"
     const val LOGS = "settings/logs"
     const val PROVIDERS = "settings/providers"
     const val CONNECTORS = "settings/connectors"
@@ -147,7 +149,7 @@ fun NekkoNavHost(
     shareInbox: ShareInbox,
     haptics: AndroidHaptics? = null,
     incomingLink: StateFlow<DeepLink?>,
-    onLinkHandled: () -> Unit,
+    onLinkHandled: (DeepLink) -> Unit,
     nav: NavHostController = rememberNavController(),
 ) {
     // Folding phones: closed is today's one-column app; open shows two panes (PanesHost).
@@ -176,19 +178,20 @@ fun NekkoNavHost(
 
     val link by incomingLink.collectAsStateWithLifecycle()
     LaunchedEffect(link) {
-        when (val l = link) {
+        val l = link ?: return@LaunchedEffect
+        when (l) {
             is DeepLink.Pair -> nav.navigate(Routes.pair(l.raw)) { launchSingleTop = true }
             is DeepLink.Chat -> nav.navigate(Routes.chat(l.id)) { launchSingleTop = true }
             is DeepLink.Computer -> nav.navigate(Routes.computer(l.id)) { launchSingleTop = true }
             // Over whatever is open; Back from New chat returns there.
-            DeepLink.Share, DeepLink.NewChat -> nav.navigate(Routes.new()) { launchSingleTop = true }
+            DeepLink.NewChat -> if (nav.currentDestination?.route != Routes.NEW) nav.navigate(Routes.new())
+            DeepLink.Share -> nav.navigate(Routes.new()) { launchSingleTop = true }
             DeepLink.Talk -> nav.navigate(Routes.VOICE) { launchSingleTop = true }
             is DeepLink.OpenRouterKey, DeepLink.ChatGptSignedIn -> nav.navigate(Routes.phone()) { launchSingleTop = true }
             is DeepLink.CloudCallback -> nav.navigate(Routes.CLOUD) { launchSingleTop = true }
             DeepLink.Dashboard -> nav.navigate(Routes.CHATS) { popUpTo(Routes.CHATS) { inclusive = true }; launchSingleTop = true }
-            null -> return@LaunchedEffect
         }
-        onLinkHandled()
+        onLinkHandled(l)
     }
 
     // Start fresh from Simple's "chat getting long" line: New chat opens on that chat's model.
@@ -431,6 +434,14 @@ fun NekkoNavHost(
             }
             composable(Routes.LOGS) {
                 LogsScreen(repo = repo, onBack = { nav.popBackStack() })
+            }
+            composable(Routes.LIBRARY) {
+                val app = LocalContext.current.applicationContext as com.nekko.android.NekkoApp
+                com.nekko.android.ui.screens.LibraryScreen(
+                    app = app,
+                    onBack = { nav.popBackStack() },
+                    onCloud = { nav.navigate(Routes.CLOUD) { launchSingleTop = true } },
+                )
             }
             composable(Routes.FILES) {
                 FilesScreen(repo = repo, onBack = { nav.popBackStack() })

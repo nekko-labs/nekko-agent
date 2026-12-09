@@ -20,6 +20,8 @@ area: models
 - Identities come from the sanitized sign-in statuses (Claude Code's `auth status`, OAuth emails); Claude Code status answers are shared for a minute so opening the picker does not spawn a process per account each time. Keys are never rendered.
 - Layout follows the [Agent theme](../../docs/design-system.md): one popover surface, no boxes inside it, families told apart by space and heading size; under 600px Cloud and Local stack in one scroll.
 
+**Usage-limit toasts (#4424).** On desktop and in the Local Web UI, a small line under a chat's usage-limit error shows when the toast appeared in local time and the provider or subscription that handled the failed turn. That time is separate from the provider's reset time in the message. The account comes from the turn's provider ID, not the chat's current selection; if it cannot be identified, show only the time. The toast uses connected provider labels and known plan names, never credentials. Repeats for the same provider show the latest time; identical errors from different providers remain separate. The inline failure notice and native phone UI are unchanged.
+
 **No automatic rotation onto a Claude plan.** Switching is the user's click. Auto's opt-in **Follow capacity & cost** may still run a spent provider's turn on another provider (another ChatGPT plan, say), but never on a Claude Agent: the cross-provider pools leave out `claude-code` providers, and a Claude Agent chat has no Auto.
 
 **Several Claude Agent accounts** `[implemented 2026-10-23; daemon end-to-end test on a fake claude; not yet against two live signed-in accounts]`.

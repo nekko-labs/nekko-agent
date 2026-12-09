@@ -62,6 +62,8 @@ If you turn on step-up (Settings, Security), raising a chat's mode from a comput
 
 **Missing a running agent?** Click **Refresh** (just left of the view options in the Agents sidebar). It checks for changes to enabled Nekko Cloud sync data and reads live activity from connected computers. Synced chat history is not live activity. A computer that doesn't answer within 15 seconds is listed as not refreshed, so the button never waits on it for long. If a computer can’t be reached, check **Settings > Computers**. For a Tailscale route, make sure Tailscale is connected on both computers and the other computer is awake.
 
+**Continuing a live chat.** Open the chat from the Agents panel and reply as usual if the other computer is online and allows changes. The reply uses the model and account on the computer that owns the chat. You do not need that model or account set up here. If its model is no longer available, choose another from that computer’s providers in the chat.
+
 **Watching another computer.** Once a computer is connected, the Monitors panel has a switch beside its title. Pick the computer, and Hardware, Local models and Utilization all read that one: its CPU, memory and GPU, the models its Model Server holds, and its cloud plans' quota and token use. A model's Settings, Open Model Server and Manage providers stay with this computer, so they hide while you watch another.
 
 **Its Model Server from here.** While the Monitors panel watches a connected computer, Local models can load a model there, unload one or all, and set how many stay loaded, when an idle one unloads and whether a chat may load one, unless that Model Server keeps its own model settings.
@@ -293,10 +295,18 @@ From New chat's folder picker, choose **Manage folders** to add a computer path 
 > git provider is connected, one line offers **Connect**. Close either with **×** (and **Undo** if
 > you change your mind); it stays closed on this iPhone.
 >
-> **Connectors** (iPhone): **Settings → Connectors** (or **Connectors** in the chat list's menu)
+> **The side panel** (iPhone): the button at the top left of the chat list, or a swipe in from the
+> left edge, opens a glass panel over the list: **Search** and **New chat**, then **Agents**,
+> **Library**, **Code** (Git, Automations, Logs) and **More** (Computers, Models on this iPhone,
+> Connectors, Send feedback). Your recent agents come next, and your account and **Settings** sit
+> at the bottom. Tap beside it or swipe it left to close it. With more than one computer, **Show
+> chats from** in the Agents page's filter menu picks whose agents the list shows.
+>
+> **Connectors** (iPhone): **Settings → Connectors** (or **More → Connectors** in the side panel)
 > connects this iPhone to a git provider (GitHub, GitHub Enterprise, GitLab, Bitbucket) and to
 > project tools (Linear, Jira, Floop, Asana, ClickUp, Trello, Todoist). Each token stays in this
 > iPhone's Keychain and goes only to its own service; your computers keep their own connectors.
+> **Connect** opens a sheet that says what the service lets Nekko do, then asks for its token.
 > Connect checks the token first and says who it signed in as. Each service is shown with its own
 > logo.
 >
@@ -313,7 +323,7 @@ From New chat's folder picker, choose **Manage folders** to add a computer path 
 > computer whose folder holds the repository, with the words filled in; nothing is sent until
 > **Start**.
 >
-> **Pull requests** (iPhone): in the chat list's menu. **Mine** lists the open pull requests to
+> **Pull requests** (iPhone): **Code → Git** in the side panel. **Mine** lists the open pull requests to
 > review, opened by you and assigned to you on the selected git provider; **Projects** lists the
 > ones in the repositories your computers' folders hold, plus any you add. Tap one for **Review
 > it**, **Fix the failing checks**, **Address the review comments**, **Summarize it**, **Update

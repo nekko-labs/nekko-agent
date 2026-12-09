@@ -238,6 +238,19 @@ impl Hardware {
             ram_free: n(v, "systemRamFreeBytes"),
         }
     }
+
+    /// On unified memory the GPU probe misses what apps and the OS hold, so a
+    /// device's free figure is capped by the live system reading, as the load
+    /// planner caps it. Without this the VRAM card and the load drawer disagree.
+    pub fn with_live_unified_pool(mut self) -> Self {
+        if self.unified && self.ram_total > 0.0 && self.ram_free.is_finite() {
+            let pool = jmax(0.0, self.ram_free - OS_RESERVE_BYTES);
+            for d in &mut self.devices {
+                d.free = d.free.min(pool);
+            }
+        }
+        self
+    }
 }
 
 /// `FitRequest`. A field the caller left out is `NaN`, as JavaScript reads it.

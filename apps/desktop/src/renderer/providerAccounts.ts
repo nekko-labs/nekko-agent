@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ClaudeCodeStatus, ProviderAccount, ProviderConfig } from '@nekko-agent/shared';
-import { isLocalProvider } from '@nekko-agent/shared';
+import { agentAppPlan, isLocalProvider } from '@nekko-agent/shared';
 import { providerMarkKind } from './components/providers/ProviderMark.js';
 import { useAccountEmails } from './accountEmails.js';
 
@@ -27,7 +27,10 @@ export const AGENT_APPS_FAMILY = 'agent-apps';
 
 /** Which family a cloud provider belongs to. Local servers are machines, each its own. */
 export function familyOf(provider: ProviderConfig): { id: string; name: string } {
-  if (provider.kind === 'acp-agent') return { id: AGENT_APPS_FAMILY, name: 'Agent apps' };
+  if (provider.kind === 'acp-agent') {
+    const plan = agentAppPlan(provider);
+    return plan ? { id: `plan:${provider.acpAgent!.appId}`, name: plan } : { id: AGENT_APPS_FAMILY, name: 'Agent apps' };
+  }
   if (!isLocalProvider(provider.kind)) {
     if (CLAUDE_KINDS.has(provider.kind)) return { id: 'claude', name: 'Claude' };
     if (OPENAI_KINDS.has(provider.kind)) return { id: 'openai', name: 'OpenAI' };
