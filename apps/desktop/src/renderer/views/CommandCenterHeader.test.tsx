@@ -7,6 +7,7 @@ vi.mock('../chrome.js', () => ({ get hasAppChrome() { return state.chrome; }, ge
 vi.mock('../store.js', () => ({ useStore: Object.assign((select: (s: { view: string }) => unknown) => select({ view: state.view }), { getState: () => ({}) }) }));
 vi.mock('../components/UpdateBanner.js', () => ({ UpdateControl: () => <span data-version>0.8.0</span> }));
 vi.mock('../components/DeveloperServerControls.js', () => ({ DeveloperServerControls: () => null }));
+vi.mock('../components/developer/DevStatePill.js', () => ({ DevStatePill: () => null }));
 vi.mock('../components/AgentWindowPicker.js', () => ({ AgentWindowPicker: () => null }));
 vi.mock('../components/CommandWall.js', () => ({ CommandWall: () => null, TerminalExcerpt: () => null }));
 vi.mock('../components/WallComposer.js', () => ({ WallComposer: () => null }));

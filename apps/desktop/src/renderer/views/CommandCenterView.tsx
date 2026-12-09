@@ -231,14 +231,6 @@ export function CommandCenterView() {
   }), []);
   // Tell main how full this wall is, for "prioritize empty windows".
   const paneCount = useMemo(() => allPanes(wall.root).length, [wall.root]);
-  // The Files view lists the files open in the agent windows: on the wall, and
-  // beside an agent. Compared shallowly so an unrelated workspace change keeps the same list.
-  const besideFiles = useStore(useShallow((s) => s.workspaces.flatMap((w) => allPanes(w.root).filter((p) => p.kind === 'file').map((p) => p.refId))));
-  const openFiles = useMemo(() => [...new Set([
-    ...allPanes(wall.root).filter((p) => p.kind === 'file').map((p) => p.refId),
-    ...besideFiles,
-  ])], [wall.root, besideFiles]);
-  const activeFile = useMemo(() => allPanes(wall.root).find((p) => p.id === wall.activeZone && p.kind === 'file')?.refId ?? null, [wall.root, wall.activeZone]);
   // An untouched new chat does not count, so a fresh screen still reads as empty for placement.
   const usedPaneCount = useMemo(() => allPanes(wall.root).filter((p) => p.kind !== 'chat' || sessions.some((s) => s.id === p.refId && s.messageCount > 0)).length, [wall.root, sessions]);
   useEffect(() => { displaysBridge?.report(usedPaneCount); }, [usedPaneCount]);
@@ -610,12 +602,6 @@ export function CommandCenterView() {
         await addFromToolbar(kind === 'terminal' ? 'terminal' : 'chat', id, true);
         setArchivedId(null);
       }} selectedId={archivedId ?? selected} onOpenChat={openWallChat} onOpenTerminal={(id) => { setArchivedId(null); void addFromToolbar('terminal', id); }}
-        onOpenFile={(path) => {
-          setArchivedId(null);
-          void addFromToolbar('file', path).catch(reportAddFailure);
-        }}
-        openFiles={openFiles}
-        activeFile={activeFile}
         zoneTints={agentTints}
         onClosePanel={() => setWall((w) => ({ ...w, agentPanel: { ...readAgentPanel(w.agentPanel), show: false } }))} /></div>}
       <div className="wall-column">

@@ -11,9 +11,8 @@ import { confirmDeletion } from '../components/DeleteConfirmation.js';
 import { AgentPanelControls } from '../components/AgentPanelControls.js';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { AgentEvent, ComputerStatus, SessionSummary, TerminalInfo, WorkspaceFolder } from '@nekko-agent/shared';
+import type { AgentEvent, ComputerStatus, Profile, SessionSummary, TerminalInfo, WorkspaceFolder } from '@nekko-agent/shared';
 import { AUTO_MODEL_ID, computerIdOf } from '@nekko-agent/shared';
-import { SidebarFileBrowser } from './SidebarFileBrowser.js';
 import { ComputerGlyph, thisComputerName } from '../components/ComputerChip.js';
 import { connectedTwin, syncedComputer, syncedHomes, withoutShadowedCopies } from '../syncedComputers.js';
 import { useShallow } from 'zustand/react/shallow';
@@ -24,8 +23,7 @@ import { StatusIcon, WorkspaceCard, agentStatusOfLane, chatRenameTitle, type Age
 import { GroupActivity } from '../components/GroupActivity.js';
 import { ChatFinder } from '../components/ChatFinder.js';
 import { ArchiveIcon, CheckIcon, CopyIcon, PinIcon, PlusIcon, SearchIcon, SlidersIcon, TerminalIcon } from '../icons.js';
-import { FolderOpenIcon, GfBotsIcon, GfImageIcon, GfRefreshIcon, GfTerminalIcon } from '../gentleface-icons.js';
-import { SlideToggle, type SlideOption } from '../components/library/SlideToggle.js';
+import { GfRefreshIcon } from '../gentleface-icons.js';
 import { SHORTCUTS } from '../shortcuts.js';
 import { ARCHIVE_ROW_ATTR, LEAVES_WHEN_EMPTY_ATTR, archiveWithExit, findArchiveRow } from '../archiveExit.js';
 import { ContextMenu, ContextAction } from '../components/ContextMenu.js';
@@ -44,13 +42,13 @@ import { freshSessionPrs, prefetchSessionPrs } from './prefetchSessionPrs.js';
 import { isLiveState, onLiveStateTick } from '../liveStateTicker.js';
 import { CARD_ATTR, flyMovedCards, measureCards, type CardSpot } from './agentCardMotion.js';
 import { useShown } from '../simpleMode.js';
-import { moveChatsToProfile, profilesEnabled, profilesOf } from '../profiles.js';
+import { moveChatsToProfile, profileOfChat, profilesEnabled, profilesOf } from '../profiles.js';
 import { ProfileMark } from '../components/profiles/ProfileMark.js';
 import { ProjectGlyph } from '../components/ProjectAvatar.js';
 import { RowsSkeleton } from '../components/Skeleton.js';
 import {
-  AGENT_PANEL_SHOWS, DATE_GROUPS, activityAt, DRAFT_GROUP, NEEDS_INPUT_GROUP, STATUS_GROUPS, canReorder, compareCards, dateGroupOf, groupActivityOf, readAgentPanelShows, readAgentPanelView, saveAgentPanelShows, saveAgentPanelView, statusGroupOf, statusWithSubagents, wakeSourcesOf,
-  type AgentPanelShows, type AgentPanelView, type SortableCard,
+  ACTIVITY_GROUPS, DATE_GROUPS, activityAt, DRAFT_GROUP, IDLE_GROUP, NEEDS_INPUT_GROUP, canReorder, compareCards, dateGroupOf, groupActivityOf, readAgentPanelView, saveAgentPanelView, statusGroupOf, statusWithSubagents, terminalGroupOf, terminalStatusOf, wakeSourcesOf,
+  type AgentPanelView, type SortableCard,
 } from './agentPanelView.js';
 
 /** A chat group's thin border, in its colour: the one place the panel draws a border, at the user's request. */
@@ -100,6 +98,8 @@ type PanelGroup = {
   ws?: WorkspaceFolder;
   /** The computer, when grouped by computer. */
   computer?: ComputerStatus;
+  /** The profile, when grouped by profile. */
+  profile?: Profile;
   items: Entry[];
   /** Archived chats folded under the group. */
   archived: SessionSummary[];
@@ -160,7 +160,7 @@ function usePersistedSet(key: string) {
   return [set, update] as const;
 }
 
-/** Where each list (Agents, Terminals, Files…) was scrolled to, so coming back to the panel lands there (this run only). */
+/** Where the list was scrolled to, so coming back to the panel lands there (this run only). */
 const savedListScroll = new Map<string, number>();
 /** For tests: forget the remembered scroll positions. */
 export function resetAgentListScroll() { savedListScroll.clear(); }
@@ -223,36 +223,11 @@ export function statusFromEvent(type: AgentEvent['type'], prev?: AgentStatus, tu
   }
 }
 
-/** The switcher's segments: one Gentleface icon per kind of window. */
-const SHOWS_ICON: Record<AgentPanelShows, (p: { className?: string }) => React.ReactElement> = {
-  agents: GfBotsIcon,
-  terminals: GfTerminalIcon,
-  media: GfImageIcon,
-  files: FolderOpenIcon,
-};
-const SHOWS_OPTIONS: ReadonlyArray<SlideOption<AgentPanelShows>> = AGENT_PANEL_SHOWS.map(({ id, label }) => {
-  const Icon = SHOWS_ICON[id];
-  return { id, label, content: <Icon className="h-4 w-4" /> };
-});
-/** What each window kind's empty panel says. */
-const SHOWS_EMPTY: Record<AgentPanelShows, string> = {
-  agents: 'No active agents',
-  terminals: 'No terminals open',
-  media: 'No photo or video chats',
-  files: 'No folders connected',
-};
-
 type SidebarActions = {
   onOpenChat: (id: string) => void;
   onOpenTerminal: (id: string) => void;
   selectedId: string | null;
   onCreate: (kind: 'chat' | 'image' | 'video' | 'terminal', projectId?: string, shell?: string) => Promise<void>;
-  /** Open a file, editable, in a window of its own (the Files view). */
-  onOpenFile?: (path: string) => void;
-  /** Files open in the agent windows, listed at the top of the Files view. */
-  openFiles?: readonly string[];
-  /** The file whose window is the active one. */
-  activeFile?: string | null;
   /** Hide the panel; the Agents toolbar offers it back. */
   onClosePanel?: () => void;
   /** The colour of the zone showing each agent on the board, by chat or terminal id. */
@@ -260,13 +235,11 @@ type SidebarActions = {
 };
 
 /**
- * The Agent board's panel beside the wall. A switcher at its top picks which
- * kind of window it lists: the agent cards (grouped), terminals, photo and
- * video chats, or a browser of the files in the connected folders.
+ * The Agent board's panel beside the wall: one list of every window kind, agent
+ * chats, photo and video chats and terminals alike, each a row in the groups the
+ * view menu picks. Grouped by activity, a terminal doing nothing sits in Idle.
  */
-export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate, onOpenFile, openFiles = [], activeFile, onClosePanel, zoneTints }: SidebarActions) {
-  const [shows, setShowsState] = useState<AgentPanelShows>(readAgentPanelShows);
-  const setShows = (next: AgentPanelShows) => { setShowsState(next); saveAgentPanelShows(next); };
+export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate, onClosePanel, zoneTints }: SidebarActions) {
   const {
     sessions: listedSessions, terminals, workspaces, settings,
     refreshSessions, refreshTerminals,
@@ -833,29 +806,25 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
    * in manual order this is exactly the bucket list drag-and-drop writes to;
    * every other arrangement is a read-only view of the same cards.
    */
-  const utilityKind = (e: Entry) => e.t ? 'terminal' : (e.s?.chatType === 'image' || e.s?.chatType === 'video') ? 'media' : null;
-  const shown = (e: Entry) => !utilityKind(e) && (view.showAutomations || !e.s?.taskId);
+  // Every kind of window is a row: agent chats, photo and video chats, and terminals.
+  const shown = (e: Entry) => view.showAutomations || !e.s?.taskId;
   const shownArchived = (s: SessionSummary) => view.showAutomations || !s.taskId;
+  /** A row's status: its chat's, or a terminal's read the same way (a running command works). */
+  const entryStatus = (e: Entry): AgentStatus | undefined => (e.s ? chatStatus(e.s) : e.t ? terminalStatusOf(e.t) : undefined);
   // Manual order: by project the buckets are already in their saved order; everywhere
   // else the panel's own order, newest first (by the time the card shows) for cards never dragged.
-  const byProjectOrder = view.groupBy === 'project' && shows === 'agents';
+  const byProjectOrder = view.groupBy === 'project';
   const sortCards = (items: Entry[]) => {
     const byTime = compareCards(view.sortBy === 'manual' ? { sortBy: 'updated', direction: 'desc' } : view);
     const cmp = (a: Entry, b: Entry) => byTime(sortable(a, a.s ? chatStatus(a.s) : undefined), sortable(b, b.s ? chatStatus(b.s) : undefined));
     return [...items].sort(view.sortBy === 'manual' ? byPanelOrder(panelOrder, panelKey, cmp) : cmp);
   };
   const order = (items: Entry[]) => (view.sortBy === 'manual' && byProjectOrder ? items : sortCards(items));
-  const utilityEntries = buckets.flatMap((b) => bucketEntries(b.key));
-  // Terminals and photo and video chats each have their own view in the switcher.
-  const utilityGroup = (kind: 'terminal' | 'media', key: string, name: string): PanelGroup[] => {
-    const own = utilityEntries.filter((e) => utilityKind(e) === kind);
-    const items = order(own);
-    return items.length > 0 ? [{ key, name, items, archived: [], bare: true }] : [];
-  };
+  const allEntries = buckets.flatMap((b) => bucketEntries(b.key));
   const isPinned = (e: Entry) => !!e.s?.pinned && !e.s.archivedAt;
   const agentGroups = (): PanelGroup[] => {
     if (view.groupBy === 'project') {
-      const entryByKey = new Map(utilityEntries.map((e) => [e.key, e]));
+      const entryByKey = new Map(allEntries.map((e) => [e.key, e]));
       return buckets.flatMap((b): PanelGroup[] => {
         const pending = pendingBuckets?.get(b.key);
         const items = pending
@@ -872,8 +841,8 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
     }
     // Across projects, so General (where other computers' synced chats file) can't bury this one's newest under a group's 20-card cut (#3355).
     const all = view.sortBy === 'manual'
-      ? sortCards(utilityEntries.filter((e) => shown(e) && !isPinned(e)))
-      : utilityEntries.filter((e) => shown(e) && !isPinned(e)).sort((a, b) => compareCards(view)(sortable(a), sortable(b)));
+      ? sortCards(allEntries.filter((e) => shown(e) && !isPinned(e)))
+      : allEntries.filter((e) => shown(e) && !isPinned(e)).sort((a, b) => compareCards(view)(sortable(a), sortable(b)));
     const archived = archivedInGroup(sessions, '*', () => '*').filter(shownArchived);
     const archivedGroups: PanelGroup[] = archived.length > 0 ? [{ key: ARCHIVED_GROUP, name: 'Archived', items: [], archived }] : [];
     if (view.groupBy === 'none') return [{ key: 'all', name: 'All agents', items: all, archived: [], bare: true }, ...archivedGroups];
@@ -891,14 +860,27 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
         ...archivedGroups,
       ];
     }
+    // Profiles, slice 2: a group per profile, in the profiles' order (a chat with none is the first profile's).
+    // A terminal belongs to no profile: terminals gather last, like the wall's windows with no profile.
+    if (view.groupBy === 'profile' && profileChoices.length > 1) {
+      const chats = all.filter((e) => e.s);
+      const shells = all.filter((e) => !e.s);
+      return [
+        ...profileChoices.map((p): PanelGroup => ({ key: 'profile:' + p.id, name: p.name, profile: p, items: chats.filter((e) => profileOfChat(profileChoices, e.s?.profileId).id === p.id), archived: [] }))
+          .filter((g) => g.items.length > 0 || view.showEmptyGroups),
+        ...(shells.length ? [{ key: 'profile:none', name: 'Terminals', items: shells, archived: [] }] : []),
+        ...archivedGroups,
+      ];
+    }
+    // A terminal has no chat to read a phase from: it works while a command runs, else it is Idle.
     const groupOf = view.groupBy === 'status'
-      ? (e: Entry) => statusGroupOf(e.s, e.s ? chatStatus(e.s) : undefined)
+      ? (e: Entry) => (e.t && !e.s ? terminalGroupOf(e.t) : statusGroupOf(e.s, e.s ? chatStatus(e.s) : undefined))
       : (e: Entry) => { const c = sortable(e, e.s ? chatStatus(e.s) : undefined); return dateGroupOf(view.sortBy === 'created' ? c.createdAt : c.updatedAt, now); };
-    const defs = view.groupBy === 'status' ? STATUS_GROUPS : DATE_GROUPS;
+    const defs = view.groupBy === 'status' ? ACTIVITY_GROUPS : DATE_GROUPS;
     return [
       ...defs.flatMap((d): PanelGroup[] => {
         const items = all.filter((e) => groupOf(e) === d.key);
-        return items.length > 0 || (view.showEmptyGroups && d.key !== DRAFT_GROUP && d.key !== NEEDS_INPUT_GROUP) ? [{ key: d.key, name: d.name, items, archived: [] }] : [];
+        return items.length > 0 || (view.showEmptyGroups && d.key !== DRAFT_GROUP && d.key !== NEEDS_INPUT_GROUP && d.key !== IDLE_GROUP) ? [{ key: d.key, name: d.name, items, archived: [] }] : [];
       }),
       ...archivedGroups,
     ];
@@ -912,13 +894,10 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
     if (g.key === PINNED_GROUP) return true;
     if (g.bare || g.key === ARCHIVED_GROUP || view.groupBy === 'project' || view.groupBy === 'none') return false;
     if (view.groupBy === 'computer' && computersShown) return g.key.startsWith('computer:cloud:') && !view.showEmptyGroups;
-    return !view.showEmptyGroups || g.key === DRAFT_GROUP || g.key === NEEDS_INPUT_GROUP;
+    return !view.showEmptyGroups || g.key === DRAFT_GROUP || g.key === NEEDS_INPUT_GROUP || g.key === IDLE_GROUP;
   };
-  const pinned = shows === 'agents' ? order(utilityEntries.filter((e) => shown(e) && isPinned(e))) : [];
-  const groups: PanelGroup[] = shows === 'terminals' ? utilityGroup('terminal', '__terminals', 'Terminals')
-    : shows === 'media' ? utilityGroup('media', '__media', 'Photos and videos')
-      : shows === 'agents' ? [...(pinned.length ? [{ key: PINNED_GROUP, name: 'Pinned', items: pinned, archived: [] }] : []), ...agentGroups()]
-        : [];
+  const pinned = order(allEntries.filter((e) => shown(e) && isPinned(e)));
+  const groups: PanelGroup[] = [...(pinned.length ? [{ key: PINNED_GROUP, name: 'Pinned', items: pinned, archived: [] }] : []), ...agentGroups()];
   // While a card is carried, the rows keep the groups they were picked up in. A running
   // chat can change status or move in the order mid-drag; its row would then remount
   // elsewhere, and the drop, or the drag's end, would be lost on the removed node.
@@ -928,11 +907,6 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
   if (!carrying) carriedGroups.current = null;
   else if (carriedGroups.current === null) carriedGroups.current = groups;
   const shownGroups = carrying && carriedGroups.current ? carriedGroups.current : groups;
-  const localFolders = settings?.workspaces ?? [];
-  const openFile = (path: string) => {
-    onOpenFile?.(path);
-    setMobileNav(false);
-  };
 
   /** The open agent's top-level row: its own card, its terminal, or the parent of the open subagent. */
   const holdsSelection = (e: Entry) =>
@@ -943,7 +917,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
   /** What a card or archived row shows for a chat's group: the dot's colour and its accessible name. */
   const dotLabel = (g: ChatGroup) => (g.name ? `Group: ${g.name}` : chatGroupLabel(g));
   const groupSeq = chatGroupSequence(chatGroupOrder, chatIndex.groups);
-  const emptyGroups = shows === 'agents' ? sortByChatGroupOrder(emptyChatGroups(definedGroups, sessions), (g) => g.key, groupSeq) : [];
+  const emptyGroups = sortByChatGroupOrder(emptyChatGroups(definedGroups, sessions), (g) => g.key, groupSeq);
   /**
    * Dragging a chat group's heading moves the group among the others. The drag is
    * the panel's own (no agent payload), so the chat drops around it ignore it.
@@ -1090,9 +1064,9 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
   // chat's row is brought into view (which only scrolls when it is out of sight).
   useLayoutEffect(() => {
     const list = listRef.current;
-    if (list) list.scrollTop = savedListScroll.get(shows) ?? 0;
-  }, [shows]);
-  const rememberListScroll = (e: React.UIEvent<HTMLDivElement>) => { savedListScroll.set(shows, e.currentTarget.scrollTop); };
+    if (list) list.scrollTop = savedListScroll.get('agents') ?? 0;
+  }, []);
+  const rememberListScroll = (e: React.UIEvent<HTMLDivElement>) => { savedListScroll.set('agents', e.currentTarget.scrollTop); };
   const layoutSig = view.groupBy + '|' + groups.map((g) => g.key + ':' + g.items.map((e) => e.key + (e.s?.chatGroup ? '~' + e.s.chatGroup : '')).join(',')).join('|');
   const lastLayout = useRef(layoutSig);
   const cardsBefore = useRef<Map<string, CardSpot> | null>(null);
@@ -1140,7 +1114,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
   useLayoutEffect(() => {
     const frame = requestAnimationFrame(() => activeRowRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' }));
     return () => cancelAnimationFrame(frame);
-  }, [selectedId, collapsed, showArchived, shows]);
+  }, [selectedId, collapsed, showArchived]);
 
   // --- Sidebar drag-and-drop (reorder projects; reorder / re-file workspaces) ---
   const startDrag = (e: React.DragEvent, item: DragItem) => {
@@ -1269,7 +1243,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
    */
   const reordersIn = (groupKey: string) =>
     drag?.kind === 'workspace' && reorderable && groupKey !== PINNED_GROUP && groupKey !== ARCHIVED_GROUP
-    && ((view.groupBy === 'project' && shows === 'agents') || drag.group === groupKey);
+    && (view.groupBy === 'project' || drag.group === groupKey);
 
   /** Follow the pointer through a group, against its card places from before anything slid. */
   const reorderOver = (e: React.DragEvent<HTMLElement>, groupKey: string) => {
@@ -1296,7 +1270,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
     const at: DropAt = dropAt?.group === g.key ? dropAt : { key: null, side: 'after' };
     const target = at.key && d && at.key !== d.id ? g.items.find((x) => x.key === at.key) : undefined;
     if (d && target) joinTargetChatGroup(d.id, target);
-    if (view.groupBy === 'project' && shows === 'agents') dropAtCard(g, at.key, at.side);
+    if (view.groupBy === 'project') dropAtCard(g, at.key, at.side);
     else dropAtCardInPanel(g, at.key, at.side);
     // Ends the carried rows' freeze in the same render, so the new order shows where the preview put it.
     endAgentDrag();
@@ -1316,13 +1290,12 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
       className="panel flex h-full flex-col"
       style={{ width: `min(${sidebarW}px, 82vw)` }}
       data-agent-panel
-      data-shows={shows}
     >
       <div className="flex items-center justify-between px-3 py-2" data-agent-panel-header>
         {/* Show/hide at the left, the panel's own actions at the right. */}
         <AgentPanelControls show onToggle={() => onClosePanel?.()} />
         <div className="relative flex shrink-0 items-center gap-0.5" ref={newMenuRef}>
-          {shows === 'agents' && <button
+          <button
             type="button"
             className="agent-panel-view btn btn-ghost px-2 py-1 text-ink-faint hover:text-ink"
             aria-label="Refresh sync and agent activity"
@@ -1332,9 +1305,8 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
             onClick={() => void refresh()}
           >
             <GfRefreshIcon className="h-4 w-4" />
-          </button>}
-          {/* Group, sort and show apply to the agent cards only. */}
-          {shows === 'agents' && <button
+          </button>
+          <button
             ref={viewButtonRef}
             className={`agent-panel-view btn btn-ghost px-2 py-1 ${viewMenu ? 'is-open text-ink' : 'text-ink-faint hover:text-ink'}`}
             title="View options: group, sort and show"
@@ -1346,7 +1318,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
             onClick={openViewMenuFromButton}
           >
             <SlidersIcon className="h-4 w-4" />
-          </button>}
+          </button>
           <HoverTip label={`Search chats (${SHORTCUTS.searchChats.label})`}><span className="inline-flex"><button
             ref={finderButtonRef}
             className={`agent-panel-view btn btn-ghost px-2 py-1 ${finderOpen ? 'is-open text-ink' : 'text-ink-faint hover:text-ink'}`}
@@ -1403,9 +1375,6 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
           )}
         </div>
       </div>
-      <div className="px-3 pb-2" data-agent-panel-shows>
-        <SlideToggle label="Show windows" options={SHOWS_OPTIONS} value={shows} onChange={setShows} iconOnly className="agent-panel-shows" />
-      </div>
       <div ref={listRef} className="agent-panel-list min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain px-2 pb-3" data-agent-panel-list
         onScroll={rememberListScroll}
         // A chat dragged across the list never shows the no-drop cursor in the
@@ -1415,10 +1384,9 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
         onDragOver={(e) => { if (isAgentDrag(e) && !e.defaultPrevented) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; } }}
         onDrop={(e) => { if (!isAgentDrag(e)) return; e.preventDefault(); endDrag(); endAgentDrag(); }}
       >
-        {shows !== 'files' && shownGroups.length === 0 && (sessionsLoaded || shows === 'terminals'
-          ? <p className="px-3 py-2 text-xs text-ink-faint" data-agent-panel-empty>{SHOWS_EMPTY[shows]}</p>
+        {shownGroups.length === 0 && (sessionsLoaded
+          ? <p className="px-3 py-2 text-xs text-ink-faint" data-agent-panel-empty>No active agents</p>
           : <RowsSkeleton label="Loading your chats" rows={6} />)}
-        {shows === 'files' && <SidebarFileBrowser folders={localFolders} openFiles={openFiles} activeFile={activeFile} onOpenFile={openFile} />}
         {emptyGroups.map((group) => {
           const drop = chatGroupDrop(group);
           const move = groupReorder(group);
@@ -1448,13 +1416,13 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
         {shownGroups.map((b) => {
           const { items, archived } = b;
           const pinnedGroup = b.key === PINNED_GROUP;
-          const byProject = view.groupBy === 'project' && shows === 'agents' && !pinnedGroup;
+          const byProject = view.groupBy === 'project' && !pinnedGroup;
           const reorderCards = reorderable && !pinnedGroup;
           // The Archived group is its own fold: open means its rows show.
           const archivedGroup = b.key === ARCHIVED_GROUP;
           const isCollapsed = archivedGroup ? !showArchived.has(b.key) : collapsed.has(b.key);
           const archivedOpen = archivedGroup || showArchived.has(b.key);
-          const activity = view.groupBy === 'status' ? groupActivityOf(b.key, items.map((e) => (e.s ? chatStatus(e.s) : undefined))) : null;
+          const activity = view.groupBy === 'status' ? groupActivityOf(b.key, items.map(entryStatus)) : null;
           const tipHere = showTips && archived.some((s) => s.id === archiveTipSessionId);
           const visible = visibleItems(b);
           const archivedShown = archivedClusters(b);
@@ -1462,7 +1430,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
           const bucketActive = dropTarget === 'bucket:' + b.key;
           const groupGap = bucketActive && drag?.kind === 'project' && drag.id !== b.key;
           // Outside project grouping a chat dropped on the group takes it out of its chat group.
-          const ungroup = byProject || pinnedGroup || shows !== 'agents' ? null : ungroupDrop(b.key);
+          const ungroup = byProject || pinnedGroup ? null : ungroupDrop(b.key);
           // A card carried into order: a space with a line opens where it will land,
           // above a card or below the last one. A group with no cards lights up instead.
           const reorderHere = reordersIn(b.key);
@@ -1478,7 +1446,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
               key={b.key}
               className={`agent-panel-group mb-1 rounded-lg ${landsInEmpty ? 'bg-accent-soft ring-1 ring-accent/40' : ''} ${ungroup?.active ? 'bg-accent-soft ring-1 ring-accent/40' : ''}`}
               data-agent-group={b.key}
-              {...(shows === 'agents' && leavesWhenEmpty(b) ? { [LEAVES_WHEN_EMPTY_ATTR]: '' } : {})}
+              {...(leavesWhenEmpty(b) ? { [LEAVES_WHEN_EMPTY_ATTR]: '' } : {})}
               data-group-gap={groupGap || undefined}
               onDragOver={(e) => {
                 if (reorderHere) return reorderOver(e, b.key);
@@ -1529,6 +1497,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
                   {b.computer && <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: b.computer.state === 'online' ? 'var(--success)' : 'var(--ink-faint)' }} />}
                   {view.groupBy === 'computer' && view.showComputerIcons && <ComputerGlyph icon={b.computer ? b.computer.icon : b.key === 'computer:here' ? settings?.machineIcon : undefined} />}
                   {byProject && b.ws && <ProjectGlyph project={b.ws} />}
+                  {b.profile && <ProfileMark profile={b.profile} size={16} title="" />}
                   <span className="agent-panel-group-label truncate font-medium" title={b.name} dir="auto">{b.name}</span>
                   {b.computer && b.computer.state !== 'online' && <span className="shrink-0 text-2xs text-ink-faint">{COMPUTER_STATE_WORD[b.computer.state]}</span>}
                   {activity && <GroupActivity kind={activity} animated={settings?.agentActivityAnimation !== false} />}
@@ -1614,6 +1583,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
                           showComputer={view.showComputer && (view.groupBy !== 'computer' || pinnedGroup)}
                           showComputerIcons={view.showComputerIcons}
                           showProjectAvatar={view.groupBy !== 'project' || pinnedGroup}
+                          showProfile={view.groupBy !== 'profile' || pinnedGroup}
                           zoneTint={zoneTints?.get(s?.id ?? entry.t?.id ?? '')}
                           onOpen={() => {
                             if (s) onOpenChat(s.id);
@@ -1757,9 +1727,9 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
           : menu.model ? <div className="h-72"><ModelPicker expanded open providers={useStore.getState().providers} providerId={null} modelId={null} models={[]} onOpenChange={() => {}} onProvider={() => {}} onModel={(pid, mid) => { const ids = menu.ids; setMenu(null); void Promise.allSettled(ids.map(async id => { const s = await window.nekko.setSessionOptions(id,{providerId:pid,modelId:mid,autoModel:mid===AUTO_MODEL_ID}); if (!s) throw new Error('Chat no longer exists'); window.dispatchEvent(new CustomEvent('nekko-session-brain', {detail:{id,session:s}})); })).then(results => { results.forEach((r,i) => { if(r.status==='rejected') useStore.getState().pushToast('error',ids[i]+': '+String(r.reason)); }); void refreshSessions(); }); }} /></div> : <>
           <ContextAction onClick={() => { menu.ids.forEach(id => onOpenChat(id)); setMenu(null); }}>Open{menu.ids.length > 1 ? ' all' : ''}</ContextAction>
           <ContextAction disabled={menu.ids.length !== 1} onClick={() => { setRenamingId(menu.ids[0]); setMenu(null); }}>Rename</ContextAction>
-          {shows === 'agents' && <ContextAction onClick={() => void setChatsPinned(menu.ids, !unpinSelection)}>
+          <ContextAction onClick={() => void setChatsPinned(menu.ids, !unpinSelection)}>
             <span className="flex items-center gap-2"><PinIcon className="h-3.5 w-3.5 shrink-0 text-accent" />{unpinSelection ? 'Unpin' : 'Pin'} {menu.ids.length === 1 ? 'chat' : 'chats'}</span>
-          </ContextAction>}
+          </ContextAction>
           {/* Chats nothing has been sent in have nothing to archive; Delete below covers them. */}
           {!menu.ids.every((id) => isDraftChat(sessions, id)) && <ContextAction onClick={() => void runAction('archive',menu.ids)}>Archive</ContextAction>}
           <ContextAction onClick={() => setMenu({...menu, model:true})}>Change model</ContextAction>

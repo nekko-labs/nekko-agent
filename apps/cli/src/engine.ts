@@ -127,6 +127,21 @@ const HEALTHY_RUN_MS = 30_000;
 const KILL_AFTER_TERM_MS = 3000;
 /** nekkod's exit code when another daemon holds the data directory's lock (crates/nekkod/src/datalock.rs). */
 export const LOCKED_EXIT = 3;
+/** nekkod's exit code when the data folder's layout is newer than it knows (crates/nekkod/src/layout.rs). */
+export const NEWER_LAYOUT_EXIT = 4;
+/** What the person is told then; the desktop app says the same (apps/desktop/src/main/engine-process.ts). */
+export const NEWER_LAYOUT_MESSAGE = 'This data folder was set up by a newer version of Nekko Agent. Update the app to open it.';
+
+/**
+ * nekkod refused the data folder: a newer version set it up. Nothing a
+ * restart can fix, so the launcher says it and stops.
+ */
+export class NewerLayoutError extends Error {
+  constructor(readonly dataDir: string) {
+    super(`${NEWER_LAYOUT_MESSAGE} (${dataDir})`);
+    this.name = 'NewerLayoutError';
+  }
+}
 
 /**
  * One supervised nekkod. Restarts it with backoff when it dies; `stop()` closes its stdin, which is its shutdown
@@ -141,6 +156,8 @@ export class DaemonProcess {
   private backoff = 500;
   private restartTimer: ReturnType<typeof setTimeout> | undefined;
   private stopPromise: Promise<void> | null = null;
+  /** Set once nekkod refused the data folder as a newer version's (`NEWER_LAYOUT_EXIT`): every later call is told why. */
+  private refused: NewerLayoutError | null = null;
   /** Restarts so far, for /health. */
   restarts = 0;
 
@@ -160,6 +177,7 @@ export class DaemonProcess {
 
   /** The live endpoint, waiting up to `timeoutMs` for a (re)start. */
   endpoint(timeoutMs = 15_000): Promise<DaemonEndpoint> {
+    if (this.refused) return Promise.reject(this.refused);
     if (this.stopping) return Promise.reject(new Error('the engine is shutting down'));
     if (this.current) return Promise.resolve(this.current);
     return new Promise((resolve, reject) => {
@@ -230,6 +248,17 @@ export class DaemonProcess {
         this.current = null;
       }
       if (this.stopping) return;
+      if (code === NEWER_LAYOUT_EXIT) {
+        // Restarting would only be refused again, whatever `restart` says.
+        this.stopping = true;
+        this.refused = new NewerLayoutError(this.opts.dataDir);
+        this.log(`[nekko-agent] ${this.refused.message}`);
+        for (const w of this.waiters.splice(0)) {
+          clearTimeout(w.timer);
+          w.reject(this.refused);
+        }
+        return;
+      }
       const why = spawnError
         ? `could not be started (${spawnError})`
         : code === LOCKED_EXIT
@@ -328,6 +357,8 @@ export async function startNekkod(opts: StartOptions): Promise<{ daemon: DaemonP
     return { daemon, found };
   } catch (e) {
     await daemon.stop();
+    // Said as it is: where the binary lives does not help anyone update.
+    if (e instanceof NewerLayoutError) throw e;
     throw new Error(`nekkod at ${found.path} did not start: ${(e as Error).message}`);
   }
 }

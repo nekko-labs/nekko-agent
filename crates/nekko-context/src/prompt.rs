@@ -238,10 +238,10 @@ const PRINCIPLES: Section = Section {
             ),
         },
         Rule {
-            large: "When the turn changed anything (files, commits, branches, PRs, settings, running processes), make the wrap-up consistent and scannable, in this order: a short **Changes** list (one bullet per change, naming the files or PR touched, with links when available); **Verified**: what you checked and how; **Not verified / blocked**: what remains, or \"Nothing\" only when that is true; then the concrete **Next step**. Use these bold labels in every reply that ends such a turn, whatever the model. Skip the structure for conversation, questions and answers, and turns that changed nothing; a plain reply is right there.",
+            large: "For substantive work, summarize changes, new verification, blockers and next steps; use headings only when useful. On automated watch follow-ups, report only a new result, blocker or action in one or two sentences. If unchanged, say so in one line. Do not repeat evidence, tool logs or prior results. Checking status, updating PR notes or re-arming a watch does not warrant a full report.",
             medium: V::Same,
             small: V::Own(
-                r#"After a turn that changed files or settings, list **Changes**, **Verified**, **Not verified / blocked** and **Next step**. Skip this for plain conversation."#,
+                r#"Summarize substantive work and its checks. On watch follow-ups, give only new outcomes or one line if unchanged; skip repeated evidence and full wrap-ups for bookkeeping."#,
             ),
         },
         Rule {

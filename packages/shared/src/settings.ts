@@ -38,8 +38,8 @@ export type EffortLevel = 'low' | 'medium' | 'normal' | 'high' | 'xhigh' | 'max'
 
 /**
  * Opt-in experimental surfaces. Each flag reveals a nav destination that stays
- * hidden until the user turns it on under Settings → Experimental. Undefined
- * means off: a flag that was never touched keeps its surface hidden.
+ * hidden until the user turns it on under Settings → Developer → Experimental.
+ * Undefined means off: a flag that was never touched keeps its surface hidden.
  */
 export interface ExperimentalFlags {
   /** The Training tab (data-scientist agent runs). */
@@ -48,6 +48,8 @@ export interface ExperimentalFlags {
   design?: boolean;
   /** The Memory tab (global + per-project memory). */
   memory?: boolean;
+  /** The Fleet page under More: every connected machine and what it runs (a placeholder until the design lands). */
+  fleet?: boolean;
   /** Listen on 127.0.0.1 for inbound workflow webhooks. */
   workflowLoopbackListener?: boolean;
   resourceQueue?: boolean;
@@ -180,6 +182,11 @@ export interface CommandWallSetting {
   activeZone?: string | null;
   /** The zones intro has been seen. */
   zonesIntro?: boolean;
+  /**
+   * Which profiles' windows the wall shows (profiles, slice 2): `all` mixed, `grouped`
+   * sectioned by profile, or one profile's id. A view only: the saved tree is never re-tiled.
+   */
+  profileView?: string;
 }
 
 /**
@@ -316,8 +323,13 @@ export interface AppSettings {
   navOrder?: string[];
   /** Which default placements `navOrder` already has (the renderer's NAV_ORDER_VERSION); absent reads as 1. */
   navOrderVersion?: number;
-  /** Optional sidebar shortcuts. Both remain available from Settings. */
-  sidebarViews?: { skills?: boolean; connectors?: boolean };
+  /**
+   * Rail items the person hid (right-click > Hide, or Settings > Appearance >
+   * Sidebar), by destination or group id (`skills`, `code`, `more`). Only `false`
+   * hides; anything else shows. Before 2026-12-09 Skills and Connectors were
+   * hidden unless `true`; they now sit under More and show by default.
+   */
+  sidebarViews?: Record<string, boolean | undefined>;
   accent: string;
   /** Secondary accent used for the brand gradient and border beam. */
   accent2?: string;
@@ -543,7 +555,7 @@ export interface AppSettings {
   decisionModelDirs?: string[];
   /** A `llama-server` binary the user pointed at instead of a managed install. */
   engineBinPath?: string;
-  /** Experimental feature toggles (Settings → Experimental). Off = surface hidden. */
+  /** Experimental feature toggles (Settings → Developer → Experimental). Off = surface hidden. */
   experimental?: ExperimentalFlags;
   /**
    * The profiles, in the switcher's order. Empty or unset: one implicit profile.

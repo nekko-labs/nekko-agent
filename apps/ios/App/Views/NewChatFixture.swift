@@ -23,7 +23,7 @@ struct NewChatFixture: View {
                 ImageChatFixture()
             } else if ProcessInfo.processInfo.arguments.contains("-uiTestReusableNewChat") {
                 AutomaticMachineFixture(reusable: true)
-            } else if ProcessInfo.processInfo.arguments.contains("-uiTestAutomatic") {
+            } else if ProcessInfo.processInfo.arguments.contains("-uiTestAutomatic") || firstModelLimitFixture {
                 AutomaticMachineFixture()
             } else if ready {
                 NewChatView(path: $path)
@@ -99,6 +99,8 @@ struct ModelTabsFixture: View {
     }
 }
 
+private var firstModelLimitFixture: Bool { ProcessInfo.processInfo.arguments.contains("-uiTestFirstModelLimit") }
+
 /// Two scripted fleet links; nothing reaches a relay, a model server or the Keychain.
 @MainActor
 private struct AutomaticMachineFixture: View {
@@ -134,7 +136,8 @@ private struct AutomaticMachineFixture: View {
             // Two computers, two host keys: a known host key is the same computer re-paired.
             let hostKeys = ["bbbb": "BJ7go4GGB9flqEQfjn77eO+WT5J+xi8WJkMUlZycp+JNohdWg8JmKM5w1b22gUGNVRucsADtge0BdgHP9q8HUaE=",
                             "aaaa": String(repeating: "A", count: 87) + "="]
-            for (room, name) in [("bbbb", "Studio Mac"), ("aaaa", "MacBook")] {
+            let hosts = firstModelLimitFixture ? [("bbbb", "Studio Mac")] : [("bbbb", "Studio Mac"), ("aaaa", "MacBook")]
+            for (room, name) in hosts {
                 let hostKey = hostKeys[room]!
                 let link = PairingLink(relayUrl: "wss://fixture.invalid", room: room,
                                        key: "00112233445566778899aabbccddeeff", hostKey: hostKey, pair: nil)
@@ -149,7 +152,7 @@ private struct AutomaticMachineFixture: View {
                 app.prefs.firstPromptIntroSeen = true
                 app.prefs.firstMessageSent = true
                 store.drafts.clear(DraftStore.newChat)
-            } else {
+            } else if !firstModelLimitFixture {
                 store.drafts.set(DraftStore.newChat, Draft(text: "Explain this local model", providerId: "mac-ollama", modelId: "qwen3:8b"))
             }
             ready = true
@@ -189,6 +192,7 @@ private final class AutomaticMachineConnection: RemoteConnection, @unchecked Sen
     let config: RelayConfig
     private var fixtureSend: JSONValue?
     private let lock = NSLock()
+    private var quotaReads = 0
     private var onStatus: (@Sendable (RelayStatus) -> Void)?
     private var onWelcome: (@Sendable (WelcomedDevice) -> Void)?
     init(config: RelayConfig) { self.config = config }
@@ -208,6 +212,26 @@ private final class AutomaticMachineConnection: RemoteConnection, @unchecked Sen
     func call(_ channel: String, _ args: [JSONValue], timeout: TimeInterval?) async throws -> JSONValue {
         let busy = config.room == "aaaa" || ProcessInfo.processInfo.arguments.contains("-uiTestAllBusy")
         let provider = config.room == "aaaa" ? "mac-ollama" : "studio-ollama"
+        if firstModelLimitFixture {
+            switch channel {
+            case Channels.providersList:
+                return [["id": "fixture-chatgpt", "kind": "chatgpt", "label": "ChatGPT subscription", "enabled": true]]
+            case Channels.modelsList:
+                return [["id": "gpt-6.2-astra", "name": "GPT-6.2 Astra"], ["id": "gpt-6.2-sol", "name": "GPT-6.2 Sol"]]
+            case Channels.limitsGet:
+                guard args.first?.string == "fixture-chatgpt" else { return .null }
+                let reads = lock.withLock { quotaReads += 1; return quotaReads }
+                // Only an actual reread can surface the new percent; a picker read alone cannot update the composer.
+                let reset: JSONValue = 1796337600000
+                return ["windows": [
+                    ["id": "shared", "label": "7-day", "usedPercent": 12, "resetAt": reset],
+                    ["id": "astra", "label": "5-hour", "usedPercent": .int(reads >= 2 ? 35 : 21), "resetAt": reset, "scope": "model", "modelFamily": "astra"],
+                    ["id": "sol", "label": "1-day", "usedPercent": .int(reads >= 4 ? 42 : 24), "resetAt": reset, "scope": "model", "modelFamily": "sol"],
+                    ["id": "other", "label": "30-day", "usedPercent": 91, "resetAt": reset, "scope": "model", "modelFamily": "other"],
+                ]]
+            default: break
+            }
+        }
         switch channel {
         case "activity:state":
             // Long enough for a loaded runner to launch and read "Finding a free computer"
