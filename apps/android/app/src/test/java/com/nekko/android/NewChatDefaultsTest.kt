@@ -6,6 +6,7 @@ import com.nekko.android.data.ModelPick
 import com.nekko.android.data.NewChatDefaults
 import com.nekko.android.data.PhonePrefs
 import com.nekko.protocol.AUTO_MODEL_ID
+import com.nekko.protocol.Effort
 import com.nekko.protocol.ModelInfo
 import com.nekko.protocol.PublicProvider
 import com.nekko.protocol.RemoteDefaults
@@ -84,6 +85,20 @@ class NewChatDefaultsTest {
         assertEquals("c", NewChatDefaults.startComputer(null, "c", paired))
         assertEquals("a", NewChatDefaults.startComputer(null, "gone", paired))
         assertNull(NewChatDefaults.startComputer("a", "a", emptyList()))
+    }
+
+    @Test fun `model effort survives reopening and forgetting affects only one computer`() {
+        d.setEffort("a", "qwen", Effort.LOW)
+        d.setEffort("a", "gpt-5", Effort.HIGH)
+        d.setEffort("b", "qwen", Effort.NORMAL)
+        d.setEffort("a", "gpt-5", Effort.MEDIUM)
+        val reopened = NewChatDefaults(PhonePrefs(store))
+        assertEquals(Effort.LOW, reopened.effort("a", "qwen"))
+        assertEquals(Effort.MEDIUM, reopened.effort("a", "gpt-5"))
+        assertNull(reopened.effort("b", "gpt-5"))
+        reopened.forget("a")
+        assertNull(reopened.effort("a", "qwen"))
+        assertEquals(Effort.NORMAL, reopened.effort("b", "qwen"))
     }
 
     // ModelChoice with the phone's pick.

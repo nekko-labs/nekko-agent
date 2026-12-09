@@ -149,13 +149,72 @@ pub struct AppFacts {
 /// `appInfo()`: `{ version, platform, edition }`, as Electron main (desktop)
 /// or the Local Web UI's host answered it.
 pub fn app_info(facts: &AppFacts) -> Value {
-    let version =
-        facts.version.clone().or_else(|| std::env::var("NEKKO_VERSION").ok()).unwrap_or_else(|| "0.0.0".into());
+    let version = facts
+        .version
+        .clone()
+        .or_else(source_release)
+        .or_else(|| std::env::var("NEKKO_VERSION").ok())
+        .unwrap_or_else(|| "0.0.0".into());
     let edition = facts.edition.clone().unwrap_or_else(|| "web".into());
     let hostname = crate::host_name::raw_host_name();
     // Support, not readiness: an installed model and a working local runtime are still required.
     json!({ "version": version, "platform": crate::admission::platform(), "edition": edition, "hostname": hostname,
         "capabilities": { "imageGeneration": true } })
+}
+
+/// The newest release a Nekko Agent checkout contains, when this engine was
+/// built from one (`target/release/nekkod` run by the Local Web UI or the CLI
+/// from source, or `cargo run`). The desktop app resolves its own version the
+/// same way (`apps/desktop/src/main/appVersion.ts`) and passes it in; without
+/// this, a source run reports the manifests' version, which only moves when a
+/// release bumps it, so usage reports grouped source runs under an old release.
+/// None for an installed engine, or one inside some other repository.
+fn source_release() -> Option<String> {
+    static RELEASE: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    RELEASE
+        .get_or_init(|| newest_release(&crate::worktrees::git(source_checkout()?, &["tag", "--merged", "HEAD"]).ok()?))
+        .clone()
+}
+
+/// The Nekko Agent checkout this engine was built in, when it runs from one:
+/// the desktop app, Local Web UI or CLI run from source, or `cargo run`. None
+/// for an installed engine, or one inside some other repository.
+fn source_checkout() -> Option<&'static str> {
+    static TOP: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    TOP.get_or_init(|| {
+        let exe = std::env::current_exe().ok()?;
+        let dir = exe.parent()?.to_str()?;
+        let top = crate::worktrees::git(dir, &["rev-parse", "--show-toplevel"]).ok()?;
+        std::path::Path::new(&top).join("crates/nekkod/Cargo.toml").is_file().then_some(top)
+    })
+    .as_deref()
+}
+
+/// How this engine was built, as usage reports carry it (`build`): `source`
+/// for a run from a Nekko Agent checkout, else `release`. People who run the
+/// app from source are often real users, so this identifies them rather than
+/// hiding them (Philip, 2026-12-07).
+pub fn build_kind() -> &'static str {
+    if source_checkout().is_some() { "source" } else { "release" }
+}
+
+/// The newest release tag (`v0.10.1024`, or a line's short `v0.10`) as a plain
+/// version. Nightlies, prereleases and evidence tags are not releases. A short
+/// tag names its line's first release: `v0.10` is `0.10.1000`, `v0.9` is `0.9.0`.
+pub(crate) fn newest_release(tags: &str) -> Option<String> {
+    let parts = tags
+        .lines()
+        .filter_map(|tag| {
+            let parts: Vec<u64> =
+                tag.trim().strip_prefix('v')?.split('.').map(|p| p.parse().ok()).collect::<Option<_>>()?;
+            (2..=3).contains(&parts.len()).then_some(parts)
+        })
+        .max_by_key(|p| (p[0], p[1], p.get(2).copied().unwrap_or(0)))?;
+    Some(match parts.as_slice() {
+        [major, minor, patch] => format!("{major}.{minor}.{patch}"),
+        [major, minor] => format!("{major}.{minor}.{}", if *minor >= 10 { 1000 } else { 0 }),
+        _ => return None,
+    })
 }
 
 /// Names are display-only, never a computer's identity or a trust decision.
@@ -802,5 +861,22 @@ mod tests {
             })
         );
         assert_eq!(app_info(&AppFacts::default())["edition"], "web");
+    }
+
+    #[test]
+    fn a_source_build_reports_the_newest_release_its_checkout_contains() {
+        let tags = "v0.8.2\nv0.10.1017\nv0.10\nv0.10.1024\nv0.10.1024-rc.1\nnightly-2026-12-06\nv0.10.1011-dev.15\nevidence/4250\nv0.9";
+        assert_eq!(newest_release(tags).as_deref(), Some("0.10.1024"));
+        assert_eq!(
+            newest_release("v0.10\nv0.9.4").as_deref(),
+            Some("0.10.1000"),
+            "a short tag is its line's first release"
+        );
+        assert_eq!(newest_release("v0.9").as_deref(), Some("0.9.0"));
+        assert_eq!(newest_release("nightly\nv1\nv1.2.3.4\n"), None, "no release tags");
+        // This test binary sits in the checkout's target folder: a source build.
+        assert_eq!(build_kind(), "source");
+        // The desktop app passes the version it resolved itself; it is kept.
+        assert_eq!(app_info(&AppFacts { version: Some("0.9.3".into()), edition: None })["version"], "0.9.3");
     }
 }

@@ -10,7 +10,7 @@ const choices: { kind: ProviderSetupKind; description: string; agent?: boolean }
   { kind: 'anthropic', description: 'Your subscription or an API account' },
   { kind: 'openrouter', description: 'Many models · pay for what you use' },
   { kind: 'openai', description: 'Use an API key · billed separately' },
-  { kind: 'gemini', description: 'Google AI Studio API key · Gemini models' },
+  { kind: 'gemini', description: 'Your Google AI plan or an AI Studio API key' },
   { kind: 'vertex', description: 'Claude on your Google Cloud project' },
   { kind: 'ollama-cloud', description: 'Hosted models · Ollama Cloud API key' },
   { kind: 'openclaw', description: 'Your OpenClaw agent · gateway token', agent: true },

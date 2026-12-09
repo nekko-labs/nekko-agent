@@ -12,7 +12,7 @@ area: brand
 **What the site does**
 
 - **The homepage says "local AI" where search engines weigh it.** The title is "Nekko Agent | Private local AI and fastest model server", the description opens with "free, open-source local AI agent and model server", the eyebrow reads "LOCAL AI ON YOUR COMPUTER", the tagline is "The personal, local AI agent you can trust.", and the model-server section is "Local AI with your own model server, built in". The H1 stays "Nekko Agent".
-- **Structured data names the brand and its spellings.** The `WebSite` and `SoftwareApplication` JSON-LD list `Nekko`, `Neko Agent`, `NekoAgent` and `Nekko AI` as alternate names, the app carries `keywords`, an `image` and a `screenshot`, and the organization carries `Nekko Labs` as an alternate name, a logo and its GitHub org.
+- **Structured data names the brand and its spellings.** The `WebSite` and `SoftwareApplication` JSON-LD list `Nekko`, `Neko Agent`, `NekoAgent` and `Nekko AI` as alternate names, the app carries `keywords`, an `image` and a `screenshot`, and the app keeps its free Offer without a review or aggregate rating. The homepage and watch page identify the same publisher: `Nekko Labs` (`https://nekkolabs.com/#organization`), with canonical URL `https://nekkolabs.com/` and logo `https://nekkolabs.com/icon-512.png`. Generated docs reference that ID without defining a separate organization.
 - **A watch page at `/video`.** The hero intro video (`media/hero-v2-light.mp4`, about 34 seconds) is the main content of its own page, with a static `src` and `poster` in the HTML so crawlers see it, a `VideoObject` (name, description, both posters as thumbnails, upload date, duration, content URL, publisher), a short written account of what the video shows, and the same benchmark caveats as the homepage. The Dark look swaps to the dark cut after load; crawlers and the White look keep the light one.
 - **Discoverable.** `/video` is in `sitemap.xml` with a video sitemap entry, in `llms.txt`, linked from the hero caption ("Watch the full video") and from the homepage footer. It is translated with the other public pages (`sourcePages`), so `/l/ja/video` exists and carries hreflang links back to English.
 
@@ -20,6 +20,7 @@ area: brand
 
 - `/video` returns the page with one playable video, valid JSON-LD and a canonical of `https://nekkoagent.com/video`.
 - Google's URL Inspection for `/video` reports the video as indexed once crawled. The homepage keeps reporting "not on a watch page"; that is expected and harmless.
+- The raw homepage and watch-page JSON-LD agree on the publisher and keep the existing app and video IDs.
 - `node scripts/build-docs.mjs --check` passes with the video entry in the sitemap.
 
 **Not done here (open)**

@@ -1,16 +1,20 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import type { AppSettings, FusionStrategy, ModelCapability, ModelInfo } from '@nekko-agent/shared';
 import { FUSION_STRATEGIES, MODEL_CAPABILITIES, fusionStrategy, modelCapability, isChatModel } from '@nekko-agent/shared';
 import { MODEL_LIST_TIMEOUT_MS, withTimeout } from './agent-console/modelPickerInteractions.js';
 
 export function FusionStrategyControl({ value, onChange }: { value: FusionStrategy; onChange: (value: FusionStrategy) => void }) {
-  return <label className="flex flex-wrap items-center gap-2 text-xs">
-    <span className="flex-1 text-ink-soft">Fusion strategy</span>
-    <select aria-label="Fusion strategy" className="quiet-field w-auto max-w-[55%] shrink-0 text-xs" value={value} onChange={(e) => onChange(e.target.value as FusionStrategy)}>
-      {FUSION_STRATEGIES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
-    </select>
-    <span className="w-full text-2xs text-ink-faint">{FUSION_STRATEGIES.find((s) => s.id === value)?.description} Rules only; no extra model call.</span>
-  </label>;
+  const name = useId();
+  return <fieldset aria-label="Fusion strategy" aria-describedby={`${name}-detail`} className="min-w-0 text-xs">
+    <legend className="mb-1 text-ink-soft">Fusion strategy</legend>
+    <div className="grid gap-x-2 sm:grid-cols-2">
+      {FUSION_STRATEGIES.map((s) => <label key={s.id} className="quiet-row flex min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-ink-soft has-checked:text-ink">
+        <input type="radio" className="shrink-0 accent-accent" name={name} value={s.id} checked={s.id === value} onChange={() => onChange(s.id)} />
+        <span>{s.label}</span>
+      </label>)}
+    </div>
+    <p id={`${name}-detail`} className="mt-1 text-2xs text-ink-faint">{FUSION_STRATEGIES.find((s) => s.id === value)?.description} Rules only; no extra model call.</p>
+  </fieldset>;
 }
 
 /** Ranking never grants permission: each chat still opts into Fusion separately. */
@@ -36,7 +40,7 @@ export function FusionSettingsControl({ settings, update }: { settings: AppSetti
     if (tier === 'suggested') delete modelTiers[key]; else modelTiers[key] = tier as ModelCapability;
     save({ ...settings.fusion, modelTiers });
   };
-  return <section className="min-w-0" data-fusion-settings>
+  return <section id="settings-fusion-routing" className="min-w-0" data-fusion-settings>
     <h3 className="text-sm font-medium">Fusion routing</h3>
     <p className="mb-3 mt-(--q-tight) text-xs text-ink-faint">These preferences apply only when a chat enables Fusion, also to the pictures and clips its agent makes when it names no model (a paid one still asks first). Auto alone stays on its selected provider, including subagents.</p>
     <FusionStrategyControl value={fusionStrategy(settings.fusion)} onChange={(strategy) => save({ ...settings.fusion, strategy })} />

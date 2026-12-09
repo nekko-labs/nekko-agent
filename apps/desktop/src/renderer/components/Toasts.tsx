@@ -3,6 +3,17 @@ import { useShallow } from 'zustand/react/shallow';
 import { useStore, type Toast } from '../store.js';
 
 const COLOR = { info: 'var(--info)', error: 'var(--danger)', success: 'var(--success)' };
+const TOAST_TIME = { hour: 'numeric', minute: '2-digit' } as const;
+
+function ToastMetadata({ context }: { context: NonNullable<Toast['context']> }) {
+  const at = new Date(context.at);
+  return (
+    <span className="mt-(--q-tight) block text-xs leading-snug text-ink-faint">
+      <time dateTime={at.toISOString()} title={at.toLocaleString()}>{at.toLocaleTimeString(undefined, TOAST_TIME)}</time>
+      {context.label && ` · ${context.label}`}
+    </span>
+  );
+}
 
 /**
  * Bottom-left notifications (errors, confirmations). At most a few show at
@@ -31,7 +42,10 @@ export function ToastList({ toasts, dismissToast, runToastAction }: { toasts: To
           onClick={() => dismissToast(t.id)}
         >
           <span className="mt-1 h-2 w-2 shrink-0 rounded-full" style={{ background: COLOR[t.kind] }} />
-          <span className="min-w-0 flex-1 text-sm leading-snug [overflow-wrap:anywhere]">{t.message}</span>
+          <span className="min-w-0 flex-1 text-sm leading-snug [overflow-wrap:anywhere]">
+            {t.message}
+            {t.context && <ToastMetadata context={t.context} />}
+          </span>
           {(t.count ?? 1) > 1 && (
             // Keyed by the count so each repeat replays the quiet fade.
             <span key={t.count} aria-label={`${t.count} times`} className="fade-in shrink-0 text-sm leading-snug tabular-nums text-ink-faint">

@@ -34,9 +34,11 @@ afterEach(() => { act(() => root?.unmount()); root = undefined; __resetSessionCa
 
 /** Mount a pane whose transcript arrives when `answer` is called. */
 async function mountPane() {
-  let answer: (s: Session | null) => void = () => {};
+  let answer!: (s: Session | null) => void;
+  const response = new Promise<Session | null>((resolve) => { answer = resolve; });
+  const getSession = vi.fn((_id: string) => response);
   const bridge = new Proxy({
-    getSession: () => new Promise<Session | null>((resolve) => { answer = resolve; }),
+    getSession,
     onAgentEvent: () => () => {},
     onRunOrphaned: () => () => {},
     listSessionSummaries: async () => [],
@@ -48,8 +50,11 @@ async function mountPane() {
   host = document.createElement('div');
   root = createRoot(host);
   await act(async () => { root!.render(<ChatPane sessionId="chat-1" />); });
-  await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
-  const settle = (s: Session | null) => act(async () => { answer(s); await new Promise((r) => setTimeout(r, 50)); });
+  const settle = (s: Session | null) => act(async () => {
+    // The pane requests the transcript after paint. Don't reply before it asks.
+    await vi.waitFor(() => expect(getSession).toHaveBeenCalledWith('chat-1'), { interval: 10 });
+    answer(s);
+  });
   return { settle };
 }
 
@@ -74,6 +79,7 @@ describe('a chat loading its messages', () => {
 
   it('drops the skeleton when the host no longer has the chat', async () => {
     const { settle } = await mountPane();
+    expect(skeleton()).not.toBeNull();
     await settle(null);
     expect(skeleton()).toBeNull();
   });

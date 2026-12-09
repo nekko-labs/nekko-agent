@@ -288,6 +288,7 @@ export const IpcChannels = {
   workspaceGitStatus: 'workspace:gitStatus',
   workspaceIcon: 'workspace:icon',
   workspaceProjectKey: 'workspace:projectKey',
+  repoLocate: 'repo:locate',
   workspaceChatProject: 'workspace:chatProject',
   workspacePreviewProjectIconPublish: 'workspace:previewProjectIconPublish',
   workspacePublishProjectIcon: 'workspace:publishProjectIcon',
@@ -568,6 +569,7 @@ export const IpcChannels = {
   claudeBackgroundTasks: 'claude:backgroundTasks',
   /** The agent apps that can run in a chat over ACP, and whether each is installed here. */
   acpApps: 'acp:apps',
+  acpSignIn: 'acp:signIn',
   claudeCodeStatus: 'claude:codeStatus',
   mcpStatus: 'mcp:status',
   mcpHypergate: 'mcp:hypergate',
@@ -596,6 +598,7 @@ export const IpcChannels = {
   cloudBeginOAuth: 'cloud:beginOAuth',
   cloudCancelOAuth: 'cloud:cancelOAuth',
   cloudProviders: 'cloud:providers',
+  cloudAvailability: 'cloud:availability',
   cloudSignOut: 'cloud:signOut',
   cloudDeleteAccount: 'cloud:deleteAccount',
   cloudProjectIcons: 'cloud:projectIcons',
@@ -783,6 +786,8 @@ export interface NekkoApi {
   cloudCancelOAuth(): Promise<import('./cloud.js').CloudStatus>;
   /** The OAuth sign-in providers switched on in Supabase; empty (email code only) when unknown. */
   cloudProviders(): Promise<import('./cloud.js').CloudOAuthProvider[]>;
+  /** Whether Nekko Cloud sign-up is open or waitlist-only; defaults to "open" on network failure. */
+  cloudAvailability(): Promise<{ signups: 'waitlist' | 'open' }>;
   cloudSignOut(): Promise<import('./cloud.js').CloudStatus>;
   /** Erase the Nekko Cloud account (`DELETE /v1/account`), then forget it on this device. */
   getPersonalProjectIcons(): Promise<import('./cloud.js').PersonalProjectIcons | null>;
@@ -1300,6 +1305,8 @@ export interface NekkoApi {
    * with no home, such as an image copied from a browser; see importAttachment.
    */
   pathForFile(file: File): string;
+  /** The user's Downloads folder (desktop app only; setup looks there for a chat export). */
+  downloadsDir?(): string;
   /**
    * Save pasted bytes under the app's data dir so they can be attached like any
    * other file. Returns the saved path. `dataUrl` is a `data:<mime>;base64,` URL.
@@ -1347,6 +1354,8 @@ export interface NekkoApi {
   /** A saved folder's own icon, read from the repo (`ICON_FILES` in crates/nekko-workspace/src/icon.rs), or null. */
   getWorkspaceIcon(id: string): Promise<import('./workspace.js').WorkspaceIcon | null>;
   getWorkspaceProjectKey(id: string): Promise<string | null>;
+  /** A file a link names that its folder no longer has: another worktree of its repo, or git (read only, no network). */
+  locateInRepo(request: { path: string; made: boolean }): Promise<import('./git.js').LocatedFile>;
   getChatProject(id: string): Promise<import('./workspace.js').ChatProject | null>;
   previewProjectIconPublish(request: import('./workspace.js').ProjectIconPublishRequest): Promise<import('./workspace.js').ProjectIconPublishPreview>;
   publishProjectIcon(request: import('./workspace.js').ProjectIconPublishRequest, confirmation: string): Promise<import('./workspace.js').ProjectIconPublication>;
@@ -1384,6 +1393,10 @@ export interface NekkoApi {
   serveHtmlPreview?(path: string, options: import('./html-preview.js').HtmlPreviewOptions): Promise<import('./html-preview.js').HtmlPreviewServed>;
   /** Stop serving a page `serveHtmlPreview` returned. */
   releaseHtmlPreview?(id: string): Promise<void>;
+  /** Whether a page `serveHtmlPreview` returned is still served; false once the server let it go. */
+  htmlPreviewAlive?(id: string): Promise<boolean>;
+  /** Whether a loopback `http(s)` address (a dev server a reply linked to) accepts connections. Loopback only. */
+  probePreviewLink?(url: string): Promise<boolean>;
   /**
    * Read a Library thumbnail from the on-disk cache (main/libraryThumbnails.ts, #3043).
    * Returns a data URL (`data:image/webp;base64,...`) or null when not cached.
@@ -1795,6 +1808,8 @@ export interface NekkoApi {
   claudeBackgroundTasks(): Promise<Record<string, number>>;
   /** The agent apps that can run in a chat over ACP, and whether each is installed on this computer. */
   acpApps(): Promise<import('./agent-apps.js').AcpAppStatus[]>;
+  /** Whether an installed agent app is signed in, by its own answer (starts it once, briefly). */
+  acpSignIn(appId: string): Promise<import('./agent-apps.js').AcpSignInStatus>;
   /**
    * Whether the user's Claude Code is installed and signed in; records it for
    * `providerId`'s policy rows. Before a provider is saved, `account` names the

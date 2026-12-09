@@ -29,6 +29,21 @@ final class NewChatChoicesTests: XCTestCase {
         }
     }
 
+    func testMessageActionsAboveWorkspaceSettings() {
+        let app = launch()
+        let add = app.buttons["newChat.add"]
+        XCTAssertTrue(add.waitForExistence(timeout: 10))
+        let folder = app.buttons["newChat.folder"]
+        for id in ["newChat.model", "newChat.effort", "composer.voiceConversation", "newChat.start"] {
+            let control = app.buttons[id]
+            XCTAssertTrue(control.exists, id)
+            XCTAssertEqual(control.frame.midY, add.frame.midY, accuracy: 1, id)
+        }
+        XCTAssertTrue(folder.isHittable)
+        XCTAssertGreaterThanOrEqual(folder.frame.minY, add.frame.maxY)
+        XCTAssertEqual(app.buttons["newChat.tools"].frame.midY, folder.frame.midY, accuracy: 1)
+    }
+
     func testConcreteChoicesAndIndependentRecommendations() {
         let app = launch()
         let effort = app.buttons["newChat.effort"]
@@ -38,13 +53,19 @@ final class NewChatChoicesTests: XCTestCase {
         attach(app, "iphone-new-chat-after")
         effort.tap()
         XCTAssertFalse(app.buttons["Computer default"].exists)
-        XCTAssertTrue(app.buttons["Medium (Recommended)"].waitForExistence(timeout: 3))
+        let recommended = app.staticTexts["Medium (Recommended)"]
+        XCTAssertTrue(recommended.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["modelEffort.max"].exists)
+        XCTAssertFalse(app.buttons["modelEffort.normal"].exists)
         attach(app, "iphone-effort-after")
-        option("Low", in: app).tap()
+        let slider = app.descendants(matching: .any)["modelEffort.slider"].firstMatch
+        XCTAssertTrue(slider.isHittable)
+        slider.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).press(
+            forDuration: 0.15, thenDragTo: slider.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.5)))
+        XCTAssertEqual(slider.value as? String, "Low")
+        XCTAssertTrue(recommended.exists, "Saving Low must not move Recommended or dismiss the slider")
+        app.buttons["Done"].tap()
         XCTAssertEqual(effort.value as? String, "Low")
-        effort.tap()
-        XCTAssertTrue(app.buttons["Medium (Recommended)"].exists, "Saving Low must not move Recommended")
-        option("Low", in: app).tap()
         app.buttons["newChat.tools"].tap()
         XCTAssertFalse(app.buttons["Computer default"].exists)
         attach(app, "iphone-tools-after")

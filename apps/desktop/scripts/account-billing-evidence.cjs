@@ -11,7 +11,7 @@ const path = require('node:path');
 const repo = path.resolve(__dirname, '../../..');
 const nodeModules = [path.join(repo, 'node_modules'), path.resolve(repo, '../../node_modules')].find((p) => fs.existsSync(p));
 const need = (m) => require(require.resolve(m, { paths: [nodeModules] }));
-const out = path.join(repo, '.shots/account-billing');
+const out = process.env.EVIDENCE_OUT ? path.resolve(process.env.EVIDENCE_OUT) : path.join(repo, '.shots/account-billing');
 
 // Placeholder amounts only (Decision 10: no real prices in the public repo).
 const PRICES = JSON.stringify({ monthly: 999, yearly: 9900, currency: 'usd' });
@@ -43,7 +43,7 @@ const D32p = new Date(Date.now() - 32 * 86400000).toISOString();
 const PM_VISA = { brand: 'Visa', last4: '4242', expMonth: 12, expYear: 2027 };
 const PM_FAIL = { brand: 'Visa', last4: '0002', expMonth: 1, expYear: 2024 };
 const UPCOMING = { subtotalMinor: 999, taxMinor: 0, totalMinor: 999, currency: 'usd', date: D30 };
-const BASE = { mode: 'simulated', plan: 'pro', status: 'none', interval: null, trialEndsAt: null, currentPeriodEnd: null, cancelAtPeriodEnd: false, paymentMethod: null, billingDetails: null, upcomingInvoice: null, earlyCardBonusAvailable: false, earlyCardBonusDays: 0, prices: PRICES, requiresWithdrawalWaiver: false };
+const BASE = { mode: 'simulated', plan: 'pro', status: 'none', interval: null, trialEndsAt: null, currentPeriodEnd: null, cancelAtPeriodEnd: false, paymentMethod: null, billingDetails: null, upcomingInvoice: null, earlyCardBonusAvailable: false, earlyCardBonusDays: 3, trialDays: 7, trialDaysWithMethod: 10, wallets: ['apple_pay', 'google_pay'], prices: PRICES, requiresWithdrawalWaiver: false };
 
 // Tax-inclusive price display for EU consumer (DE, 19% VAT). Amounts are placeholder-only.
 const DE_DISPLAY = {
@@ -90,7 +90,12 @@ const cloudApiStub = async (method, apiPath, body) => {
     effectiveAt: null, currency: 'usd',
     note: (body && body.toInterval === 'year') ? 'Switch to yearly now; unused monthly days become a credit.' : 'Switch to monthly when your current yearly period ends.',
   };
-  if (apiPath === '/v1/billing/change' || apiPath === '/v1/billing/cancel' || apiPath === '/v1/billing/resume' || apiPath === '/v1/billing/trial') return {};
+  if (apiPath === '/v1/billing/change' || apiPath === '/v1/billing/cancel' || apiPath === '/v1/billing/resume') return {};
+  if (apiPath === '/v1/billing/trial') return {
+    trialEndsAt: new Date(Date.now() + (body && body.method ? 10 : 7) * 86400000).toISOString(),
+    trialDays: body && body.method ? 10 : 7, interval: body && body.interval,
+    paymentMethod: body && body.method ? { brand: 'Visa', last4: '4242', expMonth: 12, expYear: 2029, wallet: null } : null,
+  };
   if (apiPath === '/v1/billing/payment-method') return {};
   if (apiPath === '/v1/billing/details') return { ...billing, billingDetails: body };
   if (apiPath === '/v1/account/profile') {
@@ -258,6 +263,22 @@ async function main() {
         await p.check('[data-testid="trial-age-confirm"] input[type="checkbox"]');
         await p.check('[data-testid="trial-withdrawal-waiver"] input[type="checkbox"]');
         await shot(p, `${theme}-03b-trial-eu-waiver-confirmed`, 400);
+        await ctx.close();
+      }
+
+      // 3c. One-step trial start: yearly chosen, a card picked (new flow only)
+      {
+        const { p, ctx } = await open(theme);
+        await gotoBilling(p, theme, 'free');
+        if (await p.$('[data-testid="trial-start-step"]')) {
+          await p.check('[data-testid="trial-age-confirm"] input[type="checkbox"]');
+          await p.click('[role="radio"]:has-text("Yearly")');
+          await p.click('[data-testid="trial-use-card"]');
+          await shot(p, `${theme}-03c-trial-yearly-card`, 600);
+          await p.click('[data-testid="trial-card-start"]');
+          await p.waitForSelector('[data-testid="trial-started"]', { timeout: 5000 });
+          await shot(p, `${theme}-03d-trial-started`, 600);
+        }
         await ctx.close();
       }
 

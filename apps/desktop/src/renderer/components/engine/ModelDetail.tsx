@@ -12,6 +12,7 @@ import { HoverTip } from '../HoverTip.js';
 import { formatBytes, formatCount } from '../runtimes/verdict.js';
 import { gpuGuidance, type LibraryModel } from './modelFamilies.js';
 import { RunOptionsSection } from './RunOptionsSection.js';
+import { FoldSub } from './FoldSub.js';
 import { SpeedFigure } from './SpeedFigure.js';
 import { speedFigure } from './recommendationText.js';
 
@@ -157,44 +158,30 @@ export function ModelDetail({
 
       {model && (
         <>
-          <header className="mt-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-2xl font-semibold">{model.name}</h1>
-              {model.dependent && <Badge tone="neutral" variant="soft">Requires a base model</Badge>}
-              {!model.dependent && model.parameterSize && <span className="chip">{model.parameterSize}</span>}
-              {installed.length > 0 && (
-                <Badge tone="success" variant="soft" title="Already in your library">
-                  <CheckIcon className="h-3 w-3" /> downloaded
-                </Badge>
-              )}
-              {model.gated && (
-                <Badge tone="warning" variant="soft" title="This repository needs accepted terms or a token">
-                  gated
-                </Badge>
-              )}
+          {/* One line of facts in place of tiles, chips and a details grid: the row above already names it. */}
+          <header className={embedded ? undefined : 'mt-4'}>
+            {!embedded && <h1 className="text-2xl font-semibold">{model.name}</h1>}
+            <div className={`${embedded ? '' : 'mt-1 '}flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-faint`} data-model-facts-line>
+              {model.dependent && <Badge tone="neutral" variant="soft">{model.quants.some(q => q.companion?.kind === 'draft') ? 'Draft model' : 'Needs a base model'}</Badge>}
+              {installed.length > 0 && <Badge tone="success" variant="soft" title="Already in your library"><CheckIcon className="h-3 w-3" /> downloaded</Badge>}
+              {model.gated && <Badge tone="warning" variant="soft" title="This repository needs accepted terms or a token">gated</Badge>}
+              <span>{[
+                !model.dependent && model.parameterSize,
+                model.downloads !== undefined && `${compact(model.downloads)} downloads`,
+                model.likes !== undefined && `${compact(model.likes)} likes`,
+                model.updatedAt && `updated ${ago(model.updatedAt)}`,
+                model.license,
+              ].filter(Boolean).join(' · ')}</span>
+              <a className="inline-flex items-center gap-1 hover:text-ink" href={`https://huggingface.co/${model.id}`} target="_blank" rel="noreferrer noopener">
+                Hugging Face <ExternalIcon className="h-3 w-3" />
+              </a>
             </div>
-            <p className="mt-1 font-mono text-xs text-ink-faint">{model.id}</p>
             {model.summary && <p className="mt-2 max-w-2xl text-sm text-ink-soft">{model.summary}</p>}
-
-            <div className="mt-3 flex flex-wrap gap-2">
-              {model.tags.map((t) => (
-                <span key={t} className="chip">
-                  {t}
-                </span>
-              ))}
-            </div>
           </header>
 
-          <section className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <Stat label="Downloads" value={model.downloads === undefined ? '—' : compact(model.downloads)} hint="Last 30 days, from Hugging Face" />
-            <Stat label="Likes" value={model.likes === undefined ? '—' : compact(model.likes)} hint="Hearts on the Hub" />
-            <Stat label="Builds" value={String(model.quants.length)} hint="Quantizations published in this repo" />
-            <Stat label="Updated" value={model.updatedAt ? ago(model.updatedAt) : '—'} hint="Last commit to the repository" />
-          </section>
-
-          <section className="mt-5">
-            <h2 className="text-base font-semibold">Variants</h2>
-            {model.dependent ? <p className="mt-0.5 text-xs text-ink-faint">These weights cannot run on their own.</p> : <p className="mt-0.5 text-xs text-ink-faint">
+          <section className="mt-(--q-group)">
+            <h2 className="quiet-group-label">Builds</h2>
+            {model.dependent ? null : <p className="mt-0.5 text-xs text-ink-faint">
               Same model, compressed differently. Lower numbers are smaller files that need less memory and answer a
               little worse; higher numbers keep more of the model and cost disk and RAM.{' '}
               {picks.balanced && picks.best && picks.balanced !== picks.best
@@ -289,64 +276,30 @@ export function ModelDetail({
             <RunOptionsSection modelKey={modelKeyOf(modelId, model.name)!} onPrimary={setWaysHavePrimary} />
           )}
 
-          <section className="mt-5">
-            <h2 className="text-base font-semibold">Details</h2>
-            <dl className="card mt-2 grid grid-cols-1 gap-x-6 gap-y-2 p-4 text-xs sm:grid-cols-2">
+          <FoldSub className="mt-(--q-group)" title="About this repository" meta={model.owner} data-model-about>
+            <dl className="grid text-xs grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">
               <Row label="Published by" value={model.owner} />
               <Row label="License" value={model.license ?? 'not declared'} />
               <Row label="Task" value={model.pipelineTag ?? '—'} />
-              <Row label={model.dependent ? "Publisher’s base model" : "Converted from"} value={model.baseModel ?? '—'} mono />
+              <Row label={model.dependent ? 'Publisher’s base model' : 'Converted from'} value={model.baseModel ?? '—'} mono />
               <Row label="First published" value={model.createdAt ? new Date(model.createdAt).toLocaleDateString() : '—'} />
-              <Row
-                label="Last updated"
-                value={model.updatedAt ? new Date(model.updatedAt).toLocaleDateString() : '—'}
-              />
+              <Row label="Last updated" value={model.updatedAt ? new Date(model.updatedAt).toLocaleDateString() : '—'} />
             </dl>
-            {(model.hfTags?.length ?? 0) > 0 && (
-              <div className="mt-2 flex flex-wrap gap-1">
-                {model.hfTags!.slice(0, 24).map((t) => (
-                  <span key={t} className="rounded-md px-2 py-0.5 font-mono text-2xs text-ink-faint" style={{ background: 'var(--surface-2)' }}>
-                    {t}
-                  </span>
-                ))}
-              </div>
-            )}
-            <a
-              className="mt-2 inline-flex items-center gap-2 text-xs text-ink-faint hover:text-ink"
-              href={`https://huggingface.co/${model.id}`}
-              target="_blank"
-              rel="noreferrer noopener"
-            >
-              Open on Hugging Face <ExternalIcon className="h-3 w-3" />
-            </a>
-          </section>
+          </FoldSub>
 
-          <section className="mt-5">
-            <h2 className="text-base font-semibold">Model card</h2>
-            <p className="mt-0.5 text-xs text-ink-faint">Written by the publisher, shown as they wrote it.</p>
-            <div className="card mt-2 p-5">
+          <FoldSub title="Model card" meta="As the publisher wrote it" data-model-card>
+            <div>
               {model.readmeError ? (
-                <p className="text-xs" style={{ color: 'var(--warning)' }}>
-                  {model.readmeError}
-                </p>
+                <p style={{ color: 'var(--warning)' }}>{model.readmeError}</p>
               ) : model.readme ? (
                 <Markdown source={model.readme} />
               ) : (
-                <p className="text-xs text-ink-faint">This repository has no model card.</p>
+                <p className="text-ink-faint">This repository has no model card.</p>
               )}
             </div>
-          </section>
+          </FoldSub>
         </>
       )}
-    </div>
-  );
-}
-
-function Stat({ label, value, hint }: { label: string; value: string; hint: string }) {
-  return (
-    <div className="rounded-xl px-3 py-2" style={{ background: 'var(--surface-2)' }} title={hint}>
-      <p className="text-xs text-ink-soft">{label}</p>
-      <p className="mt-0.5 text-base font-semibold tabular-nums">{value}</p>
     </div>
   );
 }
@@ -650,9 +603,10 @@ function CompanionBuild({ quant, modelId, have, onResult }: {
   const companion = quant.companion;
   const installed = companion?.installedBase;
   const base = companion?.base;
-  const canDownload = !!companion && !companion.reason && !!(installed || base);
+  // A draft can come first: its base is found in the list and downloaded when wanted.
+  const canDownload = !!companion && !companion.reason && (companion.kind === 'draft' || !!(installed || base));
   const size = quant.sizeBytes ? formatBytes(quant.sizeBytes) : 'Size unknown';
-  const kind = companion?.kind === 'lora' ? 'LoRA adapter' : companion?.kind === 'draft' ? 'DFlash2 draft' : 'Companion weights';
+  const kind = companion?.kind === 'lora' ? 'LoRA adapter' : companion?.kind === 'draft' ? (/dflash/i.test(`${modelId} ${quant.file}`) ? 'DFlash2 draft' : 'Draft model') : 'Companion weights';
   return <div className="grid min-w-0 gap-2 py-2 text-xs" data-companion-build={companion?.kind ?? 'unsupported'}>
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
       <span className="font-medium">{kind}</span>
@@ -664,13 +618,13 @@ function CompanionBuild({ quant, modelId, have, onResult }: {
       {installed ? <p>Uses your installed base: <strong>{installed.name}</strong>.</p>
         : base ? <p>Compatible base: <strong>{base.repo}</strong> · {base.quant} · {formatBytes(base.sizeBytes)} download.</p>
         : companion?.baseRepo ? <p>Required checkpoint: <strong>{companion.baseRepo}</strong>.</p> : null}
-      {companion?.kind === 'draft' && <p>{quant.format === 'mlx' ? 'Requires mlx-vlm 0.8.1 on Apple Silicon.' : 'Requires a DFlash2-capable llama.cpp runtime (b12556 or newer).'} Load the draft from its row under the installed base.</p>}
+      {companion?.kind === 'draft' && <p>{installed || base ? 'Pick it as the draft in the base model’s setup once both are here.' : 'Download it now; pick it as the draft in its base model’s setup once that is here too.'}</p>}
       {companion?.kind === 'lora' && canDownload && <p>Load the adapter from its row under the installed base.</p>}
       {!canDownload && <p>{companion?.reason ?? 'No compatible base could be verified.'}</p>}
     </div>
     {!have && canDownload && <div className="flex flex-wrap items-start gap-2">
       <ModelDownloadButton modelId={modelId} quant={quant.label} variant="quiet"
-        label={companion.kind === 'draft' ? 'Download draft only' : 'Download adapter only'} choice={{ file: quant.file }} onResult={onResult} />
+        label={companion.kind === 'draft' ? (installed || base ? 'Download draft only' : 'Download draft') : 'Download adapter only'} choice={{ file: quant.file }} onResult={onResult} />
       {!installed && base && <ModelDownloadButton modelId={modelId} quant={quant.label} variant="quiet"
         label={quant.sizeBytes ? `Download both (${formatBytes(quant.sizeBytes + base.sizeBytes)})` : 'Download both'}
         choice={{ file: quant.file, base }} onResult={onResult} />}

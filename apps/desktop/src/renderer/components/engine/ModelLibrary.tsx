@@ -473,6 +473,7 @@ export function ModelLibrary({
             </div>}
             {m.modality === 'image' ? <ImageGeneration model={m} onChanged={onChanged} attached memory={memory} /> : (
               <EngineLoadDrawer
+                hideEngine
                 providerId={providerId}
                 model={m}
                 loadedParams={live?.params}

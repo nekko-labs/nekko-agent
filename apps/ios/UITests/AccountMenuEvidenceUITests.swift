@@ -24,11 +24,10 @@ final class AccountMenuEvidenceUITests: XCTestCase {
         XCTAssertTrue(account.waitForExistence(timeout: 5))
         XCTAssertTrue(account.label.contains("alex@example.com"))
         account.tap()
-        // Native context-menu children expose their visible labels, not SwiftUI accessibility identifiers.
+        // The side panel's account rows (#4273); Connectors moved to the panel's More.
         XCTAssertTrue(app.buttons["Profile"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Customization"].exists)
         XCTAssertTrue(app.buttons["Usage and limits"].exists)
-        XCTAssertTrue(app.buttons["Connectors"].exists)
         XCTAssertFalse(app.buttons["Sign out or disconnect"].exists)
         attach(app, "iphone-account-menu-signed-in-expanded")
     }

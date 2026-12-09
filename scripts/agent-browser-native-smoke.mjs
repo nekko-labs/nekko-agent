@@ -1,4 +1,4 @@
-// Real-Electron smoke test for the Playwright-backed agent browser.
+// Real-Electron smoke test for the native agent browser.
 //
 //   node apps/desktop/scripts/browser-automation-smoke.mjs [outDir]
 //
@@ -8,7 +8,7 @@
 // checkout has no downloaded Electron (for example a fresh worktree).
 import { build } from 'esbuild';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,13 +17,17 @@ import { createRequire } from 'node:module';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const out = resolve(process.argv[2] ?? join(root, '.shots/browser-automation-smoke'));
 mkdirSync(out, { recursive: true });
-const scratch = mkdtempSync(join(tmpdir(), 'nekko-browser-smoke-'));
-const profile = join(scratch, 'profile');
-const entry = join(scratch, 'smoke.cjs');
+const report = join(out, 'result.json');
+rmSync(report, { force: true });
 const require = createRequire(import.meta.url);
 const electron = process.env.NEKKO_SMOKE_ELECTRON || require('electron');
 const playwrightCore = require.resolve('playwright-core', { paths: [join(root, 'apps/desktop')] });
 
+const revision = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
+const scratch = mkdtempSync(join(tmpdir(), 'nekko-browser-smoke-'));
+const profile = join(scratch, 'profile');
+const entry = join(scratch, 'smoke.cjs');
+const freshReport = join(scratch, 'result.json');
 const source = String.raw`
 import { app, BrowserWindow } from 'electron';
 import { createServer } from 'node:http';
@@ -56,7 +60,7 @@ const fixture = page('Smoke fixture', [
   '<script>console.error("fixture console error"); fetch("/missing"); setTimeout(() => { document.querySelector("#late").textContent = "Arrived late"; }, 700);</script>',
 ].join(''));
 app.whenReady().then(async () => {
-  const result = { platform: process.platform, versions: process.versions, driver: benchmarkBaseline ? 'playwright-baseline-explicit' : 'native-default', revision: ${JSON.stringify(execFileSync('git', ['rev-parse', 'HEAD'], {cwd:root, encoding:'utf8'}).trim())}, samples: {cold: [], warm: []}, steps: {} };
+  const result = { platform: process.platform, versions: process.versions, driver: benchmarkBaseline ? 'playwright-baseline-explicit' : 'native-default', revision: ${JSON.stringify(revision)}, samples: {cold: [], warm: []}, steps: {} };
   let bridge, server, ui;
   try {
     const before = foreground();
@@ -195,30 +199,46 @@ app.whenReady().then(async () => {
     result.passed = true;
   } catch (error) { result.passed = false; result.error = String(error && error.stack || error); process.exitCode = 1; }
   finally {
-    writeFileSync(join(out, 'result.json'), JSON.stringify(result, null, 2));
+    writeFileSync(${JSON.stringify(freshReport)}, JSON.stringify(result, null, 2));
     bridge?.close(); server?.close(); ui?.destroy(); app.exit(process.exitCode ?? 0);
   }
 });
 `;
 
-await build({
-  stdin: { contents: source, resolveDir: root, loader: 'ts' }, outfile: entry, bundle: true, platform: 'node', format: 'cjs', logLevel: 'error',
-  external: ['electron'],
-  plugins: [{ name: 'playwright-core-external', setup(b) { b.onResolve({ filter: /^playwright-core$/ }, () => ({ path: playwrightCore, external: true })); } }],
-});
-const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
-const child = spawn(electron, [entry, `--user-data-dir=${profile}`], { env, windowsHide: true, stdio: 'inherit' });
-const killTree = () => {
-  if (!child.pid || child.exitCode !== null) return;
-  if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
-  else child.kill('SIGKILL');
-};
-const timer = setTimeout(killTree, 120_000);
-const code = await new Promise((r, reject) => { child.once('error', reject); child.once('exit', (code, signal) => { console.log(JSON.stringify({ electronExit: code, signal, electron })); r(code); }); });
-clearTimeout(timer);
-killTree();
-let result = { passed: false, error: 'No result written' };
-try { result = JSON.parse(readFileSync(join(out, 'result.json'), 'utf8')); } catch { /* reported below */ }
-if (!process.env.NEKKO_SMOKE_KEEP) rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+async function run() {
+  await build({
+    stdin: { contents: source, resolveDir: root, loader: 'ts' }, outfile: entry, bundle: true, platform: 'node', format: 'cjs', logLevel: 'error',
+    external: ['electron'],
+    plugins: [{ name: 'playwright-core-external', setup(b) { b.onResolve({ filter: /^playwright-core$/ }, () => ({ path: playwrightCore, external: true })); } }],
+  });
+  const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
+  const child = spawn(electron, [entry, `--user-data-dir=${profile}`], { env, windowsHide: true, stdio: 'inherit' });
+  const timer = setTimeout(() => {
+    if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+    else child.kill('SIGKILL');
+  }, 120_000);
+  let code, signal;
+  try {
+    [code, signal] = await new Promise((resolve, reject) => {
+      child.once('error', reject);
+      child.once('exit', (code, signal) => resolve([code, signal]));
+    });
+  } finally { clearTimeout(timer); }
+  console.log(JSON.stringify({ electronExit: code, signal, electron }));
+  const result = JSON.parse(readFileSync(freshReport, 'utf8'));
+  if (code !== 0 || result.passed !== true) {
+    result.passed = false;
+    result.error ??= `Electron exited ${signal ?? code} without a passing smoke`;
+  }
+  return result;
+}
+
+let result;
+try { result = await run(); }
+catch (error) { result = { passed: false, error: String(error) }; }
+finally {
+  if (!process.env.NEKKO_SMOKE_KEEP) rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+}
+writeFileSync(report, JSON.stringify(result, null, 2));
 console.log(JSON.stringify(result, null, 2));
-if (code || !result.passed) process.exitCode = 1;
+if (!result.passed) process.exitCode = 1;

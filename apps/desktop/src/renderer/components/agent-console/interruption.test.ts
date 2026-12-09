@@ -1,5 +1,30 @@
 import { describe, expect, it } from 'vitest';
-import { describeInterruption, formatResetTime, shouldShowPersistedInterruption, reconcileInterruptionNotice, savedTurnFailure, subagentResumeRequest, PERSISTED_INTERRUPTION } from './interruption.js';
+import type { ProviderConfig } from '@nekko-agent/shared';
+import { describeInterruption, formatResetTime, shouldShowPersistedInterruption, reconcileInterruptionNotice, savedTurnFailure, subagentResumeRequest, PERSISTED_INTERRUPTION, usageLimitToastContext } from './interruption.js';
+
+describe('usageLimitToastContext', () => {
+  const message = "You've hit your 5-hour limit · resets 2:10pm (Asia/Tokyo) · out of usage credits";
+  const event = { type: 'error', message, sessionId: 'chat' } as const;
+  const at = 1_000;
+  const providers: ProviderConfig[] = [
+    { id: 'chatgpt', kind: 'chatgpt', label: 'ChatGPT (subscription) · Work', baseUrl: '', enabled: true },
+    { id: 'claude', kind: 'claude-code', label: 'Claude subscription', baseUrl: '', enabled: true,
+      account: { signedIn: true, email: 'fixture@example.com', scope: 'organization', name: 'Acme', plan: 'team' } },
+  ];
+
+  it('names only the provider attached to the failed turn, including a known Claude plan', () => {
+    expect(usageLimitToastContext({ ...event, providerId: 'claude' }, providers, at))
+      .toEqual({ at, providerId: 'claude', label: 'Claude · Acme · Team' });
+    expect(usageLimitToastContext({ ...event, providerId: 'chatgpt' }, providers, at))
+      .toEqual({ at, providerId: 'chatgpt', label: 'ChatGPT (subscription) · Work' });
+  });
+
+  it('does not guess on older hosts, missing providers, or unrelated errors', () => {
+    expect(usageLimitToastContext(event, providers, at)).toEqual({ at });
+    expect(usageLimitToastContext({ ...event, providerId: 'gone' }, providers, at)).toEqual({ at, providerId: 'gone' });
+    expect(usageLimitToastContext({ ...event, message: 'Context window limit reached' }, providers, at)).toBeUndefined();
+  });
+});
 
 describe('subagentResumeRequest', () => {
   it('names the subagent and why it stopped, and asks the parent to resume it', () => {

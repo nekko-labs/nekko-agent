@@ -19,4 +19,5 @@
     <string name="plan_display_one">1 Zeile anzeigen</string>
     <string name="plan_display_hidden">Vollständig ausblenden</string>
     <string name="plan_completed_group">Abgeschlossen (%1$d)</string>
+    <string name="effort_recommended">%1$s (empfohlen)</string>
 </resources>

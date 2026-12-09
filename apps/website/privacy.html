@@ -49,7 +49,7 @@
 
     <main class="legal">
       <h1>Privacy policy</h1>
-      <p class="micro">Version 2026-12-05 · Last updated: 5 December 2026</p>
+      <p class="micro">Version 2026-12-07 · Last updated: 7 December 2026</p>
 
       <p>This page explains, in plain English, what happens to your details when you visit this website, join the Nekko Agent beta, use a Nekko Cloud account, or turn on the app's usage and crash reports. The Nekko Agent app itself runs on your own computer, and your local chats never leave it.</p>
 
@@ -65,7 +65,8 @@
       <p>After you allow analytics, PostHog stores that random analytics identity and session details in first-party cookies and local storage so visits can form a session. Use the <strong>Privacy choices</strong> button at the bottom of any page to withdraw. Withdrawal stops future events and clears the stored analytics identity; it does not erase information already collected. You can ask us to erase that information as described under <a href="#your-rights">Your rights</a>.</p>
 
       <h2 id="app-reports">Usage and crash reports from the app</h2>
-      <p><strong>The app's usage and crash reports are optional and off unless you turn them on</strong>, during setup or in Settings &gt; General &gt; Help improve Nekko Agent. You can turn them off at any time, and every send shows in Settings &gt; Connections. <strong>They never include your chats, prompts, files, folder names or model replies.</strong></p>
+      <!-- 2026-12-07: on by default in setup (decision 0160). Needs lawyer review (Floop #4595); GDPR/UK GDPR may require opt-in for EU and UK people (Floop #4754). -->
+      <p><strong>The app's usage and crash reports are on by default in setup.</strong> The last setup page has a switch, <strong>Help out the Nekko team</strong>, which starts on; switch it off there, or any time in Settings &gt; General &gt; Help improve Nekko Agent, and nothing is sent. If you set the app up before 7 December 2026, they stay as you chose then. Every send shows in Settings &gt; Connections. <strong>They never include your chats, prompts, files, folder names or model replies.</strong></p>
       <p>When they are on, the app sends PostHog (US cloud) a random id that the app creates each time you turn reports on; your app version, edition, operating system and CPU type; your computer's hardware (CPU, memory and GPU, in whole gigabytes); which features, screens, controls, models, modes and settings you use; once a day, how fast local models ran on your computer (for each model and the engine, drafter and settings it ran with: tokens per second, how many replies and our estimate; a model you did not download from our list is described only by its kind, size and quantization, never its name or file); when each event happened, with your time zone; and errors, with secrets, emails, phone and card numbers, IP addresses, your user name and folder paths removed. PostHog looks up your <strong>approximate location</strong> (city and country) from the IP address the report arrives from; our PostHog project discards the IP address itself before storing the report. We don't build a profile of you in PostHog. If you turned reports on before 4 December 2026, you agreed to reports without location or time zone, and yours stay that way until you accept the updated reports in Settings.</p>
       <p>The app shows the random id as your <strong>support code</strong>. If you include it in feedback or an email, we can find the error reports from your install to help with a problem.</p>
       <p><strong>Linking reports to your account is a separate choice</strong>, off by default: Settings &gt; General &gt; Link reports to my Nekko Cloud account. If you turn it on while signed in to Nekko Cloud, each report also carries your Nekko Cloud account id, so we can find your error reports and contact you about a problem using the name and email your account already holds. Your name and email are not sent to PostHog. Turning it off, signing out or turning reports off stops it for future reports.</p>
@@ -95,18 +96,18 @@
       <ul>
         <li>To check that it really was you who signed up (we email you a confirm link).</li>
         <li>To send your beta invite.</li>
-        <li>To send occasional product updates, <strong>only if you ticked the separate box</strong>. Without it, you get beta emails only.</li>
+        <li>To send occasional product updates, <strong>only if you ticked the separate box</strong> or left your email in the app's setup for updates. We aim for no more than one email a week. Without that, you get beta emails only.</li>
         <li>To run Nekko Cloud for you: sign-in, phone access, sync and cloud machines.</li>
         <li>To understand which pages and campaigns bring people to the beta, as totals.</li>
-        <li>If you turn on the app's usage and crash reports: to fix bugs and decide what to build, and, only if you link them to your account, to contact you about a problem they show.</li>
+        <li>If the app's usage and crash reports are on: to fix bugs and decide what to build, and, only if you link them to your account, to contact you about a problem they show.</li>
       </ul>
-      <p>For website analytics, the app's usage and crash reports (and linking them to your account), the beta and product updates, our legal basis is your consent, which you can withdraw at any time. For a Nekko Cloud account, it is providing the service you asked for. Keeping our services secure (for example the website's request logs) is in our legitimate interest. We never sell personal information or share it for cross-context behavioural advertising, and we don't use it for advertising.</p>
+      <p>For website analytics, linking reports to your account, the beta and product updates, our legal basis is your consent, which you can withdraw at any time. For the app's usage and crash reports, which are on by default in setup, it is our legitimate interest in fixing bugs and deciding what to build, and you can switch them off at any time; where the law requires your consent instead, we will ask for it. For a Nekko Cloud account, it is providing the service you asked for. Keeping our services secure (for example the website's request logs) is in our legitimate interest. We never sell personal information or share it for cross-context behavioural advertising, and we don't use it for advertising.</p>
 
       <h2>Who handles it, and where</h2>
       <p>These providers process data on our behalf and only to run these services:</p>
       <ul>
         <li><strong>Vercel</strong> hosts this website and keeps its request logs. Vercel is a US company and serves the site from locations around the world.</li>
-        <li><strong>PostHog</strong>, only after you allow analytics, receives the website events, Core Web Vitals and random session identity described above. It receives but discards your IP address before storage. If you turn on the app's usage and crash reports, it also receives those reports and looks up their approximate location (city and country) from the IP address before discarding it. PostHog Inc. is a US company; we use its US cloud.</li>
+        <li><strong>PostHog</strong>, only after you allow analytics, receives the website events, Core Web Vitals and random session identity described above. It receives but discards your IP address before storage. If the app's usage and crash reports are on, it also receives those reports and looks up their approximate location (city and country) from the IP address before discarding it. PostHog Inc. is a US company; we use its US cloud.</li>
         <li><strong>Fly.io</strong> runs the API that receives the form and runs Nekko Cloud, in Virginia, United States (region <code>iad</code>), and the Relay, in Tokyo, Japan (region <code>nrt</code>). A cloud machine runs in the Fly.io region you choose.</li>
         <li><strong>Neon</strong> holds the database, in the United States (AWS <code>us-east-1</code>).</li>
         <li><strong>Resend</strong> sends our emails, so it handles your email address when we write to you. It keeps its records in the United States.</li>

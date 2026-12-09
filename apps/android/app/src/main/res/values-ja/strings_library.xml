@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Translated from values/strings_library.xml (scripts/translations.py fill, the rest by hand). -->
+<resources>
+    <string name="library_title">ライブラリ</string>
+    <string name="library_back">戻る</string>
+    <string name="library_search">ライブラリを検索</string>
+    <string name="library_kind_all">すべて</string>
+    <string name="library_kind_doc">ドキュメント</string>
+    <string name="library_kind_web">ページ</string>
+    <string name="library_kind_design">デザイン</string>
+    <string name="library_kind_diagram">図</string>
+    <string name="library_kind_data">データ</string>
+    <string name="library_kind_office">オフィス</string>
+    <string name="library_kind_image">画像</string>
+    <string name="library_empty">まだ何もありません。Nekko Cloud の同期をオンにしたコンピュータでエージェントが作ったものが、ここに表示されます。</string>
+    <string name="library_no_match">一致するものがありません。</string>
+    <string name="library_failed">ライブラリを読み込めませんでした。下に引いて再試行してください。</string>
+    <string name="library_row_description">%1$s、%2$s、%3$s から、%4$s</string>
+    <string name="library_needs_title">ライブラリには Nekko Cloud か、ご自身のサーバが必要です。</string>
+    <string name="library_cloud_title">Nekko Cloud</string>
+    <string name="library_cloud_body">コンピュータがライブラリを Nekko Cloud にバックアップします。あなたのデバイスだけが持つ鍵で封印され、ここに表示されます。</string>
+    <string name="library_state_set_up">いずれかのコンピュータで同期をオンにして、このスマートフォンを追加してください。</string>
+    <string name="library_state_join">このスマートフォンを同期に追加してください。</string>
+    <string name="library_state_waiting">コンピュータがこのスマートフォンを承認するのを待っています。</string>
+    <string name="library_open_sync">Nekko Cloud の同期を開く</string>
+    <string name="library_plan_line">ライブラリの同期は Nekko Cloud プランに含まれます。</string>
+    <string name="library_own_title">ご自身のサーバ</string>
+    <string name="library_own_body">無料のオープンソース:Nekko Artifacts サーバを自分で動かせます。</string>
+    <string name="library_how_to">動かし方</string>
+    <string name="library_share">共有</string>
+    <string name="library_open_with">このアプリで開く</string>
+    <string name="library_office_note">このファイルはスマートフォンの別のアプリで開きます。</string>
+    <string name="library_no_app">このスマートフォンには、このファイルを開けるアプリがありません。</string>
+    <string name="library_too_big">このファイルは大きすぎて同期できません。%1$s にあります。</string>
+    <string name="library_not_here">このファイルはこのスマートフォンにありません。%1$s にあります。</string>
+    <string name="library_unreadable">このファイルを開けませんでした。</string>
+    <string name="library_from">%1$sから</string>
+    <string name="library_image">ライブラリの画像</string>
+</resources>
