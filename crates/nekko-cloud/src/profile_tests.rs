@@ -55,18 +55,21 @@ async fn api(account: &'static str, pull: Option<Value>) -> (String, Arc<Mutex<S
     (url, seen)
 }
 
+/// The open account channels: the account each one is for, and its outbox.
+type Sockets = Arc<Mutex<Vec<(String, tokio::sync::mpsc::UnboundedSender<String>)>>>;
+
 /// A stub Relay: one account channel per ticket's account; `nudge` reaches
 /// only the sockets of the account it names.
 struct Relay {
     url: String,
-    sockets: Arc<Mutex<Vec<(String, tokio::sync::mpsc::UnboundedSender<String>)>>>,
+    sockets: Sockets,
 }
 
 impl Relay {
     async fn start() -> Relay {
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         let url = format!("ws://{}", listener.local_addr().unwrap());
-        let sockets: Arc<Mutex<Vec<(String, tokio::sync::mpsc::UnboundedSender<String>)>>> = Arc::default();
+        let sockets: Sockets = Arc::default();
         let held = sockets.clone();
         tokio::spawn(async move {
             while let Ok((tcp, _)) = listener.accept().await {
