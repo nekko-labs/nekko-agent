@@ -111,7 +111,7 @@ enum NativeFixtureRoute {
         let flags = ["-uiTestPermissionsSettings", "-uiTestNotificationStep", "-uiTestComputerSettingsEvidence", "-uiTestCloudProfileEvidence", "-uiTestChatRefresh", "-uiTestNewChat", "-uiTestMarkdownLab", "-uiTestChatStatus",
                      "-uiTestPreviews", "-uiTestPurposeGroups", "-uiTestReplyVoices", "-uiTestModelTabs",
                      "-uiTestTurnDetails", "-uiTestAttentionNotifications", "-uiTestSystemAttentionNotifications",
-                     "-uiTestSecurityEvidence", "-uiTestRunSettings", "-uiTestStarAsk", "-uiTestQuietReconnectEvidence", "-uiTestFolderPicker"]
+                     "-uiTestSecurityEvidence", "-uiTestRunSettings", "-uiTestStarAsk", "-uiTestQuietReconnectEvidence", "-uiTestFolderPicker", "-uiTestLibrary"]
         return flags.contains { ProcessInfo.processInfo.arguments.contains($0) }
         #else
         return false
@@ -158,6 +158,8 @@ private struct NativeAppContent: View {
             MarkdownLab()
         } else if ProcessInfo.processInfo.arguments.contains("-uiTestFolderPicker") {
             FolderPickerFixture()
+        } else if ProcessInfo.processInfo.arguments.contains("-uiTestLibrary") {
+            LibraryFixture()
         } else if ProcessInfo.processInfo.arguments.contains("-uiTestChatStatus") {
             ChatStatusFixture()
         } else if ProcessInfo.processInfo.arguments.contains("-uiTestPurposeGroups") {

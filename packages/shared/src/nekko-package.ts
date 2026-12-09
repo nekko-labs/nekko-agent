@@ -1,5 +1,5 @@
 /*
- * The .nekko package (spec desktop/customizable-ui, decision 0032): a plain zip
+ * The .nekko package (spec platform/plugins, decision 0032): a plain zip
  * with nekko.json at its root, carrying a customization, a mod or a layout. The
  * published schema (packages/shared/schemas/nekko-package-1.json) describes the
  * same manifest for authors; this parser is what the app trusts. Nothing here

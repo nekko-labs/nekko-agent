@@ -6,7 +6,8 @@
 //! `NEKKOD_WAITING {"on":"keychain"|null}` while the OS keystore holds its
 //! startup up (`report_keychain_waits`); everything else goes to stderr. Shuts down when its stdin closes or on SIGTERM, SIGHUP or
 //! Ctrl-C, ending everything it started (`procgroup.rs`). One daemon per data
-//! directory (`datalock.rs`): a second exits with code 3.
+//! directory (`datalock.rs`): a second exits with code 3. A data folder in a
+//! newer layout than this build knows (`layout.rs`) exits with code 4.
 
 mod accounts;
 mod activity;
@@ -60,6 +61,7 @@ mod image_turns;
 mod import;
 mod installs;
 mod keys;
+mod layout;
 mod library;
 mod limit_resume;
 mod local_relay;
@@ -73,6 +75,7 @@ mod model_feed;
 mod model_server;
 mod model_tunnel;
 mod native;
+mod nekko_app_offers;
 mod oauth;
 mod pair_lobby;
 // Prompt integration for Orchestrate is separate from its read-only projection.
@@ -167,6 +170,11 @@ fn main() -> std::process::ExitCode {
         }
         Ok(f) => f,
     };
+    // A folder a newer build has moved to a layout this one does not know (layout.rs).
+    if let Err(e) = layout::check(std::path::Path::new(&cfg.data_dir)) {
+        eprintln!("nekkod: {e}");
+        return std::process::ExitCode::from(layout::NEWER_LAYOUT_EXIT);
+    }
     // `<dataDir>/logs/nekkod.log` (logs.rs): stderr teed to a rotating file,
     // held until main returns so the last lines are copied out.
     let _daemon_log = logs::start_daemon_log(&std::path::Path::new(&cfg.data_dir).join("logs"));
@@ -332,6 +340,7 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     // What this computer tells the organizations it is shared with: its name, the
     // local models it can serve (the model library, never a cloud provider's models)
     // and its CI runners' coarse state.
+    let desktop = cfg.native.as_ref().map(|n| desktop::Desktop::new(n, &data_dir));
     cloud.set_host(nekko_cloud::HostInfo {
         app_version: cfg.app_version.clone().unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string()),
         name: {
@@ -348,12 +357,14 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
         // How this account's other desktops reach this one, while remote access is on.
         connect: {
             let remote = remote.clone();
-            Some(Arc::new(move || fleet::connect_info(&remote)))
+            let desktop = desktop.clone();
+            Some(Arc::new(move || fleet::connect_info(&remote, desktop.as_deref())))
         },
         // How this account's devices reach this one without pairing (decision 0128).
         reach: {
             let remote = remote.clone();
-            Some(Arc::new(move || fleet::reach_info(&remote)))
+            let desktop = desktop.clone();
+            Some(Arc::new(move || fleet::reach_info(&remote, desktop.as_deref())))
         },
         #[cfg(unix)]
         runners: {
@@ -465,7 +476,11 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
         voice: voice.clone(),
         cloud: cloud.clone(),
         catalog,
-        workspace: Arc::new(workspace::Workspace::new(data_dir.clone(), cfg.github_api_url.as_deref())),
+        workspace: {
+            let w = Arc::new(workspace::Workspace::new(data_dir.clone(), cfg.github_api_url.as_deref()));
+            w.route_gh_through_hypergate(settings.store.clone());
+            w
+        },
         automation: automation.clone(),
         remote: remote.clone(),
         tunnel: Arc::default(),
@@ -488,7 +503,7 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
         model_feed: Arc::new(model_feed::ModelFeedStore::new(machine.clone(), Some(data_dir.clone()))),
         messaging: messaging.clone(),
         native: native.clone(),
-        desktop: cfg.native.as_ref().map(|n| desktop::Desktop::new(n, &data_dir)),
+        desktop,
         git_panel: Arc::new(git_panel::GitPanel::new()),
         routes: Arc::new(routes::Table::new(native.is_some(), cfg.native.is_some())),
     };
@@ -530,6 +545,7 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     // starts before the last run's leftovers are written off.
     boot::start(&ctx, cfg.auto_start_engine);
     automation.start();
+    automation.start_nekko_app_offers();
     if let Some(n) = &ctx.native {
         n.start(ctx.clone());
     }

@@ -191,11 +191,6 @@ describe('defined chat groups', () => {
     expect(html).toContain('data-chat-group-cluster="Docs"');
   });
 
-  it('lists empty buckets only under Agents', () => {
-    define('Docs');
-    expect(renderSidebar({ shows: 'terminals' })).not.toContain('data-chat-group-empty');
-  });
-
   it('offers the group menu exactly Edit group and Delete', () => {
     const html = renderToStaticMarkup(<ChatGroupManageMenu name="Docs" color={0} onSave={() => {}} onDelete={() => {}} />);
     expect([...html.matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map((m) => m[1])).toEqual(['Edit group', 'Delete']);

@@ -21,6 +21,7 @@ struct ChatsView: View {
     private var opened: Set<String> { prefs.openedChatGroups }
     /// Groups showing every chat, past the first few recent ones.
     @State private var expanded: Set<String> = []
+    @State private var subagentFolds = SubagentFolds()
     @State private var reorderingGroups = false
     @State private var sendingFeedback = false
     /// The heading a dragged group is over.
@@ -639,11 +640,25 @@ struct ChatsView: View {
     }
 
     /// A chat, then one row for each sub-agent it spawned, as the desktop sidebar lists them.
+    /// A Done chat's sub-agents start folded (the desktop's `collapseDoneSubagents`); the
+    /// "N sub-agents" line under any chat that has them shows or hides them.
     @ViewBuilder private func row(_ s: SessionSummary) -> some View {
         let kids = subagents(of: s)
-        chatRow(s, hasSubagents: !kids.isEmpty)
-        ForEach(Array(kids.enumerated()), id: \.element.id) { i, kid in
-            subagentRow(kid, last: i == kids.count - 1)
+        let done = ChatSections.statusKey(listActivity[s.id], chat: s) == "status:done"
+        let hidden = subagentFolds.hidden(s.id, done: done)
+        chatRow(s, hasSubagents: !kids.isEmpty && !hidden)
+        if !kids.isEmpty {
+            SubagentFoldRow(count: kids.count, open: !hidden) {
+                withAnimation { subagentFolds.toggle(s.id, done: done) }
+            }
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: hidden ? 6 : 0, trailing: 16))
+            .listRowBackground(Color.clear)
+            if !hidden {
+                ForEach(Array(kids.enumerated()), id: \.element.id) { i, kid in
+                    subagentRow(kid, last: i == kids.count - 1)
+                }
+            }
         }
     }
 
@@ -869,6 +884,56 @@ struct ChatSubagentRow: View {
     private var accessibilityText: String {
         guard showModel, let model = summary.modelId else { return String(localized: "Sub-agent \(title)") }
         return String(localized: "Sub-agent \(title), on \(ChatCard.modelName(model))")
+    }
+}
+
+/// Which chats' sub-agents are folded: a Done chat's start folded, the rest open
+/// (the desktop's `collapseDoneSubagents`). Only taps that differ from that default are kept.
+struct SubagentFolds: Equatable {
+    var hiddenIds: Set<String> = []
+    var shownIds: Set<String> = []
+
+    func hidden(_ id: String, done: Bool) -> Bool { hiddenIds.contains(id) || (done && !shownIds.contains(id)) }
+
+    mutating func toggle(_ id: String, done: Bool) {
+        if hidden(id, done: done) {
+            hiddenIds.remove(id)
+            if done { shownIds.insert(id) }
+        } else {
+            shownIds.remove(id)
+            if !done { hiddenIds.insert(id) }
+        }
+    }
+}
+
+/// "2 sub-agents" under a chat: shows or hides the sub-agent rows, as the desktop
+/// card's sub-agent chip does. Open, the tree line runs through it into the rows.
+struct SubagentFoldRow: View {
+    let count: Int
+    let open: Bool
+    var toggle: () -> Void
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        Button(action: toggle) {
+            HStack(spacing: 10) {
+                Group { if open { SubagentTrunk().frame(maxHeight: .infinity) } else { Color.clear } }
+                    .frame(width: 22)
+                Image(systemName: "chevron.right").font(.caption2.weight(.bold))
+                    .rotationEffect(.degrees(open ? 90 : 0))
+                Text(count == 1 ? String(localized: "1 sub-agent") : String(localized: "\(count) sub-agents"))
+                    .font(.footnote)
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(palette.inkSoft)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(count == 1 ? String(localized: "1 sub-agent") : String(localized: "\(count) sub-agents"))
+        .accessibilityValue(open ? String(localized: "Shown") : String(localized: "Hidden"))
+        .accessibilityHint(open ? String(localized: "Hides this chat's sub-agents") : String(localized: "Shows this chat's sub-agents"))
+        .accessibilityIdentifier("chats.subagentFold")
     }
 }
 

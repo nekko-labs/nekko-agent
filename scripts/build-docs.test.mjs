@@ -508,6 +508,7 @@ test('the headliners card is a soft plum panel, in tokens, and holds still', () 
   assert.doesNotMatch(added, /animation|transition/, 'no motion');
   // Every shipped line has the headliners Kai picked (2026-11-20), and every other highlight has a kind.
   const picked = {
+    '0.11': ["Pick each model's engine and draft", 'Git panel', 'Your computers connect on their own', 'Library on iPhone and Android'],
     '0.10': ['Search everything with Ctrl/Cmd+K', 'Plan & billing in Settings', 'Guided Google Gemini setup'],
     '0.9': ['Nekko and Indigo themes', 'Asks before data leaves'],
     '0.8': ['The Nekko engine', 'One board for every chat', 'Android app'],

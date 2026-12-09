@@ -12,6 +12,7 @@ import { isScreenWindow } from './displays.js';
 import { closedChatIds, emptyChatsToDelete, EMPTY_CHAT_SETTLE_MS } from './emptyChats.js';
 import { draftSessionIds } from './composerDrafts.js';
 import { ENGINE_PROVIDER_ID } from './components/engine/localModelShortcuts.js';
+import { replayPatch } from './components/onboarding/onboardingReplay.js';
 import { putCachedSession } from './sessionCache.js';
 import { clearDraft, loadDraft } from './composerDrafts.js';
 import { autoDismisses, overflowToasts, TOAST_EXIT_MS, TOAST_MS } from './toastQueue.js';
@@ -51,14 +52,14 @@ export function isDraftChat(sessions: SessionSummary[], sessionId: string): bool
 
 /** The Skills page's tabs: the skills you have, the marketplace, and your saved prompts. */
 export type SkillsTab = 'library' | 'market' | 'prompts';
-export type View = 'command' | 'artifacts' | 'models' | 'modelserver' | 'connectors' | 'memory' | 'settings' | 'design' | 'skills' | 'training' | 'workflows' | 'git';
+export type View = 'command' | 'artifacts' | 'models' | 'modelserver' | 'connectors' | 'memory' | 'settings' | 'design' | 'skills' | 'training' | 'workflows' | 'git' | 'fleet';
 
 /**
- * Nav destinations that live behind a Settings → Experimental toggle. The flag
- * names deliberately match the view ids so `settings.experimental[v]` reads
- * directly.
+ * Nav destinations that live behind a Settings → Developer → Experimental
+ * toggle. The flag names deliberately match the view ids so
+ * `settings.experimental[v]` reads directly.
  */
-export const EXPERIMENTAL_VIEWS = ['training', 'design', 'memory'] as const;
+export const EXPERIMENTAL_VIEWS = ['training', 'design', 'memory', 'fleet'] as const;
 export type ExperimentalView = (typeof EXPERIMENTAL_VIEWS)[number];
 
 /**
@@ -114,6 +115,9 @@ export function shouldAutoOpenOnboarding(settings: AppSettings | null | undefine
   if (settings.onboarding?.step) return true;
   return !settings.providers?.some((p) => p.id !== ENGINE_PROVIDER_ID);
 }
+
+/** A hard-to-reach screen Settings > Developer can show: someone's first chat, or a computer with no local model yet. */
+export type DevState = 'firstChat' | 'firstLocalModel';
 
 /** A message routed into a chat's composer from another surface (editor comment, design note). */
 export interface ComposerInbox {
@@ -258,6 +262,10 @@ interface UiState {
   planRailOpenBySession: Record<string, boolean>;
   /** Whether the first-run setup wizard is showing over the app. */
   onboardingOpen: boolean;
+  /** Bumped by each replay, so setup remounts at the chosen page even when it is already open. */
+  onboardingRun: number;
+  /** A state Settings > Developer is showing. Never saved; Restore or a reload ends it. */
+  devState: DevState | null;
   /** True after the first settings load has finished. */
   settingsLoaded: boolean;
   /** True once the first load can say whether a provider is set up. Until then an empty `providers` means unknown, not none. */
@@ -376,6 +384,9 @@ interface UiState {
   setMascotMood: (m: MascotMood) => void;
   setView: (v: View) => void;
   setOnboardingOpen: (open: boolean) => void;
+  /** Open setup again at `step`, keeping the theme and the accepted Terms. */
+  replayOnboarding: (step?: string) => Promise<void>;
+  setDevState: (state: DevState | null) => void;
   refreshSettings: (autoOpenOnboarding?: boolean) => Promise<void>;
   refreshSessions: () => Promise<void>;
   /** Computers this one is connected to. Empty for almost everyone: nothing below reads it then. */
@@ -782,6 +793,8 @@ export const useStore = create<UiState>((set, get) => ({
   planRailOpen: readPlanRailOpen(),
   planRailOpenBySession: readPlanRailSessions(),
   onboardingOpen: false,
+  onboardingRun: 0,
+  devState: null,
   settingsLoaded: false,
   providersLoaded: false,
   settingsError: null,
@@ -912,6 +925,13 @@ export const useStore = create<UiState>((set, get) => ({
   // Agent board instead of a dead end.
   setView: (v) => set((s) => ({ view: viewEnabled(v, s.settings) ? v : 'command' })),
   setOnboardingOpen: (open) => set({ onboardingOpen: open }),
+  setDevState: (devState) => set({ devState }),
+  replayOnboarding: async (step) => {
+    try {
+      const settings = await window.nekko.updateSettings(replayPatch(get().settings?.onboarding, step));
+      set((s) => ({ settings, settingsError: null, onboardingOpen: true, onboardingRun: s.onboardingRun + 1 }));
+    } catch (e) { get().pushToast('error', (e as Error).message); }
+  },
 
   refreshSettings: async (autoOpenOnboarding = true) => {
     set({ settingsError: null });
@@ -919,7 +939,9 @@ export const useStore = create<UiState>((set, get) => ({
       const settings = await window.nekko.getSettings();
       if (!settings) throw new Error('Nekko service returned no settings.');
       // A second screen's window never opens the setup wizard; the main window does.
-      const onboardingOpen = autoOpenOnboarding && !isScreenWindow ? shouldAutoOpenOnboarding(settings) : get().onboardingOpen;
+      // Only the first load decides: a later refresh after a saved step must not reopen setup mid-session.
+      const firstLoad = !get().settings;
+      const onboardingOpen = autoOpenOnboarding && firstLoad && !isScreenWindow ? shouldAutoOpenOnboarding(settings) : get().onboardingOpen;
       set({ settings, onboardingOpen, settingsLoaded: true, settingsError: null });
       for (const t of get().toasts) if (t.message.startsWith(SETTINGS_ERROR)) get().dismissToast(t.id);
       get().applyTheme();

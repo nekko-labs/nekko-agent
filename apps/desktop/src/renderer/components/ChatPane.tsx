@@ -2,7 +2,7 @@ import { PROMPT_SAVE_ACTIONS, recordPromptRun, type PromptSaveKind } from '../pr
 import { SavePromptDialog } from './SavePromptDialog.js';
 import { PromptReuseTip } from './PromptReuseTip.js';
 import { TurnStrategyRow } from './agent-console/TurnStrategyRow';
-import { fusionEnabled, fusionStrategy, isChatModel, skillInvocation, skillNamesOf, skillsTurnText } from '@nekko-agent/shared';
+import { fusionEnabled, fusionLead, fusionMode, fusionStrategy, getStrategy, isChatModel, skillInvocation, skillNamesOf, skillsTurnText } from '@nekko-agent/shared';
 import { PillList } from './PillList.js';
 import { queuedPayloadFor } from '../composerSkillSend.js';
 import { useChatEngine, useDropCodeModeOnClaudeAgent } from './codeModeLock.js';
@@ -70,12 +70,12 @@ import { atTrigger, fileSelectionEdit, promptInDraft, promptSelectionEdit, remov
 import { PickList } from './ComposerPickList.js';
 import { SavedPromptPills } from './SavedPromptPills.js';
 import {
-  ActivityGroup, ApprovalBar, AutoQualityMenu, FoldThoughtsContext, MessageBubble, ModelPicker,
+  ActivityGroup, ApprovalBar, FoldThoughtsContext, MessageBubble, ModelPicker,
   ReplyStatus, useElementWidth,
 } from './agent-console/index.js';
 import type { PendingApproval } from './agent-console/index.js';
-import { SubagentModelControl } from './SubagentModelControl.js';
-import { FusionRow } from './agent-console/FusionRow.js';
+import { subagentModelPatch } from './SubagentModelControl.js';
+import { FusionColumn, type FusionCatalog } from './agent-console/FusionColumn.js';
 import { replyIconState } from './agent-console/ReplyStatus.js';
 import { LiveTurn, producedTokens, useProducedTokens } from './agent-console/LiveTurn.js';
 import { quietFor, turnActivityLabel } from './agent-console/TurnActivityStatus.js';
@@ -128,7 +128,6 @@ import { usePrivacyPreviewFetch } from './PrivacyShield.js';
 import { draftPrivacyMarks, usePrivacyPreviews } from '../privacyMarks.js';
 import { ChatControls, INCOGNITO_OFF_HINT, INCOGNITO_ON_HINT, InternetToggle, McpMenu, ToolsMenu } from './ChatControls.js';
 import { useElementCompact } from './agent-console/useElementWidth.js';
-import { PromptAnalyzer } from './PromptAnalyzer.js';
 import { ScheduleTaskModal } from './ScheduleTaskModal.js';
 import { PrCard } from './PrCard.js';
 import { NekkoAvatar } from './Mascot.js';
@@ -946,7 +945,6 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const showContextCount = useShown('context-count');
   const showCost = useShown('cost');
   const showTools = useShown('tools');
-  const showSuggest = useShown('suggest');
   const showThinking = useShown('thinking');
   const showWorktree = useShown('worktree');
   const showLogs = useShown('logs');
@@ -1788,24 +1786,34 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // equivalent model elsewhere. Never in offline chats, which must stay local.
   const autoSwitch = fusionEnabled(session);
 
-  /** Resolve Auto mode against a prompt, with the reasoning for the chip. */
+  /**
+   * Resolve Fusion against a prompt, with the reasoning for the chip. Across
+   * every provider when the chat may switch; otherwise the same Approach and
+   * model list on this chat's provider alone (#4527).
+   */
   const autoPickFor = (text: string, cross = crossModels): AutoProviderPick | null => {
     const favSet = new Set(settings?.favoriteModels ?? []);
-    if (!autoSwitch || !providerId) {
+    const legacy = () => {
       const favs = new Set(models.filter((m) => favSet.has(`${providerId}::${m.id}`)).map((m) => m.id));
-      // Auto never reaches for a model the plan can't serve right now: picking a
+      // Never reach for a model the plan can't serve right now: picking a
       // capped model is a turn that fails on send rather than a smarter choice.
       const pick = pickAutoModel(runnableModels, text, { quality: autoQuality, preferred: favs, tierOverrides: settings?.fusion?.modelTiers });
       return pick ? { ...pick, providerId: providerId ?? '', providerLabel: activeProvider?.label ?? providerId ?? '', switched: false } : null;
-    }
-    return pickAcrossProviders(buildPools(cross), text, {
+    };
+    if (!providerId) return legacy();
+    const excluded = new Set(settings?.fusion?.excluded?.lead ?? []);
+    const fused = pickAcrossProviders(autoSwitch ? buildPools(cross) : homePool ? [homePool] : [], text, {
       quality: autoQuality,
       preferred: favSet,
       homeProviderId: providerId,
       switchOnCapacity: true,
       strategy: fusionStrategy(settings?.fusion),
       tierOverrides: settings?.fusion?.modelTiers,
+      lead: autoSwitch ? fusionLead(settings?.fusion) : undefined,
+      excluded,
     });
+    // A provider whose models have no tier yet (a custom server) still answers on its own provider.
+    return fused ?? (autoSwitch ? null : legacy());
   };
 
   // The provider + concrete model this turn will run on: the picked ones, or,
@@ -3060,10 +3068,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const cleanStart = cleanStartWanted && surface === 'full' && !readOnly && welcomeState.welcome && (imageMode || !welcomeState.modelChoice) && !!session && !question && !approval;
   // Someone's first ever new chat greets them by name, offers three starters picked in setup, and
   // shows a coach line under them until they dismiss it or send (firstPromptIntroGate.ts).
-  const firstChat = useStore((s) => shouldShowFirstChat({ cleanStart: cleanStart && !imageMode, settings: s.settings, sessions: s.sessions, setupOpen: s.onboardingOpen }));
+  const firstChat = useStore((s) => shouldShowFirstChat({ cleanStart: cleanStart && !imageMode, settings: s.settings, sessions: s.sessions, setupOpen: s.onboardingOpen, forced: s.devState === 'firstChat' }));
   const firstChatStarters = useStore((s) => startersFor({ uses: usesOf(s.settings), workProfile: s.settings?.workProfile }));
   const [firstChatCoachClosed, setFirstChatCoachClosed] = useState(false);
-  const firstChatCoach = useStore((s) => !firstChatCoachClosed && shouldShowFirstPromptIntro({ cleanStart: cleanStart && !imageMode, settings: s.settings, sessions: s.sessions, setupOpen: s.onboardingOpen }));
+  const firstChatCoach = useStore((s) => !firstChatCoachClosed && shouldShowFirstPromptIntro({ cleanStart: cleanStart && !imageMode, settings: s.settings, sessions: s.sessions, setupOpen: s.onboardingOpen, forced: s.devState === 'firstChat' }));
   const closeFirstChatCoach = useCallback(() => {
     setFirstChatCoachClosed(true);
     // If saving fails it simply shows again next time.
@@ -3137,18 +3145,6 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     session, onSessionChange: setSession, modelId: autoPick?.modelId ?? (modelId === AUTO_MODEL_ID ? undefined : modelId ?? undefined),
     onChanged: () => { if (session?.messages.length && contextChangeNoticeEnabled) { contextNoticeTrigger.current = document.activeElement as HTMLElement; setContextChangeNotice('effort'); } },
   };
-  // Only a chat still on Auto · this provider has a profile; Fusion's strategy ignores it (#4478).
-  const autoQualityControl = modelId === AUTO_MODEL_ID && !autoSwitch ? (
-    <AutoQualityMenu
-      quality={autoQuality}
-      onPick={(q) => {
-        window.nekko
-          .setSessionOptions(sessionId, { autoQuality: q })
-          .then((s) => { if (s) setSession(s); })
-          .catch(() => {});
-      }}
-    />
-  ) : null;
   const toastError = (e: unknown) => useStore.getState().pushToast('error', String(e));
   const fusionOn = () => {
     setModelId(AUTO_MODEL_ID);
@@ -3168,14 +3164,29 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       .then((s) => { if (s) { setSession(s); useStore.getState().rememberModel(providerId, next.id); } })
       .catch(toastError);
   };
-  const fusionRow = (
-    <FusionRow
-      active={autoSwitch}
+  const mode = fusionMode(session);
+  const saveSettings = (patch: Parameters<typeof window.nekko.updateSettings>[0]) => {
+    void window.nekko.updateSettings(patch).then(() => useStore.getState().refreshSettings()).catch(toastError);
+  };
+  // Prefer Local is the auto-local choice; Prefer Cloud stays on the chat's provider. Either clears a saved exact model.
+  const subagentSide = subagentModelChoice(settings?.orchestration) === 'auto-same-provider' || subagentModelChoice(settings?.orchestration) === 'inherit' ? 'cloud' : 'local';
+  const subagentRoute = settings?.orchestration?.delegationRoute;
+  const fusionColumn = (catalog: FusionCatalog) => (
+    <FusionColumn
+      mode={mode}
+      homeLabel={activeProvider?.label ?? 'this provider'}
       unavailable={session?.offline ? 'Offline chats stay on this computer' : session?.incognito ? 'Incognito chats stay on one model' : undefined}
       onToggle={(on) => (on ? fusionOn() : fusionOff())}
-      strategy={fusionStrategy(settings?.fusion)}
-      onStrategy={(strategy) => { void window.nekko.updateSettings({ fusion: { ...settings?.fusion, strategy } }).then(() => useStore.getState().refreshSettings()).catch(toastError); }}
-      subagents={!session?.parentSessionId && <SubagentModelControl fusionAllowed={autoSwitch} chatProviderKind={providerKind} />}
+      onAllowAll={fusionOn}
+      fusion={settings?.fusion}
+      onFusion={(fusion) => saveSettings({ fusion })}
+      subagents={subagentSide}
+      onSubagents={(side) => saveSettings({ orchestration: subagentModelPatch(settings?.orchestration, side === 'local' ? 'auto-local' : 'auto-same-provider') })}
+      showSubagents={!session?.parentSessionId && getStrategy(settings?.orchestration?.strategy).allowsSpawn}
+      subagentNote={providerKind === CLAUDE_CODE_PROVIDER_KIND ? 'Claude Code runs its own subagents, on Claude models.'
+        : subagentRoute ? `Subagents run on ${subagentRoute.modelId}, set in Settings › Agents.` : undefined}
+      catalog={catalog}
+      onOpenModels={() => { setModelMenuOpen(false); useStore.getState().setView('models'); }}
     />
   );
   const movePromptToNewChat = async () => {
@@ -3236,12 +3247,12 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       needsChoice={needsModel}
       unavailableModel={needsModel ? unavailableModel : null}
       fusionActive={autoSwitch}
-      fusion={fusionRow}
+      fusionOnly={mode === 'provider' ? activeProvider?.label : undefined}
+      fusion={fusionColumn}
       leading={showEffort && <EffortChipGauge {...effortProps} />}
       footer={<>
         {/* Effort rides the model menu, as the phone's Model and effort panel has it. */}
         {showEffort && <div className="mt-1 shrink-0 border-t border-line px-1"><EffortSection {...effortProps} /></div>}
-        {autoQualityControl && <div className="mt-1 shrink-0 border-t border-line px-1 pt-1">{autoQualityControl}</div>}
       </>}
       onProvider={setProviderId}
       onModel={(pid, v) => {
@@ -3275,24 +3286,13 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     </div>
   );
 
-  // On the wall, Suggestions sit just before the right-aligned context gauge.
+  // On the wall, the prompt-reuse tip sits just before the right-aligned context gauge.
   const showReuseTip = !!reuseOffer && paneShown && canSavePrompt && !streaming && !slashMenuOpen && !attachMenuOpen && !savePrompt;
-  const promptSuggestions = !imageMode && (showSuggest || showReuseTip) && <div className={`composer-suggestions ${wallWindow ? '' : 'ml-auto shrink-0'} flex items-center gap-2 empty:hidden`} data-composer-suggestions>
-    {showReuseTip && <PromptReuseTip
+  const promptSuggestions = !imageMode && showReuseTip && <div className={`composer-suggestions ${wallWindow ? '' : 'ml-auto shrink-0'} flex items-center gap-2 empty:hidden`} data-composer-suggestions>
+    <PromptReuseTip
       onDismiss={() => { setReuseOffer(null); composerRef.current?.focus(); }}
       onSave={() => { beginSavePrompt('prompt', reuseOffer); setReuseOffer(null); }}
-    />}
-    {showSuggest && <PromptAnalyzer
-      text={deferredDraft}
-      sessionId={sessionId}
-      workspaces={settings?.workspaces ?? []}
-      contextItems={ctx?.items ?? []}
-      activeWorkspaceIds={session ? getSessionWorkspaceIds(session) : []}
-      onFill={(snippet) => {
-        setDraft((d) => `${d.trimEnd()}\n\n${snippet}`);
-        composerRef.current?.focus();
-      }}
-    />}
+    />
   </div>;
 
   return (
@@ -3643,7 +3643,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                   aria-expanded={controlsOpen}
                   title={controlsOpen ? 'Hide the model, mode and tool controls' : 'Show the model, mode and tool controls for this chat'}
                 >
-                  <span className="composer-summary-model">{imageMode ? 'Image' : modelId === AUTO_MODEL_ID ? 'Auto' : selectedModelInfo?.name ?? modelId ?? 'Pick a model'}</span>
+                  <span className="composer-summary-model">{imageMode ? 'Image' : modelId === AUTO_MODEL_ID ? 'Fusion' : selectedModelInfo?.name ?? modelId ?? 'Pick a model'}</span>
                   <span className="composer-summary-meta">
                     {!imageMode && ` \u00b7 ${CHAT_MODE_LABEL[session?.mode ?? settings?.defaultChatMode ?? 'guardrails']}`}
                     {session?.offline && ' \u00b7 Offline'}
@@ -3678,11 +3678,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
               />
               </div>
               {!imageMode && (<>
-              {autoQualityControl}
               {autoPick && (
                 <span
                   className="min-w-0 shrink truncate text-2xs text-ink-faint"
-                  title={`Auto will run this message on ${autoPick.name}. ${autoPick.reason}`}
+                  title={`Fusion will run this message on ${autoPick.name}. ${autoPick.reason}`}
                 >
                   → {autoPick.name}{autoPick.switched ? ` · ${autoPick.providerLabel}` : ''}
                 </span>
@@ -4209,7 +4208,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                     </button>
                 </div>
               </div>
-                {/* The box's bottom row: folder and Mode on the left, Suggestions and wall context on the right. */}
+                {/* The box's bottom row: folder and Mode on the left, the prompt-reuse tip and wall context on the right. */}
                 {!imageMode && <div className="composer-foot-row flex min-w-0 items-center gap-2 border-t border-line px-2 py-1 empty:hidden" data-composer-mode-row>
                   <div className="composer-folders min-w-0">
                     <FolderPicker sessionId={sessionId} session={session} disabled={hasLive} onChange={setSession} selectedSummary />

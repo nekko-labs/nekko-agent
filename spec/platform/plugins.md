@@ -1,0 +1,91 @@
+---
+title: "Plugins: Style, Mod and Full access levels, and Connectors"
+area: platform
+---
+
+# Plugins: Style, Mod and Full access levels, and Connectors
+
+`[Planned. Implemented 2026-10-28 in TypeScript, unit-tested and not used by the app: the .nekko package checks and signatures, the layout and customization documents, and the mod sandbox's policy and bridge. Nothing a person sees has changed. The package reader moves to Rust (#4322, #4323).]`
+
+**User intent.**
+- Philip, 2026-10-28: "Let's enable people to customize their UI however they want." People can rearrange, restyle, extend or replace the interface, and share what they make as a package in an open, non-proprietary format.
+- Philip, 2026-12-07: keep the three layers, because "safe, styling only" next to "runs code, can be harmful" tells people what they are installing. Call them plugins, with mods as one of the levels. Skills are not safe. MCP servers are connectors, their own type. The parser is in Rust.
+- Plugins carry agent features too (skills, commands, hooks), the way plugins do in other agent apps, so one package can add a panel and the skill that fills it.
+
+Why this shape: [decision 0157](../../docs/decisions/0157-everything-is-a-plugin-with-levels-computed-from-its-contents.md), which amends [0032](../../docs/decisions/0032-three-layers-and-the-nekko-package.md). Agent tools from a plugin: [0033](../../docs/decisions/0033-mods-may-run-agent-tools-behind-a-permission.md). Plan: #1326.
+
+## Three levels
+
+Every plugin shows one level. Nekko computes it from what the plugin contains and takes the highest. The author never sets it.
+
+| Level | What people see | What puts a plugin here |
+|---|---|---|
+| **Style** | Safe, styling only | themes, fonts, colours, which pieces show and where they sit ([What shows](../desktop/show-or-hide-each-piece.md)), saved prompts |
+| **Mod** | Runs in a sandbox, asks for permissions | panels, board panes, dock monitors, chat header and footer widgets, commands, a settings page, custom layouts, skills |
+| **Full access** | Runs code on your computer, can be harmful | hooks, `tools:run` |
+
+- A theme bundled with a hook is Full access.
+- Skills are Mods: they run no code, but they tell the agent what to do. What the agent then does goes through the tool policy as usual.
+- Saved prompts are Style: they are text the person picks and sends.
+
+## Connectors
+
+MCP servers are **Connectors**, next to the built-in connectors (GitHub, Slack, Gmail and the rest), not a plugin level.
+
+- People add a connector by hand, or a plugin brings one. Either way it is listed under Connectors, a plugin's ones labelled with the plugin.
+- The consent sheet says when a connector runs a program on the computer (a local server) and which hosts a remote one talks to.
+- A connector never raises a plugin's level, but it shows its own badge beside it: **Local connector** (runs a program on your computer, danger colour, with the Full access warning and trust tick on the consent sheet) or **Remote connector** (talks to its host). A plugin with only connectors shows that badge and no level, so "Safe, styling only" is never shown for something that runs a program.
+- Connector output is untrusted content for the taint gate ([0054](../../docs/decisions/0054-gate-egress-in-chats-that-read-untrusted-content.md)), tools that act still ask ([0063](../../docs/decisions/0063-mcp-tools-that-can-act-ask-and-new-recipients-ask.md)), and private data going out still asks ([0065](../../docs/decisions/0065-outward-calls-that-carry-private-data-ask.md)).
+- Removing a plugin asks whether to remove the connectors it brought.
+
+## The `.nekko` package
+
+- A plain zip with a `nekko.json` manifest at its root: a reverse-DNS id, name, semver version, author, licence, the platforms it supports, the permissions it asks for, the network hosts it may reach, and what it contributes.
+- Format 2 has one kind, `plugin`. Format 1's kinds (`customization`, `mod`, `layout`) never shipped and are replaced.
+- The schema is published and generated from the Rust definition, so anyone can make or inspect a package with ordinary tools.
+- An optional `SIGNATURES` file lists a SHA-256 for every file plus signatures over that list. **Verified by Nekko** means the Nekko Labs key, held offline and never in CI, signed exactly these bytes.
+- Limits: 20 MB, no symlinks, absolute paths or `..` entries, and the manifest is checked before anything is unpacked. `nekko.*` ids are reserved for Nekko Labs.
+
+## The engine owns plugins
+
+- nekkod reads, checks, verifies, installs, turns on and off, and removes plugins. The desktop, the Local Web UI and the phones are clients of its RPC.
+- Every action also has a CLI command (`nekko plugin install|list|enable|disable|remove`), so a plugin can be installed on a computer that runs Nekko only as a model server, with no window.
+- Without a dialog, consent is `--approve <fingerprint>`: the fingerprint covers the exact bytes, the level and the permissions, and a mismatch refuses the install.
+- Everything a plugin adds (skills, commands, hooks, themes, connectors, surfaces) records which plugin it came from. Turning the plugin off takes all of it away at once, and the activity log names the plugin.
+
+## Boundaries
+
+- **Consent.** Installing always shows the level and, in plain words, what the plugin adds and asks for. Full access gets the strongest warning the app shows. Consent is bound to the package's bytes: an update installs quietly unless its level or permissions grow, and then asks again.
+- **Sandbox.** Every Mod surface runs in a sandboxed frame with its own opaque origin, served from `nekko-mod://<id>/`. It never gets the engine token, the preload bridge, cookies or Node. Its content policy blocks all network use unless it holds the `network` permission, and then it reaches only the HTTPS hosts its manifest lists.
+- **Permissions**, asked in plain words: `chats:read`, `chats:content`, `chats:write`, `hardware:read`, `usage:read`, `network`, `files:read` and `files:write` (through a picker), and `tools:run`.
+- **`tools:run`** makes a plugin Full access. Every call goes through the tool policy with the plugin as the actor, starting at Ask. Calls are limited to folders the person picks, logged under the plugin's name, and stopped when the plugin is turned off. Credentials and the engine token are never reachable, even this way.
+- **Hooks** from a plugin are scoped to it and listed one by one on the consent sheet. Their output is untrusted by origin.
+- **The way back.** Holding Shift at launch, or `--safe-mode`, starts with every plugin off. A custom layout that fails to draw falls back to the default one.
+- **Privacy.** A synced Style choice holds only preferences: no chat titles, folder paths, keys or machine names. A synced list of plugins never installs anything; it only offers Install on other devices.
+- **Scope.** Mod surfaces and custom layouts are desktop only at first. The phones list the computer's plugins, turn them on or off and use Style themes (#4340, #4341). Custom layouts stay on the computer where they were made; sharing them is undecided.
+
+## Acceptance
+
+- A plugin's level is computed from its contents, shown on its page and its consent sheet, and a manifest stating a lower level is refused.
+- Turning a plugin off removes everything it added, and safe mode starts with every plugin off.
+- A plugin installs and works from the CLI alone on a computer with no Nekko window.
+- An update that adds a permission, or raises the level, asks again before it applies.
+- A Mod surface can't reach the network, the engine token or Node unless granted, and `tools:run` calls show in the activity log under the plugin's name.
+
+## Status
+
+- **Implemented, unit-tested, not used by the app (2026-10-28, #1327), in TypeScript.** These move to Rust in #4322 and #4323:
+  - `packages/shared/src/nekko-package.ts`: manifest and entry checks;
+  - `nekko-package-signature.ts`: the listing, signing and verification;
+  - `ui-layout.ts`: layout and customization documents and slot resolution.
+- **Implemented, unit-tested, not used by the app, staying in the desktop:**
+  - `apps/desktop/src/modPolicy.ts`: the sandbox content policy and path resolution;
+  - `renderer/mods/bridge.ts`: the permission-checked bridge.
+- **Planned (#1326):**
+  - Format 2 and the reader in Rust (#4322, #4323).
+  - The plugin manager and where each piece came from (#4324, #4325).
+  - Settings › Plugins and themes (#4326, #4327).
+  - Skills, Connectors, hooks and installing Claude Code plugins (#4328 to #4331).
+  - The surface registry, Mod frames, `tools:run`, Style choices and custom layouts (#4332 to #4336).
+  - The security review, the catalog, browsing and the Verified badge (#4337 to #4339).
+  - The phones (#4340, #4341), and the authoring CLI and skill (#4342).

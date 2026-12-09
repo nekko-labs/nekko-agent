@@ -16,6 +16,7 @@ const loaders = {
   git: () => import('./views/GitView.js').then((m) => ({ default: m.GitView })),
   connectors: () => import('./views/ConnectorsView.js').then((m) => ({ default: m.ConnectorsView })),
   memory: () => import('./views/MemoryView.js').then((m) => ({ default: m.MemoryView })),
+  fleet: () => import('./views/FleetView.js').then((m) => ({ default: m.FleetView })),
   settings: () => import('./views/SettingsView.js').then((m) => ({ default: m.SettingsView })),
   onboarding: () => import('./views/OnboardingView.js').then((m) => ({ default: m.OnboardingView })),
 };
@@ -29,6 +30,7 @@ export const ModelsWorkspace = lazy(loaders.models);
 export const GitView = lazy(loaders.git);
 export const ConnectorsView = lazy(loaders.connectors);
 export const MemoryView = lazy(loaders.memory);
+export const FleetView = lazy(loaders.fleet);
 export const SettingsView = lazy(loaders.settings);
 export const OnboardingView = lazy(loaders.onboarding);
 

@@ -1,7 +1,6 @@
 //! GitHub PR list via GraphQL and merge via gh / GraphQL.
 
 use nekko_js as js;
-use nekko_workspace::proc::run;
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -26,6 +25,8 @@ query {
           mergeCommitAllowed
           rebaseMergeAllowed
           viewerDefaultMergeMethod
+          viewerPermission
+          autoMergeAllowed
         }
         reviewDecision
         mergeable
@@ -68,11 +69,18 @@ pub async fn fetch_prs(ctx: &crate::routes::Ctx, token: Option<&str>) -> Result<
         result.as_ref().and_then(|v| v.pointer("/data/viewer/login")).and_then(Value::as_str).map(str::to_string);
 
     let from_connector = github_connector_token(&crate::settings::current(ctx).await);
-    let (connected, via) = if token.is_some() {
+    let through_hypergate = prs_ref.route().hypergate().is_some();
+    let (connected, via) = if through_hypergate && result.is_some() {
+        // gh answered with the credential Hypergate injected.
+        (true, Some("hypergate"))
+    } else if token.is_some() {
         (true, Some(if from_connector { "connector" } else { "env" }))
     } else if result.is_some() {
         // Got a response from gh CLI even without a connector token.
         (true, Some("gh"))
+    } else if let Some(problem) = prs_ref.route().problem() {
+        // Paired with Hypergate, but it would not give gh a GitHub credential: say why.
+        return Err(problem);
     } else {
         (false, None)
     };
@@ -136,16 +144,13 @@ fn map_gh_pr(node: &Value, viewer: &str) -> Option<Value> {
     if rebase_ok {
         methods.push("rebase");
     }
-    if methods.is_empty() {
-        methods.push("merge");
-    } // Fallback.
 
     let viewer_default = repo.get("viewerDefaultMergeMethod").and_then(Value::as_str).unwrap_or("");
     let default_method = match viewer_default.to_uppercase().as_str() {
         "SQUASH" if squash_ok => "squash",
         "MERGE" if merge_ok => "merge",
         "REBASE" if rebase_ok => "rebase",
-        _ => methods[0],
+        _ => methods.first().copied().unwrap_or("merge"),
     };
 
     // Review decision.
@@ -209,6 +214,8 @@ fn map_gh_pr(node: &Value, viewer: &str) -> Option<Value> {
         "unresolved": unresolved,
         "mergeable": mergeable,
         "canAdminMerge": can_admin,
+        "canMerge": viewer_can_merge(repo),
+        "canAutoMerge": repo.get("autoMergeAllowed").and_then(Value::as_bool),
         "autoMerge": auto_merge,
         "methods": methods,
         "defaultMethod": default_method,
@@ -385,7 +392,8 @@ pub async fn merge(ctx: &crate::routes::Ctx, url: &str, method: &str, mode: &str
         _ => {}
     }
 
-    let result = run("gh", &args, Duration::from_secs(30), None, 1024 * 1024).await;
+    // Through Hypergate when paired, like every other gh call.
+    let result = prs_ref.gh(&args, Duration::from_secs(30), None, 1024 * 1024).await;
     if result.ok {
         let mode_word = match mode {
             "auto" => "Auto-merge enabled.",
@@ -509,6 +517,16 @@ async fn merge_graphql(
         return Ok(json!({ "ok": false, "message": msg }));
     }
     Ok(json!({ "ok": true, "message": "Merged." }))
+}
+
+/// Repository role is necessary for ordinary merges. The host still enforces the
+/// token's permissions, branch rules, and the current PR state at submission.
+pub(super) fn viewer_can_merge(repo: &Value) -> Option<bool> {
+    match repo.get("viewerPermission").and_then(Value::as_str) {
+        Some("ADMIN" | "MAINTAIN" | "WRITE") => Some(true),
+        Some("TRIAGE" | "READ") => Some(false),
+        _ => None,
+    }
 }
 
 pub fn gh_headers(token: &str) -> reqwest::header::HeaderMap {

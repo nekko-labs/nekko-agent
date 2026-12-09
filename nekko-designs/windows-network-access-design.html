@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Windows network access prompt design</title>
+<style>
+  .design-canvas { display: flex; flex-wrap: wrap; gap: 24px; padding: 20px; }
+  figure { margin: 0; max-width: 100%; }
+  figcaption { margin: 0 0 8px; color: var(--ink-soft); }
+  .design-canvas .card { width: min(540px, calc(100vw - 40px)); min-height: 440px; border-radius: 10px; }
+  .design-canvas .narrow .card { width: min(360px, calc(100vw - 40px)); }
+  :root {
+    color-scheme: dark;
+    --edge: #0e0c11;
+    --plum: #3a1438;
+    --ink: #f6f1f5;
+    --ink-soft: #d7c5d2;
+    --accent: #c084b5;
+    --primary-text: #190019;
+    --ring: #f3e8ee;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--edge);
+    color: var(--ink);
+    font: 14px/1.5 Geist, 'Segoe UI', system-ui, sans-serif;
+  }
+  .card {
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    min-height: 100dvh;
+    place-items: center;
+    overflow: hidden;
+    padding: 32px 24px 24px;
+    text-align: center;
+  }
+  .card::before {
+    content: '';
+    position: absolute;
+    inset: 14% 12% 20%;
+    border-radius: 48px;
+    background: var(--plum);
+    filter: blur(64px);
+    z-index: -1;
+  }
+  .content { width: min(100%, 370px); }
+  .mark { width: 52px; margin: 0 auto 20px; }
+  .mark svg { display: block; width: 100%; }
+  h1 { margin: 0; font-size: 22px; font-weight: 600; line-height: 1.25; text-wrap: balance; }
+  p { margin: 8px 0 0; color: var(--ink-soft); text-wrap: pretty; }
+  strong { color: var(--ink); font-weight: 600; }
+  .actions { display: grid; justify-items: center; gap: 8px; margin-top: 20px; }
+  button {
+    cursor: pointer;
+    font: inherit;
+    color: inherit;
+    border: 0;
+    background: transparent;
+    border-radius: 22px;
+  }
+  button:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
+  .primary {
+    min-height: 44px;
+    min-width: 160px;
+    padding: 0 24px;
+    background: var(--accent);
+    color: var(--primary-text);
+    font-weight: 600;
+  }
+  .primary:hover { background: color-mix(in srgb, var(--accent) 85%, var(--ink)); }
+  .primary:active { background: color-mix(in srgb, var(--accent) 90%, var(--primary-text)); }
+  .secondary { min-height: 32px; padding: 0 16px; color: var(--ink-soft); }
+  .secondary:hover, .secondary:active { background: color-mix(in srgb, var(--ink) 9%, transparent); }
+  .drag { position: absolute; inset: 0 0 auto; height: 28px; app-region: drag; }
+</style>
+</head>
+<body>
+<div class="design-canvas">
+<figure><figcaption>01 · Windows setup card</figcaption>
+<main class="card">
+  <div class="drag" aria-hidden="true"></div>
+  <div class="content">
+    <div class="mark" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="2.049 1.416 19.902 15.19"><path d="M4.059,10.357C4.034,10.285 4.015,10.212 4.003,10.138L3.007,4.165L2.649,2.016L9.117,5.897C11.039,5.29 12.961,5.29 14.883,5.897L21.351,2.016L20.005,10.088C19.987,10.199 19.959,10.308 19.921,10.415L19.921,10.416C18.733,13.756 15.551,16.006 12,16.006C8.428,16.006 5.23,13.729 4.059,10.357L4.059,10.357ZM5.009,10.027C6.04,12.996 8.856,15 12,15C15.126,15 17.927,13.019 18.973,10.079C18.991,10.028 19.004,9.976 19.013,9.923L20,4L15,7C13,6.267 11,6.267 9,7L4,4L4.995,9.972C4.999,9.991 5.003,10.009 5.009,10.027Z" fill="#FFFFFF" fill-rule="evenodd" stroke="#FFFFFF" stroke-width="0.5" stroke-linejoin="miter" stroke-miterlimit="8"/></svg></div>
+    <h1>Windows may ask about network access</h1>
+    <p>Windows Firewall may ask to let Nekko Agent accept connections from your other computers or fleet machines on the same network.</p>
+    <p>If you need those connections, allow <strong>Private networks</strong> on a network you trust. Leave <strong>Public networks</strong> unchecked. If you only use this computer, you can decline in Windows.</p>
+    <div class="actions">
+      <button class="primary" type="button">Got it</button>
+      <button class="secondary" type="button">Quit for now</button>
+    </div>
+  </div>
+</main>
+</figure>
+<figure class="narrow"><figcaption>02 · Compact viewport</figcaption>
+<main class="card">
+  <div class="drag" aria-hidden="true"></div>
+  <div class="content">
+    <div class="mark" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="2.049 1.416 19.902 15.19"><path d="M4.059,10.357C4.034,10.285 4.015,10.212 4.003,10.138L3.007,4.165L2.649,2.016L9.117,5.897C11.039,5.29 12.961,5.29 14.883,5.897L21.351,2.016L20.005,10.088C19.987,10.199 19.959,10.308 19.921,10.415L19.921,10.416C18.733,13.756 15.551,16.006 12,16.006C8.428,16.006 5.23,13.729 4.059,10.357L4.059,10.357ZM5.009,10.027C6.04,12.996 8.856,15 12,15C15.126,15 17.927,13.019 18.973,10.079C18.991,10.028 19.004,9.976 19.013,9.923L20,4L15,7C13,6.267 11,6.267 9,7L4,4L4.995,9.972C4.999,9.991 5.003,10.009 5.009,10.027Z" fill="#FFFFFF" fill-rule="evenodd" stroke="#FFFFFF" stroke-width="0.5" stroke-linejoin="miter" stroke-miterlimit="8"/></svg></div>
+    <h1>Windows may ask about network access</h1>
+    <p>Windows Firewall may ask to let Nekko Agent accept connections from your other computers or fleet machines on the same network.</p>
+    <p>If you need those connections, allow <strong>Private networks</strong> on a network you trust. Leave <strong>Public networks</strong> unchecked. If you only use this computer, you can decline in Windows.</p>
+    <div class="actions">
+      <button class="primary" type="button">Got it</button>
+      <button class="secondary" type="button">Quit for now</button>
+    </div>
+  </div>
+</main>
+</figure>
+</div>
+</body>
+</html>

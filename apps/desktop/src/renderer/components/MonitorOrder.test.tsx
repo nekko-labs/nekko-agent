@@ -47,8 +47,9 @@ describe('dock reorder headers', () => {
     expect(html).toContain('data-monitor="hardware"');
     const css = stylesheet('components/monitorsDock.css');
     // The zone opens on a 0fr to 1fr grid row (no height tween); its span is the panel's height plus one gap.
-    expect(cssRule(css, '.monitors-dock__landing')['grid-template-rows']).toBe('0fr');
-    expect(cssRule(css, '.monitors-dock__landing[data-open]')['grid-template-rows']).toBe('1fr');
+    // minmax(0, ...): a bare 0fr keeps the zone's full height, spreading every gap while dragging.
+    expect(cssRule(css, '.monitors-dock__landing')['grid-template-rows']).toBe('minmax(0,0fr)');
+    expect(cssRule(css, '.monitors-dock__landing[data-open]')['grid-template-rows']).toBe('minmax(0,1fr)');
     expect(cssRule(css, '.monitors-dock__landing > span')).toMatchObject({ height: 'var(--landing-height)', 'margin-bottom': '8px' });
     expect(Object.values(cssRule(css, '.monitors-dock__landing > span')).join(' ')).toMatch(/\bdashed\b/);
     expect(cssRule(css, '.monitors-dock__monitor[data-monitor-lifted]').display).toBe('none');

@@ -33,6 +33,8 @@ html[data-app-inactive] .hairline-skeleton { animation: none; }
 @keyframes skeleton-wait { from { opacity: 0; } to { opacity: 1; } }
 /* The inactive-app pause (below) would hold a skeleton at opacity 0 for good: a launch behind another window, or a click away while loading, showed nothing. The fade runs once and is cheap. */
 html[data-app-inactive] .skeleton-group { animation-play-state: running !important; }
+/* A one-shot entrance, not a loop: held at its first frame, a group's rows would stay invisible in an unfocused window. */
+html[data-app-inactive] .rail .rail-child { animation-play-state: running !important; }
 
 /* Context menus remain neutral even when a preset gives the page a vivid tint. */
 .context-menu, .create-menu, .permissions-menu { background: #ffffff; color: #17191f; }
@@ -599,6 +601,11 @@ select:not([multiple]):not([size]) {
    tabs that wash on hover and press in (#2595). */
 .code-action { transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out); }
 @media (hover: hover) { .code-action:hover:not(:disabled) { background: var(--q-wash); } }
+/* The Fusion column's Approach choices (#4527): a wash on hover, the accent wash when picked. */
+.fusion-approach { transition: background-color var(--dur-fast) var(--ease-out); }
+@media (hover: hover) { .fusion-approach:hover:not([aria-checked='true']) { background: var(--q-wash); } }
+.fusion-approach:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ring); }
+.fusion-check { width: 14px; height: 14px; margin: 0; flex: none; accent-color: var(--accent); }
 .code-action:active:not(:disabled) { transform: scale(0.97); }
 /* A block with no language line keeps its Copy floating, shown on hover. */
 .code-copy-float { position: absolute; z-index: 1; right: 6px; top: 6px; transition: opacity var(--dur-fast) var(--ease-out); }
@@ -667,6 +674,33 @@ select:not([multiple]):not([size]) {
   .fold-panel, .fold-panel-chevron { transition: none; }
   .fold-panel-body { animation-name: inline-terminal-fade; }
 }
+
+/* A subsection inside a panel (FoldSub): a quiet row with a turning chevron, like Model folders. */
+.fold-sub { min-width: 0; }
+.fold-sub > summary {
+  display: flex; align-items: center; gap: 8px; margin: 0 -8px; padding: var(--q-inline) 8px; border-radius: 8px;
+  cursor: pointer; list-style: none; user-select: none; font-size: var(--text-sm); font-weight: 500; color: var(--ink);
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+.fold-sub > summary::-webkit-details-marker { display: none; }
+.fold-sub > summary:hover { background: var(--q-wash); }
+.fold-sub > summary:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ring); }
+.fold-sub-chevron { width: 14px; height: 14px; flex: none; color: var(--ink-faint); transition: transform var(--dur-med) var(--ease-out); }
+.fold-sub[open] > summary .fold-sub-chevron { transform: rotate(90deg); }
+.fold-sub-meta { min-width: 0; font-size: var(--text-xs); font-weight: 400; color: var(--ink-faint); }
+.fold-sub-body { min-width: 0; padding: var(--q-tight) 0 var(--q-inline) 20px; animation: inline-terminal-in var(--dur-med) var(--ease-out); }
+@media (prefers-reduced-motion: reduce) {
+  .fold-sub > summary, .fold-sub-chevron { transition: none; }
+  .fold-sub-body { animation-name: inline-terminal-fade; }
+}
+
+/* An opened model's setup: variant, engine and draft side by side, each a small label over its pick. */
+.models-setup { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 20px; min-width: 0; }
+.models-setup-field { display: grid; gap: 4px; min-width: 0; font-size: var(--text-xs); }
+.models-setup-field > span:first-child { color: var(--ink-faint); }
+.models-setup-field select { min-width: 160px; max-width: 100%; }
+.models-setup-value { min-height: 40px; display: inline-flex; align-items: center; color: var(--ink); }
+.models-setup-note { flex-basis: 100%; font-size: var(--text-xs); color: var(--ink-soft); }
 
 /* The Models search: one field, the catalog format riding inside it at the end. */
 .models-search {
@@ -1136,6 +1170,17 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
   &.active::before { content: none; }
 }
 
+/* Code and More (components/NavRail): the head turns its chevron down when open,
+   and the rows inside arrive one after another, 30 ms apart. They sit on the
+   same 40px rows as the rest, so the sliding tile still lands square on them;
+   a smaller mark in softer ink says they belong to the head above. */
+.rail-chevron { width: 14px; height: 14px; flex: none; color: var(--ink-faint); transition: transform var(--dur-med) var(--ease-out); }
+.rail-group-head[aria-expanded='true'] .rail-chevron { transform: rotate(90deg); }
+.rail .rail-child { color: var(--ink-soft); animation: rail-child-in 180ms var(--ease-out) calc(var(--k, 0) * 30ms) both; }
+.rail .rail-child > span:first-child > * { transform: scale(0.82); }
+.rail .rail-child.active { color: var(--ink); }
+@keyframes rail-child-in { from { opacity: 0; translate: 0 -8px; } }
+
 .rail-label {
   white-space: nowrap;
   pointer-events: none;
@@ -1172,6 +1217,8 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
     transition-delay: 0s;
   }
   .rail-label { filter: none; transform: none; }
+  .rail-chevron { transition: none; }
+  .rail .rail-child { animation-name: inline-terminal-fade; animation-delay: 0s; }
 }
 
 @utility titlebar {
@@ -1230,7 +1277,10 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
   line-height: 1.3;
 }
 
-.developer-server-controls {
+.developer-server-controls { display: flex; align-items: center; gap: 8px; }
+/* The trailing title-bar controls: the developer server controls and the
+   simulated-state pill. Empty (neither on) it takes no room. */
+.titlebar-trailing {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1241,19 +1291,20 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
   padding-right: 12px;
   white-space: nowrap;
 }
-.titlebar-mac .developer-server-controls { margin-right: 12px; }
+.titlebar-trailing:empty { display: none; }
+.titlebar-mac .titlebar-trailing { margin-right: 12px; }
 /* The Agents controls share the title bar row. Keep them clear of the
-   Windows/Linux caption buttons unless the developer controls already do:
+   Windows/Linux caption buttons unless the trailing controls already do:
    their width, read from the Window Controls Overlay (138px when it reports
    none), then an 8px gap between the View button and Minimise. */
-.titlebar:not(.titlebar-mac):not(:has(.developer-server-controls)) #command-titlebar-slot { margin-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 138px)) + 8px); }
-.titlebar-mac:not(:has(.developer-server-controls)) #command-titlebar-slot { margin-right: 12px; }
+.titlebar:not(.titlebar-mac):not(:has(.titlebar-trailing:not(:empty))) #command-titlebar-slot { margin-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 138px)) + 8px); }
+.titlebar-mac:not(:has(.titlebar-trailing:not(:empty))) #command-titlebar-slot { margin-right: 12px; }
 /* The strip is 46px with 12px top padding (mark and heading centred at 29px),
    but the native caption buttons keep their 38px band (`TITLEBAR_HEIGHT`).
    Hold the trailing controls in that band, pulling them back over the padding. */
 .titlebar:not(.titlebar-mac) { padding-top: 12px; }
 .titlebar:not(.titlebar-mac) #command-titlebar-slot,
-.titlebar:not(.titlebar-mac) .developer-server-controls { align-self: flex-start; height: 38px; margin-top: -12px; align-items: flex-end; }
+.titlebar:not(.titlebar-mac) .titlebar-trailing { align-self: flex-start; height: 38px; margin-top: -12px; align-items: flex-end; }
 /* Inside that band every control centres on one line, so the labels (All,
    Focus, Panels...) share a text line even though the pills differ in height. */
 .titlebar:not(.titlebar-mac) #command-titlebar-slot > .wall-toolbar-titlebar,
@@ -4311,11 +4362,10 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
    ring on top of the accent border doubled it into a heavy 2px line. */
 .wall-composer .composer, .wall-composer .composer:focus-within { box-shadow: none; }
 
-/* Suggestions never compete with folders, the model or send for action-row space. */
+/* The prompt-reuse tip never competes with folders, the model or send for action-row space. */
 .composer-suggestions-row { display: flex; min-width: 0; }
 .composer-suggestions { display: flex; min-width: 0; max-width: 100%; }
 .composer-suggestions:empty { display: none; }
-.composer-suggestions-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* Rows stay flat at rest; pointer/focus feedback is a wash and soft light,
    not a raised card. The inset glow survives the group's overflow clipping. */
 /* Hidden row actions must not reserve title space beyond the timestamp.
@@ -4349,17 +4399,6 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
   background: color-mix(in srgb, var(--accent) 6%, var(--accent-soft));
 }
 @media (prefers-reduced-motion: reduce) { .agent-chip-chat { transition: none; } }
-.composer-suggestions-chip {
-  display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 12px 0 8px;
-  border: 1px solid var(--line); border-radius: 999px; background: var(--surface-2);
-  font-size: var(--text-xs); color: var(--ink-soft); white-space: nowrap; min-width: 0; overflow: hidden;
-  transition: border-color 0.12s ease, color 0.12s ease;
-}
-.composer-suggestions-chip.is-open { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); color: var(--ink); }
-@media (hover: hover) {
-  .composer-suggestions-chip:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); color: var(--ink); }
-}
-.composer-suggestions-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* The composer row: the composer at its docked alignment. Its inset matches
    the wall's own (14px padding, plus the scrollbar gutter the wall always
@@ -5037,12 +5076,8 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
   font-size: 14px;
 }
 .agents-breadcrumb .btn { flex-shrink: 0; }
-.settings-destination { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 /* Bars above the page's scroller reserve its scrollbar, so both centre on the same line. */
 .settings-bar { flex-shrink: 0; overflow: hidden; scrollbar-gutter: stable; }
-.settings-back-bar { max-width: 64rem; margin-inline: auto; padding: 8px 16px 0; }
-.settings-back-bar .btn { margin-left: -16px; }
-.settings-destination-content { flex: 1; min-height: 0; overflow-y: auto; }
 @media (max-width: 767px) {
   .settings-panel { flex-direction: column; gap: 0; padding-inline: 16px; }
   .settings-rail { width: auto; max-height: 40%; padding: 12px 0; border-bottom: 1px solid var(--line); }
@@ -5203,7 +5238,6 @@ html[data-library-transition="list"]::view-transition-new(library-list) { animat
 .ws-composer .ws-foot { border-top: 1px solid var(--line); padding-block: 4px; }
 .ws-composer .ws-row:last-child { padding-bottom: 6px; }
 .ws-ctl { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border-radius: 6px; font-size: 11px; color: var(--ink-soft); white-space: nowrap; }
-.ws-tip { color: var(--info); }
 .ws-count { font-variant-numeric: tabular-nums; }
 .ws-send { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 8px; background: var(--accent); color: var(--paper); }
 
@@ -5362,6 +5396,21 @@ html[data-library-transition="list"]::view-transition-new(library-list) { animat
 .wall-view-snap > span > span { font-size: var(--text-2xs); color: var(--ink-soft); }
 .wall-view-snap[aria-disabled='true'] { cursor: default; }
 .wall-view-snap[aria-disabled='true'] strong { color: var(--ink-soft); }
+/* Profiles: the wall's profile view, a row of choices under Snap to grid. */
+.wall-view-profiles { border: 0; padding: 0 0 2px; margin: 14px 0 0; min-width: 0; }
+.wall-view-profiles__legend { display: grid; gap: 3px; padding: 0; }
+.wall-view-profiles__legend strong { font-size: var(--text-xs); font-weight: 500; color: var(--ink); }
+.wall-view-profiles__legend span { font-size: var(--text-2xs); color: var(--ink-soft); }
+.wall-view-profile-choices { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.wall-view-profile-choice {
+  display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; padding: 3px 10px;
+  border-radius: 999px; background: var(--surface-2); color: var(--ink-soft); font-size: var(--text-xs); cursor: pointer;
+  transition: background-color var(--dur-fast, .12s) ease, color var(--dur-fast, .12s) ease;
+}
+.wall-view-profile-choice > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wall-view-profile-choice:hover { color: var(--ink); }
+.wall-view-profile-choice:has(input:checked) { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--ink); }
+.wall-view-profile-choice:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
 .wall-view-snap input { appearance: none; position: relative; flex-shrink: 0; width: 28px; height: 16px; margin: 0; border: 1px solid var(--line); border-radius: 20px; background: var(--surface-2); cursor: inherit; }
 .wall-view-snap input::before { content: ''; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 50%; background: var(--ink-soft); }
 .wall-view-snap input:checked { background: var(--accent-soft); border-color: var(--accent); }

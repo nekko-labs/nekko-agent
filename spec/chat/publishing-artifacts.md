@@ -37,7 +37,7 @@ The provider that hosts Nekko Cloud artifacts, the domain for the isolated origi
 
 - Storage in any S3-compatible bucket (R2, Tigris, Supabase Storage, MinIO), beside the local folder.
 - In the app: Settings → Artifacts (add a server with its URL and token, kept in the token store; see what is published), a **Publish** action on artifact cards and in the file pane (server, visibility, copy URL), and bundling the local files an HTML artifact loads.
-- Sharing from an artifact's menu: **Copy share link** exists today as an explanation of what sharing needs (Nekko Cloud, or your own server) and links here; it becomes a Publish or share action once the items above exist (#4739).
+- Sharing from an artifact's menu: **Share** says today what sharing with other people needs (Nekko Cloud, or your own server) and links here; it becomes a Publish or share action once the items above exist (#4739).
 - The `publish_artifact` tool for the agent, always behind approval.
 - Password and expiry links, a URL per older version, and a bandwidth limit.
 

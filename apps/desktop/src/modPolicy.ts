@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { PACKAGE_MANIFEST, PACKAGE_SIGNATURES, safePackagePath, type PackageManifest } from '@nekko-agent/shared';
 
 /*
- * The mod sandbox's outer walls (spec desktop/customizable-ui, decision 0032).
+ * The mod sandbox's outer walls (spec platform/plugins, decision 0032).
  * Mod surfaces load from nekko-mod://<id>/ into frames with an opaque origin;
  * these decide what that origin may load and which file a request reaches.
  */

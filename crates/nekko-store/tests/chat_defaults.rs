@@ -98,3 +98,22 @@ fn saved_mode_is_the_baseline_and_manual_choices_override_only_their_fields() {
     assert_eq!(private_mode["mode"], "yolo");
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn new_chats_start_on_fusion_unless_the_defaults_say_otherwise() {
+    let dir = std::env::temp_dir().join(format!("nekko-chat-fusion-{}", std::process::id()));
+    let store = SessionStore::new(&dir);
+    let fresh = store.create_with_mode_defaults(None, None, None, &json!({}), true).unwrap();
+    assert_eq!(fresh["autoModel"], json!(true));
+    assert_eq!(fresh["autoProviderSwitch"], json!(true));
+    // Turning Fusion off in a chat records it, and the next chat starts on a model.
+    let off = json!({ "defaultSessionOptions": { "autoModel": false, "autoProviderSwitch": false } });
+    let picked = store.create_with_mode_defaults(None, None, None, &off, true).unwrap();
+    assert_eq!(picked["autoModel"], json!(false));
+    // An offline chat stays on its model, and a sub-agent is never made a Fusion chat here.
+    let offline = json!({ "defaultSessionOptions": { "offline": true } });
+    assert!(store.create_with_mode_defaults(None, None, None, &offline, true).unwrap().get("autoModel").is_none());
+    let child = store.create_with_mode_defaults(None, fresh["id"].as_str(), None, &json!({}), true).unwrap();
+    assert!(child.get("autoModel").is_none());
+    let _ = std::fs::remove_dir_all(dir);
+}

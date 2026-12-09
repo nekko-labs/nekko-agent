@@ -107,8 +107,10 @@ function readAutoSavePref(): boolean {
  * it) or Run now (send it). Deliberately not a full IDE, just enough to read,
  * tweak, and steer changes without leaving Nekko Agent.
  */
-export function FilePane({ path, readOnly = false, onMoved }: {
+export function FilePane({ path, readOnly = false, onMoved, framed = false }: {
   path: string;
+  /** The view around the pane already gives the file's Open file, Share and link (Library), so the pane leaves them out. */
+  framed?: boolean;
   /** Show the file without any way to change it (Library's designs, which change by a new version instead). */
   readOnly?: boolean;
   /** The file was found somewhere else (its worktree was removed, or a link guessed the wrong folder): point the window there. */
@@ -141,7 +143,7 @@ export function FilePane({ path, readOnly = false, onMoved }: {
   }, []);
   if (current.missing) return <MissingFile path={current.path} checked={current.checked} />;
   // File panes are independent host documents, not owned by the globally focused chat.
-  return <HostFilePane key={current.path} path={current.path} readOnly={readOnly || !!current.readOnly} from={current.from ?? null} onUnreadable={unreadable} />;
+  return <HostFilePane key={current.path} path={current.path} readOnly={readOnly || !!current.readOnly} from={current.from ?? null} onUnreadable={unreadable} framed={framed} />;
 }
 
 /** A file that is gone and could not be found anywhere: said plainly, with what was checked, never shown as an empty file. */
@@ -160,7 +162,7 @@ function MissingFile({ path, checked }: { path: string; checked?: string }) {
   );
 }
 
-function HostFilePane({ path, readOnly, from = null, onUnreadable }: { path: string; readOnly: boolean; from?: string | null; onUnreadable?: (path: string) => void }) {
+function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = false }: { path: string; readOnly: boolean; from?: string | null; onUnreadable?: (path: string) => void; framed?: boolean }) {
   const isMd = /\.(md|markdown)$/i.test(path);
   const isHtml = /\.(html?|svg)$/i.test(path);
   const isMermaid = /\.(mmd|mermaid)$/i.test(path);
@@ -516,7 +518,7 @@ function HostFilePane({ path, readOnly, from = null, onUnreadable }: { path: str
               catch (e) { pushToast('error', (e as Error).message); }
             }}>Add to design board</button>
           )}
-          {loaded && !truncated && !binary && (
+          {loaded && !truncated && !binary && !framed && (
             <button type="button" className="chip chip-action text-2xs" onClick={() => downloadTextFile(path, content)} title="Download a copy of this file">Download</button>
           )}
           {isMd && preview && (
@@ -549,9 +551,11 @@ function HostFilePane({ path, readOnly, from = null, onUnreadable }: { path: str
               {saving ? 'Saving…' : 'Save'}
             </button>
           )}
-          <CopyLinkButton path={path} className="btn btn-ghost px-2 py-0.5 text-2xs" />
-          <button className="rounded-sm p-1 text-ink-faint hover:text-ink" title="Reveal in OS"
-            onClick={() => window.nekko.openPath(path)}><ExternalIcon className="h-3.5 w-3.5" /></button>
+          {!framed && <>
+            <CopyLinkButton path={path} className="btn btn-ghost px-2 py-0.5 text-2xs" />
+            <button className="rounded-sm p-1 text-ink-faint hover:text-ink" title="Reveal in OS"
+              onClick={() => window.nekko.openPath(path)}><ExternalIcon className="h-3.5 w-3.5" /></button>
+          </>}
         </span>
         {linkMenu.menu}
       </div>

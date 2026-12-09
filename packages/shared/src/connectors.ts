@@ -1,7 +1,8 @@
 /** External connector types: GitHub, GitLab, Linear, Slack, Discord, Jira, Microsoft Teams, Gmail, Google Drive. */
 
 export type ConnectorKind =
-  | 'github' | 'gitlab' | 'linear' | 'slack' | 'discord' | 'jira' | 'teams' | 'gmail' | 'gdrive'
+  | 'github' | 'gitlab' | 'ghe' | 'gitea' | 'forgejo' | 'bitbucket' | 'azure'
+  | 'linear' | 'slack' | 'discord' | 'jira' | 'teams' | 'gmail' | 'gdrive'
   | 'trello' | 'asana' | 'todoist' | 'clickup' | 'tasksfile' | 'floop';
 
 export type ConnectorAuthKind = 'token' | 'oauth';
@@ -72,6 +73,11 @@ export interface ConnectorChatDefault {
 export const CONNECTOR_CATALOG: ConnectorMeta[] = [
   { kind: 'github', label: 'GitHub', auth: 'token', group: 'git', description: 'Repositories, issues, and pull requests via a personal access token.' },
   { kind: 'gitlab', label: 'GitLab', auth: 'token', group: 'git', description: 'Projects, merge requests, and commit statuses via a personal access token (gitlab.com or self-managed).' },
+  { kind: 'ghe', label: 'GitHub Enterprise Server', auth: 'token', group: 'git', description: 'GitHub Enterprise Server pull requests and checks via a personal access token and your instance URL.' },
+  { kind: 'gitea', label: 'Gitea', auth: 'token', group: 'git', description: 'Open pull requests on a self-hosted Gitea instance via an API token and the instance address.' },
+  { kind: 'forgejo', label: 'Forgejo', auth: 'token', group: 'git', description: 'Open pull requests on a Forgejo or Codeberg instance via an API token and the instance address.' },
+  { kind: 'bitbucket', label: 'Bitbucket Cloud', auth: 'token', group: 'git', description: 'Open pull requests on Bitbucket Cloud via a workspace name and an app password.' },
+  { kind: 'azure', label: 'Azure DevOps', auth: 'token', group: 'git', description: 'Open pull requests across Azure Repos via an organization URL and a personal access token.' },
   { kind: 'linear', label: 'Linear', auth: 'token', group: 'projects', description: 'Issues, projects, and cycles via Linear API key.' },
   { kind: 'slack', label: 'Slack', auth: 'token', group: 'chat', description: 'Channels and messages via a bot/user token.' },
   { kind: 'discord', label: 'Discord', auth: 'token', group: 'chat', description: 'Servers and channels via a bot token.' },

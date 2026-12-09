@@ -38,7 +38,7 @@ final class LiveRelayTests: XCTestCase {
         let app = XCUIApplication()
         // Settings persist across runs on one simulator: start each from the defaults it checks.
         // Live Activities stay off until the step that checks one (see there).
-        let defaults = ["-splash", "NO", "-appLock", "NO", "-expertMode", "YES", "-notifyFinished", "YES", "-dictationHold", "NO", "-theme", theme == "dark" ? "dark" : "light"]
+        let defaults = ["-splash", "NO", "-appLock", "NO", "-expertMode", "YES", "-workingSteps", "show", "-notifyFinished", "YES", "-dictationHold", "NO", "-theme", theme == "dark" ? "dark" : "light"]
         app.launchArguments = defaults + ["-onboarded", "NO", "-liveActivityLevel", "none", "-uiTestReset", "YES"]
         app.launch()
         allowSystemAlerts()
@@ -338,7 +338,7 @@ final class LiveRelayTests: XCTestCase {
         XCTAssertTrue(prefilled.waitForExistence(timeout: 5))
         XCTAssertEqual(prefilled.value as? String, shared)
         leaveNew.tap()
-        app.navigationBars["Chats"].buttons["New chat"].tap()
+        app.navigationBars["Agents"].buttons["New chat"].tap()
         XCTAssertTrue(prefilled.waitForExistence(timeout: 5))
         XCTAssertEqual(prefilled.value as? String, shared)
     }
@@ -672,7 +672,7 @@ final class LiveRelayTests: XCTestCase {
 
         // A local model loads: the minimal monitor joins the row under the title.
         app.terminate()
-        app.launchArguments = ["-splash", "NO", "-appLock", "NO", "-onboarded", "YES", "-theme", "light", "-expertMode", "YES", "-uiTestLocalModel"]
+        app.launchArguments = ["-splash", "NO", "-appLock", "NO", "-onboarded", "YES", "-theme", "light", "-expertMode", "YES", "-workingSteps", "show", "-uiTestLocalModel"]
         app.launch()
         XCTAssertTrue(waitOnline(app, 30), "connected to the computer again")
         expandDoneGroup(in: app)

@@ -1,5 +1,30 @@
 {
   "$comment": "The highlights of each release line (MAJOR.MINOR), read by the What's new page at nekkoagent.com/whatsnew (scripts/build-docs.mjs). date and tag are the line's newest release; authors are the GitHub logins of the pull request's author; contributors are the logins of everyone who merged a pull request in the line (the range of its GitHub release notes, bots left out; scripts/draft-whats-new.mjs drafts a new line's entry). Optional per highlight: \"major\": true puts it among the line's headliners, and the rest show as one-liners; \"kind\" (improvement, performance or fix) puts a one-liner under that heading. A line with no major highlight keeps the plain list.",
+  "0.11": {
+    "date": "2026-12-08",
+    "tag": "v0.11.1000",
+    "intro": "Each model picks its own engine and draft, a Git panel watches your pull requests, and your computers find each other on their own.",
+    "contributors": ["ermish", "BobbyRobBob", "Ghezz9", "jay23606"],
+    "highlights": [
+      {"title": "Pick each model's engine and draft", "detail": "Set it at the top of the model.", "pr": 4493, "authors": ["ermish"], "icon": "settings", "major": true},
+      {"title": "Git panel", "detail": "Pull requests, checks and threads in one place.", "pr": 4252, "authors": ["ermish"], "major": true},
+      {"title": "Your computers connect on their own", "detail": "No pairing between your desktops.", "pr": 4107, "authors": ["ermish"], "icon": "router", "major": true},
+      {"title": "Library on iPhone and Android", "detail": "Your artifacts, synced through Nekko Cloud.", "pr": 4444, "authors": ["ermish"], "major": true},
+      {"title": "Drafters download on their own", "detail": "Even before their base model.", "pr": 4493, "authors": ["ermish"], "kind": "improvement"},
+      {"title": "One search for every model", "detail": "Installed and new, every file type.", "pr": 4149, "authors": ["ermish"], "icon": "search", "kind": "improvement"},
+      {"title": "Run Qwen4", "detail": "On llama.cpp b12969.", "pr": 4165, "authors": ["ermish"], "kind": "improvement"},
+      {"title": "Basalt on RTX 50 series", "detail": "Installs and runs its packs.", "pr": 4001, "authors": ["ermish"], "kind": "improvement"},
+      {"title": "Model server monitor", "detail": "Live in the terminal, the tray or the CLI.", "pr": 4233, "authors": ["ermish"], "kind": "improvement"},
+      {"title": "Google AI plan in one press", "detail": "Set up through Antigravity CLI.", "pr": 4421, "authors": ["ermish"], "kind": "improvement"},
+      {"title": "See which account hit a limit", "detail": "And when it resets.", "pr": 4427, "authors": ["ermish"], "kind": "improvement"},
+      {"title": "Undo and paste pictures on Android", "detail": "In the message box.", "pr": 4074, "authors": ["Ghezz9"], "kind": "improvement"},
+      {"title": "Delete a group or tag", "detail": "From the Groups and Tags picker.", "pr": 4113, "authors": ["BobbyRobBob"], "kind": "improvement"},
+      {"title": "Faster launch", "detail": "Reads only the chats that changed.", "pr": 4146, "authors": ["ermish"], "kind": "performance"},
+      {"title": "The Agents page paints first", "detail": "Before settings arrive.", "pr": 4138, "authors": ["ermish"], "kind": "performance"},
+      {"title": "Deleting a chat deletes its sub-agents", "detail": "No leftovers in the panel.", "pr": 4109, "authors": ["BobbyRobBob"], "kind": "fix"},
+      {"title": "Binary files read cleanly", "detail": "A note instead of raw bytes.", "pr": 3291, "authors": ["jay23606"], "kind": "fix"}
+    ]
+  },
   "0.10": {
     "date": "2026-11-16",
     "tag": "v0.10.1004",

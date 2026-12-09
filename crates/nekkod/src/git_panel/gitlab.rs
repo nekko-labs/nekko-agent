@@ -157,7 +157,8 @@ fn map_gl_mr(mr: &Value, site: &str) -> Option<Value> {
     let merge_status = mr.get("merge_status").and_then(Value::as_str).unwrap_or("");
     let mergeable = match detailed_status {
         "mergeable" | "ci_still_running" => "clean",
-        "broken_status" | "conflicts" | "unchecked" => "conflicts",
+        "broken_status" | "conflicts" => "conflicts",
+        "unchecked" | "checking" => "unknown",
         "need_rebase" => "blocked",
         "not_approved"
         | "approvals_syncing"
@@ -178,7 +179,13 @@ fn map_gl_mr(mr: &Value, site: &str) -> Option<Value> {
     // Review / approval status.
     let approved = mr.get("approved").and_then(Value::as_bool).unwrap_or(false);
     let blocking_resolved = mr.get("blocking_discussions_resolved").and_then(Value::as_bool).unwrap_or(true);
-    let review = if approved { "approved" } else { "none" };
+    let review = if detailed_status == "not_approved" {
+        "required"
+    } else if approved {
+        "approved"
+    } else {
+        "none"
+    };
 
     // Comments.
     let comments = mr.get("user_notes_count").and_then(Value::as_u64).unwrap_or(0);
@@ -213,6 +220,7 @@ fn map_gl_mr(mr: &Value, site: &str) -> Option<Value> {
         "unresolved": unresolved,
         "mergeable": mergeable,
         "canAdminMerge": false,
+        "canMerge": mr.pointer("/user/can_merge").and_then(Value::as_bool),
         "autoMerge": auto_merge,
         "methods": methods,
         "defaultMethod": default_method,

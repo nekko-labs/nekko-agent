@@ -14,6 +14,7 @@ pub mod benchmarks;
 pub mod comments;
 pub mod design;
 pub mod files;
+pub mod gh_route;
 pub mod git;
 pub mod gitops;
 pub mod icon;

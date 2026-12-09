@@ -683,6 +683,12 @@ impl SessionStore {
                     }
                 }
             }
+            // New chats start on Fusion (#4527) unless the defaults say otherwise: turning Fusion
+            // off in a chat records `autoModel: false` there. An offline chat stays on its model.
+            if s.get("autoModel").is_none() && !nekko_js::truthy(s.get("offline")) {
+                s.set("autoModel", Some(json!(true)));
+                s.set("autoProviderSwitch", Some(json!(true)));
+            }
             // Pin fallback values so later default changes never retune this chat.
             if s.get("effort").is_none() {
                 s.set(

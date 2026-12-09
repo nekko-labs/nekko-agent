@@ -70,10 +70,13 @@ extension ComputersStore {
         return peers.first { holds($0.value.summaries, $0.value.subagents) }?.key
     }
 
-    /// The chats on one computer, or on every paired computer (nil): the active one's first.
+    /// The chats on one computer, or on every paired computer (nil): the active one's first,
+    /// each chat once. Two computers can list the same chat (one computer reached two ways,
+    /// or one listing the other's), which drew it twice; the first listing wins.
     public func chats(on computerId: String?) -> [SessionSummary] {
         if let computerId { return computerId == activeId ? summaries : peers[computerId]?.summaries ?? [] }
-        return summaries + fleetOrder.flatMap { peers[$0]?.summaries ?? [] }
+        var seen = Set<String>()
+        return (summaries + fleetOrder.flatMap { peers[$0]?.summaries ?? [] }).filter { seen.insert($0.id).inserted }
     }
 
     /// The sub-agents a chat spawned, on whichever computer holds it, oldest first.

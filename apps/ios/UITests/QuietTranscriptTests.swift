@@ -7,29 +7,25 @@ final class QuietTranscriptTests: XCTestCase {
 
     func testQuietTranscriptAndKeyboard() {
         let app = XCUIApplication()
-        app.launchArguments = ["-uiTestReplyVoices", "-uiTestQuietContext", "-splash", "NO", "-appLock", "NO", "-onboarded", "YES", "-uiTestReset", "YES", "-theme", "computer", "-expertMode", "YES", "-AppleLanguages", "(en)"]
+        app.launchArguments = ["-uiTestReplyVoices", "-uiTestQuietContext", "-splash", "NO", "-appLock", "NO", "-onboarded", "YES", "-uiTestReset", "YES", "-theme", "computer", "-expertMode", "YES", "-workingSteps", "show", "-AppleLanguages", "(en)"]
         app.launch()
         XCTAssertTrue(app.staticTexts["The signup test has the same fixed timer."].waitForExistence(timeout: 3) || app.scrollViews.firstMatch.waitForExistence(timeout: 10))
         attach(app, "quiet-transcript-default")
         if !baseline {
             let context = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Conversation summary")).firstMatch
-            let progress = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Progress note")).firstMatch
             XCTAssertTrue(context.exists)
-            XCTAssertTrue(progress.exists)
+            // Detailed shows a progress note in full; no Progress note fold of its own.
+            XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Progress note")).firstMatch.exists)
+            XCTAssertTrue(app.staticTexts["I'll read the test and the page it waits on first."].exists)
             XCTAssertTrue(app.staticTexts["Please keep the new prompt visible."].exists)
             XCTAssertFalse(app.staticTexts["The long workspace context stays available on demand."].exists)
-            XCTAssertFalse(app.staticTexts["I'll read the test and the page it waits on first."].exists)
             context.tap()
             XCTAssertTrue(app.staticTexts["The long workspace context stays available on demand."].waitForExistence(timeout: 3))
             attach(app, "quiet-context-expanded")
             context.tap()
-            progress.tap()
-            XCTAssertTrue(app.staticTexts["I'll read the test and the page it waits on first."].waitForExistence(timeout: 3))
-            attach(app, "quiet-progress-expanded")
-            progress.tap()
         }
         app.terminate()
-        app.launchArguments = ["-uiTestChatRefresh", "-splash", "NO", "-appLock", "NO", "-onboarded", "YES", "-uiTestReset", "YES", "-theme", "computer", "-expertMode", "YES", "-AppleLanguages", "(en)"]
+        app.launchArguments = ["-uiTestChatRefresh", "-splash", "NO", "-appLock", "NO", "-onboarded", "YES", "-uiTestReset", "YES", "-theme", "computer", "-expertMode", "YES", "-workingSteps", "show", "-AppleLanguages", "(en)"]
         app.launch()
         XCTAssertTrue(app.staticTexts["You are at the latest message."].waitForExistence(timeout: 15))
         let field = app.textViews.firstMatch

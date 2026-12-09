@@ -7,7 +7,7 @@ import { WizardShell } from './WizardShell.js';
 import { TermsLine, WelcomeStep } from './WelcomeStep.js';
 import { ProvidersStep } from './ProvidersStep.js';
 import { UpdatesStep, cloudPerks } from './UpdatesStep.js';
-import { YouStep } from './YouStep.js';
+import { YouStep, sameUses } from './YouStep.js';
 import { MakeItYoursStep, makeItYoursPatch } from './MakeItYoursStep.js';
 import { findChatExport } from './chatExport.js';
 import { levelForUses } from './seedDetail.js';
@@ -458,5 +458,13 @@ describe('work tracking', () => {
     const html = renderToStaticMarkup(<ProjectManagementToggles value={{ includePrompt: false }} onChange={() => {}} />);
     expect(html.match(/Nekko asks the first time/g)).toHaveLength(2);
     expect(checkbox(html, 'File an issue for each change')).toContain('checked');
+  });
+});
+
+describe('replaying You', () => {
+  it('treats the same uses in any order as unchanged, so a replay keeps What shows', () => {
+    expect(sameUses(['code', 'design'], ['design', 'code'])).toBe(true);
+    expect(sameUses(['code'], ['code', 'design'])).toBe(false);
+    expect(sameUses([], [])).toBe(true);
   });
 });

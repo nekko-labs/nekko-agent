@@ -18,6 +18,8 @@ import { resolveAppIcon } from './appIcon.js';
 import { handOverToInstaller, shouldHandOver } from './linuxSetup.js';
 import { desktopVersion } from './appVersion.js';
 import { EngineProcess } from './engine-process.js';
+import { confirmWindowsDevFirewall } from './windowsDevFirewall.js';
+import { showWindowsDevFirewall } from './windowsDevFirewallWindow.js';
 import { startAppLog } from './appLog.js';
 import { createDesktopTray } from './tray.js';
 import { createTrayCompanion } from './trayCompanion.js';
@@ -46,6 +48,7 @@ const applicationWindows = new Set<number>();
 
 let desktopTray: ReturnType<typeof createDesktopTray> | null = null;
 let quitting = false;
+let startupFirewallOpen = false;
 let mainWindow: BrowserWindow | null = null;
 let trayCompanion: ReturnType<typeof createTrayCompanion> | undefined;
 let memoryWatch: ReturnType<typeof createMemoryWatch> | undefined;
@@ -334,7 +337,9 @@ function wireAppWindow(win: BrowserWindow): void {
   win.webContents.on('did-start-loading', forgetVisibility);
   win.webContents.on('render-process-gone', forgetVisibility);
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
+    // The click comes from this foreground desktop window, not the background daemon.
+    // The default browser decides how to reuse its windows and tabs.
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url, { activate: true }).catch(console.warn);
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (event, url) => {
@@ -590,7 +595,7 @@ function claimSingleInstance(): boolean {
     const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
     if (win) {
       raise(win);
-    } else {
+    } else if (engine) {
       createWindow();
     }
   });
@@ -696,6 +701,19 @@ app.whenReady().then(async () => {
     },
     tell: (title, detail, error) => { dialog.showMessageBoxSync({ type: error ? 'warning' : 'info', title: 'Nekko Agent', message: title, detail, buttons: ['OK'] }); },
   });
+  const rendererUrl = process.env['ELECTRON_RENDERER_URL'];
+  startupFirewallOpen = true;
+  const mayStart = await confirmWindowsDevFirewall({
+    platform: process.platform,
+    packaged: app.isPackaged,
+    devServer: Boolean(process.env.NEKKO_DEV_OWNER && rendererUrl),
+    daemonOverride: Boolean(process.env.NEKKOD_PATH),
+    appPath: app.getAppPath(),
+    userData: app.getPath('userData'),
+    ask: showWindowsDevFirewall,
+  }).finally(() => { startupFirewallOpen = false; });
+  if (!mayStart) { app.quit(); return; }
+  if (quitting) return;
   // After the move above: these write into the browser profile (library-thumbs), which must not exist before an older profile moves in.
   registerArtifactPreview((sender) => applicationWindows.has(sender.id));
   const isPreviewServedUrl = registerHtmlPreview((sender) => applicationWindows.has(sender.id));
@@ -704,7 +722,6 @@ app.whenReady().then(async () => {
   startAppLog(dataDir);
   // The engine runs in its own processes (see engine-process.ts); the window
   // only needs to know where it listens.
-  const rendererUrl = process.env['ELECTRON_RENDERER_URL'];
   // The bridge also carries what nekkod asks of the window shell: the app
   // window's handle for owning its dialogs, dialogs it cannot draw (macOS),
   // and quitting so an update can install.
@@ -735,6 +752,8 @@ app.whenReady().then(async () => {
       void engine?.call(IpcChannels.telemetryCapture, 'error', { source: 'engine-exit', message: `EngineExit: nekkod exited (${crash.exit})`, stack: '' }).catch(() => {});
       for (const win of BrowserWindow.getAllWindows()) if (!win.isDestroyed()) win.webContents.send(IpcEvents.engineRecovered, crash);
     },
+    // An older build on a data folder a newer one has moved on: say so and quit, never an empty app.
+    onNewerLayout: (reason) => { void dialog.showMessageBox({ type: 'warning', title: 'Nekko Agent', message: reason, buttons: ['Quit'], noLink: true }).finally(() => app.quit()); },
   });
   engine.start();
   // The Model Server Monitor's feed (`nekko-agent monitor`, the tray's "Open
@@ -842,6 +861,8 @@ app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', () => {
+  // The startup card can be the only window. Its answer, not its close event, decides whether to quit.
+  if (startupFirewallOpen) return;
   // The engine (and the API server in it) deliberately survives this: on macOS
   // the app is still running with no window open, and a CLI or MCP client
   // pointed at it should not lose its connection because someone closed the

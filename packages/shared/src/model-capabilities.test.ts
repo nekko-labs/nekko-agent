@@ -8,8 +8,22 @@ import {
   modelEffortLevels,
   parseClaudeModel,
   resolveClaudeAlias,
+  shortModelName,
   usesNativeEffort,
 } from './model-capabilities.js';
+
+describe('shortModelName', () => {
+  it('shows a local model by its file, not its folder path', () => {
+    expect(shortModelName('vision/unsloth_Qwen4-35B-A3B-GGUF/Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002')).toBe('Qwen4-35B-A3B-UD-IQ2_XXS');
+    expect(shortModelName('qwen/qwen3-coder:latest')).toBe('qwen3-coder');
+    expect(shortModelName('gpt-5.5')).toBe('gpt-5.5');
+  });
+
+  it('keeps Claude ids dotted and a known name first', () => {
+    expect(shortModelName('anthropic/claude-opus-5-5')).toBe('Opus 5.5');
+    expect(shortModelName('vision/x/y', 'Qwen4-35B-A3B')).toBe('Qwen4-35B-A3B');
+  });
+});
 
 describe('transcript context estimate', () => {
   it('counts replayed tool traffic but not reasoning omitted by providers', () => {

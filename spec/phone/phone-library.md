@@ -37,7 +37,7 @@ Library lists every artifact the account's computers have synced through Nekko C
 
 ### When Library has nothing to read from
 
-The page says what Library needs, in the words the desktop's Copy share link uses (#4739): **Nekko Cloud, or a server of your own.** One short explanation, then the two ways, each with one action:
+The page says what Library needs, in the words the desktop's Share panel uses (#4739): **Nekko Cloud, or a server of your own.** One short explanation, then the two ways, each with one action:
 
 1. **Nekko Cloud.** "Your computers keep Library backed up to Nekko Cloud, sealed with keys only your devices hold, and it shows up here."
    - Signed out: **Sign in to Nekko Cloud** opens the app's sign-in (which shows Coming soon and the waitlist to anyone who is not yet invited, [invite-only](../platform/nekko-cloud-invite-only.md)).
@@ -93,5 +93,5 @@ The phone apps sell nothing and show no price, ever. What they may say about get
 
 ## Status
 
-- iPhone: not built yet (#4388).
+- iPhone: built, in review (#4388, PR #4444). Checked by CI only: the NekkoKit and NekkoProtocol unit tests (records, every refusal, gate and store rules, sync, backfill, sign-out) and the Library UI tests on the CI simulator (list, kind filter, three viewers, both needs pages, dark, the side panel row) passed on Native iOS run 48032365163. Not run on a device or by a person on a Mac. Not built: the 500 MB cache cap and fetch-on-open (redesigned in #4434), listing from your own artifact server, versions and recently deleted, sharing, Open chat. Data opens as monospaced text, not a table. Design versions list as separate rows. Links in an opened page do nothing instead of asking first.
 - Android: layer built, in review (#4388). Library screen with kind filter, search, pull to refresh, and five viewers (Markdown, sandboxed HTML, Mermaid, CSV table, system open-with). pdf/svg/excalidraw/drawio go to the system viewer. Design versions collapse to one row. TalkBack semantics and 48 dp touch targets. Files in app-private no-backup storage; sign-out clears them. Not built: 500 MB cache cap and fetch-on-open (redesigned in #4434), listing from own artifact server, versions and recently deleted, sharing thumb-only files, Open chat.

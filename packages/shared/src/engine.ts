@@ -902,6 +902,8 @@ export interface EngineLoadPreset {
   speculative?: boolean;
   draftModelId?: string;
   adapterModelId?: string;
+  /** The engine this model loads on, chosen in its setup. Unset, the engine in use decides. */
+  engine?: ChatEngineId;
   ttlSeconds?: number;
   cpuMoeLayers?: number;
   cpuFfnLayers?: number;

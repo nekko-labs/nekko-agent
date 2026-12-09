@@ -10,7 +10,7 @@ final class DraftSelectionTests: XCTestCase {
                                "-splash", "NO", "-appLock", "NO", "-onboarded", "YES",
                                "-theme", "light", "-AppleLanguages", "(en)"]
         app.launch()
-        let newChat = app.navigationBars["Chats"].buttons["New chat"]
+        let newChat = app.navigationBars["Agents"].buttons["New chat"]
         let prompt = app.input("newChat.prompt")
         let reply = app.input("chat.message")
         let draftRow = app.buttons["chats.newDraft"]

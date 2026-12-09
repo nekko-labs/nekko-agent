@@ -16,6 +16,8 @@ struct ChatView: View {
     @State private var showChanges = false
     @State private var showAudit = false
     @State private var changedFiles = 0
+    /// The chat's folder is in a git repository (`workspace:gitStatus`).
+    @State private var repoChat = false
     @State private var renaming = false
     @State private var renameText = ""
     @State private var actionError: String?
@@ -102,6 +104,12 @@ struct ChatView: View {
     private var pillRoom: CGFloat { AgentPillLayer.room(prefs.pillPlacement, gauges: gauges) }
 
     /// The readings the floating pill shows, while the hardware shows; no pill otherwise.
+    /// Work on a project, not a conversation: a repository, changed files or a pull request.
+    private var projectChat: Bool {
+        let prs = store.chats(on: nil).first { $0.id == sessionId }?.prUrls.count ?? 0
+        return WorkingSteps.isProject(repo: repoChat, changedFiles: changedFiles, prs: prs)
+    }
+
     private var gauges: HardwareMonitorModel? {
         prefs.shows("hardware", localModelLoaded: monitor?.localModelLoaded ?? false) ? monitor : nil
     }
@@ -133,16 +141,20 @@ struct ChatView: View {
                     let rows = rowCache.rows(chat)
                     let footers = chat.turnDetails
                     let strategies = chat.turnStrategies
-                    let items = prefs.shows("thinking") ? TranscriptRow.detailed(rows, footers: footers, strategies: strategies)
-                        : TranscriptRow.folded(rows, open: openSteps, running: chat.turn.running, footers: footers, strategies: strategies)
+                    // Working steps (spec chat/smart-working-steps): Smart folds a conversation and shows a project's steps.
+                    let reasoning = prefs.shows("thinking")
+                    let items = prefs.workingSteps.folded(project: projectChat)
+                        ? TranscriptRow.folded(rows, open: openSteps, running: chat.turn.running, footers: footers, strategies: strategies,
+                                               voices: rowCache.voices, reasoning: reasoning)
+                        : TranscriptRow.detailed(rows, footers: footers, strategies: strategies, reasoning: reasoning)
                     ForEach(items) { item in
                         switch item {
                         case .strategy(_, let strategy):
                             TurnStrategyView(strategy: strategy)
                         case .details(let details):
                             TurnDetailsView(details: details)
-                        case .summary(let turn, let steps, let thought, let running):
-                            StepsSummaryRow(text: StepFold.summary(steps: steps, thought: thought, running: running),
+                        case .summary(let turn, let steps, let thought, let running, let note):
+                            StepsSummaryRow(text: StepFold.summary(steps: steps, thought: thought, running: running, note: note),
                                             open: openSteps.contains(turn), running: running) {
                                 if openSteps.contains(turn) { openSteps.remove(turn) } else { openSteps.insert(turn) }
                             }
@@ -188,7 +200,7 @@ struct ChatView: View {
                     }
                     // The running turn's folded steps line already says it is working, with the spinner:
                     // no second line. The chat belongs to its computer, so neither names it (#4181).
-                    let stepsLineRunning = items.contains { if case .summary(_, _, _, true) = $0 { true } else { false } }
+                    let stepsLineRunning = items.contains { if case .summary(_, _, _, true, _) = $0 { true } else { false } }
                     if chat.turn.running && chat.turn.approval == nil && chat.turn.question == nil
                         && (chat.turn.compacting || !stepsLineRunning) {
                         // A compaction holds the whole turn until it ends, however long it takes (as on the desktop).
@@ -417,6 +429,11 @@ struct ChatView: View {
         }
         // Read with the chat and after each turn: Changes shows only with something in it.
         .task(id: chat.session?.updatedAt) {
+            // A folder in a git repository is project work for Smart working steps; asked once per chat.
+            if !repoChat, chat.session?.workspaceId != nil {
+                let r = GitRequest.status(sessionId)
+                if let v = try? await store.call(read: r.channel, r.args) { repoChat = GitStatus.from(v)?.repo ?? false }
+            }
             guard store.pcSettings.phoneChanges, let c = try? await chat.changes() else { return }
             changedFiles = c.files.count + c.omittedFiles
         }
@@ -581,7 +598,12 @@ struct WaitingRow: View {
             Spacer(minLength: 48)
             VStack(alignment: .trailing, spacing: 6) {
                 VStack(alignment: .trailing, spacing: 4) {
-                    Text(item.preview).foregroundStyle(palette.ink).textSelection(.enabled)
+                    // Markdown as the sent bubble draws it; `preview` folds the lines, so a list read as dashes.
+                    if item.skill == nil, item.text.contains(where: { !$0.isWhitespace }) {
+                        MarkdownText(text: item.text).foregroundStyle(palette.ink)
+                    } else {
+                        Text(item.preview).foregroundStyle(palette.ink).textSelection(.enabled)
+                    }
                     if !item.images.isEmpty {
                         Label(item.images.count == 1 ? "1 photo" : "\(item.images.count) photos", systemImage: "photo")
                             .font(.caption2).foregroundStyle(palette.inkSoft)
@@ -651,9 +673,14 @@ enum TranscriptRow: Identifiable {
 
     /// Simple's transcript: each turn's tool steps and reasoning folded behind one
     /// summary line at the first of them, unless the turn is in `open`. The
-    /// last turn is the running one while `running`.
+    /// last turn is the running one while `running`. Progress notes (the `working`
+    /// voice) fold with the steps, and the running turn's line says the latest one.
     static func folded(_ rows: [TranscriptRow], open: Set<String>, running: Bool = false, footers: [String: TurnDetails] = [:],
-                       strategies: [String: TurnStrategy] = [:]) -> [FoldItem] {
+                       strategies: [String: TurnStrategy] = [:], voices: [String: Voice] = [:], reasoning: Bool = true) -> [FoldItem] {
+        func note(_ row: TranscriptRow) -> String? {
+            guard case .block(.assistant(let id, let text, _, _, _)) = row, voices[id] == .working else { return nil }
+            return text
+        }
         // Turns start at each prompt; rows before the first one are turn "start".
         var turnOf: [Int] = []
         var turnIds: [String] = ["start"]
@@ -664,10 +691,15 @@ enum TranscriptRow: Identifiable {
         var steps = Array(repeating: 0, count: turnIds.count)
         var thought = Array(repeating: false, count: turnIds.count)
         var first = Array(repeating: Int?.none, count: turnIds.count)
+        var latest = Array(repeating: String?.none, count: turnIds.count)
         for (i, row) in rows.enumerated() {
             let t = turnOf[i]
             if row.isStep {
                 steps[t] += row.stepCount
+                if first[t] == nil { first[t] = i }
+            } else if let text = note(row) {
+                latest[t] = text
+                thought[t] = true
                 if first[t] == nil { first[t] = i }
             } else if case .block(.assistant(_, _, let r, _, _)) = row, let r, !r.isEmpty {
                 thought[t] = true
@@ -679,10 +711,11 @@ enum TranscriptRow: Identifiable {
             let t = turnOf[i]
             let isOpen = open.contains(turnIds[t])
             if first[t] == i {
-                out.append(.summary(turn: turnIds[t], steps: steps[t], thought: thought[t], running: running && t == turnIds.count - 1))
+                let live = running && t == turnIds.count - 1
+                out.append(.summary(turn: turnIds[t], steps: steps[t], thought: thought[t], running: live, note: live ? latest[t] : nil))
             }
-            if !row.isStep || isOpen {
-                out.append(.row(row, reasoning: isOpen))
+            if !(row.isStep || note(row) != nil) || isOpen {
+                out.append(.row(row, reasoning: isOpen && reasoning))
                 if let section = row.strategyItem(strategies) { out.append(section) }
             }
             // End-of-turn details stay visible even when Simple folds the tool-only turn.
@@ -715,9 +748,11 @@ enum TranscriptRow: Identifiable {
         return false
     }
 
-    static func detailed(_ rows: [TranscriptRow], footers: [String: TurnDetails], strategies: [String: TurnStrategy] = [:]) -> [FoldItem] {
+    /// Every row, steps open. `reasoning`: the Reasoning piece, what the model thought inside the steps.
+    static func detailed(_ rows: [TranscriptRow], footers: [String: TurnDetails], strategies: [String: TurnStrategy] = [:],
+                         reasoning: Bool = true) -> [FoldItem] {
         rows.flatMap { row in
-            var items: [FoldItem] = [.row(row, reasoning: true)]
+            var items: [FoldItem] = [.row(row, reasoning: reasoning)]
             if let section = row.strategyItem(strategies) { items.append(section) }
             return items + row.footerItems(footers)
         }
@@ -826,7 +861,6 @@ struct BlockView: View {
     var editPicture: ((Int) -> Void)? = nil
     @Environment(\.palette) private var palette
     @State private var showReasoning = false
-    @State private var showProgress = false
     @State private var showContext = false
 
     var body: some View {
@@ -884,25 +918,15 @@ struct BlockView: View {
             VStack(alignment: .leading, spacing: 6) {
                 if self.reasoning, let reasoning, !reasoning.isEmpty {
                     DisclosureGroup(isExpanded: $showReasoning) {
-                        Text(reasoning).font(.footnote).foregroundStyle(palette.inkSoft).textSelection(.enabled)
+                        MarkdownText(text: reasoning).font(.footnote).foregroundStyle(palette.inkSoft)
                     } label: {
                         Label(streaming && text.isEmpty ? "Thinking…" : "Thought", systemImage: "brain").font(.footnote).foregroundStyle(palette.inkFaint)
                     }
                 }
+                // A progress note shows in full wherever it shows: the folded turn's line already holds it.
                 if !text.isEmpty {
-                    if voice == .working {
-                        DisclosureGroup(isExpanded: $showProgress) {
-                            replyText(text, streaming: streaming)
-                        } label: {
-                            Label("Progress note", systemImage: "brain")
-                                .font(.footnote).foregroundStyle(palette.inkSoft)
-                                .frame(minHeight: 44)
-                        }
-                        .accessibilityIdentifier("chat.progressNote")
-                    } else {
-                        replyText(text, streaming: streaming)
-                            .modifier(Voiced(voice: voice))
-                    }
+                    replyText(text, streaming: streaming)
+                        .modifier(Voiced(voice: voice))
                 }
                 if !photos.isEmpty {
                     if photos.contains(where: { !$0.isEmpty }) {
@@ -1134,6 +1158,9 @@ struct QuestionCard: View {
                         TextField("Your answer", text: Binding(get: { notes[q.id] ?? "" }, set: { notes[q.id] = $0 }),
                                   prompt: Text("Your answer").foregroundStyle(palette.inkFaint), axis: .vertical)
                             .font(.subheadline).foregroundStyle(palette.ink)
+                            // With the keyboard up the bottom bar is short, and the field was the view
+                            // that gave way: it stayed one line and cut the answer off. It keeps its height now.
+                            .lineLimit(1...6).fixedSize(horizontal: false, vertical: true)
                             .padding(.horizontal, 12).padding(.vertical, 8)
                             .background(palette.surface2, in: RoundedRectangle(cornerRadius: 8))
                     }
@@ -1990,14 +2017,15 @@ struct LongChatNote: View {
 /// or Simple's one-line summary of a turn's steps.
 enum FoldItem: Identifiable {
     case row(TranscriptRow, reasoning: Bool)
-    case summary(turn: String, steps: Int, thought: Bool, running: Bool)
+    /// `note`: the running turn's latest progress note, which the line says instead of the step count.
+    case summary(turn: String, steps: Int, thought: Bool, running: Bool, note: String? = nil)
     case details(TurnDetails)
     case strategy(promptId: String, TurnStrategy)
 
     var id: String {
         switch self {
         case .row(let row, _): return row.id
-        case .summary(let turn, _, _, _): return "steps-" + turn
+        case .summary(let turn, _, _, _, _): return "steps-" + turn
         case .details(let details): return "turn-details-" + details.id
         case .strategy(let promptId, _): return "turn-strategy-" + promptId
         }
@@ -2006,8 +2034,13 @@ enum FoldItem: Identifiable {
 
 /// The words on Simple's folded steps line.
 enum StepFold {
-    static func summary(steps: Int, thought: Bool, running: Bool, seconds: Int? = nil) -> String {
+    static func summary(steps: Int, thought: Bool, running: Bool, seconds: Int? = nil, note: String? = nil) -> String {
         var text: String
+        // The latest progress note's first line, as plain words: the line says what is happening now.
+        if running, let line = note.flatMap({ MarkdownParser.plainText($0).split(whereSeparator: \.isNewline).first }),
+           line.contains(where: { !$0.isWhitespace }) {
+            return line.trimmingCharacters(in: .whitespaces)
+        }
         if running {
             switch steps {
             case 0: text = String(localized: "Working")

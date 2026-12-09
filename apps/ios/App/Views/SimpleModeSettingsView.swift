@@ -1,3 +1,4 @@
+import NekkoProtocol
 import SwiftUI
 
 /// Settings > Simple mode: per control, whether it shows in both modes when it
@@ -24,6 +25,23 @@ struct SimpleModeSettingsView: View {
                 .pickerStyle(.segmented)
                 .accessibilityIdentifier("simpleMode.preview")
             }
+            // How much of a reply's work is open (spec chat/smart-working-steps), as on the desktop.
+            Section {
+                Picker("Working steps", selection: Binding(get: { prefs.workingSteps }, set: { prefs.workingSteps = $0 })) {
+                    ForEach(WorkingSteps.allCases, id: \.self) { s in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(Self.label(s)).foregroundStyle(palette.ink)
+                            Text(Self.detail(s)).font(.footnote).foregroundStyle(palette.inkSoft)
+                        }
+                        .tag(s)
+                    }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+                .accessibilityIdentifier("simpleMode.workingSteps")
+            } header: {
+                Text("Working steps").font(.subheadline.weight(.semibold)).foregroundStyle(palette.ink).textCase(nil)
+            }
             ForEach(SimpleMode.areas, id: \.area) { group in
                 Section {
                     SimpleAreaPreview(items: group.items, expert: previewExpert, choices: prefs.simpleChoices, flash: flash)
@@ -42,6 +60,23 @@ struct SimpleModeSettingsView: View {
         .appBackground()
         .navigationTitle("Simple mode")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    /// The desktop's words (`WORKING_STEPS`, packages/shared/src/working-steps.ts).
+    static func label(_ s: WorkingSteps) -> String {
+        switch s {
+        case .smart: String(localized: "Smart")
+        case .show: String(localized: "Always show")
+        case .fold: String(localized: "Always fold")
+        }
+    }
+
+    static func detail(_ s: WorkingSteps) -> String {
+        switch s {
+        case .smart: String(localized: "Show the steps when the agent works on a project: a repository, changed files or a pull request. Fold them in conversations, research and questions.")
+        case .show: String(localized: "Every chat shows its steps.")
+        case .fold: String(localized: "Every chat folds its steps behind one summary line. Open it to see them.")
+        }
     }
 
     private func row(_ item: SimpleItem) -> some View {

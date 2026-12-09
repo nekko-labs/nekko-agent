@@ -325,6 +325,26 @@ describe('a daemon that never comes up', () => {
     expect(mocked.spawn).toHaveBeenCalledTimes(1);
   });
 
+  it('says a newer version set the data folder up, tells main once, and never restarts into it', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const first = child(); mocked.spawn.mockReturnValue(first);
+    const onNewerLayout = vi.fn();
+    const onRecovered = vi.fn();
+    const engine = new EngineProcess({ ...options, onNewerLayout, onRecovered });
+    engine.start();
+    const message = 'This data folder was set up by a newer version of Nekko Agent. Update the app to open it.';
+    const waiting = expect(engine.endpoint()).rejects.toThrow(message);
+    first.emit('exit', 4, null);
+    await waiting;
+    expect(onNewerLayout).toHaveBeenCalledTimes(1);
+    expect(onNewerLayout).toHaveBeenCalledWith(message);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(mocked.spawn).toHaveBeenCalledTimes(1);
+    await expect(engine.endpoint()).rejects.toThrow(message);
+    expect(onRecovered).not.toHaveBeenCalled();
+  });
+
   it('stops with stdin, then SIGTERM, then SIGKILL, and resolves only once it exited', async () => {
     vi.useFakeTimers();
     const first = child(); mocked.spawn.mockReturnValue(first);

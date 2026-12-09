@@ -318,6 +318,10 @@ final class FleetTests: XCTestCase {
 
         // The aggregate: the active computer's chats first (newest first, as the list sorts), then the rest.
         XCTAssertEqual(s.chats(on: nil).map(\.id), ["bbbb2", "bbbb1", "aaaa2", "aaaa1"])
+        // A chat both computers list is listed once, from the active one.
+        if let shared = s.summaries.first(where: { $0.id == "bbbb1" }) { s.peers[a]?.summaries.append(shared) }
+        XCTAssertEqual(s.chats(on: nil).map(\.id), ["bbbb2", "bbbb1", "aaaa2", "aaaa1"])
+        s.peers[a]?.summaries.removeAll { $0.id == "bbbb1" }
         XCTAssertEqual(Set(s.folders(on: nil).map(\.id)), ["w-aaaa", "w-bbbb"])
         XCTAssertEqual(s.computerId(ofChat: "aaaa2"), a)
         XCTAssertEqual(s.computerId(ofChat: "bbbb1"), b)

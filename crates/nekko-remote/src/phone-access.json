@@ -857,6 +857,7 @@
   "read": [
    "agent:replay",
    "chat:running",
+   "gitPanel:worktreesByRepo",
    "model:cancel",
    "model:next",
    "session:images",

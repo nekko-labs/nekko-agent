@@ -96,6 +96,7 @@ export function CommandPalette() {
       go('connectors', 'Go to Connectors', 'MCP servers and app integrations'),
       // Experimental destinations stay out of the palette while their flag is off.
       ...(viewEnabled('memory', settings) ? [go('memory', 'Go to Memory', 'Global and per-project memory')] : []),
+      ...(viewEnabled('fleet', settings) ? [go('fleet', 'Go to Fleet', 'Every connected machine and what it is running')] : []),
       go('settings', 'Go to Settings', 'Every preference, in one page'),
       { id: 'toggle-context', label: 'Toggle context panel', description: 'Show or hide the panel beside the chat', run: () => toggleContextPanel() },
       { id: 'feedback', label: 'Send feedback', description: 'Report a bug or share an idea with the Nekko team', hint: 'Help', run: () => openFeedback('palette') },
