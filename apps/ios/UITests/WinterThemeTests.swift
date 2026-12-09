@@ -9,7 +9,7 @@ final class WinterThemeTests: XCTestCase {
             let app = launch(theme: theme, reduced: true)
             let mascot = app.buttons["chats.mascot"]
             XCTAssertTrue(mascot.waitForExistence(timeout: 15))
-            XCTAssertTrue(app.navigationBars["Agents"].exists)
+            XCTAssertTrue(app.navigationBars["Chats"].exists, "the fixture list keeps its own Chats title")
             attach(app, "seasonal-\(theme)-static")
             XCTAssertGreaterThanOrEqual(mascot.frame.width, 44)
             mascot.tap()
