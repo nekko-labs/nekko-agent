@@ -388,6 +388,7 @@ impl WorkflowHost for Engine {
                     on_output: &|_| {},
                     env: &[],
                     owner: None,
+                    confine: None,
                 })
                 .await;
             timer.abort();

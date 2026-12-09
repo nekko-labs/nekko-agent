@@ -12,6 +12,7 @@ use crate::guardrails::{Action, NOT_READ_ONLY, Severity, classify_command_scoped
 use crate::js;
 use crate::nodefs;
 use crate::path::native;
+use crate::sandbox::os::Confinement;
 use crate::sandbox::{
     Access, Blocked, asks_everything, assert_command_not_denied, assert_command_paths, assert_readable,
     assert_writable, first_workspace, grant_folders, process_cwd, resolve_path, strip_doubled_workspace_prefix,
@@ -573,6 +574,8 @@ async fn bash(call: &ToolCall, ctx: &ToolContext) -> Outcome {
     let mirror = |text: &str| log_text(&redactor.push(text));
     mirror(&format!("$ {command}\n"));
 
+    // The deny set, hidden from the command's whole process tree where the OS can.
+    let confinement = Confinement::from_deny(&ctx.deny);
     let outcome = match raw_command {
         // `exec` validates its argument before spawning anything.
         Some(Value::String(cmd)) => {
@@ -585,6 +588,7 @@ async fn bash(call: &ToolCall, ctx: &ToolContext) -> Outcome {
                     on_output: &mirror,
                     env: &env,
                     owner: ctx.session_id.as_deref(),
+                    confine: Some(&confinement),
                 })
                 .await
         }

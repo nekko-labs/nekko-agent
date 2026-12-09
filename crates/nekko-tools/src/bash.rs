@@ -55,6 +55,10 @@ pub struct RunRequest<'a> {
     /// The chat this command runs for, so the Running monitor can name it
     /// beside the programs the command starts ([`crate::owners`]).
     pub owner: Option<&'a str>,
+    /// What the command's process tree must not see (another profile's
+    /// folders), hidden by the OS where it can ([`crate::sandbox::os`]).
+    /// `None` or empty runs the shell as before.
+    pub confine: Option<&'a crate::sandbox::os::Confinement>,
 }
 
 /// Strip stray double-quote characters from Windows PATH entries.
@@ -235,7 +239,7 @@ enum Kill {
 const KILL_GRACE: Duration = Duration::from_secs(5);
 
 fn command(req: &RunRequest<'_>, shell: &str) -> tokio::process::Command {
-    let mut cmd = tokio::process::Command::new(shell);
+    let mut cmd = crate::sandbox::os::shell_command(shell, req.confine);
     #[cfg(windows)]
     {
         // Node passes `/d /s /c "<command>"` verbatim (windowsVerbatimArguments).
@@ -534,6 +538,7 @@ mod tests {
             on_output: &|_| {},
             env: &[],
             owner: None,
+            confine: None,
         })
         .await;
         assert_eq!(out.stdout.trim(), "1");

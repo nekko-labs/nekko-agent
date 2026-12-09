@@ -128,6 +128,9 @@ pub struct StartRequest<'a> {
     /// Environment changes on top of the daemon's own, less the app's own
     /// variables ([`crate::procenv`]), and the platform's.
     pub env: &'a [crate::gitguard::EnvChange],
+    /// What the process tree must not see, hidden by the OS where it can
+    /// ([`crate::sandbox::os`]). `None` or empty runs the shell as before.
+    pub confine: Option<&'a crate::sandbox::os::Confinement>,
 }
 
 impl Processes {
@@ -174,7 +177,7 @@ impl Processes {
             ));
         }
         let shell = shell();
-        let mut cmd = tokio::process::Command::new(&shell);
+        let mut cmd = crate::sandbox::os::shell_command(&shell, req.confine);
         #[cfg(windows)]
         {
             // As the bash tool: cmd.exe gets the command line verbatim, not re-quoted.
@@ -560,6 +563,8 @@ pub async fn run_tool(call: &ToolCall, ctx: &ToolContext, procs: &Arc<Processes>
                     }
                 }
             });
+            // The deny set, hidden from the process tree where the OS can.
+            let confinement = crate::sandbox::os::Confinement::from_deny(&ctx.deny);
             let req = StartRequest {
                 session_id: sid,
                 workspace_id: workspace_id.as_deref(),
@@ -567,6 +572,7 @@ pub async fn run_tool(call: &ToolCall, ctx: &ToolContext, procs: &Arc<Processes>
                 cwd: &cwd,
                 name,
                 env: &env,
+                confine: Some(&confinement),
             };
             match procs.start(req, mirror) {
                 Ok(info) => {
@@ -711,7 +717,15 @@ mod tests {
         let cmd = echo("hello");
         let info = procs
             .start(
-                StartRequest { session_id: "s", workspace_id: None, command: &cmd, cwd: &cwd, name: None, env: &[] },
+                StartRequest {
+                    session_id: "s",
+                    workspace_id: None,
+                    command: &cmd,
+                    cwd: &cwd,
+                    name: None,
+                    env: &[],
+                    confine: None,
+                },
                 mirror,
             )
             .unwrap();
@@ -741,7 +755,15 @@ mod tests {
         let started = |cmd: &str| {
             procs
                 .start(
-                    StartRequest { session_id: "s", workspace_id: None, command: cmd, cwd: &cwd, name: None, env: &[] },
+                    StartRequest {
+                        session_id: "s",
+                        workspace_id: None,
+                        command: cmd,
+                        cwd: &cwd,
+                        name: None,
+                        env: &[],
+                        confine: None,
+                    },
                     mirror.clone(),
                 )
                 .unwrap()
@@ -780,11 +802,26 @@ mod tests {
         let mirror: Mirror = Arc::new(|_, _, _| {});
         let mut ids = Vec::new();
         for _ in 0..PROCESS_LIMIT {
-            let req =
-                StartRequest { session_id: "s", workspace_id: None, command: sleep, cwd: &cwd, name: None, env: &[] };
+            let req = StartRequest {
+                session_id: "s",
+                workspace_id: None,
+                command: sleep,
+                cwd: &cwd,
+                name: None,
+                env: &[],
+                confine: None,
+            };
             ids.push(procs.start(req, mirror.clone()).unwrap().id);
         }
-        let req = StartRequest { session_id: "s", workspace_id: None, command: sleep, cwd: &cwd, name: None, env: &[] };
+        let req = StartRequest {
+            session_id: "s",
+            workspace_id: None,
+            command: sleep,
+            cwd: &cwd,
+            name: None,
+            env: &[],
+            confine: None,
+        };
         assert!(procs.start(req, mirror.clone()).unwrap_err().contains("already has 8 processes"));
         assert_eq!(procs.kill_session("s"), PROCESS_LIMIT);
         for id in &ids {
@@ -811,6 +848,7 @@ mod tests {
             cwd: "/definitely/not/here/nekko",
             name: Some("x".into()),
             env: &[],
+            confine: None,
         };
         let info = procs.start(req, mirror).unwrap();
         assert!(info.pid.is_none());
