@@ -74,7 +74,7 @@ Implemented, not release-verified. Focused unit tests, build:web and workspace t
 Implemented; focused tests and isolated renderer captures verified (dark/light, 1400/760 px).
 
 - **No bar above the composer.** The row naming the agent the composer speaks for (its numbered agent icon, title, status, and the Focus and dock-position buttons) is now the composer card's own first row, replacing the controls strip that was there. Automate sits at that row's right end. With no agent selected the same row stands alone over the empty state.
-- **Mode and incognito in the bottom bar.** They sit beside the + attach button, left of the suggestions chip, microphone and send. In a narrow composer they drop their words (the mode value and incognito mask stay, words move to the tooltip) so the bar never runs into the microphone.
+- **Mode and incognito in the bottom bar.** They sit beside the + attach button, left of the microphone and send. In a narrow composer they drop their words (the mode value and incognito mask stay, words move to the tooltip) so the bar never runs into the microphone.
 - The keyboard hint ("Ctrl+Tab cycles windows") moves from the row into the title's tooltip.
 - Full chat panes, wall windows and image chats are unchanged; this applies to the wall composer only.
 

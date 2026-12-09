@@ -4338,11 +4338,10 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
    ring on top of the accent border doubled it into a heavy 2px line. */
 .wall-composer .composer, .wall-composer .composer:focus-within { box-shadow: none; }
 
-/* Suggestions never compete with folders, the model or send for action-row space. */
+/* The prompt-reuse tip never competes with folders, the model or send for action-row space. */
 .composer-suggestions-row { display: flex; min-width: 0; }
 .composer-suggestions { display: flex; min-width: 0; max-width: 100%; }
 .composer-suggestions:empty { display: none; }
-.composer-suggestions-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* Rows stay flat at rest; pointer/focus feedback is a wash and soft light,
    not a raised card. The inset glow survives the group's overflow clipping. */
 /* Hidden row actions must not reserve title space beyond the timestamp.
@@ -4376,17 +4375,6 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
   background: color-mix(in srgb, var(--accent) 6%, var(--accent-soft));
 }
 @media (prefers-reduced-motion: reduce) { .agent-chip-chat { transition: none; } }
-.composer-suggestions-chip {
-  display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 12px 0 8px;
-  border: 1px solid var(--line); border-radius: 999px; background: var(--surface-2);
-  font-size: var(--text-xs); color: var(--ink-soft); white-space: nowrap; min-width: 0; overflow: hidden;
-  transition: border-color 0.12s ease, color 0.12s ease;
-}
-.composer-suggestions-chip.is-open { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); color: var(--ink); }
-@media (hover: hover) {
-  .composer-suggestions-chip:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); color: var(--ink); }
-}
-.composer-suggestions-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* The composer row: the composer at its docked alignment. Its inset matches
    the wall's own (14px padding, plus the scrollbar gutter the wall always
@@ -5230,7 +5218,6 @@ html[data-library-transition="list"]::view-transition-new(library-list) { animat
 .ws-composer .ws-foot { border-top: 1px solid var(--line); padding-block: 4px; }
 .ws-composer .ws-row:last-child { padding-bottom: 6px; }
 .ws-ctl { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border-radius: 6px; font-size: 11px; color: var(--ink-soft); white-space: nowrap; }
-.ws-tip { color: var(--info); }
 .ws-count { font-variant-numeric: tabular-nums; }
 .ws-send { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 8px; background: var(--accent); color: var(--paper); }
 
