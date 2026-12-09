@@ -54,7 +54,7 @@ Then the attachments: photos, paste an image, saved prompts and skills. The kind
 
 The bundled New Chat greeting can use a first name from the signed-in account profile. A missing name or signed-out account uses the generic greeting. The name is only used for app copy, not added to the message or sent to a model.
 
-Implemented in both apps. iPhone New Chat simulator coverage passed; Android device verification is pending. Neither phone has been verified on physical hardware for this change.
+Implemented in both apps. iPhone New Chat simulator coverage passed; Android emulator coverage passed for New Chat and existing chats. Neither phone has been verified on physical hardware for this change.
 
 ## The suggested next message
 

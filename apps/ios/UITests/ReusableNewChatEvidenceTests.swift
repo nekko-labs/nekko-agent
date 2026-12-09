@@ -113,6 +113,27 @@ final class ReusableNewChatEvidenceTests: XCTestCase {
         _ = try require(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Host received review: Check this")).firstMatch)
     }
 
+    func testExistingChatReusableChoices() throws {
+        let app = launch()
+        let field = try require(app.textViews["newChat.prompt"])
+        field.tap()
+        field.typeText("Open an agent chat")
+        try require(app.buttons["newChat.start"]).tap()
+        let add = try require(app.buttons["composer.add"])
+        add.tap()
+        try require(labeled("Saved prompts", in: app)).tap()
+        let saved = try require(labeled("/outline", in: app))
+        attach(app, "iphone-existing-chat-add")
+        saved.tap()
+        let composer = try require(app.textViews.firstMatch)
+        if before {
+            XCTAssertNotEqual(composer.value as? String, outline)
+        } else {
+            XCTAssertEqual(composer.value as? String, outline)
+        }
+        attach(app, "iphone-existing-chat-saved-prompt")
+    }
+
     private func launch(knownProfile: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
