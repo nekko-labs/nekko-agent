@@ -403,6 +403,10 @@ export const IpcChannels = {
   pluginsSetToolAccess: 'plugins:setToolAccess',
   pluginsToolAsks: 'plugins:toolAsks',
   pluginsAnswerToolAsk: 'plugins:answerToolAsk',
+  /** One customizations document (#4335): what shows, theme, rail, placements; and its export as a Style plugin. */
+  customizationsGet: 'customizations:get',
+  customizationsUpdate: 'customizations:update',
+  pluginsExportStyle: 'plugins:exportStyle',
 
   vaizerCatalog: 'vaizer:catalog',
   vaizerSkillMd: 'vaizer:skillMd',
@@ -721,6 +725,8 @@ export const IpcEvents = {
   pluginToolAsk: 'plugins:toolAsk',
   /** A plugin's question was answered, timed out or dropped: `{ id, approved }`. */
   pluginToolAskDone: 'plugins:toolAskDone',
+  /** The customizations document changed, from any window, app or sync: the whole `Customizations`. */
+  customizationsChanged: 'customizations:changed',
 } as const;
 
 /**
@@ -1557,6 +1563,12 @@ export interface NekkoApi {
   answerPluginToolAsk(id: string, approved: boolean): Promise<void>;
   /** A plugin's question arrived or went away: re-read `pluginToolAsks()`. */
   onPluginToolAsks?(cb: () => void): () => void;
+  /** The person's customizations, as one document the engine keeps (#4335). */
+  getCustomizations(): Promise<import('./customizations.js').Customizations>;
+  updateCustomizations(patch: import('./customizations.js').CustomizationsPatch): Promise<import('./customizations.js').Customizations>;
+  onCustomizationsChanged?(cb: (doc: import('./customizations.js').Customizations) => void): () => void;
+  /** Writes what shows and a theme as a Style plugin package. */
+  exportStylePlugin(opts: { name: string; theme?: import('./customizations.js').StyleTheme | null; author?: string }): Promise<import('./customizations.js').StyleExport>;
   /** An app's config file and what Nekko has changed in it (OpenClaw first, #3774). */
   appConfigStatus(app: string): Promise<import('./app-config.js').AppConfigStatus>;
   appConfigPlan(app: string, action: import('./app-config.js').AppConfigAction, options?: import('./app-config.js').UseNekkoOptions): Promise<import('./app-config.js').AppConfigPlan>;

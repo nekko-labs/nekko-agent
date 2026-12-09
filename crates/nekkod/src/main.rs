@@ -76,6 +76,7 @@ mod native;
 mod nekko_app_offers;
 mod oauth;
 mod pair_lobby;
+mod customizations;
 mod plugin_tools;
 mod plugins;
 // Prompt integration for Orchestrate is separate from its read-only projection.

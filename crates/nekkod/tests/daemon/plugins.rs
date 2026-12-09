@@ -446,3 +446,49 @@ async fn a_plugin_runs_tools_only_where_and_when_the_person_allows() {
     let _ = std::fs::remove_dir_all(&root);
     let _ = std::fs::remove_dir_all(&work);
 }
+
+/// One customizations document (#4335): pieces in customizations.json, the
+/// theme in settings.json, and an export that installs back as a Style plugin.
+#[tokio::test(flavor = "multi_thread")]
+async fn customizations_are_one_document_that_exports_as_a_style_plugin() {
+    let root = std::env::temp_dir().join(format!("nekkod-customizations-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let d = start_with(&root);
+
+    let (_, doc) = post(d.port, "customizations:get", json!([]), Some(TOKEN)).await;
+    assert_eq!(doc["format"], 1);
+    assert!(doc["pieces"].is_null(), "nothing saved yet, so a desktop carries its own over: {doc}");
+
+    let (code, doc) = post(
+        d.port,
+        "customizations:update",
+        json!([{ "pieces": { "model": "hide", "cost": "show", "Nope": "show" }, "theme": { "preset": "midnight", "accent": "#6b4eff" }, "deviceOnly": ["theme", "secrets"] }]),
+        Some(TOKEN),
+    )
+    .await;
+    assert_eq!(code, 200, "{doc}");
+    assert_eq!(doc["pieces"], json!({ "cost": "show", "model": "hide" }));
+    assert_eq!(doc["theme"]["preset"], "midnight");
+    assert_eq!(doc["deviceOnly"], json!(["theme"]));
+    let (_, settings) = post(d.port, "settings:get", json!([]), Some(TOKEN)).await;
+    assert_eq!(settings["themePreset"], "midnight", "the theme stays where the app reads it");
+    assert!(root.join("customizations.json").exists());
+
+    let theme = json!({ "mode": "dark", "accent": "#6b4eff", "accent2": "#00c2a8", "paper": "#0b0c14" });
+    let (code, out) = post(d.port, "plugins:exportStyle", json!([{ "name": "Desk setup", "theme": theme }]), Some(TOKEN)).await;
+    assert_eq!(code, 200, "{out}");
+    assert_eq!(out["id"], "local.desk-setup");
+    assert_eq!(out["fileName"], "desk-setup.nekko");
+
+    let pkg = json!({ "data": out["data"] });
+    let (_, inspection) = post(d.port, "plugins:inspect", json!([pkg]), Some(TOKEN)).await;
+    assert_eq!(inspection["manifest"]["level"], "style", "{inspection}");
+    let (_, installed) = post(d.port, "plugins:install", json!([pkg, inspection["fingerprint"].clone()]), Some(TOKEN)).await;
+    assert_eq!(installed["status"], "installed", "{installed}");
+    let (_, c) = post(d.port, "plugins:contributions", json!([]), Some(TOKEN)).await;
+    let kinds: Vec<&str> = c["items"].as_array().unwrap().iter().filter_map(|i| i["kind"].as_str()).collect();
+    assert!(kinds.contains(&"pieces") && kinds.contains(&"theme"), "{c}");
+    drop(d);
+    let _ = std::fs::remove_dir_all(&root);
+}

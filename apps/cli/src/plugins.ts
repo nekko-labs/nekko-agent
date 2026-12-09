@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
   PLUGIN_LEVELS,
@@ -13,6 +13,10 @@ import {
   type PluginLevel,
   type PluginLogEvent,
   type PluginToolAccess,
+  type Customizations,
+  type StyleExport,
+  type StyleTheme,
+  styleThemeOfDocument,
   type PluginSurfaces,
 } from "@nekko-agent/shared";
 
@@ -46,6 +50,8 @@ export interface PluginClient {
   pluginsSurfaces(): Promise<PluginSurfaces>;
   pluginsToolAccess(id: string): Promise<PluginToolAccess>;
   pluginsSetToolAccess(id: string, access: PluginToolAccess): Promise<PluginToolAccess>;
+  customizationsGet(): Promise<Customizations>;
+  pluginsExportStyle(opts: { name: string; theme?: StyleTheme | null }): Promise<StyleExport>;
 }
 
 export const PLUGINS_USAGE = `Usage:
@@ -58,7 +64,8 @@ export const PLUGINS_USAGE = `Usage:
   nekko-agent plugins surfaces [<slot>]
   nekko-agent plugins log
   nekko-agent plugins tools <id>
-  nekko-agent plugins tools <id> ask|guardrails [<folder>...]`;
+  nekko-agent plugins tools <id> ask|guardrails [<folder>...]
+  nekko-agent plugins export-style <file.nekko> [<name>]`;
 
 /** Packages are 20 MB at most; the engine checks again. */
 const MAX_BYTES = 20 * 1024 * 1024;
@@ -253,6 +260,22 @@ export async function pluginsCommand(
     };
   }
   if (!target) return { usage: PLUGINS_USAGE };
+  // Your look as a Style plugin (#4335): what shows and the theme, nothing that runs.
+  if (sub === "export-style") {
+    const name = args.slice(2).join(" ").trim() || "My setup";
+    const doc = await client.customizationsGet();
+    const out = await client.pluginsExportStyle({
+      name,
+      theme: styleThemeOfDocument(doc.theme),
+    });
+    const file = resolve(target);
+    writeFileSync(file, Buffer.from(out.data, "base64"));
+    return {
+      output: json
+        ? { id: out.id, file }
+        : `Wrote ${file} (${out.id}). Install it elsewhere with: nekko-agent plugins install ${file}`,
+    };
+  }
   if (sub === "inspect") {
     const i = await client.pluginsInspect(readPackage(target));
     return { output: json ? i : describeInspection(i, target) };

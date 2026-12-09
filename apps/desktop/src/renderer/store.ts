@@ -5,7 +5,8 @@ import { needsProviderSetup } from './components/providers/providerSetup.js';
 import { create } from 'zustand';
 import { rememberSplashColours } from './splash.js';
 import type { ThemePreset, AppSettings, ComputerCatalog, ComputerStatus, Session, SessionSummary, ProviderConfig, ProviderKind, ModelInfo, TerminalInfo, InstalledSkillRecord, SkillDef, PrInfo, HypergateInfo, SurfaceEntry } from '@nekko-agent/shared';
-import { setPluginThemePresets, themePresetFromPlugin, computerIdOf, AUTO_ARCHIVE_CHOICES, agentsToAutoArchive, autoArchiveDays, DEFAULT_IMAGE_CHAT_PARAMS, isArchived, getMarketSkill, marketToSkillDef, normalizeInstallTarget, summarizeSession, withSubagents, workingSubagents } from '@nekko-agent/shared';
+import { piecesFromPlugins, setPluginThemePresets, themePresetFromPlugin, computerIdOf, AUTO_ARCHIVE_CHOICES, agentsToAutoArchive, autoArchiveDays, DEFAULT_IMAGE_CHAT_PARAMS, isArchived, getMarketSkill, marketToSkillDef, normalizeInstallTarget, summarizeSession, withSubagents, workingSubagents } from '@nekko-agent/shared';
+import { setPluginPieces } from './pluginPieces.js';
 import type { MascotMood } from './components/Mascot.js';
 import { setPageZoom, syncTitleBarOverlay } from './chrome.js';
 import { isScreenWindow } from './displays.js';
@@ -1110,9 +1111,12 @@ export const useStore = create<UiState>((set, get) => ({
     try {
       const { items } = await window.nekko.pluginContributions();
       setPluginThemePresets(items.map(themePresetFromPlugin).filter((p): p is ThemePreset => !!p));
+      // A Style plugin's choices of what shows, under the person's own (#4335).
+      setPluginPieces(piecesFromPlugins(items));
     } catch {
       // An engine without plugins (an older one, a remote one) has no plugin themes.
       setPluginThemePresets([]);
+      setPluginPieces({});
     }
     set((s) => ({ pluginThemes: s.pluginThemes + 1 }));
     get().applyTheme();

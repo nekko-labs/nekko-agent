@@ -7,6 +7,7 @@ import { Row } from './primitives/Quiet.js';
 import { SettingsSection } from './SettingsSection.js';
 import { useStore } from '../store.js';
 import { canRunTools, PluginToolFolders } from './PluginToolAccess.js';
+import { StyleExportSheet, applyExportedTheme } from './StyleExport.js';
 
 /*
  * Settings › Plugins (#4326, decision 0157, design nekko-designs/plugins-settings-design.html).
@@ -80,6 +81,7 @@ export function PluginsSettings() {
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [busy, setBusy] = useState(false);
   const [claude, setClaude] = useState<ClaudeCodePlugin[]>([]);
+  const [exporting, setExporting] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
@@ -100,7 +102,9 @@ export function PluginsSettings() {
       if (out.status === 'needsApproval') { setSheet({ kind: 'consent', pkg, inspection: out.inspection }); return; }
       setSheet(null);
       const p = out.plugin;
-      toast('success', out.status === 'updated' ? `Updated ${p.name} to ${p.version}.` : out.status === 'unchanged' ? `${p.name} ${p.version} is already installed.` : `Installed ${p.name}.`);
+      // Your own export brings your look back: its theme becomes the one in use.
+      const themed = out.status !== 'unchanged' && await applyExportedTheme(p).catch(() => false);
+      toast('success', out.status === 'updated' ? `Updated ${p.name} to ${p.version}.` : out.status === 'unchanged' ? `${p.name} ${p.version} is already installed.` : themed ? `Installed ${p.name} and switched to its theme.` : `Installed ${p.name}.`);
       await load();
     } catch (e) {
       setSheet({ kind: 'failed', reasons: errorText(e).split('\n') });
@@ -152,7 +156,12 @@ export function PluginsSettings() {
       id="plugins-installed"
       title="Installed"
       help="Add themes, panels, skills and more. Each one shows how much it can do."
-      actions={<button type="button" className="btn btn-primary" disabled={busy} onClick={() => fileInput.current?.click()}>Install from file…</button>}
+      actions={
+        <span className="flex flex-wrap justify-end gap-2">
+          <button type="button" className="btn" disabled={busy} onClick={() => setExporting(true)} data-style-export-open>Export your look…</button>
+          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => fileInput.current?.click()}>Install from file…</button>
+        </span>
+      }
     >
       <input ref={fileInput} type="file" accept=".nekko,.zip" className="hidden" aria-hidden tabIndex={-1} onChange={(e) => void picked(e.target.files?.[0])} data-plugin-file />
       {loadError && <p className="mt-(--q-group) text-xs text-danger-text">Plugins could not be listed: {loadError}</p>}
@@ -178,6 +187,7 @@ export function PluginsSettings() {
       )}
       {sheet?.kind === 'consent' && <ConsentSheet inspection={sheet.inspection} busy={busy} onCancel={() => setSheet(null)} onInstall={() => void install(sheet.pkg, sheet.inspection.fingerprint)} />}
       {sheet?.kind === 'failed' && <FailedSheet reasons={sheet.reasons} onClose={() => setSheet(null)} />}
+      {exporting && <StyleExportSheet onClose={() => setExporting(false)} />}
       {sheet?.kind === 'remove' && <RemoveSheet plugin={sheet.plugin} busy={busy} onCancel={() => setSheet(null)} onRemove={() => void remove(sheet.plugin)} />}
     </SettingsSection>
     {plugins?.filter((p) => p.enabled && canRunTools(p)).map((p) => <PluginToolFolders key={p.id} plugin={p} />)}
