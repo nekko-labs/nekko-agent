@@ -206,6 +206,37 @@ impl Profiles {
         (owner == profile && stores.sessions.meta(chat_id).is_some()).then_some(stores)
     }
 
+    /// What the tools of a chat in `profile` may never reach, whatever the
+    /// sandbox mode or an approval says (`ToolContext::deny`): every other
+    /// profile's own folder and the folders (`workspaces`) only other profiles
+    /// list. A root that would also cover this profile's folder or one of its
+    /// folders is left out: what the profile lists stays its own. In the flat
+    /// layout every profile shares the one folder and one settings file, so
+    /// the set is empty.
+    pub fn deny_for(&self, profile: &str) -> nekko_tools::DenySet {
+        let own = self.stores(profile);
+        let mut own_paths: Vec<String> = workspace_paths(&own.settings.store.shared());
+        own_paths.push(own.scope.dir().to_string_lossy().into_owned());
+        let covers_own = |root: &str| -> bool {
+            own_paths.iter().any(|p| nekko_tools::DenySet::from_roots([(root, None)]).denies(p).is_some())
+        };
+        let mut deny = nekko_tools::DenySet::new();
+        let mut seen: Vec<String> = Vec::new();
+        for other in self.ids().into_iter().filter(|id| id != profile) {
+            let stores = self.stores(&other);
+            let mut roots = vec![stores.scope.dir().to_string_lossy().into_owned()];
+            roots.extend(workspace_paths(&stores.settings.store.shared()));
+            for root in roots {
+                if seen.contains(&root) || own_paths.contains(&root) || covers_own(&root) {
+                    continue;
+                }
+                deny.add(&root, Some(other.clone()));
+                seen.push(root);
+            }
+        }
+        deny
+    }
+
     /// Every store set once: for what has to see every profile (the mixed
     /// wall's chat list, a restart's recovery, the wipe). One in the flat layout.
     pub fn each(&self) -> Vec<Arc<ProfileStores>> {
@@ -228,6 +259,17 @@ impl Profiles {
     pub fn registry_store(&self) -> &Arc<nekko_settings::SettingsStore> {
         &self.registry
     }
+}
+
+/// The paths of the folders (`workspaces`) `settings` lists.
+fn workspace_paths(settings: &Value) -> Vec<String> {
+    let list = settings.get("workspaces").and_then(Value::as_array);
+    list.into_iter()
+        .flatten()
+        .filter_map(|w| w.get("path").and_then(Value::as_str))
+        .filter(|p| !p.trim().is_empty())
+        .map(str::to_string)
+        .collect()
 }
 
 /// The listed profile ids in `settings`, or the implicit one (`profilesOf`).
@@ -352,6 +394,48 @@ pub(crate) mod tests {
         }
         assert!(Arc::ptr_eq(&profiles.stores("p_home"), &profiles.stores("p_work")));
         assert_eq!(profiles.each().len(), 1);
+    }
+
+    #[test]
+    fn a_chat_s_tools_are_denied_other_profiles_folders_but_never_its_own() {
+        let root = tempfile::tempdir().unwrap();
+        let path = |name: &str| {
+            let p = root.path().join(name);
+            std::fs::create_dir_all(&p).unwrap();
+            p.to_string_lossy().into_owned()
+        };
+        let (home_dir, work_dir) = (path("profiles/p_home"), path("profiles/p_work"));
+        let (shared, theirs, parent, inside) = (path("shared"), path("theirs"), path("code"), path("code/mine"));
+        let home = stores_at(std::path::Path::new(&home_dir), &[]);
+        let work = stores_at(std::path::Path::new(&work_dir), &[]);
+        let list = |paths: &[&str]| json!(paths.iter().map(|p| json!({ "id": p, "path": p })).collect::<Vec<_>>());
+        home.settings
+            .store
+            .update(&json!({
+                "profiles": [{ "id": "p_home" }, { "id": "p_work" }],
+                "activeProfileId": "p_home",
+                "workspaces": list(&[&shared, &inside]),
+            }))
+            .unwrap();
+        work.settings.store.update(&json!({ "workspaces": list(&[&shared, &theirs, &parent]) })).unwrap();
+        let sets = HashMap::from([("p_home".to_string(), home.clone()), ("p_work".to_string(), work.clone())]);
+        let profiles = Profiles::per_profile(home.settings.store.clone(), sets);
+
+        let deny = profiles.deny_for("p_home");
+        assert!(deny.denies(&format!("{work_dir}/sessions/s.json")).is_some(), "the other profile's folder");
+        assert_eq!(deny.denies(&format!("{theirs}/a.txt")).and_then(|h| h.owner), Some("p_work".to_string()));
+        for own in [&home_dir, &shared, &inside] {
+            assert!(deny.denies(own).is_none(), "{own} is this profile's own");
+        }
+        assert!(deny.denies(&parent).is_none(), "a root above one of this profile's folders is left out");
+
+        let one = stores_at(root.path(), &[]);
+        one.settings
+            .store
+            .update(&json!({ "profiles": [{ "id": "p_home" }, { "id": "p_work" }], "workspaces": list(&[&theirs]) }))
+            .unwrap();
+        let flat = Profiles::flat(one);
+        assert!(flat.deny_for("p_work").is_empty(), "the flat layout denies nothing");
     }
 
     #[test]
