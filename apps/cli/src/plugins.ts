@@ -2,7 +2,10 @@ import { readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import {
   PLUGIN_LEVELS,
+  pluginConnectorsFrom,
   type InstalledPlugin,
+  type McpServerConfig,
+  type PluginConnectorSummary,
   type PluginContributions,
   type PluginInspection,
   type PluginInstallOutcome,
@@ -58,13 +61,52 @@ export function readPackage(file: string): { data: string } {
 const badge = (level: PluginLevel) =>
   `${PLUGIN_LEVELS[level].name} (${PLUGIN_LEVELS[level].badge})`;
 
+/**
+ * The connector badges beside the level (decision 0157): `Local connector` when
+ * it starts a program, `Remote connector` with the hosts it talks to.
+ */
+export function connectorBadges(
+  connectors: PluginConnectorSummary[] | undefined,
+  long = false,
+): string[] {
+  const list = connectors ?? [];
+  const out: string[] = [];
+  if (list.some((c) => c.local))
+    out.push(
+      long
+        ? "Local connector (Runs a program on your computer)"
+        : "Local connector",
+    );
+  const hosts = [
+    ...new Set(list.filter((c) => !c.local && c.host).map((c) => c.host!)),
+  ];
+  if (hosts.length)
+    out.push(
+      long
+        ? `Remote connector (Talks to ${hosts.join(", ")})`
+        : "Remote connector",
+    );
+  return out;
+}
+
+/** The level word, then any connector badge. A plugin with only connectors shows no level. */
+const badges = (p: {
+  level: PluginLevel;
+  showsLevel?: boolean;
+  connectors?: PluginConnectorSummary[];
+}) =>
+  [
+    ...(p.showsLevel === false ? [] : [PLUGIN_LEVELS[p.level].name]),
+    ...connectorBadges(p.connectors),
+  ].join(", ");
+
 /** The consent sheet, as text: what the plugin is, what it can do, and how to approve it. */
 export function describeInspection(i: PluginInspection, file: string): string {
   const m = i.manifest;
-  const lines = [
-    `${m.name} ${m.version} (${m.id})`,
-    `Level: ${badge(m.level)}`,
-  ];
+  const lines = [`${m.name} ${m.version} (${m.id})`];
+  if (i.showsLevel !== false) lines.push(`Level: ${badge(m.level)}`);
+  for (const c of connectorBadges(i.connectors, true))
+    lines.push(`Connector: ${c}`);
   for (const r of i.levelReasons)
     lines.push(`  ${PLUGIN_LEVELS[r.level].name}: ${r.because}`);
   const section = (title: string, items: string[]) => {
@@ -108,7 +150,7 @@ export async function pluginsCommand(
       output: list
         .map(
           (p) =>
-            `${p.enabled ? "on " : "off"}  ${p.id} ${p.version}  ${PLUGIN_LEVELS[p.level].name}${p.verified ? "  Verified" : ""}`,
+            `${p.enabled ? "on " : "off"}  ${p.id} ${p.version}  ${badges(p)}${p.verified ? "  Verified" : ""}`,
         )
         .join("\n"),
     };
@@ -167,7 +209,7 @@ export async function pluginsCommand(
           ? "Already installed"
           : "Installed";
     return {
-      output: `${verb}: ${p.name} (${p.id}), ${PLUGIN_LEVELS[p.level].name}, ${p.enabled ? "on" : "off"}`,
+      output: `${verb}: ${p.name} (${p.id}), ${badges(p)}, ${p.enabled ? "on" : "off"}`,
     };
   }
   if (sub === "enable" || sub === "disable") {
@@ -179,4 +221,63 @@ export async function pluginsCommand(
     return { output: json ? p : `Removed ${p.id}` };
   }
   return { usage: PLUGINS_USAGE };
+}
+
+export interface ConnectorClient {
+  getSettings(): Promise<{ mcpServers?: McpServerConfig[] }>;
+  pluginsContributions(): Promise<PluginContributions>;
+}
+
+export const CONNECTORS_USAGE = `Usage:
+  nekko-agent connectors list`;
+
+/**
+ * `nekko-agent connectors list` (#4329): the MCP servers the agent can use, the
+ * person's own and those a plugin that is on brings. Starts none of them.
+ */
+export async function connectorsCommand(
+  client: ConnectorClient,
+  args: string[],
+  json: boolean,
+): Promise<{ output: unknown } | { usage: string }> {
+  const [sub] = args;
+  if (sub !== undefined && sub !== "list") return { usage: CONNECTORS_USAGE };
+  const [settings, contributions] = await Promise.all([
+    client.getSettings(),
+    // An engine without plugins brings none.
+    client
+      .pluginsContributions()
+      .catch(() => ({ items: [], problems: [], safeMode: false })),
+  ]);
+  const own = (settings.mcpServers ?? []).map((s) => ({
+    id: s.id,
+    name: s.name,
+    on: s.enabled,
+    local: !s.url,
+    where: s.url ? s.url : [s.command, ...s.args].join(" "),
+    from: null as null | { id: string; name: string },
+  }));
+  const fromPlugins = pluginConnectorsFrom(contributions.items).map((c) => ({
+    id: c.serverId,
+    name: c.name,
+    on: true,
+    local: c.local,
+    where: c.where,
+    from: { id: c.pluginId, name: c.pluginName },
+  }));
+  const all = [...own, ...fromPlugins];
+  if (json) return { output: all };
+  if (!all.length)
+    return {
+      output:
+        "No connectors. Add one in Settings, or install a plugin that brings one.",
+    };
+  return {
+    output: all
+      .map(
+        (c) =>
+          `${c.on ? "on " : "off"}  ${c.name}  ${c.local ? "local" : "remote"}  ${c.where}${c.from ? `  From ${c.from.name}` : ""}`,
+      )
+      .join("\n"),
+  };
 }

@@ -16,7 +16,7 @@ const inspection = (level: 'style' | 'mod' | 'full', over: Partial<PluginInspect
   } as unknown as PluginInspection['manifest'],
   consent: { adds: ['A theme: Calm'], asks: level === 'style' ? [] : ['See your list of chats'], runs: level === 'full' ? ['Runs fmt.sh after the agent uses a tool'] : [] },
   levelReasons: [], signature: { verified: false, reason: 'no SIGNATURES file' },
-  contentHash: 'c', fingerprint: 'f', accessGrows: [], needsApproval: true, ...over,
+  connectors: [], showsLevel: true, contentHash: 'c', fingerprint: 'f', accessGrows: [], needsApproval: true, ...over,
 });
 const render = (i: PluginInspection) => renderToStaticMarkup(<ConsentSheet inspection={i} busy={false} onCancel={() => {}} onInstall={() => {}} />);
 const esc = (s: string) => renderToStaticMarkup(<>{s}</>);
@@ -47,6 +47,27 @@ describe('Settings › Plugins', () => {
     expect(html.indexOf('This update also')).toBeLessThan(html.indexOf('It adds'));
     expect(html).toContain('Asks to read what your chats say');
     expect(html).toContain(esc('Not verified by Nekko. Install it only if you know where it came from.'));
+  });
+
+  it('a_local_connector_shows_its_badge_no_level_and_waits_for_trust', () => {
+    const html = render(inspection('style', {
+      showsLevel: false,
+      connectors: [{ id: 'notes', name: 'Notes', local: true }, { id: 'web', name: 'Web', local: false, host: 'mcp.example.com' }],
+    }));
+    expect(html).not.toContain('Safe, styling only');
+    expect(html).toContain('data-connector-badge="local"');
+    expect(html).toContain('Runs a program on your computer');
+    expect(html).toContain('Talks to mcp.example.com');
+    expect(html).toContain('This plugin starts a program on your computer.');
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*data-plugin-install="true"[^>]*>Install</);
+  });
+
+  it('a_remote_connector_beside_a_theme_keeps_the_level_and_needs_no_tick', () => {
+    const html = render(inspection('style', { connectors: [{ id: 'web', name: 'Web', local: false, host: 'mcp.example.com' }] }));
+    expect(html).toContain('Safe, styling only');
+    expect(html).toContain('Remote connector');
+    expect(html).not.toContain('role="alert"');
+    expect(html).not.toContain('data-plugin-trust');
   });
 
   it('a_picked_file_goes_to_the_engine_as_base64', async () => {

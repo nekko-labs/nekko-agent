@@ -76,3 +76,51 @@ async fn a_plugin_installs_only_with_its_fingerprint_and_comes_out_cleanly() {
     drop(d);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// A plugin's connectors join the MCP list while the plugin is on (#4329), are
+/// never written into settings, and leave when it is turned off.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_plugins_connectors_join_the_mcp_list_while_it_is_on() {
+    let root = std::env::temp_dir().join(format!("nekkod-plugin-connectors-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(
+        root.join("settings.json"),
+        json!({ "mcpServers": [{ "id": "mine", "name": "Mine", "enabled": false, "command": "nope", "args": [] }] })
+            .to_string(),
+    )
+    .unwrap();
+    let d = start_with(&root);
+
+    let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    w.start_file("nekko.json", SimpleFileOptions::default()).unwrap();
+    let manifest = json!({
+        "format": 2, "kind": "plugin", "id": "com.example.notes", "name": "Notes kit", "version": "1.0.0",
+        "contributes": { "connectors": [{ "id": "notes", "name": "Notes", "command": "nekko-test-no-such-program" }] }
+    });
+    w.write_all(manifest.to_string().as_bytes()).unwrap();
+    let pkg = json!({ "data": base64::engine::general_purpose::STANDARD.encode(w.finish().unwrap().into_inner()) });
+
+    let (_, inspection) = post(d.port, "plugins:inspect", json!([pkg]), Some(TOKEN)).await;
+    assert_eq!(inspection["showsLevel"], false, "{inspection}");
+    assert_eq!(inspection["connectors"], json!([{ "id": "notes", "name": "Notes", "local": true }]));
+    let fingerprint = inspection["fingerprint"].clone();
+    let (_, out) = post(d.port, "plugins:install", json!([pkg, fingerprint]), Some(TOKEN)).await;
+    assert_eq!(out["status"], "installed", "{out}");
+    assert_eq!(out["plugin"]["connectors"][0]["local"], true);
+
+    let (code, rows) = post(d.port, "mcp:status", json!([]), Some(TOKEN)).await;
+    assert_eq!(code, 200, "{rows}");
+    assert_eq!(rows[0]["id"], "mine");
+    assert_eq!(rows[1]["id"], "com-example-notes-notes", "{rows}");
+    assert_eq!(rows[1]["plugin"], json!({ "id": "com.example.notes", "name": "Notes kit", "connector": "notes" }));
+    assert_eq!(rows[1]["connected"], false, "the program does not exist");
+    let saved: Value = serde_json::from_str(&std::fs::read_to_string(root.join("settings.json")).unwrap()).unwrap();
+    assert_eq!(saved["mcpServers"].as_array().unwrap().len(), 1, "never copied into settings");
+
+    post(d.port, "plugins:setEnabled", json!(["com.example.notes", false]), Some(TOKEN)).await;
+    let (_, rows) = post(d.port, "mcp:status", json!([]), Some(TOKEN)).await;
+    assert_eq!(rows.as_array().unwrap().len(), 1, "off takes its connectors away: {rows}");
+    drop(d);
+    let _ = std::fs::remove_dir_all(&root);
+}

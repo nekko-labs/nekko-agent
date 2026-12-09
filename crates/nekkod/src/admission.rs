@@ -668,7 +668,8 @@ async fn admit(
         if offline || sandbox {
             json!([])
         } else {
-            settings.get("mcpServers").filter(|v| !v.is_null()).cloned().unwrap_or(json!([]))
+            // The person's servers and the connectors plugins that are on bring (#4329).
+            crate::plugins::mcp_servers(ctx.workspace.data_dir(), &settings)
         },
     );
     facts.insert("decide".into(), json!(!decide_with.is_null()));

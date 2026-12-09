@@ -246,6 +246,42 @@ impl Connector {
     pub fn is_local(&self) -> bool {
         self.command.is_some()
     }
+
+    /// The host a remote connector talks to, like `mcp.example.com`.
+    pub fn host(&self) -> Option<String> {
+        let url = self.url.as_deref()?;
+        let rest = url.strip_prefix("https://").unwrap_or(url);
+        rest.split(['/', '?', '#']).next().filter(|h| !h.is_empty()).map(str::to_string)
+    }
+}
+
+/// A connector as its badge shows it (decision 0157): local, or remote and the host it talks to.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnectorSummary {
+    pub id: String,
+    pub name: String,
+    /// It runs a program on the computer.
+    pub local: bool,
+    /// The host a remote connector talks to.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
+}
+
+/// The connectors a plugin brings, for its badges.
+pub fn connector_summary(contributes: &Contributes) -> Vec<ConnectorSummary> {
+    contributes
+        .connectors
+        .iter()
+        .map(|c| ConnectorSummary { id: c.id.clone(), name: c.name.clone(), local: c.is_local(), host: c.host() })
+        .collect()
+}
+
+/// Whether the level badge shows. A plugin that brings only connectors shows
+/// its connector badge and no level, so "Safe, styling only" is never said of
+/// a plugin that runs a program (decision 0157).
+pub fn shows_level(contributes: &Contributes, permissions: &[String]) -> bool {
+    contributes.connectors.is_empty() || !level_reasons(contributes, permissions).is_empty()
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]

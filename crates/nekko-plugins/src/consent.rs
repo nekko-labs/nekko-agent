@@ -95,7 +95,7 @@ pub fn consent(m: &Manifest) -> Consent {
                 runs.push(format!("Runs {} on this computer, for the {} connector", line.join(" "), k.name));
             }
             (None, Some(url)) => {
-                let host = url.trim_start_matches("https://").split(['/', '?', '#']).next().unwrap_or(url);
+                let host = k.host().unwrap_or_else(|| url.clone());
                 runs.push(format!("Talks to {host}, for the {} connector", k.name));
             }
             (None, None) => {}

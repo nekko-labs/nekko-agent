@@ -8,7 +8,10 @@
 //!
 //! The store is synchronous and holds no lock; the daemon serializes calls.
 
-use crate::manifest::{Connector, Hook, Level, MANIFEST_FILE, Manifest, level_reasons, parse_manifest};
+use crate::manifest::{
+    Connector, ConnectorSummary, Hook, Level, MANIFEST_FILE, Manifest, connector_summary, level_reasons,
+    parse_manifest, shows_level,
+};
 use crate::package::Package;
 use crate::signatures::{Verification, listing};
 use serde::Serialize;
@@ -30,6 +33,11 @@ pub struct Installed {
     pub level: Level,
     pub enabled: bool,
     pub permissions: Vec<String>,
+    /// The connectors it brings, for the Local connector and Remote connector badges.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub connectors: Vec<ConnectorSummary>,
+    /// False for a plugin that brings only connectors: it shows its connector badge and no level.
+    pub shows_level: bool,
     /// SHA-256 of the package's file listing: which exact bytes are installed.
     pub content_hash: String,
     /// What the person approved (see [`fingerprint`]).
@@ -50,6 +58,10 @@ pub struct Inspection {
     pub consent: crate::consent::Consent,
     /// Why the plugin sits at its level, highest first.
     pub level_reasons: Vec<crate::manifest::LevelReason>,
+    /// The connectors it brings, for their badges.
+    pub connectors: Vec<ConnectorSummary>,
+    /// False for a plugin that brings only connectors: no level badge.
+    pub shows_level: bool,
     pub signature: Verification,
     pub content_hash: String,
     /// The value to approve with, bound to these bytes, the level and the access asked for.
@@ -249,6 +261,8 @@ impl Store {
             manifest: pkg.manifest.clone(),
             consent: crate::consent::consent(&pkg.manifest),
             level_reasons: level_reasons(&pkg.manifest.contributes, &pkg.manifest.permissions),
+            connectors: connector_summary(&pkg.manifest.contributes),
+            shows_level: shows_level(&pkg.manifest.contributes, &pkg.manifest.permissions),
             signature: pkg.signature.clone(),
             content_hash: content_hash(pkg),
             fingerprint: fingerprint(pkg),
@@ -289,6 +303,8 @@ impl Store {
             // An update keeps the person's on or off; a new plugin they just approved starts on.
             enabled: inspection.installed.as_ref().is_none_or(|p| p.enabled),
             permissions: m.permissions.clone(),
+            connectors: inspection.connectors.clone(),
+            shows_level: inspection.shows_level,
             content_hash: inspection.content_hash.clone(),
             fingerprint: inspection.fingerprint.clone(),
             verified: pkg.signature.verified,
@@ -361,6 +377,16 @@ impl Store {
     }
 }
 
+fn connector_summary_from(v: &Value) -> Option<ConnectorSummary> {
+    let s = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
+    Some(ConnectorSummary {
+        id: s("id")?,
+        name: s("name")?,
+        local: v.get("local").and_then(Value::as_bool)?,
+        host: s("host"),
+    })
+}
+
 fn installed_from(v: &Value) -> Option<Installed> {
     let s = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
     let level = Level::parse(v.get("level")?.as_str()?)?;
@@ -381,6 +407,12 @@ fn installed_from(v: &Value) -> Option<Installed> {
             .and_then(Value::as_array)
             .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
             .unwrap_or_default(),
+        connectors: v
+            .get("connectors")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(connector_summary_from).collect())
+            .unwrap_or_default(),
+        shows_level: v.get("showsLevel").and_then(Value::as_bool).unwrap_or(true),
         content_hash: s("contentHash")?,
         fingerprint: s("fingerprint")?,
         verified: v.get("verified").and_then(Value::as_bool).unwrap_or(false),

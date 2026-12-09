@@ -19,6 +19,11 @@
 //!
 //! Safe mode: nekkod started with `NEKKO_SAFE_MODE=1` lists no contributions,
 //! whatever is on. Nothing here runs plugin code.
+//!
+//! Connectors (#4329): [`mcp_servers`] is the MCP server list every caller
+//! uses: the person's own (`settings.mcpServers`) and then the connectors the
+//! plugins that are on bring, read from the contributions each time and never
+//! written into settings.
 
 use crate::routes::Ctx;
 use base64::Engine as _;
@@ -62,7 +67,6 @@ fn package(arg: Option<&Value>) -> Result<Package, String> {
     Err("give the package as { path } or { data }".into())
 }
 
-
 /// The most log events one call returns.
 const MAX_LOG_EVENTS: usize = 500;
 
@@ -100,7 +104,102 @@ fn route_blocking(data_dir: &Path, channel: &str, args: &[Value]) -> Result<Valu
     }
 }
 
+/// The id a plugin's connector runs under, safe inside a tool name
+/// (`mcp__<id>__<tool>`): `acme.notes:notes` becomes `acme-notes-notes`.
+pub fn connector_server_id(qualified: &str) -> String {
+    qualified.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '-' }).collect()
+}
+
+/// The MCP servers to run: the person's own (`settings.mcpServers`), then
+/// each connector the plugins that are on bring. A plugin connector is on
+/// while its plugin is; it has `plugin: { id, name }` and, when local, `cwd`
+/// at the plugin's folder. One whose id the person already uses is left out.
+pub fn mcp_servers(data_dir: &Path, settings: &Value) -> Value {
+    let mut list: Vec<Value> = settings.get("mcpServers").and_then(Value::as_array).cloned().unwrap_or_default();
+    let Ok(found) = Store::new(data_dir).contributions(nekko_plugins::safe_mode()) else {
+        return Value::Array(list);
+    };
+    for c in found.items.into_iter().filter(|c| c.kind == "connector") {
+        let id = connector_server_id(&c.id);
+        if list.iter().any(|s| s.get("id").and_then(Value::as_str) == Some(&id)) {
+            continue;
+        }
+        let d = &c.detail;
+        let mut server = serde_json::json!({
+            "id": id,
+            "name": c.label.clone().unwrap_or_else(|| c.part.clone()),
+            "command": d.get("command").cloned().unwrap_or(Value::String(String::new())),
+            "args": d.get("args").cloned().unwrap_or(serde_json::json!([])),
+            "enabled": true,
+            "plugin": { "id": c.from.plugin, "name": c.from.name, "connector": c.part },
+        });
+        if let Some(url) = d.get("url") {
+            server["url"] = url.clone();
+        }
+        if let Some(dir) = &c.path {
+            server["cwd"] = Value::String(dir.to_string_lossy().into_owned());
+        }
+        list.push(server);
+    }
+    Value::Array(list)
+}
+
 pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, String> {
     let (dir, channel, args) = (ctx.workspace.data_dir().to_path_buf(), channel.to_string(), args.to_vec());
     tokio::task::spawn_blocking(move || route_blocking(&dir, &channel, &args)).await.map_err(|e| e.to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_connector_id_is_safe_in_a_tool_name() {
+        assert_eq!(connector_server_id("acme.notes:notes.v2"), "acme-notes-notes-v2");
+        assert!(!connector_server_id("a.b:c").contains("__"));
+    }
+
+    #[test]
+    fn plugin_connectors_follow_the_persons_own_and_start_in_the_plugins_folder() {
+        let data = std::env::temp_dir().join(format!("nekkod-plugin-mcp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let store = Store::new(&data);
+        let manifest = json!({
+            "format": 2, "kind": "plugin", "id": "com.example.notes", "name": "Notes kit", "version": "1.0.0",
+            "contributes": { "connectors": [
+                { "id": "notes", "name": "Notes", "command": "node", "args": ["server.js"] },
+                { "id": "web", "name": "Web", "url": "https://mcp.example.com/mcp" },
+                { "id": "taken", "name": "Taken", "url": "https://mcp.example.com/other" }
+            ] }
+        });
+        let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        w.start_file("nekko.json", zip::write::SimpleFileOptions::default()).unwrap();
+        std::io::Write::write_all(&mut w, manifest.to_string().as_bytes()).unwrap();
+        let pkg = read_package(std::io::Cursor::new(w.finish().unwrap().into_inner()), &[]).unwrap();
+        let fp = store.inspect(&pkg).unwrap().fingerprint;
+        store.install(&pkg, Some(&fp)).unwrap();
+
+        let settings = json!({ "mcpServers": [{ "id": "com-example-notes-taken", "name": "Mine", "enabled": true, "command": "x", "args": [] }] });
+        let list = mcp_servers(&data, &settings);
+        let ids: Vec<&str> = list.as_array().unwrap().iter().map(|s| s["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["com-example-notes-taken", "com-example-notes-notes", "com-example-notes-web"]);
+        assert_eq!(list[0]["name"], "Mine", "the person's own wins a clash");
+        let local = &list[1];
+        assert_eq!(local["command"], "node");
+        assert_eq!(local["args"], json!(["server.js"]));
+        assert_eq!(local["enabled"], true);
+        assert_eq!(
+            local["cwd"].as_str().map(std::path::PathBuf::from),
+            Some(data.join("plugins/com.example.notes/1.0.0"))
+        );
+        assert_eq!(local["plugin"], json!({ "id": "com.example.notes", "name": "Notes kit", "connector": "notes" }));
+        let remote = &list[2];
+        assert_eq!(remote["url"], "https://mcp.example.com/mcp");
+        assert!(remote.get("cwd").is_none() && remote.get("token").is_none());
+
+        store.set_enabled("com.example.notes", false).unwrap();
+        assert_eq!(mcp_servers(&data, &settings).as_array().unwrap().len(), 1);
+        let _ = std::fs::remove_dir_all(&data);
+    }
 }
