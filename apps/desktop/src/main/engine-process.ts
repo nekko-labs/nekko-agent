@@ -1,10 +1,11 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { copyFileSync, existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { createInterface } from 'node:readline';
 import type { EngineCrash } from '@nekko-agent/shared';
+import { windowsDevDaemonPath } from './windowsDevFirewall.js';
 
 /**
  * The engine, from the window's side: start it, know where it listens, keep it
@@ -165,16 +166,21 @@ export function findDaemon(opts: Pick<EngineOptions, 'app'>): string | null {
 }
 
 /** A running Windows executable cannot be replaced. Leave Cargo's output free
- * for the next build, but stay in the checkout for daemon-side Git discovery. */
-export function copyWindowsDevDaemon(build: string): { path: string; dispose: () => void } {
+ * for the next build, but stay in the checkout for daemon-side Git discovery.
+ * Electron's single-instance lock gives this profile one writer. */
+export function copyWindowsDevDaemon(build: string, path: string): { path: string; dispose: () => void } {
   const profile = dirname(build);
-  const runtime = mkdtempSync(join(profile, '.nekkod-run-'));
-  const path = join(runtime, basename(build));
+  const runtime = dirname(path);
+  // A forced quit can leave a copy behind. If its EXE is still running, fail
+  // before touching its DLLs rather than switching to a new firewall identity.
+  rmSync(path, { force: true });
+  rmSync(runtime, { force: true, recursive: true });
+  mkdirSync(runtime, { recursive: true });
   const dispose = () => {
     try {
       rmSync(runtime, { recursive: true, force: true, maxRetries: 2 });
     } catch (err) {
-      console.warn('engine: could not remove the temporary daemon copy:', err);
+      console.warn('engine: could not remove the Windows dev daemon copy:', err);
     }
   };
   try {
@@ -286,9 +292,9 @@ export class EngineProcess {
     let runtime: ReturnType<typeof copyWindowsDevDaemon> | undefined;
     if (process.platform === 'win32' && !this.opts.app.isPackaged && !process.env.NEKKOD_PATH) {
       try {
-        runtime = copyWindowsDevDaemon(daemon);
+        runtime = copyWindowsDevDaemon(daemon, windowsDevDaemonPath(this.opts.app.appPath, this.opts.app.userData));
       } catch (err) {
-        this.fail(`Could not make a temporary copy of nekkod for this Windows development build (${String(err)}). Check the Cargo target directory, then restart Nekko service from the tray.`);
+        this.fail(`Could not prepare nekkod for this Windows development build (${String(err)}). Check the Cargo target directory, then restart Nekko service from the tray.`);
         return;
       }
     }
