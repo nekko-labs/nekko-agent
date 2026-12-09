@@ -72,6 +72,10 @@ export interface GitPr {
   mergeable: GitPrMergeable;
   /** True when you may merge past the branch rules (GitHub `viewerCanMergeAsAdmin`). Always false on GitLab. */
   canAdminMerge: boolean;
+  /** Whether the connected account can merge. Absent or null when the host does not say. */
+  canMerge?: boolean | null;
+  /** Whether the host/repository supports enabling auto-merge. */
+  canAutoMerge?: boolean | null;
   /** Auto-merge (GitLab: merge when the pipeline succeeds) is already on. */
   autoMerge: boolean;
   /** The methods this repository allows, in the host's order. */
@@ -286,8 +290,25 @@ export const GIT_PR_GROUPS: ReadonlyArray<{ key: GitPrGroup; label: string }> = 
  */
 export function gitPrGroup(pr: GitPr): GitPrGroup {
   if (pr.ci === 'failing' || pr.review === 'changesRequested' || pr.unresolved > 0 || pr.mergeable === 'conflicts') return 'needsYou';
-  if (!pr.draft && (pr.ci === 'passing' || pr.ci === 'none') && pr.review !== 'required' && pr.mergeable !== 'blocked') return 'ready';
+  if (!gitMergeBlockedReason(pr)) return 'ready';
   return 'waiting';
+}
+
+/** Why a normal merge cannot be started from the panel. Never treat missing host data as permission. */
+export function gitMergeBlockedReason(pr: GitPr, method = pr.defaultMethod): string | null {
+  if (pr.canMerge === false) return 'You don’t have merge permission on this repository';
+  if (!pr.methods.includes(method)) return 'This repository does not allow this merge method';
+  if (pr.draft) return 'This pull request is a draft';
+  if (pr.mergeable === 'conflicts') return 'Resolve merge conflicts first';
+  if (pr.review === 'changesRequested') return 'Address the requested changes first';
+  if (pr.review === 'required') return 'An approving review is required';
+  if (pr.ci === 'failing') return 'Checks are failing';
+  if (pr.ci === 'running') return 'Checks are still running';
+  if (pr.unresolved > 0) return 'Resolve open review threads first';
+  if (pr.mergeable === 'blocked') return 'Blocked by branch rules';
+  if (pr.canMerge !== true) return 'Could not verify your merge permission';
+  if (pr.mergeable !== 'clean') return 'The provider hasn’t confirmed this can merge';
+  return null;
 }
 
 /**

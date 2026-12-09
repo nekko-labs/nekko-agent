@@ -10,7 +10,7 @@ function pr(over: Partial<GitPr> = {}): GitPr {
     id: 'github:https://github.com/nekko-labs/hypergate/pull/312', provider: 'github', url: 'https://github.com/nekko-labs/hypergate/pull/312',
     org: 'nekko-labs', repo: 'nekko-labs/hypergate', number: 312, title: 'Vault: per-profile credential rotation', head: 'vault/rotate', base: 'main',
     draft: false, ci: 'passing', checks: { passed: 12, failed: 0, running: 0, total: 12 }, review: 'approved', comments: 3, unresolved: 0,
-    mergeable: 'clean', canAdminMerge: false, autoMerge: false, methods: ['squash', 'merge'], defaultMethod: 'squash', updatedAt: 1_000,
+    mergeable: 'clean', canAdminMerge: false, canMerge: true, canAutoMerge: true, autoMerge: false, methods: ['squash', 'merge'], defaultMethod: 'squash', updatedAt: 1_000,
   };
   const out = { ...base, ...over };
   return { ...out, id: `${out.provider}:${out.url}` };

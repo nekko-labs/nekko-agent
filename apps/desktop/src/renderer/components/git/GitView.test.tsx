@@ -20,7 +20,7 @@ function pr(over: Partial<GitPr> = {}): GitPr {
     id: '', provider: 'github', url: 'https://github.com/nekko-labs/hypergate/pull/312', org: 'nekko-labs', repo: 'nekko-labs/hypergate', number: 312,
     title: 'Vault: per-profile credential rotation', head: 'vault/rotate', base: 'main', draft: false, ci: 'passing',
     checks: { passed: 12, failed: 0, running: 0, total: 12 }, review: 'approved', comments: 3, unresolved: 0, mergeable: 'clean',
-    canAdminMerge: false, autoMerge: false, methods: ['squash', 'merge'], defaultMethod: 'squash', updatedAt: 1, ...over,
+    canAdminMerge: false, canMerge: true, canAutoMerge: true, autoMerge: false, methods: ['squash', 'merge'], defaultMethod: 'squash', updatedAt: 1, ...over,
   };
   return { ...out, id: `${out.provider}:${out.url}` };
 }
@@ -105,6 +105,24 @@ describe('the Git page', () => {
 });
 
 describe('merging one PR', () => {
+  it('offers the host link and keeps green-check PRs without permission out of bulk merge', async () => {
+    mount({ providers: CONNECTED, errors: [], checkedAt: Date.now(), prs: [pr({ canMerge: false, methods: ['squash'] }), pr({ provider: 'gitlab', url: 'https://gitlab.com/team/repo/-/merge_requests/2', title: 'GitLab change', canMerge: false })] }, <GitView />);
+    await flush();
+    expect(host.querySelector('[aria-label="Open in GitHub"]')?.getAttribute('target')).toBe('_blank');
+    expect(host.querySelector('[aria-label="Open in GitLab"]')?.getAttribute('href')).toBe('https://gitlab.com/team/repo/-/merge_requests/2');
+    expect(host.querySelector('.git-pick')).toBeNull();
+    const rows = host.querySelectorAll('.git-pr');
+    const github = [...rows].find((r) => r.querySelector('[aria-label="Open in GitHub"]'))!;
+    act(() => github.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!.click());
+    const method = document.querySelector<HTMLButtonElement>('[role="menuitem"]')!;
+    expect(method.textContent).toContain('Squash and merge');
+    expect(method.getAttribute('aria-disabled')).toBe('true');
+    expect(method.title).toContain('don’t have merge permission');
+    expect(document.querySelector('[role="menu"]')!.textContent).not.toContain('Merge with a commit');
+    act(() => method.click());
+    expect(api.gitPanelMerge).not.toHaveBeenCalled();
+  });
+
   it('offers Merge as admin only where the account may bypass the rules, and asks once, saying what it skips', async () => {
     const blocked = pr({ url: 'u/88', repo: 'nekko-labs/vaizer', number: 88, title: 'Skills catalog', review: 'required', canAdminMerge: true });
     mount({ providers: CONNECTED, errors: [], checkedAt: Date.now(), prs: [blocked, pr({ url: 'u/9', number: 9, title: 'Other', review: 'required' })] }, <GitView />);
@@ -116,11 +134,11 @@ describe('merging one PR', () => {
     act(() => menus[0].click());
     const menu = document.querySelector('[role="menu"]')!;
     expect(menu.textContent).toContain('Squash and merge');
-    expect(menu.textContent).toContain('needs review');
+    expect(menu.textContent).toContain('An approving review is required');
     act(() => [...menu.querySelectorAll('button')].find((b) => b.textContent?.includes('Merge as admin'))!.click());
     const confirm = document.querySelector('[role="alertdialog"]')!;
     expect(confirm.textContent).toContain('Merge vaizer #88 as admin?');
-    expect(confirm.textContent).toContain('Skips the branch rules on main: needs review.');
+    expect(confirm.textContent).toContain('Skips the branch rules on main: An approving review is required.');
     expect(api.gitPanelMerge).not.toHaveBeenCalled();
     await act(async () => { [...confirm.querySelectorAll('button')].find((b) => b.textContent === 'Merge as admin')!.click(); });
     expect(api.gitPanelMerge).toHaveBeenCalledWith({ url: 'u/88', method: 'squash', mode: 'admin' });
@@ -133,6 +151,10 @@ describe('merging one PR', () => {
     await flush();
     expect(text()).toContain('crates/nekkod/src/tool.rs:214');
     expect(text()).toContain('Chunks can split a UTF-8 char.');
+    act(() => button('Resolve open comments')!.click());
+    expect(document.activeElement?.textContent).toBe('Resolve');
+    act(() => button('Add a comment')!.click());
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Add a comment to #312');
     const reply = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Reply to mika"]')!;
     act(() => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(reply, 'Fixed in a3f9c1e'); reply.dispatchEvent(new Event('input', { bubbles: true })); });
     await act(async () => { reply.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });

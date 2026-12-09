@@ -7,7 +7,7 @@ const pr = (over: Record<string, unknown>) => {
     provider: 'github', url: 'https://github.com/nekko-labs/hypergate/pull/312', org: 'nekko-labs', repo: 'nekko-labs/hypergate', number: 312,
     title: 'Vault: per-profile credential rotation', head: 'vault/rotate', base: 'main', draft: false, ci: 'passing',
     checks: { passed: 12, failed: 0, running: 0, total: 12 }, review: 'approved', comments: 3, unresolved: 0, mergeable: 'clean',
-    canAdminMerge: false, autoMerge: false, methods: ['squash', 'merge', 'rebase'], defaultMethod: 'squash', updatedAt: NOW - 3_600_000, ...over,
+    canAdminMerge: false, canMerge: true, canAutoMerge: true, autoMerge: false, methods: ['squash', 'merge', 'rebase'], defaultMethod: 'squash', updatedAt: NOW - 3_600_000, ...over,
   };
   out.id = `${out.provider}:${out.url}`;
   return out;
@@ -15,7 +15,7 @@ const pr = (over: Record<string, unknown>) => {
 const PRS = [
   pr({ url: 'https://github.com/nekko-labs/nekko-agent/pull/4181', repo: 'nekko-labs/nekko-agent', number: 4181, title: 'Daemon: stream tool output in chunks', ci: 'failing', checks: { passed: 11, failed: 1, running: 0, total: 12 }, review: 'changesRequested', unresolved: 1, updatedAt: NOW - 7_200_000 }),
   pr({ url: 'https://github.com/nekko-labs/hypergate/pull/309', number: 309, title: 'Desktop: tray badge for pending requests', unresolved: 1, review: 'none', updatedAt: NOW - 3_000_000 }),
-  pr({}),
+  pr({ canMerge: false }),
   pr({ provider: 'gitlab', url: 'https://gitlab.com/acme/platform/-/merge_requests/142', org: 'acme', repo: 'acme/platform', number: 142, title: 'Bump runner image to 24.04', review: 'none', methods: ['squash', 'merge'], defaultMethod: 'merge', updatedAt: NOW - 5_000_000 }),
   pr({ url: 'https://github.com/nekko-labs/nekko-agent/pull/4188', repo: 'nekko-labs/nekko-agent', number: 4188, title: 'Git panel: open PRs across repos', ci: 'running', checks: { passed: 7, failed: 0, running: 5, total: 12 }, review: 'none', mergeable: 'unknown', updatedAt: NOW - 600_000 }),
   pr({ url: 'https://github.com/nekko-labs/vaizer/pull/88', repo: 'nekko-labs/vaizer', number: 88, title: 'Skills catalog: cache upstream READMEs', review: 'required', canAdminMerge: true, mergeable: 'blocked', updatedAt: NOW - 9_000_000 }),

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { gitRepoName } from '@nekko-agent/shared';
+import { gitMergeBlockedReason, gitRepoName } from '@nekko-agent/shared';
 import { useGitPanel } from '../components/git/gitPanelStore.js';
 import { agoLabel, groupPrs, hygieneInScope } from '../components/git/gitScope.js';
 import { CleanupReview, PrRow, ScopeBar } from '../components/git/GitParts.js';
@@ -34,7 +34,7 @@ export function GitView() {
 
   const groups = groupPrs(list.prs, scope);
   const ready = groups.find((g) => g.key === 'ready')?.prs ?? [];
-  const pickedReady = ready.filter((pr) => picked.has(pr.id));
+  const pickedReady = ready.filter((pr) => picked.has(pr.id) && !gitMergeBlockedReason(pr));
   const total = groups.reduce((n, g) => n + g.prs.length, 0);
   // Counted in the current scope, like the PRs beside it.
   const shownRepos = new Set(groups.flatMap((g) => g.prs.map((p) => p.repo))).size;

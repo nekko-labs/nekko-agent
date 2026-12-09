@@ -230,6 +230,7 @@ fn map_gitea_pr(pr: &Value, site: &str, repo_full: &str, kind: &str) -> Option<V
         "unresolved": 0u64,
         "mergeable": mergeable,
         "canAdminMerge": false,
+        "canMerge": pr.pointer("/base/repo/permissions/push").and_then(Value::as_bool),
         "autoMerge": false,
         "methods": methods,
         "defaultMethod": methods[0],
