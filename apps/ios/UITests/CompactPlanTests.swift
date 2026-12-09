@@ -39,6 +39,9 @@ final class CompactPlanTests: XCTestCase {
                 XCTAssertEqual(stop(ids[index - 1]).frame.midY, stop(id).frame.midY, accuracy: 1)
             }
         }
+        let folded = app.buttons["chat.planFolded"]
+        XCTAssertTrue(folded.label.contains("2 of 5"), "the folded header exposes the active step's position")
+        XCTAssertTrue(folded.label.contains("Check the totals"), "the folded header names the active step")
         XCTAssertTrue(stop("read").label.hasSuffix("Done"))
         XCTAssertTrue(stop("ship").label.hasSuffix("Pending"))
         XCTAssertFalse(row("compare").exists, "upcoming steps are stops, not extra rows")

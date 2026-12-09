@@ -771,8 +771,8 @@ final class LiveRelayTests: XCTestCase {
 
         let folded = app.buttons["chat.planFolded"]
         XCTAssertTrue(folded.waitForExistence(timeout: busyWait), "the plan shows behind the composer")
-        XCTAssertTrue(app.staticTexts["Draw the plan sheet"].exists, "folded, it shows the step being worked")
-        XCTAssertTrue(app.staticTexts["2 of 4"].exists, "and where it is in the plan")
+        XCTAssertTrue(folded.label.contains("Draw the plan sheet"), "the folded header names the step being worked")
+        XCTAssertTrue(folded.label.contains("2 of 4"), "the folded header gives the step's position")
         XCTAssertTrue(app.staticTexts["NEK-412"].exists, "the chat's task link, from the first step, says what the work is for")
         settle()
         attach(app, "plan-1-folded")
