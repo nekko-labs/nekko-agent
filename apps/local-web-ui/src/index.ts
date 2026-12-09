@@ -13,7 +13,7 @@ import { isLoopbackHost, tokenMatches, validateBindSecurity } from './security.j
 import { createApiSecurityHook, isOriginForm, type RequestSecurityOptions } from './request-security.js';
 import { registerWebhookRoutes, type WebhookTarget } from './webhooks.js';
 import { githubReviewConfig, registerGitHubReviewRoutes, ReviewReplayLedger, type RepositoryReviewInput, type RepositoryReviewVerdict } from './github-review.js';
-import { startNekkod } from 'nekko-agent/engine';
+import { NewerLayoutError, startNekkod } from 'nekko-agent/engine';
 import { forwardCall, isSocketRoute, proxyUpgrade, refuse, upgradeAllowed, upstreamPath } from './proxy.js';
 
 const SCRIPT = fileURLToPath(import.meta.url);
@@ -236,6 +236,7 @@ async function main() {
 }
 
 main().catch((e) => {
-  console.error(e);
+  // A data folder a newer version set up: one plain line, not a stack.
+  console.error(e instanceof NewerLayoutError ? `\n${e.message}\n` : e);
   process.exit(1);
 });
