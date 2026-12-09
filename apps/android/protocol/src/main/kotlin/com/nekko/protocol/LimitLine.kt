@@ -21,9 +21,12 @@ data class LimitLine(val window: ProviderLimits.Window) {
 
     companion object {
         /** Null when the provider reported no windows: no line, never a guess. */
-        fun tightest(limits: ProviderLimits?): LimitLine? {
-            val windows = limits?.windows?.takeIf { it.isNotEmpty() } ?: return null
-            return LimitLine(windows.maxBy { if (it.limited) 101.0 else it.usedPercent })
+        fun tightest(limits: ProviderLimits?, modelId: String? = null): LimitLine? {
+            val windows = limits?.windows?.filter { window ->
+                window.scope != "model" || (modelId != null && modelId != AUTO_MODEL_ID &&
+                    window.modelFamily?.takeIf { it.isNotEmpty() }?.let { modelId.contains(it, ignoreCase = true) } == true)
+            }
+            return windows?.maxByOrNull { if (it.limited) 101.0 else it.usedPercent }?.let(::LimitLine)
         }
     }
 }
