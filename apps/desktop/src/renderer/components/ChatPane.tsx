@@ -2,7 +2,7 @@ import { PROMPT_SAVE_ACTIONS, recordPromptRun, type PromptSaveKind } from '../pr
 import { SavePromptDialog } from './SavePromptDialog.js';
 import { PromptReuseTip } from './PromptReuseTip.js';
 import { TurnStrategyRow } from './agent-console/TurnStrategyRow';
-import { fusionEnabled, fusionStrategy } from '@nekko-agent/shared';
+import { fusionEnabled, fusionStrategy, isChatModel } from '@nekko-agent/shared';
 import { useChatEngine, useDropCodeModeOnClaudeAgent } from './codeModeLock.js';
 import { ContextChangeNotice, showContextChangeNotice } from './ContextChangeNotice.js';
 import { useClaudePlan } from '../providerAccounts.js';
@@ -15,7 +15,7 @@ import { ConnectivityNotices, mergeConnectivityNotices, rememberedConnectivityNo
 import { ChatBackgroundWork, useClaudeBackgroundTasks } from './ClaudeBackgroundTasks.js';
 import { CleanStartGreeting } from './CleanStartGreeting.js';
 import { captureFirstSend, playFirstSend } from './firstSendMotion.js';
-import { shouldShowFirstPromptIntro } from '../firstPromptIntroGate.js';
+import { firstChatGreeting, shouldShowFirstChat, shouldShowFirstPromptIntro, startersFor, usesOf } from '../firstPromptIntroGate.js';
 import { PrWatchContinuation } from './PrWatchContinuation.js';
 import { canOfferPrWatch } from '../prWatchContinuation.js';
 import { chatArtifacts } from '../chatArtifacts.js';
@@ -35,6 +35,7 @@ import { revealEditorCaret } from './agent-console/editorCaret.js';
 import React, { Suspense, lazy, memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { DictationButton } from './DictationButton.js';
+import { FirstChatCoach, FirstChatStarters } from './FirstPromptIntro.js';
 import { voiceComposer } from '../voiceActions.js';
 import { decideApproval, type ApprovalScope } from './agent-console/approval-decision.js';
 import type { AgentEvent, ChatMessage, SessionSummary, AskAnswer, AskRequest, SecretRequest, AutoQuality, Session, ContextBundle, IndexedFile, ModelInfo, ProviderConfig, SkillDef, PrInfo, QueuePayload, QueuedPrompt } from '@nekko-agent/shared';
@@ -70,6 +71,7 @@ import {
 } from './agent-console/index.js';
 import type { PendingApproval } from './agent-console/index.js';
 import { SubagentModelControl } from './SubagentModelControl.js';
+import { FusionRow } from './agent-console/FusionRow.js';
 import { replyIconState } from './agent-console/ReplyStatus.js';
 import { LiveTurn, producedTokens, useProducedTokens } from './agent-console/LiveTurn.js';
 import { quietFor, turnActivityLabel } from './agent-console/TurnActivityStatus.js';
@@ -94,7 +96,7 @@ import { PhotoViewer } from './PhotoViewer.js';
 import { ChatImages, imageFileName, loadRemoteImage, remoteImageEvidence, urlSeenIn, type ChatImageItem, type ChatImagesApi } from '../remoteImages.js';
 import { CompactionSummary } from './agent-console/CompactionSummary.js';
 import { promptHistory, recallPrompt, type HistoryCursor } from './agent-console/promptHistory.js';
-import { PERSISTED_INTERRUPTION, shouldShowPersistedInterruption, reconcileInterruptionNotice, describeInterruption, savedTurnFailure, subagentResumeRequest } from './agent-console/interruption.js';
+import { PERSISTED_INTERRUPTION, shouldShowPersistedInterruption, reconcileInterruptionNotice, describeInterruption, savedTurnFailure, subagentResumeRequest, usageLimitToastContext } from './agent-console/interruption.js';
 import { ContinueAtReset } from './agent-console/ContinueAtReset.js';
 import { DockSignIn } from './MonitorsDock.js';
 import { ClaudeSignInAgain } from './claude/ClaudeSignInAgain.js';
@@ -105,7 +107,7 @@ import { estimateRowHeight, toTranscriptRows, transcriptBeforeLiveTurn, transcri
 import { unsavedPrompt, withUnsavedPrompt } from './agent-console/unsavedPrompt.js';
 import { ContextGauge, EffortChipGauge, EffortSection, EffortSlider, formatContextTokens } from './ChatMetrics.js';
 import { AsksFirstMenu } from './AsksFirstMenu.js';
-import { HardwareStrip, useShown } from './ModeViews.js';
+import { useShown } from './ModeViews.js';
 import { hasAppChrome } from '../chrome.js';
 import { AgentMonitorButton, PlanRail } from './PlanRail.js';
 import { PlanSheet } from './PlanSheet.js';
@@ -122,7 +124,6 @@ import { usePrivacyPreviewFetch } from './PrivacyShield.js';
 import { draftPrivacyMarks, usePrivacyPreviews } from '../privacyMarks.js';
 import { ChatControls, INCOGNITO_OFF_HINT, INCOGNITO_ON_HINT, InternetToggle, McpMenu, ToolsMenu } from './ChatControls.js';
 import { useElementCompact } from './agent-console/useElementWidth.js';
-import { PromptAnalyzer } from './PromptAnalyzer.js';
 import { ScheduleTaskModal } from './ScheduleTaskModal.js';
 import { PrCard } from './PrCard.js';
 import { NekkoAvatar } from './Mascot.js';
@@ -161,7 +162,6 @@ export function recentModelKeys(sessions: SessionSummary[]): string[] {
 
 const NO_PRS: PrInfo[] = []; // stable empty ref so the store selector doesn't churn
 // The first-chat intro brings Remotion with it, so it loads only when it shows.
-const FirstPromptIntro = lazy(() => import('./FirstPromptIntro.js'));
 
 /**
  * How long the store's copy of the draft (read by the Context Inspector) trails
@@ -520,7 +520,7 @@ const TranscriptRowView = memo(function TranscriptRowView({
         chronological
       />
       </MarkdownSession.Provider>
-      {row.message.role === 'assistant' && <ChatArtifacts artifacts={chatArtifacts(row.message.content, basePath, knownPaths).filter(artifact => !artifact.inlineImage)} sessionId={sessionId} />}
+      {row.message.role === 'assistant' && <ChatArtifacts artifacts={chatArtifacts(row.message.content, basePath, knownPaths).filter(artifact => !artifact.inlineImage)} sessionId={sessionId} knownPaths={knownPaths} working={streaming} basePath={basePath} />}
       {/* A PR card right after the message that first names it. */}
       {row.prUrls.map((u) => <PrCard key={u} url={u} info={prByUrl.get(u)} event="created" sessionId={sessionId} />)}
     </>
@@ -941,14 +941,12 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // "Scroll to latest" pill: shown whenever the reader
   // has scrolled up.
   const [showJump, setShowJump] = useState(false);
-  const showHardware = useShown('hardware');
   const showModel = useShown('model');
   const showEffort = useShown('effort');
   const showContext = useShown('context');
   const showContextCount = useShown('context-count');
   const showCost = useShown('cost');
   const showTools = useShown('tools');
-  const showSuggest = useShown('suggest');
   const showThinking = useShown('thinking');
   const showWorktree = useShown('worktree');
   const showLogs = useShown('logs');
@@ -1367,7 +1365,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         case 'error':
           userPromptRef.current = false;
           if (e.message !== 'Stopped') {
-            useStore.getState().pushToast('error', describeInterruption(e.message || 'Something went wrong.', false).reason);
+            const { providers, pushToast } = useStore.getState();
+            const context = usageLimitToastContext(e, providers);
+            pushToast('error', describeInterruption(e.message || 'Something went wrong.', false).reason, context && { context });
           }
           setErrorNotice(e.message || 'Something went wrong.');
           endTurn();
@@ -1904,6 +1904,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
    * `admitted` fires once the turn has begun or been queued; the returned promise settles only when the turn ends.
    */
   const send = async (override?: string, admitted?: () => void, wrap: (text: string) => string = (t) => t): Promise<boolean | undefined> => {
+    // The first send ends the first chat's coach for good (a refused send is rare enough to cost it too).
+    if (firstChatCoachRef.current) closeFirstChatCoach();
     try { return await sendDraft(override, admitted, wrap); }
     catch (e) { turnFailed(e); return false; }
   };
@@ -2993,14 +2995,19 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // A new Photo chat opens the same way, with its own model row and, until a picture model is ready, the setup in the box.
   // No provider yet still opens the new chat screen: the app's Get started bar leads to Models.
   const cleanStart = cleanStartWanted && surface === 'full' && !readOnly && welcomeState.welcome && (imageMode || !welcomeState.modelChoice) && !!session && !question && !approval;
-  // Someone's first ever new chat opens the "Send your first prompt" intro over it, once.
-  const [firstPromptIntroClosed, setFirstPromptIntroClosed] = useState(false);
-  const firstPromptIntro = useStore((s) => !firstPromptIntroClosed && shouldShowFirstPromptIntro({ cleanStart: cleanStart && !imageMode, settings: s.settings, sessions: s.sessions, setupOpen: s.onboardingOpen }));
-  const closeFirstPromptIntro = useCallback(() => {
-    setFirstPromptIntroClosed(true);
+  // Someone's first ever new chat greets them by name, offers three starters picked in setup, and
+  // shows a coach line under them until they dismiss it or send (firstPromptIntroGate.ts).
+  const firstChat = useStore((s) => shouldShowFirstChat({ cleanStart: cleanStart && !imageMode, settings: s.settings, sessions: s.sessions, setupOpen: s.onboardingOpen }));
+  const firstChatStarters = useStore((s) => startersFor({ uses: usesOf(s.settings), workProfile: s.settings?.workProfile }));
+  const [firstChatCoachClosed, setFirstChatCoachClosed] = useState(false);
+  const firstChatCoach = useStore((s) => !firstChatCoachClosed && shouldShowFirstPromptIntro({ cleanStart: cleanStart && !imageMode, settings: s.settings, sessions: s.sessions, setupOpen: s.onboardingOpen }));
+  const closeFirstChatCoach = useCallback(() => {
+    setFirstChatCoachClosed(true);
     // If saving fails it simply shows again next time.
     void window.nekko.updateSettings({ firstPromptIntroSeen: true }).then((next) => useStore.setState({ settings: next }), () => {});
   }, []);
+  const firstChatCoachRef = useRef(false);
+  firstChatCoachRef.current = firstChatCoach;
   // A local, admitted send captured the old geometry before clearing the draft.
   // Consume it in the first active layout, before paint. Navigation never arms it.
   useLayoutEffect(() => {
@@ -3065,10 +3072,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     session, onSessionChange: setSession, modelId: autoPick?.modelId ?? (modelId === AUTO_MODEL_ID ? undefined : modelId ?? undefined),
     onChanged: () => { if (session?.messages.length && contextChangeNoticeEnabled) { contextNoticeTrigger.current = document.activeElement as HTMLElement; setContextChangeNotice('effort'); } },
   };
-  const autoQualityControl = modelId === AUTO_MODEL_ID ? (
+  // Only a chat still on Auto · this provider has a profile; Fusion's strategy ignores it (#4478).
+  const autoQualityControl = modelId === AUTO_MODEL_ID && !autoSwitch ? (
     <AutoQualityMenu
-      strategy={fusionStrategy(settings?.fusion)}
-      onStrategy={(strategy) => { void window.nekko.updateSettings({ fusion: { ...settings?.fusion, strategy } }).then(() => useStore.getState().refreshSettings()).catch((e) => useStore.getState().pushToast('error', String(e))); }}
       quality={autoQuality}
       onPick={(q) => {
         window.nekko
@@ -3076,15 +3082,37 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
           .then((s) => { if (s) setSession(s); })
           .catch(() => {});
       }}
-      followCapacity={autoSwitch}
-      onFollowCapacity={(v) => {
-        window.nekko
-          .setSessionOptions(sessionId, { autoProviderSwitch: v })
-          .then((s) => { if (s) setSession(s); })
-          .catch(() => {});
-      }}
     />
   ) : null;
+  const toastError = (e: unknown) => useStore.getState().pushToast('error', String(e));
+  const fusionOn = () => {
+    setModelId(AUTO_MODEL_ID);
+    pickedModel.current = providerId ? { sessionId, providerId, modelId: AUTO_MODEL_ID } : null;
+    void window.nekko.setSessionOptions(sessionId, { autoModel: true, autoProviderSwitch: true }).then((s) => { if (s) setSession(s); }).catch(toastError);
+  };
+  // Off lands on a real model on this chat's provider, never back on a hidden Auto: the default when
+  // it lives here, else the first model that can run now.
+  const fusionOff = () => {
+    const defaults = useStore.getState().settings;
+    const home = defaults?.defaultProviderId === providerId ? runnableModels.find((m) => m.id === defaults?.defaultModelId) : undefined;
+    const next = home ?? runnableModels.find(isChatModel) ?? models.find(isChatModel);
+    if (!providerId || !next) { toastError('No model on this provider to stay on. Pick one above.'); return; }
+    setModelId(next.id);
+    pickedModel.current = { sessionId, providerId, modelId: next.id };
+    void window.nekko.setSessionOptions(sessionId, { autoModel: false, autoProviderSwitch: false, providerId, modelId: next.id })
+      .then((s) => { if (s) { setSession(s); useStore.getState().rememberModel(providerId, next.id); } })
+      .catch(toastError);
+  };
+  const fusionRow = (
+    <FusionRow
+      active={autoSwitch}
+      unavailable={session?.offline ? 'Offline chats stay on this computer' : session?.incognito ? 'Incognito chats stay on one model' : undefined}
+      onToggle={(on) => (on ? fusionOn() : fusionOff())}
+      strategy={fusionStrategy(settings?.fusion)}
+      onStrategy={(strategy) => { void window.nekko.updateSettings({ fusion: { ...settings?.fusion, strategy } }).then(() => useStore.getState().refreshSettings()).catch(toastError); }}
+      subagents={!session?.parentSessionId && <SubagentModelControl fusionAllowed={autoSwitch} chatProviderKind={providerKind} />}
+    />
+  );
   const movePromptToNewChat = async () => {
     if (!session) throw new Error('Missing source chat');
     const created = await window.nekko.createSession(session.workspaceId);
@@ -3143,17 +3171,12 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       needsChoice={needsModel}
       unavailableModel={needsModel ? unavailableModel : null}
       fusionActive={autoSwitch}
-      onFusion={() => {
-        setModelId(AUTO_MODEL_ID);
-        pickedModel.current = providerId ? { sessionId, providerId, modelId: AUTO_MODEL_ID } : null;
-        void window.nekko.setSessionOptions(sessionId, { autoModel: true, autoProviderSwitch: true }).then((s) => { if (s) setSession(s); }).catch((e) => useStore.getState().pushToast('error', String(e)));
-      }}
+      fusion={fusionRow}
       leading={showEffort && <EffortChipGauge {...effortProps} />}
       footer={<>
         {/* Effort rides the model menu, as the phone's Model and effort panel has it. */}
         {showEffort && <div className="mt-1 shrink-0 border-t border-line px-1"><EffortSection {...effortProps} /></div>}
         {autoQualityControl && <div className="mt-1 shrink-0 border-t border-line px-1 pt-1">{autoQualityControl}</div>}
-        {!session?.parentSessionId && <div className="mt-1 shrink-0 border-t border-line px-1 pt-1"><SubagentModelControl fusionAllowed={autoSwitch} chatProviderKind={providerKind} /></div>}
       </>}
       onProvider={setProviderId}
       onModel={(pid, v) => {
@@ -3187,24 +3210,13 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     </div>
   );
 
-  // On the wall, Suggestions sit just before the right-aligned context gauge.
+  // On the wall, the prompt-reuse tip sits just before the right-aligned context gauge.
   const showReuseTip = !!reuseOffer && paneShown && canSavePrompt && !streaming && !slashMenuOpen && !attachMenuOpen && !savePrompt;
-  const promptSuggestions = !imageMode && (showSuggest || showReuseTip) && <div className={`composer-suggestions ${wallWindow ? '' : 'ml-auto shrink-0'} flex items-center gap-2 empty:hidden`} data-composer-suggestions>
-    {showReuseTip && <PromptReuseTip
+  const promptSuggestions = !imageMode && showReuseTip && <div className={`composer-suggestions ${wallWindow ? '' : 'ml-auto shrink-0'} flex items-center gap-2 empty:hidden`} data-composer-suggestions>
+    <PromptReuseTip
       onDismiss={() => { setReuseOffer(null); composerRef.current?.focus(); }}
       onSave={() => { beginSavePrompt('prompt', reuseOffer); setReuseOffer(null); }}
-    />}
-    {showSuggest && <PromptAnalyzer
-      text={deferredDraft}
-      sessionId={sessionId}
-      workspaces={settings?.workspaces ?? []}
-      contextItems={ctx?.items ?? []}
-      activeWorkspaceIds={session ? getSessionWorkspaceIds(session) : []}
-      onFill={(snippet) => {
-        setDraft((d) => `${d.trimEnd()}\n\n${snippet}`);
-        composerRef.current?.focus();
-      }}
-    />}
+    />
   </div>;
 
   return (
@@ -3279,7 +3291,6 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         {surface !== 'composer' && (session?.chatType === 'image' || session?.chatType === 'video') && <MediaAgentWelcome key={session.chatType} kind={session.chatType} />}
         {/* A sub-agent says so across the top, with a way back to the chat that spawned it. */}
         {surface !== 'composer' && !cleanStart && session?.parentSessionId && <SubagentBanner child={session} parentId={session.parentSessionId} onOpenParent={(id) => (commandCenter ? useStore.getState().focusChatOnWall(id, { keepLayout: true }) : useStore.getState().openChatPane(id))} />}
-        {surface !== 'composer' && !cleanStart && showHardware && <HardwareStrip />}
 
         {surface !== 'composer' && !cleanStart && (
         <div className="relative flex min-h-0 w-full flex-1">
@@ -3503,9 +3514,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
           surface === 'transcript' ? null : <ArchivedChatBar sessionId={sessionId} contentWidth={contentWidth} archivedAt={session?.archivedAt ?? null} />
         ) : surface === 'transcript' ? null : (
         <div ref={composerSectionRef} className={`composer-section relative ${commandCenter ? '' : cleanStart ? 'px-4' : 'px-1'} pb-1 pt-1`} data-wall-composer={wallWindow || undefined}>
-          {cleanStart && <CleanStartGreeting sessionId={sessionId} createdAt={session?.createdAt} kind={imageMode ? 'photo' : 'agent'} title={imageMode && photoSetupShown ? 'Let’s get photo mode set up.' : undefined} />}
-          {firstPromptIntro && <Suspense fallback={null}><FirstPromptIntro onClose={closeFirstPromptIntro} /></Suspense>}
-          <div className={`composer-column mx-auto ${commandCenter ? 'w-[min(98%,calc(100%-8px))]' : cleanStart ? 'w-[min(90%,calc(100%-8px))]' : 'w-full'}`} style={cleanStart ? undefined : commandCenter ? { width: 'min(98%, calc(100% - 8px))' } : undefined}>
+          {cleanStart && <CleanStartGreeting sessionId={sessionId} createdAt={session?.createdAt} kind={imageMode ? 'photo' : 'agent'} title={imageMode && photoSetupShown ? 'Let’s get photo mode set up.' : firstChat ? firstChatGreeting(userName) : undefined} />}
+                    <div className={`composer-column mx-auto ${commandCenter ? 'w-[min(98%,calc(100%-8px))]' : cleanStart ? 'w-[min(90%,calc(100%-8px))]' : 'w-full'}`} style={cleanStart ? undefined : commandCenter ? { width: 'min(98%, calc(100% - 8px))' } : undefined}>
             {approval && surface !== 'composer' && <ApprovalBar docked approval={approval} onDecide={approve} computerName={computer?.name} />}
             {/* Folded away while the agent waits on the person, so it never covers the question or the approval above it (#3288). */}
             {!cleanStart && !question && !approval && (
@@ -4114,7 +4124,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                     </button>
                 </div>
               </div>
-                {/* The box's bottom row: folder and Mode on the left, Suggestions and wall context on the right. */}
+                {/* The box's bottom row: folder and Mode on the left, the prompt-reuse tip and wall context on the right. */}
                 {!imageMode && <div className="composer-foot-row flex min-w-0 items-center gap-2 border-t border-line px-2 py-1 empty:hidden" data-composer-mode-row>
                   <div className="composer-folders min-w-0">
                     <FolderPicker sessionId={sessionId} session={session} disabled={hasLive} onChange={setSession} selectedSummary />
@@ -4176,6 +4186,12 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                   </div>
                 )}
             </div>
+            {firstChat && (
+              <>
+                <FirstChatStarters starters={firstChatStarters} picked={draft} onPick={(text) => { setDraft(text); composerRef.current?.focus(); }} />
+                {firstChatCoach && <FirstChatCoach onClose={closeFirstChatCoach} />}
+              </>
+            )}
           </div>
         </div>
         )}

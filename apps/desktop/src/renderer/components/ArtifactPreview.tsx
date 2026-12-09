@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { isServableHtml, type HtmlPreviewServed, type PreviewTextEdit } from '@nekko-agent/shared';
 import { readPreviewTextEdit } from './htmlTextEdit.js';
 import { LinesSkeleton } from './Skeleton.js';
+import { useServedAlive } from '../servedPreviewHooks.js';
 
 /** Untrusted documents get an opaque origin, no app bridge, and no network. */
 export function isolatedDocument(source: string): string {
@@ -57,6 +58,8 @@ function ServedPreview({ path, source, title, onTextEdit, reloadKey }: {
   const [editing, setEditing] = useState(false);
   const [served, setServed] = useState<HtmlPreviewServed | null>(null);
   const [failed, setFailed] = useState('');
+  // Bumped when the preview server lets the page go: it is served again (#4740).
+  const [epoch, setEpoch] = useState(0);
   const frame = useRef<HTMLIFrameElement>(null);
   const report = useRef(onTextEdit);
   report.current = onTextEdit;
@@ -91,7 +94,8 @@ function ServedPreview({ path, source, title, onTextEdit, reloadKey }: {
       setServed(s);
     }).catch((e) => { if (live) setFailed((e as Error).message || 'The page could not be served.'); });
     return () => { live = false; if (id) release(id); };
-  }, [path, internet, editing, canEdit, reload]);
+  }, [path, internet, editing, canEdit, reload, epoch]);
+  useServedAlive(served?.id ?? null, () => setEpoch((n) => n + 1));
   if (failed) return <StaticPreview source={source} title={title} note={`${failed} Showing it without its files or scripts.`} />;
   return <div className="flex h-full min-h-96 flex-col gap-2 p-3" data-served-preview>
     <div className="flex flex-wrap items-center gap-2 text-xs">

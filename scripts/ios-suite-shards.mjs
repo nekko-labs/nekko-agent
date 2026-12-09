@@ -24,16 +24,23 @@ export function reportBatch({ result, batch, repository, sha, url }, request = g
   }
   const state = batchState(result);
   // A newer compose already gave these heads their status. Preserve that status.
-  if (state === 'error' && request(['api', `repos/${repository}/git/ref/heads/${BATCH_BRANCH}`, '--jq', '.object.sha']) !== sha) {
-    return { state, reported: 0, superseded: true };
-  }
+  const moved = state !== 'success' && request(['api', `repos/${repository}/git/ref/heads/${BATCH_BRANCH}`, '--jq', '.object.sha']) !== sha;
+  if (moved && state === 'error') return { state, reported: 0, superseded: true };
   const numbers = prs.map(pr => `#${pr.number}`).join(', ');
+  let reported = 0;
   for (const pr of prs) {
+    // An older run (a re-run) must not turn a newer batch's green into red.
+    if (moved) {
+      const [newest, newestUrl] = request(['api', `repos/${repository}/commits/${pr.sha}/statuses`, '--jq',
+        `[.[] | select(.context == "${BATCH_CONTEXT}")][0] | "\\(.state) \\(.target_url)"`]).split(' ');
+      if (newest === 'success' && newestUrl !== url) continue;
+    }
+    reported++;
     request(['api', '-X', 'POST', `repos/${repository}/statuses/${pr.sha}`,
       '-f', `state=${state}`, '-f', `context=${BATCH_CONTEXT}`, '-f', `target_url=${url}`,
       '-f', `description=Native iOS ${state === 'error' ? 'cancelled or timed out' : state} on the batch ${numbers}`]);
   }
-  return { state, reported: prs.length, superseded: false };
+  return { state, reported, superseded: moved && !reported };
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {

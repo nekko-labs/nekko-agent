@@ -141,4 +141,9 @@
     <string name="welcome_cloud_open">Open Nekko Cloud</string>
     <string name="welcome_tailscale_title">Or pair over Tailscale</string>
     <string name="welcome_tailscale_body">Install Tailscale on your computer and this phone, signed in to the same tailnet. Then turn Remote access on in Nekko Agent on the computer and choose Pair a phone.</string>
+
+    <!-- Coming soon and waitlist (#4628) -->
+    <string name="cloud_coming_soon_title">Nekko Cloud is coming soon</string>
+    <string name="cloud_coming_soon_body">We\'re opening Nekko Cloud gradually. Join the waitlist and we\'ll reach out when it\'s your turn.</string>
+    <string name="cloud_join_waitlist">Join the waitlist</string>
 </resources>

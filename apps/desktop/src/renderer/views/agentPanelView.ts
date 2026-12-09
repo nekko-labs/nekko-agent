@@ -25,6 +25,8 @@ export type AgentPanelView = {
   showPullRequests: boolean;
   showGit: boolean;
   showSubagents: boolean;
+  /** Default tree disclosure for a Done chat not currently selected. */
+  collapseDoneSubagents: boolean;
   showWindows: boolean;
   showUpdated: boolean;
   /** Chats an automation started (they carry a task id). */
@@ -49,6 +51,7 @@ export const DEFAULT_AGENT_PANEL_VIEW: AgentPanelView = {
   showPullRequests: true,
   showGit: true,
   showSubagents: true,
+  collapseDoneSubagents: true,
   showWindows: true,
   showUpdated: true,
   showAutomations: true,
@@ -96,6 +99,7 @@ export function parseAgentPanelView(raw: string | null): AgentPanelView {
     showPullRequests: bool(saved.showPullRequests, d.showPullRequests),
     showGit: bool(saved.showGit, d.showGit),
     showSubagents: bool(saved.showSubagents, d.showSubagents),
+    collapseDoneSubagents: bool(saved.collapseDoneSubagents, d.collapseDoneSubagents),
     showWindows: bool(saved.showWindows, d.showWindows),
     showUpdated: bool(saved.showUpdated, d.showUpdated),
     showAutomations: bool(saved.showAutomations, d.showAutomations),

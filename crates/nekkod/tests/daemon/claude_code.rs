@@ -1644,7 +1644,8 @@ async fn a_failed_turn_is_saved_until_the_next_turn_starts() {
     let (status, _) = post(rig.d.port, "chat:turn", json!([spec(&rig, "ccF", "out of tokens")]), Some(TOKEN)).await;
     assert_eq!(status, 200);
     let (events, _) = turn_record(&rig, "ccF", "s_cc").await;
-    assert!(events.iter().any(|e| e["type"] == "error"), "{events:?}");
+    let error = events.iter().find(|e| e["type"] == "error").unwrap_or_else(|| panic!("{events:?}"));
+    assert_eq!(error["providerId"], "cc", "{error}");
 
     let session = saved(&rig);
     assert_eq!(session["turnFailure"]["message"], "You've hit your usage limit.", "{session}");

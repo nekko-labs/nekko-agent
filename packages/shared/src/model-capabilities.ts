@@ -39,7 +39,9 @@ export function parseClaudeModel(modelId: string | undefined): ClaudeId | null {
 /**
  * How a model id reads as a short card line. For a Claude id the family is
  * capitalised and the version is dotted ("Opus 5.5", "Opus 4.7"); other ids
- * come back unchanged. When the picker already carries a vendor label (the
+ * read as their last path part, without `:latest`, a date or a split file's
+ * shard number, so a local `vision/<repo>/<file>-00001-of-00002` reads as
+ * `<file>` (the phone ports already do this). When the picker already carries a vendor label (the
  * ProviderConfig line reads "Claude" on its own), the shared "Claude " prefix
  * is dropped so the two don't repeat each other.
  */
@@ -50,7 +52,8 @@ export function shortModelName(id: string, known?: string): string {
     const family = c.family[0].toUpperCase() + c.family.slice(1);
     return `${family} ${c.major}${c.minor ? `.${c.minor}` : ''}`;
   }
-  return id;
+  const tail = id.split('/').filter(Boolean).pop() ?? id;
+  return tail.replace(/:latest$/i, '').replace(/-\d{8}$/, '').replace(/-\d{5}-of-\d{5}$/, '');
 }
 
 /** True from the 4.6 generation onwards, where the 1M window became standard. */

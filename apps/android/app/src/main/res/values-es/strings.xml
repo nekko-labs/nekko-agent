@@ -19,4 +19,5 @@
     <string name="plan_display_one">Mostrar 1 fila</string>
     <string name="plan_display_hidden">Ocultar por completo</string>
     <string name="plan_completed_group">Completados (%1$d)</string>
+    <string name="effort_recommended">%1$s (recomendado)</string>
 </resources>

@@ -196,14 +196,58 @@ struct CloudSignInView: View {
     @Environment(\.palette) private var palette
     @Environment(\.webAuthenticationSession) private var webAuth
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.openURL) private var openURL
     @State private var email = ""
     @State private var code = ""
     @State private var sent = false
     @State private var busy = false
     @State private var error: String?
     @FocusState private var codeFocused: Bool
+    /// Set when the API says this account is not available (waitlist mode).
+    @State private var showComingSoon = false
 
     var body: some View {
+        if showComingSoon {
+            comingSoonBody
+        } else {
+            signInBody
+        }
+    }
+
+    private var comingSoonBody: some View {
+        ScrollView {
+            VStack(spacing: 18) {
+                CatMark().frame(width: 44, height: 44).foregroundStyle(palette.accent)
+                    .padding(14).background(palette.accent.opacity(0.13), in: RoundedRectangle(cornerRadius: 18))
+                VStack(spacing: 6) {
+                    Text("Nekko Cloud is coming soon").font(.title2.weight(.semibold)).foregroundStyle(palette.ink)
+                    Text("Join the waitlist and get an early-access offer when we open.")
+                        .font(.subheadline).foregroundStyle(palette.inkSoft).multilineTextAlignment(.center)
+                }
+                Button {
+                    openURL(URL(string: "https://nekkoagent.com/beta?source=ios")!)
+                } label: {
+                    Text("Join the waitlist").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(PrismButtonStyle())
+                .accessibilityIdentifier("cloud.joinWaitlist")
+                Button("I already have an account") {
+                    showComingSoon = false
+                }
+                .font(.footnote).foregroundStyle(palette.inkSoft)
+            }
+            .padding(24)
+            .background {
+                RoundedRectangle(cornerRadius: 24).fill(.ultraThinMaterial)
+                    .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(prism.opacity(0.6), lineWidth: 1))
+                    .shadow(color: palette.accent.opacity(0.25), radius: 30, y: 16)
+            }
+            .padding(.horizontal, 18).padding(.vertical, 28)
+        }
+        .background(PrismLight().ignoresSafeArea())
+    }
+
+    private var signInBody: some View {
         ScrollView {
             VStack(spacing: 18) {
                 CatMark().frame(width: 44, height: 44).foregroundStyle(palette.accent)
@@ -273,7 +317,9 @@ struct CloudSignInView: View {
     private func verify() async {
         guard !busy else { return }
         busy = true; defer { busy = false }
-        do { try await cloud.verifyCode(email: email.trimmingCharacters(in: .whitespaces), code: code); error = nil } catch { self.error = msg(error); code = "" }
+        do { try await cloud.verifyCode(email: email.trimmingCharacters(in: .whitespaces), code: code); error = nil }
+        catch let e as CloudError where e.code == "account-not-available" { showComingSoon = true; code = "" }
+        catch { self.error = msg(error); code = "" }
     }
 
     private func oauth(_ provider: String) async {
@@ -285,6 +331,8 @@ struct CloudSignInView: View {
             error = nil
         } catch let e as ASWebAuthenticationSessionError where e.code == .canceledLogin {
             error = nil
+        } catch let e as CloudError where e.code == "account-not-available" {
+            showComingSoon = true
         } catch {
             self.error = msg(error)
         }

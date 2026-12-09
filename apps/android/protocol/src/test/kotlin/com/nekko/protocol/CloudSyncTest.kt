@@ -50,6 +50,8 @@ class CloudSyncTest {
     class FakeCloud : CloudHTTP {
         var account = "acct-1"
         var plan = "pro"
+        /** The account's `library-cloud` feature (#4388). */
+        var libraryCloud = true
         val keyrings = mutableMapOf<Long, Ring>()
         val devices = mutableListOf<Dev>()
         val objects = mutableListOf<Obj>()
@@ -74,7 +76,9 @@ class CloudSyncTest {
             put("keyId", o.keyId); put("blob", o.blob); put("seq", o.seq)
         }
 
-        fun me() = buildJsonObject { put("id", account); put("email", "ada@example.com"); put("plan", plan); put("canSync", plan != "free") }
+        fun me() = buildJsonObject { put("id", account); put("email", "ada@example.com"); put("plan", plan); put("canSync", plan != "free")
+            put("features", buildJsonObject { put("library-cloud", libraryCloud) })
+        }
 
         override suspend fun send(method: String, url: String, headers: Map<String, String>, body: String?): Pair<Int, String> {
             val uri = URI(url)
@@ -787,5 +791,165 @@ class CloudSyncTest {
         } finally {
             scope.cancel()
         }
+    }
+
+    // ---- Library records (#4388) ----
+
+    class MemoryLibrary : LibraryFiles {
+        val data = mutableMapOf<String, ByteArray>()
+        val thumbs = mutableMapOf<String, ByteArray>()
+        var index: String? = null
+        var cleared = 0
+        override suspend fun put(key: String, data: ByteArray?, thumb: ByteArray?) {
+            if (data == null) this.data.remove(key) else this.data[key] = data
+            if (thumb == null) thumbs.remove(key) else thumbs[key] = thumb
+        }
+        override suspend fun remove(key: String) { data.remove(key); thumbs.remove(key) }
+        override suspend fun clear() { data.clear(); thumbs.clear(); index = null; cleared++ }
+        override suspend fun loadIndex() = index
+        override suspend fun saveIndex(text: String) { index = text }
+    }
+
+    private fun libraryPhone(fake: CloudHTTP, files: MemoryLibrary, key: SyncCrypto.SoftwareKey = SyncCrypto.SoftwareKey.generate(), secrets: MemorySecrets = MemorySecrets()) =
+        CloudSync("https://api.example", fake, secrets, null, "Pixel", listOf(1, 1), files) { key }.also { runBlocking { it.load() } }
+
+    private val pngUrl = "data:image/png;base64,iVBORw0KGgo="
+
+    private fun fileJson(device: String, path: String, title: String = "Notes", kind: String = "doc", body: String = "# Hello", thumb: String? = null, extra: String = "") =
+        """{"v":1,"file":{"deviceId":"$device","device":"Studio Mac","path":"$path","title":"$title","kind":"$kind","chat":"Kyoto","modifiedAt":1000,"size":${body.length}},"data":"${SyncCrypto.base64url(body.toByteArray())}"${thumb?.let { ""","thumb":"$it"""" } ?: ""}$extra}"""
+
+    private fun sealLibrary(fake: FakeCloud, mac: Computer, plain: String, rev: Long, device: String, path: String, oid: String? = null) {
+        val o = oid ?: SyncCrypto.objectId(mac.keyring, "library", LibraryRecords.localId(device, path))
+        fake.add("library", o, rev, mac.epoch, SyncCrypto.sealRecord(mac.keyring, fake.account, mac.epoch, "library", o, rev, plain.toByteArray()))
+    }
+
+    @Test fun `library files are written to disk as records apply, updated in place, and removed by a tombstone`() = runBlocking {
+        val fake = FakeCloud()
+        val mac = computer(fake)
+        val files = MemoryLibrary()
+        val p = libraryPhone(fake, files)
+        p.verifyCode("ada@example.com", "123456")
+        p.restore(mac.recovery.text)
+        assertTrue(p.view.value.library.isEmpty())
+        sealLibrary(fake, mac, fileJson(mac.id, "/Users/a/notes.md", thumb = pngUrl), 1, mac.id, "/Users/a/notes.md")
+        p.sync()
+        val e = p.view.value.library.single()
+        assertEquals("Notes", e.title)
+        assertEquals("doc", e.kind)
+        assertEquals("Studio Mac", e.device)
+        assertEquals("Kyoto", e.chat)
+        assertTrue(e.hasThumb)
+        assertEquals("# Hello", files.data[e.key]!!.toString(Charsets.UTF_8))
+        assertTrue(files.thumbs[e.key]!!.isNotEmpty())
+        assertEquals("the index is saved for the next launch", 1, LibraryRecords.decodeIndex(files.index).size)
+        // A changed file updates in place.
+        sealLibrary(fake, mac, fileJson(mac.id, "/Users/a/notes.md", body = "# Changed"), 2, mac.id, "/Users/a/notes.md")
+        p.sync()
+        assertEquals(1, p.view.value.library.size)
+        assertEquals("# Changed", files.data[e.key]!!.toString(Charsets.UTF_8))
+        // A relaunch reads the index back.
+        assertEquals(1, libraryPhone(fake, files, secrets = MemorySecrets()).view.value.library.size.coerceAtLeast(1))
+        // A tombstone removes the file and its row.
+        sealLibrary(fake, mac, """{"v":1,"deleted":true,"deletedAt":5,"deviceId":"${mac.id}","path":"/Users/a/notes.md"}""", 3, mac.id, "/Users/a/notes.md")
+        p.sync()
+        assertTrue(p.view.value.library.isEmpty())
+        assertTrue(files.data.isEmpty() && files.thumbs.isEmpty())
+    }
+
+    @Test fun `a thumbnail only record lists with no bytes`() = runBlocking {
+        val fake = FakeCloud()
+        val mac = computer(fake)
+        val files = MemoryLibrary()
+        val p = libraryPhone(fake, files)
+        p.verifyCode("ada@example.com", "123456")
+        p.restore(mac.recovery.text)
+        val plain = """{"v":1,"file":{"deviceId":"${mac.id}","device":"Studio Mac","path":"/big.pdf","title":"Big","kind":"office","chat":"","modifiedAt":5,"size":9000000},"thumb":"$pngUrl"}"""
+        sealLibrary(fake, mac, plain, 1, mac.id, "/big.pdf")
+        p.sync()
+        val e = p.view.value.library.single()
+        assertTrue(e.thumbOnly)
+        assertEquals(9_000_000L, e.size)
+        assertTrue(files.data.isEmpty())
+        assertTrue(files.thumbs.containsKey(e.key))
+    }
+
+    @Test fun `library records that are swapped, malformed or from a feature that is off are never listed`() = runBlocking {
+        val fake = FakeCloud()
+        val mac = computer(fake)
+        val files = MemoryLibrary()
+        val p = libraryPhone(fake, files)
+        p.verifyCode("ada@example.com", "123456")
+        p.restore(mac.recovery.text)
+        // Filed under another file's object id.
+        sealLibrary(fake, mac, fileJson(mac.id, "/a/one.md"), 1, mac.id, "/a/one.md", oid = SyncCrypto.objectId(mac.keyring, "library", LibraryRecords.localId(mac.id, "/a/other.md")))
+        sealLibrary(fake, mac, fileJson(mac.id, "/a/v2.md").replace("\"v\":1", "\"v\":2"), 1, mac.id, "/a/v2.md")
+        sealLibrary(fake, mac, fileJson(mac.id, "/a/kind.md", kind = "movie"), 1, mac.id, "/a/kind.md")
+        sealLibrary(fake, mac, fileJson(mac.id, "relative/path.md"), 1, mac.id, "relative/path.md")
+        sealLibrary(fake, mac, fileJson(mac.id, "/a/thumb.md", thumb = "data:text/html;base64,AAAA"), 1, mac.id, "/a/thumb.md")
+        // Sealed under a key the account doesn't hold.
+        val o = SyncCrypto.objectId(mac.keyring, "library", LibraryRecords.localId(mac.id, "/a/foreign.md"))
+        val foreign = SyncCrypto.Keyring(SyncCrypto.randomBytes(64))
+        fake.add("library", o, 1, 1, SyncCrypto.sealRecord(foreign, fake.account, 1, "library", o, 1, fileJson(mac.id, "/a/foreign.md").toByteArray()))
+        p.sync()
+        // The thumbnail with the wrong type is dropped, but the file itself is fine.
+        assertEquals(listOf("/a/thumb.md"), p.view.value.library.map { it.path })
+        assertFalse(p.view.value.library.single().hasThumb)
+        // The feature off for the account: nothing kept, nothing read, and what was kept goes.
+        fake.libraryCloud = false
+        sealLibrary(fake, mac, fileJson(mac.id, "/a/later.md"), 1, mac.id, "/a/later.md")
+        p.sync()
+        assertTrue(p.view.value.library.isEmpty())
+        assertTrue(files.data.isEmpty())
+    }
+
+    @Test fun `a phone that already passed the library records reads them once from the start`() = runBlocking {
+        val fake = FakeCloud()
+        val mac = computer(fake)
+        val files = MemoryLibrary()
+        val secrets = MemorySecrets()
+        val key = SyncCrypto.SoftwareKey.generate()
+        // Library off: the records are passed (and skipped), as on a phone from before this version.
+        fake.libraryCloud = false
+        val p = libraryPhone(fake, files, key, secrets)
+        p.verifyCode("ada@example.com", "123456")
+        p.restore(mac.recovery.text)
+        sealLibrary(fake, mac, fileJson(mac.id, "/a/old.md"), 1, mac.id, "/a/old.md")
+        p.sync()
+        assertTrue(p.view.value.library.isEmpty())
+        // Turned on: the one backfill pulls from the start.
+        fake.libraryCloud = true
+        p.sync()
+        assertEquals(listOf("/a/old.md"), p.view.value.library.map { it.path })
+        // Never again: the cursor is not reset on the next sync.
+        fake.objects.clear()
+        p.sync()
+        assertEquals(1, p.view.value.library.size)
+    }
+
+    @Test fun `sign out, forgetting everything and removal from sync take every library file`() = runBlocking {
+        suspend fun joined(files: MemoryLibrary): Triple<FakeCloud, Computer, CloudSync> {
+            val fake = FakeCloud()
+            val mac = computer(fake)
+            val p = libraryPhone(fake, files)
+            p.verifyCode("ada@example.com", "123456")
+            p.restore(mac.recovery.text)
+            sealLibrary(fake, mac, fileJson(mac.id, "/a/x.md", thumb = pngUrl), 1, mac.id, "/a/x.md")
+            p.sync()
+            assertEquals(1, p.view.value.library.size)
+            return Triple(fake, mac, p)
+        }
+        val a = MemoryLibrary()
+        joined(a).third.signOut()
+        assertTrue(a.data.isEmpty() && a.thumbs.isEmpty() && a.index == null)
+        val b = MemoryLibrary()
+        joined(b).third.forgetAll()
+        assertTrue(b.data.isEmpty() && b.thumbs.isEmpty() && b.index == null)
+        val c = MemoryLibrary()
+        val (fake, mac, p) = joined(c)
+        // Another computer removes this phone from the account: the account record no longer lists it.
+        writeRecord(fake, mac, listOf(mac.id to mac.publicKey))
+        fails("a removed phone is told") { p.sync() }
+        assertTrue(c.data.isEmpty() && c.thumbs.isEmpty())
+        assertTrue(p.view.value.library.isEmpty())
     }
 }

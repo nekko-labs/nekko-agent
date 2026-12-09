@@ -108,8 +108,8 @@ export function statusSegments(s) {
   return main;
 }
 
-/** Characters a string takes on screen, ignoring colour codes. */
-export const visibleLength = (text) => [...text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '')].length;
+/** Characters a string takes on screen, ignoring colour codes and OSC 8 links. */
+export const visibleLength = (text) => [...text.replace(/\x1b\[[0-9;?]*[A-Za-z]|\x1b\]8;[^\x1b\x07]*(?:\x1b\\|\x07)/g, '')].length;
 
 /**
  * Join segments into one line cut to `width` characters, colouring what is left.

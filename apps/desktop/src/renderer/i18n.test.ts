@@ -31,6 +31,6 @@ describe('desktop app language', () => {
         expect(placeholders(messages[code]), `${key}/${code}`).toEqual(placeholders(messages.en));
       }
     }
-    expect(onboardingText('ja', 'greetingNamed', { name: 'Álvaro' })).toBe('Álvaroさん、今日は何をしましょうか？');
+    expect(onboardingText('ja', 'checkInboxBody', { email: 'a@b.co' })).toContain('a@b.co');
   });
 });

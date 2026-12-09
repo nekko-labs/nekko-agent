@@ -1,0 +1,1593 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Library on Nekko Cloud: 25 GB and files up to 2 GB</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{padding:32px 32px 72px;background:#e6e5ec;font:14px/1.45 "Geist",-apple-system,"Segoe UI",system-ui,sans-serif;color:#1d1b22;}
+h1.page-title{font-size:18px;font-weight:600;margin-bottom:4px}
+p.page-lede{color:#5d5966;font-size:13px;max-width:900px;margin-bottom:32px}
+h2.section-row{font-size:12px;font-weight:600;color:#5d5966;margin:40px 0 12px;text-transform:uppercase;letter-spacing:.06em}
+p.section-note{font-size:12px;color:#77747f;margin:-4px 0 14px;max-width:820px}
+.canvas{display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start;margin-bottom:4px}
+.frame{display:flex;flex-direction:column;gap:8px}
+.frame .label{font-size:12px;color:#5d5966}
+.frame .label b{color:#1d1b22;font-weight:600;margin-right:6px}
+.frame .note{font-size:11px;color:#77747f;max-width:340px}
+
+/* Token sets */
+.t-light{--paper:#fbfbfd;--surface:#ffffff;--surface-2:#f2f2f7;--ink:#17171d;--ink-soft:#52525e;--ink-faint:#6c6c77;--line:#e8e8ef;
+  --accent:#5a2352;--accent-soft:rgba(90,35,82,.11);--success:#3aa870;--success-text:#1a7a4a;
+  --warning:#b06000;--warning-text:#8c4a00;--warning-soft:rgba(176,96,0,.1);
+  --danger:#cc2020;--danger-text:#aa1010;--danger-soft:rgba(204,32,32,.09);--info:#1f6680;
+  color:var(--ink);background:var(--paper)}
+.t-dusk{--paper:#0b0c14;--surface:#14151f;--surface-2:#1d1f2c;--ink:#eaeaf4;--ink-soft:#a3a4b6;--ink-faint:#87899b;--line:#252735;
+  --accent:#c084b5;--accent-soft:rgba(192,132,181,.14);--success:#4ec98a;--success-text:#3ec27a;
+  --warning:#e0a458;--warning-text:#e0a458;--warning-soft:rgba(224,164,88,.12);
+  --danger:#f07070;--danger-text:#f07070;--danger-soft:rgba(240,112,112,.1);--info:#6bb8d4;
+  color:var(--ink);background:var(--paper)}
+
+/* ── Desktop Library tile ── */
+.lib-grid{display:flex;flex-wrap:wrap;gap:10px;padding:16px;border-radius:12px}
+.lib-tile{width:148px;display:flex;flex-direction:column;gap:4px;padding:4px;border-radius:8px;cursor:pointer;position:relative;overflow:visible}
+.lib-tile:hover .lib-thumb-wrap{box-shadow:0 0 0 2px var(--accent-soft)}
+.lib-thumb-wrap{position:relative;width:140px;height:106px;border-radius:8px;overflow:visible;flex:none}
+.lib-thumb{width:100%;height:100%;display:flex;align-items:center;justify-content:center;border-radius:8px;overflow:hidden}
+.lib-title{font-size:12px;font-weight:500;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;width:140px}
+.lib-detail{font-size:11px;color:var(--ink-faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;width:140px}
+
+/* Badge: positioned top-right of thumb */
+.lib-badge{position:absolute;top:5px;right:5px;width:26px;height:26px;border-radius:13px;
+  background:var(--paper);box-shadow:0 1px 4px rgba(0,0,0,.14);display:flex;align-items:center;justify-content:center}
+
+/* Thumbnail fills */
+.th-video{background:linear-gradient(150deg,#1a1a2e,#0f3460);position:relative;overflow:hidden}
+.th-video::after{content:"";position:absolute;width:0;height:0;border-style:solid;border-width:12px 0 12px 20px;border-color:transparent transparent transparent rgba(255,255,255,.65)}
+.th-audio{background:linear-gradient(150deg,#1a1035,#2d1b5e)}
+.th-data{background:repeating-linear-gradient(0deg,#e8f5e9 0 5px,#f1f8f1 5px 10px)}
+.th-doc{background:repeating-linear-gradient(180deg,var(--surface-2) 0 7px,var(--line) 7px 8px)}
+.th-image{background:linear-gradient(140deg,#fde68a,#fb923c 55%,#be123c)}
+.th-dark-video{background:linear-gradient(150deg,#06060e,#101830);position:relative;overflow:hidden}
+.th-dark-video::after{content:"";position:absolute;width:0;height:0;border-style:solid;border-width:12px 0 12px 20px;border-color:transparent transparent transparent rgba(255,255,255,.55)}
+
+/* ── Desktop list rows ── */
+.lib-list{padding:0;border-radius:12px}
+.lib-row{display:flex;align-items:center;gap:10px;min-height:40px;border-bottom:1px solid var(--line);padding:4px 12px}
+.lib-row:last-child{border-bottom:none}
+.lr-thumb{width:36px;height:26px;border-radius:4px;flex:none;overflow:hidden;display:flex;align-items:center;justify-content:center;font-size:9px;color:var(--ink-faint)}
+.lr-title{flex:1;font-size:13px;font-weight:500;color:var(--ink);min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lr-detail{font-size:11px;color:var(--ink-faint);flex:none}
+.lr-badge{flex:none;margin-left:6px}
+
+/* ── Desktop header ── */
+.lib-header-bar{display:flex;align-items:center;gap:8px;padding:9px 14px;border-radius:8px;background:var(--surface);border:1px solid var(--line);min-width:300px}
+.hdr-title{font-size:14px;font-weight:600;flex:1}
+.hdr-status{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--ink-soft)}
+.status-dot{width:7px;height:7px;border-radius:50%;flex:none}
+.dot-success{background:var(--success)}
+.dot-uploading{background:var(--accent)}
+.dot-warning{background:var(--warning)}
+.dot-full{background:var(--danger)}
+
+/* ── Transfers list ── */
+.transfers{border-radius:10px;overflow:hidden;background:var(--surface);border:1px solid var(--line);min-width:380px}
+.transfers-head{display:flex;align-items:center;padding:9px 14px;border-bottom:1px solid var(--line)}
+.th-t{flex:1;font-size:13px;font-weight:600}
+.th-action{font-size:12px;color:var(--accent);cursor:pointer;padding:2px 0}
+.tr-row{display:flex;flex-direction:column;gap:4px;padding:9px 14px;border-bottom:1px solid var(--line)}
+.tr-row:last-child{border-bottom:none}
+.tr-top{display:flex;align-items:center;gap:8px}
+.tr-name{flex:1;font-size:13px;font-weight:500;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tr-actions{display:flex;gap:8px;flex:none}
+.tr-btn{font-size:12px;color:var(--accent);cursor:pointer}
+.tr-cancel-btn{font-size:12px;color:var(--ink-faint);cursor:pointer}
+.tr-bar-wrap{display:flex;align-items:center;gap:8px}
+.tr-bar{flex:1;height:4px;border-radius:2px;background:var(--surface-2);overflow:hidden}
+.tr-bar-fill{height:100%;border-radius:2px;background:var(--accent)}
+.tr-bar-fill.paused{background:var(--ink-faint)}
+.tr-amt{font-size:11px;color:var(--ink-faint);flex:none;white-space:nowrap}
+.tr-state{font-size:11px;color:var(--ink-faint)}
+
+/* ── Storage bar ── */
+.storage-panel{padding:16px;border-radius:12px;background:var(--surface);border:1px solid var(--line)}
+.storage-title{font-size:14px;font-weight:600;margin-bottom:12px}
+.storage-bar{height:16px;border-radius:8px;overflow:hidden;display:flex;margin-bottom:10px}
+.storage-bar .seg{height:100%}
+.seg-chats{background:#5a2352}
+.seg-library{background:#8a4a7f}
+.seg-revisions{background:#1f6680}
+.seg-shares{background:#82a9b8}
+.seg-uploading{background:#c2a2be}
+.seg-free{background:var(--surface-2)}
+.storage-legend{display:flex;flex-wrap:wrap;gap:6px 18px}
+.legend-item{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--ink-soft)}
+.legend-dot{width:8px;height:8px;border-radius:50%;flex:none}
+.storage-total{font-size:12px;color:var(--ink-faint);margin-top:8px}
+.storage-warn-line{font-size:12px;color:var(--warning-text);margin-top:6px;padding:6px 10px;background:var(--warning-soft);border-radius:6px}
+
+/* ── Desktop rows for Storage page ── */
+.settings-section{background:var(--surface);border:1px solid var(--line);border-radius:10px;overflow:hidden;min-width:420px}
+.settings-row{display:flex;align-items:center;min-height:48px;padding:8px 16px;border-bottom:1px solid var(--line);gap:12px}
+.settings-row:last-child{border-bottom:none}
+.sr-dot{width:8px;height:8px;border-radius:50%;flex:none}
+.sr-info{flex:1;min-width:0}
+.sr-title{font-size:14px;font-weight:500;color:var(--ink)}
+.sr-detail{font-size:11px;color:var(--ink-faint);margin-top:1px}
+.sr-size{font-size:13px;color:var(--ink-soft);flex:none}
+.sr-action{font-size:13px;color:var(--accent);flex:none;cursor:pointer;padding:4px 8px}
+
+/* Context menu for desktop */
+.ctx-menu{background:var(--surface);border:1px solid var(--line);border-radius:10px;overflow:hidden;box-shadow:0 4px 20px rgba(0,0,0,.14);min-width:220px}
+.ctx-row{min-height:32px;display:flex;align-items:center;padding:0 14px;font-size:13px;color:var(--ink);gap:6px;cursor:pointer}
+.ctx-row:hover{background:var(--surface-2)}
+.ctx-row.active-choice{color:var(--accent);font-weight:500}
+.ctx-sep{height:1px;background:var(--line);margin:3px 0}
+
+/* Library view header with warning */
+.lib-view{border-radius:10px;overflow:hidden;background:var(--surface);border:1px solid var(--line)}
+.lib-view-hdr{display:flex;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line);gap:8px}
+.lib-view-hdr .lv-title{font-size:14px;font-weight:600;flex:1}
+.lib-view-warn{padding:8px 16px;background:var(--warning-soft);border-bottom:1px solid var(--line);font-size:12px;color:var(--warning-text);display:flex;align-items:center;gap:10px}
+.lib-view-warn .wv-link{color:var(--warning-text);font-weight:500;text-decoration:underline;cursor:pointer}
+
+/* Tooltip mockup */
+.tooltip-wrap{position:relative;display:inline-flex;align-items:center;justify-content:center}
+.tooltip-box{position:absolute;bottom:calc(100% + 6px);left:50%;transform:translateX(-50%);
+  background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:5px 9px;
+  font-size:11px;color:var(--ink);box-shadow:0 2px 8px rgba(0,0,0,.12);white-space:nowrap;z-index:10}
+.tooltip-box::after{content:"";position:absolute;top:100%;left:50%;margin-left:-4px;border:4px solid transparent;border-top-color:var(--line)}
+
+/* ── Phone frames ── */
+.phone{width:340px;height:700px;border-radius:40px;overflow:hidden;position:relative;display:flex;flex-direction:column;
+  box-shadow:0 2px 24px -4px rgba(0,0,0,.22),0 0 0 2px rgba(0,0,0,.08)}
+.phone.android{border-radius:28px}
+.status{height:44px;flex:none;display:flex;align-items:flex-end;justify-content:space-between;padding:0 24px 6px;font-size:11px;font-weight:600}
+.android .status{height:34px;align-items:center;padding:0 16px;font-weight:500}
+.bar{height:48px;flex:none;display:flex;align-items:center;padding:0 12px;gap:8px}
+.bar .back{color:var(--accent);font-size:15px;min-width:56px}
+.bar .title{flex:1;font-size:17px;font-weight:600;text-align:center}
+.android .bar .title{text-align:left;font-size:21px;font-weight:400;padding-left:4px}
+.bar .act{color:var(--accent);font-size:15px;min-width:56px;text-align:right}
+.body{flex:1;overflow:hidden;padding:0 20px;display:flex;flex-direction:column}
+.body.no-pad{padding:0}
+
+/* Phone search + kinds */
+.ph-search{height:36px;border-radius:18px;background:var(--surface-2);display:flex;align-items:center;padding:0 12px;color:var(--ink-faint);font-size:14px;margin:4px 0 10px;flex:none;gap:6px}
+.ph-kinds{display:flex;gap:8px;margin-bottom:10px;flex:none}
+.ph-kinds span{height:32px;padding:0 12px;border-radius:16px;display:inline-flex;align-items:center;font-size:13px;color:var(--ink-soft);background:var(--surface-2);white-space:nowrap}
+.ph-kinds span.on{background:var(--accent-soft);color:var(--ink);font-weight:600}
+
+/* Phone art rows */
+.ph-art{display:flex;gap:12px;align-items:center;min-height:76px;border-bottom:1px solid var(--line);padding:4px 0}
+.ph-art:last-child{border-bottom:none}
+.ph-thumb{width:72px;height:52px;border-radius:8px;flex:none;overflow:hidden;display:flex;align-items:center;justify-content:center;font-size:11px;color:var(--ink-faint)}
+.ph-art .pa-info{flex:1;min-width:0}
+.pa-title{font-size:15px;font-weight:500;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pa-sub{font-size:12px;color:var(--ink-soft);margin-top:2px}
+.pa-size{font-size:11px;color:var(--ink-faint);margin-top:1px}
+.ph-art .pa-badge{flex:none;margin-left:4px}
+
+/* Phone viewer */
+.ph-viewer{flex:1;display:flex;flex-direction:column}
+.pv-poster{flex:none;height:200px;width:100%;position:relative;overflow:hidden}
+.pv-info{padding:14px 20px 10px;flex:none}
+.pv-title{font-size:20px;font-weight:600;color:var(--ink)}
+.pv-meta{font-size:13px;color:var(--ink-soft);margin-top:3px}
+.pv-actions{padding:0 20px;margin-top:auto;padding-bottom:24px}
+.ph-viewer .dl-section{padding:0 20px;margin-top:12px}
+
+/* Phone buttons */
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 20px;border-radius:22px;font-size:15px;font-weight:600;cursor:pointer;white-space:nowrap}
+.btn-primary{background:var(--accent);color:var(--paper)}
+.btn-quiet{background:var(--surface-2);color:var(--ink)}
+.btn-block{width:100%;margin-bottom:10px}
+.android .btn{border-radius:8px}
+
+/* Download bar */
+.dl-bar-wrap{margin:0 0 8px}
+.dl-bar{height:4px;border-radius:2px;background:var(--surface-2);overflow:hidden;margin-bottom:4px}
+.dl-bar-fill{height:100%;border-radius:2px;background:var(--accent)}
+.dl-bar-fill.paused{background:var(--ink-faint)}
+.dl-amt{font-size:12px;color:var(--ink-soft)}
+.dl-ctrl-row{display:flex;align-items:center;gap:14px;margin-top:12px}
+.dl-pause-btn{font-size:14px;color:var(--accent);font-weight:500;min-height:44px;display:flex;align-items:center}
+
+/* Dialog / sheet */
+.ph-sheet-bg{position:absolute;bottom:0;left:0;right:0;background:rgba(0,0,0,.35)}
+.ph-sheet{background:var(--surface);border-radius:20px 20px 0 0;padding:20px;box-shadow:0 -4px 24px rgba(0,0,0,.18)}
+.sh-title{font-size:17px;font-weight:600;color:var(--ink);margin-bottom:6px}
+.sh-body{font-size:14px;color:var(--ink-soft);margin-bottom:18px;line-height:1.5}
+.sh-actions{display:flex;flex-direction:column;gap:10px}
+
+/* Action sheet */
+.action-sheet{background:var(--surface-2);border-radius:14px;overflow:hidden;margin:8px 8px 0}
+.as-row{min-height:52px;display:flex;align-items:center;padding:0 20px;font-size:17px;color:var(--ink);border-bottom:1px solid var(--line)}
+.as-row:last-child{border-bottom:none}
+.as-row.accent{color:var(--accent)}
+.as-row.muted{color:var(--ink-soft)}
+/* Android menu */
+.amenu{background:var(--surface);border-radius:8px;overflow:hidden;box-shadow:0 4px 16px rgba(0,0,0,.18)}
+.am-row{min-height:48px;display:flex;align-items:center;padding:0 20px;font-size:15px;color:var(--ink);border-bottom:1px solid var(--line)}
+.am-row:last-child{border-bottom:none}
+.am-row.accent{color:var(--accent)}
+
+/* Phone waveform */
+.waveform{display:flex;align-items:center;gap:2px;height:60px;padding:0 10px}
+.wv-bar{border-radius:2px;background:var(--accent);opacity:.7;flex:none;width:3px}
+
+/* Phone settings rows */
+.ph-settings-row{display:flex;align-items:center;min-height:52px;border-bottom:1px solid var(--line);padding:0 4px}
+.ph-settings-row:last-child{border-bottom:none}
+.psr-label{flex:1}
+.psr-title{font-size:16px;color:var(--ink)}
+.psr-detail{font-size:12px;color:var(--ink-faint);margin-top:1px}
+.psr-value{font-size:16px;color:var(--accent)}
+
+/* Segmented control */
+.seg-ctrl{display:flex;border-radius:8px;background:var(--surface-2);padding:2px;gap:2px}
+.seg-ctrl span{flex:1;height:32px;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:14px;color:var(--ink-soft)}
+.seg-ctrl span.on{background:var(--surface);color:var(--ink);font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+
+/* Switch */
+.sw-track{width:51px;height:31px;border-radius:16px;background:var(--surface-2);flex:none;display:flex;align-items:center;padding:2px;position:relative}
+.sw-track.on{background:var(--success)}
+.sw-knob{width:27px;height:27px;border-radius:14px;background:white;box-shadow:0 1px 3px rgba(0,0,0,.2);transition:transform .2s}
+.sw-track.on .sw-knob{transform:translateX(20px)}
+
+/* Section label */
+.ph-section-label{font-size:12px;font-weight:600;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.04em;padding:12px 0 4px}
+
+/* Android bottom nav */
+.android-bottom{height:48px;flex:none;display:flex;align-items:center;padding:0 8px;border-top:1px solid var(--line)}
+.android-bottom svg{color:var(--ink-soft)}
+
+/* Video poster and play button */
+.video-poster{background:linear-gradient(160deg,#060616,#0f1d40 50%,#06162a);display:flex;align-items:center;justify-content:center}
+.play-btn{width:60px;height:60px;border-radius:30px;background:rgba(255,255,255,.18);display:flex;align-items:center;justify-content:center}
+.play-btn svg{margin-left:4px}
+</style>
+</head>
+<body>
+
+<h1 class="page-title">Library on Nekko Cloud: 25 GB and files up to 2 GB</h1>
+<p class="page-lede">Issue #4434. How large Library files travel: upload states on the tile corner badge (now a ring), the transfers list, another computer's file downloading, Storage at 25 GB, and the full phone flow. All content is invented. Light theme throughout; the dusk section at the bottom repeats the uploading tile, the transfers list and the phone download screen.</p>
+
+<!-- ══════════════════════════════════════════════════════════════
+     SECTION 1: A file's cloud on its own computer
+     ══════════════════════════════════════════════════════════════ -->
+<h2 class="section-row">1. A file's cloud on its own computer</h2>
+<p class="section-note">The corner badge becomes a ring that fills during upload. Each tile below is one state; the compact list rows follow in one frame at the right.</p>
+
+<div class="canvas">
+
+  <!-- Tiles: 8 states, t-light -->
+  <div class="frame">
+    <div class="label"><b>1a</b>Tiles: upload states</div>
+    <div class="lib-grid t-light" style="border-radius:12px;padding:16px 16px 12px;width:720px">
+
+      <!-- Waiting -->
+      <div class="lib-tile">
+        <div class="lib-thumb-wrap">
+          <div class="lib-thumb th-video"></div>
+          <div class="lib-badge" title="Waiting to back up to Nekko Cloud">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#6c6c77" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M7 18a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 11a3.5 3.5 0 0 1-.5 7H7Z"/>
+              <path d="M12 16.6v-4.8M9.9 13.7 12 11.6l2.1 2.1"/>
+            </svg>
+          </div>
+        </div>
+        <div class="lib-title">Launch video</div>
+        <div class="lib-detail" style="color:#6c6c77">Waiting</div>
+      </div>
+
+      <!-- Preparing -->
+      <div class="lib-tile">
+        <div class="lib-thumb-wrap">
+          <div class="lib-thumb th-video"></div>
+          <div class="lib-badge" title="Preparing to upload">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#52525e" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M7 18a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 11a3.5 3.5 0 0 1-.5 7H7Z"/>
+              <circle cx="12" cy="14" r="2.5" stroke="#52525e" stroke-width="1.5"/>
+              <path d="M12 10.5v1M12 17.5v1M15 11.5l-.7.7M9.7 16.8l-.7.7M16 14h-1M9 14H8M15 16.5l-.7-.7M9.7 11.2l-.7-.7"/>
+            </svg>
+          </div>
+        </div>
+        <div class="lib-title">Launch video</div>
+        <div class="lib-detail" style="color:#52525e">Preparing</div>
+      </div>
+
+      <!-- Uploading with ring + tooltip -->
+      <div class="lib-tile">
+        <div class="lib-thumb-wrap">
+          <div class="lib-thumb th-video"></div>
+          <!-- Upload ring badge: 29% filled (412/1400 MB) -->
+          <div class="lib-badge" style="width:30px;height:30px;border-radius:15px;overflow:visible">
+            <div class="tooltip-wrap">
+              <svg width="30" height="30" viewBox="0 0 30 30">
+                <circle cx="15" cy="15" r="13" fill="#fbfbfd" opacity=".95"/>
+                <!-- track -->
+                <circle cx="15" cy="15" r="10" fill="none" stroke="#e8e8ef" stroke-width="2"/>
+                <!-- arc 29% of circumference 62.83 = 18.2 filled -->
+                <circle cx="15" cy="15" r="10" fill="none" stroke="#5a2352" stroke-width="2.5"
+                  stroke-dasharray="18.2 44.6" stroke-linecap="round" transform="rotate(-90 15 15)"/>
+                <!-- cloud + up arrow mini -->
+                <path d="M9.5 20a2.5 2.5 0 0 1-.375-4.97A3.75 3.75 0 0 1 20.5 17a2.2 2.2 0 0 1-.3125 4.375H9.5Z" fill="none" stroke="#5a2352" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+                <path d="M15 20v-2.6M13.6 18.5 15 17l1.4 1.5" fill="none" stroke="#5a2352" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+              <div class="tooltip-box">Uploading, 412 MB of 1.4 GB, about 3 minutes left</div>
+            </div>
+          </div>
+        </div>
+        <div class="lib-title">Launch video</div>
+        <div class="lib-detail" style="color:#5a2352">Uploading</div>
+      </div>
+
+      <!-- Paused -->
+      <div class="lib-tile">
+        <div class="lib-thumb-wrap">
+          <div class="lib-thumb th-video"></div>
+          <div class="lib-badge" style="width:30px;height:30px;border-radius:15px">
+            <svg width="30" height="30" viewBox="0 0 30 30">
+              <circle cx="15" cy="15" r="13" fill="#fbfbfd" opacity=".95"/>
+              <circle cx="15" cy="15" r="10" fill="none" stroke="#e8e8ef" stroke-width="2"/>
+              <circle cx="15" cy="15" r="10" fill="none" stroke="#6c6c77" stroke-width="2.5"
+                stroke-dasharray="18.2 44.6" stroke-linecap="round" transform="rotate(-90 15 15)"/>
+              <path d="M12.5 17.5v-5M17.5 17.5v-5" fill="none" stroke="#6c6c77" stroke-width="1.5" stroke-linecap="round"/>
+            </svg>
+          </div>
+        </div>
+        <div class="lib-title">Launch video</div>
+        <div class="lib-detail" style="color:#6c6c77">Paused</div>
+      </div>
+
+      <!-- Waiting for a connection -->
+      <div class="lib-tile">
+        <div class="lib-thumb-wrap">
+          <div class="lib-thumb th-audio"></div>
+          <div class="lib-badge" title="Waiting for a connection">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#b06000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M7 18a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 11a3.5 3.5 0 0 1-.5 7H7Z"/>
+              <path d="M12 14v2M12 18.5h.01"/>
+            </svg>
+          </div>
+        </div>
+        <div class="lib-title">Interview recording</div>
+        <div class="lib-detail" style="color:#8c4a00">Waiting for a connection</div>
+      </div>
+
+      <!-- Backed up -->
+      <div class="lib-tile">
+        <div class="lib-thumb-wrap">
+          <div class="lib-thumb th-data"></div>
+          <div class="lib-badge" title="Backed up to Nekko Cloud">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#3aa870" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M7 18a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 11a3.5 3.5 0 0 1-.5 7H7Z"/>
+              <path d="M9.4 14.2l1.9 1.9 3.4-3.6"/>
+            </svg>
+          </div>
+        </div>
+        <div class="lib-title">Sales 2026.parquet</div>
+        <div class="lib-detail" style="color:#3aa870">Backed up</div>
+      </div>
+
+      <!-- Too large -->
+      <div class="lib-tile">
+        <div class="lib-thumb-wrap">
+          <div class="lib-thumb th-video"></div>
+          <div class="lib-badge" title="Larger than 2 GB: stays on this computer">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#b06000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M7 18a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 11a3.5 3.5 0 0 1-.5 7H7Z"/>
+              <path d="M4.5 4.5l15 15"/>
+            </svg>
+          </div>
+        </div>
+        <div class="lib-title">Raw footage.mov</div>
+        <div class="lib-detail" style="color:#8c4a00;white-space:normal">Larger than 2 GB: stays on this computer</div>
+      </div>
+
+      <!-- Storage full -->
+      <div class="lib-tile">
+        <div class="lib-thumb-wrap">
+          <div class="lib-thumb th-doc"></div>
+          <div class="lib-badge" title="Not backed up: storage full">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#cc2020" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M7 18a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 11a3.5 3.5 0 0 1-.5 7H7Z"/>
+              <path d="M4.5 4.5l15 15"/>
+            </svg>
+          </div>
+        </div>
+        <div class="lib-title">Pitch deck final.pdf</div>
+        <div class="lib-detail" style="color:#aa1010">Not backed up: storage full</div>
+      </div>
+
+    </div><!-- /lib-grid -->
+    <div class="note">The uploading tile shows the tooltip as it appears on hover or focus, with exact text from the spec.</div>
+  </div>
+
+  <!-- List rows: same states, compact -->
+  <div class="frame">
+    <div class="label"><b>1b</b>List rows</div>
+    <div class="lib-list t-light" style="border-radius:12px;border:1px solid #e8e8ef;overflow:hidden;min-width:360px">
+
+      <div class="lib-row">
+        <div class="lr-thumb th-video" style="border-radius:4px"></div>
+        <div class="lr-title">Launch video</div>
+        <div class="lr-detail">Waiting</div>
+        <div class="lr-badge">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#6c6c77" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M7 18a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 11a3.5 3.5 0 0 1-.5 7H7Z"/>
+            <path d="M12 16.6v-4.8M9.9 13.7 12 11.6l2.1 2.1"/>
+          </svg>
+        </div>
+      </div>
+
+      <div class="lib-row">
+        <div class="lr-thumb th-video" style="border-radius:4px"></div>
+        <div class="lr-title">Launch video</div>
+        <div class="lr-detail" style="color:#5a2352">Preparing</div>
+        <div class="lr-badge">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#52525e" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M7 18a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 11a3.5 3.5 0 0 1-.5 7H7Z"/>
+            <circle cx="12" cy="14" r="2.2" stroke="#52525e" stroke-width="1.4"/>
+          </svg>
+        </div>
+      </div>
+
+      <div class="lib-row">
+        <div class="lr-thumb th-video" style="border-radius:4px"></div>
+        <div class="lr-title">Launch video</div>
+        <div class="lr-detail" style="color:#5a2352">Uploading, 412 MB of 1.4 GB</div>
+        <div class="lr-badge">
+          <svg width="22" height="22" viewBox="0 0 30 30">
+            <circle cx="15" cy="15" r="10" fill="none" stroke="#e8e8ef" stroke-width="2"/>
+            <circle cx="15" cy="15" r="10" fill="none" stroke="#5a2352" stroke-width="2.5"
+              stroke-dasharray="18.2 44.6" stroke-linecap="round" transform="rotate(-90 15 15)"/>
+          </svg>
+        </div>
+      </div>
+
+      <div class="lib-row">
+        <div class="lr-thumb th-video" style="border-radius:4px"></div>
+        <div class="lr-title">Launch video</div>
+        <div class="lr-detail">Paused</div>
+        <div class="lr-badge">
+          <svg width="22" height="22" viewBox="0 0 30 30">
+            <circle cx="15" cy="15" r="10" fill="none" stroke="#e8e8ef" stroke-width="2"/>
+            <circle cx="15" cy="15" r="10" fill="none" stroke="#6c6c77" stroke-width="2.5"
+              stroke-dasharray="18.2 44.6" stroke-linecap="round" transform="rotate(-90 15 15)"/>
+            <path d="M12.5 17v-4M17.5 17v-4" stroke="#6c6c77" stroke-width="1.5" stroke-linecap="round"/>
+          </svg>
+        </div>
+      </div>
+
+      <div class="lib-row">
+        <div class="lr-thumb th-data" style="border-radius:4px"></div>
+        <div class="lr-title">Sales 2026.parquet</div>
+        <div class="lr-detail" style="color:#3aa870">Backed up</div>
+        <div class="lr-badge">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#3aa870" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M7 18a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 11a3.5 3.5 0 0 1-.5 7H7Z"/>
+            <path d="M9.4 14.2l1.9 1.9 3.4-3.6"/>
+          </svg>
+        </div>
+      </div>
+
+      <div class="lib-row">
+        <div class="lr-thumb th-video" style="border-radius:4px"></div>
+        <div class="lr-title">Raw footage.mov</div>
+        <div class="lr-detail" style="color:#8c4a00">Larger than 2 GB: stays on this computer</div>
+        <div class="lr-badge">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#b06000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M7 18a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 11a3.5 3.5 0 0 1-.5 7H7Z"/>
+            <path d="M4.5 4.5l15 15"/>
+          </svg>
+        </div>
+      </div>
+
+    </div>
+    <div class="note">The uploading row shows "412 MB of 1.4 GB" as text so progress is never colour alone.</div>
+  </div>
+
+</div><!-- /canvas 1 -->
+
+<!-- ══════════════════════════════════════════════════════════════
+     SECTION 2: Header and transfers list
+     ══════════════════════════════════════════════════════════════ -->
+<h2 class="section-row">2. The header and the transfers list</h2>
+
+<div class="canvas">
+
+  <!-- Active header -->
+  <div class="frame">
+    <div class="label"><b>2a</b>Header: backing up</div>
+    <div class="lib-header-bar t-light" style="min-width:360px">
+      <div class="hdr-status">
+        <span class="status-dot dot-uploading"></span>
+        <span style="color:#5a2352;font-size:12px">Backing up 3 files</span>
+      </div>
+      <div class="hdr-title" style="font-size:13px;font-weight:400;color:#52525e">1.2 GB of 4.8 GB</div>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#6c6c77" stroke-width="1.8" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg>
+    </div>
+  </div>
+
+  <!-- Transfers list open -->
+  <div class="frame">
+    <div class="label"><b>2b</b>Transfers list: 3 files</div>
+    <div class="transfers t-light">
+      <div class="transfers-head">
+        <div class="th-t">Backing up 3 files, 1.2 GB of 4.8 GB</div>
+        <div class="th-action">Pause all</div>
+      </div>
+
+      <!-- Uploading with bar -->
+      <div class="tr-row">
+        <div class="tr-top">
+          <div class="tr-name">Launch video</div>
+          <div class="tr-actions">
+            <span class="tr-btn">Pause</span>
+            <span class="tr-cancel-btn">Cancel</span>
+          </div>
+        </div>
+        <div class="tr-bar-wrap">
+          <div class="tr-bar"><div class="tr-bar-fill" style="width:29%"></div></div>
+          <div class="tr-amt">412 MB of 1.4 GB</div>
+        </div>
+      </div>
+
+      <!-- Waiting -->
+      <div class="tr-row">
+        <div class="tr-top">
+          <div class="tr-name">Interview recording</div>
+          <div class="tr-actions">
+            <span class="tr-cancel-btn">Cancel</span>
+          </div>
+        </div>
+        <div class="tr-state">Waiting</div>
+      </div>
+
+      <!-- Preparing -->
+      <div class="tr-row">
+        <div class="tr-top">
+          <div class="tr-name">Sales 2026.parquet</div>
+          <div class="tr-actions">
+            <span class="tr-cancel-btn">Cancel</span>
+          </div>
+        </div>
+        <div class="tr-state">Preparing</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Paused state -->
+  <div class="frame">
+    <div class="label"><b>2c</b>One file paused</div>
+    <div class="transfers t-light" style="min-width:300px">
+      <div class="transfers-head">
+        <div class="th-t">Upload paused</div>
+      </div>
+      <div class="tr-row">
+        <div class="tr-top">
+          <div class="tr-name">Launch video</div>
+          <div class="tr-actions">
+            <span class="tr-btn">Resume</span>
+            <span class="tr-cancel-btn">Cancel</span>
+          </div>
+        </div>
+        <div class="tr-bar-wrap">
+          <div class="tr-bar"><div class="tr-bar-fill paused" style="width:29%"></div></div>
+          <div class="tr-amt" style="color:#6c6c77">412 MB of 1.4 GB</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- All backed up -->
+  <div class="frame">
+    <div class="label"><b>2d</b>Header: all backed up</div>
+    <div class="lib-header-bar t-light">
+      <div class="hdr-status">
+        <span class="status-dot dot-success"></span>
+        <span style="color:#3aa870;font-size:12px">Backed up</span>
+      </div>
+    </div>
+    <div class="note">When everything is backed up, the detail collapses to one word.</div>
+  </div>
+
+</div><!-- /canvas 2 -->
+
+<!-- ══════════════════════════════════════════════════════════════
+     SECTION 3: Another computer's large file
+     ══════════════════════════════════════════════════════════════ -->
+<h2 class="section-row">3. Another computer's large file</h2>
+
+<div class="canvas">
+
+  <!-- On Nekko Cloud tile -->
+  <div class="frame">
+    <div class="label"><b>3a</b>On Nekko Cloud, 1.4 GB</div>
+    <div class="lib-grid t-light" style="padding:12px;display:inline-flex">
+      <div class="lib-tile">
+        <div class="lib-thumb-wrap">
+          <div class="lib-thumb th-video"></div>
+          <div class="lib-badge" title="On Nekko Cloud, from Desk">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1f6680" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M7 18a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 11a3.5 3.5 0 0 1-.5 7H7Z"/>
+              <path d="M12 11.4v4.8M9.9 14.3 12 16.4l2.1-2.1"/>
+            </svg>
+          </div>
+        </div>
+        <div class="lib-title">Launch video</div>
+        <div class="lib-detail">From Desk, 1.4 GB</div>
+        <div style="font-size:11px;color:#1f6680">On Nekko Cloud</div>
+      </div>
+    </div>
+    <div class="note">The down-arrow cloud badge shows the file is on Nekko Cloud, not downloaded here.</div>
+  </div>
+
+  <!-- Downloading tile -->
+  <div class="frame">
+    <div class="label"><b>3b</b>Downloading</div>
+    <div class="lib-grid t-light" style="padding:12px">
+      <div class="lib-tile">
+        <div class="lib-thumb-wrap">
+          <div class="lib-thumb th-video"></div>
+          <div class="lib-badge" style="width:30px;height:30px;border-radius:15px">
+            <svg width="30" height="30" viewBox="0 0 30 30">
+              <circle cx="15" cy="15" r="13" fill="#fbfbfd" opacity=".95"/>
+              <circle cx="15" cy="15" r="10" fill="none" stroke="#e8e8ef" stroke-width="2"/>
+              <circle cx="15" cy="15" r="10" fill="none" stroke="#1f6680" stroke-width="2.5"
+                stroke-dasharray="18.2 44.6" stroke-linecap="round" transform="rotate(-90 15 15)"/>
+              <path d="M15 11.5v3.5M13 13.5 15 15.5l2-2" fill="none" stroke="#1f6680" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </div>
+        </div>
+        <div class="lib-title">Launch video</div>
+        <div style="font-size:11px;color:#1f6680">Downloading, 412 MB of 1.4 GB</div>
+        <!-- Progress bar under tile -->
+        <div style="height:3px;background:#e8e8ef;border-radius:2px;overflow:hidden;width:140px;margin-top:2px">
+          <div style="height:100%;width:29%;background:#1f6680;border-radius:2px"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Context menu: not downloaded -->
+  <div class="frame">
+    <div class="label"><b>3c-1</b>File menu: not downloaded</div>
+    <div style="display:flex;gap:12px;align-items:flex-start">
+      <div class="lib-grid t-light" style="padding:12px;display:inline-flex">
+        <div class="lib-tile">
+          <div class="lib-thumb-wrap">
+            <div class="lib-thumb th-video"></div>
+            <div class="lib-badge" title="On Nekko Cloud, from Desk">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1f6680" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M7 18a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 11a3.5 3.5 0 0 1-.5 7H7Z"/>
+                <path d="M12 11.4v4.8M9.9 14.3 12 16.4l2.1-2.1"/>
+              </svg>
+            </div>
+          </div>
+          <div class="lib-title">Launch video</div>
+          <div class="lib-detail">From Desk, 1.4 GB</div>
+        </div>
+      </div>
+      <div class="ctx-menu t-light" style="margin-top:40px">
+        <div class="ctx-row">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 11a3.5 3.5 0 0 1-.5 7H7Z"/><path d="M12 11.4v4.8M9.9 14.3 12 16.4l2.1-2.1"/></svg>
+          Download
+        </div>
+        <div class="ctx-row">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 11a3.5 3.5 0 0 1-.5 7H7Z"/><path d="M12 11.4v4.8M9.9 14.3 12 16.4l2.1-2.1"/></svg>
+          Keep on this computer
+        </div>
+        <div class="ctx-sep"></div>
+        <div class="ctx-row" style="color:#6c6c77;font-size:11px">On Nekko Cloud, 1.4 GB</div>
+      </div>
+    </div>
+    <div class="note">"Download" fetches for now. "Keep on this computer" pins it outside the cache limit.</div>
+  </div>
+
+  <!-- Context menu: downloaded, not kept -->
+  <div class="frame">
+    <div class="label"><b>3c-2</b>File menu: downloaded, not kept</div>
+    <div style="display:flex;gap:12px;align-items:flex-start">
+      <div class="lib-grid t-light" style="padding:12px;display:inline-flex">
+        <div class="lib-tile">
+          <div class="lib-thumb-wrap">
+            <div class="lib-thumb th-video"></div>
+            <div class="lib-badge" title="Downloaded">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#3aa870" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M7 18a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 11a3.5 3.5 0 0 1-.5 7H7Z"/>
+                <path d="M9.4 14.2l1.9 1.9 3.4-3.6"/>
+              </svg>
+            </div>
+          </div>
+          <div class="lib-title">Launch video</div>
+          <div class="lib-detail">From Desk, 1.4 GB</div>
+        </div>
+      </div>
+      <div class="ctx-menu t-light" style="margin-top:40px">
+        <div class="ctx-row">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 11a3.5 3.5 0 0 1-.5 7H7Z"/><path d="M12 11.4v4.8M9.9 14.3 12 16.4l2.1-2.1"/></svg>
+          Keep on this computer
+        </div>
+        <div class="ctx-row" style="color:#cc2020">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4h8v2"/></svg>
+          Remove download
+        </div>
+        <div class="ctx-sep"></div>
+        <div class="ctx-row" style="color:#6c6c77;font-size:11px">On Nekko Cloud, 1.4 GB</div>
+      </div>
+    </div>
+    <div class="note">"Remove download" frees the space and leaves the row on Nekko Cloud. "Keep on this computer" pins it.</div>
+  </div>
+
+  <!-- Uploading from Desk -->
+  <div class="frame">
+    <div class="label"><b>3d</b>Uploading from Desk</div>
+    <div class="lib-grid t-light" style="padding:12px;display:inline-flex">
+      <div class="lib-tile">
+        <div class="lib-thumb-wrap">
+          <div class="lib-thumb th-video"></div>
+          <!-- Grey ring, no interaction -->
+          <div class="lib-badge" title="Uploading from Desk">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#6c6c77" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M7 18a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 11a3.5 3.5 0 0 1-.5 7H7Z"/>
+              <path d="M12 16.6v-4.8M9.9 13.7 12 11.6l2.1 2.1"/>
+            </svg>
+          </div>
+        </div>
+        <div class="lib-title">Launch video</div>
+        <div class="lib-detail">From Desk</div>
+        <div style="font-size:11px;color:#6c6c77">Uploading from Desk</div>
+      </div>
+    </div>
+    <div class="note">Thumbnail only, no download action. The file is not openable until the upload at Desk completes.</div>
+  </div>
+
+</div><!-- /canvas 3 -->
+
+<!-- ══════════════════════════════════════════════════════════════
+     SECTION 4: Storage
+     ══════════════════════════════════════════════════════════════ -->
+<h2 class="section-row">4. Storage</h2>
+
+<div class="canvas">
+
+  <!-- Storage bar, normal -->
+  <div class="frame">
+    <div class="label"><b>4a</b>Nekko Cloud bar: 25 GB plan</div>
+    <div class="storage-panel t-light" style="width:460px">
+      <div class="storage-title">Nekko Cloud</div>
+      <!-- Bar: Synced chats 12.8%, Library 33.6%, Revisions 8.4%, Shares 7.2%, Uploading 5.6%, Free 32.4% -->
+      <div class="storage-bar">
+        <div class="seg seg-chats" style="width:12.8%"></div>
+        <div class="seg seg-library" style="width:33.6%"></div>
+        <div class="seg seg-revisions" style="width:8.4%"></div>
+        <div class="seg seg-shares" style="width:7.2%"></div>
+        <div class="seg seg-uploading" style="width:5.6%"></div>
+        <div class="seg seg-free" style="flex:1"></div>
+      </div>
+      <div class="storage-legend">
+        <div class="legend-item"><div class="legend-dot" style="background:#5a2352"></div>Synced chats, 3.2 GB</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#8a4a7f"></div>Library files, 8.4 GB</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#1f6680"></div>Kept revisions, 2.1 GB</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#82a9b8"></div>Shares, 1.8 GB</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#c2a2be"></div>Uploading, 1.4 GB</div>
+        <div class="legend-item"><div class="legend-dot" style="background:var(--surface-2);border:1px solid var(--line)"></div>Free, 8.1 GB</div>
+      </div>
+      <div class="storage-total">16.9 GB of 25 GB used</div>
+      <div style="margin-top:10px;font-size:12px;color:var(--ink-faint)">Library &nbsp;·&nbsp; Sync settings</div>
+    </div>
+  </div>
+
+  <!-- Storage bar, warning (>90%) -->
+  <div class="frame">
+    <div class="label"><b>4b</b>Warning: over 90%</div>
+    <div class="storage-panel t-light" style="width:420px">
+      <div class="storage-title">Nekko Cloud</div>
+      <!-- Bar: 92.8% used, warning color for the fill -->
+      <div class="storage-bar">
+        <div class="seg" style="background:#b06000;width:92.8%"></div>
+        <div class="seg seg-free" style="flex:1"></div>
+      </div>
+      <div class="storage-legend">
+        <div class="legend-item"><div class="legend-dot" style="background:#5a2352"></div>Synced chats, 3.2 GB</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#8a4a7f"></div>Library files, 14.8 GB</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#1f6680"></div>Kept revisions, 2.1 GB</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#82a9b8"></div>Shares, 1.8 GB</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#c2a2be"></div>Uploading, 1.3 GB</div>
+        <div class="legend-item"><div class="legend-dot" style="background:var(--surface-2);border:1px solid var(--line)"></div>Free, 1.8 GB</div>
+      </div>
+      <div class="storage-total">23.2 GB of 25 GB used</div>
+      <div class="storage-warn-line">1.8 GB left. New and changed files stop syncing when storage is full.</div>
+    </div>
+  </div>
+
+  <!-- Library header: clearing helps -->
+  <div class="frame">
+    <div class="label"><b>4c-1</b>Library header: clearing helps</div>
+    <div class="lib-view t-light" style="width:460px">
+      <div class="lib-view-hdr">
+        <div class="lv-title">Library</div>
+        <div class="hdr-status">
+          <span class="status-dot dot-full"></span>
+          <span style="color:#aa1010;font-size:12px">Nekko Cloud storage full</span>
+        </div>
+      </div>
+      <div class="lib-view-warn">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#b06000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+        <span>7 files are waiting for room. <a class="wv-link">Clear older versions (6.1 GB)</a></span>
+      </div>
+    </div>
+    <div class="note">"Clear older versions (6.1 GB)" is offered only when old revisions would free enough room.</div>
+  </div>
+
+  <!-- Library header: clearing won't help -->
+  <div class="frame">
+    <div class="label"><b>4c-2</b>Library header: clearing won't help</div>
+    <div class="lib-view t-light" style="width:460px">
+      <div class="lib-view-hdr">
+        <div class="lv-title">Library</div>
+        <div class="hdr-status">
+          <span class="status-dot dot-full"></span>
+          <span style="color:#aa1010;font-size:12px">Nekko Cloud storage full</span>
+        </div>
+      </div>
+      <div class="lib-view-warn">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#b06000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+        <span>7 files are waiting for room. <a class="wv-link">See plans</a></span>
+      </div>
+    </div>
+    <div class="note">No clear offer when revisions alone won't free enough room.</div>
+  </div>
+
+  <!-- Library files from other computers row + limit -->
+  <div class="frame">
+    <div class="label"><b>4d</b>Library files from other computers</div>
+    <div style="display:flex;gap:12px;align-items:flex-start">
+      <div class="settings-section t-light" style="width:380px">
+        <div class="settings-row">
+          <div class="sr-dot" style="background:#8a4a7f"></div>
+          <div class="sr-info">
+            <div class="sr-title">Library files from other computers</div>
+            <div class="sr-detail">Least recently opened leaves first when over the limit</div>
+          </div>
+          <div class="sr-size">3.2 GB</div>
+          <div class="sr-action">Clear</div>
+        </div>
+        <div class="settings-row">
+          <div class="sr-dot" style="background:transparent"></div>
+          <div class="sr-info">
+            <div class="sr-title" style="font-size:13px;color:#52525e">Keep up to</div>
+          </div>
+          <div class="sr-action">10 GB</div>
+        </div>
+      </div>
+      <!-- Limit picker menu -->
+      <div class="ctx-menu t-light" style="margin-top:48px">
+        <div class="ctx-row choice" style="color:#6c6c77">1 GB</div>
+        <div class="ctx-row choice" style="color:#6c6c77">2 GB</div>
+        <div class="ctx-row choice" style="color:#6c6c77">5 GB</div>
+        <div class="ctx-row active-choice">10 GB ✓</div>
+      </div>
+    </div>
+    <div class="note">The limit controls the downloaded-file cache on this computer. Files kept explicitly are not affected.</div>
+  </div>
+
+</div><!-- /canvas 4 -->
+
+<!-- ══════════════════════════════════════════════════════════════
+     SECTION 5: Phones: list and opening a large file
+     ══════════════════════════════════════════════════════════════ -->
+<h2 class="section-row">5. Phones: the list and opening a large file</h2>
+<p class="section-note">iPhone shows all states; Android shows the library list, the open-before-download screen and the downloading screen. Touch targets are at least 44 pt (iPhone) and 48 dp (Android).</p>
+
+<div class="canvas">
+
+  <!-- iPhone: Library list -->
+  <div class="frame">
+    <div class="label"><b>5a</b>Library list (iPhone)</div>
+    <div class="phone t-light">
+      <div class="status"><span>9:41</span><span>5G</span></div>
+      <div class="bar">
+        <span class="back"></span>
+        <span class="title">Library</span>
+        <span class="act"></span>
+      </div>
+      <div class="body">
+        <div class="ph-search">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+          Search
+        </div>
+        <div class="ph-kinds">
+          <span class="on">All</span>
+          <span>Videos</span>
+          <span>Audio</span>
+          <span>Documents</span>
+        </div>
+
+        <!-- Large video row -->
+        <div class="ph-art">
+          <div class="ph-thumb th-video"></div>
+          <div class="pa-info">
+            <div class="pa-title">Launch video</div>
+            <div class="pa-sub">From Desk</div>
+            <div class="pa-size">1.4 GB · On Nekko Cloud</div>
+          </div>
+          <div class="pa-badge">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1f6680" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M7 18a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 11a3.5 3.5 0 0 1-.5 7H7Z"/>
+              <path d="M12 11.4v4.8M9.9 14.3 12 16.4l2.1-2.1"/>
+            </svg>
+          </div>
+        </div>
+
+        <!-- Audio row -->
+        <div class="ph-art">
+          <div class="ph-thumb th-audio" style="display:flex;align-items:center;justify-content:center">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,.6)" stroke-width="1.5" stroke-linecap="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+          </div>
+          <div class="pa-info">
+            <div class="pa-title">Interview recording</div>
+            <div class="pa-sub">From Desk</div>
+            <div class="pa-size">340 MB · On Nekko Cloud</div>
+          </div>
+          <div class="pa-badge">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1f6680" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M7 18a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 11a3.5 3.5 0 0 1-.5 7H7Z"/>
+              <path d="M12 11.4v4.8M9.9 14.3 12 16.4l2.1-2.1"/>
+            </svg>
+          </div>
+        </div>
+
+        <!-- Normal doc row -->
+        <div class="ph-art">
+          <div class="ph-thumb th-doc"></div>
+          <div class="pa-info">
+            <div class="pa-title">Pitch deck final.pdf</div>
+            <div class="pa-sub">From Desk</div>
+          </div>
+          <div class="pa-badge">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#3aa870" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M7 18a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 11a3.5 3.5 0 0 1-.5 7H7Z"/>
+              <path d="M9.4 14.2l1.9 1.9 3.4-3.6"/>
+            </svg>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- iPhone: Before download (video) -->
+  <div class="frame">
+    <div class="label"><b>5b</b>Video before download (iPhone)</div>
+    <div class="phone t-light">
+      <div class="status"><span>9:41</span><span>5G</span></div>
+      <div class="bar">
+        <span class="back" style="color:#5a2352">‹ Library</span>
+        <span class="title"></span>
+        <span class="act"></span>
+      </div>
+      <div class="body no-pad" style="display:flex;flex-direction:column">
+        <!-- Poster -->
+        <div class="pv-poster video-poster" style="height:210px">
+          <div class="play-btn">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="rgba(255,255,255,.85)"><polygon points="5,3 19,12 5,21"/></svg>
+          </div>
+        </div>
+        <div style="padding:16px 20px;flex:1;display:flex;flex-direction:column">
+          <div class="pv-title">Launch video</div>
+          <div class="pv-meta" style="margin-top:4px">From Desk &nbsp;·&nbsp; 3:04</div>
+          <div style="font-size:13px;color:#1f6680;margin-top:4px">On Nekko Cloud, 1.4 GB</div>
+          <div style="margin-top:auto;margin-bottom:8px">
+            <div class="btn btn-primary btn-block">Download, 1.4 GB</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="note">Preview poster and details appear before the file downloads. One download button.</div>
+  </div>
+
+  <!-- iPhone: Downloading -->
+  <div class="frame">
+    <div class="label"><b>5c</b>Downloading (iPhone)</div>
+    <div class="phone t-light">
+      <div class="status"><span>9:41</span><span>5G</span></div>
+      <div class="bar">
+        <span class="back" style="color:#5a2352">‹ Library</span>
+        <span class="title"></span>
+        <span class="act"></span>
+      </div>
+      <div class="body no-pad" style="display:flex;flex-direction:column">
+        <div class="pv-poster video-poster" style="height:210px">
+          <div class="play-btn">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="rgba(255,255,255,.85)"><polygon points="5,3 19,12 5,21"/></svg>
+          </div>
+        </div>
+        <div style="padding:16px 20px;flex:1;display:flex;flex-direction:column">
+          <div class="pv-title">Launch video</div>
+          <div class="pv-meta">From Desk &nbsp;·&nbsp; 3:04</div>
+          <!-- Download bar -->
+          <div class="dl-bar-wrap" style="margin-top:16px">
+            <div class="dl-bar"><div class="dl-bar-fill" style="width:29%"></div></div>
+            <div class="dl-amt">412 MB of 1.4 GB</div>
+          </div>
+          <div class="dl-ctrl-row">
+            <span class="dl-pause-btn">Pause</span>
+          </div>
+          <div style="margin-top:auto;margin-bottom:16px;font-size:13px;color:#6c6c77;text-align:center">Downloading, opens when ready</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- iPhone: Mobile data question -->
+  <div class="frame">
+    <div class="label"><b>5d</b>Mobile data prompt (iPhone)</div>
+    <div class="phone t-light" style="position:relative">
+      <div class="status"><span>9:41</span><span>LTE</span></div>
+      <div class="bar">
+        <span class="back" style="color:#5a2352">‹ Library</span>
+        <span class="title"></span>
+        <span class="act"></span>
+      </div>
+      <div class="body no-pad" style="display:flex;flex-direction:column">
+        <div class="pv-poster video-poster" style="height:210px">
+          <div class="play-btn">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="rgba(255,255,255,.85)"><polygon points="5,3 19,12 5,21"/></svg>
+          </div>
+        </div>
+        <div style="padding:16px 20px">
+          <div class="pv-title">Launch video</div>
+          <div class="pv-meta">From Desk &nbsp;·&nbsp; 3:04</div>
+        </div>
+        <!-- Sheet -->
+        <div style="position:absolute;bottom:0;left:0;right:0;background:rgba(0,0,0,.4)">
+          <div class="ph-sheet">
+            <div class="sh-title">Download 1.4 GB on mobile data?</div>
+            <div class="sh-actions">
+              <div class="btn btn-primary btn-block">Download</div>
+              <div class="btn btn-quiet btn-block">Wait for Wi-Fi</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="note">Shown for files over 100 MB on mobile data. A setting (off by default) allows skipping this.</div>
+  </div>
+
+  <!-- iPhone: Not enough room -->
+  <div class="frame">
+    <div class="label"><b>5e</b>Not enough room (iPhone)</div>
+    <div class="phone t-light" style="position:relative">
+      <div class="status"><span>9:41</span><span>5G</span></div>
+      <div class="bar">
+        <span class="back" style="color:#5a2352">‹ Library</span>
+        <span class="title"></span>
+        <span class="act"></span>
+      </div>
+      <div class="body no-pad" style="display:flex;flex-direction:column">
+        <div class="pv-poster video-poster" style="height:210px">
+          <div class="play-btn">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="rgba(255,255,255,.85)"><polygon points="5,3 19,12 5,21"/></svg>
+          </div>
+        </div>
+        <div style="padding:16px 20px">
+          <div class="pv-title">Launch video</div>
+          <div class="pv-meta">From Desk &nbsp;·&nbsp; 3:04</div>
+        </div>
+        <div style="position:absolute;bottom:0;left:0;right:0;background:rgba(0,0,0,.4)">
+          <div class="ph-sheet">
+            <div class="sh-title">Not enough space</div>
+            <div class="sh-body">This iPhone has 600 MB free. This file needs 1.4 GB.</div>
+            <div class="sh-actions">
+              <div class="btn btn-quiet btn-block">OK</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="note">No partial download is started. The two numbers are always shown.</div>
+  </div>
+
+  <!-- iPhone: Audio file open -->
+  <div class="frame">
+    <div class="label"><b>5f</b>Audio file open (iPhone)</div>
+    <div class="phone t-light">
+      <div class="status"><span>9:41</span><span>5G</span></div>
+      <div class="bar">
+        <span class="back" style="color:#5a2352">‹ Library</span>
+        <span class="title"></span>
+        <span class="act"></span>
+      </div>
+      <div class="body" style="padding:0 0;display:flex;flex-direction:column">
+        <div style="height:200px;width:100%;background:linear-gradient(150deg,#1a1035,#2d1b5e);display:flex;align-items:center;justify-content:center">
+          <!-- Waveform preview -->
+          <div class="waveform">
+            <!-- Simple waveform bars with varied heights -->
+            <div class="wv-bar" style="height:12%;opacity:.4"></div>
+            <div class="wv-bar" style="height:30%;opacity:.5"></div>
+            <div class="wv-bar" style="height:55%"></div>
+            <div class="wv-bar" style="height:80%"></div>
+            <div class="wv-bar" style="height:95%"></div>
+            <div class="wv-bar" style="height:70%"></div>
+            <div class="wv-bar" style="height:45%"></div>
+            <div class="wv-bar" style="height:60%"></div>
+            <div class="wv-bar" style="height:85%"></div>
+            <div class="wv-bar" style="height:100%"></div>
+            <div class="wv-bar" style="height:75%"></div>
+            <div class="wv-bar" style="height:50%"></div>
+            <div class="wv-bar" style="height:65%"></div>
+            <div class="wv-bar" style="height:40%"></div>
+            <div class="wv-bar" style="height:55%"></div>
+            <div class="wv-bar" style="height:30%;opacity:.5"></div>
+            <div class="wv-bar" style="height:18%;opacity:.4"></div>
+          </div>
+        </div>
+        <div style="padding:16px 20px;flex:1;display:flex;flex-direction:column">
+          <div class="pv-title">Interview recording</div>
+          <div class="pv-meta">From Desk &nbsp;·&nbsp; 48:22</div>
+          <div style="font-size:13px;color:#1f6680;margin-top:4px">On Nekko Cloud, 340 MB</div>
+          <div style="margin-top:16px">
+            <div class="dl-bar-wrap">
+              <div class="dl-bar"><div class="dl-bar-fill" style="width:0%"></div></div>
+            </div>
+          </div>
+          <div style="margin-top:auto;margin-bottom:8px">
+            <div class="btn btn-primary btn-block">Download, 340 MB</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="note">The waveform preview is available before the audio file downloads.</div>
+  </div>
+
+  <!-- iPhone: Unsupported format -->
+  <div class="frame">
+    <div class="label"><b>5g</b>Format the phone cannot play (iPhone)</div>
+    <div class="phone t-light">
+      <div class="status"><span>9:41</span><span>5G</span></div>
+      <div class="bar">
+        <span class="back" style="color:#5a2352">‹ Library</span>
+        <span class="title"></span>
+        <span class="act"></span>
+      </div>
+      <div class="body" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;padding-bottom:60px">
+        <svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="#6c6c77" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="18" height="18" rx="2"/>
+          <path d="M9 9l6 6M15 9l-6 6"/>
+        </svg>
+        <div style="font-size:17px;font-weight:600;color:#17171d">Cannot play this file</div>
+        <div style="font-size:14px;color:#52525e">This iPhone has no player for .mkv files.</div>
+        <div style="margin-top:12px;display:flex;flex-direction:column;gap:10px;width:100%">
+          <div class="btn btn-primary btn-block">Share</div>
+          <div class="btn btn-quiet btn-block">Open on a computer</div>
+        </div>
+      </div>
+    </div>
+    <div class="note">"Open on a computer" routes to a connected computer if one is online.</div>
+  </div>
+
+</div><!-- /canvas 5a -->
+
+<!-- Android row -->
+<div class="canvas" style="margin-top:16px">
+
+  <!-- Android: Library list -->
+  <div class="frame">
+    <div class="label"><b>5h</b>Library list (Android)</div>
+    <div class="phone android t-light">
+      <div class="status"><span>9:41</span><span>5G</span></div>
+      <div class="bar">
+        <span style="font-size:21px;font-weight:400;padding-left:4px;color:var(--ink)">Library</span>
+      </div>
+      <div class="body">
+        <div class="ph-search">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+          Search
+        </div>
+        <div class="ph-kinds">
+          <span class="on">All</span>
+          <span>Videos</span>
+          <span>Audio</span>
+        </div>
+
+        <div class="ph-art">
+          <div class="ph-thumb th-video"></div>
+          <div class="pa-info">
+            <div class="pa-title">Launch video</div>
+            <div class="pa-sub">From Desk</div>
+            <div class="pa-size">1.4 GB · On Nekko Cloud</div>
+          </div>
+          <div class="pa-badge">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1f6680" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M7 18a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 11a3.5 3.5 0 0 1-.5 7H7Z"/>
+              <path d="M12 11.4v4.8M9.9 14.3 12 16.4l2.1-2.1"/>
+            </svg>
+          </div>
+        </div>
+
+        <div class="ph-art">
+          <div class="ph-thumb th-audio" style="display:flex;align-items:center;justify-content:center">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,.6)" stroke-width="1.5" stroke-linecap="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+          </div>
+          <div class="pa-info">
+            <div class="pa-title">Interview recording</div>
+            <div class="pa-sub">From Desk</div>
+            <div class="pa-size">340 MB · On Nekko Cloud</div>
+          </div>
+          <div class="pa-badge">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1f6680" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M7 18a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 11a3.5 3.5 0 0 1-.5 7H7Z"/>
+              <path d="M12 11.4v4.8M9.9 14.3 12 16.4l2.1-2.1"/>
+            </svg>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- Android: Before download -->
+  <div class="frame">
+    <div class="label"><b>5i</b>Video before download (Android)</div>
+    <div class="phone android t-light">
+      <div class="status"><span>9:41</span><span>5G</span></div>
+      <div class="bar">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M19 12H5M12 5l-7 7 7 7"/></svg>
+        <span style="font-size:18px;font-weight:500;padding-left:8px">Launch video</span>
+      </div>
+      <div class="body no-pad" style="display:flex;flex-direction:column">
+        <div class="pv-poster video-poster" style="height:200px">
+          <div class="play-btn">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="rgba(255,255,255,.85)"><polygon points="5,3 19,12 5,21"/></svg>
+          </div>
+        </div>
+        <div style="padding:16px 20px;flex:1;display:flex;flex-direction:column">
+          <div class="pv-title" style="font-size:18px">Launch video</div>
+          <div class="pv-meta">From Desk &nbsp;·&nbsp; 3:04</div>
+          <div style="font-size:13px;color:#1f6680;margin-top:4px">On Nekko Cloud, 1.4 GB</div>
+          <div style="margin-top:auto;margin-bottom:8px">
+            <div class="btn btn-primary btn-block" style="border-radius:8px;min-height:48px">Download, 1.4 GB</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Android: Downloading -->
+  <div class="frame">
+    <div class="label"><b>5j</b>Downloading (Android)</div>
+    <div class="phone android t-light">
+      <div class="status"><span>9:41</span><span>5G</span></div>
+      <div class="bar">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M19 12H5M12 5l-7 7 7 7"/></svg>
+        <span style="font-size:18px;font-weight:500;padding-left:8px">Launch video</span>
+      </div>
+      <div class="body no-pad" style="display:flex;flex-direction:column">
+        <div class="pv-poster video-poster" style="height:200px">
+          <div class="play-btn">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="rgba(255,255,255,.85)"><polygon points="5,3 19,12 5,21"/></svg>
+          </div>
+        </div>
+        <div style="padding:16px 20px;flex:1;display:flex;flex-direction:column">
+          <div class="pv-title" style="font-size:18px">Launch video</div>
+          <div class="pv-meta">From Desk</div>
+          <div class="dl-bar-wrap" style="margin-top:16px">
+            <div class="dl-bar"><div class="dl-bar-fill" style="width:29%"></div></div>
+            <div class="dl-amt">412 MB of 1.4 GB</div>
+          </div>
+          <div class="dl-ctrl-row">
+            <span class="dl-pause-btn" style="font-size:14px;border-radius:8px">Pause</span>
+          </div>
+          <div style="margin-top:auto;margin-bottom:8px;font-size:13px;color:#52525e;text-align:center">Downloading, opens when ready</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div><!-- /canvas 5b (Android) -->
+
+<!-- ══════════════════════════════════════════════════════════════
+     SECTION 6: Phones: what the phone keeps
+     ══════════════════════════════════════════════════════════════ -->
+<h2 class="section-row">6. Phones: what the phone keeps</h2>
+
+<div class="canvas">
+
+  <!-- Cache settings -->
+  <div class="frame">
+    <div class="label"><b>6a</b>Cache limit and usage (iPhone)</div>
+    <div class="phone t-light">
+      <div class="status"><span>9:41</span><span>5G</span></div>
+      <div class="bar">
+        <span class="back" style="color:#5a2352">‹ Library</span>
+        <span class="title" style="font-size:17px">Storage</span>
+        <span class="act"></span>
+      </div>
+      <div class="body">
+        <div class="ph-section-label">Downloaded files</div>
+
+        <div class="ph-settings-row" style="flex-direction:column;align-items:flex-start;padding:10px 0 6px">
+          <div class="psr-title" style="margin-bottom:8px">Keep up to</div>
+          <div class="seg-ctrl" style="width:100%">
+            <span>1 GB</span>
+            <span class="on">2 GB</span>
+            <span>5 GB</span>
+            <span>10 GB</span>
+          </div>
+        </div>
+
+        <div class="ph-settings-row">
+          <div class="psr-label">
+            <div class="psr-title">Downloaded now</div>
+            <div class="psr-detail">Least recently opened leaves first</div>
+          </div>
+          <div class="psr-value">1.1 GB</div>
+        </div>
+
+        <div class="ph-settings-row">
+          <div class="psr-label">
+            <div class="psr-title">Clear downloaded files</div>
+          </div>
+          <div style="color:#5a2352;font-size:15px">Clear</div>
+        </div>
+
+        <div class="ph-section-label" style="margin-top:16px">Kept on this phone</div>
+
+        <div class="ph-settings-row">
+          <div class="psr-label">
+            <div class="psr-title">Kept files</div>
+            <div class="psr-detail">Held outside the cache until removed</div>
+          </div>
+          <div class="psr-value">0</div>
+        </div>
+
+      </div>
+    </div>
+    <div class="note">2 GB is the default. "Kept on this phone" files are never cleared by the cache limit.</div>
+  </div>
+
+  <!-- Mobile data switch -->
+  <div class="frame">
+    <div class="label"><b>6b</b>Mobile data setting (iPhone)</div>
+    <div class="phone t-light">
+      <div class="status"><span>9:41</span><span>5G</span></div>
+      <div class="bar">
+        <span class="back" style="color:#5a2352">‹ Storage</span>
+        <span class="title" style="font-size:17px">Mobile Data</span>
+        <span class="act"></span>
+      </div>
+      <div class="body">
+        <div class="ph-section-label">Large files</div>
+
+        <div class="ph-settings-row">
+          <div class="psr-label">
+            <div class="psr-title">Download large files on mobile data</div>
+            <div class="psr-detail">Ask before downloading files over 100 MB on a cellular connection</div>
+          </div>
+          <div class="sw-track">
+            <div class="sw-knob"></div>
+          </div>
+        </div>
+
+        <div style="font-size:12px;color:#6c6c77;padding:8px 0 0">Off: you will be asked before each download over 100 MB on a cellular connection.</div>
+      </div>
+    </div>
+    <div class="note">Off by default. When on, large files download on mobile data without asking.</div>
+  </div>
+
+  <!-- File's keep/remove menu -->
+  <div class="frame">
+    <div class="label"><b>6c</b>File menu: keep and remove (iPhone)</div>
+    <div class="phone t-light" style="position:relative">
+      <div class="status"><span>9:41</span><span>5G</span></div>
+      <div class="bar">
+        <span class="back" style="color:#5a2352">‹ Library</span>
+        <span class="title" style="font-size:17px">Library</span>
+        <span class="act"></span>
+      </div>
+      <div class="body" style="opacity:.5">
+        <div class="ph-art">
+          <div class="ph-thumb th-video"></div>
+          <div class="pa-info"><div class="pa-title">Launch video</div><div class="pa-sub">From Desk</div></div>
+        </div>
+      </div>
+      <!-- Action sheet at bottom -->
+      <div style="position:absolute;bottom:0;left:0;right:0">
+        <div class="action-sheet">
+          <div class="as-row accent" style="display:flex;align-items:center;gap:10px">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M7 18a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 11a3.5 3.5 0 0 1-.5 7H7Z"/><path d="M12 11.4v4.8M9.9 14.3 12 16.4l2.1-2.1"/></svg>
+            Keep on this phone
+          </div>
+          <div class="as-row muted">Share</div>
+          <div class="as-row muted">Open on a computer</div>
+        </div>
+        <div class="action-sheet" style="margin-top:8px">
+          <div class="as-row muted" style="justify-content:center;font-weight:600">Cancel</div>
+        </div>
+        <div style="height:12px"></div>
+      </div>
+    </div>
+    <div class="note">When the file is already kept, the first row reads "Remove from this phone".</div>
+  </div>
+
+  <!-- Kept file menu (alternative) -->
+  <div class="frame">
+    <div class="label"><b>6d</b>File menu: already kept (iPhone)</div>
+    <div class="phone t-light" style="position:relative">
+      <div class="status"><span>9:41</span><span>5G</span></div>
+      <div class="bar">
+        <span class="back" style="color:#5a2352">‹ Library</span>
+        <span class="title" style="font-size:17px">Library</span>
+        <span class="act"></span>
+      </div>
+      <div class="body" style="opacity:.5">
+        <div class="ph-art">
+          <div class="ph-thumb th-video"></div>
+          <div class="pa-info">
+            <div class="pa-title">Launch video</div>
+            <div class="pa-sub">From Desk &nbsp;·&nbsp; <span style="color:#3aa870">Kept on this phone</span></div>
+          </div>
+        </div>
+      </div>
+      <div style="position:absolute;bottom:0;left:0;right:0">
+        <div class="action-sheet">
+          <div class="as-row" style="color:#cc2020;display:flex;align-items:center;gap:10px">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4h8v2"/></svg>
+            Remove from this phone
+          </div>
+          <div class="as-row muted">Share</div>
+        </div>
+        <div class="action-sheet" style="margin-top:8px">
+          <div class="as-row muted" style="justify-content:center;font-weight:600">Cancel</div>
+        </div>
+        <div style="height:12px"></div>
+      </div>
+    </div>
+  </div>
+
+</div><!-- /canvas 6 -->
+
+<!-- ══════════════════════════════════════════════════════════════
+     DUSK THEME: key frames repeated
+     ══════════════════════════════════════════════════════════════ -->
+<h2 class="section-row">Dusk theme: key frames</h2>
+<p class="section-note">The uploading tile, the transfers list and the phone download screen in dusk.</p>
+
+<div class="canvas">
+
+  <!-- Dusk: Uploading tile -->
+  <div class="frame">
+    <div class="label"><b>Da</b>Uploading tile (dusk)</div>
+    <div class="lib-grid t-dusk" style="border-radius:12px;padding:12px">
+      <div class="lib-tile">
+        <div class="lib-thumb-wrap">
+          <div class="lib-thumb th-dark-video"></div>
+          <div class="lib-badge" style="width:30px;height:30px;border-radius:15px;overflow:visible;background:#14151f">
+            <div class="tooltip-wrap">
+              <svg width="30" height="30" viewBox="0 0 30 30">
+                <circle cx="15" cy="15" r="13" fill="#14151f" opacity=".97"/>
+                <circle cx="15" cy="15" r="10" fill="none" stroke="#252735" stroke-width="2"/>
+                <circle cx="15" cy="15" r="10" fill="none" stroke="#c084b5" stroke-width="2.5"
+                  stroke-dasharray="18.2 44.6" stroke-linecap="round" transform="rotate(-90 15 15)"/>
+                <path d="M9.5 20a2.5 2.5 0 0 1-.375-4.97A3.75 3.75 0 0 1 20.5 17a2.2 2.2 0 0 1-.3125 4.375H9.5Z" fill="none" stroke="#c084b5" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+                <path d="M15 20v-2.6M13.6 18.5 15 17l1.4 1.5" fill="none" stroke="#c084b5" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+              <div class="tooltip-box" style="background:#14151f;border-color:#252735;color:#eaeaf4">Uploading, 412 MB of 1.4 GB, about 3 minutes left</div>
+            </div>
+          </div>
+        </div>
+        <div class="lib-title">Launch video</div>
+        <div class="lib-detail" style="color:#c084b5">Uploading</div>
+      </div>
+
+      <div class="lib-tile">
+        <div class="lib-thumb-wrap">
+          <div class="lib-thumb th-data"></div>
+          <div class="lib-badge" style="background:#14151f" title="Backed up to Nekko Cloud">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#4ec98a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M7 18a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 11a3.5 3.5 0 0 1-.5 7H7Z"/>
+              <path d="M9.4 14.2l1.9 1.9 3.4-3.6"/>
+            </svg>
+          </div>
+        </div>
+        <div class="lib-title">Sales 2026.parquet</div>
+        <div class="lib-detail" style="color:#4ec98a">Backed up</div>
+      </div>
+
+      <div class="lib-tile">
+        <div class="lib-thumb-wrap">
+          <div class="lib-thumb th-dark-video"></div>
+          <div class="lib-badge" style="background:#14151f" title="Larger than 2 GB: stays on this computer">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#e0a458" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M7 18a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 11a3.5 3.5 0 0 1-.5 7H7Z"/>
+              <path d="M4.5 4.5l15 15"/>
+            </svg>
+          </div>
+        </div>
+        <div class="lib-title">Raw footage.mov</div>
+        <div class="lib-detail" style="color:#e0a458;white-space:normal">Larger than 2 GB: stays on this computer</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Dusk: Transfers list -->
+  <div class="frame">
+    <div class="label"><b>Db</b>Transfers list (dusk)</div>
+    <div class="transfers t-dusk">
+      <div class="transfers-head">
+        <div class="th-t">Backing up 3 files, 1.2 GB of 4.8 GB</div>
+        <div class="th-action" style="color:#c084b5">Pause all</div>
+      </div>
+
+      <div class="tr-row">
+        <div class="tr-top">
+          <div class="tr-name">Launch video</div>
+          <div class="tr-actions">
+            <span class="tr-btn" style="color:#c084b5">Pause</span>
+            <span class="tr-cancel-btn">Cancel</span>
+          </div>
+        </div>
+        <div class="tr-bar-wrap">
+          <div class="tr-bar"><div class="tr-bar-fill" style="width:29%;background:#c084b5"></div></div>
+          <div class="tr-amt">412 MB of 1.4 GB</div>
+        </div>
+      </div>
+
+      <div class="tr-row">
+        <div class="tr-top">
+          <div class="tr-name">Interview recording</div>
+          <div class="tr-actions"><span class="tr-cancel-btn">Cancel</span></div>
+        </div>
+        <div class="tr-state">Waiting</div>
+      </div>
+
+      <div class="tr-row">
+        <div class="tr-top">
+          <div class="tr-name">Sales 2026.parquet</div>
+          <div class="tr-actions"><span class="tr-cancel-btn">Cancel</span></div>
+        </div>
+        <div class="tr-state">Preparing</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Dusk: Phone download screen -->
+  <div class="frame">
+    <div class="label"><b>Dc</b>Downloading (dusk, iPhone)</div>
+    <div class="phone t-dusk">
+      <div class="status"><span>9:41</span><span>5G</span></div>
+      <div class="bar">
+        <span class="back" style="color:#c084b5">‹ Library</span>
+        <span class="title"></span>
+        <span class="act"></span>
+      </div>
+      <div class="body no-pad" style="display:flex;flex-direction:column">
+        <div class="pv-poster video-poster" style="height:210px;background:linear-gradient(160deg,#060610,#101830 50%,#061828)">
+          <div class="play-btn">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="rgba(255,255,255,.8)"><polygon points="5,3 19,12 5,21"/></svg>
+          </div>
+        </div>
+        <div style="padding:16px 20px;flex:1;display:flex;flex-direction:column">
+          <div class="pv-title">Launch video</div>
+          <div class="pv-meta">From Desk &nbsp;·&nbsp; 3:04</div>
+          <div class="dl-bar-wrap" style="margin-top:16px">
+            <div class="dl-bar"><div class="dl-bar-fill" style="width:29%;background:#c084b5"></div></div>
+            <div class="dl-amt">412 MB of 1.4 GB</div>
+          </div>
+          <div class="dl-ctrl-row">
+            <span class="dl-pause-btn" style="color:#c084b5">Pause</span>
+          </div>
+          <div style="margin-top:auto;margin-bottom:16px;font-size:13px;color:#a3a4b6;text-align:center">Downloading, opens when ready</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div><!-- /canvas dusk -->
+
+</body>
+</html>

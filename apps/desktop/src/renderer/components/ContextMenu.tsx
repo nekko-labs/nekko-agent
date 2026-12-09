@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 
-export function ContextMenu({ x, y, onClose, children }: { x: number; y: number; onClose: () => void; children: React.ReactNode }) {
+export function ContextMenu({ x, y, onClose, children, wide = false }: { x: number; y: number; onClose: () => void; children: React.ReactNode; wide?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   // Callers pass a fresh onClose each render; read the latest through a ref so the
   // effect runs once. Re-running it re-focused the menu on every parent render, which
@@ -18,7 +18,9 @@ export function ContextMenu({ x, y, onClose, children }: { x: number; y: number;
     window.addEventListener('resize', resize);
     return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', key); window.removeEventListener('resize', resize); };
   }, []);
-  return createPortal(<div ref={ref} role="menu" tabIndex={-1} className="context-menu card fixed z-[100] max-h-[80vh] w-64 overflow-auto p-2 shadow-(--shadow-float) outline-hidden" style={{ left: Math.max(8, Math.min(x, window.innerWidth - 272)), top: Math.max(8, Math.min(y, window.innerHeight - 360)) }} onContextMenu={(e) => e.preventDefault()}>{children}</div>, document.body);
+  // A wide one is a popover panel (Share), the design system's 400 wide.
+  const width = wide ? 400 : 256;
+  return createPortal(<div ref={ref} role={wide ? 'dialog' : 'menu'} tabIndex={-1} className="context-menu card fixed z-[100] max-h-[80vh] overflow-auto p-2 shadow-(--shadow-float) outline-hidden" style={{ width: Math.min(width, window.innerWidth - 16), left: Math.max(8, Math.min(x, window.innerWidth - width - 16)), top: Math.max(8, Math.min(y, window.innerHeight - 360)) }} onContextMenu={(e) => e.preventDefault()}>{children}</div>, document.body);
 }
 
 export function ContextAction({ children, onClick, disabled = false }: { children: React.ReactNode; onClick: () => void; disabled?: boolean }) {

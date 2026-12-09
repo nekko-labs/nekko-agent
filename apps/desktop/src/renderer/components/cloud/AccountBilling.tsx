@@ -10,7 +10,7 @@
  *
  * Routes consumed:
  *   GET  /v1/billing/account
- *   POST /v1/billing/trial
+ *   POST /v1/billing/trial            (one step: interval, optional method; see TrialStart.tsx)
  *   POST /v1/billing/payment-method   (simulated: pick from test methods)
  *   PUT  /v1/billing/details          (billing name, address, tax ID)
  *   POST /v1/billing/change/preview
@@ -30,13 +30,17 @@ import type { CloudStatus } from '@nekko-agent/shared';
 import { SettingsSection, SettingRow } from '../SettingsSection.js';
 import { Toggle } from '../primitives/Toggle.js';
 import { InviteFriends } from './PlanAndBilling.js';
-import { TrialLegalContent, trialLegalValid, type TrialLegalState } from './TrialLegal.js';
+import type { TrialLegalState } from './TrialLegal.js';
+import { TrialStart } from './TrialStart.js';
+import { TEST_CARDS, describeMethod } from '../../trialStart.js';
 import { cloudApi } from '../../cloudApiHelper.js';
+import { setBillingNotices, useBillingNotices, type BillingNotice as ApiNotice } from '../../billingNotices.js';
+import { BillingNoticeList } from './BillingNoticeList.js';
 import { readOffer, saveOffer, clearOffer, normalizeOfferCode } from '../../offerCode.js';
 
 // ----- API types (mirror billing-provider.ts, kept local) -----
 
-interface PaymentMethodSummary { brand: string; last4: string; expMonth: number; expYear: number }
+interface PaymentMethodSummary { brand: string; last4: string; expMonth: number; expYear: number; wallet?: 'apple_pay' | 'google_pay' | null }
 interface BillingDetails {
   invoiceName?: string | null; invoiceEmail?: string | null; isCompany?: boolean;
   companyName?: string | null; taxIdType?: string | null; taxIdValue?: string | null;
@@ -54,10 +58,13 @@ interface BillingAccount {
   paymentMethod: PaymentMethodSummary | null; billingDetails: BillingDetails | null;
   upcomingInvoice: UpcomingInvoicePreview | null;
   earlyCardBonusAvailable: boolean; earlyCardBonusDays: number;
+  trialDays?: number; trialDaysWithMethod?: number; wallets?: string[];
   prices: { monthly: number; yearly: number; currency: string };
   display: { monthly: DisplayPrice; yearly: DisplayPrice } | null;
   requiresWithdrawalWaiver: boolean;
   withdrawal: WithdrawalInfo | null;
+  /** What the account should be told right now, in the API's words. */
+  notices?: ApiNotice[];
 }
 interface ChangePreview {
   fromPlan: string; toPlan: string; fromInterval: string; toInterval: string;
@@ -108,6 +115,7 @@ export function AccountBilling({ status }: { status: CloudStatus }) {
     try {
       const ba = await cloudApi<BillingAccount>('GET', '/v1/billing/account');
       setBilling(ba);
+      setBillingNotices(ba.notices);
       setBillingError('');
     } catch (e) { setBillingError(cloudError(e)); }
   }, [status.signedIn]);
@@ -133,7 +141,7 @@ export function AccountBilling({ status }: { status: CloudStatus }) {
 
   return (
     <SettingsSection id="account-billing" title="Plan and billing" data-testid="account-billing">
-      <BillingOverview billing={billing} busy={busy} setBusy={setBusy} setBilling={setBilling} onReload={loadBilling} />
+      <BillingOverview billing={billing} email={status.account?.email} busy={busy} setBusy={setBusy} setBilling={setBilling} onReload={loadBilling} />
       <BillingDetailsSection billing={billing} busy={busy} setBusy={setBusy} setBilling={setBilling} />
       <InvoicesSection billing={billing} />
     </SettingsSection>
@@ -216,13 +224,12 @@ function WithdrawButton({ billing, onReload }: {
 
 // ----- Billing overview (status, trial start, card, interval, cancel/resume) -----
 
-function BillingOverview({ billing, busy, setBusy, setBilling, onReload }: {
-  billing: BillingAccount; busy: string;
+function BillingOverview({ billing, email, busy, setBusy, setBilling, onReload }: {
+  billing: BillingAccount; email?: string; busy: string;
   setBusy: (s: string) => void;
   setBilling: (b: BillingAccount) => void;
   onReload: () => Promise<void>;
 }) {
-  const [trialError, setTrialError] = useState('');
   const [trialLegal, setTrialLegal] = useState<TrialLegalState>({ ageConfirmed: false, waiverAccepted: false });
   const [offerCode, setOfferCode] = useState(() => readOffer() ?? '');
   const [offerInput, setOfferInput] = useState('');
@@ -231,28 +238,6 @@ function BillingOverview({ billing, busy, setBusy, setBilling, onReload }: {
   const [changeError, setChangeError] = useState('');
   const [showCancel, setShowCancel] = useState(false);
   const [cancelError, setCancelError] = useState('');
-
-  const startTrial = async () => {
-    if (!trialLegalValid(trialLegal, billing.requiresWithdrawalWaiver)) {
-      setTrialError(!trialLegal.ageConfirmed ? 'Please confirm you are 18 or older.' : 'Please accept the withdrawal waiver to continue.');
-      return;
-    }
-    setBusy('trial');
-    setTrialError('');
-    try {
-      await cloudApi('POST', '/v1/billing/trial', {
-        ageConfirmed: true,
-        withdrawalWaiver: billing.requiresWithdrawalWaiver ? trialLegal.waiverAccepted : undefined,
-      });
-      clearOffer();
-      await onReload();
-    } catch (e) {
-      const msg = cloudError(e);
-      if (msg.includes('age-confirmation-required')) { setTrialError('Please confirm you are 18 or older.'); }
-      else if (msg.includes('withdrawal-waiver-required')) { setTrialError('Please accept the withdrawal waiver to continue.'); }
-      else { setTrialError(msg); }
-    } finally { setBusy(''); }
-  };
 
   const loadPreview = async (toPlan: string, toInterval: string) => {
     setChangeError('');
@@ -295,41 +280,32 @@ function BillingOverview({ billing, busy, setBusy, setBilling, onReload }: {
   };
 
   const { status, plan, interval, trialEndsAt, currentPeriodEnd, cancelAtPeriodEnd, paymentMethod } = billing;
+  const notices = useBillingNotices();
+  const noticeList = (
+    <BillingNoticeList
+      notices={notices}
+      onAction={(action) => {
+        if (action === 'resume') void resume();
+        else if (action === 'add-payment-method' || action === 'update-payment-method') {
+          const target = document.querySelector<HTMLElement>('[data-testid="billing-add-pm-btn"], [data-testid="billing-update-pm"]');
+          target?.scrollIntoView({ block: 'center' });
+          target?.focus();
+        }
+      }}
+    />
+  );
 
-  // --- none: show trial offer ---
+  // --- none: the one-step trial start ---
   if (status === 'none') {
-    const monthlyDisplay = billing.display?.monthly;
-    const yearlyDisplay = billing.display?.yearly;
     return (
       <div data-testid="billing-status-none">
+        {noticeList}
         <SettingRow
           title="Current plan"
           detail={statusLabel(billing)}
           data-testid="billing-plan-label"
         />
-        <div className="mt-(--q-inline) rounded-xl border border-(--border) bg-(--surface) px-(--q-pad) py-(--q-inline)">
-          <p className="text-sm font-medium text-ink">Start your free trial</p>
-          <p className="mt-(--q-tight) text-xs text-ink-soft">
-            Try Nekko Cloud Pro free, no payment card needed. When the trial ends you can subscribe or stay on the Free plan.
-          </p>
-          {monthlyDisplay && monthlyDisplay.taxLabel && (
-            <p className="mt-(--q-tight) text-xs text-ink-soft" data-testid="billing-price-display">
-              {fmtDisplayPrice(monthlyDisplay)}/month or {yearlyDisplay ? fmtDisplayPrice(yearlyDisplay) : ''}/year after the trial.
-            </p>
-          )}
-          <div className="mt-(--q-inline)">
-            <TrialLegalContent requiresWaiver={billing.requiresWithdrawalWaiver} state={trialLegal} onChange={setTrialLegal} />
-          </div>
-          {trialError && <p role="alert" className="mt-(--q-tight) text-xs text-danger-text">{trialError}</p>}
-          <button
-            className="btn btn-primary mt-(--q-inline)"
-            disabled={!!busy || !trialLegalValid(trialLegal, billing.requiresWithdrawalWaiver)}
-            onClick={() => void startTrial()}
-            data-testid="trial-start"
-          >
-            {busy === 'trial' ? 'Starting…' : 'Start free trial'}
-          </button>
-        </div>
+        <TrialStart billing={billing} email={email} offerCode={offerCode || undefined} onDone={async () => { clearOffer(); await onReload(); }} />
         {/* Offer code: saved from nekko-agent://offer or typed in here */}
         <div className="mt-(--q-tight)">
           {offerCode ? (
@@ -365,6 +341,7 @@ function BillingOverview({ billing, busy, setBusy, setBilling, onReload }: {
     const monthlyDisplay = billing.display?.monthly;
     return (
       <div data-testid="billing-status-trialing">
+        {noticeList}
         <SettingRow title="Current plan" detail="Trial" data-testid="billing-plan-label" />
         {trialEndsAt && (
           <SettingRow
@@ -399,7 +376,7 @@ function BillingOverview({ billing, busy, setBusy, setBilling, onReload }: {
         {paymentMethod && (
           <SettingRow
             title="Payment method"
-            detail={<>{paymentMethod.brand} ending in {paymentMethod.last4}, expires {paymentMethod.expMonth}/{paymentMethod.expYear}</>}
+            detail={<>{describeMethod(paymentMethod)}, expires {paymentMethod.expMonth}/{paymentMethod.expYear}</>}
             data-testid="billing-payment-method"
           />
         )}
@@ -421,6 +398,7 @@ function BillingOverview({ billing, busy, setBusy, setBilling, onReload }: {
     const activeDisplay = interval === 'year' ? billing.display?.yearly : billing.display?.monthly;
     return (
       <div data-testid={`billing-status-active${cancelAtPeriodEnd ? '-cancels' : ''}`}>
+        {noticeList}
         <SettingRow title="Current plan" detail={statusLabel(billing)} data-testid="billing-plan-label" />
         <SettingRow
           title="Billing interval"
@@ -474,7 +452,7 @@ function BillingOverview({ billing, busy, setBusy, setBilling, onReload }: {
         {paymentMethod && (
           <SettingRow
             title="Payment method"
-            detail={<>{paymentMethod.brand} ending in {paymentMethod.last4}, expires {paymentMethod.expMonth}/{paymentMethod.expYear}</>}
+            detail={<>{describeMethod(paymentMethod)}, expires {paymentMethod.expMonth}/{paymentMethod.expYear}</>}
             control={<AddPaymentMethod billing={billing} busy={busy} setBusy={setBusy} onReload={onReload} inline />}
             data-testid="billing-payment-method"
           />
@@ -552,14 +530,9 @@ function BillingOverview({ billing, busy, setBusy, setBilling, onReload }: {
   if (status === 'past_due') {
     return (
       <div data-testid="billing-status-past-due">
+        {noticeList}
         <SettingRow title="Current plan" detail={statusLabel(billing)} data-testid="billing-plan-label" />
-        <div className="mt-(--q-inline) rounded-xl border border-danger-text/20 bg-(--surface) px-(--q-pad) py-(--q-inline)">
-          <p className="text-sm font-medium text-danger-text">Payment failed</p>
-          <p className="mt-(--q-tight) text-xs text-ink-soft">
-            We could not charge the card on file. Update your payment method to keep your plan.
-          </p>
-          <AddPaymentMethod billing={billing} busy={busy} setBusy={setBusy} onReload={onReload} />
-        </div>
+        <AddPaymentMethod billing={billing} busy={busy} setBusy={setBusy} onReload={onReload} />
       </div>
     );
   }
@@ -567,6 +540,7 @@ function BillingOverview({ billing, busy, setBusy, setBilling, onReload }: {
   // --- canceled ---
   return (
     <div data-testid="billing-status-canceled">
+        {noticeList}
       <SettingRow title="Current plan" detail={statusLabel(billing)} data-testid="billing-plan-label" />
       <p className="mt-(--q-inline) text-xs text-ink-soft">Your subscription has ended. Start a new trial to get back on Pro.</p>
     </div>
@@ -584,14 +558,14 @@ function AddPaymentMethod({ billing, busy, setBusy, onReload, inline = false }: 
 }) {
   const [pmError, setPmError] = useState('');
   // Simulated billing uses named test methods; Stripe opens the portal.
-  const [simToken, setSimToken] = useState('card_visa_success');
+  const [simToken, setSimToken] = useState(TEST_CARDS[0].id);
 
   const addCard = async () => {
     setBusy('pm');
     setPmError('');
     try {
       if (billing.mode === 'simulated') {
-        await cloudApi('POST', '/v1/billing/payment-method', { token: simToken });
+        await cloudApi('POST', '/v1/billing/payment-method', { test: simToken });
         await onReload();
       } else {
         // Stripe: open the portal; plan updates on window focus.
@@ -616,10 +590,7 @@ function AddPaymentMethod({ billing, busy, setBusy, onReload, inline = false }: 
         <div className="mb-(--q-tight) flex items-center gap-2">
           <span className="text-2xs text-ink-faint">Test card:</span>
           <select className="quiet-field py-0.5 text-2xs" value={simToken} onChange={(e) => setSimToken(e.target.value)} data-testid="billing-sim-token">
-            <option value="card_visa_success">Visa (success)</option>
-            <option value="card_mastercard_success">Mastercard (success)</option>
-            <option value="card_decline">Card (decline)</option>
-            <option value="card_3ds_required">3DS required</option>
+            {TEST_CARDS.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
           </select>
         </div>
       )}
