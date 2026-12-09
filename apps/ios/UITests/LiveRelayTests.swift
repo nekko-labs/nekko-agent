@@ -106,7 +106,7 @@ final class LiveRelayTests: XCTestCase {
         // scrolling it into view, run 40562362238), so tap its centre, as the chats view menu.
         let plus = app.buttons["composer.add"]
         XCTAssertTrue(waitForFrame(plus, in: app, 10), "the + button never got a frame")
-        let plusNewChat = app.buttons["composer.plusNewChat"]
+        let plusNewChat = app.buttons["composer.newChat"]
         for _ in 0..<3 where !plusNewChat.exists {
             plus.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             _ = plusNewChat.waitForExistence(timeout: 5)
