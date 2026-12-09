@@ -1337,7 +1337,9 @@ pub async fn sweep_merged(ctx: &crate::routes::Ctx) -> Vec<(String, String)> {
     let mut removed = Vec::new();
     for w in sweep_candidates(entries) {
         let (root, branch) = (self::s(&w, "root").to_string(), self::s(&w, "branch").to_string());
-        let Some((state, head)) = ctx.workspace.prs().branch_pr_head(&root, &branch).await else { continue };
+        let Some((state, head)) = crate::workspace::active(ctx).prs().branch_pr_head(&root, &branch).await else {
+            continue;
+        };
         if state != "merged" {
             continue;
         }
@@ -1391,7 +1393,7 @@ fn with_sizes(entries: Vec<Value>, sizes: &std::collections::HashMap<String, u64
 
 /// The head of `branch`'s PR when it merged, for a worktree whose commits are on no remote.
 async fn merged_head(ctx: &crate::routes::Ctx, root: &str, branch: &str) -> Option<String> {
-    let (state, head) = ctx.workspace.prs().branch_pr_head(root, branch).await?;
+    let (state, head) = crate::workspace::active(ctx).prs().branch_pr_head(root, branch).await?;
     (state == "merged").then_some(head)
 }
 

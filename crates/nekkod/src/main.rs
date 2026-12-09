@@ -322,6 +322,11 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     };
     // Agent watches (watches.rs).
     let agent_watches = watches::Watches::new(&scope, sessions.clone(), hub.clone());
+    let workspace = {
+        let w = Arc::new(workspace::Workspace::new(scope.clone(), machine_dir.clone(), cfg.github_api_url.as_deref()));
+        w.route_gh_through_hypergate(settings.store.clone());
+        w
+    };
     let agent_logs = agent_logs::AgentLogs::new(&scope, sessions.clone(), Arc::new(read_settings()), hub.clone());
     // One store set, every profile's, until the migration gives each its own (profiles/).
     let profiles = profiles::Profiles::flat(Arc::new(profiles::ProfileStores {
@@ -332,6 +337,9 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
         agent_logs,
         watches: agent_watches.clone(),
         accounts: accounts.clone(),
+        mcp: mcp.clone(),
+        automation: automation.clone(),
+        workspace,
     }));
     {
         // `session_meta` events carry the chat's changed fields (title, plan,
@@ -458,17 +466,10 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
         hub: hub.clone(),
         engine: engine.clone(),
         turns: Arc::new(
-            turns::Turns::new(
-                profiles.clone(),
-                mcp.clone(),
-                engine.decide.clone(),
-                sandboxes.clone(),
-                automation.training.clone(),
-            )
-            .with_bridge(cfg.browser_bridge.clone().map(|b| (b.url, b.token)))
-            .with_media(server.clone()),
+            turns::Turns::new(profiles.clone(), engine.decide.clone(), sandboxes.clone())
+                .with_bridge(cfg.browser_bridge.clone().map(|b| (b.url, b.token)))
+                .with_media(server.clone()),
         ),
-        mcp: mcp.clone(),
         accounts: accounts.clone(),
         admission,
         oauth,
@@ -487,13 +488,6 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
         voice: voice.clone(),
         cloud: cloud.clone(),
         catalog,
-        workspace: {
-            let w =
-                Arc::new(workspace::Workspace::new(scope.clone(), machine_dir.clone(), cfg.github_api_url.as_deref()));
-            w.route_gh_through_hypergate(settings.store.clone());
-            w
-        },
-        automation: automation.clone(),
         remote: remote.clone(),
         tunnel: Arc::default(),
         computers: computers.clone(),
@@ -545,10 +539,10 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
             Box::pin(async move { routes::route(&c, &channel, args).await })
         }));
     }
-    {
+    for stores in profiles.each() {
         // A workflow stops a chat through the router, as the UI would.
         let ctx = ctx.clone();
-        automation.set_dispatcher(Arc::new(move |channel: String, args: Vec<serde_json::Value>| {
+        stores.automation.set_dispatcher(Arc::new(move |channel: String, args: Vec<serde_json::Value>| {
             let ctx = ctx.clone();
             Box::pin(async move { routes::route(&ctx, &channel, args).await })
         }));
@@ -556,7 +550,10 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     // What a host used to do when it started (boot.rs): first, so no turn
     // starts before the last run's leftovers are written off.
     boot::start(&ctx, cfg.auto_start_engine);
-    automation.start();
+    // Every profile's tasks and workflows run, whichever profile is active.
+    for stores in profiles.each() {
+        stores.automation.start();
+    }
     automation.start_nekko_app_offers();
     if let Some(n) = &ctx.native {
         n.start(ctx.clone());
@@ -692,7 +689,9 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     runtimes.kill_all().await;
     voice.stop().await;
     terminals.close_all();
-    mcp.stop_all();
+    for stores in profiles.each() {
+        stores.mcp.stop_all();
+    }
     processes.kill_all();
     // Build daemons agents started (a Gradle daemon leaves the daemon's
     // session on macOS and Linux, so the final sweep would miss it).
