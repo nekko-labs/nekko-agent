@@ -7,7 +7,6 @@ import {
   assignChatGroupPlan, createChatGroup, deleteChatGroupPlan, emptyChatGroups, ensureDefinedGroup, parseDefinedChatGroups, renameChatGroupPlan, untitledChatGroupLabel,
   MAX_SAVED_CUSTOM_COLORS, SAVED_CUSTOM_COLORS_KEY, addSavedCustomColor, parseSavedCustomColors, readSavedCustomColors, rememberCustomColor, removeSavedCustomColor,
   CHAT_GROUP_COLORS, normalizeHexColor, parseChatGroupColor, chatGroupColorValue, defaultChatGroupColor, type DefinedChatGroup,
-  CHAT_GROUP_ORDER_KEY, chatGroupSequence, moveChatGroup, parseChatGroupOrder, readChatGroupOrder, saveChatGroupOrder, sortByChatGroupOrder,
 } from './chatGroups.js';
 
 /** Predictable ids for the tests: g_test0001, g_test0002, ... */
@@ -86,13 +85,18 @@ describe('group labels and order', () => {
 });
 
 describe('clusterByChatGroup', () => {
-  it('puts a cluster where its first entry was and leaves ungrouped chats last, in order', () => {
+  it('puts a cluster where its first entry was and keeps ungrouped chats where they sort, between the clusters', () => {
     const clusters = clusterByChatGroup(rows(['1', 'B'], ['2'], ['3', 'A'], ['4', 'b'], ['5'], ['6', 'A']), (r) => r.group);
     expect(clusters.map((c) => [c.key, c.group?.name, ids(c.items)])).toEqual([
       ['n:b', 'B', ['1', '4']],
+      [null, undefined, ['2']],
       ['n:a', 'A', ['3', '6']],
-      [null, undefined, ['2', '5']],
+      [null, undefined, ['5']],
     ]);
+  });
+  it('puts a newer chat with no group above an older group, and runs ungrouped chats together', () => {
+    const clusters = clusterByChatGroup(rows(['new'], ['newer-than-group'], ['g1', 'Docs'], ['g2', 'Docs'], ['old']), (r) => r.group);
+    expect(clusters.map((c) => [c.key, ids(c.items)])).toEqual([[null, ['new', 'newer-than-group']], ['n:docs', ['g1', 'g2']], [null, ['old']]]);
   });
   it('gathers a group by id with the chats that stored its name', () => {
     const { resolve } = buildChatGroupIndex([], [{ id: 'g_docs0001', name: 'Docs', color: 1 }]);
@@ -137,49 +141,19 @@ describe('clusterByChatGroup', () => {
   });
 });
 
-describe("the groups' own order", () => {
+describe('groups never change the order', () => {
   const defined: DefinedChatGroup[] = [{ id: 'g_neko0001', name: 'Neko Update', color: 3 }, { id: 'g_wip00001', name: 'Work in progress', color: 2 }, { id: 'g_docs0001', name: 'Docs', color: 1 }];
-  const { groups, resolve } = buildChatGroupIndex([], defined);
+  const { resolve } = buildChatGroupIndex([], defined);
 
-  it('reads only a list of keys, each once', () => {
-    expect(parseChatGroupOrder('["a","b","a",3,"",null]')).toEqual(['a', 'b']);
-    expect(parseChatGroupOrder('{"a":1}')).toEqual([]);
-    expect(parseChatGroupOrder('not json')).toEqual([]);
-    expect(parseChatGroupOrder(null)).toEqual([]);
-  });
-  it('remembers the order in the window', () => {
-    saveChatGroupOrder(['g_wip00001', 'g_neko0001']);
-    expect(localStorage.getItem(CHAT_GROUP_ORDER_KEY)).toBe('["g_wip00001","g_neko0001"]');
-    expect(readChatGroupOrder()).toEqual(['g_wip00001', 'g_neko0001']);
-  });
-  it('puts dragged groups first, then the rest as they were made, and forgets groups that are gone', () => {
-    expect(chatGroupSequence([], groups)).toEqual(['g_neko0001', 'g_wip00001', 'g_docs0001']);
-    expect(chatGroupSequence(['g_gone0001', 'g_docs0001'], groups)).toEqual(['g_docs0001', 'g_neko0001', 'g_wip00001']);
-  });
-  it('moves a group before or after another, and ignores a drop on itself or an unknown group', () => {
-    const seq = ['a', 'b', 'c'];
-    expect(moveChatGroup(seq, 'c', 'a', 'before')).toEqual(['c', 'a', 'b']);
-    expect(moveChatGroup(seq, 'a', 'b', 'after')).toEqual(['b', 'a', 'c']);
-    expect(moveChatGroup(seq, 'a', 'c', 'after')).toEqual(['b', 'c', 'a']);
-    expect(moveChatGroup(seq, 'b', 'b', 'before')).toEqual(seq);
-    expect(moveChatGroup(seq, 'x', 'a', 'before')).toEqual(seq);
-  });
-  it('orders clusters by the manual order, whatever order the chats were sorted in; ungrouped chats stay last', () => {
-    const seq = ['g_wip00001', 'g_neko0001', 'g_docs0001'];
-    // The chats as two different sorts would hand them over.
+  it('orders the clusters by the sort the chats came in, so each sort reads its own way', () => {
     const byNewest = rows(['1', 'g_neko0001'], ['2'], ['3', 'g_docs0001'], ['4', 'g_wip00001']);
     const byName = rows(['3', 'g_docs0001'], ['2'], ['4', 'g_wip00001'], ['1', 'g_neko0001']);
-    for (const list of [byNewest, byName]) {
-      expect(clusterByChatGroup(list, (r) => r.group, resolve, seq).map((c) => c.key)).toEqual(['g_wip00001', 'g_neko0001', 'g_docs0001', null]);
-    }
+    expect(clusterByChatGroup(byNewest, (r) => r.group, resolve).map((c) => c.key)).toEqual(['g_neko0001', null, 'g_docs0001', 'g_wip00001']);
+    expect(clusterByChatGroup(byName, (r) => r.group, resolve).map((c) => c.key)).toEqual(['g_docs0001', null, 'g_wip00001', 'g_neko0001']);
   });
-  it('keeps the chats inside a group in the order the sort gave', () => {
-    const list = rows(['3', 'g_neko0001'], ['1', 'g_neko0001'], ['2', 'g_neko0001']);
-    expect(ids(clusterByChatGroup(list, (r) => r.group, resolve, ['g_neko0001'])[0].items)).toEqual(['3', '1', '2']);
-  });
-  it('sorts a list of groups by the order, ones it does not know last in their own order', () => {
-    const g = (key: string) => ({ key });
-    expect(sortByChatGroupOrder([g('x'), g('b'), g('y'), g('a')], (i) => i.key, ['a', 'b']).map((i) => i.key)).toEqual(['a', 'b', 'x', 'y']);
+  it('keeps the flat order when every chat in a group is next to the others', () => {
+    const sorted = rows(['1'], ['2', 'g_wip00001'], ['3', 'g_wip00001'], ['4'], ['5', 'g_docs0001']);
+    expect(clusterByChatGroup(sorted, (r) => r.group, resolve).flatMap((c) => ids(c.items))).toEqual(['1', '2', '3', '4', '5']);
   });
 });
 
