@@ -145,7 +145,7 @@ describe('the Git monitor', () => {
   it('is one line pointing at the Git page when nothing is connected', async () => {
     mount({ providers: [{ kind: 'github', connected: false }, { kind: 'gitlab', connected: false }], prs: [], errors: [], checkedAt: 1 }, <GitMonitor />);
     await flush();
-    expect(text()).toContain('Connect GitHub or GitLab to see your open pull requests here.');
+    expect(text()).toContain('Connect a Git host to see your open pull requests here.');
     act(() => button('Connect')!.click());
     expect(useStore.getState().view).toBe('git');
   });

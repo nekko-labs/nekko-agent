@@ -32,9 +32,33 @@ export function gitlabTokenUrl(site?: string): string {
   return `${base}/-/user_settings/personal_access_tokens?name=Nekko%20Agent&scopes=api`;
 }
 
+export function gheTokenUrl(site?: string): string {
+  const base = (site?.trim() || 'https://github.example.com').replace(/\/+$/, '');
+  return `${base}/settings/tokens/new?description=Nekko%20Agent&scopes=repo,read:org`;
+}
+
+export function giteaTokenUrl(site?: string): string {
+  const base = (site?.trim() || 'https://your-gitea.example.com').replace(/\/+$/, '');
+  return `${base}/user/settings/applications`;
+}
+
+export function bitbucketAppPasswordUrl(): string {
+  return 'https://bitbucket.org/account/settings/app-passwords/new';
+}
+
+export function azurePatUrl(org?: string): string {
+  const base = org?.trim() ? `https://dev.azure.com/${org.trim().replace(/^https?:\/\/dev\.azure\.com\//, '').split('/')[0]}` : 'https://dev.azure.com';
+  return `${base}/_usersSettings/tokens`;
+}
+
 export const KEY_SOURCE: Record<ConnectorKind, KeySource> = {
   github: { action: 'Create a token on GitHub', hint: 'The name and access are filled in. Press Generate token at the bottom, then copy it.', url: githubTokenUrl },
   gitlab: { action: 'Create a token on GitLab', hint: 'The name and the api scope are filled in. Press Create token, then copy it.', url: (f) => gitlabTokenUrl(f.site) },
+  ghe: { action: 'Create a token on your GHE instance', hint: 'Enter your instance address first. The name and access are filled in; press Generate token and copy it.', url: (f) => gheTokenUrl(f.site) },
+  gitea: { action: 'Create an API token in Gitea', hint: 'Enter the instance address first. In Gitea: Settings, Applications, Manage Access Tokens.', url: (f) => giteaTokenUrl(f.site) },
+  forgejo: { action: 'Create an API token in Forgejo', hint: 'Enter the instance address first. In Forgejo: Settings, Applications, Manage Access Tokens.', url: (f) => giteaTokenUrl(f.site) },
+  bitbucket: { action: 'Create an app password on Bitbucket', hint: 'Bitbucket: Personal settings, App passwords. Enable Repositories:Read and Pull requests:Read and Write.', url: bitbucketAppPasswordUrl },
+  azure: { action: 'Create a PAT in Azure DevOps', hint: 'Enter the organization URL first. In Azure DevOps: User settings, Personal access tokens, New Token. Scopes: Code (read), Pull Requests (read & write).', url: (f) => azurePatUrl(f.orgUrl) },
   linear: { action: 'Create an API key in Linear', hint: 'Settings, Security & access, New API key.', url: at('https://linear.app/settings/api') },
   slack: { action: 'Get a token from your Slack app', hint: 'A bot or user token (xoxb- or xoxp-) with channels:read and search:read.', url: at('https://api.slack.com/apps') },
   discord: { action: 'Get a bot token from Discord', hint: 'Developer Portal, your app, Bot, Reset Token.', url: at('https://discord.com/developers/applications') },
@@ -70,6 +94,11 @@ const EXTRA_FIELDS: Partial<Record<ConnectorKind, ConnectorField[]>> = {
     { key: 'email', label: 'Account email', placeholder: 'you@company.com' },
   ],
   gitlab: [{ key: 'site', label: 'Your own GitLab (optional)', placeholder: 'https://gitlab.com', early: true }],
+  ghe: [{ key: 'site', label: 'Instance URL', placeholder: 'https://github.example.com', early: true }],
+  gitea: [{ key: 'site', label: 'Instance URL', placeholder: 'https://your-gitea.example.com', early: true }],
+  forgejo: [{ key: 'site', label: 'Instance URL', placeholder: 'https://codeberg.org', early: true }],
+  bitbucket: [{ key: 'workspace', label: 'Workspace name', placeholder: 'your-workspace' }],
+  azure: [{ key: 'orgUrl', label: 'Organization URL', placeholder: 'https://dev.azure.com/your-org', early: true }],
   teams: [{ key: 'webhookUrl', label: 'Incoming webhook URL', placeholder: 'https://….webhook.office.com/…' }],
   trello: [{ key: 'key', label: 'API key', placeholder: 'your Power-Up API key' }],
   asana: [{ key: 'workspace', label: 'Workspace id (optional)', placeholder: 'first workspace' }],
@@ -87,6 +116,11 @@ const NO_TOKEN: ReadonlySet<ConnectorKind> = new Set(['tasksfile']);
 const TOKEN_LABEL: Partial<Record<ConnectorKind, string>> = {
   github: 'GitHub token',
   gitlab: 'GitLab token',
+  ghe: 'GitHub Enterprise token',
+  gitea: 'Gitea API token',
+  forgejo: 'Forgejo API token',
+  bitbucket: 'App password',
+  azure: 'Azure DevOps PAT',
   linear: 'Linear API key',
   slack: 'Slack token',
   discord: 'Discord bot token',
@@ -119,6 +153,12 @@ export function canConnect(kind: ConnectorKind, token: string, fields: Record<st
   if (kind === 'trello') return Boolean(token && fields.key?.trim());
   if (kind === 'tasksfile') return Boolean(fields.path?.trim());
   if (kind === 'floop') return Boolean(token && fields.url?.trim());
+  // New git hosts all require a token; instance-address hosts also need the address.
+  if (kind === 'ghe') return Boolean(token && fields.site?.trim());
+  if (kind === 'gitea') return Boolean(token && fields.site?.trim());
+  if (kind === 'forgejo') return Boolean(token && fields.site?.trim());
+  if (kind === 'bitbucket') return Boolean(token && fields.workspace?.trim());
+  if (kind === 'azure') return Boolean(token && fields.orgUrl?.trim());
   return Boolean(token);
 }
 
