@@ -1,19 +1,19 @@
 import React, { useEffect, useId, useState } from 'react';
 import type { AppSettings, FusionStrategy, ModelCapability, ModelInfo } from '@nekko-agent/shared';
-import { FUSION_STRATEGIES, MODEL_CAPABILITIES, fusionStrategy, modelCapability, isChatModel } from '@nekko-agent/shared';
+import { FUSION_APPROACHES, MODEL_CAPABILITIES, fusionApproach, modelCapability, isChatModel } from '@nekko-agent/shared';
 import { MODEL_LIST_TIMEOUT_MS, withTimeout } from './agent-console/modelPickerInteractions.js';
 
 export function FusionStrategyControl({ value, onChange }: { value: FusionStrategy; onChange: (value: FusionStrategy) => void }) {
   const name = useId();
-  return <fieldset aria-label="Fusion strategy" aria-describedby={`${name}-detail`} className="min-w-0 text-xs">
-    <legend className="mb-1 text-ink-soft">Fusion strategy</legend>
+  return <fieldset aria-label="Fusion approach" aria-describedby={`${name}-detail`} className="min-w-0 text-xs">
+    <legend className="mb-1 text-ink-soft">Approach</legend>
     <div className="grid gap-x-2 sm:grid-cols-2">
-      {FUSION_STRATEGIES.map((s) => <label key={s.id} className="quiet-row flex min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-ink-soft has-checked:text-ink">
+      {FUSION_APPROACHES.map((s) => <label key={s.id} className="quiet-row flex min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-ink-soft has-checked:text-ink">
         <input type="radio" className="shrink-0 accent-accent" name={name} value={s.id} checked={s.id === value} onChange={() => onChange(s.id)} />
         <span>{s.label}</span>
       </label>)}
     </div>
-    <p id={`${name}-detail`} className="mt-1 text-2xs text-ink-faint">{FUSION_STRATEGIES.find((s) => s.id === value)?.description} Rules only; no extra model call.</p>
+    <p id={`${name}-detail`} className="mt-1 text-2xs text-ink-faint">{FUSION_APPROACHES.find((s) => s.id === value)?.description}. Rules only; no extra model call.</p>
   </fieldset>;
 }
 
@@ -42,8 +42,8 @@ export function FusionSettingsControl({ settings, update }: { settings: AppSetti
   };
   return <section id="settings-fusion-routing" className="min-w-0" data-fusion-settings>
     <h3 className="text-sm font-medium">Fusion routing</h3>
-    <p className="mb-3 mt-(--q-tight) text-xs text-ink-faint">These preferences apply only when a chat enables Fusion, also to the pictures and clips its agent makes when it names no model (a paid one still asks first). Auto alone stays on its selected provider, including subagents.</p>
-    <FusionStrategyControl value={fusionStrategy(settings.fusion)} onChange={(strategy) => save({ ...settings.fusion, strategy })} />
+    <p className="mb-3 mt-(--q-tight) text-xs text-ink-faint">These preferences apply only when a chat enables Fusion, also to the pictures and clips its agent makes when it names no model (a paid one still asks first). A Fusion chat limited to its own provider stays there, subagents included. Where the lead and subagents come from, and which models take part, are in the Fusion column of the model picker.</p>
+    <FusionStrategyControl value={fusionApproach(settings.fusion)} onChange={(strategy) => save({ ...settings.fusion, strategy })} />
     <button type="button" className="quiet-row mt-3 text-xs" aria-expanded={open} onClick={() => setOpen(!open)}>Model capability tiers <span aria-hidden="true">{open ? '▾' : '▸'}</span></button>
     {open && <div className="mt-2 space-y-3" data-model-tier-editor>
       <p className="text-2xs text-ink-faint">Relative capability, not file size. Suggestions are heuristics, not benchmark guarantees. Unknown models need a classification for tier routing.</p>

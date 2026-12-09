@@ -150,9 +150,22 @@ pub fn assignment_ceiling(requested: i32, parent_id: &str, parent_provider: &str
     Some(requested.min(ceiling).min(parent))
 }
 
+/// Whether the person took this model out of Fusion's subagents
+/// (`fusion.excluded.subagents`, `providerId::modelId`, #4527).
+pub fn excluded_from_subagents(settings: &Value, model: &Value) -> bool {
+    let (Some(pid), Some(id)) = (model.get("providerId").and_then(Value::as_str), id_of(model)) else { return false };
+    let key = format!("{pid}::{id}");
+    settings
+        .pointer("/fusion/excluded/subagents")
+        .and_then(Value::as_array)
+        .is_some_and(|keys| keys.iter().any(|k| k.as_str() == Some(key.as_str())))
+}
+
 /// Capability-targeted automatic selection, sharing suggestions with the UI.
 /// Exact tier first, then nearest smaller; loaded status breaks ties only.
 /// Unknown models do not participate in tier routing. Explicit picks bypass it.
+/// With `fusion`, models taken out of Fusion's subagents are skipped.
+#[allow(clippy::too_many_arguments)]
 pub fn tiered_model(
     parent_id: &str,
     parent_provider: &str,
@@ -161,7 +174,15 @@ pub fn tiered_model(
     loaded_only: bool,
     local: bool,
     assignment_ceiling: Option<i32>,
+    fusion: bool,
 ) -> Option<String> {
+    let kept: Vec<Value>;
+    let models = if fusion && settings.pointer("/fusion/excluded/subagents").is_some() {
+        kept = models.iter().filter(|m| !excluded_from_subagents(settings, m)).cloned().collect();
+        kept.as_slice()
+    } else {
+        models
+    };
     let overrides = settings.pointer("/fusion/modelTiers");
     let target = settings.pointer("/orchestration/subagentTier").and_then(Value::as_str);
     if assignment_ceiling.is_none() && !local && target.is_none_or(|t| t == "smaller") && overrides.is_none() {
@@ -307,11 +328,17 @@ mod tests {
             json!({"id":"llama-70b", "providerId":"local"}),
         ];
         let settings = json!({"orchestration":{"subagentTier":"medium"}});
-        assert_eq!(tiered_model("gpt-5", "cloud", &models, &settings, false, true, None).as_deref(), Some("qwen-32b"));
-        assert_eq!(tiered_model("gpt-5", "cloud", &models, &settings, true, true, None).as_deref(), Some("qwen-8b"));
+        assert_eq!(
+            tiered_model("gpt-5", "cloud", &models, &settings, false, true, None, false).as_deref(),
+            Some("qwen-32b")
+        );
+        assert_eq!(
+            tiered_model("gpt-5", "cloud", &models, &settings, true, true, None, false).as_deref(),
+            Some("qwen-8b")
+        );
         let stronger = json!({"orchestration":{"subagentTier":"frontier"}});
         assert_eq!(
-            tiered_model("claude-sonnet", "cloud", &models, &stronger, false, true, None).as_deref(),
+            tiered_model("claude-sonnet", "cloud", &models, &stronger, false, true, None, false).as_deref(),
             Some("qwen-32b")
         );
     }
@@ -331,12 +358,50 @@ mod tests {
     }
 
     #[test]
+    fn fusion_skips_models_taken_out_of_its_subagents() {
+        let models =
+            vec![json!({"id":"qwen-32b", "providerId":"local"}), json!({"id":"qwen-14b", "providerId":"local"})];
+        let settings = json!({
+            "orchestration": {"subagentTier":"medium"},
+            "fusion": {"excluded": {"subagents": ["local::qwen-32b"]}},
+        });
+        assert_eq!(
+            tiered_model("gpt-5", "cloud", &models, &settings, false, true, None, true).as_deref(),
+            Some("qwen-14b")
+        );
+        // Outside Fusion the list does not apply.
+        assert_eq!(
+            tiered_model("gpt-5", "cloud", &models, &settings, false, true, None, false).as_deref(),
+            Some("qwen-32b")
+        );
+        // The legacy one-step-lighter path skips them too.
+        let cloud = vec![
+            json!({"id":"claude-sonnet-5-5", "providerId":"cloud"}),
+            json!({"id":"claude-haiku-5-5", "providerId":"cloud"}),
+        ];
+        let out = json!({"fusion": {"excluded": {"subagents": ["cloud::claude-sonnet-5-5"]}}});
+        assert_eq!(
+            tiered_model("claude-opus-5-5", "cloud", &cloud, &out, false, false, None, false).as_deref(),
+            Some("claude-sonnet-5-5")
+        );
+        assert_eq!(
+            tiered_model("claude-opus-5-5", "cloud", &cloud, &out, false, false, None, true).as_deref(),
+            Some("claude-haiku-5-5")
+        );
+        assert!(excluded_from_subagents(&out, &cloud[0]));
+        assert!(!excluded_from_subagents(&out, &cloud[1]));
+    }
+
+    #[test]
     fn custom_classification_is_provider_scoped_and_non_chat_models_are_excluded() {
         let models =
             vec![json!({"id":"custom", "providerId":"local"}), json!({"id":"embedding-small", "providerId":"local"})];
         let settings = json!({"orchestration":{"subagentTier":"medium"}, "fusion":{"modelTiers":{"local::custom":"medium", "local::embedding-small":"medium"}}});
-        assert_eq!(tiered_model("gpt-5", "cloud", &models, &settings, false, true, None).as_deref(), Some("custom"));
-        assert_eq!(tiered_model("gpt-5", "cloud", &models, &json!({}), false, true, None), None);
+        assert_eq!(
+            tiered_model("gpt-5", "cloud", &models, &settings, false, true, None, false).as_deref(),
+            Some("custom")
+        );
+        assert_eq!(tiered_model("gpt-5", "cloud", &models, &json!({}), false, true, None, false), None);
         assert_eq!(
             claude_code_env(Some(&json!({"subagentTier":"small"})), &[], Some("opus")).as_deref(),
             Some("haiku")

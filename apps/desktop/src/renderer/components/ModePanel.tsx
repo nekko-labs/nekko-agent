@@ -15,7 +15,7 @@ import {
   ExternalIcon, FileIcon, FolderIcon, GaugeIcon, InfoIcon, ListIcon, GlobeIcon, GlobeOffIcon, IncognitoIcon, LaptopIcon, LockIcon, PlugIcon, PlusIcon,
   RouteIcon, ServerIcon, ShieldCheckIcon, ShieldIcon, SparkleIcon, StarIcon, WorktreeIcon, WrenchIcon,
 } from '../icons.js';
-import { BrainCircuitIcon, CHAT_MODE_ICON, GfLockIcon, ShieldQuestionIcon } from '../gentleface-icons.js';
+import { BrainCircuitIcon, CHAT_MODE_ICON, FusionIcon, GfLockIcon, ShieldQuestionIcon } from '../gentleface-icons.js';
 import { HoverTip } from './HoverTip.js';
 
 const WORKTREE_DOCS = 'https://git-scm.com/docs/git-worktree';
@@ -570,7 +570,7 @@ type Glyph = (p: { className?: string }) => React.ReactElement;
 export function summaryPartIcon(part: SavedModeSummaryPart): Glyph | null {
   switch (part.key) {
     case 'where': return part.value === 'worktree' ? WorktreeIcon : part.value === 'sandbox' ? CubeIcon : null;
-    case 'models': return part.value === 'cloud' ? CloudIcon : part.value === 'fusion' ? RouteIcon : LaptopIcon;
+    case 'models': return part.value === 'cloud' ? CloudIcon : part.value === 'fusion' ? FusionIcon : LaptopIcon;
     case 'approvals': return CHAT_MODE_ICON[part.value as ChatMode] ?? null;
     case 'offline': return GlobeOffIcon;
     case 'incognito': return IncognitoIcon;
