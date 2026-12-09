@@ -126,10 +126,10 @@ app.whenReady().then(async () => {
       if (name === 'none') await check(win, 'With no local model, Fusion says it uses the cloud', "document.querySelector('[data-fusion-no-local]') && !document.querySelector('[aria-label=\"Lead prefers\"]')");
       if (name === 'provider') {
         await check(win, 'An Auto chat from before reads as Fusion on its provider', "document.body.innerText.includes('Stays on ChatGPT.') && document.querySelector('[data-fusion-allow-all]') && !document.body.innerText.includes('Auto')");
+        await capture(win, `column-old-auto-light-${width}`);
         await run(`document.querySelector('[aria-label="Fusion"] button[data-fusion-allow-all]').click()`);
         await wait(win, "window.integration.state().mode === 'all'");
-      }
-      await capture(win, `column-${name}-light-${width}`);
+      } else await capture(win, `column-${name}-light-${width}`);
       win.destroy();
     }
   }
