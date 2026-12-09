@@ -753,7 +753,7 @@ impl Table {
         t.add(crate::telemetry::CHANNELS, handler!(|ctx, channel, args| crate::telemetry::route(channel, &args).await));
         t.add(
             crate::connections::CHANNELS,
-            handler!(|ctx, channel, args| { crate::connections::route(Some(&ctx.machine_dir), channel, &args).await }),
+            handler!(|ctx, channel, args| crate::connections::route(Some(&ctx.machine_dir), channel, &args).await),
         );
         t.add(crate::support::CHANNELS, handler!(|ctx, channel, _args| crate::support::route(ctx, channel).await));
         t.add(
