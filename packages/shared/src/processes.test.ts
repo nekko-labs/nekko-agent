@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { appTotal, browserName, chatGroups, formatProcessCpu, formatProcessGpu, processLines, processesTotal, runningBrowsers, type ProcessGroup, type ProcessesView } from './processes.js';
+import { appTotal, browserName, buildIdleLabel, chatGroups, formatProcessCpu, formatProcessGpu, processLines, processesTotal, runningBrowsers, runningBuilds, type ProcessGroup, type ProcessesView } from './processes.js';
 
 const view: ProcessesView = {
   window: { bytes: 1000, cpu: 1, count: 5 },
@@ -71,6 +71,39 @@ describe('processes', () => {
     expect(browserName({ name: 'msedge', command: 'msedge.exe --headless=new' })).toBe('Edge, headless');
     expect(browserName({ name: 'firefox' })).toBe('Firefox');
     expect(browserName({ name: 'chrome' })).toBe('Chrome');
+  });
+
+  /** An Android build after it ended: the Gradle and Kotlin daemons under the chat, and an MSBuild node nobody is named for. */
+  const gradle = { family: 'android', tool: 'gradle', label: 'Gradle daemon 9.8.1', stoppable: true };
+  const kotlin = { family: 'android', tool: 'kotlin', label: 'Kotlin compile daemon', stoppable: true };
+  const msbuild = { family: 'dotnet', tool: 'msbuild', label: 'MSBuild node', stoppable: true };
+  const built: ProcessGroup = {
+    owner: { kind: 'chat', sessionId: 'c2' }, bytes: 4047, cpu: 0, count: 2,
+    processes: [
+      { pid: 52, name: 'java', bytes: 2336, cpu: 0, root: false, build: kotlin, idleSecs: 1260 },
+      { pid: 51, name: 'java', bytes: 1711, cpu: 0, root: false, build: gradle, idleSecs: 1250, command: 'java org.gradle.launcher.daemon.bootstrap.GradleDaemon 9.8.1' },
+    ],
+  };
+
+  it('names build daemons for what they are among a chat\'s processes', () => {
+    expect(processLines(built).map((l) => [l.label, l.kind, l.pid])).toEqual([['Kotlin compile daemon', 'build', 52], ['Gradle daemon 9.8.1', 'build', 51]]);
+  });
+
+  it('lists build daemons by family, largest first, the service\'s too', () => {
+    const service = { ...view.service, processes: [{ pid: 70, name: 'MSBuild', bytes: 90, cpu: 0, root: false, build: msbuild, idleSecs: 30 }] };
+    const got = runningBuilds({ ...view, service, groups: [chat, built] });
+    expect(got.map((f) => [f.family, f.builds.map((b) => b.pid)])).toEqual([['android', [52, 51]], ['dotnet', [70]]]);
+    expect(got[0].builds[1]).toEqual({ pid: 51, build: gradle, idleSecs: 1250, owner: built.owner, command: built.processes[1].command, bytes: 1711, cpu: 0, gpu: 0 });
+    expect(got[1].builds[0].owner).toBeUndefined();
+    expect(runningBuilds(view)).toEqual([]);
+  });
+
+  it('says how long a build daemon has idled', () => {
+    expect(buildIdleLabel(undefined)).toBe('');
+    expect(buildIdleLabel(45)).toBe('in use');
+    expect(buildIdleLabel(12 * 60 + 5)).toBe('idle 12 min');
+    expect(buildIdleLabel(65 * 60)).toBe('idle 1 h 5 min');
+    expect(buildIdleLabel(120 * 60)).toBe('idle 2 h');
   });
 
   it('writes CPU and GPU the way the monitors do', () => {

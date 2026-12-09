@@ -38,7 +38,10 @@ const processes = (quiet: boolean) => ({
         { pid: 39, name: 'pwsh', bytes: 31 * MB, cpu: 0, root: false },
         { pid: 30, name: 'cmd', bytes: 4 * MB, cpu: 0, root: true },
       ] },
-      { owner: { kind: 'chat', sessionId: 'chat-b' }, app: 'Codex', bytes: 412 * MB, cpu: 2.1, count: 2, processes: [
+      { owner: { kind: 'chat', sessionId: 'chat-b' }, app: 'Codex', bytes: 412 * MB + 4047 * MB, cpu: 2.1, count: 4, processes: [
+        // An Android build's daemons, left after the build (#4243).
+        { pid: 52, name: 'java', bytes: 2336 * MB, cpu: 0, root: false, build: { family: 'android', tool: 'kotlin', label: 'Kotlin compile daemon', stoppable: true }, idleSecs: 21 * 60, command: 'java -Xmx3g org.jetbrains.kotlin.daemon.KotlinCompileDaemon' },
+        { pid: 51, name: 'java', bytes: 1711 * MB, cpu: 0, root: false, build: { family: 'android', tool: 'gradle', label: 'Gradle daemon 9.8.1', stoppable: true }, idleSecs: 21 * 60, command: 'java -Xmx3g org.gradle.launcher.daemon.bootstrap.GradleDaemon 9.8.1' },
         { pid: 61, name: 'vite', bytes: 240 * MB, cpu: 1.6, command: 'node node_modules/.bin/vite --port 5173', root: false },
         { pid: 60, name: 'codex', bytes: 172 * MB, cpu: 0.5, root: true },
       ] },

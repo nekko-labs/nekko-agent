@@ -1,33 +1,27 @@
 ---
-title: "Send your first prompt: the first-chat intro"
+title: "The first chat: greeting, starters and coach"
 area: chat
 ---
 
-# Send your first prompt: the first-chat intro
+# The first chat: greeting, starters and coach
 
-`[Implemented 2026-11-05; the gate is unit-tested; checked in a hidden, off-screen Electron fixture of the full App (opens on its own, Skip and Get started close it and save the setting, it stays closed); not yet tried in the packaged app, the Local Web UI, or with a real first launch through setup]`
+`[Desktop reworked 2026-12-07 for onboarding v8 (#4775, under #4737): the three-slide modal is replaced by the first chat's own greeting, starters and coach line; the gate and starter picking are unit-tested; checked in a hidden, off-screen Electron fixture of the full App; not yet tried in the packaged app or with a real first launch through the rewritten setup]`
 
-Issue #1635 proposed never auto-playing it (a "See how it works" link instead); the decision here is to open it once on the first chat, kept easy to skip.
+Issue #1635 proposed never auto-playing the old modal; v8 settles it by teaching in the chat itself, with nothing opening over it. The design is `nekko-designs/onboarding-nekko-guide-design-v8.html` (frames "First chat" and "Sent"). The iPhone and Android sections below still describe their three-step sheets.
 
 ## Intent
 
-Someone opening their very first chat gets a short, skippable explanation of how to send a prompt, without having to read docs. People who have used the app before never see it.
+Someone opening their very first chat starts from what they said they want to do, and is told in one line how this works, without a modal and without reading docs. People who have used the app before never see it.
 
-## Behaviour
+## Behaviour (desktop)
 
-- **When it opens.** Once, over the new-chat screen ("What should we work on?"), when all of these hold:
-  - the clean start is showing (Focused, full surface, a provider set up, no question or approval pending);
-  - the chat list has loaded and no chat has an exchange yet, so it is the person's first ever chat;
-  - `firstPromptIntroSeen` is not set;
-  - contextual tips are on (`showTips` is not `false`);
-  - first-run setup is closed, so the intro never stacks on the wizard. (Until 2026-11-08 it waited for the zones intro instead; that one now opens only when someone picks Multi-agent.)
-- **What it shows.** A modal titled **Send your first prompt** in the ZonesIntro layout: three short looping demos, each with a heading and one or two sentences underneath (the words are in the modal, not the video), step dots, **Back**, **Next**, and **Get started** on the last step.
-  1. **Start with a question**: Nekko peeks over the composer; the "Summarize this PDF" starter is tapped and typed in. Body: type anything, or pick a starter.
-  2. **Add your files**: "Q3 report.pdf" is dragged in and lands as an attachment pill; Nekko's eyes follow it. Body: drag files in, or use **+** or **@**.
-  3. **Send, and Nekko gets to work**: Send glows and is pressed, Nekko thinks, a reply appears, he cheers. Body: Nekko asks before running a command or changing anything on the computer.
-- **Easily skipped.** **Skip** sits beside Next on every step before the last; the ✕, Escape and a click on the backdrop also close it. Closing it any way sets `firstPromptIntroSeen` and it never opens again. If saving the setting fails it simply shows again next time.
-- **The demos** are drawn, not recorded: a simplified copy of the new-chat screen with the real labels (the greeting, the composer placeholder, +, Suggestions, the microphone, the Nekko Send button, the attachment pill), painted with the app's colour variables so they follow the theme. Nekko is the app's own pixel art, never rotated. Anything not being taught (the reply's text) is faint lines. Reduced motion shows one still frame per step.
-- **Planned elements in the demo.** The starter chips in step 1 are planned (issue #614) and not in the app yet.
+- **When it shows.** On the new-chat screen (the clean start: Focused, full surface, a provider set up, no question or approval pending), when the chat list has loaded and no chat has an exchange yet, so it is the person's first ever chat, and first-run setup is closed so it never stacks on the wizard. It ends by itself at the first send.
+- **The greeting.** "What should we work on, <name>?" with the peeking Nekko, using `userName` from setup (without a name: "What should we work on?"). Later chats keep the rotating greetings.
+- **Three starters** under the box, chosen from the first use picked in setup (`firstChatStarters` in `firstPromptIntroGate.ts`, the design's `STARTERS` and `USE_STARTERS`): code, design, writing and research, work (plans), learn, and fun or explore (exploring). Without a uses list it falls back to the older single `workProfile` answer, then to the exploring set. A starter types itself into the box (replacing the draft) and focuses it; it never sends. The picked one is marked.
+- **The coach line**, under the starters: "**Your turn.** Type anything, or pick one above. Drop files on the box any time; I'll ask before I change anything." with a small Nekko and a dismiss button. Dismissing it, or the first send, sets `firstPromptIntroSeen` and it is gone for good. Anyone who already closed the old modal has that flag set, so never sees it. Contextual tips off (`showTips: false`) drops the coach line only; the greeting and starters are the screen itself and stay until the first send. If saving the flag fails the line simply shows again next time.
+- **Motion.** Starters and the coach rise 6px and fade in once (200ms, `--ease-out`, staggered 45ms); with reduced motion they only fade. Styled with tokens only, wash instead of borders.
+- **Uses list.** Setup's multi-select ("What will we do together?": code, design, writing, research, work, learn, fun, explore) is read from the settings field `uses` (a list of strings, in the order picked) by name through `usesOf`, until the setup rewrite (build 1 of v8) adds it to `AppSettings`.
+- **Later, when you need it** (v8's "Later" lane, not part of this screen): the mic offers voice setup on its first tap (`DictationButton`, the existing voice intro; implemented before this change). Connecting an app from the reply when a task needs one is not built; tracked as a follow-up.
 
 ## iPhone and iPad
 
@@ -57,10 +51,10 @@ Someone opening their very first chat gets a short, skippable explanation of how
 
 ## Boundaries
 
-- Renderer only: one new optional setting, `firstPromptIntroSeen`, stored as is (no default, no migration). No new host actions, permissions or network access; the demos fetch nothing and play silently.
-- The intro and Remotion load only when it opens (a lazy import from ChatPane).
+- Renderer only: one optional setting, `firstPromptIntroSeen`, stored as is (no default, no migration), now meaning the coach line is done. No new host actions, permissions or network access.
 
 ## Not covered
 
-- A way to replay it later (for example from a Help menu) is not built.
+- A way to replay the coach later (for example from a Help menu) is not built.
+- The desktop modal's three Remotion demos are gone; the phone videos are separate and unchanged.
 - People who already chatted before this shipped never see it, by design.

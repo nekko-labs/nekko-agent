@@ -173,6 +173,31 @@ pub fn ours(
         .collect()
 }
 
+/// The descendants of `me`, and of what `known` already holds, that left
+/// `me`'s session, which [`ours`] leaves out: a Gradle daemon calls `setsid`
+/// and outlives the build that started it, and the Kotlin daemon it starts is
+/// in its session. `known` entries still running (same start) are kept, so a
+/// daemon whose parent exited stays known.
+pub fn detached(all: &[Proc], me: i32, known: &[Proc], same_session: &dyn Fn(i32) -> bool) -> Vec<Proc> {
+    let mut out: Vec<Proc> =
+        known.iter().copied().filter(|k| all.iter().any(|p| p.pid == k.pid && p.start == k.start)).collect();
+    let mut frontier: Vec<i32> = std::iter::once(me).chain(out.iter().map(|p| p.pid)).collect();
+    let mut visited: Vec<i32> = frontier.clone();
+    while let Some(parent) = frontier.pop() {
+        for p in all.iter().filter(|p| p.ppid == parent && p.pid > 1 && p.pid != me) {
+            if visited.contains(&p.pid) {
+                continue;
+            }
+            visited.push(p.pid);
+            frontier.push(p.pid);
+            if !same_session(p.pid) && !out.iter().any(|q| q.pid == p.pid) {
+                out.push(*p);
+            }
+        }
+    }
+    out
+}
+
 /// What a predecessor left running, from its record and the live processes:
 /// its children still running under the same start time, and anything still
 /// in a group it or its children led that started after it did.
@@ -333,6 +358,12 @@ mod tracking {
     /// The groups the last snapshot saw, so a group whose leader already
     /// exited is still swept at shutdown.
     static SEEN_GROUPS: Mutex<Vec<i32>> = Mutex::new(Vec::new());
+    /// Descendants that left the daemon's session ([`detached`]).
+    static DETACHED: Mutex<Vec<Proc>> = Mutex::new(Vec::new());
+
+    pub(super) fn detached_now() -> Vec<Proc> {
+        lock(&DETACHED).clone()
+    }
 
     fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
         m.lock().unwrap_or_else(|e| e.into_inner())
@@ -377,6 +408,8 @@ mod tracking {
                         // Forget groups nobody is in any more.
                         let all = sys::processes();
                         seen.retain(|g| all.iter().any(|p| p.pgid == *g));
+                        let mut known = lock(&DETACHED);
+                        *known = detached(&all, sys::me(), &known, &sys::same_session);
                     }
                     if last.as_ref() != Some(&record) {
                         let guard = lock(&FILE);
@@ -467,6 +500,21 @@ pub fn our_pids() -> Vec<u32> {
         tracking::current().into_iter().map(|t| t.proc.pid as u32).collect()
     }
     #[cfg(not(any(windows, unix)))]
+    {
+        Vec::new()
+    }
+}
+
+/// Unix: the processes this daemon's descendants started that left its
+/// session ([`detached`]), still running. The caller decides which count
+/// (processes.rs keeps the build daemons). Empty elsewhere: on Windows the
+/// job holds them.
+pub fn detached_pids() -> Vec<u32> {
+    #[cfg(unix)]
+    {
+        tracking::detached_now().into_iter().map(|p| p.pid as u32).collect()
+    }
+    #[cfg(not(unix))]
     {
         Vec::new()
     }
@@ -584,6 +632,25 @@ mod tests {
         let all = [p(100, 1, 50, 10), p(104, 1, 102, 14), p(300, 1, 300, 1)];
         let got = ours(&all, 100, None, &[102], &|_| true);
         assert_eq!(got.iter().map(|t| t.proc.pid).collect::<Vec<_>>(), vec![104]);
+    }
+
+    #[test]
+    fn detached_descendants_are_kept_after_their_parent_exits() {
+        // 101 is a Gradle client under the daemon; 102 the Gradle daemon it
+        // started, in a session of its own; 103 the Kotlin daemon under that.
+        let other = |pid: i32| ![102, 103, 104].contains(&pid);
+        let all = [p(100, 1, 100, 10), p(101, 100, 100, 11), p(102, 101, 102, 12), p(103, 102, 102, 13)];
+        let got = detached(&all, 100, &[], &other);
+        assert_eq!(got.iter().map(|p| p.pid).collect::<Vec<_>>(), vec![102, 103]);
+        assert!(ours(&all, 100, Some(100), &[], &other).iter().all(|t| t.proc.pid == 101), "ours leaves them out");
+        // The client exits; the daemons are re-parented, and a new child of the Gradle daemon starts.
+        let all = [p(100, 1, 100, 10), p(102, 1, 102, 12), p(103, 102, 102, 13), p(104, 102, 102, 14)];
+        let got = detached(&all, 100, &got, &other);
+        assert_eq!(got.iter().map(|p| p.pid).collect::<Vec<_>>(), vec![102, 103, 104]);
+        // 103 ends and its pid is reused by something unrelated.
+        let all = [p(100, 1, 100, 10), p(102, 1, 102, 12), p(103, 1, 103, 99)];
+        let got = detached(&all, 100, &got, &other);
+        assert_eq!(got.iter().map(|p| p.pid).collect::<Vec<_>>(), vec![102]);
     }
 
     #[test]

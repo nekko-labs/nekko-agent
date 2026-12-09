@@ -19,6 +19,7 @@ pub mod gitops;
 pub mod icon;
 pub mod index;
 pub mod integrations;
+pub mod locate;
 pub mod memory;
 pub mod outline;
 pub mod pr;

@@ -203,3 +203,35 @@ async fn chat_badge_uses_the_nested_checkout_from_completed_commands() {
     let (_, unknown) = post(d.port, "workspace:chatProject", json!(["../code/nekko-agent"]), Some(TOKEN)).await;
     assert_eq!(unknown, json!(null));
 }
+
+/// `repo:locate` through the real daemon: a file only on a branch is copied into the data folder's cache,
+/// and a path that climbs out of the repo is refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn repo_locate_opens_a_file_only_git_has_from_the_data_folders_cache() {
+    let data = std::env::temp_dir().join(format!("nekkod-locate-{}", std::process::id()));
+    let repo = data.join("code").join("app");
+    std::fs::create_dir_all(&repo).unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    for (k, v) in [("user.name", "Test"), ("user.email", "t@example.com"), ("commit.gpgsign", "false")] {
+        git(&repo, &["config", k, v]);
+    }
+    std::fs::create_dir_all(repo.join("nekko-designs")).unwrap();
+    std::fs::write(repo.join("nekko-designs/a-design.html"), "<html>a</html>").unwrap();
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-q", "-m", "design"]);
+    std::fs::remove_dir_all(repo.join("nekko-designs")).unwrap();
+    let d = start_with(&data);
+    let asked = format!("{}/nekko-designs/a-design.html", data.join("code").to_string_lossy().replace('\\', "/"));
+    let (code, found) = post(d.port, "repo:locate", json!([{ "path": asked, "made": true }]), Some(TOKEN)).await;
+    assert_eq!(code, 200, "{found}");
+    assert_eq!(
+        (found["found"].clone(), found["source"].clone(), found["readOnly"].clone()),
+        (json!(true), json!("git"), json!(true)),
+        "{found}"
+    );
+    let copy = found["path"].as_str().unwrap();
+    assert!(copy.replace('\\', "/").contains("/linked-files/"), "{copy}");
+    assert_eq!(std::fs::read_to_string(copy).unwrap(), "<html>a</html>");
+    let (code, _) = post(d.port, "repo:locate", json!([{ "path": "" }]), Some(TOKEN)).await;
+    assert_ne!(code, 200);
+}

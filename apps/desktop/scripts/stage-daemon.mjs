@@ -10,8 +10,8 @@
 // (dev-signing.cjs), since a local app runs target/release/nekkod too.
 //
 // `--dev` is for `npm run dev`: it builds the `dev-daemon` profile (no LTO,
-// incremental) and stages nothing, because a development app runs the newest
-// build straight out of target/ (findDaemon in engine-process.ts).
+// incremental) and stages nothing. The development app picks the newest
+// local build and on Windows copies it before running it (engine-process.ts).
 import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -112,7 +112,7 @@ if (!existsSync(built)) {
   process.exit(1);
 }
 
-// A development checkout also runs this build straight out of target/release
+// A macOS development checkout can run this build from target/release
 // (findDaemon), so sign it like the dev build before staging the copy. CI
 // packages leave signing to electron-builder (after-pack.cjs, sign-mac.cjs).
 if (!process.env.CI) signDevDaemon(built);

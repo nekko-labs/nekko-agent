@@ -10,12 +10,15 @@
 
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { renderScreen, DEFAULT_SETTINGS, SETTINGS, keysFor } from './screen.mjs';
+import { renderScreen, DEFAULT_SETTINGS, SETTINGS, canReopen, keysFor } from './screen.mjs';
 import { openFeed, KEEP_LINES } from './feed.mjs';
 import { STALE_MS, TICK_MS } from './status.mjs';
 
-const ENTER_SCREEN = '\x1b[?1049h\x1b[?25l\x1b[2J';
-const LEAVE_SCREEN = '\x1b[?25h\x1b[?1049l';
+// ?1007: the wheel sends arrow keys on this screen, so it scrolls the log. Without
+// it iTerm2 scrolls its own scrollback and the box slides away (Windows Terminal
+// already does this by default). Text selection still works.
+const ENTER_SCREEN = '\x1b[?1049h\x1b[?1007h\x1b[?25l\x1b[2J';
+const LEAVE_SCREEN = '\x1b[?25h\x1b[?1007l\x1b[?1049l';
 
 function loadSettings(file) {
   try { return { ...DEFAULT_SETTINGS, ...JSON.parse(readFileSync(file, 'utf8')) }; } catch { return { ...DEFAULT_SETTINGS }; }
@@ -143,6 +146,11 @@ export function startMonitor(opts) {
   };
 
   const onKey = (k) => {
+    if (k.toLowerCase() === 'o' && canReopen({ now: Date.now(), status, stoppingSince })) {
+      try { feed.send({ cmd: 'show-window', pid: status.pid }); }
+      catch { say('Could not ask Nekko Agent to reopen.'); }
+      return;
+    }
     const visibleCount = () => logs.length;
     if (overlay) {
       const count = overlay.kind === 'settings' ? SETTINGS.length : (status?.models?.resident?.length ?? 0);

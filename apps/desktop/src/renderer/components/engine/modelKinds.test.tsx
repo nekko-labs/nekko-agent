@@ -30,8 +30,8 @@ describe('what a model family makes', () => {
     expect(kinds([local('wan2.2_ti2v_5B-Q4_K_M.gguf', { modality: 'image', architecture: 'wan' })], [])).toEqual({ 'wan2.2-ti2v-5B': 'video' });
   });
 
-  it('offers All, Chat, Pictures and Video, then Best for this machine in Find, and says what Video cannot do yet', () => {
-    expect(KIND_FILTERS.map(k => k.label)).toEqual(['All', 'Chat', 'Pictures', 'Video']);
+  it('offers All, Chat, Pictures, Video and Drafts, then Best for this machine in Find, and says what Video cannot do yet', () => {
+    expect(KIND_FILTERS.map(k => k.label)).toEqual(['All', 'Chat', 'Pictures', 'Video', 'Drafts']);
     expect(BEST_TAB.label).toBe('Best for this machine');
     expect(kindNote('best', '', 0)).toBeNull();
     expect(kindNote('video', '', 3)).toContain('Wan 2.2 TI2V 5B makes short clips');

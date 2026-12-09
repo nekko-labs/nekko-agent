@@ -99,6 +99,48 @@ test('no page loads fonts or release info from a third party', () => {
   for (const html of pages) assert.doesNotMatch(html, /fonts\.googleapis\.com|fonts\.gstatic\.com|api\.github\.com/);
 });
 
+const jsonLd = (html) => [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)]
+  .map(([, json]) => JSON.parse(json));
+
+const organizations = (value) => {
+  if (!value || typeof value !== 'object') return [];
+  return [...(value['@type'] === 'Organization' ? [value] : []), ...Object.values(value).flatMap(organizations)];
+};
+
+test('the homepage and demo use the same canonical publisher and generated docs only reference it', () => {
+  const readPage = (file) => jsonLd(readFileSync(new URL('../apps/website/' + file, import.meta.url), 'utf8'));
+  const home = readPage('index.html');
+  const watch = readPage('video.html');
+  const publisher = {
+    '@type': 'Organization',
+    '@id': 'https://nekkolabs.com/#organization',
+    name: 'Nekko Labs',
+    url: 'https://nekkolabs.com/',
+    logo: 'https://nekkolabs.com/icon-512.png',
+    sameAs: ['https://github.com/nekko-labs'],
+  };
+  assert.deepEqual(organizations(home), [publisher]);
+  assert.deepEqual(organizations(watch), [publisher]);
+  const ref = { '@id': publisher['@id'] };
+  const website = home[0]['@graph'].find((node) => node['@type'] === 'WebSite');
+  const app = home[0]['@graph'].find((node) => node['@type'] === 'SoftwareApplication');
+  const video = watch[0]['@graph'].find((node) => node['@type'] === 'VideoObject');
+  assert.deepEqual(website.publisher, ref);
+  assert.deepEqual(app.publisher, ref);
+  assert.deepEqual(video.publisher, publisher);
+  assert.equal(app['@id'], 'https://nekkoagent.com/#app');
+  assert.equal(video['@id'], 'https://nekkoagent.com/video#video');
+  assert.equal(video.about['@id'], app['@id']);
+  assert.equal(app.subjectOf['@id'], video['@id']);
+  assert.deepEqual(app.offers, { '@type': 'Offer', price: '0', priceCurrency: 'USD' });
+  assert.equal(app.review, undefined);
+  assert.equal(app.aggregateRating, undefined);
+
+  const docs = jsonLd(build().get('docs/index.html'));
+  assert.deepEqual(docs.find((node) => node['@type'] === 'TechArticle').publisher, ref);
+  assert.deepEqual(organizations(docs), []);
+});
+
 test('feature guides ship consistent crawlable HTML and agent-readable discovery surfaces', () => {
   const files = build();
   const { pages } = loadNav();
@@ -466,6 +508,7 @@ test('the headliners card is a soft plum panel, in tokens, and holds still', () 
   assert.doesNotMatch(added, /animation|transition/, 'no motion');
   // Every shipped line has the headliners Kai picked (2026-11-20), and every other highlight has a kind.
   const picked = {
+    '0.11': ["Pick each model's engine and draft", 'Git panel', 'Your computers connect on their own', 'Library on iPhone and Android'],
     '0.10': ['Search everything with Ctrl/Cmd+K', 'Plan & billing in Settings', 'Guided Google Gemini setup'],
     '0.9': ['Nekko and Indigo themes', 'Asks before data leaves'],
     '0.8': ['The Nekko engine', 'One board for every chat', 'Android app'],

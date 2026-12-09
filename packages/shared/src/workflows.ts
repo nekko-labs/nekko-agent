@@ -1584,6 +1584,9 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
             name: 'Pick up the request',
             kind: 'action',
             run: 'github.claimComment',
+            // Cloud already claimed it with the bot reaction; skip for offered requests.
+            // An absent field renders empty string, so '' and 'false' both mean "not offered".
+            when: [{ value: '{{trigger.claimed}}', in: ['', 'false'] }],
             // Already picked up (by another computer, or an earlier run): nothing to do.
             onFailure: { goto: 'end' },
             params: { repo: '{{trigger.repo}}', comment_id: '{{trigger.comment_id}}', asBot: 'true' },
