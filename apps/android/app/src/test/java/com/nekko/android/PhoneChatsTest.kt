@@ -57,6 +57,21 @@ class PhoneChatsTest {
     }
     private val modelJSON = """{"data":[{"id":"chat-model","name":"Chat model"}]}"""
 
+    @Test fun feedbackOnlyForAcceptedSendAndLiveCompletion() = runTest {
+        val memory = Memory(); val http = HTTP(); val feedback = mutableListOf<String>()
+        fun store() = PhoneChats(memory, http, backgroundScope) { chat, _ -> feedback += "done:$chat" }
+        val phone = store(); phone.load()
+        val provider = phone.add("openai", "API", null, "secret")
+        val chat = phone.newChat(provider, phone.models(provider).single().id)
+        fun send(text: String) { phone.send(chat, text) { feedback += "sent" } }
+        send(""); send("hello"); send("duplicate while busy"); runCurrent()
+        store().load()
+        assertEquals(listOf("sent", "done:$chat"), feedback)
+        http.done = false
+        send("truncated reply"); runCurrent()
+        assertEquals(listOf("sent", "done:$chat", "sent"), feedback)
+    }
+
     @Test fun addModelsSendPersistRetryForgetAndRemove() = runTest {
         val memory = Memory(); val http = HTTP(); val phone = PhoneChats(memory, http, backgroundScope)
         phone.load()

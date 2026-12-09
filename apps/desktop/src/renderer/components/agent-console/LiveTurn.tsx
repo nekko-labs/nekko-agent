@@ -1,4 +1,4 @@
-import { Fragment, memo, useMemo } from 'react';
+import { Fragment, memo, useLayoutEffect, useMemo, useRef } from 'react';
 import { collectSessionPrInteractions, estimateTokens } from '@nekko-agent/shared';
 import type { PrInfo } from '@nekko-agent/shared';
 import { PrCard } from '../PrCard.js';
@@ -41,7 +41,18 @@ export const LiveTurn = memo(function LiveTurn({
   priorPrUrls?: string[];
 }) {
   // A hidden pane stops repainting the reply until it is shown again.
-  const live = useLiveRun(sessionId, !usePaneVisible());
+  const visible = usePaneVisible();
+  const live = useLiveRun(sessionId, !visible);
+  const previous = useRef<{ sessionId: string; run?: LiveRun; visible: boolean } | null>(null);
+  const prior = previous.current;
+  useLayoutEffect(() => { previous.current = { sessionId, run: live, visible }; });
+  // Mounting or returning to a pane paints its existing draft without replay.
+  function appendFrom(i: number, text: string) {
+    if (!visible || !live || !prior?.visible || prior.sessionId !== sessionId) return undefined;
+    const block = prior.run?.startedAt === live.startedAt ? prior.run?.blocks[i] : undefined;
+    const old = block?.kind === 'text' ? block.text : '';
+    return text.startsWith(old) ? old.length : undefined;
+  }
   const run = live ?? held ?? undefined;
   const verb = useWorkingVerb(run?.startedAt, !!live);
   const who = useMemo(() => ({ worker, verb }), [worker, verb]);
@@ -68,7 +79,7 @@ export const LiveTurn = memo(function LiveTurn({
             ? <MessageBubble message={block.message} chronological />
             : block.kind === 'activity'
             ? <ActivityGroup items={block.items} streaming={!!live && i === run.blocks.length - 1} turnRunning={!!live} toolActivity={live?.activity} pendingCallId={pendingCallId} who={who} />
-            : <MessageBubble message={{ id: `live_${i}`, role: 'assistant', content: block.text, createdAt: 0 }} voice={i < last ? midTurnVoice(block.text) : !live && run.tools.length ? 'reply' : undefined} onImageClick={onImageClick} chronological />}
+            : <MessageBubble appendFrom={i === last ? appendFrom(i, block.text) : undefined} message={{ id: `live_${i}`, role: 'assistant', content: block.text, createdAt: 0 }} voice={i < last ? midTurnVoice(block.text) : !live && run.tools.length ? 'reply' : undefined} onImageClick={onImageClick} chronological />}
         </Fragment>
       ))}
     </>

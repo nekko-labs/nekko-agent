@@ -18,12 +18,36 @@ afterEach(() => { act(() => root?.unmount()); root = undefined; chipRenders.coun
 function mount(text: string, topics = false, doc = false) {
   const el = document.createElement('div');
   root = createRoot(el);
-  const set = (t: string) => act(() => root!.render(<Markdown text={t} topics={topics} doc={doc} />));
+  const set = (t: string, appendFrom?: number) => act(() => root!.render(<Markdown appendFrom={appendFrom} text={t} topics={topics} doc={doc} />));
   set(text);
   return { el, set };
 }
 
 describe('streaming markdown', () => {
+  it('animates only appended source across formatting changes and consecutive batches', () => {
+    const { el, set } = mount('History stays.\n\n**Build');
+    const first = el.firstElementChild!.firstElementChild;
+    expect(el.querySelector('.live-text-append')).toBeNull();
+    const closed = 'History stays.\n\n**Build passed**';
+    set(closed, 'History stays.\n\n**Build'.length);
+    const fresh = el.querySelector('strong .live-text-append');
+    expect(fresh?.textContent).toBe(' passed');
+    set(closed + ' today', closed.length);
+    expect(el.querySelector('strong .live-text-append')).toBe(fresh);
+    expect(el.querySelectorAll('.live-text-append')[1]?.textContent).toBe(' today');
+    expect(el.firstElementChild!.firstElementChild).toBe(first);
+    set('Replacement');
+    expect(el.querySelector('.live-text-append')).toBeNull();
+  });
+
+  it('keeps code formatting and fades only the new fence body, not its controls', () => {
+    const code = '```text\nprior';
+    const { el, set } = mount(code);
+    set(code + ' work', code.length);
+    expect(el.querySelector('pre code .live-text-append')?.textContent).toBe(' work');
+    expect(el.querySelector('button .live-text-append')).toBeNull();
+  });
+
   it('does not re-render a finished block when a delta lands in the last one', () => {
     const { set } = mount('First block fixed in #123.\n\nSecond block');
     expect(chipRenders.count).toBe(1);

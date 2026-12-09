@@ -90,3 +90,9 @@ Settings > Appearance > **Working steps** decides how much of each reply's worki
 
 A folded summary still opens with a click. The setting is kept on this computer.
 
+
+### Writing from Agents on a phone
+
+Tap **Ask anything** at the bottom of Agents to write a new message. The editor stays above the keyboard and reveals computer, model and mode choices. You can go back to Agents without sending; opening the editor alone does not create a chat.
+
+On phones, accepted sends, successful completions and opening the side menu have tactile feedback where supported. On desktop and phones, only newly arriving reply text fades in; a moving highlight marks active work. Enable reduced motion for immediate text and static activity labels.

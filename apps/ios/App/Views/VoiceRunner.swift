@@ -221,7 +221,7 @@ final class VoiceRunner {
             host.text.wrappedValue = ""
             done("Cleared")
         case .send:
-            if await send() { done("Sent") }
+            if await send() { show("Sent") }
         case .status:
             done(host.status())
         case .archiveSession:
@@ -247,7 +247,7 @@ final class VoiceRunner {
                 return
             }
             type(Self.goAhead, sentence: true)
-            if await send() { done("Sent") }
+            if await send() { show("Sent") }
         }
         switch Self.shipAction(facts) {
         case .goAhead: try await goAhead()

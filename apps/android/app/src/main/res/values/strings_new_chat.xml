@@ -62,4 +62,6 @@
     <string name="newchat_q_idea">What idea should we bring to life?</string>
     <string name="newchat_q_start">Where should we start?</string>
     <string name="newchat_q_hand">What would you like a hand with?</string>
+    <string name="agents_ask_anything">Ask anything</string>
+    <string name="agents_add_photos">Add photos</string>
 </resources>

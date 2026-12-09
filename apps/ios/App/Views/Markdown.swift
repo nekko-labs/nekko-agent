@@ -18,6 +18,8 @@ struct MarkdownText: View {
     var topics = false
     /// Give a closing question a header when the message did not. For settled text: a stream ends on one in passing.
     var askTail = false
+    var streaming = false
+    @State private var previous: String?
     @Environment(\.palette) private var palette
 
     var body: some View {
@@ -37,6 +39,8 @@ struct MarkdownText: View {
                 MarkdownBlocks(blocks: MarkdownParser.blocks(text), style: style)
             }
         }
+        .environment(\.liveAppend, streaming ? previous.map { $0 != text && text.hasPrefix($0) } ?? false : nil)
+        .onChange(of: text, initial: true) { _, new in if streaming { previous = new } }
         .modifier(Selectable(on: selectable))
     }
 }
@@ -58,7 +62,7 @@ private struct TopicHeader: View {
         case .summary: ("list.bullet", palette.inkFaint)
         }
         Label {
-            Text(line.label).fontWeight(.semibold)
+            ReplyInk(value: AttributedString(line.label)).fontWeight(.semibold)
         } icon: {
             Image(systemName: symbol).foregroundStyle(tint)
         }
@@ -148,7 +152,7 @@ struct InlineText: View {
     init(_ source: String) { self.source = source }
 
     var body: some View {
-        if let a = InlineMarkdown.attributed(source) { Text(a) } else { Text(source) }
+        ReplyInk(value: InlineMarkdown.attributed(source) ?? AttributedString(source))
     }
 }
 
@@ -420,7 +424,7 @@ struct CodeBlock: View {
             }
             .padding(.horizontal, 10).padding(.top, 6)
             ScrollView(.horizontal, showsIndicators: false) {
-                Text(code).font(.system(.footnote, design: .monospaced)).foregroundStyle(s.codeInk)
+                ReplyInk(value: AttributedString(code)).font(.system(.footnote, design: .monospaced)).foregroundStyle(s.codeInk)
                     .padding(10).fixedSize(horizontal: true, vertical: false)
             }
         }

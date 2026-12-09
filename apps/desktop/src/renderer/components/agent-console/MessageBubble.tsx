@@ -31,6 +31,7 @@ export const MessageBubble = memo(function MessageBubble({
   onImageContextMenu,
   onEditImage,
   chronological,
+  appendFrom,
 }: {
   message: ChatMessage;
   /** How this text reads in its turn: a note, something left for the reader, or the reply. */
@@ -52,6 +53,7 @@ export const MessageBubble = memo(function MessageBubble({
   /** Photo chats: an Edit button under each generated picture. */
   onEditImage?: (src: string) => void;
   chronological?: boolean;
+  appendFrom?: number;
 }) {
   const [copied, setCopied] = useState(false);
   // Kept per transcript row, so an edit in progress survives the row scrolling
@@ -108,11 +110,11 @@ export const MessageBubble = memo(function MessageBubble({
     }
     if (displayText) {
       parts.push(
-        <div key="text" className={`group ${entering ? 'fade-in ' : ''}flex justify-start`}>
+        <div key="text" className="group flex justify-start">
           <div className="msg-ai" data-voice={voice}>
             {!entering && claudeCode && <ClaudeCodeSpeaker />}
             {voice === 'working' && <ThoughtIcon className="msg-voice-icon" />}
-            <div data-chat-search-text><Markdown basePath={basePath} text={message.content} topics askTail={voice === 'reply' || voice === 'attention'} runnable /></div>
+            <div data-chat-search-text><Markdown appendFrom={appendFrom} basePath={basePath} text={message.content} topics askTail={voice === 'reply' || voice === 'attention'} runnable /></div>
             {/* A note between steps is not the end of anything. */}
             {!entering && <DoneRow done={!message.interrupted && !message.toolCalls?.length && voice !== 'working' && voice !== 'attention'} stats={message.turnStats} />}
             {displayText && message.content && (

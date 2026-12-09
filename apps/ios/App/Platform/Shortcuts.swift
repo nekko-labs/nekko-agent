@@ -80,6 +80,7 @@ extension AppModel {
         let chat = ChatModel(sessionId: id, store: store)
         await chat.reload()
         try await chat.send(text)
+        Haptics.tap()
         return id
     }
 }

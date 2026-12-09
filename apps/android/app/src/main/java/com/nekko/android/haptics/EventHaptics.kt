@@ -20,7 +20,7 @@ data class Buzz(val timings: LongArray) {
  * - Only while the app is on screen. In the background the notification
  *   channels own sound and vibration (push, AN-6), so nothing buzzes twice.
  * - Per event, from [PhonePrefs]: the agent waiting on the user (a question,
- *   an approval) is on by default; a finished or failed reply is off.
+ *   an approval) and successful completion are on by default; failure is off.
  * - Never in silent mode or Do Not Disturb.
  * - Finished / failed of a sub-agent's chat does not count: only the chat the
  *   user started does. A sub-agent's approval or question still does, because
@@ -33,8 +33,17 @@ class EventHaptics(
 ) {
     private var lastAt = Long.MIN_VALUE / 2
 
+    // A retransmitted done can arrive well after the burst throttle. Remember it even if muted.
+    data class Completion(val computer: String?, val chat: String, val message: String)
+    private val recent = LinkedHashSet<Completion>()
+
     /** What to play for [event], or null to stay still. */
-    fun decide(event: PhoneEvent, foreground: Boolean, quiet: Boolean, subAgent: Boolean): Buzz? {
+    @Synchronized
+    fun decide(event: PhoneEvent, foreground: Boolean, quiet: Boolean, subAgent: Boolean, completion: Completion? = null): Buzz? {
+        if (completion != null) {
+            if (!recent.add(completion)) return null
+            if (recent.size > 256) recent.remove(recent.first())
+        }
         if (!foreground || quiet) return null
         if (!prefs.get(key(event))) return null
         if (subAgent && (event == PhoneEvent.FINISHED || event == PhoneEvent.FAILED)) return null
@@ -49,7 +58,7 @@ class EventHaptics(
 
         val QUESTION = PhonePrefs.boolean("haptics.needsInput", default = true)
         val APPROVAL = PhonePrefs.boolean("haptics.approval", default = true)
-        val FINISHED = PhonePrefs.boolean("haptics.finished", default = false)
+        val FINISHED = PhonePrefs.boolean("haptics.finished", default = true)
         val FAILED = PhonePrefs.boolean("haptics.failed", default = false)
 
         fun key(e: PhoneEvent): PhonePrefs.Key<Boolean> = when (e) {

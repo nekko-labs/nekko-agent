@@ -107,7 +107,8 @@ import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.foundation.layout.navigationBarsPadding
+import com.nekko.android.ui.chat.composerPanel
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -231,6 +232,7 @@ fun ChatsScreen(
     onCloud: () -> Unit = {},
     /** Opens one of [com.nekko.android.ui.Routes] from the side panel (#4274): Library, Connectors, Logs and the rest. */
     onRoute: (String) -> Unit = {},
+    onAttachNewChat: () -> Unit = onNewChat,
 ) {
     val s by repo.state.collectAsStateWithLifecycle()
     val drafts by repo.drafts.drafts.collectAsStateWithLifecycle()
@@ -493,7 +495,8 @@ fun ChatsScreen(
     active?.let { SafetyExitDialogs(exits, it.name) }
 
     // The glass side panel (#4274), as the iPhone's (#4273): every destination, Show chats from, Chats and the account.
-    val sidePanel = remember { SidePanelState() }
+    val hapticView = androidx.compose.ui.platform.LocalView.current
+    val sidePanel = remember(hapticView) { SidePanelState { hapticView.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK) } }
     val reduceMotion = com.nekko.android.ui.simple.rememberReduceMotion()
     var sendingFeedback by remember { mutableStateOf(false) }
     val localMore = remember { MutableStateFlow(false) }
@@ -606,18 +609,26 @@ fun ChatsScreen(
                     if (searching) SearchRow(query, onQuery = { query = it }, onClose = closeSearch)
                 }
             },
-            floatingActionButton = {
-                if (active != null) {
-                    ExtendedFloatingActionButton(
-                        // Gone behind the glass: New is the panel's plus, and the button would blur into a bright blob.
-                        modifier = Modifier.alpha(1f - panelProgress),
-                        // Filtered to this phone: its own chats start there.
-                        onClick = { if (all.shown.singleOrNull()?.isPhone == true) onOpenPhone(null) else onNewChat() },
-                        icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                        text = { Text(newChat) },
-                        containerColor = p.accent,
-                        contentColor = p.accentInk,
-                    )
+            bottomBar = {
+                if (active != null && !searching) {
+                    val onPhone = all.shown.singleOrNull()?.isPhone == true
+                    Row(
+                        Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 4.dp)
+                            .alpha(1f - panelProgress).composerPanel(clean = true).padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (!onPhone && s.conn == RelayState.ONLINE) {
+                            IconButton(onClick = onAttachNewChat, modifier = Modifier.testTag("agents.attach")) {
+                                Icon(painterResource(R.drawable.composer_plus), stringResource(R.string.agents_add_photos),
+                                    modifier = Modifier.size(20.dp), tint = p.inkSoft)
+                            }
+                        }
+                        Box(Modifier.weight(1f).heightIn(min = 48.dp).clickable(role = Role.Button) {
+                            if (onPhone) onOpenPhone(null) else onNewChat()
+                        }.testTag("agents.compose").padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {
+                            Text(stringResource(R.string.agents_ask_anything), color = p.inkSoft)
+                        }
+                    }
                 }
             },
         ) { padding ->
@@ -641,7 +652,7 @@ fun ChatsScreen(
                         LazyColumn(
                             Modifier.fillMaxSize().nestedScroll(pill.scroll).testTag("chats.list"),
                             state = list,
-                            contentPadding = PaddingValues(top = if (searching) 0.dp else pill.topInset(simple.pill), bottom = 96.dp),
+                            contentPadding = PaddingValues(top = if (searching) 0.dp else pill.topInset(simple.pill), bottom = 20.dp),
                         ) {
                             // One slim row of every computer and its connection; hidden while the list shows only this phone's own chats.
                             if (all.shown.singleOrNull()?.isPhone != true) {

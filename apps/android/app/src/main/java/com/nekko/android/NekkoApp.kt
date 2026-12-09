@@ -118,7 +118,9 @@ class NekkoApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        phoneChats = com.nekko.android.phone.PhoneChats(AndroidSecureStore(this), com.nekko.android.phone.DirectPhoneHTTP(), CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
+        phoneChats = com.nekko.android.phone.PhoneChats(AndroidSecureStore(this), com.nekko.android.phone.DirectPhoneHTTP(), CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)) { chat, message ->
+            haptics.onPhoneCompletion(chat, message)
+        }
         // This phone's own connectors (#2109): tokens sealed here, sent only to their service.
         connectors = com.nekko.android.data.Connectors(AndroidSecureStore(this), com.nekko.android.data.DirectConnectorHTTP())
         pullRequests = com.nekko.android.data.PullRequests(connectors, AndroidSecureStore(this))

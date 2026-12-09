@@ -94,6 +94,25 @@ struct ChatsView: View {
         .onAppear { onScreen = true }
         .onDisappear { onScreen = false }
         .overlay(alignment: .top) { if store.summariesLoading && listSummaries.isEmpty && visibleNewDraft == nil { RowsSkeleton().padding(.horizontal, 20).padding(.top, 80) } }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if UIDevice.current.userInterfaceIdiom == .phone && !searching {
+                HStack(spacing: 4) {
+                    Button { beginComposer(.photos) } label: {
+                        ComposerGlyph(name: "plus").frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("Add photos")
+                    .accessibilityIdentifier("agents.attach")
+                    Button { beginComposer(.text) } label: {
+                        Text("Ask anything").frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityIdentifier("agents.compose")
+                }
+                .buttonStyle(.plain).foregroundStyle(palette.inkSoft)
+                .padding(.horizontal, 8).composerPanel(.glass)
+                .padding(.horizontal, 16).padding(.bottom, 4)
+            }
+        }
         .modifier(dialogs)
         .sheet(isPresented: $reorderingGroups) {
             ReorderGroupsSheet(groups: sections.filter { $0.key != ChatGroup.general }.map { GroupName(key: $0.key, name: $0.name) }) { setGroupOrder($0) }
@@ -585,6 +604,11 @@ struct ChatsView: View {
         if PhoneProviders.isPhoneChat(s.id) { return phone.providers.first { $0.id == id }?.kind }
         guard (owner(s) ?? store.activeId) == store.activeId else { return nil }
         return store.providers.first { $0.id == id }?.kind
+    }
+
+    private func beginComposer(_ entry: AppModel.ComposerEntry) {
+        app.composerEntry = entry
+        newChat()
     }
 
     /// New chat runs on the place in view; with every place in view, on the computer used last.

@@ -32,6 +32,7 @@ struct NewChatView: View {
     @State private var text = ""
     @State private var photos: [PhotosPickerItem] = []
     @State private var pickingPhotos = false
+    @State private var anchored = false
     @State private var typing = false
     @State private var images: [String] = []
     @State private var loadingPhotos = false
@@ -131,7 +132,7 @@ struct NewChatView: View {
                 NewChatGreeting(paused: !text.isEmpty || !images.isEmpty)
                     .padding(.top, 36)
                     .zIndex(1)
-                composer.padding(.top, -14)
+                if !anchored { composer.padding(.top, -14) }
                 limitLine.padding(.horizontal, 12).padding(.top, -6)
             }
             .frame(maxWidth: 600)
@@ -140,6 +141,9 @@ struct NewChatView: View {
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if anchored { composer.padding(.horizontal, 16).padding(.bottom, 4) }
+        }
         .background { NewChatBackdrop() }
         .navigationTitle("New chat")
         .navigationBarTitleDisplayMode(.inline)
@@ -196,6 +200,13 @@ struct NewChatView: View {
         .onChange(of: app.newChatKind) { _, _ in takeKind() }
         .onAppear(perform: pickDefault)
         .onAppear(perform: pickPlace)
+        .onAppear {
+            guard let entry = app.composerEntry else { return }
+            app.composerEntry = nil
+            anchored = true
+            if entry == .photos && !attachmentsOff { pickingPhotos = true }
+            else { typing = true }
+        }
         .onAppear(perform: takeShared)
         .onAppear { autoOn = app.prefs.chatsFilter == nil }
         .task(id: autoRun) { await runAuto() }
@@ -310,15 +321,29 @@ struct NewChatView: View {
                     photos = []
                 }
             }
-            MarkdownComposerField(text: $text, focused: $typing,
-                                  placeholder: imageChat ? "Describe an image to generate" : videoChat ? "What story should we make?" : onPhone ? "Ask anything" : "What should your computer do?",
-                                  identifier: "newChat.prompt", onPasteImages: pasteImages, boxed: false)
-            actionRow
-            ComposerRowSeparator()
-            options
+            if anchored {
+                HStack(spacing: 4) {
+                    addMenu
+                    prompt
+                    if !imageChat && !videoChat { voiceButton }
+                    startButton
+                }
+                options
+            } else {
+                prompt
+                actionRow
+                ComposerRowSeparator()
+                options
+            }
         }
         .padding(12)
         .composerPanel(.glass)
+    }
+
+    private var prompt: some View {
+        MarkdownComposerField(text: $text, focused: $typing,
+                                  placeholder: imageChat ? "Describe an image to generate" : videoChat ? "What story should we make?" : onPhone || anchored ? "Ask anything" : "What should your computer do?",
+                                  identifier: "newChat.prompt", onPasteImages: pasteImages, boxed: false)
     }
 
     private var addMenu: some View {
@@ -369,24 +394,32 @@ struct NewChatView: View {
         HStack(spacing: 6) {
             addMenu
             if !imageChat && !(videoChat && onPhone) {
-                if !onPhone, let model, app.prefs.shows("effort") { effortMenu(model, word: false) }
-                if onPhone || app.prefs.shows("model") || model == nil {
-                    ViewThatFits(in: .horizontal) {
-                        modelButton(provider: true).fixedSize(horizontal: true, vertical: false)
-                        modelButton(provider: false)
-                    }
-                }
+                modelControls
             }
             Spacer(minLength: 0)
-            VoiceConversationButton(makeTarget: makeVoiceTarget, finished: { target in
-                switch target {
-                case .computer(let chat, _): chat.stop(); opened(chat.sessionId)
-                case .phone(let id): opened(id)
-                }
-            })
-            .disabled(imageChat || videoChat)
+            voiceButton
             startButton
         }
+    }
+
+    @ViewBuilder private var modelControls: some View {
+        if !onPhone, let model, app.prefs.shows("effort") { effortMenu(model, word: false) }
+        if onPhone || app.prefs.shows("model") || model == nil {
+            ViewThatFits(in: .horizontal) {
+                modelButton(provider: true).fixedSize(horizontal: true, vertical: false)
+                modelButton(provider: false)
+            }
+        }
+    }
+
+    private var voiceButton: some View {
+        VoiceConversationButton(makeTarget: makeVoiceTarget, finished: { target in
+            switch target {
+            case .computer(let chat, _): chat.stop(); opened(chat.sessionId)
+            case .phone(let id): opened(id)
+            }
+        })
+        .disabled(imageChat || videoChat)
     }
 
     @ViewBuilder private var startButton: some View {
@@ -474,16 +507,26 @@ struct NewChatView: View {
     private var textOptions: some View {
         VStack(alignment: .leading, spacing: 0) {
             // Workspace controls and the run destination share the second row.
-            HStack(spacing: 0) {
-                ViewThatFits(in: .horizontal) {
-                    workspaceLine(namedMode: true).fixedSize(horizontal: true, vertical: false)
-                    workspaceLine(namedMode: false)
-                }
-                Spacer(minLength: 0)
-                if !onPhone && app.prefs.shows("context") {
-                    ContextGauge(reading: startReading, countShown: app.prefs.expertMode).fixedSize()
-                        // The catalog's window for the picked model, read once per provider.
-                        .task(id: model?.0) { if let p = model?.0 { _ = try? await store.loadModels(p) } }
+            if anchored {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 8) {
+                        placeMenu
+                        modelControls
+                        if !onPhone {
+                            if app.prefs.shows("asks") { toolsPicker(iconOnly: false) }
+                            folderMenu
+                        }
+                        startGauge
+                    }
+                }.scrollIndicators(.hidden)
+            } else {
+                HStack(spacing: 0) {
+                    ViewThatFits(in: .horizontal) {
+                        workspaceLine(namedMode: true).fixedSize(horizontal: true, vertical: false)
+                        workspaceLine(namedMode: false)
+                    }
+                    Spacer(minLength: 0)
+                    startGauge
                 }
             }
             if autoShown, let line = autoLine {
@@ -505,6 +548,13 @@ struct NewChatView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private var startGauge: some View {
+        if !onPhone && app.prefs.shows("context") {
+            ContextGauge(reading: startReading, countShown: app.prefs.expertMode).fixedSize()
+                .task(id: model?.0) { if let p = model?.0 { _ = try? await store.loadModels(p) } }
+        }
     }
 
     private func workspaceLine(namedMode: Bool) -> some View {
@@ -1034,6 +1084,7 @@ struct NewChatView: View {
     private func startLater(_ p: String, _ m: String, _ first: String) {
         guard supportingFolders.isEmpty, !first.isEmpty || !images.isEmpty else { return }
         store.outbox.add(chatId: nil, text: first, images: images, newChat: NewChatSpec(providerId: p, modelId: m, workspaceId: folder, mode: selectedTools.rawValue, effort: selectedEffort.rawValue))
+        Haptics.tap()
         store.drafts.clear(DraftStore.newChat)
         text = ""
         images = []

@@ -13,6 +13,8 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.platform.app.InstrumentationRegistry
@@ -65,6 +67,7 @@ class ComposerEvidenceTest {
         val repo = ComputersRepository(ComposerEvidenceStore(), RemoteFactory { _, _ -> remote }, scope, { "Composer fixture phone" },
             deriveKey = { _, _ -> ByteArray(32) }, changeSigner = SoftwareChangeSigner.generate())
         runBlocking {
+            repo.load() // ChatsScreen waits for the repository's initial load before showing the list.
             repo.pair(PairingLink("wss://relay.example.dev", "a1b2c3d4e5f60718", "00112233445566778899aabbccddeeff", pair = "ABC123",
                 hostKey = "BJ7go4GGB9flqEQfjn77eO+WT5J+xi8WJkMUlZycp+JNohdWg8JmKM5w1b22gUGNVRucsADtge0BdgHP9q8HUaE="))
             remote.online()
@@ -193,6 +196,44 @@ class ComposerEvidenceTest {
         }
     }
 
+    @Test fun compactEntryRestoresDraftAndOpensPhotoPicker() {
+        val repo = repo()
+        val editor = androidx.compose.runtime.mutableStateOf(false)
+        var attach = false
+        var launches = 0
+        val picker = object : androidx.activity.result.ActivityResultRegistry() {
+            override fun <I, O> onLaunch(requestCode: Int, contract: androidx.activity.result.contract.ActivityResultContract<I, O>,
+                                         input: I, options: androidx.core.app.ActivityOptionsCompat?) {
+                assertTrue(contract is androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia)
+                launches++
+                dispatchResult(requestCode, android.app.Activity.RESULT_CANCELED, null)
+            }
+        }
+        val owner = object : androidx.activity.result.ActivityResultRegistryOwner { override val activityResultRegistry = picker }
+        compose.setContent {
+            NekkoTheme(dark = false) {
+                CompositionLocalProvider(LocalAppLock provides appLock, LocalSimple provides rememberSimpleView(prefs),
+                    androidx.activity.compose.LocalActivityResultRegistryOwner provides owner) {
+                    if (editor.value) NewChatScreen(repo, onBack = { editor.value = false }, onPair = {}, onCreated = {}, openAttach = attach)
+                    else com.nekko.android.ui.screens.ChatsScreen(repo, onOpenChat = {}, onNewChat = { attach = false; editor.value = true },
+                        onAttachNewChat = { attach = true; editor.value = true }, onComputers = {}, onPair = {}, onSettings = {})
+                }
+            }
+        }
+        compose.onNodeWithTag("chats.list").assertExists()
+        compose.onAllNodes(hasSetTextAction()).assertCountEquals(0)
+        shot("agents-compact")
+        compose.onNodeWithTag("agents.compose").performClick()
+        compose.onNode(hasSetTextAction()).assertIsFocused().performTextInput("Resume this draft")
+        compose.onNode(hasContentDescription("Back")).performClick()
+        compose.onNodeWithTag("agents.attach").performClick()
+        compose.waitUntil(5000) { launches == 1 }
+        compose.onNode(hasSetTextAction()).assertIsFocused()
+        compose.onNode(androidx.compose.ui.test.hasText("Resume this draft")).assertExists()
+        shot("agents-expanded")
+        assertFalse(remote.calls.any { it == Channels.CHAT_SEND || it == Channels.SESSION_CREATE })
+    }
+
     @Test fun newChatStartsWithItsFirstPrompt() {
         if (before) return
         val repo = repo()
@@ -210,15 +251,16 @@ class ComposerEvidenceTest {
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("newChat.effort").fetchSemanticsNodes().isNotEmpty() && repo.state.value.workspaces.isNotEmpty() }
         fun tag(id: String) = compose.onNodeWithTag(id).getBoundsInRoot()
         fun button(label: String) = compose.onNode(hasContentDescription(label)).getBoundsInRoot()
-        val actions = listOf(button("Add"), tag("newChat.effort"), tag("newChat.model"), button("Dictate"), button("Send"))
-        val workspace = listOf(tag("newChat.folder"), tag("chat.asksFirst"), tag("newChat.device"), tag(com.nekko.android.ui.chat.ModeTags.CONTEXT))
-        val rule = tag("newChat.rowSeparator")
+        val input = compose.onNode(hasSetTextAction()).assertIsFocused().getBoundsInRoot()
+        val actions = listOf(button("Add"), input, button("Dictate"), button("Send"))
         val card = tag("composer.card")
-        for (row in listOf(actions, workspace)) {
-            assertTrue("Controls have visible width and stay inside the card", row.all { it.right > it.left && it.left >= card.left && it.right <= card.right })
-            assertTrue("Controls share a row in desktop order", row.zipWithNext().all { (a, b) -> a.right <= b.left && a.top < b.bottom && b.top < a.bottom })
+        assertTrue("Prompt and actions stay inside the panel", actions.all { it.right > it.left && it.left >= card.left && it.right <= card.right })
+        assertTrue("Add, input, dictation and send share the first row", actions.zipWithNext().all { (a, b) -> a.right <= b.left && a.top < b.bottom && b.top < a.bottom })
+        // Options stay reachable on narrow screens, rather than shrinking touch targets.
+        for (id in listOf("newChat.device", "newChat.effort", "newChat.model", "chat.asksFirst", "newChat.folder", com.nekko.android.ui.chat.ModeTags.CONTEXT)) {
+            val option = compose.onNodeWithTag(id).performScrollTo().getBoundsInRoot()
+            assertTrue("$id is below the prompt", option.right > option.left && option.top >= input.bottom && option.bottom <= card.bottom)
         }
-        assertTrue("A visible rule separates the rows", rule.bottom > rule.top && actions.all { it.bottom <= rule.top } && workspace.all { it.top >= rule.bottom })
         compose.onNode(hasContentDescription("Add")).performClick()
         compose.onNodeWithTag("newChat.kind.agent").assertExists()
         compose.onNode(androidx.compose.ui.test.hasText("Dictate")).assertDoesNotExist()
@@ -226,7 +268,7 @@ class ComposerEvidenceTest {
         InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("newChat.kind.agent").fetchSemanticsNodes().isEmpty() }
         compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextInput("Tidy the settings page")
-        compose.onNodeWithTag("newChat.folder").performClick()
+        compose.onNodeWithTag("newChat.folder").performScrollTo().performClick()
         compose.onNodeWithTag("newChat.folder.app").performClick()
         shot("new-chat-typed")
         compose.onNode(androidx.compose.ui.test.hasContentDescription("Send")).performClick()

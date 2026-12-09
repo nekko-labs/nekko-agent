@@ -103,7 +103,8 @@ object Routes {
     const val PHONE = "phone?chat={chat}&open={open}"
     const val VOICE = "voice"
     const val CHAT = "chat/{id}"
-    const val NEW = "new?kind={kind}"
+    const val NEW = "new?kind={kind}&attach={attach}"
+    const val NEW_WITH_ATTACHMENT = "new?attach=true"
     const val PAIR = "pair?link={link}"
     const val COMPUTERS = "computers"
     const val COMPUTER = "computers/{id}"
@@ -281,7 +282,10 @@ fun NekkoNavHost(
                     onStartFresh = startFresh,
                 )
             }
-            composable(Routes.NEW, arguments = listOf(navArgument("kind") { type = NavType.StringType; nullable = true; defaultValue = null })) { entry ->
+            composable(Routes.NEW, arguments = listOf(
+                navArgument("kind") { type = NavType.StringType; nullable = true; defaultValue = null },
+                navArgument("attach") { type = NavType.BoolType; defaultValue = false },
+            )) { entry ->
                 // The phone's default model for the active computer (Settings → New chats).
                 val defaults = remember(phonePrefs) { NewChatDefaults(phonePrefs) }
                 val c by repo.state.collectAsStateWithLifecycle()
@@ -295,6 +299,7 @@ fun NekkoNavHost(
                 val newChatPhone by newChatApp.phoneChats.state.collectAsStateWithLifecycle()
                 NewChatScreen(
                     repo = repo,
+                    openAttach = entry.arguments?.getBoolean("attach") == true,
                     startKind = com.nekko.protocol.NewChatKind.parse(entry.arguments?.getString("kind")),
                     phonePick = phonePick,
                     startPick = startPick,
@@ -545,6 +550,7 @@ private fun Panes(
                 pane = slot,
                 phonePrefs = phonePrefs,
                 phone = phoneChats(),
+                onAttachNewChat = { nav.navigate(Routes.NEW_WITH_ATTACHMENT) },
                 onOpenPhone = { nav.navigate(Routes.phone(it)) },
                 onCustomize = { nav.navigate(Routes.CUSTOMIZE) { launchSingleTop = true } },
                 onCloud = { nav.navigate(Routes.CLOUD) { launchSingleTop = true } },
@@ -706,6 +712,7 @@ private fun PhoneComputerHome(
         onSkipFirstRun = firstRunSkip(phonePrefs),
         phonePrefs = phonePrefs,
         phone = phoneChats(),
+        onAttachNewChat = { nav.navigate(Routes.NEW_WITH_ATTACHMENT) },
         onOpenPhone = { nav.navigate(Routes.phone(it)) },
         onCustomize = { nav.navigate(Routes.CUSTOMIZE) { launchSingleTop = true } },
         onCloud = { nav.navigate(Routes.CLOUD) { launchSingleTop = true } },

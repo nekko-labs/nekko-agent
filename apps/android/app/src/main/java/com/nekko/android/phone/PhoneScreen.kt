@@ -485,6 +485,7 @@ private fun ProviderForm(
 
 @Composable
 private fun PhoneConversation(phone: PhoneChats, chat: PhoneChat, running: Boolean, onForget: () -> Unit) {
+    val hapticView = androidx.compose.ui.platform.LocalView.current
     var text by rememberSaveable(chat.id) { mutableStateOf("") }
     val p = Nekko.palette
     val s by phone.state.collectAsStateWithLifecycle()
@@ -565,7 +566,10 @@ private fun PhoneConversation(phone: PhoneChats, chat: PhoneChat, running: Boole
             if (running) TextButton(onClick = { phone.stop(chat.id) }, modifier = Modifier.testTag("phone.stop")) { Text("Stop") }
             else Button(onClick = {
                 val sent = if (takesPhotos) photos.take().map { it.dataUrl } else emptyList()
-                phone.send(chat.id, text, images = sent); text = ""
+                phone.send(chat.id, text, images = sent) {
+                    hapticView.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                }
+                text = ""
             }, enabled = canSend && !photoState.busy && (text.isNotBlank() || photoState.photos.isNotEmpty()), modifier = Modifier.testTag("phone.send")) { Text("Send") }
         }
         if (!running && canSend && chat.messages.lastOrNull()?.role == "assistant") TextButton(onClick = { phone.send(chat.id, "", retry = true) }, modifier = Modifier.testTag("phone.retry")) { Text("Retry last reply") }

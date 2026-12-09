@@ -75,6 +75,9 @@ final class AppModel {
     var sharedText: String?
     /// `nekko-agent://new` (the Control Center control): open New chat once.
     var newChatRequested = false
+    enum ComposerEntry { case text, photos }
+    /// One-shot intent on the existing new-chat route; never a second draft.
+    var composerEntry: ComposerEntry?
     /// What the requested New chat starts as (a photo or video chat from a chat's + menu); nil is an agent.
     /// Taken by New chat when it opens, like `newChatRequested`.
     var newChatKind: NewChatKind?
@@ -258,6 +261,10 @@ final class AppModel {
         notifier.onAlwaysAllow = { [weak self] sid, callId in self?.handle(url: LiveCardView.alwaysAllowURL(sid, callId: callId)) }
         IntentRouter.approve = { [weak self] sid, callId, allow in await self?.answerApproval(sid, callId, allow) }
         IntentRouter.stop = { [weak self] sid in await self?.stopChat(sid) }
+        phone.onAcceptedSend = { [weak self] in
+            if self?.foreground == true { Haptics.tap() }
+        }
+        phone.onReplyCompleted = { [weak self] in self?.replyCompleted() }
         store.onComputerEvent = { [weak self] id, e in self?.onEvent(e, computerId: id) }
         // Out of sight only, like a finished reply: the computer page shows the runners.
         store.onRunnerAlert = { [weak self] computerId, id, title, body in
@@ -666,6 +673,10 @@ final class AppModel {
 
     // MARK: Events → haptics, notifications, Live Activities
 
+    private func replyCompleted() {
+        if foreground, prefs.hapticDone { Haptics.done() }
+    }
+
     private func onEvent(_ e: AgentEvent, computerId: String) {
         let chat = store.chats(on: computerId).first { $0.id == e.sessionId }
         let computer = store.computers.first { $0.id == computerId }
@@ -675,7 +686,7 @@ final class AppModel {
         case .approvalRequired, .question:
             if foreground, prefs.hapticNeedsYou { Haptics.needsYou() }
         case .done:
-            if foreground, prefs.hapticDone { Haptics.done() }
+            replyCompleted()
         default:
             break
         }

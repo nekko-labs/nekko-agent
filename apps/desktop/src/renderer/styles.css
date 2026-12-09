@@ -5684,3 +5684,18 @@ html[data-library-transition="list"]::view-transition-new(library-list) { animat
   .trial-open { animation-name: trial-fade; }
   .trial-spinner { animation: none; border-top-color: currentColor; opacity: 0.5; }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .live-text-append { animation: live-text-arrive 160ms ease-out; }
+  @keyframes live-text-arrive { from { opacity: .12; } to { opacity: 1; } }
+  @media (forced-colors: none) {
+    .live-activity-label {
+      background: linear-gradient(100deg, var(--ink-soft) 25%, var(--ink) 50%, var(--ink-soft) 75%);
+      background-size: 220% 100%;
+      background-clip: text;
+      color: transparent;
+      animation: live-label-flow 1.6s linear infinite;
+    }
+    @keyframes live-label-flow { from { background-position: 100% 0; } to { background-position: -83.333% 0; } }
+  }
+}

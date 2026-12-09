@@ -71,3 +71,9 @@ While the keyboard is up, both phones show a small hide-keyboard button just abo
 - No Chat / Image toggle; + lists Agent, Photo, Video, Terminal, then attachments, in the new chat and the chat.
 - Android: one action row and one details row on a 360 dp phone at 1.3 font scale; the hide-keyboard button shows only with the keyboard up.
 - The phone gate: `chat:suggest` is read-class, takes a chat id only, and returns text only (tests in `phone-suggest.test.ts` and `phone.rs`).
+
+## Anchored entry and live feedback (#4551)
+
+Implemented on the feature branch for iOS and Android. Agents offers a compact bottom **+ / Ask anything** entry. Activating the editor switches the content above it to New chat, focuses the draft and reveals the applicable configuration controls. Returning to Agents without sending must not create a chat or discard the draft. Haptics mark accepted sends, successful completion and opening (not closing) the menu. Tactile strength is not verified on hardware.
+
+Across the native phones and desktop renderer, fade appended live reply text once (160 ms), without reanimating settled history. Animate the active activity label, not its neighboring controls. Reduced motion disables both effects. These presentation changes require no new transmission, retention or permission for message content.
