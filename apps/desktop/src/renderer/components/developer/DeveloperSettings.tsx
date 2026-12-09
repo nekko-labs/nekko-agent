@@ -34,7 +34,7 @@ export function DeveloperSettings({ settings }: { settings: AppSettings }) {
 
   return (
     <>
-      <SettingsSection id="dev-setup" title="Setup" help="Replay first-run setup from any page, or reset it as on a fresh install.">
+      <SettingsSection id="dev-setup" title="Setup" help="Replay first-run setup from any page, or reset it.">
         <SettingRow
           title="Replay setup from"
           detail="Keeps the theme and the accepted Terms. Pages still do their real work when confirmed."
@@ -49,7 +49,7 @@ export function DeveloperSettings({ settings }: { settings: AppSettings }) {
         />
         <SettingRow
           title="Reset setup"
-          detail="The next launch opens setup, as on a fresh install."
+          detail="The next launch opens setup from the start and asks for the Terms again. Your answers and models stay."
           control={<button type="button" className="btn btn-ghost py-1 text-xs" onClick={resetSetup}>Reset</button>}
         />
       </SettingsSection>

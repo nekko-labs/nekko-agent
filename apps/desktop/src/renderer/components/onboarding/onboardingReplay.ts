@@ -11,7 +11,7 @@ export function replayPatch(prev: OnboardingState | undefined, step = 'welcome')
   return { onboarding };
 }
 
-/** Forget setup entirely; the saved step makes the next launch open it, as on a fresh install. */
+/** Forget setup's progress and Terms; the saved step makes the next launch open it from the start. Answers and models stay. */
 export function resetPatch(): Pick<AppSettings, 'onboarding'> {
   return { onboarding: { version: ONBOARDING_VERSION, step: 'welcome' } };
 }

@@ -5,7 +5,7 @@ area: platform
 
 # Profiles
 
-**Status: slice 1 implemented behind Experimental (2026-11-30); slices 2 to 4 planned.** Designed 2026-11-10 and revised 2026-11-29: the screens are in [`nekko-designs/profiles-design.html`](../../nekko-designs/profiles-design.html). Why this shape: [decision 0078](../../docs/decisions/0078-profiles-are-a-scope-below-the-data-folder.md), revised by [decision 0131](../../docs/decisions/0131-profiles-own-their-cloud-sign-in-and-share-the-wall.md) (each profile's own Nekko Cloud sign-in and computers, the mixed wall, the switcher's place, icons). **Until slice 3 lands, a profile organizes chats but does not isolate them**, and the feature stays under Settings > Experimental.
+**Status: slice 1 implemented behind Experimental (2026-11-30); slices 2 to 4 planned.** Designed 2026-11-10 and revised 2026-11-29: the screens are in [`nekko-designs/profiles-design.html`](../../nekko-designs/profiles-design.html). Why this shape: [decision 0078](../../docs/decisions/0078-profiles-are-a-scope-below-the-data-folder.md), revised by [decision 0131](../../docs/decisions/0131-profiles-own-their-cloud-sign-in-and-share-the-wall.md) (each profile's own Nekko Cloud sign-in and computers, the mixed wall, the switcher's place, icons). **Until slice 3 lands, a profile organizes chats but does not isolate them**, and the feature stays under Settings > Developer > Experimental.
 
 ## Intent
 

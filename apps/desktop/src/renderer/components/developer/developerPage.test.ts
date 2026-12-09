@@ -30,7 +30,7 @@ describe('Developer setup', () => {
     expect(replayPatch(undefined)).toEqual({ onboarding: { version: ONBOARDING_VERSION, step: 'welcome', steps: {} } });
   });
 
-  it('resets to a fresh install that opens at the next launch', () => {
+  it('resets setup so it opens from the start at the next launch', () => {
     expect(resetPatch()).toEqual({ onboarding: { version: ONBOARDING_VERSION, step: 'welcome' } });
   });
 

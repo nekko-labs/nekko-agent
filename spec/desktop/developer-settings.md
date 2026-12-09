@@ -15,7 +15,7 @@ area: desktop
 
 ## The page `[implemented; unit-tested, fixture-verified]`
 
-- **Setup**: pick a page (Hello, Updates, You, Models, Make it yours) and **Replay** opens setup there. **Reset** forgets setup so the next launch opens it as on a fresh install, with Undo in a toast. Your old chats is not offered: it only exists while a chat export is in Downloads.
+- **Setup**: pick a page (Hello, Updates, You, Models, Make it yours) and **Replay** opens setup there. **Reset** forgets setup's progress and accepted Terms, so the next launch opens it from the start, with Undo in a toast. It keeps the answers (name, uses) and models, so a **You** page left unchanged does not re-seed What shows. Your old chats is not offered: it only exists while a chat export is in Downloads.
 - **Experimental**: one switch per flag in `EXPERIMENTAL_FLAGS`, with its description and **Changed** beside any that is on (every flag defaults to off). **Reset all** turns them all off, with Undo. The sidebar follows at once. This replaces the Experimental section that was under System.
 - **Controls**: Show server controls and Show model-switch token notice, moved as they were from System > Developer.
 
