@@ -19,6 +19,8 @@ import { handOverToInstaller, shouldHandOver } from './linuxSetup.js';
 import { desktopVersion } from './appVersion.js';
 import { EngineProcess } from './engine-process.js';
 import { handleModProtocol, registerModScheme } from './modProtocol.js';
+import { confirmWindowsDevFirewall } from './windowsDevFirewall.js';
+import { showWindowsDevFirewall } from './windowsDevFirewallWindow.js';
 import { startAppLog } from './appLog.js';
 import { createDesktopTray } from './tray.js';
 import { createTrayCompanion } from './trayCompanion.js';
@@ -32,6 +34,7 @@ import { registerLibraryThumbnails } from './libraryThumbnails.js';
 import { offerLegacyCleanup } from './legacyPrompt.js';
 import { createCloseIntent, readWParam, WM_CLOSE, WM_SYSCOMMAND } from './closeIntent.js';
 import { startMainNotifications, createNativeNotificationPoster } from './notifications.js';
+import { BILLING_NOTICE_CHANNEL, BILLING_NOTIFICATION_LINK, billingNotificationFor } from '../billingNotifications.js';
 import { runCeremonyWindow } from './webauthnWindow.js';
 import { configurePlatformAuthenticator } from './webauthnPlatform.js';
 import { WEBAUTHN_CEREMONY_CHANNEL } from '../webauthnCeremony.js';
@@ -46,6 +49,7 @@ const applicationWindows = new Set<number>();
 
 let desktopTray: ReturnType<typeof createDesktopTray> | null = null;
 let quitting = false;
+let startupFirewallOpen = false;
 let mainWindow: BrowserWindow | null = null;
 let trayCompanion: ReturnType<typeof createTrayCompanion> | undefined;
 let memoryWatch: ReturnType<typeof createMemoryWatch> | undefined;
@@ -152,6 +156,7 @@ const DEFAULT_OVERLAY: TitleBarOverlayTheme = { color: '#0b0c14', symbolColor: '
  * (`nekko-agent://hypergate/connect`).
  */
 const PROTOCOLS = ['nekko-agent'] as const;
+const isWindowLink = (url: string | null) => url === 'nekko-agent://open' || url === 'nekko-agent://open/';
 
 /**
  * An `nekko-agent://` URL waiting for a window to hand it to.
@@ -184,6 +189,12 @@ function linkFromArgv(argv: string[]): string | null {
  * the result.
  */
 function deliverLink(url: string): void {
+  // The monitor link opens the window, not a route inside it. Startup already
+  // creates the window if a link arrives before the engine exists.
+  if (isWindowLink(url)) {
+    if (engine && !quitting) showWindowOverOthers();
+    return;
+  }
   trayCompanion?.dismiss();
   const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
   if (!win || win.webContents.isLoading() || !linksReady) {
@@ -327,7 +338,9 @@ function wireAppWindow(win: BrowserWindow): void {
   win.webContents.on('did-start-loading', forgetVisibility);
   win.webContents.on('render-process-gone', forgetVisibility);
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
+    // The click comes from this foreground desktop window, not the background daemon.
+    // The default browser decides how to reuse its windows and tabs.
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url, { activate: true }).catch(console.warn);
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (event, url) => {
@@ -583,7 +596,7 @@ function claimSingleInstance(): boolean {
     const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
     if (win) {
       raise(win);
-    } else {
+    } else if (engine) {
       createWindow();
     }
   });
@@ -691,6 +704,19 @@ app.whenReady().then(async () => {
     },
     tell: (title, detail, error) => { dialog.showMessageBoxSync({ type: error ? 'warning' : 'info', title: 'Nekko Agent', message: title, detail, buttons: ['OK'] }); },
   });
+  const rendererUrl = process.env['ELECTRON_RENDERER_URL'];
+  startupFirewallOpen = true;
+  const mayStart = await confirmWindowsDevFirewall({
+    platform: process.platform,
+    packaged: app.isPackaged,
+    devServer: Boolean(process.env.NEKKO_DEV_OWNER && rendererUrl),
+    daemonOverride: Boolean(process.env.NEKKOD_PATH),
+    appPath: app.getAppPath(),
+    userData: app.getPath('userData'),
+    ask: showWindowsDevFirewall,
+  }).finally(() => { startupFirewallOpen = false; });
+  if (!mayStart) { app.quit(); return; }
+  if (quitting) return;
   // After the move above: these write into the browser profile (library-thumbs), which must not exist before an older profile moves in.
   registerArtifactPreview((sender) => applicationWindows.has(sender.id));
   const isPreviewServedUrl = registerHtmlPreview((sender) => applicationWindows.has(sender.id));
@@ -699,7 +725,6 @@ app.whenReady().then(async () => {
   startAppLog(dataDir);
   // The engine runs in its own processes (see engine-process.ts); the window
   // only needs to know where it listens.
-  const rendererUrl = process.env['ELECTRON_RENDERER_URL'];
   // The bridge also carries what nekkod asks of the window shell: the app
   // window's handle for owning its dialogs, dialogs it cannot draw (macOS),
   // and quitting so an update can install.
@@ -746,6 +771,7 @@ app.whenReady().then(async () => {
     windows: BrowserWindow.getAllWindows(),
     info: { version: appVersion, pid: process.pid, startedAt: Date.now() - process.uptime() * 1000, packaged: app.isPackaged, dataDir, renderer: rendererUrl },
     quitting: () => quitting,
+    showWindow: showWindowOverOthers,
     devLaunch: Boolean(process.env.NEKKO_DEV_OWNER),
   });
   app.once('will-quit', () => monitorFeed.stop());
@@ -767,6 +793,14 @@ app.whenReady().then(async () => {
     const id = owned?.webContents.id;
     return notificationWindowContext(owned, id != null ? notificationSessions.get(id) ?? null : null, id != null ? notificationViews.get(id) ?? null : null);
   });
+  // A billing notice that first appeared (see billingNotifications.ts). The words come from the kind, never from the page.
+  const postHeld = holdNotices(foreground, nativeNotifications.post);
+  ipcMain.on(BILLING_NOTICE_CHANNEL, (event, kind: unknown, id: unknown) => {
+    if (!trustedNotificationReporter(applicationWindows.has(event.sender.id), event.senderFrame, event.sender.mainFrame)) return;
+    const text = billingNotificationFor(kind);
+    if (!text || typeof id !== 'string' || id.length === 0 || id.length > 80) return;
+    postHeld({ sessionId: `billing:${id}`, kind: 'billing-notice', ...text, link: BILLING_NOTIFICATION_LINK });
+  });
   ipcMain.on(NOTIFICATION_VISIBILITY_CHANNEL, (event, report: unknown) => {
     if (!trustedNotificationReporter(applicationWindows.has(event.sender.id), event.senderFrame, event.sender.mainFrame)) return;
     notificationSessions.set(event.sender.id, visibleNotificationSession(report));
@@ -784,7 +818,8 @@ app.whenReady().then(async () => {
   registerTitleBarOverlaySync();
   // A link that launched the app is already on this process's command line
   // (Windows/Linux); park it so the first load replays it.
-  pendingLink = linkFromArgv(process.argv);
+  const launchLink = linkFromArgv(process.argv);
+  pendingLink = isWindowLink(launchLink) ? null : launchLink;
   createWindow();
   // After the window: a click that launched the app is replayed here at once.
   if (process.platform === 'win32') Notification.handleActivation(details => nativeNotifications?.activated(details.arguments));
@@ -830,6 +865,8 @@ app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', () => {
+  // The startup card can be the only window. Its answer, not its close event, decides whether to quit.
+  if (startupFirewallOpen) return;
   // The engine (and the API server in it) deliberately survives this: on macOS
   // the app is still running with no window open, and a CLI or MCP client
   // pointed at it should not lose its connection because someone closed the

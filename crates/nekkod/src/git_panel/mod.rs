@@ -12,7 +12,11 @@
 //!   gitPanel:cleanup(ids)         -> GitCleanupResult
 //!   gitPanel:undoCleanup(token)   -> GitActionResult
 
+mod azure;
+mod bitbucket;
 mod cleanup;
+mod ghe;
+mod gitea;
 mod github;
 mod gitlab;
 mod hygiene;
@@ -24,6 +28,52 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
+/// Route a merge request to the right host by URL pattern.
+async fn route_merge(ctx: &crate::routes::Ctx, settings: &Value, url: &str, method: &str, mode: &str) -> Value {
+    // GitLab: /-/merge_requests/N
+    if url.contains("/-/merge_requests/") {
+        return gitlab::merge_mr(settings, url, method, mode)
+            .await
+            .unwrap_or_else(|e| json!({ "ok": false, "message": e }));
+    }
+    // Bitbucket: bitbucket.org/*/pull-requests/*
+    if url.contains("bitbucket.org") && url.contains("/pull-requests/") {
+        return bitbucket::merge_pr(settings, url, method, mode)
+            .await
+            .unwrap_or_else(|e| json!({ "ok": false, "message": e }));
+    }
+    // Azure DevOps: dev.azure.com/* or vsts.visualstudio.com/*
+    if url.contains("dev.azure.com") || url.contains(".visualstudio.com") {
+        return azure::merge_pr(settings, url, method, mode)
+            .await
+            .unwrap_or_else(|e| json!({ "ok": false, "message": e }));
+    }
+    // Gitea/Forgejo: /pulls/ in the path, matched against known connectors.
+    if url.contains("/pulls/") {
+        // Try Gitea then Forgejo.
+        for kind in &["gitea", "forgejo"] {
+            if let Some((_, site)) = gitea::gitea_connector(settings, kind)
+                && url.starts_with(&site)
+            {
+                return gitea::merge_pr(settings, url, method, mode, kind)
+                    .await
+                    .unwrap_or_else(|e| json!({ "ok": false, "message": e }));
+            }
+        }
+    }
+    // GHE: matches the configured GHE instance site.
+    if let Some((_, site)) = ghe::ghe_connector(settings)
+        && url.starts_with(&site)
+        && url.contains("/pull/")
+    {
+        return ghe::merge_pr(settings, url, method, mode)
+            .await
+            .unwrap_or_else(|e| json!({ "ok": false, "message": e }));
+    }
+    // Default: GitHub.com
+    github::merge(ctx, url, method, mode).await.unwrap_or_else(|e| json!({ "ok": false, "message": e }))
+}
+
 pub const CHANNELS: &[&str] = &[
     "gitPanel:prs",
     "gitPanel:threads",
@@ -33,6 +83,9 @@ pub const CHANNELS: &[&str] = &[
     "gitPanel:hygiene",
     "gitPanel:cleanup",
     "gitPanel:undoCleanup",
+    // Read-only summary for cross-computer hygiene (#4259); accessible to paired
+    // computers via COMPUTER_ACCESS.read (not to phones).
+    "gitPanel:worktreesByRepo",
 ];
 
 /// Per-process state shared across all gitPanel calls.
@@ -100,13 +153,7 @@ impl GitPanel {
                 let method = req.get("method").and_then(Value::as_str).unwrap_or("squash");
                 let mode = req.get("mode").and_then(Value::as_str).unwrap_or("now");
                 let settings = crate::settings::current(ctx).await;
-                let result = if gitlab::gitlab_connector(&settings).is_some() && url.contains("/-/merge_requests/") {
-                    gitlab::merge_mr(&settings, url, method, mode)
-                        .await
-                        .unwrap_or_else(|e| json!({ "ok": false, "message": e }))
-                } else {
-                    github::merge(ctx, url, method, mode).await.unwrap_or_else(|e| json!({ "ok": false, "message": e }))
-                };
+                let result = route_merge(ctx, &settings, url, method, mode).await;
                 self.invalidate_prs().await;
                 Ok(result)
             }
@@ -130,6 +177,7 @@ impl GitPanel {
                 let token = arg(0).as_str().ok_or("token required")?;
                 cleanup::undo(self.undo.clone(), token).await
             }
+            "gitPanel:worktreesByRepo" => hygiene::worktrees_by_repo(ctx).await,
             other => Err(format!("unknown channel {other}")),
         }
     }
@@ -150,9 +198,16 @@ impl GitPanel {
         let settings = crate::settings::current(ctx).await;
         let gh_token = crate::workspace::github_token(&settings);
 
-        // Run GitHub and GitLab in parallel; a failure on one host still returns the other.
-        let (gh_result, gl_result) =
-            tokio::join!(github::fetch_prs(ctx, gh_token.as_deref()), gitlab::fetch_prs(ctx, &settings),);
+        // Run all hosts in parallel; a failure on one host still returns the others.
+        let (gh_result, gl_result, ghe_result, gitea_result, forgejo_result, bb_result, az_result) = tokio::join!(
+            github::fetch_prs(ctx, gh_token.as_deref()),
+            gitlab::fetch_prs(ctx, &settings),
+            ghe::fetch_prs(ctx, &settings),
+            gitea::fetch_prs(ctx, &settings, "gitea"),
+            gitea::fetch_prs(ctx, &settings, "forgejo"),
+            bitbucket::fetch_prs(ctx, &settings),
+            azure::fetch_prs(ctx, &settings),
+        );
 
         let mut prs: Vec<Value> = Vec::new();
         let mut providers: Vec<Value> = Vec::new();
@@ -176,6 +231,24 @@ impl GitPanel {
             }
             Err(e) => {
                 errors.push(json!({ "provider": "gitlab", "message": e }));
+            }
+        }
+
+        for (kind, result) in [
+            ("ghe", ghe_result),
+            ("gitea", gitea_result),
+            ("forgejo", forgejo_result),
+            ("bitbucket", bb_result),
+            ("azure", az_result),
+        ] {
+            match result {
+                Ok((host_prs, host_provider)) => {
+                    prs.extend(host_prs);
+                    providers.push(host_provider);
+                }
+                Err(e) => {
+                    errors.push(json!({ "provider": kind, "message": e }));
+                }
             }
         }
 

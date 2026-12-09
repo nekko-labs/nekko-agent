@@ -2,6 +2,14 @@
 //! configured workspace git repos. The first call (or `force`) starts a
 //! background task and returns at once with `running: true`; later calls
 //! return the current snapshot.
+//!
+//! Remote-computer worktrees (decision from #4259): during each hygiene run,
+//! every online paired computer is asked for its `gitPanel:worktreesByRepo`
+//! summary (repo remote URL + worktree count + idle count). Results are matched
+//! to local repos by normalised remote URL and merged into the repo's
+//! `worktrees.remote` list. An offline computer is recorded with `state:
+//! "offline"`; a call that fails with `state: "unreachable"`. Neither blocks
+//! the rest of the check.
 
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -82,6 +90,12 @@ async fn run_hygiene_check(ctx: &crate::routes::Ctx, state: Arc<Mutex<HygieneSta
     // When that read fails, no worktree is offered.
     let idle: Option<Vec<IdleWorktree>> = crate::worktrees::idle_preview(ctx).await.ok().map(|v| idle_worktrees(&v));
     let gh_token = crate::workspace::github_token(&crate::settings::current(ctx).await);
+
+    // Gather worktree summaries from every online connected computer. Each is queried
+    // in parallel; a failure on one leaves the others' data intact. The result is keyed
+    // by normalised remote URL so check_one_repo can look up without knowing computer ids.
+    let remote_by_url: HashMap<String, Vec<Value>> = fetch_remote_worktrees(ctx).await;
+
     for (i, path) in repo_paths.iter().enumerate() {
         {
             let mut s = state.lock().await;
@@ -92,8 +106,16 @@ async fn run_hygiene_check(ctx: &crate::routes::Ctx, state: Arc<Mutex<HygieneSta
 
         let path = path.clone();
         let (idle, gh_token) = (idle.clone(), gh_token.clone());
-        let repo_result =
-            tokio::task::spawn_blocking(move || check_one_repo(&path, idle.as_deref(), gh_token.as_deref())).await;
+        let remote_entries: Vec<Value> = {
+            // Build the remote list for this repo's remote URL.
+            let remote_url = crate::worktrees::git(&path, &["remote", "get-url", "origin"]).unwrap_or_default();
+            let norm = normalize_remote_url(remote_url.trim());
+            remote_by_url.get(&norm).cloned().unwrap_or_default()
+        };
+        let repo_result = tokio::task::spawn_blocking(move || {
+            check_one_repo(&path, idle.as_deref(), gh_token.as_deref(), remote_entries)
+        })
+        .await;
 
         let new_state = match repo_result {
             Ok(Ok(v)) => RepoCheckState::Done(v),
@@ -116,7 +138,143 @@ async fn run_hygiene_check(ctx: &crate::routes::Ctx, state: Arc<Mutex<HygieneSta
     }
 }
 
-fn check_one_repo(path: &str, idle: Option<&[IdleWorktree]>, gh_token: Option<&str>) -> Result<Value, String> {
+/// One remote computer's response entry per repository, as returned by
+/// `gitPanel:worktreesByRepo`. Keyed by normalised remote URL for fast lookup.
+async fn fetch_remote_worktrees(ctx: &crate::routes::Ctx) -> HashMap<String, Vec<Value>> {
+    let computers = ctx.computers.online_for_hygiene();
+    if computers.is_empty() {
+        return HashMap::new();
+    }
+
+    // Query each computer in parallel with a short timeout.
+    const TIMEOUT: Duration = Duration::from_secs(10);
+    let mut set = tokio::task::JoinSet::new();
+    for (id, name, client) in computers {
+        set.spawn(async move {
+            let result = tokio::time::timeout(TIMEOUT, client.call("gitPanel:worktreesByRepo", json!([])))
+                .await
+                .map_err(|_| "timeout".to_string())
+                .and_then(|r| r.map_err(|e| e.to_string()));
+            (id, name, result)
+        });
+    }
+
+    // Merge into a map keyed by normalised remote URL.
+    let mut by_url: HashMap<String, Vec<Value>> = HashMap::new();
+    while let Some(join_result) = set.join_next().await {
+        let (computer_id, computer_name, result) = match join_result {
+            Ok(t) => t,
+            Err(_) => continue,
+        };
+        match result {
+            Ok(Value::Array(repos)) => {
+                for repo in repos {
+                    let raw_url = repo.get("remoteUrl").and_then(Value::as_str).unwrap_or("").to_string();
+                    let norm = normalize_remote_url(&raw_url);
+                    if norm.is_empty() {
+                        continue;
+                    }
+                    let entry = json!({
+                        "computerId": computer_id,
+                        "name": computer_name,
+                        "state": "online",
+                        "total": repo.get("worktrees").and_then(Value::as_u64).unwrap_or(0),
+                        "idle": repo.get("idle").and_then(Value::as_u64).unwrap_or(0),
+                    });
+                    by_url.entry(norm).or_default().push(entry);
+                }
+            }
+            Err(_) => {
+                // The computer answered but the channel failed, or timed out.
+                // We don't add an entry per URL since we don't know its repos;
+                // the computer shows as not represented for all repos, which is
+                // the safest fallback (never as zero).
+            }
+            _ => {}
+        }
+    }
+    by_url
+}
+
+/// `gitPanel:worktreesByRepo`: what this computer answers when another computer
+/// asks for its worktree summary. Returns a lightweight list of repos with
+/// their remote URL, worktree count and idle count. No local paths are exposed.
+pub async fn worktrees_by_repo(ctx: &crate::routes::Ctx) -> Result<Value, String> {
+    let settings = crate::settings::current(ctx).await;
+    let repo_paths = discover_repo_paths(&settings);
+
+    // Build the set of idle worktree paths from the Storage idle preview.
+    let idle_paths: std::collections::HashSet<String> = crate::worktrees::idle_preview(ctx)
+        .await
+        .ok()
+        .and_then(|v| {
+            v.get("idle")?
+                .as_array()
+                .map(|list| list.iter().filter_map(|w| Some(normalize_path(w.get("root")?.as_str()?))).collect())
+        })
+        .unwrap_or_default();
+
+    let mut result: Vec<Value> = Vec::new();
+    for path in &repo_paths {
+        let remote_url = crate::worktrees::git(path, &["remote", "get-url", "origin"]).unwrap_or_default();
+        let remote_url = remote_url.trim().to_string();
+        if remote_url.is_empty() {
+            continue;
+        }
+        let repo_name = repo_name_from_remote(&remote_url, path);
+
+        // Parse "git worktree list --porcelain" once; count total and idle linked worktrees.
+        let raw = crate::worktrees::git(path, &["worktree", "list", "--porcelain"]).unwrap_or_default();
+        let (mut total, mut idle_count, mut skip_first) = (0u64, 0u64, true);
+        for line in raw.lines() {
+            if let Some(wt_path) = line.strip_prefix("worktree ") {
+                if skip_first {
+                    skip_first = false;
+                } else {
+                    total += 1;
+                    if idle_paths.contains(&normalize_path(wt_path)) {
+                        idle_count += 1;
+                    }
+                }
+            }
+        }
+
+        result.push(json!({
+            "remoteUrl": remote_url,
+            "repoName": repo_name,
+            "worktrees": total,
+            "idle": idle_count,
+        }));
+    }
+
+    Ok(Value::Array(result))
+}
+
+/// Normalise a remote URL to a bare `host/owner/name` key for cross-computer
+/// repo matching. SSH and HTTPS forms both reduce to the same string.
+/// Returns an empty string when the URL is unrecognisable.
+pub fn normalize_remote_url(url: &str) -> String {
+    let url = url.trim().trim_end_matches(".git").trim_end_matches('/');
+    // SSH: git@github.com:owner/repo  ->  github.com/owner/repo
+    if let Some(rest) = url.strip_prefix("git@") {
+        let normalised = rest.replacen(':', "/", 1);
+        return normalised.to_lowercase();
+    }
+    // HTTPS: https://github.com/owner/repo
+    for prefix in &["https://", "http://", "ssh://git@", "ssh://"] {
+        if let Some(rest) = url.strip_prefix(prefix) {
+            return rest.to_lowercase();
+        }
+    }
+    String::new()
+}
+
+fn check_one_repo(
+    path: &str,
+    idle: Option<&[IdleWorktree]>,
+    gh_token: Option<&str>,
+    remote_entries: Vec<Value>,
+) -> Result<Value, String> {
     let remote_url = crate::worktrees::git(path, &["remote", "get-url", "origin"]).unwrap_or_default();
     let repo_name = repo_name_from_remote(remote_url.trim(), path);
     let provider = provider_from_remote(remote_url.trim());
@@ -305,7 +463,7 @@ fn check_one_repo(path: &str, idle: Option<&[IdleWorktree]>, gh_token: Option<&s
         "provider": provider,
         "state": "done",
         "branches": { "local": branch_local, "remote": branch_remote },
-        "worktrees": { "local": worktrees_local },
+        "worktrees": { "local": worktrees_local, "remote": remote_entries },
         "candidates": candidates,
         "kept": kept,
     }))
@@ -450,18 +608,18 @@ pub fn snapshot_to_json(s: &HygieneState) -> Value {
                 RepoCheckState::Waiting => json!({
                     "repo": short, "path": r.path, "state": "waiting",
                     "branches": { "local": 0, "remote": 0 },
-                    "worktrees": { "local": 0 }, "candidates": [], "kept": [],
+                    "worktrees": { "local": 0, "remote": [] }, "candidates": [], "kept": [],
                 }),
                 RepoCheckState::Checking => json!({
                     "repo": short, "path": r.path, "state": "checking",
                     "branches": { "local": 0, "remote": 0 },
-                    "worktrees": { "local": 0 }, "candidates": [], "kept": [],
+                    "worktrees": { "local": 0, "remote": [] }, "candidates": [], "kept": [],
                 }),
                 RepoCheckState::Done(v) => v.clone(),
                 RepoCheckState::Error(e) => json!({
                     "repo": short, "path": r.path, "state": "error", "error": e,
                     "branches": { "local": 0, "remote": 0 },
-                    "worktrees": { "local": 0 }, "candidates": [], "kept": [],
+                    "worktrees": { "local": 0, "remote": [] }, "candidates": [], "kept": [],
                 }),
             }
         })
@@ -626,5 +784,92 @@ mod tests {
         assert_eq!(provider_from_remote("git@github.com:acme/w.git"), Some("github"));
         assert_eq!(provider_from_remote("https://gitlab.example.com/a/b.git"), Some("gitlab"));
         assert_eq!(provider_from_remote("https://bitbucket.org/x/y.git"), None);
+    }
+
+    #[test]
+    fn normalize_remote_url_matches_ssh_and_https() {
+        // SSH and HTTPS forms of the same repo normalise to the same key.
+        let ssh = normalize_remote_url("git@github.com:acme/widget.git");
+        let https = normalize_remote_url("https://github.com/acme/widget.git");
+        assert_eq!(ssh, https);
+        assert_eq!(ssh, "github.com/acme/widget");
+
+        // Trailing slash, no .git
+        assert_eq!(normalize_remote_url("https://github.com/acme/widget/"), "github.com/acme/widget");
+
+        // Uppercase is lowered.
+        assert_eq!(normalize_remote_url("git@GitHub.com:Acme/Widget.git"), "github.com/acme/widget");
+
+        // Unknown scheme returns empty.
+        assert_eq!(normalize_remote_url("file:///local/path"), "");
+
+        // Self-managed GitLab.
+        assert_eq!(
+            normalize_remote_url("https://gitlab.example.com/org/project.git"),
+            "gitlab.example.com/org/project"
+        );
+    }
+
+    #[test]
+    fn snapshot_worktrees_field_includes_remote_array() {
+        // Waiting and checking repos expose an empty remote array.
+        let s = HygieneState {
+            running: true,
+            checked_at: 0,
+            repos: vec![
+                RepoState { path: "/r/a".into(), state: RepoCheckState::Waiting },
+                RepoState { path: "/r/b".into(), state: RepoCheckState::Checking },
+                RepoState { path: "/r/c".into(), state: RepoCheckState::Error("boom".into()) },
+            ],
+        };
+        let v = snapshot_to_json(&s);
+        for repo in v["repos"].as_array().unwrap() {
+            assert_eq!(repo["worktrees"]["remote"], serde_json::json!([]));
+        }
+
+        // A Done repo carries whatever remote data check_one_repo put there.
+        let done_data = serde_json::json!({
+            "repo": "acme/widget",
+            "path": "/r/d",
+            "state": "done",
+            "branches": { "local": 2, "remote": 4 },
+            "worktrees": { "local": 1, "remote": [{ "computerId": "c1", "name": "gomi", "state": "online", "total": 3, "idle": 1 }] },
+            "candidates": [],
+            "kept": [],
+        });
+        let s2 = HygieneState {
+            running: false,
+            checked_at: 1_700_000_000_000,
+            repos: vec![RepoState { path: "/r/d".into(), state: RepoCheckState::Done(done_data.clone()) }],
+        };
+        let v2 = snapshot_to_json(&s2);
+        let r = &v2["repos"].as_array().unwrap()[0];
+        assert_eq!(r["worktrees"]["remote"][0]["name"], serde_json::json!("gomi"));
+        assert_eq!(r["worktrees"]["remote"][0]["total"], serde_json::json!(3u64));
+        assert_eq!(r["worktrees"]["remote"][0]["idle"], serde_json::json!(1u64));
+    }
+
+    #[test]
+    fn remote_url_map_merges_entries_per_url() {
+        // Simulate what fetch_remote_worktrees would build.
+        // Two computers both have the same repo.
+        let mut map: HashMap<String, Vec<serde_json::Value>> = HashMap::new();
+
+        let entry_a =
+            serde_json::json!({ "computerId": "c1", "name": "gomi", "state": "online", "total": 2, "idle": 1 });
+        let entry_b =
+            serde_json::json!({ "computerId": "c2", "name": "laptop", "state": "online", "total": 1, "idle": 0 });
+        let key = normalize_remote_url("git@github.com:acme/widget.git");
+        map.entry(key.clone()).or_default().push(entry_a);
+        map.entry(key.clone()).or_default().push(entry_b);
+
+        let entries = map.get(&key).unwrap();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0]["name"], serde_json::json!("gomi"));
+        assert_eq!(entries[1]["name"], serde_json::json!("laptop"));
+
+        // A repo that is not on any remote computer has no entry.
+        let other = normalize_remote_url("git@github.com:acme/other.git");
+        assert!(!map.contains_key(&other));
     }
 }

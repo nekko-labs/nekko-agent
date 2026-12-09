@@ -191,6 +191,7 @@ impl Processes {
             .env("CI", std::env::var("CI").unwrap_or_else(|_| "1".into()))
             .kill_on_drop(true);
         crate::bash::apply_env(&mut cmd, req.env);
+        cmd.env(crate::owners::CHAT_ENV, req.session_id);
         let spawned = cmd.spawn();
         let mut info = ProcessInfo {
             id: self.next_id(),

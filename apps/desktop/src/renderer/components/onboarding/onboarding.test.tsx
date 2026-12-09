@@ -4,14 +4,17 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AppSettings, OAuthStatus, ProviderConfig } from '@nekko-agent/shared';
 import { ONBOARDING_VERSION } from '@nekko-agent/shared';
 import { WizardShell } from './WizardShell.js';
-import { WelcomeStep } from './WelcomeStep.js';
+import { TermsLine, WelcomeStep } from './WelcomeStep.js';
 import { ProvidersStep } from './ProvidersStep.js';
-import { DictationStep } from './DictationStep.js';
-import { IntegrationsStep } from './IntegrationsStep.js';
-import { DoneStep } from './DoneStep.js';
+import { UpdatesStep, cloudPerks } from './UpdatesStep.js';
+import { YouStep } from './YouStep.js';
+import { MakeItYoursStep, makeItYoursPatch } from './MakeItYoursStep.js';
+import { findChatExport } from './chatExport.js';
+import { levelForUses } from './seedDetail.js';
+import { EXTRA_WEEK_OFFER_ENABLED } from './flags.js';
 import { WorkTrackingStep } from './WorkTrackingStep.js';
 import { ProjectManagementToggles } from '../WorkTrackingToggles.js';
-import { ONBOARDING_STEPS, SKIPPABLE_STEP_IDS, wizardTransition, type WizardState } from './onboardingMachine.js';
+import { ONBOARDING_STEPS, OWN_BUTTONS_STEP_IDS, SKIPPABLE_STEP_IDS, onboardingSteps, wizardTransition, type WizardState } from './onboardingMachine.js';
 
 // The step components and the store read browser globals at import time;
 // node has none, so provide the minimum first (hoisted above module imports
@@ -50,12 +53,12 @@ vi.mock('../../store.js', async (importOriginal) => {
 const { shouldAutoOpenOnboarding } = await import('../../store.js');
 
 const TEST_STEPS = [
-  { id: 'welcome', title: 'Welcome' },
-  { id: 'theme', title: 'Theme' },
-  { id: 'done', title: 'All set' },
+  { id: 'welcome', title: 'Hello' },
+  { id: 'you', title: 'You' },
+  { id: 'look', title: 'Make it yours' },
 ];
 
-function shell(index: number, extra: { nextLabel?: string; showSkipStep?: boolean } = {}) {
+function shell(index: number, extra: { nextLabel?: string; showSkipStep?: boolean; legal?: React.ReactNode; corner?: React.ReactNode } = {}) {
   return renderToStaticMarkup(
     <WizardShell
       steps={TEST_STEPS}
@@ -63,10 +66,11 @@ function shell(index: number, extra: { nextLabel?: string; showSkipStep?: boolea
       onBack={() => {}}
       onNext={() => {}}
       onSkipStep={() => {}}
-      onSkipAll={() => {}}
       onGoTo={() => {}}
       nextLabel={extra.nextLabel}
       showSkipStep={extra.showSkipStep}
+      legal={extra.legal}
+      corner={extra.corner}
     >
       <p>step body</p>
     </WizardShell>,
@@ -105,6 +109,19 @@ describe('shouldAutoOpenOnboarding', () => {
     ).toBe(false);
   });
 
+  it('opens again on a setup that was quit part way, even with a provider connected on the way', () => {
+    expect(
+      shouldAutoOpenOnboarding({
+        ...baseSettings,
+        providers: [{ id: 'p1' }] as AppSettings['providers'],
+        onboarding: { version: ONBOARDING_VERSION, step: 'providers', steps: { welcome: 'done' } },
+      }),
+    ).toBe(true);
+    expect(
+      shouldAutoOpenOnboarding({ ...baseSettings, onboarding: { version: ONBOARDING_VERSION, step: 'you', completedAt: 1 } }),
+    ).toBe(false);
+  });
+
   it('stays closed until settings have loaded', () => {
     expect(shouldAutoOpenOnboarding(null)).toBe(false);
     expect(shouldAutoOpenOnboarding(undefined)).toBe(false);
@@ -120,55 +137,166 @@ describe('WizardShell', () => {
     expect(html).toContain('aria-label="Setup progress"');
     expect(html).toContain('aria-current="step"');
     expect(html.match(/aria-label="Step \d of 3:/g)).toHaveLength(3);
-    for (const label of ['Back', 'Skip step', 'Skip setup', 'Next']) {
+    for (const label of ['Back', 'Skip step', 'Next']) {
       expect(html).toContain(`>${label}<`);
     }
     expect(html).toContain('tabindex="-1"');
-    expect(html).toContain('aria-label="Theme"');
+    expect(html).toContain('aria-label="You"');
     expect(html).toContain('step body');
   });
 
-  it('disables Back on the first step and swaps the label on the last', () => {
-    const first = shell(0);
-    expect(first).toContain('disabled=""');
-    const last = shell(2, { nextLabel: 'Finish', showSkipStep: false });
-    expect(last).toContain('>Finish<');
-    expect(last).not.toContain('>Skip step<');
-    expect(last).toContain('>Skip setup<');
+  it('has no Skip setup button and no skip-everything anywhere', () => {
+    for (const index of [0, 1, 2]) {
+      expect(shell(index)).not.toContain('Skip setup');
+      expect(shell(index, { legal: 'x' })).not.toContain('Skip setup');
+    }
   });
 
-  it('keeps the language picker in the header, before Skip setup, on every step', () => {
-    for (const index of [0, 1, 2]) {
-      const html = shell(index);
-      expect(html.match(/id="setup-language"/g)).toHaveLength(1);
-      // Header order: progress dots, then the picker, then Skip setup, all above the step body.
-      const picker = html.indexOf('id="setup-language"');
-      expect(html.indexOf('aria-label="Setup progress"')).toBeLessThan(picker);
-      expect(picker).toBeLessThan(html.indexOf('>Skip setup<'));
-      expect(html.indexOf('>Skip setup<')).toBeLessThan(html.indexOf('step body'));
-    }
+  it('has Back on every step after Hello, and none on Hello', () => {
+    expect(shell(0)).not.toContain('>Back<');
+    expect(shell(1)).toContain('>Back<');
+    expect(shell(2)).toContain('>Back<');
+  });
+
+  it('swaps the label on the last step, and only leads the dots back', () => {
+    const last = shell(2, { nextLabel: 'Done', showSkipStep: false });
+    expect(last).toContain('>Done<');
+    expect(last).not.toContain('>Skip step<');
+    // Dots after the current one are disabled: the required pages can't be jumped over.
+    const html = shell(1);
+    expect(html.match(/<button[^>]*disabled=""[^>]*aria-label="Step 3 of 3/g) ?? html.match(/aria-label="Step 3 of 3[^>]*disabled/g)).toBeTruthy();
+  });
+
+  it('puts the corner in the header and a legal line directly above the primary button', () => {
+    const html = shell(0, { corner: <span>corner thing</span>, legal: <span>agree line</span>, nextLabel: 'Let’s go' });
+    expect(html.indexOf('aria-label="Setup progress"')).toBeLessThan(html.indexOf('corner thing'));
+    expect(html.indexOf('corner thing')).toBeLessThan(html.indexOf('step body'));
+    expect(html.indexOf('step body')).toBeLessThan(html.indexOf('agree line'));
+    expect(html.indexOf('agree line')).toBeLessThan(html.indexOf('>Let’s go<'));
+    expect(html).not.toContain('>Back<');
   });
 });
 
 describe('onboarding step content', () => {
-  it('offers to bring chats in right after providers, connected or skipped, and lets the user skip it (#2259, Q5)', () => {
-    expect(at('import')).toBe(at('providers') + 1);
-    expect(SKIPPABLE_STEP_IDS.has('import')).toBe(true);
+  it('runs Hello, Updates, You, Models, Your old chats, Make it yours, then ends in the first chat', () => {
+    expect(ONBOARDING_STEPS.map((x) => x.id)).toEqual(['welcome', 'updates', 'you', 'providers', 'import', 'look']);
+    expect(onboardingSteps(false).map((x) => x.id)).toEqual(['welcome', 'updates', 'you', 'providers', 'look']);
+    for (const dropped of ['detail', 'dictation', 'integrations', 'tracking', 'help', 'done', 'name', 'email', 'work', 'theme']) {
+      expect(ONBOARDING_STEPS.map((x) => x.id)).not.toContain(dropped);
+    }
   });
 
-  it('offers local dictation separately and lets the user skip straight to integrations', () => {
-    const index = at('dictation');
-    expect(index).toBe(at('import') + 1);
-    expect(SKIPPABLE_STEP_IDS.has('dictation')).toBe(true);
-    expect(renderToStaticMarkup(<DictationStep />)).toContain('aria-label="Speech engines"');
-    expect(renderToStaticMarkup(<IntegrationsStep />)).not.toContain('aria-label="Speech engines"');
-    expect(wizardTransition({ index, steps: {} }, { type: 'skipStep' }).state)
-      .toEqual({ index: at('integrations'), steps: { dictation: 'skipped' } });
+  it('keeps Hello and You without a Skip, and lets Your old chats and Models be skipped', () => {
+    expect(SKIPPABLE_STEP_IDS.has('welcome')).toBe(false);
+    expect(SKIPPABLE_STEP_IDS.has('you')).toBe(false);
+    expect(SKIPPABLE_STEP_IDS.has('look')).toBe(false);
+    expect(SKIPPABLE_STEP_IDS.has('import')).toBe(true);
+    // Models is still skippable until build 2 asks for at least one model.
+    expect(SKIPPABLE_STEP_IDS.has('providers')).toBe(true);
+    expect(OWN_BUTTONS_STEP_IDS.has('updates')).toBe(true);
+  });
+
+  it('agrees to the Terms and Privacy policy on the line above Let’s go, with both links', () => {
+    const html = renderToStaticMarkup(<TermsLine />);
+    expect(html).toContain('By clicking “Let’s go” you agree to the ');
+    expect(html).toContain('href="https://nekkoagent.com/terms"');
+    expect(html).toContain('>Terms of service</a>');
+    expect(html).toContain('href="https://nekkoagent.com/privacy"');
+    expect(html).toContain('>Privacy policy</a>.');
+  });
+
+  it('asks for the email first, with the promise, a Nekko Cloud fold-out and Not now', () => {
+    mockStoreState.settings = {} as AppSettings;
+    const html = renderToStaticMarkup(<UpdatesStep onContinue={() => {}} onNotNow={() => {}} onCreateAccount={() => {}} />);
+    expect(html).toContain('Be first to use major updates and exclusive discounts.');
+    expect(html).toContain('Leave your email and I’ll tell you when something big lands.');
+    expect(html).toContain('We never sell or share your email, and we try our best never to spam. We aim for no more than once a week.');
+    // Keep me posted waits for a valid address.
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Keep me posted<\/button>|<button[^>]*type="submit"[^>]*disabled/);
+    expect(html).toContain('What’s Nekko Cloud?');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('>Not now<');
+    expect(html).not.toContain('extra week');
+    mockStoreState.settings = null;
+  });
+
+  it('reads the Nekko Cloud perks from the plan catalog', () => {
+    const perks = cloudPerks();
+    expect(perks.length).toBeGreaterThanOrEqual(3);
+    expect(perks.join(' ')).toContain('every device');
+  });
+
+  it('keeps the extra-week offer off by default and shows it only when the flag is on', () => {
+    expect(EXTRA_WEEK_OFFER_ENABLED).toBe(false);
+    mockStoreState.settings = {} as AppSettings;
+    const on = renderToStaticMarkup(<UpdatesStep onContinue={() => {}} onNotNow={() => {}} onCreateAccount={() => {}} extraWeek />);
+    expect(on).toContain('Get an extra week of Nekko Cloud free');
+    mockStoreState.settings = null;
+  });
+
+  it('asks one page of questions that are all optional', () => {
+    mockStoreState.settings = {} as AppSettings;
+    const html = renderToStaticMarkup(<YouStep commitRef={{ current: null }} onSubmit={() => {}} />);
+    expect(html).toContain('What should I call you?');
+    expect(html).toContain('placeholder="Your name (optional)"');
+    expect(html).toContain('What will we do together? Pick any.');
+    for (const use of ['Software', 'Design', 'Writing', 'Research', 'Work and docs', 'Learning', 'Just for fun', 'Exploring']) {
+      expect(html).toContain(`>${use}<`);
+    }
+    expect(html).toContain('First time using AI?');
+    expect(html).toContain('Yes, keep it simple');
+    expect(html).toContain('No, I’ve used it');
+    mockStoreState.settings = null;
+  });
+
+  it('seeds the detail level from the uses: Software is the old developer seed, anything else Regular', () => {
+    expect(levelForUses(['code'])).toBe('detailed');
+    expect(levelForUses(['design', 'code'])).toBe('detailed');
+    expect(levelForUses(['design'])).toBe('regular');
+    expect(levelForUses([])).toBe('regular');
+  });
+
+  it('finds a chat export by its file name only', () => {
+    expect(findChatExport(['notes.txt', 'photo.png'])).toBeNull();
+    expect(findChatExport(['notes.txt', 'conversations.json'])).toBe('conversations.json');
+    expect(findChatExport(['data-2026-12-01-09-30-00-batch-0000.zip'])).toBe('data-2026-12-01-09-30-00-batch-0000.zip');
+    expect(findChatExport(['a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4-2026-11-30-08-15-02-9f8e7d6c.zip'])).toBeTruthy();
+    expect(findChatExport(['chatgpt-export.zip'])).toBe('chatgpt-export.zip');
+    expect(findChatExport(['data.zip', 'report.zip'])).toBeNull();
+  });
+
+  it('puts the theme up front and two quiet switches under it, both on', () => {
+    mockStoreState.settings = { theme: 'dark' } as unknown as AppSettings;
+    const html = renderToStaticMarkup(<MakeItYoursStep commitRef={{ current: null }} />);
+    expect(html).toContain('Let’s make it yours.');
+    expect(html).toContain('Change any of it later in Settings.');
+    expect(html).toContain('Connect to the internet');
+    expect(html).toContain('Cloud models, updates, and web search for your agents.');
+    expect(html).toContain('Help out the Nekko team');
+    expect(html).toContain('Send anonymous usage and crash reports. Never your chats or files.');
+    expect(html.match(/role="switch" aria-checked="true"/g)).toHaveLength(2);
+    expect(html).not.toContain('Your agents can’t connect to the internet');
+    mockStoreState.settings = null;
+  });
+
+  it('maps internet off to new chats starting in Local only, and on leaves the default alone', () => {
+    expect(makeItYoursPatch({}, true, true).defaultSavedModeId).toBeUndefined();
+    expect(makeItYoursPatch({}, false, true).defaultSavedModeId).toBe('local');
+  });
+
+  it('records Help out the Nekko team through telemetryChoice, on by default and off when switched off', () => {
+    const on = makeItYoursPatch({}, true, true).telemetry;
+    expect(on).toMatchObject({ enabled: true, terms: 2 });
+    expect(on?.installId).toBeTruthy();
+    expect(makeItYoursPatch({}, true, false).telemetry).toEqual({ enabled: false });
+    // Already on: nothing to write; already off by choice: stays off.
+    expect(makeItYoursPatch({ telemetry: { enabled: true } }, true, true).telemetry).toBeUndefined();
+    expect(makeItYoursPatch({ telemetry: { enabled: false } }, true, false).telemetry).toBeUndefined();
   });
 
   it('greets as Nekko, with the mascot drawn but hidden from screen readers', () => {
     const html = renderToStaticMarkup(<WelcomeStep />);
-    expect(html).toContain('Hi, I&#x27;m Nekko.');
+    expect(html).toContain('Hi, I’m Nekko.');
     expect(html).toContain('class="setup-nekko');
     expect(html).not.toContain('#c99bb3');
   });
@@ -239,18 +367,6 @@ describe('onboarding step content', () => {
     }
   });
 
-  it('offers subagent installs and the app connector grid', () => {
-    const html = renderToStaticMarkup(<IntegrationsStep />);
-    expect(html).toContain('Meet your tools');
-    expect(html).toContain('Use Nekko inside other tools');
-    expect(html).toContain('Connect your apps');
-    // Detection runs in an effect; SSR shows the in-flight scan.
-    expect(html).toContain('Checking for Claude Code, Codex, Cursor, and Windsurf');
-    for (const label of ['GitHub', 'Linear', 'Slack', 'Discord', 'Jira', 'Microsoft Teams', 'Gmail', 'Google Drive']) {
-      expect(html).toContain(label);
-    }
-  });
-
   it('maps a subscription sign-in to a provider config without secrets', async () => {
     const { subscriptionProviderConfig, matchingProviders } = await import('../providers/AddProvider.js');
     const cfg = subscriptionProviderConfig({
@@ -268,14 +384,6 @@ describe('onboarding step content', () => {
     expect(matchingProviders([cfg], ['chatgpt', 'openai'])).toHaveLength(1);
     expect(matchingProviders([cfg], ['anthropic'])).toHaveLength(0);
   });
-
-  it('offers three first moves on the done step', () => {
-    const html = renderToStaticMarkup(<DoneStep onFinish={() => {}} />);
-    expect(html).toContain('You&#x27;re set');
-    expect(html).toContain('Start your first chat');
-    expect(html).toContain('Connect a model provider');
-    expect(html).toContain('Wire up your apps');
-  });
 });
 
 describe('onboarding state machine', () => {
@@ -286,72 +394,41 @@ describe('onboarding state machine', () => {
     for (let i = 0; i < ONBOARDING_STEPS.length; i++) {
       const { state: next, complete } = wizardTransition(state, { type: 'next' });
       expect(complete).toBe(i === ONBOARDING_STEPS.length - 1);
-      if (i < ONBOARDING_STEPS.length - 1) {
-        expect(next.index).toBe(i + 1);
-        expect(next.steps[ONBOARDING_STEPS[i].id]).toBe('done');
-      } else {
-        expect(next.steps[ONBOARDING_STEPS[i].id]).toBe('done');
-      }
+      if (i < ONBOARDING_STEPS.length - 1) expect(next.index).toBe(i + 1);
+      expect(next.steps[ONBOARDING_STEPS[i].id]).toBe('done');
       state = next;
     }
   });
 
-  it('moves back one step without mutating the outcome map', () => {
+  it('walks the shorter list when no export was found', () => {
+    const pages = onboardingSteps(false);
+    let state = initial;
+    for (let i = 0; i < pages.length - 1; i++) state = wizardTransition(state, { type: 'next' }, pages).state;
+    expect(pages[state.index].id).toBe('look');
+    const { state: end, complete } = wizardTransition(state, { type: 'next' }, pages);
+    expect(complete).toBe(true);
+    expect(end.steps['import']).toBeUndefined();
+    expect(end.steps['look']).toBe('done');
+  });
+
+  it('moves back one step without mutating the outcome map, and never before Hello', () => {
     const forward = wizardTransition(initial, { type: 'next' }).state;
     const back = wizardTransition(forward, { type: 'back' }).state;
     expect(back.index).toBe(0);
     expect(back.steps).toEqual(forward.steps);
+    expect(wizardTransition(initial, { type: 'back' }).state.index).toBe(0);
   });
 
-  it('marks intermediate steps skipped when jumping forward via dots', () => {
-    const { state } = wizardTransition(initial, { type: 'goTo', to: at('integrations') });
-    expect(state.index).toBe(at('integrations'));
-    expect(state.steps['welcome']).toBe('skipped');
-    expect(state.steps['theme']).toBe('skipped');
-    expect(state.steps['providers']).toBe('skipped');
-    expect(state.steps['integrations']).toBeUndefined();
+  it('skips one page at a time and records it', () => {
+    const { state, complete } = wizardTransition({ index: at('import'), steps: {} }, { type: 'skipStep' });
+    expect(complete).toBe(false);
+    expect(state).toEqual({ index: at('look'), steps: { import: 'skipped' } });
   });
 
-  it('does not override done outcomes when jumping forward', () => {
-    let atProviders = initial;
-    while (atProviders.index < at('providers')) atProviders = wizardTransition(atProviders, { type: 'next' }).state;
-    const jumped = wizardTransition(atProviders, { type: 'goTo', to: at('integrations') }).state;
-    expect(jumped.steps['welcome']).toBe('done');
-    expect(jumped.steps['theme']).toBe('done');
-    expect(jumped.steps['providers']).toBe('skipped');
-  });
-
-  it('completes with done on finish', () => {
-    const { state, complete } = wizardTransition({ index: ONBOARDING_STEPS.length - 1, steps: { theme: 'done' } } as WizardState, { type: 'finish' });
-    expect(complete).toBe(true);
-    expect(state.steps['done']).toBe('done');
-  });
-
-  it('completes with skipped on skip-all', () => {
-    const { state, complete } = wizardTransition({ index: at('providers'), steps: { theme: 'done' } } as WizardState, { type: 'skipAll' });
-    expect(complete).toBe(true);
-    expect(state.steps['providers']).toBe('skipped');
-  });
-
-  it('keeps the final step outcome on skip from the last step', () => {
-    const { state, complete } = wizardTransition({ index: ONBOARDING_STEPS.length - 1, steps: {} } as WizardState, { type: 'skipStep' });
-    expect(complete).toBe(true);
-    expect(state.steps['done']).toBe('skipped');
-  });
-
-  it('does not leave an incomplete outcome map after skipping forward and finishing', () => {
-    let state = initial;
-    state = wizardTransition(state, { type: 'goTo', to: ONBOARDING_STEPS.length - 1 }).state;
-    expect(state.steps['welcome']).toBe('skipped');
-    expect(state.steps['theme']).toBe('skipped');
-    expect(state.steps['providers']).toBe('skipped');
-    expect(state.steps['integrations']).toBe('skipped');
-    const { state: finished, complete } = wizardTransition(state, { type: 'finish' });
-    expect(complete).toBe(true);
-    expect(finished.steps['done']).toBe('done');
-    for (const s of ONBOARDING_STEPS) {
-      expect(finished.steps[s.id]).toBeDefined();
-    }
+  it('completes on Next or skip from the last page', () => {
+    const last = ONBOARDING_STEPS.length - 1;
+    expect(wizardTransition({ index: last, steps: {} }, { type: 'next' })).toMatchObject({ complete: true, state: { steps: { look: 'done' } } });
+    expect(wizardTransition({ index: last, steps: {} }, { type: 'skipStep' })).toMatchObject({ complete: true, state: { steps: { look: 'skipped' } } });
   });
 });
 

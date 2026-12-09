@@ -125,7 +125,7 @@ Acceptance:
 - **A long pause:** a paused background turn holds no open request, so its model is idle. It is unloaded by the idle timeout (900 s by default), or sooner when a person's chat needs the room. B3 adds no separate rule for it.
 
 **The chip.**
-- **On every view but the Agent board:** the resource chip in the corner shows **BG running** or **BG paused** while an automation runs on a local model, with the whole line on hover.
+- **On every view but the Agent board:** the resource chip in the title bar (in the corner in the web build) shows **BG running** or **BG paused** while an automation runs on a local model, with the whole line on hover.
 - **On the Agent board:** the Monitors panel shows it as a row under its toolbar, for example **Background: 1 paused · you're using the computer**. The reasons read: you're using the computer, your chat is using the model, on battery, battery low, running hot.
 - **Source:** both read `background:state` once and then follow `background:updated`. Nothing shows when no automation runs in the background.
 

@@ -4,6 +4,21 @@ const local = ['127.0.0.1', 'localhost'].includes(location.hostname);
 const base = local ? location.origin : 'https://nekko-agent-api.fly.dev';
 let token = '';
 
+/**
+ * Where the provider sends the buyer back to. Only `start=trial` and `interval=year` are carried
+ * from the current URL (an allow-list), so the trial step survives Google, GitHub and Apple
+ * sign-in. Nothing else in the query goes into the redirect, and the fragment never does.
+ */
+export function oauthRedirectUrl(search, origin) {
+  const from = new URLSearchParams(search);
+  const to = new URL(origin + '/account');
+  if (from.get('start') === 'trial') {
+    to.searchParams.set('start', 'trial');
+    if (from.get('interval') === 'year') to.searchParams.set('interval', 'year');
+  }
+  return to;
+}
+
 export async function api(path, method = 'GET', body) {
   const res = await fetch(base + path, {
     method,
@@ -26,7 +41,7 @@ export async function api(path, method = 'GET', body) {
       'case-changed': 'This case changed. Refresh before reviewing it.',
       'no-billing-account': 'This plan has no billing account.',
       'trial-already-used': 'A trial has already been used on this account.',
-      'payment-method-declined': 'That card was declined. Try a different one.',
+      'payment-method-declined': 'That payment method was declined. Try another way to pay.',
       'missing-withdrawal-waiver': 'Please confirm the withdrawal waiver to continue.',
       'age-not-confirmed': 'Please confirm you are 18 or older.',
     };
@@ -52,8 +67,29 @@ export async function api(path, method = 'GET', body) {
 export function getToken() { return token; }
 export function getBase() { return base; }
 
-/** Sign in with email code (and OAuth providers if configured). Calls done(account) on success. */
-export function signIn(root, done, offerCallout) {
+/** Sign in with email code (and OAuth providers if configured). Calls done(account) on success.
+ *  When onError is provided it is called with the thrown error; callers can redirect to Coming soon
+ *  when the error code is "account-not-available". */
+export function signIn(root, done, offerCallout, onError) {
+  // OAuth implicit-flow callback: Supabase returns #access_token=... after a provider redirect.
+  // Complete the sign-in here instead of showing the email form again.
+  const hashParams = new URLSearchParams(location.hash.slice(1));
+  const oauthAccessToken = hashParams.get('access_token');
+  if (oauthAccessToken) {
+    // Remove the fragment so it is not re-processed if the user navigates back.
+    history.replaceState(null, '', location.pathname + location.search);
+    root.replaceChildren();
+    el('p', 'Completing sign-in...', root);
+    void api('/v1/auth/session', 'POST', {accessToken: oauthAccessToken, label: 'Nekko account web'})
+      .then(session => { token = session.token; return done(session.account); })
+      .catch(err => {
+        if (onError && err && err.code === 'account-not-available') { onError(err); return; }
+        // Any other failure falls through to the regular email sign-in form.
+        signIn(root, done, offerCallout, onError);
+      });
+    return;
+  }
+
   root.replaceChildren();
   if (offerCallout) root.append(offerCallout);
   const h1 = el('h1', 'Sign in to your Nekko account', root);
@@ -89,11 +125,18 @@ export function signIn(root, done, offerCallout) {
     el('p', 'Enter the code sent to ' + email + '.', root);
     form(root, 'Verify code', [['code', 'One-time code', 'text']], async ({code}) => {
       const verified = await (await auth('verify', {email, token: code, type: 'email'})).json();
-      const session = await api('/v1/auth/session', 'POST', {accessToken: verified.access_token, label: 'Nekko account web'});
+      let session;
+      try {
+        session = await api('/v1/auth/session', 'POST', {accessToken: verified.access_token, label: 'Nekko account web'});
+      } catch (err) {
+        // Let the caller redirect to Coming soon instead of showing an inline error.
+        if (onError && err && err.code === 'account-not-available') { onError(err); return; }
+        throw err;
+      }
       token = session.token;
       await done(session.account);
     });
-    action(root, 'Use another email', () => signIn(root, done, offerCallout));
+    action(root, 'Use another email', () => signIn(root, done, offerCallout, onError));
   });
 
   // Show OAuth provider buttons once config is loaded
@@ -109,10 +152,12 @@ export function signIn(root, done, offerCallout) {
       btn.className = 'provider-btn';
       btn.type = 'button';
       btn.onclick = () => {
-        // OAuth: redirect to Supabase's OAuth endpoint
+        // OAuth: redirect to Supabase's OAuth endpoint.
         const url = new URL(cfg.supabaseUrl + '/auth/v1/authorize');
         url.searchParams.set('provider', p.id);
-        url.searchParams.set('redirect_to', location.origin + '/account');
+        // Carry the trial deep link through the round-trip (allow-list, see oauthRedirectUrl).
+        const redirectTo = oauthRedirectUrl(location.search, location.origin);
+        url.searchParams.set('redirect_to', redirectTo.toString());
         location.assign(url.href);
       };
     }

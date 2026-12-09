@@ -208,7 +208,7 @@ describe("billing rehearsal: full lifecycle", () => {
     await turnBillingOn(staff.token);
     const u = await createUser("card-test@example.com");
 
-    await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true });
+    await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true, buyerCountry: "US" });
     const before = (await call(u.token, "GET", "/v1/billing/account")).json();
     const trialEndBefore = new Date(before.trialEndsAt as string).getTime();
 
@@ -233,7 +233,7 @@ describe("billing rehearsal: full lifecycle", () => {
     await turnBillingOn(staff.token);
     const u = await createUser("ending@example.com");
 
-    await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true });
+    await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true, buyerCountry: "US" });
     await call(u.token, "POST", "/v1/billing/payment-method", { test: "visa-success" });
 
     // Advance so trial ends in 2 days (within the 3-day window).
@@ -258,7 +258,7 @@ describe("billing rehearsal: full lifecycle", () => {
     await turnBillingOn(staff.token);
     const u = await createUser("convert@example.com");
 
-    await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true });
+    await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true, buyerCountry: "US" });
     await call(u.token, "POST", "/v1/billing/payment-method", { test: "visa-success" });
 
     // Advance past trial end.
@@ -285,7 +285,7 @@ describe("billing rehearsal: full lifecycle", () => {
     await turnBillingOn(staff.token);
     const u = await createUser("downloader@example.com");
 
-    await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true });
+    await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true, buyerCountry: "US" });
     await call(u.token, "POST", "/v1/billing/payment-method", { test: "visa-success" });
     await advanceSubscriptionBy(u.id, 10);
     await runJob();
@@ -365,7 +365,7 @@ describe("billing rehearsal: full lifecycle", () => {
     await turnBillingOn(staff.token);
     const u = await createUser("interval@example.com");
 
-    await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true });
+    await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true, buyerCountry: "US" });
     await call(u.token, "POST", "/v1/billing/payment-method", { test: "visa-success" });
     await advanceSubscriptionBy(u.id, 10);
     await runJob();
@@ -391,7 +391,7 @@ describe("billing rehearsal: full lifecycle", () => {
     await turnBillingOn(staff.token);
     const u = await createUser("cancel@example.com");
 
-    await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true });
+    await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true, buyerCountry: "US" });
     await call(u.token, "POST", "/v1/billing/payment-method", { test: "visa-success" });
     await advanceSubscriptionBy(u.id, 10);
     await runJob();
@@ -414,7 +414,7 @@ describe("billing rehearsal: full lifecycle", () => {
     await turnBillingOn(staff.token);
     const u = await createUser("decline@example.com");
 
-    await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true });
+    await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true, buyerCountry: "US" });
     await call(u.token, "POST", "/v1/billing/payment-method", { test: "visa-declines" });
     await advanceSubscriptionBy(u.id, 10);
 
@@ -447,7 +447,7 @@ describe("billing rehearsal: full lifecycle", () => {
     const u = await createUser("export@example.com");
 
     // Start trial first (before UK billing details to avoid waiver block).
-    await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true });
+    await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true, buyerCountry: "US" });
 
     // Set UK billing details after trial starts (waiver is not checked after the trial starts).
     await call(u.token, "PUT", "/v1/billing/details", {
@@ -477,7 +477,7 @@ describe("billing rehearsal: full lifecycle", () => {
     await turnBillingOn(staff.token);
     const u = await createUser("close@example.com");
 
-    await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true });
+    await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true, buyerCountry: "US" });
 
     // Close.
     const close = await call(u.token, "POST", "/v1/account/closure");
@@ -504,7 +504,7 @@ describe("billing rehearsal: full lifecycle", () => {
     await turnBillingOn(staff.token);
     const u = await createUser("sweep@example.com");
 
-    await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true });
+    await call(u.token, "POST", "/v1/billing/trial", { interval: "month", ageConfirmed: true, buyerCountry: "US" });
     await call(u.token, "POST", "/v1/billing/payment-method", { test: "visa-success" });
     await advanceSubscriptionBy(u.id, 10);
     await runJob();
@@ -565,7 +565,7 @@ describe("billing rehearsal: full lifecycle", () => {
     await turnBillingOn(staff.token);
     const u = await createUser("annual@example.com");
 
-    await call(u.token, "POST", "/v1/billing/trial", { interval: "year", ageConfirmed: true });
+    await call(u.token, "POST", "/v1/billing/trial", { interval: "year", ageConfirmed: true, buyerCountry: "US" });
     await call(u.token, "POST", "/v1/billing/payment-method", { test: "visa-success" });
     await advanceSubscriptionBy(u.id, 10);
 

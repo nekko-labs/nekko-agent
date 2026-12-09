@@ -552,7 +552,7 @@ function Utilization({ providers, usage: localUsage, now, onOpenModels }: Pick<M
           const meaning = showRemaining ? 'left' : 'used';
           return <div className="monitors-dock__quota" key={`${w.label}-${i}`}>
           <div className="monitors-dock__metric-row"><span>{w.label}</span><strong>{Number.isFinite(percent) ? `${Math.round(percent)}% ${meaning}` : 'Unavailable'}</strong></div>
-          {Number.isFinite(percent) && <div className="monitors-dock__bar" role="meter" aria-label={`${label} ${w.label} ${meaning}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><span style={{ width: `${percent}%`, background: used >= 80 ? 'var(--danger)' : used > 60 ? 'var(--warning)' : 'var(--success)' }} /></div>}
+          {Number.isFinite(percent) && <div className="monitors-dock__bar" role="meter" aria-label={`${label} ${w.label} ${meaning}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><span style={{ transform: `scaleX(${percent / 100})`, background: used >= 80 ? 'var(--danger)' : used > 60 ? 'var(--warning)' : 'var(--success)' }} /></div>}
           <p className="monitors-dock__note">{w.resetAt ? w.resetAt <= now ? 'Reset due · awaiting refresh' : `Resets in ${resetPeriod(w.resetAt - now)} · ${new Date(w.resetAt).toLocaleString()}` : 'Reset time unavailable'}</p>
         </div>;
         })}
@@ -681,8 +681,7 @@ function Budget({ usage, now, sessions, onOpenChat }: Pick<MonitorsDockProps, 'u
     </div>
     {meteredShare != null && <div className="monitors-dock__split">
       <div className="monitors-dock__split-bar" role="img" aria-label={`${Math.round(meteredShare)}% metered out of ${formatUSD(atApiPrices!)} total at API prices`}>
-        {meteredShare > 0 && <span data-part="actual" style={{ width: `${meteredShare}%` }} />}
-        {meteredShare < 100 && <span data-part="theoretical" style={{ width: `${100 - meteredShare}%` }} />}
+        <span data-part="actual" style={{ transform: `scaleX(${meteredShare / 100})` }} />
       </div>
       <p className="monitors-dock__note">{formatUSD(atApiPrices!)} at API prices · {Math.round(meteredShare)}% metered</p>
     </div>}
@@ -910,7 +909,7 @@ function Hardware({ providers }: { providers: ProviderConfig[] }) {
     {rows.map((row) => <div className="monitors-dock__meter" key={row.label}>
       <div className="monitors-dock__meter-head"><strong>{row.label}</strong>{formatTemperature(row.temp) && <span className="monitors-dock__temp" data-temp-tone={temperatureTone(row.temp!)} style={{ color: TEMP_COLOR[temperatureTone(row.temp!)] }} aria-label={`${row.label} temperature ${formatTemperature(row.temp)}`} title="Sensor temperature"><ThermometerGlyph />{formatTemperature(row.temp)}</span>}</div>
       <div className="monitors-dock__bar" role={row.value == null ? undefined : 'meter'} aria-label={row.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={row.value == null ? undefined : Math.max(0, Math.min(100, row.value))}>
-        {row.value != null && <span style={{ width: `${Math.max(0, Math.min(100, row.value))}%`, background: row.color }} />}
+        {row.value != null && <span style={{ transform: `scaleX(${Math.max(0, Math.min(100, row.value)) / 100})`, background: row.color }} />}
       </div><span className="monitors-dock__reading">{row.text}</span>
     </div>)}
   </div>;

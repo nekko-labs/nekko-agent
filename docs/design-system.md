@@ -26,7 +26,8 @@ Reach for these in order and stop at the first that works:
 
 - A page is one surface (`--paper`). A popover or menu is one floating surface (`--surface`, `--shadow-float`). Nothing inside either gets a card, a border or a tinted tile.
 - A tooltip is a small popover: the same surface, shadow and faint edge, 10px corners. Use `HoverTip` (with `content` for something richer, like `PrTip`) or a plain `title`, which `TitleTips` draws in the same style. Never style a tooltip of your own.
-- Allowed objects, because they are things rather than grouping: text fields, the composer, code blocks, a dragged item (`--shadow-lift`), workbench panels, a destructive confirmation.
+- Allowed objects, because they are things rather than grouping: text fields, the composer, code blocks, a dragged item (`--shadow-lift`), workbench panels, a destructive confirmation, and a fold panel.
+- A **fold panel** (`fold-panel`) is a page part that opens, such as Engines, System models and the Model server on the Models page: `--surface` with `--shadow-md`, 16px corners, no border. Its header row (`fold-panel-head`) is the toggle, with the title and a chevron after it that turns down when open (`fold-panel-chevron`) and a faint summary at the right. A folded panel lifts to `--shadow-float` on hover, and what it opens to fades in (`fold-panel-body`). Panels in a stack sit `--q-group` apart. Nothing inside gets a card of its own.
 
 ## Spacing: 8 and 20
 

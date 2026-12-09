@@ -473,7 +473,7 @@ struct MarkdownEditor: UIViewRepresentable {
         }
 
         func textView(_ tv: UITextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
-            guard let tv = tv as? MarkdownTextView, UIPasteboard.general.hasStrings else { return nil }
+            guard let tv = tv as? MarkdownTextView, tv.pasteboard.hasStrings || tv.pasteboard.hasURLs else { return nil }
             let ours = UIMenu(options: .displayInline, children: [
                 UIAction(title: "Paste as Markdown") { _ in tv.pasteAsMarkdown() },
                 UIAction(title: "Paste as plain text") { _ in tv.pasteAsPlainText() },
@@ -531,6 +531,7 @@ struct MarkdownEditor: UIViewRepresentable {
 }
 
 final class MarkdownTextView: UITextView {
+    var pasteboard: UIPasteboard = .general
     var onPasteImages: (() -> Void)?
     var onRichPaste: ((NSRange, String, String) -> Void)?
     /// A programmatic edit is going in: the delegate lets it through untouched.
@@ -571,12 +572,11 @@ final class MarkdownTextView: UITextView {
     /// A normal paste stays plain text; an image alone goes to the attachments.
     /// After rich text, the composer offers its Markdown for a few seconds.
     override func paste(_ sender: Any?) {
-        let pb = UIPasteboard.general
-        if !pb.hasStrings, pb.hasImages {
-            onPasteImages?()
-            return
+        let pb = pasteboard
+        guard let plain = RichClipboard.plainText(pb) else {
+            if pb.hasImages { onPasteImages?(); return }
+            return super.paste(sender)
         }
-        guard let plain = pb.string else { return super.paste(sender) }
         let start = selectedRange.location
         insert(plain)
         if pb.contains(pasteboardTypes: RichClipboard.types), let md = RichClipboard.markdown(pb), md != plain {
@@ -586,13 +586,13 @@ final class MarkdownTextView: UITextView {
 
     /// The clipboard's rich text as Markdown (or its plain text when it has none).
     @objc func pasteAsMarkdown() {
-        let pb = UIPasteboard.general
-        insert(RichClipboard.markdown(pb) ?? pb.string ?? "")
+        let pb = pasteboard
+        if let text = RichClipboard.markdown(pb) ?? RichClipboard.plainText(pb) { insert(text) }
     }
 
     /// The clipboard's plain text, literally (Markdown characters and all).
     @objc func pasteAsPlainText() {
-        insert(UIPasteboard.general.string ?? "")
+        if let text = RichClipboard.plainText(pasteboard) { insert(text) }
     }
 
     // MARK: Hardware keyboard
@@ -631,8 +631,12 @@ final class MarkdownTextView: UITextView {
 enum RichClipboard {
     static let types = ["public.html", "public.rtf"]
 
+    static func plainText(_ pb: UIPasteboard) -> String? {
+        pb.string ?? pb.url?.absoluteString
+    }
+
     static func markdown(_ pb: UIPasteboard) -> String? {
-        let plain = pb.string ?? ""
+        let plain = plainText(pb) ?? ""
         if let data = pb.data(forPasteboardType: "public.html"),
            let html = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .utf16) {
             return RichPaste.markdown(html: html, plain: plain)

@@ -91,6 +91,7 @@ final class Prefs {
     /// Per computer, the last model chosen for a new chat: `providerId::modelId`.
     var lastModel: [String: String] { didSet { d.set(lastModel, forKey: "lastModel") } }
     /// Per computer, concrete last-used choices, never a recommendation marker.
+    var modelEfforts: [String: [String: String]] { didSet { d.set(modelEfforts, forKey: "modelEfforts") } }
     var lastEffort: [String: String] { didSet { d.set(lastEffort, forKey: "lastEffort") } }
     var lastTools: [String: String] { didSet { d.set(lastTools, forKey: "lastTools") } }
     /// Per computer, the last folder selected for a new chat. No entry means No folder.
@@ -162,6 +163,7 @@ final class Prefs {
         pillPlacement = PillPlacement.parse(d.string(forKey: "pillPlacement"))
         longChatDismissed = d.stringArray(forKey: "longChatDismissed") ?? []
         lastModel = d.dictionary(forKey: "lastModel") as? [String: String] ?? [:]
+        modelEfforts = d.dictionary(forKey: "modelEfforts") as? [String: [String: String]] ?? [:]
         lastEffort = d.dictionary(forKey: "lastEffort") as? [String: String] ?? [:]
         lastTools = d.dictionary(forKey: "lastTools") as? [String: String] ?? [:]
         lastFolder = d.dictionary(forKey: "lastFolder") as? [String: String] ?? [:]
@@ -206,7 +208,9 @@ final class Prefs {
     }
 
     func newChatEffort(computer: String?, model: String, settings: PcSettings) -> Effort {
-        Effort.effective(computer.flatMap { lastEffort[$0] }.flatMap(Effort.init(rawValue:)) ?? settings.effort, for: model)
+        let saved = computer.flatMap { modelEfforts[$0]?[model] }.flatMap(Effort.init(rawValue:))
+        let legacy = computer.flatMap { lastEffort[$0] }.flatMap(Effort.init(rawValue:))
+        return Effort.effective(saved ?? legacy ?? settings.effort, for: model)
     }
 
     func newChatTools(computer: String?, settings: PcSettings) -> PcSettings.ChatMode {

@@ -10,6 +10,14 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
+/// Every process a chat's agent starts carries the chat's id in this
+/// variable, and so does everything those start. A daemon that outlives the
+/// command that started it (a Gradle or Kotlin daemon, the adb server) has no
+/// noted root above it any more; its environment still names the chat.
+pub const CHAT_ENV: &str = "NEKKO_CHAT_ID";
+/// What a terminal's shell carries (the terminal service sets it).
+pub const TERMINAL_ENV: &str = "NEKKO_TERMINAL_ID";
+
 /// What a root process was started for.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]

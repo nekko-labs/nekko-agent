@@ -32,6 +32,7 @@
  "cloud:beginOAuth",
  "cloud:cancelOAuth",
  "cloud:providers",
+ "cloud:availability",
  "cloud:refresh",
  "cloud:sendCode",
  "cloud:signOut",
