@@ -11,7 +11,8 @@ struct LimitLineView: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
+            Text("\(shortLabel) limit").font(.caption).foregroundStyle(palette.inkSoft).lineLimit(1)
             Capsule().fill(palette.line).frame(width: 28, height: 3)
                 .overlay(alignment: .leading) {
                     Capsule().fill(tint).frame(width: 28 * CGFloat(min(100, line.percent)) / 100, height: 3)
@@ -38,9 +39,16 @@ struct LimitLineView: View {
         }
     }
 
-    private var words: String {
+    /// "Current session" reads as "Session": the line is short (#2923 follow-up).
+    private var shortLabel: String {
         let label = line.window.label
-        let main = line.level == .reached ? String(localized: "\(label) limit reached") : String(localized: "\(line.percent)% of \(label) limit")
+        let trimmed = label.lowercased().hasPrefix("current ") ? String(label.dropFirst(8)) : label
+        return trimmed.prefix(1).uppercased() + trimmed.dropFirst()
+    }
+
+    /// "54% · resets 13:30", or "reached · resets 13:30".
+    private var words: String {
+        let main = line.level == .reached ? String(localized: "reached") : "\(line.percent)%"
         guard let reset = line.window.resetAt, reset > 0 else { return main }
         let time = Date(timeIntervalSince1970: Double(reset) / 1000).formatted(date: .omitted, time: .shortened)
         return String(localized: "\(main) · resets \(time)")
