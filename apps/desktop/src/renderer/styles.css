@@ -5687,7 +5687,11 @@ html[data-library-transition="list"]::view-transition-new(library-list) { animat
 
 @media (prefers-reduced-motion: no-preference) {
   .live-text-append { animation: live-text-arrive 160ms ease-out; }
-  @keyframes live-text-arrive { from { opacity: .12; } to { opacity: 1; } }
+  /* Fade the glyphs, not a new opacity layer for each arriving inline batch. */
+  @keyframes live-text-arrive {
+    from { color: color-mix(in srgb, currentColor 12%, transparent); }
+    to { color: currentColor; }
+  }
   @media (forced-colors: none) {
     .live-activity-label {
       background: linear-gradient(100deg, var(--ink-soft) 25%, var(--ink) 50%, var(--ink-soft) 75%);

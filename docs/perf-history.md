@@ -40,6 +40,20 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #4551 Fade appended glyphs without animating each span's opacity (2026-12-09)
+Area: renderer | Result: improvement locally
+
+[PR #4580](https://github.com/nekko-labs/nekko-agent/pull/4580). The [original paired CI run](https://github.com/nekko-labs/nekko-agent/actions/runs/48336905414) on AMD EPYC 7763 (4 threads), Chrome 158.0.8127.107, measured base p95 **11.8 / 12.0 ms** and unfixed head `2d26956` **14.1 / 14.1 ms** (gate: 14 ms).
+
+Local production renderer, M1 Max (10 threads), macOS, Chrome 159.0.8154.6, same local debug daemon for all runs. Two unprofiled `--only frames --no-gpu` runs per build: focused 1,000-message chat, 300 tokens/s, 6 s traces.
+
+| Main-thread frame work | Before (two runs) | After (two runs) |
+|---|---|---|
+| p50 | 6.0 / 5.7 ms | 5.4 / 5.2 ms |
+| p95 | 7.5 / 7.3 ms | 6.9 / 7.0 ms |
+
+Only the appended glyph color's alpha now animates, rather than the opacity of each inline span. The 160 ms ease-out, settled history, active label and reduced-motion behavior are unchanged. Both local builds passed; the local comparison does not establish the post-fix Linux CI result.
+
 ### #4544 Shorter automated verification updates (2026-12-09)
 Area: engine daemon | Result: improvement in estimated prompt size
 
