@@ -309,3 +309,42 @@ fn the_plan_reads_chats_and_folders_from_the_flat_folder() {
     assert_eq!(plan(rig.data()).unwrap().legacy_profile_id, "p_personal");
     assert_eq!(blob_refs(&format!("x nekko-blob:{BLOB}\" nekko-blob:nope")), BTreeSet::from([BLOB.to_string()]));
 }
+
+#[test]
+fn the_legacy_profile_keeps_today_s_nekko_cloud_sign_in_and_the_others_start_signed_out() {
+    let rig = flat(true);
+    let d = rig.data().to_path_buf();
+    // Signed in before profiles: `cloud/state.json`, the token in the keystore named after `<data>/cloud`.
+    let cloud_keys = Arc::new(Mem::default());
+    use_test_keystore(&d.join("cloud"), "cloud", cloud_keys.clone());
+    cloud_keys.set("token", "nk_before").unwrap();
+    write(
+        &d.join("cloud/state.json"),
+        &json!({ "account": { "id": "u_before", "email": "a@example.com" } }).to_string(),
+    );
+    let Outcome::Moved(_) = run(&rig.machine()).unwrap() else { panic!("not moved") };
+    assert!(rig.home().join("cloud/state.json").exists(), "the sign-in moved with the legacy profile");
+    assert!(!rig.work().join("cloud").exists());
+
+    let hub = crate::hub::Hub::new();
+    let open = |id: &str, legacy: bool| {
+        let scope = ProfileScope::of(&rig.machine(), id, legacy);
+        let settings = crate::settings::Settings::open(&rig.machine(), &scope, hub.clone());
+        let sessions = Arc::new(nekko_store::SessionStore::new(scope.dir()));
+        crate::profile_cloud::open(
+            &rig.machine(),
+            &scope,
+            sessions,
+            &settings,
+            &hub,
+            "http://127.0.0.1:9",
+            &Arc::default(),
+        )
+    };
+    let home = open("p_home", true);
+    assert_eq!(home.signed_in_as().as_deref(), Some("u_before"), "Home is still signed in");
+    assert_eq!(cloud_keys.get("p_home.token").as_deref(), Some("nk_before"), "adopted into Home's namespace");
+    assert_eq!(cloud_keys.get("token"), None, "and gone from the old name");
+    let work = open("p_work", false);
+    assert_eq!(work.signed_in_as(), None, "Work never sees the sign-in from before profiles");
+}

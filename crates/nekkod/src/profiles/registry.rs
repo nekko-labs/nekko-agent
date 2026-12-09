@@ -49,6 +49,10 @@ pub struct ProfileStores {
     /// The profile's saved notes, skills, comments, designs and linked files,
     /// and the index of its folders.
     pub workspace: Arc<crate::workspace::Workspace>,
+    /// The profile's own Nekko Cloud sign-in (decision 0131): `cloud/` in its
+    /// folder, its keys in its vault namespace, its sync into its own chats
+    /// and its own Relay account channel (profile_cloud.rs).
+    pub cloud: Arc<nekko_cloud::Cloud>,
 }
 
 /// Where the profiles' stores are.
@@ -219,6 +223,11 @@ impl Profiles {
             }
         }
     }
+
+    /// The settings store the list and the active profile are read from.
+    pub fn registry_store(&self) -> &Arc<nekko_settings::SettingsStore> {
+        &self.registry
+    }
 }
 
 /// The listed profile ids in `settings`, or the implicit one (`profilesOf`).
@@ -250,7 +259,7 @@ fn profile_of(ids: &[String], field: Option<&str>) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use serde_json::json;
 
@@ -286,7 +295,17 @@ mod tests {
         let settings = crate::settings::Settings::new(dir.to_path_buf(), hub.clone());
         let read: crate::agent_logs::ReadSettings = Arc::new(|| Value::Null);
         let accounts = Arc::new(crate::accounts::Accounts::new(dir.to_path_buf(), hub.clone(), settings.store.clone()));
+        let cloud = crate::profile_cloud::open(
+            &crate::profiles::MachineDir::new(dir),
+            &scope,
+            sessions.clone(),
+            &settings,
+            &hub,
+            "http://127.0.0.1:9",
+            &Arc::default(),
+        );
         Arc::new(ProfileStores {
+            cloud,
             changes: Arc::new(nekko_tools::ChangeTracker::persistent(sessions.clone())),
             agent_logs: crate::agent_logs::AgentLogs::new(&scope, sessions.clone(), read, hub.clone()),
             watches: crate::watches::Watches::new(&scope, sessions.clone(), hub.clone()),

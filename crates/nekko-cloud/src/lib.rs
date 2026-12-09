@@ -244,7 +244,15 @@ pub struct Cloud {
     full_read: Mutex<pace::FullRead>,
     /// Per-repo GitHub App installation token cache (decision 0140, phase 3).
     app_token_cache: github_app::AppTokenCache,
+    /// Asked before a sign-in is kept: the daemon refuses an account another
+    /// profile on this computer already uses ([`Cloud::set_account_guard`]).
+    account_guard: std::sync::OnceLock<AccountGuard>,
 }
+
+/// Asked with the account id a sign-in is about to keep. `Err` refuses it
+/// with a message the user reads; `Ok` holds a claim until the sign-in is
+/// written, so two sign-ins to the same account cannot both pass.
+pub type AccountGuard = Arc<dyn Fn(&str) -> Result<Box<dyn std::any::Any + Send>, String> + Send + Sync>;
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -320,7 +328,20 @@ impl Cloud {
             nudge_window_ms: std::sync::atomic::AtomicU64::new(pace::NUDGE_WINDOW.as_millis() as u64),
             full_read: Mutex::default(),
             app_token_cache: github_app::new_cache(),
+            account_guard: std::sync::OnceLock::new(),
         })
+    }
+
+    /// What every sign-in asks before it is kept (see [`AccountGuard`]). Set once.
+    pub fn set_account_guard(&self, guard: AccountGuard) {
+        let _ = self.account_guard.set(guard);
+    }
+
+    /// The account this computer is signed in to here: its id while a token is
+    /// held. `None` signed out, even with the account still remembered.
+    pub fn signed_in_as(&self) -> Option<String> {
+        self.vault.get("token")?;
+        self.account().map(|a| a.id).filter(|id| !id.is_empty())
     }
 
     /// Sync in the background while it is on. Without the Relay account channel the pass runs about
@@ -1114,6 +1135,11 @@ impl Cloud {
         let res = self.api.session(access_token, &label).await.map_err(e)?;
         let token = res["token"].as_str().ok_or("Nekko Cloud sent no token.")?.to_string();
         let account = Account::from_api(&res["account"]);
+        // Refused before anything here changes, and the session just made is ended.
+        if let Err(why) = self.account_claim(&account.id) {
+            let _ = self.api.send(&token, reqwest::Method::DELETE, "/v1/auth/session", None).await;
+            return Err(why);
+        }
         let other_account = lock(&self.state).account.as_ref().is_some_and(|old| old.id != account.id);
         if other_account {
             // This computer leaves the old account's org lists, then another account's keys never mix with this one's.
@@ -1123,6 +1149,15 @@ impl Cloud {
             self.forget_keys();
         }
         {
+            // Asked again and held while the sign-in is written: a second sign-in to the same
+            // account elsewhere on this computer meanwhile is refused.
+            let _claim = match self.account_claim(&account.id) {
+                Ok(claim) => claim,
+                Err(why) => {
+                    let _ = self.api.send(&token, reqwest::Method::DELETE, "/v1/auth/session", None).await;
+                    return Err(why);
+                }
+            };
             let mut s = lock(&self.state);
             if s.account.as_ref().is_some_and(|old| old.id != account.id) {
                 s.reset_sync();
@@ -1138,6 +1173,14 @@ impl Cloud {
             self.kick();
         }
         Ok(self.changed())
+    }
+
+    /// The guard's answer for `account_id`; with no guard, nothing to hold.
+    fn account_claim(&self, account_id: &str) -> Result<Box<dyn std::any::Any + Send>, String> {
+        match self.account_guard.get() {
+            Some(guard) => guard(account_id),
+            None => Ok(Box::new(())),
+        }
     }
 
     async fn sign_out(&self) -> Result<Value, String> {
@@ -3098,6 +3141,8 @@ fn picture_work(
 mod compression_tests;
 #[cfg(test)]
 mod idle_tests;
+#[cfg(test)]
+mod profile_tests;
 
 #[cfg(test)]
 mod push_batch_tests {

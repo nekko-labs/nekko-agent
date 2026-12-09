@@ -613,8 +613,9 @@ pub fn start(ctx: Ctx) {
                     configure(&changes.borrow_and_update());
                 }
                 _ = tick.tick() => {
-                    set_internal(ctx.cloud.is_team());
-                    set_account(ctx.cloud.signed_in_account_id());
+                    let cloud = crate::profile_cloud::active(&ctx);
+                    set_internal(cloud.is_team());
+                    set_account(cloud.signed_in_account_id());
                     // Today's local speed snapshot, when one is due (looks hourly).
                     crate::speed_snapshot::maybe_send(&ctx).await;
                     flush().await
