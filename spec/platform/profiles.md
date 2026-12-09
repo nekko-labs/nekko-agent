@@ -101,7 +101,7 @@ Every other key, including ones the list does not know, is the profile's. So of 
 
 `[implemented 2026-12-09, flat layout only: nothing moves on disk]` `crates/nekkod/src/profiles/` holds `ProfileScope { id, dir }` and `MachineDir`. `nekkod` builds one of each at start and opens every store from one or the other: the per-profile stores (`SessionStore`, `Settings`, `Accounts`, Nekko Cloud, `Computers`, messaging, watches, sandboxes, the workspace's notes, skills, comments and designs, audit, the harness folder, the turns' pictures and tool root) from the scope; the machine ones (the model library and engine, voice, the catalog cache, `Machine`, runners, remote access, the desktop's relay and network visibility, the resource queue, simulators, logs, `run/`) from `MachineDir`. `Ctx` carries both, so a route takes its folder from there instead of re-deriving it. `ProfileScope::join` and `MachineDir::join` refuse, in debug builds, a name the manifest does not list at their level.
 
-For now exactly one scope exists, with no id, and its folder is the data folder itself (the flat layout), so every path is byte-for-byte what it was; that matters because the keystore namespace is a hash of the folder's path.
+For now exactly one scope exists, with no id, and its folder is the data folder itself (the flat layout), so every path is byte-for-byte what it was; that matters because the keystore namespace is a hash of the folder's path. `node scripts/check-data-dir-joins.mjs` (CI, the `scope` job) fails on a `data_dir.join(` in `crates/` outside the profiles module and a short allowlist, each entry limited to the names it joins and checked against the manifest.
 
 Classified on purpose, against a first reading of the table above:
 
