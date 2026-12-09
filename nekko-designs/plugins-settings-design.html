@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings › Plugins</title>
+<style>
+:root{
+  --paper:#fbfbfd;--surface:#fff;--surface-2:#f2f2f7;--ink:#17171d;--ink-soft:#52525e;--ink-faint:#6c6c77;--line:#e8e8ef;
+  --accent:#5a2352;--accent-2:#8a4a7f;--info:#1f6680;--warning:#c9871f;--warning-text:#8a5a0c;--danger:#d24738;--danger-text:#b23a2d;--neutral:#8a8f98;
+  --accent-soft:color-mix(in srgb,var(--accent) 13%,transparent);--danger-soft:color-mix(in srgb,var(--danger) 14%,transparent);--warning-soft:color-mix(in srgb,var(--warning) 14%,transparent);
+  --wash:color-mix(in srgb,var(--ink) 6%,transparent);--canvas:#ececf2;
+  --s1:var(--accent);--s2:var(--accent-2);--s3:var(--info);--s4:color-mix(in srgb,var(--info) 55%,var(--paper));--s5:color-mix(in srgb,var(--accent-2) 50%,var(--paper));--s6:color-mix(in srgb,var(--accent) 35%,var(--paper));
+  --other:color-mix(in srgb,var(--neutral) 45%,var(--paper));--free:var(--surface-2);
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --paper:#0b0c14;--surface:#14151f;--surface-2:#1d1f2c;--ink:#eaeaf4;--ink-soft:#a3a4b6;--ink-faint:#87899b;--line:#252735;
+  --accent:#c084b5;--accent-2:#c99bb3;--info:#6bb8d4;--warning:#e0a44a;--warning-text:#e0a44a;--danger:#e0574a;--danger-text:#ef6a5d;--canvas:#05060b;
+  --s4:color-mix(in srgb,var(--info) 55%,var(--paper));--s5:color-mix(in srgb,var(--accent-2) 50%,var(--paper));--s6:color-mix(in srgb,var(--accent) 40%,var(--paper));--other:color-mix(in srgb,var(--neutral) 40%,var(--paper));
+}}
+:root[data-theme="dark"]{
+  --paper:#0b0c14;--surface:#14151f;--surface-2:#1d1f2c;--ink:#eaeaf4;--ink-soft:#a3a4b6;--ink-faint:#87899b;--line:#252735;
+  --accent:#c084b5;--accent-2:#c99bb3;--info:#6bb8d4;--warning:#e0a44a;--warning-text:#e0a44a;--danger:#e0574a;--danger-text:#ef6a5d;--canvas:#05060b;
+  --s4:color-mix(in srgb,var(--info) 55%,var(--paper));--s5:color-mix(in srgb,var(--accent-2) 50%,var(--paper));--s6:color-mix(in srgb,var(--accent) 40%,var(--paper));--other:color-mix(in srgb,var(--neutral) 40%,var(--paper));
+}
+*{box-sizing:border-box}
+body{margin:0;padding:24px 16px 48px;background:var(--canvas);color:var(--ink);font:14px/1.45 Geist,system-ui,-apple-system,"Segoe UI",sans-serif}
+header.top{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 20px;margin:0 0 20px}
+header.top h1{font-size:20px;font-weight:600;margin:0}
+header.top p{margin:0;color:var(--ink-faint);font-size:12px}
+header.top button{margin-left:auto}
+.canvas{display:flex;flex-wrap:wrap;gap:32px;align-items:flex-start}
+figure{margin:0;max-width:100%}
+figcaption{font-size:12px;color:var(--ink-soft);margin:0 0 8px;max-width:720px}
+figcaption b{color:var(--ink);font-weight:500}
+.frame{background:var(--paper);border-radius:12px;box-shadow:0 1px 0 var(--line),0 8px 24px color-mix(in srgb,var(--ink) 8%,transparent);overflow:hidden}
+.w-wide{width:1040px}.w-page{width:760px}.w-narrow{width:360px}.w-pop{width:480px}
+@media (max-width:1100px){.w-wide,.w-page,.w-pop{width:100%}}
+.shell{display:grid;grid-template-columns:200px 1fr;gap:40px;padding:20px 40px 40px 20px}
+.rail{display:flex;flex-direction:column;gap:8px;font-size:14px}
+.rail .lbl{font-size:12px;font-weight:500;color:var(--ink-soft);margin-top:12px}
+.rail a{display:block;padding:8px 12px;border-radius:8px;color:var(--ink-soft);text-decoration:none}
+.rail a.on{background:var(--wash);color:var(--ink)}
+.content{min-width:0;max-width:720px}
+.pad{padding:20px}
+h2{font-size:20px;font-weight:600;margin:0 0 4px}
+h3{font-size:16px;font-weight:600;margin:0}
+.faint{color:var(--ink-faint);font-size:12px}
+.soft{color:var(--ink-soft)}
+.mono{font-family:"Geist Mono",ui-monospace,Menlo,monospace;font-size:12px}
+.sec{margin-top:40px}.sec:first-of-type{margin-top:20px}
+.sechead{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:8px}
+
+.row{display:flex;align-items:center;gap:16px;min-height:40px;padding:12px 8px;border-radius:8px}
+.row:hover{background:var(--wash)}
+.row .t{font-size:14px;font-weight:500}.row .d{font-size:12px;color:var(--ink-faint);margin-top:4px}
+.row .grow{flex:1;min-width:0}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:0}
+.lvl-style{background:var(--neutral)}.lvl-mod{background:var(--info)}.lvl-full{background:var(--danger)}
+.full-word{color:var(--danger-text)}
+.rm{color:var(--danger-text);font-size:12px;opacity:.0}.row:hover .rm{opacity:1}
+.sw{width:36px;height:20px;border-radius:10px;background:color-mix(in srgb,var(--ink) 18%,transparent);position:relative;flex:none}
+.sw::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:var(--surface)}
+.sw.on{background:var(--accent)}.sw.on::after{left:18px}
+.btn{display:inline-flex;align-items:center;height:28px;padding:0 12px;border-radius:8px;border:0;background:var(--wash);color:var(--ink);font:500 14px/1 inherit;font-family:inherit}
+.btn.primary{background:var(--accent);color:var(--paper)}
+.btn[disabled]{opacity:.45}
+.sheet{width:480px;background:var(--surface);border-radius:14px;padding:20px;box-shadow:0 12px 40px color-mix(in srgb,var(--ink) 18%,transparent)}
+.sheet h3{font-size:16px}
+.sheet .lvl{margin-top:4px;font-size:12px;color:var(--ink-soft)}
+.sheet .lbl{font-size:12px;font-weight:600;color:var(--ink-soft);margin:20px 0 8px}
+.sheet ul{margin:0;padding:0 0 0 18px;font-size:14px}.sheet li+li{margin-top:4px}
+.danger{background:var(--danger-soft);border-radius:10px;padding:12px;margin-top:20px;font-size:14px}
+.danger b{color:var(--danger-text)}
+.check{display:flex;gap:8px;align-items:center;margin-top:12px;font-size:14px}
+.foot{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
+.note{font-size:12px;color:var(--ink-faint);margin-top:8px}
+.info{color:var(--info)}
+.scrim{background:color-mix(in srgb,var(--ink) 30%,var(--paper));padding:40px;display:flex;justify-content:center}
+</style>
+</head>
+<body><header class="top"><h1>Settings › Plugins (#4326)</h1><p>The page only shows what the engine answers (plugins:*). Level as a dot and a word: Style neutral, Mod Petrol, Full access danger. One primary: Install from file.</p></header><div class="canvas"><figure><figcaption><b>1 · Installed plugins.</b> Toggle on the right; Remove appears on hover (danger words, then a confirmation, since the files go).</figcaption><div class="frame w-wide"><div class="shell"><nav class="rail"><span class="lbl">Nekko Agent</span><a>General</a><a>Appearance</a><a>Agents</a><a>Tools</a><a class="on">Plugins</a><a>Storage</a></nav><div class="content"><div class="sechead"><h2>Plugins</h2><button class="btn primary">Install from file…</button></div><p class="faint">Add themes, panels, skills and more. Each one shows how much it can do.</p><div class="rows"><div class="row"><div class="grow"><div class="t">Calm</div><div class="d"><span class="dot lvl-style"></span>Style · 1.2.0 · <span class="info">Verified by Nekko</span></div></div><span class="rm">Remove</span><span class="sw on"></span></div><div class="row"><div class="grow"><div class="t">Review kit</div><div class="d"><span class="dot lvl-mod"></span>Mod · 0.4.1</div></div><span class="rm">Remove</span><span class="sw on"></span></div><div class="row"><div class="grow"><div class="t">Auto format</div><div class="d"><span class="dot lvl-full"></span><span class="full-word">Full access</span> · 2.0.0</div></div><span class="rm">Remove</span><span class="sw"></span></div></div></div></div></div></figure><figure><figcaption><b>2 · Nothing installed.</b> One faint line.</figcaption><div class="frame w-wide"><div class="shell"><nav class="rail"><span class="lbl">Nekko Agent</span><a>General</a><a>Appearance</a><a>Agents</a><a>Tools</a><a class="on">Plugins</a><a>Storage</a></nav><div class="content"><div class="sechead"><h2>Plugins</h2><button class="btn primary">Install from file…</button></div><p class="faint">Add themes, panels, skills and more. Each one shows how much it can do.</p><div class="rows"><p class="faint" style="margin-top:20px">No plugins yet. Install one from a .nekko file.</p></div></div></div></div></figure><figure><figcaption><b>3 · Consent, Style.</b> What it adds, in the engine's words.</figcaption><div class="frame scrim"><div class="sheet"><h3>Install Calm?</h3><div class="lvl"><span class="dot lvl-style"></span>Style · Safe, styling only</div><div class="lbl">It adds</div><ul><li>2 themes: Calm, Calm dusk</li><li>Changes which parts of Nekko show</li></ul><p class="note"><span class="info">Verified by Nekko</span></p><div class="foot"><button class="btn">Cancel</button><button class="btn primary">Install</button></div></div></div></figure><figure><figcaption><b>4 · Consent, Mod.</b> Permissions in plain words; hosts named.</figcaption><div class="frame scrim"><div class="sheet"><h3>Install Review kit?</h3><div class="lvl"><span class="dot lvl-mod"></span>Mod · Runs in a sandbox, asks for permissions</div><div class="lbl">It adds</div><ul><li>A panel: Review queue</li><li>A skill the agent can follow: review</li></ul><div class="lbl">It asks to</div><ul><li>See your list of chats</li><li>Reach the internet, only api.github.com</li></ul><p class="note">Not verified by Nekko. Install it only if you know where it came from.</p><div class="foot"><button class="btn">Cancel</button><button class="btn primary">Install</button></div></div></div></figure><figure><figcaption><b>5 · Consent, Full access.</b> The strongest warning: a danger block, and Install stays off until the person ticks that they trust the maker.</figcaption><div class="frame scrim"><div class="sheet"><h3>Install Auto format?</h3><div class="lvl"><span class="dot lvl-full"></span><span class="full-word">Full access</span> · Runs code on your computer, can be harmful</div><div class="lbl">It adds</div><ul><li>A connector: Notes</li></ul><div class="lbl">It asks to</div><ul><li>Use the agent's tools, such as commands and files, asking you first</li></ul><div class="lbl">It runs</div><ul><li>Runs npx notes-mcp on this computer, for the Notes connector</li><li>Runs fmt.sh after the agent uses a tool</li></ul><p class="note">Not verified by Nekko. Install it only if you know where it came from.</p><div class="danger"><b>This plugin runs code on your computer.</b> It can read, change or delete your files and send them anywhere. Install it only if you trust who made it.</div><label class="check"><input type="checkbox"> I trust Example Labs with full access to this computer</label><div class="foot"><button class="btn">Cancel</button><button class="btn primary" disabled>Install with full access</button></div></div></div></figure><figure><figcaption><b>6 · An update that asks for more.</b> What grew comes first. Updates that ask for nothing new install without this sheet.</figcaption><div class="frame scrim"><div class="sheet"><h3>Update Review kit to 0.5.0?</h3><div class="lvl"><span class="dot lvl-mod"></span>Mod · Runs in a sandbox, asks for permissions</div><div class="lbl">This update also</div><ul><li>It asks for the chats:content permission</li></ul><div class="lbl">It adds</div><ul><li>A panel: Review queue</li><li>A skill the agent can follow: review</li></ul><div class="lbl">It asks to</div><ul><li>See your list of chats</li><li>Read what your chats say</li><li>Reach the internet, only api.github.com</li></ul><p class="note">Not verified by Nekko.</p><div class="foot"><button class="btn">Cancel</button><button class="btn primary">Update</button></div></div></div></figure><figure><figcaption><b>7 · A package that fails its checks.</b> The engine's reasons, as they are.</figcaption><div class="frame scrim"><div class="sheet"><h3>This file can't be installed</h3><ul style="margin-top:12px"><li>panel.html is code, which a Style plugin may not contain</li></ul><div class="foot"><button class="btn primary">OK</button></div></div></div></figure></div></body></html>

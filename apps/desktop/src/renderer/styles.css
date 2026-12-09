@@ -1280,14 +1280,15 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
   padding-right: 12px;
   white-space: nowrap;
 }
-.titlebar-trailing:empty { display: none; }
+/* Empty means no children but the effort slot, and that one empty too (#4336). */
+.titlebar-trailing:not(:has(> :not(#titlebar-effort-slot:empty))) { display: none; }
 .titlebar-mac .titlebar-trailing { margin-right: 12px; }
 /* The Agents controls share the title bar row. Keep them clear of the
    Windows/Linux caption buttons unless the trailing controls already do:
    their width, read from the Window Controls Overlay (138px when it reports
    none), then an 8px gap between the View button and Minimise. */
-.titlebar:not(.titlebar-mac):not(:has(.titlebar-trailing:not(:empty))) #command-titlebar-slot { margin-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 138px)) + 8px); }
-.titlebar-mac:not(:has(.titlebar-trailing:not(:empty))) #command-titlebar-slot { margin-right: 12px; }
+.titlebar:not(.titlebar-mac):not(:has(.titlebar-trailing > :not(#titlebar-effort-slot:empty))) #command-titlebar-slot { margin-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 138px)) + 8px); }
+.titlebar-mac:not(:has(.titlebar-trailing > :not(#titlebar-effort-slot:empty))) #command-titlebar-slot { margin-right: 12px; }
 /* The strip is 46px with 12px top padding (mark and heading centred at 29px),
    but the native caption buttons keep their 38px band (`TITLEBAR_HEIGHT`).
    Hold the trailing controls in that band, pulling them back over the padding. */

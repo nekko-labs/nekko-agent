@@ -76,7 +76,7 @@ model servers are first-class, not an afterthought.
 
 > Tip: set a default provider + model in Settings so new chats start ready to go.
 
-> Can't find a setting? Click the search icon at the right of the **Appearance** heading in Settings and type a word such as "prompt". A second after you stop typing (or straight away when you press Enter) the page scrolls to the first match and highlights it. Use the up/down arrows (or the arrow keys) to step through the rest, and the X or Esc to close the search.
+> Can't find a setting? Click the search icon at the right of the **Look and layout** heading in Settings and type a word such as "prompt". A second after you stop typing (or straight away when you press Enter) the page scrolls to the first match and highlights it. Use the up/down arrows (or the arrow keys) to step through the rest, and the X or Esc to close the search.
 
 ### Example: connect an LM Studio server
 
@@ -145,7 +145,7 @@ A successfully completed reply should not retain a stale **Reply interrupted** w
 
 The left navigation panel curves into its tails about 10px beyond the icon rows, with matching curves at both ends. Opening a wall window reveals the incoming window and slides existing windows aside, without a separate corner-resize animation. Reduced motion disables the wall transitions.
 
-On the Agents wall, the agent, image, and terminal icons with small bottom-right **+** indicators create new windows. A subtle divider separates them from the **Focused** and **Dynamic** view modes. Dynamic uses a lightning bolt icon. For an even grid, turn on **Fixed grid** in **Settings > Appearance > Agents wall** and set Grid rows and Grid columns (1 to 6 each); Single agent and Multi-agent are picked in the **View** menu. These dimensions are remembered when switching layouts. The existing **Ctrl/Cmd+Shift+1**, **2**, and **3** shortcuts still select Focused, Dynamic, and Grid respectively; saved Grid layouts reopen unchanged. In Focused view, **New agent** fades straight into the new chat's prompt; once you send your first message, the composer expands into the full chat. When the wall has no windows left, it switches to Focused and shows that same new-chat prompt (reusing an unused chat if you have one) on a glass composer, so there is always somewhere to type. Focused mode hides the individual window title strip and outer border; Dynamic and Grid retain their window controls. Agents and Monitors use short reversible transitions, disabled with reduced motion. The right-hand dock is headed **Monitors**. Inside a window header, the larger accent-colored **Focus** icon sits immediately beside Minimize and opens that window in Focused view. Minimize removes only the wall window, keeping the chat in the Agent panel. The left navigation keeps its position and tint, with broad curved wings above and below the destinations.
+On the Agents wall, the agent, image, and terminal icons with small bottom-right **+** indicators create new windows. A subtle divider separates them from the **Focused** and **Dynamic** view modes. Dynamic uses a lightning bolt icon. For an even grid, turn on **Fixed grid** in **Settings > Look and layout > Agents wall** and set Grid rows and Grid columns (1 to 6 each); Single agent and Multi-agent are picked in the **View** menu. These dimensions are remembered when switching layouts. The existing **Ctrl/Cmd+Shift+1**, **2**, and **3** shortcuts still select Focused, Dynamic, and Grid respectively; saved Grid layouts reopen unchanged. In Focused view, **New agent** fades straight into the new chat's prompt; once you send your first message, the composer expands into the full chat. When the wall has no windows left, it switches to Focused and shows that same new-chat prompt (reusing an unused chat if you have one) on a glass composer, so there is always somewhere to type. Focused mode hides the individual window title strip and outer border; Dynamic and Grid retain their window controls. Agents and Monitors use short reversible transitions, disabled with reduced motion. The right-hand dock is headed **Monitors**. Inside a window header, the larger accent-colored **Focus** icon sits immediately beside Minimize and opens that window in Focused view. Minimize removes only the wall window, keeping the chat in the Agent panel. The left navigation keeps its position and tint, with broad curved wings above and below the destinations.
 
 The **Chat** tab is the heart of the app. There are no separate "chat", "cowork",
 and "code" modes, it's one thread. Ask a question, or hand off a task and let
@@ -340,7 +340,7 @@ The context-window gauge is a ring beside the count (`125k / 200k`): green below
 
 The chat's **effort** sits beside the model as a small dial, one notch per level the model takes. Click it for a larger dial and a button per level, or step it with the arrow keys.
 
-**What shows.** Settings > Appearance > What shows has a switch for each piece of a chat (the phones still have Simple and Detailed). The **Hardware strip** adds a strip of dials under the title for CPU, memory, each GPU and VRAM (with temperatures where the machine reports them, and only the monitors switched on in Settings) and how many models the Model Server holds. Click the strip for larger dials and the loaded models, each with where it runs, its context and memory, and a jump to its settings. It shows while a local model runs, and the choice is kept on this computer for every chat.
+**What shows.** Settings > Look and layout > What shows has a switch for each piece of a chat (the phones still have Simple and Detailed). The **Hardware strip** adds a strip of dials under the title for CPU, memory, each GPU and VRAM (with temperatures where the machine reports them, and only the monitors switched on in Settings) and how many models the Model Server holds. Click the strip for larger dials and the loaded models, each with where it runs, its context and memory, and a jump to its settings. It shows while a local model runs, and the choice is kept on this computer for every chat.
 
 In Agents, the Hardware panel names each detected GPU and shows its own utilization. Missing readings say Unavailable rather than zero; switching monitoring off says Monitor off. VRAM remains the aggregate memory reading across devices. Where your machine reports them, CPU, Memory and each GPU row also show a temperature at the right of the label, orange from 80°C and red from 90°C. NVIDIA cards report theirs through their driver; Linux reads its hardware sensors; on Windows the CPU reading comes from the ACPI thermal zone, which many desktops do not publish, so it can be missing there.
 
@@ -486,14 +486,14 @@ kind:
 
 **Nekko Agent** is the 8-bit cat that lives at the edge of the window. It waves to say
 hello, peeks in from the side, and **"makes cat biscuits"** (kneads its paws) while
-the model is thinking. Don't want it? Toggle it off in Settings → Appearance.
+the model is thinking. Don't want it? Toggle it off in Settings → Look and layout.
 
 ---
 
 ## 10. Appearance and page recovery
 
 Nekko Agent starts in your system's light or dark mode. Leave the theme on
-**System** in **Settings → Appearance** to follow system changes, or choose a
+**System** in **Settings → Look and layout** to follow system changes, or choose a
 light or dark preset to keep that look. The pixel Nekko in the desktop's top
 bar stays the same as you move between pages; the heading names the page.
 

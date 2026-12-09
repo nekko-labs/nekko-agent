@@ -41,6 +41,7 @@ mod connectivity;
 mod connectivity_resume;
 mod connectors;
 mod context;
+mod customizations;
 mod datalock;
 mod decide;
 mod decisions;
@@ -78,6 +79,9 @@ mod native;
 mod nekko_app_offers;
 mod oauth;
 mod pair_lobby;
+mod plugin_tools;
+mod plugins;
+mod prefs_sync;
 // Prompt integration for Orchestrate is separate from its read-only projection.
 #[allow(dead_code)]
 mod orchestrate_state;
@@ -309,6 +313,7 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
             busy: Arc::new(move |id| busy.get().is_some_and(|t| t.running_sessions().iter().any(|s| s == id))),
         });
         cloud.attach_reusable(reusable::store(settings.store.clone(), scope.dir().to_path_buf()));
+        cloud.attach_prefs(prefs_sync::store(settings.store.clone(), scope.dir().to_path_buf(), hub.clone()));
         cloud
     };
     // Wire the Cloud client into the automation engine so GitHub actions can
