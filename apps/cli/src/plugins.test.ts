@@ -59,6 +59,49 @@ function client(over: Partial<PluginClient> = {}): PluginClient {
       enabled,
     })),
     pluginsRemove: vi.fn(async () => plugin),
+    pluginsContributions: vi.fn(async () => ({
+      safeMode: false,
+      problems: [],
+      items: [
+        {
+          kind: "skill",
+          id: "com.example.kit:review",
+          part: "review",
+          detail: {},
+          from: {
+            plugin: "com.example.kit",
+            name: "Kit",
+            version: "1.0.0",
+            level: "mod" as const,
+            verified: false,
+          },
+        },
+        {
+          kind: "theme",
+          id: "com.example.calm:calm",
+          part: "calm",
+          label: "Calm",
+          detail: {},
+          from: {
+            plugin: "com.example.calm",
+            name: "Calm",
+            version: "1.0.0",
+            level: "style" as const,
+            verified: false,
+          },
+        },
+      ],
+    })),
+    pluginsLog: vi.fn(async () => [
+      {
+        at: 0,
+        event: "installed" as const,
+        plugin: "com.example.calm",
+        name: "Calm",
+        version: "1.0.0",
+        level: "style" as const,
+      },
+    ]),
     ...over,
   };
 }
@@ -116,5 +159,19 @@ describe("nekko-agent plugins", () => {
     expect(
       "usage" in (await pluginsCommand(client(), ["remove"], undefined, false)),
     ).toBe(true);
+  });
+
+  it("lists what each plugin adds, and the plugin log", async () => {
+    expect(
+      await pluginsCommand(
+        client(),
+        ["contributions", "com.example.calm"],
+        undefined,
+        false,
+      ),
+    ).toEqual({ output: "theme       com.example.calm:calm  Calm" });
+    expect(await pluginsCommand(client(), ["log"], undefined, false)).toEqual({
+      output: "1970-01-01T00:00:00.000Z  installed com.example.calm 1.0.0",
+    });
   });
 });

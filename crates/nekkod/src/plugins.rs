@@ -10,9 +10,15 @@
 //!   "unchanged" | "needsApproval", … }`. A new plugin, or an update that asks for more,
 //!   needs `approve` set to the fingerprint the person was shown.
 //! - `plugins:setEnabled(id, on)`, `plugins:remove(id)`.
+//! - `plugins:contributions()` → `{ items, problems, safeMode }`: every piece the
+//!   plugins that are on add, each with the plugin it came from (#4325). Skills,
+//!   hooks, connectors, themes and surfaces read this list, never a copy, so
+//!   turning a plugin off takes all of it away at once.
+//! - `plugins:log(limit?)` → the plugin log, newest first: each install, update,
+//!   switch and removal, under the plugin's id and name.
 //!
-//! Contributions (skills, hooks, connectors, themes, surfaces) are applied by
-//! the issues that follow (#4325 and on); nothing here runs plugin code.
+//! Safe mode: nekkod started with `NEKKO_SAFE_MODE=1` lists no contributions,
+//! whatever is on. Nothing here runs plugin code.
 
 use crate::routes::Ctx;
 use base64::Engine as _;
@@ -21,8 +27,15 @@ use serde_json::Value;
 use std::path::Path;
 use std::sync::Mutex;
 
-pub const CHANNELS: &[&str] =
-    &["plugins:list", "plugins:inspect", "plugins:install", "plugins:setEnabled", "plugins:remove"];
+pub const CHANNELS: &[&str] = &[
+    "plugins:list",
+    "plugins:inspect",
+    "plugins:install",
+    "plugins:setEnabled",
+    "plugins:remove",
+    "plugins:contributions",
+    "plugins:log",
+];
 
 /// One store change at a time, from any client.
 static LOCK: Mutex<()> = Mutex::new(());
@@ -49,6 +62,14 @@ fn package(arg: Option<&Value>) -> Result<Package, String> {
     Err("give the package as { path } or { data }".into())
 }
 
+/// Whether this nekkod started in safe mode, with every plugin off.
+pub fn safe_mode() -> bool {
+    std::env::var("NEKKO_SAFE_MODE").is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+}
+
+/// The most log events one call returns.
+const MAX_LOG_EVENTS: usize = 500;
+
 fn to_value<T: serde::Serialize>(v: T) -> Result<Value, String> {
     serde_json::to_value(v).map_err(|e| e.to_string())
 }
@@ -69,6 +90,16 @@ fn route_blocking(data_dir: &Path, channel: &str, args: &[Value]) -> Result<Valu
             to_value(store.set_enabled(&id()?, on)?)
         }
         "plugins:remove" => to_value(store.remove(&id()?)?),
+        "plugins:contributions" => {
+            let safe = safe_mode();
+            let mut v = to_value(store.contributions(safe)?)?;
+            v["safeMode"] = Value::Bool(safe);
+            Ok(v)
+        }
+        "plugins:log" => {
+            let limit = args.first().and_then(Value::as_u64).map_or(100, |n| n as usize).min(MAX_LOG_EVENTS);
+            to_value(store.log_events(limit))
+        }
         other => Err(format!("{other} is not a plugins channel")),
     }
 }

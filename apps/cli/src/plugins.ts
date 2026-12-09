@@ -42,6 +42,37 @@ export type PluginInstallOutcome =
   | { status: "updated"; plugin: InstalledPlugin; from: string }
   | { status: "needsApproval"; inspection: PluginInspection };
 
+export interface PluginContribution {
+  kind: string;
+  id: string;
+  part: string;
+  label?: string;
+  path?: string;
+  detail: unknown;
+  from: {
+    plugin: string;
+    name: string;
+    version: string;
+    level: PluginLevel;
+    verified: boolean;
+  };
+}
+
+export interface PluginContributions {
+  items: PluginContribution[];
+  problems: string[];
+  safeMode: boolean;
+}
+
+export interface PluginLogEvent {
+  at: number;
+  event: "installed" | "updated" | "enabled" | "disabled" | "removed";
+  plugin: string;
+  name: string;
+  version: string;
+  level: PluginLevel;
+}
+
 export interface PluginClient {
   pluginsList(): Promise<InstalledPlugin[]>;
   pluginsInspect(pkg: { data: string }): Promise<PluginInspection>;
@@ -51,13 +82,17 @@ export interface PluginClient {
   ): Promise<PluginInstallOutcome>;
   pluginsSetEnabled(id: string, enabled: boolean): Promise<InstalledPlugin>;
   pluginsRemove(id: string): Promise<InstalledPlugin>;
+  pluginsContributions(): Promise<PluginContributions>;
+  pluginsLog(limit?: number): Promise<PluginLogEvent[]>;
 }
 
 export const PLUGINS_USAGE = `Usage:
   nekko-agent plugins list
   nekko-agent plugins inspect <file.nekko>
   nekko-agent plugins install <file.nekko> [--approve <fingerprint>]
-  nekko-agent plugins enable|disable|remove <id>`;
+  nekko-agent plugins enable|disable|remove <id>
+  nekko-agent plugins contributions [<id>]
+  nekko-agent plugins log`;
 
 /** Packages are 20 MB at most; the engine checks again. */
 const MAX_BYTES = 20 * 1024 * 1024;
@@ -130,6 +165,39 @@ export async function pluginsCommand(
         .map(
           (p) =>
             `${p.enabled ? "on " : "off"}  ${p.id} ${p.version}  ${PLUGIN_LEVELS[p.level].name}${p.verified ? "  Verified" : ""}`,
+        )
+        .join("\n"),
+    };
+  }
+  if (sub === "contributions") {
+    const c = await client.pluginsContributions();
+    const items = target
+      ? c.items.filter((i) => i.from.plugin === target)
+      : c.items;
+    if (json) return { output: { ...c, items } };
+    const lines = items.map(
+      (i) => `${i.kind.padEnd(11)} ${i.id}${i.label ? `  ${i.label}` : ""}`,
+    );
+    if (c.safeMode) lines.unshift("Safe mode: every plugin is off.");
+    if (!items.length && !c.safeMode)
+      lines.push(
+        target
+          ? `${target} adds nothing, or is off.`
+          : "No plugin adds anything right now.",
+      );
+    for (const p of c.problems) lines.push(`Left out: ${p}`);
+    return { output: lines.join("\n") };
+  }
+  if (sub === "log") {
+    const events = await client.pluginsLog();
+    if (json) return { output: events };
+    if (!events.length)
+      return { output: "Nothing has happened to a plugin yet." };
+    return {
+      output: events
+        .map(
+          (e) =>
+            `${new Date(e.at).toISOString()}  ${e.event.padEnd(9)} ${e.plugin} ${e.version}`,
         )
         .join("\n"),
     };

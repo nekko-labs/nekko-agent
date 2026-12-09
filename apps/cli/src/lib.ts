@@ -142,6 +142,8 @@ export interface Client {
   pluginsInstall: PluginClient['pluginsInstall'];
   pluginsSetEnabled: PluginClient['pluginsSetEnabled'];
   pluginsRemove: PluginClient['pluginsRemove'];
+  pluginsContributions: PluginClient['pluginsContributions'];
+  pluginsLog: PluginClient['pluginsLog'];
   listTools(): Promise<Array<{ name: string; description: string }>>;
   usageSummary(): Promise<UsageSummary>;
   remoteStatus(): Promise<RemoteStatus>;
@@ -319,6 +321,8 @@ function httpClient(url: string, token?: string): Client {
     pluginsInstall: (pkg, approve) => call('plugins:install', pkg, approve),
     pluginsSetEnabled: (id, enabled) => call('plugins:setEnabled', id, enabled),
     pluginsRemove: (id) => call('plugins:remove', id),
+    pluginsContributions: () => call('plugins:contributions'),
+    pluginsLog: (limit) => call('plugins:log', limit),
     listTools: () => call('tools:list'),
     usageSummary: () => call('usage:summary'),
     remoteStatus: () => call('remote:status'),

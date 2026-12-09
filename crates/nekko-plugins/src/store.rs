@@ -155,7 +155,7 @@ pub fn access_growth(old: &Manifest, new: &Manifest) -> Vec<String> {
     out
 }
 
-fn now_ms() -> u64 {
+pub(crate) fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
@@ -168,6 +168,11 @@ impl Store {
     /// The store under `data_dir`. Nothing is created until something is installed.
     pub fn new(data_dir: &Path) -> Store {
         Store { root: data_dir.join("plugins") }
+    }
+
+    /// `<data>/plugins`.
+    pub(crate) fn root(&self) -> &Path {
+        &self.root
     }
 
     /// The folder holding an installed plugin's files.
@@ -291,6 +296,7 @@ impl Store {
         {
             let _ = std::fs::remove_dir_all(self.plugin_dir(old));
         }
+        self.log(if inspection.installed.is_some() { "updated" } else { "installed" }, &plugin);
         Ok(match inspection.installed {
             Some(old) => Outcome::Updated { plugin, from: old.version },
             None => Outcome::Installed { plugin },
@@ -320,9 +326,13 @@ impl Store {
     pub fn set_enabled(&self, id: &str, enabled: bool) -> Result<Installed, String> {
         let mut state = self.read_state()?;
         let p = state.iter_mut().find(|p| p.id == id).ok_or_else(|| format!("{id} is not installed"))?;
+        let changed = p.enabled != enabled;
         p.enabled = enabled;
         let out = p.clone();
         self.write_state(&state)?;
+        if changed {
+            self.log(if enabled { "enabled" } else { "disabled" }, &out);
+        }
         Ok(out)
     }
 
@@ -333,18 +343,14 @@ impl Store {
         let p = state.remove(at);
         self.write_state(&state)?;
         let _ = std::fs::remove_dir_all(self.root.join(&p.id));
+        self.log("removed", &p);
         Ok(p)
     }
 }
 
 fn installed_from(v: &Value) -> Option<Installed> {
     let s = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
-    let level = match v.get("level")?.as_str()? {
-        "style" => Level::Style,
-        "mod" => Level::Mod,
-        "full" => Level::Full,
-        _ => return None,
-    };
+    let level = Level::parse(v.get("level")?.as_str()?)?;
     let id = s("id")?;
     // A recorded id or version that could leave the plugins folder is ignored, not trusted.
     let version = s("version")?;
