@@ -18,6 +18,7 @@ import { resolveAppIcon } from './appIcon.js';
 import { handOverToInstaller, shouldHandOver } from './linuxSetup.js';
 import { desktopVersion } from './appVersion.js';
 import { EngineProcess } from './engine-process.js';
+import { confirmWindowsDevFirewall } from './windowsDevFirewall.js';
 import { startAppLog } from './appLog.js';
 import { createDesktopTray } from './tray.js';
 import { createTrayCompanion } from './trayCompanion.js';
@@ -590,7 +591,7 @@ function claimSingleInstance(): boolean {
     const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
     if (win) {
       raise(win);
-    } else {
+    } else if (engine) {
       createWindow();
     }
   });
@@ -696,6 +697,18 @@ app.whenReady().then(async () => {
     },
     tell: (title, detail, error) => { dialog.showMessageBoxSync({ type: error ? 'warning' : 'info', title: 'Nekko Agent', message: title, detail, buttons: ['OK'] }); },
   });
+  const rendererUrl = process.env['ELECTRON_RENDERER_URL'];
+  const mayStart = await confirmWindowsDevFirewall({
+    platform: process.platform,
+    packaged: app.isPackaged,
+    devServer: Boolean(process.env.NEKKO_DEV_OWNER && rendererUrl),
+    daemonOverride: Boolean(process.env.NEKKOD_PATH),
+    appPath: app.getAppPath(),
+    userData: app.getPath('userData'),
+    ask: options => dialog.showMessageBox(options),
+  });
+  if (!mayStart) { app.quit(); return; }
+  if (quitting) return;
   // After the move above: these write into the browser profile (library-thumbs), which must not exist before an older profile moves in.
   registerArtifactPreview((sender) => applicationWindows.has(sender.id));
   const isPreviewServedUrl = registerHtmlPreview((sender) => applicationWindows.has(sender.id));
@@ -704,7 +717,6 @@ app.whenReady().then(async () => {
   startAppLog(dataDir);
   // The engine runs in its own processes (see engine-process.ts); the window
   // only needs to know where it listens.
-  const rendererUrl = process.env['ELECTRON_RENDERER_URL'];
   // The bridge also carries what nekkod asks of the window shell: the app
   // window's handle for owning its dialogs, dialogs it cannot draw (macOS),
   // and quitting so an update can install.
