@@ -179,7 +179,13 @@ fn map_gl_mr(mr: &Value, site: &str) -> Option<Value> {
     // Review / approval status.
     let approved = mr.get("approved").and_then(Value::as_bool).unwrap_or(false);
     let blocking_resolved = mr.get("blocking_discussions_resolved").and_then(Value::as_bool).unwrap_or(true);
-    let review = if detailed_status == "not_approved" { "required" } else if approved { "approved" } else { "none" };
+    let review = if detailed_status == "not_approved" {
+        "required"
+    } else if approved {
+        "approved"
+    } else {
+        "none"
+    };
 
     // Comments.
     let comments = mr.get("user_notes_count").and_then(Value::as_u64).unwrap_or(0);

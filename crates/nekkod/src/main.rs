@@ -6,7 +6,8 @@
 //! `NEKKOD_WAITING {"on":"keychain"|null}` while the OS keystore holds its
 //! startup up (`report_keychain_waits`); everything else goes to stderr. Shuts down when its stdin closes or on SIGTERM, SIGHUP or
 //! Ctrl-C, ending everything it started (`procgroup.rs`). One daemon per data
-//! directory (`datalock.rs`): a second exits with code 3.
+//! directory (`datalock.rs`): a second exits with code 3. A data folder in a
+//! newer layout than this build knows (`layout.rs`) exits with code 4.
 
 mod accounts;
 mod activity;
@@ -60,6 +61,7 @@ mod image_turns;
 mod import;
 mod installs;
 mod keys;
+mod layout;
 mod library;
 mod limit_resume;
 mod local_relay;
@@ -169,6 +171,11 @@ fn main() -> std::process::ExitCode {
         }
         Ok(f) => f,
     };
+    // A folder a newer build has moved to a layout this one does not know (layout.rs).
+    if let Err(e) = layout::check(std::path::Path::new(&cfg.data_dir)) {
+        eprintln!("nekkod: {e}");
+        return std::process::ExitCode::from(layout::NEWER_LAYOUT_EXIT);
+    }
     // `<dataDir>/logs/nekkod.log` (logs.rs): stderr teed to a rotating file,
     // held until main returns so the last lines are copied out.
     let machine_dir = profiles::MachineDir::new(std::path::Path::new(&cfg.data_dir));

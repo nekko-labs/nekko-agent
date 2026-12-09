@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NAV_ORDER_VERSION, moveNav, navOrder, placeGitUnderLibrary, rememberRail, rememberedRail, sidebarViewVisible } from './nav-order.js';
+import { NAV_ORDER_VERSION, moveNav, navOrder, placeGitUnderLibrary, placeRailGroups, railGroupOf, railItemVisible, railTree, rememberOpenGroups, rememberRail, rememberedOpenGroups, rememberedRail, upgradeNavOrder } from './nav-order.js';
 describe('navigation ordering', () => {
   it('drops unknown ids, removes duplicates and retains newly added views', () => {
     expect(navOrder(['chat','models','settings'], ['settings','bad','settings'])).toEqual(['settings','chat','models']);
@@ -34,16 +34,66 @@ describe('remembered rail', () => {
   });
 });
 
-describe('optional sidebar shortcuts', () => {
-  it('hides Skills and Connectors by default without hiding other views', () => {
-    expect(sidebarViewVisible('skills')).toBe(false);
-    expect(sidebarViewVisible('connectors', {})).toBe(false);
-    expect(sidebarViewVisible('settings')).toBe(true);
+describe('hiding rail items', () => {
+  it('shows every item, Skills and Connectors included, until it is hidden', () => {
+    expect(railItemVisible('skills')).toBe(true);
+    expect(railItemVisible('connectors', {})).toBe(true);
+    expect(railItemVisible('code', { skills: true })).toBe(true);
   });
-  it('opts into each shortcut independently', () => {
-    expect(sidebarViewVisible('skills', { skills: true })).toBe(true);
-    expect(sidebarViewVisible('connectors', { skills: true })).toBe(false);
-    expect(sidebarViewVisible('connectors', { connectors: true })).toBe(true);
+  it('hides only what is set to false, and never Agents or Settings', () => {
+    expect(railItemVisible('skills', { skills: false })).toBe(false);
+    expect(railItemVisible('more', { more: false })).toBe(false);
+    expect(railItemVisible('connectors', { skills: false })).toBe(true);
+    expect(railItemVisible('command', { command: false })).toBe(true);
+    expect(railItemVisible('settings', { settings: false })).toBe(true);
+  });
+});
+
+describe('Code and More groups', () => {
+  const order = ['command', 'artifacts', 'code', 'git', 'workflows', 'models', 'more', 'skills', 'connectors', 'fleet', 'memory', 'settings'];
+  it('knows which group each destination sits in', () => {
+    expect(railGroupOf('git')).toBe('code');
+    expect(railGroupOf('workflows')).toBe('code');
+    expect(railGroupOf('connectors')).toBe('more');
+    expect(railGroupOf('fleet')).toBe('more');
+    expect(railGroupOf('models')).toBeNull();
+  });
+  it('nests each group\'s members under it, in the saved order', () => {
+    expect(railTree(order, () => true)).toEqual([
+      { key: 'command' }, { key: 'artifacts' },
+      { key: 'code', children: ['git', 'workflows'] },
+      { key: 'models' },
+      { key: 'more', children: ['skills', 'connectors', 'fleet', 'memory'] },
+      { key: 'settings' },
+    ]);
+    const moved = moveNav(order, 'connectors', 'skills');
+    expect(railTree(moved, () => true).find((n) => n.key === 'more')?.children).toEqual(['connectors', 'skills', 'fleet', 'memory']);
+  });
+  it('leaves out hidden members, a hidden group, and a group with nothing shown', () => {
+    const tree = railTree(order, (k) => !['skills', 'fleet', 'memory', 'connectors', 'git'].includes(k));
+    expect(tree.map((n) => n.key)).toEqual(['command', 'artifacts', 'code', 'models', 'settings']);
+    expect(tree.find((n) => n.key === 'code')?.children).toEqual(['workflows']);
+    expect(railTree(order, (k) => k !== 'code').map((n) => n.key)).not.toContain('code');
+  });
+  it('places Code after Library and More before Settings in an order saved before them (navOrderVersion 3)', () => {
+    const saved = ['command', 'models', 'artifacts', 'git', 'skills', 'workflows', 'connectors', 'settings'];
+    expect(placeRailGroups(saved)).toEqual(['command', 'models', 'artifacts', 'code', 'git', 'skills', 'workflows', 'connectors', 'more', 'settings']);
+    expect(placeRailGroups(['more', 'command', 'code'])).toEqual(['command', 'code', 'more']);
+    expect(NAV_ORDER_VERSION).toBe(3);
+  });
+  it('upgrades an order by every placement it missed, and only those', () => {
+    const v1 = ['command', 'skills', 'artifacts', 'git', 'settings'];
+    expect(upgradeNavOrder(v1, 1)).toEqual(placeRailGroups(placeGitUnderLibrary(v1)));
+    expect(upgradeNavOrder(['git', 'artifacts', 'settings'], 2)).toEqual(['git', 'artifacts', 'code', 'more', 'settings']);
+  });
+  it('remembers which groups were open, closed by default', () => {
+    const m = new Map<string, string>();
+    const storage = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => { m.set(k, v); } };
+    expect(rememberedOpenGroups(storage)).toEqual({ code: false, more: false });
+    rememberOpenGroups({ code: true, more: false }, storage);
+    expect(rememberedOpenGroups(storage)).toEqual({ code: true, more: false });
+    storage.setItem('nekko.railGroups', '{bad');
+    expect(rememberedOpenGroups(storage)).toEqual({ code: false, more: false });
   });
 });
 
@@ -60,6 +110,6 @@ describe('Git under Library (navOrderVersion 2)', () => {
   });
 
   it('is a version step past the first', () => {
-    expect(NAV_ORDER_VERSION).toBe(2);
+    expect(NAV_ORDER_VERSION).toBeGreaterThanOrEqual(2);
   });
 });
