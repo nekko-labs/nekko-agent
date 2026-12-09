@@ -135,11 +135,11 @@ app.whenReady().then(async () => {
   }
 
   // The chip in the composer.
-  for (const [name, query] of [['fusion', { mode: 'all' }], ['provider', { mode: 'provider' }]]) {
+  for (const [name, query, label] of [['fusion', { mode: 'all' }, "'Fusion'"], ['provider', { mode: 'provider' }, "'Fusion · ChatGPT only'"]]) {
     const win = await open(query, 'light', 600, 220);
     await win.webContents.executeJavaScript(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
     await sleep(150);
-    await check(win, `Chip names ${name}`, `[...document.querySelectorAll('[data-model-chip-name]')].some((c) => c.textContent === ${JSON.stringify(name === 'fusion' ? 'Fusion' : 'Fusion · ChatGPT only')})`);
+    await check(win, `Chip names ${name}`, `[...document.querySelectorAll('[data-model-chip-name]')].some((c) => c.textContent === ${label})`);
     win.destroy();
   }
 }).catch((e) => { results.push({ error: String(e), stack: e.stack }); process.exitCode = 1; }).finally(() => {
