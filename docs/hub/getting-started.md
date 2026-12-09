@@ -446,11 +446,15 @@ Hover the edge between the agent list and chat wall, or the edge beside Monitors
 
 ### Customize your experience
 
-Open **Settings > Customize** for appearance, sidebar shortcuts, desktop behavior, mascot options, agent-wall layout, personal instructions, fonts, accessibility, and What shows (a switch for each piece of a chat, beside a sample chat). Existing preferences are kept when controls move. Search in the settings rail finds controls across every section. Computer connections, phone pairing, safety policies, and service management stay in their own sections.
+Open **Settings > Customize** for appearance, what the sidebar shows, desktop behavior, mascot options, agent-wall layout, personal instructions, fonts, accessibility, and What shows (a switch for each piece of a chat, beside a sample chat). Existing preferences are kept when controls move. Search in the settings rail finds controls across every section. Computer connections, phone pairing, safety policies, and service management stay in their own sections.
 
-### Skills and Connectors shortcuts
+### The sidebar: Code and More
 
-Open **Settings** to find **Skills** and **Connectors** at the top of its left rail. They are no longer shown in the left sidebar by default. To bring either shortcut back, use **Settings > Customize > View settings** and turn on its sidebar toggle. Hiding these shortcuts does not disable their features or command-palette access.
+The desktop sidebar, like the phone's side panel, gathers related pages under two groups. **Code** holds **Git** and **Automations**. **More** holds **Skills**, **Connectors** and, once you switch them on under **Settings > Developer > Experimental**, **Fleet**, **Training**, **Design** and **Memory**. **Agents**, **Library**, **Models** and **Settings** stay on the sidebar itself. Click **Code** or **More** to open it in place; the sidebar remembers which groups you left open. While a group is closed, its head lights up when you are on one of its pages. Drag an item, or press Alt+Up / Alt+Down, to move it among its neighbours.
+
+Right-click any item (or a group) and choose **Hide** to take it off the sidebar. **Undo** on the notice brings it straight back; later, turn it on again under **Settings > Appearance > Sidebar**, which lists every item in sidebar order. Agents and Settings are always shown. Hiding an item never turns the feature off: the command palette (Cmd/Ctrl+K) still goes there.
+
+**Fleet** is a placeholder for now: one place for every connected machine and what it is running is being designed. Until it ships, your computers are in **Settings > Phone and computers**.
 
 ### Connecting a service
 

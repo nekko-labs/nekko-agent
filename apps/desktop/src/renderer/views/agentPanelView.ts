@@ -279,33 +279,28 @@ export function dateGroupOf(at: number, now: number): string {
   return 'date:older';
 }
 
+/** Terminals doing nothing: an idle or exited shell. Shows only while it has some. */
+export const IDLE_GROUP = 'status:idle';
+
+/** Where Idle sits among the activity groups: last, after Done. */
+export const ACTIVITY_GROUPS = [...STATUS_GROUPS, { key: IDLE_GROUP, name: 'Idle' }] as const;
+
+type TerminalActivity = { running: boolean; activity?: { state?: 'running' | 'idle' | 'attention' } };
+
 /**
- * Which kind of window the Agents panel lists, picked in the switcher at its
- * top. Agents is the agent cards; Terminals and Photos and videos are those
- * cards on their own. Browsers lists the pages served on this computer and
- * Files the connected folders, each opening a window of its own with no agent
- * needed (#2824), then the agents, whose Browser or Files drawer a row opens.
- * Remembered per window, like the view.
+ * A terminal's status, in a chat's terms: a command running is working, one
+ * asking for attention waits on you, and anything else (an idle prompt, an
+ * exited shell, a shell nothing is known about) is doing nothing.
  */
-export type AgentPanelShows = 'agents' | 'terminals' | 'media' | 'files';
-
-export const AGENT_PANEL_SHOWS: ReadonlyArray<{ id: AgentPanelShows; label: string }> = [
-  { id: 'agents', label: 'Agents' },
-  { id: 'terminals', label: 'Terminals' },
-  { id: 'media', label: 'Photos and videos' },
-  { id: 'files', label: 'Files' },
-];
-
-export const AGENT_PANEL_SHOWS_KEY = 'nekko.agentPanelShows';
-
-export function parseAgentPanelShows(raw: string | null): AgentPanelShows {
-  return AGENT_PANEL_SHOWS.find((s) => s.id === raw)?.id ?? 'agents';
+export function terminalStatusOf(t: TerminalActivity): 'working' | 'input' | undefined {
+  if (!t.running) return undefined;
+  if (t.activity?.state === 'running') return 'working';
+  if (t.activity?.state === 'attention') return 'input';
+  return undefined;
 }
 
-export function readAgentPanelShows(): AgentPanelShows {
-  try { return parseAgentPanelShows(localStorage.getItem(AGENT_PANEL_SHOWS_KEY)); } catch { return 'agents'; }
-}
-
-export function saveAgentPanelShows(shows: AgentPanelShows): void {
-  try { localStorage.setItem(AGENT_PANEL_SHOWS_KEY, shows); } catch { /* private mode */ }
+/** A terminal's activity group: Building while it runs a command, Needs input on attention, else Idle. */
+export function terminalGroupOf(t: TerminalActivity): string {
+  const status = terminalStatusOf(t);
+  return status === 'working' ? 'status:building' : status === 'input' ? NEEDS_INPUT_GROUP : IDLE_GROUP;
 }

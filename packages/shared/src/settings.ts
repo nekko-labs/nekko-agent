@@ -48,6 +48,8 @@ export interface ExperimentalFlags {
   design?: boolean;
   /** The Memory tab (global + per-project memory). */
   memory?: boolean;
+  /** The Fleet page under More: every connected machine and what it runs (a placeholder until the design lands). */
+  fleet?: boolean;
   /** Listen on 127.0.0.1 for inbound workflow webhooks. */
   workflowLoopbackListener?: boolean;
   resourceQueue?: boolean;
@@ -321,8 +323,13 @@ export interface AppSettings {
   navOrder?: string[];
   /** Which default placements `navOrder` already has (the renderer's NAV_ORDER_VERSION); absent reads as 1. */
   navOrderVersion?: number;
-  /** Optional sidebar shortcuts. Both remain available from Settings. */
-  sidebarViews?: { skills?: boolean; connectors?: boolean };
+  /**
+   * Rail items the person hid (right-click > Hide, or Settings > Appearance >
+   * Sidebar), by destination or group id (`skills`, `code`, `more`). Only `false`
+   * hides; anything else shows. Before 2026-12-09 Skills and Connectors were
+   * hidden unless `true`; they now sit under More and show by default.
+   */
+  sidebarViews?: Record<string, boolean | undefined>;
   accent: string;
   /** Secondary accent used for the brand gradient and border beam. */
   accent2?: string;
