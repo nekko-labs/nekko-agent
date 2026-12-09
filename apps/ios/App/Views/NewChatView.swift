@@ -105,41 +105,51 @@ struct NewChatView: View {
 
     private var offline: Bool { !onPhone && store.conn != .online }
 
-    var body: some View {
-        ScrollView {
-            VStack(spacing: 14) {
-                if offline, let computer = store.active {
-                    if !imageChat && !videoChat && supportingFolders.isEmpty {
-                        if store.conn == .connecting {
-                            ReconnectingNotice(name: computer.name)
-                                .accessibilityIdentifier("newChat.offlineNote")
-                        } else {
-                            note(Label("\(computer.name) · \(stateName(store.conn))", systemImage: "desktopcomputer"), color: palette.inkSoft)
-                                .accessibilityIdentifier("newChat.offlineNote")
-                        }
+    private var composerContent: some View {
+        VStack(spacing: 14) {
+            if offline, let computer = store.active {
+                if !imageChat && !videoChat && supportingFolders.isEmpty {
+                    if store.conn == .connecting {
+                        ReconnectingNotice(name: computer.name)
+                            .accessibilityIdentifier("newChat.offlineNote")
                     } else {
-                        note(Label(imageChat ? "Reconnect to generate images. Your image-chat draft stays here and will not be queued as text." : videoChat ? "Reconnect to start a video chat. Your draft stays here and will not be queued as text." : "Reconnect to start with your starred supporting folders. They require confirmation on this iPhone; your draft stays here.",
-                                   systemImage: "tray.and.arrow.up"), color: palette.inkSoft)
+                        note(Label("\(computer.name) · \(stateName(store.conn))", systemImage: "desktopcomputer"), color: palette.inkSoft)
                             .accessibilityIdentifier("newChat.offlineNote")
                     }
+                } else {
+                    note(Label(imageChat ? "Reconnect to generate images. Your image-chat draft stays here and will not be queued as text." : videoChat ? "Reconnect to start a video chat. Your draft stays here and will not be queued as text." : "Reconnect to start with your starred supporting folders. They require confirmation on this iPhone; your draft stays here.",
+                               systemImage: "tray.and.arrow.up"), color: palette.inkSoft)
+                        .accessibilityIdentifier("newChat.offlineNote")
                 }
-                if let refusal { note(Label(refusal, systemImage: "exclamationmark.bubble"), color: palette.danger) }
-                connectHints.padding(.horizontal, 12)
-                // Above the box, as nothing goes below it (#1599).
-                if let error { Text(error).font(.footnote).foregroundStyle(palette.danger) }
-                // The desktop's clean start (2026-10-26): a peeking Nekko and a question over a glass message box.
-                NewChatGreeting(paused: !text.isEmpty || !images.isEmpty)
-                    .padding(.top, 36)
-                    .zIndex(1)
-                composer.padding(.top, -14)
-                limitLine.padding(.horizontal, 12).padding(.top, -6)
             }
-            .frame(maxWidth: 600)
-            .padding(.horizontal, 16)
-            .padding(.bottom, 24)
-            .frame(maxWidth: .infinity)
+            if let refusal { note(Label(refusal, systemImage: "exclamationmark.bubble"), color: palette.danger) }
+            connectHints.padding(.horizontal, 12)
+            // Above the box, as nothing goes below it (#1599).
+            if let error { Text(error).font(.footnote).foregroundStyle(palette.danger) }
+            // The desktop's clean start (2026-10-26): a peeking Nekko and a question over a glass message box.
+            NewChatGreeting(paused: !text.isEmpty || !images.isEmpty)
+                .padding(.top, 36)
+                .zIndex(1)
+            composer.padding(.top, -14)
+            limitLine.padding(.horizontal, 12).padding(.top, -6)
         }
-        .scrollDismissesKeyboard(.interactively)
+        .frame(maxWidth: 600)
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity)
+    }
+
+    var body: some View {
+        GeometryReader { viewport in
+            // Bias the group above center without reserving space on short or keyboard-sized screens.
+            let height = viewport.size.height
+            let lift = UIDevice.current.userInterfaceIdiom == .phone ? min(120, height * 0.16) : height
+            ScrollView {
+                composerContent
+                    .frame(minHeight: max(0, height - lift - 24))
+                    .padding(.bottom, 24)
+            }
+            .scrollDismissesKeyboard(.interactively)
+        }
         .background { NewChatBackdrop() }
         .navigationTitle("New chat")
         .navigationBarTitleDisplayMode(.inline)
@@ -1362,6 +1372,7 @@ struct NewChatGreeting: View {
     var paused = false
     @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var index = 0
 
     static let questions: [LocalizedStringResource] = [
@@ -1379,7 +1390,9 @@ struct NewChatGreeting: View {
                 .overlay(alignment: .topLeading) { GreetingCat().frame(width: 80, height: 75).offset(x: -8, y: -2.5) }
             Text(Self.questions[index])
                 .font(.title3.weight(.semibold)).foregroundStyle(palette.ink)
-                .frame(maxWidth: 260, minHeight: 60, alignment: .leading)
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                .minimumScaleFactor(typeSize.isAccessibilitySize ? 1 : 0.65)
+                .frame(maxWidth: 520, minHeight: 60, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .id(index)
                 .transition(.opacity)
@@ -1388,8 +1401,12 @@ struct NewChatGreeting: View {
         .animation(.easeInOut(duration: 0.6), value: index)
         .task(id: paused || reduceMotion) {
             #if DEBUG
-            // Keep the fixture's copy identical in before/after menu evidence.
-            if ProcessInfo.processInfo.arguments.contains("-uiTestNewChat") { return }
+            // Keep fixture copy stable; the layout test also exercises a longer question.
+            if ProcessInfo.processInfo.arguments.contains("-uiTestNewChat") {
+                let requested = UserDefaults.standard.integer(forKey: "uiTestGreetingIndex")
+                if Self.questions.indices.contains(requested) { index = requested }
+                return
+            }
             #endif
             guard !paused && !reduceMotion else { return }
             while (try? await Task.sleep(for: .seconds(8))) != nil {

@@ -39,6 +39,24 @@ final class ComposerEvidenceTests: XCTestCase {
         }
     }
 
+    func testNewChatGreetingAndKeyboard() {
+        let app = launch(["-uiTestNewChat", "-onThisIPhone", "NO", "-uiTestGreetingIndex", "4", "-AppleLanguages", "(en)"])
+        let field = app.textViews["newChat.prompt"]
+        XCTAssertTrue(field.waitForExistence(timeout: 15))
+        let greeting = app.staticTexts["What could use a fresh pair of eyes?"]
+        XCTAssertTrue(greeting.waitForExistence(timeout: 5))
+        XCTAssertTrue(field.isHittable)
+        XCTAssertGreaterThan(field.frame.midY, app.frame.height * 0.37)
+        XCTAssertLessThan(field.frame.midY, app.frame.height * 0.50)
+        attach(app, "composer-new-chat-long-greeting")
+        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        field.typeText("An unsent draft")
+        XCTAssertTrue((field.value as? String)?.contains("An unsent draft") == true)
+        XCTAssertLessThanOrEqual(field.frame.midY, app.keyboards.firstMatch.frame.minY)
+        attach(app, "composer-new-chat-keyboard")
+    }
+
     private func launch(_ args: [String]) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTestReset", "-onboardingDone", "YES", "-theme", "nekko-plum", "-splash", "NO"] + args

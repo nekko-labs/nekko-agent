@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
@@ -43,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -55,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.nekko.android.R
 import com.nekko.android.data.ComputersRepository
 import com.nekko.android.ui.components.PixelCat
@@ -376,10 +380,15 @@ fun NewChatGreeting(paused: Boolean, modifier: Modifier = Modifier) {
     ) {
         PixelCat(Modifier.size(56.dp).clearAndSetSemantics {})
         androidx.compose.animation.Crossfade(index, animationSpec = androidx.compose.animation.core.tween(600), label = "greeting") { i ->
-            Text(
+            val useLargeText = LocalDensity.current.fontScale >= 1.3f
+            val title = MaterialTheme.typography.titleLarge
+            BasicText(
                 stringResource(GREETING_QUESTIONS[i]),
-                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = p.ink,
+                style = title.copy(fontWeight = FontWeight.SemiBold, color = p.ink),
                 modifier = Modifier.semantics { heading() },
+                maxLines = if (useLargeText) Int.MAX_VALUE else 1,
+                overflow = if (useLargeText) TextOverflow.Clip else TextOverflow.Ellipsis,
+                autoSize = if (useLargeText) null else TextAutoSize.StepBased(14.sp, title.fontSize),
             )
         }
     }

@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -431,7 +432,7 @@ fun NewChatScreen(
             )
         },
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())) {
+        NewChatScroll(Modifier.fillMaxSize().padding(padding), centerComposer = online && active != null && !imageChat) {
             if (shared != null) SharedTextCard(shared, onEditShared)
             SectionHeader(if (active != null) stringResource(R.string.chats_on_computer, active.name) else stringResource(R.string.chats_on_your_computer))
             Column(Modifier.padding(horizontal = 16.dp)) {
@@ -555,6 +556,19 @@ fun NewChatScreen(
             }
             Spacer(Modifier.size(32.dp))
         }
+    }
+}
+
+/** Fill spare viewport height, but let the content scroll at its natural height when space is tight. */
+@Composable
+private fun NewChatScroll(modifier: Modifier, centerComposer: Boolean, content: @Composable () -> Unit) {
+    BoxWithConstraints(modifier) {
+        val center = centerComposer && maxWidth < 600.dp
+        val minHeight = if (center) maxHeight - minOf(120.dp, maxHeight * 0.16f) else 0.dp
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = minHeight),
+            verticalArrangement = if (center) Arrangement.Center else Arrangement.Top,
+        ) { content() }
     }
 }
 
