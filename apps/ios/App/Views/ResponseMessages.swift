@@ -23,8 +23,7 @@ struct ResponseMessageRow: View {
         HStack(alignment: .top, spacing: 8) {
             Spacer(minLength: 40)
             VStack(alignment: .trailing, spacing: 8) {
-                Text(message.text).foregroundStyle(palette.ink).textSelection(.enabled)
-                    .multilineTextAlignment(.trailing)
+                MarkdownText(text: message.text).foregroundStyle(palette.ink)
                 HStack(spacing: 8) {
                     if message.status == "sending" { ProgressView().controlSize(.mini) }
                     Text(status)
