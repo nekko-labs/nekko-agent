@@ -612,6 +612,60 @@ export interface AppSettings {
 }
 
 /**
+ * The settings that belong to this computer, not to a profile
+ * (spec/platform/profiles.md, "On disk"): the engine and Model Server, the
+ * hardware, the network switch and API server, updates, this computer as
+ * other devices see it, the desktop's window, tray and shared wall, setup,
+ * developer switches and the profile registry. They stay in
+ * `<data>/settings.json`; every other key, known or not, lives in
+ * `profiles/<id>/settings.json`. `MACHINE_KEYS` in crates/nekko-settings is
+ * the same list, and a test there checks the two match.
+ */
+export const MACHINE_SETTINGS_KEYS = [
+  'engine',
+  'engineBinPath',
+  'hfToken',
+  'decisionModelDirs',
+  'monitors',
+  'lowMemoryAction',
+  'lowMemoryCloseApps',
+  'voice',
+  'simulatorAutoShutdownMinutes',
+  'buildAutoStopMinutes',
+  'defaultShellPath',
+  'terminal',
+  'connections',
+  'apiServer',
+  'telemetry',
+  'machineName',
+  'machineIcon',
+  'phoneChanges',
+  'quitFromPhone',
+  'manageServiceFromPhone',
+  'keepAwakeWhileAgentsRun',
+  'automationIdleMinutes',
+  'updates',
+  'autoUpdate',
+  'autoUpdatePrompted',
+  'desktopCloseBehavior',
+  'trayCloseHintSeen',
+  'trayFarewellEnabled',
+  'commandWall',
+  'onboarding',
+  'userEmail',
+  'userEmailPending',
+  'experimental',
+  'developer',
+  'profiles',
+  'activeProfileId',
+] as const satisfies ReadonlyArray<keyof AppSettings>;
+
+/** Whether a top-level settings key lives in the machine's file rather than the profile's. */
+export function isMachineSettingsKey(key: string): boolean {
+  return (MACHINE_SETTINGS_KEYS as readonly string[]).includes(key);
+}
+
+/**
  * Tokens one model response may generate, 0 meaning no limit (the default).
  * A fixed default cut thinking models off mid-plan: their thinking counts
  * against the cap, so a long plan used it all and the turn ended with no

@@ -56,6 +56,10 @@ The iPhone's **Usage and limits** reads every paired computer that is online (it
 
 Under the model in **New chat**, and above the message box in an open chat, one quiet line shows the chosen provider's tightest limit whenever it's known, such as *34% of 5-hour limit · resets 19:40*. It turns amber from 75% and red at the limit, with **Switch model**. A computer's providers report it through the computer, polled every 30 seconds while the line shows. A key on the iPhone itself reports its per-minute token and request budget in the headers of each answer (OpenAI's `x-ratelimit-*`, Anthropic's `anthropic-ratelimit-*`), so its line appears after the first reply and is kept in memory only. Nothing shows while no limit is known.
 
+### Picking a model on a connected computer
+
+On iPhone and Android, the usage line reads again when you first pick a model or switch models, even within the same provider. It shows the tightest limit that applies to your choice: shared limits count, but windows reported for another model family do not. Without a concrete model, only shared limits can appear. The paired computer still manages when it polls the provider.
+
 ## When a reply hits a limit
 
 On desktop and in the Local Web UI, the usage-limit notification shows when it appeared in your local time and, when known, which provider or subscription hit the limit. The reset time in the error message tells you when you can try again, not when the error happened.
