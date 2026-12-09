@@ -369,7 +369,12 @@ class ChatController(
         val patch = buildJsonObject {
             providerId?.let { put("providerId", it) }
             modelId?.let { put("modelId", it) }
-            effort?.let { put("effort", it.wire) }
+            val session = _state.value.session
+            val currentModel = session?.modelId?.takeIf { it != AUTO_MODEL_ID } ?: env().defaults.defaultModelId
+            val current = Effort.parse(session?.effort)?.let { Effort.effective(it, currentModel) }
+            (effort ?: current.takeIf { modelId != null })?.let {
+                put("effort", Effort.effective(it, modelId ?: currentModel).wire)
+            }
         }
         if (patch.isEmpty()) return
         caller.call(Channels.SESSION_SET_OPTIONS, JsonPrimitive(sessionId), patch)
@@ -873,7 +878,7 @@ class ChatController(
                 workspaceId = state.session?.workspaceId,
                 imageParams = state.session?.imageParams,
                 modelName = if (image) state.session?.imageParams?.modelId ?: "Image model" else modelId?.let { id -> env.models[providerId]?.firstOrNull { it.id == id }?.name ?: id },
-                effort = Effort.parse(state.session?.effort),
+                effort = Effort.parse(state.session?.effort)?.let { Effort.effective(it, modelId) },
                 runOptions = state.session?.runOptions ?: emptyMap(),
                 disabledTools = state.session?.disabledTools ?: emptyList(),
                 allowedMcpTools = state.session?.allowedMcpTools ?: emptyList(),

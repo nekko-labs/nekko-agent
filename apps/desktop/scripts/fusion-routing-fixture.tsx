@@ -3,7 +3,8 @@ import { createRoot } from 'react-dom/client';
 import type { AppSettings, ModelInfo, ProviderConfig } from '@nekko-agent/shared';
 import { AUTO_MODEL_ID } from '@nekko-agent/shared';
 import { DelegationRouteSettings } from '../src/renderer/components/DelegationRouteSettings';
-import { ModelPicker, AutoQualityMenu } from '../src/renderer/components/agent-console/ModelPicker';
+import { ModelPicker } from '../src/renderer/components/agent-console/ModelPicker';
+import { FusionRow } from '../src/renderer/components/agent-console/FusionRow';
 import { SubagentModelControl } from '../src/renderer/components/SubagentModelControl';
 import { useStore } from '../src/renderer/store';
 import '../src/renderer/styles.css';
@@ -39,10 +40,11 @@ function Fixture() {
   if (surface === 'settings') return <main className="min-h-screen bg-paper p-4 text-ink"><div className="mx-auto max-w-lg"><h2 className="mb-6 text-lg font-medium">Agents</h2><DelegationRouteSettings settings={settings} update={update} /></div></main>;
   return <main className="fixed inset-0 flex flex-col justify-end bg-paper p-4 text-ink"><p className="mb-4 text-xs text-ink-faint">Synthetic routing fixture · no provider requests</p><div className="flex gap-2">
     <ModelPicker open={open} onOpenChange={setOpen} providers={providers} providerId="cloud" modelId={model} models={catalogs.cloud!} recent={[]}
-      fusionActive={fusion} onFusion={() => { setFusion(true); setModel(AUTO_MODEL_ID); }}
-      onProvider={() => {}} onModel={(_pid, id) => { setFusion(false); setModel(id); }}
-      footer={<div className="mt-1 shrink-0 border-t border-line pt-1"><SubagentModelControl fusionAllowed={fusion} /></div>} />
-    {model === AUTO_MODEL_ID && <AutoQualityMenu quality="normal" onQuality={() => {}} followCapacity={fusion} onFollowCapacity={setFusion} strategy={settings.fusion?.strategy ?? 'balanced'} onStrategy={(strategy) => { void update({ fusion: { ...settings.fusion, strategy } }); }} />}
+      fusionActive={fusion}
+      fusion={<FusionRow active={fusion} onToggle={(on) => { setFusion(on); setModel(on ? AUTO_MODEL_ID : 'gpt-5'); }}
+        strategy={settings.fusion?.strategy ?? 'balanced'} onStrategy={(strategy) => { void update({ fusion: { ...settings.fusion, strategy } }); }}
+        subagents={<SubagentModelControl fusionAllowed={fusion} />} />}
+      onProvider={() => {}} onModel={(_pid, id) => { setFusion(false); setModel(id); }} />
   </div></main>;
 }
 createRoot(document.getElementById('root')!).render(<Fixture />);

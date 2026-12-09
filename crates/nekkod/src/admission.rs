@@ -695,11 +695,30 @@ async fn admit(
         .or_else(|| settings.get("defaultChatMode").and_then(Value::as_str))
         .unwrap_or("guardrails");
     // Attribution follows only the exact route admission validated. Managed
-    // Local Model Server ids are path-derived, and a provider can choose later;
-    // those cases get a fixed missing reason rather than an inferred model.
-    let managed_local =
-        kind == "llamacpp" && host_provider_config(ctx, &provider).get("managedCachePrompt") == Some(&json!(true));
-    let reported_model = crate::telemetry::model_attribution(kind, model_id, managed_local);
+    // Local Model Server ids are path-derived, so the model is named by the
+    // model list or its file's header; a provider that chooses later is named
+    // by what it is set to use, when that is readable. Looked up only while
+    // reports are on.
+    let reporting = crate::telemetry::enabled();
+    let managed_local = if reporting
+        && kind == "llamacpp"
+        && host_provider_config(ctx, &provider).get("managedCachePrompt") == Some(&json!(true))
+    {
+        let row = ctx.library.find(model_id).await.ok().flatten().unwrap_or(Value::Null);
+        let feed = ctx.machine.feed();
+        let listed = row["path"]
+            .as_str()
+            .map(nekko_machine::measured::file_key)
+            .and_then(|file| crate::speed_snapshot::known_build(&feed, &file).map(|(m, _)| m.id.clone()));
+        Some(crate::telemetry::managed_model_label(listed.as_deref(), &row))
+    } else {
+        None
+    };
+    let provider_default = (reporting && kind == "claude-code" && model_id.trim().is_empty())
+        .then(|| crate::telemetry::claude_code_default(crate::artifacts::home_dir().as_deref()))
+        .flatten();
+    let reported_model =
+        crate::telemetry::model_attribution(kind, model_id, managed_local.as_deref(), provider_default);
     let subagent = session.get("parentSessionId").is_some_and(|parent| !parent.is_null());
     // The chat's Fusion strategy (only in Fusion) and the orchestration strategy (solo, balanced, swarm).
     let fusion_strategy = crate::turns::fusion_strategy_of(&session, &settings);

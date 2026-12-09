@@ -126,4 +126,9 @@
     <string name="account_sessions_last_used">Usado por última vez %1$s</string>
     <string name="account_sessions_never_used">Nunca usado</string>
     <string name="account_sessions_has_sync">sincroniza chats</string>
+
+    <!-- Coming soon and waitlist (#4628) -->
+    <string name="cloud_coming_soon_title">Nekko Cloud llega pronto</string>
+    <string name="cloud_coming_soon_body">Estamos abriendo Nekko Cloud gradualmente. Únete a la lista de espera y te avisaremos cuando sea tu turno.</string>
+    <string name="cloud_join_waitlist">Unirse a la lista de espera</string>
 </resources>

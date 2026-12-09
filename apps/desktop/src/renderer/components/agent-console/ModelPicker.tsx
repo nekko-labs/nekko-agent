@@ -1,12 +1,12 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { FusionStrategyControl } from '../FusionSettings.js';
 import { pickerPlacement } from './pickerPlacement.js';
-import { MODEL_LIST_TIMEOUT_MS, filteredModelGroups, isModelPickerEscape, modelRowLabel, nextFavoriteModels, shouldDismissModelPickerPointer, withTimeout } from './modelPickerInteractions.js';
-import type { AutoQuality, FusionStrategy, ModelInfo, ProviderConfig } from '@nekko-agent/shared';
+import { MODEL_LIST_TIMEOUT_MS, filteredModelGroups, isModelPickerEscape, modelRowLabel, nextFavoriteModels, servesLocalModels, shouldDismissModelPickerPointer, withTimeout } from './modelPickerInteractions.js';
+import type { AutoQuality, ModelInfo, ProviderConfig } from '@nekko-agent/shared';
+import { agentAppPlan } from '@nekko-agent/shared';
 import {
   AUTO_MODEL_ID, AUTO_QUALITIES, AUTO_QUALITY_META, blockLabel, claudePlanNote, claudeSpentRunsOnCredits, claudePlanUsageNotice, formatModelPriceLabel,
-  isLocalProvider, limitsKeyFor, modelPricing, resolveClaudeAlias, resolveModelAvailability, shortModelName,
+  limitsKeyFor, modelPricing, resolveClaudeAlias, resolveModelAvailability, shortModelName,
 } from '@nekko-agent/shared';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore } from '../../store.js';
@@ -15,7 +15,7 @@ import { accountFamilies, identityLine, useAccountIdentities, type AccountFamily
 import { ProviderUsageMeters } from './ProviderUsageMeters.js';
 import { ContextMenu, ContextAction } from '../ContextMenu.js';
 import { Group, QuietTabs } from '../primitives/Quiet.js';
-import { CheckIcon, CloudIcon, GridIcon, LaptopIcon, RouteIcon, StarIcon } from '../../icons.js';
+import { CheckIcon, CloudIcon, GridIcon, LaptopIcon, StarIcon } from '../../icons.js';
 
 /**
  * Provider + model as one legible control: a chip naming the current model
@@ -47,7 +47,7 @@ export function ModelPicker({
   footer,
   leading,
   fusionActive = false,
-  onFusion,
+  fusion,
 }: {
   providers: ProviderConfig[];
   providerId: string | null;
@@ -67,7 +67,10 @@ export function ModelPicker({
   recent?: string[];
   /** Allow model selection without changing favorites or default settings. */
   readOnly?: boolean;
-  /** Offer ✨ Auto (a chat picks per turn; a workflow step cannot). */
+  /**
+   * Whether this picker may route (a chat can, a workflow step cannot). The
+   * Auto row is gone (#4478); this now only decides whether `fusion` shows.
+   */
   allowAuto?: boolean;
   /** Only list providers this accepts (a local-only workflow lists local servers). */
   filterProviders?: (p: ProviderConfig) => boolean;
@@ -84,20 +87,23 @@ export function ModelPicker({
   footer?: React.ReactNode;
   /** Drawn at the chip's start, before the name (the composer's effort gauge). */
   leading?: React.ReactNode;
+  /** This chat is in Fusion: the chip reads "Fusion". */
   fusionActive?: boolean;
-  onFusion?: () => void;
+  /** The Fusion row (switch, strategy, subagents), drawn as the third row under the Cloud and Local columns. */
+  fusion?: React.ReactNode;
 }) {
   // A provider switched off on the Models page is neither listed nor contacted. Agent apps
   // (OpenCode, Hermes, ...) are not models, so the picker never lists them; a chat already
-  // running on one still names it in the chip.
-  const providers = useMemo(() => allProviders.filter((p) => p.kind !== 'acp-agent' && p.enabled !== false && (!filterProviders || filterProviders(p))), [allProviders, filterProviders]);
+  // running on one still names it in the chip. The exception is an app that is how a
+  // subscription runs (Antigravity CLI for a Google AI plan), listed as Claude Code is.
+  const providers = useMemo(() => allProviders.filter((p) => (p.kind !== 'acp-agent' || !!agentAppPlan(p)) && p.enabled !== false && (!filterProviders || filterProviders(p))), [allProviders, filterProviders]);
   const [menu, setMenu] = useState<{x: number; y: number; pid: string; mid: string} | null>(null);
   // Only what the picker shows: the whole settings object is replaced on every save.
   const settings = useStore(useShallow((s) => s.settings && { favoriteModels: s.settings.favoriteModels, defaultProviderId: s.settings.defaultProviderId, defaultModelId: s.settings.defaultModelId }));
   const refreshSettings = useStore((s) => s.refreshSettings);
   const setOpen = (next: boolean) => onOpenChange(next);
   const [query, setQuery] = useState('');
-  const [scope, setScope] = useState<'all' | 'fusion' | 'cloud' | 'local'>('all');
+  const [scope, setScope] = useState<'all' | 'cloud' | 'local'>('all');
   // Which account each family is showing, when the user picked one to look at.
   const [viewing, setViewing] = useState<Record<string, string>>({});
   useEffect(() => { if (!open) setViewing({}); }, [open]);
@@ -134,7 +140,7 @@ export function ModelPicker({
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
   }, [open, expanded]);
-  const bothKinds = scope === 'all' && providers.some((p) => isLocalProvider(p.kind)) && providers.some((p) => !isLocalProvider(p.kind));
+  const bothKinds = scope === 'all' && providers.some((p) => servesLocalModels(p)) && providers.some((p) => !servesLocalModels(p));
   const twoColumns = bothKinds && !narrow;
   const ref = useRef<HTMLDivElement>(null);
   const popupRef = useRef<HTMLDivElement>(null);
@@ -142,7 +148,7 @@ export function ModelPicker({
   useLayoutEffect(() => {
     if (!open || expanded) return;
     const position = () => {
-      if (ref.current) setPlacement(pickerPlacement(ref.current.getBoundingClientRect(), window.innerWidth, window.innerHeight, twoColumns ? 640 : 416));
+      if (ref.current) setPlacement(pickerPlacement(ref.current.getBoundingClientRect(), window.innerWidth, window.innerHeight, twoColumns ? 760 : 480));
     };
     position();
     window.addEventListener('resize', position);
@@ -192,7 +198,7 @@ export function ModelPicker({
   const modelsOf = (pid: string): ModelInfo[] =>
     byProvider[pid] ?? (pid === providerId ? models : []);
   const q = query.trim().toLowerCase();
-  const visibleProviders = providers.filter((p) => scope === 'all' || (scope !== 'fusion' && isLocalProvider(p.kind) === (scope === 'local')));
+  const visibleProviders = providers.filter((p) => scope === 'all' || servesLocalModels(p) === (scope === 'local'));
   const groups = filteredModelGroups(visibleProviders, modelsOf, query);
   const starred = groups.flatMap((g) =>
     g.models
@@ -237,7 +243,7 @@ export function ModelPicker({
     modelId === AUTO_MODEL_ID ? (fusionActive ? 'Fusion' : 'Auto · this provider')
       : claudeCodeResolved
         ? claudeCodeResolved
-        : currentModel ? modelRowLabel(currentModel, !!currentProvider && isLocalProvider(currentProvider.kind)).name
+        : currentModel ? modelRowLabel(currentModel, !!currentProvider && servesLocalModels(currentProvider)).name
         // An agent app's one model is the app: its list may not have landed yet.
         : currentProvider?.kind === 'acp-agent' && modelId ? currentProvider.label
         : modelId ?? 'No model';
@@ -289,7 +295,7 @@ export function ModelPicker({
     const key = `${p.id}::${m.id}`;
     const fav = favSet.has(key);
     const selected = p.id === providerId && modelId === m.id;
-    const local = isLocalProvider(p.kind);
+    const local = servesLocalModels(p);
     const price = formatModelPriceLabel({ modelId: m.id, auth: p.auth, isLocal: local, pricing: modelPricing(m) });
     // A blocked model stays in the list and says why. Hiding it makes a model
     // that exists look like one the app never heard of.
@@ -440,11 +446,15 @@ export function ModelPicker({
   };
 
   const columns = [
-    { id: 'cloud', label: 'Cloud', Icon: CloudIcon, providers: visibleProviders.filter((p) => !isLocalProvider(p.kind)) },
-    { id: 'local', label: 'Local', Icon: LaptopIcon, providers: visibleProviders.filter((p) => isLocalProvider(p.kind)) },
+    { id: 'cloud', label: 'Cloud', Icon: CloudIcon, providers: visibleProviders.filter((p) => !servesLocalModels(p)) },
+    { id: 'local', label: 'Local', Icon: LaptopIcon, providers: visibleProviders.filter((p) => servesLocalModels(p)) },
   ].filter((column) => column.providers.length > 0);
 
   const stacked = columns.length === 2 && narrow;
+  // The third row: routing sits under the models it routes between, not above them (#4478).
+  const fusionRow = allowAuto && fusion && !q ? (
+    <div className="shrink-0" style={{ boxShadow: 'inset 0 1px 0 var(--line)', marginTop: stacked ? 'var(--q-group)' : 8, paddingTop: 8 }} data-model-fusion>{fusion}</div>
+  ) : null;
 
   const popup = (
         <div ref={popupRef} style={expanded ? undefined : placement} className={expanded ? 'flex h-full min-h-0 w-full flex-col text-left' : 'quiet-popover fixed z-50 flex flex-col p-2'} data-model-picker>
@@ -461,12 +471,10 @@ export function ModelPicker({
             )}
             <div role="group" aria-label="Model source" className="flex shrink-0 items-center gap-1">
               {([
-                ['all', 'All', GridIcon], ['fusion', 'Fusion', RouteIcon],
-                ['cloud', 'Cloud', CloudIcon], ['local', 'Local', LaptopIcon],
+                ['all', 'All', GridIcon], ['cloud', 'Cloud', CloudIcon], ['local', 'Local', LaptopIcon],
               ] as const).map(([value, label, Icon]) => (
                 <button key={value} type="button" aria-pressed={scope === value}
-                  disabled={value === 'fusion' && (!allowAuto || !onFusion)}
-                  title={value === 'fusion' ? (allowAuto ? 'Auto routing between models' : 'Auto routing is not available here') : `${label} models`}
+                  title={`${label} models`}
                   onClick={() => setScope(value)}
                   className="quiet-tab items-center">
                   <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{label}
@@ -476,27 +484,9 @@ export function ModelPicker({
           </div>
           <div className="flex min-h-0 flex-1 flex-col" role="listbox" aria-label="Model">
             {providers.length === 0 && <p className="px-3 py-1 text-2xs text-ink-faint">No provider configured.</p>}
-            {providers.length > 0 && groups.length === 0 && scope !== 'fusion' && (
+            {providers.length > 0 && groups.length === 0 && (
               <p className="px-3 py-1 text-2xs text-ink-faint">{q ? 'No models match.' : pending ? 'Loading models…' : 'No models available.'}</p>
             )}
-            {allowAuto && total > 1 && !q && (scope === 'all' || scope === 'fusion') && (
-              <button
-                type="button"
-                role="option"
-                aria-selected={modelId === AUTO_MODEL_ID && !fusionActive}
-                className="quiet-row mb-2 shrink-0 text-xs"
-                onClick={() => { onModel(providerId ?? '', AUTO_MODEL_ID); setOpen(false); }}
-                title="Nekko Agent picks the best model for each message"
-              >
-                <span className={`font-medium ${modelId === AUTO_MODEL_ID && !fusionActive ? 'text-accent' : 'text-ink'}`}>Auto · this provider</span>
-                <span className="text-2xs text-ink-faint">Picks models without changing provider</span>
-                {modelId === AUTO_MODEL_ID && !fusionActive && <CheckIcon className="ml-auto h-3.5 w-3.5 shrink-0 text-accent" aria-hidden="true" />}
-              </button>
-            )}
-            {allowAuto && onFusion && !q && (scope === 'all' || scope === 'fusion') && <button type="button" role="option" aria-selected={fusionActive} className="quiet-row mb-2 shrink-0 text-xs" onClick={() => { onFusion(); setOpen(false); }}>
-              <RouteIcon className="h-3.5 w-3.5" aria-hidden="true" /><span className="font-medium">Fusion</span><span className="text-2xs text-ink-faint">Allow routing across providers</span>
-              {fusionActive && <CheckIcon className="ml-auto h-3.5 w-3.5 text-accent" aria-hidden="true" />}
-            </button>}
             <div className={stacked ? 'min-h-0 flex-1 overflow-y-auto overscroll-contain' : `grid min-h-0 flex-1 ${columns.length === 2 ? 'grid-cols-2' : 'grid-cols-1'}`} data-model-columns={columns.length}>
               {columns.map((column, index) => (
                 <section key={column.id} aria-label={`${column.label} models`} className={stacked ? 'min-w-0' : 'flex min-h-0 min-w-0 flex-col'} style={index > 0 ? (stacked ? { boxShadow: 'inset 0 1px 0 var(--line)', marginTop: 'var(--q-group)', paddingTop: 16 } : { boxShadow: 'inset 1px 0 0 var(--line)' }) : undefined} data-model-column={column.id}>
@@ -510,7 +500,10 @@ export function ModelPicker({
                   </div>
                 </section>
               ))}
+              {/* Narrow: Fusion follows Cloud and Local in the same scroll, as their third section. */}
+              {stacked && fusionRow}
             </div>
+            {!stacked && fusionRow}
           </div>
           {footer}
         </div>
@@ -544,24 +537,16 @@ export function ModelPicker({
 
 /**
  * How hard ✨ Auto leans on capability for this chat. Sits beside the model chip
- * and only while Auto is selected, so the strip doesn't carry a control that
- * does nothing.
+ * and only while a chat is on Auto · this provider, which the picker no longer
+ * offers (#4478): chats already on it keep this until they pick a model or
+ * Fusion. Fusion has no profile: its strategy decides.
  */
 export function AutoQualityMenu({
   quality,
   onPick,
-  followCapacity,
-  onFollowCapacity,
-  strategy,
-  onStrategy,
 }: {
   quality: AutoQuality;
   onPick: (q: AutoQuality) => void;
-  /** Whether Auto may move a turn to an equivalent model elsewhere. */
-  followCapacity?: boolean;
-  onFollowCapacity?: (v: boolean) => void;
-  strategy?: FusionStrategy;
-  onStrategy?: (value: FusionStrategy) => void;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -586,7 +571,7 @@ export function AutoQualityMenu({
         aria-expanded={open}
         title={`Auto profile: ${AUTO_QUALITY_META[quality].label} - ${AUTO_QUALITY_META[quality].description}`}
       >
-        <span className="ctl-menu-label">{followCapacity ? 'Fusion' : 'Auto'}</span>
+        <span className="ctl-menu-label">Auto</span>
         {AUTO_QUALITY_META[quality].label}
         <span className="ctl-caret">▾</span>
       </button>
@@ -604,29 +589,6 @@ export function AutoQualityMenu({
               <span className="text-2xs text-ink-faint">{AUTO_QUALITY_META[q].description}</span>
             </button>
           ))}
-          {onFollowCapacity && (
-            <button
-              role="menuitemcheckbox"
-              aria-checked={!!followCapacity}
-              className="quiet-row items-start"
-              onClick={() => onFollowCapacity(!followCapacity)}
-            >
-              <span
-                className={`mt-0.5 flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded border text-2xs ${followCapacity ? 'border-accent bg-accent text-on-accent' : 'border-line'}`}
-                aria-hidden
-              >
-                {followCapacity ? '✓' : ''}
-              </span>
-              <span>
-                <span className="block text-sm font-medium">Fusion · allow provider switching</span>
-                <span className="block text-2xs leading-snug text-ink-faint">
-                  Replies and subagents may use other eligible providers. Off means automatic picks stay on this provider.
-                </span>
-              </span>
-            </button>
-          )}
-          {followCapacity && onStrategy && <div className="px-3 py-2"><FusionStrategyControl value={strategy ?? 'balanced'} onChange={onStrategy} /><p className="mt-1 text-2xs text-ink-faint">Strategy is shared by Fusion chats.</p></div>}
-          <p className="px-3 pb-1 pt-2 text-2xs text-ink-faint">Provider permission applies to this chat only.</p>
         </div>
       )}
     </div>

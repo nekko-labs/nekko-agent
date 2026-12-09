@@ -1,10 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Translated from values/strings_side_panel.xml (scripts/translations.py fill). -->
 <resources>
     <string name="panel_menu">メニュー</string>
     <string name="panel_close_menu">メニューを閉じる</string>
     <string name="panel_expanded">展開</string>
     <string name="panel_collapsed">折りたたみ</string>
     <string name="panel_library">ライブラリ</string>
+    <string name="panel_code">コード</string>
+    <string name="panel_files">ファイル</string>
     <string name="panel_git">Git</string>
     <string name="panel_more">その他</string>
     <string name="panel_connectors">コネクタ</string>

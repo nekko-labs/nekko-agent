@@ -11,7 +11,8 @@ struct ChatStatusFixture: View {
     @State private var refreshHistory: [String] = []
     private var recordRefresh: Bool { ProcessInfo.processInfo.arguments.contains("-uiTestRefreshHistory") }
     var body: some View {
-        NavigationStack {
+        // The menu button opens the glass side panel (#4273).
+        SidePanelHost(go: { r in if let r { path.append(r) } }, edgeSwipe: false) { NavigationStack {
             List {
                 Section("General") {
                     fixtureRow(ProcessInfo.processInfo.arguments.contains("-uiTestLongTitles") ? "Fix automatic chat titles and make composer options compact" : "Working", activity: .running, model: "claude-opus-5-5", provider: "claude-code", tokens: 45_000,
@@ -53,7 +54,7 @@ struct ChatStatusFixture: View {
                 ToolbarItem(placement: .topBarTrailing) { Image(systemName: "line.3.horizontal.decrease") }
                 ToolbarItem(placement: .topBarTrailing) { Image(systemName: "square.and.pencil") }
             }
-        }
+        } }
     }
 
     private func fixtureRow(_ title: String, activity: Activity?, archived: Bool = false, activeWatchCount: Int = 0,

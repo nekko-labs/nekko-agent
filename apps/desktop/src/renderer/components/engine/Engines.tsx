@@ -37,14 +37,18 @@ export function Engines({ onChanged }: { onChanged?: () => void }) {
   }), [refresh, onChanged]);
   const changed = useCallback(() => { void refresh().then(onChanged); }, [refresh, onChanged]);
   const using = engineInUse(status);
-  return <details data-models-section="engines" className="group min-w-0 rounded-xl border border-line px-4 py-3"
+  return <details data-models-section="engines" className="fold-panel"
     onToggle={(e) => { const now = e.currentTarget.open; setOpen(now); if (now) void refresh(); }}>
-    <summary className="flex cursor-pointer list-none items-center gap-2 text-base font-semibold [&::-webkit-details-marker]:hidden">
-      <ChevronIcon className="h-3.5 w-3.5 text-ink-faint transition-transform duration-150 group-open:rotate-90" aria-hidden="true" />
-      Engines
-      {using && <span className="ml-auto text-xs font-normal text-ink-faint group-open:hidden" data-engine-in-use>{using.name} in use</span>}
+    <summary className="fold-panel-head">
+      <span className="fold-panel-title">
+        Engines
+        <ChevronIcon className="fold-panel-chevron" aria-hidden="true" />
+      </span>
+      {using && <span className="ml-auto text-xs text-ink-faint" data-engine-in-use>{using.name} in use</span>}
     </summary>
-    <EngineGroups groups={engineGroups(status)} builds={status?.diffusionInstall?.available ?? []} loading={!status} open={open} onChanged={changed} />
+    <div className="fold-panel-body">
+      <EngineGroups groups={engineGroups(status)} builds={status?.diffusionInstall?.available ?? []} loading={!status} open={open} onChanged={changed} />
+    </div>
   </details>;
 }
 

@@ -71,6 +71,26 @@
    "label": "GitLab"
   },
   {
+   "kind": "ghe",
+   "label": "GitHub Enterprise Server"
+  },
+  {
+   "kind": "gitea",
+   "label": "Gitea"
+  },
+  {
+   "kind": "forgejo",
+   "label": "Forgejo"
+  },
+  {
+   "kind": "bitbucket",
+   "label": "Bitbucket Cloud"
+  },
+  {
+   "kind": "azure",
+   "label": "Azure DevOps"
+  },
+  {
    "kind": "linear",
    "label": "Linear"
   },

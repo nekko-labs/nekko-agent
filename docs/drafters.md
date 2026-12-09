@@ -73,6 +73,9 @@ Nekko ships a catalog of tested combinations of base model, engine and drafter, 
 
 ## Choosing a drafter
 
+A drafter is picked in the base model's setup, at the top of the model in **Models**: **Draft model** lists the drafts on disk that can run with it. A drafter repository from Hugging Face (search, or the **Drafts** tab) downloads on its own and names the base models it is made for. Nekko matches a drafter to a base by name; the engine checks the pair when it loads.
+
+
 The **Ways to run** section on each supported model's page shows every drafter combination, with our measured numbers and the tags Nekko applies:
 
 - **Recommended** is the Nekko team's pick for this model and GPU, from the [nekko-bench](https://github.com/nekko-labs/nekko-bench) results.

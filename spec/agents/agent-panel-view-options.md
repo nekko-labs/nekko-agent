@@ -65,7 +65,7 @@ Verification: mounted (jsdom) tests in `AgentPanelFolds.test.tsx` change each of
 
 - A card whose agent is waiting on you (a question or approval) or stopped on an error takes the same highlighted background as the active card, so it can be found in a column without reading.
 - The waiting glyph is orange (`--attention`, its own token, louder than the amber warning) and drawn a size larger than its slot, like the working rocket, so the titles stay aligned.
-- The model line names the model alone ("Opus 5.5"), followed by the context readout. The hover title reads "provider / model id". `[updated 2026-11-06]` The card no longer shows the provider as a line of its own under the model, and the **Show > Model provider** toggle is gone: the line cost every card a row for something the model name nearly always implies. A card on another computer still names that computer on the line under the model. `[updated 2026-11-08; render and tests in WorkspaceCardContext.test.tsx, captured in a hidden window with synthetic cards]` The model line reads *where · logo model*, then the context readout: the computer the chat runs on (see below), the provider's logo drawn in the model's colour (Anthropic, OpenAI, Google, OpenRouter, Ollama, LM Studio, vLLM; a custom endpoint has none and shows nothing in its place), then the model. The computer is named only once a second computer is connected, and then on every chat card, *This Mac* (or *This PC*, *This computer*) included, with its icon when it has one. Grouped by Computer, the group heading names it, so the card does not.
+- The model line names the model alone ("Opus 5.5"), followed by the context readout. The hover title reads "provider / model id". `[updated 2026-12-09]` A local model reads as its file name alone ("Qwen4-35B-A3B-UD-IQ2_XXS"), never the folder path the engine files it under (`vision/<repo>/...`) or a split file's shard number, as the phone rows already do. `[updated 2026-11-06]` The card no longer shows the provider as a line of its own under the model, and the **Show > Model provider** toggle is gone: the line cost every card a row for something the model name nearly always implies. A card on another computer still names that computer on the line under the model. `[updated 2026-11-08; render and tests in WorkspaceCardContext.test.tsx, captured in a hidden window with synthetic cards]` The model line reads *where · logo model*, then the context readout: the computer the chat runs on (see below), the provider's logo drawn in the model's colour (Anthropic, OpenAI, Google, OpenRouter, Ollama, LM Studio, vLLM; a custom endpoint has none and shows nothing in its place), then the model. The computer is named only once a second computer is connected, and then on every chat card, *This Mac* (or *This PC*, *This computer*) included, with its icon when it has one. Grouped by Computer, the group heading names it, so the card does not.
 
 
 ## Compact horizontal row
@@ -130,17 +130,9 @@ Acceptance: the card bottoms meet the horizontal scrollbar, with no unused panel
 - The engine adds `backgroundWatchCount` to chat summaries, kept apart from `activeWatchCount`, which phones and live cards read as "Watching PR". Phones are unchanged. Every window re-reads its list on `claude_code_background`.
 - The count lives in memory with the Claude Code child, so it goes with the child. No new storage, permissions or network use.
 
-## Subagents under their parent (2026-11-03)
+## Subagents under their parent
 
-`[implemented; unit tested; checked in an isolated hidden renderer, not in the packaged app]`
-
-A subagent used to leave the panel the moment it had a reply and stopped running, and landed in the saved-chats list instead, so afterwards you could not see how the work was split. Now every subagent stays under its parent, in the order it was started, by the same rule as the rest of the panel: details show while they are relevant.
-
-- A **working** subagent always has a row.
-- A **finished** subagent keeps its row, with its done mark, while its chat is working or open, or while one of its subagents is open.
-- Otherwise finished subagents fold away, and the card's **N sub-agents** line, which now counts all of them, stands in. Opening the chat brings them back.
-
-Archived subagents do not appear. A subagent whose parent is archived stays in saved chats, as before.
+A **Done** chat in the desktop and Local Web UI Agents panel shows only its **N sub-agents** count by default, even in a view grouped by project, computer or date. Selecting the parent or one of its direct subagents opens the child list by default. A working or waiting subagent keeps its parent out of Done. **Agents panel → View options → Show → Collapse Done subagents** is on by default. Turning it off shows child lists by default again. The view setting is saved and Reset to defaults turns it back on. The count toggles the whole tree; manual choices are remembered per chat, including existing manual folds. This only changes sidebar visibility: subagents remain saved under their parent, archived children stay out of the list, and the existing Show more and Always expand subagents setting still govern how many rows an open list shows. No new permissions, host changes, network use or native phone UI changes. Packaged builds are unverified.
 
 ## Scheduled Tasks navigation icon (2026-11 panel polish)
 

@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>iPhone glass side panel</title>
+<style>
+:root{--paper:#0b0c14;--surface:#1d1f2c;--surface2:#252735;--line:#252735;--ink:#f7f5fa;--soft:#b9b5c1;--faint:#8d8996;--accent:#c084b5;--success:#4cc38a;--attention:#e3a64a;--info:#6bb8d4;--ease:cubic-bezier(.22,1,.36,1)}
+.light{--paper:#faf8fb;--surface:#ffffff;--surface2:#f1edf3;--line:#e6e1ea;--ink:#17151f;--soft:#5d5970;--faint:#6c687d;--accent:#5a2352;--success:#1f8a55;--attention:#a8650f;--info:#1f6680}
+*{box-sizing:border-box}
+body{margin:0;background:#07080d;color:#f7f5fa;font:14px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif}
+header{padding:32px 40px 4px}h1{font-size:22px;margin:0 0 6px}header p{margin:0;color:#b9b5c1;max-width:900px}
+main{display:flex;flex-wrap:wrap;gap:36px;padding:28px 40px 60px;align-items:flex-start}
+.frame{width:330px}.label{font-size:12px;color:#b9b5c1;margin:0 0 10px}.label b{color:#f7f5fa}
+.note{margin-top:10px;color:#8d8996;font-size:12px}
+.phone{position:relative;height:700px;border-radius:46px;overflow:hidden;background:var(--paper);color:var(--ink);box-shadow:0 22px 60px #000a,0 0 0 1px #ffffff14}
+.status{position:absolute;top:0;left:0;right:0;height:46px;display:flex;justify-content:space-between;align-items:center;padding:6px 30px 0;font-size:14px;font-weight:600;z-index:5}
+.island{position:absolute;top:10px;left:50%;transform:translateX(-50%);width:112px;height:32px;border-radius:20px;background:#000;z-index:6}
+/* the chat list underneath */
+.list{position:absolute;inset:0;padding:54px 20px 0;transition:transform .42s var(--ease),filter .42s var(--ease)}
+.bar{display:flex;align-items:center;justify-content:space-between;height:44px}
+.round{width:40px;height:40px;border-radius:20px;display:grid;place-items:center;background:var(--surface2);color:var(--soft);font-size:16px}
+.pill{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;padding:8px 12px;border-radius:20px;background:var(--surface2)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--success);display:inline-block}
+.list h2{font-size:30px;margin:10px 0 14px}
+.grp{font-size:13px;font-weight:600;color:var(--soft);margin:18px 0 6px}
+.chat{padding:9px 0}.chat b{display:block;font-weight:500;font-size:15px}.chat small{color:var(--faint);font-size:12px}
+/* the glass panel */
+.glass{position:absolute;inset:0;z-index:3;pointer-events:none;
+  background:linear-gradient(90deg,color-mix(in srgb,var(--paper) 72%,transparent) 0%,color-mix(in srgb,var(--paper) 58%,transparent) 62%,transparent 100%);
+  backdrop-filter:blur(26px) saturate(1.4);-webkit-backdrop-filter:blur(26px) saturate(1.4);
+  -webkit-mask-image:linear-gradient(90deg,#000 0%,#000 64%,transparent 100%);mask-image:linear-gradient(90deg,#000 0%,#000 64%,transparent 100%)}
+.glow{position:absolute;z-index:3;width:260px;height:260px;border-radius:50%;filter:blur(60px);opacity:.22;background:var(--accent);top:120px;left:90px;pointer-events:none}
+.panel{position:absolute;z-index:4;top:0;bottom:0;left:0;width:300px;padding:58px 0 0 22px;display:flex;flex-direction:column}
+.top{display:flex;gap:8px;align-items:center;padding-right:2px}
+.search{flex:1;height:40px;border-radius:20px;background:color-mix(in srgb,var(--ink) 8%,transparent);display:flex;align-items:center;gap:8px;padding:0 14px;color:var(--faint);font-size:15px}
+.new{width:40px;height:40px;border-radius:20px;display:grid;place-items:center;background:color-mix(in srgb,var(--ink) 8%,transparent);font-size:17px}
+.dest{margin-top:22px}
+.big{display:flex;align-items:center;gap:16px;height:52px;font-size:24px;font-weight:600;letter-spacing:-.2px}
+.big i,.small i{font-style:normal;width:26px;text-align:center;color:var(--soft);font-size:21px}
+.big.on{color:var(--ink)}.big.on i{color:var(--accent)}
+.small{display:flex;align-items:center;gap:14px;height:42px;font-size:17px;padding-left:4px}
+.small i{font-size:17px;width:22px}
+.small em{margin-left:auto;margin-right:22px;font-style:normal;font-size:12px;color:var(--faint)}
+.sec{font-size:13px;font-weight:600;color:var(--soft);margin:22px 0 6px}
+.place{display:flex;align-items:center;gap:10px;height:38px;font-size:16px}
+.place .chk{margin-left:auto;margin-right:22px;color:var(--accent)}
+.recent{font-size:16px;height:38px;display:flex;align-items:center;gap:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:22px}
+.recent .g{width:16px;text-align:center;font-size:12px;color:var(--success)}.recent .g.q{color:var(--attention)}
+.scroll{flex:1;overflow:hidden;-webkit-mask-image:linear-gradient(#000 85%,transparent);mask-image:linear-gradient(#000 85%,transparent)}
+.foot{display:flex;align-items:center;gap:12px;padding:12px 22px 30px 0}
+.avatar{width:36px;height:36px;border-radius:18px;background:color-mix(in srgb,var(--accent) 22%,transparent);color:var(--accent);display:grid;place-items:center;font-weight:700}
+.meta{flex:1;min-width:0}.meta b,.meta small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.meta b{font-weight:500;font-size:15px}.meta small{color:var(--faint);font-size:12px}
+.gear{width:40px;height:40px;border-radius:20px;display:grid;place-items:center;color:var(--soft);font-size:18px}
+.sub{padding:0 0 4px 48px}.sub div{height:38px;display:flex;align-items:center;font-size:16px}
+.open .list{transform:translateX(64px);filter:brightness(.7)}
+/* staggered rows on open */
+.anim .dest>*,.anim .sec,.anim .place,.anim .recent{opacity:0;transform:translateX(-14px);animation:in .42s var(--ease) forwards}
+@keyframes in{to{opacity:1;transform:none}}
+/* connect sheet */
+.sheet{position:absolute;z-index:8;left:8px;right:8px;bottom:8px;border-radius:38px;background:var(--surface);padding:22px 22px 26px;box-shadow:0 -10px 40px #0007}
+.dim{position:absolute;inset:0;z-index:7;background:#0008}
+.x{position:absolute;right:18px;top:18px;width:40px;height:40px;border-radius:20px;border:1px solid var(--line);display:grid;place-items:center;color:var(--soft)}
+.logo{width:52px;height:52px;margin:6px auto 12px;display:grid;place-items:center}
+.sheet h3{text-align:center;font-size:21px;margin:0 0 6px}.sheet p.lead{text-align:center;color:var(--soft);margin:0 0 18px;font-size:15px}
+.cap{display:flex;gap:14px;align-items:center;padding:10px 0}
+.tile{width:46px;height:46px;border-radius:12px;background:var(--surface2);display:grid;place-items:center;font-size:20px;flex:none}
+.cap b{display:block;font-size:16px;font-weight:600}.cap small{color:var(--soft);font-size:13px}
+.ok{margin-left:auto;width:24px;height:24px;border-radius:12px;background:var(--accent);color:var(--paper);display:grid;place-items:center;font-size:13px;flex:none}
+.field{height:44px;border-radius:12px;background:var(--surface2);display:flex;align-items:center;padding:0 14px;color:var(--faint);margin:6px 0;font-size:15px}
+.cta{height:52px;border-radius:26px;background:var(--ink);color:var(--paper);display:grid;place-items:center;font-weight:600;font-size:17px;margin-top:14px}
+.fine{font-size:12px;color:var(--faint);text-align:center;margin-top:12px}
+.conn{display:flex;align-items:center;gap:12px;padding:10px 0}.conn .tile{width:36px;height:36px;border-radius:10px;font-size:16px}
+.conn b{font-weight:500;font-size:15px;display:block}.conn small{font-size:12px;color:var(--faint)}.conn .btn{margin-left:auto;font-size:14px;font-weight:600;padding:7px 14px;border-radius:16px;background:var(--surface2)}
+.conn small.on{color:var(--success)}
+.planned{color:var(--faint)}.tag{font-size:11px;color:var(--info);margin-left:8px;font-weight:500}
+.play{margin-top:10px;font:inherit;font-size:12px;color:#f7f5fa;background:#252735;border:0;border-radius:8px;padding:6px 12px;cursor:pointer}
+.motion .glass,.motion .panel,.motion .glow{transition:opacity .42s var(--ease),transform .42s var(--ease)}
+.motion:not(.open) .glass,.motion:not(.open) .glow{opacity:0}
+.motion:not(.open) .panel{opacity:0;transform:translateX(-40px)}
+.half .list{transform:translateX(32px);filter:brightness(.85)}.half .glass,.half .glow{opacity:.5}.half .panel{opacity:.5;transform:translateX(-20px)}
+.finger{position:absolute;z-index:9;width:44px;height:44px;border-radius:22px;background:#ffffff40;border:2px solid #ffffff90;top:330px;left:118px}
+</style></head><body>
+<header><h1>iPhone glass side panel</h1>
+<p>The chat list's menu becomes a full-height glass panel: frosted, tinted with the theme's paper, fading out to the right with no edge, so the chats stay visible behind it. Opened by the menu button or a swipe from the left edge, it follows the finger and settles with a critically damped spring (no bounce). It reaches every desktop destination. Issue #4273.</p></header>
+<main>
+
+<!-- 1. Closed -->
+<section class="frame"><div class="label"><b>1 · Closed</b> · Chats, Dusk</div>
+<div class="phone"><div class="island"></div><div class="status"><span>12:51</span><span>5G 87</span></div>
+<div class="list"><div class="bar"><span class="round">☰</span><span class="pill"><span class="dot"></span>Studio</span><span class="round">✎</span></div>
+<h2>Chats</h2><div class="grp">Working</div><div class="chat"><b>Ship the side panel</b><small>nekko-agent · now</small></div>
+<div class="grp">General</div><div class="chat"><b>Compare 8TB NVMe options</b><small>2h</small></div><div class="chat"><b>LG TV dimensions</b><small>Yesterday</small></div><div class="chat"><b>Coupon discounts</b><small>Mon</small></div></div></div>
+<div class="note">The leading button is the panel's: three lines plus the computers' dot. The computer pill keeps its name and state; tapping either opens the panel.</div></section>
+
+<!-- 2. Open, dark -->
+<section class="frame"><div class="label"><b>2 · Open</b> · Dusk, one computer</div>
+<div class="phone open anim"><div class="island"></div><div class="status"><span>12:51</span><span>5G 87</span></div>
+<div class="list"><div class="bar"><span class="round">☰</span><span class="pill"><span class="dot"></span>Studio</span><span class="round">✎</span></div><h2>Chats</h2><div class="grp">Working</div><div class="chat"><b>Ship the side panel</b><small>now</small></div><div class="grp">General</div><div class="chat"><b>Compare 8TB NVMe options</b><small>2h</small></div></div>
+<div class="glow"></div><div class="glass"></div>
+<div class="panel"><div class="top"><div class="search">⌕ Search</div><div class="new">✎</div></div>
+<div class="scroll"><div class="dest">
+<div class="big on" style="animation-delay:.02s"><i>⌂</i>Chats</div>
+<div class="big" style="animation-delay:.04s"><i>❐</i>Library</div>
+<div class="big" style="animation-delay:.06s"><i>⑂</i>Git</div>
+<div class="big" style="animation-delay:.08s"><i>⁘</i>More</div></div>
+<div class="sec" style="animation-delay:.1s">Recent</div>
+<div class="recent" style="animation-delay:.12s"><span class="g">➚</span>Ship the side panel</div>
+<div class="recent" style="animation-delay:.14s"><span class="g q">?</span>Fix the relay reconnect</div>
+<div class="recent" style="animation-delay:.16s"><span class="g"></span>Compare 8TB NVMe options</div>
+<div class="recent" style="animation-delay:.18s"><span class="g"></span>LG TV dimensions compare</div>
+<div class="recent" style="animation-delay:.2s"><span class="g"></span>Compare Exos IronWolf prices</div>
+<div class="recent" style="animation-delay:.22s"><span class="g"></span>Coupon discounts available</div></div>
+<div class="foot"><div class="avatar">A</div><div class="meta"><b>alex@example.com</b><small>Pro · Up to date</small></div><div class="gear">⚙</div></div></div></div>
+<div class="note">Big rows are the places you go most. Recent chats show our status glyphs (working rocket, needs-you ring). The account sits at the foot with Settings beside it.</div></section>
+
+<!-- 3. Open, light -->
+<section class="frame light"><div class="label"><b>3 · Open</b> · Light Nekko, More expanded</div>
+<div class="phone open"><div class="island"></div><div class="status"><span>12:51</span><span>5G 87</span></div>
+<div class="list"><div class="bar"><span class="round">☰</span><span class="pill"><span class="dot"></span>Studio</span><span class="round">✎</span></div><h2>Chats</h2><div class="grp">General</div><div class="chat"><b>Compare 8TB NVMe options</b><small>2h</small></div><div class="chat"><b>LG TV dimensions</b><small>Yesterday</small></div></div>
+<div class="glow"></div><div class="glass"></div>
+<div class="panel"><div class="top"><div class="search">⌕ Search</div><div class="new">✎</div></div>
+<div class="scroll"><div class="dest">
+<div class="big on"><i>⌂</i>Chats</div><div class="big"><i>❐</i>Library</div><div class="big"><i>⑂</i>Git</div><div class="big"><i>⁘</i>More</div>
+<div class="small"><i>▭</i>Computers<em>2 online</em></div>
+<div class="small"><i>◇</i>Models on this iPhone</div>
+<div class="small"><i>⋈</i>Connectors<em>GitHub</em></div>
+<div class="small"><i>ϟ</i>Automations</div>
+<div class="small"><i>☰</i>Logs</div>
+<div class="small"><i>✉</i>Send feedback</div></div>
+<div class="sec">Recent</div><div class="recent"><span class="g"></span>Compare 8TB NVMe options</div></div>
+<div class="foot"><div class="avatar">A</div><div class="meta"><b>alex@example.com</b><small>Pro · Up to date</small></div><div class="gear">⚙</div></div></div></div>
+<div class="note">More opens in place (height opens, rows fade in) and is remembered. Each row says one useful thing at most, pushed right.</div></section>
+
+<!-- 4. Several places + account -->
+<section class="frame"><div class="label"><b>4 · Show chats from, account open</b> · two computers and this iPhone</div>
+<div class="phone open"><div class="island"></div><div class="status"><span>12:51</span><span>5G 87</span></div>
+<div class="list"><div class="bar"><span class="round">☰</span><span class="pill"><span class="dot"></span>Computers</span><span class="round">✎</span></div><h2>Chats</h2></div>
+<div class="glow"></div><div class="glass"></div>
+<div class="panel"><div class="top"><div class="search">⌕ Search</div><div class="new">✎</div></div>
+<div class="scroll"><div class="dest"><div class="big on"><i>⌂</i>Chats</div><div class="big"><i>❐</i>Library</div><div class="big"><i>⑂</i>Git</div><div class="big"><i>⁘</i>More</div></div>
+<div class="sec">Show chats from</div>
+<div class="place"><span style="width:16px">▤</span>All computers<span class="chk">✓</span></div>
+<div class="place"><span class="dot"></span>Studio</div>
+<div class="place"><span class="dot" style="background:var(--attention)"></span>Laptop<span style="color:var(--faint);font-size:12px;margin-left:6px">offline</span></div>
+<div class="place"><span style="width:16px">▯</span>This iPhone</div></div>
+<div class="foot" style="flex-wrap:wrap"><div class="avatar">A</div><div class="meta"><b>alex@example.com</b><small>Pro · Up to date</small></div><div class="gear">⚙</div>
+<div class="sub" style="width:100%"><div>Profile</div><div>Customization</div><div>Usage and limits</div></div></div></div></div>
+<div class="note">Show chats from appears only with more than one place. Picking one closes the panel and the list crossfades. The account row opens Profile, Customization and Usage and limits; exits stay on Profile and each computer's page.</div></section>
+
+<!-- 5. Mid swipe -->
+<section class="frame"><div class="label"><b>5 · Following the finger</b> · halfway through a swipe from the left edge</div>
+<div class="phone open motion half"><div class="island"></div><div class="status"><span>12:51</span><span>5G 87</span></div>
+<div class="list"><div class="bar"><span class="round">☰</span><span class="pill"><span class="dot"></span>Studio</span><span class="round">✎</span></div><h2>Chats</h2><div class="grp">General</div><div class="chat"><b>Compare 8TB NVMe options</b><small>2h</small></div></div>
+<div class="glow"></div><div class="glass"></div>
+<div class="panel"><div class="top"><div class="search">⌕ Search</div><div class="new">✎</div></div><div class="dest"><div class="big on"><i>⌂</i>Chats</div><div class="big"><i>❐</i>Library</div><div class="big"><i>⑂</i>Git</div><div class="big"><i>⁘</i>More</div></div></div>
+<div class="finger"></div></div>
+<div class="note">Progress = finger travel / panel width. Glass and rows fade with it, the panel slides the last 40pt, the list slides 64pt and dims. Let go past halfway or flick right to open; flick left to close. Reduced motion: fades only, no slide.</div></section>
+
+<!-- 6. Motion demo -->
+<section class="frame"><div class="label"><b>6 · Motion</b> · open and close</div>
+<div class="phone motion anim" id="demo"><div class="island"></div><div class="status"><span>12:51</span><span>5G 87</span></div>
+<div class="list"><div class="bar"><span class="round">☰</span><span class="pill"><span class="dot"></span>Studio</span><span class="round">✎</span></div><h2>Chats</h2><div class="grp">General</div><div class="chat"><b>Compare 8TB NVMe options</b><small>2h</small></div><div class="chat"><b>LG TV dimensions</b><small>Yesterday</small></div></div>
+<div class="glow"></div><div class="glass"></div>
+<div class="panel"><div class="top"><div class="search">⌕ Search</div><div class="new">✎</div></div><div class="dest">
+<div class="big on" style="animation-delay:.02s"><i>⌂</i>Chats</div><div class="big" style="animation-delay:.05s"><i>❐</i>Library</div><div class="big" style="animation-delay:.08s"><i>⑂</i>Git</div><div class="big" style="animation-delay:.11s"><i>⁘</i>More</div></div>
+<div class="sec" style="animation-delay:.14s">Recent</div><div class="recent" style="animation-delay:.17s">Compare 8TB NVMe options</div></div></div>
+<button class="play" onclick="var d=document.getElementById('demo');d.classList.toggle('open');d.classList.remove('anim');void d.offsetWidth;d.classList.add('anim')">Open / close</button>
+<div class="note">Open: spring, response 0.42s, no overshoot; rows rise in 14pt with a 30ms stagger. Close: about 25% faster, no stagger. A light haptic when it settles open.</div></section>
+
+<!-- 7. Connectors page -->
+<section class="frame"><div class="label"><b>7 · Connectors</b> · from More</div>
+<div class="phone"><div class="island"></div><div class="status"><span>12:51</span><span>5G 87</span></div>
+<div style="padding:58px 20px 0"><div class="bar"><span class="round">‹</span><b style="font-size:17px">Connectors</b><span style="width:40px"></span></div>
+<p style="color:var(--soft);font-size:13px;margin:10px 0 0">Tokens stay in this iPhone's Keychain and go only to their own service.</p>
+<div class="sec">Git providers</div>
+<div class="conn"><div class="tile">⌥</div><div><b>GitHub</b><small class="on">Connected as octocat</small></div><span class="btn" style="background:none;color:var(--soft)">•••</span></div>
+<div class="conn"><div class="tile" style="color:#fc6d26">◆</div><div><b>GitLab</b><small>Pull requests and checks</small></div><span class="btn">Connect</span></div>
+<div class="conn"><div class="tile" style="color:#2684ff">◣</div><div><b>Bitbucket</b><small>Pull requests and checks</small></div><span class="btn">Connect</span></div>
+<div class="sec">Project management</div>
+<div class="conn"><div class="tile">◐</div><div><b>Linear</b><small>Your open tasks</small></div><span class="btn">Connect</span></div>
+<div class="conn"><div class="tile" style="color:#2684ff">◆</div><div><b>Jira</b><small>Your open tasks</small></div><span class="btn">Connect</span></div>
+<div class="conn"><div class="tile" style="color:var(--accent)">✓</div><div><b>Floop</b><small>Your open tasks</small></div><span class="btn">Connect</span></div></div></div>
+<div class="note">Unchanged list, now one tap from the panel. Connect opens the sheet in frame 8.</div></section>
+
+<!-- 8. Connect sheet -->
+<section class="frame"><div class="label"><b>8 · Connect sheet</b> · GitHub</div>
+<div class="phone"><div class="island"></div><div class="status"><span>12:51</span><span>5G 87</span></div>
+<div style="padding:58px 20px 0;opacity:.5"><b style="font-size:17px">Connectors</b></div><div class="dim"></div>
+<div class="sheet"><div class="x">✕</div><div class="logo" style="font-size:40px">⌥</div>
+<h3>Connect GitHub</h3><p class="lead">Nekko can work with your code from this iPhone.</p>
+<div class="cap"><div class="tile">⑂</div><div><b>Pull requests</b><small>Yours and your projects'</small></div><div class="ok">✓</div></div>
+<div class="cap"><div class="tile">✓</div><div><b>Checks</b><small>Passing, failing, running</small></div><div class="ok">✓</div></div>
+<div class="cap"><div class="tile">✎</div><div><b>One-tap prompts</b><small>Review, fix checks, summarize</small></div><div class="ok">✓</div></div>
+<div class="field">Personal access token</div>
+<div class="cta">Connect GitHub</div>
+<div class="fine">Kept in this iPhone's Keychain. Create a token at github.com/settings/tokens.</div></div></div>
+<div class="note">What it lets Nekko do comes first, then only the fields this service needs (address, email, token), then one primary button. A refusal shows the service's own words above the button.</div></section>
+
+<!-- 9. Bots, planned -->
+<section class="frame"><div class="label"><b>9 · Later: Bots</b> · planned, not built</div>
+<div class="phone open"><div class="island"></div><div class="status"><span>12:51</span><span>5G 87</span></div>
+<div class="list"><div class="bar"><span class="round">☰</span><span class="pill"><span class="dot"></span>Studio</span><span class="round">✎</span></div><h2>Chats</h2></div>
+<div class="glow"></div><div class="glass"></div>
+<div class="panel"><div class="top"><div class="search">⌕ Search</div><div class="new">✎</div></div>
+<div class="dest"><div class="big on"><i>⌂</i>Chats</div><div class="big"><i>❐</i>Library</div><div class="big"><i>⑂</i>Git</div><div class="big"><i>☺</i>Bots</div><div class="big"><i>⁘</i>More</div></div>
+<div class="sec">Bots</div>
+<div class="recent"><span class="g">➚</span>PR reviewer</div><div class="recent"><span class="g"></span>Nightly dependency bump</div><div class="recent"><span class="g q">?</span>Inbox triage</div></div></div>
+<div class="note">When Bots replace Automations they move up to a big row (they are a place you check), and Automations leaves More. Until then Automations stays in More; nothing says "coming soon".</div></section>
+
+</main></body></html>
