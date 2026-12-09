@@ -229,3 +229,52 @@ async fn a_flat_folder_with_profiles_on_moves_into_profile_folders_and_each_read
     drop(d);
     let _ = std::fs::remove_dir_all(&data);
 }
+
+/// A profile's Nekko Cloud sign-in on disk (`NEKKO_FILE_VAULT`: its keys in `cloud/secrets.json`).
+fn signed_in(cloud: &std::path::Path, account: &str) {
+    std::fs::create_dir_all(cloud).unwrap();
+    let state = json!({ "account": { "id": account, "email": format!("{account}@example.com"), "plan": "free" } });
+    std::fs::write(cloud.join("state.json"), state.to_string()).unwrap();
+    std::fs::write(cloud.join("secrets.json"), json!({ "token": format!("nk_{account}") }).to_string()).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn each_profile_has_its_own_nekko_cloud_sign_in_and_settings_shows_the_active_one_s() {
+    let data = std::env::temp_dir().join(format!("nekkod-profile-cloud-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(&data).unwrap();
+    let settings = with(json!({ "experimental": { "profiles": true } }), two_profiles("p_home"));
+    std::fs::write(data.join("settings.json"), settings.to_string()).unwrap();
+    // Signed in before profiles; Work is signed in to another account in its own folder.
+    signed_in(&data.join("cloud"), "u_home");
+    signed_in(&data.join("profiles/p_work/cloud"), "u_work");
+    // Ending or syncing a session goes to a closed port: never the real Nekko Cloud.
+    let d = start_with_env(&data, json!({}), &[("NEKKO_CLOUD_URL", Some("http://127.0.0.1:9"))]);
+    assert!(data.join("profiles/p_home/cloud/state.json").exists(), "the legacy profile kept today's sign-in");
+
+    let email = || async { post(d.port, "cloud:status", json!([]), Some(TOKEN)).await.1["account"]["email"].clone() };
+    assert_eq!(email().await, "u_home@example.com", "Home is active: Settings > Account shows Home's");
+
+    // Switching profile: the window hears the newly active profile's account.
+    let heard = record_channel(d.port, "cloud:status");
+    let (status, body) = post(d.port, "settings:update", json!([{ "activeProfileId": "p_work" }]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    until("Work's status is published", Duration::from_secs(10), || async {
+        heard.lock().unwrap().iter().any(|s| s["account"]["email"] == "u_work@example.com").then_some(())
+    })
+    .await;
+    assert_eq!(email().await, "u_work@example.com");
+    assert!(
+        !heard.lock().unwrap().iter().any(|s| s["account"]["email"] == "u_home@example.com"),
+        "a profile that is not active publishes nothing to the window"
+    );
+
+    // Signing Work out leaves Home signed in.
+    post(d.port, "cloud:signOut", json!([]), Some(TOKEN)).await;
+    assert_eq!(post(d.port, "cloud:status", json!([]), Some(TOKEN)).await.1["signedIn"], false);
+    post(d.port, "settings:update", json!([{ "activeProfileId": "p_home" }]), Some(TOKEN)).await;
+    let home = post(d.port, "cloud:status", json!([]), Some(TOKEN)).await.1;
+    assert_eq!(home["signedIn"], true, "{home}");
+    drop(d);
+    let _ = std::fs::remove_dir_all(&data);
+}
