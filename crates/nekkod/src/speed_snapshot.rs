@@ -72,7 +72,7 @@ fn billions(text: &str) -> Option<f64> {
 }
 
 /// The feed model and quant whose file this is, by file name.
-fn known_build<'a>(feed: &'a Feed, file: &str) -> Option<(&'a nekko_machine::recommend::Model, &'a str)> {
+pub(crate) fn known_build<'a>(feed: &'a Feed, file: &str) -> Option<(&'a nekko_machine::recommend::Model, &'a str)> {
     feed.models.iter().find_map(|m| {
         m.quants
             .iter()

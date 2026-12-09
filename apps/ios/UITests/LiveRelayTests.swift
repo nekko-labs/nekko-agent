@@ -327,6 +327,20 @@ final class LiveRelayTests: XCTestCase {
         XCTAssertEqual(prefilled.value as? String, shared)
         XCTAssertTrue(app.navigationBars["New chat"].exists)
         attach(app, "\(theme)-8-shared")
+
+        // No Start or Send: leave the composer and resume the exact same
+        // local prompt from the list, first by its row and then by New chat.
+        let leaveNew = app.navigationBars["New chat"].buttons.element(boundBy: 0)
+        leaveNew.tap()
+        let draftRow = app.buttons["chats.newDraft"]
+        XCTAssertTrue(draftRow.waitForExistence(timeout: 5))
+        draftRow.tap()
+        XCTAssertTrue(prefilled.waitForExistence(timeout: 5))
+        XCTAssertEqual(prefilled.value as? String, shared)
+        leaveNew.tap()
+        app.navigationBars["Agents"].buttons["New chat"].tap()
+        XCTAssertTrue(prefilled.waitForExistence(timeout: 5))
+        XCTAssertEqual(prefilled.value as? String, shared)
     }
 
     /// The computer's QR opens `nekko-agent-pair:` from the Camera app: iOS asks
@@ -536,6 +550,7 @@ final class LiveRelayTests: XCTestCase {
         let menu = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Computers and settings")).firstMatch
         XCTAssertTrue(waitForFrame(menu, in: app, 10))
         menu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        app.openPanelCode()
         XCTAssertTrue(app.buttons["Automations"].firstMatch.tapUntil { app.navigationBars["Automations"].exists }, "the menu opens Automations")
         let run = app.buttons["Run Say hello nightly now"]
         XCTAssertTrue(run.waitForExistence(timeout: 15), "the task is listed with Run now")
@@ -564,6 +579,7 @@ final class LiveRelayTests: XCTestCase {
         app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(waitForFrame(menu, in: app, 10))
         menu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        app.openPanelCode()
         XCTAssertTrue(app.buttons["computer.logs"].firstMatch.tapUntil { app.navigationBars["Logs"].exists }, "the menu opens Logs")
         XCTAssertTrue(app.navigationBars["Logs"].waitForExistence(timeout: 10))
         let log = app.buttons["logs.row"].firstMatch
@@ -611,6 +627,7 @@ final class LiveRelayTests: XCTestCase {
         // Logs: this phone's, then each computer's.
         XCTAssertTrue(waitForFrame(menu, in: app, 10))
         menu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        app.openPanelCode()
         XCTAssertTrue(app.buttons["computer.logs"].firstMatch.tapUntil { app.navigationBars["Logs"].exists }, "the menu opens Logs")
         XCTAssertTrue(app.buttons["logs.phone"].waitForExistence(timeout: 10), "Logs leads with this phone's connection log")
         XCTAssertTrue(app.buttons["logs.row"].firstMatch.waitForExistence(timeout: 20), "then the computer's logs")
@@ -861,6 +878,7 @@ final class LiveRelayTests: XCTestCase {
 
         // Pair a computer from Settings → Paired computers, as a second place.
         menu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        app.openPanelMore()
         app.buttons["Computers"].firstMatch.tap()
         let pair = app.buttons["Pair another computer"].firstMatch
         XCTAssertTrue(pair.waitForExistence(timeout: 5), "Pair another computer")
@@ -932,8 +950,12 @@ final class LiveRelayTests: XCTestCase {
         attach(app, "fleet-5-by-computer")
         auditAccessibility(app, "fleet-by-computer")
 
-        // Show chats from → This iPhone: only its chat.
-        menu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        // Show chats from → This iPhone: only its chat. It is in the filter menu now (2026-12-07).
+        let filters = app.buttons["chats.view"].firstMatch
+        XCTAssertTrue(waitForFrame(filters, in: app, 10))
+        filters.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let from = app.buttons["Show chats from"].firstMatch
+        XCTAssertTrue(from.tapUntil { app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "This iPhone")).firstMatch.exists }, "the filter menu has Show chats from")
         let onlyHere = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "This iPhone")).firstMatch
         XCTAssertTrue(onlyHere.waitForExistence(timeout: 5), "This iPhone in Show chats from")
         onlyHere.tap()

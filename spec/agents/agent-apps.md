@@ -34,6 +34,7 @@ The catalog lives in `packages/shared/src/agent-apps.ts`, and every surface belo
 | Copilot CLI (preview) | `copilot --acp` | `COPILOT_PROVIDER_*` env on its terminal | |
 | DeepSeek Harness (preview) | `dsh acp` | its profile's `cordis.patch.yml` | |
 | Qwen Code | `qwen --acp` | `~/.qwen/settings.json` `modelProviders` | |
+| Antigravity CLI (preview) | `agy acp --disable-telemetry` | not offered (Gemini-API endpoint only) | |
 | Terminal | (a plain shell) | | |
 
 Hermes Desktop is a desktop app with no CLI, so Nekko can only point it at the Model Server's address. It is not in the catalog.
@@ -87,7 +88,7 @@ How it behaves:
 
 ### 4. Chat with any app inside Nekko (#3776)
 
-A chat can run an installed ACP app over ACP (a provider of kind `acp-agent`, id `acp-<app id>`). The model picker no longer lists agent apps (2026-12-03): Philip found the **Agent apps** group in the model window and wanted it gone, since the picker is for models. A chat already on an app keeps it and the chip names the app, but there is no way to start a new one until a different entry point is chosen (open question). Nekko shows the app's replies, tool calls and plan in the transcript and plan sheet. The app's permission requests use Nekko's approval UI. Stop cancels the turn, and the chat resumes the app's session later when the app supports it.
+A chat can run an installed ACP app over ACP (a provider of kind `acp-agent`, id `acp-<app id>`). The model picker no longer lists agent apps (2026-12-03): Philip found the **Agent apps** group in the model window and wanted it gone, since the picker is for models. A chat already on an app keeps it and the chip names the app, but there is no way to start a new one until a different entry point is chosen (open question). One exception (2026-12-08, decision 0161): an app that is how a subscription runs is listed under its plan's name, so Antigravity CLI appears as **Google AI plan** ([details](../models/google-ai-plan-through-antigravity.md)). Nekko shows the app's replies, tool calls and plan in the transcript and plan sheet. The app's permission requests use Nekko's approval UI. Stop cancels the turn, and the chat resumes the app's session later when the app supports it.
 
 How it behaves:
 
@@ -105,7 +106,7 @@ What was run, by app (2026-12-01, this machine):
 | --- | --- |
 | OpenCode 1.18.18 | Verified through the real daemon: replies, a mapped file read, session id saved. Its own permission settings never asked, so its approvals are verified on the fake agent only. |
 | Hermes Agent, OpenClaw 2026.11.12 | Start and `initialize`; `session/new` fails here (Hermes has no model provider set up, OpenClaw's gateway is not running). Unverified past that. |
-| Codex CLI, Droid, Pi, Oh My Pi, Cline, Copilot CLI, DeepSeek Harness, Qwen Code | Not installed here: unverified. Droid, Copilot CLI and DeepSeek Harness are marked preview until a real session passes. |
+| Codex CLI, Droid, Pi, Oh My Pi, Cline, Copilot CLI, DeepSeek Harness, Qwen Code, Antigravity CLI | Not installed here: unverified. Droid, Copilot CLI and DeepSeek Harness are marked preview until a real session passes. |
 
 ### 5. Codex and Claude Code on local models (#3777)
 

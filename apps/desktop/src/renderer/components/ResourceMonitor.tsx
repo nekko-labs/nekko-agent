@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import type { GpuStats, MonitorKind, SystemStats } from '@nekko-agent/shared';
 import { MONITOR_HINTS, MONITOR_KINDS, MONITOR_LABELS, computerColor, gpuMemoryLabel,monitorSources, resolveMonitors } from '@nekko-agent/shared';
 import { readBrandKey } from '../brandStorage.js';
@@ -9,17 +10,21 @@ import { thisComputerName } from './ComputerChip.js';
 import { HoverTip } from './HoverTip.js';
 import { BackgroundChip, useBackgroundState } from './BackgroundChip.js';
 import { SimulatorChipSegment } from './Simulators.js';
-import { RunningPanel } from './RunningMonitor.js';
+import { RunningPanel, useRunningSummary } from './RunningMonitor.js';
+import { usePopover } from './ModeViews.js';
+import { formatBytes } from './runtimes/verdict.js';
 
 /**
  * Resource monitoring: one sampler, two surfaces.
  *
- *  - `ResourceHud`, the always-on chip in the bottom-right corner, on every tab
- *    (a local model lives in VRAM, so these numbers matter everywhere). Hovering
- *    it reveals the per-monitor toggles and a device breakdown.
+ *  - `ResourceHud`, the always-on chip in the title bar after the update control
+ *    (bottom-right where there is no title bar), on every tab but the Agent
+ *    board, whose Monitors dock shows the same: a local model lives in VRAM, so
+ *    these numbers matter everywhere. Opening it reveals the per-monitor toggles,
+ *    a device breakdown and the Running monitor.
  *  - `ResourceDock`, the full monitoring section pinned to the foot of the chat's
- *    context panel. While it is on screen the chip warps into it instead of
- *    floating on top of it, so the two never overlap.
+ *    context panel. Where the chip floats, it warps into the dock while that is
+ *    on screen instead of floating on top of it, so the two never overlap.
  *
  * Sampling follows the toggles: a monitor that is switched off is not polled, so
  * turning GPU and VRAM off really does stop spawning the GPU probe (`nvidia-smi`
@@ -337,21 +342,61 @@ export function ResourceDock({ standalone = false }: { standalone?: boolean } = 
   );
 }
 
-/* ── The chip: floating monitor, everywhere ──────────────────────────────── */
+/* ── The chip: the monitor in the title bar ──────────────────────────────── */
+
+/** Where the chip sits: in the desktop title bar after the update control, or floating bottom-right where there is no title bar (web). */
+export type ResourceHudPlacement = 'titlebar' | 'floating';
 
 /**
- * The floating resource chip, pinned bottom-right on every tab. Collapsed it is a
- * quiet pill with one segment per enabled monitor; hovering (or clicking) opens
- * the panel where each monitor can be switched off, which also stops its polling.
+ * The resource chip. In the desktop shell it sits in the title bar after the
+ * update control: the enabled monitors' readings, a divider, then what Nekko
+ * runs in a few words (memory, agents, local models). Clicking it opens the
+ * panel where each monitor can be switched off, which also stops its polling,
+ * with the full Running monitor under it.
  *
- * When the chat's `ResourceDock` is on screen the chip flies into it and fades
- * out, so the same numbers are never shown twice on top of each other. It flies
- * back when the dock leaves.
+ * Without a title bar (the web build) it floats bottom-right, opens on hover,
+ * and flies into the chat's `ResourceDock` while that is on screen, so the same
+ * numbers are never shown twice on top of each other.
  */
-export function ResourceHud() {
-  const monitors = useMonitors();
-  const { gpu, system } = useResourceSample();
-  const background = useBackgroundState();
+export function ResourceHud({ placement = 'floating' }: { placement?: ResourceHudPlacement } = {}) {
+  return placement === 'titlebar' ? <TitlebarHud /> : <FloatingHud />;
+}
+
+function TitlebarHud() {
+  // Tall enough for every Running line open; the menu caps it at the room below.
+  const { open, setOpen, anchor, pop, style } = usePopover(288, 4000);
+  return (
+    <span className="resource-hud-titlebar">
+      <button
+        ref={anchor}
+        type="button"
+        className="resource-hud-titlebar__chip"
+        aria-label="Resource monitors"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <ChipReadings />
+        <RunningSummaryLine />
+      </button>
+      {open && createPortal(
+        <div
+          ref={pop}
+          style={{ ...style, background: 'var(--surface)', boxShadow: 'var(--shadow-md)', overscrollBehavior: 'contain' }}
+          className="fixed z-[100] overflow-y-auto rounded-xl border border-line p-3 text-2xs"
+          role="dialog"
+          aria-label="Resource monitors"
+          data-hud-panel
+        >
+          <MonitorsPanel />
+        </div>,
+        document.body,
+      )}
+    </span>
+  );
+}
+
+function FloatingHud() {
   const dock = useStore((s) => s.monitorDockRect);
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -378,12 +423,6 @@ export function ResourceHud() {
     if (warp) setOpen(false);
   }, [warp]);
 
-  const anyOn = MONITOR_KINDS.some((k) => monitors[k]);
-  const memPct = system ? Math.round(pctOf(system.memUsedMB, system.memTotalMB)) : null;
-  const gpuUtil = gpu ? Math.max(0, ...gpu.devices.map((d) => d.utilizationPct ?? 0)) : null;
-  const vramPct = gpu ? pctOf(gpu.usedMB, gpu.totalMB) : 0;
-  const memLabel = gpuMemoryLabel(gpu);
-
   return (
     <div
       ref={ref}
@@ -408,70 +447,7 @@ export function ResourceHud() {
           // It grows upward with what the Running lines open, and scrolls inside past the window's top.
           style={{ background: 'var(--surface)', boxShadow: 'var(--shadow-md)', maxHeight: 'calc(100dvh - 64px)', overscrollBehavior: 'contain' }}
         >
-          <div className="mb-2 flex items-center justify-between font-semibold text-ink">
-            <span>Monitors</span>
-            <span className="font-normal text-ink-faint">off = not sampled</span>
-          </div>
-          <div role="group" aria-label="Resource monitors" className="space-y-0.5">
-            {MONITOR_KINDS.map((kind) => (
-              <button
-                key={kind}
-                role="switch"
-                aria-checked={monitors[kind]}
-                className="flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left hover:bg-surface-2"
-                title={MONITOR_HINTS[kind]}
-                onClick={() => setMonitor(monitors, kind, !monitors[kind])}
-              >
-                <span
-                  className="grid h-3.5 w-3.5 shrink-0 place-items-center rounded-[4px] border text-2xs font-bold"
-                  style={
-                    monitors[kind]
-                      ? { background: 'var(--accent)', borderColor: 'var(--accent)', color: 'var(--surface)' }
-                      : { borderColor: 'var(--line)', color: 'transparent' }
-                  }
-                >
-                  ✓
-                </span>
-                <span className={`min-w-0 flex-1 ${monitors[kind] ? 'text-ink-soft' : 'text-ink-faint'}`}>
-                  {kind === 'vram' ? memLabel : MONITOR_LABELS[kind]}
-                </span>
-                <span className="shrink-0 tabular-nums text-ink-faint">
-                  {!monitors[kind] ? 'off'
-                    : kind === 'cpu' ? (system ? `${system.cpuPct}%` : '—')
-                    : kind === 'memory' ? (memPct != null ? `${memPct}%` : '—')
-                    : kind === 'gpu' ? (gpuUtil != null ? `${gpuUtil}%` : '—')
-                    : gpu ? `${GB(gpu.usedMB)}/${GB(gpu.totalMB)} GB` : '—'}
-                </span>
-              </button>
-            ))}
-          </div>
-          {(monitors.gpu || monitors.vram) && gpu && (
-            <div className="mt-2 space-y-1 border-t border-line pt-2">
-              {gpu.devices.map((d, i) => {
-                const dp = pctOf(d.memoryUsedMB, d.memoryTotalMB);
-                return (
-                  <div key={i}>
-                    <div className="flex justify-between">
-                      <span className="min-w-0 truncate text-ink-soft" title={d.name}>{d.name}</span>
-                      {d.utilizationPct != null && <span className="shrink-0 tabular-nums text-ink-faint">{d.utilizationPct}% util</span>}
-                    </div>
-                    <div className="mt-1 h-1.5 overflow-hidden rounded-full" style={{ background: 'var(--surface-2)' }}>
-                      <span className="block h-full rounded-full" style={{ width: `${dp}%`, background: loadColor(dp) }} />
-                    </div>
-                    <div className="mt-0.5 flex justify-between tabular-nums text-ink-faint">
-                      <span>{GB(d.memoryUsedMB)} GB used</span>
-                      <span>{GB(d.memoryFreeMB)} GB free</span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-          {(monitors.gpu || monitors.vram) && !gpu && (
-            <p className="mt-2 border-t border-line pt-2 text-ink-faint">No GPU stats available on this machine.</p>
-          )}
-          {/* What Nekko runs, as the Agent board's Running monitor shows it (#4008). */}
-          <div className="mt-2 border-t border-line pt-1" data-hud-running><RunningPanel /></div>
+          <MonitorsPanel />
         </div>
       )}
 
@@ -482,40 +458,154 @@ export function ResourceHud() {
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
       >
-        <BackgroundChip state={background} compact />
-        <SimulatorChipSegment />
-        {!anyOn && <span className="text-ink-faint">Monitors off</span>}
-        {monitors.cpu && (
-          <span className="flex items-center gap-1">
-            <span className="font-semibold text-ink-soft">CPU</span>
-            {system ? `${system.cpuPct}%` : '—'}
-          </span>
-        )}
-        {monitors.memory && (
-          <span className="flex items-center gap-1">
-            <span className="font-semibold text-ink-soft">RAM</span>
-            {memPct != null ? `${memPct}%` : '—'}
-          </span>
-        )}
-        {monitors.gpu && (
-          <span className="flex items-center gap-1">
-            <span className="font-semibold text-ink-soft">GPU</span>
-            {gpuUtil != null ? `${gpuUtil}%` : '—'}
-          </span>
-        )}
-        {monitors.vram && (
-          <span className="flex items-center gap-2">
-            <span className="h-1.5 w-10 overflow-hidden rounded-full" style={{ background: 'var(--surface-2)' }}>
-              <span
-                className="block h-full w-full origin-left rounded-full transition-transform duration-200 ease-(--ease-out)"
-                style={{ transform: `scaleX(${Math.min(100, Math.max(0, vramPct)) / 100})`, background: loadColor(vramPct) }}
-              />
-            </span>
-            {gpu ? `${GB(gpu.usedMB)}/${GB(gpu.totalMB)} GB` : '—'}
-          </span>
-        )}
+        <ChipReadings />
+        <RunningSummaryLine />
       </button>
     </div>
+  );
+}
+
+/** The chip's readings: background and simulator state, then one segment per enabled monitor. */
+function ChipReadings() {
+  const monitors = useMonitors();
+  const { gpu, system } = useResourceSample();
+  const background = useBackgroundState();
+  const anyOn = MONITOR_KINDS.some((k) => monitors[k]);
+  const memPct = system ? Math.round(pctOf(system.memUsedMB, system.memTotalMB)) : null;
+  const gpuUtil = gpu ? Math.max(0, ...gpu.devices.map((d) => d.utilizationPct ?? 0)) : null;
+  const vramPct = gpu ? pctOf(gpu.usedMB, gpu.totalMB) : 0;
+  return (
+    <>
+      <BackgroundChip state={background} compact />
+      <SimulatorChipSegment />
+      {!anyOn && <span className="text-ink-faint">Monitors off</span>}
+      {monitors.cpu && (
+        <span className="flex items-center gap-1">
+          <span className="font-semibold text-ink-soft">CPU</span>
+          {system ? `${system.cpuPct}%` : '—'}
+        </span>
+      )}
+      {monitors.memory && (
+        <span className="flex items-center gap-1">
+          <span className="font-semibold text-ink-soft">RAM</span>
+          {memPct != null ? `${memPct}%` : '—'}
+        </span>
+      )}
+      {monitors.gpu && (
+        <span className="flex items-center gap-1">
+          <span className="font-semibold text-ink-soft">GPU</span>
+          {gpuUtil != null ? `${gpuUtil}%` : '—'}
+        </span>
+      )}
+      {monitors.vram && (
+        <span className="flex items-center gap-2">
+          <span className="h-1.5 w-10 overflow-hidden rounded-full" style={{ background: 'var(--surface-2)' }}>
+            <span
+              className="block h-full w-full origin-left rounded-full transition-transform duration-200 ease-(--ease-out)"
+              style={{ transform: `scaleX(${Math.min(100, Math.max(0, vramPct)) / 100})`, background: loadColor(vramPct) }}
+            />
+          </span>
+          {gpu ? `${GB(gpu.usedMB)}/${GB(gpu.totalMB)} GB` : '—'}
+        </span>
+      )}
+    </>
+  );
+}
+
+/**
+ * After a divider, what Nekko runs in a few words: the memory it holds, then
+ * agents and local models while there are any. The panel has the detail.
+ */
+function RunningSummaryLine() {
+  const { bytes, agents, models } = useRunningSummary();
+  const parts = [
+    bytes != null ? formatBytes(bytes) : '',
+    agents ? `${agents} agent${agents === 1 ? '' : 's'}` : '',
+    models ? `${models} model${models === 1 ? '' : 's'}` : '',
+  ].filter(Boolean);
+  if (!parts.length) return null;
+  return (
+    <>
+      <span aria-hidden className="resource-hud-divider" />
+      <span className="whitespace-nowrap" data-hud-summary title="What Nekko runs: memory in use, agents running and local models loaded">{parts.join(' · ')}</span>
+    </>
+  );
+}
+
+/** The chip's panel: a switch per monitor, the GPUs, and the Running monitor. */
+function MonitorsPanel() {
+  const monitors = useMonitors();
+  const { gpu, system } = useResourceSample();
+  const memPct = system ? Math.round(pctOf(system.memUsedMB, system.memTotalMB)) : null;
+  const gpuUtil = gpu ? Math.max(0, ...gpu.devices.map((d) => d.utilizationPct ?? 0)) : null;
+  const memLabel = gpuMemoryLabel(gpu);
+  return (
+    <>
+      <div className="mb-2 flex items-center justify-between font-semibold text-ink">
+        <span>Monitors</span>
+        <span className="font-normal text-ink-faint">off = not sampled</span>
+      </div>
+      <div role="group" aria-label="Resource monitors" className="space-y-0.5">
+        {MONITOR_KINDS.map((kind) => (
+          <button
+            key={kind}
+            role="switch"
+            aria-checked={monitors[kind]}
+            className="flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left hover:bg-surface-2"
+            title={MONITOR_HINTS[kind]}
+            onClick={() => setMonitor(monitors, kind, !monitors[kind])}
+          >
+            <span
+              className="grid h-3.5 w-3.5 shrink-0 place-items-center rounded-[4px] border text-2xs font-bold"
+              style={
+                monitors[kind]
+                  ? { background: 'var(--accent)', borderColor: 'var(--accent)', color: 'var(--surface)' }
+                  : { borderColor: 'var(--line)', color: 'transparent' }
+              }
+            >
+              ✓
+            </span>
+            <span className={`min-w-0 flex-1 ${monitors[kind] ? 'text-ink-soft' : 'text-ink-faint'}`}>
+              {kind === 'vram' ? memLabel : MONITOR_LABELS[kind]}
+            </span>
+            <span className="shrink-0 tabular-nums text-ink-faint">
+              {!monitors[kind] ? 'off'
+                : kind === 'cpu' ? (system ? `${system.cpuPct}%` : '—')
+                : kind === 'memory' ? (memPct != null ? `${memPct}%` : '—')
+                : kind === 'gpu' ? (gpuUtil != null ? `${gpuUtil}%` : '—')
+                : gpu ? `${GB(gpu.usedMB)}/${GB(gpu.totalMB)} GB` : '—'}
+            </span>
+          </button>
+        ))}
+      </div>
+      {(monitors.gpu || monitors.vram) && gpu && (
+        <div className="mt-2 space-y-1 border-t border-line pt-2">
+          {gpu.devices.map((d, i) => {
+            const dp = pctOf(d.memoryUsedMB, d.memoryTotalMB);
+            return (
+              <div key={i}>
+                <div className="flex justify-between">
+                  <span className="min-w-0 truncate text-ink-soft" title={d.name}>{d.name}</span>
+                  {d.utilizationPct != null && <span className="shrink-0 tabular-nums text-ink-faint">{d.utilizationPct}% util</span>}
+                </div>
+                <div className="mt-1 h-1.5 overflow-hidden rounded-full" style={{ background: 'var(--surface-2)' }}>
+                  <span className="block h-full rounded-full" style={{ width: `${dp}%`, background: loadColor(dp) }} />
+                </div>
+                <div className="mt-0.5 flex justify-between tabular-nums text-ink-faint">
+                  <span>{GB(d.memoryUsedMB)} GB used</span>
+                  <span>{GB(d.memoryFreeMB)} GB free</span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {(monitors.gpu || monitors.vram) && !gpu && (
+        <p className="mt-2 border-t border-line pt-2 text-ink-faint">No GPU stats available on this machine.</p>
+      )}
+      {/* What Nekko runs, as the Agent board's Running monitor shows it (#4008). */}
+      <div className="mt-2 border-t border-line pt-1" data-hud-running><RunningPanel /></div>
+    </>
   );
 }
 

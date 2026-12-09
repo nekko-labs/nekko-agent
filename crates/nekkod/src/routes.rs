@@ -196,6 +196,14 @@ impl Table {
         t.add(&["claude:backgroundTasks"], handler!(|ctx, channel, args| Ok(ctx.turns.harness.background_tasks())));
         // The agent apps this computer can run in a chat over ACP, and whether each is installed.
         t.add(&["acp:apps"], handler!(|ctx, channel, args| Ok(crate::turns::agent_app::list_apps())));
+        // Whether an app is signed in, by its own answer to `session/new` (the Google AI plan setup).
+        t.add(
+            &["acp:signIn"],
+            handler!(|ctx, channel, args| Ok(crate::turns::agent_app::sign_in_status(
+                arg(&args, 0).as_str().unwrap_or("")
+            )
+            .await)),
+        );
         t.add(
             &["claude:codeStatus"],
             handler!(|ctx, channel, args| crate::claude_policy::code_status_route(ctx, &args).await),

@@ -14,13 +14,13 @@ Why this and not the modes: [decision 0144](../../docs/decisions/0144-a-show-or-
 ## Behaviour
 
 - **No mode.** The desktop has one layout (Simple's composer and header) and no mode switch anywhere: not in the View menu (its *Detailed interface* switch became a **What shows** link), not in the command palette, not in Customize (its *Agent output detail* section is gone). Each listed piece has one switch, on or off.
-- **Contextual relevance stays.** A piece that is on still shows only when it has something to say: `needs` (Changes and Lines added and removed with changed files, Pull request status with a PR, Connected computers with a computer) and `auto` (the hardware strip while a local model runs, the Agent Monitor while agents work in the background, CI runners once this computer is a runner). Internally `auto` and `show` both read as on; `show` pins a contextual piece on and is what someone coming from Detailed gets for the Agent Monitor and CI runners.
+- **Contextual relevance stays.** A piece that is on still shows only when it has something to say: `needs` (Changes and Lines added and removed with changed files, Pull request status with a PR, Connected computers with a computer) and `auto` (the Agent Monitor while agents work in the background, CI runners once this computer is a runner). Internally `auto` and `show` both read as on; `show` pins a contextual piece on and is what someone coming from Detailed gets for the Agent Monitor and CI runners.
 - **The pieces** (`SIMPLE_ITEMS`, `packages/shared/src/simple-mode.ts`), desktop ones, in the order Settings lists them:
-  - *Header:* Git checkout chip, Changes, Lines added and removed (new: was part of Detailed's Changes), Agent logs, Agent Monitor, Hardware strip.
+  - *Header:* Git checkout chip, Changes, Lines added and removed (new: was part of Detailed's Changes), Agent logs, Agent Monitor. (The Hardware strip left the desktop on 2026-12-06 for the title bar's resource chip; see [Running](running-monitor.md). The phone keeps it.)
   - *Conversation:* Reasoning (inside each group of working steps), Reply stats, Pull request status.
-  - *Message box:* Privacy Shield (the strip above the box; off, Incognito and Automate ride the **+** menu), Prompt suggestions, Model name and picker, Effort, Approvals, Mode panel, Cost and limits, Tools and MCP menus, Internet switch (stays while a chat's internet is off), Usage ring, Usage numbers (new: was Detailed's count beside the ring; off, the numbers are in the ring's tooltip).
+  - *Message box:* Privacy Shield (the strip above the box; off, Incognito and Automate ride the **+** menu), Model name and picker, Effort, Approvals, Mode panel, Cost and limits, Tools and MCP menus, Internet switch (stays while a chat's internet is off), Usage ring, Usage numbers (new: was Detailed's count beside the ring; off, the numbers are in the ring's tooltip).
   - *Elsewhere in the app:* Connected computers, Model and tokens on window cards, CI runners, Model server details, Advanced settings (Settings' Tools group; off, it folds behind *Show advanced settings*, and the Phone and computers page waits for a first computer).
-- **Defaults** are what Simple showed: on for Changes, Agent Monitor, Hardware strip, Pull request status, Model, Effort, Approvals, Usage ring and Connected computers (each when it applies); off for everything else. 10 of 25 desktop pieces on.
+- **Defaults** are what Simple showed: on for Changes, Agent Monitor, Pull request status, Model, Effort, Approvals, Usage ring and Connected computers (each when it applies); off for everything else. 9 of 24 desktop pieces on.
 - **Kept by the engine** since #4335 (2026-12-08), as the `pieces` of the person's customizations document, with a copy in `nekko.pieces` for the first frame; every window follows the engine. A Style plugin that is on can set pieces too: its choices replace the defaults, the person's own stay over them.
 
 ## Settings > Appearance > What shows
@@ -39,13 +39,13 @@ Why this and not the modes: [decision 0144](../../docs/decisions/0144-a-show-or-
 On the first run of this build, `migrateModeChoices` turns the saved `nekko.chatMode` and `nekko.simpleChoices` into `nekko.pieces` so nobody's screen changes:
 
 - From **Detailed**: every piece on, Lines added and removed and Usage numbers included, the Agent Monitor and CI runners pinned, the hardware strip still waiting for a local model. Hidden controls stay hidden.
-- From **Simple** (or a fresh install): Simple's choices map across: Show stays on, Detailed only becomes off (contextual for the Agent Monitor and CI runners), Hide stays off. Prompt suggestions come over off, because Simple never drew them.
+- From **Simple** (or a fresh install): Simple's choices map across: Show stays on, Detailed only becomes off (contextual for the Agent Monitor and CI runners), Hide stays off.
 - Two per-mode states read the old mode's side until next changed: the Monitors panel's open state (`dock.show` for Detailed, `dock.simpleShow` for Simple; the panel's own button now writes both), and the Agent Monitor's open-by-default, which only Detailed had.
 - `nekko.chatMode` is left in place and never written again.
 
 ## Setup
 
-The first-run **Detail** step keeps its three cards as a preset for the switches (`levelChoices`): **Regular** is the defaults, **Minimal** also turns off Changes, Prompt suggestions and the Usage ring, **Detailed** turns every piece on as Detailed had it. Opened again, it reads the saved switches back as the nearest card.
+The first-run **Detail** step keeps its three cards as a preset for the switches (`levelChoices`): **Regular** is the defaults, **Minimal** also turns off Changes and the Usage ring (`[updated 2026-12-09]` Prompt suggestions left with the chip), **Detailed** turns every piece on as Detailed had it. Opened again, it reads the saved switches back as the nearest card.
 
 ## Agents wall settings
 

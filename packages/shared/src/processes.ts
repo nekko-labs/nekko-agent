@@ -34,6 +34,69 @@ export interface ProcessRow {
   root: boolean;
   /** The pid of the browser this process is part of, when it is one (its first process). */
   browser?: number;
+  /** What build daemon it is, when it is one (crates/nekkod/src/builds.rs). */
+  build?: BuildDaemon;
+  /** Seconds a build daemon has been idle. */
+  idleSecs?: number;
+}
+
+/** A build's long-lived helper: a Gradle or Kotlin daemon, an MSBuild node (#4243). */
+export interface BuildDaemon {
+  /** The toolchain it serves: `android`, `dotnet`, `bazel`. */
+  family: string;
+  /** `gradle`, `gradle-worker`, `kotlin`, `aapt2`, `adb`, `msbuild`, `roslyn`, `bazel`. */
+  tool: string;
+  /** `Gradle daemon 9.8.1`, `Kotlin compile daemon`. */
+  label: string;
+  /** Whether auto stop may end it (the adb server serves emulators and phones between builds). */
+  stoppable: boolean;
+}
+
+/** What the Builds section calls each family. */
+export const BUILD_FAMILY_LABELS: Record<string, string> = { android: 'Android', dotnet: '.NET', bazel: 'Bazel' };
+
+/** What a family's line says on hover. */
+export const BUILD_FAMILY_TITLES: Record<string, string> = {
+  android: 'Gradle and Kotlin daemons, aapt2 and the adb server: Android builds, and Java or Kotlin projects that use Gradle',
+  dotnet: 'MSBuild nodes and the C# compiler server',
+  bazel: 'The Bazel server',
+};
+
+/** Auto stop's choices, in minutes (0 is never); unset is 15. */
+export const BUILD_AUTO_STOP_CHOICES: ReadonlyArray<readonly [number, string]> = [[5, 'After 5 min'], [15, 'After 15 min'], [30, 'After 30 min'], [60, 'After 1 hour'], [0, 'Never']];
+export const BUILD_AUTO_STOP_DEFAULT_MINUTES = 15;
+
+/** A build daemon one of Nekko's groups started (or the service, when nothing names who). */
+export interface RunningBuild extends Required<Omit<ProcessTotal, 'count'>> {
+  pid: number;
+  build: BuildDaemon;
+  idleSecs?: number;
+  /** The chat, terminal or connector it was started for (a Gradle daemon names the chat that built last). */
+  owner?: ProcessOwner;
+  command?: string;
+}
+
+/** Every build daemon Nekko's groups started, by family (in first-seen order), largest first within each. */
+export function runningBuilds(view: ProcessesView): Array<{ family: string; builds: RunningBuild[] }> {
+  const all: RunningBuild[] = [];
+  const add = (p: ProcessRow, owner?: ProcessOwner) => {
+    if (p.build) all.push({ pid: p.pid, build: p.build, idleSecs: p.idleSecs, owner, command: p.command, bytes: p.bytes, cpu: p.cpu, gpu: p.gpu ?? 0 });
+  };
+  for (const g of view.groups) for (const p of g.processes) add(p, g.owner);
+  for (const p of view.service.processes) add(p);
+  all.sort((a, b) => b.bytes - a.bytes);
+  const families = new Map<string, RunningBuild[]>();
+  for (const b of all) families.set(b.build.family, [...(families.get(b.build.family) ?? []), b]);
+  return [...families].map(([family, builds]) => ({ family, builds }));
+}
+
+/** How long a build daemon has idled, as its row says it: `idle 12 min`, `idle 1 h 5 min`, or `in use` (busy in the last minute). */
+export function buildIdleLabel(idleSecs: number | undefined): string {
+  if (idleSecs == null) return '';
+  const m = Math.floor(idleSecs / 60);
+  if (m < 1) return 'in use';
+  if (m < 60) return `idle ${m} min`;
+  return `idle ${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
 }
 
 /** Several processes counted together. */
@@ -139,7 +202,7 @@ export interface ProcessLine extends Required<ProcessTotal> {
   key: string;
   /** `Claude Code`, `Nekko MCP server`, `Shells · 3`, `Chromium (Playwright)`, `esbuild`. */
   label: string;
-  kind: 'app' | 'mcp' | 'shells' | 'browser' | 'process';
+  kind: 'app' | 'mcp' | 'shells' | 'browser' | 'build' | 'process';
   /** The one process Stop ends; absent where Stop does not apply (the agent app, shells together). */
   pid?: number;
   /** The command line, or the names counted together. */
@@ -152,7 +215,8 @@ const isNekko = (p: ProcessRow) => /nekko/i.test(p.name) || /nekko/i.test(p.comm
 /**
  * A chat's processes as lines: the agent app it runs in (with its launcher
  * shell), the MCP servers it started, its shells counted together, each
- * browser as one line, then everything else one by one. The agent app
+ * browser as one line, build daemons by what they are (`Gradle daemon
+ * 9.8.1`, not `java`), then everything else one by one. The agent app
  * first, the rest largest first.
  */
 export function processLines(group: ProcessGroup): ProcessLine[] {
@@ -168,6 +232,7 @@ export function processLines(group: ProcessGroup): ProcessLine[] {
     const name = p.name.toLowerCase();
     if (app && (name === appWord || (p.root && isShell(p.name)))) add('app', app, 'app', p);
     else if (p.browser != null) add(`browser:${p.browser}`, '', 'browser', p);
+    else if (p.build) add(`pid:${p.pid}`, p.build.label, 'build', p);
     else if (isMcp(p) || (isNekko(p) && !p.root)) add(isNekko(p) ? 'mcp:nekko' : `mcp:${p.pid}`, isNekko(p) ? 'Nekko MCP server' : `${p.name} MCP server`, 'mcp', p);
     else if (isShell(p.name)) add('shells', 'Shells', 'shells', p);
     else add(`pid:${p.pid}`, p.name, 'process', p);

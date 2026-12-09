@@ -156,9 +156,10 @@ async function main() {
   app.post<{ Params: { channel: string }; Body: { args?: unknown[] } }>('/api/:channel', async (req, reply) => {
     const channel = req.params.channel;
     // Served here, not by the engine: an HTML page with its folder (Library, file pane).
-    if (channel === HTML_PREVIEW_CHANNELS.serve || channel === HTML_PREVIEW_CHANNELS.release) {
+    if (channel === HTML_PREVIEW_CHANNELS.serve || channel === HTML_PREVIEW_CHANNELS.release || channel === HTML_PREVIEW_CHANNELS.alive || channel === HTML_PREVIEW_CHANNELS.probe) {
       const args = Array.isArray(req.body?.args) ? req.body.args : [];
       try {
+        if (channel === HTML_PREVIEW_CHANNELS.alive || channel === HTML_PREVIEW_CHANNELS.probe) return reply.send(await htmlPreview.check(channel, args));
         return reply.send(await htmlPreview.call(channel, args, req.headers.host));
       } catch (e) {
         return reply.code(400).send({ error: (e as Error).message });

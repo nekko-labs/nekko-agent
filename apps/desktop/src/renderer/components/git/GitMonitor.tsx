@@ -28,7 +28,7 @@ export function GitMonitor() {
   if (!connected) {
     return (
       <p className="git-faint git-monitor__note monitors-dock__app">
-        Connect GitHub or GitLab to see your open pull requests here. <button type="button" className="git-link" onClick={() => setView('git')}>Connect</button>
+        Connect a Git host to see your open pull requests here. <button type="button" className="git-link" onClick={() => setView('git')}>Connect</button>
       </p>
     );
   }

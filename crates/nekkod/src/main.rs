@@ -23,6 +23,7 @@ mod awake;
 mod background;
 
 mod boot;
+mod builds;
 mod catalog;
 mod chat_client;
 mod chat_secrets;
@@ -72,6 +73,7 @@ mod model_feed;
 mod model_server;
 mod model_tunnel;
 mod native;
+mod nekko_app_offers;
 mod oauth;
 mod pair_lobby;
 mod customizations;
@@ -246,6 +248,7 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     let settings = settings::Settings::new(data_dir.clone(), hub.clone());
     let accounts = Arc::new(accounts::Accounts::new(data_dir.clone(), hub.clone(), settings.store.clone()));
     simulators::init(&data_dir, hub.clone(), settings.store.clone(), sessions.clone());
+    processes::start_auto_stop(settings.store.clone());
     // Older builds signed in to Claude plans; delete what they left (claude_plan.rs).
     match claude_plan::migrate(&data_dir, &settings.store, nekko_oauth::now_ms()) {
         Ok(done) if !done.is_empty() => eprintln!(
@@ -335,6 +338,7 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     // What this computer tells the organizations it is shared with: its name, the
     // local models it can serve (the model library, never a cloud provider's models)
     // and its CI runners' coarse state.
+    let desktop = cfg.native.as_ref().map(|n| desktop::Desktop::new(n, &data_dir));
     cloud.set_host(nekko_cloud::HostInfo {
         app_version: cfg.app_version.clone().unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string()),
         name: {
@@ -351,12 +355,14 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
         // How this account's other desktops reach this one, while remote access is on.
         connect: {
             let remote = remote.clone();
-            Some(Arc::new(move || fleet::connect_info(&remote)))
+            let desktop = desktop.clone();
+            Some(Arc::new(move || fleet::connect_info(&remote, desktop.as_deref())))
         },
         // How this account's devices reach this one without pairing (decision 0128).
         reach: {
             let remote = remote.clone();
-            Some(Arc::new(move || fleet::reach_info(&remote)))
+            let desktop = desktop.clone();
+            Some(Arc::new(move || fleet::reach_info(&remote, desktop.as_deref())))
         },
         #[cfg(unix)]
         runners: {
@@ -491,7 +497,7 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
         model_feed: Arc::new(model_feed::ModelFeedStore::new(machine.clone(), Some(data_dir.clone()))),
         messaging: messaging.clone(),
         native: native.clone(),
-        desktop: cfg.native.as_ref().map(|n| desktop::Desktop::new(n, &data_dir)),
+        desktop,
         git_panel: Arc::new(git_panel::GitPanel::new()),
         routes: Arc::new(routes::Table::new(native.is_some(), cfg.native.is_some())),
     };
@@ -533,6 +539,7 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     // starts before the last run's leftovers are written off.
     boot::start(&ctx, cfg.auto_start_engine);
     automation.start();
+    automation.start_nekko_app_offers();
     if let Some(n) = &ctx.native {
         n.start(ctx.clone());
     }
@@ -667,6 +674,9 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     terminals.close_all();
     mcp.stop_all();
     processes.kill_all();
+    // Build daemons agents started (a Gradle daemon leaves the daemon's
+    // session on macOS and Linux, so the final sweep would miss it).
+    let _ = tokio::task::spawn_blocking(crate::processes::stop_build_daemons).await;
     let _ = simulators_down.await;
     Ok(())
 }

@@ -110,6 +110,22 @@ describe('local models and provider headings', () => {
     expect(out).not.toContain('data-model-name="true">lmstudio/');
     expect(out).toMatch(/text-sm font-semibold text-ink"><span data-provider-heading="true">Nekko Agent engine/);
   });
+  it('lists a connected computer’s Model Server under Local, name first', () => {
+    // An openai-compat provider on loopback: only computerId says it is someone's machine, not a cloud.
+    const providers = [
+      { id: 'cc', kind: 'claude-code' as const, label: 'Claude subscription', enabled: true, baseUrl: '' },
+      { id: 'computer:win', kind: 'openai-compat' as const, label: 'studio-pc Model Server', enabled: true, baseUrl: 'http://127.0.0.1:5000/win/v1', computerId: 'win' },
+    ];
+    const path = 'C:\\Users\\alex\\.nekko\\nekko-agent\\models\\Qwen3-8B-Q4_K_M.gguf';
+    const models = [{ id: path, providerId: 'computer:win', name: 'Qwen3-8B-Q4_K_M', details: { path } }];
+    const out = renderToStaticMarkup(<ModelPicker expanded open providers={providers} providerId="computer:win" modelId={null} models={models} onOpenChange={() => {}} onProvider={() => {}} onModel={() => {}} />);
+    const local = out.slice(out.indexOf('data-model-column="local"'));
+    expect(out).toContain('data-model-column="local"');
+    expect(local).toContain('studio-pc Model Server');
+    expect(out.slice(0, out.indexOf('data-model-column="local"'))).not.toContain('studio-pc Model Server');
+    // Name on its own line above the path, not squeezed beside it.
+    expect(local).toMatch(/flex min-w-0 flex-1 flex-col"><span[^>]*data-model-name="true">Qwen3-8B-Q4_K_M</);
+  });
   it('keeps a cloud id with a slash as its name and price line', () => {
     const providers = [{ id: 'or', kind: 'openrouter' as const, label: 'OpenRouter', enabled: true, baseUrl: 'https://openrouter.ai/api/v1' }];
     const out = renderToStaticMarkup(<ModelPicker expanded open providers={providers} providerId="or" modelId={null} models={[{ id: 'meta/llama', providerId: 'or', name: 'meta/llama' }]} onOpenChange={() => {}} onProvider={() => {}} onModel={() => {}} />);
@@ -165,12 +181,38 @@ describe('model chip name priority', () => {
   });
 });
 
-it('renders four accessible icon filters and disables Fusion when Auto is not allowed', () => {
-  const html = renderToStaticMarkup(<ModelPicker expanded open providers={[]} providerId={null} modelId={null} models={[]} allowAuto={false} onOpenChange={() => {}} onProvider={() => {}} onModel={() => {}} />);
+it('renders three accessible icon filters, with no Fusion tab', () => {
+  const html = renderToStaticMarkup(<ModelPicker expanded open providers={[]} providerId={null} modelId={null} models={[]} onOpenChange={() => {}} onProvider={() => {}} onModel={() => {}} />);
   expect(html).toContain('aria-label="Model source"');
-  for (const label of ['All', 'Fusion', 'Cloud', 'Local']) expect(html).toContain(`</svg>${label}</button>`);
-  expect(html).toMatch(/disabled="" title="Auto routing is not available here"/);
+  for (const label of ['All', 'Cloud', 'Local']) expect(html).toContain(`</svg>${label}</button>`);
+  expect(html).not.toContain('</svg>Fusion</button>');
   expect(html).toContain('aria-pressed="true"');
+});
+
+describe('Fusion as the third row (#4478)', () => {
+  const two = [
+    { id: 'cloud', kind: 'openai' as const, label: 'Cloud', enabled: true, baseUrl: 'https://api.example' },
+    { id: 'local', kind: 'ollama' as const, label: 'Ollama', enabled: true, baseUrl: 'http://127.0.0.1:11434' },
+  ];
+  const props = { expanded: true, open: true, providers: two, providerId: 'cloud', modelId: 'm', models: [{ id: 'm', providerId: 'cloud', name: 'Model' }, { id: 'n', providerId: 'cloud', name: 'Other' }], onOpenChange: () => {}, onProvider: () => {}, onModel: () => {} };
+  it('offers no Auto row', () => {
+    const out = renderToStaticMarkup(<ModelPicker {...props} fusion={<div>Fusion row</div>} />);
+    expect(out).not.toContain('Auto · this provider');
+    expect(out).not.toContain('Picks models without changing provider');
+  });
+  it('draws the Fusion row after the Cloud and Local columns', () => {
+    const out = renderToStaticMarkup(<ModelPicker {...props} fusion={<div data-test-fusion>Fusion row</div>} />);
+    expect(out).toContain('data-model-fusion');
+    expect(out.indexOf('data-model-column="local"')).toBeGreaterThan(-1);
+    expect(out.indexOf('data-test-fusion')).toBeGreaterThan(out.indexOf('data-model-column="local"'));
+  });
+  it('leaves the Fusion row out where routing is not offered', () => {
+    expect(renderToStaticMarkup(<ModelPicker {...props} allowAuto={false} fusion={<div data-test-fusion />} />)).not.toContain('data-test-fusion');
+  });
+  it('still names a chat that is on Auto from before', () => {
+    const chip = renderToStaticMarkup(<ModelPicker {...props} expanded={false} open={false} modelId="__auto__" />);
+    expect(chip).toContain('Auto · this provider');
+  });
 });
 
 describe('account switcher', () => {
@@ -264,6 +306,13 @@ describe('agent apps', () => {
     expect(out).not.toContain('data-model-name="true">OpenCode<');
     expect(out).not.toContain('data-model-name="true">Hermes Agent<');
     expect(out).toContain('data-model-columns="1"');
+  });
+  it('lists a subscription app (Antigravity CLI) under its plan, and still hides the others', () => {
+    const agy: ProviderConfig = { id: 'acp-antigravity', kind: 'acp-agent', label: 'Antigravity CLI', baseUrl: '', enabled: true, acpAgent: { appId: 'antigravity' } };
+    const out = renderToStaticMarkup(<ModelPicker {...props} providerId="acp-antigravity" models={[{ id: 'default', providerId: 'acp-antigravity', name: 'Antigravity CLI' }]} providers={[cloud, opencode, agy]} />);
+    expect(out).toContain('data-provider-heading="true">Google AI plan<');
+    expect(out).toContain('data-model-name="true">Antigravity CLI<');
+    expect(out).not.toContain('data-model-name="true">OpenCode<');
   });
   it('still names the app on the chip of a chat already running on one', () => {
     const out = renderToStaticMarkup(<ModelPicker {...props} expanded={false} open={false} providers={[opencode]} />);

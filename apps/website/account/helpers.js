@@ -111,7 +111,9 @@ export function planDetailLine(billing) {
     }
   }
   if (paymentMethod) {
-    parts.push(paymentMethod.brand + ' ending ' + paymentMethod.last4);
+    const wallet = {apple_pay: 'Apple Pay', google_pay: 'Google Pay'}[paymentMethod.wallet];
+    const card = paymentMethod.brand + ' ending ' + paymentMethod.last4;
+    parts.push(wallet ? wallet + ' (' + card + ')' : card);
   }
   return parts.join(' · ');
 }
@@ -125,6 +127,10 @@ export function testMethodLabel(id) {
     'visa-declines': 'Visa ending 0002 (declines)',
     'mastercard-success': 'Mastercard ending 4444 (succeeds)',
     'amex-success': 'Amex ending 8431 (succeeds)',
+    'apple-pay-success': 'Apple Pay (succeeds)',
+    'apple-pay-declines': 'Apple Pay (declines)',
+    'google-pay-success': 'Google Pay (succeeds)',
+    'google-pay-declines': 'Google Pay (declines)',
   };
   return labels[id] || id;
 }

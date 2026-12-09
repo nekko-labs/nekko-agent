@@ -174,3 +174,30 @@ export interface GitSwitchOptions {
 export interface GitSwitchResult extends GitResult {
   branch?: string;
 }
+
+/** What `repo:locate` found for a file a link names that its folder no longer has. */
+export type LocatedFile =
+  | {
+      found: true;
+      /** Another worktree of the repo (a folder on disk), or git (a read-only copy in the app's cache). */
+      source: 'worktree' | 'git';
+      /** Where to open it. */
+      path: string;
+      /** One line for where the file came from, such as "From origin/main, not in this folder yet". */
+      label: string;
+      /** Git copies are never written to. */
+      readOnly: boolean;
+      /** Git copies: the ref and short commit they came from. */
+      ref?: string;
+      commit?: string;
+      /** Git copies: files copied from the file's folder, and whether a cap stopped more. */
+      folderFiles?: number;
+      folderCapped?: boolean;
+    }
+  | {
+      found: false;
+      /** What was looked at, for the sentence that says so. */
+      checked: { repos: number; worktrees: number; refs: number };
+      /** The file is in git but over the size cap. */
+      tooLarge?: { ref: string; bytes: number; limit: number } | null;
+    };
