@@ -11,6 +11,11 @@ const bridge: any = {
   getSettings: async () => ({ ...settings }),
   updateSettings: async (p: any) => ({ ...Object.assign(settings, p) }),
   updatesJoin: async (...args: unknown[]) => { joined.push(args); return { ok: true }; },
+  // A chat export in Downloads, so Your old chats shows.
+  downloadsDir: () => '/Downloads',
+  listDir: async () => [{ name: 'data-2026-12-01-09-30-00-batch-0000.zip', path: '/Downloads/data-2026-12-01-09-30-00-batch-0000.zip', dir: false }],
+  cloudStatus: async () => ({ signedIn: false }),
+  importBatches: async () => [],
   listProviders: async () => [], probeProviders: async () => [], listConnectors: async () => [], listRunners: async () => [], listSessionSummaries: async () => [], listModels: async () => [], listTerminals: async () => [],
   pendingInput: async () => ({}), runningSessions: async () => [], listTasks: async () => [],
   listInstalledSkills: async () => [], listExternalSkills: async () => [], listTools: async () => [], getMcpStatus: async () => [], listSkills: async () => [],

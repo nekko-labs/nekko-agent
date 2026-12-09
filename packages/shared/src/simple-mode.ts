@@ -61,14 +61,13 @@ export const SIMPLE_ITEMS: readonly SimpleItem[] = [
   { id: 'change-lines', area: 'Chat · header', label: 'Lines added and removed', hint: 'The +12 −3 beside Changes', platforms: D, default: 'hide', needs: 'changes' },
   { id: 'logs', area: 'Chat · header', label: 'Agent logs', hint: 'The raw command log', platforms: D, default: 'hide' },
   { id: 'agent-monitor', area: 'Chat · header', label: 'Agent Monitor', hint: 'Sub-agents, queued work and artifacts, while agents run in the background', platforms: D, default: 'auto', when: 'agents' },
-  { id: 'hardware', area: 'Chat · header', label: 'Hardware strip', hint: 'CPU, memory and GPU dials under the title, while a local model runs', platforms: DP, default: 'auto', when: 'localModel' },
+  { id: 'hardware', area: 'Chat · header', label: 'Hardware strip', hint: 'CPU, memory and GPU dials under the title, while a local model runs', platforms: P, default: 'auto', when: 'localModel' },
   { id: 'computers', area: 'Agents wall', label: 'Connected computers', hint: 'Run on, the computer chip, grouping and icons, once a computer is connected', platforms: D, default: 'show', needs: 'computers' },
   { id: 'ph-subtitle', area: 'Chat · header', label: 'Model and computer under the title', hint: 'Like "Opus 5.5 · Studio Mac"', platforms: P, default: 'hide' },
   { id: 'thinking', area: 'Chat · conversation', label: 'Reasoning', hint: 'What the model thought, inside each group of working steps', platforms: DP, default: 'hide' },
   { id: 'stats', area: 'Chat · conversation', label: 'Reply stats', hint: 'Tokens, speed and time under each reply', platforms: D, default: 'hide' },
   { id: 'pr-status', area: 'Chat · conversation', label: 'Pull request status', hint: 'The live PR card and PR chips, while this chat has a pull request', platforms: DP, default: 'show', needs: 'pr' },
   { id: 'privacy', area: 'Chat · message box', label: 'Privacy Shield', hint: 'What is masked before a message leaves this computer, above the message box', platforms: D, default: 'hide' },
-  { id: 'suggest', area: 'Chat · message box', label: 'Prompt suggestions', hint: 'Tips to make a request clearer, as you type', platforms: D, default: 'hide' },
   { id: 'model', area: 'Chat · message box', label: 'Model name and picker', hint: 'Switch between Claude, ChatGPT or a local model', platforms: DP, default: 'show' },
   { id: 'effort', area: 'Chat · message box', label: 'Effort', hint: 'How hard the model works, beside the model', platforms: DP, default: 'show' },
   { id: 'asks', area: 'Chat · message box', label: 'Approvals', hint: 'When the agent stops to ask you, in plain words', platforms: DP, default: 'show' },
@@ -202,8 +201,7 @@ export function migrateModeChoices(expert: boolean, raw: unknown): Record<string
     const saved = old[item.id];
     const was = saved === 'show' || saved === 'expert' || saved === 'hide' || (saved === 'auto' && item.default === 'auto') ? saved : fallback;
     if (was === 'hide' || was === 'auto') next[item.id] = was;
-    // Simple never drew prompt suggestions, whatever its choice said.
-    else if (was === 'show') next[item.id] = item.id === 'suggest' && !expert ? 'hide' : 'show';
+    else if (was === 'show') next[item.id] = 'show';
     else next[item.id] = expert ? 'show' : item.when ? 'auto' : 'hide';
   }
   return parseSimpleChoices(next);

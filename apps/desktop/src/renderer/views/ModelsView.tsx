@@ -86,7 +86,7 @@ export function ModelsView({ localOnly = false }: { localOnly?: boolean }) {
   // The local and cloud sections share one page, so the form may open below the fold.
   const reveal = useRef(false);
   useEffect(() => {
-    if (!requestedKind || isLocal(requestedKind) !== localOnly) return;
+    if (!requestedKind || (requestedKind !== 'gemini' && isLocal(requestedKind)) !== localOnly) return;
     setAddKind(requestedKind);
     setAdding(true);
     reveal.current = true;
@@ -130,7 +130,7 @@ export function ModelsView({ localOnly = false }: { localOnly?: boolean }) {
       </button>}
       {adding && <div ref={setupRef} className="provider-setup" data-provider-setup={addKind ?? 'any'}>
         <button type="button" className="provider-setup-close" aria-label="Close provider setup" title="Close" onClick={() => setAdding(false)}><CloseIcon className="h-4 w-4" /></button>
-        <AddProvider scope={localOnly ? 'local' : 'cloud'} key={addKind ?? 'any'} fixedKind={addKind} onDone={() => { setConnectedKind(addKind); setAdding(false); setAddKind(undefined); refreshProviders(); }} />
+        <AddProvider scope={localOnly ? 'local' : 'cloud'} key={addKind ?? 'any'} fixedKind={addKind === 'gemini' ? undefined : addKind} initialKind={addKind === 'gemini' ? 'gemini' : undefined} onDone={() => { setConnectedKind(addKind); setAdding(false); setAddKind(undefined); refreshProviders(); }} />
       </div>}
       {!adding && connectedKind && !localOnly && <ImportOffer kind={connectedKind} />}
       {localOnly

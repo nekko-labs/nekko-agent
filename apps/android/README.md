@@ -92,8 +92,8 @@ CI have been removed. Remaining native feature gaps below stay tracked separatel
   and the next automations, from `monitor:summary` every 10 s while on screen; a
   pane when open, the last row of the chat list on any phone. Flat rows with
   hairline dividers under accented headings, as in the chat list.
-- **The computer menu:** the pill at the top left of Chats (its dot, its name, and
-  *N paired* under it once several are paired) switches computers and holds
+- **The computer menu:** the button at the top left of Chats (three lines and the
+  computers' dot) opens the side panel, which switches computers and holds
   *Search chats* (a field in place of the slim row), *Computers* (pairing lives
   there) and *Sign out or disconnect* (the safety exits).
 - **Simple and Expert:** a two-segment switch in the slim row under the header, which

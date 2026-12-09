@@ -90,6 +90,46 @@ a{color:var(--accent)}
 .check-row input[type=checkbox]{margin-top:2px;accent-color:var(--accent);flex:none}
 .check-row.required-waiver{color:var(--ink)}
 
+/* One-step trial start (phone first: 48px targets, no horizontal scroll at 360px) */
+.ts{display:grid;gap:20px;max-width:480px;min-width:0}
+.ts>div:empty{display:none}
+.ts-offer{font-size:13px;color:var(--accent);background:var(--accent-soft);border-radius:10px;padding:12px 14px}
+.ts-choices{display:grid;gap:8px}
+.ts-choice{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:56px;padding:8px 16px;border:0;border-radius:12px;background:var(--surface-2);color:var(--ink);font:inherit;text-align:left;cursor:pointer;transition:background .2s ease-out,color .2s ease-out}
+.ts-choice-name{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:14px;font-weight:500;min-width:0}
+.ts-choice-price{font-size:13px;color:var(--ink-soft);text-align:right;min-width:0;overflow-wrap:anywhere}
+.ts-choice.on{background:var(--accent-soft);box-shadow:inset 0 0 0 1.5px var(--accent)}
+.ts-choice.on .ts-choice-name{color:var(--accent)}
+.ts-save{font-size:11px;font-weight:500;color:var(--success);background:color-mix(in srgb,var(--success) 12%,transparent);padding:2px 8px;border-radius:99px}
+.ts-confirms{display:grid}
+.check-row[hidden]{display:none}
+.ts-country-row{display:grid}
+.ts-country-label{display:grid;gap:4px;font-size:13px;color:var(--ink-soft)}
+.ts-country-select{width:100%;min-height:48px;padding:0 16px;border:0;border-radius:12px;background:var(--surface-2);color:var(--ink);font-size:14px;cursor:pointer}
+.ts-country-select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.ts .check-row{align-items:center;min-height:48px;margin:0;gap:12px}
+.ts .check-row input[type=checkbox]{width:22px;height:22px;margin:0}
+.ts-pay{display:grid;gap:8px}
+.ts-btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:48px;padding:0 16px;border:0;border-radius:12px;font:500 15px/1.2 inherit;font-family:inherit;cursor:pointer;transition:opacity .12s ease-out,transform .12s ease-out}
+.ts-btn:active:not(:disabled){transform:scale(.97)}
+.ts-btn-primary{background:var(--accent);color:var(--paper)}
+.ts-btn-secondary{background:var(--surface-2);color:var(--ink)}
+.ts-btn:disabled,.ts-link:disabled{opacity:.45;cursor:not-allowed}
+.ts-btn .test-tag{background:color-mix(in srgb,var(--paper) 22%,transparent);color:inherit}
+.ts-btn-secondary .test-tag{background:var(--info-soft);color:var(--info)}
+.ts-card{display:grid;gap:8px}
+.ts-card[hidden]{display:none}
+.ts-card [role=radiogroup]{display:grid;gap:8px}
+.ts-card-row{min-height:48px;padding:0 16px;border:0;border-radius:12px;background:var(--surface-2);color:var(--ink);font:inherit;font-size:14px;text-align:left;cursor:pointer}
+.ts-card-row.on{background:var(--accent-soft);color:var(--accent);box-shadow:inset 0 0 0 1.5px var(--accent)}
+.ts-hint{font-size:12px;color:var(--ink-faint);margin:0}
+.ts-terms{margin:0}
+.ts-quiet{display:grid;gap:4px;justify-items:start}
+.ts-link{min-height:48px;padding:0;border:0;background:none;color:var(--ink-soft);font:inherit;font-size:14px;text-decoration:underline;cursor:pointer}
+.ts-lead{font-size:16px;font-weight:600;color:var(--ink);margin:0}
+.ts .feedback{margin:0}
+@media (prefers-reduced-motion:reduce){.ts-choice,.ts-btn{transition:none}.ts-btn:active:not(:disabled){transform:none}}
+
 /* Offer callout */
 .offer-callout{background:var(--accent-soft);border-radius:10px;padding:12px 14px;display:flex;gap:10px;align-items:center;margin-bottom:16px}
 .offer-callout .offer-text{flex:1;font-size:13px;color:var(--accent);font-weight:500}
@@ -193,4 +233,42 @@ textarea.field-input{height:72px;padding:8px 12px;resize:vertical;line-height:1.
   .inv-actions{grid-column:2;grid-row:2;text-align:right}
   .actions{flex-direction:column;align-items:stretch}
   .actions .btn{width:100%;justify-content:center}
+}
+
+/* Billing notices: opens in place (200ms), leaves in two steps (fade 160ms, then the gap closes) */
+.notices{display:grid;margin-bottom:14px}
+.notice-wrap{display:grid;grid-template-rows:1fr;animation:notice-open var(--dur-med) var(--ease-out) both}
+.notice-wrap>div{overflow:hidden;min-height:0}
+.notice-wrap.leaving{animation:notice-close 330ms var(--ease-out) both}
+.notice{display:flex;align-items:flex-start;gap:12px;padding:12px 16px;margin-bottom:8px;border-radius:12px;font-size:13px;line-height:1.5;color:var(--ink)}
+.notice.info{background:var(--info-soft)}
+.notice.warning{background:var(--warning-soft)}
+.notice.urgent{background:var(--danger-soft)}
+.notice-dot{flex:none;width:8px;height:8px;border-radius:50%;margin-top:7px;background:var(--info)}
+.notice.warning .notice-dot{background:var(--warning)}
+.notice.urgent .notice-dot{background:var(--danger)}
+.notice-text{flex:1;min-width:0}
+.notice-action,.notice-dismiss{flex:none;border:0;background:none;cursor:pointer;font-size:13px;font-weight:500;min-height:28px;padding:0 4px;border-radius:6px}
+.notice-action{color:var(--accent);text-decoration:underline}
+.notice-dismiss{color:var(--ink-faint)}
+@keyframes notice-open{from{grid-template-rows:0fr;opacity:0;transform:translateY(4px)}to{grid-template-rows:1fr;opacity:1;transform:none}}
+@keyframes notice-close{0%{grid-template-rows:1fr;opacity:1}48%{grid-template-rows:1fr;opacity:0}100%{grid-template-rows:0fr;opacity:0}}
+@media (prefers-reduced-motion:reduce){.notice-wrap{animation-name:notice-fade}.notice-wrap.leaving{animation-name:notice-fade-out}@keyframes notice-fade{from{opacity:0}to{opacity:1}}@keyframes notice-fade-out{from{opacity:1}to{opacity:0}}}
+/* Trial step motion (docs/design-system.md: short, decelerating, no bounce; --ease-out, --dur-*) */
+.ts-btn.ts-pressed:disabled{opacity:.85;cursor:progress}
+.ts-spinner{width:14px;height:14px;border-radius:50%;border:2px solid currentColor;border-top-color:transparent;animation:ts-spin 800ms linear infinite}
+.ts-done-mark{font-weight:600;animation:ts-fade-in var(--dur-med) var(--ease-out) both}
+.ts-press-label{animation:ts-fade-in var(--dur-med) var(--ease-out) both}
+.ts-swap{animation:ts-fade-in var(--dur-med) var(--ease-out) both}
+.ts-arrive{animation:ts-fade-in var(--dur-med) var(--ease-out) both}
+.check-row.required-waiver:not([hidden]){animation:ts-open var(--dur-med) var(--ease-out) both}
+.ts .feedback{animation:ts-open var(--dur-med) var(--ease-out) both}
+.ts .feedback:focus,.page-title:focus{outline:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 38%,transparent);border-radius:6px}
+.ts-btn{transition:opacity var(--dur-fast) var(--ease-out),transform var(--dur-fast) var(--ease-out)}
+@keyframes ts-spin{to{transform:rotate(360deg)}}
+@keyframes ts-fade-in{from{opacity:0}to{opacity:1}}
+@keyframes ts-open{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){
+  .ts-spinner{animation:none;border-top-color:currentColor;opacity:.5}
+  .ts .feedback,.check-row.required-waiver:not([hidden]){animation-name:ts-fade-in}
 }

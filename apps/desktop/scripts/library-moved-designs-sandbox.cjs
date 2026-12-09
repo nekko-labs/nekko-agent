@@ -83,7 +83,7 @@ app.whenReady().then(async () => {
     if (!baseline) {
       await run(`${design}.find(r => r.title.endsWith('.html')).click()`); await sleep(900);
       await shot('library-moved-design-open');
-      await check(`(() => { const bar = document.querySelector('[data-library-back]').parentElement; return /Open chat/.test(bar.textContent) && bar.textContent.includes('/code/floop/nekko-designs/task-details-design.html'); })()`, 'opens-from-the-repo-with-its-chat');
+      await check(`(() => { const bar = document.querySelector('[data-library-back]').parentElement; return !/Open chat/.test(bar.textContent) && bar.textContent.includes('/code/floop/nekko-designs/task-details-design.html'); })()`, 'opens-from-the-repo-without-open-chat');
     }
     if (report.errors.length) throw Error('Renderer errors: ' + report.errors.join('; '));
     report.background = { visible: win.isVisible(), focusable: win.isFocusable(), bounds: win.getBounds() };

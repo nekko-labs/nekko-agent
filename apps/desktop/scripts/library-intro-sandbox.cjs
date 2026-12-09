@@ -79,8 +79,7 @@ app.whenReady().then(async () => {
       await run(`document.querySelector('[data-library-back]').click()`); await sleep(100);
       await check(`!!document.querySelector('[data-artifact-kind]') && ![...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Open file')`, 'back-restores-list');
       await run(`document.querySelector('[data-artifact-row]').click()`); await sleep(100);
-      await click('Open chat'); await sleep(200);
-      await check(`layoutFixture.store.getState().view === 'command' && layoutFixture.store.getState().activeSessionId === 'a'`, 'source-chat-opens');
+      await check(`![...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Open chat') && !!document.querySelector('[data-share-open]')`, 'header-has-share-not-open-chat');
     }
     if (report.errors.length) throw Error('Renderer errors: ' + report.errors.join('; '));
     report.background = { visible: win.isVisible(), focusable: win.isFocusable(), bounds: win.getBounds() };

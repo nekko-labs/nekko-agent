@@ -3,8 +3,8 @@ import { SIMPLE_ITEMS, pieceChoice, pieceOn, simpleAreas, simpleShown, type Simp
 import { resetChoices, setChoice, useSimpleChoices } from '../simpleMode.js';
 import { SettingRow, SettingsSection } from './SettingsSection.js';
 import { Toggle } from './primitives/Toggle.js';
-import { EffortDial, RingDial } from './ModeViews.js';
-import { BranchIcon, ChevronDownIcon, ControlPanelIcon, DiffIcon, FileIcon, FolderIcon, GlobeIcon, HandIcon, ListIcon, MoneyIcon, PencilIcon, PlusIcon, RobotIcon, SendIcon, ShieldIcon, SparkleIcon, TerminalIcon, ThoughtIcon, ToolStepIcon, WrenchIcon } from '../icons.js';
+import { EffortDial } from './ModeViews.js';
+import { BranchIcon, ChevronDownIcon, ControlPanelIcon, DiffIcon, FileIcon, FolderIcon, GlobeIcon, HandIcon, ListIcon, MoneyIcon, PencilIcon, PlusIcon, RobotIcon, SendIcon, ShieldIcon, TerminalIcon, ThoughtIcon, ToolStepIcon, WrenchIcon } from '../icons.js';
 
 /*
  * Settings > Customize > What shows (decision 0144, spec
@@ -66,12 +66,6 @@ export function SampleChat() {
         <span className="ws-chip"><FileIcon className="h-3 w-3" /> Files</span>
         <P id="logs" className="ws-chip"><ListIcon className="h-3 w-3" /> Logs</P>
       </div>
-      <P id="hardware" block className="ws-hardware">
-        <RingDial pct={32} value="32%" label="CPU" size={30} />
-        <RingDial pct={61} value="61%" label="Memory" size={30} />
-        <RingDial pct={74} value="74%" label="GPU" size={30} />
-        <span className="ws-loaded">1 model loaded</span>
-      </P>
       <div className="ws-transcript">
         <div className="ws-user">After signing in, people land on the home page. Send them back to the page they were on.</div>
         <div className="ws-steps">
@@ -102,8 +96,6 @@ export function SampleChat() {
           <div className="ws-row ws-foot">
             <span className="ws-ctl"><FolderIcon className="h-3 w-3" /> web-app</span>
             <P id="mode" className="ws-ctl"><ControlPanelIcon className="h-3 w-3" /> Mode · Code</P>
-            <span className="flex-1" />
-            <P id="suggest" className="ws-ctl ws-tip"><SparkleIcon className="h-3 w-3" /> Name the page to return to</P>
           </div>
           <div className="ws-row ws-foot">
             <P id="model" className="ws-ctl">Claude Opus 5.5</P>

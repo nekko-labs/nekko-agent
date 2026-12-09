@@ -1,4 +1,20 @@
-import { isContextOverflowError, lastReplyInterrupted, type ChatMessage, type Session } from '@nekko-agent/shared';
+import { isContextOverflowError, isUsageLimitFailure, lastReplyInterrupted, type AgentEvent, type ChatMessage, type ProviderConfig, type Session } from '@nekko-agent/shared';
+import { accountIdentity, familyOf, identityLine } from '../../providerAccounts.js';
+import type { ToastContext } from '../../store.js';
+
+/** Only attribute a usage-limit error to the turn that reported it, never the current picker. */
+export function usageLimitToastContext(
+  error: Extract<AgentEvent, { type: 'error' }>, providers: ProviderConfig[], at = Date.now(),
+): ToastContext | undefined {
+  if (!isUsageLimitFailure(error.message)) return undefined;
+  const providerId = error.providerId;
+  const provider = providerId ? providers.find((p) => p.id === providerId) : undefined;
+  if (!provider) return { at, providerId };
+  const label = provider.kind === 'claude-code'
+    ? `${familyOf(provider).name} · ${identityLine(accountIdentity(provider))}`
+    : provider.label?.trim();
+  return { at, providerId, label };
+}
 
 /**
  * The notice for a reply the chat found already cut off in its transcript: the
