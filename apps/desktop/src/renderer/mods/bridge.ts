@@ -1,4 +1,4 @@
-import type { ModPermission } from '@nekko-agent/shared';
+import type { PluginPermission } from '@nekko-agent/shared';
 
 /*
  * The only way a mod frame talks to the app (spec platform/plugins).
@@ -7,7 +7,7 @@ import type { ModPermission } from '@nekko-agent/shared';
  */
 
 /** Method to the permission it needs; null needs none. */
-export const METHOD_PERMISSIONS: Readonly<Record<string, ModPermission | null>> = {
+export const METHOD_PERMISSIONS: Readonly<Record<string, PluginPermission | null>> = {
   'ui.toast': null,
   'view.open': null,
   'storage.get': null,
@@ -30,7 +30,7 @@ export type BridgeError = { code: 'denied' | 'unknown' | 'failed'; message: stri
 /** Serves a mod's calls on `port`. Returns a function that stops serving. */
 export function createBridgeHost(
   port: MessagePort,
-  opts: { granted: readonly ModPermission[]; handlers: Partial<Record<string, BridgeHandler>> },
+  opts: { granted: readonly PluginPermission[]; handlers: Partial<Record<string, BridgeHandler>> },
 ): () => void {
   const reply = (id: string | number, body: { result: unknown } | { error: BridgeError }) => port.postMessage({ id, ...body });
   port.onmessage = async (e: MessageEvent) => {

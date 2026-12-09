@@ -10,6 +10,10 @@
 //! Connectors (MCP servers) are their own type, outside the levels: a plugin
 //! may bring them, and they are listed apart on the consent sheet.
 //!
+//! [`read_package`] opens a `.nekko` zip: entries are checked from their
+//! headers before anything is unpacked, then the manifest, the files it names
+//! and the signatures ([`verify`]).
+//!
 //! The published JSON Schema and the TypeScript types are generated from this
 //! crate ([`schema`], [`typescript`]); `tests/generated.rs` keeps the committed
 //! copies current.
@@ -17,7 +21,13 @@
 mod checks;
 mod generated;
 mod manifest;
+mod package;
+mod signatures;
 
 pub use checks::{is_host, is_part_id, is_plugin_id, is_semver, safe_package_path};
 pub use generated::{SCHEMA_PATH, TYPESCRIPT_PATH, schema, typescript};
 pub use manifest::*;
+/// The key types signatures use, so callers need no direct p256 dependency.
+pub use p256::ecdsa::{SigningKey, VerifyingKey};
+pub use package::{Entry, MAX_ENTRIES, Package, check_contents, check_entries, read_package};
+pub use signatures::{Verification, is_key_id, listing, sign_listing, verify};

@@ -2636,9 +2636,14 @@ dependencies = [
 name = "nekko-plugins"
 version = "0.10.1004"
 dependencies = [
+ "base64 0.22.1",
+ "flate2",
+ "p256",
  "regress",
  "serde",
  "serde_json",
+ "sha2",
+ "zip",
 ]
 
 [[package]]
