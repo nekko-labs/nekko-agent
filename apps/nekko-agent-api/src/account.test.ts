@@ -39,6 +39,8 @@ function app(signIn = true) {
   return buildServer({
     db,
     allowedOrigins: [],
+    // Explicit "open" so the existing sign-in tests are not affected by the waitlist default.
+    cloudSignupMode: "open",
     signIn: signIn ? { supabaseUrl: URL_, supabaseAnonKey: "anon-public", verify: supabaseVerifier({ url: URL_, jwks, fetchUser }) } : undefined,
   });
 }
@@ -189,6 +191,7 @@ describe("sign-in with Supabase", () => {
   it("limits sign-ins tighter than account reads", async () => {
     const a = buildServer({
       db, allowedOrigins: [], authRateLimit: { max: 2, windowMs: 60_000 },
+      cloudSignupMode: "open",
       signIn: { supabaseUrl: URL_, supabaseAnonKey: "anon-public", verify: supabaseVerifier({ url: URL_, jwks, fetchUser }) },
     });
     const token = (await signIn(a)).json().token;
@@ -284,5 +287,72 @@ describe("invite-only account gate (#2932)", () => {
     const a = gated({ domains: ["nekkolabs.com"] });
     expect((await a.inject({ method: "GET", url: "/healthz" })).statusCode).toBe(200);
     expect((await a.inject({ method: "GET", url: "/v1/auth/config" })).statusCode).toBe(200);
+  });
+});
+
+describe("waitlist mode (Floop #4628)", () => {
+  // No allow-list env, no explicit mode: the default is waitlist (safe deploy default).
+  const waitlisted = () =>
+    buildServer({
+      db,
+      allowedOrigins: [],
+      signIn: { supabaseUrl: URL_, supabaseAnonKey: "anon-public", verify: supabaseVerifier({ url: URL_, jwks, fetchUser }) },
+    });
+  const me = (a: ReturnType<typeof waitlisted>, token: string) =>
+    a.inject({ method: "GET", url: "/v1/auth/me", headers: { authorization: `Bearer ${token}` } });
+
+  it("refuses a brand-new email with 403 account-not-available when no allow-list is set (default waitlist)", async () => {
+    const a = waitlisted();
+    const res = await signIn(a, { email: "new@example.com" });
+    expect(res.statusCode).toBe(403);
+    expect(res.json().error).toBe("account-not-available");
+    // No account or token should have been created.
+    const { rows } = await db.query<{ u: number; t: number }>(
+      "select (select count(*)::int from users) as u, (select count(*)::int from api_tokens) as t", []);
+    expect(rows[0]).toEqual({ u: 0, t: 0 });
+  });
+
+  it("allows an existing account to sign in when no allow-list is set (beta tester keeps working)", async () => {
+    // First sign in with an open server to establish the account.
+    const open = buildServer({
+      db, allowedOrigins: [],
+      cloudSignupMode: "open",
+      signIn: { supabaseUrl: URL_, supabaseAnonKey: "anon-public", verify: supabaseVerifier({ url: URL_, jwks, fetchUser }) },
+    });
+    const { token: _ } = (await signIn(open, { sub: "beta-sub", email: "beta@example.com" })).json();
+    // Now the same email on a waitlisted server must still work.
+    const a = waitlisted();
+    const res = await signIn(a, { sub: "beta-sub", email: "beta@example.com" });
+    expect(res.statusCode).toBe(201);
+    expect((await me(a, res.json().token)).statusCode).toBe(200);
+  });
+
+  it("NEKKO_CLOUD_SIGNUP_MODE=open allows any new account even without an allow-list", async () => {
+    const open = buildServer({
+      db, allowedOrigins: [],
+      cloudSignupMode: "open",
+      signIn: { supabaseUrl: URL_, supabaseAnonKey: "anon-public", verify: supabaseVerifier({ url: URL_, jwks, fetchUser }) },
+    });
+    const res = await signIn(open, { email: "anyone@example.com" });
+    expect(res.statusCode).toBe(201);
+  });
+
+  it("allows an email that was invited via the team dashboard (invite_allow_list table)", async () => {
+    // Insert an unused invite row (migration 0030).
+    await db.query("insert into invite_allow_list (email) values ($1)", ["invited@example.com"]);
+    const a = waitlisted();
+    const res = await signIn(a, { email: "invited@example.com" });
+    expect(res.statusCode).toBe(201);
+    // The invite slot must be consumed.
+    const { rows } = await db.query<{ used_at: Date | null }>(
+      "select used_at from invite_allow_list where lower(email) = lower($1)", ["invited@example.com"]);
+    expect(rows[0]?.used_at).not.toBeNull();
+  });
+
+  it("refuses an email that is not invited when waitlist mode is on (not invited -> 403)", async () => {
+    const a = waitlisted();
+    const res = await signIn(a, { email: "stranger@example.com" });
+    expect(res.statusCode).toBe(403);
+    expect(res.json().error).toBe("account-not-available");
   });
 });

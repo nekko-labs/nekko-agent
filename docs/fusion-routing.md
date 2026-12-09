@@ -1,16 +1,15 @@
 # Fusion routing and model tiers
 
-Use **Auto · this provider** when Nekko may choose a model but must stay on the selected provider/account. Use **Fusion** when replies and subagents may use other configured providers. A saved local subagent preference does **not** turn Fusion on.
+Pick a model when the chat should stay on it. Turn on **Fusion** when replies and subagents may use other configured providers. A saved local subagent preference does **not** turn Fusion on.
 
 ## Choose a routing strategy
 
-1. Open the chat's model picker and select **Fusion → Fusion** (or the Fusion row in All).
-2. Open the **Fusion** control beside the model chip to change the strategy. The same setting is in **Settings → Agents → Fusion routing**.
-3. Choose Balanced, Economical, Quality first, Local first, or Capacity fallback.
+1. Open the chat's model picker. Under the Cloud and Local models is the **Fusion** row; turn its switch on.
+2. Choose a **Fusion strategy** under the switch: Balanced, Economical, Quality first, Local first, or Capacity fallback. The same setting is in **Settings → Agents → Fusion routing**, which the row links to.
 
 Balanced chooses a suitable capability level, then value. Economical prioritizes known per-turn cost among suitable models. Quality first prefers the strongest tier. Local first prefers a suitable local model, not an undersized one. Capacity fallback stays on the current provider while it can serve. Selection uses deterministic rules, with no extra classifier-model call. The route reason explains the choice.
 
-Strategy is shared by Fusion chats; permission to switch providers is per-chat. Picking a concrete model or **Auto · this provider** turns switching off for that chat. Cloud-only/offline/incognito restrictions still apply and are not cleared by Fusion.
+Strategy is shared by Fusion chats; permission to switch providers is per-chat. Picking a model, or turning the switch off, turns switching off for that chat; off puts the chat on its provider's default model (or the first one that can run). Cloud-only/offline/incognito restrictions still apply and are not cleared by Fusion.
 
 ## Classify your models
 
@@ -21,7 +20,7 @@ Nekko suggests a tier from known model families and parameter-count labels. The 
 ## Example: Medium local subagents
 
 1. Classify your local coding model as **Medium**, if the suggestion is missing or wrong.
-2. In the model picker's **Subagents** section (also in Settings → Agents), set **Capability target → Medium** and select **Auto · prefer local**.
+2. In the model picker's **Fusion** row, open **Subagents** (also in Settings → Agents), set **Capability target → Medium** and select **Auto · prefer local**.
 3. Enable **Fusion** in chats where using a different provider is allowed.
 
 Automatic delegates choose the target tier, then the nearest smaller available tier, and never exceed the parent automatically. With several local providers, the requested tier wins over a smaller model on the first provider. Default Auto only considers already-loaded local models; prefer-local may use an unloaded one.

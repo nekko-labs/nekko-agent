@@ -11,6 +11,7 @@ declare global {
     nekkoChrome?: {
       reportNotificationVisibility: (report: import('../notificationVisibility.js').NotificationVisibilityReport) => void;
       deepLinksReady?: () => void;
+      postBillingNotice?: (kind: string, id: string) => void;
       platform: string;
       systemLanguages?: readonly string[];
       titleBarHeight: number;

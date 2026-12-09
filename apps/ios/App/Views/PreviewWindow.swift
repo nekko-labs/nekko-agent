@@ -206,7 +206,7 @@ struct PreviewWindow: View {
 }
 
 /// A picture that pinches and double-taps to zoom.
-private struct ZoomableImage: UIViewRepresentable {
+struct ZoomableImage: UIViewRepresentable {
     let image: UIImage
 
     func makeUIView(context: Context) -> ZoomView { ZoomView(image: image) }

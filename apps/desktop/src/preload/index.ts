@@ -1,4 +1,5 @@
 import { setChatOptionsAndDefaults, settingsPatchWithModeReset } from '../chatDefaults.js';
+import { BILLING_NOTICE_CHANNEL } from '../billingNotifications.js';
 import { NOTIFICATION_VISIBILITY_CHANNEL } from '../notificationVisibility.js';
 import { contextBridge, ipcRenderer, webFrame, webUtils } from 'electron';
 import { homedir, hostname, userInfo } from 'node:os';
@@ -102,6 +103,7 @@ const api: NekkoApi = {
   cloudVerifyCode: (email, code) => inv(IpcChannels.cloudVerifyCode, email, code),
   cloudBeginOAuth: (provider) => inv(IpcChannels.cloudBeginOAuth, provider),
   cloudCancelOAuth: () => inv(IpcChannels.cloudCancelOAuth),
+  cloudAvailability: () => inv(IpcChannels.cloudAvailability),
   cloudProviders: () => inv(IpcChannels.cloudProviders),
   cloudSignOut: () => inv(IpcChannels.cloudSignOut),
   getPersonalProjectIcons: () => inv(IpcChannels.cloudProjectIcons),
@@ -306,6 +308,7 @@ const api: NekkoApi = {
   // Electron hides File.path from the sandboxed renderer; webUtils is the
   // sanctioned way to learn where a dropped or pasted file lives on disk.
   pathForFile: (file) => { try { return webUtils.getPathForFile(file); } catch { return ''; } },
+  downloadsDir: () => `${homedir()}${process.platform === 'win32' ? '\\' : '/'}Downloads`,
   importAttachment: (sessionId, name, dataUrl) => inv(IpcChannels.attachmentImport, sessionId, name, dataUrl),
   openPath: (path) => inv(IpcChannels.openPath, path),
 
@@ -333,6 +336,7 @@ const api: NekkoApi = {
   getGitStatus: (id, force) => inv(IpcChannels.workspaceGitStatus, id, force),
   getWorkspaceIcon: (id) => inv(IpcChannels.workspaceIcon, id),
   getWorkspaceProjectKey: (id) => inv(IpcChannels.workspaceProjectKey, id),
+  locateInRepo: (request) => inv(IpcChannels.repoLocate, request),
   getChatProject: (id) => inv(IpcChannels.workspaceChatProject, id),
   previewProjectIconPublish: (request) => inv(IpcChannels.workspacePreviewProjectIconPublish, request),
   publishProjectIcon: (request, confirmation) => inv(IpcChannels.workspacePublishProjectIcon, request, confirmation),
@@ -351,6 +355,8 @@ const api: NekkoApi = {
   // The main process serves these on loopback, not the engine (main/htmlPreview.ts).
   serveHtmlPreview: (path, options) => ipcRenderer.invoke(HTML_PREVIEW_CHANNELS.serve, path, options),
   releaseHtmlPreview: (id) => ipcRenderer.invoke(HTML_PREVIEW_CHANNELS.release, id),
+  htmlPreviewAlive: (id) => ipcRenderer.invoke(HTML_PREVIEW_CHANNELS.alive, id),
+  probePreviewLink: (url) => ipcRenderer.invoke(HTML_PREVIEW_CHANNELS.probe, url),
   // On-disk Library thumbnail cache (main/libraryThumbnails.ts, #3043).
   libraryThumbGet: (path, revision) => ipcRenderer.invoke(LIBRARY_THUMBNAIL_CHANNELS.get, path, revision),
   libraryThumbPut: (path, revision, data) => ipcRenderer.invoke(LIBRARY_THUMBNAIL_CHANNELS.put, path, revision, data),
@@ -596,6 +602,7 @@ const api: NekkoApi = {
   getClaudePlanUsage: (providerId) => inv(IpcChannels.claudePlanUsage, providerId),
   claudeBackgroundTasks: () => inv(IpcChannels.claudeBackgroundTasks),
   acpApps: () => inv(IpcChannels.acpApps),
+  acpSignIn: (appId) => inv(IpcChannels.acpSignIn, appId),
   getClaudeCodeStatus: (providerId, account) => inv(IpcChannels.claudeCodeStatus, providerId, account),
   getMcpStatus: () => inv(IpcChannels.mcpStatus),
   detectHypergate: (port?: number) => inv(IpcChannels.mcpHypergate, port),
@@ -790,6 +797,7 @@ if (process.env.NEKKO_PRESENTER === '1') {
 const chrome: WindowChromeBridge = {
   serviceControl: (action) => ipcRenderer.invoke(SERVICE_CONTROL_CHANNEL, action),
   reportNotificationVisibility: report => { if (process.isMainFrame) ipcRenderer.send(NOTIFICATION_VISIBILITY_CHANNEL, report); },
+  postBillingNotice: (kind, id) => { if (process.isMainFrame) ipcRenderer.send(BILLING_NOTICE_CHANNEL, kind, id); },
   deepLinksReady: () => { if (process.isMainFrame) ipcRenderer.send(DEEP_LINKS_READY_CHANNEL); },
   platform: process.platform,
   systemLanguages: process.argv.find((a) => a.startsWith(SYSTEM_LANGUAGES_ARG))?.slice(SYSTEM_LANGUAGES_ARG.length).split(',').filter(Boolean) ?? [],

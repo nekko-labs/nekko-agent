@@ -80,6 +80,14 @@ app.whenReady().then(async () => {
     win.setContentSize(1100, 1000);
     await sleep(400);
 
+    // Antigravity CLI is a Google AI plan: its row sets the plan up (which installs and signs in), no Install, no Local model switch.
+    await wait(`[...${row('antigravity')}.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Set up Google AI plan')`, 'Set up Google AI plan');
+    ok(await run(`${row('antigravity')}.querySelector('[data-agent-mark=google]') !== null`), 'Antigravity CLI shows the Google mark');
+    ok(!(await run(`!!${row('antigravity')}.querySelector('[data-agent-local-model]')`)), 'Antigravity CLI has no Local model switch');
+    await shot('antigravity-setup-dark-1100', '[data-agent-app=antigravity]');
+    await pressIn('antigravity', 'Set up Google AI plan');
+    ok((await calls()).some((x) => x.openAddProvider === 'gemini'), 'Set up Google AI plan opens the Gemini setup');
+
     // Not installed: Install opens the command in full, nothing runs until Install in terminal.
     await pressIn('codex', 'Install');
     await wait(`!!${row('codex')}.querySelector('[data-install-command]')`, 'the install command');

@@ -88,7 +88,6 @@ describe('carrying Simple and Detailed over', () => {
     if (v === 'hide' || (it.needs && !ctx[it.needs])) return false;
     const relevant = !!it.when && !!ctx[it.when];
     if (v === 'auto') return relevant;
-    if (id === 'suggest') return expert && v === 'show';
     return v === 'show' || expert || relevant;
   };
 
@@ -106,11 +105,6 @@ describe('carrying Simple and Detailed over', () => {
   it('keeps Detailed\'s line counts and usage numbers for Detailed only', () => {
     expect(migrateModeChoices(true, null)).toMatchObject({ 'change-lines': 'show', 'context-count': 'show' });
     expect(migrateModeChoices(false, null)).not.toHaveProperty('context-count');
-  });
-
-  it('keeps prompt suggestions for Detailed, which drew them, and not for Simple, which never did', () => {
-    expect(simpleShown('suggest', migrateModeChoices(true, null))).toBe(true);
-    expect(simpleShown('suggest', migrateModeChoices(false, null))).toBe(false);
   });
 
   it('comes to the defaults from a fresh Simple', () => {

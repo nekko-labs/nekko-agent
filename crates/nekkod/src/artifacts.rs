@@ -147,7 +147,7 @@ async fn chat_links_of(ctx: &Ctx, sid: &str) -> Result<ChatLinks, String> {
 }
 
 /// The user's home folder.
-fn home_dir() -> Option<PathBuf> {
+pub(crate) fn home_dir() -> Option<PathBuf> {
     std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).filter(|h| !h.is_empty()).map(PathBuf::from)
 }
 

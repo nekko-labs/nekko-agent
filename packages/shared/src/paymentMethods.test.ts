@@ -54,8 +54,8 @@ describe('payment methods by country, device and account (#3193)', () => {
 });
 
 describe('the plan catalog (#3191)', () => {
-  it('has Free, Pro and Enterprise with three main points each', () => {
-    expect(PLAN_CATALOG.plans.map((p) => [p.id, p.name, p.points.length])).toEqual([['free', 'Free', 3], ['pro', 'Pro', 3], ['team', 'Enterprise', 3]]);
+  it('has Free, Pro and Enterprise with main points each (Pro adds the soon-to-ship share perk)', () => {
+    expect(PLAN_CATALOG.plans.map((p) => [p.id, p.name, p.points.length])).toEqual([['free', 'Free', 3], ['pro', 'Pro', 4], ['team', 'Enterprise', 3]]);
   });
 
   it('gives every row a value for every plan, and never takes away from a bigger plan', () => {

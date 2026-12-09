@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Translated from values/strings_library.xml (scripts/translations.py fill, the rest by hand). -->
+<resources>
+    <string name="library_title">Bibliothèque</string>
+    <string name="library_back">Retour</string>
+    <string name="library_search">Rechercher dans la bibliothèque</string>
+    <string name="library_kind_all">Tous</string>
+    <string name="library_kind_doc">Documents</string>
+    <string name="library_kind_web">Pages</string>
+    <string name="library_kind_design">Designs</string>
+    <string name="library_kind_diagram">Diagrammes</string>
+    <string name="library_kind_data">Données</string>
+    <string name="library_kind_office">Bureau</string>
+    <string name="library_kind_image">Images</string>
+    <string name="library_empty">Rien ici pour l\'instant. Ce que vos agents créent sur un ordinateur dont la synchronisation Nekko Cloud est activée apparaît ici.</string>
+    <string name="library_no_match">Aucun résultat.</string>
+    <string name="library_failed">Impossible de lire la bibliothèque. Tirez vers le bas pour réessayer.</string>
+    <string name="library_row_description">%1$s, %2$s, de %3$s, %4$s</string>
+    <string name="library_needs_title">La bibliothèque a besoin de Nekko Cloud ou de votre propre serveur.</string>
+    <string name="library_cloud_title">Nekko Cloud</string>
+    <string name="library_cloud_body">Vos ordinateurs sauvegardent la bibliothèque dans Nekko Cloud, scellée avec des clés que seuls vos appareils détiennent, et elle apparaît ici.</string>
+    <string name="library_state_set_up">Activez la synchronisation sur l\'un de vos ordinateurs, puis ajoutez ce téléphone.</string>
+    <string name="library_state_join">Ajoutez ce téléphone à la synchronisation.</string>
+    <string name="library_state_waiting">En attente de l\'approbation de ce téléphone par un ordinateur.</string>
+    <string name="library_open_sync">Ouvrir la synchronisation Nekko Cloud</string>
+    <string name="library_plan_line">La synchronisation de la bibliothèque fait partie d\'une offre Nekko Cloud.</string>
+    <string name="library_own_title">Votre propre serveur</string>
+    <string name="library_own_body">Gratuit et open source : faites tourner vous-même le serveur Nekko Artifacts.</string>
+    <string name="library_how_to">Comment le lancer</string>
+    <string name="library_share">Partager</string>
+    <string name="library_open_with">Ouvrir avec</string>
+    <string name="library_office_note">Ce fichier s\'ouvre dans une autre app de votre téléphone.</string>
+    <string name="library_no_app">Aucune app de ce téléphone ne peut ouvrir ce fichier.</string>
+    <string name="library_too_big">Ce fichier est trop volumineux pour être synchronisé. Il se trouve sur %1$s.</string>
+    <string name="library_not_here">Ce fichier n\'est pas sur ce téléphone. Il se trouve sur %1$s.</string>
+    <string name="library_unreadable">Impossible d\'ouvrir ce fichier.</string>
+    <string name="library_from">Depuis %1$s</string>
+    <string name="library_image">Image de la bibliothèque</string>
+</resources>

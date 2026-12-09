@@ -51,3 +51,15 @@ describe('Local Web UI html preview', () => {
     expect(policy).not.toContain('https:');
   });
 });
+
+describe('Local Web UI html preview liveness (#4740)', () => {
+  it('says whether a served page is still served, and probes only loopback', async () => {
+    const preview = localHtmlPreview({ host: '127.0.0.1', home: join(tmpdir(), 'nekko-not-home') });
+    previews.push(preview);
+    const served = await preview.call(HTML_PREVIEW_CHANNELS.serve, [page(), {}], 'localhost:1440');
+    expect(await preview.check(HTML_PREVIEW_CHANNELS.alive, [served!.id])).toBe(true);
+    await preview.call(HTML_PREVIEW_CHANNELS.release, [served!.id], 'localhost:1440');
+    expect(await preview.check(HTML_PREVIEW_CHANNELS.alive, [served!.id])).toBe(false);
+    expect(await preview.check(HTML_PREVIEW_CHANNELS.probe, ['http://example.com/'])).toBe(false);
+  });
+});

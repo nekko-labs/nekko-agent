@@ -1,6 +1,6 @@
 # Agent apps
 
-The **Agent apps** page lists the coding agents people already use: Claude Code, Codex CLI, OpenClaw, OpenCode, Hermes Agent, Droid, Pi, Oh My Pi, Cline, Copilot CLI, DeepSeek Harness and Qwen Code, plus a plain terminal. It finds the ones on this computer, installs the ones you ask for, opens them in a Nekko terminal and can point them at Nekko's models.
+The **Agent apps** page lists the coding agents people already use: Claude Code, Codex CLI, OpenClaw, OpenCode, Hermes Agent, Droid, Pi, Oh My Pi, Cline, Copilot CLI, DeepSeek Harness, Qwen Code and Antigravity CLI, plus a plain terminal. It finds the ones on this computer, installs the ones you ask for, opens them in a Nekko terminal and can point them at Nekko's models.
 
 Nekko does not bundle, update or sign in to any of these apps. It runs your copy, with your own sign-in, and only when you click.
 

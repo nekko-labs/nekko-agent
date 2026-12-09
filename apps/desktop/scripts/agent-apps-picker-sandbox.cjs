@@ -24,6 +24,7 @@ app.whenReady().then(async () => {
     check('no Agent apps section', await run('!document.querySelector("[data-model-column=\\"agent-apps\\"]") && ![...document.querySelectorAll("[data-provider-heading]")].some((h) => h.textContent === "Agent apps")'));
     const names = await run('[...document.querySelectorAll("[data-model-row] [data-model-name]")].map((n) => n.textContent)');
     check('no agent app is listed as a model', !names.some((n) => ["OpenCode", "Qwen Code", "Hermes Agent", "Copilot CLI"].includes(n)));
+    check('a Google AI plan is listed under its own heading', await run('[...document.querySelectorAll("[data-provider-heading]")].some((h) => h.textContent === "Google AI plan")') && names.includes('Antigravity CLI'));
     check('the models are still there', names.includes("Claude Opus 5.5") && names.includes("Qwen3 8B"));
     check('the picker does not ask which apps are installed', await run('window.integration.acpAsked === 0'));
     await shot('picker-dark-desktop');

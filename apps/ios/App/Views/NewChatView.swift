@@ -80,11 +80,14 @@ struct NewChatView: View {
         mode ?? app.prefs.newChatTools(computer: store.activeId, settings: store.pcSettings)
     }
 
-    private var effortChoice: Binding<Effort> {
-        Binding(get: { selectedEffort }, set: { value in
-            effort = value
-            if let id = store.activeId { app.prefs.lastEffort[id] = value.rawValue }
-        })
+    private var effortSetter: ((Effort) -> Void)? {
+        app.prefs.shows("effort") ? { chooseEffort($0) } : nil
+    }
+
+    private func chooseEffort(_ value: Effort) {
+        guard let model else { return }
+        effort = value
+        if let id = store.activeId { app.prefs.modelEfforts[id, default: [:]][model.1] = value.rawValue }
     }
 
     private var toolsChoice: Binding<PcSettings.ChatMode> {
@@ -96,7 +99,7 @@ struct NewChatView: View {
 
     private func rememberChoices() {
         guard let id = store.activeId else { return }
-        app.prefs.lastEffort[id] = selectedEffort.rawValue
+        if let model { app.prefs.modelEfforts[id, default: [:]][model.1] = selectedEffort.rawValue }
         app.prefs.lastTools[id] = selectedTools.rawValue
     }
 
@@ -105,10 +108,15 @@ struct NewChatView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 14) {
-                if offline {
+                if offline, let computer = store.active {
                     if !imageChat && !videoChat && supportingFolders.isEmpty {
-                        ReconnectingNotice(name: store.active?.name ?? "Your computer")
-                            .accessibilityIdentifier("newChat.offlineNote")
+                        if store.conn == .connecting {
+                            ReconnectingNotice(name: computer.name)
+                                .accessibilityIdentifier("newChat.offlineNote")
+                        } else {
+                            note(Label("\(computer.name) · \(stateName(store.conn))", systemImage: "desktopcomputer"), color: palette.inkSoft)
+                                .accessibilityIdentifier("newChat.offlineNote")
+                        }
                     } else {
                         note(Label(imageChat ? "Reconnect to generate images. Your image-chat draft stays here and will not be queued as text." : videoChat ? "Reconnect to start a video chat. Your draft stays here and will not be queued as text." : "Reconnect to start with your starred supporting folders. They require confirmation on this iPhone; your draft stays here.",
                                    systemImage: "tray.and.arrow.up"), color: palette.inkSoft)
@@ -116,6 +124,7 @@ struct NewChatView: View {
                     }
                 }
                 if let refusal { note(Label(refusal, systemImage: "exclamationmark.bubble"), color: palette.danger) }
+                connectHints.padding(.horizontal, 12)
                 // Above the box, as nothing goes below it (#1599).
                 if let error { Text(error).font(.footnote).foregroundStyle(palette.danger) }
                 // The desktop's clean start (2026-10-26): a peeking Nekko and a question over a glass message box.
@@ -123,7 +132,6 @@ struct NewChatView: View {
                     .padding(.top, 36)
                     .zIndex(1)
                 composer.padding(.top, -14)
-                connectHints.padding(.horizontal, 12)
             }
             .frame(maxWidth: 600)
             .padding(.horizontal, 16)
@@ -159,10 +167,11 @@ struct NewChatView: View {
         }
         .sheet(isPresented: $showImageSettings) { ImageChatSettings(params: $imageParams) }
         .sheet(isPresented: $showModels) {
-            ModelPicker(selected: (model?.0, model?.1)) { p, m in
+            ModelPicker(selected: (model?.0, model?.1), effort: selectedEffort,
+                        setEffort: effortSetter) { p, m in
+                if model?.1 != m { effort = nil }
                 model = (p, m)
                 autoChoseModel = false
-                if let e = effort { effort = Effort.effective(e, for: m) }
                 if let id = store.activeId { app.prefs.lastModel[id] = "\(p)::\(m)" }
                 autoPick = nil
                 autoRun += 1
@@ -304,44 +313,35 @@ struct NewChatView: View {
                                   placeholder: imageChat ? "Describe an image to generate" : videoChat ? "What story should we make?" : onPhone ? "Ask anything" : "What should your computer do?",
                                   identifier: "newChat.prompt", onPasteImages: pasteImages, boxed: false)
             actionRow
-            // The model, effort and where the chat runs: the box's bottom rows, never below it (#1599).
+            ComposerRowSeparator()
             options
         }
         .padding(12)
         .composerPanel(.glass)
     }
 
-    /// +, the folder and the mode, the action row's left end.
-    private func leading(modeNamed: Bool) -> some View {
-        HStack(spacing: 6) {
-            Menu {
-                // The desktop's create rows (CreateMenu.tsx), then what to attach. The current kind has the check.
-                ForEach([NewChatKind.agent, .photo, .video], id: \.self) { k in
-                    Button { choose(k) } label: {
-                        Label(k.title, systemImage: kind == k ? "checkmark" : k.symbol)
-                    }
-                    .accessibilityAddTraits(kind == k ? .isSelected : [])
-                    .accessibilityIdentifier("newChat.kind.\(k.rawValue)")
+    private var addMenu: some View {
+        Menu {
+            // The desktop's create rows (CreateMenu.tsx), then what to attach. The current kind has the check.
+            ForEach([NewChatKind.agent, .photo, .video], id: \.self) { k in
+                Button { choose(k) } label: {
+                    Label(k.title, systemImage: kind == k ? "checkmark" : k.symbol)
                 }
-                Divider()
-                Button { pickingPhotos = true } label: { Label("Photos", systemImage: "photo.on.rectangle") }
-                    .disabled(attachmentsOff)
-                // Asked for by the user, so iOS shows its paste prompt only then.
-                Button { pasteImages() } label: { Label("Paste image", systemImage: "doc.on.clipboard") }
-                    .disabled(!UIPasteboard.general.hasImages || attachmentsOff)
-            } label: {
-                ComposerGlyph(name: "plus").foregroundStyle(palette.inkSoft)
-                    .frame(width: 44, height: 44).contentShape(Rectangle())
+                .accessibilityAddTraits(kind == k ? .isSelected : [])
+                .accessibilityIdentifier("newChat.kind.\(k.rawValue)")
             }
-            .accessibilityLabel("Add")
-            .accessibilityIdentifier("newChat.add")
-            // The desktop composer's order: +, the folder, the mode by name (its icon alone when the
-            // whole row is narrow), in Simple and Expert alike; mic and Start at the right.
-            if !onPhone && !imageChat {
-                folderMenu
-                if app.prefs.shows("asks") { toolsPicker(iconOnly: !modeNamed) }
-            }
+            Divider()
+            Button { pickingPhotos = true } label: { Label("Photos", systemImage: "photo.on.rectangle") }
+                .disabled(attachmentsOff)
+            // Asked for by the user, so iOS shows its paste prompt only then.
+            Button { pasteImages() } label: { Label("Paste image", systemImage: "doc.on.clipboard") }
+                .disabled(!UIPasteboard.general.hasImages || attachmentsOff)
+        } label: {
+            ComposerGlyph(name: "plus").foregroundStyle(palette.inkSoft)
+                .frame(width: 44, height: 44).contentShape(Rectangle())
         }
+        .accessibilityLabel("Add")
+        .accessibilityIdentifier("newChat.add")
     }
 
     private var kind: NewChatKind { imageChat ? .photo : videoChat ? .video : .agent }
@@ -363,15 +363,20 @@ struct NewChatView: View {
         imageChat || (onPhone && phoneModel.map { !phone.acceptsImages(providerId: $0.0, modelId: $0.1) } == true)
     }
 
-    /// The box's action row: +, the folder and the mode at the left, mic and Start at the right.
+    /// Creation and model controls lead; the two voice/send targets stay at the trailing edge.
     private var actionRow: some View {
         HStack(spacing: 6) {
-            // The mode goes by name when the row has room for it, else as its icon.
-            ViewThatFits(in: .horizontal) {
-                leading(modeNamed: true)
-                leading(modeNamed: false)
+            addMenu
+            if !imageChat && !(videoChat && onPhone) {
+                if !onPhone, let model, app.prefs.shows("effort") { effortMenu(model, word: false) }
+                if onPhone || app.prefs.shows("model") || model == nil {
+                    ViewThatFits(in: .horizontal) {
+                        modelButton(provider: true).fixedSize(horizontal: true, vertical: false)
+                        modelButton(provider: false)
+                    }
+                }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            Spacer(minLength: 0)
             VoiceConversationButton(makeTarget: makeVoiceTarget, finished: { target in
                 switch target {
                 case .computer(let chat, _): chat.stop(); opened(chat.sessionId)
@@ -438,9 +443,6 @@ struct NewChatView: View {
         } label: { chip(onPhone ? "Choose a computer" : store.active?.name ?? "Choose a computer", icon: "desktopcomputer") }
     }
 
-    /// How much of the model ⟶ device line fits (#2922): the provider goes first, then both names shorten.
-    private enum LineFit { case full, noProvider, squeezed }
-
     /// The ring before the chat exists: the computer's starting context, the catalog's window
     /// for the picked model when it reports one, and the draft.
     private var startReading: ContextReading? {
@@ -459,12 +461,11 @@ struct NewChatView: View {
 
     private var textOptions: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // The desktop's details row: effort and model ⟶ computer, and the context ring at the right.
+            // Workspace controls and the run destination share the second row.
             HStack(spacing: 0) {
                 ViewThatFits(in: .horizontal) {
-                    placeLine(.full)
-                    placeLine(.noProvider)
-                    placeLine(.squeezed)
+                    workspaceLine(namedMode: true).fixedSize(horizontal: true, vertical: false)
+                    workspaceLine(namedMode: false)
                 }
                 Spacer(minLength: 0)
                 if !onPhone && app.prefs.shows("context") {
@@ -494,29 +495,20 @@ struct NewChatView: View {
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(store.activeId == id ? .isSelected : [])
                     .accessibilityIdentifier("newChat.cloud")
-                } else {
-                    Text("No paired Nekko Cloud computers available. Pair an existing machine in Computers to use it here.")
-                        .font(.caption).foregroundStyle(palette.inkSoft)
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// Effort's dial and the model ⟶ device, on one line.
-    private func placeLine(_ fit: LineFit) -> some View {
-        let squeezed = fit == .squeezed
-        // Simple mode may hide the model; with none chosen yet the picker stays.
-        let showsModel = onPhone || app.prefs.shows("model") || model == nil
-        return HStack(spacing: 2) {
-            if !onPhone, let model, app.prefs.shows("effort") { effortMenu(model, word: false) }
-            if showsModel {
-                modelButton(provider: fit == .full)
-                PlaceConnector()
+    private func workspaceLine(namedMode: Bool) -> some View {
+        HStack(spacing: 4) {
+            if !onPhone {
+                folderMenu
+                if app.prefs.shows("asks") { toolsPicker(iconOnly: !namedMode) }
             }
-            placeMenu.layoutPriority(1)
+            placeMenu
         }
-        .fixedSize(horizontal: !squeezed, vertical: false)
     }
 
     private var chosenModel: (name: String, provider: String)? {
@@ -549,13 +541,7 @@ struct NewChatView: View {
     }
 
     private func effortMenu(_ model: (String, String), word: Bool) -> some View {
-        Menu {
-            Picker("Effort", selection: effortChoice) {
-                ForEach(Effort.levels(for: model.1), id: \.self) { e in
-                    Text(e == Effort.recommended(for: model.1) ? String(localized: "\(effortName(e)) (Recommended)") : effortName(e)).tag(e)
-                }
-            }
-        } label: {
+        Button { showModels = true } label: {
             HStack(spacing: 6) {
                 EffortGauge(level: Effort.levels(for: model.1).firstIndex(of: selectedEffort),
                             count: Effort.levels(for: model.1).count, size: 16)
@@ -632,7 +618,7 @@ struct NewChatView: View {
         return autoShown ? String(localized: "Auto · \(name)") : name
     }
 
-    /// The folder after +, where the desktop composer has its folder picker.
+    /// The workspace row’s folder picker.
     private var folderMenu: some View {
         Menu {
             Picker("Folder", selection: Binding(get: { folder }, set: { value in
@@ -666,7 +652,7 @@ struct NewChatView: View {
         folder.flatMap { id in store.workspaces.first { $0.id == id }?.name } ?? (folder == nil ? String(localized: "No folder") : String(localized: "Saved folder"))
     }
 
-    /// When the agent asks: Simple's icon in the + row, Expert's named control beside the model.
+    /// Show the policy name when the workspace row has room; keep the icon when narrow.
     private func toolsPicker(iconOnly: Bool) -> some View {
         ToolPolicyPicker(selection: toolsChoice, iconOnly: iconOnly)
             .accessibilityHint("How the agent asks before it runs tools on \(store.active?.name ?? "your computer"). Ask when it matters is recommended for general use.")
@@ -1109,6 +1095,8 @@ extension ModelScope {
 /// The tabs on top narrow it to the cloud APIs or the local model servers.
 struct ModelPicker: View {
     let selected: (String?, String?)
+    var effort: Effort? = nil
+    var setEffort: ((Effort) -> Void)? = nil
     var pick: (String, String) -> Void
     @Environment(ComputersStore.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -1169,6 +1157,24 @@ struct ModelPicker: View {
                 }
             }
             .safeAreaInset(edge: .top, spacing: 0) { ModelScopeTabs(scope: $scope) }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if let model = selected.1, let setEffort {
+                    let levels = Effort.levels(for: model)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Divider()
+                        HStack {
+                            Text("Effort").font(.subheadline.weight(.semibold))
+                            Spacer()
+                            Text(effort.map(effortLabel) ?? String(localized: "Computer default"))
+                        }
+                        EffortSlider(levels: levels, level: effort.flatMap { levels.firstIndex(of: $0) }, set: setEffort)
+                            .id(model)
+                        Text("\(effortLabel(Effort.recommended(for: model))) (Recommended)")
+                            .font(.caption).foregroundStyle(palette.inkSoft)
+                    }
+                    .padding(.horizontal).padding(.bottom, 8).background(palette.surface)
+                }
+            }
             .searchable(text: $query)
             .pawRefreshable { await store.loadAllModels(force: true); await loadLimits() }
             .navigationTitle("Model")
@@ -1268,7 +1274,7 @@ struct ModelPicker: View {
                 viewing = id
                 if let target = ModelSection.switchTo(logins, tapped: tapped, selected: selected), let model = selected.1 {
                     pick(target, model)
-                    dismiss()
+                    if setEffort == nil { dismiss() }
                 }
             }
         )
@@ -1311,7 +1317,7 @@ struct ModelPicker: View {
         let plan = planWords(p, m)
         return Button {
             pick(p, m)
-            dismiss()
+            if setEffort == nil { dismiss() }
         } label: {
             HStack {
                 VStack(alignment: .leading) {

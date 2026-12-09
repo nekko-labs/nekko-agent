@@ -117,6 +117,18 @@ final class PaneHost {
 
     // MARK: Each pane's navigation
 
+    /// Folding keeps New chat even though it has no session ID yet.
+    var compactPath: [Route] {
+        func composerRoute(_ content: PaneContent) -> Route? {
+            switch content {
+            case .newChat, .chat: return Self.route(content)
+            case .chats, .empty, .monitors: return nil
+            }
+        }
+        let root = composerRoute(layout.focused.content) ?? composerRoute(layout.other(layout.focusedId).content)
+        return (root.map { [$0] } ?? []) + (paths[layout.focusedId] ?? [])
+    }
+
     /// Pane `id`'s navigation path as `display` shows it. With the list behind
     /// the pane (open, tall), the list is the root and the pane's chat is pushed on it.
     func path(_ id: String, _ display: PaneDisplay) -> [Route] {

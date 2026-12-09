@@ -90,7 +90,7 @@ app.whenReady().then(async () => {
         const bodyHeight = () => run(`Math.round(document.querySelector('${sel}').closest('section').querySelector('.monitors-dock__body').getBoundingClientRect().height)`);
         await check(`${theme}: one Running monitor, no Local models or Automations monitor`, "!!document.querySelector('[data-monitor=\"running\"]')&&!document.querySelector('[data-monitor=\"localModels\"]')&&!document.querySelector('[data-monitor=\"automations\"]')");
         await check(`${theme}: Running sits above Hardware`, "(()=>{const m=[...document.querySelectorAll('[data-monitor]')].map(e=>e.dataset.monitor);return m.indexOf('running')>-1&&m.indexOf('running')<m.indexOf('hardware')})()");
-        await check(`${theme}: one line per kind, in order: Nekko, Agents, Local models, Automations, Simulators, Browsers`, "[...document.querySelectorAll('[data-running-section]')].map(e=>e.dataset.runningSection).join(',')==='nekko,agents,localModels,automations,simulators,browsers'");
+        await check(`${theme}: one line per kind, in order: Nekko, Agents, Local models, Automations, Simulators, Builds, Browsers`, "[...document.querySelectorAll('[data-running-section]')].map(e=>e.dataset.runningSection).join(',')==='nekko,agents,localModels,automations,simulators,builds,browsers'");
         await check(`${theme}: every line starts folded`, "[...document.querySelectorAll('.running-monitor__summary')].every(b=>b.getAttribute('aria-expanded')==='false')");
         await check(`${theme}: the total has no "in all"`, "(()=>{const t=document.querySelector('[data-running-total]').innerText;return t.startsWith('Total')&&!t.includes('in all')})()");
         await check(`${theme}: Agents says how many and what they use, GPU included`, "(()=>{const t=document.querySelector('[data-running-section=\"agents\"] .running-monitor__summary').innerText;return t.includes('Agents')&&t.includes('2')&&t.includes('GB')&&t.includes('GPU')})()");
@@ -115,6 +115,10 @@ app.whenReady().then(async () => {
         await check(`${theme}: Browsers lists Playwright's Chromium with its chat`, "(()=>{const b=document.querySelector('[data-running-browser=\"35\"]');return !!b&&b.innerText.includes('Chromium (Playwright)')&&b.innerText.includes('Immersive artifacts')})()");
         await dockShot(`dock-${theme}-kinds-open`);
         for (const k of ['localModels', 'simulators', 'browsers']) await toggle(`[data-running-section="${k}"] .running-monitor__summary`);
+        await toggle('[data-running-section="builds"] .running-monitor__summary');
+        await check(`${theme}: Builds shows Android, the Gradle and Kotlin daemons with their chat and idle time, and Auto stop`, "(()=>{const b=document.querySelector('[data-running-section=\"builds\"]');const t=b.innerText;return t.includes('Android')&&t.includes('Gradle daemon 9.8.1')&&t.includes('Kotlin compile daemon')&&t.includes('Fix the login redirect')&&t.includes('idle 21 min')&&!!b.querySelector('[data-build-auto-stop] select')})()");
+        await dockShot(`dock-${theme}-builds-open`);
+        await toggle('[data-running-section="builds"] .running-monitor__summary');
         const closed = await bodyHeight();
         await check(`${theme}: and shrank when they closed (${closed}px, folded ${folded}px)`, `${closed}<=${folded}+2`);
         await check(`${theme}: links and lines wear no box`, "getComputedStyle(document.querySelector('.running-monitor__summary')).borderTopStyle==='none'");

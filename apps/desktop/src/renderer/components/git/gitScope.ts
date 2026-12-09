@@ -75,22 +75,39 @@ export function hygieneInScope(hygiene: GitHygiene | null, scope: GitScope): Git
 
 export interface HygieneTotals {
   branches: { local: number; remote: number; canGo: number };
-  worktrees: { local: number; canGo: number };
+  /**
+   * Worktree counts across all repos.
+   * `local` is on this computer; `remoteTotal` and `remoteIdle` sum across
+   * every connected computer that answered (#4259).
+   */
+  worktrees: { local: number; remoteTotal: number; remoteIdle: number; canGo: number };
   /** Repositories the check has not finished (waiting or checking). */
   pending: number;
   errors: number;
 }
 
 export function hygieneTotals(repos: readonly GitRepoHygiene[]): HygieneTotals {
-  const t: HygieneTotals = { branches: { local: 0, remote: 0, canGo: 0 }, worktrees: { local: 0, canGo: 0 }, pending: 0, errors: 0 };
+  const t: HygieneTotals = {
+    branches: { local: 0, remote: 0, canGo: 0 },
+    worktrees: { local: 0, remoteTotal: 0, remoteIdle: 0, canGo: 0 },
+    pending: 0,
+    errors: 0,
+  };
   for (const r of repos) {
     if (r.state === 'waiting' || r.state === 'checking') t.pending += 1;
     if (r.state === 'error') t.errors += 1;
     t.branches.local += r.branches.local;
     t.branches.remote += r.branches.remote;
     t.worktrees.local += r.worktrees.local;
+    for (const cw of r.worktrees.remote) {
+      if (cw.state === 'online') {
+        t.worktrees.remoteTotal += cw.total;
+        t.worktrees.remoteIdle += cw.idle;
+      }
+    }
     for (const c of r.candidates) {
-      if (c.kind === 'worktree') t.worktrees.canGo += 1; else t.branches.canGo += 1;
+      if (c.kind === 'worktree') t.worktrees.canGo += 1;
+      else t.branches.canGo += 1;
     }
   }
   return t;
