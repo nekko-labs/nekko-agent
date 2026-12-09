@@ -5396,6 +5396,21 @@ html[data-library-transition="list"]::view-transition-new(library-list) { animat
 .wall-view-snap > span > span { font-size: var(--text-2xs); color: var(--ink-soft); }
 .wall-view-snap[aria-disabled='true'] { cursor: default; }
 .wall-view-snap[aria-disabled='true'] strong { color: var(--ink-soft); }
+/* Profiles: the wall's profile view, a row of choices under Snap to grid. */
+.wall-view-profiles { border: 0; padding: 0 0 2px; margin: 14px 0 0; min-width: 0; }
+.wall-view-profiles__legend { display: grid; gap: 3px; padding: 0; }
+.wall-view-profiles__legend strong { font-size: var(--text-xs); font-weight: 500; color: var(--ink); }
+.wall-view-profiles__legend span { font-size: var(--text-2xs); color: var(--ink-soft); }
+.wall-view-profile-choices { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.wall-view-profile-choice {
+  display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; padding: 3px 10px;
+  border-radius: 999px; background: var(--surface-2); color: var(--ink-soft); font-size: var(--text-xs); cursor: pointer;
+  transition: background-color var(--dur-fast, .12s) ease, color var(--dur-fast, .12s) ease;
+}
+.wall-view-profile-choice > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wall-view-profile-choice:hover { color: var(--ink); }
+.wall-view-profile-choice:has(input:checked) { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--ink); }
+.wall-view-profile-choice:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
 .wall-view-snap input { appearance: none; position: relative; flex-shrink: 0; width: 28px; height: 16px; margin: 0; border: 1px solid var(--line); border-radius: 20px; background: var(--surface-2); cursor: inherit; }
 .wall-view-snap input::before { content: ''; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 50%; background: var(--ink-soft); }
 .wall-view-snap input:checked { background: var(--accent-soft); border-color: var(--accent); }

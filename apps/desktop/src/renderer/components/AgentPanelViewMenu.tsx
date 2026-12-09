@@ -2,6 +2,7 @@ import './agentPanelViewMenu.css';
 import { useStore } from '../store.js';
 import { useShown } from '../simpleMode.js';
 import { syncedHomes } from '../syncedComputers.js';
+import { profilesEnabled, profilesOf } from '../profiles.js';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { BranchIcon, CheckIcon, ChevronIcon, RobotIcon } from '../icons.js';
@@ -36,6 +37,8 @@ export function AgentPanelViewMenu({ x, y, view, onChange, onClose }: {
 }) {
   // A connected computer, or a chat here that is another computer's through Nekko Cloud (#3143).
   const hasComputers = useShown('computers', { computers: useStore((s) => s.computers.length > 0 || syncedHomes(s.sessions).length > 0) });
+  // Profiles, slice 2: group the cards by profile once there is more than one.
+  const hasProfiles = useStore((s) => profilesEnabled(s.settings) && profilesOf(s.settings).length > 1);
   const ref = useRef<HTMLDivElement>(null);
   const subRef = useRef<HTMLDivElement>(null);
   const rowRefs = useRef<Partial<Record<Sub, HTMLButtonElement | null>>>({});
@@ -168,7 +171,7 @@ export function AgentPanelViewMenu({ x, y, view, onChange, onClose }: {
           }}
         >
           {sub === 'group' && <>
-            {(hasComputers ? ['status', 'project', 'date', 'computer'] as AgentGroupBy[] : ['status', 'project', 'date'] as AgentGroupBy[]).map((g) => (
+            {(['status', 'project', 'date', ...(hasComputers ? ['computer'] : []), ...(hasProfiles ? ['profile'] : [])] as AgentGroupBy[]).map((g) => (
               <Choice key={g} checked={view.groupBy === g} onClick={() => set({ groupBy: g })}>{GROUP_BY_LABELS[g]}</Choice>
             ))}
             <Divider />
