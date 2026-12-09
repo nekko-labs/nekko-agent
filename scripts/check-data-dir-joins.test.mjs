@@ -14,6 +14,7 @@ pub const PROFILE_ENTRIES: &[&str] = &[
     "vaizer.json",
     "design.json",
     "benchmarks.json",
+    "plugins",
 ];
 pub const MACHINE_ENTRIES: &[&str] = &[
     "runners",
@@ -106,7 +107,7 @@ test('the manifest parser reads both lists', () => {
   const levels = manifestLevels(MANIFEST_TEXT);
   assert.equal(levels.get('memory'), 'profile');
   assert.equal(levels.get('runners'), 'machine');
-  assert.equal(levels.size, 9);
+  assert.equal(levels.size, 10);
 });
 
 test('this repository passes', () => {

@@ -127,7 +127,7 @@ pub fn update(data_dir: &Path, patch: &Value) -> Result<Local, String> {
         doc.device_only = clean_device_only(p);
     }
     let text = serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?;
-    let tmp = data_dir.join(format!("{FILE}.tmp"));
+    let tmp = path(data_dir).with_extension("json.tmp");
     std::fs::create_dir_all(data_dir).map_err(|e| e.to_string())?;
     std::fs::write(&tmp, text).map_err(|e| format!("could not save: {e}"))?;
     std::fs::rename(&tmp, path(data_dir)).map_err(|e| format!("could not save: {e}"))?;
