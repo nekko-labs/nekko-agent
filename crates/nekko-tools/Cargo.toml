@@ -17,7 +17,8 @@ serde_json.workspace = true
 tokio.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-windows-sys.workspace = true
+# Win32_Storage_FileSystem: GetLongPathNameW, for the deny set's 8.3 names.
+windows-sys = { workspace = true, features = ["Win32_Storage_FileSystem"] }
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
