@@ -1,6 +1,7 @@
 // Drives Settings > Developer (developer-settings-fixture.tsx) in a hidden, non-focusable
 // window: the page with no dev-server flag, a flag and Reset all with Undo, Reset setup
-// with Undo, and Replay from You. No network, nekkod or real data.
+// with Undo, Open a state and its title bar pill, and Replay from You. No network,
+// nekkod or real data.
 // NEKKO_TEST_LABEL=before (with NEKKO_TEST_SOURCE=main) captures only where the
 // Developer settings were on main: Settings > System.
 const { app, BrowserWindow, session } = require('electron');
@@ -63,6 +64,34 @@ app.whenReady().then(async () => {
     await undo();
     report.checks.flagAfterUndo = (await saved('experimental'))?.design ?? null;
 
+    // Open a state: each opens its screen off the Settings page; the pill says so and Restore ends it.
+    const pill = "document.querySelector('.dev-state-pill')?.textContent.trim() ?? null";
+    const backToPage = async () => { await run("window.developerFixture.openSettings('dev-states')"); await sleep(600); };
+    report.checks.pillBefore = await run(pill);
+    await clickText(`${page}.querySelector('#dev-states')`, 'First local model');
+    await sleep(1500);
+    report.checks.firstLocalModel = await run("document.querySelector('[data-first-local-model]')?.dataset.firstLocalModel ?? null");
+    report.checks.pillLocalModel = await run(pill);
+    await shot('4-first-local-model');
+    await backToPage();
+    await clickText(`${page}.querySelector('#dev-states')`, 'First chat');
+    await sleep(1500);
+    report.checks.firstChat = await run("document.body.textContent.includes('What should we work on, Philip?')");
+    report.checks.pillFirstChat = await run(pill);
+    await shot('5-first-chat');
+    await run("document.querySelector('.dev-state-pill').click()");
+    await sleep(300);
+    report.checks.pillAfterRestore = await run(pill);
+    await backToPage();
+    await clickText(`${page}.querySelector('#dev-states')`, 'First chat');
+    await sleep(800);
+    await backToPage();
+    report.checks.restoreOnPage = await run(`[...${page}.querySelectorAll('#dev-states button')].some(b => b.textContent.trim() === 'Restore')`);
+    await shot('6-open-a-state');
+    await clickText(`${page}.querySelector('#dev-states')`, 'Restore');
+    await sleep(300);
+    report.checks.pillAfterPageRestore = await run(pill);
+
     const before = await saved('onboarding');
     await clickText(`${page}.querySelector('#dev-setup')`, 'Reset');
     await sleep(500);
@@ -91,6 +120,8 @@ app.whenReady().then(async () => {
       && ['dev-setup', 'experimental', 'developer-controls'].every(id => c.sections.includes(id))
       && c.flagSaved?.design === true && c.changedMarker && c.designInRail && c.flagAfterReset === false && c.flagAfterUndo === true
       && c.setupAfterReset?.step === 'welcome' && !c.setupAfterReset?.completedAt && c.setupRestored
+      && c.pillBefore === null && c.firstLocalModel === 'choose' && c.pillLocalModel === 'Simulating First local model · Restore'
+      && c.firstChat && c.pillFirstChat === 'Simulating First chat · Restore' && c.pillAfterRestore === null && c.restoreOnPage && c.pillAfterPageRestore === null
       && c.replayStep && c.themeAfter === c.themeBefore && c.termsKept && c.stepSavedAfterReplay === 'providers';
   } catch (e) { report.errors.push(String(e.stack || e)); report.success = false; }
   finally {

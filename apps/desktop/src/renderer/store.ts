@@ -114,6 +114,9 @@ export function shouldAutoOpenOnboarding(settings: AppSettings | null | undefine
   return !settings.providers?.some((p) => p.id !== ENGINE_PROVIDER_ID);
 }
 
+/** A hard-to-reach screen Settings > Developer can show: someone's first chat, or a computer with no local model yet. */
+export type DevState = 'firstChat' | 'firstLocalModel';
+
 /** A message routed into a chat's composer from another surface (editor comment, design note). */
 export interface ComposerInbox {
   sessionId: string;
@@ -259,6 +262,8 @@ interface UiState {
   onboardingOpen: boolean;
   /** Bumped by each replay, so setup remounts at the chosen page even when it is already open. */
   onboardingRun: number;
+  /** A state Settings > Developer is showing. Never saved; Restore or a reload ends it. */
+  devState: DevState | null;
   /** True after the first settings load has finished. */
   settingsLoaded: boolean;
   /** True once the first load can say whether a provider is set up. Until then an empty `providers` means unknown, not none. */
@@ -371,6 +376,7 @@ interface UiState {
   setOnboardingOpen: (open: boolean) => void;
   /** Open setup again at `step`, keeping the theme and the accepted Terms. */
   replayOnboarding: (step?: string) => Promise<void>;
+  setDevState: (state: DevState | null) => void;
   refreshSettings: (autoOpenOnboarding?: boolean) => Promise<void>;
   refreshSessions: () => Promise<void>;
   /** Computers this one is connected to. Empty for almost everyone: nothing below reads it then. */
@@ -778,6 +784,7 @@ export const useStore = create<UiState>((set, get) => ({
   planRailOpenBySession: readPlanRailSessions(),
   onboardingOpen: false,
   onboardingRun: 0,
+  devState: null,
   settingsLoaded: false,
   providersLoaded: false,
   settingsError: null,
@@ -908,6 +915,7 @@ export const useStore = create<UiState>((set, get) => ({
   // Agent board instead of a dead end.
   setView: (v) => set((s) => ({ view: viewEnabled(v, s.settings) ? v : 'command' })),
   setOnboardingOpen: (open) => set({ onboardingOpen: open }),
+  setDevState: (devState) => set({ devState }),
   replayOnboarding: async (step) => {
     try {
       const settings = await window.nekko.updateSettings(replayPatch(get().settings?.onboarding, step));
