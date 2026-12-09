@@ -39,7 +39,7 @@ class BeyondChatTest {
     private fun session() = Json.parseToJsonElement("""
         {"id":"s1","title":"Fix it","providerId":"p","modelId":"m","queue":${JsonArray(queue)},
          "messages":[
-           {"id":"u1","role":"user","content":"Find the bug"},
+           {"id":"u1","role":"user","content":"Find the bug","images":["data:image/jpeg;base64,AAAA",""]},
            {"id":"a1","role":"assistant","content":"Found it.","toolCalls":[{"id":"c1","name":"bash","input":{"command":"ls"}}]},
            {"id":"t1","role":"tool","content":"","toolResult":{"toolCallId":"c1","output":"ok"}},
            {"id":"u2","role":"user","content":"","skill":{"name":"review","input":"it"}},
@@ -69,6 +69,7 @@ class BeyondChatTest {
                 JsonNull
             }
             Channels.SESSION_FORK -> buildJsonObject { put("id", "s_fork"); put("title", "New chat") }
+            Channels.SESSION_PHOTO -> if (c.args[2].jsonPrimitive.content == "0") JsonPrimitive("data:image/jpeg;base64,FULL") else JsonNull
             else -> JsonArray(emptyList())
         }
     }
@@ -150,11 +151,12 @@ class BeyondChatTest {
         assertNull(chat.forkPoint(Block.Assistant("live-1-0", "…", streaming = true)))
         assertTrue(chat.isSaved(reply) && chat.isSaved(step))
 
-        val (id, seed) = chat.fork(Block.User("u1", "Find the bug"))
+        val (id, seed, images) = chat.fork(Block.User("u1", "Find the bug"))
+        assertEquals("the prompt's photos come along, full size; one the computer kept back stays out", listOf("data:image/jpeg;base64,FULL"), images)
         assertEquals("s_fork", id)
         assertEquals("""["s1","u1"]""", JsonArray(c.calls.last { it.channel == Channels.SESSION_FORK }.args).toString())
         assertEquals("the forked prompt waits in the new chat's message box", "Find the bug", seed)
-        chat.fork(last)
+        assertTrue("a reply's fork carries no photos", chat.fork(last).images.isEmpty())
         assertEquals("""["s1"]""", JsonArray(c.calls.last { it.channel == Channels.SESSION_FORK }.args).toString())
         val e = runCatching { chat.fork(Block.Assistant("live-1-0", "…", streaming = true)) }.exceptionOrNull()
         assertEquals("Wait for this reply to finish, then fork.", e?.message)

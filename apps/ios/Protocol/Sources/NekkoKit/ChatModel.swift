@@ -1126,7 +1126,17 @@ public final class ChatModel {
         if let before = point.before { args.append(.string(before)) }
         let made = try await store.remote().call(Channels.sessionFork, args)
         guard let id = made.str("id") else { throw RelayError("Your computer didn’t fork the chat.") }
-        if let seed = point.seed, !seed.isEmpty { store.drafts.set(id, Draft(text: seed)) }
+        if let seed = point.seed {
+            // The prompt's photos come along, full size where the computer sends them, else the copy shown here.
+            var images: [String] = []
+            if let messageId = point.before {
+                for (i, small) in photos(messageId).enumerated() {
+                    let photo = (try? await fullPhoto(messageId, i)) ?? nil
+                    if let photo = photo ?? (small.isEmpty ? nil : small) { images.append(photo) }
+                }
+            }
+            if !seed.isEmpty || !images.isEmpty { store.drafts.set(id, Draft(text: seed, images: images)) }
+        }
         store.reloadList()
         return id
     }
