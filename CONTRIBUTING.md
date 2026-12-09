@@ -13,7 +13,7 @@ npm install
 npm run dev          # build the Rust daemon and the app, then launch the desktop app
 ```
 
-On Windows, the first dev launch in a checkout explains why Windows Firewall may ask about the Nekko service. **Quit for now** stops the launch; **Continue** remembers the explanation but does not change the firewall. If Windows asks, leave Public networks unchecked. Allow Private networks only on a trusted network if you need other devices to connect. New checkouts or changes to Windows firewall policy can mean another prompt.
+On Windows, the first dev launch in a checkout explains why Windows Firewall may ask about the Nekko service. **Quit for now** stops the launch; **Got it** remembers the explanation but does not change the firewall. If Windows asks, leave Public networks unchecked. Allow Private networks only on a trusted network if you need your other computers or fleet machines on the same network to connect. New checkouts or changes to Windows firewall policy can mean another prompt.
 
 To stop a dev run, press **Enter** or **q** (or Ctrl+C) in its terminal. The app quits the normal way, stopping the engine and any model servers it started; press again to force it, which ends the whole process tree. A run that hasn't exited after 10 seconds is forced too.
 
