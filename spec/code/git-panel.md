@@ -24,10 +24,11 @@ Issue [#4240](https://github.com/nekko-labs/nekko-agent/issues/4240). Design opt
 
 ## Acting on a PR `[implemented 2026-12-06; renderer tests with a mocked engine]`
 
-- **Merge**: a split button. Its face is the one thing to do now: merge with the repository's default method when ready, otherwise **Auto-merge** (merges itself once checks and reviews pass; GitLab: merge when the pipeline succeeds). The menu lists the repository's allowed methods; when the PR is blocked each says why.
+- **Merge** is a separate dropdown with the repository’s allowed merge methods. If the connected account cannot merge, or the PR has not met the host’s conditions, methods are disabled and explain why on focus/hover and in the menu. Unknown merge permission or readiness does not enable merging. Auto-merge appears only for a supported repository and a permitted account; it does not replace the normal action.
+- **Open in GitHub**, **Open in GitLab**, and other providers use their own marks and labels. Local Web uses a normal new-tab link. Desktop routes the link through its foreground window to the default browser with activation requested; the browser and OS decide whether to reuse a window. Windows foreground/tab reuse has not been verified with a live browser.
 - **Merge as admin** shows only when the account may bypass the branch rules on that PR (GitHub `viewerCanMergeAsAdmin`; never on GitLab), and asks once, naming the base branch and what it skips. The engine refuses an admin merge a fresh read does not allow.
 - **On the Git page**, ready PRs can be picked and merged together with their default methods.
-- **Comments**: pressing a row opens it in place: open review threads first (file and line, the last diff lines, every comment), the conversation, then resolved threads behind a disclosure. Reply in a thread, resolve or reopen it, and add a comment to the PR. Enter sends, Shift+Enter is a new line.
+- **Comments**: pressing a row opens it in place. **Add a comment** focuses the conversation editor, and **Resolve open comments** focuses the first permitted thread-resolution action. The view shows open review threads first (file and line, the last diff lines, every comment), the conversation, then resolved threads behind a disclosure. Reply in a thread, resolve or reopen it, and add a comment to the PR. Enter sends, Shift+Enter is a new line.
 - The merge menu floats in the page body, so a scrolling monitor or column never clips it.
 
 ## Send to agent `[implemented 2026-12-06; renderer unit tests with a mocked engine; not yet tried on a real chat]`
@@ -36,6 +37,7 @@ Issue [#4258](https://github.com/nekko-labs/nekko-agent/issues/4258). In an open
 
 - **Failing checks** load on demand (`pr:checks`): each failing check has its name, **Log**, and **Send to agent**. Passing checks are not listed.
 - **Open review threads** have **Send to agent** beside Resolve.
+- **Resolve conflicts with an agent** appears on a conflicted PR. It sends the PR link and head/base branches using the existing chat routing; the prompt asks to resolve conflicts, not merge the PR.
 
 **Where it goes** (`sendTarget`): the chat that opened the PR (its `prUrls`), else the chat whose worktree is on the PR's head branch, else a **new chat** in the project folder whose repository is the PR's (matched without case). Never another repository's folder: with no such folder the button is disabled and says why. The button names the target: "Send to <chat>" or "Start a chat".
 
@@ -44,16 +46,24 @@ Issue [#4258](https://github.com/nekko-labs/nekko-agent/issues/4258). In an open
 ## Cleanup check `[UI implemented 2026-12-06; engine in the same change]`
 
 - Runs in the background when a Git surface first shows, over the Git repositories among the project folders (worktrees of one repository counted once), and fills in repository by repository; a failing repository says why and never blocks the rest.
-- **Counts**: branches on the host (remote-tracking refs after a prune) and on this computer; linked worktrees on this computer; how many can go.
+- **Counts**: branches on the host (remote-tracking refs after a prune) and on this computer; linked worktrees on this computer and on connected computers and cloud machines (summed from their `gitPanel:worktreesByRepo` channel); how many can go.
 - **What can go**: branches merged (their PR merged, or merged by ancestry), branches whose upstream is gone, branches with no commits in 30 days (offered, never preselected), and worktrees that are idle and clean or whose branch merged. Never the default branch, a checked-out branch or a branch with an open PR; those are **kept**, with the reason.
-- **Review** groups what can go by kind and reason, with the safe groups checked; each group opens to its items. **Delete** re-checks each item, removes it, and offers **Undo** in a toast (branches are recreated at their commit; a removed worktree comes back when its branch still exists).
-- **Planned**: worktrees on other computers and cloud machines. Today "cloud" means branches on the host.
+- **Review** groups what can go by kind and reason, with the safe groups checked; each group opens to its items. **Delete** re-checks each item, removes it, and offers **Undo** in a toast (branches are recreated at their commit; a removed worktree comes back when its branch still exists). Connected computers and cloud machines are shown informational in the review (cleanup there goes through that computer, never from here). An offline computer is shown as such, never as zero.
+- **Remote worktrees** (`gitPanel:worktreesByRepo`): a new read-only channel in `COMPUTER_ACCESS.read` (not callable by phones). Paired computers query it in parallel (10 s timeout each) during the hygiene check; repos are matched by normalised remote URL (`git@github.com:org/repo.git` and `https://github.com/org/repo.git` both yield `github.com/org/repo`).
 
-## Connect step `[implemented 2026-12-06]`
+## Connect step `[updated 2026-12-06; PR #4260 adds GHE, Gitea, Forgejo, Bitbucket, Azure]`
 
-- With no Git host connected, the Git page shows an illustration (two branches meeting at a merge, with Nekko on it, drawn in theme tokens), one line on what the page does, and a tile per host.
-- **GitHub** and **GitLab** connect right there with the Connectors page's own steps (`useConnectorSetup`): GitHub uses a signed-in `gh` CLI in one click when there is one, or a token; GitLab takes a token and, for self-managed GitLab, the instance address.
-- **Bitbucket, Gitea and Forgejo** are listed as not supported yet, with **Ask for it**, which opens a prefilled GitHub issue for the person to read and submit. **Another host** takes a name and an optional address and does the same. Nothing is sent by the app.
+- With no Git host connected, the Git page shows an illustration (two branches meeting at a merge, with Nekko on it, drawn in theme tokens), one line on what the page does, and a live connect tile per host.
+- All seven hosts connect through `useConnectorSetup` (the same shared component the Connectors page uses):
+  - **GitHub** -- `gh` CLI one-click or PAT; no extra fields.
+  - **GitLab** -- PAT; optional `site` field for self-managed GitLab.
+  - **GitHub Enterprise Server (GHE)** -- PAT; `site` field (instance URL) shown early before the token. Icon reuses GitHub's mark (Lobe Icons MIT).
+  - **Gitea** -- PAT; `site` field shown early. Simple Icons CC0 mark.
+  - **Forgejo** -- PAT; `site` field shown early. Simple Icons CC0 mark.
+  - **Bitbucket Cloud** -- Bitbucket app password; `workspace` field. Simple Icons CC0 mark.
+  - **Azure DevOps (Azure Repos)** -- PAT; `orgUrl` field shown early. Neutral generic diamond mark drawn in theme tokens (no Microsoft trademark used).
+- **Another host** tile at the bottom for anything not listed; no data is sent by the app.
+- Design note: GHE is a separate `ConnectorKind` (`'ghe'`) rather than `'github'` with a site, because a user can connect both GitHub.com and a GHE instance simultaneously, and the validation URL differs.
 
 ## Live verification on GitHub `[2026-12-06, #4256]`
 
@@ -74,6 +84,8 @@ Run through the real `nekkod` against a private throwaway repository (`nekko-lab
 
 ## Not yet
 
-- Bitbucket, Gitea, Forgejo, Azure DevOps and GitHub Enterprise Server reads.
-- Worktree counts from other computers and cloud machines.
 - Live verification against a real GitLab account.
+- Live Docker integration tests for Gitea and Forgejo: test containers were not running at build time; the engine code exists and unit tests pass.
+- Bitbucket thread/comment API (not supported yet, the merge action works; threads return empty).
+- Azure DevOps thread/comment API (same, merge action works; threads return empty).
+- End-to-end test: two daemons in isolated dirs querying each other's `gitPanel:worktreesByRepo`.

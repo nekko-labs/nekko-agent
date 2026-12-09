@@ -88,7 +88,7 @@ describe('wall dock presentation', () => {
     const html = renderToStaticMarkup(<MonitorsDock state={state} setState={vi.fn()} tasks={[]} running={new Set()} now={0} sessions={[]} providers={[{ id: 'chatgpt', baseUrl: '', kind: 'openai', auth: 'subscription', tokenKey: 'synthetic', enabled: true, label: 'ChatGPT' }]} usage={null} onOpenChat={vi.fn()} onOpenModels={vi.fn()} />);
     expect(html).toContain(`${Math.round(left)}% left`);
     expect(html).toContain(`aria-valuenow="${left}"`);
-    expect(html).toContain(`width:${left}%;background:${tone}`);
+    expect(html).toContain(`transform:scaleX(${left / 100});background:${tone}`);
     quota.byToken = {};
   });
   it.each(['auth_expired', 'signed_out'] as const)('offers Sign in again right in the panel for %s', (kind) => {
@@ -160,7 +160,7 @@ describe('wall dock presentation', () => {
     expect(html).toContain('Plan usage value</dt><dd>$4.56');
     // Nothing paid: the whole bar is savings.
     expect(html).toContain('0% metered');
-    expect(html).not.toContain('data-part="actual"');
+    expect(html).toContain('data-part="actual" style="transform:scaleX(0)"');
     expect(html).not.toContain('Local AI saved');
     expect(html).toContain('200 unpriced tokens excluded');
     expect(html).toContain('Resize Budget monitor height');
@@ -187,7 +187,7 @@ describe('wall dock presentation', () => {
     // Savings sum both comparisons; the bar shows the metered share of the API-price total.
     expect(html).toContain('$8.01');
     expect(html).toContain('$9.01 at API prices · 11% metered');
-    expect(html).toContain('data-part="actual" style="width:');
+    expect(html).toContain('data-part="actual" style="transform:scaleX(');
     expect(html).toContain('Top paid agent</dt><dd><span class="monitors-dock__breakdown-name">Chat unavailable</span>$1.00');
     expect(html).toContain('42 tokens');
     expect(html).toContain('42 local tokens use the fallback');

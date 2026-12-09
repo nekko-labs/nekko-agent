@@ -212,6 +212,8 @@ export interface LoadParams {
    */
   draftModelId?: string;
   adapterModelId?: string;
+  /** The engine this model loads on, chosen in its setup. Unset, the engine in use decides. Only llama.cpp and flyx read it today. */
+  engine?: import('./engine.js').ChatEngineId;
   /** The first N layers keep their experts in RAM (`--n-cpu-moe`); all of them is `--cpu-moe`. */
   cpuMoeLayers?: number;
   /** The first N layers run their feed-forward from RAM (`--n-cpu-ffn`), for dense models. */

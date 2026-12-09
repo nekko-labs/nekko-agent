@@ -23,7 +23,7 @@ import androidx.compose.material.icons.filled.TextFormat
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.FilledIconButton
@@ -187,6 +187,8 @@ fun Composer(
     privacyMarks: List<PrivacyMark> = emptyList(),
     /** The text stopped changing for a moment: the chat asks the computer for [privacyMarks]. */
     onDraftPause: (suspend (String) -> Unit)? = null,
+    /** New-chat action row: dictation beside the upward Send arrow, not in +. */
+    directDictation: Boolean = false,
 ) {
     val p = Nekko.palette
     val scope = rememberCoroutineScope()
@@ -391,11 +393,11 @@ fun Composer(
                 }
                 val shownMarks = remember(text, privacyMarks) { PrivacyPreview.ranges(text, privacyMarks).map { it.mark }.distinct() }
                 if (shownMarks.isNotEmpty()) PrivacyMarksLine(shownMarks, Modifier.padding(horizontal = 8.dp))
-                // One action row (#4029): + , the folder and mode, then the flexible space, mic and Send.
+                // Message actions stay above the workspace controls.
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     val recording = mic?.state is MicState.Recording
                     val transcribing = mic?.state is MicState.Transcribing
-                    if (mic != null && (recording || transcribing)) {
+                    if (!directDictation && mic != null && (recording || transcribing)) {
                         // Dictating: + becomes the way to finish (■), as the mic button was.
                         MicButton(mic, onText = dictated)
                     } else {
@@ -406,7 +408,7 @@ fun Composer(
                                 onDismiss = { plusOpen = false },
                                 create = create?.closing { plusOpen = false },
                                 onAddRepository = onAddRepository?.let { go -> { plusOpen = false; go() } },
-                                onDictate = mic?.let { m -> { plusOpen = false; m.onTap(dictated) } },
+                                onDictate = mic?.takeUnless { directDictation }?.let { m -> { plusOpen = false; m.onTap(dictated) } },
                                 attach = attach,
                                 onPicked = { plusOpen = false; attach?.clearError?.invoke() },
                                 formatting = toolbarOn,
@@ -426,7 +428,7 @@ fun Composer(
                             )
                         }
                     }
-                    // The folder and mode give way (the mode to its icon, the names ellipsized) before mic and Send do.
+                    // Shorten the model label before shrinking the mic or Send target.
                     val narrow = 200.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
                     BoxWithConstraints(Modifier.weight(1f)) {
                         val compact = maxWidth < narrow
@@ -440,6 +442,7 @@ fun Composer(
                             Icon(painterResource(R.drawable.composer_mic), contentDescription = stringResource(R.string.voice_conversation), tint = p.inkSoft, modifier = Modifier.size(20.dp))
                         }
                     }
+                    if (directDictation && mic != null) MicButton(mic, onText = dictated, desktopIcon = true)
                     // A 48 dp target around a smaller disc.
                     val sendOn = showStop || canSend
                     IconButton(
@@ -455,7 +458,7 @@ fun Composer(
                             if (showStop) {
                                 Icon(Icons.Filled.Stop, contentDescription = stringResource(R.string.chat_stop), tint = tint, modifier = Modifier.size(20.dp))
                             } else {
-                                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = when {
+                                Icon(Icons.Filled.ArrowUpward, contentDescription = when {
                                     sendsLater != null -> stringResource(R.string.chat_send_when_online)
                                     running -> stringResource(R.string.chat_queue)
                                     else -> stringResource(R.string.chat_send)
@@ -892,7 +895,7 @@ class MicUi(
 )
 
 @Composable
-private fun MicButton(mic: MicUi, onText: (String) -> Unit) {
+private fun MicButton(mic: MicUi, onText: (String) -> Unit, desktopIcon: Boolean = false) {
     val p = Nekko.palette
     val recording = mic.state is MicState.Recording
     val busy = mic.state is MicState.Transcribing
@@ -911,6 +914,7 @@ private fun MicButton(mic: MicUi, onText: (String) -> Unit) {
         when {
             busy -> CircularProgressIndicator(strokeWidth = 2.dp, color = p.accent, modifier = Modifier.size(20.dp))
             recording -> Icon(Icons.Filled.Stop, contentDescription = stringResource(R.string.chat_stop_dictating))
+            desktopIcon -> Icon(painterResource(R.drawable.composer_mic), contentDescription = stringResource(R.string.chat_dictate), modifier = Modifier.size(20.dp))
             else -> Icon(Icons.Filled.Mic, contentDescription = stringResource(R.string.chat_dictate))
         }
     }

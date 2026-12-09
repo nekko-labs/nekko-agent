@@ -319,24 +319,11 @@ internal fun RunOptionRow(option: RunOption, value: JsonElement?, onSet: (JsonEl
     }
 }
 
-/**
- * Under the message box, the desktop's details row: the effort dial and model on the left, the
- * context ring at the right, each as Simple allows (Simple shows the ring alone). [draftTokens]
- * counts the unsent message in the ring, as the desktop's gauge does.
- */
+/** The model and effort control beside Add; Simple may hide either part. */
 @Composable
-fun ChatOptionsRow(chat: ChatUi, enabled: Boolean, onOpenModelEffort: () -> Unit, draftTokens: Long = 0, modifier: Modifier = Modifier) {
+fun ChatModelControl(chat: ChatUi, enabled: Boolean, onClick: () -> Unit) {
     val (model, effort) = modelEffortShown(chat)
-    val simple = LocalSimple.current
-    val context = simple.shown("context")
-    if (!model && !effort && !context) return
-    Row(
-        modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.weight(1f)) { if (model || effort) ModelEffortButton(chat, enabled, onOpenModelEffort, model, effort && (simple.expert || !model)) }
-        if (context) ContextRing(chat.contextGauge(draftTokens), ringOnly = !simple.expert)
-    }
+    if (model || effort) ModelEffortButton(chat, enabled, onClick, model, effort && (LocalSimple.current.expert || !model))
 }
 
 /**
@@ -407,107 +394,105 @@ fun ModelEffortSheet(
     val p = Nekko.palette
     val scope = rememberCoroutineScope()
     val resources = LocalResources.current
-    var picking by remember { mutableStateOf(false) }
+    var picking by remember { mutableStateOf(true) }
     var choosingTools by remember { mutableStateOf(false) }
     var choosingGrants by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf<Effort?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    val levels = Effort.levels(chat.modelId)
-    val level = chat.effort?.let { levels.indexOf(it) }?.takeIf { it >= 0 }
-    val computer = computers.active?.name ?: stringResource(R.string.your_computer)
+    var saving by remember { mutableStateOf(false) }
     val (showModel, showEffort) = modelEffortShown(chat)
     fun run(effort: Effort?, pick: ModelPick?) {
+        if (saving) return
+        saving = true
         error = null
         busy = effort
         scope.launch {
             try {
                 onSet(pick?.providerId, pick?.modelId, effort)
-                if (pick != null) picking = false
+                if (pick != null && !showEffort) onDismiss()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 error = e.message ?: resources.getString(R.string.chat_change_failed)
             } finally {
                 busy = null
+                saving = false
             }
         }
     }
     LaunchedEffect(picking) { if (picking) runCatching { onLoadModels() } }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = p.paper, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(stringResource(if (!showEffort) R.string.model_section else if (!showModel) R.string.effort_section else R.string.model_effort), style = MaterialTheme.typography.titleMedium, color = p.ink)
-            if (showModel) {
-                SectionTitle(stringResource(R.string.model_section))
-                Row(
-                    Modifier.fillMaxWidth().clip16().background(p.surface).clickable(role = Role.Button) { picking = !picking }.heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(chat.modelName ?: stringResource(R.string.model_choose), style = MaterialTheme.typography.bodyLarge, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        chat.modelId?.takeIf { it != chat.modelName }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp)) {
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(stringResource(if (!showEffort) R.string.model_section else if (!showModel) R.string.effort_section else R.string.model_effort), style = MaterialTheme.typography.titleMedium, color = p.ink)
+                if (showModel) {
+                    SectionTitle(stringResource(R.string.model_section))
+                    Row(
+                        Modifier.fillMaxWidth().clip16().background(p.surface).clickable(role = Role.Button) { picking = !picking }.heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(chat.modelName ?: stringResource(R.string.model_choose), style = MaterialTheme.typography.bodyLarge, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            chat.modelId?.takeIf { it != chat.modelName }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        }
+                        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = p.inkFaint)
                     }
-                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = p.inkFaint)
+                    if (picking) {
+                        ModelList(
+                            groups = modelGroups(computers),
+                            favorites = computers.defaults.favoriteModels,
+                            query = query,
+                            onQuery = { query = it },
+                            selected = chat.providerId?.let { pr -> chat.modelId?.let { ModelPick(pr, it) } },
+                            onPick = { run(null, it) },
+                            onRetry = { scope.launch { runCatching { onLoadModels() } } },
+                            loadLimits = onLoadLimits,
+                        )
+                    }
                 }
-                if (picking) {
-                    ModelList(
-                        groups = modelGroups(computers),
-                        favorites = computers.defaults.favoriteModels,
-                        query = query,
-                        onQuery = { query = it },
-                        selected = chat.providerId?.let { pr -> chat.modelId?.let { ModelPick(pr, it) } },
-                        onPick = { run(null, it) },
-                        onRetry = { scope.launch { runCatching { onLoadModels() } } },
-                        loadLimits = onLoadLimits,
-                    )
-                }
-            }
-            if (showEffort) {
-                EffortSlider(levels, level, busy, onPick = { run(it, null) })
-                Text(
-                    if (chat.effort == null) stringResource(R.string.effort_following, computer) else stringResource(R.string.effort_footer),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = p.inkSoft,
-                )
-            }
-            if (LocalSimple.current.shown("run-settings")) {
-                Text("Run settings", style = MaterialTheme.typography.titleSmall, color = p.ink)
-                val (approach, otherOptions) = RunOption.all.partition { it.isApproach }
-                (otherOptions + approach).forEach { option ->
-                    if (option == approach.firstOrNull()) SectionTitle("Approach")
-                    RunOptionRow(option, chat.runOptions[option.key]) { value ->
-                        error = null
-                        scope.launch {
-                            try {
-                                onRunOption(option.key, value)
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                error = e.message ?: resources.getString(R.string.chat_change_failed)
+                if (LocalSimple.current.shown("run-settings")) {
+                    Text("Run settings", style = MaterialTheme.typography.titleSmall, color = p.ink)
+                    val (approach, otherOptions) = RunOption.all.partition { it.isApproach }
+                    (otherOptions + approach).forEach { option ->
+                        if (option == approach.firstOrNull()) SectionTitle("Approach")
+                        RunOptionRow(option, chat.runOptions[option.key]) { value ->
+                            error = null
+                            scope.launch {
+                                try {
+                                    onRunOption(option.key, value)
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    error = e.message ?: resources.getString(R.string.chat_change_failed)
+                                }
                             }
                         }
                     }
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { choosingTools = true }.testTag("run.disabledTools"),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Tools", style = MaterialTheme.typography.bodyMedium, color = p.ink, modifier = Modifier.weight(1f))
+                        if (chat.disabledTools.isNotEmpty()) Text("${chat.disabledTools.size} off", style = MaterialTheme.typography.bodyMedium, color = p.inkSoft)
+                    }
                 }
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { choosingTools = true }.testTag("run.disabledTools"),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("Tools", style = MaterialTheme.typography.bodyMedium, color = p.ink, modifier = Modifier.weight(1f))
-                    if (chat.disabledTools.isNotEmpty()) Text("${chat.disabledTools.size} off", style = MaterialTheme.typography.bodyMedium, color = p.inkSoft)
-                }
-            }
-            // What this chat stopped asking about (decisions 0054, 0063), whatever the controls
-            // shown: taking one back is a safety action, not a run setting.
-            if (chat.allowedMcpTools.isNotEmpty() || chat.knownRecipients.isNotEmpty()) {
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { choosingGrants = true }.testTag("run.grants"),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(stringResource(R.string.grants_title), style = MaterialTheme.typography.bodyMedium, color = p.ink, modifier = Modifier.weight(1f))
-                    Text("${chat.allowedMcpTools.size + chat.knownRecipients.size}", style = MaterialTheme.typography.bodyMedium, color = p.inkSoft)
+                // What this chat stopped asking about (decisions 0054, 0063), whatever the controls
+                // shown: taking one back is a safety action, not a run setting.
+                if (chat.allowedMcpTools.isNotEmpty() || chat.knownRecipients.isNotEmpty()) {
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { choosingGrants = true }.testTag("run.grants"),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(stringResource(R.string.grants_title), style = MaterialTheme.typography.bodyMedium, color = p.ink, modifier = Modifier.weight(1f))
+                        Text("${chat.allowedMcpTools.size + chat.knownRecipients.size}", style = MaterialTheme.typography.bodyMedium, color = p.inkSoft)
+                    }
                 }
             }
             error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.danger) }
+            if (showEffort) chat.modelId?.let { model ->
+                PickerEffort(model, chat.effort, busy, enabled = !saving) { run(it, null) }
+            }
         }
     }
     if (choosingTools) ToolsSheet(chat.disabledTools, onLoadTools, onSetTool, onDismiss = { choosingTools = false })
@@ -530,14 +515,26 @@ internal fun effortStop(x: Float, start: Float, end: Float, count: Int): Int {
  * No level (the computer's own setting) leaves the track empty and the thumb faint in the middle.
  */
 @Composable
-private fun EffortSlider(levels: List<Effort>, level: Int?, busy: Effort?, onPick: (Effort) -> Unit) {
+internal fun PickerEffort(model: String, effort: Effort?, busy: Effort? = null, enabled: Boolean = true, onPick: (Effort) -> Unit) {
+    androidx.compose.runtime.key(model) {
+        HorizontalDivider(color = Nekko.palette.line)
+        val levels = Effort.levels(model)
+        EffortSlider(levels, effort?.let(levels::indexOf)?.takeIf { it >= 0 }, busy, enabled, onPick)
+        Text(stringResource(R.string.effort_recommended, effortLabel(Effort.recommended(model))),
+            style = MaterialTheme.typography.bodySmall, color = Nekko.palette.inkSoft)
+    }
+}
+
+@Composable
+private fun EffortSlider(levels: List<Effort>, level: Int?, busy: Effort?, enabled: Boolean, onPick: (Effort) -> Unit) {
     val p = Nekko.palette
     val n = levels.size
     var dragging by remember { mutableStateOf<Int?>(null) }
-    val shown = dragging ?: level
-    val enabled = busy == null
+    val shown = dragging ?: busy?.let(levels::indexOf)?.takeIf { it >= 0 } ?: level
     val still = rememberReduceMotion()
-    val pick: (Int) -> Unit = { i -> if (enabled && i != level) onPick(levels[i]) }
+    val pick by androidx.compose.runtime.rememberUpdatedState<(Int) -> Unit>({ i ->
+        if (enabled && i != level) onPick(levels[i])
+    })
     val name = shown?.let { effortLabel(levels[it]) } ?: stringResource(R.string.effort_computer_default)
     val sectionLabel = stringResource(R.string.effort_section)
     // How intense the fill is: 0 at the lowest level, 1 at the highest.
@@ -560,13 +557,13 @@ private fun EffortSlider(levels: List<Effort>, level: Int?, busy: Effort?, onPic
         Canvas(
             Modifier
                 .fillMaxWidth()
-                .height(36.dp)
-                .pointerInput(levels, enabled) {
+                .height(48.dp)
+                .pointerInput(levels, enabled, level) {
                     if (!enabled) return@pointerInput
                     val inset = size.width / (2f * n)
                     detectTapGestures { pick(effortStop(it.x, inset, size.width - inset, n)) }
                 }
-                .pointerInput(levels, enabled) {
+                .pointerInput(levels, enabled, level) {
                     if (!enabled) return@pointerInput
                     val inset = size.width / (2f * n)
                     detectHorizontalDragGestures(
@@ -583,7 +580,7 @@ private fun EffortSlider(levels: List<Effort>, level: Int?, busy: Effort?, onPic
                 },
         ) {
             val inset = size.width / (2f * n)
-            val trackH = 8.dp.toPx()
+            val trackH = 12.dp.toPx()
             val top = (size.height - trackH) / 2
             val radius = CornerRadius(trackH / 2)
             val x = { i: Int -> if (n > 1) inset + i * (size.width - 2 * inset) / (n - 1) else size.width / 2 }
@@ -594,21 +591,22 @@ private fun EffortSlider(levels: List<Effort>, level: Int?, busy: Effort?, onPic
                 return@Canvas
             }
             val thumb = x(shown)
-            val strong = p.accent.copy(alpha = 0.45f + 0.55f * intensity)
+            val strong = p.accent.copy(alpha = 0.72f + 0.28f * intensity)
             val left = inset - trackH / 2
             val fillW = thumb - left
             drawRoundRect(
-                Brush.horizontalGradient(listOf(p.accent.copy(alpha = 0.15f), strong), startX = left, endX = thumb),
+                Brush.horizontalGradient(listOf(p.accent.copy(alpha = 0.40f + 0.28f * intensity), strong), startX = left, endX = thumb),
                 Offset(left, top), Size(fillW, trackH), radius,
             )
             // Speed lines: short light streaks drifting left to right inside the filled part.
             clipRect(left, top, thumb, top + trackH) {
-                val streak = 7.dp.toPx()
-                for (k in 0 until 5) {
-                    val at = (phase + k * 0.21f) % 1f
+                val count = 2 + (7 * intensity).toInt()
+                for (k in 0 until count) {
+                    val streak = (8 + 14 * ((k * 0.618f) % 1f)).dp.toPx()
+                    val at = (phase + k * 0.618f) % 1f
                     val sx = left + at * (fillW + streak) - streak
                     val sy = top + trackH * (0.25f + 0.5f * ((k * 0.37f) % 1f))
-                    drawLine(Color.White.copy(alpha = 0.55f), Offset(sx, sy), Offset(sx + streak * (0.6f + 0.4f * (k % 2)), sy), 1.dp.toPx(), StrokeCap.Round)
+                    drawLine(Color.White.copy(alpha = 0.52f + 0.38f * intensity), Offset(sx, sy), Offset(sx + streak * (0.6f + 0.4f * (k % 2)), sy), 1.5.dp.toPx(), StrokeCap.Round)
                 }
             }
             for (i in shown + 1 until n) drawCircle(p.line, 2.dp.toPx(), Offset(x(i), size.height / 2))

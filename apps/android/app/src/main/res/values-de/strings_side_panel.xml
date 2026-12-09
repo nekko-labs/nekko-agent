@@ -1,10 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Translated from values/strings_side_panel.xml (scripts/translations.py fill). -->
 <resources>
     <string name="panel_menu">Menü</string>
     <string name="panel_close_menu">Menü schließen</string>
     <string name="panel_expanded">Ausgeklappt</string>
     <string name="panel_collapsed">Eingeklappt</string>
     <string name="panel_library">Bibliothek</string>
+    <string name="panel_code">Code</string>
+    <string name="panel_files">Dateien</string>
     <string name="panel_git">Git</string>
     <string name="panel_more">Mehr</string>
     <string name="panel_connectors">Connectors</string>

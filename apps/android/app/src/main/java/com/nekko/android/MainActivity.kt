@@ -19,6 +19,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -44,13 +46,19 @@ class MainActivity : FragmentActivity() {
     private lateinit var authenticator: Authenticator
 
     /** The latest link opened from outside the app; the nav host consumes it. */
-    private val incomingLink = MutableStateFlow<DeepLink?>(null)
+    class PendingRoute : ViewModel() {
+        val link = MutableStateFlow<DeepLink?>(null)
+    }
+    private val incomingLink by lazy { ViewModelProvider(this)[PendingRoute::class.java].link }
+    private val backgroundReturn by lazy {
+        BackgroundReturn((application as NekkoApp).phonePrefs, System::currentTimeMillis)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         // A recreated activity must not replay the link it was first opened with.
-        if (savedInstanceState == null) handle(intent)
+        if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) handle(intent)
         val app = application as NekkoApp
         val repo = app.computers
         authenticator = Authenticator(this)
@@ -78,7 +86,7 @@ class MainActivity : FragmentActivity() {
                             shareInbox = app.shareInbox,
                             haptics = app.haptics,
                             incomingLink = incomingLink,
-                            onLinkHandled = { incomingLink.value = null },
+                            onLinkHandled = { incomingLink.compareAndSet(it, null) },
                         )
                     }
                 }
@@ -113,6 +121,7 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onStop() {
+        backgroundReturn.stopped(isChangingConfigurations)
         // Never while the app is in front: on some phones disabling the alias it opened from closes it.
         runCatching { SeasonalIcon.sync(this, themePreset) }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -128,6 +137,10 @@ class MainActivity : FragmentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // onNewIntent runs before resume; an explicit destination wins over the timeout.
+        if (backgroundReturn.shouldOpenNewChat(explicitRoute = incomingLink.value != null)) {
+            incomingLink.value = DeepLink.NewChat
+        }
         (application as NekkoApp).appLock.onResume()
     }
 
@@ -179,17 +192,17 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun handle(intent: Intent?) {
-        when (intent?.action) {
-            TALK_TO_NEKKO -> incomingLink.value = DeepLink.Talk
-            OPEN_DASHBOARD -> incomingLink.value = DeepLink.Dashboard
+        val destination = when (intent?.action) {
+            TALK_TO_NEKKO -> DeepLink.Talk
+            OPEN_DASHBOARD -> DeepLink.Dashboard
             Intent.ACTION_VIEW -> intent.data?.let(DeepLink::from)?.let { link ->
                 // Any chat link sets or drops the pending Always allow (taken by that chat's card).
                 if (link is DeepLink.Chat) (application as NekkoApp).alwaysAllow.opened(link.id, link.alwaysAllow)
                 // OpenRouter's sign-in came back: the key is fetched and checked while Phone chats opens.
                 if (link is DeepLink.CloudCallback) (application as NekkoApp).finishCloudSignIn(link.raw)
                 if (link is DeepLink.OpenRouterKey) (application as NekkoApp).let { app -> app.appScope.launch { app.phoneChats.finishOpenRouterSignIn(link.raw) } }
-                incomingLink.value = link
-            }
+                link
+            } ?: return
             Intent.ACTION_SEND -> {
                 // Only plain text and links; files and images are not taken (no URI read permission asked).
                 val text = SharedText.from(
@@ -198,9 +211,13 @@ class MainActivity : FragmentActivity() {
                     intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT),
                 ) ?: return
                 (application as NekkoApp).shareInbox.offer(text)
-                incomingLink.value = DeepLink.Share
+                DeepLink.Share
             }
+            else -> return
         }
+        // The nav host may consume this link while STARTED, before the resume callback.
+        backgroundReturn.shouldOpenNewChat(explicitRoute = true)
+        incomingLink.value = destination
     }
 
     override fun onDestroy() {

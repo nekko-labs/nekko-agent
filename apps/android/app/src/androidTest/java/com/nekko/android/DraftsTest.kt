@@ -3,6 +3,7 @@ package com.nekko.android
 import android.graphics.Bitmap
 import android.os.Build
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.hasText
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -90,6 +91,36 @@ class DraftsTest {
         compose.waitUntil(10_000) { compose.onAllNodes(hasText("Half a thought, not sent yet")).fetchSemanticsNodes().isNotEmpty() }
         settle()
         shot("draft-2-reopened")
+    }
+
+    @Test fun unstartedNewDraftRowReopensNewWithoutTouchingSessionDraft() {
+        val repo = repo()
+        val prompt = "New prompt, not a session yet"
+        val sessionDraft = com.nekko.protocol.Draft(text = "Only for the existing chat")
+        repo.drafts.set("s1", sessionDraft)
+        var composing by mutableStateOf(true)
+        compose.setContent {
+            NekkoTheme(dark = false) {
+                if (composing) com.nekko.android.ui.screens.NewChatScreen(repo, onBack = { composing = false },
+                    onPair = {}, onCreated = { error("Opening a draft must not create a chat") })
+                else ChatsScreen(repo, onOpenChat = { error("Draft opened a session: $it") },
+                    onNewChat = { composing = true }, onPair = {}, onComputers = {}, onSettings = {})
+            }
+        }
+        val box = compose.onAllNodes(hasSetTextAction()).onFirst()
+        box.performTextReplacement(prompt)
+        compose.runOnIdle { composing = false }
+        val row = compose.onNodeWithTag("chats.newDraft")
+        row.assertExists()
+        shot("new-draft-list")
+        row.performClick()
+        box.assert(hasText(prompt))
+        shot("new-draft-reopened")
+        box.performTextReplacement("")
+        compose.runOnIdle { composing = false }
+        row.assertDoesNotExist()
+        assertEquals(sessionDraft, repo.drafts.draft("s1"))
+        assertEquals(false, computer.calls.contains(Channels.SESSION_CREATE))
     }
 
     private fun repo(): ComputersRepository {

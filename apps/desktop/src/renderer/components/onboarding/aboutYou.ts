@@ -33,10 +33,10 @@ export const levelForProfile = (profile?: WorkProfile | null): DetailLevel =>
 export const monitorsDefault = (level: DetailLevel) => level === 'detailed';
 
 /**
- * What Minimal hides on top of the defaults: the Changes chip, prompt tips and
- * the usage ring leave the screen.
+ * What Minimal hides on top of the defaults: the Changes chip and the usage
+ * ring leave the screen.
  */
-export const MINIMAL_HIDES = ['changes', 'suggest', 'context'] as const;
+export const MINIMAL_HIDES = ['changes', 'context'] as const;
 
 const DESKTOP = SIMPLE_ITEMS.filter((i) => i.platforms.includes('desktop'));
 

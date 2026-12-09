@@ -106,6 +106,9 @@ export function AgentApps() {
     }
   };
 
+  // A subscription app (Antigravity CLI) is set up as its plan, from Add provider, which installs and signs in too.
+  const inPicker = (app: AgentAppDef) => !!providers?.some((p) => p.id === acpProviderId(app.id));
+
   const rows = AGENT_APPS.map((app) => ({
     app,
     plan: agentAppRowPlan(app, found?.[app.id], {
@@ -135,7 +138,9 @@ export function AgentApps() {
             onOpen={(withModels) => open(app, withModels)}
             onClaudeSetup={() => openAddProvider('claude-code')}
             onUseModels={(action) => setDialog({ app, action })}
-            localModel={chatApps.has(app.id) ? localModelOf(app) : null}
+            localModel={chatApps.has(app.id) && !app.plan ? localModelOf(app) : null}
+            inPicker={app.plan ? inPicker(app) : null}
+            onPlanSetup={() => openAddProvider('gemini')}
             onLocalModel={(on) => void setLocalModel(app, on)}
           />
         ))}
@@ -157,8 +162,8 @@ export function AgentApps() {
 
 /** One app: what is true of it now on the row, what can be done on its trailing actions. */
 export function AgentAppRow({
-  app, plan, status = null, installOpen = false, localModel = null,
-  onToggleInstall = () => {}, onCopy = () => {}, onInstall = () => {}, onOpen = () => {}, onClaudeSetup = () => {}, onUseModels = () => {}, onLocalModel = () => {},
+  app, plan, status = null, installOpen = false, localModel = null, inPicker = null,
+  onToggleInstall = () => {}, onCopy = () => {}, onInstall = () => {}, onOpen = () => {}, onClaudeSetup = () => {}, onUseModels = () => {}, onLocalModel = () => {}, onPlanSetup = () => {},
 }: {
   app: AgentAppDef;
   plan: AgentAppRowPlan;
@@ -173,12 +178,16 @@ export function AgentAppRow({
   /** Whether its chats run on a local model; null where the app can't run a chat here. */
   localModel?: boolean | null;
   onLocalModel?: (on: boolean) => void;
+  /** A subscription app: whether its plan is connected yet; null for every other app. */
+  inPicker?: boolean | null;
+  /** Opens the plan's setup, which installs the app and signs in too. */
+  onPlanSetup?: () => void;
 }) {
   const applied = !!status?.applied['use-nekko'];
   const detail = plan.state === 'checking' ? 'Checking…'
     : plan.state === 'missing' ? 'Not installed'
     : !app.bin ? 'A plain shell'
-    : [plan.version, applied ? "On Nekko's models" : plan.models === 'not-yet' ? "Nekko's models: not available yet" : null].filter(Boolean).join(' · ') || 'Installed';
+    : [plan.version, applied ? "On Nekko's models" : plan.models === 'not-yet' ? "Nekko's models: not available yet" : null, inPicker ? `${app.plan} connected` : null].filter(Boolean).join(' · ') || 'Installed';
   const action = 'btn btn-ghost gap-2 text-xs';
   return (
     <div data-agent-app={app.id} data-state={plan.state}>
@@ -192,13 +201,16 @@ export function AgentAppRow({
           />
         </div>
         <span className="flex flex-wrap items-center gap-1 pb-2 pl-9 sm:pb-0 sm:pl-0">
-          {plan.state === 'missing' && plan.installCommand && (
+          {plan.state === 'missing' && plan.installCommand && inPicker === null && (
             <button type="button" className={action} aria-expanded={installOpen} onClick={onToggleInstall}>Install</button>
           )}
           {plan.state === 'missing' && plan.homepage && (
             <a className={action} href={plan.homepage} target="_blank" rel="noreferrer">Get {app.name}</a>
           )}
           {plan.claudeSetup && <button type="button" className={action} onClick={onClaudeSetup}>Claude setup</button>}
+          {inPicker === false && plan.state !== 'checking' && (
+            <button type="button" className={action} onClick={onPlanSetup}>Set up {app.plan}</button>
+          )}
           {plan.open && <button type="button" className={action} onClick={() => onOpen(false)}>{app.bin ? 'Open in terminal' : 'Open terminal'}</button>}
           {plan.models === 'env' && <button type="button" className={action} onClick={() => onOpen(true)} title="Starts it in a terminal that points at the Model Server">Open on Nekko's models</button>}
           {plan.models === 'writer' && (

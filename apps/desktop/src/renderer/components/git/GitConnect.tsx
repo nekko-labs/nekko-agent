@@ -3,7 +3,7 @@ import { CONNECTOR_CATALOG } from '@nekko-agent/shared';
 import { ConnectorRow, useConnectorSetup } from '../ConnectorGrid.js';
 import { NekkoAvatar } from '../Mascot.js';
 import { PlusIcon } from '../../icons.js';
-import { HostMark, type HostKind } from './GitParts.js';
+import { HostMark } from './GitParts.js';
 
 /**
  * The Git page with nothing connected: an illustration, one line on what the
@@ -19,11 +19,8 @@ export function hostRequestUrl(host: string, url = ''): string {
   return `https://github.com/nekko-labs/nekko-agent/issues/new?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`;
 }
 
-const SOON: Array<{ kind: Exclude<HostKind, 'github' | 'gitlab'>; label: string; detail: string }> = [
-  { kind: 'bitbucket', label: 'Bitbucket', detail: 'Bitbucket Cloud and Data Center' },
-  { kind: 'gitea', label: 'Gitea', detail: 'Self-hosted Gitea' },
-  { kind: 'forgejo', label: 'Forgejo', detail: 'Forgejo and Codeberg' },
-];
+/** Git connector kinds the panel now supports (shown as full connect steps). */
+const GIT_PANEL_KINDS = ['github', 'gitlab', 'ghe', 'gitea', 'forgejo', 'bitbucket', 'azure'] as const;
 
 /** Branches meeting at a merge, with Nekko on it. Tokens only, so it follows the theme. */
 export function GitIllustration({ size = 'page' }: { size?: 'page' | 'dock' }) {
@@ -44,19 +41,6 @@ export function GitIllustration({ size = 'page' }: { size?: 'page' | 'dock' }) {
   );
 }
 
-function SoonTile({ kind, label, detail }: { kind: HostKind; label: string; detail: string }) {
-  return (
-    <div className="git-host" data-host={kind}>
-      <HostMark kind={kind} size={22} />
-      <span className="git-pr__text">
-        <span className="git-pr__title">{label}</span>
-        <span className="git-pr__detail">{detail} · not supported yet</span>
-      </span>
-      <button type="button" className="btn btn-ghost py-0.5 text-xs" onClick={() => void window.nekko.openPath(hostRequestUrl(label))}>Ask for it</button>
-    </div>
-  );
-}
-
 function OtherHostTile() {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
@@ -66,7 +50,7 @@ function OtherHostTile() {
       <span className="git-host__plus"><PlusIcon className="h-4 w-4" /></span>
       <span className="git-pr__text">
         <span className="git-pr__title">Another host</span>
-        <span className="git-pr__detail">Azure DevOps, a company server, anything not listed</span>
+        <span className="git-pr__detail">A company server or anything not listed above</span>
       </span>
       {!open && <button type="button" className="btn btn-ghost py-0.5 text-xs" onClick={() => setOpen(true)}>Add</button>}
       {open && (
@@ -87,7 +71,7 @@ function OtherHostTile() {
 /** The connect step: on the Git page when no host is connected. */
 export function GitConnect() {
   const setup = useConnectorSetup();
-  const git = CONNECTOR_CATALOG.filter((m) => m.kind === 'github' || m.kind === 'gitlab');
+  const git = CONNECTOR_CATALOG.filter((m) => (GIT_PANEL_KINDS as readonly string[]).includes(m.kind));
   return (
     <div className="git-connect">
       <GitIllustration />
@@ -99,7 +83,6 @@ export function GitConnect() {
             <ConnectorRow meta={meta} compact {...setup.rowProps(meta.kind)} />
           </div>
         ))}
-        {SOON.map((s) => <SoonTile key={s.kind} {...s} />)}
         <OtherHostTile />
       </div>
     </div>

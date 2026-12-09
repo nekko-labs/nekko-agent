@@ -2,11 +2,13 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import type { CatalogModel, DownloadJob, EngineBackend, EngineMemory, EngineOption, EngineSettings, ImageRecommendedOption, ModelFormat, Recommendations, ResidentModel } from '@nekko-agent/shared';
 import { modelKeyOf } from '@nekko-agent/shared';
 import { ModelLibrary } from './ModelLibrary.js';
-import { EngineInUseLine } from './EngineInUseLine.js';
+import { ModelSetup } from './ModelSetup.js';
+import { FoldSub } from './FoldSub.js';
+import { draftStem, stemMatches } from './draftModels.js';
 import { RunOptionsSection } from './RunOptionsSection.js';
 import { ModelDetail } from './ModelDetail.js';
 import { RecommendedModels, imageFitText } from './RecommendedModels.js';
-import { CheckIcon, ChevronIcon, ListIcon, WarningIcon } from '../../icons.js';
+import { CheckIcon, ChevronIcon, SearchIcon, WarningIcon } from '../../icons.js';
 import { StatusDot } from '../primitives/index.js';
 import { DownloadRows, downloadMatches, listedDownloads } from './DownloadsPanel.js';
 import { familyKind, groupModelFamilies, gpuGuidance, modelFamilyName, MODEL_SORT_LABELS, setUpPictureModels, shelveCatalog, smallestVariant, sortModelFamilies, type FamilyKind, type LibraryModel, type ModelFamily, type ModelSort } from './modelFamilies.js';
@@ -55,6 +57,7 @@ export const KIND_FILTERS: { id: 'all' | FamilyKind; label: string }[] = [
   { id: 'chat', label: 'Chat' },
   { id: 'image', label: 'Pictures' },
   { id: 'video', label: 'Video' },
+  { id: 'draft', label: 'Drafts' },
 ];
 
 /** The tab after the kinds: the picks for this machine, shown in place of the list. */
@@ -141,7 +144,6 @@ export function ModelsHome({
   settings,
   onChanged,
   mlx = false,
-  preferMlx = false,
   airllmBackend,
   engines = [],
 }: {
@@ -160,8 +162,6 @@ export function ModelsHome({
   onOpenModel?: (id: string) => void;
   /** An Apple Silicon Mac, where the catalog also offers MLX checkpoints. */
   mlx?: boolean;
-  /** The engine in use reads MLX folders, so a search starts on those. */
-  preferMlx?: boolean;
   /** The AirLLM build for this machine, when AirLLM runs here: the catalog then offers original safetensors weights. */
   airllmBackend?: EngineBackend;
 }) {
@@ -171,9 +171,9 @@ export function ModelsHome({
   const [error, setError] = useState('');
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [repoId, setRepoId] = useState<string | null>(null);
-  const [format, setFormat] = useState<ModelFormat>(mlx && preferMlx ? 'mlx' : 'gguf');
-  // The engine in use changed (or its first status arrived): search its models first.
-  useEffect(() => { setFormat(mlx && preferMlx ? 'mlx' : 'gguf'); }, [mlx, preferMlx]);
+  // A search covers every file type this machine can run unless narrowed to one.
+  const [format, setFormat] = useState<ModelFormat | 'all'>('all');
+  const formats = useMemo(() => (['gguf', mlx && 'mlx', airllmBackend && 'safetensors'] as const).filter((f): f is ModelFormat => !!f), [mlx, airllmBackend]);
   const [kind, setKind] = useState<KindTab>('all');
   const [recs, setRecs] = useState<Recommendations | null>(null);
   const [showMore, setShowMore] = useState(false);
@@ -202,14 +202,16 @@ export function ModelsHome({
     setSearching(true);
     setError('');
     const timer = setTimeout(() => {
-      window.nekko.engineCatalog(webQuery || undefined, format).then((next) => {
-        if (live) setCatalog(next);
+      // Without a search, the starter list (GGUF) is the catalog whatever the format.
+      const asked: ModelFormat[] = format !== 'all' ? [format] : webQuery ? formats : ['gguf'];
+      Promise.all(asked.map(f => window.nekko.engineCatalog(webQuery || undefined, f))).then((lists) => {
+        if (live) setCatalog(mergeCatalogs(lists));
       }).catch(() => {
         if (live) { setCatalog([]); setError('Hugging Face is unavailable. Your downloaded models are still here.'); }
       }).finally(() => { if (live) setSearching(false); });
     }, webQuery ? 350 : 0);
     return () => { live = false; clearTimeout(timer); };
-  }, [webQuery, format]);
+  }, [webQuery, format, formats]);
   // A new search starts with nothing open and the remixes folded.
   useEffect(() => { setShowMore(false); }, [webQuery]);
 
@@ -321,21 +323,34 @@ export function ModelsHome({
    */
   const openFamily = (f: ModelFamily) => {
     const installed = f.local.length > 0;
+    const draftFamily = familyKind(f) === 'draft';
+    const stemOf = (x: ModelFamily) => draftStem(x.catalog[0]?.id ?? x.local[0]?.sourceRepo ?? x.name);
+    // A draft points at the base models in the list it is named for; a base offers the drafts for it.
+    const bases = draftFamily ? families.filter(b => b.key !== f.key && familyKind(b) !== 'draft' && [b.name, ...b.catalog.map(m => m.id), ...b.local.map(m => m.sourceRepo ?? m.name)].some(n => stemMatches(stemOf(f), n))) : [];
+    const draftsToGet = !draftFamily && installed ? families.filter(d => !d.local.length && familyKind(d) === 'draft' && f.local.some(m => [m.sourceRepo, m.name, f.name].some(n => n && stemMatches(stemOf(d), n)))).map(d => ({ key: d.key, name: d.name })) : [];
+    const setup = installed && !draftFamily && <ModelSetup key={f.key} variants={f.local.filter(m => !companionKind(m)).sort((a, b) => Number(b.loaded) - Number(a.loaded) || b.sizeBytes - a.sizeBytes)} models={models} engines={engines} onChanged={onChanged} draftsToGet={draftsToGet} onOpenFamily={key => selectFamily(key)} />;
+    const worksWith = draftFamily && (
+      <p className="text-xs text-ink-soft" data-draft-bases>
+        {bases.length ? <>Speeds up {bases.map((b, i) => <span key={b.key}>{i > 0 && ', '}<button type="button" className="text-accent hover:underline" onClick={() => selectFamily(b.key)} data-draft-base={b.key}>{b.name}</button></span>)}. Pick it as the draft in that model's setup.</>
+          : <>Its base model is not in this list yet. <button type="button" className="text-accent hover:underline" onClick={() => { setQuery(stemOf(f)); setSelectedKey(null); }} data-draft-find-base>Search for {stemOf(f)}</button></>}
+      </p>
+    );
     const picker = repositories.length > 1 && <select id="model-source" aria-label="Builds from" className="quiet-field mt-(--q-inline) w-full text-xs" value={selectedRepo} onChange={e => setRepoId(e.target.value)}>{repositories.map(id => <option key={id} value={id}>{id}</option>)}</select>;
     const builds = selectedRepo && <ModelDetail key={selectedRepo} modelId={selectedRepo} installed={f.local.filter(m => m.sourceRepo === selectedRepo || m.id.includes(selectedRepo.replace('/', '_')))} memory={memory} onBack={() => selectFamily(null)} onQueued={onChanged} embedded runOptions={!waysKey} />;
     return (
       <section id={detailId} key={`${f.key}-open`} className="models-open-in mb-(--q-group) min-w-0 px-2 pb-(--q-inline)" aria-label={`${setUpModelOf(f, picks)?.name ?? f.name} details`} data-model-family-open={f.key}>
-        {waysKey && <RunOptionsSection modelKey={waysKey} engine={using && { id: using.id, name: using.name }} />}
+        {setup}
+        {worksWith}
+        {waysKey && <div className={setup || worksWith ? 'mt-(--q-group)' : undefined}><RunOptionsSection modelKey={waysKey} engine={using && { id: using.id, name: using.name }} /></div>}
         {installed ? <>
           {firstVariant && <ModelGpuFacts className={waysKey ? undefined : 'mt-(--q-inline)'} key={firstVariant.id} providerId={providerId} model={firstVariant} resident={residentById.get(firstVariant.id)} others={residentNames(resident, models, firstVariant.id)} />}
           <h5 className={`${waysKey ? 'mt-(--q-group)' : 'mt-(--q-inline) [[data-model-gpu-facts]+&]:mt-(--q-group)'} quiet-group-label`}>{f.local.length === 1 ? 'On this machine' : `${f.local.length} variants on this machine`}</h5>
           <div className="mt-(--q-heading)"><ModelLibrary key={f.key} providerId={providerId} models={f.local} companionsByBase={byBase} actions={actions} resident={resident} memory={memory} airllmBackend={airllmBackend} canLoad={canLoad} onChanged={onChanged} autoloadIds={new Set(settings.autoload ?? [])} sortBy={sortBy} defaultOpen={firstVariant?.id} /></div>
           {repositories.length > 0 && (
-            <details className="mt-(--q-group) text-xs" data-other-builds>
-              <summary className="cursor-pointer text-ink-faint hover:text-ink">Other sizes and builds</summary>
+            <FoldSub className="mt-(--q-group)" title="Other sizes and builds" meta={`${repositories.length} source${repositories.length === 1 ? '' : 's'} on Hugging Face`} data-other-builds>
               {picker}
               {builds}
-            </details>
+            </FoldSub>
           )}
         </> : <div className={waysKey ? 'mt-(--q-group)' : 'mt-(--q-inline)'} data-new-model-builds>
           {picker}
@@ -355,13 +370,20 @@ export function ModelsHome({
     <>
     {!emptyLibrary && <RecommendedModels models={models} onQueued={onChanged} nudgesOnly />}
     <div className="min-w-0" data-models-list>
-      {engines.length > 0 && <EngineInUseLine engines={engines} memory={memory} onChanged={onChanged} />}
-      <div className="mt-(--q-inline) flex flex-wrap items-center gap-x-4 gap-y-2">
-        <input className="quiet-field min-w-0 flex-[1_1_14rem] text-xs" aria-label="Search models" placeholder="Search for new models or installed ones" value={query} onChange={e => { setQuery(e.target.value); setSelectedKey(null); }} spellCheck={false} />
-        {(mlx || airllmBackend) && <select className="quiet-field text-xs" aria-label="Catalog format" value={format} onChange={e => setFormat(e.target.value as ModelFormat)}><option value="gguf">GGUF</option>{mlx && <option value="mlx">MLX</option>}{airllmBackend && <option value="safetensors">Safetensors (AirLLM)</option>}</select>}
-        {installedRows.length > 1 && <ModelSortSelect value={sortBy} onChange={setSortBy} />}
+      {/* One search field, the catalog format riding at its end; then the
+          kinds, with the count and the sort on the same line. */}
+      <label className="models-search" data-models-search>
+        <SearchIcon className="h-4 w-4 shrink-0 text-ink-faint" aria-hidden="true" />
+        <input aria-label="Search models" placeholder="Search for new models or installed ones" value={query} onChange={e => { setQuery(e.target.value); setSelectedKey(null); }} spellCheck={false} />
+        {formats.length > 1 && <select className="models-inline-select" aria-label="Catalog format" title="Which files a search finds" value={format} onChange={e => setFormat(e.target.value as ModelFormat | 'all')}><option value="all">All formats</option><option value="gguf">GGUF</option>{mlx && <option value="mlx">MLX</option>}{airllmBackend && <option value="safetensors">Safetensors (AirLLM)</option>}</select>}
+      </label>
+      <div className="mt-(--q-inline) flex flex-wrap items-center justify-between gap-x-4 gap-y-2" data-models-toolbar>
+        <KindFilter kind={kind} onChange={k => { setKind(k); setSelectedKey(null); }} />
+        {!showBest && <div className="ml-auto flex min-w-0 items-center gap-2 text-xs text-ink-faint">
+          <span data-models-count>{counts}</span>
+          {installedRows.length > 1 && <ModelSortSelect value={sortBy} onChange={setSortBy} />}
+        </div>}
       </div>
-      <div className="mt-(--q-inline)"><KindFilter kind={kind} onChange={k => { setKind(k); setSelectedKey(null); }} /></div>
       <div className="mt-(--q-inline) px-2" aria-label="Models">
         <DownloadRows groups={downloads} onChanged={onChanged} />
         {showBest ? <div className={downloads.length ? 'mt-(--q-group)' : ''} data-best-tab>
@@ -369,7 +391,6 @@ export function ModelsHome({
           {emptyLibrary && <div className="mt-(--q-group)" data-empty-library><ModelLibrary providerId={providerId} models={[]} actions={actions} canLoad={canLoad} onChanged={onChanged} /></div>}
         </div> : <>
           {note && <p role="status" className="py-(--q-tight) text-xs text-ink-soft" data-kind-note>{note}</p>}
-          <p className="py-(--q-tight) text-xs text-ink-faint" data-models-count>{counts}</p>
           {rows(installedRows)}
           {newMain.length > 0 && <h4 className={`${installedRows.length || downloads.length ? 'mt-(--q-group)' : 'mt-(--q-inline)'} mb-(--q-heading) quiet-group-label`} data-new-models>{webQuery ? 'From Hugging Face' : 'Set up by Nekko'}</h4>}
           {rows(newMain)}
@@ -385,20 +406,32 @@ export function ModelsHome({
   );
 }
 
+/** Several formats' answers as one list: interleaved, so no format buries the others, each repository once. */
+export function mergeCatalogs(lists: CatalogModel[][]): CatalogModel[] {
+  const seen = new Set<string>();
+  const out: CatalogModel[] = [];
+  for (let i = 0; i < Math.max(0, ...lists.map(l => l.length)); i++) {
+    for (const list of lists) {
+      const m = list[i];
+      if (m && !seen.has(m.id)) { seen.add(m.id); out.push(m); }
+    }
+  }
+  return out;
+}
+
+/** The order of the installed models, as words with a caret beside the count. */
 function ModelSortSelect({ value, onChange }: { value: ModelSort; onChange: (value: ModelSort) => void }) {
   return (
-    <label className="relative shrink-0">
-      <span aria-hidden="true" className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-ink-faint"><ListIcon className="h-4 w-4" /></span>
-      <select
-        className="quiet-field pl-8 text-xs"
-        aria-label="Sort installed models"
-        data-model-sort
-        value={value}
-        onChange={e => onChange(e.target.value as ModelSort)}
-      >
-        {(Object.keys(MODEL_SORT_LABELS) as ModelSort[]).map(sort => <option key={sort} value={sort}>{MODEL_SORT_LABELS[sort]}</option>)}
-      </select>
-    </label>
+    <select
+      className="models-inline-select"
+      aria-label="Sort installed models"
+      title="Sort installed models"
+      data-model-sort
+      value={value}
+      onChange={e => onChange(e.target.value as ModelSort)}
+    >
+      {(Object.keys(MODEL_SORT_LABELS) as ModelSort[]).map(sort => <option key={sort} value={sort}>{MODEL_SORT_LABELS[sort]}</option>)}
+    </select>
   );
 }
 

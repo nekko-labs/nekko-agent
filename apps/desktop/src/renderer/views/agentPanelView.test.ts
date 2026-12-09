@@ -14,7 +14,7 @@ describe('agent panel view', () => {
       showModel: true, showContext: true, showPullRequests: true, showGit: true, showSubagents: true, showWindows: true, showUpdated: true,
       showComputer: true,
       showComputerIcons: true,
-      clusterChatGroups: true,
+      clusterChatGroups: true, collapseDoneSubagents: true,
     });
     expect(isDefaultView(DEFAULT_AGENT_PANEL_VIEW)).toBe(true);
     expect(isDefaultView({ ...DEFAULT_AGENT_PANEL_VIEW, showMetadata: false })).toBe(false);
@@ -25,6 +25,12 @@ describe('agent panel view', () => {
     expect(parseAgentPanelView('not json')).toBe(DEFAULT_AGENT_PANEL_VIEW);
     expect(parseAgentPanelView(JSON.stringify({ groupBy: 'project', sortBy: 'bogus', direction: 'asc', showMetadata: false, showProvider: false, showAutomations: 'yes' })))
       .toEqual({ ...DEFAULT_AGENT_PANEL_VIEW, groupBy: 'project', direction: 'asc', showMetadata: false });
+  });
+
+  it('restores a saved choice not to collapse Done subagents', () => {
+    const saved = parseAgentPanelView(JSON.stringify({ collapseDoneSubagents: false }));
+    expect(saved.collapseDoneSubagents).toBe(false);
+    expect(isDefaultView(saved)).toBe(false);
   });
 
   it('lets cards be dragged into order in manual order, whatever the grouping', () => {

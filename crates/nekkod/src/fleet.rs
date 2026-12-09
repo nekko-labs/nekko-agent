@@ -74,17 +74,26 @@ pub fn signer(cloud: Arc<Cloud>, org_id: String) -> FleetSigner {
 
 /// What this computer puts in its descriptor's connect block: its relay agent,
 /// while remote access is on.
-pub fn connect_info(remote: &Remote) -> Option<ConnectInfo> {
+pub fn connect_info(remote: &Remote, desktop: Option<&crate::desktop::Desktop>) -> Option<ConnectInfo> {
     let p = remote.pairing();
     let text = |k: &str| p.get(k).and_then(Value::as_str).filter(|v| !v.is_empty()).map(str::to_string);
-    ConnectInfo::new(vec![text("relayUrl")?], text("room")?, text("key")?, text("hostKey")?)
+    ConnectInfo::new(with_lan(vec![text("relayUrl")?], desktop), text("room")?, text("key")?, text("hostKey")?)
 }
 
 /// What this computer's `reach` record holds (decision 0128): every relay its
 /// room is on, while remote access is on and account devices are let in.
-pub fn reach_info(remote: &Remote) -> Option<ConnectInfo> {
+pub fn reach_info(remote: &Remote, desktop: Option<&crate::desktop::Desktop>) -> Option<ConnectInfo> {
     let (routes, room, secret, host_key) = remote.reach()?;
-    ConnectInfo::new(routes, room, secret, host_key)
+    ConnectInfo::new(with_lan(routes, desktop), room, secret, host_key)
+}
+
+fn with_lan(mut routes: Vec<String>, desktop: Option<&crate::desktop::Desktop>) -> Vec<String> {
+    // Preserve the configured fallbacks even when several interfaces bind.
+    // Readers rank LAN ahead of those fallbacks when dialing.
+    if let Some(d) = desktop {
+        routes.extend(d.local_relay().lan_aliases(&routes));
+    }
+    routes
 }
 
 /// Install the gate and keep fleet connections honest: on every account change

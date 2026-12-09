@@ -611,6 +611,7 @@ data class PcSettings(
     val automationsPaused: Boolean = false,
     /** How the computer's agents delegate (`solo`, `balanced`, `swarm`); null from a computer that doesn't say. */
     val orchestrationStrategy: String? = null,
+    val effort: Effort? = null,
 ) {
     enum class ChatMode(val wire: String) {
         ASK("ask"), GUARDRAILS("guardrails"), YOLO("yolo");
@@ -639,6 +640,7 @@ data class PcSettings(
             val o = e.obj() ?: return PcSettings()
             return PcSettings(
                 known = true,
+                effort = Effort.parse(o.str("effort")),
                 defaultChatMode = ChatMode.of(o.str("defaultChatMode")),
                 chatPaneAction = ChatAction.of(o.str("chatPaneAction")),
                 skipDeleteConfirmation = (o["skipDeleteConfirmation"] as? JsonPrimitive)?.booleanOrNull,
