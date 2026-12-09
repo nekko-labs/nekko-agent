@@ -116,6 +116,8 @@ export interface CommandWallState {
   activeZone?: string | null;
   /** The zones intro has been shown (or dismissed) once. */
   zonesIntro?: boolean;
+  /** Which profiles' windows show: all mixed (the default), grouped, or one profile's id. */
+  profileView?: WallProfileView;
 }
 
 export interface AgentPanelPrefs {
@@ -152,6 +154,7 @@ export const DEFAULT_WALL_STATE: CommandWallState = {
   zones: false,
   activeZone: null,
   zonesIntro: false,
+  profileView: 'all',
 };
 
 export const WALL_STATE_KEY = 'nekko.commandWall';
@@ -380,6 +383,55 @@ export function filterTree(root: WbNode | null, filter: WallFilter): WbNode | nu
   return allPanes(root)
     .filter((p) => p.kind === drop)
     .reduce<WbNode | null>((tree, p) => removePane(tree, p.id), root);
+}
+
+/* ---------- profiles on the wall (profiles slice 2, spec/platform/profiles.md) ---------- */
+
+/** All profiles mixed, sectioned by profile, or one profile's id. */
+export type WallProfileView = 'all' | 'grouped' | (string & {});
+/** The display-only split that holds the grouped view's sections. Never saved, never resized. */
+export const PROFILE_GROUPS_SPLIT = '__profile_groups__';
+
+export function readProfileView(raw: unknown): WallProfileView {
+  return typeof raw === 'string' && (raw === 'grouped' || /^p_[A-Za-z0-9_-]{1,40}$/.test(raw)) ? raw : 'all';
+}
+
+/**
+ * The tree without the windows `drop` names. Unlike `removePane` it never
+ * rewrites a split, so every split left keeps its id, and one that lost no
+ * children keeps its sizes too: its dividers still address the saved tree.
+ */
+export function pruneTree(node: WbNode | null, drop: (p: WbPane) => boolean): WbNode | null {
+  if (!node) return null;
+  if (!isSplit(node)) return drop(node) ? null : node;
+  const kept: Array<{ child: WbNode; size: number }> = [];
+  node.children.forEach((c, i) => { const child = pruneTree(c, drop); if (child) kept.push({ child, size: node.sizes[i] }); });
+  if (kept.length === 0) return null;
+  if (kept.length === 1) return kept[0].child;
+  if (kept.length === node.children.length && kept.every((k, i) => k.child === node.children[i])) return node;
+  const total = kept.reduce((a, k) => a + k.size, 0) || 1;
+  return { ...node, children: kept.map((k) => k.child), sizes: kept.map((k) => k.size / total) };
+}
+
+/**
+ * What the wall draws for its profile view. `profileOf` names a window's
+ * profile, or null for a window that has none (an empty zone, a shell, a
+ * file), which every view keeps. One profile shows only its windows; Grouped
+ * puts each profile's windows in a section of their own, side by side in the
+ * profiles' order, with the windows that have no profile last. Each section
+ * is the saved tree with the other windows lifted out, so a divider inside
+ * it still resizes the saved tree. The saved tree itself is never changed.
+ */
+export function profileViewTree(root: WbNode | null, view: WallProfileView, profileOf: (p: WbPane) => string | null, order: readonly string[]): WbNode | null {
+  if (!root || view === 'all') return root;
+  if (view !== 'grouped') return pruneTree(root, (p) => { const id = profileOf(p); return id !== null && id !== view; });
+  const present = new Set(allPanes(root).map(profileOf));
+  const keys: Array<string | null> = [...order.filter((id) => present.has(id)), ...[...present].filter((id): id is string => id !== null && !order.includes(id)), ...(present.has(null) ? [null] : [])];
+  if (keys.length <= 1) return root;
+  const sections = keys.map((key) => pruneTree(root, (p) => profileOf(p) !== key)).filter((n): n is WbNode => !!n);
+  const weights = sections.map((s) => allPanes(s).length);
+  const total = weights.reduce((a, b) => a + b, 0);
+  return { id: PROFILE_GROUPS_SPLIT, dir: 'row', children: sections, sizes: weights.map((w) => w / total) };
 }
 
 /** A chat the wall can show: a real conversation, not archived, not a task's or training run's. */
@@ -770,6 +822,7 @@ export function loadWallState(storage: Pick<Storage, 'getItem'> | undefined, set
       zones: saved.zones === true,
       activeZone: typeof saved.activeZone === 'string' ? saved.activeZone : null,
       zonesIntro: saved.zonesIntro === true,
+      profileView: readProfileView(saved.profileView),
     };
   } catch {
     return DEFAULT_WALL_STATE;
@@ -786,7 +839,7 @@ export function saveWallState(storage: Pick<Storage, 'setItem'> | undefined, sta
 
 /** The wall as the setting stores it: the same fields, typed loosely for the shared schema. */
 export function toWallSetting(state: CommandWallState): CommandWallSetting {
-  return { layout: state.layout, dock: state.dock, hero: state.hero, folded: state.folded, root: state.root, autoAdd: state.autoAdd, filter: state.filter, watermark: state.watermark, composer: state.composer, tabs: state.tabs, agentPanel: state.agentPanel, snap: !!state.snap, zones: !!state.zones, activeZone: state.activeZone ?? null, zonesIntro: !!state.zonesIntro };
+  return { layout: state.layout, dock: state.dock, hero: state.hero, folded: state.folded, root: state.root, autoAdd: state.autoAdd, filter: state.filter, watermark: state.watermark, composer: state.composer, tabs: state.tabs, agentPanel: state.agentPanel, snap: !!state.snap, zones: !!state.zones, activeZone: state.activeZone ?? null, zonesIntro: !!state.zonesIntro, profileView: state.profileView ?? 'all' };
 }
 
 /* ---------- the ribbon ---------- */

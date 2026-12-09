@@ -57,6 +57,20 @@ describe('shared Nekko directory', () => {
     expect(prepareUserDataRoot()).toBe(target);
   });
 
+  it('moves the profiles registry, their folders and the layout version from the old shared parent', () => {
+    const { shared, target } = sharedFixture();
+    writeFileSync(join(shared, 'settings.json'), '{}');
+    mkdirSync(join(shared, 'profiles', 'p_0123456789ab'), { recursive: true });
+    writeFileSync(join(shared, 'profiles', 'p_0123456789ab', 'settings.json'), '{"look":"dusk"}');
+    writeFileSync(join(shared, 'profiles.json'), '{"profiles":[]}');
+    writeFileSync(join(shared, 'layout.json'), '{"version":1}');
+    migrateUserData(shared, target);
+    expect(readFileSync(join(target, 'profiles', 'p_0123456789ab', 'settings.json'), 'utf8')).toBe('{"look":"dusk"}');
+    expect(readFileSync(join(target, 'profiles.json'), 'utf8')).toBe('{"profiles":[]}');
+    expect(readFileSync(join(target, 'layout.json'), 'utf8')).toBe('{"version":1}');
+    for (const name of ['profiles', 'profiles.json', 'layout.json']) expect(existsSync(join(shared, name))).toBe(false);
+  });
+
   it('refuses a live daemon even when it has no CLI link', () => {
     const { source, target } = fixture();
     writeFileSync(join(source, 'settings.json'), '{}');
