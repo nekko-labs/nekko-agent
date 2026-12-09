@@ -8,9 +8,14 @@
 //! the filesystem: the deepest existing ancestor of the target and of each
 //! root are canonicalized, so a symlink or junction inside a workspace that
 //! points outside it is refused (issue #550).
+//!
+//! Before any of that, in every sandbox mode, the chat's deny set (another
+//! profile's content, see `crate::deny`) is checked: a hit is
+//! [`Blocked::Denied`], which nothing turns into a prompt.
 
 use crate::allowlist::Dialect;
 use crate::context::{ChatMode, SandboxMode, ToolContext};
+use crate::deny::DenyHit;
 use crate::js;
 use crate::nodefs;
 use crate::path::{self, native};
@@ -116,6 +121,11 @@ pub enum Blocked {
     /// Paths outside the chat's folders. The user may allow them for this
     /// call; `exec::execute` then runs the call again.
     Outside { paths: Vec<String>, message: String },
+    /// A path in the chat's deny set (another profile's content): refused in
+    /// every mode, and never put to the user, since an approval here must not
+    /// grant it. `message` is what the model reads and names neither the
+    /// root nor its owner; `hit` is for the app's own UI only.
+    Denied { message: String, hit: DenyHit },
 }
 
 impl From<String> for Blocked {
@@ -127,7 +137,7 @@ impl From<String> for Blocked {
 impl From<Blocked> for String {
     fn from(blocked: Blocked) -> Self {
         match blocked {
-            Blocked::Message(message) | Blocked::Outside { message, .. } => message,
+            Blocked::Message(message) | Blocked::Outside { message, .. } | Blocked::Denied { message, .. } => message,
         }
     }
 }
@@ -152,9 +162,56 @@ fn allowed_roots(ctx: &ToolContext) -> Vec<String> {
     roots
 }
 
-/// `assertInJail(target)`, for every sandbox mode. A target outside the chat's
-/// folders is [`Blocked::Outside`]: `exec::execute` asks the user about it.
+/// The deny set's refusal for `target`, checked before anything else in every
+/// sandbox mode: [`Blocked::Denied`], which no prompt can lift. `verb` says
+/// what the call tried ("read", "change", "use"). The message names only the
+/// path the call gave, never the denied root, its owner, or that one exists.
+pub fn assert_not_denied(target: &str, verb: &str, ctx: &ToolContext) -> Access {
+    match ctx.deny.denies(target) {
+        None => Ok(()),
+        Some(hit) => Err(Blocked::Denied { message: denied_message(verb, target), hit }),
+    }
+}
+
+fn denied_message(verb: &str, target: &str) -> String {
+    format!("Could not {verb} `{target}`: it is outside what this chat may use.")
+}
+
+/// The deny set's check on a shell command, in every mode (No restrictions
+/// too, which skips the folder check): its working directory, the paths it
+/// names (see [`command_paths_in`]) and what its deletes remove. A recursive
+/// or wildcard delete of a folder that holds a denied path is refused too.
+/// Best effort: it reads the command's text, so a path built at run time
+/// (`$VAR`, a script) is not seen; the OS sandbox is what contains the shell.
+pub fn assert_command_not_denied(command: &str, cwd: &str, dialect: Dialect, ctx: &ToolContext) -> Access {
+    if ctx.deny.is_empty() {
+        return Ok(());
+    }
+    for path in std::iter::once(cwd.to_string()).chain(command_paths_in(command, cwd, dialect)) {
+        assert_not_denied(&path, "use", ctx)?;
+    }
+    for (target, sweeps) in crate::delete_guard::delete_targets(command, dialect, Some(cwd)) {
+        assert_not_denied(&target, "delete", ctx)?;
+        if sweeps && let Some(hit) = ctx.deny.reaches_into(&target) {
+            return Err(Blocked::Denied {
+                message: format!("Could not delete `{target}`: part of it is outside what this chat may use."),
+                hit,
+            });
+        }
+    }
+    Ok(())
+}
+
+/// `assertInJail(target)`, for every sandbox mode. A path in the deny set is
+/// [`Blocked::Denied`] first; a target outside the chat's folders is
+/// [`Blocked::Outside`]: `exec::execute` asks the user about it.
 pub fn assert_in_jail(target: &str, ctx: &ToolContext) -> Access {
+    assert_not_denied(target, "use", ctx)?;
+    jail(target, ctx)
+}
+
+/// The folder boundary, after the deny set.
+fn jail(target: &str, ctx: &ToolContext) -> Access {
     // No restrictions, or "Allow all this session", has no folder boundary here.
     if ctx.boundary_open() {
         return Ok(());
@@ -200,17 +257,19 @@ fn in_read_only(target: &str, ctx: &ToolContext) -> bool {
     })
 }
 
-/// A read: the jail, or one of the read-only roots.
+/// A read: never into the deny set, then the jail or one of the read-only roots.
 pub fn assert_readable(target: &str, ctx: &ToolContext) -> Access {
-    if in_read_only(target, ctx) { Ok(()) } else { assert_in_jail(target, ctx) }
+    assert_not_denied(target, "read", ctx)?;
+    if in_read_only(target, ctx) { Ok(()) } else { jail(target, ctx) }
 }
 
-/// A write: never into a read-only root, then the jail.
+/// A write: never into the deny set, never into a read-only root, then the jail.
 pub fn assert_writable(target: &str, ctx: &ToolContext) -> Access {
+    assert_not_denied(target, "change", ctx)?;
     if in_read_only(target, ctx) {
         return Err(Blocked::Message(format!("Read-only: {target} is in a folder this chat may read but not change.")));
     }
-    assert_in_jail(target, ctx)
+    jail(target, ctx)
 }
 
 /// Stands in for a command substitution's output, which no path can be known from.
@@ -830,6 +889,8 @@ pub fn assert_command_paths_in(command: &str, cwd: &str, dialect: Dialect, ctx: 
             Ok(()) => {}
             // The jail (yolo under WorkspaceJail) refuses without a prompt.
             Err(Blocked::Message(message)) => return Err(Blocked::Message(message)),
+            // So does the deny set, in every mode.
+            Err(denied @ Blocked::Denied { .. }) => return Err(denied),
             Err(Blocked::Outside { .. }) => {
                 if !outside.contains(&path) {
                     outside.push(path);
