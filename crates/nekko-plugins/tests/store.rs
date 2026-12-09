@@ -32,7 +32,7 @@ fn package(version: &str, extra: &str, files: &[(&str, &str)]) -> Package {
     read_package(Cursor::new(w.finish().unwrap().into_inner()), &[]).unwrap()
 }
 
-const THEME: &str = r#", "contributes": { "themes": [{ "id": "calm" }] }"#;
+const THEME: &str = r##", "contributes": { "themes": [{ "id": "calm", "label": "Calm", "mode": "light", "accent": "#5a2352", "accent2": "#8a4a7f" }] }"##;
 
 #[test]
 fn a_new_plugin_needs_the_fingerprint_it_was_shown() {
@@ -80,8 +80,8 @@ fn an_update_that_asks_for_more_needs_approval_again() {
     let v1 = package("1.0.0", THEME, &[]);
     store.install(&v1, Some(&store.inspect(&v1).unwrap().fingerprint)).unwrap();
 
-    let hook = r#", "contributes": { "themes": [{ "id": "calm" }],
-        "hooks": [{ "id": "fmt", "event": "PostToolUse", "command": "./fmt.sh" }] }"#;
+    let hook = r##", "contributes": { "themes": [{ "id": "calm", "label": "Calm", "mode": "light", "accent": "#5a2352", "accent2": "#8a4a7f" }],
+        "hooks": [{ "id": "fmt", "event": "PostToolUse", "command": "./fmt.sh" }] }"##;
     let v2 = package("2.0.0", hook, &[]);
     let Outcome::NeedsApproval { inspection } = store.install(&v2, None).unwrap() else { panic!("expected approval") };
     assert_eq!(

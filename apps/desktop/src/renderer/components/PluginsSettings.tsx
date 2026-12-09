@@ -52,6 +52,8 @@ export function PluginsSettings() {
 
   const load = useCallback(async () => {
     try { setPlugins(await window.nekko.listPlugins()); setLoadError(''); } catch (e) { setLoadError(errorText(e)); }
+    // What the plugins add follows at once: their themes join the picker, or leave it.
+    void useStore.getState().loadPluginThemes?.();
   }, []);
   useEffect(() => { void load(); }, [load]);
 

@@ -3,7 +3,7 @@
 //! `tests/generated.rs` keeps the committed copies current.
 
 use crate::checks::{HOST_PATTERN, ID_PATTERN, PART_ID_PATTERN, PATH_PATTERN, SEMVER_PATTERN};
-use crate::manifest::{CONTRIBUTIONS, HOOK_EVENTS, LEVELS, Level, PERMISSIONS, PLATFORMS};
+use crate::manifest::{CONTRIBUTIONS, HOOK_EVENTS, LEVELS, Level, PERMISSIONS, PLATFORMS, THEME_TOKENS};
 use serde_json::{Value, json};
 
 /// Where the committed schema lives, from the repository root.
@@ -48,10 +48,23 @@ pub fn schema() -> Value {
             "entry": { "$ref": "#/$defs/path" }
         }),
     );
+    let colour = json!({ "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" });
+    let mut theme_props = json!({
+        "id": { "$ref": "#/$defs/partId" },
+        "label": label(),
+        "mode": { "enum": ["light", "dark"] },
+        "accent": colour.clone(),
+        "accent2": colour.clone(),
+        "swatch": { "type": "array", "minItems": 1, "maxItems": 4, "items": colour.clone() }
+    });
+    for t in THEME_TOKENS {
+        theme_props[*t] = colour.clone();
+    }
+    let theme = object(&["id", "label", "mode", "accent", "accent2"], theme_props);
     let contributes = object(
         &[],
         json!({
-            "themes": described(list_of(json!({ "type": "object" })), "themes"),
+            "themes": described(list_of(theme), "themes"),
             "pieces": described(json!({
                 "type": "object",
                 "maxProperties": 200,
@@ -171,6 +184,8 @@ export const PLUGIN_LEVELS: Record<PluginLevel, {{ name: string; badge: string }
 /** The level each kind of contribution puts a plugin at; connectors are their own type. */\n\
 export const PLUGIN_CONTRIBUTION_LEVELS: Record<keyof PluginContributes, PluginLevel | null> = {{\n{contribution_rows}}};\n\
 \n\
+/** A theme preset; every colour is `#rrggbb`. Surface and ink colours are optional. */\n\
+export interface PluginTheme {{ id: string; label: string; mode: 'light' | 'dark'; accent: string; accent2: string; swatch: string[]; paper?: string; surface?: string; surface2?: string; ink?: string; inkSoft?: string; inkFaint?: string; line?: string }}\n\
 export interface PluginSurface {{ id: string; label: string; slots: string[]; entry: string }}\n\
 export interface PluginCommand {{ id: string; label: string; shortcut: string | null }}\n\
 export interface PluginLayout {{ id: string; label: string; entry: string }}\n\
@@ -181,7 +196,7 @@ export interface PluginHook {{ id: string; event: PluginHookEvent; name?: string
 export interface PluginConnector {{ id: string; name: string; command?: string; args?: string[]; url?: string }}\n\
 \n\
 export interface PluginContributes {{\n\
-  themes: Record<string, unknown>[];\n\
+  themes: PluginTheme[];\n\
   pieces: Record<string, boolean>;\n\
   savedPrompts: PluginSavedPrompt[];\n\
   panels: PluginSurface[];\n\

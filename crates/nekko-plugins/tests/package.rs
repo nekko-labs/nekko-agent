@@ -16,8 +16,8 @@ fn zip_of(files: &[(&str, &[u8])]) -> Vec<u8> {
     w.finish().unwrap().into_inner()
 }
 
-const CALM: &str = r#"{ "format": 2, "kind": "plugin", "id": "com.example.calm", "name": "Calm", "version": "1.0.0",
-  "contributes": { "themes": [{ "id": "calm" }] } }"#;
+const CALM: &str = r##"{ "format": 2, "kind": "plugin", "id": "com.example.calm", "name": "Calm", "version": "1.0.0",
+  "contributes": { "themes": [{ "id": "calm", "label": "Calm", "mode": "light", "accent": "#5a2352", "accent2": "#8a4a7f" }] } }"##;
 
 #[test]
 fn a_good_package_reads_with_its_level() {
@@ -51,16 +51,16 @@ fn a_signed_package_is_verified() {
 fn packages_signed_by_the_typescript_signer_still_verify() {
     let fixture: serde_json::Value = serde_json::from_str(include_str!("golden/signed-by-webcrypto.json")).unwrap();
     let key = VerifyingKey::from_sec1_bytes(&B64.decode(fixture["publicKeySec1"].as_str().unwrap()).unwrap()).unwrap();
-    let files: Vec<(String, Vec<u8>)> = fixture["files"]
+    let files: std::collections::BTreeMap<String, Vec<u8>> = fixture["files"]
         .as_object()
         .unwrap()
         .iter()
         .map(|(p, b)| (p.clone(), B64.decode(b.as_str().unwrap()).unwrap()))
         .collect();
-    let pairs: Vec<(&str, &[u8])> = files.iter().map(|(p, b)| (p.as_str(), b.as_slice())).collect();
     let trusted = vec![(fixture["keyId"].as_str().unwrap().to_string(), key)];
-    let p = read_package(Cursor::new(zip_of(&pairs)), &trusted).unwrap();
-    assert!(p.signature.verified, "{:?}", p.signature);
+    // The signature only: the fixture's manifest predates themes having colours (#4327).
+    let v = nekko_plugins::verify(&files, &trusted);
+    assert!(v.verified, "{v:?}");
 }
 
 #[test]

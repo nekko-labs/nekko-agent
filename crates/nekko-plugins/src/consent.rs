@@ -54,17 +54,7 @@ fn named(one: &str, many: &str, names: &[String]) -> Option<String> {
 /// The consent sheet for a manifest.
 pub fn consent(m: &Manifest) -> Consent {
     let c = &m.contributes;
-    let theme_names: Vec<String> = c
-        .themes
-        .iter()
-        .enumerate()
-        .map(|(i, t)| {
-            ["label", "name", "id"]
-                .iter()
-                .find_map(|k| t.get(*k).and_then(|v| v.as_str()))
-                .map_or(format!("theme {}", i + 1), str::to_string)
-        })
-        .collect();
+    let theme_names: Vec<String> = c.themes.iter().map(|t| t.label.clone()).collect();
     let labels = |list: &[crate::manifest::Surface]| list.iter().map(|s| s.label.clone()).collect::<Vec<_>>();
     let mut adds: Vec<String> = [
         named("A theme", "themes", &theme_names),
@@ -128,7 +118,10 @@ mod tests {
             "permissions": ["network", "chats:read"],
             "network": { "hosts": ["api.example.com"] },
             "contributes": {
-                "themes": [{ "id": "calm", "label": "Calm" }, { "id": "dusk" }],
+                "themes": [
+                    { "id": "calm", "label": "Calm", "mode": "light", "accent": "#5a2352", "accent2": "#8a4a7f" },
+                    { "id": "dusk", "label": "Calm dusk", "mode": "dark", "accent": "#c084b5", "accent2": "#c99bb3" }
+                ],
                 "skills": [{ "path": "skills/review" }],
                 "hooks": [{ "id": "fmt", "event": "PostToolUse", "command": "fmt.sh" }],
                 "connectors": [
@@ -141,7 +134,12 @@ mod tests {
         let c = consent(&m);
         assert_eq!(
             c.adds,
-            ["2 themes: Calm, dusk", "A skill the agent can follow: review", "A connector: Notes", "A connector: Web"]
+            [
+                "2 themes: Calm, Calm dusk",
+                "A skill the agent can follow: review",
+                "A connector: Notes",
+                "A connector: Web"
+            ]
         );
         assert_eq!(c.asks, ["Reach the internet, only api.example.com", "See your list of chats"]);
         assert_eq!(

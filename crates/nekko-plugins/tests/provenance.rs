@@ -37,13 +37,13 @@ fn install(store: &Store, pkg: &Package) {
     store.install(pkg, Some(&fp)).unwrap();
 }
 
-const KIT: &str = r#"{
-    "themes": [{ "id": "calm", "label": "Calm" }],
+const KIT: &str = r##"{
+    "themes": [{ "id": "calm", "label": "Calm", "mode": "dark", "accent": "#c084b5", "accent2": "#c99bb3" }],
     "skills": [{ "path": "skills/review" }],
     "commands": [{ "id": "tidy", "label": "Tidy up" }],
     "hooks": [{ "id": "fmt", "event": "PostToolUse", "command": "fmt.sh" }],
     "connectors": [{ "id": "notes", "name": "Notes", "url": "https://notes.example.com/mcp" }]
-}"#;
+}"##;
 
 #[test]
 fn each_piece_names_its_plugin_and_its_files() {

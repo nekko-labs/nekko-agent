@@ -224,7 +224,9 @@ mod tests {
 
     #[test]
     fn a_style_plugin_carries_no_code() {
-        let m = manifest(serde_json::json!({ "themes": [{ "id": "calm" }] }));
+        let m = manifest(
+            serde_json::json!({ "themes": [{ "id": "calm", "label": "Calm", "mode": "light", "accent": "#5a2352", "accent2": "#8a4a7f" }] }),
+        );
         assert_eq!(m.level, Level::Style);
         assert_eq!(
             check_contents(&m, ["nekko.json", "themes/calm.json", "x.JS"]),

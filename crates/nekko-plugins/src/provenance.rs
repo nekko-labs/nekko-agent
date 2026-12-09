@@ -80,14 +80,8 @@ pub fn contributions_of(p: &Installed, m: &Manifest, dir: &Path) -> Vec<Contribu
         out.push(Contribution { kind, id: qualified_id(&p.id, &part), part, label, path, detail, from: from.clone() });
     };
     let c = &m.contributes;
-    for (i, t) in c.themes.iter().enumerate() {
-        let part = t
-            .get("id")
-            .and_then(Value::as_str)
-            .filter(|id| is_part_id(id))
-            .map_or(format!("theme-{}", i + 1), str::to_string);
-        let label = t.get("label").or_else(|| t.get("name")).and_then(Value::as_str).map(str::to_string);
-        add("theme", part, label, None, t.clone());
+    for t in &c.themes {
+        add("theme", t.id.clone(), Some(t.label.clone()), None, json!(t));
     }
     if !c.pieces.is_empty() {
         add("pieces", "pieces".into(), None, None, Value::Object(c.pieces.clone()));
