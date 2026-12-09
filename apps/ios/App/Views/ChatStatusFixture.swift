@@ -9,6 +9,7 @@ struct ChatStatusFixture: View {
     @State private var feedback = false
     @State private var pull = PawPull()
     @State private var refreshHistory: [String] = []
+    @State private var folds = SubagentFolds()
     private var recordRefresh: Bool { ProcessInfo.processInfo.arguments.contains("-uiTestRefreshHistory") }
     var body: some View {
         // The menu button opens the glass side panel (#4273).
@@ -23,7 +24,8 @@ struct ChatStatusFixture: View {
                     fixtureRow("Watching", activity: nil, activeWatchCount: 1, model: "claude-sonnet-5-5", tokens: 910_000,
                                prs: [Self.pr(42, .open), Self.pr(43, .merged), Self.pr(44, .closed)])
                     fixtureRow("Done without watches", activity: nil, model: "qwen3-coder:latest", provider: "ollama", tokens: 12_000,
-                               prs: [Self.pr(40, .merged), Self.pr(39, .closed)])
+                               prs: [Self.pr(40, .merged), Self.pr(39, .closed)],
+                               subagents: [("Monitor motion evidence", nil, "claude-haiku-5-5", "claude-code")])
                     fixtureRow("Archived", activity: nil, archived: true)
                 }
             }
@@ -67,9 +69,16 @@ struct ChatStatusFixture: View {
         """.utf8)
         return Group {
             if let wire = try? JSONDecoder().decode(JSONValue.self, from: data), let summary = SessionSummary.from(wire) {
-                ChatRow(summary: summary, activity: activity, prs: prs, providerKind: provider, hasSubagents: !subagents.isEmpty)
-                    .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: subagents.isEmpty ? 6 : 0, trailing: 16))
-                ForEach(Array(subagents.enumerated()), id: \.offset) { i, kid in
+                // The list's own rule: a Done chat's sub-agents start folded behind "N sub-agents".
+                let done = ChatSections.statusKey(activity, chat: summary) == "status:done"
+                let hidden = folds.hidden(title, done: done)
+                ChatRow(summary: summary, activity: activity, prs: prs, providerKind: provider, hasSubagents: !subagents.isEmpty && !hidden)
+                    .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: subagents.isEmpty || hidden ? 6 : 0, trailing: 16))
+                if !subagents.isEmpty {
+                    SubagentFoldRow(count: subagents.count, open: !hidden) { withAnimation { folds.toggle(title, done: done) } }
+                        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: hidden ? 6 : 0, trailing: 16))
+                }
+                ForEach(Array((hidden ? [] : subagents).enumerated()), id: \.offset) { i, kid in
                     let kidWire: JSONValue = ["id": .string("\(title)-\(i)"), "title": .string(kid.title),
                                               "modelId": .string(kid.model), "parentSessionId": .string(title)]
                     if let kidSummary = SessionSummary.from(kidWire) {

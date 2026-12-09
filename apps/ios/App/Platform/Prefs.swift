@@ -83,6 +83,8 @@ final class Prefs {
     /// Settings > Simple mode: per control, Show, Expert only or Hide, where it
     /// differs from the default. Saved as JSON on this device only.
     var simpleChoices: [String: SimpleVisibility] { didSet { d.set(SimpleMode.encode(simpleChoices), forKey: "simpleChoices") } }
+    /// Settings > Working steps: Smart (the default), Always show or Always fold, as on the desktop. This device only.
+    var workingSteps: WorkingSteps { didSet { d.set(workingSteps.rawValue, forKey: "workingSteps") } }
     /// Where the floating pill sits: across the top (the default) or wherever it was
     /// dragged, or docked at a side. Saved on this device only.
     var pillPlacement: PillPlacement { didSet { d.set(pillPlacement.encoded, forKey: "pillPlacement") } }
@@ -160,6 +162,7 @@ final class Prefs {
         onboarded = flag("onboarded", false)
         expertMode = flag("expertMode", false)
         simpleChoices = SimpleMode.parse(d.string(forKey: "simpleChoices"))
+        workingSteps = WorkingSteps.parse(d.string(forKey: "workingSteps"))
         pillPlacement = PillPlacement.parse(d.string(forKey: "pillPlacement"))
         longChatDismissed = d.stringArray(forKey: "longChatDismissed") ?? []
         lastModel = d.dictionary(forKey: "lastModel") as? [String: String] ?? [:]

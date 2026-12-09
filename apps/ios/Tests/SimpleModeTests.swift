@@ -108,7 +108,7 @@ final class SimpleModeTests: XCTestCase {
         ]
         let folded = TranscriptRow.folded(rows, open: [])
         XCTAssertEqual(folded.map(\.id), ["u1", "steps-u1", "a1", "a2", "u2", "a3"])
-        if case .summary(_, let steps, let thought, let running) = folded[1] {
+        if case .summary(_, let steps, let thought, let running, _) = folded[1] {
             XCTAssertEqual(steps, 2); XCTAssertTrue(thought); XCTAssertFalse(running)
         } else { XCTFail("the summary sits where the first step was") }
         if case .row(_, let reasoning) = folded[2] { XCTAssertFalse(reasoning, "folded turns keep reasoning out of sight") }
@@ -116,7 +116,28 @@ final class SimpleModeTests: XCTestCase {
         XCTAssertEqual(open.map(\.id), ["u1", "steps-u1", "a1", "t1", "t2", "a2", "u2", "a3"])
         if case .row(_, let reasoning) = open[2] { XCTAssertTrue(reasoning) }
         let live = TranscriptRow.folded(Array(rows.prefix(4)), open: [], running: true)
-        if case .summary(_, _, _, let running) = live[1] { XCTAssertTrue(running) } else { XCTFail() }
+        if case .summary(_, _, _, let running, _) = live[1] { XCTAssertTrue(running) } else { XCTFail() }
+    }
+
+    func testProgressNotesFoldIntoTheTurnLineWhichSaysTheLatest() {
+        func note(_ id: String, _ text: String) -> TranscriptRow { .block(.assistant(id: id, text: text, reasoning: nil, streaming: false, interrupted: false)) }
+        let rows: [TranscriptRow] = [
+            .block(.user(id: "u1", text: "Fix it", at: nil, images: 0)),
+            note("n1", "Reading the test first."),
+            .block(.tool(id: "t1", name: "read", label: "Read", status: .ok, output: nil, input: [:])),
+            note("n2", "**Running** the suite now.\nIt takes a minute."),
+        ]
+        let voices: [String: Voice] = ["n1": .working, "n2": .working]
+        let live = TranscriptRow.folded(rows, open: [], running: true, voices: voices)
+        XCTAssertEqual(live.map(\.id), ["u1", "steps-u1"], "no row per note: the one line holds them")
+        guard case .summary(_, let steps, _, let running, let latest) = live[1] else { return XCTFail() }
+        XCTAssertEqual(StepFold.summary(steps: steps, thought: true, running: running, note: latest), "Running the suite now.")
+        let open = TranscriptRow.folded(rows, open: ["u1"], running: true, voices: voices)
+        XCTAssertEqual(open.map(\.id), ["u1", "steps-u1", "n1", "t1", "n2"], "opened, every note shows")
+        let done = TranscriptRow.folded(rows, open: [], voices: voices)
+        guard case .summary(_, let s, let t, let r, let n) = done[1] else { return XCTFail() }
+        XCTAssertNil(n)
+        XCTAssertEqual(StepFold.summary(steps: s, thought: t, running: r, note: n), "Took 1 step")
     }
 
     func testAWakeUpIsAStepOfItsTurn() {
@@ -128,7 +149,7 @@ final class SimpleModeTests: XCTestCase {
         ]
         let folded = TranscriptRow.folded(rows, open: [])
         XCTAssertEqual(folded.map(\.id), ["u1", "steps-u1", "a1"])
-        if case .summary(_, let steps, _, _) = folded[1] { XCTAssertEqual(steps, 2) } else { XCTFail() }
+        if case .summary(_, let steps, _, _, _) = folded[1] { XCTAssertEqual(steps, 2) } else { XCTFail() }
     }
 
     func testUnknownIdsAlwaysShow() {

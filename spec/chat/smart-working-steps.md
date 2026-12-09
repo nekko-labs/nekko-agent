@@ -7,7 +7,9 @@ area: chat
 
 **User intent:** Philip asked (2026-12-01) for three chat changes. Remove the note "Tool times measure individual calls, not the whole reply." everywhere. Stop stating the live status twice: drop the line inside the turn and let the line under the conversation carry the accurate status and the turn's elapsed time. And replace the Simple vs Detailed choice of how much working detail a chat shows with a **Smart** one, made the default: work on a detectable project (existing code, a folder with a repository, something worked on again and again) shows its tool steps, while a conversation (internet research, chatting, questions about the computer such as "how much storage am I using?") minimizes them and shows just the status line.
 
-**Status `[implemented on the desktop and Local Web UI 2026-12-01]`.** Phones unchanged.
+**Status `[implemented on the desktop and Local Web UI 2026-12-01; iPhone 2026-12-09]`.** Android does not have it yet (the gaps table).
+
+**iPhone (2026-12-09).** Philip, asked whether Expert should fold too: "Fold in both modes but I want to remove the concept of simple and expert and it should just be the options like on desktop for how much detail they want to see by default. Smart mode should be the default. We should fold if it's not related to coding. Expand if it is." Settings > Simple mode starts with **Working steps** (Smart, Always show, Always fold, the desktop's words), kept on the phone (`workingSteps`), unset meaning Smart. It now decides the fold in both Simple and Expert; the *Reasoning* piece (`thinking`, renamed from *Reasoning and tool steps*) decides only whether what the model thought shows inside opened steps, as on the desktop. A chat is a project when its folder is in a git repository (`workspace:gitStatus`, asked once per chat), it has changed files, or it names a pull request; the phone cannot see sandbox repositories. A folded turn is one status line that reads the latest progress note while it runs ([thinking and replies](thinking-and-replies.md)). Removing Simple and Expert themselves is #4092. Unit-tested (WorkingStepsTests, SimpleModeTests) and captured in the simulator; not tried on a device.
 
 ## One status line
 
@@ -31,5 +33,5 @@ A chat is a project (`isProjectChat`, `packages/shared/src/working-steps.ts`) wh
 
 ## Not done
 
-- The iPhone and Android apps keep their own step display and do not read this setting.
+- The Android app keeps its own step display and does not read this setting.
 - Detection does not yet look at what the conversation is about (a code question in a folderless chat stays a conversation).

@@ -155,7 +155,9 @@ Nothing is recorded as a true OS exclusive yet.
 
 | Feature | iPhone | Android | Follow-up |
 | --- | --- | --- | --- |
-| Collapsed progress notes and continuation summaries | Implemented on #2452 branch, native-unverified | Same folds (2026-11-13); the system bar hides the keyboard | None |
+| Collapsed progress notes and continuation summaries | Notes fold into the turn's status line instead (2026-12-09); summaries as before | Same folds (2026-11-13); the system bar hides the keyboard | #4506 |
+| Smart working steps (Smart, Always show, Always fold) | Implemented 2026-12-09 | Not implemented | #4506 |
+| A Done chat's sub-agents fold behind "N sub-agents" | Implemented 2026-12-09 | Not implemented: always open | #4506 |
 | Saved chats and chat lists written off the main thread, unchanged chats skipped (#3386) | Implemented, unit-tested in NekkoKit | Not implemented: `OfflineFileStore.save` writes synchronously on the caller's thread | https://github.com/nekko-labs/nekko-agent/issues/3419 |
 
 
