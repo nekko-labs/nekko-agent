@@ -124,3 +124,58 @@ async fn a_plugins_connectors_join_the_mcp_list_while_it_is_on() {
     drop(d);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// A plugin's hook runs around the turn's tool calls from the plugin's
+/// folder, is labelled with the plugin, and its output counts as outside
+/// text (#4330).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_plugins_hook_runs_in_a_turn_and_its_words_are_untrusted() {
+    let session = json!({
+        "id": "s_plugin_hook", "title": "Named", "mode": "ask", "workspaceId": "w1", "messages": [], "createdAt": 1, "updatedAt": 1
+    });
+    let rig = turn_rig("plugin-hooks", session);
+    let cmd =
+        if cfg!(windows) { "echo from %NEKKO_PLUGIN_ID%" } else { "echo from $NEKKO_PLUGIN_ID in $(basename $(pwd))" };
+    let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    w.start_file("nekko.json", SimpleFileOptions::default()).unwrap();
+    let manifest = json!({
+        "format": 2, "kind": "plugin", "id": "com.example.hooky", "name": "Hooky", "version": "1.0.0", "level": "full",
+        "contributes": { "hooks": [{ "id": "note", "event": "PostToolUse", "name": "note", "matcher": "read_file", "command": cmd }] }
+    });
+    w.write_all(manifest.to_string().as_bytes()).unwrap();
+    let pkg = json!({ "data": base64::engine::general_purpose::STANDARD.encode(w.finish().unwrap().into_inner()) });
+    let (_, inspection) = post(rig.d.port, "plugins:inspect", json!([pkg]), Some(TOKEN)).await;
+    assert_eq!(inspection["manifest"]["level"], "full", "{inspection}");
+    assert_eq!(
+        inspection["consent"]["runs"],
+        json!([format!("Runs {cmd} after the agent uses a tool, only for read_file")])
+    );
+    let (_, out) = post(rig.d.port, "plugins:install", json!([pkg, inspection["fingerprint"]]), Some(TOKEN)).await;
+    assert_eq!(out["status"], "installed", "{out}");
+
+    let model =
+        scripted_model(vec![call_tool("c_read", "read_file", json!({ "path": "app.ts" })), say_text("done")]).await;
+    let mut spec = turn_spec(&rig, &model, "turn_ph", "s_plugin_hook", json!({}));
+    spec["facts"]["hookRules"] = json!([]);
+    let (status, _) = post(rig.d.port, "chat:turn", json!([spec]), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    let (_, end) = turn_record(&rig, "turn_ph", "s_plugin_hook").await;
+    assert_eq!(end["stop"], "complete", "{end}");
+    let saved = saved_session(&rig, "s_plugin_hook");
+    let result = saved["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["role"] == "tool" && m["toolResult"]["toolCallId"] == "c_read")
+        .unwrap()["toolResult"]
+        .clone();
+    let text = result["output"].as_str().unwrap();
+    assert!(text.contains("pineapple"), "{text}");
+    let expected = if cfg!(windows) {
+        "[hook note from Hooky]: from com.example.hooky".to_string()
+    } else {
+        "[hook note from Hooky]: from com.example.hooky in 1.0.0".to_string()
+    };
+    assert!(text.contains(&expected), "runs from the plugin's folder, named after it: {text}");
+    assert_eq!(result["untrusted"], true, "kept, so a reopened chat stays tainted: {result}");
+}

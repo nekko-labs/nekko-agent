@@ -130,3 +130,31 @@ export function pluginConnectorsFrom(items: PluginContribution[]): PluginMcpConn
     };
   });
 }
+
+/** A hook a plugin that is on brings, as Settings › Hooks lists it (#4330). */
+export interface PluginHookRow {
+  /** `<plugin id>:<hook id>`. */
+  id: string;
+  name?: string;
+  event: 'PreToolUse' | 'PostToolUse' | 'TurnEnd';
+  matcher?: string;
+  command: string;
+  pluginId: string;
+  pluginName: string;
+}
+
+/** The hooks in `plugins:contributions`. nekkod runs them from the plugin's folder; they are never copied into settings. */
+export function pluginHooksFrom(items: PluginContribution[]): PluginHookRow[] {
+  return items.filter((c) => c.kind === 'hook').map((c) => {
+    const d = (c.detail ?? {}) as { event?: PluginHookRow["event"]; matcher?: string; command?: string; name?: string };
+    return {
+      id: c.id,
+      name: d.name ?? c.label,
+      event: d.event ?? 'PreToolUse',
+      matcher: d.matcher,
+      command: d.command ?? '',
+      pluginId: c.from.plugin,
+      pluginName: c.from.name,
+    };
+  });
+}

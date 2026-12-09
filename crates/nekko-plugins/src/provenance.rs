@@ -107,8 +107,9 @@ pub fn contributions_of(p: &Installed, m: &Manifest, dir: &Path) -> Vec<Contribu
         let part = s.path.rsplit('/').next().unwrap_or(&s.path).to_string();
         add("skill", part, None, file(&s.path), json!(s));
     }
+    // A hook runs from the plugin's folder, so it can run the scripts the plugin ships.
     for h in &c.hooks {
-        add("hook", h.id.clone(), h.name.clone(), None, json!(h));
+        add("hook", h.id.clone(), h.name.clone(), Some(dir.to_path_buf()), json!(h));
     }
     // A local connector's program starts in the plugin's folder, so it can run files the plugin ships.
     for k in &c.connectors {
