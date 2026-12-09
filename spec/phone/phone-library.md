@@ -37,20 +37,22 @@ Library lists every artifact the account's computers have synced through Nekko C
 
 ### When Library has nothing to read from
 
-The page says what Library needs, in the words the desktop's Share panel uses (#4739): **Nekko Cloud, or a server of your own.** One short explanation, then the two ways, each with one action:
+The page says what Library needs, in the words the desktop's Share panel uses (#4739): **Nekko Cloud, or a server of your own.** `[Changed 2026-12-09, iPhone. Android still shows the earlier page, the two ways as equal cards.]` Nekko Cloud leads and your own server follows as a quiet row (design: `nekko-designs/library-cloud-welcome-design.html`):
 
-1. **Nekko Cloud.** "Your computers keep Library backed up to Nekko Cloud, sealed with keys only your devices hold, and it shows up here."
+1. **What Library does, drawn.** An illustration: what agents make (a document, a page, a diagram, an image) leaves a computer, passes over Nekko Cloud, sealed with a small lock, with Nekko peeking over the cloud, and settles on the phone. It plays once on arrival (about 1.8 s, one ease-out curve, Nekko blinks once at the end) and then rests; it never loops. Tapping Nekko makes it smile for a moment. With Reduce Motion everything is in its rested place and only fades in.
+2. **Why, in three short points.** "Everything your agents make, on your iPhone", "Documents, pages, designs, diagrams, data and images from every computer.", then: from each computer, as it is made; sealed with keys only your devices hold; kept on this iPhone, to open anywhere.
+3. **The one action this account needs**, a full-width button, with at most one faint line under it saying what the state is waiting on:
    - Signed out: **Sign in to Nekko Cloud** opens the app's sign-in (which shows Coming soon and the waitlist to anyone who is not yet invited, [invite-only](../platform/nekko-cloud-invite-only.md)).
-   - Signed in, this phone not yet added to sync, waiting for approval, or sync not turned on at a computer: the action opens the app's Nekko Cloud sync page, which already says what to do.
+   - Signed in, this phone not yet added to sync, waiting for approval, or sync not turned on at a computer: **Open Nekko Cloud sync** opens the app's Nekko Cloud sync page, which already says what to do; the line under names which of the three it is.
    - Signed in on a plan that does not sync, or an account Library sync is not switched on for: see Store rules below.
-2. **Your own server.** "Free and open source: run the Nekko Artifacts server yourself." **How to run it** opens the server's readme in the browser. `[The phone cannot list artifacts from your own server yet: planned, see Unfinished]`
+4. **Run your own server**, "Free and open source", a row under a hairline that opens the Nekko Artifacts server's readme in the browser. `[The phone cannot list artifacts from your own server yet: planned, see Unfinished]`
 
 ### Store rules for anything that leads to a paid plan
 
 The phone apps sell nothing and show no price, ever. What they may say about getting a plan depends on the store, and follows the rule each app's Account screen already uses:
 
-- **iPhone, United States storefront:** the page may offer the plan: when the Cloud API answers a free trial (`GET /v1/billing/plans`, `trialDays` above zero) it says "Try Nekko Cloud free for N days" with **Start at nekkoagent.com**, which opens `https://nekkoagent.com/account` in the browser. With no trial answered it reads **See plans at nekkoagent.com**. N is always the API's number, never one written in the app.
-- **iPhone, every other storefront, or the storefront unknown:** no offer and no call to buy. The line reads "Library sync is part of a Nekko Cloud plan." with the Account screen's neutral **Manage your account at nekkoagent.com**.
+- **iPhone, United States storefront:** the page may offer the plan: when the Cloud API answers a free trial (`GET /v1/billing/plans`, `trialDays` above zero) the button reads **Try Nekko Cloud free for N days**, with "Continues at nekkoagent.com" under it, and opens `https://nekkoagent.com/account` in the browser. With no trial answered it reads **See plans at nekkoagent.com**. N is always the API's number, never one written in the app.
+- **iPhone, every other storefront, or the storefront unknown:** no offer and no call to buy. The line reads "Library sync is part of a Nekko Cloud plan." with the Account screen's neutral **Manage your account at nekkoagent.com**, drawn as a secondary (wash) button rather than the plum primary.
 - **Android:** the same neutral line and **Manage billing** link as its Account screen, with no offer, until Google Play's rules for linking out are settled for the app (the reason is recorded in `AccountScreen.kt`).
 - Where the trial itself is taken (email, monthly or yearly, a wallet or a card) is the website's account page, not the phone app. See [plans and billing](../platform/plans-and-billing.md).
 
