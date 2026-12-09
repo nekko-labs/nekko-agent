@@ -1134,6 +1134,9 @@ struct QuestionCard: View {
                         TextField("Your answer", text: Binding(get: { notes[q.id] ?? "" }, set: { notes[q.id] = $0 }),
                                   prompt: Text("Your answer").foregroundStyle(palette.inkFaint), axis: .vertical)
                             .font(.subheadline).foregroundStyle(palette.ink)
+                            // With the keyboard up the bottom bar is short, and the field was the view
+                            // that gave way: it stayed one line and cut the answer off. It keeps its height now.
+                            .lineLimit(1...6).fixedSize(horizontal: false, vertical: true)
                             .padding(.horizontal, 12).padding(.vertical, 8)
                             .background(palette.surface2, in: RoundedRectangle(cornerRadius: 8))
                     }
