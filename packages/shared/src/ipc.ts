@@ -727,6 +727,8 @@ export const IpcEvents = {
   pluginToolAskDone: 'plugins:toolAskDone',
   /** The customizations document changed, from any window, app or sync: the whole `Customizations`. */
   customizationsChanged: 'customizations:changed',
+  /** A plugin was installed, updated, switched or removed: `{ id }` (#4342). Reload what plugins add. */
+  pluginsChanged: 'plugins:changed',
 } as const;
 
 /**
@@ -1563,6 +1565,8 @@ export interface NekkoApi {
   answerPluginToolAsk(id: string, approved: boolean): Promise<void>;
   /** A plugin's question arrived or went away: re-read `pluginToolAsks()`. */
   onPluginToolAsks?(cb: () => void): () => void;
+  /** A plugin was installed, updated, switched or removed, from any app (`plugin dev` too). */
+  onPluginsChanged?(cb: (e: { id: string }) => void): () => void;
   /** The person's customizations, as one document the engine keeps (#4335). */
   getCustomizations(): Promise<import('./customizations.js').Customizations>;
   updateCustomizations(patch: import('./customizations.js').CustomizationsPatch): Promise<import('./customizations.js').Customizations>;

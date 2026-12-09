@@ -28,6 +28,9 @@
 //!   why, without installing anything. `plugins:template(kind, { id, name })` →
 //!   `{ files }`, a starting folder (`nekko_plugins::authoring`).
 //!
+//! - Event `plugins:changed` `{ id }` after an install, update, switch or
+//!   removal, so every window reloads what the plugins add (#4342).
+//!
 //! Safe mode: nekkod started with `NEKKO_SAFE_MODE=1` lists no contributions,
 //! whatever is on. Nothing here runs plugin code.
 //!
@@ -132,7 +135,7 @@ fn package(arg: Option<&Value>) -> Result<Loaded, String> {
 /// What `plugins:validate` reports. Problems with the package are the report,
 /// not an error: only an argument that names no package is one. A Claude Code
 /// plugin is checked as the package it becomes, its notes as warnings.
-fn validate(arg: Option<&Value>) -> Result<authoring::Report, String> {
+pub(crate) fn validate(arg: Option<&Value>) -> Result<authoring::Report, String> {
     let obj = arg.and_then(Value::as_object).ok_or("give the package as { path } or { data }")?;
     let files = if let Some(path) = obj.get("path").and_then(Value::as_str) {
         let p = Path::new(path);
@@ -343,8 +346,31 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
     if crate::plugin_tools::CHANNELS.contains(&channel) {
         return crate::plugin_tools::route(ctx, channel, args).await;
     }
-    let (dir, channel, args) = (ctx.workspace.data_dir().to_path_buf(), channel.to_string(), args.to_vec());
-    tokio::task::spawn_blocking(move || route_blocking(&dir, &channel, &args)).await.map_err(|e| e.to_string())?
+    let (dir, name, args) = (ctx.workspace.data_dir().to_path_buf(), channel.to_string(), args.to_vec());
+    let out =
+        tokio::task::spawn_blocking(move || route_blocking(&dir, &name, &args)).await.map_err(|e| e.to_string())??;
+    if let Some(id) = changed(channel, &out) {
+        ctx.hub.publish(CHANGED, serde_json::json!({ "id": id }), false);
+    }
+    Ok(out)
+}
+
+/// The event every app follows when a plugin was installed, updated, turned on
+/// or off, or removed (#4342: `plugin dev` reinstalls on each save, and open
+/// windows load the new version): `{ id }`.
+pub const CHANGED: &str = "plugins:changed";
+
+/// The plugin a call changed, if it changed one.
+fn changed(channel: &str, out: &Value) -> Option<String> {
+    let id = |v: &Value| v.get("id").and_then(Value::as_str).map(str::to_string);
+    match channel {
+        "plugins:install" => match out.get("status").and_then(Value::as_str) {
+            Some("installed" | "updated") => out.get("plugin").and_then(id),
+            _ => None,
+        },
+        "plugins:setEnabled" | "plugins:remove" => id(out),
+        _ => None,
+    }
 }
 
 #[cfg(test)]

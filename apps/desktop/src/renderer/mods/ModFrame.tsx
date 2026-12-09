@@ -44,6 +44,8 @@ export function ModFrame({ surface }: { surface: SurfaceEntry }) {
   const granted = useStore((s) => s.pluginGrants[plugin]);
   // A change in what the plugin may do loads the page again, with a bridge for the new grants.
   const grantsKey = granted ? granted.join(',') : null;
+  // A new version of the plugin (an update, or a save under `plugin dev`) loads the page again too.
+  const content = useStore((s) => s.pluginContent?.[plugin] ?? '');
   const url = surface.entry ? modFrameUrl(plugin, surface.entry) : null;
   const ref = useRef<HTMLIFrameElement>(null);
   const [attempt, setAttempt] = useState(0);
@@ -71,7 +73,7 @@ export function ModFrame({ surface }: { surface: SurfaceEntry }) {
     frame.addEventListener('load', onLoad);
     return () => { frame.removeEventListener('load', onLoad); observer.disconnect(); close(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- grantsKey stands for granted
-  }, [url, grantsKey, plugin, name, attempt]);
+  }, [url, grantsKey, content, plugin, name, attempt]);
 
   if (!surface.from || !url) return <MissingSurface id={surface.id} compact />;
   // Frames load through the desktop's nekko-mod:// handler; a browser tab has none.
@@ -95,7 +97,7 @@ export function ModFrame({ surface }: { surface: SurfaceEntry }) {
   }
   return (
     <iframe
-      key={`${attempt}:${grantsKey}`}
+      key={`${attempt}:${grantsKey}:${content}`}
       ref={ref}
       src={url}
       title={`${surface.label} (from ${name})`}

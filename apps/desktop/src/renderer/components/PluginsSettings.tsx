@@ -93,6 +93,10 @@ export function PluginsSettings() {
     void useStore.getState().refreshSkills?.();
   }, []);
   useEffect(() => { void load(); }, [load]);
+  // Installed or changed elsewhere (the CLI, another window): the list follows.
+  useEffect(() => window.nekko.onPluginsChanged?.(() => {
+    void window.nekko.listPlugins().then(setPlugins, () => {});
+  }), []);
 
   const install = async (pkg: PluginPackageRef, approve?: string) => {
     setBusy(true);

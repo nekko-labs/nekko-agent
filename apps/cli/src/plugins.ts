@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, watch, writeFileSync } from "node:fs";
+import { createInterface } from "node:readline";
 import { basename, dirname, join, resolve } from "node:path";
 import {
   PLUGIN_LEVELS,
@@ -75,7 +76,8 @@ export const PLUGINS_USAGE = `Usage:
   nekko-agent plugins tools <id> ask|guardrails [<folder>...]
   nekko-agent plugins export-style <file.nekko> [<name>]
   nekko-agent plugins create <folder> [--template theme|skills|mcp|panel] [--id <id>] [--name <name>]
-  nekko-agent plugins validate <folder|file.nekko>`;
+  nekko-agent plugins validate <folder|file.nekko>
+  nekko-agent plugins dev <folder>`;
 
 /** Packages are 20 MB at most; the engine checks again. */
 const MAX_BYTES = 20 * 1024 * 1024;
@@ -492,5 +494,151 @@ export async function connectorsCommand(
           `${c.on ? "on " : "off"}  ${c.name}  ${c.local ? "local" : "remote"}  ${c.where}${c.from ? `  From ${c.from.name}` : ""}`,
       )
       .join("\n"),
+  };
+}
+
+/** What `plugin dev` needs from its surroundings, so tests can stand in for the terminal and the disk. */
+export interface DevIo {
+  /** Calls `onChange` on each change in the folder; returns a stop function. */
+  watch(folder: string, onChange: () => void): () => void;
+  /** Asks a yes or no question. */
+  confirm(question: string): Promise<boolean>;
+  /** Whether someone is there to answer (a terminal). Without one, it says how to approve instead. */
+  interactive: boolean;
+  print(line: string): void;
+  /** Resolves when the person stops it (Ctrl+C). */
+  stopped: Promise<void>;
+  /** How long to wait after a change before installing again, and between log checks. */
+  debounceMs?: number;
+  pollMs?: number;
+}
+
+const devTime = (at: number) => new Date(at).toTimeString().slice(0, 8);
+
+/** One log event as `plugin dev` prints it. */
+export function devLogLine(e: PluginLogEvent): string {
+  const detail = e.detail
+    ? `  ${e.detail.tool}: ${e.detail.answer}${e.detail.detail ? ` (${e.detail.detail})` : ""}${e.detail.isError ? ", failed" : ""}`
+    : "";
+  return `${devTime(e.at)}  log      ${e.event} ${e.version}${detail}`;
+}
+
+/**
+ * `nekko-agent plugin dev <folder>` (#4342): validates and installs the
+ * folder, then again on each save, and prints the plugin's log as it grows.
+ * Open windows load the new version (the engine's `plugins:changed`). A first
+ * install, or a save that asks for more access, asks before installing; with
+ * no one to ask it stops there. The approval is always for the exact files
+ * shown, like `install --approve`.
+ */
+export async function pluginsDev(client: PluginClient, target: string, io: DevIo): Promise<number> {
+  const pkg = readPackage(target);
+  if (!("path" in pkg))
+    throw new Error(`${target} is not a folder. plugin dev works on a plugin's folder.`);
+  let id: string | null = null;
+  let running = false;
+  let again = false;
+  let refused = false;
+  let lastWarnings = "";
+  let since = Date.now();
+  const seen = new Set<string>();
+
+  const once = async () => {
+    const v = await client.pluginsValidate(pkg);
+    // Warnings are said when they change, not again on every save.
+    const warnings = v.warnings.join("\n");
+    if (warnings !== lastWarnings) for (const w of v.warnings) io.print(`${devTime(Date.now())}  warning  ${w}`);
+    lastWarnings = warnings;
+    if (!v.ok || !v.manifest) {
+      for (const e of v.errors) io.print(`${devTime(Date.now())}  problem  ${e}`);
+      io.print(`${devTime(Date.now())}  not installed: fix the problems and save again`);
+      return;
+    }
+    id = v.manifest.id;
+    let out = await client.pluginsInstall(pkg);
+    if (out.status === "needsApproval") {
+      io.print(describeInspection(out.inspection, target).replace(/\n\nTo install it, approve[\s\S]*$/, ""));
+      const what = out.inspection.installed ? "This version asks for more. Install it" : "Install it";
+      if (!io.interactive) {
+        refused = !out.inspection.installed;
+        io.print(`${devTime(Date.now())}  not installed: approve it with nekko-agent plugins install ${target} --approve ${out.inspection.fingerprint}`);
+        return;
+      }
+      if (!(await io.confirm(`${what}? [y/N] `))) {
+        refused = true;
+        io.print(`${devTime(Date.now())}  not installed: it wasn't approved`);
+        return;
+      }
+      out = await client.pluginsInstall(pkg, out.inspection.fingerprint);
+    }
+    if (out.status === "needsApproval") return;
+    const p = out.plugin;
+    const said =
+      out.status === "unchanged" ? "unchanged" : out.status === "updated" ? `reinstalled ${p.version}` : `installed ${p.version}`;
+    io.print(`${devTime(Date.now())}  ${said}  ${p.name} (${p.id}), ${badges(p)}${p.enabled ? "" : ", off: turn it on with nekko-agent plugins enable " + p.id}`);
+  };
+
+  const run = async () => {
+    if (running) { again = true; return; }
+    running = true;
+    try {
+      do {
+        again = false;
+        try { await once(); } catch (e) { io.print(`${devTime(Date.now())}  error    ${e instanceof Error ? e.message : String(e)}`); }
+      } while (again);
+    } finally { running = false; }
+  };
+
+  const poll = async () => {
+    if (!id) return;
+    try {
+      const events = await client.pluginsLog(50);
+      for (const e of [...events].reverse()) {
+        const key = `${e.at}:${e.event}:${e.version}:${JSON.stringify(e.detail ?? null)}`;
+        if (e.plugin !== id || e.at < since || seen.has(key)) continue;
+        seen.add(key);
+        // Installs and updates are already said when they happen; the rest comes from the log.
+        if (e.event !== "installed" && e.event !== "updated") io.print(devLogLine(e));
+      }
+    } catch { /* the next check tries again */ }
+  };
+
+  io.print(`Watching ${resolve(target)}. Save a file to install it again; Ctrl+C stops.`);
+  since = Date.now();
+  await run();
+  if (refused) return 4;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const stopWatch = io.watch(resolve(target), () => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => { timer = null; void run(); }, io.debounceMs ?? 300);
+  });
+  const ticker = setInterval(() => void poll(), io.pollMs ?? 1000);
+  await io.stopped;
+  stopWatch();
+  clearInterval(ticker);
+  if (timer) clearTimeout(timer);
+  return 0;
+}
+
+/** `plugin dev` in a real terminal: fs.watch, a y/N question on a TTY, Ctrl+C to stop. */
+export function nodeDevIo(): DevIo {
+  return {
+    watch(folder, onChange) {
+      const w = watch(folder, { recursive: true }, (_event, file) => {
+        const name = String(file ?? "");
+        if (/(^|[\\/])(\.git|node_modules)([\\/]|$)|\.DS_Store$|~$|\.swp$/.test(name)) return;
+        onChange();
+      });
+      return () => w.close();
+    },
+    interactive: !!process.stdin.isTTY,
+    async confirm(question) {
+      const rl = createInterface({ input: process.stdin, output: process.stdout });
+      const answer = await new Promise<string>((done) => rl.question(question, done));
+      rl.close();
+      return /^y(es)?$/i.test(answer.trim());
+    },
+    print: (line) => console.log(line),
+    stopped: new Promise<void>((done) => process.once("SIGINT", () => done())),
   };
 }

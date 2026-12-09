@@ -178,6 +178,15 @@ export function App() {
   // A guarded call the computer refuses `step-up-required` opens the step-up sheet (SK-4, SK-5).
   useEffect(() => installStepUpHandler(window.nekko), []);
 
+  // A plugin changed in any app or from the CLI (`plugin dev` reinstalls on each save, #4342):
+  // its themes, panels and skills come again, and its open panels load the new version.
+  useEffect(() => window.nekko.onPluginsChanged?.(() => {
+    const s = useStore.getState();
+    void s.loadPluginThemes?.();
+    void s.loadPluginSurfaces?.();
+    void s.refreshSkills?.();
+  }), []);
+
   // If the surface you're looking at gets switched off (say from another
   // client over the same settings file), land somewhere real.
   useEffect(() => {
