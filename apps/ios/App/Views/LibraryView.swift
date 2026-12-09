@@ -662,7 +662,7 @@ private struct ArcTravel: ViewModifier, Animatable {
     let index: Int
     let route: (CGPoint, CGPoint, CGPoint)
 
-    var animatableData: CGFloat {
+    nonisolated var animatableData: CGFloat {
         get { travel }
         set { travel = newValue }
     }
