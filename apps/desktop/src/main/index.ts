@@ -752,6 +752,8 @@ app.whenReady().then(async () => {
       void engine?.call(IpcChannels.telemetryCapture, 'error', { source: 'engine-exit', message: `EngineExit: nekkod exited (${crash.exit})`, stack: '' }).catch(() => {});
       for (const win of BrowserWindow.getAllWindows()) if (!win.isDestroyed()) win.webContents.send(IpcEvents.engineRecovered, crash);
     },
+    // An older build on a data folder a newer one has moved on: say so and quit, never an empty app.
+    onNewerLayout: (reason) => { void dialog.showMessageBox({ type: 'warning', title: 'Nekko Agent', message: reason, buttons: ['Quit'], noLink: true }).finally(() => app.quit()); },
   });
   engine.start();
   // The Model Server Monitor's feed (`nekko-agent monitor`, the tray's "Open

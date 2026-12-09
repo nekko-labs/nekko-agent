@@ -11,7 +11,7 @@ import { confirmDeletion } from '../components/DeleteConfirmation.js';
 import { AgentPanelControls } from '../components/AgentPanelControls.js';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { AgentEvent, ComputerStatus, SessionSummary, TerminalInfo, WorkspaceFolder } from '@nekko-agent/shared';
+import type { AgentEvent, ComputerStatus, Profile, SessionSummary, TerminalInfo, WorkspaceFolder } from '@nekko-agent/shared';
 import { AUTO_MODEL_ID, computerIdOf } from '@nekko-agent/shared';
 import { ComputerGlyph, thisComputerName } from '../components/ComputerChip.js';
 import { connectedTwin, syncedComputer, syncedHomes, withoutShadowedCopies } from '../syncedComputers.js';
@@ -42,7 +42,7 @@ import { freshSessionPrs, prefetchSessionPrs } from './prefetchSessionPrs.js';
 import { isLiveState, onLiveStateTick } from '../liveStateTicker.js';
 import { CARD_ATTR, flyMovedCards, measureCards, type CardSpot } from './agentCardMotion.js';
 import { useShown } from '../simpleMode.js';
-import { moveChatsToProfile, profilesEnabled, profilesOf } from '../profiles.js';
+import { moveChatsToProfile, profileOfChat, profilesEnabled, profilesOf } from '../profiles.js';
 import { ProfileMark } from '../components/profiles/ProfileMark.js';
 import { ProjectGlyph } from '../components/ProjectAvatar.js';
 import { RowsSkeleton } from '../components/Skeleton.js';
@@ -98,6 +98,8 @@ type PanelGroup = {
   ws?: WorkspaceFolder;
   /** The computer, when grouped by computer. */
   computer?: ComputerStatus;
+  /** The profile, when grouped by profile. */
+  profile?: Profile;
   items: Entry[];
   /** Archived chats folded under the group. */
   archived: SessionSummary[];
@@ -858,6 +860,18 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
         ...archivedGroups,
       ];
     }
+    // Profiles, slice 2: a group per profile, in the profiles' order (a chat with none is the first profile's).
+    // A terminal belongs to no profile: terminals gather last, like the wall's windows with no profile.
+    if (view.groupBy === 'profile' && profileChoices.length > 1) {
+      const chats = all.filter((e) => e.s);
+      const shells = all.filter((e) => !e.s);
+      return [
+        ...profileChoices.map((p): PanelGroup => ({ key: 'profile:' + p.id, name: p.name, profile: p, items: chats.filter((e) => profileOfChat(profileChoices, e.s?.profileId).id === p.id), archived: [] }))
+          .filter((g) => g.items.length > 0 || view.showEmptyGroups),
+        ...(shells.length ? [{ key: 'profile:none', name: 'Terminals', items: shells, archived: [] }] : []),
+        ...archivedGroups,
+      ];
+    }
     // A terminal has no chat to read a phase from: it works while a command runs, else it is Idle.
     const groupOf = view.groupBy === 'status'
       ? (e: Entry) => (e.t && !e.s ? terminalGroupOf(e.t) : statusGroupOf(e.s, e.s ? chatStatus(e.s) : undefined))
@@ -1483,6 +1497,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
                   {b.computer && <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: b.computer.state === 'online' ? 'var(--success)' : 'var(--ink-faint)' }} />}
                   {view.groupBy === 'computer' && view.showComputerIcons && <ComputerGlyph icon={b.computer ? b.computer.icon : b.key === 'computer:here' ? settings?.machineIcon : undefined} />}
                   {byProject && b.ws && <ProjectGlyph project={b.ws} />}
+                  {b.profile && <ProfileMark profile={b.profile} size={16} title="" />}
                   <span className="agent-panel-group-label truncate font-medium" title={b.name} dir="auto">{b.name}</span>
                   {b.computer && b.computer.state !== 'online' && <span className="shrink-0 text-2xs text-ink-faint">{COMPUTER_STATE_WORD[b.computer.state]}</span>}
                   {activity && <GroupActivity kind={activity} animated={settings?.agentActivityAnimation !== false} />}
@@ -1568,6 +1583,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
                           showComputer={view.showComputer && (view.groupBy !== 'computer' || pinnedGroup)}
                           showComputerIcons={view.showComputerIcons}
                           showProjectAvatar={view.groupBy !== 'project' || pinnedGroup}
+                          showProfile={view.groupBy !== 'profile' || pinnedGroup}
                           zoneTint={zoneTints?.get(s?.id ?? entry.t?.id ?? '')}
                           onOpen={() => {
                             if (s) onOpenChat(s.id);
