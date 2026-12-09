@@ -6,6 +6,7 @@ import {
   connectorsCommand,
   pluginsCommand,
   type PluginClient,
+  type PluginToolAccess,
   type PluginInspection,
   type InstalledPlugin,
 } from "./plugins.js";
@@ -70,6 +71,8 @@ function client(over: Partial<PluginClient> = {}): PluginClient {
       enabled,
     })),
     pluginsRemove: vi.fn(async () => plugin),
+    pluginsToolAccess: vi.fn(async () => ({ folders: [], policy: "ask" as const })),
+    pluginsSetToolAccess: vi.fn(async (_id: string, access: PluginToolAccess) => access),
     pluginsSurfaces: vi.fn(async () => ({
       items: [
         { id: "view.command", kind: "view" as const, label: "Agents", slots: ["rail" as const, "main" as const], platforms: ["desktop" as const] },
@@ -364,5 +367,18 @@ describe("nekko-agent plugins surfaces", () => {
     expect("output" in pane && String(pane.output)).toContain("com.example.gpu:wall");
     expect("output" in pane && String(pane.output)).not.toContain("view.command");
     await expect(pluginsCommand(client(), ["surfaces", "nowhere"], undefined, false)).rejects.toThrow(/nowhere is not a slot/);
+  });
+});
+
+describe("nekko-agent plugins tools", () => {
+  it("shows a plugin's folders, and sets them with a policy", async () => {
+    const c = client();
+    const shown = await pluginsCommand(c, ["tools", "com.example.runner"], undefined, false);
+    expect((shown as { output: string }).output).toContain("asks before every run");
+    expect((shown as { output: string }).output).toContain("No folders yet");
+    const set = await pluginsCommand(c, ["tools", "com.example.runner", "guardrails", "/tmp/work"], undefined, false);
+    expect(c.pluginsSetToolAccess).toHaveBeenCalledWith("com.example.runner", { policy: "guardrails", folders: ["/tmp/work"] });
+    expect((set as { output: string }).output).toContain("  /tmp/work");
+    expect(await pluginsCommand(c, ["tools", "com.example.runner", "yolo"], undefined, false)).toHaveProperty("usage");
   });
 });

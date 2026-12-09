@@ -117,5 +117,13 @@ export function modHandlers(plugin: { id: string; name: string }): Record<string
       setTimeout(() => URL.revokeObjectURL(url), 10_000);
       return null;
     },
+    // The engine runs it as the plugin (#4334): only in the folders the person
+    // picked, asking first unless they chose otherwise, and logged by name.
+    'tools.run': async (p) => {
+      const o = obj(p);
+      if (typeof o.tool !== 'string') throw new Error('tool is required');
+      const result = await window.nekko.pluginRunTool(plugin.id, { tool: o.tool, input: obj(o.input) });
+      return { isError: result.isError, output: result.output };
+    },
   };
 }

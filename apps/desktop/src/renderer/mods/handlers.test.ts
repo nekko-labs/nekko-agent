@@ -57,4 +57,11 @@ describe('mod bridge handlers', () => {
     h['ui.toast']({ text: 'GPUs are hot' });
     expect(pushToast).toHaveBeenCalledWith('info', 'GPU kit: GPUs are hot');
   });
+
+  it('runs a tool as the plugin, and only the tool and its input go to the engine', async () => {
+    nekko.pluginRunTool = vi.fn(async () => ({ isError: false, output: 'notes.txt' }));
+    expect(await h['tools.run']({ tool: 'list_dir', input: { path: '.' }, folders: ['/'] })).toEqual({ isError: false, output: 'notes.txt' });
+    expect(nekko.pluginRunTool).toHaveBeenCalledWith('com.example.gpu', { tool: 'list_dir', input: { path: '.' } });
+    await expect(h['tools.run']({ input: {} })).rejects.toThrow();
+  });
 });

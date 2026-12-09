@@ -93,4 +93,13 @@ describe('Settings › Plugins', () => {
     const pkg = await fileToPackage(new File([bytes], 'x.nekko'));
     expect(pkg).toEqual({ data: Buffer.from(bytes).toString('base64') });
   });
+
+  it('an_unverified_plugin_that_runs_tools_says_so_in_the_warning', () => {
+    const base = inspection('full');
+    const html = render({ ...base, manifest: { ...base.manifest, permissions: ['tools:run'] } as PluginInspection['manifest'] });
+    expect(html).toContain('data-plugin-consent-tools');
+    expect(html).toContain(esc("Nekko hasn't checked who made it."));
+    const signed = render({ ...base, manifest: { ...base.manifest, permissions: ['tools:run'] } as PluginInspection['manifest'], signature: { verified: true } as PluginInspection['signature'] });
+    expect(signed).not.toContain(esc("Nekko hasn't checked who made it."));
+  });
 });

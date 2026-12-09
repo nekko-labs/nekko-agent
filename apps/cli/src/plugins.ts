@@ -12,6 +12,7 @@ import {
   type PluginInstallOutcome,
   type PluginLevel,
   type PluginLogEvent,
+  type PluginToolAccess,
   type PluginSurfaces,
 } from "@nekko-agent/shared";
 
@@ -21,6 +22,7 @@ export type {
   PluginInspection,
   PluginInstallOutcome,
   PluginLogEvent,
+  PluginToolAccess,
 };
 
 /*
@@ -42,6 +44,8 @@ export interface PluginClient {
   pluginsLog(limit?: number): Promise<PluginLogEvent[]>;
   pluginsClaudeCode(): Promise<ClaudeCodePlugin[]>;
   pluginsSurfaces(): Promise<PluginSurfaces>;
+  pluginsToolAccess(id: string): Promise<PluginToolAccess>;
+  pluginsSetToolAccess(id: string, access: PluginToolAccess): Promise<PluginToolAccess>;
 }
 
 export const PLUGINS_USAGE = `Usage:
@@ -52,7 +56,9 @@ export const PLUGINS_USAGE = `Usage:
   nekko-agent plugins enable|disable|remove <id>
   nekko-agent plugins contributions [<id>]
   nekko-agent plugins surfaces [<slot>]
-  nekko-agent plugins log`;
+  nekko-agent plugins log
+  nekko-agent plugins tools <id>
+  nekko-agent plugins tools <id> ask|guardrails [<folder>...]`;
 
 /** Packages are 20 MB at most; the engine checks again. */
 const MAX_BYTES = 20 * 1024 * 1024;
@@ -241,7 +247,7 @@ export async function pluginsCommand(
       output: events
         .map(
           (e) =>
-            `${new Date(e.at).toISOString()}  ${e.event.padEnd(9)} ${e.plugin} ${e.version}`,
+            `${new Date(e.at).toISOString()}  ${e.event.padEnd(9)} ${e.plugin} ${e.version}${e.detail ? `  ${e.detail.answer}: ${e.detail.detail}${e.detail.isError ? " (failed)" : ""}` : ""}`,
         )
         .join("\n"),
     };
@@ -273,6 +279,31 @@ export async function pluginsCommand(
   if (sub === "enable" || sub === "disable") {
     const p = await client.pluginsSetEnabled(target, sub === "enable");
     return { output: json ? p : `${p.id} is ${p.enabled ? "on" : "off"}` };
+  }
+  // tools:run (#4334): the folders a plugin's tool runs may use, and whether each asks first.
+  if (sub === "tools") {
+    const [policy, ...folders] = args.slice(2);
+    let access: PluginToolAccess;
+    if (policy === undefined) access = await client.pluginsToolAccess(target);
+    else if (policy === "ask" || policy === "guardrails")
+      access = await client.pluginsSetToolAccess(target, {
+        policy,
+        folders: folders.map((f) => resolve(f)),
+      });
+    else return { usage: PLUGINS_USAGE };
+    if (json) return { output: access };
+    const how =
+      access.policy === "ask"
+        ? "asks before every run"
+        : "asks for commands, and for file changes the guardrails flag";
+    return {
+      output: [
+        `${target} ${how}.`,
+        access.folders.length
+          ? `Folders:\n${access.folders.map((f) => `  ${f}`).join("\n")}`
+          : "No folders yet: it can't run anything.",
+      ].join("\n"),
+    };
   }
   if (sub === "remove") {
     const p = await client.pluginsRemove(target);

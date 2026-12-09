@@ -52,6 +52,7 @@ function makeWebClient(): NekkoApi {
   const terminalCbs = new Set<(e: TerminalEvent) => void>();
   const changesCbs = new Set<(e: { sessionId: string }) => void>();
   const gitChangedCbs = new Set<(e: { path: string }) => void>();
+  const pluginAskCbs = new Set<() => void>();
   const tasksCbs = new Set<(t: import('@nekko-agent/shared').AutomationTask[]) => void>();
   const trainingCbs = new Set<(r: import('@nekko-agent/shared').TrainingRun[]) => void>();
   const workflowCbs = new Set<(s: import('@nekko-agent/shared').WorkflowsSnapshot) => void>();
@@ -79,6 +80,7 @@ function makeWebClient(): NekkoApi {
     else if (channel === IpcEvents.terminalEvent) terminalCbs.forEach((cb) => cb(payload));
     else if (channel === IpcEvents.changesUpdated) changesCbs.forEach((cb) => cb(payload));
     else if (channel === IpcEvents.gitChanged) gitChangedCbs.forEach((cb) => cb(payload));
+    else if (channel === IpcEvents.pluginToolAsk || channel === IpcEvents.pluginToolAskDone) pluginAskCbs.forEach((cb) => cb());
     else if (channel === IpcEvents.tasksUpdated) tasksCbs.forEach((cb) => cb(payload));
     else if (channel === IpcEvents.backgroundUpdated) backgroundCbs.forEach((cb) => cb(payload));
     else if (channel === IpcEvents.simulatorsUpdated) simulatorsCbs.forEach((cb) => cb(payload));
@@ -755,6 +757,11 @@ function makeWebClient(): NekkoApi {
     pluginLog: (limit) => call(IpcChannels.pluginsLog, limit),
     claudeCodePlugins: () => call(IpcChannels.pluginsClaudeCode),
     pluginSurfaces: () => call(IpcChannels.pluginsSurfaces),
+    pluginRunTool: (id, req) => call(IpcChannels.pluginsRunTool, id, req),
+    pluginToolAccess: (id) => call(IpcChannels.pluginsToolAccess, id),
+    setPluginToolAccess: (id, access) => call(IpcChannels.pluginsSetToolAccess, id, access),
+    pluginToolAsks: () => call(IpcChannels.pluginsToolAsks),
+    answerPluginToolAsk: async (id, approved) => { await call(IpcChannels.pluginsAnswerToolAsk, id, approved); },
         listExternalSkills: () => call(IpcChannels.skillsExternal),
     skillTargets: () => call(IpcChannels.skillsTargets),
     detectAgentApps: (apps) => call(IpcChannels.agentAppsDetect, apps),
@@ -988,6 +995,10 @@ function makeWebClient(): NekkoApi {
     onChangesUpdated: (cb) => {
       changesCbs.add(cb);
       return () => changesCbs.delete(cb);
+    },
+    onPluginToolAsks: (cb) => {
+      pluginAskCbs.add(cb);
+      return () => pluginAskCbs.delete(cb);
     },
     onGitChanged: (cb) => {
       gitChangedCbs.add(cb);

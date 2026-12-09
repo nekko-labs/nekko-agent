@@ -6,6 +6,7 @@ import { StatusDot } from './primitives/Badge.js';
 import { Row } from './primitives/Quiet.js';
 import { SettingsSection } from './SettingsSection.js';
 import { useStore } from '../store.js';
+import { canRunTools, PluginToolFolders } from './PluginToolAccess.js';
 
 /*
  * Settings › Plugins (#4326, decision 0157, design nekko-designs/plugins-settings-design.html).
@@ -179,6 +180,7 @@ export function PluginsSettings() {
       {sheet?.kind === 'failed' && <FailedSheet reasons={sheet.reasons} onClose={() => setSheet(null)} />}
       {sheet?.kind === 'remove' && <RemoveSheet plugin={sheet.plugin} busy={busy} onCancel={() => setSheet(null)} onRemove={() => void remove(sheet.plugin)} />}
     </SettingsSection>
+    {plugins?.filter((p) => p.enabled && canRunTools(p)).map((p) => <PluginToolFolders key={p.id} plugin={p} />)}
     {claude.length > 0 && <ClaudeCodeList plugins={claude} busy={busy} onAdd={(c) => void addClaude(c)} />}
   </>);
 }
@@ -266,6 +268,11 @@ export function ConsentSheet({ inspection, busy, onCancel, onInstall }: { inspec
           <>
             <div className="mt-(--q-group) rounded-xl bg-danger-soft p-3 text-sm" role="alert">
               <strong className="font-semibold text-danger-text">{full ? 'This plugin runs code on your computer.' : 'This plugin starts a program on your computer.'}</strong> It can read, change or delete your files and send them anywhere. Install it only if you trust who made it.
+              {m.permissions.includes('tools:run') && (
+                <span className="mt-1.5 block" data-plugin-consent-tools>
+                  It also asks to run tools and commands as itself, in folders you pick later.{!inspection.signature.verified && <strong className="font-semibold text-danger-text"> Nekko hasn't checked who made it.</strong>}
+                </span>
+              )}
             </div>
             <label className="mt-3 flex items-center gap-2 text-sm">
               <input type="checkbox" checked={trusted} disabled={busy} onChange={(e) => setTrusted(e.target.checked)} data-plugin-trust />

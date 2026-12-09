@@ -319,3 +319,130 @@ async fn a_plugins_panels_monitors_and_commands_join_the_surface_registry() {
     drop(d);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+fn tools_plugin() -> Value {
+    let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    w.start_file("nekko.json", SimpleFileOptions::default()).unwrap();
+    let manifest = json!({
+        "format": 2, "kind": "plugin", "id": "com.example.runner", "name": "Runner", "version": "1.0.0",
+        "permissions": ["tools:run"]
+    });
+    w.write_all(manifest.to_string().as_bytes()).unwrap();
+    json!({ "data": base64::engine::general_purpose::STANDARD.encode(w.finish().unwrap().into_inner()) })
+}
+
+/// tools:run with the plugin as the actor (decision 0033, #4334): only in the
+/// folders the person picked, asking first, logged, and stopped when off.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_plugin_runs_tools_only_where_and_when_the_person_allows() {
+    let root = std::env::temp_dir().join(format!("nekkod-plugin-tools-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let work = std::env::temp_dir().join(format!("nekkod-plugin-tools-work-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&work);
+    std::fs::create_dir_all(&work).unwrap();
+    std::fs::write(work.join("notes.txt"), "hello from the folder").unwrap();
+    std::fs::write(work.join(".env"), "TOKEN=secret").unwrap();
+    std::fs::create_dir_all(&root).unwrap();
+    let d = start_with(&root);
+    let id = "com.example.runner";
+
+    let pkg = tools_plugin();
+    let (_, inspection) = post(d.port, "plugins:inspect", json!([pkg]), Some(TOKEN)).await;
+    assert_eq!(inspection["manifest"]["level"], "full", "{inspection}");
+    let (_, out) = post(d.port, "plugins:install", json!([pkg, inspection["fingerprint"].clone()]), Some(TOKEN)).await;
+    assert_eq!(out["status"], "installed", "{out}");
+
+    let read = json!([id, { "tool": "read_file", "input": { "path": "notes.txt" } }]);
+    let (code, out) = post(d.port, "plugins:runTool", read.clone(), Some(TOKEN)).await;
+    assert_ne!(code, 200);
+    assert!(out.to_string().contains("Pick the folders Runner may use"), "{out}");
+
+    let (_, access) = post(d.port, "plugins:toolAccess", json!([id]), Some(TOKEN)).await;
+    assert_eq!(access, json!({ "folders": [], "policy": "ask" }), "starts at Ask with no folders");
+    let (code, set) = post(
+        d.port,
+        "plugins:setToolAccess",
+        json!([id, { "folders": [work.to_string_lossy()], "policy": "guardrails" }]),
+        Some(TOKEN),
+    )
+    .await;
+    assert_eq!(code, 200, "{set}");
+
+    let (_, out) = post(d.port, "plugins:runTool", read.clone(), Some(TOKEN)).await;
+    assert_eq!(out["isError"], false, "{out}");
+    assert!(out["output"].as_str().unwrap().contains("hello from the folder"), "{out}");
+
+    let (_, out) = post(d.port, "plugins:runTool", json!([id, { "tool": "read_file", "input": { "path": ".env" } }]), Some(TOKEN)).await;
+    assert_eq!(out["isError"], true);
+    assert!(out["output"].as_str().unwrap().contains("credentials"), "{out}");
+
+    let outside = std::env::temp_dir().join("nekkod-plugin-tools-outside.txt");
+    std::fs::write(&outside, "outside").unwrap();
+    let (_, out) =
+        post(d.port, "plugins:runTool", json!([id, { "tool": "read_file", "input": { "path": outside.to_string_lossy() } }]), Some(TOKEN)).await;
+    assert_eq!(out["isError"], true, "a path outside its folders is refused, not asked: {out}");
+
+    let (code, _) = post(d.port, "plugins:runTool", json!([id, { "tool": "mcp_call", "input": {} }]), Some(TOKEN)).await;
+    assert_ne!(code, 200, "only the runnable tools");
+
+    // Under Guardrails a command still asks: its reach is read from its words.
+    let port = d.port;
+    let bash = json!([id, { "tool": "bash", "input": { "command": "echo ran-by-plugin" } }]);
+    let run = tokio::spawn(async move { post(port, "plugins:runTool", bash, Some(TOKEN)).await });
+    let ask = loop {
+        let (_, asks) = post(d.port, "plugins:toolAsks", json!([]), Some(TOKEN)).await;
+        if let Some(a) = asks.as_array().and_then(|a| a.first()).cloned() {
+            break a;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    };
+    assert_eq!(ask["tool"], "bash");
+    post(d.port, "plugins:answerToolAsk", json!([ask["id"], true]), Some(TOKEN)).await;
+    let (_, out) = run.await.unwrap();
+    assert_eq!(out["isError"], false, "{out}");
+    assert!(out["output"].as_str().unwrap().contains("ran-by-plugin"), "{out}");
+
+    // Ask: the run waits for the person; no means it never runs.
+    post(d.port, "plugins:setToolAccess", json!([id, { "folders": [work.to_string_lossy()], "policy": "ask" }]), Some(TOKEN)).await;
+    let write = json!([id, { "tool": "write_file", "input": { "path": "made.txt", "content": "x" } }]);
+    let run = tokio::spawn(async move { post(port, "plugins:runTool", write, Some(TOKEN)).await });
+    let ask = loop {
+        let (_, asks) = post(d.port, "plugins:toolAsks", json!([]), Some(TOKEN)).await;
+        if let Some(a) = asks.as_array().and_then(|a| a.first()).cloned() {
+            break a;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    };
+    assert_eq!(ask["plugin"], id);
+    assert_eq!(ask["tool"], "write_file");
+    post(d.port, "plugins:answerToolAsk", json!([ask["id"], false]), Some(TOKEN)).await;
+    let (_, out) = run.await.unwrap();
+    assert_eq!(out["output"], "The person said no", "{out}");
+    assert!(!work.join("made.txt").exists());
+
+    // Turning it off says no to a waiting question.
+    let write = json!([id, { "tool": "write_file", "input": { "path": "made.txt", "content": "x" } }]);
+    let run = tokio::spawn(async move { post(port, "plugins:runTool", write, Some(TOKEN)).await });
+    loop {
+        let (_, asks) = post(d.port, "plugins:toolAsks", json!([]), Some(TOKEN)).await;
+        if !asks.as_array().unwrap().is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    post(d.port, "plugins:setEnabled", json!([id, false]), Some(TOKEN)).await;
+    let (_, out) = run.await.unwrap();
+    assert_eq!(out["isError"], true, "{out}");
+    assert!(!work.join("made.txt").exists());
+    let (code, _) = post(d.port, "plugins:runTool", read, Some(TOKEN)).await;
+    assert_ne!(code, 200, "an off plugin runs nothing");
+
+    let (_, log) = post(d.port, "plugins:log", json!([]), Some(TOKEN)).await;
+    let runs: Vec<&Value> = log.as_array().unwrap().iter().filter(|e| e["event"] == "toolRun").collect();
+    assert!(runs.len() >= 4, "{log}");
+    assert!(runs.iter().all(|e| e["name"] == "Runner"));
+    assert!(root.join("audit/plugin-com-example-runner.jsonl").exists());
+    drop(d);
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&work);
+}

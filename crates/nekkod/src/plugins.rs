@@ -53,6 +53,11 @@ pub const CHANNELS: &[&str] = &[
     "plugins:claudeCode",
     "plugins:surfaces",
     "plugins:asset",
+    "plugins:runTool",
+    "plugins:toolAccess",
+    "plugins:setToolAccess",
+    "plugins:toolAsks",
+    "plugins:answerToolAsk",
 ];
 
 /// One store change at a time, from any client.
@@ -165,9 +170,18 @@ fn route_blocking(data_dir: &Path, channel: &str, args: &[Value]) -> Result<Valu
         }
         "plugins:setEnabled" => {
             let on = args.get(1).and_then(Value::as_bool).ok_or("say whether to turn it on (true) or off (false)")?;
-            to_value(store.set_enabled(&id()?, on)?)
+            let out = to_value(store.set_enabled(&id()?, on)?)?;
+            // Off stops every tool run it started (decision 0033).
+            if !on {
+                crate::plugin_tools::stop(&id()?);
+            }
+            Ok(out)
         }
-        "plugins:remove" => to_value(store.remove(&id()?)?),
+        "plugins:remove" => {
+            let out = to_value(store.remove(&id()?)?)?;
+            crate::plugin_tools::stop(&id()?);
+            Ok(out)
+        }
         "plugins:contributions" => {
             let safe = nekko_plugins::safe_mode();
             let mut v = to_value(store.contributions(safe)?)?;
@@ -267,6 +281,9 @@ pub fn hook_rules(data_dir: &Path, settings: &Value) -> Value {
 }
 
 pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, String> {
+    if crate::plugin_tools::CHANNELS.contains(&channel) {
+        return crate::plugin_tools::route(ctx, channel, args).await;
+    }
     let (dir, channel, args) = (ctx.workspace.data_dir().to_path_buf(), channel.to_string(), args.to_vec());
     tokio::task::spawn_blocking(move || route_blocking(&dir, &channel, &args)).await.map_err(|e| e.to_string())?
 }

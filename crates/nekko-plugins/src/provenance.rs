@@ -133,12 +133,16 @@ pub struct Contributions {
 #[serde(rename_all = "camelCase")]
 pub struct LogEvent {
     pub at: u64,
-    /// `installed`, `updated`, `enabled`, `disabled` or `removed`.
+    /// `installed`, `updated`, `enabled`, `disabled`, `removed` or `toolRun`.
     pub event: String,
     pub plugin: String,
     pub name: String,
     pub version: String,
     pub level: Level,
+    /// For `toolRun`: the tool, what it touched (no file contents or command
+    /// arguments beyond the program), the answer and whether it failed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<Value>,
 }
 
 /// Whether this engine started in safe mode (`NEKKO_SAFE_MODE=1`), with every plugin off.
@@ -166,7 +170,16 @@ impl Store {
 
     /// Appends an event to the plugin log. A log that can't be written never stops the action itself.
     pub(crate) fn log(&self, event: &str, p: &Installed) {
-        let line = json!({
+        self.log_line(event, p, None);
+    }
+
+    /// Logs one tool run a plugin asked for (decision 0033), under its name.
+    pub fn log_tool_run(&self, p: &Installed, detail: Value) {
+        self.log_line("toolRun", p, Some(detail));
+    }
+
+    fn log_line(&self, event: &str, p: &Installed, detail: Option<Value>) {
+        let mut line = json!({
             "at": crate::store::now_ms(),
             "event": event,
             "plugin": p.id,
@@ -174,6 +187,9 @@ impl Store {
             "version": p.version,
             "level": p.level,
         });
+        if let Some(d) = detail {
+            line["detail"] = d;
+        }
         let path = self.root().join(LOG_FILE);
         if std::fs::metadata(&path).is_ok_and(|m| m.len() > LOG_MAX_BYTES) {
             let _ = std::fs::rename(&path, self.root().join(OLD_LOG_FILE));
@@ -209,6 +225,7 @@ fn event_from(line: &str) -> Option<LogEvent> {
         name: s("name").unwrap_or_default(),
         version: s("version").unwrap_or_default(),
         level: Level::parse(&s("level")?)?,
+        detail: v.get("detail").filter(|d| d.is_object()).cloned(),
     })
 }
 
