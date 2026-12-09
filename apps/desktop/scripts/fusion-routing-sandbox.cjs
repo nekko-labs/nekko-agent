@@ -93,7 +93,7 @@ app.whenReady().then(async () => {
     if (!baseline) {
       await settings.webContents.executeJavaScript(`document.querySelector('[data-fusion-settings] button').click()`);
       await wait(settings, "document.querySelector('[aria-label=\"Capability for LM Studio: Local coding model\"]')");
-      await settings.webContents.executeJavaScript(`const strategy = document.querySelector('[aria-label="Fusion strategy"]'); strategy.value = 'local-first'; strategy.dispatchEvent(new Event('change', {bubbles:true}));`);
+      await settings.webContents.executeJavaScript(`document.querySelector('[aria-label="Fusion strategy"] [value="local-first"]').click();`);
       await wait(settings, "window.integration.state().settings.fusion.strategy === 'local-first'");
       await settings.webContents.executeJavaScript(`var tier = document.querySelector('[aria-label="Capability for LM Studio: Local coding model"]'); tier.value = 'medium'; tier.dispatchEvent(new Event('change', {bubbles:true}));`);
       await wait(settings, "window.integration.state().settings.fusion.modelTiers['local::custom-coder'] === 'medium'");
