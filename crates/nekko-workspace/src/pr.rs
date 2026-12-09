@@ -9,7 +9,7 @@
 //! are serialized, cached for a minute and paused after a rate-limit answer,
 //! as in the TS host; actions are always the user's own clicks.
 
-use crate::proc::{Output, run};
+use crate::proc::Output;
 use nekko_js as js;
 use regress::Regex;
 use serde_json::{Map, Value, json};
@@ -314,6 +314,8 @@ pub struct Prs {
     branch_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// The `gh` binary (a test points it elsewhere).
     gh: String,
+    /// Bare gh, or gh through Hypergate when paired.
+    route: crate::gh_route::GhRoute,
     api: String,
 }
 
@@ -348,8 +350,19 @@ impl Prs {
             branch: Mutex::default(),
             branch_locks: Mutex::default(),
             gh: gh.into(),
+            route: Default::default(),
             api: api.trim_end_matches('/').into(),
         }
+    }
+
+    /// How gh runs: bare, or through Hypergate while the pairing is on.
+    pub fn route(&self) -> &crate::gh_route::GhRoute {
+        &self.route
+    }
+
+    /// Run gh for an action of the user's own (not through the read queue).
+    pub async fn gh(&self, args: &[&str], timeout: Duration, cwd: Option<&str>, max: usize) -> Output {
+        self.route.run(&self.gh, args, timeout, cwd, max).await
     }
 
     fn cooling(&self) -> bool {
@@ -372,7 +385,7 @@ impl Prs {
                 missing: false,
             };
         }
-        let out = run(&self.gh, args, timeout, cwd, 8 * 1024 * 1024).await;
+        let out = self.route.run(&self.gh, args, timeout, cwd, 8 * 1024 * 1024).await;
         self.note_cooldown(&out.stderr);
         out
     }
@@ -453,7 +466,7 @@ impl Prs {
             }
             let refs: Vec<&str> = args.iter().map(String::as_str).collect();
             let result = if body.is_some() {
-                run(&self.gh, &refs, Duration::from_secs(30), None, 8 * 1024 * 1024).await
+                self.route.run(&self.gh, &refs, Duration::from_secs(30), None, 8 * 1024 * 1024).await
             } else {
                 self.gh_read(&refs, Duration::from_secs(15), None).await
             };
@@ -463,7 +476,7 @@ impl Prs {
                 return serde_json::from_str(&result.stdout).map_err(|e| e.to_string());
             } else if body.is_some() || token.is_none() {
                 let text = if result.stderr.is_empty() {
-                    "GitHub request failed. Sign in to gh or connect GitHub."
+                    "GitHub request failed. Sign in to gh, connect GitHub, or pair Hypergate."
                 } else {
                     &result.stderr
                 };
@@ -761,14 +774,16 @@ impl Prs {
         let Some((owner, repo, number)) = parse_pr_url(url) else { return json!({ "url": url, "files": [] }) };
         if !self.gh_missing.load(Ordering::SeqCst) {
             let slug = format!("{owner}/{repo}");
-            let res = run(
-                &self.gh,
-                &["pr", "diff", &number.to_string(), "--repo", &slug],
-                Duration::from_secs(20),
-                None,
-                8 * 1024 * 1024,
-            )
-            .await;
+            let res = self
+                .route
+                .run(
+                    &self.gh,
+                    &["pr", "diff", &number.to_string(), "--repo", &slug],
+                    Duration::from_secs(20),
+                    None,
+                    8 * 1024 * 1024,
+                )
+                .await;
             if res.missing {
                 self.gh_missing.store(true, Ordering::SeqCst);
             } else if res.ok {
@@ -797,7 +812,7 @@ impl Prs {
         token: Option<&str>,
     ) -> (bool, String) {
         let Some(token) = token else {
-            return (false, "No gh CLI and no GitHub token configured. Connect GitHub in Connectors, or install and sign in to the gh CLI.".into());
+            return (false, "No gh CLI and no GitHub token configured. Connect GitHub in Connectors, install and sign in to the gh CLI, or pair Hypergate.".into());
         };
         let base = format!("{}/repos/{owner}/{repo}", self.api);
         let h = self.headers(Some(token));
@@ -883,7 +898,7 @@ impl Prs {
                 // `argsByAction[action]` is undefined: execFile throws, which rejects the call.
                 other => return json!({ "error": format!("Unknown PR action: {other}") }),
             };
-            let res = run(&self.gh, &args, Duration::from_secs(30), None, 8 * 1024 * 1024).await;
+            let res = self.route.run(&self.gh, &args, Duration::from_secs(30), None, 8 * 1024 * 1024).await;
             if res.missing {
                 self.gh_missing.store(true, Ordering::SeqCst);
                 self.api_action(&owner, &repo, number, action, token).await
@@ -951,7 +966,7 @@ impl Prs {
             if draft {
                 args.push("--draft");
             }
-            let res = run(&self.gh, &args, Duration::from_secs(60), Some(cwd), 1024 * 1024).await;
+            let res = self.route.run(&self.gh, &args, Duration::from_secs(60), Some(cwd), 1024 * 1024).await;
             if res.missing {
                 self.gh_missing.store(true, Ordering::SeqCst);
                 via_api = true;
@@ -968,7 +983,7 @@ impl Prs {
             created = match (slug, token) {
                 (Some(slug), Some(token)) => self.api_create(slug, head, title, body, base, draft, token).await,
                 (None, _) => Err("This repository has no GitHub remote.".into()),
-                (_, None) => Err("No gh CLI and no GitHub token configured. Connect GitHub in Connectors, or install and sign in to the gh CLI.".into()),
+                (_, None) => Err("No gh CLI and no GitHub token configured. Connect GitHub in Connectors, install and sign in to the gh CLI, or pair Hypergate.".into()),
             };
         }
         let url = match created {

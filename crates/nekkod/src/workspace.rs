@@ -152,6 +152,19 @@ impl Workspace {
         &self.prs
     }
 
+    /// While the Hypergate pairing is on and its CLI is installed, every gh
+    /// call (the Git page, PR chips, merges) runs through `hypergate run`, so
+    /// GitHub access comes from Hypergate's vault rather than gh's own login.
+    /// Read at each call, so pairing or unpairing takes effect at once.
+    pub fn route_gh_through_hypergate(&self, settings: Arc<nekko_settings::SettingsStore>) {
+        self.prs.route().set_router(move || {
+            if !crate::hypergate::enabled(&settings.get()) {
+                return None;
+            }
+            crate::hypergate::find_cli(|k| std::env::var(k).ok(), |p| p.is_file())
+        });
+    }
+
     /// `getVaizerCatalog(refresh)` (`refreshVaizerCatalog` with `true`), for
     /// the update checks.
     pub async fn vaizer_catalog(&self, refresh: bool) -> Value {

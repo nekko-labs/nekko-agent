@@ -30,7 +30,7 @@ export function GitView() {
   const [reviewing, setReviewing] = useState(false);
 
   if (!list) return <div className="git-page"><p className="git-faint" role="status">{error ? `Could not read pull requests: ${error}` : 'Reading your pull requests…'}</p></div>;
-  if (!list.providers.some((p) => p.connected)) return <div className="git-page git-page--empty"><GitConnect /></div>;
+  if (!list.providers.some((p) => p.connected)) return <div className="git-page git-page--empty"><GitConnect errors={list.errors} /></div>;
 
   const groups = groupPrs(list.prs, scope);
   const ready = groups.find((g) => g.key === 'ready')?.prs ?? [];

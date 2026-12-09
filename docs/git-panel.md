@@ -18,6 +18,10 @@ Open the Git page. With nothing connected it shows a tile for each host:
 
 You can also connect from **Connectors**.
 
+### With Hypergate
+
+If Nekko Agent is paired with [Hypergate](https://hypergate.app) (Connectors → Hypergate), GitHub needs no separate sign-in: the panel runs `gh` through Hypergate with the GitHub credential Hypergate allows Nekko Agent, so the token stays in Hypergate's vault. If Hypergate has not allowed one yet, the Git page says so; click **Open Hypergate**, then under **Agents → Nekko Agent** allow a GitHub credential.
+
 ## Your pull requests
 
 Pull requests are grouped by what they need:

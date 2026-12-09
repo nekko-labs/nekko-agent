@@ -77,6 +77,20 @@ describe('the Git page', () => {
     expect(api.openPath).toHaveBeenCalledWith(hostRequestUrl('Azure DevOps'));
   });
 
+  it('says why GitHub is unreadable when Hypergate is paired, with Hypergate one click away', async () => {
+    const openHypergatePane = vi.fn();
+    const before = useStore.getState();
+    useStore.setState({ settings: { mcpServers: [{ id: 'hypergate', name: 'Hypergate', command: '', args: [], enabled: true }] }, openHypergatePane } as never);
+    const message = 'Hypergate has not allowed Nekko Agent a GitHub credential. In Hypergate, open Agents, choose Nekko Agent and allow a GitHub credential.';
+    mount({ providers: [{ kind: 'github', connected: false }, { kind: 'gitlab', connected: false }], prs: [], errors: [{ provider: 'github', message }], checkedAt: 1 }, <GitView />);
+    await flush();
+    expect(text()).toContain('Connect a Git host');
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain(`GitHub: ${message}`);
+    act(() => button('Open Hypergate')!.click());
+    expect(openHypergatePane).toHaveBeenCalled();
+    useStore.setState({ settings: before.settings, openHypergatePane: before.openHypergatePane });
+  });
+
   it('lays PRs out by what they need, with the cleanup table beside them', async () => {
     mount({ providers: CONNECTED, errors: [], checkedAt: Date.now(), prs: [
       pr(),
