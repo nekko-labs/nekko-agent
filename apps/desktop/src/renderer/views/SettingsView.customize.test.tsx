@@ -27,7 +27,7 @@ describe('Settings Customize section', () => {
     const groups = html.split(/(?=<div id="settings-[^"]+" data-settings-group=)/);
     const customize = groups.find(group => group.startsWith('<div id="settings-customize"'))!;
     const general = groups.find(group => group.startsWith('<div id="settings-general"'))!;
-    for (const label of ['View settings', 'Agents wall', 'Fonts and text']) {
+    for (const label of ['Show Library in sidebar', 'Agents wall', 'Fonts and text']) {
       expect(customize).toContain(label);
       expect(general).not.toContain(label);
     }
@@ -39,7 +39,7 @@ describe('Settings Customize section', () => {
     }
     expect(html.indexOf('data-settings-group="profile"')).toBeLessThan(html.indexOf('data-settings-group="support"'));
     expect(html.indexOf('data-settings-group="support"')).toBeLessThan(html.indexOf('data-settings-group="cloud"'));
-    for (const id of ['settings-style', 'settings-animations', 'what-shows']) {
+    for (const id of ['settings-style', 'settings-animations', 'what-shows', 'settings-sidebar']) {
       expect(customize).toContain(`id="${id}"`);
       expect(html.split(`id="${id}"`)).toHaveLength(2);
     }
