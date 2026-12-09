@@ -722,22 +722,11 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
 .models-inline-select:focus-visible { box-shadow: 0 0 0 2px var(--ring); }
 .models-search .models-inline-select { margin-right: 4px; }
 
-/* A card dragged into order in the Agents panel: a space with a line opens where
-   it will land and the cards below glide down for it, following the pointer. The
-   carried card stays, faded, where it came from. Every row has a closed space
-   above it while a card is carried, so a space closing in one place and opening
-   in the next glide together. The space adds no gap of its own when closed (it
-   cancels the list's `space-y` margin). With OS animations off it just moves. */
+/* A card carried to another project in the Agents panel stays, faded, where it
+   came from until it is dropped. With OS animations off it just fades. */
 .card-drag-flow { transition: opacity var(--dur-fast) var(--ease-out); }
 .card-drag-carried { opacity: 0.4; }
-.card-drop-space {
-  display: flex; align-items: center; height: 0; overflow: hidden; margin-block: 0; padding-inline: 4px;
-  transition: height var(--dur-med) var(--ease-out);
-}
-.card-drop-space[data-open] { height: 12px; }
-.card-drop-line { flex: 1; height: 2px; border-radius: 999px; background: var(--accent); opacity: 0; transition: opacity var(--dur-fast) var(--ease-out); }
-.card-drop-space[data-open] .card-drop-line { opacity: 1; }
-@media (prefers-reduced-motion: reduce) { .card-drag-flow, .card-drop-space, .card-drop-line { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .card-drag-flow { transition: none; } }
 
 /* A group label is never smaller than the rows it names: on a page it matches a
    row title in size and leads it in weight; in a popover it steps down with the

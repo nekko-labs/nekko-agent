@@ -10,8 +10,8 @@ import { PrStatusIcon } from './SessionPrChip.js';
 import { ProviderMark } from './providers/ProviderMark.js';
 import { fillTone } from './contextTone.js';
 import {
-  DEFAULT_AGENT_PANEL_VIEW, GROUP_BY_LABELS, SORT_BY_LABELS, isDefaultView, withSort,
-  type AgentGroupBy, type AgentPanelView, type AgentSortBy,
+  DEFAULT_AGENT_PANEL_VIEW, GROUP_BY_LABELS, SORTS, SORT_BY_LABELS, isDefaultView, withSort,
+  type AgentGroupBy, type AgentPanelView,
 } from '../views/agentPanelView.js';
 
 type Sub = 'group' | 'sort' | 'show';
@@ -175,16 +175,14 @@ export function AgentPanelViewMenu({ x, y, view, onChange, onClose }: {
             <Choice checked={view.groupBy === 'none'} onClick={() => set({ groupBy: 'none' })}>None</Choice>
           </>}
           {sub === 'sort' && <>
-            {(['manual', 'updated', 'created', 'name'] as AgentSortBy[]).map((s) => (
-              <Choice key={s} checked={view.sortBy === s} onClick={() => onChange(withSort(view, s))}
-                title={s === 'manual' ? 'The order you dragged cards into, newest first for the rest' : undefined}>
+            {SORTS.map((s) => (
+              <Choice key={s} checked={view.sortBy === s} onClick={() => onChange(withSort(view, s))}>
                 {SORT_BY_LABELS[s]}
               </Choice>
             ))}
             <Divider />
-            {/* Manual order has no direction: it is whatever you dragged. */}
-            <Choice checked={view.sortBy !== 'manual' && view.direction === 'desc'} disabled={view.sortBy === 'manual'} onClick={() => set({ direction: 'desc' })}>Descending</Choice>
-            <Choice checked={view.sortBy !== 'manual' && view.direction === 'asc'} disabled={view.sortBy === 'manual'} onClick={() => set({ direction: 'asc' })}>Ascending</Choice>
+            <Choice checked={view.direction === 'desc'} onClick={() => set({ direction: 'desc' })}>Descending</Choice>
+            <Choice checked={view.direction === 'asc'} onClick={() => set({ direction: 'asc' })}>Ascending</Choice>
           </>}
           {sub === 'show' && <div className="agent-show-columns"><section aria-label="Show in the panel"><h3 className="agent-show-heading">Show</h3>
             <Choice toggle checked={view.showMetadata} onClick={() => set({ showMetadata: !view.showMetadata })}
