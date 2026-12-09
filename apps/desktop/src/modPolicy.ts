@@ -30,3 +30,23 @@ export function modRequest(url: string): { plugin: string; path: string } | null
   if (parsed.protocol !== `${MOD_SCHEME}:` || !ID.test(parsed.hostname) || !path) return null;
   return { plugin: parsed.hostname, path };
 }
+
+/** The plugin a nekko-mod:// address belongs to; '' for one that names none; null for any other address. */
+function owner(url: string | null | undefined): string | null {
+  if (!url || !url.toLowerCase().startsWith(`${MOD_SCHEME}:`)) return null;
+  return modRequest(url)?.plugin ?? '';
+}
+
+/**
+ * Whether a frame may navigate from `from` to `to` (#4337). A plugin's frame
+ * stays inside its own plugin's files, whoever starts the navigation: it can't
+ * carry data off in an address, or hand its bridge to another page. Any other
+ * frame (the app's own, the Browser pane) is not this rule's business.
+ */
+export function modNavigationAllowed(from: string | null | undefined, to: string, initiator?: string | null): boolean {
+  const dest = owner(to);
+  for (const o of [owner(from), owner(initiator)]) {
+    if (o !== null && (o === '' || dest !== o)) return false;
+  }
+  return true;
+}

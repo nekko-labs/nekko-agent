@@ -1,5 +1,5 @@
-import { protocol } from 'electron';
-import { MOD_SCHEME, modRequest } from '../modPolicy.js';
+import { protocol, type WebContents } from 'electron';
+import { MOD_SCHEME, modNavigationAllowed, modRequest } from '../modPolicy.js';
 
 /*
  * nekko-mod:// for plugin frames (#4333). Every request goes to the engine
@@ -33,4 +33,20 @@ export async function modResponse(request: { url: string; method: string }, call
 
 export function handleModProtocol(call: EngineCall): void {
   protocol.handle(MOD_SCHEME, (request) => modResponse(request, call));
+}
+
+type FrameEvent = { isMainFrame?: boolean; url: string; frame?: { url: string } | null; initiator?: { url: string } | null; preventDefault(): void };
+
+/**
+ * Keeps each plugin frame on its own plugin's files (#4337): a frame that
+ * tries to load anything else, by navigating or by a redirect, stays where it
+ * is. The frame's content policy can't do this; a navigation isn't a fetch.
+ */
+export function guardModFrames(contents: Pick<WebContents, 'on'>): void {
+  const guard = (event: FrameEvent) => {
+    if (event.isMainFrame) return;
+    if (!modNavigationAllowed(event.frame?.url, event.url, event.initiator?.url)) event.preventDefault();
+  };
+  contents.on('will-frame-navigate', guard as never);
+  contents.on('will-redirect', guard as never);
 }
