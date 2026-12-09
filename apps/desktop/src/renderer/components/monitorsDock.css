@@ -241,9 +241,11 @@
 .monitors-dock__monitors[data-dock-dragging] > .monitors-dock__monitor { margin-bottom: 8px; }
 .monitors-dock__monitor[data-monitor-lifted] { display: none; }
 .monitors-dock__monitor-header[draggable='true'] { cursor: grab; }
-/* The zone opens on a 0fr to 1fr grid row rather than a height tween. */
-.monitors-dock__landing { flex: 0 0 auto; display: grid; grid-template-rows: 0fr; overflow: hidden; transition: grid-template-rows 200ms var(--ease-out); }
-.monitors-dock__landing[data-open] { grid-template-rows: 1fr; }
+/* The zone opens on a 0fr to 1fr grid row rather than a height tween. The
+   minmax(0, ...) matters: a bare 0fr keeps an automatic minimum, the zone's
+   full height, so every closed zone stayed open and all the gaps spread. */
+.monitors-dock__landing { flex: 0 0 auto; display: grid; grid-template-rows: minmax(0, 0fr); overflow: hidden; transition: grid-template-rows 200ms var(--ease-out); }
+.monitors-dock__landing[data-open] { grid-template-rows: minmax(0, 1fr); }
 .monitors-dock__landing > span {
   display: block; box-sizing: border-box; height: var(--landing-height); min-height: 0; margin-bottom: 8px;
   border: 1.5px dashed color-mix(in srgb, var(--accent) 60%, var(--line)); border-radius: 12px;
