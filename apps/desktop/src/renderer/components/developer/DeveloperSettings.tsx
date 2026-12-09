@@ -14,21 +14,28 @@ async function saveWithUndo(patch: Partial<AppSettings>, undo: Partial<AppSettin
   useStore.getState().pushToast('info', message, { action: { label: 'Undo', run: () => void saveSettings(undo) } });
 }
 
+/** Show a state's screen. It lives only in this window: Restore or a reload ends it. */
+function openState(state: DevState) {
+  const { setDevState, newChat, openModelsSection, pushToast } = useStore.getState();
+  setDevState(state);
+
+  if (state === 'firstChat') {
+    // No chat to show: end the state rather than leave the pill claiming one.
+    void newChat().catch((e: Error) => {
+      // Unless another state was opened meanwhile.
+      if (useStore.getState().devState === 'firstChat') setDevState(null);
+      pushToast('error', e.message);
+    });
+  }
+  // The guided screen sits in the Local section, below the cloud list.
+  else openModelsSection('local');
+}
+
 /**
  * Settings > Developer (issue #4404, option A): replay or reset setup, the
  * experimental flags, hard-to-reach screens, and the developer switches.
  * Every build shows it.
  */
-
-/** Show a state's screen. It lives only in this window: Restore or a reload ends it. */
-function openState(state: DevState) {
-  const { setDevState, newChat, openModelsSection } = useStore.getState();
-  setDevState(state);
-  if (state === 'firstChat') void newChat();
-  // The guided screen sits in the Local section, below the cloud list.
-  else openModelsSection('local');
-}
-
 export function DeveloperSettings({ settings }: { settings: AppSettings }) {
   const [step, setStep] = useState<string>(REPLAY_STEPS[0].id);
   const devState = useStore((s) => s.devState);
@@ -90,7 +97,6 @@ export function DeveloperSettings({ settings }: { settings: AppSettings }) {
         })}
       </SettingsSection>
 
-      {/* Literal aria-labels, as Settings had them, so click reports keep these names (click-labels.mjs). */}
       <SettingsSection
         id="dev-states"
         title="Open a state"
@@ -105,6 +111,7 @@ export function DeveloperSettings({ settings }: { settings: AppSettings }) {
         <p className="text-xs text-ink-faint">First local model shows the guided screen whatever is installed. Downloads started from it are real.</p>
       </SettingsSection>
 
+      {/* Literal aria-labels, as Settings had them, so click reports keep these names (click-labels.mjs). */}
       <SettingsSection id="developer-controls" title="Controls">
         <SettingRow
           title="Show server controls"
