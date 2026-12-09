@@ -5,6 +5,7 @@ import java.net.URI
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.net.UnknownHostException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
@@ -367,6 +368,17 @@ class CloudSync(
             marketing = v.bool("marketing") ?: false,
             productUpdates = v.bool("productUpdates") ?: false,
         )
+    }
+
+    /** Optional display-only first name; never infer one from the email address. */
+    suspend fun greetingFirstName(): String? {
+        val id = view.value.account?.id ?: return null
+        if (!view.value.signedIn) return null
+        val t = token()
+        val profile = accountProfile()
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        if (view.value.account?.id != id || secrets.get(TOKEN) != t) return null
+        return profile.displayName?.trim()?.takeWhile { !it.isWhitespace() }?.ifEmpty { null }
     }
 
     /** PUT /v1/account/profile -- update display name or consent toggles. Needs #4282. */

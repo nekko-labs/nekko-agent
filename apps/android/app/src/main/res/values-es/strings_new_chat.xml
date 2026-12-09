@@ -61,4 +61,10 @@
     <string name="newchat_q_start">¿Por dónde empezamos?</string>
     <string name="newchat_q_hand">¿En qué te echo una mano?</string>
     <string name="context_new_chat_folder">Las directrices de la carpeta cuentan en cuanto empieza el chat.</string>
+    <string name="chat_skills_menu">Habilidades</string>
+    <string name="chat_saved_prompts_menu">Prompts guardados</string>
+    <string name="chats_route_changed">La conexión con el equipo ha cambiado. Vuelve a intentarlo en el equipo correcto.</string>
+    <string name="newchat_q_next_named">¿Qué sigue, %1$s?</string>
+    <string name="newchat_q_mind_named">¿En qué piensas, %1$s?</string>
+    <string name="newchat_q_start_named">¿Por dónde empezamos, %1$s?</string>
 </resources>

@@ -61,4 +61,10 @@
     <string name="newchat_q_start">Wo fangen wir an?</string>
     <string name="newchat_q_hand">Wobei kann ich helfen?</string>
     <string name="context_new_chat_folder">Die Richtlinien des Ordners zählen, sobald der Chat beginnt.</string>
+    <string name="chat_skills_menu">Skills</string>
+    <string name="chat_saved_prompts_menu">Gespeicherte Prompts</string>
+    <string name="chats_route_changed">Die Computerverbindung hat sich geändert. Versuche es erneut auf dem gewünschten Computer.</string>
+    <string name="newchat_q_next_named">Was steht als Nächstes an, %1$s?</string>
+    <string name="newchat_q_mind_named">Was beschäftigt dich, %1$s?</string>
+    <string name="newchat_q_start_named">Womit sollen wir anfangen, %1$s?</string>
 </resources>

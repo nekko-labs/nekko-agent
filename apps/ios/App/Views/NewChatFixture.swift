@@ -21,6 +21,8 @@ struct NewChatFixture: View {
         NavigationStack {
             if ProcessInfo.processInfo.arguments.contains("-uiTestImageChat") {
                 ImageChatFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("-uiTestReusableNewChat") {
+                AutomaticMachineFixture(reusable: true)
             } else if ProcessInfo.processInfo.arguments.contains("-uiTestAutomatic") {
                 AutomaticMachineFixture()
             } else if ready {
@@ -100,7 +102,10 @@ struct ModelTabsFixture: View {
 /// Two scripted fleet links; nothing reaches a relay, a model server or the Keychain.
 @MainActor
 private struct AutomaticMachineFixture: View {
+    var reusable = false
     @Environment(AppModel.self) private var app
+    @State private var cloud = reusableCloud()
+    @State private var openedChat: String?
     @State private var store = ComputersStore(
         store: AutomaticMachineSecrets(),
         makeConnection: { AutomaticMachineConnection(config: $0) },
@@ -113,7 +118,15 @@ private struct AutomaticMachineFixture: View {
     var body: some View {
         ZStack {
             Color.clear
-            if ready { NewChatView(path: $path).environment(store) }
+            if ready {
+                if reusable {
+                    Group {
+                        if let openedChat { ChatView(sessionId: openedChat) }
+                        else { NewChatView(path: $path, opened: { openedChat = $0 }) }
+                    }.environment(store).environment(cloud)
+                }
+                else { NewChatView(path: $path).environment(store) }
+            }
         }
         .task {
             guard !ready else { return }
@@ -129,11 +142,39 @@ private struct AutomaticMachineFixture: View {
                 for _ in 0..<20 { await Task.yield() }
                 await store.refresh()
             }
-            app.prefs.chatsFilter = nil
+            // New Chat opens from the last paired computer, not Automatic routing.
+            app.prefs.chatsFilter = reusable ? store.activeId : nil
             if let id = store.activeId { app.prefs.lastFolder[id] = nil }
-            store.drafts.set(DraftStore.newChat, Draft(text: "Explain this local model", providerId: "mac-ollama", modelId: "qwen3:8b"))
+            if reusable {
+                app.prefs.firstPromptIntroSeen = true
+                app.prefs.firstMessageSent = true
+                store.drafts.clear(DraftStore.newChat)
+            } else {
+                store.drafts.set(DraftStore.newChat, Draft(text: "Explain this local model", providerId: "mac-ollama", modelId: "qwen3:8b"))
+            }
             ready = true
         }
+    }
+}
+
+@MainActor
+private func reusableCloud() -> CloudSync {
+    let secrets = AutomaticMachineSecrets()
+    if ProcessInfo.processInfo.arguments.contains("-uiTestReusableCasey") {
+        secrets.set("cloud.token", "fixture-token")
+        secrets.set("cloud.state", """
+        {"account":{"id":"fixture-account","email":"casey@example.test","plan":"free","canSync":false},"cursor":0,"revisions":{},"waiting":false,"machines":false}
+        """)
+    }
+    return CloudSync(api: URL(string: "https://fixture.invalid")!, http: ReusableProfileHTTP(),
+                     secrets: secrets, files: nil, deviceLabel: "Test iPhone",
+                     key: { fatalError("New Chat evidence does not use sync keys") })
+}
+
+private struct ReusableProfileHTTP: CloudHTTP {
+    func send(_ method: String, _ url: URL, headers: [String: String], body: Data?) async throws -> (Int, Data) {
+        guard method == "GET", url.path == "/v1/account/profile" else { return (404, Data()) }
+        return (200, Data(#"{"displayName":"Casey Example"}"#.utf8))
     }
 }
 
@@ -146,6 +187,7 @@ private final class AutomaticMachineSecrets: SecureStore, @unchecked Sendable {
 
 private final class AutomaticMachineConnection: RemoteConnection, @unchecked Sendable {
     let config: RelayConfig
+    private var fixtureSend: JSONValue?
     private let lock = NSLock()
     private var onStatus: (@Sendable (RelayStatus) -> Void)?
     private var onWelcome: (@Sendable (WelcomedDevice) -> Void)?
@@ -176,6 +218,26 @@ private final class AutomaticMachineConnection: RemoteConnection, @unchecked Sen
             return [["id": .string(provider), "kind": "ollama", "label": "Ollama", "enabled": true]]
         case Channels.modelsList:
             return [["id": "qwen3:8b", "name": "Qwen3 8B", "loaded": true]]
+        case Channels.skillsRunnable:
+            guard ProcessInfo.processInfo.arguments.contains("-uiTestReusableNewChat"), config.room == "aaaa" else { return [] }
+            return [["name": "review", "description": "Review a change", "category": "Skills", "source": "user"]]
+        case Channels.settingsGet:
+            guard ProcessInfo.processInfo.arguments.contains("-uiTestReusableNewChat") else { return .null }
+            let prompts: JSONValue = config.room == "aaaa" ? [["id": "outline", "name": "outline", "body": "Outline the next release."]] : []
+            return ["prompts": prompts, "defaultProviderId": .string(provider), "defaultModelId": "qwen3:8b"]
+        case Channels.sessionCreate, Channels.sessionSetOptions, Channels.sessionGet:
+            guard ProcessInfo.processInfo.arguments.contains("-uiTestReusableNewChat") else { return .null }
+            var session: JSONValue = ["id": "fixture-reusable-chat", "title": "Reuse fixture", "providerId": .string(provider), "modelId": "qwen3:8b"]
+            if let sent = lock.withLock({ fixtureSend }), let clientId = sent["clientMessageId"] {
+                let signature = "Host received \(sent["skill"]?.str("name") ?? "no skill"): \(sent["skill"]?.str("input") ?? "no input")"
+                session = ["id": "fixture-reusable-chat", "title": "Reuse fixture", "providerId": .string(provider), "modelId": "qwen3:8b",
+                           "clientMessageIds": .array([clientId]), "messages": [["id": "received", "role": "assistant", "content": .string(signature)]]]
+            }
+            return session
+        case Channels.chatSend:
+            guard ProcessInfo.processInfo.arguments.contains("-uiTestReusableNewChat") else { return .null }
+            lock.withLock { fixtureSend = args.first }
+            return .null
         case Channels.workspaceList:
             return [["id": "project", "name": "Project", "path": "/fixture/project"]]
         default: return .null

@@ -30,6 +30,10 @@ struct NewChatView: View {
     @State private var renamingComputer: Computer?
     @State private var computerName = ""
     @State private var text = ""
+    @State private var skill: SkillSummary?
+    @State private var skillComputer: String?
+    @State private var catalog: (computer: String, skills: [SkillSummary])?
+    @State private var greetingProfile: (account: String, name: String)?
     @State private var photos: [PhotosPickerItem] = []
     @State private var pickingPhotos = false
     @State private var typing = false
@@ -128,7 +132,7 @@ struct NewChatView: View {
                 // Above the box, as nothing goes below it (#1599).
                 if let error { Text(error).font(.footnote).foregroundStyle(palette.danger) }
                 // The desktop's clean start (2026-10-26): a peeking Nekko and a question over a glass message box.
-                NewChatGreeting(paused: !text.isEmpty || !images.isEmpty)
+                NewChatGreeting(paused: !text.isEmpty || !images.isEmpty || selectedSkill != nil, name: greetingName)
                     .padding(.top, 36)
                     .zIndex(1)
                 composer.padding(.top, -14)
@@ -207,8 +211,14 @@ struct NewChatView: View {
         // The computer's providers may arrive after this screen opened.
         .onChange(of: isLocal) { _, local in if local && autoPick == nil && !autoFinding { autoRun += 1 } }
         // Kept on the phone like a chat's composer: text, photos, model, folder and tool policy.
+        .task(id: onlineReusableComputer) { await loadReusableSkills() }
+        .task(id: greetingAccount) { await loadGreetingName() }
+        .onChange(of: reusableComputer) { _, id in
+            if id != skillComputer { clearSkill() }
+        }
         .onChange(of: imageChat) { _, _ in saveDraft() }
         .onChange(of: videoChat) { _, _ in saveDraft() }
+        .onChange(of: skill) { _, _ in saveDraft() }
         .onChange(of: imageParams) { _, _ in saveDraft() }
         .onChange(of: text) { _, _ in saveDraft() }
         .onChange(of: images) { _, _ in saveDraft() }
@@ -310,6 +320,19 @@ struct NewChatView: View {
                     photos = []
                 }
             }
+            if let selectedSkill {
+                HStack(spacing: 8) {
+                    Label("/\(selectedSkill.name)", systemImage: "wand.and.stars").font(.caption.weight(.semibold))
+                    Button(action: clearSkill) {
+                        Image(systemName: "xmark.circle.fill").frame(minWidth: 44, minHeight: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Remove skill")
+                }
+                .foregroundStyle(palette.accent)
+                .accessibilityIdentifier("newChat.skill")
+            }
+            reusableSuggestions
             MarkdownComposerField(text: $text, focused: $typing,
                                   placeholder: imageChat ? "Describe an image to generate" : videoChat ? "What story should we make?" : onPhone ? "Ask anything" : "What should your computer do?",
                                   identifier: "newChat.prompt", onPasteImages: pasteImages, boxed: false)
@@ -322,7 +345,8 @@ struct NewChatView: View {
     }
 
     private var addMenu: some View {
-        Menu {
+        let owner = onlineReusableComputer
+        return Menu {
             // The desktop's create rows (CreateMenu.tsx), then what to attach. The current kind has the check.
             ForEach([NewChatKind.agent, .photo, .video], id: \.self) { k in
                 Button { choose(k) } label: {
@@ -332,6 +356,20 @@ struct NewChatView: View {
                 .accessibilityIdentifier("newChat.kind.\(k.rawValue)")
             }
             Divider()
+            if !reusablePrompts.isEmpty {
+                Menu {
+                    ForEach(reusablePrompts) { prompt in
+                        Button("/\(prompt.name)") { insert(prompt, from: owner, slash: false) }
+                    }
+                } label: { Label("Saved prompts", systemImage: "text.badge.star") }
+            }
+            if !reusableSkills.isEmpty {
+                Menu {
+                    ForEach(reusableSkills) { skill in
+                        Button("/\(skill.name)") { select(skill, from: owner, slash: false) }
+                    }
+                } label: { Label("Skills", systemImage: "wand.and.stars") }
+            }
             Button { pickingPhotos = true } label: { Label("Photos", systemImage: "photo.on.rectangle") }
                 .disabled(attachmentsOff)
             // Asked for by the user, so iOS shows its paste prompt only then.
@@ -343,6 +381,91 @@ struct NewChatView: View {
         }
         .accessibilityLabel("Add")
         .accessibilityIdentifier("newChat.add")
+    }
+
+    private var reusableComputer: String? { onPhone || imageChat || videoChat ? nil : store.activeId }
+    private var onlineReusableComputer: String? { store.conn == .online ? reusableComputer : nil }
+    private var selectedSkill: SkillSummary? { reusableComputer == skillComputer ? skill : nil }
+    private var reusableSkills: [SkillSummary] {
+        guard let id = onlineReusableComputer, catalog?.computer == id else { return [] }
+        return catalog?.skills ?? []
+    }
+    private var reusablePrompts: [SavedPrompt] {
+        onlineReusableComputer == nil ? [] : store.pcSettings.prompts
+    }
+
+    private func loadReusableSkills() async {
+        guard !Task.isCancelled else { return }
+        catalog = nil
+        guard let id = onlineReusableComputer, let remote = try? store.remote(),
+              let result = try? await remote.call(Channels.skillsRunnable),
+              !Task.isCancelled, onlineReusableComputer == id, (try? store.remote()) === remote else { return }
+        catalog = (id, SkillSummary.list(result))
+    }
+
+    @ViewBuilder private var reusableSuggestions: some View {
+        if let owner = onlineReusableComputer, let query = SlashMenu.trigger(text)?.query {
+            let prompts = reusablePrompts.filter { $0.name.lowercased().hasPrefix(query.lowercased()) }.prefix(6)
+            let skills = reusableSkills.filter { $0.name.lowercased().hasPrefix(query.lowercased()) }.prefix(8)
+            if !prompts.isEmpty || !skills.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(prompts) { prompt in
+                            Button { insert(prompt, from: owner, slash: true) } label: {
+                                reusableLabel(prompt.name, systemImage: "text.badge.star")
+                            }
+                        }
+                        ForEach(skills) { skill in
+                            Button { select(skill, from: owner, slash: true) } label: {
+                                reusableLabel(skill.name, systemImage: "wand.and.stars")
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private func reusableLabel(_ name: String, systemImage: String) -> some View {
+        Label("/\(name)", systemImage: systemImage)
+            .font(.caption.weight(.semibold)).foregroundStyle(palette.inkSoft)
+            .padding(.horizontal, 8).frame(minHeight: 44)
+    }
+
+    private func insert(_ prompt: SavedPrompt, from owner: String?, slash: Bool) {
+        guard let owner, owner == onlineReusableComputer, reusablePrompts.contains(prompt) else { return }
+        clearSkill()
+        text = SlashMenu.inserting(prompt, into: text, replacingSlash: slash)
+    }
+
+    private func select(_ picked: SkillSummary, from owner: String?, slash: Bool) {
+        guard let owner, owner == onlineReusableComputer, reusableSkills.contains(picked) else { return }
+        // Auto must not move a draft once the user picked a host-specific skill.
+        autoOn = false
+        autoPick = nil
+        autoRun += 1
+        skillComputer = owner
+        skill = picked
+        if slash { text = SlashMenu.textAfterSkill(text) }
+    }
+
+    private func clearSkill() {
+        skill = nil
+        skillComputer = nil
+    }
+
+    private var greetingAccount: String? { cloud.signedIn ? cloud.account?.id : nil }
+    private var greetingName: String? {
+        guard let account = greetingAccount, greetingProfile?.account == account else { return nil }
+        return greetingProfile?.name
+    }
+
+    private func loadGreetingName() async {
+        greetingProfile = nil
+        guard let account = greetingAccount, let name = try? await cloud.fetchGreetingName(),
+              !Task.isCancelled, greetingAccount == account else { return }
+        greetingProfile = (account, name)
     }
 
     private var kind: NewChatKind { imageChat ? .photo : videoChat ? .video : .agent }
@@ -692,7 +815,7 @@ struct NewChatView: View {
                 && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
         if onPhone { return !busy && !loadingPhotos && phoneModel != nil && !(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && images.isEmpty) }
-        let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && images.isEmpty
+        let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && images.isEmpty && selectedSkill == nil
         return !busy && !autoFinding && !loadingPhotos && model != nil && !(offline && (empty || !supportingFolders.isEmpty))
     }
 
@@ -773,7 +896,7 @@ struct NewChatView: View {
         let run = autoRun
         let source = store.activeId
         autoFinding = false
-        guard autoShown, !busy, let chosen = model else { return }
+        guard autoShown, !busy, selectedSkill == nil, let chosen = model else { return }
         autoFinding = true
         defer { if autoRun == run { autoFinding = false } }
         let pick = await store.pickMachine(lastUsed: source)
@@ -847,6 +970,7 @@ struct NewChatView: View {
 
     private func switchComputer(_ id: String) {
         guard id != store.activeId else { return }
+        clearSkill()
         pickedComputer = true
         let words = text
         store.connect(id)
@@ -890,7 +1014,7 @@ struct NewChatView: View {
     }
 
     private var current: Draft {
-        Draft(text: text, images: images, providerId: model?.0, modelId: model?.1, workspaceId: folder, mode: selectedTools.rawValue, effort: selectedEffort.rawValue, refusal: refusal, useDefaultFolders: !choseFolder, supportingWorkspaceIds: supportingFolders, imageParams: imageChat ? imageParams : nil, chatType: videoChat ? "video" : nil)
+        Draft(text: text, skill: selectedSkill, images: images, providerId: model?.0, modelId: model?.1, workspaceId: folder, mode: selectedTools.rawValue, effort: selectedEffort.rawValue, refusal: refusal, useDefaultFolders: !choseFolder, supportingWorkspaceIds: supportingFolders, imageParams: imageChat ? imageParams : nil, chatType: videoChat ? "video" : nil)
     }
 
     private func restoreDraft() {
@@ -923,6 +1047,10 @@ struct NewChatView: View {
         }
         if !d.text.isEmpty { text = d.text }
         if !d.images.isEmpty { images = d.images }
+        if let restoredSkill = d.skill, let id = reusableComputer {
+            skillComputer = id
+            skill = restoredSkill
+        }
         if let p = d.providerId, let m = d.modelId { model = (p, m) }
         if d.workspaceId != nil { folder = d.workspaceId }
         if let m = d.mode.flatMap(PcSettings.ChatMode.init(rawValue:)) { mode = m }
@@ -958,6 +1086,7 @@ struct NewChatView: View {
     }
 
     private func start() {
+        guard canStart else { return }
         if imageChat { startImage(); return }
         guard !autoFinding else { return }
         if onPhone {
@@ -976,32 +1105,35 @@ struct NewChatView: View {
         let (p, m) = model
         rememberChoices()
         let first = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let skill = selectedSkill
         let photos = images
         let supporting = supportingFolders
-        let sourceComputer = store.activeId
+        guard let sourceComputer = store.activeId else { return }
         if offline {
             guard supporting.isEmpty else {
                 error = "Reconnect to start with your starred supporting folders. Your draft has not been sent."
                 return
             }
-            startLater(p, m, first)
+            startLater(p, m, first, skill: skill)
             return
         }
         busy = true
         error = nil
         Task {
             do {
+                guard store.activeId == sourceComputer else { throw RelayError("The selected computer changed. Try again on the intended computer.", fromComputer: true) }
                 let id = try await store.createChat(providerId: p, modelId: m, workspaceId: folder, mode: selectedTools, effort: selectedEffort, supportingWorkspaceIds: supporting,
                                                     chatType: videoChat ? "video" : nil)
+                guard store.activeId == sourceComputer else { throw RelayError("The selected computer changed. Open the new chat on its original computer.", fromComputer: true) }
                 store.drafts.clear(DraftStore.newChat)
                 // The chat's own model sends the first message, so a failure shows
                 // there and the text comes back in its composer.
-                if !first.isEmpty || !photos.isEmpty { app.firstMessages[id] = UnsentPrompt(text: first, skill: nil, images: photos) }
+                if !first.isEmpty || skill != nil || !photos.isEmpty { app.firstMessages[.init(computerId: sourceComputer, sessionId: id)] = UnsentPrompt(text: first, skill: skill, images: photos) }
                 opened(id)
-            } catch let e as RelayError where !e.fromComputer && !(first.isEmpty && photos.isEmpty) {
+            } catch let e as RelayError where !e.fromComputer && !(first.isEmpty && skill == nil && photos.isEmpty) {
                 // Multi-folder starts need foreground authorization; never drop that context.
                 if store.activeId == sourceComputer {
-                    if supporting.isEmpty { startLater(p, m, first) }
+                    if supporting.isEmpty { startLater(p, m, first, skill: skill) }
                     else { error = "Reconnect to start with your starred supporting folders. Your draft has not been sent." }
                 }
             } catch {
@@ -1012,7 +1144,7 @@ struct NewChatView: View {
     }
 
     private func startImage() {
-        guard canStart else { error = "Reconnect and choose a local image model. Remove attachments before generating."; return }
+        guard let computer = store.activeId, canStart else { error = "Reconnect and choose a local image model. Remove attachments before generating."; return }
         let params = imageParams
         let first = text.trimmingCharacters(in: .whitespacesAndNewlines)
         busy = true
@@ -1022,7 +1154,7 @@ struct NewChatView: View {
                 let id = try await store.createImageChat(params: params, workspaceId: folder)
                 store.drafts.clear(DraftStore.newChat)
                 store.drafts.set(id, Draft(text: first))
-                app.firstMessages[id] = UnsentPrompt(text: first, skill: nil, images: [])
+                app.firstMessages[.init(computerId: computer, sessionId: id)] = UnsentPrompt(text: first, skill: nil, images: [])
                 opened(id)
             } catch { self.error = error.localizedDescription }
             busy = false
@@ -1031,14 +1163,15 @@ struct NewChatView: View {
 
     /// Offline: the chat and its first prompt wait in the outbox, listed under
     /// Waiting to send, and start when the computer is back.
-    private func startLater(_ p: String, _ m: String, _ first: String) {
-        guard supportingFolders.isEmpty, !first.isEmpty || !images.isEmpty else { return }
-        store.outbox.add(chatId: nil, text: first, images: images, newChat: NewChatSpec(providerId: p, modelId: m, workspaceId: folder, mode: selectedTools.rawValue, effort: selectedEffort.rawValue))
+    private func startLater(_ p: String, _ m: String, _ first: String, skill: SkillSummary?) {
+        guard supportingFolders.isEmpty, !first.isEmpty || skill != nil || !images.isEmpty else { return }
+        store.outbox.add(chatId: nil, text: first, skill: skill, images: images, newChat: NewChatSpec(providerId: p, modelId: m, workspaceId: folder, mode: selectedTools.rawValue, effort: selectedEffort.rawValue))
         store.drafts.clear(DraftStore.newChat)
         text = ""
         images = []
         photos = []
         refusal = nil
+        clearSkill()
         store.flushOutbox()
         dismiss()
     }
@@ -1360,6 +1493,7 @@ struct ModelPicker: View {
 /// Local copy only; it holds still while there's a draft, or with Reduce Motion.
 struct NewChatGreeting: View {
     var paused = false
+    var name: String?
     @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var index = 0
@@ -1371,13 +1505,23 @@ struct NewChatGreeting: View {
         "What would you like a hand with?",
     ]
 
+    private var question: LocalizedStringResource {
+        guard let name else { return Self.questions[index] }
+        switch index {
+        case 0: return "What’s next, \(name)?"
+        case 3: return "What’s on your mind, \(name)?"
+        case 8: return "Where should we start, \(name)?"
+        default: return Self.questions[index]
+        }
+    }
+
     var body: some View {
         HStack(alignment: .bottom, spacing: 12) {
             // Face clipping at y=25 meets the slot bottom: -2.5 + 25 × 2.5 = 60.
             // Only the downward-facing paws extend over the message box.
             Color.clear.frame(width: 64, height: 60)
                 .overlay(alignment: .topLeading) { GreetingCat().frame(width: 80, height: 75).offset(x: -8, y: -2.5) }
-            Text(Self.questions[index])
+            Text(question)
                 .font(.title3.weight(.semibold)).foregroundStyle(palette.ink)
                 .frame(maxWidth: 260, minHeight: 60, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)

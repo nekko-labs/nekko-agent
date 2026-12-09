@@ -34,6 +34,10 @@ Photos added with **+ → Photos** or **Paste image** appear inside the message 
 
 **+** starts with what the desktop's create menu has: **Agent** (a chat), **Photo** (an image chat), **Video** (a video chat) and **Terminal**. In New chat, Agent, Photo and Video choose what the new chat is; in a chat they open a new one of that kind, and Terminal opens that chat's terminals. Image and video chats run on a paired computer.
 
+On iPhone and Android, open **+ → Skills** or **+ → Saved prompts** in New Chat or an existing agent chat on a connected computer. You can also type `/` and start typing a name. A saved prompt becomes editable text. A skill appears as a removable chip and runs only after you send. A selected skill stays with the computer you picked it from.
+
+If your signed-in profile has a name, Nekko uses your first name in its New Chat greeting. The greeting is app text: it isn't added to your message or sent to the model.
+
 After a reply, an empty message box shows the model's likely next message as its placeholder, as on the desktop. Tap the arrow at the end of the box to type it in, then edit or send it. Nothing is sent until you do. While the keyboard is up, the button just above it hides the keyboard.
 
 The primary Home Screen icon follows iOS icon appearance: the light version keeps the white Nekko outline on plum, and the dark version uses the brand-plum outline on charcoal. Choose **Dark** or **Automatic** in the Home Screen customization controls. The seasonal alternate icon is unchanged.

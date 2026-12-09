@@ -61,4 +61,10 @@
     <string name="newchat_q_start">どこから始めましょうか?</string>
     <string name="newchat_q_hand">何をお手伝いしましょうか?</string>
     <string name="context_new_chat_folder">フォルダーのガイドラインはチャット開始後に数えられます。</string>
+    <string name="chat_skills_menu">スキル</string>
+    <string name="chat_saved_prompts_menu">保存済みプロンプト</string>
+    <string name="chats_route_changed">コンピューターとの接続が変わりました。目的のコンピューターでもう一度お試しください。</string>
+    <string name="newchat_q_next_named">%1$sさん、次は何をしましょうか？</string>
+    <string name="newchat_q_mind_named">%1$sさん、何を考えていますか？</string>
+    <string name="newchat_q_start_named">%1$sさん、どこから始めましょうか？</string>
 </resources>

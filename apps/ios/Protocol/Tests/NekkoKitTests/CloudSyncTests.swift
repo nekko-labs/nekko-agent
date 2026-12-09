@@ -21,6 +21,7 @@ final class CloudSyncTests: XCTestCase {
     final class FakeCloud: CloudHTTP, @unchecked Sendable {
         var account = "acct-1"
         var plan = "pro"
+        var displayName: String?
         var keyrings: [UInt32: (recovery: String, wraps: [String: String])] = [:]
         var devices: [(id: String, publicKey: String, label: String, joinTag: String?)] = []
         var objects: [(collection: String, objectId: String, revision: Int64, keyId: UInt32, blob: String, seq: Int64)] = []
@@ -77,6 +78,8 @@ final class CloudSyncTests: XCTestCase {
                 return (201, .object(["token": .string("nk_test_\(sessions)"), "account": me()]))
             case ("GET", "/v1/auth/me"):
                 return (200, .object(["account": me()]))
+            case ("GET", "/v1/account/profile"):
+                return (200, ["displayName": displayName.map(JSONValue.string) ?? .null])
             case ("GET", "/v1/sync/state"):
                 let ds: [JSONValue] = devices.map {
                     .object(["id": .string($0.id), "publicKey": .string($0.publicKey), "label": .string($0.label), "revokedAt": .null,
@@ -204,6 +207,23 @@ final class CloudSyncTests: XCTestCase {
     }
 
     func text(_ p: CloudSync, _ id: String) -> String? { p.chats.first { $0.id == id }?.messages.first?.text }
+
+    func testGreetingUsesOnlyTheCurrentProfilesName() async throws {
+        let fake = FakeCloud()
+        let cloud = phone(fake)
+        fake.displayName = "  Casey Example  "
+        let signedOut = try await cloud.fetchGreetingName()
+        XCTAssertNil(signedOut)
+        try await cloud.finishSignIn(accessToken: "fixture")
+        let named = try await cloud.fetchGreetingName()
+        XCTAssertEqual(named, "Casey")
+        fake.displayName = "  \n "
+        let blank = try await cloud.fetchGreetingName()
+        XCTAssertNil(blank, "The app must not fall back to the email address")
+        fake.displayName = nil
+        let absent = try await cloud.fetchGreetingName()
+        XCTAssertNil(absent)
+    }
 
     func testSignInThenRestoreWithTheRecoveryKeyReadsTheChats() async throws {
         let fake = FakeCloud()

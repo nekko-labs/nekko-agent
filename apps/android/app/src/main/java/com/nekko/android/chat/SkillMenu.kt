@@ -63,14 +63,15 @@ object SkillMenu {
         return prompts.filter { q.isEmpty() || it.name.lowercase().startsWith(q) }.take(6)
     }
 
-    /**
-     * The box once a saved prompt is picked after existing text: the `/query`
-     * becomes the prompt's text. (A box that is only the `/query` arms the
-     * prompt as a chip instead, and empties.)
-     */
-    fun textAfterPrompt(text: String, promptText: String): String {
-        val t = trigger(text) ?: return text
-        return if (t.start == 0) "" else text.substring(0, t.start) + promptText
+    /** A saved prompt is editable text: + prefixes it, / replaces just the query. */
+    fun insertPrompt(prompt: SavedPrompt, text: String, replacingSlash: Boolean): String {
+        val body = prompt.text("")
+        if (replacingSlash) return trigger(text)?.let { text.substring(0, it.start) + body } ?: text
+        return when {
+            body.isEmpty() -> text
+            text.isEmpty() -> body
+            else -> "$body\n\n$text"
+        }
     }
 
     /** `/name rest` typed out in full for a saved prompt: what it sends, its text then the rest. */

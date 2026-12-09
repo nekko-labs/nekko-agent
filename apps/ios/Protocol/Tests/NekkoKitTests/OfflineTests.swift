@@ -436,6 +436,19 @@ final class OutboxTests: XCTestCase {
         XCTAssertEqual(delivered.first?.lastError, Outbox.modeNotRaised)
     }
 
+    func testQueuedNewChatPreservesSkillMetadataAndDoesNotSendUntilFlushed() async {
+        let pc = FakeComputer(chats: [])
+        let outbox = outbox(pc, drafts: drafts())
+        let skill = SkillSummary(name: "review", description: "Review a change", category: "Work", source: "user")
+        outbox.add(chatId: nil, text: "Check this", skill: skill,
+                   newChat: NewChatSpec(providerId: "p", modelId: "m"))
+        XCTAssertEqual(outbox.items.first?.skill, skill)
+        XCTAssertEqual(pc.count(Channels.chatSend), 0)
+        await outbox.flush()
+        XCTAssertEqual(pc.firstCall(Channels.chatSend)?.first?["skill"], ["name": "review", "input": "Check this"])
+        XCTAssertTrue(outbox.items.isEmpty)
+    }
+
     func testARefusedNewChatGoesBackToNewChatWithItsChoices() async {
         let d = drafts()
         let o = outbox(RefusingComputer(), drafts: d)

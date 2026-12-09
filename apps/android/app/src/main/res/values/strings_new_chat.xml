@@ -62,4 +62,10 @@
     <string name="newchat_q_idea">What idea should we bring to life?</string>
     <string name="newchat_q_start">Where should we start?</string>
     <string name="newchat_q_hand">What would you like a hand with?</string>
+    <string name="chat_skills_menu">Skills</string>
+    <string name="chat_saved_prompts_menu">Saved prompts</string>
+    <string name="chats_route_changed">The computer connection changed. Try again on the intended computer.</string>
+    <string name="newchat_q_next_named">What’s next, %1$s?</string>
+    <string name="newchat_q_mind_named">What’s on your mind, %1$s?</string>
+    <string name="newchat_q_start_named">Where should we start, %1$s?</string>
 </resources>

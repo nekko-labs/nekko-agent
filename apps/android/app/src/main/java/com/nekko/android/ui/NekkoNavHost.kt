@@ -293,8 +293,21 @@ fun NekkoNavHost(
                 val startPick = remember { freshPick.also { freshPick = null } }
                 val newChatApp = LocalContext.current.applicationContext as com.nekko.android.NekkoApp
                 val newChatPhone by newChatApp.phoneChats.state.collectAsStateWithLifecycle()
+                val cloudView by newChatApp.cloud.view.collectAsStateWithLifecycle()
+                val accountId = cloudView.account?.id.takeIf { cloudView.signedIn }
+                var firstName by remember(accountId) { mutableStateOf<String?>(null) }
+                LaunchedEffect(accountId) {
+                    if (accountId != null) try {
+                        firstName = newChatApp.cloud.greetingFirstName()
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        // The bundled greeting is just as usable without a profile name.
+                    }
+                }
                 NewChatScreen(
                     repo = repo,
+                    greetingFirstName = firstName,
                     startKind = com.nekko.protocol.NewChatKind.parse(entry.arguments?.getString("kind")),
                     phonePick = phonePick,
                     startPick = startPick,

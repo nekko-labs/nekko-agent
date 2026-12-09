@@ -83,8 +83,13 @@ class ChatViewModel(
     /** The card stays under the reply until the next send or a choice. */
     val starCard: StateFlow<StarCard> = _starCard.asStateFlow()
 
+    private val owner = repo.state.value.activeId
+    val composerKey = "$owner:$sessionId"
+    fun ownsRoute(): Boolean = owner != null && repo.state.value.activeId == owner && repo.drafts.computerId == owner
+    fun canPickReusable(): Boolean = ownsRoute() && repo.state.value.conn == RelayState.ONLINE
+
     private val controller = ChatController(
-        sessionId, repo.caller, viewModelScope, { env(repo.state.value) }, outbox = repo.outbox, saved = repo.transcripts,
+        sessionId, repo.chatCaller(owner), viewModelScope, { env(repo.state.value) }, outbox = repo.outbox, saved = repo.transcripts,
         // The same path as a mode raise: plain first, signed when the computer answers proof-required.
         guarded = { channel, args, stepUp -> if (stepUp == null) repo.callRaising(channel, args) else repo.callChange(channel, args, stepUp) },
         generateImage = { request -> repo.callChange(Channels.CHAT_GENERATE_IMAGE, listOf(request), timeoutMs = TURN_TIMEOUT_MS) },
@@ -186,7 +191,7 @@ class ChatViewModel(
     suspend fun fork(block: Block): Pair<String, String?> = controller.fork(block).also { repo.reloadList() }
 
     /** The prompts saved on the computer, offered by `/` beside its skills. */
-    val prompts: StateFlow<List<SavedPrompt>> = repo.state.map { it.pcSettings.prompts }.distinctUntilChanged()
+    val prompts: StateFlow<List<SavedPrompt>> = repo.state.map { if (it.activeId == owner) it.pcSettings.prompts else emptyList() }.distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, repo.state.value.pcSettings.prompts)
 
     /** Git (AN-30) over this chat, at its status or straight at one pull request (from the chip). */
@@ -531,6 +536,7 @@ class ChatViewModel(
     }
 
     suspend fun send(text: String, skill: SkillSummary? = null, images: List<String> = emptyList()) {
+        check(ownsRoute()) { "This chat belongs to another computer." }
         // Until the session is read its kind is unknown; never put possible image intent in the text outbox.
         val session = controller.state.value.session ?: throw com.nekko.protocol.RelayException("Wait for this chat to load before sending.")
         check(!clips.state.value.sending) { "Wait for the video to finish sending." }
@@ -671,19 +677,16 @@ class ChatViewModel(
         if (d.refusal != null) repo.drafts.set(sessionId, d.copy(refusal = null))
     }
 
-    /** The message box changed: its text and armed skill (by name, resolved against the computer's skills). */
-    fun draftChanged(text: String, skillName: String?) {
+    /** Keep the normal draft, including the selected skill, on its own computer. */
+    fun draftChanged(text: String, skill: SkillSummary?) {
         draftText = text
+        draftSkill = skill
         _draftTokens.value = com.nekko.protocol.ContextGauge.draftTokens(text)
-        draftSkill = when {
-            skillName == null -> null
-            draftSkill?.name == skillName -> draftSkill
-            else -> ui.value.skills.firstOrNull { it.name == skillName } ?: SkillSummary(skillName, "", "", "")
-        }
         saveDraft()
     }
 
     private fun saveDraft() {
+        if (!ownsRoute()) return
         val photosNow = photos.state.value.photos.map { it.dataUrl }
         val d = repo.drafts.draft(sessionId)
         // Emptied by a send: the refusal note has been answered too.

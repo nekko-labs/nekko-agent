@@ -354,14 +354,22 @@ class ComputersRepository(
         }
 
     /** Calls the active computer at call time; throws when none is connected. */
-    val caller: Caller = object : Caller {
+    val caller: Caller = callerUsing { remote() }
+
+    /** A chat route never makes calls on whichever computer happens to be active later. */
+    fun chatCaller(computerId: String?): Caller = callerUsing {
+        check(computerId != null && _state.value.activeId == computerId) { "This chat belongs to another computer." }
+        remote()
+    }
+
+    private fun callerUsing(connection: () -> Remote): Caller = object : Caller {
         override suspend fun call(channel: String, vararg args: JsonElement): JsonElement {
-            val c = remote()
+            val c = connection()
             return c.call(channel, *args).also { if (client === c) answered(channel, args) }
         }
 
         override suspend fun callWithTimeout(timeoutMs: Long, channel: String, vararg args: JsonElement): JsonElement {
-            val c = remote()
+            val c = connection()
             return c.callWithTimeout(timeoutMs, channel, *args).also { if (client === c) answered(channel, args) }
         }
     }
@@ -404,11 +412,14 @@ class ComputersRepository(
      * the mode never asks. A `step-up-required` refusal is thrown for the
      * step-up sheet, which sends it again through [callChange] with its answer.
      */
-    suspend fun callRaising(channel: String, args: List<JsonElement>): JsonElement = try {
-        remote().call(channel, *args.toTypedArray())
+    suspend fun callRaising(channel: String, args: List<JsonElement>): JsonElement = callRaising(remote(), channel, args)
+
+    private suspend fun callRaising(r: Remote, channel: String, args: List<JsonElement>): JsonElement = try {
+        r.call(channel, *args.toTypedArray())
     } catch (e: RelayException) {
         if (e.refusal?.code != "proof-required" || changeSigner == null) throw e
-        callChange(channel, args)
+        check(client === r) { "The computer connection changed. Start the action again." }
+        callChange(channel, args, authorize = { check(client === r) { "The computer connection changed." } })
     }
 
     /**
@@ -1186,6 +1197,12 @@ class ComputersRepository(
     suspend fun setChatMode(sessionId: String, mode: PcSettings.ChatMode, stepUp: StepUpProof? = null) {
         val args = listOf(JsonPrimitive(sessionId), buildJsonObject { put("mode", mode.wire) })
         if (stepUp == null) callRaising(Channels.SESSION_SET_OPTIONS, args) else callChange(Channels.SESSION_SET_OPTIONS, args, stepUp)
+    }
+
+    /** The just-created chat belongs to this exact connection, including any mode confirmation. */
+    suspend fun setNewChatMode(r: Remote, sessionId: String, mode: PcSettings.ChatMode) {
+        check(client === r) { "The computer connection changed." }
+        callRaising(r, Channels.SESSION_SET_OPTIONS, listOf(JsonPrimitive(sessionId), buildJsonObject { put("mode", mode.wire) }))
     }
 
     /** Set one run setting on the computer running a chat; one that loosens an agent is signed ([callRaising]). */

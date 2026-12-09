@@ -61,4 +61,10 @@
     <string name="newchat_q_start">Por onde começamos?</string>
     <string name="newchat_q_hand">Com o que você quer uma mão?</string>
     <string name="context_new_chat_folder">As diretrizes da pasta contam assim que o chat começa.</string>
+    <string name="chat_skills_menu">Habilidades</string>
+    <string name="chat_saved_prompts_menu">Prompts salvos</string>
+    <string name="chats_route_changed">A conexão com o computador mudou. Tente novamente no computador desejado.</string>
+    <string name="newchat_q_next_named">O que vem a seguir, %1$s?</string>
+    <string name="newchat_q_mind_named">No que você está pensando, %1$s?</string>
+    <string name="newchat_q_start_named">Por onde começamos, %1$s?</string>
 </resources>

@@ -48,6 +48,14 @@ Then the attachments: photos, paste an image, saved prompts and skills. The kind
 
 **Terminal in a new chat is open.** A phone's terminals belong to a chat: the computer starts them in that chat's folder and the phone never names a path (`terminal:create`, `terminals:list` take a chat id). Before the chat exists there is nothing to open, so New chat's + has Agent, Photo and Video only. Offering it there needs a decision: start the chat first and open its terminal, or let a phone open a terminal in a saved folder with no chat (a new phone permission).
 
+## Skills, saved prompts and greetings
+
+[#4546](https://github.com/nekko-labs/nekko-agent/issues/4546) implements these entries on iPhone and Android. In New Chat and existing agent chats, **+** and a slash typed in the composer surface the connected computer's available skills and saved prompts. Typing a name filters the slash choices. Selecting a saved prompt inserts editable text; selecting a skill adds a removable chip. Nothing is sent until the user sends. Selecting a skill pins New Chat to its computer rather than letting Automatic move it; switching computers clears a host-specific skill. These catalogs aren't offered for phone-only, image or video starts.
+
+The bundled New Chat greeting can use a first name from the signed-in account profile. A missing name or signed-out account uses the generic greeting. The name is only used for app copy, not added to the message or sent to a model.
+
+Implemented in both apps. iPhone New Chat simulator coverage passed; Android device verification is pending. Neither phone has been verified on physical hardware for this change.
+
 ## The suggested next message
 
 When a turn ends, the phone asks the computer for the model's likely next message (`chat:suggest`, the same side call the desktop makes). While the box is empty, that suggestion is the box's placeholder, with a small arrow at the end of the box that types it in. Nothing is sent until the person sends it. The suggestion belongs to the reply it was written for: a new turn, a send, or a different last message drops it. With no suggestion the usual placeholder shows.

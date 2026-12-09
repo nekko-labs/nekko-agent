@@ -1442,6 +1442,16 @@ public final class CloudSync {
                               productUpdates: v["productUpdates"]?.bool ?? false)
     }
 
+    /// Optional display-only greeting name. Never infer it from an email or accept
+    /// a profile response that arrives after the authenticated session changes.
+    public func fetchGreetingName() async throws -> String? {
+        guard let id = account?.id else { return nil }
+        let t = try token()
+        let profile = try await fetchProfile()
+        guard !Task.isCancelled, account?.id == id, secrets.get("cloud.token") == t else { return nil }
+        return profile.displayName?.split(whereSeparator: \.isWhitespace).first.map(String.init)
+    }
+
     /// PUT /v1/account/profile -- update email consent toggles (and optionally display name).
     public func updateProfile(marketing: Bool, productUpdates: Bool) async throws -> AccountProfile {
         let t = try token()

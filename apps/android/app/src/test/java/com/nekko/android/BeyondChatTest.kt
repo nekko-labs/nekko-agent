@@ -164,9 +164,11 @@ class BeyondChatTest {
         val prompts = listOf(SavedPrompt("fix", "fix", "Find and fix the bug."), SavedPrompt("explain", "explain", "Explain this."))
         assertEquals(listOf("fix"), SkillMenu.matchPrompts(prompts, "fi").map { it.name })
         assertEquals(2, SkillMenu.matchPrompts(prompts, "").size)
-        assertEquals("alone, the /query empties for the chip", "", SkillMenu.textAfterPrompt("/fi", "Find and fix the bug."))
-        assertEquals("after text, the /query becomes the prompt's text", "In login.ts Find and fix the bug.", SkillMenu.textAfterPrompt("In login.ts /fi", "Find and fix the bug."))
+        assertEquals("Find and fix the bug.", SkillMenu.insertPrompt(prompts[0], "/fi", replacingSlash = true))
+        assertEquals("after text, the /query becomes the prompt's text", "In login.ts Find and fix the bug.", SkillMenu.insertPrompt(prompts[0], "In login.ts /fi", replacingSlash = true))
         assertEquals("Find and fix the bug.\n\nin login.ts", SkillMenu.typedPrompt("/fix in login.ts", prompts))
+        assertEquals("Find and fix the bug.\n\nKeep this draft", SkillMenu.insertPrompt(prompts[0], "Keep this draft", replacingSlash = false))
+        assertEquals("a/b", SkillMenu.insertPrompt(prompts[0], "a/b", replacingSlash = true))
         assertNull(SkillMenu.typedPrompt("/nope x", prompts))
     }
 }

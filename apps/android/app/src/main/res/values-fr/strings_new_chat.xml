@@ -61,4 +61,10 @@
     <string name="newchat_q_start">Par où commencer ?</string>
     <string name="newchat_q_hand">Pour quoi voulez-vous un coup de main ?</string>
     <string name="context_new_chat_folder">Les consignes du dossier comptent dès que la discussion commence.</string>
+    <string name="chat_skills_menu">Compétences</string>
+    <string name="chat_saved_prompts_menu">Prompts enregistrés</string>
+    <string name="chats_route_changed">La connexion à l’ordinateur a changé. Réessaie sur l’ordinateur voulu.</string>
+    <string name="newchat_q_next_named">Et maintenant, %1$s ?</string>
+    <string name="newchat_q_mind_named">À quoi penses-tu, %1$s ?</string>
+    <string name="newchat_q_start_named">Par où commencer, %1$s ?</string>
 </resources>

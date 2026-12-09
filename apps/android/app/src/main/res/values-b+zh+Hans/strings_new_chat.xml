@@ -61,4 +61,10 @@
     <string name="newchat_q_start">我们从哪里开始?</string>
     <string name="newchat_q_hand">需要我帮你做什么?</string>
     <string name="context_new_chat_folder">文件夹的指南在聊天开始后计入。</string>
+    <string name="chat_skills_menu">技能</string>
+    <string name="chat_saved_prompts_menu">已保存的提示词</string>
+    <string name="chats_route_changed">电脑连接已更改。请在目标电脑上重试。</string>
+    <string name="newchat_q_next_named">%1$s，接下来做什么？</string>
+    <string name="newchat_q_mind_named">%1$s，你在想什么？</string>
+    <string name="newchat_q_start_named">%1$s，我们从哪里开始？</string>
 </resources>
