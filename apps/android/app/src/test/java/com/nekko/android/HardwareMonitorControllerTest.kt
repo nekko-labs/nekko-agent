@@ -176,7 +176,7 @@ class HardwareMonitorControllerTest {
     }
 
     @Test fun `the chat reads its context, counts the streaming reply and sets its effort`() = runTest {
-        val session = buildJsonObject { put("id", "s1"); put("title", "t"); put("providerId", "anthropic"); put("modelId", "claude-opus-4-7"); put("effort", "high") }
+        val session = buildJsonObject { put("id", "s1"); put("title", "t"); put("providerId", "anthropic"); put("modelId", "claude-opus-4-7"); put("effort", "xhigh") }
         val caller = FakeCaller {
             when (it.channel) {
                 Channels.SESSION_GET -> session
@@ -194,7 +194,7 @@ class HardwareMonitorControllerTest {
         val ui = ChatController.project(c.state.value, env)
         assertEquals(4000L, ui.context!!.usedTokens)
         assertEquals(4000L, ui.contextTokens)
-        assertEquals(Effort.HIGH, ui.effort)
+        assertEquals(Effort.XHIGH, ui.effort)
         assertEquals("Claude Opus 4.7", ui.modelName)
 
         // While a reply streams, about one token per four characters.
@@ -208,7 +208,7 @@ class HardwareMonitorControllerTest {
         assertEquals(listOf(JsonPrimitive("s1"), buildJsonObject { put("effort", "max") }), set.args)
         assertEquals("re-read after setting", Channels.SESSION_GET, caller.calls.last { it.channel != Channels.CONTEXT_PREVIEW && it.channel != Channels.CHAT_PENDING && it.channel != Channels.SKILLS_RUNNABLE }.channel)
         c.setOptions(providerId = "openai", modelId = "gpt-5.1")
-        assertEquals(buildJsonObject { put("providerId", "openai"); put("modelId", "gpt-5.1") }, caller.calls.last { it.channel == Channels.SESSION_SET_OPTIONS }.args[1])
+        assertEquals(buildJsonObject { put("providerId", "openai"); put("modelId", "gpt-5.1"); put("effort", "high") }, caller.calls.last { it.channel == Channels.SESSION_SET_OPTIONS }.args[1])
     }
 
     @Test fun `expert mode is off until chosen, and remembered`() {

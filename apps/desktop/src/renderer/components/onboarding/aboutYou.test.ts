@@ -25,9 +25,9 @@ describe('setup about-you answers', () => {
     for (const bad of ['', 'a@b', '@b.co', 'a b@c.co', `${'a'.repeat(320)}@b.co`]) expect(validEmail(bad)).toBe(false);
   });
 
-  it('asks about you before the look, and every new step can be skipped', () => {
-    expect(ONBOARDING_STEPS.map((s) => s.id).slice(0, 6)).toEqual(['welcome', 'name', 'email', 'work', 'detail', 'theme']);
-    for (const id of ['name', 'email', 'work', 'detail']) expect(SKIPPABLE_STEP_IDS.has(id)).toBe(true);
+  it('asks about you before the models and the look, and only Your old chats and Models can be skipped', () => {
+    expect(ONBOARDING_STEPS.map((s) => s.id)).toEqual(['welcome', 'updates', 'you', 'providers', 'import', 'look']);
+    expect([...SKIPPABLE_STEP_IDS].sort()).toEqual(['import', 'providers']);
     for (const id of WIDE_STEP_IDS) expect(ONBOARDING_STEPS.some((s) => s.id === id)).toBe(true);
   });
 });

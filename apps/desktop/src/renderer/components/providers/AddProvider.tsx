@@ -10,7 +10,8 @@ import { AppConfigDialog } from '../appconfig/AppConfigDialog.js';
 import { CheckIcon } from '../../icons.js';
 import { KeyFlow, type KeyCheck } from './KeyFlow.js';
 import { ProviderMark } from './ProviderMark.js';
-import { CLAUDE_API_KINDS, ClaudeSetup, isClaudeKind, type ClaudeChoice, type ClaudeConnected } from '../claude/ClaudeSetup.js';
+import { CLAUDE_API_KINDS, ClaudeSetup, WizardOption, isClaudeKind, type ClaudeChoice, type ClaudeConnected } from '../claude/ClaudeSetup.js';
+import { GooglePlanSetup } from '../google/GooglePlanSetup.js';
 
 /** Provider kinds offered by the generic add form, local servers first. */
 export const ADD_PROVIDER_KINDS: ProviderKind[] = [
@@ -201,7 +202,13 @@ export function AddProvider({
       pickFields('anthropic');
     }
   };
-  const showFields = !claude || (kind !== 'claude-code' && claudeApiOpen);
+  // Gemini is one card with two ways in: the Google AI plan (Google's app, set up for you) or an AI Studio key.
+  // The plan opens first only when asked for (Agent apps, a click on the card): Gemini is also the cloud
+  // form's default card, and the plan's check starts Google's app. A fixed Gemini card is the key alone.
+  const googleCard = choice === 'gemini' && !apiKeyOnly && !fixedKind;
+  const [googleWay, setGoogleWay] = useState<'plan' | 'key'>(initialKind === 'gemini' ? 'plan' : 'key');
+  const googlePlan = googleCard && googleWay === 'plan';
+  const showFields = (!claude || (kind !== 'claude-code' && claudeApiOpen)) && !googlePlan;
 
   const pickFields = (k: ProviderKind) => {
     setChoice(k);
@@ -226,6 +233,7 @@ export function AddProvider({
     setWorkspaceId('');
     setGoogleProject('');
     setGoogleLocation('global');
+    setGoogleWay(k === 'gemini' ? 'plan' : 'key');
   };
 
   const [testing, setTesting] = useState(false);
@@ -339,7 +347,7 @@ export function AddProvider({
   // Where the kind has a sign-in, the key flow waits behind "Use a key instead".
   const signInFirst = oauthProvider !== undefined && !useApiKey;
   const keySource = showFields && defaults.needsKey && !signInFirst ? KEY_SOURCES[choice] : undefined;
-  const line = KEY_SOURCES[choice]?.line ?? SETUP_LINES[choice] ?? preset?.description;
+  const line = googleCard ? 'Gemini on your Google AI plan, or with an AI Studio API key.' : KEY_SOURCES[choice]?.line ?? SETUP_LINES[choice] ?? preset?.description;
   const title = kind === 'anthropic' && choice === 'anthropic' ? 'Claude API' : defaults.label;
   const plainKeyField = (defaults.needsKey || optionalKey) && !keySource && !signInFirst;
 
@@ -494,9 +502,15 @@ export function AddProvider({
             </div>
           </div>
         )}
-        {claude ? claudeWizard : showFields && fields}
+        {googleCard && (
+          <div className="claude-wiz-options" role="radiogroup" aria-label="How to use Gemini">
+            <WizardOption id="plan" on={googleWay === 'plan'} label="Google AI plan" detail="Pro or Ultra. Billed to your plan." onPick={setGoogleWay} />
+            <WizardOption id="key" on={googleWay === 'key'} label="AI Studio API key" detail="Billed per token, separately from a plan." onPick={setGoogleWay} />
+          </div>
+        )}
+        {claude ? claudeWizard : googlePlan ? <GooglePlanSetup onDone={onDone} /> : showFields && fields}
       </div>
-      {!claude && actions}
+      {!claude && !googlePlan && actions}
       {clawDialog && (
         <AppConfigDialog
           app="openclaw"

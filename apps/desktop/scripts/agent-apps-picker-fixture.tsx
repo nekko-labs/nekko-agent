@@ -13,6 +13,8 @@ const saved: ProviderConfig[] = [
   { id: 'lm', kind: 'lmstudio', label: 'LM Studio', baseUrl: 'http://127.0.0.1:1234/v1', enabled: true },
   { id: 'acp-opencode', kind: 'acp-agent', label: 'OpenCode', baseUrl: '', enabled: true, acpAgent: { appId: 'opencode' } },
   { id: 'acp-qwen-code', kind: 'acp-agent', label: 'Qwen Code', baseUrl: '', enabled: true, acpAgent: { appId: 'qwen-code' } },
+  // A Google AI plan runs through Antigravity CLI: the one agent app the picker lists, under its plan.
+  { id: 'acp-antigravity', kind: 'acp-agent', label: 'Antigravity CLI', baseUrl: '', enabled: true, acpAgent: { appId: 'antigravity' } },
 ];
 const apps: AcpAppStatus[] = [
   { id: 'opencode', name: 'OpenCode', installed: true, path: 'C:/npm/opencode.cmd', preview: false, unattended: true },
@@ -27,6 +29,7 @@ const catalog: Record<string, ModelInfo[]> = {
   'acp-opencode': [{ id: 'default', providerId: 'acp-opencode', name: 'OpenCode' }],
   'acp-qwen-code': [{ id: 'default', providerId: 'acp-qwen-code', name: 'Qwen Code' }],
   'acp-hermes': [{ id: 'default', providerId: 'acp-hermes', name: 'Hermes Agent' }],
+  'acp-antigravity': [{ id: 'default', providerId: 'acp-antigravity', name: 'Antigravity CLI' }],
 };
 const calls: unknown[] = [];
 let acpAsked = 0;

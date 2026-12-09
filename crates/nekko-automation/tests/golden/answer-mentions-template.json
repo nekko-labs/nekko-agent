@@ -9,6 +9,15 @@
         "name": "Pick up the request",
         "kind": "action",
         "run": "github.claimComment",
+        "when": [
+          {
+            "value": "{{trigger.claimed}}",
+            "in": [
+              "",
+              "false"
+            ]
+          }
+        ],
         "onFailure": {
           "goto": "end"
         },

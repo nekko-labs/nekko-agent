@@ -25,6 +25,15 @@ export const SETTINGS = [
 export const DEFAULT_SETTINGS = { logs: true, modelLogs: false, errors: true, electronErrors: true };
 
 const LOAD_BAR = 16;
+// Use the existing desktop protocol. The terminal opens it like a link from
+// another app; the label is not a command, and no feed data enters the URL.
+const reopenLink = (s) => `\x1b]8;;nekko-agent://open\x1b\\${s}\x1b]8;;\x1b\\`;
+
+/** A live main process can restore or recreate its window without a restart. */
+export function canReopen(view) {
+  return !!view.status?.pid && !view.status.quitting && view.now - view.status.at < STALE_MS
+    && view.stoppingSince == null;
+}
 
 /** A stable colour per tag, so each agent and source keeps its own. */
 const TAG_COLOURS = [74, 141, 109, 180, 150, 175, 116, 223];
@@ -139,6 +148,9 @@ export function renderScreen(view) {
   }
   // The cat: what the agents are doing.
   box.push(fit(statusSegments({ now: view.now, startedAt: view.startedAt, frame: view.frame, report: st, stoppingSince: view.stoppingSince, color: view.color, starting: starting(view) })));
+  if (canReopen(view)) {
+    box.push(fit([['Reopen Nekko Agent', (s) => reopenLink(c.accent(s))], ['  (press ', c.dim], ['o', c.key], [')', c.dim]]));
+  }
   box.push('');
 
   if (st) {

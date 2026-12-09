@@ -19,6 +19,7 @@ final class ComputerSettingsEvidenceUITests: XCTestCase {
         let menu = app.buttons["chats.menu"]
         XCTAssertTrue(menu.waitForExistence(timeout: 10))
         menu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        app.openPanelMore()
         XCTAssertTrue(app.buttons["Computers"].waitForExistence(timeout: 5))
         if baseline {
             XCTAssertTrue(app.buttons["chats.menu.safety"].exists)

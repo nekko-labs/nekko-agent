@@ -1,34 +1,41 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { OnboardingState } from '@nekko-agent/shared';
-import { ONBOARDING_VERSION } from '@nekko-agent/shared';
+import { ONBOARDING_TERMS_VERSION, ONBOARDING_VERSION } from '@nekko-agent/shared';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore } from '../store.js';
 import { WizardShell } from '../components/onboarding/WizardShell.js';
 import {
-  ONBOARDING_STEPS,
+  OWN_BUTTONS_STEP_IDS,
   SKIPPABLE_STEP_IDS,
   WIDE_STEP_IDS,
+  onboardingSteps,
   wizardTransition,
   type WizardState,
 } from '../components/onboarding/onboardingMachine.js';
-import { WelcomeStep } from '../components/onboarding/WelcomeStep.js';
-import { ThemeStep } from '../components/onboarding/ThemeStep.js';
+import { TermsLine, WelcomeStep } from '../components/onboarding/WelcomeStep.js';
+import { UpdatesStep, SetupCloudSignIn } from '../components/onboarding/UpdatesStep.js';
+import { YouStep } from '../components/onboarding/YouStep.js';
 import { ProvidersStep } from '../components/onboarding/ProvidersStep.js';
-import { DictationStep } from '../components/onboarding/DictationStep.js';
 import { ImportStep } from '../components/onboarding/ImportStep.js';
-import { IntegrationsStep } from '../components/onboarding/IntegrationsStep.js';
-import { WorkTrackingStep } from '../components/onboarding/WorkTrackingStep.js';
-import { HelpImproveStep } from '../components/onboarding/HelpImproveStep.js';
-import { DoneStep } from '../components/onboarding/DoneStep.js';
-import { EmailStep, NameStep, WorkStep } from '../components/onboarding/AboutYouSteps.js';
-import { DetailStep } from '../components/onboarding/DetailStep.js';
+import { MakeItYoursStep } from '../components/onboarding/MakeItYoursStep.js';
+import { findChatExportInDownloads } from '../components/onboarding/chatExport.js';
+import { LanguagePicker } from '../components/LanguagePicker.js';
 import { useOnboardingT } from '../onboardingMessages.js';
 import { themeModePatch } from '../themeMode.js';
 
 export function OnboardingView() {
   const t = useOnboardingT();
   const { settings, setOnboardingOpen } = useStore(useShallow((s) => ({ settings: s.settings, setOnboardingOpen: s.setOnboardingOpen })));
-  const [index, setIndex] = useState(0);
+  // A chat export found in Downloads; the Your old chats page only exists while there is one.
+  const [exportFile, setExportFile] = useState<string | null>(null);
+  const steps = onboardingSteps(!!exportFile);
+  // The page is held by id, so it stays put when Your old chats appears or goes.
+  const [stepId, setStepId] = useState(() => {
+    const saved = useStore.getState().settings?.onboarding?.step;
+    return saved && onboardingSteps(true).some((s) => s.id === saved) ? saved : 'welcome';
+  });
+  const [signIn, setSignIn] = useState<'welcome' | 'account' | null>(null);
+  const index = Math.max(0, steps.findIndex((s) => s.id === stepId));
   const stepsRef = useRef<Record<string, 'done' | 'skipped'>>({});
   const runningRef = useRef(false);
   // The current step's confirm action, if it registered one.
@@ -40,7 +47,7 @@ export function OnboardingView() {
     const { settings: current, applyTheme } = useStore.getState();
     const onboarding = current?.onboarding;
     stepsRef.current = onboarding?.steps ? { ...onboarding.steps } : {};
-    // A fresh install's setup opens in Dark (the Look step can switch back);
+    // A fresh install's setup opens in Dark (Make it yours can switch back);
     // a replayed setup, or a theme already chosen, keeps the look as it is.
     if (current && current.theme === 'system' && !onboarding?.completedAt && !onboarding?.steps) {
       const prefersDark = !!window.matchMedia?.('(prefers-color-scheme: dark)').matches;
@@ -49,16 +56,21 @@ export function OnboardingView() {
         applyTheme();
       });
     }
+    let live = true;
+    void findChatExportInDownloads().then((file) => { if (live) setExportFile(file); });
+    return () => { live = false; };
   }, []);
 
+  /** Writes the outcomes and where setup is, so quitting part way resumes on the same page. */
   const persist = useCallback(
-    async (steps: Record<string, 'done' | 'skipped'>, complete: boolean) => {
+    async (outcomes: Record<string, 'done' | 'skipped'>, complete: boolean, resumeAt?: string) => {
       const prev = useStore.getState().settings?.onboarding;
+      const { step: _step, ...rest } = prev ?? { version: ONBOARDING_VERSION };
       const onboarding: OnboardingState = {
-        ...(prev ?? {}),
+        ...rest,
         version: ONBOARDING_VERSION,
-        steps,
-        ...(complete ? { completedAt: Date.now() } : {}),
+        steps: outcomes,
+        ...(complete ? { completedAt: Date.now() } : resumeAt ? { step: resumeAt } : {}),
       };
       const next = await window.nekko.updateSettings({ onboarding });
       useStore.setState({ settings: next });
@@ -76,134 +88,102 @@ export function OnboardingView() {
   );
 
   const back = useCallback(() => {
-    if (runningRef.current) return;
-    const { state } = wizardTransition({ index, steps: stepsRef.current }, { type: 'back' });
-    setIndex(state.index);
-  }, [index]);
+    if (runningRef.current || index === 0) return;
+    const { state } = wizardTransition({ index, steps: stepsRef.current }, { type: 'back' }, steps);
+    const id = steps[state.index].id;
+    setStepId(id);
+    void persist(stepsRef.current, false, id);
+  }, [index, steps, persist]);
 
+  /** Dots only lead back to pages already passed. */
   const goTo = useCallback(
-    async (i: number) => {
-      if (runningRef.current) return;
-      if (i === index) return;
-      if (i > index) {
-        runningRef.current = true;
-        try {
-          const prev: WizardState = { index, steps: stepsRef.current };
-          const { state } = wizardTransition(prev, { type: 'goTo', to: i });
-          stepsRef.current = state.steps;
-          await persist(state.steps, false);
-          setIndex(state.index);
-        } finally {
-          runningRef.current = false;
-        }
-      } else {
-        setIndex(i);
-      }
+    (i: number) => {
+      if (runningRef.current || i >= index) return;
+      const id = steps[i].id;
+      setStepId(id);
+      void persist(stepsRef.current, false, id);
     },
-    [index, persist],
+    [index, steps, persist],
   );
 
-  const next = useCallback(async () => {
-    if (runningRef.current) return;
-    runningRef.current = true;
-    try {
-      // A step with something to apply on confirm (the integrations step adds
-      // the checked MCP entries) does it before the wizard moves on.
-      // A step answers false to stay put (an email that isn't one yet).
-      if ((await stepCommitRef.current?.()) === false) return;
-      const prev: WizardState = { index, steps: stepsRef.current };
-      const { state, complete } = wizardTransition(prev, { type: 'next' });
-      stepsRef.current = state.steps;
-      await persist(state.steps, complete);
-      if (complete) {
-        close();
-      } else {
-        setIndex(state.index);
-      }
-    } finally {
-      runningRef.current = false;
-    }
-  }, [index, persist, close]);
-
-  const skipStep = useCallback(async () => {
-    if (runningRef.current) return;
-    runningRef.current = true;
-    try {
-      const prev: WizardState = { index, steps: stepsRef.current };
-      const { state, complete } = wizardTransition(prev, { type: 'skipStep' });
-      stepsRef.current = state.steps;
-      await persist(state.steps, complete);
-      if (complete) {
-        close();
-      } else {
-        setIndex(state.index);
-      }
-    } finally {
-      runningRef.current = false;
-    }
-  }, [index, persist, close]);
-
-  const skipAll = useCallback(async () => {
-    if (runningRef.current) return;
-    runningRef.current = true;
-    try {
-      const prev: WizardState = { index, steps: stepsRef.current };
-      const { state, complete } = wizardTransition(prev, { type: 'skipAll' });
-      stepsRef.current = state.steps;
-      await persist(state.steps, complete);
-      close();
-    } finally {
-      runningRef.current = false;
-    }
-  }, [index, persist, close]);
-
-  const finish = useCallback(
-    async (after?: () => void) => {
+  const advance = useCallback(
+    async (type: 'next' | 'skipStep') => {
       if (runningRef.current) return;
       runningRef.current = true;
       try {
+        // A page with something to apply on confirm (the You page saves the answers)
+        // does it before setup moves on. A page answers false to stay put.
+        if (type === 'next' && (await stepCommitRef.current?.()) === false) return;
         const prev: WizardState = { index, steps: stepsRef.current };
-        const { state, complete } = wizardTransition(prev, { type: 'finish' });
+        const { state, complete } = wizardTransition(prev, { type }, steps);
         stepsRef.current = state.steps;
-        await persist(state.steps, complete);
-        close(after);
+        const nextId = steps[state.index].id;
+        await persist(state.steps, complete, nextId);
+        if (complete) {
+          // The last page opens the first chat.
+          close(() => void useStore.getState().newChat());
+        } else {
+          setStepId(nextId);
+        }
       } finally {
         runningRef.current = false;
       }
     },
-    [persist, close],
+    [index, steps, persist, close],
   );
+  const next = useCallback(() => advance('next'), [advance]);
+  const skipStep = useCallback(() => advance('skipStep'), [advance]);
+
+  /** Hello's Let's go agrees to the Terms and Privacy policy: the version and time are stored with setup's state. */
+  const agreeAndStart = useCallback(async () => {
+    if (runningRef.current) return;
+    const prev = useStore.getState().settings?.onboarding ?? { version: ONBOARDING_VERSION };
+    if (prev.terms?.version !== ONBOARDING_TERMS_VERSION) {
+      const onboarding: OnboardingState = { ...prev, terms: { version: ONBOARDING_TERMS_VERSION, at: Date.now() } };
+      useStore.setState({ settings: await window.nekko.updateSettings({ onboarding }) });
+    }
+    await next();
+  }, [next]);
 
   if (!settings) return null;
-  const step = ONBOARDING_STEPS[index];
+  const step = steps[index];
+  const isLast = index === steps.length - 1;
 
   return (
-    <WizardShell
-      steps={ONBOARDING_STEPS.map(({ id }) => ({ id, title: t(`step.${id}`) }))}
-      index={index}
-      onBack={back}
-      onNext={next}
-      onSkipStep={skipStep}
-      onSkipAll={skipAll}
-      onGoTo={goTo}
-      nextLabel={t(step.id === 'done' ? 'finish' : step.id === 'welcome' ? 'start' : 'next')}
-      showSkipStep={SKIPPABLE_STEP_IDS.has(step.id)}
-      skipLabel={step.id === 'email' ? t('noThanks') : undefined}
-      wide={WIDE_STEP_IDS.has(step.id)}
-    >
-      {step.id === 'welcome' && <WelcomeStep />}
-      {step.id === 'name' && <NameStep commitRef={stepCommitRef} onSubmit={() => void next()} />}
-      {step.id === 'email' && <EmailStep commitRef={stepCommitRef} onSubmit={() => void next()} />}
-      {step.id === 'work' && <WorkStep commitRef={stepCommitRef} />}
-      {step.id === 'detail' && <DetailStep commitRef={stepCommitRef} />}
-      {step.id === 'theme' && <ThemeStep />}
-      {step.id === 'providers' && <ProvidersStep onExit={close} />}
-      {step.id === 'import' && <ImportStep />}
-      {step.id === 'dictation' && <DictationStep />}
-      {step.id === 'integrations' && <IntegrationsStep commitRef={stepCommitRef} />}
-      {step.id === 'tracking' && <WorkTrackingStep commitRef={stepCommitRef} />}
-      {step.id === 'help' && <HelpImproveStep commitRef={stepCommitRef} />}
-      {step.id === 'done' && <DoneStep onFinish={finish} />}
-    </WizardShell>
+    <>
+      <WizardShell
+        steps={steps}
+        index={index}
+        onBack={back}
+        onNext={step.id === 'welcome' ? () => void agreeAndStart() : () => void next()}
+        onSkipStep={() => void skipStep()}
+        onGoTo={goTo}
+        nextLabel={t(isLast ? 'doneButton' : step.id === 'welcome' ? 'start' : step.id === 'you' ? 'continue' : 'next')}
+        showSkipStep={SKIPPABLE_STEP_IDS.has(step.id)}
+        skipLabel={step.id === 'import' ? t('skip') : undefined}
+        showNext={!OWN_BUTTONS_STEP_IDS.has(step.id)}
+        corner={
+          step.id === 'welcome' ? <LanguagePicker id="setup-language" />
+            : step.id === 'updates' ? <button type="button" className="btn btn-ghost px-2 py-1 text-xs" onClick={() => setSignIn('account')}>{t('haveAccount')}</button>
+              : undefined
+        }
+        legal={step.id === 'welcome' ? <TermsLine /> : undefined}
+        wide={WIDE_STEP_IDS.has(step.id)}
+      >
+        {step.id === 'welcome' && <WelcomeStep />}
+        {step.id === 'updates' && <UpdatesStep onContinue={() => void next()} onNotNow={() => void skipStep()} onCreateAccount={() => setSignIn('welcome')} />}
+        {step.id === 'you' && <YouStep commitRef={stepCommitRef} onSubmit={() => void next()} />}
+        {step.id === 'providers' && <ProvidersStep onExit={close} />}
+        {step.id === 'import' && <ImportStep file={exportFile} />}
+        {step.id === 'look' && <MakeItYoursStep commitRef={stepCommitRef} />}
+      </WizardShell>
+      {signIn && (
+        <SetupCloudSignIn
+          start={signIn}
+          onClose={() => setSignIn(null)}
+          onSignedIn={() => { if (step.id === 'updates') void next(); }}
+        />
+      )}
+    </>
   );
 }

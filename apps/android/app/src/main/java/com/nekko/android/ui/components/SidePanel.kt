@@ -4,6 +4,13 @@ import android.os.Build
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Spring
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.animation.core.VisibilityThreshold
+import kotlinx.coroutines.delay
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -94,7 +101,16 @@ class SidePanelState {
 }
 
 /** One destination in the panel. */
-data class PanelRow(val title: String, @DrawableRes val icon: Int, val tag: String, val detail: String? = null, val go: () -> Unit)
+data class PanelRow(
+    val title: String,
+    @DrawableRes val icon: Int,
+    val tag: String,
+    val detail: String? = null,
+    val go: () -> Unit,
+    /** A group (Code, More): its rows open in place under this one, and [go] toggles [open]. */
+    val children: List<PanelRow> = emptyList(),
+    val open: Boolean = false,
+)
 
 /** A place the chat list can show (Show chats from). */
 data class PanelPlace(val id: String?, val name: String, val detail: String?, val selected: Boolean, val tag: String, val mark: @Composable () -> Unit)
@@ -194,8 +210,6 @@ fun SidePanelContent(
     onSearch: () -> Unit,
     onNewChat: () -> Unit,
     big: List<PanelRow>,
-    more: List<PanelRow>,
-    moreOpen: Boolean,
     places: List<PanelPlace>,
     onPlace: (String?) -> Unit,
     chats: List<SessionSummary>,
@@ -251,7 +265,7 @@ fun SidePanelContent(
                         .heightIn(min = 52.dp)
                         .graphicsLayer { alpha = t; translationX = if (reduce) 0f else -14.dp.toPx() * (1f - t) }
                         .clickable(role = Role.Button, onClick = row.go)
-                        .then(if (row.tag == "panel.more") Modifier.semantics { stateDescription = if (moreOpen) expanded else collapsed } else Modifier)
+                        .then(if (row.children.isNotEmpty()) Modifier.semantics { stateDescription = if (row.open) expanded else collapsed } else Modifier)
                         .then(if (i == 0) Modifier.semantics { selected = true } else Modifier)
                         .testTag(row.tag),
                     verticalAlignment = Alignment.CenterVertically,
@@ -261,11 +275,7 @@ fun SidePanelContent(
                     Image(painterResource(row.icon), contentDescription = null, modifier = Modifier.size(26.dp))
                     Text(row.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, color = p.ink)
                 }
-                if (row.tag == "panel.more") {
-                    AnimatedVisibility(moreOpen, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
-                        Column { more.forEach { SmallRow(it) } }
-                    }
-                }
+                if (row.children.isNotEmpty()) GroupRows(row.children, row.open, reduce)
             }
             if (places.size > 1) {
                 Heading(stringResource(R.string.chats_show_chats_from))
@@ -351,6 +361,36 @@ fun SidePanelContent(
             }
         }
     }
+}
+
+/**
+ * A group's rows (Code, More). The group grows open in place and its rows arrive one after another
+ * (30 ms apart, a short fade and an 8dp slide); closing folds it back. One spring with no overshoot,
+ * the group clipped while it grows. With animations removed only the fades stay (#4387).
+ */
+@Composable
+private fun GroupRows(rows: List<PanelRow>, open: Boolean, reduce: Boolean) {
+    val size = spring<IntSize>(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntSize.VisibilityThreshold)
+    AnimatedVisibility(
+        open,
+        enter = fadeIn() + if (reduce) EnterTransition.None else expandVertically(size),
+        exit = fadeOut() + if (reduce) ExitTransition.None else shrinkVertically(size),
+    ) {
+        Column { rows.forEachIndexed { i, row -> Arriving(i, reduce) { SmallRow(row) } } }
+    }
+}
+
+/** One row of a group arriving: [index] x 30 ms after the group starts to open. */
+@Composable
+private fun Arriving(index: Int, reduce: Boolean, content: @Composable () -> Unit) {
+    val t = remember { Animatable(if (reduce) 1f else 0f) }
+    LaunchedEffect(Unit) {
+        if (!reduce) {
+            delay(index * 30L)
+            t.animateTo(1f, spring(dampingRatio = 1f, stiffness = Spring.StiffnessMedium))
+        }
+    }
+    Box(Modifier.graphicsLayer { alpha = t.value; translationY = 8.dp.toPx() * (1f - t.value) }) { content() }
 }
 
 @Composable

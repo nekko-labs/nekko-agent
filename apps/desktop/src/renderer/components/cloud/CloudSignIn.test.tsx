@@ -98,7 +98,7 @@ describe('Nekko Cloud walkthrough (#3187, #3190)', () => {
 });
 
 describe('Choose a plan (#3191)', () => {
-  it('offers Free, Pro and Enterprise with Pro chosen and three main points each, with a placeholder price while billing is off', () => {
+  it('offers Free, Pro and Enterprise with Pro chosen and main points each (four on Pro), with a placeholder price while billing is off', () => {
     const html = renderToStaticMarkup(<PlanStep live={false} onFree={noop} onPro={noop} onError={noop} />);
     expect(html).toContain('data-testid="cw-plan-free"');
     expect(html).toContain('data-testid="cw-plan-team"');
@@ -108,7 +108,7 @@ describe('Choose a plan (#3191)', () => {
     expect(html).not.toMatch(/\$[1-9]/);
     expect(html).toContain('Talk to us');
     expect(html).toContain('>Enterprise<');
-    expect(html.match(/<li>/g)).toHaveLength(9);
+    expect(html.match(/<li>/g)).toHaveLength(10);
     expect(html).toContain('Continue with Pro');
     // The full list waits behind its toggle.
     expect(html).toContain('Show the full list');
