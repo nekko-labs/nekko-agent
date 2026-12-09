@@ -120,8 +120,9 @@ export function MergeButton({ pr, size = 'sm' }: { pr: GitPr; size?: 'sm' | 'md'
   useLayoutEffect(() => {
     if (!open || !ref.current) return;
     const r = ref.current.getBoundingClientRect();
-    const right = Math.max(8, window.innerWidth - r.right);
-    setAt(window.innerHeight - r.bottom < 300 && r.top > 300 ? { right, bottom: window.innerHeight - r.top + 4 } : { right, top: r.bottom + 4 });
+    const width = Math.min(280, window.innerWidth - 16);
+    const left = Math.max(8, Math.min(r.right - width, window.innerWidth - width - 8));
+    setAt(window.innerHeight - r.bottom < 300 && r.top > 300 ? { left, bottom: window.innerHeight - r.top + 4 } : { left, top: r.bottom + 4 });
   }, [open, confirmAdmin]);
   const blocked = gitMergeBlockedReason(pr);
   const canAuto = pr.canMerge === true && pr.canAutoMerge === true && !pr.autoMerge && !pr.draft && pr.mergeable !== 'conflicts' && pr.methods.includes(pr.defaultMethod);
