@@ -337,7 +337,7 @@ function WorkspaceCardImpl({
     ? session.chatType === 'image'
       ? `🎨 ${session.imageParams?.modelId ? (session.imageParams.modelId.split('/').pop() as string) : 'No image model yet'}`
       : session.autoModel
-      ? 'Auto'
+      ? 'Fusion'
       : resolvedClaudeCodeModel
         ? shortModelName(resolvedClaudeCodeModel)
         : session.modelId

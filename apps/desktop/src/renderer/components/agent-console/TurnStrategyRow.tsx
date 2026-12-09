@@ -38,7 +38,7 @@ export function strategyMetrics(s: TurnStrategy, providerLabel?: string): [strin
     const r = s.route;
     const fusion = r.fusion && FUSION_STRATEGIES.find((f) => f.id === r.fusion)?.label;
     const parts = [fusion ?? quality[r.quality], r.complex ? 'complex' : 'quick', ...(r.switched ? ['switched provider'] : [])];
-    rows.push([r.fusion ? 'Fusion' : 'Auto', parts.join(' · '), r.reason]);
+    rows.push(['Fusion', parts.join(' · '), r.reason]);
   }
   if (s.modelId) rows.push(['Model', s.modelId]);
   if (providerLabel ?? s.providerId) rows.push(['Provider', (providerLabel ?? s.providerId)!]);

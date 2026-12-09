@@ -153,6 +153,8 @@ async fn auto_target(
         }
         check_delegation_route(parent, Some(source), source)?;
     }
+    // A Fusion chat (on every provider or only its own) honours the models taken out of its subagents (#4527).
+    let in_fusion = parent.get("autoModel") == Some(&Value::Bool(true));
     let source_is_local = source.is_some_and(nekko_turn::providers::offline_provider_allowed);
     if !source_is_local && fusion_enabled(parent) && matches!(preference, "auto" | "auto-local") {
         let loaded_only = preference == "auto";
@@ -171,7 +173,8 @@ async fn auto_target(
                 Err(e) if strict => return Err(e),
                 Err(_) => continue,
             };
-            if let Some(model_id) = tiered_model(parent_model, pid, &models, settings, loaded_only, true, ceiling)
+            if let Some(model_id) =
+                tiered_model(parent_model, pid, &models, settings, loaded_only, true, ceiling, in_fusion)
                 && let Some(model) = models.iter().find(|m| m.get("id").and_then(Value::as_str) == Some(&model_id))
             {
                 let rank = nekko_messaging::auto::tier_with_overrides(model, settings.pointer("/fusion/modelTiers"));
@@ -194,7 +197,7 @@ async fn auto_target(
         Err(e) if strict => return Err(e),
         Err(_) => return Ok(None),
     };
-    let target = tiered_model(parent_model, pid, &models, settings, false, false, ceiling)
+    let target = tiered_model(parent_model, pid, &models, settings, false, false, ceiling, in_fusion)
         .map(|m| (provider_id.clone(), json!(m)));
     if strict && target.is_none() {
         return Err("No eligible model fits the assignment capability and saved routing constraints. No child was created and no fallback was used.".into());
