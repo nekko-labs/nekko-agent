@@ -250,7 +250,9 @@ async fn an_empty_deny_set_changes_nothing() {
 }
 
 /// Every spelling of a denied path is refused, for reads and writes alike, in
-/// the most open mode, where only the deny set stands in the way.
+/// the most open mode, where only the deny set stands in the way. Only the
+/// Windows and macOS tests have spellings that differ (Linux keeps case).
+#[cfg(any(windows, target_os = "macos"))]
 async fn assert_spellings_denied(ctx: &ToolContext, spellings: &[String]) {
     for p in spellings {
         assert_denied(&call(ctx, "read_file", json!({ "path": p })).await, &format!("read {p}"));
