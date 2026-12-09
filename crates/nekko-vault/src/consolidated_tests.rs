@@ -286,6 +286,65 @@ fn native_keychain_public_handles_share_one_profile_item() {
     assert_eq!(again.get("token").as_deref(), Some("synthetic settings token"));
 }
 
+#[test]
+fn names_list_this_namespace_without_tombstones_and_delete_all_is_one_write() {
+    let (fake, shared) = fixture();
+    let v = vault(&shared, "settings");
+    for name in ["p_a.token", "p_a.tokens", "p_a.tokens#1", "p_b.token", "token"] {
+        v.set(name, "secret").unwrap();
+    }
+    vault(&shared, "cloud").set("p_a.cloud", "secret").unwrap();
+    v.delete("p_a.token");
+    assert_eq!(v.names("p_a.").unwrap(), ["p_a.tokens", "p_a.tokens#1"]);
+    assert_eq!(v.names("").unwrap(), ["p_a.tokens", "p_a.tokens#1", "p_b.token", "token"]);
+    let writes = fake.writes.load(Ordering::SeqCst);
+    v.delete_all(&v.names("p_a.").unwrap());
+    assert_eq!(fake.writes.load(Ordering::SeqCst), writes + 1, "one Keychain change for the whole namespace");
+    v.delete_all(&[]);
+    assert_eq!(fake.writes.load(Ordering::SeqCst), writes + 1);
+    let restarted = Arc::new(Shared::new(Box::new(fake.clone())));
+    assert_eq!(vault(&restarted, "settings").names("").unwrap(), ["p_b.token", "token"]);
+    assert_eq!(vault(&restarted, "cloud").names("").unwrap(), ["p_a.cloud"]);
+}
+
+#[test]
+fn an_unreadable_item_cannot_be_listed() {
+    let (fake, shared) = fixture();
+    fake.denied.store(true, Ordering::SeqCst);
+    assert!(vault(&shared, "settings").names("p_a.").is_err());
+    assert!(crate::delete_profile_namespace(&vault(&shared, "settings"), "p_a").is_err());
+}
+
+#[test]
+fn profiles_share_the_one_keychain_item_and_the_first_adopts_its_names() {
+    let (fake, shared) = fixture();
+    let inner: Arc<dyn Vault> = Arc::new(vault(&shared, "settings"));
+    inner.set("providers.openai.apiKey", "sk-legacy").unwrap();
+    // A secret from before consolidation, still in its own old item.
+    fake.old.lock().unwrap().insert(("settings".into(), "tokens".into()), "old-item".into());
+    let first = crate::ProfileVault::new(inner.clone(), "p_personal", true).unwrap();
+    let work = crate::ProfileVault::new(inner.clone(), "p_0123456789ab", false).unwrap();
+    assert_eq!(work.get("providers.openai.apiKey"), None);
+    assert_eq!(work.get("tokens"), None);
+    assert_eq!(first.get("providers.openai.apiKey").as_deref(), Some("sk-legacy"));
+    assert_eq!(first.get("tokens").as_deref(), Some("old-item"));
+    assert!(fake.old.lock().unwrap().is_empty());
+    work.set("providers.openai.apiKey", "sk-work").unwrap();
+    assert_eq!(
+        inner.names("").unwrap(),
+        ["p_0123456789ab.providers.openai.apiKey", "p_personal.providers.openai.apiKey", "p_personal.tokens"]
+    );
+    assert_eq!(crate::delete_profile_namespace(&*inner, "p_0123456789ab"), Ok(1));
+    let restarted = Arc::new(Shared::new(Box::new(fake.clone())));
+    let first = crate::ProfileVault::new(Arc::new(vault(&restarted, "settings")), "p_personal", true).unwrap();
+    assert_eq!(first.get("providers.openai.apiKey").as_deref(), Some("sk-legacy"));
+    assert_eq!(first.get("tokens").as_deref(), Some("old-item"));
+    assert_eq!(
+        vault(&restarted, "settings").names("").unwrap(),
+        ["p_personal.providers.openai.apiKey", "p_personal.tokens"]
+    );
+}
+
 /// A store that records whether each call it gets is counted as waiting.
 #[derive(Default)]
 struct Watched {

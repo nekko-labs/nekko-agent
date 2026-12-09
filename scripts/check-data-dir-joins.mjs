@@ -65,7 +65,9 @@ export function isTest(file) {
   return /(^|\/)tests\//.test(file) || /_tests\.rs$/.test(file);
 }
 
-const TEST_MOD = /^#\[cfg\(test\)\]\s*\n(?:\s*#\[[^\n]*\]\s*\n)*\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+\w+\s*\{/gm;
+// Line by line (each repeat eats one blank or attribute line), so it cannot
+// backtrack exponentially on a run of attributes.
+const TEST_MOD = /^#\[cfg\(test\)\][ \t\r]*\n(?:[ \t]*(?:#\[[^\n]*)?\n)*[ \t]*(?:pub(?:\([^)\n]*\))?[ \t]+)?mod[ \t]+\w+[ \t\r\n]*\{/gm;
 
 /** The index just past the `}` closing the `{` at `open`, skipping strings, chars and comments. */
 function closing(text, open) {

@@ -19,7 +19,10 @@ use crate::bash::{Utf8Carry, shell, spawn_code, tree::Tree};
 use crate::context::{ChatMode, ToolCall, ToolContext, ToolResult};
 use crate::gitguard::{harden_git_command, hardened_git_env};
 use crate::guardrails::{Action, NOT_READ_ONLY, classify_command_scoped, default_guardrails};
-use crate::sandbox::{Blocked, asks_everything, assert_command_paths, first_workspace, process_cwd, resolve_path};
+use crate::sandbox::{
+    Blocked, asks_everything, assert_command_not_denied, assert_command_paths, first_workspace, process_cwd,
+    resolve_path,
+};
 use nekko_js as js;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -496,7 +499,9 @@ pub async fn run_tool(call: &ToolCall, ctx: &ToolContext, procs: &Arc<Processes>
                     .unwrap_or_else(process_cwd))
             };
             // The process can reach anything its command names: those must be in the chat's folders too.
+            // The deny set first: refused in every mode, before any prompt.
             if let Ok(dir) = &cwd {
+                assert_command_not_denied(&command, dir, Dialect::host(), ctx)?;
                 assert_command_paths(&command, dir, ctx)?;
             }
             let scope = crate::delete_guard::scope_for(ctx, cwd.clone().ok());
