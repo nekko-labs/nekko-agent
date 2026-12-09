@@ -15,9 +15,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -65,6 +63,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -95,6 +96,7 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -104,6 +106,7 @@ import com.nekko.android.previews.ChatPreviews
 import com.nekko.android.previews.LocalChatPreviews
 import com.nekko.android.ui.theme.Nekko
 import com.nekko.protocol.ChatLinks
+import com.nekko.protocol.ChatLinkTarget
 import com.nekko.protocol.ChatPreviewLink
 import com.nekko.protocol.Markdown
 import com.nekko.protocol.MarkdownBlock
@@ -125,8 +128,9 @@ import kotlinx.coroutines.launch
  * headings, real nested lists with markers by depth and task checkboxes,
  * table grids (sideways scroll, Expand, copy actions), quotes, rules, and
  * inline bold, italic, strikethrough, code and links. Links open only when
- * tapped (a file or a loopback page in the preview window, AN-35); images are
- * never loaded. [bubble] draws it inside the user's own bubble, in its ink.
+ * tapped (a file or a loopback page in the preview window, AN-35). Chat
+ * prose has inline preview chips; only bounded embedded raster images render
+ * without a tap. [bubble] draws it inside the user's own bubble, in its ink.
  */
 @Composable
 fun MarkdownText(
@@ -224,14 +228,18 @@ private fun Blocks(blocks: List<MarkdownBlock>, style: MarkdownStyle, previews: 
                     }.copy(color = style.ink, fontWeight = FontWeight.SemiBold),
                     modifier = Modifier.semantics { heading() },
                 )
-                is MarkdownBlock.ListBlock -> ListView(block.list, 0, style, previews, cards)
+                is MarkdownBlock.ListBlock -> ListView(block.list, 0, style, previews)
                 is MarkdownBlock.Table -> TableView(block.table, style, previews, cards)
-                is MarkdownBlock.Quote -> Row(Modifier.height(IntrinsicSize.Min)) {
-                    Box(Modifier.width(3.dp).fillMaxHeight().background(style.line))
-                    Blocks(block.blocks, style.copy(ink = style.soft), previews, cards, Modifier.padding(start = 10.dp))
-                }
+                is MarkdownBlock.Quote -> Blocks(
+                    block.blocks, style.copy(ink = style.soft), previews, cards,
+                    Modifier.drawBehind {
+                        val width = 3.dp.toPx()
+                        val start = if (layoutDirection == LayoutDirection.Ltr) 0f else size.width - width
+                        drawRect(style.line, Offset(start, 0f), Size(width, size.height))
+                    }.padding(start = 13.dp),
+                )
                 MarkdownBlock.Rule -> HorizontalDivider(color = style.line)
-                is MarkdownBlock.Paragraph -> Text(inline(block.text, style, previews, cards), style = body)
+                is MarkdownBlock.Paragraph -> MarkdownProse(block.text, style, body, previews)
             }
         }
     }
@@ -241,7 +249,7 @@ private fun Blocks(blocks: List<MarkdownBlock>, style: MarkdownStyle, previews: 
 
 /** A list as a tree: the marker on the first line, the item's text and its nested lists hanging beside it. */
 @Composable
-private fun ListView(list: MarkdownList, depth: Int, style: MarkdownStyle, previews: ChatPreviews?, cards: List<ChatPreviewLink>) {
+private fun ListView(list: MarkdownList, depth: Int, style: MarkdownStyle, previews: ChatPreviews?) {
     val body = MaterialTheme.typography.bodyLarge.copy(color = style.ink)
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         list.items.forEachIndexed { i, item ->
@@ -249,12 +257,13 @@ private fun ListView(list: MarkdownList, depth: Int, style: MarkdownStyle, previ
                 Marker(list, depth, list.start + i, item, style)
                 Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (item.text.isNotEmpty() || item.children.isEmpty()) {
-                        Text(
-                            inline(item.text, style, previews, cards),
-                            style = if (item.task == MarkdownListItem.Task.DONE) body.copy(color = style.ink.copy(alpha = 0.7f)) else body,
+                        MarkdownProse(
+                            item.text, style,
+                            if (item.task == MarkdownListItem.Task.DONE) body.copy(color = style.ink.copy(alpha = 0.7f)) else body,
+                            previews,
                         )
                     }
-                    item.children.forEach { ListView(it, depth + 1, style, previews, cards) }
+                    item.children.forEach { ListView(it, depth + 1, style, previews) }
                 }
             }
         }
@@ -505,31 +514,38 @@ private fun TableScreen(table: MarkdownTable, previews: ChatPreviews?, cards: Li
 // ---- inline ----
 
 @Composable
-private fun inline(s: String, style: MarkdownStyle, previews: ChatPreviews? = null, cards: List<ChatPreviewLink> = emptyList()): AnnotatedString {
+internal fun inline(s: String, style: MarkdownStyle, previews: ChatPreviews? = null, cards: List<ChatPreviewLink> = emptyList()): AnnotatedString {
     val links = TextLinkStyles(SpanStyle(color = style.link, textDecoration = TextDecoration.Underline))
     return remember(s, style, previews, cards) {
         buildAnnotatedString {
-            for (span in Markdown.inline(s)) {
-                val strike = Markdown.Style.STRIKE in span.styles
-                val spanStyle = SpanStyle(
-                    fontWeight = if (Markdown.Style.BOLD in span.styles) FontWeight.SemiBold else null,
-                    fontStyle = if (Markdown.Style.ITALIC in span.styles) FontStyle.Italic else null,
-                    fontFamily = if (Markdown.Style.CODE in span.styles) FontFamily.Monospace else null,
-                    background = if (Markdown.Style.CODE in span.styles) style.codeFill else Color.Unspecified,
-                    textDecoration = if (strike) TextDecoration.LineThrough else null,
-                )
-                val url = span.url
-                val preview = if (url != null && previews != null) ChatLinks.preview(url, cards) else null
-                if (preview != null) {
-                    // A file or a loopback page: the preview window, never the phone's browser.
-                    withLink(LinkAnnotation.Clickable("preview", links) { previews!!.open(preview) }) { withStyle(spanStyle) { append(span.text) } }
-                } else if (url != null && safeLink(url)) {
-                    withLink(LinkAnnotation.Url(url, links)) { withStyle(spanStyle) { append(span.text) } }
-                } else {
-                    withStyle(spanStyle) { append(span.text) }
-                }
-            }
+            for (span in Markdown.inline(s, rich = previews != null)) appendInlineSpan(span, style, previews, links, cards)
         }
+    }
+}
+
+internal fun AnnotatedString.Builder.appendInlineSpan(
+    span: Markdown.Span,
+    style: MarkdownStyle,
+    previews: ChatPreviews?,
+    links: TextLinkStyles,
+    cards: List<ChatPreviewLink> = emptyList(),
+) {
+    val spanStyle = SpanStyle(
+        fontWeight = if (Markdown.Style.BOLD in span.styles) FontWeight.SemiBold else null,
+        fontStyle = if (Markdown.Style.ITALIC in span.styles) FontStyle.Italic else null,
+        fontFamily = if (Markdown.Style.CODE in span.styles) FontFamily.Monospace else null,
+        background = if (Markdown.Style.CODE in span.styles) style.codeFill else Color.Unspecified,
+        textDecoration = if (Markdown.Style.STRIKE in span.styles) TextDecoration.LineThrough else null,
+    )
+    val url = span.url
+    val preview = if (!span.image && url != null && previews != null) ChatLinks.preview(url, cards) else null
+    when {
+        preview != null -> withLink(LinkAnnotation.Clickable("preview", links) { previews!!.open(preview) }) {
+            withStyle(spanStyle) { append(span.text) }
+        }
+        !span.image && url != null && (if (previews == null) safeLink(url) else ChatLinks.classify(url) is ChatLinkTarget.Web) ->
+            withLink(LinkAnnotation.Url(url, links)) { withStyle(spanStyle) { append(span.text) } }
+        else -> withStyle(spanStyle) { append(span.text) }
     }
 }
 

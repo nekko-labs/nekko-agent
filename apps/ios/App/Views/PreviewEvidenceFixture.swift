@@ -7,8 +7,14 @@ import SwiftUI
 /// The synthetic paths/loopback URL are only protocol inputs: no disk or network IO.
 @MainActor
 struct PreviewEvidenceFixture: View {
-    enum Page: String, CaseIterable { case cards = "Cards", server = "Server", table = "Table", unavailable = "Unavailable" }
-    @State private var page = Page.cards
+    enum Page: String, CaseIterable { case links = "Cards", server = "Server", table = "Table", unavailable = "Unavailable" }
+    @State private var page = Page.links
+    @Observable final class Observations {
+        var reads = 0
+        var lastWeb = ""
+    }
+    private static let observations = Observations()
+    private var observing: Bool { CommandLine.arguments.contains("-previewObserveRoutes") }
     @Environment(\.palette) private var palette
 
     var body: some View {
@@ -20,12 +26,21 @@ struct PreviewEvidenceFixture: View {
                 .pickerStyle(.segmented)
                 .padding(12)
                 ScrollView {
-                    AssistantReply(text: reply, streaming: false, sessionId: "preview-evidence")
+                    AssistantReply(text: CommandLine.arguments.contains("-previewMixedReply") ? Self.mixedReply : reply,
+                                   streaming: false, sessionId: "preview-evidence")
                         .padding(16)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .id(page)
+                if observing {
+                    Text("Preview reads: \(Self.observations.reads)").accessibilityIdentifier("fixture.previewReads")
+                    Text(Self.observations.lastWeb).accessibilityIdentifier("fixture.webRoute")
+                }
             }
+            .environment(\.openURL, OpenURLAction { url in
+                Self.observations.lastWeb = url.absoluteString
+                return .handled
+            })
             .background(palette.paper)
             .navigationTitle("Preview evidence")
             .navigationBarTitleDisplayMode(.inline)
@@ -34,7 +49,7 @@ struct PreviewEvidenceFixture: View {
 
     private var reply: String {
         switch page {
-        case .cards:
+        case .links:
             return """
             ## Review the prototype
             Open [Release prototype](/synthetic/release.html) to try the button.
@@ -65,7 +80,19 @@ struct PreviewEvidenceFixture: View {
         }
     }
 
+    static let pixel = "iVBORw0KGgoAAAANSUhEUgAAADAAAAAeCAIAAADlxgqWAAAArUlEQVR4nO3U0QmAIBAGYFfrsQGaoJdoiGZqmiYIemiJDEFE5c6zMw8U/se7nw9R1XlfoqKqCzpIMujYNykgTXFTGeRpYFN7oKgGMLV3QhJBoQmYbPUfSk8HoaBxXqojfJBNdc0LWofJNbHIdOcnkEnIypDZNgYQwEqReT1sIJgVlUUbmEEoy8iA3SIggIVuUR22GQd5rMR5qoMMoobqKA6KvgD4Uv4BykgHYXkAP/6Tgc5zoYgAAAAASUVORK5CYII="
+    private static let mixedReply = """
+    Here are the **review links** and a few previews.
+
+    - Review [Fix the chat layout](https://github.com/nekko-labs/nekko-agent/pull/77) and the [related issue](https://github.com/nekko-labs/nekko-agent/issues/42) before merging.
+      - See the [release notes](https://example.com/releases) and [checkout design](/synthetic/release.html) side by side.
+    - Check ![companion image](https://example.com/companion.png) and ![embedded sample](data:image/png;base64,\(pixel)).
+
+    Open the [local demo](http://localhost:5173/demo) to try the flow.
+    """
+
     static func read(_ request: PreviewRequest) async throws -> JSONValue {
+        if CommandLine.arguments.contains("-previewObserveRoutes") { Self.observations.reads += 1 }
         guard request.args.first?.string == "preview-evidence" else { throw RelayError("Unknown evidence chat.") }
         let target = request.args.dropFirst().first?.string ?? ""
         if request.channel == PreviewRequest.fetchChannel {

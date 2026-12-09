@@ -22,6 +22,13 @@ CI have been removed. Remaining native feature gaps below stay tracked separatel
   (saves the tool in the chat's `allowedMcpTools`, signed, before allowing); the agent's questions as choices with a free-text
   answer. Transcripts are re-read after each turn and after reconnecting.
 
+- **Chat link and image previews:** GitHub PRs and issues, websites, and files
+  linked in chat paragraphs or list items appear as compact inline chips. Tap a
+  website or remote image to open it in the browser. Tap a linked file or
+  loopback page to open the existing preview for that chat. Small embedded
+  raster images render on their own rows in the reply without covering text
+  or chips. Rendering never fetches remote content or reads files from the computer.
+
 - **Nekko Cloud:** *Settings → Nekko Cloud* (also the welcome's *Connect with Nekko Cloud*) signs in with
   Apple, GitHub or Google in the browser or an emailed code, joins the account's end-to-end encrypted sync
   with the recovery key or by approval on a computer, approves a new computer, and reads synced chats
