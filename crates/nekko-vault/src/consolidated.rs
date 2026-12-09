@@ -47,7 +47,8 @@ impl Shared {
             .map_err(|e| e.clone())
     }
 
-    /// Write the profile's item with `name` changed. `verify` reads it back
+    /// Write the profile's item with `changes` made to `service`'s names, as
+    /// one write. `verify` reads it back
     /// first, for a migration only: there the old item about to be removed is
     /// the value's only other copy. Every Keychain call can be a dialog of its
     /// own (an "Allow" answers one call, not the process), so a plain change
@@ -56,18 +57,24 @@ impl Shared {
         &self,
         state: &mut State,
         service: &str,
-        name: &str,
-        value: Option<String>,
+        changes: Vec<(String, Option<String>)>,
         verify: bool,
     ) -> Result<(), String> {
         if let Some(error) = &state.write_error {
             return Err(error.clone());
         }
         let mut next = self.load(state)?.clone();
-        if next.get(service).and_then(|m| m.get(name)) == Some(&value) {
+        let map = next.entry(service.into()).or_default();
+        let mut changed = false;
+        for (name, value) in changes {
+            if map.get(&name) != Some(&value) {
+                map.insert(name, value);
+                changed = true;
+            }
+        }
+        if !changed {
             return Ok(());
         }
-        next.entry(service.into()).or_default().insert(name.into(), value);
         let raw = serde_json::to_string(&next).map_err(|e| e.to_string())?;
         let saved = self.store.write(&raw).and_then(|()| {
             // Never remove an old item until the replacement really reads back.
@@ -119,7 +126,7 @@ impl Vault for ConsolidatedVault {
         };
         state.legacy.insert(key, value.clone());
         let value = value?;
-        if self.shared.save(&mut state, &self.service, name, Some(value.clone()), true).is_ok() {
+        if self.shared.save(&mut state, &self.service, vec![(name.into(), Some(value.clone()))], true).is_ok() {
             self.shared.store.remove_legacy(&self.service, name);
         }
         Some(value)
@@ -129,7 +136,7 @@ impl Vault for ConsolidatedVault {
         let _call = super::waits::begin();
         let mut state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
         // Unverified: an old copy of `name` removed below is one this value replaces.
-        self.shared.save(&mut state, &self.service, name, Some(value.into()), false)?;
+        self.shared.save(&mut state, &self.service, vec![(name.into(), Some(value.into()))], false)?;
         state.legacy.remove(&(self.service.clone(), name.into()));
         if !state.legacy_denied {
             self.shared.store.remove_legacy(&self.service, name);
@@ -138,20 +145,46 @@ impl Vault for ConsolidatedVault {
     }
 
     fn delete(&self, name: &str) {
-        let _call = super::waits::begin();
-        let mut state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
-        // Persist a tombstone: an old item that cannot be removed must not return
-        // after a restart. A denied or corrupt vault is never overwritten.
-        if self.shared.save(&mut state, &self.service, name, None, false).is_ok() {
-            state.legacy.remove(&(self.service.clone(), name.into()));
-            if !state.legacy_denied {
-                self.shared.store.remove_legacy(&self.service, name);
-            }
-        }
+        self.delete_all(&[name.to_string()]);
     }
 
     fn kind(&self) -> &'static str {
         "macOS Keychain"
+    }
+
+    /// The names this namespace holds in the profile's item. Old per-secret
+    /// items are not listed: they predate profile namespaces, and a get of
+    /// any name still finds them.
+    fn names(&self, prefix: &str) -> Result<Vec<String>, String> {
+        let _call = super::waits::begin();
+        let mut state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
+        let secrets = self.shared.load(&mut state)?;
+        Ok(secrets
+            .get(&self.service)
+            .into_iter()
+            .flatten()
+            .filter(|(name, value)| value.is_some() && name.starts_with(prefix))
+            .map(|(name, _)| name.clone())
+            .collect())
+    }
+
+    fn delete_all(&self, names: &[String]) {
+        if names.is_empty() {
+            return;
+        }
+        let _call = super::waits::begin();
+        let mut state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
+        // Persist tombstones: an old item that cannot be removed must not return
+        // after a restart. A denied or corrupt vault is never overwritten.
+        let changes = names.iter().map(|name| (name.clone(), None)).collect();
+        if self.shared.save(&mut state, &self.service, changes, false).is_ok() {
+            for name in names {
+                state.legacy.remove(&(self.service.clone(), name.clone()));
+                if !state.legacy_denied {
+                    self.shared.store.remove_legacy(&self.service, name);
+                }
+            }
+        }
     }
 }
 
