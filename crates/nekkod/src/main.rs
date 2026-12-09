@@ -469,7 +469,11 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
         voice: voice.clone(),
         cloud: cloud.clone(),
         catalog,
-        workspace: Arc::new(workspace::Workspace::new(data_dir.clone(), cfg.github_api_url.as_deref())),
+        workspace: {
+            let w = Arc::new(workspace::Workspace::new(data_dir.clone(), cfg.github_api_url.as_deref()));
+            w.route_gh_through_hypergate(settings.store.clone());
+            w
+        },
         automation: automation.clone(),
         remote: remote.clone(),
         tunnel: Arc::default(),

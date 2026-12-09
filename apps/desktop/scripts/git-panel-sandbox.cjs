@@ -35,6 +35,9 @@ app.whenReady().then(async () => {
       await show('empty', 1100, 860);
       await sleep(1200);
       await shot(`git-empty-${theme}`);
+      // Paired with Hypergate, no GitHub credential allowed: the connect step says why.
+      await show('hypergate', 1100, 860);
+      await shot(`git-empty-hypergate-${theme}`);
       await show('dock', 800, 900);
       report.dockOverflow = await run(js(() => { const b = document.querySelector('.monitors-dock__body'); const edge = b.getBoundingClientRect().right; return { sw: b.scrollWidth, cw: b.clientWidth, wide: [...b.querySelectorAll('*')].filter((e) => e.getBoundingClientRect().right > edge + 1).map((e) => `${e.tagName}.${e.className}`).slice(0, 8) }; }));
       await shot(`git-dock-${theme}`);

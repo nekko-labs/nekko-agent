@@ -62,14 +62,16 @@ const PR_CHECKS = {
   source: 'gh',
 };
 
-const state: any = { connected: true };
+const state: any = { connected: true, hypergate: false };
+// Paired with Hypergate, which allows Nekko Agent no GitHub credential yet (the daemon's gh_route::NO_GRANT).
+const NO_GRANT = 'Hypergate has not allowed Nekko Agent a GitHub credential. In Hypergate, open Agents, choose Nekko Agent and allow a GitHub credential.';
 (window as any).__git = state;
 (window as any).__sendLog = [];
 (window as any).nekko = new Proxy(
   {
     gitPanelPrs: () => Promise.resolve(state.connected
       ? { providers: [{ kind: 'github', connected: true, via: 'gh', account: 'nekko' }, { kind: 'gitlab', connected: true, via: 'connector' }], prs: PRS, errors: [], checkedAt: NOW - 40_000 }
-      : { providers: [{ kind: 'github', connected: false }, { kind: 'gitlab', connected: false }], prs: [], errors: [], checkedAt: NOW }),
+      : { providers: [{ kind: 'github', connected: false }, { kind: 'gitlab', connected: false }], prs: [], errors: state.hypergate ? [{ provider: 'github', message: NO_GRANT }] : [], checkedAt: NOW }),
     gitPanelHygiene: () => Promise.resolve(HYGIENE),
     gitPanelThreads: (url: string) => Promise.resolve(THREADS(url)),
     getPrChecks: (_url: string) => Promise.resolve(PR_CHECKS),
@@ -118,8 +120,11 @@ Promise.all([
         h(MonitorsDock as any, { state: s, setState: (u: any) => setS(u), tasks: [], running: new Set(), now: NOW, sessions: [], usage: null, providers: [], onOpenChat: () => {}, onOpenModels: () => {} })));
   };
   let mounts = 0;
-  (window as any).__show = (what: 'page' | 'empty' | 'dock') => {
-    state.connected = what !== 'empty';
+  (window as any).__show = (what: 'page' | 'empty' | 'hypergate' | 'dock') => {
+    state.connected = what !== 'empty' && what !== 'hypergate';
+    state.hypergate = what === 'hypergate';
+    const s = useStore.getState().settings as any;
+    useStore.setState({ settings: { ...s, mcpServers: state.hypergate ? [{ id: 'hypergate', name: 'Hypergate', command: '', args: [], enabled: true }] : [] } } as any);
     store.resetGitPanel();
     // A new key each time: a fresh mount reads the list again, as opening the page does.
     const key = ++mounts;
