@@ -1,6 +1,6 @@
 //! A workflow run's checkout of a pull request: a detached Git worktree of
 //! the project's repository at the PR's head (`git fetch origin
-//! pull/<n>/head`), under `<data>/workflow-checkouts/<run>`, removed when the
+//! pull/<n>/head`), under the profile's `workflow-checkouts/<run>`, removed when the
 //! run ends. The user's checkout is never touched: the fetch lands on a ref of
 //! the run's own (`refs/nekko-runs/<run>`), deleted with the worktree.
 //!
@@ -15,8 +15,8 @@ use std::time::Duration;
 /// A first fetch of a PR on a large repository can take a while.
 const FETCH_TIMEOUT: Duration = Duration::from_secs(180);
 
-fn checkouts_dir(data_dir: &Path) -> std::path::PathBuf {
-    data_dir.join("workflow-checkouts")
+fn checkouts_dir(profile_dir: &Path) -> std::path::PathBuf {
+    profile_dir.join("workflow-checkouts")
 }
 
 fn run_ref(run_id: &str) -> String {
@@ -29,7 +29,7 @@ fn safe_id(id: &str) -> bool {
 
 /// Make the checkout for run `run_id` of PR `number` from the repository
 /// holding `folder`: the chat's `gitWorktrees` record.
-pub fn make(data_dir: &Path, folder: &str, number: &str, run_id: &str) -> Result<Value, String> {
+pub fn make(profile_dir: &Path, folder: &str, number: &str, run_id: &str) -> Result<Value, String> {
     if !safe_id(run_id) || number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
         return Err("invalid pull request or run".into());
     }
@@ -55,7 +55,7 @@ pub fn make(data_dir: &Path, folder: &str, number: &str, run_id: &str) -> Result
             return Err(e);
         }
     }
-    let base = checkouts_dir(data_dir);
+    let base = checkouts_dir(profile_dir);
     std::fs::create_dir_all(&base).map_err(|e| e.to_string())?;
     let target = base.join(run_id).to_string_lossy().into_owned();
     if let Err(e) = git(&root, &["worktree", "add", "--detach", &target, &reference]) {
@@ -105,8 +105,8 @@ pub fn remove(checkout: &Value) {
 
 /// Checkouts a stopped daemon left behind: each is removed through the
 /// repository its `.git` file names (no run is in flight at startup).
-pub fn sweep(data_dir: &Path) {
-    let Ok(entries) = std::fs::read_dir(checkouts_dir(data_dir)) else { return };
+pub fn sweep(profile_dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(checkouts_dir(profile_dir)) else { return };
     for e in entries.flatten() {
         let dir = e.path();
         let run_id = e.file_name().to_string_lossy().into_owned();

@@ -7,7 +7,6 @@
 
 use crate::settings::Settings;
 use serde_json::{Value, json};
-use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 pub const CHANNELS: &[&str] = &["connections:status", "connections:events", "connections:clear"];
@@ -19,10 +18,10 @@ pub const KEEP: usize = 2;
 /// Events one `connections:events` call returns at most.
 const EVENTS_MAX: usize = nekko_net::RECENT;
 
-/// Apply the saved switch now (later saves: [`follow`]) and log to `<dataDir>/logs`.
-pub fn start(data_dir: &Path, settings: &Arc<Settings>) {
+/// Apply the saved switch now (later saves: [`follow`]) and log to the machine's `logs/`.
+pub fn start(machine: &crate::profiles::MachineDir, settings: &Arc<Settings>) {
     nekko_net::configure(&settings.store.get()["connections"]);
-    let dir = data_dir.join("logs");
+    let dir = machine.join("logs");
     let path = dir.join(LOG);
     for old in (1..=KEEP).rev().map(|i| dir.join(format!("{LOG}.{i}"))).chain([path.clone()]) {
         if let Ok(text) = std::fs::read_to_string(old) {
@@ -64,7 +63,11 @@ pub fn follow(ctx: crate::routes::Ctx) {
     });
 }
 
-pub async fn route(data_dir: Option<&Path>, channel: &str, args: &[Value]) -> Result<Value, String> {
+pub async fn route(
+    machine: Option<&crate::profiles::MachineDir>,
+    channel: &str,
+    args: &[Value],
+) -> Result<Value, String> {
     match channel {
         "connections:status" => Ok(nekko_net::summary()),
         "connections:events" => {
@@ -77,7 +80,7 @@ pub async fn route(data_dir: Option<&Path>, channel: &str, args: &[Value]) -> Re
         }
         "connections:clear" => {
             nekko_net::clear();
-            if let Some(dir) = data_dir.map(|d| d.join("logs")) {
+            if let Some(dir) = machine.map(|m| m.join("logs")) {
                 for i in 1..=KEEP {
                     let _ = std::fs::remove_file(dir.join(format!("{LOG}.{i}")));
                 }

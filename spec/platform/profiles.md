@@ -73,11 +73,17 @@ This is not the existing "data profile" (the `~/.nekko/nekko-agent` folder, [leg
 <data>/
   profiles.json
   profiles/<id>/
-    settings.json   sessions/   memory/   changes/   audit/
-    skills.json   tasks.json   workflows*.json   comments.json   design.json
-    agent-watches.json   workflow-checkouts/   sandboxes/   harness/
-  models/  logs/  run/  cloud/  remote.json  runners/  desktop/   (machine level)
+    settings.json   sessions/   memory/   changes/   audit/   attachments/
+    skills.json   skill-sources.json   tasks.json   workflows*.json
+    comments.json   design.json   agent-watches.json   agent-pictures/
+    tokens.json   usage.jsonl   quota-history.jsonl   messaging-state.json
+    cloud/   computers/   computers.json   (Nekko Cloud sign-in and computers, decision 0131)
+    workflow-checkouts/   sandboxes/   harness/
+  models/  engine/  voice/  logs/  run/  runners/  desktop/   (machine level)
+  remote.json  security.json  provider-seal.key  project-identity   (this computer's identity)
 ```
+
+The full list of every top-level name, and which level it is, is `PROFILE_ENTRIES` and `MACHINE_ENTRIES` in `crates/nekkod/src/profiles/manifest.rs`; the migration moves exactly the first list.
 
 `settings.json` splits in two. Machine settings (engine, Model Server, network switch, updates, hardware) stay at `<data>/settings.json`. Everything else moves under the profile: providers, connectors, MCP servers, folders, guardrails, prompts, saved modes, favourites, skill sources, clone folder, look.
 
@@ -90,6 +96,21 @@ This is not the existing "data profile" (the `~/.nekko/nekko-agent` folder, [leg
 - **Setup, developer switches and the registry:** `onboarding`, `userEmail`, `userEmailPending`, `experimental`, `developer`, `profiles`, `activeProfileId` (the registry moves to `profiles.json` later).
 
 Every other key, including ones the list does not know, is the profile's. So of the secrets, the Model Server's key, the API server's token and the Hugging Face token are the machine's; model accounts, connectors, MCP servers and the TypeSafe key are the profile's. Open calls, to revisit when wiring: `experimental` (one object, so its profile-scoped flags stay machine-wide for now), `voice` (microphone and model paths are per computer, but its language and commands are personal), `hfToken` (downloads shared models, but is an account), `language`, `automationsPaused`, `autoResumeOnInternetRestore`, `notices`, `billingNotifications`/`billingNoticesTold`, `claudePlanFeaturesApproved` and the setup answers (`userName`, `uses`, `workProfile`, `firstTimeAI`), all placed in the profile.
+
+### The storage seam
+
+`[implemented 2026-12-09, flat layout only: nothing moves on disk]` `crates/nekkod/src/profiles/` holds `ProfileScope { id, dir }` and `MachineDir`. `nekkod` builds one of each at start and opens every store from one or the other: the per-profile stores (`SessionStore`, `Settings`, `Accounts`, Nekko Cloud, `Computers`, messaging, watches, sandboxes, the workspace's notes, skills, comments and designs, audit, the harness folder, the turns' pictures and tool root) from the scope; the machine ones (the model library and engine, voice, the catalog cache, `Machine`, runners, remote access, the desktop's relay and network visibility, the resource queue, simulators, logs, `run/`) from `MachineDir`. `Ctx` carries both, so a route takes its folder from there instead of re-deriving it. `ProfileScope::join` and `MachineDir::join` refuse, in debug builds, a name the manifest does not list at their level.
+
+For now exactly one scope exists, with no id, and its folder is the data folder itself (the flat layout), so every path is byte-for-byte what it was; that matters because the keystore namespace is a hash of the folder's path.
+
+Classified on purpose, against a first reading of the table above:
+
+- **Nekko Cloud sign-in and connected computers** (`cloud/`, `computers/`, `computers.json`, `computers-secrets.json`) are per profile, as decision 0131 says, even though they used to sit beside the device keys.
+- **`security.json`** (the phone step-up second factor: passkeys and TOTP for guarded calls from a paired phone) is machine level, with remote access and paired phones, which are this computer's.
+- **`resource-queue.json`** and **`simulators.json`** are machine level: one GPU and one set of simulators serve every profile, though their entries name chats.
+- **`vaizer.json`** and **`benchmarks.json`** (cached public catalogs) are per profile, beside the screens that read them; they hold no content.
+
+Not yet routed: Remote access writes a phone's attachments beside `remote.json`, which is a profile's content at the machine level; the migration PR has to point it at the scope.
 
 ### Migration
 
@@ -164,6 +185,6 @@ Four slices ([decision 0131](../../docs/decisions/0131-profiles-own-their-cloud-
 
 1. **Profiles, switcher and tagging.** `[implemented 2026-11-30 behind Experimental; engine tagging unit-tested, the rail, switcher, editor and Settings > Profiles checked in the hidden full-app fixture; not yet run against a live engine]` Deleting a profile moves its chats to the first remaining one rather than deleting them, until isolation gives a profile its own folder. The profile list, icon (cats and uploads) and colour, the rail switcher and its window, the editor, Settings > Profiles, `profileId` on chats (new chats take the active profile; sub-agents and forks inherit), Move to profile.
 2. **Mixed wall.** The profile mark on wall windows and agent cards; the All / Grouped / one-profile view. `[agent cards implemented 2026-12-01: the chat's profile mark leads the card's second line, before the computer (spec/agents/project-avatars-on-agent-rows.md); wall windows, the colour edge, the View menu's Profiles row, new agents following a one-profile view and the panel's Group by Profile implemented 2026-12-09; view logic unit-tested and checked in the hidden full-app fixture; not yet run against a live engine]`
-3. **Isolation.** 0078's phases 1 to 3: scope and storage, migration to `profiles/<id>/`, per-profile settings and permissions, the deny set, the shell guardrail, per-profile processes and the browser partition, encryption at rest, the canary suite, the OS sandbox. The first slice that can be announced.
+3. **Isolation.** `[the storage seam implemented 2026-12-09, flat layout only; see The storage seam]` 0078's phases 1 to 3: scope and storage, migration to `profiles/<id>/`, per-profile settings and permissions, the deny set, the shell guardrail, per-profile processes and the browser partition, encryption at rest, the canary suite, the OS sandbox. The first slice that can be announced.
 4. **Nekko Cloud and computers per profile, sync and phones.** A sign-in per profile, computers and runners from that account, per-profile sync keys, and the switchers on iOS and Android.
 5. **Profile lock** (passcode or biometric), if wanted.
