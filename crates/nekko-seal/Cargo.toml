@@ -1,0 +1,24 @@
+[package]
+name = "nekko-seal"
+description = "Profiles sealed at rest: a per-profile data key kept in the profile's vault namespace, and the chunked AES-256-GCM file format that a profile's chats, notes and settings are written in, so another profile's shell command reading the folder directly gets ciphertext."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+aes-gcm = "0.10"
+# Not used directly: turns on aes' `zeroize` feature, so the expanded AES key
+# schedule inside each cipher is wiped when it drops.
+aes = { version = "0.8", features = ["zeroize"] }
+base64.workspace = true
+getrandom.workspace = true
+hkdf = "0.12"
+nekko-js = { path = "../nekko-js" }
+nekko-vault = { path = "../nekko-vault" }
+sha2 = "0.10"
+zeroize = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+tempfile = "3"
