@@ -25,6 +25,15 @@ enum NewChatKind: String, Equatable {
         }
     }
 
+    /// The + menu's second line under each kind.
+    var detail: LocalizedStringKey {
+        switch self {
+        case .agent: "Works on your computer"
+        case .photo: "Makes an image from words"
+        case .video: "A short video from a story"
+        }
+    }
+
     var symbol: String {
         switch self {
         case .agent: "bubble.left"

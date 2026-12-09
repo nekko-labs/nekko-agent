@@ -2,6 +2,7 @@ import NekkoKit
 import NekkoProtocol
 import PhotosUI
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// One chat on the computer: the transcript as it streams, tool steps, the
 /// computer's approvals and questions, and the composer.
@@ -1319,6 +1320,9 @@ struct Composer: View {
     @State private var prompt: SavedPrompt?
     @State private var photos: [PhotosPickerItem] = []
     @State private var pickingPhotos = false
+    @State private var pickingFiles = false
+    /// Files picked from + → Files: they go to the computer at once and attach to this chat.
+    @State private var fileTray = FileTray()
     /// The repository list is open, and the last repository added (shown briefly).
     @State private var pickingRepo = false
     @State private var repoAdded: String?
@@ -1441,6 +1445,13 @@ struct Composer: View {
                     }
                     .padding(.horizontal, 12).padding(.top, 10)
                 }
+                if let why = fileTray.error {
+                    Text(why).font(.caption).foregroundStyle(palette.danger).padding(.horizontal, 12).padding(.top, 10)
+                }
+                if !fileTray.files.isEmpty {
+                    ComposerFiles(tray: fileTray, retry: { fileTray.retry($0); uploadFiles() })
+                        .padding(.horizontal, 12).padding(.top, 10)
+                }
                 // Markdown source with a formatting toolbar in the card (MD-3); VoiceOver's
                 // "Hide keyboard" action is on the text view itself.
                 MarkdownComposerField(text: $text, focused: $focused,
@@ -1477,6 +1488,12 @@ struct Composer: View {
             .composerPanel(.solid)
         }
         .photosPicker(isPresented: $pickingPhotos, selection: $photos, maxSelectionCount: 4, matching: .images)
+        .fileImporter(isPresented: $pickingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            guard case .success(let urls) = result else { return }
+            guard store.conn == .online else { fileTray.error = String(localized: "Files go only while your computer is connected."); return }
+            fileTray.add(urls)
+            uploadFiles()
+        }
         .sheet(isPresented: $pickingRepo) {
             RepositoryPicker { repo in
                 _ = try await chat.addRepository(repo)
@@ -1552,48 +1569,55 @@ struct Composer: View {
     }
 
     private var addMenu: some View {
-        Menu {
-            // As on the desktop's create menu: another agent, a photo or a video chat, or a terminal beside this one.
-            Button { app.requestNewChat(.agent) } label: { Label(NewChatKind.agent.title, systemImage: NewChatKind.agent.symbol) }
-                .accessibilityIdentifier("composer.newAgent")
-            Button { app.requestNewChat(.photo) } label: { Label(NewChatKind.photo.title, systemImage: NewChatKind.photo.symbol) }
-                .accessibilityIdentifier("composer.newPhoto")
-            Button { app.requestNewChat(.video) } label: { Label(NewChatKind.video.title, systemImage: NewChatKind.video.symbol) }
-                .accessibilityIdentifier("composer.newVideo")
-            if prefs.shows("terminal") {
-                Button(action: openTerminals) { Label("Terminal", systemImage: "terminal") }
-                    .disabled(chat.savedAt != nil)
-                    .accessibilityIdentifier("composer.terminal")
-            }
-            if !chat.isImageChat {
-                Button { pickingRepo = true } label: { Label("Add repository", systemImage: "arrow.down.to.line") }
-                    .disabled(chat.savedAt != nil || store.conn != .online)
-                    .accessibilityIdentifier("composer.addRepository")
-            }
-            Divider()
-            if !store.pcSettings.prompts.isEmpty {
-                Menu {
-                    ForEach(store.pcSettings.prompts) { p in Button("/\(p.name)") { prompt = p; skill = nil } }
-                } label: { Label("Saved prompts", systemImage: "text.badge.star") }
-            }
-            if !chat.isImageChat && !chat.skills.isEmpty {
-                Menu {
-                    ForEach(chat.skills) { s in Button("/\(s.name)") { skill = s; prompt = nil } }
-                } label: { Label("Skills on \(store.active?.name ?? "computer")", systemImage: "wand.and.stars") }
-            }
-            // A PhotosPicker inside a Menu never opens its sheet: the menu closing dismisses it.
-            Button { pickingPhotos = true } label: {
-                Label(chat.isImageChat ? "Photos to edit" : "Photos", systemImage: "photo.on.rectangle")
+        ComposerAddMenu(identifier: "composer.add") {
+            // What to attach first, then this chat's tools; a new chat of each kind last (composer-add-menu-design.html).
+            AddMenuRow(title: chat.isImageChat ? "Photos to edit" : "Photos", detail: "From your library", symbol: "photo.on.rectangle", identifier: "composer.pickPhotos") { pickingPhotos = true }
+            if !chat.isImageChat && chat.savedAt == nil {
+                AddMenuRow(title: "Files", detail: "Any file up to 50 MB", symbol: "doc", identifier: "composer.files") { pickingFiles = true }
             }
             // Asked for by the user, so iOS shows its paste prompt only then.
-            Button { pasteImages() } label: { Label("Paste image", systemImage: "doc.on.clipboard") }
-                .disabled(!UIPasteboard.general.hasImages)
-        } label: {
-            ComposerGlyph(name: "plus").foregroundStyle(palette.inkSoft)
-                .frame(width: 44, height: 44).contentShape(Rectangle())
+            if UIPasteboard.general.hasImages {
+                AddMenuRow(title: "Paste image", detail: "From the clipboard", symbol: "doc.on.clipboard", identifier: "composer.paste") { pasteImages() }
+            }
+            let terminal = prefs.shows("terminal") && chat.savedAt == nil
+            let repository = !chat.isImageChat && chat.savedAt == nil && store.conn == .online
+            let prompts = store.pcSettings.prompts
+            let skills = chat.isImageChat ? [] : chat.skills
+            if terminal || repository || !prompts.isEmpty || !skills.isEmpty { AddMenuRule() }
+            if repository {
+                AddMenuRow(title: "Add repository", detail: "Work on it in this chat", symbol: "arrow.down.to.line", identifier: "composer.addRepository") { pickingRepo = true }
+            }
+            if terminal {
+                AddMenuRow(title: "Terminal", detail: "Beside this chat", symbol: "terminal", identifier: "composer.terminal", action: openTerminals)
+            }
+            if !prompts.isEmpty {
+                AddMenuSubmenu(title: "Saved prompts", detail: "\(prompts.count) on \(store.active?.name ?? String(localized: "your computer"))", symbol: "text.badge.star", identifier: "composer.savedPrompts") {
+                    ForEach(prompts) { p in
+                        AddMenuRow(title: "/\(p.name)", symbol: "text.badge.star", identifier: "composer.prompt.\(p.name)") { prompt = p; skill = nil }
+                    }
+                }
+            }
+            if !skills.isEmpty {
+                AddMenuSubmenu(title: "Skills", detail: "\(skills.count) on \(store.active?.name ?? String(localized: "your computer"))", symbol: "wand.and.stars", identifier: "composer.skills") {
+                    ForEach(skills) { s in
+                        AddMenuRow(title: "/\(s.name)", detail: s.description.isEmpty ? nil : "\(s.description)", symbol: "wand.and.stars", identifier: "composer.skill.\(s.name)") { skill = s; prompt = nil }
+                    }
+                }
+            }
+            AddMenuRule()
+            // As on the desktop's create menu: another agent, a photo or a video chat.
+            AddMenuSubmenu(title: "New chat", detail: "Agent, Photo or Video", symbol: "plus.bubble", identifier: "composer.newChat") {
+                AddMenuRow(title: NewChatKind.agent.title, detail: NewChatKind.agent.detail, symbol: NewChatKind.agent.symbol, identifier: "composer.newAgent") { app.requestNewChat(.agent) }
+                AddMenuRow(title: NewChatKind.photo.title, detail: NewChatKind.photo.detail, symbol: NewChatKind.photo.symbol, identifier: "composer.newPhoto") { app.requestNewChat(.photo) }
+                AddMenuRow(title: NewChatKind.video.title, detail: NewChatKind.video.detail, symbol: NewChatKind.video.symbol, identifier: "composer.newVideo") { app.requestNewChat(.video) }
+            }
         }
-        .accessibilityLabel("Add")
-        .accessibilityIdentifier("composer.add")
+    }
+
+    /// Sends the picked files to this chat on the computer, one after another.
+    private func uploadFiles() {
+        guard let remote = try? store.remote() else { fileTray.error = String(localized: "Files go only while your computer is connected."); return }
+        Task { await fileTray.upload(to: chat.sessionId, via: remote) }
     }
 
     private func workspaceLine(namedMode: Bool) -> some View {
@@ -1671,7 +1695,7 @@ struct Composer: View {
     }
 
     private var hasContent: Bool {
-        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || skill != nil || prompt != nil || !images.isEmpty
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || skill != nil || prompt != nil || !images.isEmpty || !fileTray.arrived.isEmpty
     }
 
     private func slashChip(_ name: String, _ detail: String, saved: Bool) -> some View {
@@ -1705,7 +1729,7 @@ struct Composer: View {
         images += added
     }
 
-    private var canSend: Bool { chat.blocked == nil && !loadingPhotos && hasContent && (!chat.isImageChat || (!chat.running && !chat.sending && skill == nil)) }
+    private var canSend: Bool { chat.blocked == nil && !loadingPhotos && !fileTray.sending && hasContent && (!chat.isImageChat || (!chat.running && !chat.sending && skill == nil)) }
 
     private var current: Draft { Draft(text: text, skill: skill, images: images, refusal: refusal) }
 
@@ -1888,6 +1912,9 @@ struct Composer: View {
         }
         // A saved prompt sends its text, then what was typed: an ordinary prompt the computer runs.
         if s == nil, let prompt { body = prompt.text(input: body) }
+        // Files alone: the chat shows what went. They're already attached on the computer.
+        if body.isEmpty && s == nil && images.isEmpty { body = fileTray.onlyFilesText }
+        fileTray.sent()
         let sentPrompt = prompt
         let sentImages = images
         let sentBody = body

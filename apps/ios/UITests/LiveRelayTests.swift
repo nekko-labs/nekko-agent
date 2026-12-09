@@ -101,17 +101,22 @@ final class LiveRelayTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Hello from your computer."].waitForExistence(timeout: computerWait), "the reply streamed in")
         attach(app, "\(theme)-4-reply")
 
-        // + sits inside the message box and starts with the desktop's create rows (Agent, Photo,
-        // Video, Terminal, #4030). A Menu's label has no hit point for XCTest (the tap failed
+        // + sits inside the message box: attachments, the chat's tools (Terminal, #4030), then
+        // New chat opening into Agent, Photo and Video. A Menu's label has no hit point for XCTest (the tap failed
         // scrolling it into view, run 40562362238), so tap its centre, as the chats view menu.
         let plus = app.buttons["composer.add"]
         XCTAssertTrue(waitForFrame(plus, in: app, 10), "the + button never got a frame")
-        let newAgent = app.buttons["composer.newAgent"]
-        for _ in 0..<3 where !newAgent.exists {
+        let plusNewChat = app.buttons["composer.plusNewChat"]
+        for _ in 0..<3 where !plusNewChat.exists {
             plus.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-            _ = newAgent.waitForExistence(timeout: 5)
+            _ = plusNewChat.waitForExistence(timeout: 5)
         }
-        XCTAssertTrue(newAgent.exists, "the + menu opens")
+        XCTAssertTrue(plusNewChat.exists, "the + menu opens")
+        XCTAssertTrue(app.buttons["composer.files"].exists, "the + menu offers files")
+        // New chat sits last and opens in place into the three kinds.
+        plusNewChat.tap()
+        let newAgent = app.buttons["composer.newAgent"]
+        XCTAssertTrue(newAgent.waitForExistence(timeout: 5), "New chat opens")
         XCTAssertTrue(app.buttons["composer.newPhoto"].exists, "the + menu offers a photo chat")
         XCTAssertTrue(app.buttons["composer.newVideo"].exists, "the + menu offers a video chat")
         XCTAssertTrue(app.buttons["composer.terminal"].exists, "the + menu offers a terminal")

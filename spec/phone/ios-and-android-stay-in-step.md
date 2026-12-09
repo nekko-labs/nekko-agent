@@ -67,6 +67,12 @@ Both implementations use scoped counts and initial English `status`, `send to NA
 
 Both: JVM or Linux unit tests only; neither app's screens have been looked at on a device or emulator yet.
 
+## + menu: Mode at the bottom and Files (2026-12-09)
+
+| Feature | iPhone | Android | Gap / follow-up |
+| --- | --- | --- | --- |
+| Large + menu rows, Mode (or New chat) last opening into Agent / Photo / Video, and **Files** over `attachment:upload` ([spec](iphone-add-menu-mode-and-files.md)) | Built 2026-12-09, simulator-tested | Old menu order; uploads only video clips (`ClipTray`) | Android: same order and a Files row reusing `ClipTray`'s upload ([#4540](https://github.com/nekko-labs/nekko-agent/issues/4540)). |
+
 ## Chat groups and tags (#3334)
 
 | Feature | iPhone | Android | Gap / follow-up |
