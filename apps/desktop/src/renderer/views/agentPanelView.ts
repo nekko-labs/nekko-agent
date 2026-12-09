@@ -10,7 +10,7 @@
 
 import type { SessionSummary } from '@nekko-agent/shared';
 
-export type AgentGroupBy = 'project' | 'status' | 'date' | 'computer' | 'none';
+export type AgentGroupBy = 'project' | 'status' | 'date' | 'computer' | 'profile' | 'none';
 export type AgentSortBy = 'updated' | 'created' | 'name';
 export type SortDirection = 'desc' | 'asc';
 
@@ -66,6 +66,7 @@ export const GROUP_BY_LABELS: Record<AgentGroupBy, string> = {
   status: 'Activity',
   date: 'Date',
   computer: 'Computer',
+  profile: 'Profile',
   none: 'None',
 };
 
@@ -77,7 +78,7 @@ export const SORT_BY_LABELS: Record<AgentSortBy, string> = {
 
 export const AGENT_PANEL_VIEW_KEY = 'nekko.agentPanelView';
 
-const GROUPS: AgentGroupBy[] = ['project', 'status', 'date', 'computer', 'none'];
+const GROUPS: AgentGroupBy[] = ['project', 'status', 'date', 'computer', 'profile', 'none'];
 export const SORTS: AgentSortBy[] = ['updated', 'created', 'name'];
 
 /** Read a saved view, keeping only fields that are still valid. A view saved on the old Manual sort reads as Last updated, newest first. */

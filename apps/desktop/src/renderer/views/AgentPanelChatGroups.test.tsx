@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '../tests/browserGlobals.js';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { liveStore } from '../tests/liveStore.js';
+import { DEFAULT_PROFILE } from '../profiles.js';
 import { agentSummary, renderSidebar } from '../tests/renderSidebar.js';
 import { AGENT_PANEL_VIEW_KEY, DEFAULT_AGENT_PANEL_VIEW } from './agentPanelView.js';
 import { ArchivedRow, ChatGroupManageMenu } from './WorkspacesView.js';
@@ -101,6 +102,21 @@ describe('Agents panel, chat groups', () => {
       agentSummary('a', { updatedAt: 3, chatGroup: 'X', order: 1 }), agentSummary('b', { updatedAt: 2, order: 2 }), agentSummary('c', { updatedAt: 1, chatGroup: 'X', order: 0 }),
     ] });
     expect(titlesOrder(html)).toEqual(['X', 'Chat a', 'Chat c', 'Chat b']);
+  });
+
+  it('keeps profile grouping and sorts chat boxes within each profile after migrating Manual', () => {
+    localStorage.setItem(AGENT_PANEL_VIEW_KEY, JSON.stringify({ groupBy: 'profile', sortBy: 'manual', direction: 'asc' }));
+    const work = { ...DEFAULT_PROFILE, id: 'p_work', name: 'Work' };
+    const html = renderSidebar({ settings: { experimental: { profiles: true }, profiles: [DEFAULT_PROFILE, work] }, sessions: [
+      agentSummary('a', { updatedAt: 5, lastReplyAt: 5, order: 8, chatGroup: 'Docs' }),
+      agentSummary('b', { updatedAt: 4, lastReplyAt: 4, order: 1 }),
+      agentSummary('c', { updatedAt: 9, lastReplyAt: 2, order: 0, chatGroup: 'Docs' }),
+      agentSummary('d', { updatedAt: 1, lastReplyAt: 1, order: 0, chatGroup: 'Code' }),
+      agentSummary('e', { updatedAt: 7, lastReplyAt: 7, profileId: work.id, chatGroup: 'Docs' }),
+    ] });
+    expect(html).toMatch(/data-agent-group="profile:p_personal"[^]*data-agent-group="profile:p_work"/);
+    expect([...html.matchAll(/data-profile-mark="([^"]+)"/g)].map((m) => m[1])).toEqual([DEFAULT_PROFILE.id, work.id]);
+    expect(titlesOrder(html)).toEqual(['Docs', 'Chat a', 'Chat c', 'Chat b', 'Code', 'Chat d', 'Docs', 'Chat e']);
   });
 
   it('dots cards in project grouping when clustering is off', () => {

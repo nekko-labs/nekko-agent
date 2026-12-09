@@ -182,6 +182,11 @@ export interface CommandWallSetting {
   activeZone?: string | null;
   /** The zones intro has been seen. */
   zonesIntro?: boolean;
+  /**
+   * Which profiles' windows the wall shows (profiles, slice 2): `all` mixed, `grouped`
+   * sectioned by profile, or one profile's id. A view only: the saved tree is never re-tiled.
+   */
+  profileView?: string;
 }
 
 /**

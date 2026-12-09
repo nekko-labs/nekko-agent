@@ -23,7 +23,8 @@ change the order (#4556).
   done, so the chat that finished last is on top. Filing it under a group or tag does not move it.
 - Cards are not dragged into order in any grouping, and chat groups have no order of their own: a
   group's box sits where its best-sorted chat sorts, and chats with no group stay where they sort,
-  between the boxes.
+  between the boxes. This also applies inside each Profile group; profiles
+  themselves keep their settings order, with terminals grouped separately.
 - Dragging still files: a chat onto a group's box or an empty group, out of every box, onto another
   project (grouped by project), and onto the board. Projects can still be dragged into order when
   grouped by project.
