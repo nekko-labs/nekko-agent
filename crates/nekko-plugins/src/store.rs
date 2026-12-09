@@ -1,0 +1,371 @@
+//! Installed plugins (#4324): `<data dir>/plugins/<id>/<version>/` holds each
+//! plugin's files, and `<data dir>/plugins/state.json` which are installed,
+//! on or off, and what the person approved.
+//!
+//! Consent is bound to the package's bytes: a new plugin installs only with
+//! the [`fingerprint`] the person was shown, and an update installs quietly
+//! unless it asks for more ([`access_growth`]), when it needs approval again.
+//!
+//! The store is synchronous and holds no lock; the daemon serializes calls.
+
+use crate::manifest::{Connector, Hook, Level, MANIFEST_FILE, Manifest, level_reasons, parse_manifest};
+use crate::package::Package;
+use crate::signatures::{Verification, listing};
+use serde::Serialize;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+const STATE_FILE: &str = "state.json";
+const STATE_FORMAT: u64 = 1;
+
+/// One installed plugin, as the store records it.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Installed {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub level: Level,
+    pub enabled: bool,
+    pub permissions: Vec<String>,
+    /// SHA-256 of the package's file listing: which exact bytes are installed.
+    pub content_hash: String,
+    /// What the person approved (see [`fingerprint`]).
+    pub fingerprint: String,
+    pub verified: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key_id: Option<String>,
+    /// Milliseconds since the epoch.
+    pub installed_at: u64,
+}
+
+/// What installing a package would do, for the consent sheet and `plugins inspect`.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Inspection {
+    pub manifest: Manifest,
+    /// Why the plugin sits at its level, highest first.
+    pub level_reasons: Vec<crate::manifest::LevelReason>,
+    pub signature: Verification,
+    pub content_hash: String,
+    /// The value to approve with, bound to these bytes, the level and the access asked for.
+    pub fingerprint: String,
+    /// The version already installed, if any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub installed: Option<Installed>,
+    /// What this package asks for that the installed one did not. Empty for a new plugin.
+    pub access_grows: Vec<String>,
+    /// Whether installing needs the person's approval (a new plugin, or one that asks for more).
+    pub needs_approval: bool,
+}
+
+/// What `install` did.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase", tag = "status")]
+pub enum Outcome {
+    /// Nothing changed: these exact bytes are already installed.
+    Unchanged {
+        plugin: Installed,
+    },
+    Installed {
+        plugin: Installed,
+    },
+    Updated {
+        plugin: Installed,
+        from: String,
+    },
+    /// Approval is needed and was not given; nothing was written.
+    NeedsApproval {
+        inspection: Box<Inspection>,
+    },
+}
+
+/// The SHA-256 of a package's file listing: one value for its exact bytes.
+pub fn content_hash(pkg: &Package) -> String {
+    hex(&Sha256::digest(listing(&pkg.files).as_bytes()))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn connector_line(c: &Connector) -> String {
+    match (&c.command, &c.url) {
+        (Some(cmd), _) => format!("{} local {} {}", c.id, cmd, c.args.join(" ")),
+        (None, Some(url)) => format!("{} remote {url}", c.id),
+        _ => c.id.clone(),
+    }
+}
+
+fn hook_line(h: &Hook) -> String {
+    format!("{} {} {} {}", h.id, h.event, h.matcher.as_deref().unwrap_or(""), h.command)
+}
+
+/// What a person approves: the exact bytes, the level, the permissions and hosts,
+/// and the programs the plugin can start. Approving with this value installs
+/// exactly that and nothing else.
+pub fn fingerprint(pkg: &Package) -> String {
+    let m = &pkg.manifest;
+    let sorted = |v: &[String]| {
+        let mut v = v.to_vec();
+        v.sort();
+        v.join(",")
+    };
+    let mut text = format!(
+        "nekko-plugin-consent 1\nid {}\ncontent {}\nlevel {}\npermissions {}\nhosts {}\n",
+        m.id,
+        content_hash(pkg),
+        m.level.as_str(),
+        sorted(&m.permissions),
+        sorted(&m.network.hosts)
+    );
+    for c in &m.contributes.connectors {
+        text.push_str(&format!("connector {}\n", connector_line(c)));
+    }
+    for h in &m.contributes.hooks {
+        text.push_str(&format!("hook {}\n", hook_line(h)));
+    }
+    hex(&Sha256::digest(text.as_bytes()))
+}
+
+/// What `new` asks for that `old` did not, in plain words. Empty means an update may install quietly.
+/// A higher level, a new permission or host, and a new or changed connector or hook all count:
+/// each lets the plugin do something the person never agreed to.
+pub fn access_growth(old: &Manifest, new: &Manifest) -> Vec<String> {
+    let mut out = Vec::new();
+    if new.level > old.level {
+        out.push(format!("its level goes from {} to {}", old.level.name(), new.level.name()));
+    }
+    for p in new.permissions.iter().filter(|p| !old.permissions.contains(p)) {
+        out.push(format!("it asks for the {p} permission"));
+    }
+    for h in new.network.hosts.iter().filter(|h| !old.network.hosts.contains(h)) {
+        out.push(format!("it can reach {h}"));
+    }
+    let old_conn: BTreeSet<String> = old.contributes.connectors.iter().map(connector_line).collect();
+    for c in new.contributes.connectors.iter().filter(|c| !old_conn.contains(&connector_line(c))) {
+        out.push(format!("its connector \"{}\" is new or changed", c.id));
+    }
+    let old_hooks: BTreeSet<String> = old.contributes.hooks.iter().map(hook_line).collect();
+    for h in new.contributes.hooks.iter().filter(|h| !old_hooks.contains(&hook_line(h))) {
+        out.push(format!("its hook \"{}\" is new or changed", h.id));
+    }
+    out
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+}
+
+/// The installed plugins under one data directory.
+pub struct Store {
+    root: PathBuf,
+}
+
+impl Store {
+    /// The store under `data_dir`. Nothing is created until something is installed.
+    pub fn new(data_dir: &Path) -> Store {
+        Store { root: data_dir.join("plugins") }
+    }
+
+    /// The folder holding an installed plugin's files.
+    pub fn plugin_dir(&self, p: &Installed) -> PathBuf {
+        self.root.join(&p.id).join(&p.version)
+    }
+
+    fn read_state(&self) -> Result<Vec<Installed>, String> {
+        let path = self.root.join(STATE_FILE);
+        let text = match std::fs::read_to_string(&path) {
+            Ok(t) => t,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(format!("the plugin list could not be read: {e}")),
+        };
+        let v: Value = serde_json::from_str(&text).map_err(|_| "the plugin list is damaged".to_string())?;
+        if v["format"].as_u64() != Some(STATE_FORMAT) {
+            return Err("the plugin list was written by a newer Nekko Agent".into());
+        }
+        let list = v["plugins"].as_array().cloned().unwrap_or_default();
+        Ok(list.iter().filter_map(installed_from).collect())
+    }
+
+    fn write_state(&self, plugins: &[Installed]) -> Result<(), String> {
+        std::fs::create_dir_all(&self.root).map_err(|e| format!("the plugins folder could not be made: {e}"))?;
+        let text = serde_json::to_string_pretty(&json!({ "format": STATE_FORMAT, "plugins": plugins }))
+            .map_err(|e| e.to_string())?;
+        let tmp = self.root.join(format!("{STATE_FILE}.tmp-{}", std::process::id()));
+        std::fs::write(&tmp, text).map_err(|e| format!("the plugin list could not be saved: {e}"))?;
+        std::fs::rename(&tmp, self.root.join(STATE_FILE))
+            .map_err(|e| format!("the plugin list could not be saved: {e}"))
+    }
+
+    /// Every installed plugin.
+    pub fn list(&self) -> Result<Vec<Installed>, String> {
+        self.read_state()
+    }
+
+    /// The plugins whose contributions apply now. In safe mode, none.
+    pub fn active(&self, safe_mode: bool) -> Result<Vec<Installed>, String> {
+        if safe_mode {
+            return Ok(Vec::new());
+        }
+        Ok(self.read_state()?.into_iter().filter(|p| p.enabled).collect())
+    }
+
+    /// An installed plugin's manifest, read back from its folder.
+    pub fn manifest(&self, p: &Installed) -> Result<Manifest, String> {
+        let text = std::fs::read_to_string(self.plugin_dir(p).join(MANIFEST_FILE))
+            .map_err(|e| format!("{} could not be read: {e}", p.id))?;
+        parse_manifest(&text).map_err(|e| format!("{}'s manifest no longer reads: {}", p.id, e.join("; ")))
+    }
+
+    /// What installing `pkg` would do. Writes nothing.
+    pub fn inspect(&self, pkg: &Package) -> Result<Inspection, String> {
+        let installed = self.read_state()?.into_iter().find(|p| p.id == pkg.manifest.id);
+        let access_grows = match &installed {
+            Some(old) => access_growth(&self.manifest(old)?, &pkg.manifest),
+            None => Vec::new(),
+        };
+        let needs_approval = installed.is_none() || !access_grows.is_empty();
+        Ok(Inspection {
+            manifest: pkg.manifest.clone(),
+            level_reasons: level_reasons(&pkg.manifest.contributes, &pkg.manifest.permissions),
+            signature: pkg.signature.clone(),
+            content_hash: content_hash(pkg),
+            fingerprint: fingerprint(pkg),
+            installed,
+            access_grows,
+            needs_approval,
+        })
+    }
+
+    /// Installs or updates `pkg`. `approve` is the fingerprint the person was shown;
+    /// it is needed for a new plugin and for an update that asks for more.
+    pub fn install(&self, pkg: &Package, approve: Option<&str>) -> Result<Outcome, String> {
+        let inspection = self.inspect(pkg)?;
+        if let Some(old) = &inspection.installed
+            && old.content_hash == inspection.content_hash
+        {
+            return Ok(Outcome::Unchanged { plugin: old.clone() });
+        }
+        if inspection.needs_approval {
+            match approve {
+                None => return Ok(Outcome::NeedsApproval { inspection: Box::new(inspection) }),
+                Some(a) if a != inspection.fingerprint => {
+                    return Err(
+                        "the approval does not match this package: it changed, or asks for something else, since it was shown"
+                            .into(),
+                    );
+                }
+                Some(_) => {}
+            }
+        }
+
+        let m = &pkg.manifest;
+        let plugin = Installed {
+            id: m.id.clone(),
+            name: m.name.clone(),
+            version: m.version.clone(),
+            level: m.level,
+            // An update keeps the person's on or off; a new plugin they just approved starts on.
+            enabled: inspection.installed.as_ref().is_none_or(|p| p.enabled),
+            permissions: m.permissions.clone(),
+            content_hash: inspection.content_hash.clone(),
+            fingerprint: inspection.fingerprint.clone(),
+            verified: pkg.signature.verified,
+            key_id: pkg.signature.key_id.clone(),
+            installed_at: now_ms(),
+        };
+        self.write_files(&plugin, pkg)?;
+
+        let mut state = self.read_state()?;
+        state.retain(|p| p.id != plugin.id);
+        state.push(plugin.clone());
+        state.sort_by(|a, b| a.id.cmp(&b.id));
+        self.write_state(&state)?;
+
+        // The old version's files go only once the list points at the new ones.
+        if let Some(old) = &inspection.installed
+            && old.version != plugin.version
+        {
+            let _ = std::fs::remove_dir_all(self.plugin_dir(old));
+        }
+        Ok(match inspection.installed {
+            Some(old) => Outcome::Updated { plugin, from: old.version },
+            None => Outcome::Installed { plugin },
+        })
+    }
+
+    /// Writes the files next to their final folder, then swaps it in, so a failure leaves the old version whole.
+    fn write_files(&self, plugin: &Installed, pkg: &Package) -> Result<(), String> {
+        let dir = self.plugin_dir(plugin);
+        let parent = dir.parent().ok_or("bad plugin folder")?;
+        let tmp = parent.join(format!(".{}.tmp-{}", plugin.version, std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let fail = |e: std::io::Error| format!("{} could not be installed: {e}", plugin.id);
+        for (path, bytes) in &pkg.files {
+            // Paths passed safe_package_path when the package was read; join them part by part all the same.
+            let target = path.split('/').fold(tmp.clone(), |acc, part| acc.join(part));
+            if let Some(p) = target.parent() {
+                std::fs::create_dir_all(p).map_err(fail)?;
+            }
+            std::fs::write(&target, bytes).map_err(fail)?;
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::rename(&tmp, &dir).map_err(fail)
+    }
+
+    /// Turns an installed plugin on or off.
+    pub fn set_enabled(&self, id: &str, enabled: bool) -> Result<Installed, String> {
+        let mut state = self.read_state()?;
+        let p = state.iter_mut().find(|p| p.id == id).ok_or_else(|| format!("{id} is not installed"))?;
+        p.enabled = enabled;
+        let out = p.clone();
+        self.write_state(&state)?;
+        Ok(out)
+    }
+
+    /// Removes an installed plugin and its files.
+    pub fn remove(&self, id: &str) -> Result<Installed, String> {
+        let mut state = self.read_state()?;
+        let at = state.iter().position(|p| p.id == id).ok_or_else(|| format!("{id} is not installed"))?;
+        let p = state.remove(at);
+        self.write_state(&state)?;
+        let _ = std::fs::remove_dir_all(self.root.join(&p.id));
+        Ok(p)
+    }
+}
+
+fn installed_from(v: &Value) -> Option<Installed> {
+    let s = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
+    let level = match v.get("level")?.as_str()? {
+        "style" => Level::Style,
+        "mod" => Level::Mod,
+        "full" => Level::Full,
+        _ => return None,
+    };
+    let id = s("id")?;
+    // A recorded id or version that could leave the plugins folder is ignored, not trusted.
+    let version = s("version")?;
+    if !crate::is_plugin_id(&id) || !crate::is_semver(&version) {
+        return None;
+    }
+    Some(Installed {
+        id,
+        name: s("name").unwrap_or_default(),
+        version,
+        level,
+        enabled: v.get("enabled").and_then(Value::as_bool).unwrap_or(false),
+        permissions: v
+            .get("permissions")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
+            .unwrap_or_default(),
+        content_hash: s("contentHash")?,
+        fingerprint: s("fingerprint")?,
+        verified: v.get("verified").and_then(Value::as_bool).unwrap_or(false),
+        key_id: s("keyId"),
+        installed_at: v.get("installedAt").and_then(Value::as_u64).unwrap_or(0),
+    })
+}

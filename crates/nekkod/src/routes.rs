@@ -862,6 +862,10 @@ impl Table {
             }),
         );
         t.add(
+            crate::plugins::CHANNELS,
+            handler!(|ctx, channel, args| crate::plugins::route(ctx, channel, &args).await),
+        );
+        t.add(
             crate::activity::CHANNELS,
             handler!(|ctx, channel, args| crate::activity::route(ctx, channel, &args).await),
         );

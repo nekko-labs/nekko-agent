@@ -23,6 +23,7 @@ mod generated;
 mod manifest;
 mod package;
 mod signatures;
+mod store;
 
 pub use checks::{is_host, is_part_id, is_plugin_id, is_semver, safe_package_path};
 pub use generated::{SCHEMA_PATH, TYPESCRIPT_PATH, schema, typescript};
@@ -31,3 +32,4 @@ pub use manifest::*;
 pub use p256::ecdsa::{SigningKey, VerifyingKey};
 pub use package::{Entry, MAX_ENTRIES, Package, check_contents, check_entries, read_package};
 pub use signatures::{Verification, is_key_id, listing, sign_listing, verify};
+pub use store::{Inspection, Installed, Outcome, Store, access_growth, content_hash, fingerprint};

@@ -1,0 +1,122 @@
+//! Installing, updating, switching and removing plugins in a scratch data folder.
+
+use nekko_plugins::{Level, Outcome, Package, Store, read_package};
+use std::io::{Cursor, Write};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use zip::write::SimpleFileOptions;
+
+fn scratch() -> PathBuf {
+    static N: AtomicUsize = AtomicUsize::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "nekko-plugins-store-{}-{}",
+        std::process::id(),
+        N.fetch_add(1, Ordering::SeqCst)
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn package(version: &str, extra: &str, files: &[(&str, &str)]) -> Package {
+    let manifest = format!(
+        r#"{{ "format": 2, "kind": "plugin", "id": "com.example.calm", "name": "Calm", "version": "{version}"{extra} }}"#
+    );
+    let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    w.start_file("nekko.json", SimpleFileOptions::default()).unwrap();
+    w.write_all(manifest.as_bytes()).unwrap();
+    for (p, b) in files {
+        w.start_file(*p, SimpleFileOptions::default()).unwrap();
+        w.write_all(b.as_bytes()).unwrap();
+    }
+    read_package(Cursor::new(w.finish().unwrap().into_inner()), &[]).unwrap()
+}
+
+const THEME: &str = r#", "contributes": { "themes": [{ "id": "calm" }] }"#;
+
+#[test]
+fn a_new_plugin_needs_the_fingerprint_it_was_shown() {
+    let store = Store::new(&scratch());
+    let pkg = package("1.0.0", THEME, &[("themes/calm.json", "{}")]);
+
+    let Outcome::NeedsApproval { inspection } = store.install(&pkg, None).unwrap() else { panic!("expected approval") };
+    assert!(inspection.needs_approval);
+    assert!(inspection.installed.is_none());
+    assert!(store.list().unwrap().is_empty(), "nothing is written without approval");
+
+    let wrong = "0".repeat(64);
+    assert!(store.install(&pkg, Some(&wrong)).unwrap_err().contains("does not match"));
+
+    let Outcome::Installed { plugin } = store.install(&pkg, Some(&inspection.fingerprint)).unwrap() else {
+        panic!("expected installed")
+    };
+    assert!(plugin.enabled);
+    assert_eq!(plugin.level, Level::Style);
+    assert_eq!(std::fs::read_to_string(store.plugin_dir(&plugin).join("themes/calm.json")).unwrap(), "{}");
+    assert_eq!(store.manifest(&plugin).unwrap().id, "com.example.calm");
+    assert!(matches!(store.install(&pkg, None).unwrap(), Outcome::Unchanged { .. }));
+}
+
+#[test]
+fn an_update_that_asks_for_nothing_new_installs_quietly_and_keeps_off() {
+    let store = Store::new(&scratch());
+    let v1 = package("1.0.0", THEME, &[]);
+    let fp = store.inspect(&v1).unwrap().fingerprint;
+    store.install(&v1, Some(&fp)).unwrap();
+    store.set_enabled("com.example.calm", false).unwrap();
+
+    let v2 = package("1.1.0", THEME, &[("README.md", "new")]);
+    let Outcome::Updated { plugin, from } = store.install(&v2, None).unwrap() else {
+        panic!("expected a quiet update")
+    };
+    assert_eq!(from, "1.0.0");
+    assert!(!plugin.enabled, "an update keeps the person's off");
+    assert!(!store.plugin_dir(&plugin).with_file_name("1.0.0").exists(), "the old version's files are gone");
+}
+
+#[test]
+fn an_update_that_asks_for_more_needs_approval_again() {
+    let store = Store::new(&scratch());
+    let v1 = package("1.0.0", THEME, &[]);
+    store.install(&v1, Some(&store.inspect(&v1).unwrap().fingerprint)).unwrap();
+
+    let hook = r#", "contributes": { "themes": [{ "id": "calm" }],
+        "hooks": [{ "id": "fmt", "event": "PostToolUse", "command": "./fmt.sh" }] }"#;
+    let v2 = package("2.0.0", hook, &[]);
+    let Outcome::NeedsApproval { inspection } = store.install(&v2, None).unwrap() else { panic!("expected approval") };
+    assert_eq!(
+        inspection.access_grows,
+        ["its level goes from Style to Full access", "its hook \"fmt\" is new or changed"]
+    );
+    assert_eq!(store.list().unwrap()[0].version, "1.0.0", "nothing changed without approval");
+
+    store.install(&v2, Some(&inspection.fingerprint)).unwrap();
+    assert_eq!(store.list().unwrap()[0].level, Level::Full);
+}
+
+#[test]
+fn safe_mode_turns_every_plugin_off_and_remove_deletes_the_files() {
+    let data = scratch();
+    let store = Store::new(&data);
+    let pkg = package("1.0.0", THEME, &[]);
+    store.install(&pkg, Some(&store.inspect(&pkg).unwrap().fingerprint)).unwrap();
+    assert_eq!(store.active(false).unwrap().len(), 1);
+    assert!(store.active(true).unwrap().is_empty());
+
+    store.remove("com.example.calm").unwrap();
+    assert!(store.list().unwrap().is_empty());
+    assert!(!data.join("plugins/com.example.calm").exists());
+    assert!(store.remove("com.example.calm").unwrap_err().contains("not installed"));
+}
+
+#[test]
+fn a_recorded_id_that_could_leave_the_folder_is_ignored() {
+    let data = scratch();
+    std::fs::create_dir_all(data.join("plugins")).unwrap();
+    std::fs::write(
+        data.join("plugins/state.json"),
+        r#"{ "format": 1, "plugins": [{ "id": "../../etc", "version": "1.0.0", "level": "style", "contentHash": "x", "fingerprint": "y" }] }"#,
+    )
+    .unwrap();
+    assert!(Store::new(&data).list().unwrap().is_empty());
+}

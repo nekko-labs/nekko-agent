@@ -15,6 +15,7 @@ import { runBridgeServer } from './bridge.js';
 import { migrateCommand } from './migrate.js';
 import { runMonitor } from './monitor/main.mjs';
 import { resolveInstall } from './skills.js';
+import { pluginsCommand } from './plugins.js';
 import { VERSION } from './version.js';
 import {
   downloadModel,
@@ -72,6 +73,7 @@ Usage:
   nekko-agent chat "<prompt>" [--approve guardrails|yolo|ask] [opts]
   nekko-agent workspace list|add|remove|index|search [opts]
   nekko-agent prompts|tasks|skills|tools|models [opts]
+  nekko-agent plugins list|inspect <file>|install <file> [--approve <fingerprint>]|enable|disable|remove <id>
   nekko-agent scheduled-task list|run <name>|trigger <command>|runs [--json]   (alias: workflow)
   nekko-agent computer serve --relay <wss://…>|list|revoke <device>
   nekko-agent train start|status|hint|stop [opts]
@@ -216,7 +218,7 @@ export async function runCli(argv: string[]): Promise<void> {
   if (cmd === 'migrate') { process.exitCode = await migrateCommand(flags); return; }
   // Reads the feed folder the running app fills (monitorFeed.ts); no client, no server needed.
   if (cmd === 'monitor') { process.exitCode = await runMonitor({ feed: value(flags, 'feed'), dataDir: dataDir() }); return; }
-  if (!['status', 'sessions', 'chat', 'watch', 'computer', 'workspace', 'prompts', 'tasks', 'scheduled-task', 'scheduled-tasks', 'workflow', 'workflows', 'skills', 'tools', 'models', 'local', 'train'].includes(cmd)) throw new CliError(`Unknown command: ${cmd}`, EXIT_CODES.usage);
+  if (!['status', 'sessions', 'chat', 'watch', 'computer', 'workspace', 'prompts', 'tasks', 'scheduled-task', 'scheduled-tasks', 'workflow', 'workflows', 'skills', 'plugins', 'plugin', 'tools', 'models', 'local', 'train'].includes(cmd)) throw new CliError(`Unknown command: ${cmd}`, EXIT_CODES.usage);
   // `computer serve` stays up, with the model server, until it is stopped.
   const client = getClient({ url: value(flags, 'url'), token: value(flags, 'token'), longLived: cmd === 'computer' && _[1] === 'serve' });
   const json = isMachine(flags);
@@ -429,6 +431,12 @@ export async function runCli(argv: string[]): Promise<void> {
         return void print(json ? run : { workflow: wf.name, status: run.status, steps: run.steps.length }, json);
       }
       throw new CliError('Usage: nekko-agent scheduled-task list|run <name>|trigger <command>|runs', EXIT_CODES.usage);
+    }
+    if (cmd === 'plugins' || cmd === 'plugin') {
+      const res = await pluginsCommand(client, _.slice(1), value(flags, 'approve'), json);
+      if ('usage' in res) throw new CliError(res.usage, EXIT_CODES.usage);
+      if (res.exitCode) process.exitCode = res.exitCode;
+      return void print(res.output, json);
     }
     if (cmd === 'skills') {
       if (_[1] === 'install') {

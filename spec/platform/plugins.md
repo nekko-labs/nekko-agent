@@ -5,7 +5,7 @@ area: platform
 
 # Plugins: Style, Mod and Full access levels, and Connectors
 
-`[Planned. Implemented 2026-12-07 in Rust (crates/nekko-plugins), unit-tested and not used by the app: manifest format 2 and the computed level, with the schema and TypeScript types generated from it (#4322); reading a .nekko zip and checking its signatures (#4323). Implemented 2026-10-28 in TypeScript, unit-tested and not used by the app: the layout and customization documents, and the mod sandbox's policy and bridge. Nothing a person sees has changed.]`
+`[Planned. Implemented 2026-12-07 in Rust (crates/nekko-plugins), unit-tested and not used by the app: manifest format 2 and the computed level, with the schema and TypeScript types generated from it (#4322); reading a .nekko zip and checking its signatures (#4323); installing, listing, turning on and off and removing plugins through nekkod's `plugins:*` RPC and `nekko-agent plugins` (#4324). Implemented 2026-10-28 in TypeScript, unit-tested and not used by the app: the layout and customization documents, and the mod sandbox's policy and bridge. Nothing a person sees has changed.]`
 
 **User intent.**
 - Philip, 2026-10-28: "Let's enable people to customize their UI however they want." People can rearrange, restyle, extend or replace the interface, and share what they make as a package in an open, non-proprietary format.
@@ -49,7 +49,7 @@ MCP servers are **Connectors**, next to the built-in connectors (GitHub, Slack, 
 ## The engine owns plugins
 
 - nekkod reads, checks, verifies, installs, turns on and off, and removes plugins. The desktop, the Local Web UI and the phones are clients of its RPC.
-- Every action also has a CLI command (`nekko plugin install|list|enable|disable|remove`), so a plugin can be installed on a computer that runs Nekko only as a model server, with no window.
+- Every action also has a CLI command (`nekko-agent plugins install|list|enable|disable|remove`), so a plugin can be installed on a computer that runs Nekko only as a model server, with no window.
 - Without a dialog, consent is `--approve <fingerprint>`: the fingerprint covers the exact bytes, the level and the permissions, and a mismatch refuses the install.
 - Everything a plugin adds (skills, commands, hooks, themes, connectors, surfaces) records which plugin it came from. Turning the plugin off takes all of it away at once, and the activity log names the plugin.
 
@@ -78,12 +78,13 @@ MCP servers are **Connectors**, next to the built-in connectors (GitHub, Slack, 
   - manifest format 2 and the computed level (#4322); `packages/shared/schemas/nekko-package-2.json` and `packages/shared/src/nekko-plugin.generated.ts` are generated from it;
   - `read_package` (#4323): entries checked from the zip headers before anything is unpacked (no links, no encrypted entries, no paths outside the package, no duplicates, at most 2,000 files and 20 MB, enforced while reading too), the files the manifest names must exist (surface pages, the settings page, each skill's `SKILL.md`), a Style plugin may carry no code, and `SIGNATURES` is verified. Packages signed by the earlier TypeScript signer still verify (frozen fixture).
   - Format 1's TypeScript reader, signatures and schema were removed.
+  - The plugin manager (#4324): `Store` keeps each version under `<data>/plugins/<id>/<version>/` and the list in `plugins/state.json`. Consent is a fingerprint over the package's content hash, level, permissions, hosts, connectors and hooks. A first install always needs it; an update installs quietly unless the level, permissions, hosts, connectors or hooks grow. nekkod answers `plugins:list|inspect|install|setEnabled|remove` (not yet allowed from the phones), and the CLI has `nekko-agent plugins list|inspect|install [--approve <fingerprint>]|enable|disable|remove`, which exits with code 4 while approval is needed. Not yet: the `--safe-mode` launch flag (the store already has `active(safe_mode)`), a `plugins:changed` event, and anything a plugin adds being applied.
 - **Implemented, unit-tested, not used by the app (2026-10-28, #1327), in TypeScript:** `ui-layout.ts`, the layout and customization documents and slot resolution.
 - **Implemented, unit-tested, not used by the app, staying in the desktop:**
   - `apps/desktop/src/modPolicy.ts`: the sandbox content policy and path resolution;
   - `renderer/mods/bridge.ts`: the permission-checked bridge.
 - **Planned (#1326):**
-  - The plugin manager and where each piece came from (#4324, #4325).
+  - Where each piece came from (#4325).
   - Settings › Plugins and themes (#4326, #4327).
   - Skills, Connectors, hooks and installing Claude Code plugins (#4328 to #4331).
   - The surface registry, Mod frames, `tools:run`, Style choices and custom layouts (#4332 to #4336).
