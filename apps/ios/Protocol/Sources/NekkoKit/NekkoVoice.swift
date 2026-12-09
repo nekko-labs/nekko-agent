@@ -47,13 +47,14 @@ public final class NekkoVoiceDispatcher {
             cancel()
             return .message("Not sent. This phone is no longer authorized. Open app.")
         }
-        let words = speech.trimmingCharacters(in: .whitespacesAndNewlines)
+        let words = droppingNekkoAddress(speech)
         let command = words.lowercased()
-        if ["cancel", "no", "never mind"].contains(command) {
+        let simpleCommand = command.trimmingCharacters(in: CharacterSet(charactersIn: ".!?"))
+        if ["cancel", "no", "never mind"].contains(simpleCommand) {
             cancel()
             return .message("Cancelled. Nothing sent.")
         }
-        if ["status", "what is happening", "what is happening?", "agent status"].contains(command) {
+        if ["status", "what is happening", "what is happening?", "agent status"].contains(simpleCommand) {
             cancel()
             let counts = c.card.counts ?? Dictionary(c.card.chats.map { ($0.state.rawValue, 1) }, uniquingKeysWith: +)
             let prefix = c.online && c.loaded ? "" : "Offline or stale. Last known "
@@ -68,7 +69,7 @@ public final class NekkoVoiceDispatcher {
             return .message("Not sent. Say status, or send to an exact chat name, saying, then the message. Open app for approvals, stopping work, or other actions.")
         }
         let name = String(words[words.index(words.startIndex, offsetBy: prefix.count)..<delimiter.lowerBound]).trimmingCharacters(in: .whitespaces)
-        let text = String(words[delimiter.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = formatSpokenPunctuation(String(words[delimiter.upperBound...]))
         let matches = c.targets.filter { !$0.archived && !$0.name.isEmpty && $0.name.compare(name, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }
         guard c.loaded, matches.count == 1, let target = matches.first, !text.isEmpty else {
             cancel()
@@ -149,9 +150,10 @@ public final class NekkoVoiceRunner {
     /// (no microphone permission yet); nil keeps the generic failure line.
     public var describe: (Error) -> String? = { _ in nil }
     public private(set) var busy = false
-    /// The microphone phase (from the tap until the words are captured).
+    /// The microphone is actually open.
     public var isListening: Bool { listening }
     private var listening = false
+    public private(set) var isStarting = false
     private var heardSpeechShown = false
     private var generation = 0
     private var delivery: NekkoVoiceCommit?
@@ -161,22 +163,20 @@ public final class NekkoVoiceRunner {
     public func talk() async {
         guard !busy else { if listening { finish() }; return }
         busy = true
-        listening = true
+        isStarting = true
         generation += 1
         let token = generation
         let permit = NekkoVoiceCommit { [weak self] in self?.busy == true && self?.generation == token }
         permit.onCommit = { [weak self] in self?.show(true, LiveCardVoice.sending) }
         delivery = permit
         heardSpeechShown = false
-        defer { busy = false; listening = false; delivery = nil }
-        show(true, LiveCardVoice.listening)
+        defer { busy = false; isStarting = false; listening = false; delivery = nil }
         do {
             let text = try await capture().trimmingCharacters(in: .whitespacesAndNewlines)
             guard token == generation else { return }
-            listening = false
+            isStarting = false
+            captureClosed()
             guard !text.isEmpty else { show(false, "No words heard. Nothing sent."); return }
-            // Keep the card alive and retain local voice state through push updates.
-            show(true, LiveCardVoice.processing)
             let reply: String
             if let routeWithCommit { reply = try await routeWithCommit(text, permit) }
             else { reply = try await route(text) }
@@ -189,6 +189,19 @@ public final class NekkoVoiceRunner {
             show(false, describe(error) ?? "Not sent. Voice capture or delivery failed. Open app to review.")
         }
     }
+    public func captureOpened() {
+        guard busy, isStarting else { return }
+        isStarting = false
+        listening = true
+        show(true, LiveCardVoice.listening)
+    }
+
+    public func captureClosed() {
+        guard listening else { return }
+        listening = false
+        show(true, LiveCardVoice.processing)
+    }
+
     /// Speech started while listening: the card says it is hearing, once per capture.
     public func heardSpeech() {
         guard listening, !heardSpeechShown else { return }
@@ -200,6 +213,7 @@ public final class NekkoVoiceRunner {
         // Once persisted, an outbox delivery cannot honestly be recalled.
         guard delivery?.committed != true else { return }
         generation += 1
+        isStarting = false
         listening = false
         onCancel()
         discard()

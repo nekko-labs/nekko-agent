@@ -680,6 +680,18 @@ final class LiveCardViewTests: XCTestCase {
         }
     }
 
+    func testStaleMicrophoneRendersTheIdleCard() throws {
+        let idle = Self.card(.detailed)
+        var orphan = idle
+        orphan.listening = true
+        orphan.listeningSince = .now.addingTimeInterval(-60)
+        let view = LiveCardView(state: orphan, level: .detailed, interactive: false, stale: true)
+        let expected = LiveCardView(state: idle, level: .detailed, interactive: false, stale: true)
+        // A system-stale card no longer exposes the listening controls.
+        XCTAssertEqual(try XCTUnwrap(ImageRenderer(content: view).uiImage?.pngData()),
+                       try XCTUnwrap(ImageRenderer(content: expected).uiImage?.pngData()))
+    }
+
     /// Compare pixels with deliberately different private text. Every enabled
     /// level is a count dashboard, even when its payload still carries details.
     func testEveryLevelShowsNoChatText() throws {

@@ -466,6 +466,9 @@ final class AppModel {
             self.store.resume()
             // Away from the app iOS holds a permission prompt until it opens: refuse instead of waiting.
             self.cardDictation.promptsAllowed = UIApplication.shared.applicationState == .active
+            self.cardDictation.onCaptureState = { [weak self] open in
+                if open { self?.talker.captureOpened() } else { self?.talker.captureClosed() }
+            }
             self.cardDictation.onSpeech = { [weak self] in self?.talker.heardSpeech() }
             return try await self.cardDictation.captureOnce(store: self.store, computerId: id)
         }
@@ -527,7 +530,7 @@ final class AppModel {
                 return
             }
             // Do not mutate the scope of a capture already in flight.
-            if self.talker.busy {
+            if self.voiceComputerId != nil {
                 if self.voiceComputerId == computerId { self.talker.finishListening() }
                 return
             }
@@ -551,7 +554,8 @@ final class AppModel {
             // capture and delivery: the card's Finish speaking and Cancel are intents of their
             // own and must not wait behind this one. A start that never opens the mic gives up.
             let deadline = Date().addingTimeInterval(foreground ? 60 : 15)
-            while self.talker.busy, self.talker.isListening, !self.cardDictation.recording {
+            while self.voiceComputerId == computerId,
+                  !self.talker.busy || self.talker.isStarting {
                 if Date() >= deadline {
                     self.talker.cancel(message: "Not sent. The microphone didn’t start. Open app to try again.")
                     break

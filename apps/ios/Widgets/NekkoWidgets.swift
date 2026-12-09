@@ -88,7 +88,7 @@ struct NekkoCardLiveActivity: Widget {
             } compactLeading: {
                 PixelCat().frame(width: 22, height: 22)
             } compactTrailing: {
-                if context.state.listening {
+                if context.state.listening && !context.isStale {
                     LiveMicIndicator(state: context.state)
                 } else {
                     HStack(spacing: 3) {
@@ -97,7 +97,7 @@ struct NekkoCardLiveActivity: Widget {
                     }
                 }
             } minimal: {
-                if context.state.listening {
+                if context.state.listening && !context.isStale {
                     LiveMicIndicator(state: context.state)
                 } else {
                     LiveStatusGlyph(state: urgent, size: 14)

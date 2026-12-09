@@ -111,6 +111,7 @@ final class RunActivities {
         self.cardsUp = cardsUp
         if adoptLeftover, let leftover = SystemCard.leftover() {
             card = leftover
+            clearOrphanedVoice(leftover)
             attach(leftover)
         }
     }
@@ -320,6 +321,7 @@ final class RunActivities {
         }
         swiped = nil
         card = new
+        clearOrphanedVoice(new)
         attach(new)
         lastUpdate = Date()
     }
@@ -336,7 +338,18 @@ final class RunActivities {
         guard card == nil, let keep, let taken = cardsUp.take(keep) else { return }
         swiped = nil
         card = taken
+        clearOrphanedVoice(taken)
         attach(taken)
+    }
+
+    private func clearOrphanedVoice(_ c: CardActivity) {
+        // Audio cannot survive the process that opened it, or belong to an adopted card.
+        guard c.state.listening else { return }
+        var state = c.state
+        state.listening = false
+        state.listeningSince = nil
+        state.heard = ""
+        c.update(state)
     }
 
     private func attach(_ c: CardActivity) {
@@ -487,7 +500,7 @@ final class SystemCard: CardActivity {
 
     func update(_ state: LiveCardState) {
         self.content.state = state
-        let content = ActivityContent(state: state, staleDate: Self.staleDate)
+        let content = ActivityContent(state: state, staleDate: Self.staleDate(for: state))
         send { await $0.update(content) }
     }
 
@@ -505,11 +518,17 @@ final class SystemCard: CardActivity {
     }
 
     /// A card nothing has updated for a while (the app suspended, no push) reads as stale.
-    private static var staleDate: Date { Date().addingTimeInterval(15 * 60) }
+    private static func staleDate(for state: LiveCardState) -> Date {
+        if LiveCardVoice.capturing(state) {
+            // Do not renew a microphone claim on an unrelated chat update.
+            return state.listeningSince?.addingTimeInterval(Dictation.maxSeconds + 2) ?? .now
+        }
+        return Date().addingTimeInterval(15 * 60)
+    }
 
     static func request(_ attributes: NekkoCardAttributes, _ state: LiveCardState) -> CardActivity? {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return nil }
-        let content = ActivityContent(state: state, staleDate: staleDate)
+        let content = ActivityContent(state: state, staleDate: staleDate(for: state))
         // With a push token, so the relay can update it; without one if iOS refuses that.
         guard let a = (try? ActivityKit.Activity.request(attributes: attributes, content: content, pushType: .token))
             ?? (try? ActivityKit.Activity.request(attributes: attributes, content: content))

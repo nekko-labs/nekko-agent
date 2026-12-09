@@ -291,7 +291,7 @@ final class VoiceRunner {
         if sentence { while current.last?.isWhitespace == true { current.removeLast() } }
         let stop = sentence && !current.isEmpty && !(current.last.map { ".!?".contains($0) } ?? false) ? "." : ""
         let space = !current.isEmpty && current.last?.isWhitespace != true ? " " : ""
-        last = stop + space + text
+        last = stop + space + formatSpokenPunctuation(text)
         host.text.wrappedValue = current + last
     }
 
