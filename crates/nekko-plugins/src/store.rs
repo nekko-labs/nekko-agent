@@ -182,6 +182,11 @@ impl Store {
         &self.root
     }
 
+    /// The folder holding a version of a plugin's files.
+    pub fn plugin_dir_of(&self, id: &str, version: &str) -> PathBuf {
+        self.root.join(id).join(version)
+    }
+
     /// The folder holding an installed plugin's files.
     pub fn plugin_dir(&self, p: &Installed) -> PathBuf {
         self.root.join(&p.id).join(&p.version)

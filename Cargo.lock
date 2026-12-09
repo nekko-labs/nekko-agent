@@ -2852,6 +2852,7 @@ dependencies = [
  "nekko-context",
  "nekko-js",
  "nekko-net",
+ "nekko-plugins",
  "nekko-store",
  "nekko-tools",
  "regress",
@@ -2860,6 +2861,7 @@ dependencies = [
  "sha2",
  "tempfile",
  "tokio",
+ "zip",
 ]
 
 [[package]]

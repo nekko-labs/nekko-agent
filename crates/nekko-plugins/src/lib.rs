@@ -39,7 +39,7 @@ pub use manifest::*;
 pub use p256::ecdsa::{SigningKey, VerifyingKey};
 pub use package::{Entry, MAX_ENTRIES, Package, check_contents, check_entries, read_package};
 pub use provenance::{
-    Contribution, Contributions, LOG_MAX_BYTES, LogEvent, Origin, contributions_of, origin_of, qualified_id,
+    Contribution, Contributions, LOG_MAX_BYTES, LogEvent, Origin, contributions_of, origin_of, qualified_id, safe_mode,
 };
 pub use signatures::{Verification, is_key_id, listing, sign_listing, verify};
 pub use store::{Inspection, Installed, Outcome, Store, access_growth, content_hash, fingerprint};

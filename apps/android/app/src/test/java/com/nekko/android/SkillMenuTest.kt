@@ -64,6 +64,7 @@ class SkillMenuTest {
     @Test fun `sources read as where the skill came from`() {
         assertEquals("Built in", SkillMenu.sourceLabel("builtin"))
         assertEquals("Claude Code", SkillMenu.sourceLabel("claude"))
+        assertEquals("Plugin", SkillMenu.sourceLabel("nekko-plugin"))
         assertEquals("other", SkillMenu.sourceLabel("other"))
     }
 }
