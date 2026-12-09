@@ -12,4 +12,4 @@ area: platform
 - Nekko does not grant firewall access, check Public networks, or change where any service listens. If Windows asks, leave Public networks unchecked and allow Private networks only on a trusted network if you need devices on that network to connect. Windows owns the decision and may ask again if the path, network profile, or firewall policy changes.
 - The explainer does not apply to packaged apps, preview launches, other operating systems, or an explicit `NEKKOD_PATH` override.
 
-**Verification:** The implementation covers stable paths and the app's choice. The actual Windows Firewall prompt across repeated launches needs a disposable Windows desktop with firewall notifications enabled.
+**Verification:** Windows regression tests cover stable paths and replacing a locked daemon's Cargo output. The native dialog was exercised on an isolated Windows desktop: closing it cancelled launch, Continue was remembered, and the next launch skipped it. The actual Windows Firewall prompt across repeated launches needs a disposable Windows desktop with firewall notifications enabled.
