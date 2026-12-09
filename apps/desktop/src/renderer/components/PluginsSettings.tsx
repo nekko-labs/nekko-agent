@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { PLUGIN_LEVELS, type InstalledPlugin, type PluginConnectorSummary, type PluginInspection, type PluginLevel, type PluginPackageRef } from '@nekko-agent/shared';
+import { PLUGIN_LEVELS, type ClaudeCodePlugin, type InstalledPlugin, type PluginConnectorSummary, type PluginInspection, type PluginLevel, type PluginPackageRef } from '@nekko-agent/shared';
 import { Modal } from './primitives/Modal.js';
 import { Toggle } from './primitives/Toggle.js';
 import { StatusDot } from './primitives/Badge.js';
@@ -78,10 +78,13 @@ export function PluginsSettings() {
   const [loadError, setLoadError] = useState('');
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [busy, setBusy] = useState(false);
+  const [claude, setClaude] = useState<ClaudeCodePlugin[]>([]);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
     try { setPlugins(await window.nekko.listPlugins()); setLoadError(''); } catch (e) { setLoadError(errorText(e)); }
+    // Claude Code plugins on this computer, to add (#4331). An engine without the channel lists none.
+    try { setClaude((await window.nekko.claudeCodePlugins?.()) ?? []); } catch { setClaude([]); }
     // What the plugins add follows at once: their themes join the picker, or leave it.
     void useStore.getState().loadPluginThemes?.();
     void useStore.getState().refreshSkills?.();
@@ -100,6 +103,18 @@ export function PluginsSettings() {
     } catch (e) {
       setSheet({ kind: 'failed', reasons: errorText(e).split('\n') });
     } finally { setBusy(false); }
+  };
+
+  /** Inspect, then the consent sheet, or install at once when nothing new is asked. */
+  const offer = async (pkg: PluginPackageRef) => {
+    const inspection = await window.nekko.inspectPlugin(pkg);
+    if (inspection.needsApproval) setSheet({ kind: 'consent', pkg, inspection });
+    else await install(pkg);
+  };
+
+  const addClaude = async (c: ClaudeCodePlugin) => {
+    setBusy(true);
+    try { await offer({ path: c.path, marketplace: c.marketplace }); } catch (e) { setSheet({ kind: 'failed', reasons: errorText(e).split('\n') }); } finally { setBusy(false); }
   };
 
   const picked = async (file: File | undefined) => {
@@ -130,14 +145,14 @@ export function PluginsSettings() {
     try { await window.nekko.removePlugin(p.id); setSheet(null); toast('success', `Removed ${p.name}.`); await load(); } catch (e) { toast('error', `Could not remove ${p.name}: ${errorText(e)}`); } finally { setBusy(false); }
   };
 
-  return (
+  return (<>
     <SettingsSection
       id="plugins-installed"
       title="Installed"
       help="Add themes, panels, skills and more. Each one shows how much it can do."
       actions={<button type="button" className="btn btn-primary" disabled={busy} onClick={() => fileInput.current?.click()}>Install from file…</button>}
     >
-      <input ref={fileInput} type="file" accept=".nekko" className="hidden" aria-hidden tabIndex={-1} onChange={(e) => void picked(e.target.files?.[0])} data-plugin-file />
+      <input ref={fileInput} type="file" accept=".nekko,.zip" className="hidden" aria-hidden tabIndex={-1} onChange={(e) => void picked(e.target.files?.[0])} data-plugin-file />
       {loadError && <p className="mt-(--q-group) text-xs text-danger-text">Plugins could not be listed: {loadError}</p>}
       {plugins && plugins.length === 0 && <p className="mt-(--q-group) text-xs text-ink-faint" data-plugins-empty>No plugins yet. Install one from a .nekko file.</p>}
       {plugins && plugins.length > 0 && (
@@ -162,6 +177,49 @@ export function PluginsSettings() {
       {sheet?.kind === 'consent' && <ConsentSheet inspection={sheet.inspection} busy={busy} onCancel={() => setSheet(null)} onInstall={() => void install(sheet.pkg, sheet.inspection.fingerprint)} />}
       {sheet?.kind === 'failed' && <FailedSheet reasons={sheet.reasons} onClose={() => setSheet(null)} />}
       {sheet?.kind === 'remove' && <RemoveSheet plugin={sheet.plugin} busy={busy} onCancel={() => setSheet(null)} onRemove={() => void remove(sheet.plugin)} />}
+    </SettingsSection>
+    {claude.length > 0 && <ClaudeCodeList plugins={claude} busy={busy} onAdd={(c) => void addClaude(c)} />}
+  </>);
+}
+
+/** A version as numbers, to tell an update from what is installed. */
+const newer = (a: string, b: string) => {
+  const n = (v: string) => v.split(/[.+-]/).map((x) => Number.parseInt(x, 10) || 0);
+  const [x, y] = [n(a), n(b)];
+  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);
+  return false;
+};
+
+/** Claude Code plugins on this computer: each can come in as a Nekko plugin, with its own level. */
+export function ClaudeCodeList({ plugins, busy, onAdd }: { plugins: ClaudeCodePlugin[]; busy: boolean; onAdd: (p: ClaudeCodePlugin) => void }) {
+  return (
+    <SettingsSection
+      id="plugins-claude-code"
+      title="From Claude Code"
+      help="Plugins installed in Claude Code on this computer. Adding one shows what it can do first."
+      data-claude-code-plugins
+    >
+      <div className="-mx-3 mt-(--q-group)">
+        {plugins.map((c) => {
+          const action = !c.installedVersion ? 'Add' : newer(c.version, c.installedVersion) ? 'Update' : null;
+          return (
+            <Row
+              key={`${c.marketplace}/${c.name}`}
+              stacked
+              data-claude-plugin={c.id}
+              title={c.name}
+              detail={<span>{c.marketplace} · {c.version}{c.enabled ? ' · On in Claude Code' : ''}</span>}
+              trailing={
+                <span className="flex items-center gap-4 pr-3">
+                  {action
+                    ? <button type="button" className="btn" disabled={busy} onClick={() => onAdd(c)} data-claude-add>{action}</button>
+                    : <span className="text-xs text-ink-faint">Added</span>}
+                </span>
+              }
+            />
+          );
+        })}
+      </div>
     </SettingsSection>
   );
 }
@@ -199,6 +257,7 @@ export function ConsentSheet({ inspection, busy, onCancel, onInstall }: { inspec
         <List label="It adds" items={inspection.consent.adds} />
         <List label="It asks to" items={inspection.consent.asks} />
         <List label="It runs" items={inspection.consent.runs} />
+        {inspection.imported && <List label="Not brought over from Claude Code" items={inspection.imported.notes} />}
         <p className="mt-(--q-inline) text-xs text-ink-faint">
           {inspection.signature.verified ? <span className="text-info-text">Verified by Nekko</span> : 'Not verified by Nekko. Install it only if you know where it came from.'}
         </p>

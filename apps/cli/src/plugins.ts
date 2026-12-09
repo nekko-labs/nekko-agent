@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import {
   PLUGIN_LEVELS,
   pluginConnectorsFrom,
+  type ClaudeCodePlugin,
   type InstalledPlugin,
   type McpServerConfig,
   type PluginConnectorSummary,
@@ -29,21 +30,23 @@ export type {
 
 export interface PluginClient {
   pluginsList(): Promise<InstalledPlugin[]>;
-  pluginsInspect(pkg: { data: string }): Promise<PluginInspection>;
+  pluginsInspect(pkg: PackageRef): Promise<PluginInspection>;
   pluginsInstall(
-    pkg: { data: string },
+    pkg: PackageRef,
     approve?: string,
   ): Promise<PluginInstallOutcome>;
   pluginsSetEnabled(id: string, enabled: boolean): Promise<InstalledPlugin>;
   pluginsRemove(id: string): Promise<InstalledPlugin>;
   pluginsContributions(): Promise<PluginContributions>;
   pluginsLog(limit?: number): Promise<PluginLogEvent[]>;
+  pluginsClaudeCode(): Promise<ClaudeCodePlugin[]>;
 }
 
 export const PLUGINS_USAGE = `Usage:
   nekko-agent plugins list
-  nekko-agent plugins inspect <file.nekko>
-  nekko-agent plugins install <file.nekko> [--approve <fingerprint>]
+  nekko-agent plugins inspect <file.nekko|plugin.zip|folder>
+  nekko-agent plugins install <file.nekko|plugin.zip|folder> [--approve <fingerprint>]
+  nekko-agent plugins claude-code
   nekko-agent plugins enable|disable|remove <id>
   nekko-agent plugins contributions [<id>]
   nekko-agent plugins log`;
@@ -51,8 +54,17 @@ export const PLUGINS_USAGE = `Usage:
 /** Packages are 20 MB at most; the engine checks again. */
 const MAX_BYTES = 20 * 1024 * 1024;
 
-export function readPackage(file: string): { data: string } {
+/** A package as the engine takes it: bytes as base64, or a path on the engine's computer. */
+export type PackageRef =
+  { data: string } | { path: string; marketplace?: string };
+
+/**
+ * A file goes as data, so it works against a remote --url. A folder (a Claude
+ * Code plugin) goes as its path, which only a local engine can read.
+ */
+export function readPackage(file: string): PackageRef {
   const path = resolve(file);
+  if (statSync(path).isDirectory()) return { path };
   if (statSync(path).size > MAX_BYTES)
     throw new Error(`${file} is larger than 20 MB`);
   return { data: readFileSync(path).toString("base64") };
@@ -124,6 +136,10 @@ export function describeInspection(i: PluginInspection, file: string): string {
     lines.push(`Installed now: ${i.installed.version}`);
     for (const g of i.accessGrows) lines.push(`  This update: ${g}`);
   }
+  if (i.imported?.notes.length) {
+    lines.push("Not brought over from Claude Code:");
+    for (const n of i.imported.notes) lines.push(`  ${n}`);
+  }
   if (i.needsApproval) {
     lines.push(
       "",
@@ -173,6 +189,26 @@ export async function pluginsCommand(
       );
     for (const p of c.problems) lines.push(`Left out: ${p}`);
     return { output: lines.join("\n") };
+  }
+  if (sub === "claude-code") {
+    const found = await client.pluginsClaudeCode();
+    if (json) return { output: found };
+    if (!found.length)
+      return {
+        output: "No Claude Code plugins are installed on this computer.",
+      };
+    return {
+      output: found
+        .map((c) => {
+          const state = !c.installedVersion
+            ? `add: nekko-agent plugins install ${c.path}`
+            : c.installedVersion === c.version
+              ? "added"
+              : `added ${c.installedVersion}, update: nekko-agent plugins install ${c.path}`;
+          return `${c.name} ${c.version} (${c.marketplace})  ${state}`;
+        })
+        .join("\n"),
+    };
   }
   if (sub === "log") {
     const events = await client.pluginsLog();

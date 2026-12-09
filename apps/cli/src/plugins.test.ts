@@ -103,6 +103,34 @@ function client(over: Partial<PluginClient> = {}): PluginClient {
         },
       ],
     })),
+    pluginsClaudeCode: vi.fn(async () => [
+      {
+        name: "dev-kit",
+        marketplace: "acme",
+        version: "1.2.0",
+        path: "/h/.claude/plugins/cache/acme/dev-kit/1.2.0",
+        enabled: true,
+        id: "claude.acme.dev-kit",
+      },
+      {
+        name: "fmt",
+        marketplace: "acme",
+        version: "2.0.0",
+        path: "/p/fmt",
+        enabled: false,
+        id: "claude.acme.fmt",
+        installedVersion: "1.0.0",
+      },
+      {
+        name: "done",
+        marketplace: "acme",
+        version: "1.0.0",
+        path: "/p/done",
+        enabled: false,
+        id: "claude.acme.done",
+        installedVersion: "1.0.0",
+      },
+    ]),
     pluginsLog: vi.fn(async () => [
       {
         at: 0,
@@ -224,6 +252,41 @@ describe("nekko-agent plugins", () => {
     );
     expect(text).toContain(
       "Connector: Remote connector (Talks to mcp.example.com)",
+    );
+  });
+});
+
+describe("nekko-agent plugins and Claude Code", () => {
+  it("lists Claude Code plugins with how to add or update them", async () => {
+    expect(
+      await pluginsCommand(client(), ["claude-code"], undefined, false),
+    ).toEqual({
+      output: [
+        "dev-kit 1.2.0 (acme)  add: nekko-agent plugins install /h/.claude/plugins/cache/acme/dev-kit/1.2.0",
+        "fmt 2.0.0 (acme)  added 1.0.0, update: nekko-agent plugins install /p/fmt",
+        "done 1.0.0 (acme)  added",
+      ].join("\n"),
+    });
+  });
+
+  it("sends a folder as its path and shows what did not come over", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "nekko-cli-claude-"));
+    const c = client({
+      pluginsInspect: vi.fn(async () => ({
+        ...inspection,
+        imported: {
+          from: "claude-code" as const,
+          notes: [
+            "Left out its agents: Nekko has no Claude Code subagents yet",
+          ],
+        },
+      })),
+    });
+    const res = await pluginsCommand(c, ["inspect", dir], undefined, false);
+    expect(c.pluginsInspect).toHaveBeenCalledWith({ path: dir });
+    const text = "output" in res ? String(res.output) : "";
+    expect(text).toContain(
+      "Not brought over from Claude Code:\n  Left out its agents",
     );
   });
 });

@@ -7,7 +7,7 @@ vi.mock('./primitives/Modal.js', () => ({
   Modal: ({ children }: { children: React.ReactNode }) => <div role="dialog">{children}</div>,
 }));
 
-import { ConsentSheet, fileToPackage } from './PluginsSettings.js';
+import { ClaudeCodeList, ConsentSheet, fileToPackage } from './PluginsSettings.js';
 
 const inspection = (level: 'style' | 'mod' | 'full', over: Partial<PluginInspection> = {}): PluginInspection => ({
   manifest: {
@@ -68,6 +68,24 @@ describe('Settings › Plugins', () => {
     expect(html).toContain('Remote connector');
     expect(html).not.toContain('role="alert"');
     expect(html).not.toContain('data-plugin-trust');
+  });
+
+  it('a_claude_code_plugin_says_what_did_not_come_over', () => {
+    const html = render(inspection('full', { imported: { from: 'claude-code', notes: ['Left out its agents: Nekko has no Claude Code subagents yet'] } }));
+    expect(html).toContain('Not brought over from Claude Code');
+    expect(html).toContain('Left out its agents: Nekko has no Claude Code subagents yet');
+    expect(render(inspection('full'))).not.toContain('Not brought over');
+  });
+
+  it('claude_code_plugins_offer_add_update_or_say_added', () => {
+    const row = (name: string, version: string, installedVersion?: string) =>
+      ({ name, marketplace: 'acme', version, path: `/p/${name}`, enabled: name === 'kit', id: `claude.acme.${name}`, installedVersion });
+    const html = renderToStaticMarkup(<ClaudeCodeList busy={false} onAdd={() => {}} plugins={[row('kit', '1.0.0'), row('fmt', '1.10.0', '1.9.0'), row('done', '2.0.0', '2.0.0')]} />);
+    expect(html).toContain('From Claude Code');
+    expect(html).toContain('acme · 1.0.0 · On in Claude Code');
+    expect(html).toMatch(/data-claude-plugin="claude.acme.kit".*?>Add</);
+    expect(html).toMatch(/data-claude-plugin="claude.acme.fmt".*?>Update</);
+    expect(html).toMatch(/data-claude-plugin="claude.acme.done".*?>Added</);
   });
 
   it('a_picked_file_goes_to_the_engine_as_base64', async () => {

@@ -18,11 +18,15 @@
 //! plugins that are on add, each piece with the plugin it came from
 //! ([`Store::contributions`], [`origin_of`]).
 //!
+//! [`claude_code`] turns a Claude Code plugin (a folder or zip with
+//! `.claude-plugin/plugin.json`) into a package with its computed level.
+//!
 //! The published JSON Schema and the TypeScript types are generated from this
 //! crate ([`schema`], [`typescript`]); `tests/generated.rs` keeps the committed
 //! copies current.
 
 mod checks;
+pub mod claude_code;
 mod consent;
 mod generated;
 mod manifest;
@@ -37,7 +41,9 @@ pub use generated::{SCHEMA_PATH, TYPESCRIPT_PATH, schema, typescript};
 pub use manifest::*;
 /// The key types signatures use, so callers need no direct p256 dependency.
 pub use p256::ecdsa::{SigningKey, VerifyingKey};
-pub use package::{Entry, MAX_ENTRIES, Package, check_contents, check_entries, read_package};
+pub use package::{
+    Entry, MAX_ENTRIES, Package, check_contents, check_entries, package_from_files, read_package, unzip_checked,
+};
 pub use provenance::{
     Contribution, Contributions, LOG_MAX_BYTES, LogEvent, Origin, contributions_of, origin_of, qualified_id, safe_mode,
 };

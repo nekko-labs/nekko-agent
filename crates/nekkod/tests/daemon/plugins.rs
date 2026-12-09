@@ -179,3 +179,73 @@ async fn a_plugins_hook_runs_in_a_turn_and_its_words_are_untrusted() {
     assert!(text.contains(&expected), "runs from the plugin's folder, named after it: {text}");
     assert_eq!(result["untrusted"], true, "kept, so a reopened chat stays tainted: {result}");
 }
+
+/// A Claude Code plugin's folder installs as a Nekko plugin (#4331): the
+/// inspection says what did not come over, and its skill, connector and hook
+/// are listed like any plugin's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_claude_code_plugin_folder_installs_as_a_nekko_plugin() {
+    let root = std::env::temp_dir().join(format!("nekkod-claude-plugin-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let plugin = root.join("dev-kit");
+    for (p, text) in [
+        (
+            ".claude-plugin/plugin.json",
+            r#"{ "name": "dev-kit", "version": "1.0.0", "author": { "name": "Example Labs" } }"#,
+        ),
+        ("commands/commit.md", "---\ndescription: Write a commit message\n---\nWrite one.\n"),
+        (".mcp.json", r#"{ "notes": { "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/server.js"] } }"#),
+        (
+            "hooks/hooks.json",
+            r#"{ "hooks": { "PreToolUse": [{ "matcher": "Bash", "hooks": [{ "type": "command", "command": "./guard.sh" }] }], "Notification": [] } }"#,
+        ),
+        ("agents/a.md", "x"),
+    ] {
+        let path = plugin.join(p);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let data = root.join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let d = start_with(&data);
+    let pkg = json!({ "path": plugin.to_string_lossy() });
+
+    let (code, inspection) = post(d.port, "plugins:inspect", json!([pkg]), Some(TOKEN)).await;
+    assert_eq!(code, 200, "{inspection}");
+    assert_eq!(inspection["manifest"]["id"], "claude.dev-kit");
+    assert_eq!(inspection["manifest"]["level"], "full");
+    assert_eq!(inspection["connectors"][0]["local"], true);
+    assert_eq!(
+        inspection["imported"]["notes"],
+        json!([
+            "Left out its Notification hooks: Nekko has no such moment",
+            "Left out its agents: Nekko has no Claude Code subagents yet"
+        ])
+    );
+    assert!(
+        inspection["consent"]["runs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r == "Runs ./guard.sh before the agent uses a tool, only for bash"),
+        "{inspection}"
+    );
+
+    let (_, out) = post(d.port, "plugins:install", json!([pkg]), Some(TOKEN)).await;
+    assert_eq!(out["status"], "needsApproval");
+    assert!(out["inspection"]["imported"].is_object(), "{out}");
+    let (_, out) = post(d.port, "plugins:install", json!([pkg, inspection["fingerprint"]]), Some(TOKEN)).await;
+    assert_eq!(out["status"], "installed", "{out}");
+
+    let (_, c) = post(d.port, "plugins:contributions", json!([]), Some(TOKEN)).await;
+    let ids: Vec<&str> = c["items"].as_array().unwrap().iter().map(|i| i["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, ["claude.dev-kit:commit", "claude.dev-kit:pretooluse-1", "claude.dev-kit:notes"]);
+    let hook = c["items"].as_array().unwrap().iter().find(|i| i["kind"] == "hook").unwrap();
+    assert_eq!(hook["detail"]["stdin"], "claude-code");
+
+    let (code, out) = post(d.port, "plugins:inspect", json!([{ "path": root.to_string_lossy() }]), Some(TOKEN)).await;
+    assert_ne!(code, 200);
+    assert!(out.to_string().contains("is not a Claude Code plugin"), "{out}");
+    drop(d);
+    let _ = std::fs::remove_dir_all(&root);
+}

@@ -96,7 +96,7 @@ MCP servers are **Connectors**, next to the built-in connectors (GitHub, Slack, 
   - It shows in Customize › Skills under **Nekko plugins**, each card saying **From <plugin name>**; in the composer's `/` menu with the other imported skills; in automation skill steps under Plugins; and on the phones through `skills:runnable` (source `nekko-plugin`, shown as Plugin on Android; iOS shows no source).
   - Its `allowed-tools` and `argument-hint` work as for other skills. A `SKILL.md` without instructions, larger than 256 KB, or reached through a link out of the plugin's folder is left out.
   - Turning the plugin off, removing it or safe mode takes its skills away; Settings › Plugins refreshes the skill list after each change.
-  - Not yet: plugin-provided slash commands other than skills (format 2's `commands` are interface commands for Mod surfaces, #4332); Claude Code plugins stay read from `~/.claude` as before until #4331.
+  - Not yet: plugin-provided slash commands other than skills (format 2's `commands` are interface commands for Mod surfaces, #4332); Claude Code plugins enabled in Claude Code are still read from `~/.claude` for automations; added ones are Nekko plugins (#4331).
 - **Connectors from plugins (2026-12-07, #4329):**
   - nekkod builds the MCP server list each time it is needed (a turn's admission, `mcp:status`, `mcp:sync`, the Hypergate connect) from the person's own servers in settings, then each connector a plugin that is on brings, read from `plugins:contributions` (`crates/nekkod/src/plugins.rs`, `mcp_servers`). Nothing is written into settings.
   - A plugin's connector runs under the id `<plugin id>:<connector id>` with every character other than a letter, digit or `-` made `-` (`com.example.notes:notes` is `com-example-notes-notes`), so its tools are `mcp__com-example-notes-notes__<tool>`. If the person already has a server with that id, theirs wins. Its row in `mcp:status` has `plugin: { id, name, connector }`.
@@ -114,12 +114,22 @@ MCP servers are **Connectors**, next to the built-in connectors (GitHub, Slack, 
   - Hooks make a plugin Full access, as before. The consent sheet lists each one with when it runs and, for tool hooks with a matcher, which tools ("Runs ./guard.sh before the agent uses a tool, only for bash").
   - Settings › Hooks lists them under **From plugins**, read-only, with a Manage link to Settings › Plugins. A sandbox chat runs no hooks, the plugins' included.
   - Not yet: switching off one hook of a plugin without turning off the whole plugin.
+- **Claude Code plugins (2026-12-08, #4331):**
+  - A Claude Code plugin (a folder or zip with `.claude-plugin/plugin.json`) is turned into a `.nekko` package in memory by `crates/nekko-plugins/src/claude_code.rs`, then goes through the same checks, consent sheet, fingerprint and store as any plugin, with the level its contents give it. The same files always make the same package, so the approval still matches at install.
+  - Its id is `claude.<plugin>`, or `claude.<marketplace>.<plugin>` when it came from a marketplace (a folder under `~/.claude/plugins/cache/<marketplace>/` keeps it however it is given). Its skills are then `/<plugin>:<name>`, as in Claude Code.
+  - **Skills** (`skills/<name>/SKILL.md`, and the paths `plugin.json` names) come over as they are. **Commands** (`commands/<name>.md`) become skills, with their description, `allowed-tools` and `argument-hint`; a skill wins over a command of the same name, and commands in subfolders are left out for now.
+  - **MCP servers** (`.mcp.json` or `mcpServers` in `plugin.json`) become connectors (#4329): a command a local one started in the plugin's folder, with `${CLAUDE_PLUGIN_ROOT}` made `.`; an `https://` address a remote one. Plain-http servers are left out; settings (`env`) beyond passing on a variable of the same name, and `headers`, don't come over.
+  - **Hooks** (`hooks/hooks.json` or `hooks` in `plugin.json`) become hooks (#4330) with `stdin: "claude-code"`: they read Claude Code's JSON (`hook_event_name`, `tool_name` in Claude Code's names, `tool_input` with `file_path`, `tool_response`) and get `CLAUDE_PLUGIN_ROOT`. Exit code 2, `{"decision":"block"}` and `hookSpecificOutput.permissionDecision: "deny"` all block. `Stop` becomes `TurnEnd`; tool names in matchers become Nekko's (`Write|Edit` is `write_file|edit_file`); other events and prompt hooks are left out.
+  - Agents are left out. Whatever is left out is listed on the consent sheet under **Not brought over from Claude Code** (`imported.notes` in the inspection), and by `nekko-agent plugins inspect`.
+  - A plugin that brings only local connectors may now carry the code they run; the Local connector badge says it runs a program.
+  - nekkod: `plugins:inspect` and `plugins:install` take `{ path }` to a Claude Code plugin's folder or zip, or `{ data }` with its zip; `plugins:claudeCode` lists the Claude Code plugins installed on the computer (highest version in the cache, whether Claude Code has it on, and the version added here). Settings › Plugins shows them under **From Claude Code** with Add, Update or Added, and Install from file takes a `.zip`. The CLI has `nekko-agent plugins claude-code` and installs from a folder (`{ path }`, so only on a local engine).
+  - A Claude Code plugin that is both on in Claude Code and added here lists its skills once: the Nekko plugin's come first and have the same names.
+  - Not yet: commands in subfolders, Claude Code's agents, MCP server settings and headers, the `SessionStart`, `UserPromptSubmit` and other hook events, `$ARGUMENTS` in commands (kept as written), installing from a marketplace that isn't installed in Claude Code yet, and keeping an added plugin in step when Claude Code updates it (Settings offers Update).
 - **Implemented, unit-tested, not used by the app (2026-10-28, #1327), in TypeScript:** `ui-layout.ts`, the layout and customization documents and slot resolution.
 - **Implemented, unit-tested, not used by the app, staying in the desktop:**
   - `apps/desktop/src/modPolicy.ts`: the sandbox content policy and path resolution;
   - `renderer/mods/bridge.ts`: the permission-checked bridge.
 - **Planned (#1326):**
-  - Installing Claude Code plugins (#4331).
   - The surface registry, Mod frames, `tools:run`, Style choices and custom layouts (#4332 to #4336).
   - The security review, the catalog, browsing and the Verified badge (#4337 to #4339).
   - The phones (#4340, #4341), and the authoring CLI and skill (#4342).
