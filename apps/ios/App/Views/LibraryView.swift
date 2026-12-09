@@ -578,8 +578,9 @@ private struct LibraryHero: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            RadialGradient(colors: [palette.accent.opacity(0.24), .clear], center: UnitPoint(x: 0.5, y: 0.48),
-                           startRadius: 0, endRadius: 130)
+            // Fades to clear inside its own frame, so the glow has no edge.
+            EllipticalGradient(colors: [palette.accent.opacity(0.24), .clear], center: UnitPoint(x: 0.5, y: 0.48),
+                               endRadiusFraction: 0.5)
                 .frame(width: 264, height: 172)
                 .opacity(shown ? 1 : 0)
             Canvas { ctx, _ in
