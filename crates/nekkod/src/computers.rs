@@ -5,6 +5,11 @@
 //!
 //! `computers:*` is answered for the desktop window only (wire.rs): an agent's
 //! tools, the CLI's API and the Local Web UI never reach a paired machine.
+//!
+//! Per profile (decision 0131): each profile's store set holds its own
+//! `Computers`, opened from its folder, with its own links, its own listener
+//! for the connected Model Servers, its account's computers from its own Nekko
+//! Cloud sign-in, and its providers written into its own settings only.
 
 use crate::federation;
 use crate::hub::Hub;
@@ -145,8 +150,10 @@ pub struct Computers {
     seen: Mutex<HashMap<String, Seen>>,
     /// Refresh this computer's lists soon; several `done`s coalesce.
     refresh: Mutex<HashMap<String, Arc<tokio::sync::Notify>>>,
-    /// The daemon, for the generated Model Server providers.
+    /// The daemon, for the network advert of a pairing lobby.
     ctx: std::sync::OnceLock<crate::routes::Ctx>,
+    /// The profile's settings, where its connected Model Servers' providers go.
+    settings: std::sync::OnceLock<Arc<crate::settings::Settings>>,
     /// Where those providers point: this run's listener and its token.
     tunnel: std::sync::OnceLock<(u16, Arc<str>)>,
     /// Nekko Cloud, for computers of this account found in an org's fleet.
@@ -258,11 +265,13 @@ fn pair_refusal(state: &State, host: &str) -> String {
 
 impl Computers {
     /// `scope`'s connected computers (decision 0131): their keys in the
-    /// profile's vault namespace (keys.rs), else its `computers-secrets.json`.
+    /// profile's vault namespace (keys.rs), else its `computers-secrets.json`;
+    /// their Model Server providers in `settings`, the profile's own.
     pub fn of_scope(
         machine: &crate::profiles::MachineDir,
         scope: &crate::profiles::ProfileScope,
         hub: Hub,
+        settings: Arc<crate::settings::Settings>,
     ) -> Arc<Self> {
         let file = scope.join("computers-secrets.json");
         let vault: Box<dyn Vault> = if cfg!(debug_assertions) && std::env::var("NEKKO_FILE_VAULT").as_deref() == Ok("1")
@@ -272,7 +281,9 @@ impl Computers {
         } else {
             crate::keys::profile_keystore(machine, scope, "computers").unwrap_or_else(|| Box::new(FileVault::new(file)))
         };
-        Self::with_vault(scope.dir().to_path_buf(), hub, vault)
+        let me = Self::with_vault(scope.dir().to_path_buf(), hub, vault);
+        let _ = me.settings.set(settings);
+        me
     }
 
     pub fn with_vault(dir: PathBuf, hub: Hub, vault: Box<dyn Vault>) -> Arc<Self> {
@@ -297,6 +308,7 @@ impl Computers {
             seen: Mutex::new(seen),
             refresh: Mutex::default(),
             ctx: std::sync::OnceLock::new(),
+            settings: std::sync::OnceLock::new(),
             tunnel: std::sync::OnceLock::new(),
             cloud: std::sync::OnceLock::new(),
             lobby: Mutex::default(),
@@ -320,11 +332,16 @@ impl Computers {
 
     /// A provider for each connected computer's Model Server, in settings like
     /// any other, so a chat here, or a phone connected here, can pick one.
+    /// Written into this profile's settings only, never the active profile's:
+    /// another profile's chats never see these computers nor the listener's token.
     async fn sync_providers(self: &Arc<Self>) {
         const PREFIX: &str = "computer:";
-        let Some(ctx) = self.ctx.get() else { return };
+        let Some(store) = self.settings.get().cloned() else { return };
         let paired = lock(&self.list).clone();
-        let settings = crate::settings::current(ctx).await;
+        let settings = {
+            let store = store.store.clone();
+            tokio::task::spawn_blocking(move || store.get()).await.unwrap_or(Value::Null)
+        };
         let held = settings.get("providers").and_then(Value::as_array).cloned().unwrap_or_default();
         let ours = |p: &Value| p.get("id").and_then(Value::as_str).is_some_and(|id| id.starts_with(PREFIX));
         if paired.is_empty() && !held.iter().any(ours) {
@@ -360,7 +377,7 @@ impl Computers {
         });
         let next: Vec<Value> = held.iter().filter(|p| !ours(p)).cloned().chain(rows).collect();
         if next != held {
-            let _ = crate::settings::update(ctx, json!({ "providers": next })).await;
+            let _ = crate::settings::route(&store, "settings:update", &[json!({ "providers": next })]).await;
         }
     }
 
@@ -458,6 +475,20 @@ impl Computers {
     /// Whether any computer is paired: with none, no call pays for this.
     pub fn any(&self) -> bool {
         !lock(&self.list).is_empty()
+    }
+
+    /// Whether computer `id` is one of these.
+    pub fn has(&self, id: &str) -> bool {
+        lock(&self.list).iter().any(|p| p.id == id)
+    }
+
+    /// Take out of `settings`' providers every connected computer's Model
+    /// Server that is not one of these: what a chat of this profile may
+    /// delegate to is its own profile's computers only.
+    pub fn keep_own_providers(&self, settings: &mut Value) {
+        if let Some(providers) = settings.get_mut("providers").and_then(Value::as_array_mut) {
+            providers.retain(|p| p.get("computerId").and_then(Value::as_str).is_none_or(|id| self.has(id)));
+        }
     }
 
     /// Connected computers available for a cross-computer hygiene query:
@@ -580,9 +611,23 @@ impl Computers {
 
     /// A list the window reads, with every computer's added to this one's.
     pub fn merged(&self, channel: &str, local: Value) -> Value {
+        self.merged_for(channel, local, None)
+    }
+
+    /// [`Self::merged`], each of these computers' chats marked as `profile`'s
+    /// (the profile whose computers these are), so the wall and the agent
+    /// panel put it with that profile.
+    pub fn merged_for(&self, channel: &str, local: Value, profile: Option<&str>) -> Value {
         if !matches!(channel, "sessions:summaries" | "chat:running" | "chat:pending") || !self.any() {
             return local;
         }
+        let mark = |c: &Value| {
+            let mut c = c.clone();
+            if let (Some(p), Some(o)) = (profile, c.as_object_mut()) {
+                o.insert("profileId".into(), json!(p));
+            }
+            c
+        };
         let seen = lock(&self.seen);
         match (channel, local) {
             ("chat:pending", Value::Object(mut all)) => {
@@ -594,7 +639,7 @@ impl Computers {
                 Value::Array(all)
             }
             ("sessions:summaries", Value::Array(mut all)) => {
-                all.extend(seen.values().flat_map(|s| s.summaries.iter().filter(|c| belongs_there(c)).cloned()));
+                all.extend(seen.values().flat_map(|s| s.summaries.iter().filter(|c| belongs_there(c)).map(mark)));
                 Value::Array(all)
             }
             (_, other) => other,
