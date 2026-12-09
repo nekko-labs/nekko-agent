@@ -333,6 +333,7 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     // What this computer tells the organizations it is shared with: its name, the
     // local models it can serve (the model library, never a cloud provider's models)
     // and its CI runners' coarse state.
+    let desktop = cfg.native.as_ref().map(|n| desktop::Desktop::new(n, &data_dir));
     cloud.set_host(nekko_cloud::HostInfo {
         app_version: cfg.app_version.clone().unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string()),
         name: {
@@ -349,12 +350,14 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
         // How this account's other desktops reach this one, while remote access is on.
         connect: {
             let remote = remote.clone();
-            Some(Arc::new(move || fleet::connect_info(&remote)))
+            let desktop = desktop.clone();
+            Some(Arc::new(move || fleet::connect_info(&remote, desktop.as_deref())))
         },
         // How this account's devices reach this one without pairing (decision 0128).
         reach: {
             let remote = remote.clone();
-            Some(Arc::new(move || fleet::reach_info(&remote)))
+            let desktop = desktop.clone();
+            Some(Arc::new(move || fleet::reach_info(&remote, desktop.as_deref())))
         },
         #[cfg(unix)]
         runners: {
@@ -489,7 +492,7 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
         model_feed: Arc::new(model_feed::ModelFeedStore::new(machine.clone(), Some(data_dir.clone()))),
         messaging: messaging.clone(),
         native: native.clone(),
-        desktop: cfg.native.as_ref().map(|n| desktop::Desktop::new(n, &data_dir)),
+        desktop,
         git_panel: Arc::new(git_panel::GitPanel::new()),
         routes: Arc::new(routes::Table::new(native.is_some(), cfg.native.is_some())),
     };

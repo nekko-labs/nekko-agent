@@ -263,6 +263,19 @@ impl LocalRelay {
             .then(|| (s["url"].as_str().unwrap_or_default().to_string(), s["port"].as_u64().unwrap_or(0) as u16))
     }
 
+    /// Only advertise addresses bound by the same relay the room is actually on.
+    pub(crate) fn lan_aliases(&self, routes: &[String]) -> Vec<String> {
+        let s = lock(&self.state);
+        let Some(r) = s.running.as_ref().filter(|_| s.enabled && s.lan) else { return vec![] };
+        if ![Some(r.ip.as_str()), s.name.as_deref()].into_iter().flatten().any(|host| {
+            let local = local_relay_url(None, host, r.port);
+            routes.iter().any(|u| u.trim_end_matches('/').eq_ignore_ascii_case(&local))
+        }) {
+            return vec![];
+        }
+        r.lan.iter().map(|a| local_relay_url(None, a, r.port)).collect()
+    }
+
     pub fn status(&self) -> Value {
         let ip = tailnet_address(&interfaces());
         let s = lock(&self.state);
@@ -615,6 +628,36 @@ mod tests {
             let msg = relay_failure(case["stderr"].as_str().unwrap(), case["port"].as_u64().unwrap() as u16);
             assert_eq!(msg, case["message"].as_str().unwrap(), "{}", case["stderr"]);
         }
+    }
+
+    #[test]
+    fn fleet_advertises_only_the_bound_aliases_of_an_enabled_room_relay() {
+        let relay = LocalRelay::new(std::env::temp_dir().join("unused-fleet-aliases.json"), None);
+        let routes = vec!["wss://elsewhere.example".into(), "ws://desk.ts.net:4400".into()];
+        assert!(relay.lan_aliases(&routes).is_empty());
+        {
+            let mut s = lock(&relay.state);
+            s.enabled = true;
+            s.lan = true;
+            s.name = Some("desk.ts.net".into());
+            s.running = Some(Running {
+                ip: "100.80.1.2".into(),
+                port: 4400,
+                asked_lan: vec!["192.168.1.8".into(), "10.1.1.1".into()],
+                lan: vec!["192.168.1.8".into()],
+                id: 1,
+                stop: Arc::default(),
+                exited: Arc::default(),
+            });
+        }
+        for url in ["ws://desk.ts.net:4400", "ws://100.80.1.2:4400/"] {
+            assert_eq!(relay.lan_aliases(&[url.into()]), ["ws://192.168.1.8:4400"]);
+        }
+        for url in ["ws://desk.ts.net:4401", "wss://elsewhere.example", "ws://desk.ts.net:4400/other"] {
+            assert!(relay.lan_aliases(&[url.into()]).is_empty());
+        }
+        lock(&relay.state).lan = false;
+        assert!(relay.lan_aliases(&routes).is_empty());
     }
 
     #[tokio::test]
