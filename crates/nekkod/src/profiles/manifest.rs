@@ -87,7 +87,9 @@ pub const MACHINE_ENTRIES: &[&str] = &[
     "profiles.json",
     "profiles",
     // The data folder's own bookkeeping.
+    "layout.json",
     "migration.json",
+    "profiles-migration.json",
     "keystore-scope.json",
     "nekkod.lock",
     "run",
@@ -211,6 +213,8 @@ mod tests {
         let body = &ts[start..];
         let body = &body[body.find("new Set([").expect("a Set literal") + 9..];
         let body = &body[..body.find("])").expect("the Set literal ends")];
+        // Drop `//` comments, then split the literal into its quoted names.
+        let body: String = body.lines().map(|l| l.find("//").map_or(l, |at| &l[..at])).collect::<Vec<_>>().join("\n");
         let names: Vec<&str> = body.split(',').map(|s| s.trim().trim_matches('\'')).filter(|s| !s.is_empty()).collect();
         assert!(names.len() > 40, "parsed {} names from user-data.ts", names.len());
         let missing: Vec<&str> = names.into_iter().filter(|n| level_of(n).is_none()).collect();
