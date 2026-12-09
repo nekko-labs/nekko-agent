@@ -225,7 +225,7 @@ When a tool needs permission, its approval card appears in that agent's own wind
 
 For an identified subagent, **Open ↗** beside its activity row opens the child chat using the existing workspace navigation. The chevron still expands task details separately. If the app cannot safely associate a delegation with one child (including older activity after a restart), use the sub-agent cards along the bottom of the plan sheet above the composer (or the Agent Monitor in the Agent tab) instead; the row does not guess which chat to open.
 
-Pick what subagents run on at the bottom of the model selector, under **Subagents** (also in Settings › Agents). **Auto**, the default, runs them on a lighter model than the chat's (Opus to Sonnet) so fanning out costs less; **Auto · same provider** never leaves the chat's provider; **Auto · prefer local** uses a local model when you have one; **Same model as the chat** keeps everything on one model. You can also search and pick any cloud or local model. It applies to every chat, Claude chats included.
+Pick what subagents run on in Settings › Agents › **Subagent model**. **Lighter model**, the default, runs them on a lighter model than the chat's (Opus to Sonnet) so fanning out costs less; **Prefer cloud** never leaves the chat's provider; **Prefer local** uses a local model when one is strong enough. You can also search and pick any cloud or local model. It applies to every chat, Claude chats included. In a Fusion chat, the model selector's Fusion column has the same Cloud or Local choice under **Subagents**.
 
 The Agent Monitor and child-chat banner show the child's provider and model when available. The banner's parent-chat name opens the chat that delegated the work; for nested agents this is the immediate parent. Transcript model chips also include the provider when known. Hover the route label to read the full model ID. Missing provider configurations fall back to their saved ID rather than hiding the source.
 
@@ -249,15 +249,33 @@ When you ask the agent to change a project or repository that is not in the chat
 
 When upgrading from `~/.nekko-agent` or an older data folder, close other Nekko instances and choose the profile to move in the desktop prompt. Profiles are not merged by the move; the source checkout, borrowed model folders, and files belonging to other Nekko products stay where they are. `NEKKO_DATA_DIR` continues to override the app data location.
 
+### Let Nekko pick the model: Fusion
+
+Not sure which model to use? Open the model picker and choose **Use Fusion** in the
+**Fusion** column (first in the list on a narrow window). Nekko reads each prompt and
+sends it to the best agents and models for the job, with lighter work going to
+subagents. New chats start on Fusion unless you have picked a model before; picking a
+model again turns it off for that chat.
+
+- **Approach**: Balanced (fit the model to the task, then value), Economical, Quality
+  first, or Capacity fallback (stay on your provider until its limits run out).
+- **Lead** and **Subagents**: prefer **Cloud** or **Local**. Local only applies when a
+  local model is strong enough: Medium or above to lead a chat, Small or above for
+  subagents. The line under each says what that means on your computer right now,
+  for example that your local model is too small to lead, so cloud leads.
+- **Models Fusion can use**: tick which models may lead and which may run subagents.
+  Each column's top box ticks or clears the whole column. New models are included.
+
+A chat that was on **Auto** before now reads **Fusion · ChatGPT only** (or its own
+provider): it keeps routing on that provider until you choose **Use every provider**.
+
 ### Quickly filter the model picker
 
-At the top of the model picker, use **All**, **Fusion**, **Cloud**, or **Local**.
-All shows every available model and Auto; Fusion shows Auto routing; Cloud and
-Local narrow the list to those providers, including favorites and your default.
-Filtering does not select a model or change the chat's mode. Fusion is unavailable
-where Auto routing is not supported, such as a fixed-model workflow step.
+Type in the search field at the top of the model picker to find a model. While you
+search, **All**, **Cloud** and **Local** appear inside the field to narrow the matches.
+Filtering does not select a model or change the chat's mode.
 The iPhone and Android apps' model lists have **All**, **Cloud** and **Local** at
-the top too (they offer no Auto, so no Fusion).
+the top too.
 
 ### See what's new in this version
 

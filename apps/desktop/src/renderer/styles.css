@@ -599,6 +599,11 @@ select:not([multiple]):not([size]) {
    tabs that wash on hover and press in (#2595). */
 .code-action { transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out); }
 @media (hover: hover) { .code-action:hover:not(:disabled) { background: var(--q-wash); } }
+/* The Fusion column's Approach choices (#4527): a wash on hover, the accent wash when picked. */
+.fusion-approach { transition: background-color var(--dur-fast) var(--ease-out); }
+@media (hover: hover) { .fusion-approach:hover:not([aria-checked='true']) { background: var(--q-wash); } }
+.fusion-approach:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ring); }
+.fusion-check { width: 14px; height: 14px; margin: 0; flex: none; accent-color: var(--accent); }
 .code-action:active:not(:disabled) { transform: scale(0.97); }
 /* A block with no language line keeps its Copy floating, shown on hover. */
 .code-copy-float { position: absolute; z-index: 1; right: 6px; top: 6px; transition: opacity var(--dur-fast) var(--ease-out); }
