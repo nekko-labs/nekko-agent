@@ -50,14 +50,14 @@ export function isDraftChat(sessions: SessionSummary[], sessionId: string): bool
   return !!s && s.messageCount === 0 && !s.archivedAt && !s.parentSessionId && !s.taskId && !s.trainingRunId;
 }
 
-export type View = 'command' | 'artifacts' | 'models' | 'modelserver' | 'connectors' | 'memory' | 'settings' | 'design' | 'skills' | 'training' | 'workflows' | 'git';
+export type View = 'command' | 'artifacts' | 'models' | 'modelserver' | 'connectors' | 'memory' | 'settings' | 'design' | 'skills' | 'training' | 'workflows' | 'git' | 'fleet';
 
 /**
  * Nav destinations that live behind a Settings → Developer → Experimental
  * toggle. The flag names deliberately match the view ids so
  * `settings.experimental[v]` reads directly.
  */
-export const EXPERIMENTAL_VIEWS = ['training', 'design', 'memory'] as const;
+export const EXPERIMENTAL_VIEWS = ['training', 'design', 'memory', 'fleet'] as const;
 export type ExperimentalView = (typeof EXPERIMENTAL_VIEWS)[number];
 
 /**
