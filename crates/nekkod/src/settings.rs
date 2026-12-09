@@ -174,6 +174,15 @@ pub async fn of_chat(ctx: &Ctx, chat_id: &str) -> Value {
     read(&ctx.profiles.stores_of(chat_id).settings).await
 }
 
+/// [`of_chat`] when the work is for chat `chat`, else the active profile's
+/// ([`current`]): for a channel both a chat and a screen call.
+pub async fn of_chat_or_active(ctx: &Ctx, chat: Option<&str>) -> Value {
+    match chat.filter(|c| !c.is_empty()) {
+        Some(chat) => of_chat(ctx, chat).await,
+        None => current(ctx).await,
+    }
+}
+
 async fn read(settings: &Arc<Settings>) -> Value {
     let store = settings.store.clone();
     blocking(move || store.get()).await.unwrap_or(Value::Null)
