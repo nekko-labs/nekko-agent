@@ -179,3 +179,9 @@ Verification: focused static-render tests and isolated real-renderer interaction
 The sample is laid out as an agent card in the panel is, not as a list of boxes: the status glyph, title and reply time on the first line; the model (with its provider's logo) and context fill on the second; the branch on the third; sub-agents and windows on the fourth, with the PR chip at the end of that line. Each detail keeps its real card's colour and sits in its own dotted box in its real position, so the box you click is the place on the card it changes. A hidden detail keeps its box in place as "+ label"; lines wrap when hidden labels are longer than the values they replace.
 
 Verification: static-render test covers the card-order layout; hidden off-screen Electron captures (dark theme, all details on and three off) inspected on macOS. Implemented for desktop; native phone menus are unchanged.
+
+## Terminals and photo chats in the list; the Idle group (2026-12-09)
+
+`[implemented 2026-12-09; unit-tested; packaged desktop app not checked]`
+
+Terminals and photo and video chats are rows in the agent list, no longer behind a window-type switcher (see [the Agents panel](agents-panel-window-switcher.md#every-kind-of-window-in-one-list-2026-12-09)). Grouped by Activity the groups are Needs input, Draft, Building, Verifying, Watching, Done and **Idle**. A terminal running a command is in Building, one asking for attention in Needs input, and any other terminal (idle prompt, exited, or unknown) in Idle. Idle holds only terminals and shows only while it has one.
