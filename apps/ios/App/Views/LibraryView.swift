@@ -164,61 +164,83 @@ struct LibraryScreen: View {
 
     // MARK: What Library needs
 
+    /// Nekko Cloud first (an illustration of what Library does, why, and the one next step), your own server
+    /// second, as a quiet row. Design: nekko-designs/library-cloud-welcome-design.html.
     private var needs: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                Text("Library shows what your agents make: documents, pages, designs, diagrams, data and images. It needs somewhere to read them from.")
-                    .font(.body).foregroundStyle(palette.inkSoft)
-                way(title: "Nekko Cloud", id: "library.cloud") {
-                    Text(cloudText).font(.body).foregroundStyle(palette.ink)
+            VStack(alignment: .leading, spacing: 0) {
+                LibraryHero().frame(maxWidth: .infinity).padding(.top, 4)
+                Group {
+                    Text("Everything your agents make, on your iPhone")
+                        .font(.title3.weight(.semibold)).foregroundStyle(palette.ink).accessibilityAddTraits(.isHeader)
+                        .padding(.top, 12)
+                    Text("Documents, pages, designs, diagrams, data and images from every computer.")
+                        .font(.body).foregroundStyle(palette.inkSoft).padding(.top, 4)
+                    VStack(alignment: .leading, spacing: 12) {
+                        point(.computer, "From each computer, as it is made")
+                        point(.lock, "Sealed with keys only your devices hold")
+                        point(.phone, "Kept on this iPhone, to open anywhere")
+                    }
+                    .padding(.top, 16)
                     if let label = actionLabel {
-                        Button { act(page.action) } label: { Text(label).frame(maxWidth: .infinity, minHeight: 44) }
-                            .buttonStyle(.borderedProminent).tint(palette.accent)
-                            .accessibilityIdentifier("library.action")
+                        let primary = page.action != .manageAccount
+                        Button { act(page.action) } label: {
+                            Text(label).font(.body.weight(.semibold)).multilineTextAlignment(.center)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                        }
+                        .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+                        // Outside the United States there is no call to buy: a wash button, not plum.
+                        .tint(primary ? palette.accent : palette.surface2)
+                        .foregroundStyle(primary ? palette.onAccent : palette.accent)
+                        .accessibilityIdentifier("library.action")
+                        .padding(.top, 20)
+                    }
+                    if let note = cloudNote {
+                        Text(note).font(.caption).foregroundStyle(palette.inkFaint)
+                            .multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.top, 8)
                     }
                 }
-                way(title: "Your own server", id: "library.server") {
-                    Text("Free and open source: run the Nekko Artifacts server yourself.").font(.body).foregroundStyle(palette.ink)
-                    Button {
-                        if let url = URL(string: Self.serverReadme) { openURL(url) }
-                    } label: { Text("How to run it").frame(maxWidth: .infinity, minHeight: 44) }
-                        .buttonStyle(.bordered).tint(palette.accent)
-                        .accessibilityIdentifier("library.run")
+                .modifier(Arrive(delay: 0.24))
+                Rectangle().fill(palette.line).frame(height: 1).padding(.top, 20)
+                Button {
+                    if let url = URL(string: Self.serverReadme) { openURL(url) }
+                } label: {
+                    HStack(spacing: 12) {
+                        WelcomeGlyph(kind: .server).frame(width: 22, height: 22).foregroundStyle(palette.inkSoft)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Run your own server").font(.body.weight(.medium)).foregroundStyle(palette.ink)
+                            Text("Free and open source").font(.caption).foregroundStyle(palette.inkFaint)
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(palette.inkFaint)
+                    }
+                    .frame(minHeight: 56).contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("library.run")
             }
-            .padding(20)
+            .padding(.horizontal, 20).padding(.bottom, 20)
         }
     }
 
-    private func way<Content: View>(title: LocalizedStringKey, id: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(title).font(.headline).foregroundStyle(palette.ink).accessibilityAddTraits(.isHeader)
-            content()
+    private func point(_ glyph: WelcomeGlyph.Kind, _ text: LocalizedStringKey) -> some View {
+        HStack(spacing: 12) {
+            WelcomeGlyph(kind: glyph).frame(width: 20, height: 20).foregroundStyle(palette.inkSoft)
+            Text(text).font(.body).foregroundStyle(palette.ink)
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        // An identifier on a container would replace its children's (the action buttons), so it keeps them apart.
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(id)
+        .accessibilityElement(children: .combine)
     }
 
-    /// What Nekko Cloud would do for Library in this state. Never a price, and no number but the API's.
-    private var cloudText: LocalizedStringKey {
+    /// The one line under the action: what this state is waiting on. Never a price, and no number but the API's.
+    private var cloudNote: LocalizedStringKey? {
         switch page.state {
-        case .signedOut:
-            return "Your computers keep Library backed up to Nekko Cloud, sealed with keys only your devices hold, and it shows up here."
-        case .needsJoin: return "Add this iPhone to your Nekko Cloud sync and your Library shows up here."
-        case .awaitingApproval: return "This iPhone is waiting for one of your computers to approve it. Then your Library shows up here."
-        case .notSetUp: return "Turn on Nekko Cloud sync on one of your computers, and your Library shows up here."
+        case .needsJoin: return "Add this iPhone to your Nekko Cloud sync."
+        case .awaitingApproval: return "This iPhone is waiting for one of your computers to approve it."
+        case .notSetUp: return "Turn on Nekko Cloud sync on one of your computers first."
         case .needsPlan:
-            switch page.offer {
-            case .trial(let days):
-                return "Try Nekko Cloud free for \(days) days."
-            case .seePlans: return "Library sync is part of a Nekko Cloud plan."
-            case .neutral: return "Library sync is part of a Nekko Cloud plan."
-            }
-        case .list: return ""
+            if case .trial = page.offer { return "Continues at nekkoagent.com" }
+            return "Library sync is part of a Nekko Cloud plan."
+        case .signedOut, .list: return nil
         }
     }
 
@@ -227,6 +249,7 @@ struct LibraryScreen: View {
         case .signIn: return "Sign in to Nekko Cloud"
         case .openSync: return "Open Nekko Cloud sync"
         case .startAtWebsite:
+            if case .trial(let days) = page.offer { return "Try Nekko Cloud free for \(days) days" }
             if page.offer == .seePlans { return "See plans at nekkoagent.com" }
             return "Start at nekkoagent.com"
         case .manageAccount: return LocalizedStringKey(AccountView.billingLink(countryCode: storefront).label)
@@ -516,5 +539,213 @@ private struct LibraryPageHost: UIViewRepresentable {
                      for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
             nil
         }
+    }
+}
+
+// MARK: The welcome's pictures
+
+/// Rises 8px in after `delay`, once; Reduce Motion keeps only the fade.
+private struct Arrive: ViewModifier {
+    var delay: Double
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var shown = false
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown ? 1 : 0)
+            .offset(y: shown || reduceMotion ? 0 : 8)
+            .onAppear { withAnimation(.easeOut(duration: 0.26).delay(reduceMotion ? 0 : delay)) { shown = true } }
+    }
+}
+
+/// What Library does, drawn: what agents make leaves a computer, passes through Nekko Cloud (sealed, with Nekko
+/// peeking over) and settles on this iPhone. Plays once on arrival, then rests; tapping Nekko makes it smile.
+private struct LibraryHero: View {
+    @Environment(\.palette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var shown = false
+    @State private var travel: CGFloat = 0
+    @State private var blink = false
+    @State private var happy = false
+
+    /// Each artifact's top-left at the computer, over the cloud and on the phone, in the 264 x 172 picture.
+    static let routes: [(CGPoint, CGPoint, CGPoint)] = [
+        (CGPoint(x: 34, y: 118), CGPoint(x: 100, y: 30), CGPoint(x: 202, y: 118)),
+        (CGPoint(x: 38, y: 122), CGPoint(x: 118, y: 24), CGPoint(x: 206, y: 126)),
+        (CGPoint(x: 42, y: 116), CGPoint(x: 138, y: 26), CGPoint(x: 208, y: 134)),
+        (CGPoint(x: 46, y: 120), CGPoint(x: 156, y: 32), CGPoint(x: 202, y: 140)),
+    ]
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            RadialGradient(colors: [palette.accent.opacity(0.24), .clear], center: UnitPoint(x: 0.5, y: 0.48),
+                           startRadius: 0, endRadius: 130)
+                .frame(width: 264, height: 172)
+                .opacity(shown ? 1 : 0)
+            Canvas { ctx, _ in
+                var trail = Path()
+                trail.move(to: CGPoint(x: 52, y: 118))
+                trail.addCurve(to: CGPoint(x: 132, y: 54), control1: CGPoint(x: 72, y: 60), control2: CGPoint(x: 112, y: 46))
+                trail.addCurve(to: CGPoint(x: 214, y: 110), control1: CGPoint(x: 152, y: 62), control2: CGPoint(x: 196, y: 68))
+                ctx.stroke(trail, with: .color(palette.accent.opacity(0.45)), style: StrokeStyle(lineWidth: 1.5, dash: [2, 5]))
+                let line = GraphicsContext.Shading.color(palette.inkSoft)
+                ctx.stroke(Path(roundedRect: CGRect(x: 18, y: 112, width: 58, height: 38), cornerRadius: 4), with: line, lineWidth: 1.5)
+                var base = Path()
+                base.addLines([CGPoint(x: 10, y: 156), CGPoint(x: 84, y: 156), CGPoint(x: 78, y: 150), CGPoint(x: 16, y: 150)])
+                base.closeSubpath()
+                ctx.stroke(base, with: line, lineWidth: 1.5)
+                ctx.stroke(Path(roundedRect: CGRect(x: 196, y: 102, width: 36, height: 62), cornerRadius: 7), with: line, lineWidth: 1.5)
+                ctx.fill(Path(roundedRect: CGRect(x: 208, y: 106, width: 12, height: 3), cornerRadius: 1.5), with: line)
+            }
+            .frame(width: 264, height: 172)
+            .opacity(shown ? 1 : 0)
+            cloud.opacity(shown ? 1 : 0).offset(y: shown || reduceMotion ? 0 : 8)
+            ForEach(Self.routes.indices, id: \.self) { i in
+                LibraryChip(index: i)
+                    .modifier(ArcTravel(travel: travel, index: i, route: Self.routes[i]))
+            }
+            Button {
+                happy = true
+                Task { try? await Task.sleep(for: .milliseconds(1200)); happy = false }
+            } label: {
+                PixelCat(happy: happy, blink: blink).frame(width: 35, height: 35)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Make Nekko smile")
+            .offset(x: 112, y: 12)
+            .opacity(shown ? 1 : 0).offset(y: shown || reduceMotion ? 0 : 8)
+            .animation(.easeOut(duration: 0.26).delay(reduceMotion ? 0 : 0.2), value: shown)
+        }
+        .frame(width: 264, height: 172)
+        .task {
+            guard !shown else { return }
+            if reduceMotion {
+                withAnimation(.easeOut(duration: 0.2)) { shown = true }
+                travel = 1
+                return
+            }
+            withAnimation(.easeOut(duration: 0.26)) { shown = true }
+            withAnimation(.linear(duration: ArcTravel.total).delay(0.38)) { travel = 1 }
+            try? await Task.sleep(for: .milliseconds(1700))
+            blink = true
+            try? await Task.sleep(for: .milliseconds(160))
+            blink = false
+        }
+    }
+
+    /// Nekko Cloud, sealed: the union of a few circles, outlined, with a small plum lock.
+    private var cloud: some View {
+        Canvas { ctx, _ in
+            let parts = [Path(roundedRect: CGRect(x: 94, y: 58, width: 72, height: 24), cornerRadius: 12),
+                         Path(ellipseIn: CGRect(x: 98, y: 42, width: 28, height: 28)),
+                         Path(ellipseIn: CGRect(x: 114, y: 26, width: 40, height: 40)),
+                         Path(ellipseIn: CGRect(x: 144, y: 46, width: 24, height: 24))]
+            // Stroke every part twice as wide, then fill them all: only the union's outline stays.
+            for p in parts { ctx.stroke(p, with: .color(palette.inkSoft), lineWidth: 3) }
+            for p in parts { ctx.fill(p, with: .color(palette.surface2)) }
+            ctx.fill(Path(roundedRect: CGRect(x: 152, y: 64, width: 12, height: 9), cornerRadius: 2), with: .color(palette.accent))
+            var shackle = Path()
+            shackle.addArc(center: CGPoint(x: 158, y: 64), radius: 3.5, startAngle: .degrees(180), endAngle: .degrees(360), clockwise: false)
+            ctx.stroke(shackle, with: .color(palette.accent), lineWidth: 1.6)
+        }
+        .frame(width: 264, height: 172)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Moves one artifact along its arc. `travel` runs 0 to 1 for the whole flight; each artifact leaves 140ms after
+/// the one before and flies 1.1s, eased out.
+private struct ArcTravel: ViewModifier, Animatable {
+    static let flight = 1.1, stagger = 0.14
+    static let total = flight + stagger * 3
+    var travel: CGFloat
+    let index: Int
+    let route: (CGPoint, CGPoint, CGPoint)
+
+    var animatableData: CGFloat {
+        get { travel }
+        set { travel = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let raw = min(max((travel * Self.total - Double(index) * Self.stagger) / Self.flight, 0), 1)
+        let p = 1 - pow(1 - raw, 3)
+        let (s, m, e) = route
+        // A quadratic curve through the mid point at p = 0.5.
+        let c = CGPoint(x: 2 * m.x - (s.x + e.x) / 2, y: 2 * m.y - (s.y + e.y) / 2)
+        let x = (1 - p) * (1 - p) * s.x + 2 * (1 - p) * p * c.x + p * p * e.x
+        let y = (1 - p) * (1 - p) * s.y + 2 * (1 - p) * p * c.y + p * p * e.y
+        let scale = p < 0.5 ? 0.6 + 0.8 * p : 1 - 0.4 * (p - 0.5)
+        return content
+            .scaleEffect(scale)
+            .opacity(raw <= 0 ? 0 : min(raw / 0.15, 1))
+            .offset(x: x, y: y)
+    }
+}
+
+/// One thing an agent made: a document, a page, a diagram, an image.
+private struct LibraryChip: View {
+    let index: Int
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        let tint = [palette.accent, palette.info, palette.success, palette.warning][index]
+        Canvas { ctx, _ in
+            let ink = GraphicsContext.Shading.color(palette.ink)
+            switch index {
+            case 0:
+                for (y, w) in [(8.0, 12.0), (12, 12), (16, 8)] {
+                    ctx.stroke(Path { $0.move(to: CGPoint(x: 5, y: y)); $0.addLine(to: CGPoint(x: 5 + w, y: y)) }, with: ink, lineWidth: 1.4)
+                }
+            case 1:
+                ctx.stroke(Path(ellipseIn: CGRect(x: 5, y: 7, width: 12, height: 12)), with: ink, lineWidth: 1.4)
+                ctx.stroke(Path { $0.move(to: CGPoint(x: 5, y: 13)); $0.addLine(to: CGPoint(x: 17, y: 13)) }, with: ink, lineWidth: 1)
+            case 2:
+                ctx.stroke(Path { $0.addLines([CGPoint(x: 6, y: 8), CGPoint(x: 11, y: 19), CGPoint(x: 16, y: 8)]) }, with: ink, lineWidth: 1.2)
+                for p in [CGPoint(x: 6, y: 8), CGPoint(x: 16, y: 8), CGPoint(x: 11, y: 19)] {
+                    ctx.fill(Path(ellipseIn: CGRect(x: p.x - 2, y: p.y - 2, width: 4, height: 4)), with: ink)
+                }
+            default:
+                ctx.fill(Path { $0.addLines([CGPoint(x: 4, y: 20), CGPoint(x: 9, y: 14), CGPoint(x: 13, y: 18), CGPoint(x: 16, y: 15), CGPoint(x: 19, y: 20)]) }, with: ink)
+                ctx.fill(Path(ellipseIn: CGRect(x: 12.8, y: 5.8, width: 4.4, height: 4.4)), with: ink)
+            }
+        }
+        .frame(width: 22, height: 26)
+        .background(tint.opacity(0.3), in: RoundedRectangle(cornerRadius: 4))
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: 4))
+        .accessibilityHidden(true)
+    }
+}
+
+/// The welcome's line glyphs, drawn in the foreground style on a 20 grid.
+struct WelcomeGlyph: View {
+    enum Kind { case computer, lock, phone, server }
+    let kind: Kind
+
+    var body: some View {
+        Canvas { ctx, size in
+            ctx.scaleBy(x: size.width / 20, y: size.height / 20)
+            var p = Path()
+            switch kind {
+            case .computer:
+                p.addRoundedRect(in: CGRect(x: 2, y: 4, width: 16, height: 10), cornerSize: CGSize(width: 2, height: 2))
+                p.move(to: CGPoint(x: 7, y: 17)); p.addLine(to: CGPoint(x: 13, y: 17))
+            case .lock:
+                p.addRoundedRect(in: CGRect(x: 4, y: 9, width: 12, height: 8), cornerSize: CGSize(width: 2, height: 2))
+                p.move(to: CGPoint(x: 7, y: 9)); p.addLine(to: CGPoint(x: 7, y: 6))
+                p.addArc(center: CGPoint(x: 10, y: 6), radius: 3, startAngle: .degrees(180), endAngle: .degrees(0), clockwise: false)
+                p.addLine(to: CGPoint(x: 13, y: 9))
+            case .phone:
+                p.addRoundedRect(in: CGRect(x: 6, y: 2, width: 8, height: 16), cornerSize: CGSize(width: 2, height: 2))
+                p.move(to: CGPoint(x: 9, y: 15)); p.addLine(to: CGPoint(x: 11, y: 15))
+            case .server:
+                p.addRoundedRect(in: CGRect(x: 2.5, y: 2.5, width: 15, height: 6.5), cornerSize: CGSize(width: 2, height: 2))
+                p.addRoundedRect(in: CGRect(x: 2.5, y: 11, width: 15, height: 6.5), cornerSize: CGSize(width: 2, height: 2))
+                ctx.fill(Path(ellipseIn: CGRect(x: 5.5, y: 4.8, width: 2, height: 2)), with: .foreground)
+                ctx.fill(Path(ellipseIn: CGRect(x: 5.5, y: 13.3, width: 2, height: 2)), with: .foreground)
+            }
+            ctx.stroke(p, with: .foreground, lineWidth: 1.5)
+        }
+        .accessibilityHidden(true)
     }
 }
