@@ -39,6 +39,7 @@ dependencies = [
  "cfg-if",
  "cipher",
  "cpufeatures",
+ "zeroize",
 ]
 
 [[package]]
@@ -2684,6 +2685,22 @@ dependencies = [
  "sha2",
  "tokio",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "nekko-seal"
+version = "0.10.1004"
+dependencies = [
+ "aes",
+ "aes-gcm",
+ "base64 0.22.1",
+ "getrandom 0.3.4",
+ "hkdf",
+ "nekko-js",
+ "nekko-vault",
+ "sha2",
+ "tempfile",
+ "zeroize",
 ]
 
 [[package]]

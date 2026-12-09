@@ -18,6 +18,10 @@
 //!   in `<repo>/.worktrees/<name>` (or `.claude/worktrees`, `nekko-worktrees`)
 //!   after `git worktree remove` could not finish. A worktree git still knows
 //!   asks as before; `git worktree remove` is how it is finished.
+//! - **Never into the deny set** (another profile's content): [`delete_targets`]
+//!   lists what each delete reaches, and `sandbox::assert_command_not_denied`
+//!   refuses a delete of, inside, or (recursive or wildcard) above a denied
+//!   path, in every mode and before any prompt.
 
 use crate::allowlist::{self, Dialect, Segment};
 use crate::guardrails::{Action, GuardrailMatch, Severity};
@@ -604,6 +608,58 @@ pub(crate) fn unsafe_delete(
     };
     let home = scope.home();
     walk(&segs, d, std::slice::from_ref(&scope.cwd), home.as_deref(), 0)
+}
+
+// ------------------------------------------------------------ what a delete reaches
+
+/// Every path the deletes in `command` name, absolute, for the deny set
+/// (`sandbox::assert_command_not_denied`): read like [`unsafe_delete`] reads
+/// them (wrappers, `sh -c`, `cd` before the delete, `~`). Each comes with
+/// whether the delete sweeps it (recursive, or a wildcard whose literal folder
+/// is given here), so a denied path inside it is reached too. A relative path
+/// whose starting folder is unknown is left out, as is a delete whose paths
+/// come from a pipe.
+pub(crate) fn delete_targets(command: &str, d: Dialect, cwd: Option<&str>) -> Vec<(String, bool)> {
+    let home = DeleteScope::default().home();
+    let mut out = Vec::new();
+    collect_targets(&segments_of(command, d), d, &[cwd.map(str::to_string)], home.as_deref(), 0, &mut out);
+    out
+}
+
+fn collect_targets(
+    segs: &[Seg],
+    d: Dialect,
+    start: &[Option<String>],
+    home: Option<&str>,
+    depth: u8,
+    out: &mut Vec<(String, bool)>,
+) {
+    let mut cwds = start.to_vec();
+    for s in segs {
+        let (cmd, _) = unwrap(&s.words);
+        if let Some((first, args)) = cmd.split_first() {
+            let name = command_name(first);
+            if let Some((script, inner)) = inner_script(&name, args).filter(|_| depth < 4) {
+                collect_targets(&segments_of(&script, inner), inner, &cwds, home, depth + 1, out);
+            } else if let Some(del) = kind(&name, d).and_then(|k| parse(k, args)).filter(|del| !del.info) {
+                for t in &del.targets {
+                    // `$X/...` could be anywhere: nothing is known of it here.
+                    if t.starts_with(|c| expands(c, d)) {
+                        continue;
+                    }
+                    let Some(t) = expand_tilde(t, d, home) else { continue };
+                    for p in absolutes(&t, &cwds).into_iter().flatten() {
+                        let (base, globbed) = literal_parent(&p, d);
+                        let entry = (base, del.recursive || globbed);
+                        if !out.contains(&entry) {
+                            out.push(entry);
+                        }
+                    }
+                }
+            }
+        }
+        cwds = next_cwds(&s.words, s.sep, d, &cwds, home);
+    }
 }
 
 // ------------------------------------------------------------ scoped deletes
