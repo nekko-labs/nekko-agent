@@ -142,7 +142,7 @@ struct NewChatView: View {
         GeometryReader { viewport in
             // Bias the group above center without reserving space on short or keyboard-sized screens.
             let height = viewport.size.height
-            let lift = UIDevice.current.userInterfaceIdiom == .phone ? min(120, height * 0.16) : height
+            let lift = UIDevice.current.userInterfaceIdiom == .phone ? min(176, height * 0.23) : height
             ScrollView {
                 composerContent
                     .frame(minHeight: max(0, height - lift - 24))

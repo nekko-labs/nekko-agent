@@ -564,7 +564,7 @@ fun NewChatScreen(
 private fun NewChatScroll(modifier: Modifier, centerComposer: Boolean, content: @Composable () -> Unit) {
     BoxWithConstraints(modifier) {
         val center = centerComposer && maxWidth < 600.dp
-        val minHeight = if (center) maxHeight - minOf(120.dp, maxHeight * 0.16f) else 0.dp
+        val minHeight = if (center) maxHeight - minOf(232.dp, maxHeight * 0.40f) else 0.dp
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = minHeight),
             verticalArrangement = if (center) Arrangement.Center else Arrangement.Top,
