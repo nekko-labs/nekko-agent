@@ -1022,17 +1022,13 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
   type Bucket = { ws?: WorkspaceFolder; key: string; name: string };
 
   /**
-   * Persist a bucket's order after a drag. Chats and terminals are ordered by
-   * separate host calls, so one drop writes the sequence of each kind it moved.
+   * Move a chat or terminal to another project. Only its project is written: the
+   * panel has no manual order, so no `order` is saved on it or its neighbours.
    */
-  const persistOrder = (b: Bucket, ordered: Entry[], moved: Entry | null) => {
-    const chats = ordered.flatMap((e) => (e.s ? [e.s] : []));
-    const terms = ordered.flatMap((e) => (e.t ? [e.t] : []));
-    return Promise.all([
-      layoutChats(b.ws?.id, chats.map((c) => c.id), moved?.s?.id ?? null),
-      layoutTerminals(b.ws?.id, terms.map((t) => t.id), moved?.t?.id ?? null),
-    ]);
-  };
+  const moveToBucket = (b: Bucket, moved: Entry) => Promise.all([
+    moved.s ? layoutChats(b.ws?.id, [], moved.s.id) : undefined,
+    moved.t ? layoutTerminals(b.ws?.id, [], moved.t.id) : undefined,
+  ]);
 
   const dropOnBucket = (b: Bucket) => {
     const d = drag;
@@ -1043,10 +1039,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
       if (ordered !== ids) void reorderWorkspaces(ordered).catch((e: Error) => useStore.getState().pushToast('error', e.message));
     } else {
       const moved = findEntry(d.id);
-      if (moved && d.group !== b.key) {
-        const ordered = [...bucketEntries(b.key).filter((e) => e.key !== d.id), moved];
-        void persistOrder(b, ordered, moved).catch((error: Error) => useStore.getState().pushToast('error', error.message));
-      }
+      if (moved && d.group !== b.key) void moveToBucket(b, moved).catch((error: Error) => useStore.getState().pushToast('error', error.message));
     }
     endDrag();
   };
