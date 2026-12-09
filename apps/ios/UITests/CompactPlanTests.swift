@@ -26,28 +26,41 @@ final class CompactPlanTests: XCTestCase {
         add(open)
     }
 
-    func testCompactRowsAndHistory() {
+    func testTimelineOrderAndStepTapThrough() {
         let app = launch()
+        let stop = { (id: String) in app.buttons["chat.planStop.\(id)"] }
         let row = { (id: String) in app.descendants(matching: .any)["chat.planStep.\(id)"].firstMatch }
-        XCTAssertTrue(row("compare").exists)
-        XCTAssertTrue(row("review").exists)
-        XCTAssertLessThan(row("review").frame.midY - row("compare").frame.midY, 48, "Upcoming rows must stay compact above the composer")
-        XCTAssertFalse(row("ship").exists)
-        XCTAssertFalse(app.staticTexts["Read the importer"].exists)
-        app.buttons["chat.planCompleted"].tap()
-        XCTAssertTrue(app.staticTexts["Read the importer"].waitForExistence(timeout: 5))
-        app.buttons["chat.planCompleted"].tap()
-        XCTAssertFalse(app.staticTexts["Read the importer"].exists)
-        app.buttons["chat.planFolded"].tap()
+        let ids = ["read", "check", "compare", "review", "ship"]
+        for (index, id) in ids.enumerated() {
+            XCTAssertTrue(stop(id).exists)
+            XCTAssertTrue(stop(id).label.hasPrefix("Step \(index + 1) of 5:"))
+            if index > 0 {
+                XCTAssertLessThan(stop(ids[index - 1]).frame.midX, stop(id).frame.midX)
+                XCTAssertEqual(stop(ids[index - 1]).frame.midY, stop(id).frame.midY, accuracy: 1)
+            }
+        }
+        XCTAssertTrue(stop("read").label.hasSuffix("Done"))
+        XCTAssertTrue(stop("ship").label.hasSuffix("Pending"))
+        XCTAssertFalse(row("compare").exists, "upcoming steps are stops, not extra rows")
+        stop("read").tap()
+        XCTAssertTrue(row("read").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Read the importer"].isHittable)
+        app.buttons["chat.planOpen"].tap()
+        stop("ship").tap()
         XCTAssertTrue(row("ship").waitForExistence(timeout: 5))
-        app.descendants(matching: .any)["chat.planCompleted"].firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["Read the importer"].waitForExistence(timeout: 5))
+        app.buttons["chat.planOpen"].tap()
+        XCTAssertTrue(stop("read").waitForExistence(timeout: 5))
+    }
+
+    func testTimelineOnlyAndHiddenPreferences() {
+        let app = launch()
         app.buttons["Configure plan display"].tap()
-        app.buttons["Show 1 row"].tap()
-        XCTAssertTrue(app.buttons["chat.planFolded"].waitForExistence(timeout: 5))
-        XCTAssertFalse(row("compare").exists)
+        app.buttons["Timeline only"].tap()
+        XCTAssertTrue(app.buttons["chat.planStop.check"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Check the totals"].exists)
         app.buttons["Configure plan display"].tap()
         app.buttons["Hide entirely"].tap()
         XCTAssertFalse(app.buttons["chat.planFolded"].exists)
+        XCTAssertFalse(app.buttons["chat.planStop.check"].exists)
     }
 }

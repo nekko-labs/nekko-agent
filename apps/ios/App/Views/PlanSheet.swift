@@ -6,11 +6,10 @@ import SwiftUI
 /// behind the composer's top edge, with curved shoulders into it and a touch
 /// of accent in its surface, so no line divides them.
 ///
-/// Folded (the default) it is one or two lines: the step being worked (its
-/// mark, title, pass and "2 of 4") and a row of chips for it. No loop-kind words (Build,
-/// Verify, Ship): the desktop dropped them (#2007) and the phones follow (#2843).
-/// Tapping it opens the whole plan, every step with its detail and chips;
-/// finished steps squeeze to their title and open or fold when tapped, except
+/// Folded, one stop per step on a horizontal timeline, with an optional current
+/// step title. Tapping a stop opens the plan and brings that step into view;
+/// tapping the header opens the whole plan without selecting a step.
+/// Finished steps squeeze to their title and open or fold when tapped, except
 /// the last one with results for the user (a PR, a check's evidence), which
 /// starts open. Chips are placed by the app, not the model:
 /// sub-agents, PRs and task links. A step's check shows on its bullet, not in a chip.
@@ -24,6 +23,7 @@ struct PlanSheet: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var openOverride: Bool?
     @State private var completedOpen = false
+    @State private var selectedStep: String?
     private var open: Bool { openOverride ?? (prefs.planDisplay == .full) }
     /// Finished steps the user tapped open (true) or folded (false); the rest follow `AgentPlan.openByDefault`.
     @State private var tapped: [String: Bool] = [:]
@@ -48,18 +48,9 @@ struct PlanSheet: View {
                 let paused = AgentPlan.paused(chat.session?.messages ?? [], running: chat.running)
                 VStack(alignment: .leading, spacing: 0) {
                     if open { whole(plan, links: links, paused: paused) }
-                    else if !current.squeezed {
+                    else {
                         folded(plan, current: current, links: links, paused: paused)
-                        if prefs.planDisplay != .one {
-                            let remaining = plan.filter { !$0.squeezed && $0.id != current.id }
-                            let upcoming = remaining.filter { $0.status == .active } + remaining.filter { $0.status != .active }
-                            ForEach(upcoming.prefix(2)) { step in
-                                row(step, links: nil, paused: paused, opened: nil, compact: true)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                        history(plan, links: links, paused: paused, compact: true)
-                    } else { whole(plan, links: links, paused: paused) }
+                    }
                 }
                 .padding(.horizontal, Self.shoulder + 12).padding(.top, 8).padding(.bottom, Self.tuck + 2)
                 .background {
@@ -75,7 +66,7 @@ struct PlanSheet: View {
                 .accessibilityIdentifier("chat.planSheet")
             }
         }
-        .onChange(of: prefs.planDisplay) { _, _ in openOverride = nil }
+        .onChange(of: prefs.planDisplay) { _, _ in openOverride = nil; selectedStep = nil }
         .task(id: chat.session?.updatedAt) {
             if let list = try? await chat.pullRequests() { prs = list }
         }
@@ -94,21 +85,26 @@ struct PlanSheet: View {
             HStack(spacing: 4) {
             Button { toggle(true) } label: {
                 HStack(spacing: 8) {
-                    PlanStepMark(step: current, paused: paused)
-                    Text(current.title).font(.footnote).lineLimit(1)
-                        .foregroundStyle(current.status == .done ? palette.inkSoft : palette.ink)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    PassLabel(step: current)
+                    if prefs.planDisplay == .one {
+                        Text("Plan").font(.caption2.weight(.semibold)).foregroundStyle(palette.inkSoft)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    } else {
+                        Text(current.title).font(.footnote).lineLimit(1)
+                            .foregroundStyle(current.squeezed ? palette.inkSoft : palette.ink)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        PassLabel(step: current)
+                    }
                 }
                 .frame(minHeight: 28).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Plan, step \(position) of \(plan.count): \(current.title)")
+            .accessibilityLabel(prefs.planDisplay == .one ? Text("Plan") : Text("Plan, step \(position) of \(plan.count): \(current.title)"))
             .accessibilityHint("Shows the whole plan")
             .accessibilityIdentifier("chat.planFolded")
             configure
             progressToggle("\(position) of \(plan.count)", expanded: false)
             }
+            timeline(plan, paused: paused)
             let kids = chat.children
             if !kids.isEmpty || !shownPrs.isEmpty || !projects.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -121,6 +117,44 @@ struct PlanSheet: View {
                 .padding(.leading, 20)
             }
         }
+    }
+
+    private func timeline(_ steps: [PlanStep], paused: Bool) -> some View {
+        let lastFinished = steps.lastIndex(where: \.squeezed) ?? -1
+        return GeometryReader { geometry in
+            let slot = max(44, geometry.size.width / CGFloat(steps.count))
+            ScrollView(.horizontal) {
+                HStack(spacing: 0) {
+                    ForEach(Array(steps.enumerated()), id: \.element.id) { index, step in
+                        let mark = PlanStepMark(step: step, paused: paused, opensEvidence: false)
+                        Button {
+                            if step.squeezed {
+                                completedOpen = true
+                                tapped[step.id] = true
+                            }
+                            toggle(true, at: step.id)
+                        } label: {
+                            mark.accessibilityHidden(true)
+                                .frame(width: slot, height: 44)
+                                .background {
+                                    HStack(spacing: 0) {
+                                        Rectangle().fill(index <= lastFinished ? palette.success : palette.inkFaint.opacity(0.45))
+                                            .opacity(index == 0 ? 0 : 1)
+                                        Color.clear.frame(width: 20)
+                                        Rectangle().fill(index < lastFinished ? palette.success : palette.inkFaint.opacity(0.45))
+                                            .opacity(index == steps.count - 1 ? 0 : 1)
+                                    }.frame(height: 1)
+                                }
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Step \(index + 1) of \(steps.count): \(step.title). \(mark.statusLabel)")
+                        .accessibilityHint("Opens this step in the plan")
+                        .accessibilityIdentifier("chat.planStop.\(step.id)")
+                    }
+                }
+            }.scrollIndicators(.hidden)
+        }.frame(height: 44)
     }
 
     private func whole(_ plan: [PlanStep], links: [String: PlanStepLinks], paused: Bool) -> some View {
@@ -141,15 +175,22 @@ struct PlanSheet: View {
             configure
             progressToggle("\(AgentPlan.finished(plan)) of \(plan.count) done", expanded: true)
             }
-            ScrollView {
-                let opened = AgentPlan.openByDefault(plan, links: links)
-                VStack(alignment: .leading, spacing: 2) {
-                    ForEach(plan.filter { !$0.squeezed }) { step in row(step, links: links[step.id], paused: paused, opened: opened) }
-                    history(plan, links: links, paused: paused)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    let opened = AgentPlan.openByDefault(plan, links: links)
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(plan.filter { !$0.squeezed }) { step in
+                            row(step, links: links[step.id], paused: paused, opened: opened).id(step.id)
+                        }
+                        history(plan, links: links, paused: paused)
+                    }
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(maxHeight: 280)
+                .onChange(of: selectedStep, initial: true) { _, id in
+                    if let id { proxy.scrollTo(id) }
                 }
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .frame(maxHeight: 280)
         }
     }
 
@@ -172,7 +213,7 @@ struct PlanSheet: View {
         .accessibilityLabel("Configure plan display")
     }
 
-    @ViewBuilder private func history(_ plan: [PlanStep], links: [String: PlanStepLinks], paused: Bool, compact: Bool = false) -> some View {
+    @ViewBuilder private func history(_ plan: [PlanStep], links: [String: PlanStepLinks], paused: Bool) -> some View {
         let completed = plan.filter(\.squeezed)
         if !completed.isEmpty {
             Button { completedOpen.toggle() } label: {
@@ -181,21 +222,17 @@ struct PlanSheet: View {
             }.buttonStyle(.plain).accessibilityIdentifier("chat.planCompleted")
                 .accessibilityValue(completedOpen ? "Expanded" : "Collapsed")
             if completedOpen {
-                let rows = VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 2) {
                     ForEach(completed) { step in
                         row(step, links: links[step.id], paused: paused, opened: AgentPlan.openByDefault(plan, links: links))
-                            .fixedSize(horizontal: false, vertical: true)
+                            .fixedSize(horizontal: false, vertical: true).id(step.id)
                     }
                 }
-                if compact {
-                    ScrollView { rows }.scrollBounceBehavior(.basedOnSize)
-                        .fixedSize(horizontal: false, vertical: true).frame(maxHeight: 180)
-                } else { rows }
             }
         }
     }
 
-    private func row(_ step: PlanStep, links own: PlanStepLinks?, paused: Bool, opened: String?, compact: Bool = false) -> some View {
+    private func row(_ step: PlanStep, links own: PlanStepLinks?, paused: Bool, opened: String?) -> some View {
         let kids = (own?.subagents ?? []).compactMap { id in chat.children.first { $0.id == id } }
         let prs = prefs.shows("pr-status", pr: true) ? own?.prs ?? [] : []
         let chips = !prs.isEmpty || own?.projects.isEmpty == false || !kids.isEmpty
@@ -211,7 +248,7 @@ struct PlanSheet: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     PassLabel(step: step)
                 }
-                if more && shown && !compact {
+                if more && shown {
                     VStack(alignment: .leading, spacing: 2) {
                         if let detail = step.detail {
                             Text(detail).font(.caption).foregroundStyle(palette.inkFaint).lineLimit(1)
@@ -241,7 +278,8 @@ struct PlanSheet: View {
         .accessibilityIdentifier("chat.planStep.\(step.id)")
     }
 
-    private func toggle(_ to: Bool) {
+    private func toggle(_ to: Bool, at step: String? = nil) {
+        selectedStep = step
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) { openOverride = to }
     }
 
@@ -313,6 +351,7 @@ struct PlanSheet: View {
 private struct PlanStepMark: View {
     let step: PlanStep
     let paused: Bool
+    var opensEvidence = true
     @Environment(\.palette) private var palette
     @Environment(\.openURL) private var openURL
 
@@ -335,6 +374,8 @@ private struct PlanStepMark: View {
         }
     }
 
+    var statusLabel: String { step.verification == nil ? label : "\(label), agent-reported" }
+
     var body: some View {
         let glyph = Group {
             if running {
@@ -351,13 +392,13 @@ private struct PlanStepMark: View {
         }
         .font(.system(size: 11, weight: .semibold))
         .frame(width: 12, height: 12)
-        if let url = step.verification?.safeEvidence {
+        if opensEvidence, let url = step.verification?.safeEvidence {
             Button { openURL(url) } label: { glyph.frame(minWidth: 30, minHeight: 30).contentShape(Rectangle()) }
                 .buttonStyle(.plain)
                 .frame(width: 12, height: 12)
                 .accessibilityLabel("\(label), agent-reported, open evidence")
         } else {
-            glyph.accessibilityLabel(step.verification == nil ? label : "\(label), agent-reported")
+            glyph.accessibilityLabel(statusLabel)
         }
     }
 }

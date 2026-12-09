@@ -15,8 +15,8 @@
     <string name="plan_display">Planansicht</string>
     <string name="plan_display_configure">Planansicht konfigurieren</string>
     <string name="plan_display_full">Gesamten Plan anzeigen</string>
-    <string name="plan_display_balanced">Ausgewogen · 3 Zeilen (Standard)</string>
-    <string name="plan_display_one">1 Zeile anzeigen</string>
+    <string name="plan_display_balanced">Zeitleiste und aktueller Schritt (Standard)</string>
+    <string name="plan_display_one">Nur Zeitleiste</string>
     <string name="plan_display_hidden">Vollständig ausblenden</string>
     <string name="plan_completed_group">Abgeschlossen (%1$d)</string>
     <string name="effort_recommended">%1$s (empfohlen)</string>

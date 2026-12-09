@@ -3,6 +3,7 @@ package com.nekko.android
 import android.graphics.Bitmap
 import android.os.Build
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -42,6 +43,7 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -79,6 +81,16 @@ class PlanSheetDeviceTest {
         compose.onNode(hasTestTag("chat.planStep.step_2")).assertExists()
         settle()
         shot("2-open")
+        compose.onNode(hasTestTag("chat.planOpen")).performClick()
+        val stops = (1..4).map { compose.onNode(hasTestTag("chat.planStop.step_$it")) }
+        val bounds = stops.map { it.assertIsDisplayed().fetchSemanticsNode().boundsInRoot }
+        assertTrue(bounds.zipWithNext().all { (a, b) -> a.center.x < b.center.x && a.center.y == b.center.y })
+        compose.onNode(hasTestTag("chat.planStop.step_1") and hasContentDescription("Step 1 of 4: Read the importer. Done. Opens this step in the plan")).assertExists()
+        compose.onNode(hasTestTag("chat.planStop.step_4") and hasContentDescription("Step 4 of 4: Ship it. Pending. Opens this step in the plan")).assertExists()
+        compose.onNode(hasTestTag("chat.planStep.step_4")).assertDoesNotExist()
+        stops[1].performClick()
+        compose.onNode(hasTestTag("chat.planStep.step_2")).assertIsDisplayed()
+        compose.onNode(hasTestTag("chat.planStep.step_2").and(hasText("Fix the totals"))).assertExists()
         // No Build/Verify/Ship words before the titles, as on the desktop (#2843).
         assertEquals(0, compose.onAllNodes(hasText("Verify"), useUnmergedTree = true).fetchSemanticsNodes().size)
     }
