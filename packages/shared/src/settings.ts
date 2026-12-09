@@ -38,8 +38,8 @@ export type EffortLevel = 'low' | 'medium' | 'normal' | 'high' | 'xhigh' | 'max'
 
 /**
  * Opt-in experimental surfaces. Each flag reveals a nav destination that stays
- * hidden until the user turns it on under Settings → Experimental. Undefined
- * means off: a flag that was never touched keeps its surface hidden.
+ * hidden until the user turns it on under Settings → Developer → Experimental.
+ * Undefined means off: a flag that was never touched keeps its surface hidden.
  */
 export interface ExperimentalFlags {
   /** The Training tab (data-scientist agent runs). */
@@ -543,7 +543,7 @@ export interface AppSettings {
   decisionModelDirs?: string[];
   /** A `llama-server` binary the user pointed at instead of a managed install. */
   engineBinPath?: string;
-  /** Experimental feature toggles (Settings → Experimental). Off = surface hidden. */
+  /** Experimental feature toggles (Settings → Developer → Experimental). Off = surface hidden. */
   experimental?: ExperimentalFlags;
   /**
    * The profiles, in the switcher's order. Empty or unset: one implicit profile.

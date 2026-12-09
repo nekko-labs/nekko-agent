@@ -93,7 +93,7 @@ const MOBILE_NAV: View[] = ['command', 'training', 'workflows', 'settings'];
 export function App() {
   useBillingNoticesSync();
   useBillingNotifications();
-  const { view, setView, settings, settingsLoaded, providers, providersLoaded, onboardingOpen, refreshSessions, refreshTerminals } = useStore(
+  const { view, setView, settings, settingsLoaded, providers, providersLoaded, onboardingOpen, onboardingRun, refreshSessions, refreshTerminals } = useStore(
     useShallow((s) => ({
       view: s.view,
       setView: s.setView,
@@ -102,6 +102,7 @@ export function App() {
       providers: s.providers,
       providersLoaded: s.providersLoaded,
       onboardingOpen: s.onboardingOpen,
+      onboardingRun: s.onboardingRun,
       refreshSessions: s.refreshSessions,
       refreshTerminals: s.refreshTerminals,
     })),
@@ -435,7 +436,7 @@ export function App() {
 
         {/* First-run setup wizard: covers nav + main but leaves the window's
             title bar (and its OS buttons) reachable above it. */}
-        {settingsLoaded && onboardingOpen && <ErrorBoundary label="Setup"><Suspense fallback={null}><OnboardingView /></Suspense></ErrorBoundary>}
+        {settingsLoaded && onboardingOpen && <ErrorBoundary label="Setup"><Suspense fallback={null}><OnboardingView key={onboardingRun} /></Suspense></ErrorBoundary>}
       </div>
 
       {/* Phone bottom tab bar: the remote-control surface. The long tail of

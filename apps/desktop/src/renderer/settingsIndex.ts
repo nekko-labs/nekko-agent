@@ -13,7 +13,7 @@ export async function saveSettings(patch: Partial<AppSettings>) {
   } catch (e) { useStore.getState().pushToast('error', (e as Error).message); }
 }
 
-/** The in-progress surfaces under Settings > System > Experimental. */
+/** The in-progress surfaces under Settings > Developer > Experimental. */
 export const EXPERIMENTAL_FLAGS = [
   { key: 'resourceQueue', label: 'Developer resource queue', desc: 'Experimental outbound coordinator: register this machine and manually claim prompt jobs in Model Server. No automatic pickup.' },
   { key: 'training', label: 'Model training', desc: 'Show the Training tab: launch and watch data-scientist agent runs.' },
@@ -31,7 +31,7 @@ export interface SettingEntry {
   id: string;
   label: string;
   /** The Settings group (`settings-<group>` on the page) it lives in. */
-  group: 'profile' | 'support' | 'cloud' | 'general' | 'customize' | 'agents' | 'safety' | 'tools' | 'system';
+  group: 'profile' | 'support' | 'cloud' | 'general' | 'customize' | 'agents' | 'safety' | 'tools' | 'system' | 'developer';
   /** Extra words people search for that the label does not say. */
   keywords?: string;
   control: SettingControl;
@@ -68,10 +68,10 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   { id: 'prompt-caching', label: 'Prompt caching', group: 'agents', keywords: 'cache kv', control: toggle((s) => promptCachingEnabled(s), (v) => ({ promptCaching: v })) },
   { id: 'git-mode', label: 'New chat checkout', group: 'tools', keywords: 'git worktree branch', control: { kind: 'select', options: [{ value: 'worktree', label: 'Isolated worktree' }, { value: 'shared', label: 'Shared project checkout' }], get: (s) => s.gitManagement?.mode ?? 'worktree', set: (v, s) => ({ gitManagement: { ...s.gitManagement, mode: v === 'shared' ? 'shared' : 'worktree' } }) } },
   { id: 'git-baseline', label: 'Worktree baseline', group: 'tools', keywords: 'git head local changes', control: { kind: 'select', options: [{ value: 'head', label: 'Committed HEAD' }, { value: 'local-changes', label: 'HEAD plus local edits' }], get: (s) => s.gitManagement?.baseline ?? 'head', set: (v, s) => ({ gitManagement: { ...s.gitManagement, baseline: v === 'local-changes' ? 'local-changes' : 'head' } }) } },
-  { id: 'server-controls', label: 'Show server controls', group: 'system', keywords: 'developer restart', control: toggle((s) => s.developer?.serverControls === true, (v, s) => ({ developer: { ...s.developer, serverControls: v } })) },
-  { id: 'model-switch-notice', label: 'Show model-switch token notice', group: 'system', keywords: 'developer context tokens effort warning dont show again', control: toggle((s) => s.developer?.showContextChangeNotice !== false, (v, s) => ({ developer: { ...s.developer, showContextChangeNotice: v } })) },
+  { id: 'server-controls', label: 'Show server controls', group: 'developer', keywords: 'developer restart', control: toggle((s) => s.developer?.serverControls === true, (v, s) => ({ developer: { ...s.developer, serverControls: v } })) },
+  { id: 'model-switch-notice', label: 'Show model-switch token notice', group: 'developer', keywords: 'developer context tokens effort warning dont show again', control: toggle((s) => s.developer?.showContextChangeNotice !== false, (v, s) => ({ developer: { ...s.developer, showContextChangeNotice: v } })) },
   ...EXPERIMENTAL_FLAGS.map((f): SettingEntry => ({
-    id: `experimental-${f.key}`, label: f.label, group: 'system', keywords: 'experimental',
+    id: `experimental-${f.key}`, label: f.label, group: 'developer', keywords: 'experimental',
     control: toggle((s) => s.experimental?.[f.key] === true, (v, s) => ({ experimental: { ...s.experimental, [f.key]: v } })),
   })),
 ];
@@ -88,7 +88,8 @@ export const SETTINGS_PAGES: Array<{ group: string; label: string; keywords: str
   { group: 'connections', label: 'Connections', keywords: 'network activity log all connections off' },
   { group: 'phone', label: 'Phone and computers', keywords: 'phone pairing qr mobile iphone remote access relay tailscale computers fleet devices' },
   { group: 'tools', label: 'Tools', keywords: 'git management project management pull requests terminal shell mcp servers' },
-  { group: 'system', label: 'System', keywords: 'updates developer experimental backup data privacy' },
+  { group: 'system', label: 'System', keywords: 'updates backup data privacy' },
+  { group: 'developer', label: 'Developer', keywords: 'developer experimental feature flags setup replay reset onboarding server controls token notice' },
 ];
 
 /** Fired when openSettingsGroup() leaves a target for a Settings page already on screen. */

@@ -38,6 +38,13 @@ export function OnboardingView() {
   const index = Math.max(0, steps.findIndex((s) => s.id === stepId));
   const stepsRef = useRef<Record<string, 'done' | 'skipped'>>({});
   const runningRef = useRef(false);
+  // A replay remounts setup; the old instance's late save must not overwrite the new one's page.
+  // Set in the effect too: StrictMode runs cleanup once before the real mount.
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
   // The current step's confirm action, if it registered one.
   const stepCommitRef = useRef<(() => Promise<void | boolean>) | null>(null);
 
@@ -64,6 +71,7 @@ export function OnboardingView() {
   /** Writes the outcomes and where setup is, so quitting part way resumes on the same page. */
   const persist = useCallback(
     async (outcomes: Record<string, 'done' | 'skipped'>, complete: boolean, resumeAt?: string) => {
+      if (!mountedRef.current) return useStore.getState().settings;
       const prev = useStore.getState().settings?.onboarding;
       const { step: _step, ...rest } = prev ?? { version: ONBOARDING_VERSION };
       const onboarding: OnboardingState = {
@@ -119,6 +127,8 @@ export function OnboardingView() {
         stepsRef.current = state.steps;
         const nextId = steps[state.index].id;
         await persist(state.steps, complete, nextId);
+        // Replaced by a replay while saving: the new setup owns the page and the close.
+        if (!mountedRef.current) return;
         if (complete) {
           // The last page opens the first chat.
           close(() => void useStore.getState().newChat());

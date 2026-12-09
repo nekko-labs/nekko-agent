@@ -1135,7 +1135,7 @@ function WebhookTriggerFields({
           POST https://&lt;your-host&gt;/api/hooks/{slug}?key={secret}
         </code>
         <p className="mt-1 text-2xs text-ink-faint">
-          Requires the server edition or a reachable URL. The desktop can opt in to a loopback listener (127.0.0.1:1441) under Settings → Experimental.
+          Requires the server edition or a reachable URL. The desktop can opt in to a loopback listener (127.0.0.1:1441) under Settings → Developer → Experimental.
         </p>
       </div>
     </div>
