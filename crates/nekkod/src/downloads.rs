@@ -410,7 +410,8 @@ impl ModelDownloads {
                 let offered = &companion["base"];
                 let accepted = &choice["base"];
                 if companion["installedBase"].is_null() {
-                    if offered.is_null() {
+                    // A draft can come first; its base is downloaded or found later.
+                    if offered.is_null() && !(companion["kind"] == "draft" && accepted.is_null()) {
                         return acquire::refusal("No compatible base build was verified.");
                     }
                     if !accepted.is_null() {

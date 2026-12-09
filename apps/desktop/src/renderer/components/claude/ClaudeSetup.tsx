@@ -9,6 +9,7 @@ import { ProviderMark } from '../providers/ProviderMark.js';
 import { accountIdentity } from '../../providerAccounts.js';
 import { claudeProfileConflict } from './claudeProfiles.js';
 import { ClaudeWhyLink, useClaudeCodeStatus, useClaudePolicy } from './ClaudeAgent.js';
+import { CLAUDE_CODE_APP, SubscriptionAppNotice } from '../providers/SubscriptionAppNotice.js';
 
 /**
  * The single Claude provider: Subscription (the user's own Claude Code,
@@ -474,6 +475,7 @@ export function ClaudeSetup({
           This account is for separate work, not for adding up my limits.
         </label>
       </>}
+      {(verdict === 'ok' || verdict === 'confirm') && <SubscriptionAppNotice app={CLAUDE_CODE_APP} />}
       {verdict === 'ok' && <p className="claude-wiz-faint">Chat, approvals and phone remote work with a plan. Scheduled tasks and Nekko tools need an API key. <ClaudeWhyLink label="Details" /></p>}
     </>;
     footer = verdict === 'ok' || verdict === 'confirm' ? <>
@@ -524,7 +526,7 @@ function subscriptionNote(status: ClaudeCodeStatus | null, hasUsual: boolean): {
 }
 
 /** A radio row: title, one line of detail, and what applies to it on the right. */
-function WizardOption<T extends string>({ id, on, label, detail, meta, onPick }: { id: T; on: boolean; label: string; detail: string; meta?: React.ReactNode; onPick: (id: T) => void }) {
+export function WizardOption<T extends string>({ id, on, label, detail, meta, onPick }: { id: T; on: boolean; label: string; detail: string; meta?: React.ReactNode; onPick: (id: T) => void }) {
   return (
     <button type="button" role="radio" aria-checked={on} data-claude-option={id} data-on={on || undefined} className="claude-option" onClick={() => onPick(id)}>
       <span className="claude-radio" aria-hidden="true" />

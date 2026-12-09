@@ -53,14 +53,15 @@ final class AppModel {
     /// The repeating Nekko Cloud sync that keeps the account's computers current.
     private var reachSync: Task<Void, Never>?
     private var foreground = true
+    var backgroundReturn = BackgroundReturn()
     private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
 
     /// A pairing link opened from a QR / deep link, waiting for the user's confirmation.
     var pendingLink: PairingLink?
     /// A chat to open (notification tap, Live Activity tap, `nekko-agent://chat/<id>`).
-    var openChat: String?
+    var openChat: String? { didSet { if openChat != nil { backgroundReturn.cancel() } } }
     /// A computer's page to open (a CI runner alert's tap).
-    var openComputer: String?
+    var openComputer: String? { didSet { if openComputer != nil { backgroundReturn.cancel() } } }
     /// `nekko-agent://chat/<id>?listen=1` (the card's mic on iOS 17): that chat's composer starts listening once.
     var listenIn: String?
     /// `nekko-agent://chat/<id>?alwaysAllow=<call id>` (the notification's or the
@@ -162,7 +163,12 @@ final class AppModel {
         let key = CloudDeviceKey(store: cloudKeychain)
         self.cloudKeychain = cloudKeychain
         cloudKey = key
-        cloud = CloudSync(api: Self.cloudURL, secrets: cloudKeychain, files: offlineFiles, deviceLabel: deviceName, key: { try key.get() })
+        let libraryFiles = LibraryFileStore()
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-uiTestReset") { libraryFiles.removeAll() }
+        #endif
+        cloud = CloudSync(api: Self.cloudURL, secrets: cloudKeychain, files: offlineFiles, deviceLabel: deviceName,
+                          libraryFiles: libraryFiles, key: { try key.get() })
         // Its keys have a Keychain service of their own, apart from the pairing keys.
         let phoneKeychain = KeychainStore(service: "dev.nekkolabs.nekkoagent.phone-providers")
         #if DEBUG
@@ -332,6 +338,7 @@ final class AppModel {
 
     func didBecomeActive() {
         guard !NativeFixtureRoute.isolated else { return }
+        backgroundReturn.activate()
         foreground = true
         endBackgroundTask()
         OutboxRefresh.cancel()
@@ -348,11 +355,13 @@ final class AppModel {
     /// is paired (it expires on its own); once read it is gone from the App Group.
     func takeShare() {
         guard store.ready, !store.computers.isEmpty, let text = shareInbox.take() else { return }
+        backgroundReturn.cancel()
         sharedText = text
     }
 
     func didEnterBackground() {
         guard !NativeFixtureRoute.isolated else { return }
+        backgroundReturn.depart()
         foreground = false
         // A `?listen=1` not taken by now is stale: listening never starts later by itself.
         listenIn = nil
@@ -734,6 +743,7 @@ final class AppModel {
     /// edition link), `nekko-agent://chat/<id>` (`?listen=1` starts listening, `?alwaysAllow=<call id>`
     /// runs that call's "Always allow this tool"), `nekko-agent://new` or `nekko-agent://chats`.
     func handle(url: URL) {
+        backgroundReturn.cancel()
         if url.scheme == "nekko-agent", url.host == "chat" {
             openChat = url.pathComponents.dropFirst().first
             let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
@@ -922,6 +932,7 @@ final class AppModel {
         if prefs.defaultComputer == id { prefs.defaultComputer = store.activeId }
         if prefs.chatsFilter == id { prefs.chatsFilter = nil }
         prefs.lastModel[id] = nil
+        prefs.modelEfforts[id] = nil
         prefs.lastEffort[id] = nil
         prefs.lastTools[id] = nil
         prefs.lastFolder[id] = nil
@@ -968,6 +979,7 @@ final class AppModel {
         prefs.defaultComputer = nil
         prefs.chatsFilter = nil
         prefs.lastModel = [:]
+        prefs.modelEfforts = [:]
         prefs.lastEffort = [:]
         prefs.lastTools = [:]
         prefs.lastFolder = [:]

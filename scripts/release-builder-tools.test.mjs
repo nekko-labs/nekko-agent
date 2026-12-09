@@ -97,3 +97,17 @@ test('workflow loads current tools, seeds before packaging and keeps signing gat
   assert.ok(steps.some(s => s.name === 'Verify the signed app'));
   assert.ok(steps.some(s => s.name === 'Verify the signed installer'));
 });
+
+test('a nekko-labs release refuses to ship an unsigned Windows installer (#4352)', async () => {
+  const require = createRequire(import.meta.url);
+  const workflow = require('js-yaml').load(await readFile(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8'));
+  const steps = workflow.jobs.release.steps;
+  const validate = steps.find(s => s.name === 'Validate Windows signing configuration');
+  assert.equal(validate.env.REQUIRE_WINDOWS_SIGNING, "${{ github.repository == 'nekko-labs/nekko-agent' }}");
+  assert.match(validate.run, /if \[ "\$REQUIRE_WINDOWS_SIGNING" = "true" \]; then[^]*?exit 1/);
+  assert.ok(steps.indexOf(validate) < steps.findIndex(s => s.name === 'Build and publish installers'));
+  const verify = steps.find(s => s.name === 'Verify the signed installer');
+  assert.match(verify.if, /github\.repository == 'nekko-labs\/nekko-agent'/);
+  assert.match(verify.run, /win-unpacked -Filter '\*\.exe' -File -Recurse/);
+  assert.ok(steps.indexOf(verify) > steps.findIndex(s => s.name === 'Build and publish installers'));
+});

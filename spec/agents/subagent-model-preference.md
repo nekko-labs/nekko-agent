@@ -13,7 +13,7 @@ Every `spawn_agent` call that named no model ran its child on the parent's model
 
 ## What the user sees
 
-- The model selector's popover ends with a **Subagents** row naming the current choice. It opens in place to a search field and a list: **✨ Auto** (marked Default), **✨ Auto · same provider**, **✨ Auto · prefer local**, **Same model as the chat**, then every chat model of every enabled provider under **Cloud** and **Local**, with the loaded dot on local models. The search filters choices, models and provider names.
+- The model selector's **Fusion** row, the third row under the Cloud and Local columns, holds a **Subagents** row naming the current choice (moved from the popover's footer in #4478; it shows whether or not Fusion is on). It opens in place to a search field and a list: **✨ Auto** (marked Default), **✨ Auto · same provider**, **✨ Auto · prefer local**, **Same model as the chat**, then every chat model of every enabled provider under **Cloud** and **Local**, with the loaded dot on local models. The search filters choices, models and provider names.
 - Settings › Agents shows the same control under **Subagent model** (it replaces the old Delegation route provider and model dropdowns).
 - The choice applies to every chat. It is hidden on **Solo** and in a sub-agent's own chat.
 

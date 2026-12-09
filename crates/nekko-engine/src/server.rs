@@ -361,7 +361,7 @@ fn js_eq(a: Option<&Value>, b: Option<&Value>) -> bool {
 
 /// A reload with the same settings is not a reload (`sameParams`).
 fn same_params(a: &Value, b: &Value) -> bool {
-    const KEYS: [&str; 23] = [
+    const KEYS: [&str; 24] = [
         "contextTokens",
         "gpuLayers",
         "kvCacheDtype",
@@ -385,6 +385,7 @@ fn same_params(a: &Value, b: &Value) -> bool {
         "lazyTables",
         "threadsBatch",
         "airllmCompression",
+        "engine",
     ];
     let diffusion = |v: &Value| nekko_js::stringify(v.get("diffusion").filter(|d| !d.is_null()).unwrap_or(&json!({})));
     KEYS.iter().all(|k| js_eq(a.get(*k), b.get(*k))) && diffusion(a) == diffusion(b)
@@ -905,8 +906,14 @@ impl ModelServer {
         // flyx runs a GGUF when the person chose it as the chat engine or the
         // load's run option names it, and only for the architectures it reads.
         let run_option = run_option_combo(&params);
-        let wants_flyx = run_option.is_some_and(|c| c.engine == "flyx")
-            || self.env.preferred_gguf_runtime().await.as_deref() == Some("flyx");
+        // The model's own engine choice (its saved setup) wins over the run option and the global one.
+        let wants_flyx = match params.get("engine").and_then(Value::as_str) {
+            Some(engine) => engine == "flyx",
+            None => {
+                run_option.is_some_and(|c| c.engine == "flyx")
+                    || self.env.preferred_gguf_runtime().await.as_deref() == Some("flyx")
+            }
+        };
         let flyx_reads =
             model.get("architecture").and_then(Value::as_str).is_some_and(|a| FLYX_GGUF_ARCHES.contains(&a));
         if wants_flyx && !flyx_reads && !image && !mlx && !airllm && !basalt {

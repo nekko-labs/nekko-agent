@@ -365,12 +365,15 @@ async fn a_window_runs_a_chat_on_another_computer_and_sees_it_stream() {
     let url = relay().await;
     let rig = turn_rig(
         "computers-host",
-        json!({ "id": "s_gomi", "title": "On gomi", "messages": [], "createdAt": 1, "updatedAt": 1 }),
+        json!({
+            "id": "s_gomi", "title": "On gomi", "messages": [], "createdAt": 1, "updatedAt": 1,
+            "providerId": "p1", "modelId": "synthetic",
+        }),
     );
     let model = scripted_model(vec![say_text("Hello from gomi")]).await;
     let provider = json!({
         "id": "p1", "kind": "openai-compat", "label": "Scripted", "enabled": true,
-        "baseUrl": format!("http://127.0.0.1:{}/v1", model.port),
+        "baseUrl": format!("http://127.0.0.1:{}/v1", model.port), "customModelId": "synthetic",
     });
     write_settings(&rig, json!({ "providers": [provider], "modelCatalog": { "p1": [{ "id": "synthetic" }] } })).await;
 
@@ -407,8 +410,20 @@ async fn a_window_runs_a_chat_on_another_computer_and_sees_it_stream() {
     let read = window.call("session:get", json!([chat])).await.unwrap();
     assert_eq!(read["id"], json!(chat));
 
+    // The composer uses the owning provider's catalog to match the saved model.
+    // This computer has no provider p1. The catalog keeps the provider scoped,
+    // but its model ID must match what the host saved and what its API accepts.
+    let provider = format!("@{id}:p1");
+    assert_eq!(read["providerId"], json!(provider));
+    assert_eq!(window.call("models:list", json!(["p1"])).await.unwrap(), json!([]));
+    let models = window.call("models:list", json!([read["providerId"]])).await.unwrap();
+    assert_eq!(models[0]["id"], read["modelId"], "{models}");
+    assert_eq!(models[0]["providerId"], json!(provider));
+
     let mut stream = ws(laptop.port, &format!("/api/ws?token={TOKEN}"), None).await.unwrap();
-    let send = json!({ "sessionId": chat, "providerId": "p1", "modelId": "synthetic", "text": "Say hello" });
+    let send = json!({
+        "sessionId": chat, "providerId": models[0]["providerId"], "modelId": models[0]["id"], "text": "Say hello",
+    });
     window.call("chat:send", json!([send])).await.unwrap();
     let mut said = String::new();
     let mut done = false;
@@ -426,7 +441,11 @@ async fn a_window_runs_a_chat_on_another_computer_and_sees_it_stream() {
     assert!(done && said.contains("Hello from gomi"), "{said}");
 
     // The turn ran over there: the model was called on the host, with no credential here.
-    assert_eq!(model.requests.lock().unwrap().len(), 1);
+    {
+        let requests = model.requests.lock().unwrap();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0]["model"], "synthetic");
+    }
     let after = window.call("session:get", json!([chat])).await.unwrap();
     assert!(after["messages"].to_string().contains("Hello from gomi"), "{after}");
 

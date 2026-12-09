@@ -72,7 +72,7 @@ export interface GitPanelState {
    * chats get the message queued; idle chats and new chats get the composer
    * seeded and are brought into view.
    */
-  sendToAgent: (pr: GitPr, item: { kind: 'check'; check: GitCheckItem } | { kind: 'thread'; thread: GitThread }) => Promise<void>;
+  sendToAgent: (pr: GitPr, item: { kind: 'check'; check: GitCheckItem } | { kind: 'thread'; thread: GitThread } | { kind: 'conflicts' }) => Promise<void>;
   merge: (pr: GitPr, method: GitMergeMethod, mode: GitMergeRequest['mode']) => Promise<boolean>;
   comment: (url: string, body: string, threadId?: string) => Promise<boolean>;
   resolve: (url: string, threadId: string, resolved: boolean) => Promise<boolean>;
@@ -195,7 +195,10 @@ export const useGitPanel = create<GitPanelState>((set, get) => {
       // --- Message text ---
       let text: string;
       let sentKey: string;
-      if (item.kind === 'check') {
+      if (item.kind === 'conflicts') {
+        text = `Resolve the merge conflicts on ${pr.url}. Work on its head branch ${pr.head} against ${pr.base}; inspect the conflicts, preserve both sides’ intended changes, and report what you resolved. Do not merge the pull request.`;
+        sentKey = `${pr.url}:conflicts`;
+      } else if (item.kind === 'check') {
         const c = item.check;
         const parts = [`Failing check: **${c.name}**`];
         if (c.workflow) parts.push(`Workflow: ${c.workflow}`);
@@ -249,7 +252,10 @@ export const useGitPanel = create<GitPanelState>((set, get) => {
         const r = await window.nekko.gitPanelMerge({ url: pr.url, method, mode });
         toast(r.ok ? 'success' : 'error', r.message);
         // A merge takes the PR off the list; auto-merge keeps it, marked as merging itself.
-        if (r.ok) replacePr(pr.url, mode === 'auto' ? (r.pr ?? { ...pr, autoMerge: true }) : undefined);
+        if (r.ok) {
+          replacePr(pr.url, mode === 'auto' ? { ...pr, autoMerge: true } : undefined);
+          if (mode === 'auto') void get().load(true);
+        }
         return r.ok;
       } catch (e) {
         toast('error', messageOf(e));

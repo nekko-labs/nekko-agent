@@ -25,6 +25,7 @@ export type AgentAppId =
   | 'copilot'
   | 'dsh'
   | 'qwen-code'
+  | 'antigravity'
   | 'terminal';
 
 /** The wire format an app speaks when it calls a model server. */
@@ -96,6 +97,12 @@ export interface AgentAppDef {
   mark?: string;
   /** Facts we could not confirm from the vendor's docs on the date above. */
   unverified?: readonly string[];
+  /**
+   * The app is how a consumer subscription runs in Nekko (Google AI Pro/Ultra
+   * through Antigravity CLI): the model picker lists it, under this name, as
+   * it lists a Claude plan. Other agent apps are not models and stay out of it.
+   */
+  plan?: string;
 }
 
 /** What the daemon found on this computer for one app (`agentapps:detect`). */
@@ -376,6 +383,28 @@ export const AGENT_APPS: readonly AgentAppDef[] = [
     mark: 'qwen',
   },
   {
+    id: 'antigravity',
+    name: 'Antigravity CLI',
+    vendor: 'Google',
+    bin: 'agy',
+    homepage: 'https://antigravity.google/docs/cli/',
+    license: 'proprietary',
+    install: {
+      windows: 'irm https://antigravity.google/cli/install.ps1 | iex',
+      unix: 'curl -fsSL https://antigravity.google/cli/install.sh | bash',
+    },
+    versionArgs: ['--version'],
+    // Google's terms allow the unmodified CLI behind a third-party UI over ACP; reusing its OAuth login is not allowed.
+    // --disable-telemetry: Nekko chats are not shared with Google as usage data, whatever the account's toggle says.
+    chat: { kind: 'acp', command: ['agy', 'acp', '--disable-telemetry'] },
+    // GOOGLE_GEMINI_BASE_URL points it at a Gemini-API server, which the Model Server does not speak.
+    models: { kind: 'none' },
+    preview: true,
+    mark: 'google',
+    plan: 'Google AI plan',
+    unverified: ['a real `agy acp` session (not installed on the machine this was written on)', '`--disable-telemetry` (on Google\'s ACP page, not in the CLI reference)', 'that an unsigned `agy acp` answers session/new with auth_required', 'a command that prints who is signed in', 'a config-folder variable for a second Google account'],
+  },
+  {
     id: 'terminal',
     name: 'Terminal',
     vendor: '',
@@ -391,6 +420,11 @@ export const AGENT_APPS: readonly AgentAppDef[] = [
 
 export function getAgentApp(id: string): AgentAppDef | undefined {
   return AGENT_APPS.find((app) => app.id === id);
+}
+
+/** The subscription an agent-app provider stands for in the model picker, if any. */
+export function agentAppPlan(provider: { kind: string; acpAgent?: { appId: string } }): string | undefined {
+  return provider.kind === 'acp-agent' ? getAgentApp(provider.acpAgent?.appId ?? '')?.plan : undefined;
 }
 
 /** Apps Nekko can run inside a chat over ACP. */
@@ -409,6 +443,13 @@ export interface AcpAppStatus {
   preview: boolean;
   /** False: an unattended turn (scheduled task, watch, auto-continue) is refused unless the provider opts in. */
   unattended: boolean;
+}
+
+/** `acp:signIn`: whether the app is signed in; `signedIn` is null when it could not be asked (`message` says why). */
+export interface AcpSignInStatus {
+  installed: boolean;
+  signedIn: boolean | null;
+  message?: string;
 }
 
 /** The saved provider id for an app's chats: stable, so every surface that creates it agrees. */

@@ -170,3 +170,16 @@ describe('formatTaxRate', () => {
     expect(formatTaxRate(undefined)).toBe('');
   });
 });
+
+describe('wallet methods in the account view', () => {
+  test('planDetailLine names the wallet', () => {
+    const line = planDetailLine({
+      status: 'trialing', trialEndsAt: '2027-01-11T00:00:00Z',
+      paymentMethod: {brand: 'Visa', last4: '1881', wallet: 'apple_pay'},
+    });
+    expect(line).toContain('Apple Pay (Visa ending 1881)');
+  });
+  test('testMethodLabel knows the wallets', () => {
+    expect(testMethodLabel('google-pay-success')).toBe('Google Pay (succeeds)');
+  });
+});

@@ -26,7 +26,7 @@ const DAEMON = [...RUST, /^packages\/shared\//];
 // Capture is also the job that builds the native browser (and fails on its warnings).
 const CAPTURE = [/^apps\/desktop\//, /^packages\//, /^vendor\/agent-browser\//, /^scripts\/build-agent-browser\.mjs$/];
 // The speed contract measures the Local Web UI: renderer, engine, server, daemon.
-const PERF = [/^scripts\/perf\//, /^apps\/desktop\/src\/renderer\//, /^apps\/local-web-ui\//, /^packages\//, ...RUST];
+const PERF = [/^scripts\/perf\//, /^apps\/desktop\/src\/renderer\//, /^apps\/desktop\/scripts\/wall-view-navigation\.cjs$/, /^apps\/(cli|local-web-ui)\//, /^packages\//, ...RUST];
 // The native phone apps: their own workflows (ios-native.yml, android-native.yml)
 // build and test them, and nothing in `build` reads them. A change only here
 // skips `build` (npm and the cargo build of nekkod) and the itests.

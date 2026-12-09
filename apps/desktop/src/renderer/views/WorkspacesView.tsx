@@ -121,8 +121,9 @@ function clampSidebarWidth(px: number): number {
   return Math.min(SIDEBAR_MAX_W, Math.max(SIDEBAR_MIN_W, Math.round(px)));
 }
 
-/** Chats whose sub-agent tree the user folded away, kept across restarts. */
-const HIDDEN_SUBAGENTS_KEY = 'nekko.hiddenSubagents';
+/** Manual sub-agent tree choices, kept across restarts. */
+export const HIDDEN_SUBAGENTS_KEY = 'nekko.hiddenSubagents';
+export const SHOWN_SUBAGENTS_KEY = 'nekko.shownSubagents';
 
 // The panel's disclosure state outlives the panel: leaving it (Models, Settings,
 // another view) and coming back, or restarting, leaves everything as it was left.
@@ -163,8 +164,6 @@ function usePersistedSet(key: string) {
 const savedListScroll = new Map<string, number>();
 /** For tests: forget the remembered scroll positions. */
 export function resetAgentListScroll() { savedListScroll.clear(); }
-
-const readHiddenSubagents = () => readStringSet(HIDDEN_SUBAGENTS_KEY);
 
 function readSidebarWidth(): number {
   try {
@@ -592,13 +591,18 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
   // Folds and expansions outlive the panel: going to Models and back leaves each as it was left.
   const [collapsed, setCollapsed] = usePersistedSet(COLLAPSED_GROUPS_KEY);
   const [collapsedClusters, setCollapsedClusters] = usePersistedSet(COLLAPSED_CLUSTERS_KEY);
-  const [hiddenSubagents, setHiddenSubagents] = useState(readHiddenSubagents);
-  const toggleSubagents = (id: string) => setHiddenSubagents((previous) => {
-    const next = new Set(previous);
-    if (!next.delete(id)) next.add(id);
-    saveStringSet(HIDDEN_SUBAGENTS_KEY, next);
-    return next;
-  });
+  const [hiddenSubagents, setHiddenSubagents] = usePersistedSet(HIDDEN_SUBAGENTS_KEY);
+  const [shownSubagents, setShownSubagents] = usePersistedSet(SHOWN_SUBAGENTS_KEY);
+  const setSubagentsHidden = (id: string, hidden: boolean, hiddenByDefault: boolean) => {
+    const setOverride = (previous: Set<string>, enabled: boolean) => {
+      if (previous.has(id) === enabled) return previous;
+      const next = new Set(previous);
+      if (enabled) next.add(id); else next.delete(id);
+      return next;
+    };
+    setHiddenSubagents((previous) => setOverride(previous, hidden && !hiddenByDefault));
+    setShownSubagents((previous) => setOverride(previous, !hidden && hiddenByDefault));
+  };
   /** Groups whose archived chats are expanded under their active ones. */
   const archiveTipSessionId = useStore((s) => s.archiveTipSessionId);
   const computers = useStore((s) => s.computers);
@@ -1559,6 +1563,10 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
                   {clusterRows(b.key, 'a', itemClusters(b), (entry) => {
                     const { w, s } = entry;
                     const kids = s ? childrenOf.get(s.id) ?? [] : [];
+                    const status = s ? chatStatus(s) : undefined;
+                    const hiddenByDefault = view.collapseDoneSubagents && !!s && statusGroupOf(s, status) === 'status:done'
+                      && s.id !== selectedId && !kids.some((kid) => kid.id === selectedId);
+                    const kidsHidden = !!s && (hiddenSubagents.has(s.id) || (hiddenByDefault && !shownSubagents.has(s.id)));
                     return (
                       <React.Fragment key={entry.key}>
                       {dropSpaceRow(space?.before === entry.key)}
@@ -1586,15 +1594,15 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
                           workspace={w}
                           session={s}
                           terminal={entry.t}
-                          status={s ? chatStatus(s) : undefined}
+                          status={status}
                           {...cardGroupProps(s?.chatGroup)}
                           hideDoneGlyph={view.groupBy === 'status' && b.key === 'status:done'}
                           isActive={(s?.id ?? entry.t?.id) === selectedId}
                           now={now}
                           projects={settings?.workspaces ?? []}
                           subAgentCount={kids.length}
-                          subagentsHidden={!!s && hiddenSubagents.has(s.id)}
-                          onToggleSubagents={s && kids.length ? () => toggleSubagents(s.id) : undefined}
+                          subagentsHidden={kidsHidden}
+                          onToggleSubagents={s && kids.length ? () => setSubagentsHidden(s.id, !kidsHidden, hiddenByDefault) : undefined}
                           showMetadata={view.showMetadata}
                           showModel={view.showModel}
                           showContext={view.showContext}
@@ -1624,7 +1632,7 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
                           onRenameStart={s ? () => setRenamingId(s.id) : undefined}
                           onRename={s ? (title) => void renameChat(s.id, title) : undefined}
                         />
-                        {s && !hiddenSubagents.has(s.id) && <SubagentList parentId={s.id} children={kids} statuses={statuses} selectedId={selectedId}
+                        {s && !kidsHidden && <SubagentList parentId={s.id} children={kids} statuses={statuses} selectedId={selectedId}
                           expandByDefault={settings?.expandSubagents === true} activeRowRef={activeRowRef} onOpen={onOpenChat} />}
                       </div>
                       {entry.key === lastSlot && dropSpaceRow(!!space && space.before === null)}

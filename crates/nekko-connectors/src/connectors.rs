@@ -45,6 +45,11 @@ pub async fn fetch(
     let query = query.filter(|q| !q.is_empty());
     match kind {
         "github" => github_fetch(http, token, query, settings).await,
+        "ghe" => ghe_fetch(http, token, query, settings).await,
+        "gitea" => gitea_fetch(http, token, query, settings, "gitea").await,
+        "forgejo" => gitea_fetch(http, token, query, settings, "forgejo").await,
+        "bitbucket" => bitbucket_fetch(http, token, query, settings).await,
+        "azure" => azure_fetch(http, token, query, settings).await,
         "linear" => linear_fetch(http, token, query).await,
         "slack" => slack_fetch(http, token, query).await,
         "discord" => {
@@ -1094,6 +1099,151 @@ pub fn parse_tasks_markdown(text: &str, path: &str) -> Vec<Value> {
         ]));
     }
     out
+}
+
+/// GitHub Enterprise Server: validates by hitting `{site}/api/v3/user`.
+async fn ghe_fetch(
+    http: &dyn Http,
+    token: &str,
+    _query: Option<&str>,
+    settings: Option<&Value>,
+) -> Result<Value, String> {
+    let raw_site = setting(settings, "site");
+    let site = raw_site.trim_end_matches('/');
+    if site.is_empty() {
+        return Err("GitHub Enterprise Server needs the instance URL.".into());
+    }
+    let u = js::parse_url(site).ok_or_else(|| format!("GHE instance URL \"{site}\" isn't a valid URL."))?;
+    if u.protocol != "https:" {
+        return Err("The GHE instance URL must be https.".into());
+    }
+    let url = format!("{site}/api/v3/user");
+    let res = send(http, with_headers(Request::get(url, &[]), github_headers(token))).await?;
+    ok_or(&res, "GitHub Enterprise Server")?;
+    let user = js::parse_json(&res.body)?;
+    Ok(Value::Array(vec![obj(vec![
+        ("id", Some(json!(string(user.get("id"))))),
+        ("title", user.get("login").cloned()),
+        ("subtitle", Some(json!("GitHub Enterprise Server account"))),
+        ("body", Some(json!(""))),
+    ])]))
+}
+
+/// Gitea/Forgejo: validates by hitting `{site}/api/v1/user`.
+async fn gitea_fetch(
+    http: &dyn Http,
+    token: &str,
+    _query: Option<&str>,
+    settings: Option<&Value>,
+    kind: &str,
+) -> Result<Value, String> {
+    let raw_site = setting(settings, "site");
+    let site = raw_site.trim_end_matches('/');
+    if site.is_empty() {
+        return Err(format!("{} needs the instance URL.", capitalize_kind(kind)));
+    }
+    let u = js::parse_url(site).ok_or_else(|| format!("{kind} instance URL \"{site}\" isn't a valid URL."))?;
+    let local = matches!(u.hostname.as_str(), "localhost" | "127.0.0.1" | "[::1]");
+    if u.protocol != "https:" && !(local && u.protocol == "http:") {
+        return Err(format!("{} instance URL must be https.", capitalize_kind(kind)));
+    }
+    let url = format!("{site}/api/v1/user");
+    let res = send(
+        http,
+        with_headers(
+            Request::get(url, &[("Authorization", &format!("token {token}"))]),
+            vec![("User-Agent".into(), "nekko-agent".into())],
+        ),
+    )
+    .await?;
+    ok_or(&res, capitalize_kind(kind))?;
+    let user = js::parse_json(&res.body)?;
+    Ok(Value::Array(vec![obj(vec![
+        ("id", Some(json!(string(user.get("id"))))),
+        ("title", user.get("login").cloned()),
+        ("subtitle", Some(json!(format!("{} account", capitalize_kind(kind))))),
+        ("body", Some(json!(""))),
+    ])]))
+}
+
+/// Bitbucket Cloud: validates by hitting `https://api.bitbucket.org/2.0/user`.
+async fn bitbucket_fetch(
+    http: &dyn Http,
+    token: &str,
+    _query: Option<&str>,
+    settings: Option<&Value>,
+) -> Result<Value, String> {
+    let workspace = setting(settings, "workspace");
+    if workspace.is_empty() {
+        return Err("Bitbucket Cloud needs a workspace name as well as an app password.".into());
+    }
+    // Bitbucket Cloud Basic auth uses an empty username with the app password.
+    let creds = base64::engine::general_purpose::STANDARD.encode(format!(":{token}"));
+    let auth = format!("Basic {creds}");
+    let res = send(
+        http,
+        with_headers(
+            Request::get("https://api.bitbucket.org/2.0/user".to_string(), &[]),
+            vec![("Authorization".into(), auth), ("User-Agent".into(), "nekko-agent".into())],
+        ),
+    )
+    .await?;
+    ok_or(&res, "Bitbucket")?;
+    let user = js::parse_json(&res.body)?;
+    let display = or_empty(user.get("display_name"));
+    Ok(Value::Array(vec![obj(vec![
+        ("id", user.get("account_id").cloned()),
+        ("title", Some(json!(display))),
+        ("subtitle", Some(json!("Bitbucket Cloud account"))),
+        ("body", Some(json!(""))),
+    ])]))
+}
+
+/// Azure DevOps: validates by hitting the profile API.
+async fn azure_fetch(
+    http: &dyn Http,
+    token: &str,
+    _query: Option<&str>,
+    settings: Option<&Value>,
+) -> Result<Value, String> {
+    let org_url = setting(settings, "orgUrl");
+    let org_url = org_url.trim_end_matches('/');
+    if org_url.is_empty() {
+        return Err("Azure DevOps needs the organization URL as well as a PAT.".into());
+    }
+    let creds = base64::engine::general_purpose::STANDARD.encode(format!(":{token}"));
+    let auth = format!("Basic {creds}");
+    let res = send(
+        http,
+        with_headers(
+            Request::get(
+                "https://app.vssps.visualstudio.com/_apis/profile/profiles/me?api-version=7.0".to_string(),
+                &[],
+            ),
+            vec![("Authorization".into(), auth), ("User-Agent".into(), "nekko-agent".into())],
+        ),
+    )
+    .await?;
+    ok_or(&res, "Azure DevOps")?;
+    let profile = js::parse_json(&res.body)?;
+    let display = or_empty(profile.get("displayName"));
+    Ok(Value::Array(vec![obj(vec![
+        ("id", profile.get("id").cloned()),
+        ("title", Some(json!(display))),
+        ("subtitle", Some(json!("Azure DevOps account"))),
+        ("body", Some(json!(""))),
+    ])]))
+}
+
+fn capitalize_kind(kind: &str) -> &'static str {
+    match kind {
+        "gitea" => "Gitea",
+        "forgejo" => "Forgejo",
+        "bitbucket" => "Bitbucket",
+        "azure" => "Azure DevOps",
+        "ghe" => "GitHub Enterprise Server",
+        _ => "Unknown",
+    }
 }
 
 fn tasks_file_fetch(query: Option<&str>, settings: Option<&Value>) -> Result<Value, String> {

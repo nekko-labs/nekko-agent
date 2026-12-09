@@ -226,8 +226,8 @@ struct SettingsView: View {
         List {
             // Your Nekko Cloud account first, as the Apple Account sits atop iOS Settings.
             Section {
-                NavigationLink(value: Route.cloud) { ProfileRow() }
-                    .accessibilityIdentifier("settings.cloud")
+                NavigationLink(value: Route.account) { ProfileRow() }
+                    .accessibilityIdentifier("settings.account")
             }
             // Computers second: each an avatar row that opens its page, and a plus.
             Section {

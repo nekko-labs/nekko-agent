@@ -66,6 +66,10 @@ async fn save_api(ctx: &Ctx, next: Value) -> Result<(), String> {
 }
 
 impl Desktop {
+    pub(crate) fn local_relay(&self) -> &LocalRelay {
+        &self.relay
+    }
+
     /// The network advert, which also names an open pairing lobby.
     pub fn visibility(&self) -> &Arc<NetworkVisibility> {
         &self.visibility

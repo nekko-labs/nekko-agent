@@ -37,6 +37,8 @@ pub const CHANNELS: &[&str] = &[
     // A saved folder's own icon, for the project avatar on agent rows.
     "workspace:icon",
     "workspace:projectKey",
+    // Where a file a link names is when its folder lost it: other worktrees, then git (read only).
+    "repo:locate",
     "workspace:chatProject",
     "workspace:previewProjectIconPublish",
     "workspace:publishProjectIcon",
@@ -110,6 +112,7 @@ pub struct Workspace {
     prs: Arc<Prs>,
     git: Git,
     ops: GitOps,
+    locator: nekko_workspace::locate::Locator,
     vaizer: skills::Vaizer,
     benchmarks: nekko_workspace::benchmarks::Benchmarks,
 }
@@ -132,6 +135,7 @@ impl Workspace {
             index: Arc::new(Index::new()),
             git: Git::new(prs.clone()),
             ops: GitOps::default(),
+            locator: Default::default(),
             prs,
             vaizer: skills::Vaizer::default(),
             benchmarks: nekko_workspace::benchmarks::Benchmarks::default(),
@@ -716,6 +720,10 @@ async fn route_inner(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, 
             Ok(Value::Null)
         }
         "dir:list" => blocking(move || files::list_dir(&text(&args, 0))).await?,
+        "repo:locate" => {
+            let cache = ws.data_dir.join(nekko_workspace::locate::CACHE_FOLDER);
+            ws.locator.locate(&cache, arg(&args, 0).unwrap_or(&Value::Null)).await
+        }
         "files:list" | "files:search" | "files:read" | "files:write" => scoped(ctx, channel, args).await,
         "workspace:indexStatus" => Ok(ws.index.status(&text(&args, 0))),
         "workspace:files" => {

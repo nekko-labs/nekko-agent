@@ -1,6 +1,6 @@
 import { app, ipcMain, type WebContents } from 'electron';
 import { HTML_PREVIEW_CHANNELS, type HtmlPreviewServed } from '@nekko-agent/shared';
-import { createHtmlPreviewServer, HtmlPreviewRefusal } from '@nekko-agent/profile/html-preview';
+import { createHtmlPreviewServer, HtmlPreviewRefusal, probeLoopbackLink } from '@nekko-agent/profile/html-preview';
 
 /**
  * Local HTML pages served with their folder for the app's own frames (Library
@@ -32,6 +32,14 @@ export function registerHtmlPreview(authorized: (sender: WebContents) => boolean
   ipcMain.handle(HTML_PREVIEW_CHANNELS.release, async (event, id: unknown) => {
     check(event.sender, event.senderFrame);
     server.release(id as string);
+  });
+  ipcMain.handle(HTML_PREVIEW_CHANNELS.alive, async (event, id: unknown) => {
+    check(event.sender, event.senderFrame);
+    return typeof id === 'string' && server.hasPage(id);
+  });
+  ipcMain.handle(HTML_PREVIEW_CHANNELS.probe, async (event, url: unknown) => {
+    check(event.sender, event.senderFrame);
+    return probeLoopbackLink(url);
   });
   app.once('will-quit', () => { void server.close(); });
 

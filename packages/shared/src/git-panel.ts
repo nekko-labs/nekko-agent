@@ -6,8 +6,16 @@
  * the Git page draw them.
  */
 
-/** A Git host the panel can read. Others are listed in the connect step but not readable yet. */
-export type GitProviderKind = 'github' | 'gitlab';
+/**
+ * A Git host the panel can read.
+ *
+ * Design note — why 'ghe' is a separate kind rather than 'github' with a site:
+ * Users can connect both GitHub.com and a GitHub Enterprise Server at the same
+ * time, so they need two separate connector slots. Using 'ghe' makes the slot
+ * unambiguous and mirrors the GitLab pattern ('gitlab' + site). The PR-ref
+ * convention (#N) is the same as GitHub.com, so gitPrRef handles both.
+ */
+export type GitProviderKind = 'github' | 'gitlab' | 'gitea' | 'forgejo' | 'bitbucket' | 'azure' | 'ghe';
 
 /** One connected (or detected) Git host. */
 export interface GitProviderStatus {
@@ -18,7 +26,11 @@ export interface GitProviderStatus {
   via?: 'connector' | 'gh' | 'env';
   /** The account login, when the host said. */
   account?: string;
-  /** GitLab's instance origin (https://gitlab.com unless self-managed). */
+  /**
+   * Instance origin for self-hosted or enterprise hosts:
+   * GitLab (https://gitlab.com unless self-managed), GHE (https://github.company.com),
+   * Gitea/Forgejo (the instance address), Azure DevOps (https://dev.azure.com/{org}).
+   */
   site?: string;
 }
 
@@ -60,6 +72,10 @@ export interface GitPr {
   mergeable: GitPrMergeable;
   /** True when you may merge past the branch rules (GitHub `viewerCanMergeAsAdmin`). Always false on GitLab. */
   canAdminMerge: boolean;
+  /** Whether the connected account can merge. Absent or null when the host does not say. */
+  canMerge?: boolean | null;
+  /** Whether the host/repository supports enabling auto-merge. */
+  canAutoMerge?: boolean | null;
   /** Auto-merge (GitLab: merge when the pipeline succeeds) is already on. */
   autoMerge: boolean;
   /** The methods this repository allows, in the host's order. */
@@ -180,6 +196,18 @@ export interface GitKeptItem {
   reason: string;
 }
 
+/** One connected computer's worktrees for a repository. */
+export interface RemoteComputerWorktrees {
+  computerId: string;
+  name: string;
+  /** 'online': data is fresh; 'offline': computer not reachable; 'unreachable': call failed. */
+  state: 'online' | 'offline' | 'unreachable';
+  /** Linked worktrees on that computer (main checkout not counted). */
+  total: number;
+  /** Worktrees that pass that computer's idle check (quiet 3 days, clean, pushed or merged). */
+  idle: number;
+}
+
 /** One local repository's counts, filled in as the check reaches it. */
 export interface GitRepoHygiene {
   /** `owner/name` when the remote is a known host, else the folder's name. */
@@ -192,8 +220,12 @@ export interface GitRepoHygiene {
   error?: string;
   /** Local branches, and branches on the host (remote-tracking refs after a prune). */
   branches: { local: number; remote: number };
-  /** Linked worktrees on this computer (the main checkout not counted). */
-  worktrees: { local: number };
+  /**
+   * Linked worktrees. `local` counts this computer's; `remote` lists connected
+   * computers and cloud machines that share the same remote, with their counts.
+   * Absent while the check is waiting or checking.
+   */
+  worktrees: { local: number; remote: RemoteComputerWorktrees[] };
   candidates: GitCleanupItem[];
   kept: GitKeptItem[];
 }
@@ -258,11 +290,31 @@ export const GIT_PR_GROUPS: ReadonlyArray<{ key: GitPrGroup; label: string }> = 
  */
 export function gitPrGroup(pr: GitPr): GitPrGroup {
   if (pr.ci === 'failing' || pr.review === 'changesRequested' || pr.unresolved > 0 || pr.mergeable === 'conflicts') return 'needsYou';
-  if (!pr.draft && (pr.ci === 'passing' || pr.ci === 'none') && pr.review !== 'required' && pr.mergeable !== 'blocked') return 'ready';
+  if (!gitMergeBlockedReason(pr)) return 'ready';
   return 'waiting';
 }
 
-/** The short reference a host uses: `#12` on GitHub, `!12` on GitLab. */
+/** Why a normal merge cannot be started from the panel. Never treat missing host data as permission. */
+export function gitMergeBlockedReason(pr: GitPr, method = pr.defaultMethod): string | null {
+  if (pr.canMerge === false) return 'You don’t have merge permission on this repository';
+  if (!pr.methods.includes(method)) return 'This repository does not allow this merge method';
+  if (pr.draft) return 'This pull request is a draft';
+  if (pr.mergeable === 'conflicts') return 'Resolve merge conflicts first';
+  if (pr.review === 'changesRequested') return 'Address the requested changes first';
+  if (pr.review === 'required') return 'An approving review is required';
+  if (pr.ci === 'failing') return 'Checks are failing';
+  if (pr.ci === 'running') return 'Checks are still running';
+  if (pr.unresolved > 0) return 'Resolve open review threads first';
+  if (pr.mergeable === 'blocked') return 'Blocked by branch rules';
+  if (pr.canMerge !== true) return 'Could not verify your merge permission';
+  if (pr.mergeable !== 'clean') return 'The provider hasn’t confirmed this can merge';
+  return null;
+}
+
+/**
+ * The short reference a host uses.
+ * GitLab uses `!N` for merge requests; all other supported hosts use `#N`.
+ */
 export function gitPrRef(pr: Pick<GitPr, 'provider' | 'number'>): string {
   return `${pr.provider === 'gitlab' ? '!' : '#'}${pr.number}`;
 }
