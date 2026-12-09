@@ -19,7 +19,7 @@ pub const CHANNELS: &[&str] = &["chat:suggest", "chat:fillPrompt"];
 pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, String> {
     let arg = |i: usize| args.get(i).and_then(Value::as_str).unwrap_or_default().to_string();
     let session_id = arg(0);
-    let store = ctx.sessions.clone();
+    let store = ctx.sessions_of(&session_id);
     let id = session_id.clone();
     let Some(session) = tokio::task::spawn_blocking(move || store.get(&id)).await.map_err(|e| e.to_string())? else {
         return Ok(Value::Null);

@@ -201,7 +201,7 @@ async fn folders(ctx: &Ctx) -> Vec<Value> {
 /// reads `messages` should use: a long chat is megabytes of transcript and
 /// screenshots, and `workspace:gitStatus` asks every 15 s per card.
 async fn session_meta(ctx: &Ctx, id: &str) -> Value {
-    let store = ctx.sessions.clone();
+    let store = ctx.sessions_of(id);
     let id = id.to_string();
     blocking(move || store.meta(&id).map(nekko_store::Meta::into_value).unwrap_or(Value::Null))
         .await
@@ -456,7 +456,7 @@ async fn chat_project(ctx: &Ctx, sid: String) -> Option<Value> {
         kept["icon"] = Value::Null;
     }
     if meta["chatProject"] != kept && !meta.is_null() {
-        let store = ctx.sessions.clone();
+        let store = ctx.sessions_of(&sid);
         let _ = blocking(move || store.set_chat_project(&sid, &kept)).await;
     }
     found
@@ -478,7 +478,7 @@ async fn resolve_nested_checkout(
         return None;
     }
     let scope = folder_path(saved, meta["workspaceId"].as_str()?)?;
-    let store = ctx.sessions.clone();
+    let store = ctx.sessions_of(&sid);
     let title = meta["title"].as_str().unwrap_or_default().to_string();
     let (scope, cwd, from_title) = blocking(move || {
         let scope = PathBuf::from(scope).canonicalize().ok()?;
@@ -556,7 +556,7 @@ const SESSION_LIST_MANY_MAX: usize = 64;
 /// the store keeps (no transcript is read or parsed): the chat's own first,
 /// then the ones rolled up from its children. Empty for no such chat.
 async fn session_pr_urls(ctx: &Ctx, id: &str) -> Vec<String> {
-    let store = ctx.sessions.clone();
+    let store = ctx.sessions_of(id);
     let id = id.to_string();
     let summary = blocking(move || store.summary(&id)).await.ok().flatten();
     summary
@@ -576,7 +576,7 @@ async fn settings(ctx: &Ctx) -> Value {
 
 /// A chat, from the daemon's store or else the host.
 async fn session(ctx: &Ctx, id: &str) -> Value {
-    let store = ctx.sessions.clone();
+    let store = ctx.sessions_of(id);
     let id = id.to_string();
     blocking(move || store.get(&id).unwrap_or(Value::Null)).await.unwrap_or(Value::Null)
 }
@@ -903,7 +903,7 @@ async fn route_inner(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, 
         "spec:path" | "spec:readDocs" | "spec:setMethodology" | "spec:toggleTask" => {
             let sid = text(&args, 0);
             let (session, settings) = (session(ctx, &sid).await, settings(ctx).await);
-            let store = ctx.sessions.clone();
+            let store = ctx.sessions_of(&sid);
             let channel = channel.to_string();
             blocking(move || {
                 let wid = |i: usize| arg(&args, i).and_then(Value::as_str).map(str::to_string);
@@ -1055,7 +1055,8 @@ fn busy_chats(ctx: &Ctx) -> Vec<String> {
 /// `removeWorkspace(id)`: revoke saved access only, never touching the
 /// folder. Refused while a chat using it runs; chats using it lose it.
 async fn remove_folder(ctx: &Ctx, id: &str) -> Result<Value, String> {
-    let store = ctx.sessions.clone();
+    // The folder is the active profile's (Settings lists that profile's), and so are the chats using it.
+    let store = ctx.active_sessions();
     let wid = id.to_string();
     let affected: Vec<String> = blocking({
         let store = store.clone();

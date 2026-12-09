@@ -216,7 +216,7 @@ async fn prepare_sub_agent(
     call_id: Option<&str>,
     settings: &Value,
 ) -> Result<Child, String> {
-    let store = ctx.sessions.clone();
+    let store = ctx.sessions_of(s(parent, "id").unwrap_or_default());
     let parent_id = s(parent, "id").unwrap_or_default().to_string();
     let orchestration = settings.get("orchestration").filter(|o| !o.is_null());
     let max_depth = orchestration
@@ -477,7 +477,7 @@ pub(crate) const DISCOVERY_INVALID_ENDPOINT: &str = "Configure a valid HTTP(S) e
 /// Discovery also goes through the saved scope: it is a network request on
 /// the chosen provider, not permission to enumerate other configured accounts.
 pub(crate) async fn discover(ctx: &Ctx, req: &Value) -> Result<Vec<Value>, String> {
-    let store = ctx.sessions.clone();
+    let store = ctx.sessions_of(s(req, "sessionId").unwrap_or_default());
     let id = s(req, "sessionId").unwrap_or_default().to_owned();
     let parent = tokio::task::spawn_blocking(move || store.meta(&id))
         .await
@@ -518,7 +518,7 @@ pub(crate) async fn discover(ctx: &Ctx, req: &Value) -> Result<Vec<Value>, Strin
     let mut models = delegation_models(ctx, target, true).await?;
     models.retain(|m| nekko_messaging::auto::is_chat_model(m) && m.get("id").is_some_and(exact));
     let live_settings = crate::settings::current(ctx).await;
-    let live = s(&parent, "id").and_then(|id| ctx.sessions.meta(id)).map(|m| m.into_value());
+    let live = s(&parent, "id").and_then(|id| ctx.sessions_of(id).meta(id)).map(|m| m.into_value());
     if live.as_ref().is_none_or(|live| !same_policy(&parent, live, &settings, &live_settings))
         || !same_provider(&target["id"], &settings, &live_settings)
         || source_id.is_some_and(|id| !same_provider(&json!(id), &settings, &live_settings))
@@ -534,7 +534,7 @@ pub(crate) async fn discover(ctx: &Ctx, req: &Value) -> Result<Vec<Value>, Strin
 pub async fn prepare(ctx: &Ctx, req: &Value) -> Value {
     // The turn snapshot may predate a user changing the routing/privacy mode.
     let snapshot = req.get("parent").cloned().unwrap_or(Value::Null);
-    let Some(parent) = s(&snapshot, "id").and_then(|id| ctx.sessions.meta(id)).map(|m| m.into_value()) else {
+    let Some(parent) = s(&snapshot, "id").and_then(|id| ctx.sessions_of(id).meta(id)).map(|m| m.into_value()) else {
         return json!({ "error": "Unknown parent session." });
     };
     if js::truthy(parent.get("incognito")) || crate::connections::offline(&parent) {
@@ -596,7 +596,7 @@ pub async fn prepare(ctx: &Ctx, req: &Value) -> Value {
             }
         }
         Some(child_id) => {
-            let saved = ctx.sessions.get(child_id);
+            let saved = ctx.sessions_of(child_id).get(child_id);
             let Some(saved) = saved.filter(|c| {
                 s(c, "parentSessionId").is_some_and(|p| Some(p) == s(&parent, "id"))
                     && s(c, "spawnCallId") == call_id
@@ -622,7 +622,7 @@ pub async fn prepare(ctx: &Ctx, req: &Value) -> Value {
                 ("autoProviderSwitch", json!(js::truthy(parent.get("autoProviderSwitch")))),
                 ("cloudOnly", json!(js::truthy(parent.get("cloudOnly")) || js::truthy(saved.get("cloudOnly")))),
             ];
-            if let Err(error) = ctx.sessions.assign(child_id, &fields) {
+            if let Err(error) = ctx.sessions_of(child_id).assign(child_id, &fields) {
                 return json!({ "error": error });
             }
             Child {
@@ -658,18 +658,18 @@ pub async fn prepare(ctx: &Ctx, req: &Value) -> Value {
             // child's exact route is admitted. The worker projects its own
             // task from that turn's input or opening user message on resume.
             let live_settings = crate::settings::current(ctx).await;
-            let live = s(&parent, "id").and_then(|id| ctx.sessions.meta(id)).map(|m| m.into_value());
+            let live = s(&parent, "id").and_then(|id| ctx.sessions_of(id).meta(id)).map(|m| m.into_value());
             if live.as_ref().is_none_or(|live| !same_policy(&parent, live, &settings, &live_settings))
                 || !same_provider(&provider_id, &settings, &live_settings)
                 || !same_provider(&child.provider_id, &settings, &live_settings)
             {
                 if !resume {
-                    let _ = ctx.sessions.delete(&child.id);
+                    let _ = ctx.sessions_of(&child.id).delete(&child.id);
                 }
                 return json!({"error": "Delegation settings changed during admission. Retry with the current settings."});
             }
             let settings = &spec["settings"];
-            let store = ctx.sessions.clone();
+            let store = ctx.sessions_of(s(&parent, "id").unwrap_or_default());
             let (parent_id, child_id) = (s(&parent, "id").unwrap_or_default().to_owned(), child.id.clone());
             let records = tokio::task::spawn_blocking(move || {
                 Some((store.meta(&parent_id)?.into_value(), store.get(&child_id)?))
