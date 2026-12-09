@@ -24,7 +24,7 @@ Choosing a ChatGPT model must not silently choose a local provider for its deleg
 
 - The picker has three rows: search with **All / Cloud / Local** (the Fusion source tab is gone), the Cloud and Local columns, then **Fusion**. On a window under 600px wide the three stack in one scroll, Fusion last.
 - There is no **Auto · this provider** row. A chat already on it keeps working, its chip still says so, and its Auto profile chip (Cheap / Normal / Quality) stays until it picks a model or turns Fusion on.
-- The Fusion row is a switch for this chat. Off, it says "Off: this chat stays on the model above". On, it shows **Fusion strategy** under it. **Subagents** always shows there (it applies to every chat; hidden in a subagent's own chat), followed by a link to Settings › Agents › Fusion routing for model tiers.
+- The Fusion row is a switch for this chat. Off, it says "Off: this chat stays on the model above". On, it shows all five **Fusion strategy** choices as a visible, single-choice radio list, with the selected strategy's explanation below. Settings › Agents › Fusion routing shows the same list. **Subagents** always shows there (it applies to every chat; hidden in a subagent's own chat), followed by a link to Settings › Agents › Fusion routing for model tiers.
 - Turning Fusion off puts the chat on a concrete model on its provider: the default model when it lives there, else the first chat model that can run now. It never falls back to a hidden Auto.
 - Offline and incognito chats grey the switch out with the reason ("Offline chats stay on this computer", "Incognito chats stay on one model").
 - A Fusion chat has no Auto profile chip: with a strategy set, `pickAcrossProviders` ranks by strategy and ignores the profile.

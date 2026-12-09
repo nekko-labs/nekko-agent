@@ -23,6 +23,10 @@ describe('FusionRow (#4478)', () => {
     expect(out).toContain('Routes each reply across your providers');
     expect(out).toContain('aria-label="Fusion strategy"');
     expect(out.indexOf('aria-label="Fusion strategy"')).toBeLessThan(out.indexOf('data-test-subagents'));
+    expect(out.match(/type="radio"/g)).toHaveLength(5);
+    expect(out).toContain('checked="" value="balanced"');
+    expect(out).toContain('Capacity fallback</span>');
+    expect(out).not.toContain('<select');
   });
   it('greys out and says why when the chat cannot route', () => {
     const out = renderToStaticMarkup(<FusionRow {...base} active={false} unavailable="Offline chats stay on this computer" />);
