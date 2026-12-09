@@ -36,11 +36,11 @@ pub mod nekko_app;
 mod org_records;
 mod orgs;
 mod pace;
+pub mod prefs;
 mod project_icons;
 pub mod reach;
 pub mod records;
 pub mod relay_channel;
-pub mod prefs;
 pub mod reusable;
 pub mod state;
 pub use nekko_vault as vault;
@@ -1925,7 +1925,14 @@ impl Cloud {
             if let Err(err) = self.push_reach(token).await {
                 eprintln!("nekkod: {err}");
             }
-            if !chats_again && !groups_again && !library_again && !reusable_again && !prefs_again && !pins_again && !icons_again {
+            if !chats_again
+                && !groups_again
+                && !library_again
+                && !reusable_again
+                && !prefs_again
+                && !pins_again
+                && !icons_again
+            {
                 return Ok(());
             }
         }

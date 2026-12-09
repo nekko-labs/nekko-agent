@@ -40,6 +40,7 @@ mod connectivity;
 mod connectivity_resume;
 mod connectors;
 mod context;
+mod customizations;
 mod datalock;
 mod decide;
 mod decisions;
@@ -76,10 +77,9 @@ mod native;
 mod nekko_app_offers;
 mod oauth;
 mod pair_lobby;
-mod customizations;
 mod plugin_tools;
-mod prefs_sync;
 mod plugins;
+mod prefs_sync;
 // Prompt integration for Orchestrate is separate from its read-only projection.
 #[allow(dead_code)]
 mod orchestrate_state;

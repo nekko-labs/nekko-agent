@@ -148,6 +148,8 @@ export interface Client {
   pluginsSetToolAccess: PluginClient['pluginsSetToolAccess'];
   customizationsGet: PluginClient['customizationsGet'];
   pluginsExportStyle: PluginClient['pluginsExportStyle'];
+  pluginsValidate: PluginClient['pluginsValidate'];
+  pluginsTemplate: PluginClient['pluginsTemplate'];
   pluginsClaudeCode: PluginClient['pluginsClaudeCode'];
   pluginsSurfaces: PluginClient['pluginsSurfaces'];
   listTools(): Promise<Array<{ name: string; description: string }>>;
@@ -333,6 +335,8 @@ function httpClient(url: string, token?: string): Client {
     pluginsSetToolAccess: (id, access) => call('plugins:setToolAccess', id, access),
     customizationsGet: () => call('customizations:get'),
     pluginsExportStyle: (opts) => call('plugins:exportStyle', opts),
+    pluginsValidate: (pkg) => call('plugins:validate', pkg),
+    pluginsTemplate: (kind, opts) => call('plugins:template', kind, opts),
     pluginsClaudeCode: () => call('plugins:claudeCode'),
     pluginsSurfaces: () => call('plugins:surfaces'),
     listTools: () => call('tools:list'),

@@ -22,6 +22,11 @@
 //!   `imported: { from: "claude-code", notes }`.
 //! - `plugins:log(limit?)` → the plugin log, newest first: each install, update,
 //!   switch and removal, under the plugin's id and name.
+//! - Writing plugins (#4342): `inspect` and `install` take a plugin's own folder
+//!   (with `nekko.json`) as `{ path }` too. `plugins:validate({ path } | { data })`
+//!   → every problem installing would refuse it for, warnings, and its level and
+//!   why, without installing anything. `plugins:template(kind, { id, name })` →
+//!   `{ files }`, a starting folder (`nekko_plugins::authoring`).
 //!
 //! Safe mode: nekkod started with `NEKKO_SAFE_MODE=1` lists no contributions,
 //! whatever is on. Nothing here runs plugin code.
@@ -37,7 +42,7 @@
 
 use crate::routes::Ctx;
 use base64::Engine as _;
-use nekko_plugins::{Package, Store, claude_code, package_from_files, unzip_checked};
+use nekko_plugins::{Package, Store, authoring, claude_code, package_from_files, unzip_checked};
 use serde_json::Value;
 use std::path::Path;
 use std::sync::Mutex;
@@ -58,6 +63,8 @@ pub const CHANNELS: &[&str] = &[
     "plugins:setToolAccess",
     "plugins:toolAsks",
     "plugins:answerToolAsk",
+    "plugins:validate",
+    "plugins:template",
 ];
 
 /// One store change at a time, from any client.
@@ -96,6 +103,10 @@ fn package(arg: Option<&Value>) -> Result<Loaded, String> {
         let marketplace = inferred.as_deref();
         if p.is_dir() {
             let files = claude_code::read_dir(p).map_err(|e| e.join("\n"))?;
+            // A plugin being written (#4342): its own folder, read like a package.
+            if files.contains_key(nekko_plugins::MANIFEST_FILE) {
+                return Ok(Loaded { package: package_from_files(files, &[]).map_err(|e| e.join("\n"))?, notes: None });
+            }
             if !claude_code::is_claude_code(&files) {
                 return Err(format!("{path} is not a Claude Code plugin: it has no {}", claude_code::CLAUDE_MANIFEST));
             }
@@ -116,6 +127,46 @@ fn package(arg: Option<&Value>) -> Result<Loaded, String> {
         return from_zip(std::io::Cursor::new(bytes), marketplace);
     }
     Err("give the package as { path } or { data }".into())
+}
+
+/// What `plugins:validate` reports. Problems with the package are the report,
+/// not an error: only an argument that names no package is one. A Claude Code
+/// plugin is checked as the package it becomes, its notes as warnings.
+fn validate(arg: Option<&Value>) -> Result<authoring::Report, String> {
+    let obj = arg.and_then(Value::as_object).ok_or("give the package as { path } or { data }")?;
+    let files = if let Some(path) = obj.get("path").and_then(Value::as_str) {
+        let p = Path::new(path);
+        if p.is_dir() {
+            claude_code::read_dir(p)
+        } else {
+            let file = std::fs::File::open(p).map_err(|e| format!("{path} could not be opened: {e}"))?;
+            unzip_checked(std::io::BufReader::new(file), false)
+        }
+    } else if let Some(data) = obj.get("data").and_then(Value::as_str) {
+        if data.len() > MAX_DATA_CHARS {
+            return Err("the package is larger than 20 MB".into());
+        }
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(data)
+            .map_err(|_| "the package data is not base64".to_string())?;
+        unzip_checked(std::io::Cursor::new(bytes), false)
+    } else {
+        return Err("give the package as { path } or { data }".into());
+    };
+    if let Ok(f) = &files
+        && !f.contains_key(nekko_plugins::MANIFEST_FILE)
+        && claude_code::is_claude_code(f)
+    {
+        return Ok(match claude_code::convert(f.clone(), None) {
+            Ok(c) => {
+                let mut r = authoring::validate(Ok(c.package.files));
+                r.warnings.extend(c.notes.into_iter().map(|n| format!("not brought over from Claude Code: {n}")));
+                r
+            }
+            Err(errors) => authoring::validate(Err(errors)),
+        });
+    }
+    Ok(authoring::validate(files))
 }
 
 /// A Claude Code plugin's conversion notes, beside the inspection.
@@ -210,6 +261,14 @@ fn route_blocking(data_dir: &Path, channel: &str, args: &[Value]) -> Result<Valu
                 "csp": a.csp,
                 "data": base64::engine::general_purpose::STANDARD.encode(&a.bytes),
             }))
+        }
+        "plugins:validate" => to_value(validate(args.first())?),
+        "plugins:template" => {
+            let kind = args.first().and_then(Value::as_str).ok_or("give the template's kind")?;
+            let opts = args.get(1).and_then(Value::as_object).ok_or("give the plugin's { id, name }")?;
+            let field = |k: &str| opts.get(k).and_then(Value::as_str).unwrap_or_default();
+            let files = authoring::template(kind, field("id"), field("name"))?;
+            Ok(serde_json::json!({ "files": files }))
         }
         "plugins:log" => {
             let limit = args.first().and_then(Value::as_u64).map_or(100, |n| n as usize).min(MAX_LOG_EVENTS);

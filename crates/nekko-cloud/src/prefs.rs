@@ -76,7 +76,12 @@ pub(crate) enum Take {
     Pin,
 }
 
-pub(crate) fn decide(device_only: bool, prior: Option<&Option<String>>, current: &Option<String>, remote: &Option<String>) -> Take {
+pub(crate) fn decide(
+    device_only: bool,
+    prior: Option<&Option<String>>,
+    current: &Option<String>,
+    remote: &Option<String>,
+) -> Take {
     if device_only || current == remote {
         return Take::Keep;
     }
@@ -99,7 +104,14 @@ impl Cloud {
         self.prefs.get().is_some()
     }
 
-    pub(crate) fn apply_prefs(&self, keyring: &Keyring, oid: &str, rev: u64, kid: u32, plain: &[u8]) -> Result<(), String> {
+    pub(crate) fn apply_prefs(
+        &self,
+        keyring: &Keyring,
+        oid: &str,
+        rev: u64,
+        kid: u32,
+        plain: &[u8],
+    ) -> Result<(), String> {
         let Some(store) = self.prefs.get() else { return Ok(()) };
         if plain.len() > MAX_BYTES {
             return Ok(());
@@ -163,7 +175,10 @@ impl Cloud {
                 match &fetched {
                     // As if unchanged here since the last sync, so the cloud's value is adopted.
                     Some(_) => {
-                        s.prefs.insert(field.clone(), Synced { digest: current(field), key_id: synced.key_id, pinned: false });
+                        s.prefs.insert(
+                            field.clone(),
+                            Synced { digest: current(field), key_id: synced.key_id, pinned: false },
+                        );
                         s.revisions.remove(&oid);
                     }
                     // Nothing in the cloud any more: this device's value goes up.
@@ -203,7 +218,8 @@ impl Cloud {
                 None if value.is_none() => continue,
                 _ => {}
             }
-            let plain = serde_json::to_vec(&Record { field: (*field).into(), value: value.cloned() }).map_err(|err| err.to_string())?;
+            let plain = serde_json::to_vec(&Record { field: (*field).into(), value: value.cloned() })
+                .map_err(|err| err.to_string())?;
             if plain.len() > MAX_BYTES {
                 continue;
             }
@@ -218,7 +234,8 @@ impl Cloud {
             let mut objects = Vec::new();
             for (_, oid, seen, plain, _) in batch {
                 let revision = seen + 1;
-                let blob = seal_record(&ring, &account, kid, COLLECTION, oid, revision, plain).map_err(|err| err.to_string())?;
+                let blob = seal_record(&ring, &account, kid, COLLECTION, oid, revision, plain)
+                    .map_err(|err| err.to_string())?;
                 objects.push(json!({"collection": COLLECTION, "objectId": oid, "revision": revision, "keyId": kid, "blob": blob}));
             }
             let result = self

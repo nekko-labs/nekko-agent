@@ -1,5 +1,5 @@
-import { readFileSync, statSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import {
   PLUGIN_LEVELS,
   pluginConnectorsFrom,
@@ -18,6 +18,9 @@ import {
   type StyleTheme,
   styleThemeOfDocument,
   type PluginSurfaces,
+  PLUGIN_TEMPLATES,
+  type PluginTemplate,
+  type PluginValidation,
 } from "@nekko-agent/shared";
 
 export type {
@@ -52,6 +55,11 @@ export interface PluginClient {
   pluginsSetToolAccess(id: string, access: PluginToolAccess): Promise<PluginToolAccess>;
   customizationsGet(): Promise<Customizations>;
   pluginsExportStyle(opts: { name: string; theme?: StyleTheme | null }): Promise<StyleExport>;
+  pluginsValidate(pkg: PackageRef): Promise<PluginValidation>;
+  pluginsTemplate(
+    kind: PluginTemplate,
+    opts: { id: string; name: string },
+  ): Promise<{ files: Record<string, string> }>;
 }
 
 export const PLUGINS_USAGE = `Usage:
@@ -65,7 +73,9 @@ export const PLUGINS_USAGE = `Usage:
   nekko-agent plugins log
   nekko-agent plugins tools <id>
   nekko-agent plugins tools <id> ask|guardrails [<folder>...]
-  nekko-agent plugins export-style <file.nekko> [<name>]`;
+  nekko-agent plugins export-style <file.nekko> [<name>]
+  nekko-agent plugins create <folder> [--template theme|skills|mcp|panel] [--id <id>] [--name <name>]
+  nekko-agent plugins validate <folder|file.nekko>`;
 
 /** Packages are 20 MB at most; the engine checks again. */
 const MAX_BYTES = 20 * 1024 * 1024;
@@ -166,12 +176,61 @@ export function describeInspection(i: PluginInspection, file: string): string {
   return lines.join("\n");
 }
 
-/** The usage error, or the command's result (`exitCode` 4 when approval is still needed). */
+/** The plugin's name and id from its folder's name: `my-panel` is "My panel", `local.my-panel`. */
+export function namesFor(folder: string): { name: string; id: string } {
+  const words = basename(resolve(folder))
+    .replace(/[^A-Za-z0-9]+/g, " ")
+    .trim()
+    .toLowerCase();
+  const slug = words.replace(/ /g, "-").slice(0, 60) || "plugin";
+  const name = words ? words[0].toUpperCase() + words.slice(1) : "My plugin";
+  return { name, id: `local.${slug}` };
+}
+
+/** `validate`'s report, as text. */
+export function describeValidation(v: PluginValidation, target: string): string {
+  const lines: string[] = [];
+  const m = v.manifest;
+  if (m) {
+    lines.push(`${m.name} ${m.version} (${m.id})`);
+    if (v.showsLevel) lines.push(`Level: ${badge(m.level)}`);
+    for (const c of connectorBadges(v.connectors, true))
+      lines.push(`Connector: ${c}`);
+    for (const r of v.levelReasons)
+      lines.push(`  ${PLUGIN_LEVELS[r.level].name}: ${r.because}`);
+  }
+  lines.push(
+    `${v.files} file${v.files === 1 ? "" : "s"}, ${(v.bytes / 1024).toFixed(1)} KB`,
+  );
+  if (v.errors.length) {
+    lines.push("Problems (it won't install until they're fixed):");
+    for (const e of v.errors) lines.push(`  ${e}`);
+  }
+  if (v.warnings.length) {
+    lines.push("Worth fixing:");
+    for (const w of v.warnings) lines.push(`  ${w}`);
+  }
+  lines.push(
+    v.ok
+      ? `It installs: nekko-agent plugins install ${target}`
+      : "It does not install yet.",
+  );
+  return lines.join("\n");
+}
+
+export interface PluginFlags {
+  template?: string;
+  id?: string;
+  name?: string;
+}
+
+/** The usage error, or the command's result (`exitCode` 4 when approval is still needed, 1 when validate finds problems). */
 export async function pluginsCommand(
   client: PluginClient,
   args: string[],
   approve: string | undefined,
   json: boolean,
+  flags: PluginFlags = {},
 ): Promise<{ output: unknown; exitCode?: number } | { usage: string }> {
   const [sub, target] = args;
   if (sub === undefined || sub === "list") {
@@ -274,6 +333,48 @@ export async function pluginsCommand(
       output: json
         ? { id: out.id, file }
         : `Wrote ${file} (${out.id}). Install it elsewhere with: nekko-agent plugins install ${file}`,
+    };
+  }
+  // Writing plugins (#4342): a starting folder from the engine's templates, written here.
+  if (sub === "create") {
+    const kind = (flags.template ?? "skills") as PluginTemplate;
+    if (!PLUGIN_TEMPLATES.includes(kind))
+      throw new Error(
+        `There is no "${kind}" template. Use ${PLUGIN_TEMPLATES.join(", ")}.`,
+      );
+    const folder = resolve(target);
+    if (existsSync(folder) && readdirSync(folder).length)
+      throw new Error(`${folder} is not empty. Pick a new folder.`);
+    const names = namesFor(folder);
+    const { files } = await client.pluginsTemplate(kind, {
+      id: flags.id ?? names.id,
+      name: flags.name ?? names.name,
+    });
+    for (const [path, text] of Object.entries(files)) {
+      const at = join(folder, path);
+      if (!at.startsWith(folder + "/") && !at.startsWith(folder + "\\"))
+        throw new Error(`The template named ${path}, outside the folder.`);
+      mkdirSync(dirname(at), { recursive: true });
+      writeFileSync(at, text);
+    }
+    const written = Object.keys(files).sort();
+    if (json) return { output: { folder, template: kind, files: written } };
+    return {
+      output: [
+        `Made a ${kind} plugin in ${folder}:`,
+        ...written.map((f) => `  ${f}`),
+        "",
+        "Next:",
+        `  nekko-agent plugins validate ${target}`,
+        `  nekko-agent plugins install ${target}`,
+      ].join("\n"),
+    };
+  }
+  if (sub === "validate") {
+    const v = await client.pluginsValidate(readPackage(target));
+    return {
+      output: json ? v : describeValidation(v, target),
+      exitCode: v.ok ? undefined : 1,
     };
   }
   if (sub === "inspect") {

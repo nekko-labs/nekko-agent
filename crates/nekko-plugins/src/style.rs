@@ -10,8 +10,8 @@
 //! Exporting writes an ordinary `.nekko` package of level Style: the pieces
 //! and the theme, nothing that runs. Importing one is installing it.
 
-use crate::package::read_package;
 use crate::Level;
+use crate::package::read_package;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
@@ -229,7 +229,11 @@ pub fn plugin_pieces(pieces: &BTreeMap<String, String>) -> Map<String, Value> {
 /// A `.nekko` package of level Style with these pieces and theme. `version`
 /// grows with time so a later export of the same name updates an earlier one.
 /// The package is read back with the normal checks before it is returned.
-pub fn export(pieces: &BTreeMap<String, String>, opts: &ExportOptions, version: &str) -> Result<(String, Vec<u8>), String> {
+pub fn export(
+    pieces: &BTreeMap<String, String>,
+    opts: &ExportOptions,
+    version: &str,
+) -> Result<(String, Vec<u8>), String> {
     let name = opts.name.trim();
     if name.is_empty() || name.chars().count() > 60 {
         return Err("give it a name of up to 60 characters".into());
@@ -300,7 +304,9 @@ mod tests {
     fn bad_fields_are_dropped_not_fatal() {
         let p = clean_pieces(&json!({ "model": "hide", "Bad Id": "show", "effort": "maybe", "cost": "show" }));
         assert_eq!(p.len(), 2);
-        let pl = clean_placements(&json!({ "control.chat.effort": "titlebar.end", "x": { "slot": "rail", "layout": "nekko.expert" }, "y": 3, "z": { "slot": "a", "other": 1 } }));
+        let pl = clean_placements(
+            &json!({ "control.chat.effort": "titlebar.end", "x": { "slot": "rail", "layout": "nekko.expert" }, "y": 3, "z": { "slot": "a", "other": 1 } }),
+        );
         assert_eq!(pl.len(), 2);
         assert_eq!(clean_device_only(&json!(["theme", "theme", "secrets", "nav"])), vec!["theme", "nav"]);
     }
@@ -316,7 +322,12 @@ mod tests {
     fn an_export_is_a_style_package_that_reads_back() {
         let pieces = clean_pieces(&json!({ "model": "hide", "cost": "show", "hardware": "auto" }));
         let theme = json!({ "mode": "dark", "accent": "#6b4eff", "accent2": "#00c2a8", "paper": "#0b0c14" });
-        let (id, bytes) = export(&pieces, &ExportOptions { name: "My desk setup!".into(), theme: Some(theme), author: None }, "1.20261208.134501").unwrap();
+        let (id, bytes) = export(
+            &pieces,
+            &ExportOptions { name: "My desk setup!".into(), theme: Some(theme), author: None },
+            "1.20261208.134501",
+        )
+        .unwrap();
         assert_eq!(id, "local.my-desk-setup");
         let pkg = read_package(Cursor::new(&bytes), &[]).unwrap();
         assert_eq!(pkg.manifest.level, Level::Style);
@@ -324,7 +335,9 @@ mod tests {
         assert_eq!(pkg.manifest.contributes.pieces.get("cost"), Some(&json!(true)));
         assert!(!pkg.manifest.contributes.pieces.contains_key("hardware"));
         assert_eq!(pkg.manifest.contributes.themes[0].label, "My desk setup!");
-        assert!(export(&BTreeMap::new(), &ExportOptions { name: "x".into(), theme: None, author: None }, "1.0.0").is_err());
+        assert!(
+            export(&BTreeMap::new(), &ExportOptions { name: "x".into(), theme: None, author: None }, "1.0.0").is_err()
+        );
         let bad = json!({ "mode": "dark", "accent": "red", "accent2": "#00c2a8" });
         assert!(export(&pieces, &ExportOptions { name: "x".into(), theme: Some(bad), author: None }, "1.0.0").is_err());
     }

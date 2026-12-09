@@ -61,6 +61,24 @@ export interface PluginInspection {
   imported?: { from: 'claude-code'; notes: string[] };
 }
 
+/** `plugins:validate` (#4342): what installing would refuse, warnings, and the level and why. Installs nothing. */
+export interface PluginValidation {
+  /** No errors: it installs. */
+  ok: boolean;
+  errors: string[];
+  warnings: string[];
+  manifest?: PluginManifest;
+  levelReasons: Array<{ level: PluginLevel; because: string }>;
+  showsLevel: boolean;
+  connectors: PluginConnectorSummary[];
+  files: number;
+  bytes: number;
+}
+
+/** The starting folders `plugins:template` writes. */
+export const PLUGIN_TEMPLATES = ['theme', 'skills', 'mcp', 'panel'] as const;
+export type PluginTemplate = (typeof PLUGIN_TEMPLATES)[number];
+
 /** A Claude Code plugin installed on the engine's computer (`~/.claude/plugins/cache`). */
 export interface ClaudeCodePlugin {
   name: string;

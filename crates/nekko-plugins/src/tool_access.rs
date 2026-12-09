@@ -24,7 +24,8 @@ pub const MAX_FOLDERS: usize = 20;
 const FILE: &str = "tool-access.json";
 
 /// Folders under the home folder that hold credentials or other apps' secrets.
-const SECRET_DIRS: &[&str] = &[".ssh", ".aws", ".gnupg", ".config", ".kube", ".docker", ".nekko", ".claude", "Library/Keychains"];
+const SECRET_DIRS: &[&str] =
+    &[".ssh", ".aws", ".gnupg", ".config", ".kube", ".docker", ".nekko", ".claude", "Library/Keychains"];
 
 /// Whether each run asks first (`ask`, where every plugin starts) or only
 /// the runs the guardrails flag (`guardrails`).
@@ -48,8 +49,19 @@ pub struct ToolAccess {
 pub fn secret_path(path: &str) -> bool {
     let lower = path.replace('\\', "/").to_ascii_lowercase();
     lower.split('/').any(|part| {
-        matches!(part, ".ssh" | ".aws" | ".gnupg" | ".netrc" | ".npmrc" | ".pypirc" | ".pgpass" | ".git-credentials" | "credentials.json" | "credentials")
-            || part == ".env"
+        matches!(
+            part,
+            ".ssh"
+                | ".aws"
+                | ".gnupg"
+                | ".netrc"
+                | ".npmrc"
+                | ".pypirc"
+                | ".pgpass"
+                | ".git-credentials"
+                | "credentials.json"
+                | "credentials"
+        ) || part == ".env"
             || part.starts_with(".env.")
             || part.starts_with("id_rsa")
             || part.starts_with("id_ed25519")
@@ -149,7 +161,15 @@ mod tests {
 
     #[test]
     fn credential_looking_paths_are_spotted() {
-        for p in ["a/.env", ".env.local", "x/.ssh/config", "keys/id_rsa.pub", "server.pem", "a/credentials.json", "/h/.aws/credentials"] {
+        for p in [
+            "a/.env",
+            ".env.local",
+            "x/.ssh/config",
+            "keys/id_rsa.pub",
+            "server.pem",
+            "a/credentials.json",
+            "/h/.aws/credentials",
+        ] {
             assert!(secret_path(p), "{p}");
         }
         for p in ["src/env.rs", "notes/keyboard.md", "README.md", "a/.environment-notes"] {
