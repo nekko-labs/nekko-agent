@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://nekkoagent.com/schemas/package-1.json",
   "title": "Nekko Agent package manifest (nekko.json), format 1",
-  "description": "The manifest at the root of a .nekko package: a plain zip carrying a customization, a mod or a custom layout. See spec/desktop/customizable-ui.md.",
+  "description": "The manifest at the root of a .nekko package: a plain zip carrying a customization, a mod or a custom layout. See spec/platform/plugins.md.",
   "type": "object",
   "required": ["format", "kind", "id", "name", "version"],
   "properties": {

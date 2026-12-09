@@ -1,7 +1,7 @@
 import type { ModPermission } from '@nekko-agent/shared';
 
 /*
- * The only way a mod frame talks to the app (spec desktop/customizable-ui).
+ * The only way a mod frame talks to the app (spec platform/plugins).
  * Each method names the permission it needs; the host refuses a call the
  * person did not grant before any handler sees it.
  */

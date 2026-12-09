@@ -1,5 +1,5 @@
 /*
- * Layout and customization documents (spec desktop/customizable-ui). A layout
+ * Layout and customization documents (spec platform/plugins). A layout
  * names which surfaces fill each slot; Simple and Expert are the official ones.
  * Customizations are one person's preferences on top: what shows, where things
  * were moved, theme, nav and which mods are on. Parsers never throw; bad fields

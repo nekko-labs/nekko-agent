@@ -1,5 +1,7 @@
 # Customizable UI: customizations, mods and custom layouts
 
+> **2026-12-07:** the three layers became the Style, Mod and Full access levels of one plugin type, and Simple and Expert gave way to per-piece switches ([0144](../../decisions/0144-a-show-or-hide-switch-per-piece-replaces-simple-and-detailed.md)). Current spec: [Plugins](../../../spec/platform/plugins.md); decision [0157](../../decisions/0157-everything-is-a-plugin-with-levels-computed-from-its-contents.md). This design is kept as history.
+
 Date: 2026-10-28. Apps: desktop (Electron renderer) for everything. The Local Web UI (same renderer, served to a browser) and the iPhone and Android apps get customizations only. *Builder's call:* mods and custom layouts depend on a `nekko-mod://` protocol and a per-user permission prompt. A Local Web UI server can be reached by several browsers, and on Nekko Cloud machines it runs headless, so it has neither. Mods there wait until an isolated mod origin and a per-browser grant are designed.
 
 ## Intent

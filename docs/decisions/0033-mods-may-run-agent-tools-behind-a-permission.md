@@ -29,3 +29,5 @@ Option 2 (Philip, 2026-10-28), with these limits:
 - The engine needs a mod actor in its tool policy and activity log (CUI-10).
 - The Verified review matters most for mods that ask for `tools:run`. An unverified mod asking for it gets the strongest warning the app shows.
 - If people grant `tools:run` without reading, the next step is a per-run confirmation that cannot be turned off for unverified mods.
+
+Since [0157](0157-everything-is-a-plugin-with-levels-computed-from-its-contents.md) (2026-12-07), `tools:run` makes a plugin **Full access**; the limits above are unchanged.
