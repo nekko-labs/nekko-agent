@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { ChatEngineId, EngineLoadPreset, EngineOption, LocalModel } from '@nekko-agent/shared';
 import { engineDraftsByDefault } from '@nekko-agent/shared';
 import { useStore } from '../../store.js';
+import { formatBytes } from '../runtimes/verdict.js';
 import { pickableEngines } from './EngineInUseLine.js';
 import { dflash2DraftName, draftModelCandidates, isStockDflash2Target, namedDraftsNotRunnable } from './draftModels.js';
 
@@ -93,7 +94,7 @@ export function ModelSetup({ variants, models, engines, onChanged, draftsToGet =
             }}>
             <option value="">None</option>
             {draft && !drafts.some((m) => m.id === draft) && <option value={draft} disabled>Saved draft unavailable</option>}
-            {drafts.map((m) => <option key={m.id} value={m.id}>{dflash2DraftName(m) ?? m.name}</option>)}
+            {drafts.map((m) => <option key={m.id} value={m.id}>{draftLabel(m, drafts)}</option>)}
             {blocked.map((m) => <option key={m.id} value={m.id} disabled>{m.name} (this pairing cannot load yet)</option>)}
           </select>
         ) : (
@@ -108,4 +109,10 @@ export function ModelSetup({ variants, models, engines, onChanged, draftsToGet =
       )}
     </div>
   );
+}
+
+/** A draft's name in the menu, with its quantization or size when another draft has the same name. */
+export function draftLabel(m: LocalModel, all: LocalModel[]): string {
+  const name = (x: LocalModel) => dflash2DraftName(x) ?? x.name;
+  return all.some((o) => o.id !== m.id && name(o) === name(m)) ? `${name(m)} · ${m.quantization ?? formatBytes(m.sizeBytes)}` : name(m);
 }

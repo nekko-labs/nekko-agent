@@ -125,8 +125,8 @@ const IMAGE_TASK = /^(?:text|image|image-text)-to-image$/;
  * Video is checked first: a Wan file on disk is classified `image` (the engine
  * runs it on its picture runtime), but what it makes is video.
  */
-function kindOf(names: string[], tags: string[], tasks: string[], imageOnDisk: boolean, draftOnDisk = false): FamilyKind {
-  if (draftOnDisk || names.some(n => DRAFT_NAME.test(n))) return 'draft';
+function kindOf(names: string[], tags: string[], tasks: string[], imageOnDisk: boolean, draft = false): FamilyKind {
+  if (draft) return 'draft';
   if (tags.includes('video') || tasks.some(t => VIDEO_TASK.test(t)) || names.some(n => VIDEO_NAME.test(n))) return 'video';
   if (tags.includes('image') || tasks.some(t => IMAGE_TASK.test(t)) || imageOnDisk || names.some(n => modelModality({ name: n }) === 'image')) return 'image';
   return 'chat';
@@ -139,13 +139,15 @@ export function familyKind(f: ModelFamily): FamilyKind {
     f.catalog.flatMap(m => m.tags),
     f.catalog.map(m => m.pipelineTag ?? ''),
     f.local.some(m => m.modality === 'image'),
-    f.local.length > 0 && f.local.every(m => m.modality === 'draft' || /dflash/i.test(m.architecture ?? '')),
+    // A family is a draft by what is on disk, else by its own name: a drafter repo a search
+    // groups under a base (`…-DFlash2-GGUF` beside `Qwen4-35B-A3B`) must not turn the base into one.
+    f.local.length ? f.local.every(m => m.modality === 'draft' || /dflash/i.test(m.architecture ?? '')) : DRAFT_NAME.test(f.name) || (f.catalog.length > 0 && f.catalog.every(m => DRAFT_NAME.test(m.id))),
   );
 }
 
 /** What one repository makes, before it is grouped into a family. */
 export function catalogKind(m: CatalogModel): FamilyKind {
-  return kindOf([m.id, m.name, m.baseModel ?? ''], m.tags, [m.pipelineTag ?? ''], false);
+  return kindOf([m.id, m.name, m.baseModel ?? ''], m.tags, [m.pipelineTag ?? ''], false, DRAFT_NAME.test(m.id));
 }
 
 /**

@@ -688,11 +688,11 @@ select:not([multiple]):not([size]) {
 }
 
 /* An opened model's setup: variant, engine and draft side by side, each a small label over its pick. */
-.models-setup { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 20px; min-width: 0; }
+.models-setup { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 20px; min-width: 0; }
 .models-setup-field { display: grid; gap: 4px; min-width: 0; font-size: var(--text-xs); }
 .models-setup-field > span:first-child { color: var(--ink-faint); }
 .models-setup-field select { min-width: 160px; max-width: 100%; }
-.models-setup-value { min-height: 28px; display: inline-flex; align-items: center; color: var(--ink); }
+.models-setup-value { min-height: 40px; display: inline-flex; align-items: center; color: var(--ink); }
 .models-setup-note { flex-basis: 100%; font-size: var(--text-xs); color: var(--ink-soft); }
 
 /* The Models search: one field, the catalog format riding inside it at the end. */

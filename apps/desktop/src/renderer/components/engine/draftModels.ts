@@ -81,8 +81,8 @@ export function draftStem(name: string): string {
 
 /** Whether a base's name belongs to a draft's stem: the same stem, or the stem and more. */
 export function stemMatches(stem: string, base: string): boolean {
-  const b = draftStem(base);
-  return /\d/.test(stem) && (b === stem || b.startsWith(`${stem}-`));
+  // Whole words, so a folder name that kept its owner (`alexcovo_Qwen4-35B-A3B-…`) still matches.
+  return /\d/.test(stem) && `-${draftStem(base)}-`.includes(`-${stem}-`);
 }
 
 /** A draft and a base made for each other by name, read from the repo each came from when known. */
