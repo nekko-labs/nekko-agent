@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { placeOf, type Placement } from '@nekko-agent/shared';
+import { placeOf, placesOf, type Placement, type SurfaceEntry } from '@nekko-agent/shared';
 
 /*
  * Where the person moved pieces (#4336): the `placements` of their
@@ -54,4 +54,26 @@ export function usePlacements(): Record<string, Placement> {
 export function usePlaceOf(surface: { id: string; slots: readonly string[] } | null | undefined): string | null {
   const p = usePlacements();
   return surface ? placeOf(surface, p) : null;
+}
+
+/** The words for each place a piece can be moved to. */
+export const PLACE_WORDS: Record<string, string> = {
+  main: 'Its own page',
+  'dock.monitors': 'Monitors panel',
+  'chat.footer': 'Under the message box',
+  'settings.section': 'Settings › Plugins',
+  'chat.composer': 'Message box',
+  'titlebar.end': 'Title bar',
+};
+export const placeWord = (slot: string) => PLACE_WORDS[slot] ?? slot;
+
+/** A piece the person can move, where it sits, and whether they moved it. */
+export type Movable = { surface: SurfaceEntry; places: string[]; place: string; moved: boolean };
+
+/** The pieces that have more than one place: Effort, then each plugin panel and monitor. */
+export function movables(surfaces: readonly SurfaceEntry[], p: Record<string, Placement>): Movable[] {
+  return surfaces
+    .filter((s) => s.id === 'control.effort' || ((s.kind === 'panel' || s.kind === 'monitor') && !!s.from && !!s.entry))
+    .map((surface) => ({ surface, places: placesOf(surface), place: placeOf(surface, p) ?? '', moved: placeOf(surface, p) !== placesOf(surface)[0] }))
+    .filter((m) => m.places.length > 1);
 }

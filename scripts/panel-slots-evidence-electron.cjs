@@ -19,9 +19,10 @@ const check=async(name,s)=>{try{report.checks.push({name,passed:!!await run(s)})
 try{await win.loadFile(path.join(dir,'index.html'));win.showInactive();await sleep(800);await stable();
 const frames=()=>win.webContents.mainFrame.frames.filter(x=>x.url.startsWith('nekko-mod://'));
 const settled=async()=>{for(let i=0;i<60;i++){const fs_=frames();let done=fs_.length>0;for(const f of fs_){try{if(!await f.executeJavaScript("document.body.dataset.done==='1'"))done=false}catch{done=false}}if(done)return;await sleep(100)}};
-const scene=async(name,js)=>{await run(js);await sleep(400);await stable();await settled();await stable();};
+const scene=async(name,js)=>{await run(js);await run(`document.documentElement.dataset.theme=${JSON.stringify(curTheme)}`);await sleep(400);await stable();await settled();await stable();};
 const frameText=async(sel)=>{const src=await run(`document.querySelector(${JSON.stringify(sel)})?.getAttribute('src')`);const f=frames().find(x=>x.url===src);return f?f.executeJavaScript('document.body.innerText'):''};
-for(const theme of ['light','dark']){await run(`document.documentElement.dataset.theme='${theme}'`);
+let curTheme='light';
+for(const theme of ['light','dark']){curTheme=theme;await run(`evidence.theme('${theme}')`);
 // 1. The page: a panel declaring `main` joins the rail, and opens in the main area.
 await scene('page',"evidence.place({});evidence.view('command');evidence.page('com.example.gpu:page')");
 await check(theme+' plugin page in the rail',`!!document.querySelector('[data-plugin-page="com.example.gpu:page"]')`);

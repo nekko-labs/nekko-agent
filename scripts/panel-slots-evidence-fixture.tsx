@@ -57,6 +57,7 @@ Object.assign(window, {
     view: (v: string) => useStore.getState().setView(v as any),
     page: (id: string | null) => useStore.getState().setPluginPage(id),
     settings: (id: string) => openSettingsPage(id),
+    theme: (t: 'light' | 'dark') => { useStore.setState({ settings: { ...useStore.getState().settings, theme: t } } as any); document.documentElement.dataset.theme = t; },
   },
 });
 createRoot(document.getElementById('root')!).render(<UpdateProvider><App /></UpdateProvider>);
