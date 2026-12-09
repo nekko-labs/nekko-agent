@@ -197,7 +197,7 @@ mod tests {
         let (home, work) = (profiles.stores("p_home").cloud.clone(), profiles.stores("p_work").cloud.clone());
         assert_eq!(home.signed_in_as().as_deref(), Some("u_shared"));
         let guard = account_guard(Arc::downgrade(&profiles), Arc::downgrade(&work));
-        let refused = guard("u_shared").err().expect("refused");
+        let Err(refused) = guard("u_shared") else { panic!("refused") };
         assert_eq!(refused, IN_ANOTHER_PROFILE);
         assert!(!refused.contains("p_home") && !refused.contains("Home"));
         // Another account is fine, and Home signing in to its own account again is too.
