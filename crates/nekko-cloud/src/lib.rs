@@ -40,6 +40,7 @@ mod project_icons;
 pub mod reach;
 pub mod records;
 pub mod relay_channel;
+pub mod prefs;
 pub mod reusable;
 pub mod state;
 pub use nekko_vault as vault;
@@ -180,6 +181,8 @@ struct Live {
     reach_kicked: Option<(String, std::time::Instant)>,
     syncing: bool,
     reusable_version: u64,
+    /// Counts the person's look taken from the cloud (#4335), so clients know to re-read it.
+    prefs_version: u64,
     progress: Option<(usize, usize)>,
     /// The last `/v1/sync/state`.
     remote: Option<Value>,
@@ -215,6 +218,7 @@ pub struct Cloud {
     api: Api,
     sessions: Arc<SessionStore>,
     reusable: std::sync::OnceLock<Arc<dyn reusable::Store>>,
+    prefs: std::sync::OnceLock<Arc<dyn prefs::Store>>,
     vault: Box<dyn Vault>,
     publish: Arc<dyn Fn(Value) + Send + Sync>,
     busy: Arc<dyn Fn(&str) -> bool + Send + Sync>,
@@ -302,6 +306,7 @@ impl Cloud {
             dir: o.dir,
             sessions: o.sessions,
             reusable: Default::default(),
+            prefs: Default::default(),
             vault: o.vault,
             publish: o.publish,
             busy: o.busy,
@@ -501,6 +506,9 @@ impl Cloud {
                 let _one = self.run.lock().await;
                 if kind == reusable::COLLECTION && self.reusable.get().is_none() {
                     return Err("Saved prompts and skills sync is unavailable on this computer.".into());
+                }
+                if kind == prefs::COLLECTION && !self.has_prefs() {
+                    return Err("Your look can't sync on this computer.".into());
                 }
                 let mut known = false;
                 self.edit(|s| known = s.set_kind(&kind, on))?;
@@ -887,6 +895,14 @@ impl Cloud {
         } else {
             Value::Null
         };
+        // What syncs on this computer, kind by kind (#3089).
+        let mut kinds = json!({ "chats": s.kind_on("chats"), "library": s.kind_on("library") });
+        if self.reusable.get().is_some() {
+            kinds["reusable"] = json!(s.reusable_on);
+        }
+        if self.has_prefs() {
+            kinds["prefs"] = json!(s.kind_on(prefs::COLLECTION));
+        }
         json!({
             "signedIn": signed_in,
             "projectIcons": if signed_in {
@@ -906,12 +922,9 @@ impl Cloud {
                 "phase": phase,
                 "enabled": s.enabled,
                 // What syncs on this computer, kind by kind (#3089).
-                "kinds": if self.reusable.get().is_some() {
-                    json!({ "chats": s.kind_on("chats"), "library": s.kind_on("library"), "reusable": s.reusable_on })
-                } else {
-                    json!({ "chats": s.kind_on("chats"), "library": s.kind_on("library") })
-                },
+                "kinds": kinds,
                 "reusableVersion": live.reusable_version,
+                "prefsVersion": live.prefs_version,
                 "recoveryConfirmed": s.recovery_confirmed,
                 "keyEpoch": s.key_id,
                 "lastSyncAt": s.last_sync_at,
@@ -1904,13 +1917,15 @@ impl Cloud {
             let groups_again = self.push_chat_groups(token).await?;
             let library_again = self.push_library(token).await?;
             let reusable_again = self.push_reusable(token).await?;
+            // The person's look; a failure waits for the next pass.
+            let prefs_again = self.push_prefs(token).await.unwrap_or(false);
             // This device's pins record; a failure waits for the next pass.
             let pins_again = self.push_pins(token).await.unwrap_or(false);
             // How this computer is reached (decision 0128); a failure waits for the next pass.
             if let Err(err) = self.push_reach(token).await {
                 eprintln!("nekkod: {err}");
             }
-            if !chats_again && !groups_again && !library_again && !reusable_again && !pins_again && !icons_again {
+            if !chats_again && !groups_again && !library_again && !reusable_again && !prefs_again && !pins_again && !icons_again {
                 return Ok(());
             }
         }
@@ -2053,6 +2068,12 @@ impl Cloud {
                     return Ok(());
                 };
                 self.apply_reusable(&keyring, oid, rev, kid, &plain)?;
+            }
+            prefs::COLLECTION => {
+                let Ok(plain) = open_record(&keyring, account_id, kid, collection, oid, rev, blob) else {
+                    return Ok(());
+                };
+                self.apply_prefs(&keyring, oid, rev, kid, &plain)?;
             }
             records::CHAT => {
                 let Ok(plain) = open_record(&keyring, account_id, kid, collection, oid, rev, blob) else {

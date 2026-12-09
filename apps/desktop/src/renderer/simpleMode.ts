@@ -60,10 +60,25 @@ const canonical = (c: Record<string, SimpleVisibility>) =>
  * first window to connect to an engine with none hands its own over.
  */
 let connected = false;
+
+/** The theme or rail changed elsewhere (another window, or sync): read the settings again. */
+function followLook(doc: Customizations) {
+  const st = useStore.getState?.();
+  const settings = st?.settings as Record<string, unknown> | null | undefined;
+  if (!doc?.theme || !settings || !st.refreshSettings) return;
+  const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  const keys: Array<[unknown, string]> = [
+    [doc.theme.mode, 'theme'], [doc.theme.preset, 'themePreset'], [doc.theme.accent, 'accent'], [doc.theme.accent2, 'accent2'],
+    [doc.theme.fontSans, 'fontSans'], [doc.theme.fontMono, 'fontMono'], [doc.theme.textScale, 'textScale'],
+    [doc.nav?.order, 'navOrder'], [doc.nav?.views, 'sidebarViews'],
+  ];
+  if (keys.some(([v, k]) => !same(v, settings[k]))) void st.refreshSettings(false);
+}
 export function connectEngine() {
   if (connected || typeof window === 'undefined' || !window.nekko?.getCustomizations) return;
   connected = true;
   const take = (doc: Customizations) => {
+    followLook(doc);
     if (!doc?.pieces) return;
     const raw = canonical(parseSimpleChoices(doc.pieces, true));
     try {
