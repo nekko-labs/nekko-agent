@@ -122,42 +122,42 @@
         }
       }
     },
-    "%@ limit reached": {
+    "%@ limit": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@-Limit erreicht"
+            "value": "%@-Limit"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Límite de %@ alcanzado"
+            "value": "Límite de %@"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Limite %@ atteinte"
+            "value": "Limite %@"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@の上限に達しました"
+            "value": "%@の上限"
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Limite de %@ atingido"
+            "value": "Limite de %@"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已达到%@限额"
+            "value": "%@限额"
           }
         }
       }
@@ -2442,46 +2442,6 @@
     },
     "%lld%%": {
       "shouldTranslate": false
-    },
-    "%lld%% of %@ limit": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$lld %% des %2$@-Limits"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$lld %% del límite de %2$@"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$lld %% de la limite %2$@"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%2$@の上限の %1$lld%%"
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$lld%% do limite de %2$@"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%2$@限额的 %1$lld%%"
-          }
-        }
-      }
     },
     "%lld%% used": {
       "localizations": {
@@ -29253,6 +29213,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "运行了测试"
+          }
+        }
+      }
+    },
+    "reached": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "erreicht"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "alcanzado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "atteinte"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上限到達"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "atingido"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已达到"
           }
         }
       }

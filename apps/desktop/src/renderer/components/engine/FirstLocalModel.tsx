@@ -95,6 +95,8 @@ export function FirstLocalModel({ onShowAll }: { onShowAll: () => void }) {
   /** Whether the preference question has been answered (or skipped). */
   const [preferenceAnswered, setPreferenceAnswered] = useState(false);
   const [examples, setExamples] = useState<PreferenceExamples>({});
+  /** Model files on disk when this screen opened. */
+  const [preinstalled, setPreinstalled] = useState<Set<string> | null>(null);
 
   const refresh = useCallback(async () => {
     const [s, m, d] = await Promise.all([
@@ -104,6 +106,7 @@ export function FirstLocalModel({ onShowAll }: { onShowAll: () => void }) {
     ]);
     if (s) setStatus(s);
     setModels(m);
+    setPreinstalled((p) => p ?? new Set(m.map((x) => x.path)));
     setJobs(d);
   }, []);
 
@@ -119,7 +122,9 @@ export function FirstLocalModel({ onShowAll }: { onShowAll: () => void }) {
   }, [refresh, onShowAll]);
 
   const picks = recs?.tasks.filter((t) => t.pick && FIRST_USES.some((u) => u.task === t.task)) ?? [];
-  const phase = firstModelPhase(jobs, models, picks);
+  // Settings > Developer's First local model starts at the choice: models already here are hidden, one it downloads is not.
+  const simulated = useStore((s) => s.devState === 'firstLocalModel');
+  const phase = firstModelPhase(jobs, simulated ? models.filter((m) => !preinstalled?.has(m.path)) : models, picks);
   const landedModel = phase.kind === 'ready' ? phase.model : null;
   useEffect(() => {
     const key = landedModel ? modelKeyOf(landedModel.id, landedModel.name) : null;

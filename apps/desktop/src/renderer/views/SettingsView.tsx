@@ -15,8 +15,8 @@ import { openWhatsNew } from '../whatsNew.js';
 import { hasNotices, OpenSourceLicenses } from '../components/OpenSourceLicenses.js';
 import { ThemePresetPicker } from '../components/ThemePresetPicker.js';
 import { pixelWaveFor } from '../components/PixelWaveBackground.js';
-import { DEFAULT_SPEC_METHODOLOGY, SPEC_METHODOLOGIES, ORCHESTRATION_STRATEGIES, DEFAULT_ORCHESTRATION, MAX_OUTPUT_TOKENS_RANGE, clampMaxOutputTokens, ONBOARDING_VERSION, updateChecks, DEFAULT_TURN_WRAPPER } from '@nekko-agent/shared';
-import { ArchiveIcon, CloudIcon, CubeIcon, GlobeIcon, PhoneIcon, ShieldIcon, SlidersIcon, SunIcon, RobotIcon, UserIcon, WandIcon, WrenchIcon } from '../icons.js';
+import { DEFAULT_SPEC_METHODOLOGY, SPEC_METHODOLOGIES, ORCHESTRATION_STRATEGIES, DEFAULT_ORCHESTRATION, MAX_OUTPUT_TOKENS_RANGE, clampMaxOutputTokens, updateChecks, DEFAULT_TURN_WRAPPER } from '@nekko-agent/shared';
+import { ArchiveIcon, CloudIcon, CodeIcon, CubeIcon, GlobeIcon, PhoneIcon, ShieldIcon, SlidersIcon, SunIcon, RobotIcon, UserIcon, WandIcon, WrenchIcon } from '../icons.js';
 import { VoiceSettings } from '../components/VoiceSettings.js';
 import { RemoteAccess } from '../components/RemoteAccess.js';
 import { ComputersSection } from '../components/ComputersSection.js';
@@ -27,7 +27,8 @@ import { OrganizationSettings } from '../components/cloud/OrganizationSettings.j
 import { ConnectionsSettings } from '../components/ConnectionsSettings.js';
 import { UsageReportsSection } from '../components/UsageReports.js';
 import { GitHubStarSupport } from '../components/GitHubStarSupport.js';
-import { EXPERIMENTAL_FLAGS, saveSettings, SETTINGS_TARGET_EVENT, takeSettingsTarget } from '../settingsIndex.js';
+import { saveSettings, SETTINGS_TARGET_EVENT, takeSettingsTarget } from '../settingsIndex.js';
+import { DeveloperSettings } from '../components/developer/DeveloperSettings.js';
 import { DelegationRouteSettings } from '../components/DelegationRouteSettings.js';
 import { PictureModelSettings } from '../components/PictureModelSettings.js';
 import { useT } from '../i18n.js';
@@ -42,7 +43,7 @@ import { AgentsBreadcrumb } from '../components/AgentsBreadcrumb.js';
 import { ProjectManagementToggles, PullRequestToggles } from '../components/WorkTrackingToggles.js';
 import { WallLayoutSettings } from './WallLayoutSettings.js';
 import { AnimationsSection, DesktopBehaviorSection, FunSection } from './DesktopBehaviorSections.js';
-import { SkillsColorIcon, ConnectorsColorIcon } from '../navIcons.js';
+import { SidebarSettings } from './SidebarSettings.js';
 import { StorageSettings, formatBytes } from '../components/StorageSettings.js';
 import { PluginsSettings } from '../components/PluginsSettings.js';
 import { SETTINGS_PAGE_EVENT, openSettingsPage, takePendingSettingsPage } from '../settingsPage.js';
@@ -88,7 +89,7 @@ const CHAT_MODES: Array<{ value: ChatMode; label: string; desc: string }> = [
 /**
  * You first (Profile), then helping the team, then your Nekko Cloud account.
  * The rest sit under two rail labels: how Nekko Agent works, then privacy and
- * the devices it reaches. Each group is its own page.
+ * the devices it reaches, with Developer last. Each group is its own page.
  */
 export const SETTINGS_GROUPS = [
   { id: 'profile', label: 'Profile', icon: UserIcon },
@@ -105,6 +106,7 @@ export const SETTINGS_GROUPS = [
   { id: 'connections', label: 'Connections', icon: GlobeIcon, section: 'Privacy and devices' },
   { id: 'phone', label: 'Phone and computers', icon: PhoneIcon, section: 'Privacy and devices' },
   { id: 'system', label: 'System', icon: SettingsIcon, section: 'Privacy and devices' },
+  { id: 'developer', label: 'Developer', icon: CodeIcon, section: 'Privacy and devices' },
 ] as const;
 /** The rail label a group sits under, if any (the first three have none). */
 export const groupSection = (g: (typeof SETTINGS_GROUPS)[number]): string | undefined => ('section' in g ? g.section : undefined);
@@ -237,11 +239,8 @@ export function SettingsView() {
 
   const update = saveSettings;
 
-  /** Reopen the first-run wizard: clear the completion flag, then show it. */
-  const replaySetup = async () => {
-    await update({ onboarding: { version: ONBOARDING_VERSION } });
-    useStore.getState().setOnboardingOpen(true);
-  };
+  /** Reopen the first-run wizard from its first page, keeping the theme and the accepted Terms. */
+  const replaySetup = () => useStore.getState().replayOnboarding();
 
   const updateGuardrail = async (rule: GuardrailRule) => {
     if (!settings) return;
@@ -255,13 +254,9 @@ export function SettingsView() {
     <div className="settings-panel" onWheel={(e) => forwardWheelToContent(e, scrollRef.current)}>
       <aside className="settings-rail">
         {!hasAppChrome && <h1 className="view-title">{tr('settings.title')}</h1>}
-        <div aria-label="Skills and connectors" className="settings-shortcuts">
+        {/* Skills and Connectors moved to the rail's More group (2026-12-09). */}
+        <div aria-label="Shortcuts" className="settings-shortcuts">
           <button className="settings-nav-item" onClick={openCustomize}>Customize</button>
-          {([{ view: 'skills', label: tr('nav.skills'), Icon: SkillsColorIcon }, { view: 'connectors', label: tr('nav.connectors'), Icon: ConnectorsColorIcon }] as const).map(({ view, label, Icon }) => (
-            <button key={view} type="button" onClick={() => useStore.getState().setView(view)} className="settings-nav-item">
-              <Icon className="h-4 w-4 shrink-0" />{label}<span aria-hidden="true" className="ml-auto text-ink-faint">↗</span>
-            </button>
-          ))}
           <button type="button" className="settings-nav-item" aria-current={active === SERVER_GROUP.id ? 'page' : undefined} onClick={() => goTo(SERVER_GROUP.id)}>
             <SERVER_GROUP.icon className="h-4 w-4 shrink-0" />{SERVER_GROUP.label}
           </button>
@@ -417,11 +412,7 @@ export function SettingsView() {
                 />
               </SettingsSection>
               <ErrorBoundary label="Open new agents"><OpenNewAgentsSettings /></ErrorBoundary>
-              <SettingsSection id="view-settings" title="View settings" help="Optional sidebar shortcuts. Skills and Connectors are always at the top of Settings.">
-                {(['skills', 'connectors'] as const).map((view) => (
-                  <SettingRow key={view} title={`Show ${tr(`nav.${view}`)} in sidebar`} control={<Toggle aria-label={`Show ${view === 'skills' ? 'Skills' : 'Connectors'} in sidebar`} on={settings.sidebarViews?.[view] === true} onChange={(v) => update({ sidebarViews: { ...settings.sidebarViews, [view]: v } })} />} />
-                ))}
-              </SettingsSection>
+              <ErrorBoundary label="Sidebar"><SidebarSettings settings={settings} update={update} /></ErrorBoundary>
               <SettingsSection id="working-steps" title="Working steps" help="The tools and reasoning behind each reply. The status line under the conversation always says what is happening now.">
                 <WorkingStepsChoice />
               </SettingsSection>
@@ -530,31 +521,12 @@ export function SettingsView() {
             <SettingsGroup id="system">
               <ErrorBoundary label="Nekko Agent service"><ServiceManagement settings={settings} update={update} /></ErrorBoundary>
               <ErrorBoundary label="Updates"><UpdatesSection settings={settings} update={update} /></ErrorBoundary>
-              <SettingsSection id="developer" title="Developer">
-                <SettingRow
-                  title="Show server controls"
-                  detail="Desktop only. Agent and model server toggles and Restart server in the title bar."
-                  control={<Toggle aria-label="Show server controls" on={settings.developer?.serverControls === true} onChange={(v) => update({ developer: { ...settings.developer, serverControls: v } })} />}
-                />
-                <SettingRow
-                  title="Show model-switch token notice"
-                  detail="Estimate the next turn's input tokens when you change the model or effort in a chat."
-                  control={<Toggle aria-label="Show model-switch token notice" on={settings.developer?.showContextChangeNotice !== false} onChange={(v) => update({ developer: { ...settings.developer, showContextChangeNotice: v } })} />}
-                />
-              </SettingsSection>
-              <SettingsSection id="experimental" title="Experimental" help="In-progress surfaces, kept out of the sidebar until you switch them on.">
-                {EXPERIMENTAL_FLAGS.map((f) => (
-                  <SettingRow
-                    key={f.key}
-                    title={f.label}
-                    detail={f.desc}
-                    control={<Toggle aria-label={f.label} on={settings.experimental?.[f.key] === true} onChange={(v) => update({ experimental: { ...settings.experimental, [f.key]: v } })} />}
-                  />
-                ))}
-              </SettingsSection>
               <ErrorBoundary label="Backup"><BackupSection settings={settings} onSettings={(s) => { useStore.setState({ settings: s }); applyTheme(); }} /></ErrorBoundary>
               <ErrorBoundary label="Import chats"><ImportChatsSection /></ErrorBoundary>
               <ErrorBoundary label="Data and privacy"><DataSection onSettings={(s) => { useStore.setState({ settings: s }); applyTheme(); }} /></ErrorBoundary>
+            </SettingsGroup>
+            <SettingsGroup id="developer">
+              <ErrorBoundary label="Developer"><DeveloperSettings settings={settings} /></ErrorBoundary>
             </SettingsGroup>
             <p className="mt-(--q-section) text-center text-2xs text-ink-faint">Nekko Agent · open source · MIT</p>
           </div>

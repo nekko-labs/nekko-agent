@@ -530,22 +530,23 @@ fn cut_line(line: &str) -> String {
     s
 }
 
-/// The logs under a data directory.
+/// The machine's logs and a profile's chats' command logs.
 pub struct Logs {
-    dir: PathBuf,
+    logs: PathBuf,
+    sessions: PathBuf,
 }
 
 impl Logs {
-    pub fn new(data_dir: &Path) -> Logs {
-        Logs { dir: data_dir.to_path_buf() }
+    pub fn new(machine: &crate::profiles::MachineDir, scope: &crate::profiles::ProfileScope) -> Logs {
+        Logs { logs: machine.join("logs"), sessions: scope.join("sessions") }
     }
 
     fn logs_dir(&self) -> PathBuf {
-        self.dir.join("logs")
+        self.logs.clone()
     }
 
     fn sessions_dir(&self) -> PathBuf {
-        self.dir.join("sessions")
+        self.sessions.clone()
     }
 
     fn find(&self, id: &str) -> Result<Log, String> {
@@ -678,7 +679,7 @@ impl Logs {
 }
 
 pub async fn route(ctx: &crate::routes::Ctx, channel: &str, args: &[Value]) -> Result<Value, String> {
-    let logs = Logs::new(ctx.workspace.data_dir());
+    let logs = Logs::new(&ctx.machine_dir, &ctx.scope);
     match channel {
         "logs:list" => {
             let store = ctx.sessions.clone();
@@ -834,7 +835,7 @@ mod tests {
     fn logs_with(dir: &Path, daemon: &str) -> Logs {
         std::fs::create_dir_all(dir.join("logs")).unwrap();
         std::fs::write(dir.join("logs").join(DAEMON_LOG), daemon).unwrap();
-        Logs::new(dir)
+        Logs::new(&crate::profiles::MachineDir::new(dir), &crate::profiles::ProfileScope::flat(dir))
     }
 
     #[test]

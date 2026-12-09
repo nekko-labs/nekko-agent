@@ -70,9 +70,10 @@ export interface OrchestrationSettings {
 export type SubagentModelChoice = 'auto' | 'auto-same-provider' | 'auto-local' | 'inherit';
 
 export const SUBAGENT_MODEL_CHOICES: { id: SubagentModelChoice; label: string; description: string }[] = [
-  { id: 'auto', label: 'Auto', description: 'Lighter than the chat\'s model, on its provider. Only a Fusion chat may use a loaded local model.' },
-  { id: 'auto-same-provider', label: 'Auto · same provider', description: 'Lighter than the chat\'s model, never leaving its provider.' },
-  { id: 'auto-local', label: 'Auto · prefer local', description: 'In Fusion, prefer a local model; otherwise stay on the chat\'s provider.' },
+  { id: 'auto', label: 'Lighter model', description: 'Lighter than the chat\'s model, on its provider. Only a Fusion chat may use a loaded local model.' },
+  { id: 'auto-same-provider', label: 'Prefer cloud', description: 'Lighter than the chat\'s model, never leaving its provider.' },
+  { id: 'auto-local', label: 'Prefer local', description: 'In Fusion, prefer a local model; otherwise stay on the chat\'s provider.' },
+  // No longer offered (#4527); a setting saved before still runs subagents on the chat's own model.
   { id: 'inherit', label: 'Same model as the chat', description: 'Whatever the chat runs on.' },
 ];
 

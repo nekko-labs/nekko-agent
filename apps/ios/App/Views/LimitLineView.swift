@@ -11,7 +11,8 @@ struct LimitLineView: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
+            Text("\(shortLabel) limit").font(.caption).foregroundStyle(palette.inkSoft).lineLimit(1)
             Capsule().fill(palette.line).frame(width: 28, height: 3)
                 .overlay(alignment: .leading) {
                     Capsule().fill(tint).frame(width: 28 * CGFloat(min(100, line.percent)) / 100, height: 3)
@@ -38,9 +39,16 @@ struct LimitLineView: View {
         }
     }
 
-    private var words: String {
+    /// "Current session" reads as "Session": the line is short (#2923 follow-up).
+    private var shortLabel: String {
         let label = line.window.label
-        let main = line.level == .reached ? String(localized: "\(label) limit reached") : String(localized: "\(line.percent)% of \(label) limit")
+        let trimmed = label.lowercased().hasPrefix("current ") ? String(label.dropFirst(8)) : label
+        return trimmed.prefix(1).uppercased() + trimmed.dropFirst()
+    }
+
+    /// "54% · resets 13:30", or "reached · resets 13:30".
+    private var words: String {
+        let main = line.level == .reached ? String(localized: "reached") : "\(line.percent)%"
         guard let reset = line.window.resetAt, reset > 0 else { return main }
         let time = Date(timeIntervalSince1970: Double(reset) / 1000).formatted(date: .omitted, time: .shortened)
         return String(localized: "\(main) · resets \(time)")
@@ -72,12 +80,25 @@ struct PhoneLimitLine: View {
 /// usage credits. Informs; never blocks.
 struct ComputerLimitLine: View {
     let providerId: String?
-    /// The chat's model, for the plan note; nil or Auto says nothing.
+    /// The chat's model, for scoped windows and the plan note.
     var modelId: String?
     var switchModel: (() -> Void)?
     @Environment(ComputersStore.self) private var store
     @Environment(\.palette) private var palette
-    @State private var limits: ProviderLimits?
+    private struct Selection: Equatable {
+        let computerId: String?
+        let providerId: String?
+        let modelId: String?
+        let online: Bool
+    }
+
+    @State private var reading: (Selection, ProviderLimits?)?
+
+    private var selection: Selection {
+        Selection(computerId: store.activeId, providerId: providerId, modelId: modelId, online: store.conn == .online)
+    }
+
+    private var limits: ProviderLimits? { reading?.0 == selection ? reading?.1 : nil }
 
     private var planNotice: ClaudePlanNotice? {
         guard let providerId, let modelId, modelId != autoModelId,
@@ -86,8 +107,9 @@ struct ComputerLimitLine: View {
     }
 
     var body: some View {
+        let selection = selection
         VStack(alignment: .leading, spacing: 2) {
-            if let line = LimitLine.tightest(limits) { LimitLineView(line: line, switchModel: switchModel).transition(.opacity) }
+            if let line = LimitLine.tightest(limits, modelId: modelId) { LimitLineView(line: line, switchModel: switchModel).transition(.opacity) }
             if let notice = planNotice {
                 Text(notice.text).font(.caption).foregroundStyle(notice.kind == "near-limit" ? palette.warning : palette.inkSoft)
                     .fixedSize(horizontal: false, vertical: true)
@@ -95,18 +117,17 @@ struct ComputerLimitLine: View {
             }
         }
         .animation(.easeOut(duration: 0.16), value: limits == nil)
-        .task(id: "\(store.activeId ?? "")|\(providerId ?? "")|\(store.conn == .online)") { await watch() }
+        .task(id: selection) { await watch(selection) }
     }
 
-    private func watch() async {
-        limits = nil
-        guard let providerId, store.conn == .online else { return }
-        while !Task.isCancelled {
-            if let remote = try? store.remote() {
-                let value = try? await remote.call(Channels.limitsGet, [.string(providerId)])
-                guard !Task.isCancelled else { return }
-                limits = ProviderLimits.from(value)
-            }
+    private func watch(_ selection: Selection) async {
+        guard !Task.isCancelled, selection == self.selection,
+              let providerId = selection.providerId, selection.online, let remote = try? store.remote() else { return }
+        reading = nil
+        while !Task.isCancelled && selection == self.selection {
+            let value = try? await remote.call(Channels.limitsGet, [.string(providerId)])
+            guard !Task.isCancelled, selection == self.selection else { return }
+            reading = (selection, ProviderLimits.from(value))
             do { try await Task.sleep(for: .seconds(30)) } catch { return }
         }
     }

@@ -20,10 +20,14 @@ export type GitProviderKind = 'github' | 'gitlab' | 'gitea' | 'forgejo' | 'bitbu
 /** One connected (or detected) Git host. */
 export interface GitProviderStatus {
   kind: GitProviderKind;
-  /** True when the panel can read this host: a connector token, a signed-in gh CLI, or GH_TOKEN/GITHUB_TOKEN. */
+  /**
+   * True when the panel can read this host: a connector token, a signed-in gh CLI,
+   * GH_TOKEN/GITHUB_TOKEN, or (paired with Hypergate) gh run with the GitHub
+   * credential Hypergate allows Nekko Agent.
+   */
   connected: boolean;
-  /** Where the sign-in came from. */
-  via?: 'connector' | 'gh' | 'env';
+  /** Where the sign-in came from. `hypergate`: gh ran through `hypergate run`. */
+  via?: 'connector' | 'gh' | 'env' | 'hypergate';
   /** The account login, when the host said. */
   account?: string;
   /**

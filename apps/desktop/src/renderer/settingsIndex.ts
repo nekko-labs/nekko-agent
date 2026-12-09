@@ -1,5 +1,6 @@
 import { AUTO_ARCHIVE_CHOICES, autoArchiveDays, promptCachingEnabled, telemetryChoice, type AppSettings } from '@nekko-agent/shared';
-import { LANGUAGES, languagePatch, supportedLanguage } from './i18n.js';
+import { LANGUAGES, languagePatch, supportedLanguage, translate } from './i18n.js';
+import { railItemVisible } from './nav-order.js';
 import { textScaleOf, useStore } from './store.js';
 import { PLAN_DISPLAYS, type PlanDisplay } from './planDisplay.js';
 import { TEXT_SCALES } from './textScale.js';
@@ -13,13 +14,14 @@ export async function saveSettings(patch: Partial<AppSettings>) {
   } catch (e) { useStore.getState().pushToast('error', (e as Error).message); }
 }
 
-/** The in-progress surfaces under Settings > System > Experimental. */
+/** The in-progress surfaces under Settings > Developer > Experimental. */
 export const EXPERIMENTAL_FLAGS = [
   { key: 'resourceQueue', label: 'Developer resource queue', desc: 'Experimental outbound coordinator: register this machine and manually claim prompt jobs in Model Server. No automatic pickup.' },
   { key: 'training', label: 'Model training', desc: 'Show the Training tab: launch and watch data-scientist agent runs.' },
   { key: 'design', label: 'Design board', desc: 'Show the Design tab: sketch or describe a UI and generate live prototypes.' },
   { key: 'profiles', label: 'Profiles', desc: 'Keep Personal, Work and other profiles, each with its own icon and colour, and switch from the sidebar. Chats are sorted by profile, but not isolated yet: models in one profile can still reach the others.' },
   { key: 'memory', label: 'Memory', desc: 'Show the Memory tab: browse and edit global and per-project memory.' },
+  { key: 'fleet', label: 'Fleet', desc: 'Show Fleet under More: every connected machine and what it is running. A placeholder while the page is designed.' },
   { key: 'workflowLoopbackListener', label: 'Scheduled task loopback listener', desc: 'Listen on 127.0.0.1:1441 for inbound scheduled task webhooks (desktop only).' },
 ] as const;
 
@@ -31,7 +33,7 @@ export interface SettingEntry {
   id: string;
   label: string;
   /** The Settings group (`settings-<group>` on the page) it lives in. */
-  group: 'profile' | 'support' | 'cloud' | 'general' | 'customize' | 'agents' | 'safety' | 'tools' | 'system';
+  group: 'profile' | 'support' | 'cloud' | 'general' | 'customize' | 'agents' | 'safety' | 'tools' | 'system' | 'developer';
   /** Extra words people search for that the label does not say. */
   keywords?: string;
   control: SettingControl;
@@ -45,9 +47,10 @@ const toggle = (get: (s: AppSettings) => boolean, set: (v: boolean, s: AppSettin
  */
 export const SETTINGS_INDEX: SettingEntry[] = [
   { id: 'telemetry', label: 'Help improve Nekko Agent', group: 'support', keywords: 'usage crash reports telemetry analytics privacy', control: toggle((s) => s.telemetry?.enabled === true, (v) => ({ telemetry: telemetryChoice(v) })) },
-  ...(['skills', 'connectors'] as const).map((view): SettingEntry => ({
-    id: `sidebar-${view}`, label: `Show ${view === 'skills' ? 'Skills' : 'Connectors'} in sidebar`, group: 'customize', keywords: 'view nav',
-    control: toggle((s) => s.sidebarViews?.[view] === true, (v, s) => ({ sidebarViews: { ...s.sidebarViews, [view]: v } })),
+  // Every rail item the person can hide (Settings > Appearance > Sidebar), experimental pages aside.
+  ...(['artifacts', 'code', 'git', 'workflows', 'models', 'more', 'skills', 'connectors'] as const).map((key): SettingEntry => ({
+    id: `sidebar-${key}`, label: `Show ${translate('en', `nav.${key}`)} in sidebar`, group: 'customize', keywords: 'view nav rail hide',
+    control: toggle((s) => railItemVisible(key, s.sidebarViews), (v, s) => ({ sidebarViews: { ...s.sidebarViews, [key]: v } })),
   })),
   { id: 'background-animation', label: 'Background animation', group: 'customize', keywords: 'appearance pixel wave power', control: toggle((s) => s.backgroundAnimation !== false, (v) => ({ backgroundAnimation: v })) },
   { id: 'language', label: 'Language', group: 'general', keywords: 'locale translation', control: { kind: 'select', options: [{ value: '', label: 'System default' }, ...LANGUAGES.map((l) => ({ value: l.code, label: l.label }))], get: (s) => supportedLanguage(s.language) ?? '', set: (v) => languagePatch(supportedLanguage(v) ?? '') } },
@@ -68,10 +71,10 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   { id: 'prompt-caching', label: 'Prompt caching', group: 'agents', keywords: 'cache kv', control: toggle((s) => promptCachingEnabled(s), (v) => ({ promptCaching: v })) },
   { id: 'git-mode', label: 'New chat checkout', group: 'tools', keywords: 'git worktree branch', control: { kind: 'select', options: [{ value: 'worktree', label: 'Isolated worktree' }, { value: 'shared', label: 'Shared project checkout' }], get: (s) => s.gitManagement?.mode ?? 'worktree', set: (v, s) => ({ gitManagement: { ...s.gitManagement, mode: v === 'shared' ? 'shared' : 'worktree' } }) } },
   { id: 'git-baseline', label: 'Worktree baseline', group: 'tools', keywords: 'git head local changes', control: { kind: 'select', options: [{ value: 'head', label: 'Committed HEAD' }, { value: 'local-changes', label: 'HEAD plus local edits' }], get: (s) => s.gitManagement?.baseline ?? 'head', set: (v, s) => ({ gitManagement: { ...s.gitManagement, baseline: v === 'local-changes' ? 'local-changes' : 'head' } }) } },
-  { id: 'server-controls', label: 'Show server controls', group: 'system', keywords: 'developer restart', control: toggle((s) => s.developer?.serverControls === true, (v, s) => ({ developer: { ...s.developer, serverControls: v } })) },
-  { id: 'model-switch-notice', label: 'Show model-switch token notice', group: 'system', keywords: 'developer context tokens effort warning dont show again', control: toggle((s) => s.developer?.showContextChangeNotice !== false, (v, s) => ({ developer: { ...s.developer, showContextChangeNotice: v } })) },
+  { id: 'server-controls', label: 'Show server controls', group: 'developer', keywords: 'developer restart', control: toggle((s) => s.developer?.serverControls === true, (v, s) => ({ developer: { ...s.developer, serverControls: v } })) },
+  { id: 'model-switch-notice', label: 'Show model-switch token notice', group: 'developer', keywords: 'developer context tokens effort warning dont show again', control: toggle((s) => s.developer?.showContextChangeNotice !== false, (v, s) => ({ developer: { ...s.developer, showContextChangeNotice: v } })) },
   ...EXPERIMENTAL_FLAGS.map((f): SettingEntry => ({
-    id: `experimental-${f.key}`, label: f.label, group: 'system', keywords: 'experimental',
+    id: `experimental-${f.key}`, label: f.label, group: 'developer', keywords: 'experimental',
     control: toggle((s) => s.experimental?.[f.key] === true, (v, s) => ({ experimental: { ...s.experimental, [f.key]: v } })),
   })),
 ];
@@ -88,7 +91,8 @@ export const SETTINGS_PAGES: Array<{ group: string; label: string; keywords: str
   { group: 'connections', label: 'Connections', keywords: 'network activity log all connections off' },
   { group: 'phone', label: 'Phone and computers', keywords: 'phone pairing qr mobile iphone remote access relay tailscale computers fleet devices' },
   { group: 'tools', label: 'Tools', keywords: 'git management project management pull requests terminal shell mcp servers' },
-  { group: 'system', label: 'System', keywords: 'updates developer experimental backup data privacy' },
+  { group: 'system', label: 'System', keywords: 'updates backup data privacy' },
+  { group: 'developer', label: 'Developer', keywords: 'developer experimental feature flags setup replay reset onboarding open a state first chat first local model simulate restore server controls token notice' },
 ];
 
 /** Fired when openSettingsGroup() leaves a target for a Settings page already on screen. */

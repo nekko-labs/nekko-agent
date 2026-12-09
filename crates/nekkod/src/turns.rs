@@ -451,7 +451,8 @@ pub struct Turns {
     connectivity: Arc<crate::connectivity::Connectivity>,
     title_flights: TitleFlights,
     store: Arc<SessionStore>,
-    data_dir: PathBuf,
+    /// The profile the turns run in: its pictures, audit trail, memory and tool root.
+    scope: crate::profiles::ProfileScope,
     changes: Arc<ChangeTracker>,
     /// The usage and reply logs and the limit state (accounts.rs).
     accounts: Arc<Accounts>,
@@ -529,7 +530,7 @@ impl Turns {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         store: Arc<SessionStore>,
-        data_dir: PathBuf,
+        scope: crate::profiles::ProfileScope,
         changes: Arc<ChangeTracker>,
         accounts: Arc<Accounts>,
         mcp: Arc<Mcp>,
@@ -544,7 +545,7 @@ impl Turns {
             connectivity: crate::connectivity::Connectivity::new(),
             title_flights: TitleFlights::default(),
             store,
-            data_dir,
+            scope,
             changes,
             accounts,
             mcp,
@@ -1140,7 +1141,7 @@ impl Turns {
                 ));
             }
             let Some(server) = &self.media else { return Some(fail("Clips are not available here.")) };
-            let kept = self.data_dir.join("agent-pictures").join(&entry.session_id);
+            let kept = self.scope.join("agent-pictures").join(&entry.session_id);
             if let Err(e) = self.bridge_picture_gate(&entry.session_id, &entry.roots, &input, name).await {
                 return Some(fail(&e));
             }
@@ -1175,7 +1176,7 @@ impl Turns {
                 tokio::task::spawn_blocking(move || store.get(&id)).await.ok().flatten().unwrap_or(session)
             };
             let default = settings.get("agentPictureModel").and_then(Value::as_str).map(str::to_string);
-            let saved = self.data_dir.join("agent-pictures").join(&entry.session_id);
+            let saved = self.scope.join("agent-pictures").join(&entry.session_id);
             if let Err(e) = self.bridge_picture_gate(&entry.session_id, &entry.roots, &input, name).await {
                 return Some(fail(&e));
             }
@@ -1407,7 +1408,7 @@ impl Turns {
                 std::env::current_dir().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default()
             });
         let settings = self.settings.shared();
-        let rules = nekko_tools::hooks::rules(&crate::plugins::hook_rules(&self.data_dir, &settings));
+        let rules = nekko_tools::hooks::rules(&crate::plugins::hook_rules(self.scope.dir(), &settings));
         for rule in nekko_tools::hooks::matching_hooks(&rules, "TurnEnd", None) {
             let rule = rule.clone();
             let payload = json!({ "sessionId": session_id, "cwd": cwd, "stop": stop, "event": "TurnEnd" });
@@ -1566,7 +1567,7 @@ impl Turns {
         }
         let incognito = js::truthy(loaded.get("incognito"));
         if !incognito {
-            *lock(&shared.audit_to) = Some(self.data_dir.clone());
+            *lock(&shared.audit_to) = Some(self.scope.dir().to_path_buf());
             shared.audit(json!({
                 "type": "turn",
                 "mode": str_at(&loaded, "mode").map(str::to_string).or_else(|| shared.default_mode.clone()).unwrap_or_else(|| "guardrails".into()),
@@ -1772,7 +1773,7 @@ impl Turns {
         } else {
             facts.get("workspaces").and_then(Value::as_array).cloned().unwrap_or_default()
         };
-        let data_dir = Some(self.data_dir.clone());
+        let data_dir = Some(self.scope.dir().to_path_buf());
         let parts = if sandbox {
             ContextParts::default()
         } else {
@@ -3728,7 +3729,7 @@ fn native_context(
     session_id: &str,
 ) -> Option<ToolContext> {
     let mut ctx = ToolContext::new(Arc::new(DaemonApprover { turns: turns.clone(), shared: shared.clone() }));
-    ctx.app_data_root = Some(turns.data_dir.to_string_lossy().into_owned());
+    ctx.app_data_root = Some(turns.scope.dir().to_string_lossy().into_owned());
     let parse = |key: &str| settings.get(key).filter(|v| !v.is_null()).cloned();
     if let Some(v) = parse("sandboxMode") {
         ctx.sandbox_mode = serde_json::from_value(v).ok()?;
@@ -4130,7 +4131,7 @@ impl TurnTools {
     async fn guarded(&self, call: &Value) -> Result<Value, String> {
         if self.hooks {
             // Re-read per call, so a hook added mid-turn applies to the next tool.
-            let (store, data) = (self.turns.settings.clone(), self.turns.data_dir.clone());
+            let (store, data) = (self.turns.settings.clone(), self.turns.scope.dir().to_path_buf());
             let merged =
                 tokio::task::spawn_blocking(move || crate::plugins::hook_rules(&data, &store.shared())).await.ok();
             let rules = nekko_tools::hooks::rules(merged.as_ref().unwrap_or(&Value::Null));
@@ -4453,7 +4454,7 @@ impl TurnTools {
                 input: &input,
                 first_frame: frame,
                 project_path: project,
-                kept: self.turns.data_dir.join("agent-pictures").join(&self.shared.session_id),
+                kept: self.turns.scope.join("agent-pictures").join(&self.shared.session_id),
             };
             return Ok(routed(
                 match crate::media_tools::start_clip(server.clone(), self.turns.watches.clone(), clip).await {
@@ -5082,7 +5083,7 @@ impl TurnTools {
     /// `remember`: a global memory note. The chat's memory card reads the
     /// call's title and body and this result's first word after "Memory".
     async fn remember(&self, call: &Value, id: &str, input: &Value) -> Value {
-        let dir = self.turns.data_dir.clone();
+        let dir = self.turns.scope.dir().to_path_buf();
         let text = |k: &str| input.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
         let (title, body) = (text("title"), text("body"));
         let always = input.get("always").and_then(Value::as_bool);
@@ -5159,7 +5160,7 @@ impl TurnTools {
         if !scope.project() {
             return error(id, "This chat does not read memory.");
         }
-        let dir = self.turns.data_dir.clone();
+        let dir = self.turns.scope.dir().to_path_buf();
         let found = tokio::task::spawn_blocking(move || {
             let (notes, index) = chat_memory(&session, scope, &dir);
             let allowed: HashSet<String> =
@@ -5364,7 +5365,7 @@ impl TurnTools {
             model: asked.to_string(),
             label: format!("{name}, {}", choice.describe()),
             price,
-            kept: self.turns.data_dir.join("agent-pictures").join(&self.shared.session_id),
+            kept: self.turns.scope.join("agent-pictures").join(&self.shared.session_id),
             project,
         };
         tokio::spawn(job_task.run());

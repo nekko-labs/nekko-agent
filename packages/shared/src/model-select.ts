@@ -13,8 +13,8 @@
  */
 
 import type { ModelInfo } from './models.js';
-import { CAPABILITY_RANK, modelCapability } from './fusion.js';
-import type { FusionStrategy, ModelTierOverrides } from './fusion.js';
+import { CAPABILITY_RANK, LEAD_MIN_CAPABILITY, modelCapability } from './fusion.js';
+import type { FusionSide, FusionStrategy, ModelTierOverrides } from './fusion.js';
 import type { LimitWindow, SubscriptionLimits } from './limits.js';
 import { getModelPrice, modelPricing } from './limits.js';
 import { resolveModelAvailability, windowCoversModel } from './model-availability.js';
@@ -261,6 +261,8 @@ export function pickAcrossProviders(
     switchOnCapacity = false,
     strategy,
     tierOverrides,
+    lead,
+    excluded,
   }: {
     quality?: AutoQuality;
     /** Favorites as `${providerId}::${modelId}` so a star survives the move. */
@@ -269,6 +271,10 @@ export function pickAcrossProviders(
     switchOnCapacity?: boolean;
     strategy?: FusionStrategy;
     tierOverrides?: ModelTierOverrides;
+    /** Fusion: where the lead comes from first. */
+    lead?: FusionSide;
+    /** Fusion: models left out of the lead, as providerId::modelId. */
+    excluded?: Set<string>;
   } = {},
 ): AutoProviderPick | null {
   const home = pools.find((p) => p.providerId === homeProviderId) ?? pools[0];
@@ -290,7 +296,7 @@ export function pickAcrossProviders(
     providerLabel: p.providerLabel,
     switched,
   });
-  if (strategy && switchOnCapacity) return pickFusion(pools, prompt, home, strategy, preferred, tierOverrides);
+  if (strategy && switchOnCapacity) return pickFusion(pools, prompt, home, strategy, preferred, tierOverrides, lead, excluded);
   if (!homePick) return null;
   if (!switchOnCapacity) return toPick(home, homePick, false);
 
@@ -370,11 +376,15 @@ export function pickAcrossProviders(
 /** Fusion ranks only eligible, classified chat models. It never grants permission. */
 function pickFusion(
   pools: ProviderPool[], prompt: string, home: ProviderPool, strategy: FusionStrategy,
-  preferred: Set<string>, tierOverrides?: ModelTierOverrides,
+  preferred: Set<string>, tierOverrides?: ModelTierOverrides, lead?: FusionSide, excluded?: Set<string>,
 ): AutoProviderPick | null {
   const complex = isComplexPrompt(prompt);
+  // A local model leads only from Medium up: a small one on this computer can run a subagent, not drive a chat (#4527).
+  const leadFloor = CAPABILITY_RANK[LEAD_MIN_CAPABILITY];
   const ready = (pool: ProviderPool) => runnableModels(pool).filter((m) => !(pool.limits?.windows ?? []).some((w) =>
-    windowCoversModel(w, m.id) && (w.status === 'rate_limited' || w.usedPercent >= PROVIDER_SPENT_THRESHOLD)));
+    windowCoversModel(w, m.id) && (w.status === 'rate_limited' || w.usedPercent >= PROVIDER_SPENT_THRESHOLD)))
+    .filter((m) => !excluded?.has(`${pool.providerId}::${m.id}`))
+    .filter((m) => !pool.local || (CAPABILITY_RANK[modelCapability(m, tierOverrides).tier!] ?? 0) >= leadFloor);
   const homeReady = ready(home);
   const homePick = pickAutoModel(homeReady.length ? homeReady : home.models, prompt, { tierOverrides });
   if (strategy === 'capacity' && homeReady.length && homePick) {
@@ -391,7 +401,10 @@ function pickFusion(
     })),
   ).filter((c) => c.tier >= minimum);
   candidates.sort((a, b) => {
-    const local = strategy === 'local-first' ? Number(!!b.pool.local) - Number(!!a.pool.local) : 0;
+    const wantsLocal = lead ? lead === 'local' : strategy === 'local-first';
+    const local = lead || strategy === 'local-first'
+      ? (wantsLocal ? 1 : -1) * (Number(!!b.pool.local) - Number(!!a.pool.local))
+      : 0;
     const tier = strategy === 'quality' ? b.tier - a.tier : a.tier - b.tier;
     const price = (a.price ?? Number.MAX_SAFE_INTEGER) - (b.price ?? Number.MAX_SAFE_INTEGER);
     return local || (strategy === 'economical' ? price || tier : tier || price) || Number(b.favorite) - Number(a.favorite)
@@ -405,6 +418,6 @@ function pickFusion(
     providerId: best.pool.providerId, providerLabel: best.pool.providerLabel,
     modelId: best.m.id, name: best.m.name || best.m.id, tier: best.tier, complex,
     switched: best.pool !== home,
-    reason: `${strategy}: ${complex ? 'complex task' : 'quick task'} → ${tier} tier → ${best.pool.providerLabel}${best.m.loaded ? ', already loaded' : ''}.`,
+    reason: `${strategy}${lead ? ` · prefer ${lead}` : ''}: ${complex ? 'complex task' : 'quick task'} → ${tier} tier → ${best.pool.providerLabel}${best.m.loaded ? ', already loaded' : ''}.`,
   };
 }

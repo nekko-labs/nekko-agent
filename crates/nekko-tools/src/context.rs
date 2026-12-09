@@ -200,6 +200,10 @@ pub struct ToolContext {
     /// approved and whether the boundary is off (see `sandbox::ChatAccess`).
     /// The daemon shares one per chat across its turns.
     pub chat_access: crate::sandbox::SharedChatAccess,
+    /// Paths no tool may reach, in every sandbox mode and whatever the user
+    /// approved: other profiles' content (`spec/platform/profiles.md`). Checked
+    /// before the jail and never offered for approval. Empty by default.
+    pub deny: Arc<crate::deny::DenySet>,
     /// Commands start with only a plain environment (PATH, HOME, locale and
     /// the like), never the engine's own variables, which can hold API keys.
     /// Set for runs a plugin asks for (decision 0033).
@@ -259,6 +263,7 @@ impl ToolContext {
             secrets: None,
             tool_call_id: None,
             chat_access: Arc::default(),
+            deny: Arc::default(),
             plain_env: false,
         }
     }

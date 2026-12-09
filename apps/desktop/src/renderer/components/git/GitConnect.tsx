@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
-import { CONNECTOR_CATALOG } from '@nekko-agent/shared';
+import { CONNECTOR_CATALOG, type GitPrList } from '@nekko-agent/shared';
 import { ConnectorRow, useConnectorSetup } from '../ConnectorGrid.js';
+import { HYPERGATE_ENTRY_ID } from '../HypergateConnector.js';
+import { useStore } from '../../store.js';
 import { NekkoAvatar } from '../Mascot.js';
 import { PlusIcon } from '../../icons.js';
 import { HostMark } from './GitParts.js';
@@ -68,15 +70,29 @@ function OtherHostTile() {
   );
 }
 
-/** The connect step: on the Git page when no host is connected. */
-export function GitConnect() {
+/**
+ * The connect step: on the Git page when no host is connected. A host that
+ * failed to answer says why above the tiles: paired with Hypergate, that is
+ * usually Hypergate not yet allowing Nekko Agent a GitHub credential, so the
+ * Hypergate tab is one click away.
+ */
+export function GitConnect({ errors = [] }: { errors?: GitPrList['errors'] }) {
   const setup = useConnectorSetup();
+  const paired = useStore((s) => (s.settings?.mcpServers ?? []).some((m) => m.id === HYPERGATE_ENTRY_ID && m.enabled));
   const git = CONNECTOR_CATALOG.filter((m) => (GIT_PANEL_KINDS as readonly string[]).includes(m.kind));
   return (
     <div className="git-connect">
       <GitIllustration />
       <h2 className="git-connect__title">Connect a Git host</h2>
       <p className="git-connect__lede">See every open pull request you made, its checks and its comments, across all your repositories. Merge, reply and tidy branches from here.</p>
+      {errors.map((e) => (
+        <p key={e.provider} className="git-error" role="alert">
+          {e.provider === 'github' ? 'GitHub' : 'GitLab'}: {e.message}
+          {paired && /hypergate/i.test(e.message) && (
+            <> <button type="button" className="git-link" onClick={() => useStore.getState().openHypergatePane()}>Open Hypergate</button></>
+          )}
+        </p>
+      ))}
       <div className="git-hosts">
         {git.map((meta) => (
           <div key={meta.kind} className="git-host git-host--live" data-host={meta.kind}>

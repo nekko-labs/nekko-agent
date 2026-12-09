@@ -102,6 +102,7 @@ export function CommandPalette() {
       ...go('connectors'),
       // Experimental destinations stay out of the palette while their flag is off.
       ...(viewEnabled('memory', settings) ? go('memory') : []),
+      ...(viewEnabled('fleet', settings) ? go('fleet') : []),
       ...go('settings'),
       ...cmd('toggle-context', () => toggleContextPanel()),
       ...cmd('feedback', () => openFeedback('palette'), 'Help'),

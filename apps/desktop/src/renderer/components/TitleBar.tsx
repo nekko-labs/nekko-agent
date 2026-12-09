@@ -1,6 +1,7 @@
 import { hasAppChrome, isMacChrome } from '../chrome.js';
 import { UpdateControl } from './UpdateBanner.js';
 import { DeveloperServerControls } from './DeveloperServerControls.js';
+import { DevStatePill } from './developer/DevStatePill.js';
 import { BrandMark } from './BrandMark.js';
 import { ErrorBoundary } from './ErrorBoundary.js';
 import { ResourceHud } from './ResourceMonitor.js';
@@ -37,9 +38,13 @@ export function TitleBar() {
       {view !== 'command' && <ErrorBoundary label="Resource monitor"><ResourceHud placement="titlebar" /></ErrorBoundary>}
       {/* Layout controls follow the heading and version in the same row. */}
       <div id="command-titlebar-slot" className="ml-4 flex min-w-0 flex-1 items-center gap-3" />
-      {/* Effort, when the person moved it here from the message box (#4336): the active chat draws it in. */}
-      <div id="titlebar-effort-slot" className="mr-2 flex items-center empty:hidden" />
-      <DeveloperServerControls />
+      {/* Empty, and taking no room, unless one of these is on. Effort sits first when the
+          person moved it here from the message box (#4336): the active chat draws it in. */}
+      <div className="titlebar-trailing no-drag">
+        <div id="titlebar-effort-slot" className="flex items-center empty:hidden" />
+        <DeveloperServerControls />
+        <DevStatePill />
+      </div>
     </div>
   );
 }

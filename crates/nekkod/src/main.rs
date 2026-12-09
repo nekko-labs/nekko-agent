@@ -6,7 +6,8 @@
 //! `NEKKOD_WAITING {"on":"keychain"|null}` while the OS keystore holds its
 //! startup up (`report_keychain_waits`); everything else goes to stderr. Shuts down when its stdin closes or on SIGTERM, SIGHUP or
 //! Ctrl-C, ending everything it started (`procgroup.rs`). One daemon per data
-//! directory (`datalock.rs`): a second exits with code 3.
+//! directory (`datalock.rs`): a second exits with code 3. A data folder in a
+//! newer layout than this build knows (`layout.rs`) exits with code 4.
 
 mod accounts;
 mod activity;
@@ -61,6 +62,7 @@ mod image_turns;
 mod import;
 mod installs;
 mod keys;
+mod layout;
 mod library;
 mod limit_resume;
 mod local_relay;
@@ -89,6 +91,7 @@ mod pr_checkouts;
 mod privacy;
 mod processes;
 mod procgroup;
+mod profiles;
 mod prompt_profile;
 mod providers;
 mod remote;
@@ -172,9 +175,15 @@ fn main() -> std::process::ExitCode {
         }
         Ok(f) => f,
     };
+    // A folder a newer build has moved to a layout this one does not know (layout.rs).
+    if let Err(e) = layout::check(std::path::Path::new(&cfg.data_dir)) {
+        eprintln!("nekkod: {e}");
+        return std::process::ExitCode::from(layout::NEWER_LAYOUT_EXIT);
+    }
     // `<dataDir>/logs/nekkod.log` (logs.rs): stderr teed to a rotating file,
     // held until main returns so the last lines are copied out.
-    let _daemon_log = logs::start_daemon_log(&std::path::Path::new(&cfg.data_dir).join("logs"));
+    let machine_dir = profiles::MachineDir::new(std::path::Path::new(&cfg.data_dir));
+    let _daemon_log = logs::start_daemon_log(&machine_dir.join("logs"));
     logs::note(&format!("nekkod {} starting, pid {}", env!("CARGO_PKG_VERSION"), std::process::id()));
     report_keychain_waits();
     procgroup::init();
@@ -185,7 +194,7 @@ fn main() -> std::process::ExitCode {
     // What a predecessor killed outright left running goes first; then keep
     // our own record for the next one.
     {
-        let run = procgroup::run_dir(std::path::Path::new(&cfg.data_dir));
+        let run = procgroup::run_dir(&machine_dir);
         procgroup::reap_leftovers(&run);
         procgroup::track(&run);
     }
@@ -227,8 +236,13 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     let hub = Hub::new();
     let terminals = Arc::new(Registry::new());
     let engine = Arc::new(engine::Engine::new());
-    let data_dir = std::path::PathBuf::from(&cfg.data_dir);
-    let sessions = Arc::new(nekko_store::SessionStore::new(&cfg.data_dir));
+    // Every store opens from one of these two, never from the data folder
+    // itself (profiles/). One scope for now, the data folder: the flat layout.
+    let (scope, machine_dir) = {
+        let data = std::path::Path::new(&cfg.data_dir);
+        (profiles::ProfileScope::flat(data), profiles::MachineDir::new(data))
+    };
+    let sessions = Arc::new(nekko_store::SessionStore::new(scope.dir()));
     // An import the daemon stopped in the middle of is taken back out before anything reads the chats.
     import::recover(&sessions);
     {
@@ -245,12 +259,12 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
             hub.publish("changes:updated", serde_json::json!({ "sessionId": session_id }), false);
         });
     }
-    let settings = settings::Settings::new(data_dir.clone(), hub.clone());
-    let accounts = Arc::new(accounts::Accounts::new(data_dir.clone(), hub.clone(), settings.store.clone()));
-    simulators::init(&data_dir, hub.clone(), settings.store.clone(), sessions.clone());
+    let settings = settings::Settings::new(scope.dir().to_path_buf(), hub.clone());
+    let accounts = Arc::new(accounts::Accounts::new(scope.dir().to_path_buf(), hub.clone(), settings.store.clone()));
+    simulators::init(&machine_dir, hub.clone(), settings.store.clone(), sessions.clone());
     processes::start_auto_stop(settings.store.clone());
     // Older builds signed in to Claude plans; delete what they left (claude_plan.rs).
-    match claude_plan::migrate(&data_dir, &settings.store, nekko_oauth::now_ms()) {
+    match claude_plan::migrate(scope.dir(), &settings.store, nekko_oauth::now_ms()) {
         Ok(done) if !done.is_empty() => eprintln!(
             "nekkod: removed {} Claude sign-in token(s) and turned off {} Claude plan provider(s)",
             done.tokens.len(),
@@ -260,26 +274,28 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
         Err(e) => eprintln!("nekkod: Claude sign-in cleanup failed: {e}"),
     }
     // Settings > Connections: the switch, before anything below reaches the network.
-    connections::start(&data_dir, &settings);
+    connections::start(&machine_dir, &settings);
     // Voice reads its settings from the daemon's store.
     let voice = {
         let store = settings.store.clone();
         let read: Arc<dyn Fn() -> serde_json::Value + Send + Sync> = Arc::new(move || store.get());
-        voice::Voice::new(data_dir.join("voice"), read, voice::Sources::default())
+        voice::Voice::new(machine_dir.join("voice"), read, voice::Sources::default())
     };
     let compactions = compaction::Compactions::new();
-    let sandboxes = sandbox::Sandboxes::new(data_dir.clone());
+    let sandboxes = sandbox::Sandboxes::new(&scope);
     let admission = admission::Admission::new(compactions.clone(), cfg.allow_browser_control);
-    let catalog = catalog::new(&settings, cfg.hugging_face_url.clone(), &data_dir);
+    let catalog = catalog::new(&settings, cfg.hugging_face_url.clone(), &machine_dir);
     let automation = Arc::new(automation::Automation::new(sessions.clone(), settings.clone(), hub.clone()));
-    let remote = Arc::new(remote::Remote::new(data_dir.clone(), hub.clone()));
-    let computers = computers::Computers::new(data_dir.clone(), hub.clone());
+    // Remote access and paired phones are this computer's; linked computers
+    // are the profile's (decision 0131).
+    let remote = Arc::new(remote::Remote::new(machine_dir.dir().to_path_buf(), hub.clone()));
+    let computers = computers::Computers::new(scope.dir().to_path_buf(), hub.clone());
     // Nekko Cloud sign-in and end-to-end encrypted sync. A chat a turn is
     // running in is never overwritten from the cloud; the turns are known
     // once the context below is built.
     let running: Arc<std::sync::OnceLock<Arc<turns::Turns>>> = Arc::default();
     let cloud = {
-        let dir = data_dir.join("cloud");
+        let dir = scope.join("cloud");
         let publish_hub = hub.clone();
         let busy = running.clone();
         let cloud = nekko_cloud::Cloud::new(nekko_cloud::Options {
@@ -296,8 +312,8 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
             publish: Arc::new(move |status| publish_hub.publish(nekko_cloud::EVENT, status, false)),
             busy: Arc::new(move |id| busy.get().is_some_and(|t| t.running_sessions().iter().any(|s| s == id))),
         });
-        cloud.attach_reusable(reusable::store(settings.store.clone(), data_dir.clone()));
-        cloud.attach_prefs(prefs_sync::store(settings.store.clone(), data_dir.clone(), hub.clone()));
+        cloud.attach_reusable(reusable::store(settings.store.clone(), scope.dir().to_path_buf()));
+        cloud.attach_prefs(prefs_sync::store(settings.store.clone(), scope.dir().to_path_buf(), hub.clone()));
         cloud
     };
     // Wire the Cloud client into the automation engine so GitHub actions can
@@ -309,7 +325,7 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
             .telegram_api_url
             .clone()
             .or_else(|| std::env::var("NEKKO_TELEGRAM_API_URL").ok().filter(|u| !u.is_empty()));
-        messaging::Messaging::new(data_dir.clone(), settings.store.clone(), sessions.clone(), api)
+        messaging::Messaging::new(scope.dir().to_path_buf(), settings.store.clone(), sessions.clone(), api)
     };
     // The machine probes and the resource queue read the daemon's settings store.
     let read_settings = || {
@@ -321,13 +337,13 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
         move || nekko_js::truthy_str(read().get("engineBinPath")).map(str::to_string)
     };
     // Agent watches (watches.rs).
-    let agent_watches = watches::Watches::new(data_dir.clone(), sessions.clone(), hub.clone());
-    let machine = Arc::new(nekko_machine::Machine::new(Some(data_dir.clone()), Box::new(engine_bin)));
+    let agent_watches = watches::Watches::new(&scope, sessions.clone(), hub.clone());
+    let machine = Arc::new(nekko_machine::Machine::new(Some(machine_dir.dir().to_path_buf()), Box::new(engine_bin)));
     let library = library::Library::new(settings.clone(), machine.clone(), engine.clone());
     let _ = engine.speeds.sink.set(speeds::Speeds::new(machine.clone(), library.clone(), engine.server.clone()));
     #[cfg(unix)]
     let runners = runner::Runners::start(
-        data_dir.clone(),
+        machine_dir.dir().to_path_buf(),
         machine.clone(),
         Box::new(read_settings()),
         hub.clone(),
@@ -338,7 +354,7 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     // What this computer tells the organizations it is shared with: its name, the
     // local models it can serve (the model library, never a cloud provider's models)
     // and its CI runners' coarse state.
-    let desktop = cfg.native.as_ref().map(|n| desktop::Desktop::new(n, &data_dir));
+    let desktop = cfg.native.as_ref().map(|n| desktop::Desktop::new(n, &machine_dir));
     cloud.set_host(nekko_cloud::HostInfo {
         app_version: cfg.app_version.clone().unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string()),
         name: {
@@ -390,7 +406,7 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     };
     // The runtimes install through the same queue as the models.
     let installs = installs::Installs::new(
-        &cfg.data_dir,
+        &machine_dir.dir().to_string_lossy(),
         model_downloads.queue(),
         settings.store.clone(),
         machine.clone(),
@@ -411,7 +427,7 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     }
     let server = model_server::Server::new(
         settings.clone(),
-        cfg.data_dir.clone(),
+        machine_dir.dir().to_string_lossy().into_owned(),
         library.clone(),
         installs.clone(),
         machine.clone(),
@@ -420,7 +436,7 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     let _ = engine.server.set(server.model.clone());
     let runtimes = runtimes::new(&settings, machine.clone(), library.clone(), installs.clone(), server.clone());
     let oauth = oauth::OAuth::new(
-        data_dir.clone(),
+        scope.dir().to_path_buf(),
         settings.store.clone(),
         accounts.clone(),
         hub.clone(),
@@ -435,6 +451,8 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
         .filter(|_| cfg.browser_bridge.is_some())
         .map(|n| native::Native::new(n, cfg.app_version.clone()));
     let ctx = Ctx {
+        scope: scope.clone(),
+        machine_dir: machine_dir.clone(),
         terminals: terminals.clone(),
         hub: hub.clone(),
         engine: engine.clone(),
@@ -443,13 +461,13 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
         turns: Arc::new(
             turns::Turns::new(
                 sessions.clone(),
-                data_dir.clone(),
+                scope.clone(),
                 changes,
                 accounts.clone(),
                 mcp.clone(),
                 engine.decide.clone(),
                 settings.store.clone(),
-                agent_logs::AgentLogs::new(&data_dir, sessions.clone(), Arc::new(read_settings()), hub.clone()),
+                agent_logs::AgentLogs::new(&scope, sessions.clone(), Arc::new(read_settings()), hub.clone()),
                 agent_watches.clone(),
                 sandboxes.clone(),
                 automation.training.clone(),
@@ -470,11 +488,19 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
         server: server.clone(),
         #[cfg(unix)]
         runners: runners.clone(),
-        resource_queue: Arc::new(resource_queue::ResourceQueue::new(data_dir.clone(), Box::new(read_settings()))),
+        resource_queue: Arc::new(resource_queue::ResourceQueue::new(
+            machine_dir.dir().to_path_buf(),
+            Box::new(read_settings()),
+        )),
         voice: voice.clone(),
         cloud: cloud.clone(),
         catalog,
-        workspace: Arc::new(workspace::Workspace::new(data_dir.clone(), cfg.github_api_url.as_deref())),
+        workspace: {
+            let w =
+                Arc::new(workspace::Workspace::new(scope.clone(), machine_dir.clone(), cfg.github_api_url.as_deref()));
+            w.route_gh_through_hypergate(settings.store.clone());
+            w
+        },
         automation: automation.clone(),
         remote: remote.clone(),
         tunnel: Arc::default(),
@@ -490,11 +516,11 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
         }),
         update_checks: small_services::UpdateChecks::new(),
         claude_policy: Arc::new(claude_policy::ClaudePolicyStore::new(
-            Some(data_dir.clone()),
+            Some(machine_dir.dir().to_path_buf()),
             cfg.native.as_ref().is_some_and(|n| n.is_packaged),
             Some(settings.store.clone()),
         )),
-        model_feed: Arc::new(model_feed::ModelFeedStore::new(machine.clone(), Some(data_dir.clone()))),
+        model_feed: Arc::new(model_feed::ModelFeedStore::new(machine.clone(), Some(machine_dir.dir().to_path_buf()))),
         messaging: messaging.clone(),
         native: native.clone(),
         desktop,
@@ -603,7 +629,7 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
             .and_then(cli_install::bundled_cli)
             .map(|(exe, cli)| harness::BridgeCommand::electron(&exe, &cli))
             .or_else(|| harness::cli_on_path().map(|p| harness::BridgeCommand::launcher(&p.to_string_lossy()))),
-        dir: data_dir.join("harness"),
+        dir: scope.join("harness"),
     });
     let after = ctx.clone();
     let app = wire::App { ctx, token: cfg.token.clone().into(), origins: Arc::new(cfg.allowed_origins.clone()) };

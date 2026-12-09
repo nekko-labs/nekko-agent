@@ -346,7 +346,7 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
     if crate::plugin_tools::CHANNELS.contains(&channel) {
         return crate::plugin_tools::route(ctx, channel, args).await;
     }
-    let (dir, name, args) = (ctx.workspace.data_dir().to_path_buf(), channel.to_string(), args.to_vec());
+    let (dir, name, args) = (ctx.scope.dir().to_path_buf(), channel.to_string(), args.to_vec());
     let out =
         tokio::task::spawn_blocking(move || route_blocking(&dir, &name, &args)).await.map_err(|e| e.to_string())??;
     if let Some(id) = changed(channel, &out) {

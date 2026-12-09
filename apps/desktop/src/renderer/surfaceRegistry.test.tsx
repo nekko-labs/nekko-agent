@@ -7,13 +7,13 @@ import { renderApp } from './tests/renderApp.js';
 import { MissingSurface } from './components/MissingSurface.js';
 vi.mock('./store.js', (original) => liveStore(original as never));
 
-// The surface registry (#4332): the rail and the page come from it, and an id
+// The surface registry (#4332): it lists the rail pages, the page comes from it, and an id
 // nobody registers draws a placeholder instead of nothing or a crash.
 describe('surface registry in the shell', () => {
-  it('puts every rail view in the registry on the rail, in its order', async () => {
-    await renderApp({});
-    const { NAV } = await import('./App.js');
-    expect(NAV.map((n) => n.view)).toEqual(officialSurfaces('view', 'rail').map((s) => surfaceName(s.id)));
+  it('lists the rail pages in the registry, in the rail order', async () => {
+    const { RAIL_KEYS } = await import('./railItems.js');
+    const { isRailGroup } = await import('./nav-order.js');
+    expect(RAIL_KEYS.filter((k) => !isRailGroup(k))).toEqual(officialSurfaces('view', 'rail').map((s) => surfaceName(s.id)));
   });
 
   it('draws the page the registry names, and a placeholder for an unknown view', async () => {

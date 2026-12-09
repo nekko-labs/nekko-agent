@@ -132,6 +132,7 @@ struct NewChatView: View {
                     .padding(.top, 36)
                     .zIndex(1)
                 composer.padding(.top, -14)
+                limitLine.padding(.horizontal, 12).padding(.top, -6)
             }
             .frame(maxWidth: 600)
             .padding(.horizontal, 16)
@@ -459,6 +460,17 @@ struct NewChatView: View {
     /// No chat has this id, so the computer counts what a new chat starts with.
     static let startContextId = "new-chat"
 
+    /// The chosen provider's limits, one text line under the box, whenever they are reported (#2923).
+    @ViewBuilder private var limitLine: some View {
+        if imageChat || videoChat {
+            EmptyView()
+        } else if onPhone, let provider = phoneModel?.0 {
+            PhoneLimitLine(providerId: provider) { pickingPhoneModel = true }
+        } else if !onPhone, let provider = model?.0 {
+            ComputerLimitLine(providerId: provider, modelId: model?.1) { showModels = true }
+        }
+    }
+
     private var textOptions: some View {
         VStack(alignment: .leading, spacing: 0) {
             // Workspace controls and the run destination share the second row.
@@ -473,12 +485,6 @@ struct NewChatView: View {
                         // The catalog's window for the picked model, read once per provider.
                         .task(id: model?.0) { if let p = model?.0 { _ = try? await store.loadModels(p) } }
                 }
-            }
-            // The chosen provider's limits, whenever the computer reports them (#2923).
-            if onPhone, let provider = phoneModel?.0 {
-                PhoneLimitLine(providerId: provider) { pickingPhoneModel = true }.padding(.horizontal, 4)
-            } else if !onPhone, let provider = model?.0 {
-                ComputerLimitLine(providerId: provider, modelId: model?.1) { showModels = true }.padding(.horizontal, 4)
             }
             if autoShown, let line = autoLine {
                 Label(line, systemImage: autoFinding ? "ellipsis" : "sparkles")

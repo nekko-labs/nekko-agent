@@ -13,18 +13,18 @@ Every `spawn_agent` call that named no model ran its child on the parent's model
 
 ## What the user sees
 
-- The model selector's **Fusion** row, the third row under the Cloud and Local columns, holds a **Subagents** row naming the current choice (moved from the popover's footer in #4478; it shows whether or not Fusion is on). It opens in place to a search field and a list: **✨ Auto** (marked Default), **✨ Auto · same provider**, **✨ Auto · prefer local**, **Same model as the chat**, then every chat model of every enabled provider under **Cloud** and **Local**, with the loaded dot on local models. The search filters choices, models and provider names.
-- Settings › Agents shows the same control under **Subagent model** (it replaces the old Delegation route provider and model dropdowns).
+- The model selector's **Fusion** column (#4527) offers **Subagents: Prefer Cloud / Local** when the chat is on Fusion and local models are present, with one line saying what that means on this computer (which local models are strong enough, or that subagents run on cloud). Local saves **Prefer local**, Cloud saves **Prefer cloud**; either clears a saved exact model. When a saved exact model or Claude Code decides instead, the column says so in place of the choice. Which models subagents may use is the Subagents column of **Models Fusion can use** (`fusion.excluded.subagents`, honored by the daemon in Fusion chats). See [Fusion routing and model tiers](../chat/fusion-routing-and-model-tiers.md#is-a-local-model-strong-enough-4527).
+- Settings › Agents keeps the full control under **Subagent model**: a search field and a list of **Lighter model** (marked Default), **Prefer cloud**, **Prefer local**, then every chat model of every enabled provider under **Cloud** and **Local**, with the loaded dot on local models. **Same model as the chat** is no longer offered; a chat that saved it keeps it, and it still shows while saved.
 - The choice applies to every chat. It is hidden on **Solo** and in a sub-agent's own chat.
 
 ## What each choice does
 
 When a `spawn_agent` call names no `provider_id`/`model_id`:
 
-- **Auto** (default, also when unset): a lighter model than the chat's on the same provider, one step down from a top-tier model (Opus or Fable to Sonnet, `gpt-5` to `gpt-5-mini`), the closest relative by name and then the newest. Only a Fusion chat (both `autoModel` and `autoProviderSwitch` true) may first use an already-loaded local model. Plain Auto stays on this configured provider/account.
-- **Auto · same provider**: the lighter model, never leaving the chat's provider; a chat on ✨ Auto keeps its child on ✨ Auto.
-- **Auto · prefer local**: in Fusion, a local chat model at the requested capability tier, then nearest smaller (loaded breaks ties), else the same-provider pick. Outside Fusion it stays on the chat provider. The preference never grants provider permission; cloud-only still wins.
-- **Same model as the chat**: the old behaviour.
+- **Lighter model** (`auto`; default, also when unset): a lighter model than the chat's on the same provider, one step down from a top-tier model (Opus or Fable to Sonnet, `gpt-5` to `gpt-5-mini`), the closest relative by name and then the newest. Only a Fusion chat (both `autoModel` and `autoProviderSwitch` true) may first use an already-loaded local model. Plain Auto stays on this configured provider/account.
+- **Prefer cloud** (`auto-same-provider`): the lighter model, never leaving the chat's provider; a chat on Fusion keeps its child on Fusion.
+- **Prefer local** (`auto-local`): in Fusion, a local chat model at the requested capability tier, then nearest smaller (loaded breaks ties), else the same-provider pick. Outside Fusion it stays on the chat provider. The preference never grants provider permission; cloud-only still wins.
+- **Same model as the chat** (`inherit`): the old behaviour. No longer offered (#4527), still honored when saved.
 - **A specific model**: saved as the delegation route (`orchestration.delegationRoute`). It is checked against the provider's model list before each delegation and never falls back, as before.
 
 An auto pick never names a stronger model than the parent's. When the parent is not top tier, nothing lighter is listed, or the list cannot be read, the child inherits the parent's model: no error, and never a move to another cloud provider. A model the agent names explicitly wins only within the chat's permitted provider scope; exact cross-provider routes require Fusion and are refused rather than substituted. The agent is told the preference in the routing prompt ("Omit provider_id and model_id to use the user's sub-agent model preference: …").

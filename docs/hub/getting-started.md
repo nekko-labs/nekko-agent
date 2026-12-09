@@ -42,7 +42,7 @@ The quickest way to start is the installer.
 2. Run it. On macOS, drag Nekko Agent into Applications.
 3. Open Nekko Agent, add a project folder and choose a model on the **Models** tab (the violet brain-and-gear icon in the left navigation). Click a model's name there to make it the default for new chats.
 
-The first time it opens, Nekko says hi. Clicking **Let’s go** agrees to the Terms of service and Privacy policy (linked right above it). Then, in order: **Updates** (an optional email for major updates and discounts, no more than once a week; **Not now** skips it, and **Have an account? Sign in** uses Nekko Cloud), **You** (a name, what you will use Nekko for, and whether AI is new to you, all optional; picking Software starts replies at **Detailed** with the **Monitors** panel open, anything else at **Regular**), **Models** (connect a model), **Your old chats** (only when a ChatGPT, Claude or Grok export is in your Downloads folder) and **Make it yours** (pick a look, and two switches that start on: **Connect to the internet**, which when off makes new chats start in the Local only mode, and **Help out the Nekko team**, anonymous usage and crash reports, never your chats or files). Then you land in your first chat. There is no skip-everything button; **Back** is on every page after the first, and quitting part way picks up on the same page. Setup opens in Dark; switch to Light on the last page. Dictation and apps are set up when you first use them, or in Settings. Change any answer later in **Settings → Profile → About you**, or reopen the whole thing with **Replay setup**. An email you save joins the update list once and gets one confirmation email. If you haven’t saved an address, **About you** and **Send feedback** show your signed-in Nekko Cloud email. Signing in doesn’t subscribe you to updates, and you can edit or exclude your email before sending feedback.
+The first time it opens, Nekko says hi. Clicking **Let’s go** agrees to the Terms of service and Privacy policy (linked right above it). Then, in order: **Updates** (an optional email for major updates and discounts, no more than once a week; **Not now** skips it, and **Have an account? Sign in** uses Nekko Cloud), **You** (a name, what you will use Nekko for, and whether AI is new to you, all optional; picking Software starts replies at **Detailed** with the **Monitors** panel open, anything else at **Regular**), **Models** (connect a model), **Your old chats** (only when a ChatGPT, Claude or Grok export is in your Downloads folder) and **Make it yours** (pick a look, and two switches that start on: **Connect to the internet**, which when off makes new chats start in the Local only mode, and **Help out the Nekko team**, anonymous usage and crash reports, never your chats or files). Then you land in your first chat. There is no skip-everything button; **Back** is on every page after the first, and quitting part way picks up on the same page. Setup opens in Dark; switch to Light on the last page. Dictation and apps are set up when you first use them, or in Settings. Change any answer later in **Settings → Profile → About you**, or reopen the whole thing with **Replay setup**. **Settings → Developer** replays setup from any page, or resets it so the next launch starts fresh (with Undo). An email you save joins the update list once and gets one confirmation email. If you haven’t saved an address, **About you** and **Send feedback** show your signed-in Nekko Cloud email. Signing in doesn’t subscribe you to updates, and you can edit or exclude your email before sending feedback.
 
 macOS builds are signed and notarized, so they open normally. Windows installers are signed by Nekko Labs LLC. If SmartScreen still shows "Windows protected your PC", choose **More info**, check that the publisher says Nekko Labs LLC, then choose **Run anyway**.
 
@@ -225,7 +225,7 @@ When a tool needs permission, its approval card appears in that agent's own wind
 
 For an identified subagent, **Open ↗** beside its activity row opens the child chat using the existing workspace navigation. The chevron still expands task details separately. If the app cannot safely associate a delegation with one child (including older activity after a restart), use the sub-agent cards along the bottom of the plan sheet above the composer (or the Agent Monitor in the Agent tab) instead; the row does not guess which chat to open.
 
-Pick what subagents run on at the bottom of the model selector, under **Subagents** (also in Settings › Agents). **Auto**, the default, runs them on a lighter model than the chat's (Opus to Sonnet) so fanning out costs less; **Auto · same provider** never leaves the chat's provider; **Auto · prefer local** uses a local model when you have one; **Same model as the chat** keeps everything on one model. You can also search and pick any cloud or local model. It applies to every chat, Claude chats included.
+Pick what subagents run on in Settings › Agents › **Subagent model**. **Lighter model**, the default, runs them on a lighter model than the chat's (Opus to Sonnet) so fanning out costs less; **Prefer cloud** never leaves the chat's provider; **Prefer local** uses a local model when one is strong enough. You can also search and pick any cloud or local model. It applies to every chat, Claude chats included. In a Fusion chat, the model selector's Fusion column has the same Cloud or Local choice under **Subagents**.
 
 The Agent Monitor and child-chat banner show the child's provider and model when available. The banner's parent-chat name opens the chat that delegated the work; for nested agents this is the immediate parent. Transcript model chips also include the provider when known. Hover the route label to read the full model ID. Missing provider configurations fall back to their saved ID rather than hiding the source.
 
@@ -233,7 +233,7 @@ The Agent Monitor and child-chat banner show the child's provider and model when
 
 Changing the model or effort in an existing chat shows **Resend chat history?** with an approximate input-token count. **Got it** keeps you in the chat. **Move to new chat** takes your unsent prompt text to a fresh chat with the selected model; history and attachments stay behind. Neither button sends a prompt. Actual usage and cost depend on context trimming and provider caching and billing.
 
-Turn on **Don’t show me again** before choosing either button to hide the notice. Bring it back in **Settings → System → Developer → Show model-switch token notice**. Closing the notice without choosing either button does not save the preference.
+Turn on **Don’t show me again** before choosing either button to hide the notice. Bring it back in **Settings → Developer → Show model-switch token notice**. Closing the notice without choosing either button does not save the preference.
 
 The composer shows the model title without a subscription suffix. Open its menu for provider and account details. Cloud providers appear first under **Cloud**, followed by **Local**; when both exist they occupy independently scrolling columns. Your default model is marked inside its provider group instead of repeated at the top.
 
@@ -249,15 +249,33 @@ When you ask the agent to change a project or repository that is not in the chat
 
 When upgrading from `~/.nekko-agent` or an older data folder, close other Nekko instances and choose the profile to move in the desktop prompt. Profiles are not merged by the move; the source checkout, borrowed model folders, and files belonging to other Nekko products stay where they are. `NEKKO_DATA_DIR` continues to override the app data location.
 
+### Let Nekko pick the model: Fusion
+
+Not sure which model to use? Open the model picker and choose **Use Fusion** in the
+**Fusion** column (first in the list on a narrow window). Nekko reads each prompt and
+sends it to the best agents and models for the job, with lighter work going to
+subagents. New chats start on Fusion unless you have picked a model before; picking a
+model again turns it off for that chat.
+
+- **Approach**: Balanced (fit the model to the task, then value), Economical, Quality
+  first, or Capacity fallback (stay on your provider until its limits run out).
+- **Lead** and **Subagents**: prefer **Cloud** or **Local**. Local only applies when a
+  local model is strong enough: Medium or above to lead a chat, Small or above for
+  subagents. The line under each says what that means on your computer right now,
+  for example that your local model is too small to lead, so cloud leads.
+- **Models Fusion can use**: tick which models may lead and which may run subagents.
+  Each column's top box ticks or clears the whole column. New models are included.
+
+A chat that was on **Auto** before now reads **Fusion · ChatGPT only** (or its own
+provider): it keeps routing on that provider until you choose **Use every provider**.
+
 ### Quickly filter the model picker
 
-At the top of the model picker, use **All**, **Fusion**, **Cloud**, or **Local**.
-All shows every available model and Auto; Fusion shows Auto routing; Cloud and
-Local narrow the list to those providers, including favorites and your default.
-Filtering does not select a model or change the chat's mode. Fusion is unavailable
-where Auto routing is not supported, such as a fixed-model workflow step.
+Type in the search field at the top of the model picker to find a model. While you
+search, **All**, **Cloud** and **Local** appear inside the field to narrow the matches.
+Filtering does not select a model or change the chat's mode.
 The iPhone and Android apps' model lists have **All**, **Cloud** and **Local** at
-the top too (they offer no Auto, so no Fusion).
+the top too.
 
 ### See what's new in this version
 
@@ -291,7 +309,7 @@ Sign in to Nekko Cloud and select **Choose PNG…** to pick a personal icon (PNG
 
 To share it, use **Publish to repository…** and check the preview for the exact checkout, including a nested repository. **Add icon.png** creates a new local file. If a root icon already exists, use **Download PNG** to review a replacement separately; nothing is overwritten. To push the icon on its own branch and open a PR, select **Copy unsent PR draft**, then paste it into a chat you can review before sending. The app does not send it or stage, commit, push, or open a PR for you.
 
-With **Settings → Experimental → Profiles** on, the second line of every chat row starts with the chat's profile mark (its cat or picture in its colour), then the computer it runs on, then the model.
+With **Settings → Developer → Experimental → Profiles** on, the second line of every chat row starts with the chat's profile mark (its cat or picture in its colour), then the computer it runs on, then the model.
 
 ### Chat groups and tags
 
@@ -301,9 +319,9 @@ To make a group, hover the **+** button at the top of the Agents panel and choos
 
 On a chat's card, up to three of its tags sit at the right end of the branch line; hover **+N** to see the rest. To group and tag a chat, right-click its card (select several first to change them all) and choose **Groups and Tags**. A search field sits at the top. The first option, **Create group / tag…**, opens a small form where you choose **Group** or **Tag**; a tag needs a name, a group needs a colour. Below it are your **Groups** (a colour dot and the name) and your **Tags** (#name), each in alphabetical order. Pick a group to put the chat in it, and pick it again, or choose **No group**, to take the chat out; pick tags to switch them on or off, as many as you like. With several chats selected, a tag you choose is added to all of them, or removed from all of them when each one already has it. Use the arrow keys and Enter to pick, and Escape to close. To delete a group or tag, hover it and click the **×** at the end of its row (on a group or tag the chat already has, the × takes the check's place), or move to it with the arrow keys and press Delete while the search field is empty. Deleting a group leaves its chats where they are, outside any group; deleting a tag takes it off every chat. If any chat uses it, you are asked first. Archived chats have the same **Groups and Tags** in their right-click menu. A new chat has a small button for the same picker in its message box, next to the model, so you can set the group and tags before you send anything. Until you send the first message nothing else changes: the chat does not appear in the Agents panel and the window keeps its new-chat look, while the button shows what you picked. The group and tags are saved when you send. Once a chat has a group or tags, its window's title bar reads `group / #tags / title` next to the Nekko icon; hover the group or the tags to see their full names.
 
-A group's chats are marked by a bar in its colour down their left edge, in every status and in the archive. A chat's tags show as small grey chips on its card, above the line with its pull request, and "+N" when there are more than three. In the Done group the cards leave out the check mark, since the heading already says it. Right-click a group's heading and choose **Edit group** (change the name, which you can leave empty for an unnamed group, and the colour, then press **Save**) or **Delete**; deleting keeps its chats where they are and asks first when the group has any. A chat still moves through Building, Verifying, Watching and Done as it works, and can still be archived; wherever it ends up, chats of the same group sit together under a small collapsible heading with the group's name (or just its dot) and a count, inside every group of the panel and in the archived lists. To turn the headings off, open the sliders menu, then **Show**, and switch off **Cluster by chat group**. The headings are also off while the panel is grouped by project in manual order, where you drag cards into position; there, and whenever the headings are off, each grouped card shows a small dot in its group's colour instead. Groups made before groups had colours or names keep working: chats that store a group's name stay in it.
+A group's chats are marked by a bar in its colour down their left edge, in every status and in the archive. A chat's tags show as small grey chips on its card, above the line with its pull request, and "+N" when there are more than three. In the Done group the cards leave out the check mark, since the heading already says it. Right-click a group's heading and choose **Edit group** (change the name, which you can leave empty for an unnamed group, and the colour, then press **Save**) or **Delete**; deleting keeps its chats where they are and asks first when the group has any. A chat still moves through Building, Verifying, Watching and Done as it works, and can still be archived; wherever it ends up, chats of the same group sit together under a small collapsible heading with the group's name (or just its dot) and a count, inside every group of the panel and in the archived lists. To turn the headings off, open the sliders menu, then **Show**, and switch off **Cluster by chat group**. Whenever the headings are off, each grouped card shows a small dot in its group's colour instead. Groups made before groups had colours or names keep working: chats that store a group's name stay in it.
 
-To put chats in your own order, set **Sort by** to **Manual** in the panel's view options (the sliders button) and drag a card onto the card it should go before. This works in every grouping, Activity, Project, Date, Computer and None, and inside a group's box. Grouped by project, a card dropped in another project moves to it; elsewhere a card stays in its own status, date or computer section. Dropping a chat on a card in another group's box moves it into that group. Chats you have never dragged sit below the ones you have, newest first.
+The panel lists the chat that finished most recently first, by the time its card shows. To change that, open the panel's view options (the sliders button) and pick **Sort by** **Last updated**, **Date created** or **Name**, then **Descending** or **Ascending**. Within each section, a chat-group box sits where its first chat ranks under the chosen sort. When sorting newest first, a newer ungrouped chat can sit above an older box. If you group by Profile, the profile sections stay in their settings order and each section uses the chosen sort. Cards and groups are not dragged into an order of their own. Grouped by project, drag a card onto another project to move the chat there.
 
 ### Switching what the Agents panel lists
 
@@ -428,11 +446,15 @@ Hover the edge between the agent list and chat wall, or the edge beside Monitors
 
 ### Customize your experience
 
-Open **Settings > Customize** for appearance, sidebar shortcuts, desktop behavior, mascot options, agent-wall layout, personal instructions, fonts, accessibility, and What shows (a switch for each piece of a chat, beside a sample chat). Existing preferences are kept when controls move. Search in the settings rail finds controls across every section. Computer connections, phone pairing, safety policies, and service management stay in their own sections.
+Open **Settings > Customize** for appearance, what the sidebar shows, desktop behavior, mascot options, agent-wall layout, personal instructions, fonts, accessibility, and What shows (a switch for each piece of a chat, beside a sample chat). Existing preferences are kept when controls move. Search in the settings rail finds controls across every section. Computer connections, phone pairing, safety policies, and service management stay in their own sections.
 
-### Skills and Connectors shortcuts
+### The sidebar: Code and More
 
-Open **Settings** to find **Skills** and **Connectors** at the top of its left rail. They are no longer shown in the left sidebar by default. To bring either shortcut back, use **Settings > Customize > View settings** and turn on its sidebar toggle. Hiding these shortcuts does not disable their features or command-palette access.
+The desktop sidebar, like the phone's side panel, gathers related pages under two groups. **Code** holds **Git** and **Automations**. **More** holds **Skills**, **Connectors** and, once you switch them on under **Settings > Developer > Experimental**, **Fleet**, **Training**, **Design** and **Memory**. **Agents**, **Library**, **Models** and **Settings** stay on the sidebar itself. Click **Code** or **More** to open it in place; the sidebar remembers which groups you left open. While a group is closed, its head lights up when you are on one of its pages. Drag an item, or press Alt+Up / Alt+Down, to move it among its neighbours.
+
+Right-click any item (or a group) and choose **Hide** to take it off the sidebar. **Undo** on the notice brings it straight back; later, turn it on again under **Settings > Appearance > Sidebar**, which lists every item in sidebar order. Agents and Settings are always shown. Hiding an item never turns the feature off: the command palette (Cmd/Ctrl+K) still goes there.
+
+**Fleet** is a placeholder for now: one place for every connected machine and what it is running is being designed. Until it ships, your computers are in **Settings > Phone and computers**.
 
 ### Connecting a service
 
@@ -465,6 +487,8 @@ When delegation is available, use the small sliding toggle to choose **This chat
 
 Starred models stay listed under their provider as well as in the model picker shortcuts. Either entry selects the same model. To reorder a monitor card, press its header and move the pointer; clicking without movement does not lift it or show a landing preview.
 
+Automated watch follow-ups report what changed instead of repeating earlier verification details. The original evidence stays in chat.
+
 ### Link cards in chat
 
 Ordinary web links in desktop chat and the Local Web UI appear as compact cards within the message. The card shows where the link goes without contacting the website. Click the label to open the link, or select the globe to load a live preview in chat. If the site blocks embedding, choose **Open in browser pane**. GitHub pull requests and issues still use status chips. A link to a preview server on your own computer (`localhost`) checks that the server is still running: a dev server an agent started stops with its chat, so if it has stopped the card says so and offers **Ask Nekko to start it again**, or shows the page itself when the chat made it as an HTML file.
@@ -479,4 +503,4 @@ Development builds show the latest reachable release tag plus a `dev` suffix, co
 
 Nekko Agent’s app icon uses a white cat on deep plum across desktop, browser and phone launchers. The desktop tray and notification icon use the same artwork. An already running or installed app keeps its bundled icon until you update and restart it; a development launch rebuilds its branded runtime when the icon changes.
 
-On iOS, progress notes start folded as **Progress note**, and compacted context starts folded as **Conversation summary**. Tap to read the full text; tap again to fold it. Closing replies and messages asking for your attention stay visible. A new prompt appended after a context summary stays visible too. This behavior is pending native verification on the development branch (#2452).
+On iPhone, **Settings > Simple mode > Working steps** works as on the desktop: Smart (the default) folds a conversation's steps behind one status line, which reads the agent's latest progress note while it works, and shows the steps of work on a project (a repository, changed files or a pull request). Tap **Show steps** to see every step and note in full. In the chat list, a finished chat's sub-agents fold behind **N sub-agents**; tap it to show them. On Android, progress notes start folded as **Progress note**. On both, compacted context starts folded as **Conversation summary**. Tap to read the full text; tap again to fold it. Closing replies and messages asking for your attention stay visible. A new prompt appended after a context summary stays visible too. This behavior is pending native verification on the development branch (#2452).

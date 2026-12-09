@@ -31,7 +31,16 @@ struct ReplyVoicesFixture: View {
         .tool(id: id, name: name, label: value, status: .ok, output: "ok", input: [key: .string(value)])
     }
 
+    /// `-uiTestRunning`: the first turn still going, its latest progress note last.
+    private var running: Bool { ProcessInfo.processInfo.arguments.contains("-uiTestRunning") }
+    /// Working steps as the chat reads them; the fixture's chat is a conversation (no repository).
+    private var folded: Bool { WorkingSteps.parse(UserDefaults.standard.string(forKey: "workingSteps")).folded(project: false) }
+    @State private var open: Set<String> = []
+
     private var blocks: [Block] {
+        if running {
+            return Array(Self.blocks.prefix(4)) + [Self.blocks[5], Self.say("note2", "Running the login test five times to be sure it holds.")]
+        }
         if ProcessInfo.processInfo.arguments.contains("-uiTestQuietContext") {
             return [.user(id: "context", text: "Summary of the earlier conversation, compacted to save context:\n\n## Task and workspace\nThe long workspace context stays available on demand.\n\n---\n\nPlease keep the new prompt visible.", at: nil, images: 0)] + Self.blocks
         }
@@ -39,15 +48,27 @@ struct ReplyVoicesFixture: View {
     }
 
     var body: some View {
-        let voices = Dictionary(uniqueKeysWithValues: zip(blocks.map(\.id), ReplyTopics.voices(blocks)))
+        let voices = Dictionary(uniqueKeysWithValues: zip(blocks.map(\.id), ReplyTopics.voices(blocks, running: running)))
+        let rows = TranscriptRow.of(blocks)
+        let items = folded ? TranscriptRow.folded(rows, open: open, running: running, voices: voices.compactMapValues { $0 })
+            : TranscriptRow.detailed(rows, footers: [:])
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
-                ForEach(TranscriptRow.of(blocks)) { row in
-                    switch row {
-                    case .block(let block): BlockView(block: block, voice: voices[block.id] ?? nil)
-                    case .agents(let blocks): ForEach(blocks) { BlockView(block: $0) }
-                    case .purpose(let purpose, let items, let calls):
-                        PurposeGroupRow(purpose: purpose, blocks: items, calls: calls) { BlockView(block: $0) }
+                ForEach(items) { item in
+                    switch item {
+                    case .summary(let turn, let steps, let thought, let running, let note):
+                        StepsSummaryRow(text: StepFold.summary(steps: steps, thought: thought, running: running, note: note),
+                                        open: open.contains(turn), running: running) {
+                            if open.contains(turn) { open.remove(turn) } else { open.insert(turn) }
+                        }
+                    case .row(let row, let reasoning):
+                        switch row {
+                        case .block(let block): BlockView(block: block, voice: voices[block.id] ?? nil, reasoning: reasoning)
+                        case .agents(let blocks): ForEach(blocks) { BlockView(block: $0) }
+                        case .purpose(let purpose, let items, let calls):
+                            PurposeGroupRow(purpose: purpose, blocks: items, calls: calls) { BlockView(block: $0) }
+                        }
+                    case .details, .strategy: EmptyView()
                     }
                 }
             }

@@ -45,9 +45,13 @@ import {
   wallPane,
   zoneTints,
   ZONE_TINTS,
+  profileViewTree,
   type CommandWallState,
   type ZoneSpot,
 } from '../commandWall.js';
+import { ProfileMark, profileColor } from './profiles/ProfileMark.js';
+import { moveChatsToProfile, profileOfChat, profilesEnabled, profilesOf } from '../profiles.js';
+import type { Profile } from '@nekko-agent/shared';
 import { AGENT_DRAG_TYPE, isAgentDrag, useAgentDrag, type AgentDrag } from '../agentDrag.js';
 import { ContextAction, ContextMenu } from './ContextMenu.js';
 import { useStore, type Workspace } from '../store.js';
@@ -453,6 +457,21 @@ export function CommandWall({
   }, [flash]);
 
   const sessionById = useMemo(() => new Map(sessions.map((s) => [s.id, s])), [sessions]);
+  // Profiles, slice 2: with more than one profile, each window says whose it
+  // is, and the view mixes, groups or filters the windows by profile.
+  const appSettings = useStore((s) => s.settings);
+  const profiles = useMemo(() => (profilesEnabled(appSettings) ? profilesOf(appSettings) : []), [appSettings]);
+  const multiProfile = profiles.length > 1;
+  const profileView = multiProfile && (state.profileView === 'grouped' || profiles.some((p) => p.id === state.profileView)) ? state.profileView! : 'all';
+  const profileOfPane = useCallback((p: WbPane): Profile | null => {
+    if (!multiProfile || p.kind !== 'chat') return null;
+    const s = sessionById.get(p.refId);
+    return s ? profileOfChat(profiles, s.profileId) : null;
+  }, [multiProfile, profiles, sessionById]);
+  const showProfiles = useCallback(
+    (root: WbNode | null) => profileViewTree(root, profileView, (p) => profileOfPane(p)?.id ?? null, profiles.map((p) => p.id)),
+    [profileView, profileOfPane, profiles],
+  );
   // The agent windows' numbers, in reading order of the whole wall (not the
   // filtered view), so a number means the same window whatever is shown.
   const numberOf = useMemo(() => new Map(wallAgents(state.root).map((p, i) => [p.refId, i + 1])), [state.root]);
@@ -463,11 +482,12 @@ export function CommandWall({
   const [railPreview, setRailPreview] = useState<ZoneSpot | null>(null);
   const zonePreview = useMemo(() => railPreview && !lift ? addZone(state.root, railPreview) : null, [state.root, railPreview, !!lift]);
   const view = useMemo(() => {
-    if (zonePreview?.id) return { ...state, root: zonePreview.root };
-    if (!lift) return state;
-    const root = applyWallDrop(state.root, lift.paneId, lift.target);
-    return root && root !== state.root ? { ...state, root } : state;
-  }, [state, lift, zonePreview]);
+    let root = state.root;
+    if (zonePreview?.id) root = zonePreview.root;
+    else if (lift) root = applyWallDrop(state.root, lift.paneId, lift.target) ?? state.root;
+    const shown = showProfiles(root);
+    return shown === state.root ? state : { ...state, root: shown };
+  }, [state, lift, zonePreview, showProfiles]);
   const { geometry, expanded } = useMemo(() => {
     const state = view;
     const base = commandWallGeometry(state, size.width, size.height, new Set(), !!addContent);
@@ -641,9 +661,21 @@ export function CommandWall({
    * comes back; the panels point at themselves and exist once at most, so
    * asking for one that is already up moves it rather than doubling it.
    */
+  /**
+   * A chat made on a wall that shows one profile goes to that profile, so it
+   * stays in view; otherwise the engine already put it in the active one.
+   */
+  const intoViewedProfile = async (chatId: string): Promise<string> => {
+    const target = profileView !== 'all' && profileView !== 'grouped' ? profileView : null;
+    if (target && target !== appSettings?.activeProfileId && !(appSettings?.activeProfileId == null && target === profiles[0]?.id)) {
+      await moveChatsToProfile([chatId], target).catch(() => undefined);
+    }
+    return chatId;
+  };
+
   const addWindow = async (kind: PaneKind, at?: { paneId: string; dir: Direction }, zoneId?: string, media?: 'image' | 'video') => {
     let refId: string = kind;
-    if (kind === 'chat') refId = await onNewChat(media ? { kind: 'chat', chatType: media } : undefined);
+    if (kind === 'chat') refId = await intoViewedProfile(await onNewChat(media ? { kind: 'chat', chatType: media } : undefined));
     else if (kind === 'terminal') refId = await onNewTerminal();
     // A side pointed at makes a new zone there; otherwise the window fills a zone.
     setState((s) => at && allPanes(s.root).some((p) => p.id === at.paneId) && canSplit(s.root, at.paneId, at.dir)
@@ -660,7 +692,7 @@ export function CommandWall({
    * at the end of its message box, so typing carries on there.
    */
   const startInZone = async (zoneId: string, workspaceIds: string[], latest: () => string) => {
-    const refId = await onNewChat(workspaceIds.length ? { kind: 'chat', chatType: 'multimodal', workspaceIds } : undefined);
+    const refId = await intoViewedProfile(await onNewChat(workspaceIds.length ? { kind: 'chat', chatType: 'multimodal', workspaceIds } : undefined));
     saveDraft(refId, { text: latest(), images: [] });
     setState((s) => openWallPane({ ...s, activeZone: zoneId }, 'chat', refId));
     onSelect(refId);
@@ -899,6 +931,7 @@ export function CommandWall({
       status = { label: p.status, tone: p.tone };
     }
     const title = titleOf(pane);
+    const owner = profileOfPane(pane);
     const flashing = flash?.paneId === pane.id;
     const openable = pane.kind === 'chat' || pane.kind === 'terminal';
     const selected = (pane.kind === 'chat' || pane.kind === 'terminal') && pane.refId === selectedId;
@@ -941,7 +974,7 @@ export function CommandWall({
       entering, leaving,
       pane, title, session, terminal, project?.name, projects.length > 1, status?.label, status?.live, needsYou, agentStatus,
       flashing, selected, n, box?.x, box?.y, box?.width, box?.height, parked, hero, focusedChat, folded, showCompanions,
-      inDeck, fullSurface, density, logsOpen, snap, workspaces, lifted, pickable, wallArrangement(state.layout), state.root,
+      inDeck, fullSurface, density, logsOpen, snap, workspaces, lifted, pickable, wallArrangement(state.layout), state.root, owner,
     ];
     return <WallLeaf key={pane.id} deps={deps} render={() => {
       const companions = pane.kind === 'chat' ? workspaceCompanions(workspaces, pane.refId) : [];
@@ -969,6 +1002,7 @@ export function CommandWall({
         data-zone={zoned ? pane.zone ?? '' : undefined}
         data-zone-active={activeZone || undefined}
         data-zone-drop={dropping || undefined}
+        data-wall-profile={owner?.id}
         onPointerDownCapture={zoned ? () => live.current.activate(pane.id) : undefined}
         // Capture: a composer inside would otherwise take the drop as a file.
         onDragOverCapture={zoned ? (e) => { if (!isAgentDrag(e)) return; e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'move'; setDropZone(pane.id); } : undefined}
@@ -1005,7 +1039,7 @@ export function CommandWall({
           pane={pane}
           title={title}
           // The window's number (it tells tiled windows apart, so not in Focus), then Nekko (the agent's own icon) wearing its status badge; a terminal shows its prompt icon first.
-          icon={pane.kind === 'chat' ? <>{tiled && <WallNumber n={n} />}<span data-agent-status><WallMascot status={agentStatus} /></span></>
+          icon={pane.kind === 'chat' ? <>{owner && <ProfileMark profile={owner} size={14} bare title={`Profile: ${owner.name}`} />}{tiled && <WallNumber n={n} />}<span data-agent-status><WallMascot status={agentStatus} /></span></>
             : terminal ? <>{iconOf(pane.kind)}<span data-agent-status><WallMascot status={terminalStatus(terminal)} label={status?.label} /></span></> : iconOf(pane.kind)}
           badge={
             <>
@@ -1018,7 +1052,8 @@ export function CommandWall({
           }
           isActive={false}
           ringColor={flashing ? 'color-mix(in srgb, var(--accent) 60%, var(--line))' : undefined}
-          stripStyle={needsYou ? { background: 'color-mix(in srgb, var(--warning) 10%, transparent)' } : undefined}
+          // Whose window it is: the profile's colour along the frame's top edge.
+          stripStyle={needsYou || owner ? { ...(needsYou ? { background: 'color-mix(in srgb, var(--warning) 10%, transparent)' } : {}), ...(owner ? { boxShadow: `inset 0 2px 0 ${profileColor(owner)}` } : {}) } : undefined}
           addable={WALL_ADDABLE}
           closeTitle={pane.kind === 'chat' ? 'Close this agent (stops it; the chat stays in the Agents panel, not archived)' : 'Remove from the wall'}
           // Focus shows one window, so there is nowhere to move it to.
@@ -1075,7 +1110,7 @@ export function CommandWall({
     const target = state.snap ? splitBoundary(companionTree(evenTree(state.root), expanded), id, index) : null;
     const fraction = snapFraction(value, target);
     const root = resizeCompanionSplit(state.root, expanded, id, index, fraction);
-    const panes = commandWallGeometry({ ...state, root }, size.width, size.height, expanded, !!addContent).panes;
+    const panes = commandWallGeometry({ ...state, root: showProfiles(root) }, size.width, size.height, expanded, !!addContent).panes;
     document.body.classList.add('wall-dividing');
     stage.querySelectorAll<HTMLElement>(':scope > [data-wall-pane]').forEach((el) => {
       const b = panes.get(el.dataset.wallPane!);
@@ -1096,9 +1131,11 @@ export function CommandWall({
 
   // Each divider retains its original split box as its parent so pointer and
   // keyboard resize fractions still address the saved tree, not the whole wall.
-  const sourceSplitIds = new Set<string>();
-  const collectSplits = (node: WbNode | null): void => { if (node && isSplit(node)) { sourceSplitIds.add(node.id); node.children.forEach(collectSplits); } };
+  // A split the profile view took windows out of is drawn, not saved: it has no dividers.
+  const sourceSplits = new Map<string, number>();
+  const collectSplits = (node: WbNode | null): void => { if (node && isSplit(node)) { sourceSplits.set(node.id, node.children.length); node.children.forEach(collectSplits); } };
   collectSplits(state.root);
+  const sourceSplitIds = { has: (node: WbNode) => isSplit(node) && sourceSplits.get(node.id) === node.children.length };
   const renderDividers = (node: WbNode, r = { x: 0, y: 0, width: size.width, height: geometry.stageHeight }): React.ReactNode => {
     if (!isSplit(node)) return null;
     let at = 0;
@@ -1107,8 +1144,9 @@ export function CommandWall({
       const fraction = at;
       const childRect = node.dir === 'row' ? { ...r, x: r.x + at * r.width, width: share * r.width } : { ...r, y: r.y + at * r.height, height: share * r.height };
       at += share;
-      return <React.Fragment key={child.id}>
-        {i > 0 && sourceSplitIds.has(node.id) && <div className="command-wall-divider-box" style={{ left: r.x, top: r.y, width: r.width, height: r.height,
+      // Grouped by profile, each section is a copy of the saved tree, so two can share a split id.
+      return <React.Fragment key={`${i}:${child.id}`}>
+        {i > 0 && sourceSplitIds.has(node) &&<div className="command-wall-divider-box" style={{ left: r.x, top: r.y, width: r.width, height: r.height,
           '--wall-divider-left': `${node.dir === 'row' ? fraction * r.width - 4 : 0}px`,
           '--wall-divider-top': `${node.dir === 'col' ? fraction * r.height - 4 : 0}px`,
           '--wall-divider-width': `${node.dir === 'row' ? 8 : r.width}px`,
@@ -1186,7 +1224,7 @@ export function CommandWall({
             <div className="command-wall-add-heading">Add to the wall</div><div ref={createRef} id="wall-window-picker" className="command-wall-create">{addContent}</div>
           </section>}
         </div>}
-        {!addContent && !loading && !filterTree(state.root, state.filter) && <div className="command-wall-empty">{state.root ? 'No windows match this filter.' : <div className="command-wall-empty-state" data-wall-empty><WallEmptyIllustration /><p className="command-wall-empty-title">The wall is empty</p><p>Agents, terminals and panels you add show up here as windows. <button type="button" className="text-accent hover:underline" onClick={onAddWindow} aria-label="Add window">Add a window</button> to get started.</p></div>}</div>}
+        {!addContent && !loading && !showProfiles(filterTree(state.root, state.filter)) && <div className="command-wall-empty">{state.root ? (profileView !== 'all' ? `No ${profiles.find((p) => p.id === profileView)?.name ?? ''} windows on the wall. Choose All profiles in View to see the rest.` : 'No windows match this filter.') :<div className="command-wall-empty-state" data-wall-empty><WallEmptyIllustration /><p className="command-wall-empty-title">The wall is empty</p><p>Agents, terminals and panels you add show up here as windows. <button type="button" className="text-accent hover:underline" onClick={onAddWindow} aria-label="Add window">Add a window</button> to get started.</p></div>}</div>}
       </div>
     </div>
   );
