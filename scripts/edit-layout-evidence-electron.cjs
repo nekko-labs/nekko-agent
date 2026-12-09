@@ -21,7 +21,7 @@ const frames=()=>win.webContents.mainFrame.frames.filter(x=>x.url.startsWith('ne
 const settled=async()=>{for(let i=0;i<60;i++){const fs_=frames();let done=fs_.length>0;for(const f of fs_){try{if(!await f.executeJavaScript("document.body.dataset.done==='1'"))done=false}catch{done=false}}if(done)return;await sleep(100)}};
 const scene=async(name,js)=>{await run(js);await run(`document.documentElement.dataset.theme=${JSON.stringify(curTheme)}`);await sleep(400);await stable();await settled();await stable();};
 const frameText=async(sel)=>{const src=await run(`document.querySelector(${JSON.stringify(sel)})?.getAttribute('src')`);const f=frames().find(x=>x.url===src);return f?f.executeJavaScript('document.body.innerText'):''};
-const pick=(id,value)=>run(`(()=>{const el=document.querySelector('[data-place-select="${id}"]');if(!el)return false;Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(el,${JSON.stringify(value)});el.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);
+const pick=(id,value)=>win.webContents.executeJavaScript(`(()=>{const [id,value]=arguments;const el=document.querySelector('[data-place-select="'+id+'"]');if(!el)return false;Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(el,value);el.dispatchEvent(new Event('change',{bubbles:true}));return true})()`,true,false,id,value);
 const toSection=async()=>{await run("document.querySelector('[data-edit-layout]').closest('section').scrollIntoView({block:'start'})");await sleep(300);await stable();};
 let curTheme='light';
 for(const theme of ['light','dark']){curTheme=theme;await run(`evidence.theme('${theme}')`);
