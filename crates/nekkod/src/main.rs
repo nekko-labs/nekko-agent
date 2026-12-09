@@ -172,15 +172,27 @@ fn main() -> std::process::ExitCode {
         Ok(f) => f,
     };
     // A folder a newer build has moved to a layout this one does not know (layout.rs).
-    if let Err(e) = layout::check(std::path::Path::new(&cfg.data_dir)) {
-        eprintln!("nekkod: {e}");
-        return std::process::ExitCode::from(layout::NEWER_LAYOUT_EXIT);
-    }
+    let layout = match layout::check(std::path::Path::new(&cfg.data_dir)) {
+        Ok(layout) => layout,
+        Err(e) => {
+            eprintln!("nekkod: {e}");
+            return std::process::ExitCode::from(layout::NEWER_LAYOUT_EXIT);
+        }
+    };
     // `<dataDir>/logs/nekkod.log` (logs.rs): stderr teed to a rotating file,
     // held until main returns so the last lines are copied out.
     let machine_dir = profiles::MachineDir::new(std::path::Path::new(&cfg.data_dir));
     let _daemon_log = logs::start_daemon_log(&machine_dir.join("logs"));
     logs::note(&format!("nekkod {} starting, pid {}", env!("CARGO_PKG_VERSION"), std::process::id()));
+    // Experimental > Profiles: the flat folder moves into a folder per
+    // profile, still under the lock and before any store opens (profiles/migrate.rs).
+    let layout = match migrate_to_profiles(&machine_dir, layout) {
+        Ok(layout) => layout,
+        Err(e) => {
+            eprintln!("nekkod: {e}");
+            return std::process::ExitCode::FAILURE;
+        }
+    };
     report_keychain_waits();
     procgroup::init();
     processes::init(cfg.edition.as_deref() == Some("desktop"));
@@ -196,7 +208,7 @@ fn main() -> std::process::ExitCode {
     }
 
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("tokio runtime");
-    let result = rt.block_on(run(cfg));
+    let result = rt.block_on(run(cfg, layout));
     // Whatever the shutdown above did not stop (or a failed start left).
     procgroup::sweep(SWEEP_GRACE);
     match result {
@@ -204,6 +216,114 @@ fn main() -> std::process::ExitCode {
         Err(e) => {
             eprintln!("nekkod: {e}");
             std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+/// One profile's store set, opened from `scope` and nothing else (in the flat
+/// layout, the one set every profile shares). Nothing is started here: the
+/// daemon wires and starts each set once the router exists ([`wire_stores`]).
+fn open_stores(
+    scope: profiles::ProfileScope,
+    machine: &profiles::MachineDir,
+    hub: &Hub,
+    github_api_url: Option<&str>,
+    sign_in: bool,
+) -> Arc<profiles::ProfileStores> {
+    if scope.id().is_some()
+        && let Err(e) = std::fs::create_dir_all(scope.dir())
+    {
+        eprintln!("nekkod: could not make {}: {e}", scope.dir().display());
+    }
+    let sessions = Arc::new(nekko_store::SessionStore::new(scope.dir()));
+    // An import the daemon stopped in the middle of is taken back out before
+    // anything reads the chats: each profile's store as it is opened.
+    import::recover(&sessions);
+    let changes = Arc::new(nekko_tools::ChangeTracker::persistent(sessions.clone()));
+    {
+        // The UI (and a paired phone, through the relay agent here) hears that a chat's changes moved.
+        let hub = hub.clone();
+        changes.set_notifier(move |session_id| {
+            hub.publish("changes:updated", serde_json::json!({ "sessionId": session_id }), false);
+        });
+    }
+    let settings = settings::Settings::open(machine, &scope, hub.clone());
+    let accounts = Arc::new(accounts::Accounts::open(machine, &scope, hub.clone(), settings.store.clone()));
+    let oauth = oauth::OAuth::open(
+        machine,
+        &scope,
+        settings.store.clone(),
+        accounts.clone(),
+        hub.clone(),
+        sign_in,
+        oauth::Endpoints::default(),
+    );
+    let _ = accounts.oauth.set(Arc::downgrade(&oauth));
+    let automation = Arc::new(automation::Automation::new(sessions.clone(), settings.clone(), hub.clone()));
+    // Agent watches (watches.rs).
+    let watches = watches::Watches::new(&scope, sessions.clone(), hub.clone());
+    let workspace = Arc::new(workspace::Workspace::new(scope.clone(), machine.clone(), github_api_url));
+    workspace.route_gh_through_hypergate(settings.store.clone());
+    let read: agent_logs::ReadSettings = {
+        let store = settings.store.clone();
+        Arc::new(move || store.get())
+    };
+    let agent_logs = agent_logs::AgentLogs::new(&scope, sessions.clone(), read, hub.clone());
+    Arc::new(profiles::ProfileStores {
+        scope,
+        sessions,
+        changes,
+        settings,
+        agent_logs,
+        watches,
+        accounts,
+        oauth,
+        mcp: Arc::default(),
+        automation,
+        workspace,
+    })
+}
+
+/// What the daemon starts for each profile's store set once the router
+/// exists: its automations' and watches' way back into the router, and their
+/// schedulers. Every profile's run, whichever is active.
+fn wire_stores(ctx: &Ctx, stores: &profiles::ProfileStores) {
+    stores.automation.set_dispatcher(automation_route(ctx));
+    stores.automation.start();
+    stores.watches.set_dispatcher(automation_route(ctx));
+    stores.watches.start(ctx.turns.clone());
+}
+
+/// The router, for a service that calls a channel as the UI would.
+fn automation_route(ctx: &Ctx) -> automation::Dispatcher {
+    let ctx = ctx.clone();
+    Arc::new(move |channel: String, args: Vec<serde_json::Value>| {
+        let ctx = ctx.clone();
+        Box::pin(async move { routes::route(&ctx, &channel, args).await })
+    })
+}
+
+/// Run the move into a folder per profile when it is wanted (or under way),
+/// and return the layout the daemon opens. A move that fails before it
+/// started leaves the folder flat; one that fails part way stops the start,
+/// since half the data is in the profiles' folders: the next start resumes it.
+fn migrate_to_profiles(machine: &profiles::MachineDir, layout: u64) -> Result<u64, String> {
+    use profiles::migrate;
+    if layout != layout::FLAT || !migrate::wanted(machine) {
+        return Ok(layout);
+    }
+    match migrate::run(machine) {
+        Ok(migrate::Outcome::NotWanted) => Ok(layout),
+        Ok(migrate::Outcome::Moved(r)) => {
+            logs::note(&format!("nekkod: moved the data folder into {} profile folder(s)", r.profiles.len()));
+            Ok(migrate::LAYOUT)
+        }
+        Err(e) if !machine.dir().join(migrate::JOURNAL).exists() => {
+            logs::note(&format!("nekkod: did not move the data folder into profiles: {e}"));
+            Ok(layout)
+        }
+        Err(e) => {
+            Err(format!("the data folder's move into profiles stopped part way ({e}); it resumes at the next start"))
         }
     }
 }
@@ -222,7 +342,7 @@ const SIMULATORS_WITHIN: std::time::Duration = std::time::Duration::from_secs(4)
 /// Children still running at the end get this long after SIGTERM before SIGKILL.
 const SWEEP_GRACE: std::time::Duration = std::time::Duration::from_millis(1500);
 
-async fn run(cfg: config::Config) -> anyhow::Result<()> {
+async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
     // Before anything starts children: SIGTERM and SIGHUP stop the daemon
     // gracefully instead of killing it with them still running.
     let signals = Signals::new()?;
@@ -233,37 +353,64 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     let terminals = Arc::new(Registry::new());
     let engine = Arc::new(engine::Engine::new());
     // Every store opens from one of these two, never from the data folder
-    // itself (profiles/). One scope for now, the data folder: the flat layout.
-    let (scope, machine_dir) = {
-        let data = std::path::Path::new(&cfg.data_dir);
-        (profiles::ProfileScope::flat(data), profiles::MachineDir::new(data))
+    // itself (profiles/). In the flat layout the one scope is the data folder;
+    // in layout 2 each profile has its own folder, and the legacy profile (the
+    // one the migration gave the data from before profiles) is `scope` here:
+    // what is still daemon-wide (Nekko Cloud, connected computers, the
+    // messaging bridges, sandboxes, Claude Code's files) is its.
+    let machine_dir = profiles::MachineDir::new(std::path::Path::new(&cfg.data_dir));
+    let registry = if layout_version >= profiles::migrate::LAYOUT {
+        let r = profiles::migrate::read_registry(&machine_dir)
+            .ok_or_else(|| anyhow::anyhow!("the data folder is in profile folders but profiles.json cannot be read"))?;
+        let swept = profiles::migrate::sweep(&machine_dir, &r);
+        if !swept.is_empty() {
+            logs::note(&format!("nekkod: moved {} into the {} profile", swept.join(", "), r.legacy_profile_id));
+        }
+        Some(r)
+    } else {
+        None
     };
-    let sessions = Arc::new(nekko_store::SessionStore::new(scope.dir()));
-    // An import the daemon stopped in the middle of is taken back out before
-    // anything reads the chats: each profile's store as it is opened.
-    import::recover(&sessions);
-    let mcp: Arc<mcp::Mcp> = Arc::default();
-    let changes = Arc::new(nekko_tools::ChangeTracker::persistent(sessions.clone()));
-    {
-        // The UI (and a paired phone, through the relay agent here) hears that a chat's changes moved.
-        let hub = hub.clone();
-        changes.set_notifier(move |session_id| {
-            hub.publish("changes:updated", serde_json::json!({ "sessionId": session_id }), false);
-        });
-    }
-    let settings = settings::Settings::open(&machine_dir, &scope, hub.clone());
-    let accounts = Arc::new(accounts::Accounts::open(&machine_dir, &scope, hub.clone(), settings.store.clone()));
+    let scope = match &registry {
+        Some(r) => profiles::ProfileScope::of(&machine_dir, &r.legacy_profile_id, true),
+        None => profiles::ProfileScope::flat(machine_dir.dir()),
+    };
+    let open = {
+        let (machine_dir, hub, github, sign_in) =
+            (machine_dir.clone(), hub.clone(), cfg.github_api_url.clone(), cfg.sign_in);
+        move |scope: profiles::ProfileScope| open_stores(scope, &machine_dir, &hub, github.as_deref(), sign_in)
+    };
+    let first = open(scope.clone());
+    let profiles = match &registry {
+        None => profiles::Profiles::flat(first.clone()),
+        Some(r) => {
+            let mut sets = std::collections::HashMap::from([(r.legacy_profile_id.clone(), first.clone())]);
+            let mut ids = profiles::registry_ids(&first.settings.store.shared());
+            ids.extend(r.profiles.iter().cloned());
+            for id in ids {
+                if !sets.contains_key(&id) && nekko_cloud::vault::is_profile_id(&id) {
+                    sets.insert(id.clone(), open(profiles::ProfileScope::of(&machine_dir, &id, false)));
+                }
+            }
+            profiles::Profiles::per_profile(first.settings.store.clone(), sets)
+        }
+    };
+    let (sessions, settings, automation) = (first.sessions.clone(), first.settings.clone(), first.automation.clone());
     simulators::init(&machine_dir, hub.clone(), settings.store.clone(), sessions.clone());
     processes::start_auto_stop(settings.store.clone());
-    // Older builds signed in to Claude plans; delete what they left (claude_plan.rs).
-    match claude_plan::migrate(&keys::tokens(&machine_dir, &scope), &settings.store, nekko_oauth::now_ms()) {
-        Ok(done) if !done.is_empty() => eprintln!(
-            "nekkod: removed {} Claude sign-in token(s) and turned off {} Claude plan provider(s)",
-            done.tokens.len(),
-            done.providers.len()
-        ),
-        Ok(_) => {}
-        Err(e) => eprintln!("nekkod: Claude sign-in cleanup failed: {e}"),
+    for stores in profiles.each() {
+        // Older builds signed in to Claude plans; delete what they left (claude_plan.rs).
+        let tokens = keys::tokens(&machine_dir, &stores.scope);
+        match claude_plan::migrate(&tokens, &stores.settings.store, nekko_oauth::now_ms()) {
+            Ok(done) if !done.is_empty() => eprintln!(
+                "nekkod: removed {} Claude sign-in token(s) and turned off {} Claude plan provider(s)",
+                done.tokens.len(),
+                done.providers.len()
+            ),
+            Ok(_) => {}
+            Err(e) => eprintln!("nekkod: Claude sign-in cleanup failed: {e}"),
+        }
+        // Every profile's store caches the machine's settings.json: keep them in step.
+        settings::follow_machine_keys(&profiles, &stores.settings);
     }
     // Settings > Connections: the switch, before anything below reaches the network.
     connections::start(&machine_dir, &settings);
@@ -277,7 +424,6 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     let sandboxes = sandbox::Sandboxes::new(&scope);
     let admission = admission::Admission::new(compactions.clone(), cfg.allow_browser_control);
     let catalog = catalog::new(&settings, cfg.hugging_face_url.clone(), &machine_dir);
-    let automation = Arc::new(automation::Automation::new(sessions.clone(), settings.clone(), hub.clone()));
     // Remote access and paired phones are this computer's; linked computers
     // are the profile's (decision 0131).
     let remote = Arc::new(remote::Remote::new(machine_dir.dir().to_path_buf(), hub.clone()));
@@ -329,29 +475,6 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
         let read = read_settings();
         move || nekko_js::truthy_str(read().get("engineBinPath")).map(str::to_string)
     };
-    // Agent watches (watches.rs).
-    let agent_watches = watches::Watches::new(&scope, sessions.clone(), hub.clone());
-    let workspace = {
-        let w = Arc::new(workspace::Workspace::new(scope.clone(), machine_dir.clone(), cfg.github_api_url.as_deref()));
-        w.route_gh_through_hypergate(settings.store.clone());
-        w
-    };
-    let agent_logs = agent_logs::AgentLogs::new(&scope, sessions.clone(), Arc::new(read_settings()), hub.clone());
-    // One store set, every profile's, until the migration gives each its own (profiles/).
-    let profiles = profiles::Profiles::flat(Arc::new(profiles::ProfileStores {
-        scope: scope.clone(),
-        sessions: sessions.clone(),
-        changes: changes.clone(),
-        settings: settings.clone(),
-        agent_logs,
-        watches: agent_watches.clone(),
-        accounts: accounts.clone(),
-        mcp: mcp.clone(),
-        automation: automation.clone(),
-        workspace,
-    }));
-    // Every profile's store caches the machine's settings.json: keep them in step.
-    settings::keep_machine_keys_in_step(profiles.each().iter().map(|s| s.settings.clone()).collect());
     {
         // `session_meta` events carry the chat's changed fields (title, plan,
         // updatedAt, ...), read from whichever profile holds the chat.
@@ -455,16 +578,6 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     );
     let _ = engine.server.set(server.model.clone());
     let runtimes = runtimes::new(&settings, machine.clone(), library.clone(), installs.clone(), server.clone());
-    let oauth = oauth::OAuth::open(
-        &machine_dir,
-        &scope,
-        settings.store.clone(),
-        accounts.clone(),
-        hub.clone(),
-        cfg.sign_in,
-        oauth::Endpoints::default(),
-    );
-    let _ = accounts.oauth.set(Arc::downgrade(&oauth));
     // The desktop app's Electron-main channels, with its browser bridge.
     let native = cfg
         .native
@@ -482,9 +595,7 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
                 .with_bridge(cfg.browser_bridge.clone().map(|b| (b.url, b.token)))
                 .with_media(server.clone()),
         ),
-        accounts: accounts.clone(),
         admission,
-        oauth,
         machine: machine.clone(),
         runtimes: runtimes.clone(),
         library: library.clone(),
@@ -551,32 +662,33 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
             Box::pin(async move { routes::route(&c, &channel, args).await })
         }));
     }
-    for stores in profiles.each() {
-        // A workflow stops a chat through the router, as the UI would.
-        let ctx = ctx.clone();
-        stores.automation.set_dispatcher(Arc::new(move |channel: String, args: Vec<serde_json::Value>| {
-            let ctx = ctx.clone();
-            Box::pin(async move { routes::route(&ctx, &channel, args).await })
-        }));
-    }
     // What a host used to do when it started (boot.rs): first, so no turn
-    // starts before the last run's leftovers are written off.
-    boot::start(&ctx, cfg.auto_start_engine);
-    // Every profile's tasks and workflows run, whichever profile is active.
+    // starts before the last run's leftovers are written off. Each profile's
+    // automations reach the router before then (a workflow stops a chat
+    // through it, as the UI would).
     for stores in profiles.each() {
-        stores.automation.start();
+        stores.automation.set_dispatcher(automation_route(&ctx));
+    }
+    boot::start(&ctx, cfg.auto_start_engine);
+    // Every profile's tasks, workflows and watches run, whichever profile is active.
+    for stores in profiles.each() {
+        wire_stores(&ctx, &stores);
     }
     automation.start_nekko_app_offers();
+    if registry.is_some() {
+        // A profile made from now on gets its own folder and stores, started like the rest.
+        let (c, machine, weak) = (ctx.clone(), machine_dir.clone(), Arc::downgrade(&profiles));
+        profiles.set_opener(Arc::new(move |id: &str| {
+            let stores = open(profiles::ProfileScope::of(&machine, id, false));
+            wire_stores(&c, &stores);
+            if let Some(p) = weak.upgrade() {
+                settings::follow_machine_keys(&p, &stores.settings);
+            }
+            stores
+        }));
+    }
     if let Some(n) = &ctx.native {
         n.start(ctx.clone());
-    }
-    {
-        let c = ctx.clone();
-        agent_watches.set_dispatcher(Arc::new(move |channel: String, args: Vec<serde_json::Value>| {
-            let c = c.clone();
-            Box::pin(async move { routes::route(&c, &channel, args).await })
-        }));
-        agent_watches.start(ctx.turns.clone());
     }
     // The catalog refresh checks (`updates:check`).
     ctx.update_checks.start(ctx.clone());

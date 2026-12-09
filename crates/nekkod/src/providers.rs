@@ -69,7 +69,7 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
             if let Some(key) =
                 find(&list, &target).and_then(|p| p.get("tokenKey")).filter(|k| nekko_js::truthy(Some(k)))
             {
-                ctx.accounts.route("limits:clear", std::slice::from_ref(key)).await?;
+                ctx.active_accounts().route("limits:clear", std::slice::from_ref(key)).await?;
             }
             save(
                 ctx,
@@ -245,6 +245,16 @@ async fn save(ctx: &Ctx, list: Vec<Value>) -> Result<Value, String> {
 /// token store (a subscription, or OpenRouter's signed-in key) with a fresh
 /// token as its `apiKey`, and the account id backfilled from the stored token.
 pub async fn resolve(ctx: &Ctx, config: &Value) -> Result<Value, String> {
+    resolve_with(&ctx.active_oauth(), config).await
+}
+
+/// [`resolve`] for chat `chat_id`: the token comes from the sign-ins of the
+/// profile that holds the chat.
+pub async fn resolve_for(ctx: &Ctx, chat_id: &str, config: &Value) -> Result<Value, String> {
+    resolve_with(&ctx.profiles.stores_of(chat_id).oauth, config).await
+}
+
+async fn resolve_with(oauth: &crate::oauth::OAuth, config: &Value) -> Result<Value, String> {
     // Claude on Vertex AI authenticates with the user's own Google Cloud
     // credentials: a short-lived access token, fetched fresh for each use.
     if config.get("kind").and_then(Value::as_str) == Some("vertex") {
@@ -262,7 +272,6 @@ pub async fn resolve(ctx: &Ctx, config: &Value) -> Result<Value, String> {
             "Provider is configured for subscription sign-in but has no token key. Sign in again in Settings.".into()
         );
     };
-    let oauth = &ctx.oauth;
     let access = oauth.ensure_fresh(&key, false).await?;
     let account = match config.get("accountId") {
         Some(v) if !v.is_null() => Some(v.clone()),

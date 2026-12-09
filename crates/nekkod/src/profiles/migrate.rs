@@ -1,0 +1,568 @@
+//! The move from the flat layout (layout 1) into a folder per profile,
+//! `profiles/<id>/` (layout 2): spec/platform/profiles.md, "Migration".
+//!
+//! Runs at start, under the data folder's lock and after the layout guard,
+//! when the folder is at layout 1 and Settings > Developer > Experimental >
+//! Profiles is on (or a move already started: it is always finished). Every
+//! step is idempotent and recorded in [`JOURNAL`], so a crash at any point
+//! resumes at the next start. Nothing is copied but a chat's pictures (a
+//! chat moving to another profile takes a copy of the ones it refers to);
+//! files move by rename, on one volume.
+//!
+//! The steps, in order:
+//!
+//! 1. **Plan.** The profiles (`profiles` in settings.json, the implicit
+//!    `p_personal` when there are none); the first is the *legacy* profile,
+//!    which inherits everything from before profiles. Which chats belong to
+//!    another profile (their `profileId`; none, or an unknown one, is the
+//!    legacy profile's), and which folders (`workspaceId`,
+//!    `supportingWorkspaceIds`) chats of which profiles used. Saved in the
+//!    journal, so a resumed move does the same thing.
+//! 2. **Folders.** `profiles/<id>/` for every profile.
+//! 3. **Settings.** `settings.json` splits with `nekko_settings::split_keys`:
+//!    every profile key goes to the legacy profile's `settings.json` before
+//!    the machine file loses it, so no split store ever opens a file that
+//!    still holds the other file's keys (it would drop them at its next save).
+//!    Other profiles start with no settings of their own.
+//! 4. **Secrets.** The legacy profile's settings secrets and sign-in tokens
+//!    are re-keyed into its vault namespace now (read under the old name,
+//!    written under the new one, read back, then the old one removed); the
+//!    rest (connected computers', Nekko Cloud's) are adopted the first time
+//!    they are read, which the namespace does by itself.
+//! 5. **Folders by profile.** A folder only one other profile's chats used
+//!    moves to that profile's settings. One used by chats of more than one
+//!    profile stays with the legacy profile and is recorded in
+//!    `profiles/shared-folders.json`, to be asked about once
+//!    (`profiles:sharedFolders`, `profiles:resolveSharedFolder`).
+//! 6. **Chats.** Each chat of another profile moves to that profile's
+//!    `sessions/`, with its command log, the pictures it refers to (copied),
+//!    its pending changes, pictures and attachments.
+//! 7. **Entries.** Every other [`PROFILE_ENTRIES`] name moves into the legacy
+//!    profile's folder. The chat list's saved index is removed (it is rebuilt).
+//! 8. **Registry.** `profiles.json`: the profiles that have folders and the
+//!    legacy profile's id, which fixes the profile that adopts old secrets.
+//! 9. **Layout.** `layout.json` becomes 2, last; then the journal goes.
+//!
+//! A start in layout 2 then [`sweep`]s: a per-profile name an older build
+//! wrote at the top of the data folder moves into the legacy profile.
+
+use super::manifest::PROFILE_ENTRIES;
+use super::registry::ids_of;
+use super::scope::{MachineDir, PROFILES_DIR, ProfileScope};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+use std::io;
+use std::path::Path;
+
+/// The move's journal, at the top of the data folder. Not `migration.json`,
+/// which is the desktop app's data-folder move (packages/profile).
+pub const JOURNAL: &str = "profiles-migration.json";
+/// The registry: which profiles have folders, and the legacy profile.
+pub const REGISTRY: &str = "profiles.json";
+/// Folders chats of more than one profile used, not yet asked about (in `profiles/`).
+pub const SHARED_FOLDERS: &str = "shared-folders.json";
+/// The layout this module writes.
+pub const LAYOUT: u64 = 2;
+
+/// What the journal holds.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Plan {
+    pub version: u32,
+    /// Every profile, in the user's order.
+    pub profiles: Vec<String>,
+    /// The profile that inherits the data from before profiles.
+    pub legacy_profile_id: String,
+    /// Chats of a profile other than the legacy one: chat id to profile id.
+    pub moves: BTreeMap<String, String>,
+    /// Folder (workspace) id to the profiles whose chats used it.
+    pub folders: BTreeMap<String, BTreeSet<String>>,
+    /// The steps finished so far.
+    pub done: Vec<String>,
+}
+
+/// A folder chats of more than one profile used (`profiles/shared-folders.json`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedFolder {
+    pub workspace_id: String,
+    pub name: String,
+    pub path: String,
+    /// The profiles whose chats used it, the legacy one (which keeps it until asked) first.
+    pub profiles: Vec<String>,
+}
+
+/// The legacy profile and the profiles with folders, from `profiles.json`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Registry {
+    pub version: u32,
+    pub legacy_profile_id: String,
+    pub profiles: Vec<String>,
+}
+
+/// What [`run`] did.
+#[derive(Debug, PartialEq)]
+pub enum Outcome {
+    /// Profiles is off and no move had started: the folder stays flat.
+    NotWanted,
+    /// The folder is in layout 2 now.
+    Moved(Registry),
+}
+
+/// A test hook: stop with an error after this many steps (every rename,
+/// write and copy is one), as a crash there would.
+#[derive(Default)]
+pub struct Hooks {
+    pub fail_after: Option<usize>,
+    ticks: std::cell::Cell<usize>,
+}
+
+impl Hooks {
+    #[cfg(test)]
+    pub fn fail_after(n: usize) -> Self {
+        Self { fail_after: Some(n), ..Self::default() }
+    }
+
+    fn tick(&self) -> Result<(), String> {
+        let n = self.ticks.get() + 1;
+        self.ticks.set(n);
+        match self.fail_after {
+            Some(limit) if n > limit => Err(format!("stopped after {limit} steps (test)")),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// Whether this start moves the data folder: a move under way always
+/// finishes; otherwise the folder must be flat (layout 1, checked by the
+/// caller) with Profiles turned on in its settings.
+pub fn wanted(machine: &MachineDir) -> bool {
+    machine.dir().join(JOURNAL).exists() || profiles_on(&read_object(&machine.dir().join("settings.json")))
+}
+
+fn profiles_on(settings: &Map<String, Value>) -> bool {
+    settings.get("experimental").and_then(|e| e.get("profiles")) == Some(&Value::Bool(true))
+}
+
+/// Move the data folder to layout 2 when [`wanted`]; see the module docs.
+pub fn run(machine: &MachineDir) -> Result<Outcome, String> {
+    run_with(machine, &Hooks::default())
+}
+
+pub fn run_with(machine: &MachineDir, hooks: &Hooks) -> Result<Outcome, String> {
+    let data = machine.dir();
+    // Already moved: nothing to do again (but the journal, if a stop left it).
+    if crate::layout::check(data)? >= LAYOUT {
+        remove(&data.join(JOURNAL))?;
+        return read_registry(machine)
+            .map(Outcome::Moved)
+            .ok_or_else(|| format!("the data folder is in layout {LAYOUT} but {REGISTRY} cannot be read"));
+    }
+    if !wanted(machine) {
+        return Ok(Outcome::NotWanted);
+    }
+    let mut plan = match read_journal(data)? {
+        Some(plan) => plan,
+        None => {
+            let plan = plan(data)?;
+            write_json(&data.join(JOURNAL), &serde_json::to_value(&plan).map_err(|e| e.to_string())?)?;
+            hooks.tick()?;
+            plan
+        }
+    };
+    let legacy = ProfileScope::of(machine, &plan.legacy_profile_id, true);
+    let profiles = plan.profiles.clone();
+    let (moves, folders) = (plan.moves.clone(), plan.folders.clone());
+    let legacy_id = plan.legacy_profile_id.clone();
+    let mut step = |name: &str, f: &mut dyn FnMut() -> Result<(), String>| -> Result<(), String> {
+        if plan.done.iter().any(|d| d == name) {
+            return Ok(());
+        }
+        f()?;
+        plan.done.push(name.to_string());
+        write_json(&data.join(JOURNAL), &serde_json::to_value(&plan).map_err(|e| e.to_string())?)?;
+        hooks.tick()
+    };
+
+    step("folders", &mut || {
+        for id in &profiles {
+            std::fs::create_dir_all(machine.profile_dir(id)).map_err(|e| format!("profiles/{id}: {e}"))?;
+        }
+        Ok(())
+    })?;
+    step("settings", &mut || split_settings(data, legacy.dir(), hooks))?;
+    step("secrets", &mut || {
+        // Opening the legacy profile's stores reads each secret through its
+        // namespace, which re-keys it (keys.rs, nekko_vault::ProfileVault).
+        let settings = crate::settings::Settings::open(machine, &legacy, crate::hub::Hub::new());
+        let _ = settings.store.get();
+        // With a keystore the tokens are one item there (tokens.json is gone).
+        let _ = crate::keys::tokens(machine, &legacy).load();
+        Ok(())
+    })?;
+    step("folders-by-profile", &mut || sort_folders(machine, &legacy_id, &folders, hooks))?;
+    step("chats", &mut || {
+        for (chat, profile) in &moves {
+            move_chat(data, &machine.profile_dir(profile), chat, hooks)?;
+        }
+        Ok(())
+    })?;
+    step("entries", &mut || {
+        remove(&data.join(nekko_store::CHAT_LIST_INDEX))?;
+        for name in PROFILE_ENTRIES.iter().filter(|n| **n != "settings.json") {
+            move_entry(&data.join(name), &legacy.dir().join(name), hooks)?;
+        }
+        Ok(())
+    })?;
+    let registry = Registry { version: 1, legacy_profile_id: legacy_id.clone(), profiles: profiles.clone() };
+    step("registry", &mut || write_json(&data.join(REGISTRY), &serde_json::to_value(&registry).unwrap()))?;
+    step("layout", &mut || write_json(&data.join(crate::layout::LAYOUT_FILE), &json!({ "version": LAYOUT })))?;
+    remove(&data.join(JOURNAL))?;
+    Ok(Outcome::Moved(registry))
+}
+
+/// Step 1: what the move will do, read from the flat folder.
+fn plan(data: &Path) -> Result<Plan, String> {
+    let path = data.join("settings.json");
+    let settings = if path.exists() {
+        let text = std::fs::read_to_string(&path).map_err(|e| format!("settings.json: {e}"))?;
+        match serde_json::from_str::<Value>(&text) {
+            Ok(Value::Object(o)) => o,
+            // Never split a file this build cannot read: it would be lost.
+            _ => return Err("settings.json is not a settings file this build can read".into()),
+        }
+    } else {
+        Map::new()
+    };
+    let profiles = ids_of(&Value::Object(settings));
+    for id in &profiles {
+        if !nekko_cloud::vault::is_profile_id(id) {
+            return Err(format!("{id:?} cannot name a profile's folder"));
+        }
+    }
+    let legacy = profiles[0].clone();
+    let mut plan =
+        Plan { version: 1, profiles: profiles.clone(), legacy_profile_id: legacy.clone(), ..Plan::default() };
+    for (chat, head) in chats(&data.join("sessions")) {
+        let owner = head
+            .profile_id
+            .as_ref()
+            .and_then(Value::as_str)
+            .filter(|p| profiles.iter().any(|id| id == p))
+            .unwrap_or(&legacy)
+            .to_string();
+        for folder in head.folders() {
+            plan.folders.entry(folder).or_default().insert(owner.clone());
+        }
+        if owner != legacy {
+            plan.moves.insert(chat, owner);
+        }
+    }
+    Ok(plan)
+}
+
+/// The part of a chat file the plan reads.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ChatHead {
+    profile_id: Option<Value>,
+    workspace_id: Option<Value>,
+    supporting_workspace_ids: Option<Value>,
+}
+
+impl ChatHead {
+    fn folders(&self) -> Vec<String> {
+        let one = self.workspace_id.as_ref().and_then(Value::as_str).map(str::to_string);
+        let more = self.supporting_workspace_ids.as_ref().and_then(Value::as_array).into_iter().flatten();
+        one.into_iter().chain(more.filter_map(|v| v.as_str().map(str::to_string))).filter(|s| !s.is_empty()).collect()
+    }
+}
+
+/// The chats in `sessions` (`<id>.json`), by id.
+fn chats(sessions: &Path) -> Vec<(String, ChatHead)> {
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(sessions).into_iter().flatten().flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Some(id) = name.strip_suffix(".json") else { continue };
+        if id.is_empty() || !entry.file_type().is_ok_and(|t| t.is_file()) {
+            continue;
+        }
+        let Ok(bytes) = std::fs::read(entry.path()) else { continue };
+        if let Ok(head) = serde_json::from_slice::<ChatHead>(&bytes) {
+            out.push((id.to_string(), head));
+        }
+    }
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out
+}
+
+/// Step 3. Idempotent: the profile keys still in the flat file are added to
+/// (and win over) the profile file's, then the flat file keeps the machine keys.
+fn split_settings(data: &Path, legacy: &Path, hooks: &Hooks) -> Result<(), String> {
+    let flat = data.join("settings.json");
+    if !flat.exists() {
+        return Ok(());
+    }
+    let (machine, profile) = nekko_settings::split_keys(&read_object(&flat));
+    let target = legacy.join("settings.json");
+    if !profile.is_empty() {
+        let mut mine = read_object(&target);
+        for (k, v) in profile {
+            mine.insert(k, v);
+        }
+        write_json(&target, &Value::Object(mine))?;
+        hooks.tick()?;
+    }
+    write_json(&flat, &Value::Object(machine))?;
+    hooks.tick()
+}
+
+/// Step 5: a folder only another profile's chats used becomes that profile's;
+/// one used by chats of several profiles stays the legacy profile's and is
+/// recorded to be asked about.
+fn sort_folders(
+    machine: &MachineDir,
+    legacy: &str,
+    folders: &BTreeMap<String, BTreeSet<String>>,
+    hooks: &Hooks,
+) -> Result<(), String> {
+    let legacy_file = machine.profile_dir(legacy).join("settings.json");
+    let mut shared = Vec::new();
+    for (id, users) in folders {
+        let Some(folder) = workspaces(&read_object(&legacy_file)).into_iter().find(|w| w["id"] == json!(id)) else {
+            // Already moved (a resumed move), or no longer listed.
+            continue;
+        };
+        if users.len() > 1 {
+            let mut profiles: Vec<String> = users.iter().filter(|p| *p != legacy).cloned().collect();
+            profiles.insert(0, legacy.to_string());
+            shared.push(SharedFolder {
+                workspace_id: id.clone(),
+                name: folder["name"].as_str().unwrap_or_default().to_string(),
+                path: folder["path"].as_str().unwrap_or_default().to_string(),
+                profiles,
+            });
+            continue;
+        }
+        let Some(owner) = users.iter().next().filter(|p| *p != legacy) else { continue };
+        // To the owner first, then out of the legacy profile: a crash between leaves it in both.
+        add_workspace(&machine.profile_dir(owner).join("settings.json"), &folder)?;
+        hooks.tick()?;
+        let mut theirs = read_object(&legacy_file);
+        let kept: Vec<Value> = workspaces(&theirs).into_iter().filter(|w| w["id"] != json!(id)).collect();
+        theirs.insert("workspaces".into(), Value::Array(kept));
+        write_json(&legacy_file, &Value::Object(theirs))?;
+        hooks.tick()?;
+    }
+    let file = machine.dir().join(PROFILES_DIR).join(SHARED_FOLDERS);
+    let mut pending = read_shared(&file);
+    for s in shared {
+        if !pending.iter().any(|p| p.workspace_id == s.workspace_id) {
+            pending.push(s);
+        }
+    }
+    if !pending.is_empty() {
+        write_json(&file, &serde_json::to_value(&pending).unwrap())?;
+        hooks.tick()?;
+    }
+    Ok(())
+}
+
+fn workspaces(settings: &Map<String, Value>) -> Vec<Value> {
+    settings.get("workspaces").and_then(Value::as_array).cloned().unwrap_or_default()
+}
+
+/// Add `folder` to the `workspaces` of the settings file `file`, unless its id is there.
+fn add_workspace(file: &Path, folder: &Value) -> Result<(), String> {
+    let mut s = read_object(file);
+    let mut list = workspaces(&s);
+    if list.iter().any(|w| w["id"] == folder["id"]) {
+        return Ok(());
+    }
+    list.push(folder.clone());
+    s.insert("workspaces".into(), Value::Array(list));
+    write_json(file, &Value::Object(s))
+}
+
+fn read_shared(file: &Path) -> Vec<SharedFolder> {
+    std::fs::read(file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+/// The folders chats of more than one profile used, not yet asked about.
+pub fn shared_folders(machine: &MachineDir) -> Vec<SharedFolder> {
+    read_shared(&machine.dir().join(PROFILES_DIR).join(SHARED_FOLDERS))
+}
+
+/// Take workspace `workspace_id` off the pending shared folders, returning
+/// it (`None` when it was not pending). The caller acts on the answer
+/// through the open settings stores (`profiles:resolveSharedFolder`).
+pub fn take_shared_folder(machine: &MachineDir, workspace_id: &str) -> Result<Option<SharedFolder>, String> {
+    let file = machine.dir().join(PROFILES_DIR).join(SHARED_FOLDERS);
+    let mut pending = read_shared(&file);
+    let Some(at) = pending.iter().position(|p| p.workspace_id == workspace_id) else { return Ok(None) };
+    let entry = pending.remove(at);
+    if pending.is_empty() { remove(&file) } else { write_json(&file, &serde_json::to_value(&pending).unwrap()) }?;
+    Ok(Some(entry))
+}
+
+/// Step 6 for one chat: its pictures (copied, since other chats may share
+/// them), its pending changes, its agent pictures and attachments, any other
+/// file of it in `sessions/` (the command log), and the chat itself last, so
+/// a resumed move still finds it.
+fn move_chat(data: &Path, to: &Path, chat: &str, hooks: &Hooks) -> Result<(), String> {
+    let sessions = data.join("sessions");
+    let file = sessions.join(format!("{chat}.json"));
+    if !file.exists() {
+        return Ok(());
+    }
+    let text = std::fs::read_to_string(&file).unwrap_or_default();
+    let blobs = nekko_store::blobs::dir(&sessions);
+    for name in blob_refs(&text) {
+        let (from, dest) = (blobs.join(&name), nekko_store::blobs::dir(&to.join("sessions")).join(&name));
+        if from.is_file() && !dest.exists() {
+            std::fs::create_dir_all(dest.parent().unwrap()).map_err(|e| e.to_string())?;
+            let part = dest.with_extension("part");
+            std::fs::copy(&from, &part).map_err(|e| format!("{name}: {e}"))?;
+            rename(&part, &dest).map_err(|e| format!("{name}: {e}"))?;
+            hooks.tick()?;
+        }
+    }
+    move_entry(
+        &data.join("changes").join(format!("{chat}.json")),
+        &to.join("changes").join(format!("{chat}.json")),
+        hooks,
+    )?;
+    for folder in ["agent-pictures", "attachments"] {
+        move_entry(&data.join(folder).join(chat), &to.join(folder).join(chat), hooks)?;
+    }
+    let prefix = format!("{chat}.");
+    for entry in std::fs::read_dir(&sessions).into_iter().flatten().flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with(&prefix) && name != format!("{chat}.json") {
+            move_entry(&entry.path(), &to.join("sessions").join(&name), hooks)?;
+        }
+    }
+    move_entry(&file, &to.join("sessions").join(format!("{chat}.json")), hooks)
+}
+
+/// The picture files (`sessions/blobs/<name>`) a chat file refers to.
+fn blob_refs(text: &str) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    for (at, _) in text.match_indices(nekko_store::blobs::REF) {
+        let rest = &text[at + nekko_store::blobs::REF.len()..];
+        let name: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '.').collect();
+        if nekko_store::blobs::valid_name(&name) {
+            out.insert(name);
+        }
+    }
+    out
+}
+
+/// Move `from` to `to` by rename. Nothing to do when `from` is gone (moved
+/// already). When both exist (only after an older build wrote `from` again),
+/// a folder's entries move one by one into `to`, and a file stays where it
+/// is, reported: the moved copy is kept.
+fn move_entry(from: &Path, to: &Path, hooks: &Hooks) -> Result<(), String> {
+    let Ok(meta) = std::fs::symlink_metadata(from) else { return Ok(()) };
+    if !to.exists() {
+        if let Some(parent) = to.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+        }
+        rename(from, to).map_err(|e| format!("could not move {} to {}: {e}", from.display(), to.display()))?;
+        return hooks.tick();
+    }
+    if meta.is_dir() && to.is_dir() {
+        for entry in std::fs::read_dir(from).map_err(|e| e.to_string())?.flatten() {
+            move_entry(&entry.path(), &to.join(entry.file_name()), hooks)?;
+        }
+        if std::fs::read_dir(from).map(|mut d| d.next().is_none()).unwrap_or(false) {
+            let _ = std::fs::remove_dir(from);
+        }
+        return Ok(());
+    }
+    crate::logs::note(&format!("nekkod: {} is also in {}; left where it is", from.display(), to.display()));
+    Ok(())
+}
+
+/// A rename that, on Windows, waits out a moment of sharing violation (an
+/// antivirus or indexer holding the file open).
+fn rename(from: &Path, to: &Path) -> io::Result<()> {
+    const TRIES: u32 = 10;
+    let mut attempt = 0;
+    loop {
+        match std::fs::rename(from, to) {
+            Ok(()) => return Ok(()),
+            // ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION.
+            Err(e) if cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32 | 33)) && attempt + 1 < TRIES => {
+                attempt += 1;
+                std::thread::sleep(std::time::Duration::from_millis(50 * u64::from(attempt)));
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+/// A start in layout 2: a per-profile name at the top of the data folder (an
+/// older build, from before the layout guard, wrote it) moves into the legacy
+/// profile's folder; one the legacy profile already has stays, reported.
+/// Returns the names moved.
+pub fn sweep(machine: &MachineDir, registry: &Registry) -> Vec<String> {
+    let data = machine.dir();
+    let legacy = machine.profile_dir(&registry.legacy_profile_id);
+    let _ = remove(&data.join(JOURNAL));
+    let _ = remove(&data.join(nekko_store::CHAT_LIST_INDEX));
+    let hooks = Hooks::default();
+    let mut moved = Vec::new();
+    for name in PROFILE_ENTRIES.iter().filter(|n| **n != "settings.json") {
+        let from = data.join(name);
+        if from.exists() {
+            match move_entry(&from, &legacy.join(name), &hooks) {
+                Ok(()) => moved.push(name.to_string()),
+                Err(e) => crate::logs::note(&format!("nekkod: {e}")),
+            }
+        }
+    }
+    moved
+}
+
+/// `profiles.json`, or `None` when the folder has none (or it cannot be read).
+pub fn read_registry(machine: &MachineDir) -> Option<Registry> {
+    let bytes = std::fs::read(machine.dir().join(REGISTRY)).ok()?;
+    serde_json::from_slice(&bytes).ok().filter(|r: &Registry| nekko_cloud::vault::is_profile_id(&r.legacy_profile_id))
+}
+
+fn read_journal(data: &Path) -> Result<Option<Plan>, String> {
+    let path = data.join(JOURNAL);
+    match std::fs::read(&path) {
+        Ok(bytes) => serde_json::from_slice(&bytes)
+            .map(Some)
+            .map_err(|e| format!("{JOURNAL} cannot be read ({e}); the move into profiles cannot resume")),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("{JOURNAL}: {e}")),
+    }
+}
+
+/// A JSON object file's fields, nothing when it is missing or not an object.
+fn read_object(path: &Path) -> Map<String, Value> {
+    match std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()) {
+        Some(Value::Object(o)) => o,
+        _ => Map::new(),
+    }
+}
+
+fn write_json(path: &Path, value: &Value) -> Result<(), String> {
+    nekko_settings::write_json_atomic(path, value).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn remove(path: &Path) -> Result<(), String> {
+    match std::fs::remove_file(path) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(format!("{}: {e}", path.display())),
+        _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+#[path = "migrate_tests.rs"]
+mod tests;

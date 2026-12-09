@@ -153,3 +153,79 @@ async fn settings_calls_name_a_profile_or_act_on_the_active_one() {
     drop(d);
     let _ = std::fs::remove_dir_all(&data);
 }
+
+/// Experimental > Profiles on: the first start moves the flat folder into a
+/// folder per profile (profiles/migrate.rs) and opens a store set for each.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_flat_folder_with_profiles_on_moves_into_profile_folders_and_each_reads_its_own() {
+    let data = std::env::temp_dir().join(format!("nekkod-profile-migrate-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(data.join("sessions")).unwrap();
+    let settings = with(
+        json!({ "experimental": { "profiles": true }, "theme": "dark", "machineName": "Desk" }),
+        two_profiles("p_home"),
+    );
+    std::fs::write(data.join("settings.json"), settings.to_string()).unwrap();
+    for (id, profile) in [("s_home", "p_home"), ("s_work", "p_work")] {
+        let chat =
+            json!({ "id": id, "title": id, "profileId": profile, "messages": [], "createdAt": 1, "updatedAt": 1 });
+        std::fs::write(data.join(format!("sessions/{id}.json")), chat.to_string()).unwrap();
+    }
+    let d = start_with(&data);
+    let layout: Value = serde_json::from_str(&std::fs::read_to_string(data.join("layout.json")).unwrap()).unwrap();
+    assert_eq!(layout["version"], 2);
+    assert!(data.join("profiles/p_work/sessions/s_work.json").exists());
+    assert!(data.join("profiles/p_home/sessions/s_home.json").exists());
+    assert!(!data.join("sessions").exists());
+
+    // Every profile's chats are still on the wall, each from its own folder.
+    let (_, list) = post(d.port, "sessions:summaries", json!([]), Some(TOKEN)).await;
+    let listed = list.to_string();
+    assert!(listed.contains("s_home") && listed.contains("s_work"), "{list}");
+    let (status, work_chat) = post(d.port, "session:get", json!(["s_work"]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{work_chat}");
+    assert_eq!(work_chat["profileId"], "p_work");
+
+    // Settings: Home kept everything; Work starts with its own, sharing this computer's.
+    let get = |profile: &'static str| async move {
+        post(d.port, "settings:get", json!([{ "profileId": profile }]), Some(TOKEN)).await.1
+    };
+    assert_eq!(get("p_home").await["theme"], "dark");
+    assert_ne!(get("p_work").await["theme"], "dark");
+    assert_eq!(get("p_work").await["machineName"], "Desk");
+    let (status, body) =
+        post(d.port, "settings:update", json!([{ "theme": "light" }, null, { "profileId": "p_work" }]), Some(TOKEN))
+            .await;
+    assert_eq!(status, 200, "{body}");
+    let work_file: Value =
+        serde_json::from_str(&std::fs::read_to_string(data.join("profiles/p_work/settings.json")).unwrap()).unwrap();
+    assert_eq!(work_file["theme"], "light");
+    assert_eq!(get("p_home").await["theme"], "dark");
+    // A machine key saved through Work is Home's too.
+    post(d.port, "settings:update", json!([{ "machineName": "Box" }, null, { "profileId": "p_work" }]), Some(TOKEN))
+        .await;
+    until("Home hears the machine name", Duration::from_secs(10), || async {
+        (get("p_home").await["machineName"] == "Box").then_some(())
+    })
+    .await;
+
+    // A profile made now gets a folder of its own, not another's settings.
+    let mut list = get("p_home").await["profiles"].clone();
+    list.as_array_mut().unwrap().push(
+        json!({ "id": "p_new", "name": "New", "color": 2, "icon": { "kind": "cat", "id": "c3" }, "createdAt": 3 }),
+    );
+    post(d.port, "settings:update", json!([{ "profiles": list }]), Some(TOKEN)).await;
+    let fresh = get("p_new").await;
+    assert_ne!(fresh["theme"], "dark", "{fresh}");
+    assert!(data.join("profiles/p_new").is_dir());
+    let (_, pending) = post(d.port, "profiles:sharedFolders", json!([]), Some(TOKEN)).await;
+    assert_eq!(pending, json!([]));
+    drop(d);
+
+    // The next start opens the folders as they are.
+    let d = start_with(&data);
+    let (status, again) = post(d.port, "session:get", json!(["s_work"]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{again}");
+    drop(d);
+    let _ = std::fs::remove_dir_all(&data);
+}

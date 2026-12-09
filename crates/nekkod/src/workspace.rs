@@ -1228,7 +1228,7 @@ async fn commit_message(ctx: &Ctx, dir: &str) -> Result<Value, String> {
     let out = crate::sideband::complete(&request).await.map_err(|e| format!("Writing the message failed: {e}"))?;
     if let Some(usage) = out.get("usage").and_then(Value::as_array).filter(|u| !u.is_empty()) {
         let who = json!({ "id": provider.get("id"), "kind": provider.get("kind"), "auth": provider.get("auth") });
-        ctx.accounts.side_usage(&who, Some(&model), "", usage);
+        ctx.active_accounts().side_usage(&who, Some(&model), "", usage);
     }
     if let Some(e) = out.get("error") {
         return Err(format!("Writing the message failed: {}", nekko_js::display(e)));

@@ -205,11 +205,56 @@ pub async fn serve(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
     route(&settings, channel, args).await
 }
 
+/// The folders chats of more than one profile used before the move into
+/// profile folders, asked about once (spec/platform/profiles.md, "Migration").
+pub const SHARED_FOLDER_CHANNELS: &[&str] = &["profiles:sharedFolders", "profiles:resolveSharedFolder"];
+
+/// `profiles:sharedFolders()`: the pending ones (`[]` in the flat layout).
+/// `profiles:resolveSharedFolder(workspaceId, share)`: `share` adds the
+/// folder to every other profile whose chats used it; either way it stays
+/// with the profile that kept it and is no longer pending. Answers whether it
+/// was pending.
+pub async fn shared_folders(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, String> {
+    use crate::profiles::migrate;
+    let machine = ctx.machine_dir.clone();
+    match channel {
+        "profiles:sharedFolders" => {
+            let list = blocking(move || migrate::shared_folders(&machine)).await?;
+            serde_json::to_value(list).map_err(|e| e.to_string())
+        }
+        "profiles:resolveSharedFolder" => {
+            let id =
+                args.first().and_then(Value::as_str).ok_or("profiles:resolveSharedFolder: a folder id")?.to_string();
+            let share = args.get(1).and_then(Value::as_bool).ok_or("profiles:resolveSharedFolder: share or not")?;
+            let Some(entry) = blocking(move || migrate::take_shared_folder(&machine, &id)).await?? else {
+                return Ok(json!(false));
+            };
+            if share {
+                let owner = entry.profiles.first().cloned().unwrap_or_default();
+                let folder = ctx.profiles.stores(&owner).settings.store.get()["workspaces"]
+                    .as_array()
+                    .and_then(|list| list.iter().find(|w| w["id"] == json!(entry.workspace_id)).cloned())
+                    .unwrap_or_else(|| json!({ "id": entry.workspace_id, "name": entry.name, "path": entry.path, "addedAt": nekko_oauth::now_ms() }));
+                for profile in entry.profiles.iter().skip(1).filter(|p| ctx.profiles.ids().contains(p)) {
+                    let settings = ctx.profiles.stores(profile).settings.clone();
+                    let mut list = settings.store.get()["workspaces"].as_array().cloned().unwrap_or_default();
+                    if !list.iter().any(|w| w["id"] == folder["id"]) {
+                        list.push(folder.clone());
+                        route(&settings, "settings:update", &[json!({ "workspaces": list })]).await?;
+                    }
+                }
+            }
+            Ok(json!(true))
+        }
+        _ => Err(format!("unknown channel {channel}")),
+    }
+}
+
 /// Where this computer's own settings are read (the network switch, crash
 /// reports, the engine, keep-awake), by a service that follows them for the
 /// whole run: the first profile's store. Its machine keys are read from
 /// `<data>/settings.json`, which every profile's store shares, and
-/// [`keep_machine_keys_in_step`] carries a change made through any profile's
+/// [`follow_machine_keys`] carries a change made through any profile's
 /// store to this one, so a subscriber here hears it.
 pub fn machine(ctx: &Ctx) -> Arc<Settings> {
     ctx.profiles.stores(&ctx.profiles.ids()[0]).settings.clone()
@@ -221,47 +266,49 @@ fn machine_part(settings: &Value) -> serde_json::Map<String, Value> {
 }
 
 /// Every profile's store reads and writes the one machine file, but caches
-/// it: after a save through one store changes a machine key, the others
-/// take the new machine values too (saving them, which rewrites the machine
-/// file with the same values, and telling their own subscribers). Nothing
-/// to do with one store (the flat layout).
-pub fn keep_machine_keys_in_step(stores: Vec<Arc<Settings>>) {
-    if stores.len() < 2 {
-        return;
-    }
-    for (i, from) in stores.iter().enumerate() {
-        let others: Vec<Arc<Settings>> =
-            stores.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, s)| s.clone()).collect();
-        let mut changes = from.store.subscribe();
-        let mut seen = machine_part(&from.store.get());
-        tokio::spawn(async move {
-            while changes.changed().await.is_ok() {
-                let now = machine_part(&changes.borrow_and_update().clone());
-                if now == seen {
-                    continue;
-                }
-                seen = now.clone();
-                for other in &others {
-                    let store = other.store.clone();
-                    let now = now.clone();
-                    let _ = blocking(move || {
-                        let theirs = machine_part(&store.get());
-                        // Only the keys that differ (a save never removes a top-level key).
-                        let mut patch = serde_json::Map::new();
-                        for (k, v) in &now {
-                            if theirs.get(k) != Some(v) {
-                                patch.insert(k.clone(), v.clone());
-                            }
-                        }
-                        if !patch.is_empty() {
-                            let _ = store.update(&Value::Object(patch));
-                        }
-                    })
-                    .await;
-                }
+/// it: after a save through `from` changes a machine key, every other
+/// profile's store takes the new machine values too (saving them, which
+/// rewrites the machine file with the same values, and tells its own
+/// subscribers). Nothing happens with one store (the flat layout).
+pub fn follow_machine_keys(profiles: &Arc<crate::profiles::Profiles>, from: &Arc<Settings>) {
+    let profiles = Arc::downgrade(profiles);
+    let me = Arc::downgrade(from);
+    follow(from, move || {
+        let (Some(profiles), Some(me)) = (profiles.upgrade(), me.upgrade()) else { return Vec::new() };
+        profiles.each().into_iter().map(|s| s.settings.clone()).filter(|s| !Arc::ptr_eq(s, &me)).collect()
+    });
+}
+
+fn follow(from: &Arc<Settings>, others: impl Fn() -> Vec<Arc<Settings>> + Send + 'static) {
+    let mut changes = from.store.subscribe();
+    let mut seen = machine_part(&from.store.get());
+    tokio::spawn(async move {
+        while changes.changed().await.is_ok() {
+            let now = machine_part(&changes.borrow_and_update().clone());
+            if now == seen {
+                continue;
             }
-        });
-    }
+            seen = now.clone();
+            for other in others() {
+                let store = other.store.clone();
+                let now = now.clone();
+                let _ = blocking(move || {
+                    let theirs = machine_part(&store.get());
+                    // Only the keys that differ (a save never removes a top-level key).
+                    let mut patch = serde_json::Map::new();
+                    for (k, v) in &now {
+                        if theirs.get(k) != Some(v) {
+                            patch.insert(k.clone(), v.clone());
+                        }
+                    }
+                    if !patch.is_empty() {
+                        let _ = store.update(&Value::Object(patch));
+                    }
+                })
+                .await;
+            }
+        }
+    });
 }
 
 /// Save a patch to the active profile's settings as `saveSettings` would, from a daemon service.
@@ -349,7 +396,9 @@ mod tests {
         assert_eq!(seen["machineName"], "Desk");
 
         // A machine key saved through Work reaches Home's store too.
-        keep_machine_keys_in_step(vec![h.clone(), w.clone()]);
+        let (hh, ww) = (h.clone(), w.clone());
+        follow(&h, move || vec![ww.clone()]);
+        follow(&w, move || vec![hh.clone()]);
         w.store.update(&json!({ "machineName": "Laptop" })).unwrap();
         for _ in 0..100 {
             if h.store.get()["machineName"] == "Laptop" {

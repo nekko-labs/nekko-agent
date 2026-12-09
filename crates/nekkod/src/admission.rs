@@ -630,7 +630,7 @@ async fn admit(
     let turn_id = daemon_turn_id();
     let resolution = tokio::select! {
         _ = cancel.cancelled() => return stopped(ctx, &session_id).await,
-        result = crate::providers::resolve(ctx, &provider) => result,
+        result = crate::providers::resolve_for(ctx, &session_id, &provider) => result,
     };
     let model_id = s(&opts, "modelId");
     // Claude Code's levels need no catalog snapshot, so a first turn resolves like any other.

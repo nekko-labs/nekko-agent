@@ -419,7 +419,9 @@ async fn wipe(ctx: &Ctx, opts: &Value) -> Result<Value, String> {
         stores.changes.clear_memory();
     }
     nekko_net::clear();
-    ctx.accounts.clear(None);
+    for stores in &sets {
+        stores.accounts.clear(None);
+    }
     let mut next = Value::Null;
     for stores in &sets {
         next = crate::settings::route(&stores.settings, "settings:reset", &[]).await?;

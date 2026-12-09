@@ -71,7 +71,7 @@ async fn complete(
         return None;
     }
     crate::admission::provider_endpoint(&provider)?;
-    let resolved = crate::providers::resolve(ctx, &provider).await.ok()?;
+    let resolved = crate::providers::resolve_for(ctx, session_id, &provider).await.ok()?;
     let resolved = crate::admission::host_provider_config(ctx, &resolved);
     let (content, shield) = crate::privacy::guard(session, &settings, &provider, &content);
     let request = json!({
@@ -92,7 +92,7 @@ async fn complete(
     // Usage is kept even when the call failed or timed out, as the host's sideband kept it.
     if let Some(usage) = out.get("usage").and_then(Value::as_array).filter(|u| !u.is_empty()) {
         let who = json!({ "id": resolved.get("id"), "kind": resolved.get("kind"), "auth": resolved.get("auth") });
-        ctx.accounts.side_usage(&who, model_id.as_ref(), session_id, usage);
+        ctx.profiles.stores_of(session_id).accounts.side_usage(&who, model_id.as_ref(), session_id, usage);
     }
     if out.get("error").is_some() {
         return None;

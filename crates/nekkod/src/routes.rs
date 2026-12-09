@@ -33,13 +33,11 @@ pub struct Ctx {
     /// Whole chat turns (`chat:turn`) and the input they wait on.
     pub turns: Arc<crate::turns::Turns>,
     /// Usage, reply and limit accounting (`usage:summary`, `limits:*`).
-    pub accounts: Arc<crate::accounts::Accounts>,
     /// Nekko Voice (`voice:*`).
     pub voice: Arc<crate::voice::Voice>,
     /// Nekko Cloud sign-in and end-to-end encrypted sync (`cloud:*`, `sync:*`).
     pub cloud: Arc<nekko_cloud::Cloud>,
     /// Sign-in and tokens.json (`oauth:*`).
-    pub oauth: Arc<crate::oauth::OAuth>,
     /// `chat:send` admitted here.
     pub admission: Arc<crate::admission::Admission>,
     /// The model catalog (with the settings store, for the Hugging Face token).
@@ -112,6 +110,16 @@ impl Ctx {
     /// any chat (a new chat, an import).
     pub fn active_sessions(&self) -> Arc<nekko_store::SessionStore> {
         self.profiles.active_stores().1.sessions.clone()
+    }
+
+    /// The active profile's accounts: usage and limits read outside any chat.
+    pub fn active_accounts(&self) -> Arc<crate::accounts::Accounts> {
+        self.profiles.active_stores().1.accounts.clone()
+    }
+
+    /// The active profile's sign-ins: what Settings signs in and out of.
+    pub fn active_oauth(&self) -> Arc<crate::oauth::OAuth> {
+        self.profiles.active_stores().1.oauth.clone()
     }
 }
 
@@ -656,7 +664,7 @@ impl Table {
             crate::accounts::CHANNELS,
             handler!(|ctx, channel, args| match crate::claude_policy::limits_key_provider(channel, &args) {
                 Some(id) => crate::claude_policy::plan_usage_limits(ctx, id).await,
-                None => ctx.accounts.route(channel, &args).await,
+                None => ctx.active_accounts().route(channel, &args).await,
             }),
         );
         t.add(
@@ -709,7 +717,7 @@ impl Table {
             crate::providers::CHANNELS,
             handler!(|ctx, channel, args| crate::providers::route(ctx, channel, &args).await),
         );
-        t.add(crate::oauth::CHANNELS, handler!(|ctx, channel, args| ctx.oauth.route(channel, &args).await));
+        t.add(crate::oauth::CHANNELS, handler!(|ctx, channel, args| ctx.active_oauth().route(channel, &args).await));
         t.add(
             crate::model_server::CHANNELS,
             handler!(|ctx, channel, args| ctx.server.clone().route(channel, &args).await),
@@ -868,6 +876,10 @@ impl Table {
             crate::settings::CHANNELS,
             handler!(|ctx, channel, args| crate::settings::serve(ctx, channel, &args).await),
         );
+        t.add(
+            crate::settings::SHARED_FOLDER_CHANNELS,
+            handler!(|ctx, channel, args| crate::settings::shared_folders(ctx, channel, &args).await),
+        );
         t.add(nekko_cloud::CHANNELS, handler!(|ctx, channel, args| ctx.cloud.route(channel, &args).await));
         t.add(crate::voice::CHANNELS, handler!(|ctx, channel, args| ctx.voice.route(channel, &args).await));
         // What the agent linked in a chat, for a phone (#1095).
@@ -931,7 +943,8 @@ impl Table {
                 // signed in here is read from settings and the stored tokens (#2259, Q8).
                 if matches!(channel, "sessions:previewImport" | "sessions:import") {
                     let settings = crate::settings::current(ctx).await;
-                    let connected = crate::import::connected_chatgpt(&settings, |key| ctx.oauth.stored(key));
+                    let oauth = ctx.active_oauth();
+                    let connected = crate::import::connected_chatgpt(&settings, |key| oauth.stored(key));
                     // Imported chats go to the active profile, as a new chat does.
                     let (store, request, channel) = (ctx.active_sessions(), arg(&args, 0).clone(), channel.to_string());
                     return tokio::task::spawn_blocking(move || match channel.as_str() {
