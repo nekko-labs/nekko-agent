@@ -3,15 +3,15 @@
  * each group is in, and what it shows. A per-window preference, remembered like
  * the panel's width, not a setting.
  *
- * The defaults group the cards by activity (where each agent is in its loop), in the
- * order cards were dragged into (newest first for the rest), every detail and
- * empty groups hidden.
+ * The defaults group the cards by activity (where each agent is in its loop),
+ * most recently active first, every detail and empty groups hidden. There is no
+ * manual order: chats always sort by the chosen field, whatever chat groups exist.
  */
 
 import type { SessionSummary } from '@nekko-agent/shared';
 
 export type AgentGroupBy = 'project' | 'status' | 'date' | 'computer' | 'profile' | 'none';
-export type AgentSortBy = 'manual' | 'updated' | 'created' | 'name';
+export type AgentSortBy = 'updated' | 'created' | 'name';
 export type SortDirection = 'desc' | 'asc';
 
 export type AgentPanelView = {
@@ -43,7 +43,7 @@ export type AgentPanelView = {
 
 export const DEFAULT_AGENT_PANEL_VIEW: AgentPanelView = {
   groupBy: 'status',
-  sortBy: 'manual',
+  sortBy: 'updated',
   direction: 'desc',
   showMetadata: true,
   showModel: true,
@@ -71,7 +71,6 @@ export const GROUP_BY_LABELS: Record<AgentGroupBy, string> = {
 };
 
 export const SORT_BY_LABELS: Record<AgentSortBy, string> = {
-  manual: 'Manual',
   updated: 'Last updated',
   created: 'Date created',
   name: 'Name',
@@ -80,9 +79,9 @@ export const SORT_BY_LABELS: Record<AgentSortBy, string> = {
 export const AGENT_PANEL_VIEW_KEY = 'nekko.agentPanelView';
 
 const GROUPS: AgentGroupBy[] = ['project', 'status', 'date', 'computer', 'profile', 'none'];
-const SORTS: AgentSortBy[] = ['manual', 'updated', 'created', 'name'];
+export const SORTS: AgentSortBy[] = ['updated', 'created', 'name'];
 
-/** Read a saved view, keeping only fields that are still valid. */
+/** Read a saved view, keeping only fields that are still valid. A view saved on the old Manual sort reads as Last updated, newest first. */
 export function parseAgentPanelView(raw: string | null): AgentPanelView {
   if (!raw) return DEFAULT_AGENT_PANEL_VIEW;
   let saved: Partial<Record<keyof AgentPanelView, unknown>>;
@@ -93,7 +92,7 @@ export function parseAgentPanelView(raw: string | null): AgentPanelView {
   return {
     groupBy: GROUPS.includes(saved.groupBy as AgentGroupBy) ? saved.groupBy as AgentGroupBy : d.groupBy,
     sortBy: SORTS.includes(saved.sortBy as AgentSortBy) ? saved.sortBy as AgentSortBy : d.sortBy,
-    direction: saved.direction === 'asc' || saved.direction === 'desc' ? saved.direction : d.direction,
+    direction: saved.sortBy === 'manual' ? d.direction : saved.direction === 'asc' || saved.direction === 'desc' ? saved.direction : d.direction,
     showMetadata: bool(saved.showMetadata, d.showMetadata),
     showModel: bool(saved.showModel, d.showModel),
     showContext: bool(saved.showContext, d.showContext),
@@ -124,15 +123,6 @@ export function isDefaultView(view: AgentPanelView): boolean {
 }
 
 /**
- * Cards can be dragged into order whenever the sort is Manual, in any grouping:
- * by project the order is saved per project, elsewhere in the panel's own order
- * (panelOrder.ts). Any other sort decides the order itself.
- */
-export function canReorder(view: AgentPanelView): boolean {
-  return view.sortBy === 'manual';
-}
-
-/**
  * Pick a sort. Names start A to Z and dates start newest first, so choosing a
  * sort reads the natural way round without a second trip for the direction.
  */
@@ -142,7 +132,7 @@ export function withSort(view: AgentPanelView, sortBy: AgentSortBy): AgentPanelV
 }
 
 /** What a card is sorted and dated by. */
-export type SortableCard = { title: string; updatedAt: number; createdAt: number; order?: number };
+export type SortableCard = { title: string; updatedAt: number; createdAt: number };
 
 /**
  * When a chat last had activity, as its card shows it: the last reply while the
@@ -166,13 +156,6 @@ export function shownReplyAt(chat: { lastReplyAt?: number }, status: string | un
 /** Compare two cards for the chosen order. */
 export function compareCards(view: Pick<AgentPanelView, 'sortBy' | 'direction'>) {
   return (a: SortableCard, b: SortableCard): number => {
-    if (view.sortBy === 'manual') {
-      // Dragged cards above never-dragged ones, which fall back to recency.
-      if (a.order != null && b.order != null) return a.order - b.order;
-      if (a.order != null) return -1;
-      if (b.order != null) return 1;
-      return b.updatedAt - a.updatedAt;
-    }
     const sign = view.direction === 'asc' ? 1 : -1;
     if (view.sortBy === 'name') {
       const byName = a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true });
