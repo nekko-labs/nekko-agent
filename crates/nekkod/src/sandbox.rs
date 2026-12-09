@@ -126,7 +126,8 @@ impl Runner for CancellableRunner {
 #[derive(Default)]
 pub struct Sandboxes {
     runtimes: Mutex<HashMap<String, Arc<Runtime>>>,
-    data_dir: PathBuf,
+    /// The profile's `sandboxes/`.
+    dir: PathBuf,
 }
 
 fn session_workspace_ids(s: &Value) -> Vec<Value> {
@@ -156,8 +157,8 @@ fn execution_mode(s: &Value) -> &str {
 }
 
 impl Sandboxes {
-    pub fn new(data_dir: PathBuf) -> Arc<Self> {
-        Arc::new(Self { runtimes: Mutex::default(), data_dir })
+    pub fn new(scope: &crate::profiles::ProfileScope) -> Arc<Self> {
+        Arc::new(Self { runtimes: Mutex::default(), dir: scope.join("sandboxes") })
     }
 
     /// The chat as stored, but for its transcript (nothing here reads it),
@@ -175,7 +176,7 @@ impl Sandboxes {
     /// Where a sandbox's repositories are cloned before they are copied in:
     /// beside its state, in app data, never in the user's folders.
     fn seed_dir(&self, identity: &str) -> PathBuf {
-        self.data_dir.join("sandboxes").join(format!("{identity}.repos"))
+        self.dir.join(format!("{identity}.repos"))
     }
 
     async fn clone_seeds(&self, ctx: &Ctx, s: &Value, dir: &std::path::Path) -> Result<(), String> {
@@ -236,7 +237,7 @@ impl Sandboxes {
         let runner = Arc::new(CancellableRunner { inner: ProcessRunner, state: state.clone() });
         let config = Config {
             session_id: id.clone(),
-            state_directory: self.data_dir.join("sandboxes").join(&identity),
+            state_directory: self.dir.join(&identity),
             source_folders: folders,
             seed_folders: (0..source_repos(s).len())
                 .map(|i| self.seed_dir(&identity).join(i.to_string()).to_string_lossy().into_owned())

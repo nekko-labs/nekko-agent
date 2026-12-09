@@ -66,11 +66,11 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Option<Result<Va
             Some(fetch_remote_image(&raw).await.map(|img| img.to_json()).map_err(|e| e.message))
         }
         "attachment:import" => {
-            let data_dir = ctx.workspace.data_dir().to_string_lossy().into_owned();
+            let data_dir = ctx.scope.dir().to_string_lossy().into_owned();
             Some(attachment_import(data_dir, args).await)
         }
         "attachment:upload" => {
-            let data_dir = ctx.workspace.data_dir().to_string_lossy().into_owned();
+            let data_dir = ctx.scope.dir().to_string_lossy().into_owned();
             let (store, args) = (ctx.sessions.clone(), args.to_vec());
             Some(
                 tokio::task::spawn_blocking(move || upload_piece(&data_dir, &store, &args))

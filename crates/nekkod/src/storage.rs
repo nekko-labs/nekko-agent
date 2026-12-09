@@ -104,7 +104,8 @@ pub fn worktree_bytes() -> HashMap<String, u64> {
 }
 
 pub async fn route(ctx: &crate::routes::Ctx, channel: &str, args: &[Value]) -> Result<Value, String> {
-    let data = ctx.workspace.data_dir().to_path_buf();
+    // The whole data folder is measured from the machine level; chat history from the profile.
+    let (data, profile) = (ctx.machine_dir.dir().to_path_buf(), ctx.scope.clone());
     let d = data.clone();
     let disk = tokio::task::spawn_blocking(move || nekko_machine::probe::disk_space(&d))
         .await
@@ -120,7 +121,7 @@ pub async fn route(ctx: &crate::routes::Ctx, channel: &str, args: &[Value]) -> R
         let settings = crate::settings::current(ctx).await;
         let models = ctx.library.models_dir();
         let store = ctx.sessions.clone();
-        tokio::task::spawn_blocking(move || measure(&s, &data, &models, &settings, &store));
+        tokio::task::spawn_blocking(move || measure(&s, &profile, &data, &models, &settings, &store));
     }
     let mut snap = shared().snapshot();
     snap["disk"] = disk;
@@ -128,9 +129,16 @@ pub async fn route(ctx: &crate::routes::Ctx, channel: &str, args: &[Value]) -> R
 }
 
 /// One walk, cheapest first, publishing each category as it finishes. Worktrees last: they hold the most files.
-fn measure(s: &Storage, data: &Path, models_dir: &str, settings: &Value, store: &nekko_store::SessionStore) {
-    let pictures = dir_size(&data.join("sessions").join("blobs"));
-    let history = store.history_usage().0 + dir_size(&data.join("attachments"));
+fn measure(
+    s: &Storage,
+    profile: &crate::profiles::ProfileScope,
+    data: &Path,
+    models_dir: &str,
+    settings: &Value,
+    store: &nekko_store::SessionStore,
+) {
+    let pictures = dir_size(&profile.join("sessions").join("blobs"));
+    let history = store.history_usage().0 + dir_size(&profile.join("attachments"));
     s.put(json!({ "id": "history", "bytes": history, "detail": { "picturesBytes": pictures } }));
     let models = Some(Path::new(models_dir)).filter(|m| !models_dir.is_empty() && m.is_absolute());
     for c in data_categories(data, models) {
