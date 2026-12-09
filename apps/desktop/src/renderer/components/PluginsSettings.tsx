@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { PluginSlot } from '../mods/PluginSlot.js';
 import { PLUGIN_LEVELS, type ClaudeCodePlugin, type InstalledPlugin, type PluginConnectorSummary, type PluginInspection, type PluginLevel, type PluginPackageRef } from '@nekko-agent/shared';
 import { Modal } from './primitives/Modal.js';
 import { Toggle } from './primitives/Toggle.js';
@@ -190,6 +191,7 @@ export function PluginsSettings() {
       {sheet?.kind === 'remove' && <RemoveSheet plugin={sheet.plugin} busy={busy} onCancel={() => setSheet(null)} onRemove={() => void remove(sheet.plugin)} />}
     </SettingsSection>
     {plugins?.filter((p) => p.enabled && canRunTools(p)).map((p) => <PluginToolFolders key={p.id} plugin={p} />)}
+    <PluginSlot slot="settings.section" height={320} className="mt-(--q-section)" />
     {claude.length > 0 && <ClaudeCodeList plugins={claude} busy={busy} onAdd={(c) => void addClaude(c)} />}
   </>);
 }

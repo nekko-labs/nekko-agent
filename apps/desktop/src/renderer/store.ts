@@ -372,6 +372,9 @@ interface UiState {
   newImageChat: (modelId?: string, defaults?: { steps: number; cfgScale: number }) => Promise<void>;
   setMascotMood: (m: MascotMood) => void;
   setView: (v: View) => void;
+  /** A plugin's page open in the main area instead of a view (`main` slot, #4336); null: the view. */
+  pluginPage: string | null;
+  setPluginPage: (id: string | null) => void;
   setOnboardingOpen: (open: boolean) => void;
   refreshSettings: (autoOpenOnboarding?: boolean) => Promise<void>;
   refreshSessions: () => Promise<void>;
@@ -918,7 +921,9 @@ export const useStore = create<UiState>((set, get) => ({
   setMascotMood: (m) => set({ mascotMood: m }),
   // A destination that's been hidden can't be navigated to: land on the
   // Agent board instead of a dead end.
-  setView: (v) => set((s) => ({ view: viewEnabled(v, s.settings) ? v : 'command' })),
+  setView: (v) => set((s) => ({ view: viewEnabled(v, s.settings) ? v : 'command', pluginPage: null })),
+  pluginPage: null,
+  setPluginPage: (id) => set({ pluginPage: id }),
   setOnboardingOpen: (open) => set({ onboardingOpen: open }),
 
   refreshSettings: async (autoOpenOnboarding = true) => {
