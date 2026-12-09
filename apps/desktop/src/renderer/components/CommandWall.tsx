@@ -1,5 +1,6 @@
 import { terminalPresentation } from './terminalActivity.js';
-import { computerIdOf } from '@nekko-agent/shared';
+import { computerIdOf, isPluginSurfaceId, officialSurface } from '@nekko-agent/shared';
+import { MissingSurface } from './MissingSurface.js';
 import { ComputerChip } from './ComputerChip.js';
 import { syncedComputer } from '../syncedComputers.js';
 import { terminalExcerpt } from './terminalExcerpt.js';
@@ -857,13 +858,13 @@ export function CommandWall({
     if (pane.kind === 'files') return folderLabel(pane.refId);
     if (pane.kind === 'file') return folderLabel(pane.refId);
     if (pane.kind === 'browser') return browserLabel(pane.refId);
-    return pane.kind === 'automations' ? 'Automations' : 'Insights';
+    return officialSurface(`pane.${pane.kind}`)?.label ?? (isPluginSurfaceId(pane.kind) ? 'Plugin panel' : pane.kind);
   };
   const iconOf = (kind: PaneKind) => {
     const cls = 'h-3.5 w-3.5 shrink-0 text-ink-faint';
     if (kind === 'terminal') return <TerminalIcon className={cls} />;
     if (kind === 'automations') return <BoltIcon className={cls} />;
-    if (kind === 'insights') return <LayoutIcon className={cls} />;
+    if (kind === 'insights' || isPluginSurfaceId(kind)) return <LayoutIcon className={cls} />;
     if (kind === 'files') return <FolderIcon className={cls} />;
     if (kind === 'file') return <FileIcon className={cls} />;
     if (kind === 'browser') return <GlobeIcon className={cls} />;
@@ -1035,13 +1036,13 @@ export function CommandWall({
             : pane.kind === 'files' ? <ExplorerPane key={pane.refId} paneId={pane.id} root={pane.refId} named />
             : pane.kind === 'browser' ? <BrowserPane key={pane.refId} url={pane.refId} />
             : pane.kind === 'file' ? <FilePane key={pane.refId} path={pane.refId} onMoved={(to) => useStore.getState().retargetPane(pane.id, to)} />
-            : null}
+            : <MissingSurface id={officialSurface(`pane.${pane.kind}`) ? `pane.${pane.kind}` : pane.kind} compact />}
            </div>
             {pane.kind === 'chat' && showCompanions && companions.length > 0 && <CompanionResizer sessionId={pane.refId} />}
             <div className="command-wall-companions" inert={!showCompanions || !rect} aria-hidden={!showCompanions || !rect || undefined}>
               {/* Kept mounted while folded so a browser keeps its page; see the stable-bodies test. */}
               {companions.map((companion) => {
-                const label = companion.kind === 'diff' ? 'Changes' : companion.kind === 'files' ? 'Files' : companion.kind === 'browser' ? 'Browser' : companion.refId;
+                const label = companion.kind === 'file' ? companion.refId : officialSurface(`pane.${companion.kind}`)?.label ?? companion.refId;
                 return <section key={companion.id} className="command-wall-companion" data-companion-kind={companion.kind}>
                   <header><span title={companion.refId}>{label}</span><button type="button" className="command-wall-companion-close" aria-label={`Close ${label}`} title={`Close ${label}`} onClick={() => useStore.getState().closePane(companion.id)}><CloseIcon className="h-4 w-4" /></button></header>
                   <div className="command-wall-companion-body"><CompanionBody pane={companion} /></div>

@@ -249,3 +249,63 @@ async fn a_claude_code_plugin_folder_installs_as_a_nekko_plugin() {
     drop(d);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// The surface registry lists the official surfaces, then a plugin's panels,
+/// monitors and commands while it is on (#4332).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_plugins_panels_monitors_and_commands_join_the_surface_registry() {
+    let root = std::env::temp_dir().join(format!("nekkod-plugin-surfaces-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let d = start_with(&root);
+
+    let (_, reg) = post(d.port, "plugins:surfaces", json!([]), Some(TOKEN)).await;
+    let items = reg["items"].as_array().unwrap();
+    assert_eq!(items[0]["id"], "view.command", "{reg}");
+    assert!(items.iter().all(|e| e.get("from").is_none()), "only official surfaces before any plugin");
+    assert!(reg["slots"].as_array().unwrap().iter().any(|s| s["id"] == "board.pane"));
+    let official = items.len();
+
+    let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    w.start_file("nekko.json", SimpleFileOptions::default()).unwrap();
+    let manifest = json!({
+        "format": 2, "kind": "plugin", "id": "com.example.gpu", "name": "GPU wall", "version": "1.0.0",
+        "contributes": {
+            "panels": [{ "id": "wall", "label": "GPU wall", "slots": ["board.pane", "main"], "entry": "panel.html" }],
+            "monitors": [{ "id": "temp", "label": "GPU heat", "slots": ["dock.monitors"], "entry": "temp.html" }],
+            "commands": [{ "id": "refresh", "label": "Refresh GPUs" }]
+        }
+    });
+    w.write_all(manifest.to_string().as_bytes()).unwrap();
+    for f in ["panel.html", "temp.html"] {
+        w.start_file(f, SimpleFileOptions::default()).unwrap();
+        w.write_all(b"<p>gpu</p>").unwrap();
+    }
+    let pkg = json!({ "data": base64::engine::general_purpose::STANDARD.encode(w.finish().unwrap().into_inner()) });
+    let (_, inspection) = post(d.port, "plugins:inspect", json!([pkg]), Some(TOKEN)).await;
+    let (_, out) = post(d.port, "plugins:install", json!([pkg, inspection["fingerprint"].clone()]), Some(TOKEN)).await;
+    assert_eq!(out["status"], "installed", "{out}");
+
+    let (_, reg) = post(d.port, "plugins:surfaces", json!([]), Some(TOKEN)).await;
+    let items = reg["items"].as_array().unwrap();
+    let added: Vec<(&str, &str)> =
+        items[official..].iter().map(|e| (e["id"].as_str().unwrap(), e["kind"].as_str().unwrap())).collect();
+    assert_eq!(
+        added,
+        [
+            ("com.example.gpu:wall", "panel"),
+            ("com.example.gpu:temp", "monitor"),
+            ("com.example.gpu:refresh", "command")
+        ]
+    );
+    assert_eq!(items[official]["slots"], json!(["board.pane", "main"]));
+    assert_eq!(items[official]["from"]["plugin"], "com.example.gpu");
+    assert!(items[official]["path"].as_str().unwrap().ends_with("panel.html"));
+    assert_eq!(items[official + 2]["slots"], json!(["palette"]));
+
+    post(d.port, "plugins:setEnabled", json!(["com.example.gpu", false]), Some(TOKEN)).await;
+    let (_, reg) = post(d.port, "plugins:surfaces", json!([]), Some(TOKEN)).await;
+    assert_eq!(reg["items"].as_array().unwrap().len(), official, "off takes its surfaces away");
+    drop(d);
+    let _ = std::fs::remove_dir_all(&root);
+}

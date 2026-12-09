@@ -4,6 +4,7 @@
 
 use crate::checks::{HOST_PATTERN, ID_PATTERN, PART_ID_PATTERN, PATH_PATTERN, SEMVER_PATTERN};
 use crate::manifest::{CONTRIBUTIONS, HOOK_EVENTS, HOOK_STDIN, LEVELS, Level, PERMISSIONS, PLATFORMS, THEME_TOKENS};
+use crate::surfaces::{KINDS, MONITOR_SLOTS, OFFICIAL, PANEL_SLOTS, SLOTS};
 use serde_json::{Value, json};
 
 /// Where the committed schema lives, from the repository root.
@@ -39,15 +40,17 @@ pub fn schema() -> Value {
         v["description"] = json!(format!("Level: {}.", level_of(key)));
         v
     };
-    let surface = object(
-        &["id", "label", "slots", "entry"],
-        json!({
-            "id": { "$ref": "#/$defs/partId" },
-            "label": label(),
-            "slots": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1, "maxLength": 64 } },
-            "entry": { "$ref": "#/$defs/path" }
-        }),
-    );
+    let surface = |slots: &[&str]| {
+        object(
+            &["id", "label", "slots", "entry"],
+            json!({
+                "id": { "$ref": "#/$defs/partId" },
+                "label": label(),
+                "slots": { "type": "array", "minItems": 1, "items": { "enum": slots } },
+                "entry": { "$ref": "#/$defs/path" }
+            }),
+        )
+    };
     let colour = json!({ "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" });
     let mut theme_props = json!({
         "id": { "$ref": "#/$defs/partId" },
@@ -76,8 +79,8 @@ pub fn schema() -> Value {
                 "label": label(),
                 "text": { "type": "string", "minLength": 1, "maxLength": 10000 }
             }))), "savedPrompts"),
-            "panels": described(list_of(surface.clone()), "panels"),
-            "monitors": described(list_of(surface), "monitors"),
+            "panels": described(list_of(surface(PANEL_SLOTS)), "panels"),
+            "monitors": described(list_of(surface(MONITOR_SLOTS)), "monitors"),
             "commands": described(list_of(object(&["id", "label"], json!({
                 "id": { "$ref": "#/$defs/partId" },
                 "label": label(),
@@ -170,7 +173,7 @@ pub fn typescript() -> String {
         let l = level.map_or("null".to_string(), |l| format!("'{}'", l.as_str()));
         contribution_rows.push_str(&format!("  {key}: {l},\n"));
     }
-    format!(
+    let mut ts = format!(
         "// Generated from crates/nekko-plugins (decision 0157). Do not edit by hand:\n\
 // run `UPDATE_GOLDEN=1 cargo test -p nekko-plugins --test generated` after changing the crate.\n\
 \n\
@@ -231,5 +234,60 @@ export interface PluginManifest {{\n\
         permissions = union(PERMISSIONS),
         platforms = union(PLATFORMS),
         hooks = union(HOOK_EVENTS),
+    );
+    ts.push_str(&surfaces_typescript());
+    ts
+}
+
+fn quoted(list: &[&str]) -> String {
+    list.iter().map(|s| format!("'{}'", s.replace('\'', "\\'"))).collect::<Vec<_>>().join(", ")
+}
+
+/// The surface registry's official half, so the desktop can draw its rail and
+/// views before the engine answers. Plugin surfaces come from `surfaces:list`.
+fn surfaces_typescript() -> String {
+    let slot_ids: Vec<&str> = SLOTS.iter().map(|(id, _)| *id).collect();
+    let mut rows = String::new();
+    for o in OFFICIAL {
+        let hint = if o.hint.is_empty() { String::new() } else { format!(", hint: {}", quoted(&[o.hint])) };
+        rows.push_str(&format!(
+            "  {{ id: '{}', kind: '{}', label: {}{hint}, slots: [{}], platforms: [{}] }},\n",
+            o.id,
+            o.kind,
+            quoted(&[o.label]),
+            quoted(o.slots),
+            quoted(o.platforms),
+        ));
+    }
+    format!(
+        "\n\
+/** The named places a layout fills (the surface registry, #4332). */\n\
+export type SurfaceSlot = {slots};\n\
+export type SurfaceKind = {kinds};\n\
+export const SURFACE_SLOTS: readonly SurfaceSlot[] = [{slot_list}];\n\
+/** Where a plugin's panels and monitors may go. */\n\
+export const PLUGIN_PANEL_SLOTS: readonly SurfaceSlot[] = [{panel}];\n\
+export const PLUGIN_MONITOR_SLOTS: readonly SurfaceSlot[] = [{monitor}];\n\
+\n\
+/** One surface: official ids are `<kind>.<name>`, a plugin's are `<plugin id>:<part>`. */\n\
+export interface SurfaceEntry {{\n\
+  id: string;\n\
+  kind: SurfaceKind;\n\
+  label: string;\n\
+  hint?: string;\n\
+  /** Where it may sit; the first is where it goes unless moved. */\n\
+  slots: SurfaceSlot[];\n\
+  platforms: PluginPlatform[];\n\
+  /** The plugin it came from; absent for official surfaces. */\n\
+  from?: {{ plugin: string; name: string; version: string; level: PluginLevel; verified: boolean }};\n\
+  path?: string;\n\
+}}\n\
+\n\
+export const OFFICIAL_SURFACES: readonly SurfaceEntry[] = [\n{rows}];\n",
+        slots = union(&slot_ids),
+        kinds = union(KINDS),
+        slot_list = quoted(&slot_ids),
+        panel = quoted(PANEL_SLOTS),
+        monitor = quoted(MONITOR_SLOTS),
     )
 }

@@ -18,6 +18,10 @@
 //! plugins that are on add, each piece with the plugin it came from
 //! ([`Store::contributions`], [`origin_of`]).
 //!
+//! [`surfaces`] is the surface registry: the stable ids of views, panes,
+//! monitors, controls, commands and overlays, the slots each may sit in, and
+//! the panels, monitors and commands plugins add.
+//!
 //! [`claude_code`] turns a Claude Code plugin (a folder or zip with
 //! `.claude-plugin/plugin.json`) into a package with its computed level.
 //!
@@ -34,6 +38,7 @@ mod package;
 mod provenance;
 mod signatures;
 mod store;
+pub mod surfaces;
 
 pub use checks::{is_host, is_part_id, is_plugin_id, is_semver, safe_package_path};
 pub use consent::{Consent, consent, permission_words};

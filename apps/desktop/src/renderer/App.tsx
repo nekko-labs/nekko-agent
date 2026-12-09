@@ -48,6 +48,8 @@ import { profilesEnabled } from './profiles.js';
 import { DeepLinkListener } from './components/DeepLink.js';
 import { CustomizeExperience } from './components/CustomizeExperience.js';
 import { CommandCenterView } from './views/CommandCenterView.js';
+import { MissingSurface } from './components/MissingSurface.js';
+import { officialSurface, officialSurfaces, surfaceName } from '@nekko-agent/shared';
 import { ViewSkeleton } from './components/Skeleton.js';
 import { frameCommitted } from './framePainted.js';
 import {
@@ -72,20 +74,50 @@ import {
 // The nav rail's Agents cat is a plain silhouette: no eyes, so it reads as an icon beside the others rather than a face.
 const AgentCatIcon = (_p: { className?: string }) => <NekkoAvatar size={22} stationary eyes={false} />;
 
-const NAV: Array<{ view: View; labelKey: MessageKey; Icon: (p: { className?: string }) => React.JSX.Element }> = [
-  { view: 'command', labelKey: 'nav.command', Icon: AgentCatIcon },
-  { view: 'artifacts', labelKey: 'nav.artifacts', Icon: ArtifactsColorIcon },
-  // Git sits under Library (2026-12-06); saved orders get the same move once (placeGitUnderLibrary).
-  { view: 'git', labelKey: 'nav.git', Icon: GitColorIcon },
-  { view: 'skills', labelKey: 'nav.skills', Icon: SkillsColorIcon },
-  { view: 'training', labelKey: 'nav.training', Icon: TrainingColorIcon },
-  { view: 'workflows', labelKey: 'nav.workflows', Icon: AutomationsColorIcon },
-  { view: 'design', labelKey: 'nav.design', Icon: DesignColorIcon },
-  { view: 'models', labelKey: 'nav.models', Icon: ModelsColorIcon },
-  { view: 'connectors', labelKey: 'nav.connectors', Icon: ConnectorsColorIcon },
-  { view: 'memory', labelKey: 'nav.memory', Icon: MemoryColorIcon },
-  { view: 'settings', labelKey: 'nav.settings', Icon: SettingsColorIcon },
-];
+type NavIcon = (p: { className?: string }) => React.JSX.Element;
+const NAV_ICONS: Partial<Record<View, NavIcon>> = {
+  command: AgentCatIcon,
+  artifacts: ArtifactsColorIcon,
+  git: GitColorIcon,
+  skills: SkillsColorIcon,
+  training: TrainingColorIcon,
+  workflows: AutomationsColorIcon,
+  design: DesignColorIcon,
+  models: ModelsColorIcon,
+  connectors: ConnectorsColorIcon,
+  memory: MemoryColorIcon,
+  settings: SettingsColorIcon,
+};
+
+// The rail is the registry's views that may sit in it, in its order (#4332).
+// Git sits under Library (2026-12-06); saved orders get the same move once (placeGitUnderLibrary).
+export const NAV: Array<{ view: View; labelKey: MessageKey; Icon: NavIcon }> = officialSurfaces('view', 'rail').flatMap((s) => {
+  const view = surfaceName(s.id) as View;
+  const Icon = NAV_ICONS[view];
+  return Icon ? [{ view, labelKey: `nav.${view}` as MessageKey, Icon }] : [];
+});
+
+/** Each view's page, by registry id; an id with no page draws a placeholder. */
+const VIEW_BODIES: Partial<Record<View, () => React.JSX.Element>> = {
+  command: () => <CommandCenterView />,
+  artifacts: () => <ArtifactsView />,
+  skills: () => <SettingsDestination><SkillsView /></SettingsDestination>,
+  training: () => <TrainingView />,
+  workflows: () => <WorkflowsView />,
+  design: () => <DesignBoardView />,
+  models: () => <ModelsWorkspace />,
+  connectors: () => <SettingsDestination><ConnectorsView /></SettingsDestination>,
+  git: () => <GitView />,
+  memory: () => <MemoryView />,
+  settings: () => <SettingsView />,
+};
+
+/** The page for a view: Model Server is a part of Models. */
+function ViewBody({ view }: { view: View }) {
+  const page = view === 'modelserver' ? 'models' : view;
+  const Body = officialSurface(`view.${page}`) ? VIEW_BODIES[page] : undefined;
+  return Body ? <Body /> : <MissingSurface id={`view.${page}`} />;
+}
 
 /** Phone bottom-tab destinations (the remote-control essentials). */
 const MOBILE_NAV: View[] = ['command', 'training', 'workflows', 'settings'];
@@ -418,17 +450,7 @@ export function App() {
           {!settingsLoaded && view !== 'command' ? <ViewSkeleton /> : (
           // A view whose code is not loaded yet shows its skeleton, which waits a beat so a quick load never flashes it.
           <Suspense fallback={<ViewSkeleton />}>
-          {view === 'command' && <CommandCenterView />}
-          {view === 'artifacts' && <ArtifactsView />}
-          {view === 'skills' && <SettingsDestination><SkillsView /></SettingsDestination>}
-          {view === 'training' && <TrainingView />}
-          {view === 'workflows' && <WorkflowsView />}
-          {view === 'design' && <DesignBoardView />}
-          {(view === 'models' || view === 'modelserver') && <ModelsWorkspace />}
-          {view === 'connectors' && <SettingsDestination><ConnectorsView /></SettingsDestination>}
-          {view === 'git' && <GitView />}
-          {view === 'memory' && <MemoryView />}
-          {view === 'settings' && <SettingsView />}
+          <ViewBody view={view} />
           </Suspense>)}
           </ErrorBoundary>
         </main>

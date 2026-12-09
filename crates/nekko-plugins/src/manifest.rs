@@ -710,7 +710,13 @@ impl Reader {
         self.text(obj, key, &format!("{where_}.{key}"), true, MAX_LABEL)
     }
 
-    fn surfaces(&mut self, c: &Map<String, Value>, key: &str, seen: &mut Vec<String>) -> Vec<Surface> {
+    fn surfaces(
+        &mut self,
+        c: &Map<String, Value>,
+        key: &str,
+        seen: &mut Vec<String>,
+        allowed: &[&str],
+    ) -> Vec<Surface> {
         self.list(c, key, &["id", "label", "slots", "entry"], |r, w, o| {
             let id = r.part_id(w, o, seen);
             let label = r.label(w, o, "label");
@@ -726,6 +732,17 @@ impl Reader {
                     None
                 }
             };
+            // Only slots the surface registry lets a plugin fill (crate::surfaces).
+            let slots = slots.and_then(|slots| match slots.iter().find(|s| !allowed.contains(&s.as_str())) {
+                Some(bad) => {
+                    r.err(format!(
+                        "{w}.slots: \"{bad}\" is not a slot plugins can use here (use {})",
+                        allowed.join(", ")
+                    ));
+                    None
+                }
+                None => Some(slots),
+            });
             let entry = r.path(&format!("{w}.entry"), o.get("entry"), true);
             Some(Surface { id: id?, label: label?, slots: slots?, entry: entry? })
         })
@@ -800,8 +817,8 @@ impl Reader {
 
         // Panels and monitors share one id space: both are surfaces in the registry.
         let mut seen = Vec::new();
-        out.panels = self.surfaces(c, "panels", &mut seen);
-        out.monitors = self.surfaces(c, "monitors", &mut seen);
+        out.panels = self.surfaces(c, "panels", &mut seen, crate::surfaces::PANEL_SLOTS);
+        out.monitors = self.surfaces(c, "monitors", &mut seen, crate::surfaces::MONITOR_SLOTS);
 
         let mut seen = Vec::new();
         out.commands = self.list(c, "commands", &["id", "label", "shortcut"], |r, w, o| {
@@ -1123,14 +1140,29 @@ mod tests {
     #[test]
     fn surfaces_need_ids_labels_slots_and_entries_inside_the_package() {
         let e = errs(with(json!({ "contributes": {
-            "panels": [{ "id": "p", "label": "P", "slots": ["side"], "entry": "../p.html" }],
-            "monitors": [{ "id": "p", "label": "M", "slots": ["dock"], "entry": "m.html" }]
+            "panels": [{ "id": "p", "label": "P", "slots": ["board.pane"], "entry": "../p.html" }],
+            "monitors": [{ "id": "p", "label": "M", "slots": ["dock.monitors"], "entry": "m.html" }]
         } })));
         assert_eq!(
             e,
             [
                 "contributes.panels[0].entry must be a path inside the package",
                 "contributes.monitors[0].id \"p\" is used twice"
+            ]
+        );
+    }
+
+    #[test]
+    fn surfaces_only_go_in_slots_the_registry_lets_plugins_fill() {
+        let e = errs(with(json!({ "contributes": {
+            "panels": [{ "id": "p", "label": "P", "slots": ["main", "rail"], "entry": "p.html" }],
+            "monitors": [{ "id": "m", "label": "M", "slots": ["board.pane"], "entry": "m.html" }]
+        } })));
+        assert_eq!(
+            e,
+            [
+                "contributes.panels[0].slots: \"rail\" is not a slot plugins can use here (use main, board.pane, chat.footer, settings.section)",
+                "contributes.monitors[0].slots: \"board.pane\" is not a slot plugins can use here (use dock.monitors)"
             ]
         );
     }
