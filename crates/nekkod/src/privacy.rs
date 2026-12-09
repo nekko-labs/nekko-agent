@@ -80,7 +80,7 @@ fn chat_provider<'a>(session: &Value, settings: &'a Value) -> Option<&'a Value> 
 /// the draft and the chat so far, the draft as the model would read it, and
 /// whether the shield is on and can reach this chat's model.
 async fn preview(ctx: &Ctx, session_id: &str, draft: &str) -> Result<Value, String> {
-    let settings = crate::settings::current(ctx).await;
+    let settings = crate::settings::of_chat(ctx, session_id).await;
     let session = if session_id.is_empty() {
         Value::Null
     } else {

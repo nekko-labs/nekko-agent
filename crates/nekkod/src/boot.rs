@@ -169,7 +169,10 @@ async fn start_engine(ctx: &Ctx, auto_start: bool) {
     let settings = crate::settings::current(ctx).await;
     let engine = crate::library::engine_settings(&settings);
     let base_url = format!("http://127.0.0.1:{}/v1", nekko_js::display(engine.get("port").unwrap_or(&json!(11500))));
-    crate::model_server::ensure_engine_provider(&ctx.settings, &base_url).await;
+    // Every profile's provider list gets the Model Server.
+    for stores in ctx.profiles.each() {
+        crate::model_server::ensure_engine_provider(&stores.settings, &base_url).await;
+    }
     // Opt-in only, and never fatal: a port taken by something else leaves a
     // line in the engine's log for the Models tab, not a failed launch.
     if auto_start && nekko_js::truthy(engine.get("autoStart")) {

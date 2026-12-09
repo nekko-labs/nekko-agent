@@ -417,7 +417,7 @@ async fn send_with(ctx: &Ctx, adm: &Arc<Admission>, opts: Value, queued: Option<
     let attended = !crate::claude_policy::is_unattended(&opts);
     let _attended = attended.then(|| adm.begin_attended());
     let _attended_local = if attended {
-        let settings = crate::settings::current(ctx).await;
+        let settings = crate::settings::of_chat(ctx, &session_id).await;
         let provider = settings
             .get("providers")
             .and_then(Value::as_array)
@@ -466,7 +466,7 @@ pub async fn interrupt_queued(ctx: &Ctx, adm: &Arc<Admission>, args: Vec<Value>)
     if adm.is_compacting(&session_id) {
         return Err("This chat is being compacted.".into());
     }
-    let settings = crate::settings::current(ctx).await;
+    let settings = crate::settings::of_chat(ctx, &session_id).await;
     let (opts, item) = nekko_turn::variants::interrupt_queued_plan(&session, index, &brain, &settings)?;
     let _interrupting = adm.begin_interrupt(&session_id);
 
@@ -529,7 +529,7 @@ async fn admit(
     if !chained && adm.is_compacting(&session_id) {
         return ended(ctx, &session_id, "This chat is being compacted. Wait or move to a new chat.").await;
     }
-    let settings = crate::settings::current(ctx).await;
+    let settings = crate::settings::of_chat(ctx, &session_id).await;
     let provider = settings
         .get("providers")
         .and_then(Value::as_array)

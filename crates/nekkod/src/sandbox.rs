@@ -184,7 +184,7 @@ impl Sandboxes {
         if repos.is_empty() {
             return Ok(());
         }
-        let settings = crate::settings::current(ctx).await;
+        let settings = crate::settings::of_chat(ctx, s["id"].as_str().unwrap_or_default()).await;
         let dir = dir.to_path_buf();
         tokio::task::spawn_blocking(move || {
             for (i, pick) in repos.iter().enumerate() {
@@ -206,7 +206,7 @@ impl Sandboxes {
 
     /// `runtime(s)`: the chat's container handle, made once per identity.
     async fn runtime(&self, ctx: &Ctx, s: &Value) -> Result<Arc<Runtime>, String> {
-        let settings = crate::settings::current(ctx).await;
+        let settings = crate::settings::of_chat(ctx, s["id"].as_str().unwrap_or_default()).await;
         self.runtime_with(s, &settings)
     }
 
@@ -252,7 +252,7 @@ impl Sandboxes {
     }
 
     async fn ready(&self, ctx: &Ctx, s: &Value) -> Result<Arc<Runtime>, String> {
-        let settings = crate::settings::current(ctx).await;
+        let settings = crate::settings::of_chat(ctx, s["id"].as_str().unwrap_or_default()).await;
         self.ready_with(s, &settings).await
     }
 
@@ -324,7 +324,7 @@ impl Sandboxes {
     /// `executeSandboxTool` after the host's approval (`sandbox:tool`).
     async fn tool(&self, ctx: &Ctx, id: &str, call: &Value) -> Value {
         let session = self.sandbox_session(ctx, id).await;
-        let settings = crate::settings::current(ctx).await;
+        let settings = crate::settings::of_chat(ctx, id).await;
         self.run_tool(session, &settings, call).await
     }
 
