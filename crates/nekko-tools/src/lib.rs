@@ -55,7 +55,9 @@ pub use guardrails::{
 };
 pub use nodefs::code_name as node_error_code;
 pub use process::{Processes, describe_process};
-pub use sandbox::os::{Confinement, Support as ConfinementSupport, support as confinement_support};
+pub use sandbox::os::{
+    Confinement, Support as ConfinementSupport, bwrap_args, seatbelt_profile, support as confinement_support,
+};
 pub use sandbox::{
     Access, Blocked, ChatAccess, SharedChatAccess, assert_command_not_denied, assert_in_jail, assert_not_denied,
     assert_readable, assert_writable, command_paths, command_paths_in, drive_path, grant_folders, real_location,

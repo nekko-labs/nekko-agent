@@ -13,6 +13,10 @@
 //!   file, and its own PID namespace with a fresh `/proc` (so
 //!   `/proc/<pid>/root/...` of a process outside cannot reach around the
 //!   mounts).
+//! - **macOS:** the shell runs under `sandbox-exec` with a Seatbelt profile
+//!   built per command ([`seatbelt_profile`]): everything allowed, then
+//!   reads and writes denied on each denied path (in every spelling, and
+//!   ignoring case), and the folders above it kept from being renamed away.
 //!
 //! Everything that is not denied, the chat's own folders included, stays as
 //! it is: this hides, it does not jail. A denied root that holds a chat
@@ -20,7 +24,8 @@
 //!
 //! An empty deny set (every chat until the daemon fills it from the profile
 //! scope) starts commands exactly as before. Where confinement cannot start
-//! (no bwrap, user namespaces disabled, Windows), commands run under the
+//! (no bwrap, user namespaces disabled, a daemon already in a Seatbelt
+//! sandbox, Windows), commands run under the
 //! guardrail alone, and the daemon log says so once.
 
 use crate::deny::DenySet;
@@ -167,6 +172,88 @@ pub fn bwrap_args(c: &Confinement) -> Vec<String> {
     a
 }
 
+/// The Seatbelt profile that runs a command with `c` hidden: everything
+/// allowed, then reads and writes denied on each hidden path. Seatbelt
+/// matches the path a call resolves to, so each root is named where it
+/// really is and as it was added (`/var` and `/private/var`), and once more
+/// as a case-insensitive pattern, since APFS ignores case and the path
+/// Seatbelt sees can carry the case the caller typed. Renaming or deleting a
+/// folder above a root is denied too: a moved folder would take the root out
+/// from under its rule.
+pub fn seatbelt_profile(c: &Confinement) -> String {
+    let mut hide = Vec::new();
+    let mut above: Vec<String> = Vec::new();
+    for h in &c.hidden {
+        let exact = if h.kind == HiddenKind::File { "literal" } else { "subpath" };
+        hide.push(format!("({exact} {})", sbpl_string(&h.path)));
+        if let Some(re) = folded_regex(&h.path, h.kind != HiddenKind::File) {
+            hide.push(format!("(regex #\"{re}\")"));
+        }
+        let mut dir = native::dirname(&h.path);
+        while native::dirname(&dir) != dir {
+            if !above.contains(&dir) {
+                above.push(dir.clone());
+            }
+            dir = native::dirname(&dir);
+        }
+    }
+    let mut p = String::from("(version 1)\n(allow default)\n");
+    if !hide.is_empty() {
+        p.push_str("(deny file-read* file-write*\n");
+        for r in &hide {
+            p.push_str("  ");
+            p.push_str(r);
+            p.push('\n');
+        }
+        p.push_str(")\n");
+    }
+    if !above.is_empty() {
+        p.push_str("(deny file-write-unlink\n");
+        for d in &above {
+            p.push_str(&format!("  (literal {})\n", sbpl_string(d)));
+            if let Some(re) = folded_regex(d, false) {
+                p.push_str(&format!("  (regex #\"{re}\")\n"));
+            }
+        }
+        p.push_str(")\n");
+    }
+    p
+}
+
+/// A Seatbelt string literal.
+fn sbpl_string(s: &str) -> String {
+    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// `path` as an anchored regular expression that ignores ASCII case: the path
+/// itself, and with `subtree` everything under it. `None` for a path a raw
+/// `#"..."` literal cannot hold (a `"`); its exact rule still applies.
+fn folded_regex(path: &str, subtree: bool) -> Option<String> {
+    if path.contains('"') {
+        return None;
+    }
+    let mut re = String::from("^");
+    for ch in path.chars() {
+        if ch.is_ascii_alphabetic() {
+            re.push('[');
+            re.push(ch.to_ascii_uppercase());
+            re.push(ch.to_ascii_lowercase());
+            re.push(']');
+        } else if ".[]()*+?{}|^$\\".contains(ch) {
+            re.push('\\');
+            re.push(ch);
+        } else {
+            re.push(ch);
+        }
+    }
+    re.push_str(if subtree { "(/|$)" } else { "$" });
+    Some(re)
+}
+
+/// Where `sandbox-exec` is: part of every macOS.
+#[cfg(target_os = "macos")]
+const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
+
 /// A program and the arguments that go before the shell.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Wrapper {
@@ -179,6 +266,8 @@ pub struct Wrapper {
 pub enum Support {
     /// bubblewrap at this path starts.
     Bwrap(String),
+    /// `sandbox-exec` starts.
+    Seatbelt,
     /// None here; the reason, for the log and the UI.
     Unavailable(String),
 }
@@ -212,7 +301,26 @@ fn probe() -> Support {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
+fn probe() -> Support {
+    // Fails where the daemon itself already runs in a sandbox: Seatbelt does not nest.
+    match std::process::Command::new(SANDBOX_EXEC)
+        .args(["-p", &seatbelt_profile(&Confinement::default()), "/usr/bin/true"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .output()
+    {
+        Ok(out) if out.status.success() => Support::Seatbelt,
+        Ok(out) => Support::Unavailable(format!(
+            "sandbox-exec cannot start here: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        )),
+        Err(e) => Support::Unavailable(format!("sandbox-exec cannot start: {e}")),
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn probe() -> Support {
     Support::Unavailable("no OS confinement on this platform yet".into())
 }
@@ -236,6 +344,14 @@ pub fn wrapper(c: &Confinement) -> Option<Wrapper> {
     }
     match support() {
         Support::Bwrap(path) => Some(Wrapper { program: path.clone(), args: bwrap_args(c) }),
+        // Built per command, so a root's links are resolved as they are now.
+        // `sandbox-exec -p <profile> <program> <args...>`.
+        #[cfg(target_os = "macos")]
+        Support::Seatbelt => {
+            Some(Wrapper { program: SANDBOX_EXEC.into(), args: vec!["-p".into(), seatbelt_profile(c)] })
+        }
+        #[cfg(not(target_os = "macos"))]
+        Support::Seatbelt => None,
         Support::Unavailable(why) => {
             static NOTICE: OnceLock<()> = OnceLock::new();
             NOTICE.get_or_init(|| {
@@ -312,6 +428,57 @@ mod tests {
         let args = bwrap_args(&c);
         assert!(args.contains(&"/srv/work".to_string()), "{args:?}");
         assert!(!args.contains(&"/home/me/link-to-work".to_string()), "{args:?}");
+    }
+
+    #[test]
+    fn seatbelt_denies_reads_and_writes_on_every_spelling_ignoring_case() {
+        let c = Confinement::from_hidden(vec![
+            Hidden { path: "/var/d/Work".into(), kind: HiddenKind::Dir, alias: true },
+            Hidden { path: "/private/var/d/Work".into(), kind: HiddenKind::Dir, alias: false },
+            Hidden { path: "/private/var/d/vault.json".into(), kind: HiddenKind::File, alias: false },
+            Hidden { path: "/private/var/d/later".into(), kind: HiddenKind::Missing, alias: false },
+        ]);
+        let p = seatbelt_profile(&c);
+        assert_eq!(
+            p,
+            concat!(
+                "(version 1)\n(allow default)\n",
+                "(deny file-read* file-write*\n",
+                "  (subpath \"/var/d/Work\")\n",
+                "  (regex #\"^/[Vv][Aa][Rr]/[Dd]/[Ww][Oo][Rr][Kk](/|$)\")\n",
+                "  (subpath \"/private/var/d/Work\")\n",
+                "  (regex #\"^/[Pp][Rr][Ii][Vv][Aa][Tt][Ee]/[Vv][Aa][Rr]/[Dd]/[Ww][Oo][Rr][Kk](/|$)\")\n",
+                "  (literal \"/private/var/d/vault.json\")\n",
+                "  (regex #\"^/[Pp][Rr][Ii][Vv][Aa][Tt][Ee]/[Vv][Aa][Rr]/[Dd]/[Vv][Aa][Uu][Ll][Tt]\\.[Jj][Ss][Oo][Nn]$\")\n",
+                "  (subpath \"/private/var/d/later\")\n",
+                "  (regex #\"^/[Pp][Rr][Ii][Vv][Aa][Tt][Ee]/[Vv][Aa][Rr]/[Dd]/[Ll][Aa][Tt][Ee][Rr](/|$)\")\n",
+                ")\n",
+                "(deny file-write-unlink\n",
+                "  (literal \"/var/d\")\n",
+                "  (regex #\"^/[Vv][Aa][Rr]/[Dd]$\")\n",
+                "  (literal \"/var\")\n",
+                "  (regex #\"^/[Vv][Aa][Rr]$\")\n",
+                "  (literal \"/private/var/d\")\n",
+                "  (regex #\"^/[Pp][Rr][Ii][Vv][Aa][Tt][Ee]/[Vv][Aa][Rr]/[Dd]$\")\n",
+                "  (literal \"/private/var\")\n",
+                "  (regex #\"^/[Pp][Rr][Ii][Vv][Aa][Tt][Ee]/[Vv][Aa][Rr]$\")\n",
+                "  (literal \"/private\")\n",
+                "  (regex #\"^/[Pp][Rr][Ii][Vv][Aa][Tt][Ee]$\")\n",
+                ")\n",
+            )
+        );
+        // Nothing to hide: the profile allows everything.
+        assert_eq!(seatbelt_profile(&Confinement::default()), "(version 1)\n(allow default)\n");
+    }
+
+    #[test]
+    fn seatbelt_strings_and_patterns_are_escaped() {
+        assert_eq!(sbpl_string(r#"/a "b"\c"#), r#""/a \"b\"\\c""#);
+        assert_eq!(folded_regex("/a.b(1)+", false).as_deref(), Some(r"^/[Aa]\.[Bb]\(1\)\+$"));
+        assert_eq!(folded_regex("/x\"y", true), None);
+        let c = conf(&[("/x\"y", HiddenKind::Dir)]);
+        let p = seatbelt_profile(&c);
+        assert!(p.contains(r#"(subpath "/x\"y")"#), "{p}");
     }
 
     #[test]
