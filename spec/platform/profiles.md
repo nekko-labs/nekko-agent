@@ -46,7 +46,7 @@ This is not the existing "data profile" (the `~/.nekko/nekko-agent` folder, [leg
 | Chats, pictures, command logs, pending file changes | Profile | `profiles/<id>/sessions/`, `changes/`; a chat's profile is fixed at creation |
 | Saved notes, skills, prompts, About you | Profile | The context builder only reads through the profile's scope |
 | Settings, saved modes, permission and guardrail rules | Profile | `profiles/<id>/settings.json`; an approval in one profile grants nothing in another |
-| Model accounts, API keys, connector and MCP tokens | Profile | A vault namespace per profile |
+| Model accounts, API keys, connector and MCP tokens | Profile | A vault namespace per profile (see [Vault namespaces](#vault-namespaces)) |
 | Connectors and MCP servers | Profile | One server process per profile, started with that profile's tokens and environment |
 | Folders, repositories, chat worktrees, clone folder | Profile | The profile's tool roots; search index per profile |
 | In-app browser | Profile | Its own cookie and storage partition |
@@ -110,7 +110,16 @@ Not yet routed: Remote access writes a phone's attachments beside `remote.json`,
 
 ### Migration
 
-At first start on the new version, under the existing data-folder lock, the daemon creates `profiles/<id>/` for a profile named Personal and moves the per-profile files into it. The move is journaled in `migration.json` and resumes after a crash; a rename within one volume, so no copy and no extra disk. Secrets are re-keyed lazily: a legacy name is read once, written under the profile's namespace, verified, then removed, the same order [decision 0051](../../docs/decisions/0051-one-macos-keychain-item-per-profile.md) uses. An older build opening a migrated folder refuses to start instead of showing an empty app. `[layout guard implemented 2026-12-09, unit-tested; no layout past 1 exists yet]` `<data>/layout.json` holds `{ "version": N }`: the flat layout is 1, a missing file means 1 and is written, and `nekkod` exits with code 4 on a newer version or a file it cannot read, which the desktop app (a dialog, then quit), the CLI and the Local Web UI turn into "This data folder was set up by a newer version of Nekko Agent. Update the app to open it."; the migration writes 2, and the guard has to ship in a release before it.
+At first start on the new version, under the existing data-folder lock, the daemon creates `profiles/<id>/` for a profile named Personal and moves the per-profile files into it. The move is journaled in `profiles-migration.json` (not `migration.json`, which the data-folder move in `packages/profile` already uses) and resumes after a crash; a rename within one volume, so no copy and no extra disk. Secrets are re-keyed lazily: a legacy name is read once, written under the profile's namespace, verified, then removed, the same order [decision 0051](../../docs/decisions/0051-one-macos-keychain-item-per-profile.md) uses (see [Vault namespaces](#vault-namespaces)). An older build opening a migrated folder refuses to start instead of showing an empty app. `[layout guard implemented 2026-12-09, unit-tested; no layout past 1 exists yet]` `<data>/layout.json` holds `{ "version": N }`: the flat layout is 1, a missing file means 1 and is written, and `nekkod` exits with code 4 on a newer version or a file it cannot read, which the desktop app (a dialog, then quit), the CLI and the Local Web UI turn into "This data folder was set up by a newer version of Nekko Agent. Update the app to open it."; the migration writes 2, and the guard has to ship in a release before it.
+
+### Vault namespaces
+
+`[implemented in nekko-vault 2026-12-09 (ProfileVault, delete_profile_namespace), unit-tested with fake, file and consolidated-Keychain stores and once against the real Windows Credential Manager; not yet wired into nekkod, so every profile still shares one set of secrets]`
+
+- A profile's secrets are items named `<profileId>.<name>` inside the keystore the data folder already uses: one item per secret in the Windows Credential Manager, the data folder's one Keychain item on macOS, the 0600 file elsewhere. Not a keystore service or Keychain item per profile, which on macOS would mean one more consent dialog per profile.
+- Names never collide: a profile id is `p_` and letters, digits, `_` or `-` with no `.`, so `<profileId>.` is a prefix no other profile's names share, and no name from before profiles starts with `p_`.
+- Only the profile the migration made (Personal) sees the secrets from before profiles. It adopts each one the first time it reads it: read the old name, write the new one, read it back, and only then remove the old item. Any failure keeps the old item and still returns its value. Saving or deleting a secret in that profile also removes its old item, so a deleted key cannot come back. Other profiles never see old items.
+- Deleting a profile removes every item in its namespace from each of the data folder's vaults (long values' pieces included) and leaves other profiles' and old items alone. On macOS that is one Keychain change per vault.
 
 ### Enforcement, outermost first
 
