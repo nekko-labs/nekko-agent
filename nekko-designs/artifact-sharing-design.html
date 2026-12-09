@@ -1,0 +1,136 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Artifact sharing</title>
+<style>
+*{box-sizing:border-box}
+:root{--paper:#0b0c14;--surface:#14151f;--surface-2:#1d1f2c;--line:#252735;--ink:#eaeaf4;--ink-soft:#a3a4b6;--ink-faint:#87899b;--accent:#c084b5;--accent-soft:color-mix(in srgb,#c084b5 18%,transparent);--info:#6bb8d4;--success:#4ec98a;--danger:#e0707a}
+body{margin:0;padding:40px;background:#07080e;color:var(--ink);font:14px/1.4 Geist,system-ui,sans-serif}
+h1{font-size:20px;margin:0 0 4px}h1+p{color:var(--ink-faint);margin:0 0 32px;max-width:860px}
+main{display:flex;flex-wrap:wrap;gap:40px;align-items:flex-start}
+.frame{display:flex;flex-direction:column;gap:8px}
+.label{font-size:12px;font-weight:600;color:var(--ink-soft)}.label small{font-weight:400;color:var(--ink-faint);display:block;max-width:440px}
+.win{background:var(--paper);border-radius:14px;overflow:hidden;box-shadow:0 0 0 1px var(--line)}
+.bar{display:flex;align-items:center;gap:8px;padding:8px 16px}
+.btn{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 12px;border-radius:8px;font-size:12px;font-weight:500;color:var(--ink-soft);background:transparent;border:0;white-space:nowrap}
+.btn.wash{background:var(--surface-2);color:var(--ink)}.btn.primary{background:#190019;box-shadow:inset 0 0 0 1px #854f6c;color:var(--ink)}
+.btn.icon{padding:0 8px}
+.ttl{flex:1;min-width:0}.ttl b{display:block;font-size:14px}.ttl span{font:11px ui-monospace,monospace;color:var(--ink-faint)}
+.tabs{display:inline-flex;gap:2px;padding:2px;border-radius:8px;background:var(--surface)}.tabs i{font-style:normal;font-size:12px;padding:3px 10px;border-radius:6px;color:var(--ink-soft)}.tabs i.on{background:var(--surface-2);color:var(--ink)}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--info);display:inline-block}
+.canvas{height:150px;background:radial-gradient(var(--line) 1px,transparent 1px) 0 0/18px 18px;display:grid;place-items:center;color:var(--ink-faint);font-size:12px}
+.gone{font-size:11px;color:var(--ink-faint);padding:0 16px 12px}.gone s{color:var(--danger)}
+.pop{width:400px;background:var(--surface);border-radius:12px;box-shadow:0 12px 40px #0008,0 0 0 1px #ffffff0d;padding:20px;display:flex;flex-direction:column;gap:20px}
+.pop h2{font-size:16px;margin:0}
+.field{height:32px;border-radius:8px;background:var(--surface-2);display:flex;align-items:center;padding:0 12px;color:var(--ink-faint);font-size:12px;gap:8px}
+.grp{display:flex;flex-direction:column;gap:8px}.gl{font-size:12px;font-weight:600;color:var(--ink-soft)}
+.row{display:flex;align-items:center;gap:8px;min-height:32px}
+.av{width:24px;height:24px;border-radius:50%;background:var(--surface-2);display:grid;place-items:center;font-size:11px;color:var(--ink-soft);flex:none}
+.av.globe,.av.org,.av.lock{background:var(--accent-soft);color:var(--accent)}
+.who{flex:1;min-width:0}.who b{display:block;font-size:12px;font-weight:500}.who span{font-size:11px;color:var(--ink-faint)}
+.sel{font-size:12px;color:var(--ink-soft);white-space:nowrap}.sel::after{content:" ▾";color:var(--ink-faint)}
+.foot{display:flex;align-items:center;gap:8px}.foot .note{flex:1;font-size:11px;color:var(--ink-faint)}
+.danger{color:var(--danger)}
+.menu{width:300px;background:var(--surface);border-radius:12px;box-shadow:0 12px 40px #0008,0 0 0 1px #ffffff0d;padding:6px}
+.menu .row{padding:4px 8px;border-radius:8px;align-items:flex-start}.menu .row.on{background:var(--accent-soft)}.menu .row.on b{color:var(--accent)}
+.menu hr{border:0;height:1px;background:var(--line);margin:6px 8px}
+.ctx{width:220px}.ctx .row{min-height:32px;align-items:center;font-size:12px}
+.toast{display:flex;align-items:center;gap:12px;background:var(--surface);border-radius:10px;padding:10px 14px;box-shadow:0 8px 30px #0008;font-size:12px;width:400px}.toast b{font-weight:500;flex:1}
+.web{width:560px}.web .bar{padding:12px 20px}.logo{font-weight:700;font-size:13px}.logo em{font-style:normal;color:var(--ink-faint);font-weight:400}
+.page{height:230px;margin:0 20px 20px;border-radius:10px;background:#fff;color:#222;padding:20px;font-size:12px}
+.page h3{margin:0 0 8px;font-size:18px}
+.center{height:290px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;padding:0 60px}
+.center h3{margin:0;font-size:20px}.center p{margin:0;color:var(--ink-soft);font-size:13px}
+.flow{font-size:12px;color:var(--ink-soft);max-width:420px;line-height:1.6}.flow b{color:var(--ink)}
+</style>
+<h1>Artifact sharing</h1>
+<p>One link per file, always an https://nekkoagent.com URL. Share sets who can open it. Copy link copies the same link everywhere it appears. The file is sealed in the app and the key travels only in the link, so Nekko Labs never reads it.</p>
+<main>
+
+<div class="frame"><div class="label">1 · Library header, design open (after)<small>One header for every file. Gone: Open chat, the second Copy link on the canvas bar, and Download (now in the right-click menu). Canvas/Source is a tab, not two buttons that swap.</small></div>
+<div class="win" style="width:720px">
+ <div class="bar"><span class="btn">‹ Library</span><div class="ttl"><b>Checkout design</b><span>~/code/shop/nekko-designs/checkout-design.html</span></div>
+  <span class="btn icon" title="Full screen">⤢</span><span class="btn wash">↗ Open file</span><span class="btn primary">Share</span></div>
+ <div class="bar" style="padding-top:0"><span class="tabs"><i class="on">Canvas</i><i>Source</i></span><span class="tabs"><i>v1</i><i class="on">v2</i></span><span style="flex:1"></span>
+  <span class="btn" style="color:var(--info)"><span class="dot"></span> Highlight clickable</span><span class="btn">−</span><span class="btn">99%</span><span class="btn">+</span></div>
+ <div class="canvas">design</div>
+ <div class="gone">Removed: <s>Open chat</s> · <s>Copy link</s> ×2 · <s>Download</s> · <s>Source</s> button</div>
+</div></div>
+
+<div class="frame"><div class="label">2 · Right-click on any tile, row or open file</div>
+<div class="menu ctx">
+ <div class="row">Copy link</div><div class="row">Share…</div><hr><div class="row">Open file</div><div class="row">Download a copy</div>
+</div>
+<div class="label" style="margin-top:20px">Copy link on a file that is not shared yet<small>The first time for each file, Copy link opens Share (frame 3) instead of uploading. After that it copies the existing link at once.</small></div>
+<div class="toast"><b>Link copied</b><span class="sel" style="color:var(--accent)">Share settings</span></div>
+</div>
+
+<div class="frame"><div class="label">3 · Share, first time (Pro or Team)<small>Nothing leaves the computer until Copy link or Send. The default is the safest option that still works: only people you add.</small></div>
+<div class="pop">
+ <h2>Share “Checkout design”</h2>
+ <div class="field">Add people by email</div>
+ <div class="grp"><div class="gl">Who can open it</div>
+  <div class="row"><span class="av">PE</span><div class="who"><b>You</b><span>philip@…</span></div><span style="font-size:12px;color:var(--ink-faint)">Owner</span></div></div>
+ <div class="grp"><div class="gl">General access</div>
+  <div class="row"><span class="av lock">◔</span><div class="who"><b class="sel">Only people added</b><span>Signed in to Nekko Cloud as an address above</span></div></div></div>
+ <div class="foot"><span class="note">Encrypted in the app. The key is only in the link.</span><span class="btn wash">Copy link</span><span class="btn primary">Send</span></div>
+</div></div>
+
+<div class="frame"><div class="label">4 · Share, shared with people and the org</div>
+<div class="pop">
+ <h2>Share “Checkout design”</h2>
+ <div class="field">Add people by email</div>
+ <div class="grp"><div class="gl">Who can open it</div>
+  <div class="row"><span class="av">PE</span><div class="who"><b>You</b><span>philip@…</span></div><span style="font-size:12px;color:var(--ink-faint)">Owner</span></div>
+  <div class="row"><span class="av">AK</span><div class="who"><b>Aiko Kato</b><span>aiko@acme.co</span></div><span class="sel">Can edit</span></div>
+  <div class="row"><span class="av">DM</span><div class="who"><b>dan@client.com</b><span>Hasn't opened it yet</span></div><span class="sel">Can view</span></div></div>
+ <div class="grp"><div class="gl">General access</div>
+  <div class="row"><span class="av org">◎</span><div class="who"><b class="sel">Anyone in Acme</b><span>Signed in to Nekko Cloud as a member of Acme</span></div><span class="sel">Can view</span></div></div>
+ <div class="foot"><span class="note">Shared copy is v2, updated 2 min ago · <span class="danger">Stop sharing</span></span><span class="btn primary">Copy link</span></div>
+</div></div>
+
+<div class="frame"><div class="label">5 · General access and role menus</div>
+<div style="display:flex;gap:20px;align-items:flex-start">
+<div class="menu">
+ <div class="row"><span class="av lock">◔</span><div class="who"><b>Only people added</b><span>They sign in to Nekko Cloud to open it</span></div></div>
+ <div class="row on"><span class="av org">◎</span><div class="who"><b>Anyone in Acme ✓</b><span>Members of your Team organization</span></div></div>
+ <div class="row"><span class="av globe">◍</span><div class="who"><b>Anyone with the link</b><span>No sign-in. Anyone who has it can open it</span></div></div>
+</div>
+<div class="menu" style="width:200px">
+ <div class="row on"><div class="who"><b>Can view ✓</b><span>Open and download</span></div></div>
+ <div class="row"><div class="who"><b>Can edit</b><span>Also save a new version</span></div></div>
+ <hr><div class="row"><div class="who"><b class="danger">Remove</b></div></div>
+</div></div>
+<div class="label">Anyone in Acme appears only on a Team account. Removing a person offers Undo in a toast.</div>
+</div>
+
+<div class="frame"><div class="label">6 · Share on Free (or signed out)<small>Still one link: it opens the file in Nekko Agent on your own computers. Sharing with others is a plan line, not a wall.</small></div>
+<div class="pop">
+ <h2>Share “Checkout design”</h2>
+ <div class="grp"><div class="gl">General access</div>
+  <div class="row"><span class="av lock">◔</span><div class="who"><b>Only you</b><span>Opens in Nekko Agent on your computers</span></div></div></div>
+ <div class="row" style="gap:12px"><div class="who"><b>Share with other people</b><span>Nekko Cloud Pro and Team, or your own server</span></div><span class="btn wash">See plans</span></div>
+ <div class="foot"><span class="note"></span><span class="btn primary">Copy link</span></div>
+</div></div>
+
+<div class="frame"><div class="label">7 · nekkoagent.com/s/&lt;id&gt;#&lt;key&gt; (visitor)<small>Decrypted in the browser and shown in a sandboxed frame. The key after # never reaches a server.</small></div>
+<div class="win web">
+ <div class="bar"><span class="logo">Nekko Agent <em>· Checkout design · shared by Philip</em></span><span style="flex:1"></span><span class="btn wash">Download</span><span class="btn primary">Open in Nekko Agent</span></div>
+ <div class="page"><h3>Checkout</h3>the shared design, full width, sandboxed</div>
+</div></div>
+
+<div class="frame"><div class="label">8 · Restricted link, visitor not signed in</div>
+<div class="win web"><div class="center"><h3>Sign in to open this file</h3><p>Philip shared it with people in Acme. Sign in with the Nekko Cloud account it was shared with.</p><span class="btn primary">Sign in</span></div></div></div>
+
+<div class="frame"><div class="label">9 · nekkoagent.com/open#path=… (Free link)<small>The path rides after #, so it never reaches the website's server or logs.</small></div>
+<div class="win web"><div class="center"><h3>Opening in Nekko Agent…</h3><p>This link opens a file on the computer that made it.</p><span class="btn wash">Open Nekko Agent</span><span class="btn">Don't have it? Download</span></div></div></div>
+
+<div class="frame"><div class="label">10 · Stopped or wrong account</div>
+<div class="win web"><div class="center"><h3>This file is no longer shared</h3><p>Ask the person who sent it to share it again.</p></div></div></div>
+
+<div class="frame"><div class="label">How the one link behaves</div>
+<div class="flow">
+<b>Paid, shared:</b> nekkoagent.com/s/&lt;id&gt;#&lt;key&gt;. In a browser it shows the file (frame 7). With Nekko Agent installed, Open in Nekko Agent opens it in Library: the owner's own file on their computer, or a read-only copy for anyone else.<br>
+<b>Free:</b> nekkoagent.com/open#path=… opens the file in Library on the owner's computer (frame 9).<br>
+<b>Changes:</b> saving the file again updates the shared copy as a new version, with the same link.<br>
+<b>Edit role:</b> a person with Can edit who saves from Nekko Agent writes a new version. The browser page is view-only.
+</div></div>
+
+</main></html>

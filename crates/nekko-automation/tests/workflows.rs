@@ -1030,3 +1030,26 @@ async fn a_request_another_computer_picked_up_ends_quietly() {
     assert_eq!(ops(&fake), ["github.claimComment"]);
     assert!(fake.turns.lock().unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn an_offered_request_skips_the_claim_step_and_still_replies() {
+    // Cloud already added the eyes reaction; `payload.claimed = "true"` causes the
+    // `claim` step's `when` condition to evaluate false and the step to be skipped.
+    // The workflow should still run the remaining steps (help, reply, etc.).
+    let mut payload = mention("help", "", None)["payload"].clone();
+    payload["claimed"] = json!("true");
+    let event = json!({
+        "kind": "connector",
+        "connector": "github",
+        "event": "github_mention",
+        "repo": "o/r",
+        "payload": payload,
+    });
+    let (run, fake) = answer("offered", event, |_f| {}).await;
+    assert_eq!(run["status"], "success", "{run}");
+    // github.claimComment must NOT appear: the when condition skipped it.
+    let ops = ops(&fake);
+    assert!(!ops.contains(&"github.claimComment".to_string()), "claim step was not skipped: {ops:?}");
+    // The help reply action ran.
+    assert!(ops.contains(&"github.upsertPRComment".to_string()), "reply action missing: {ops:?}");
+}

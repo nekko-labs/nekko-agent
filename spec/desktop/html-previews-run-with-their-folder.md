@@ -70,3 +70,9 @@ Implemented 2026-11-11, not yet released.
 - Renderer: `ArtifactPreview.test.tsx` (served frame and toggle when the host can serve, scriptless otherwise; sandbox never has same-origin, popups or top navigation).
 - Full-App hidden, isolated Electron journey `apps/desktop/scripts/library-html-preview-sandbox.cjs` (19 checks): a design opened from Library loads its linked stylesheet, external and module scripts, folder image and storage; a remote image is blocked and no request leaves the machine; the origin is opaque and the app document unreachable; `.env` and another local port are refused; **Load from internet** re-serves, releases the old page and lets the `https` image request out; narrow window. The baseline run on the previous code reproduced the bug (stylesheet and image refused, scripts blocked).
 - Not verified: the packaged desktop app on macOS/Linux, a real Local Web UI session in a browser, light theme.
+
+## Always served (2026-12-07, Floop #4740)
+
+- The preview server marks a page as newest each time one of its files is fetched, so only pages nobody asks for fall off the 128-page end of the set.
+- Two host channels, answered by the desktop main process and the Local Web UI server and never by the engine: `htmlPreview:alive` (is this served page still served) and `htmlPreview:probe` (does a loopback address accept connections; loopback http(s) only, no credentials in the address, nothing sent). The renderer re-serves a page that is gone (chat card, design canvas, file pane preview) and shows a stopped dev server's state; see [live link previews](../chat/live-link-previews.md).
+- Tests: `packages/profile/src/html-preview.test.ts` (newest-first, probe refuses non-loopback), `apps/desktop/src/main/htmlPreview.test.ts` and `apps/local-web-ui/src/html-preview.test.ts` (the two channels), `ChatArtifacts.test.tsx` and `previewLiveness.test.ts` (fallback, phases, progress, the restart request).

@@ -1,4 +1,4 @@
-// The first-chat "Send your first prompt" intro, in the full App. Run through layout-evidence-integration.cjs:
+// The first chat (greeting, starters, coach line; it replaced the "Send your first prompt" modal), in the full App. Run through layout-evidence-integration.cjs:
 //   NEKKO_LAYOUT_SANDBOX=first-prompt-intro-sandbox.cjs NEKKO_TEST_LABEL=first-prompt node apps/desktop/scripts/layout-evidence-integration.cjs
 // The fixture's chats have no exchanges and its settings no firstPromptIntroSeen, so the new chat is a first ever chat.
 // Hidden, off-screen, non-focusable; renderer input only. With NEKKO_TEST_SOURCE (an unchanged base tree) it
@@ -22,7 +22,9 @@ app.whenReady().then(async () => {
   win.webContents.on('console-message', e => { if (e.level === 'error') report.errors.push(e.message.slice(0, 300)); });
   const run = code => win.webContents.executeJavaScript(code, true);
   // A hidden window paints only when asked: invalidate and let a frame land, or the capture shows the previous state.
-  const shot = async name => { for (let i = 0; i < 3; i++) { win.webContents.invalidate(); await sleep(500); await win.capturePage(undefined, { stayHidden: true }); } const f = path.join(out, name + '.png'); fs.writeFileSync(f, (await win.capturePage(undefined, { stayHidden: true })).toPNG()); report.captures.push(f); };
+  // A hidden window does not advance CSS animations, so settle the finite ones (the entrances) before a still.
+  const settle = () => run('document.getAnimations().forEach((a) => { try { if (a.effect.getComputedTiming().iterations !== Infinity) a.finish(); } catch {} })');
+  const shot = async name => { await settle(); for (let i = 0; i < 3; i++) { win.webContents.invalidate(); await sleep(500); await win.capturePage(undefined, { stayHidden: true }); } const f = path.join(out, name + '.png'); fs.writeFileSync(f, (await win.capturePage(undefined, { stayHidden: true })).toPNG()); report.captures.push(f); };
   const until = async (code, what, tries = 80) => { for (let i = 0; i < tries; i++) { if (await run(code)) return; await sleep(100); } throw Error('Timed out waiting for ' + what); };
   // Calls a fixed page function with real arguments over CDP, so no value is ever spliced into code.
   const call = async (fn, ...args) => {
@@ -32,13 +34,10 @@ app.whenReady().then(async () => {
     if (exceptionDetails) throw Error(exceptionDetails.exception?.description || exceptionDetails.text);
     return result.value;
   };
-  const clickDialogButton = function (text) {
-    const b = [...document.querySelectorAll('[role=dialog] button')].find((x) => x.textContent.trim() === text);
-    if (!b) throw Error('Missing button ' + text);
-    b.click();
-  };
-  const button = text => call(clickDialogButton, text);
-  const open = '!!document.querySelector("[data-first-prompt-intro-step]")';
+  const text = sel => run(`document.querySelector(${JSON.stringify(sel)})?.textContent ?? null`);
+  const click = sel => run(`document.querySelector(${JSON.stringify(sel)})?.click()`);
+  const coach = '!!document.querySelector("[data-first-chat-coach]")';
+  const composerText = '(document.querySelector("[data-clean-start] [contenteditable], [data-clean-start] textarea")?.textContent || document.querySelector("[data-clean-start] textarea")?.value || "")';
   try {
     await win.loadURL('about:blank');
     win.webContents.debugger.attach('1.3');
@@ -46,41 +45,52 @@ app.whenReady().then(async () => {
     await win.webContents.debugger.sendCommand('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('nekko.commandWall', JSON.stringify({ root: { id: 'intro-pane', kind: 'chat', refId: 'd' }, hero: 'd', watermark: 1, zonesIntro: true, autoAdd: false, layout: { mode: 'focus' }, dock: { show: false }, agentPanel: { show: false } }));` });
     await win.loadFile(path.join(out, 'index.html'));
     await until('!!document.querySelector("[data-clean-start] .clean-start")', 'the new-chat screen');
-    if (before) { await sleep(1500); await shot('new-chat'); report.success = true; return; }
+    // The fixture turns contextual tips off and marks the intro seen; the coach line follows them, so turn them on (and say what setup heard).
+    await run("window.nekko.updateSettings({ showTips: true, firstPromptIntroSeen: false, userName: 'Sam', uses: ['design', 'code'] }).then((settings) => layoutFixture.store.setState({ settings }))");
+    if (before) { await sleep(2500); await shot('new-chat'); report.success = true; return; }
 
-    // 1. It opens on its own over the first chat.
-    await until(open, 'the intro to open');
-    for (const [i, t] of [[1, 1200], [2, 2600], [3, 3400]]) {
-      if (i > 1) await button('Next');
-      await until(`document.querySelector("[data-first-prompt-intro-step]")?.dataset.firstPromptIntroStep === "${i - 1}"`, `step ${i}`);
-      await sleep(t);
-      await shot(`step-${i}`);
-      report.checks[`step${i}`] = await run(`(() => { const d = document.querySelector('[role=dialog]'); return { title: d.querySelector('h3')?.textContent, buttons: [...d.querySelectorAll('button')].map((b) => b.textContent.trim() || b.getAttribute('aria-label')).filter(Boolean) }; })()`);
+    // NEKKO_FRAMES=1: the entrance as frames (for a short recording): seek the finite animations to each time and capture.
+    if (process.env.NEKKO_FRAMES) {
+      await until('!!document.querySelector("[data-first-chat-coach]")', 'the coach line');
+      for (let i = 0; i < 24; i++) {
+        await run(`document.getAnimations().forEach((a) => { try { if (a.effect.getComputedTiming().iterations !== Infinity) { a.pause(); a.currentTime = ${i * 40}; } } catch {} })`);
+        win.webContents.invalidate(); await sleep(250);
+        const f = path.join(out, `frame-${String(i).padStart(3, '0')}.png`); fs.writeFileSync(f, (await win.capturePage(undefined, { stayHidden: true })).toPNG()); report.captures.push(f);
+      }
+      report.success = true; return;
     }
-    // Get started closes it and saves the flag.
-    await button('Get started');
-    await until(`!(${open})`, 'the intro to close');
-    report.checks.seenAfterGetStarted = await run('layoutFixture.bridge.getSettings().then((s) => !!s.firstPromptIntroSeen)');
-    await shot('after-close');
+    // 1. The first chat: greeting, three starters, the coach line.
+    await until('!!document.querySelector("[data-first-chat-starters]")', 'the starters');
+    await until(coach, 'the coach line');
+    await sleep(1200);
+    report.checks.geometry = await run(`['[data-clean-start-greeting]','[data-first-chat-starters]','[data-first-chat-coach]','[data-first-chat-starters] button'].map((q) => { const e = document.querySelector(q); if (!e) return [q]; const r = e.getBoundingClientRect(); const c = getComputedStyle(e); return [q, Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height), c.opacity, c.display]; })`);
+    await shot('first-chat');
+    report.checks.greeting = await text('[data-clean-start-greeting] h2');
+    report.checks.starters = await run('[...document.querySelectorAll("[data-first-chat-starters] button")].map((b) => b.textContent)');
+    report.checks.coach = await text('[data-first-chat-coach]');
 
-    // 2. Skip, on a fresh start (a reload rebuilds the fixture's settings without the flag):
-    //    one click on the first step closes it and saves the flag to the store.
-    await win.loadFile(path.join(out, 'index.html'));
-    await until(open, 'the intro to open again');
-    await button('Skip');
-    await until(`!(${open})`, 'Skip to close it');
-    report.checks.seenAfterSkip = await run('layoutFixture.bridge.getSettings().then((s) => !!s.firstPromptIntroSeen)');
+    // 2. A starter types itself into the box and does not send.
+    await click('[data-first-chat-starters] button:nth-child(2)');
+    await until(`${composerText}.length > 0`, 'the starter to land in the box');
+    report.checks.typed = await run(composerText);
+    report.checks.pressed = await run('document.querySelector("[data-first-chat-starters] button[aria-pressed=true]")?.textContent');
+    await shot('starter-picked');
+
+    // 3. Dismissing the coach saves the flag, keeps the starters, and it stays gone.
+    await click('[data-first-chat-coach] button');
+    await until(`!(${coach})`, 'the coach to close');
     await until('!!layoutFixture.store.getState().settings?.firstPromptIntroSeen', 'the saved flag to reach the store');
-
-    // 3. Once seen it stays closed while the chat list and settings keep updating.
+    report.checks.seenAfterDismiss = await run('layoutFixture.bridge.getSettings().then((s) => !!s.firstPromptIntroSeen)');
+    report.checks.startersKept = await run('!!document.querySelector("[data-first-chat-starters]")');
+    await shot('after-dismiss');
     await run('layoutFixture.store.getState().refreshSessions()');
-    await sleep(2000);
-    report.checks.staysClosed = !(await run(open));
+    await sleep(1500);
+    report.checks.staysClosed = !(await run(coach));
 
     report.bounds = win.getBounds(); report.hidden = !win.isVisible(); report.focused = win.isFocused();
     if (!report.hidden || report.focused) throw Error('Isolation invariant failed');
     const c = report.checks;
-    report.success = c.step1?.buttons.includes('Skip') && c.step3?.buttons.includes('Get started') && c.seenAfterGetStarted && c.seenAfterSkip && c.staysClosed;
+    report.success = c.greeting?.startsWith('What should we work on') && c.starters?.length === 3 && /Your turn\./.test(c.coach || '') && !!c.typed && !!c.pressed && c.seenAfterDismiss && c.startersKept && c.staysClosed;
   } catch (e) { report.errors.push(String(e.stack || e)); report.success = false; }
   finally {
     fs.writeFileSync(path.join(out, 'intro-report.json'), JSON.stringify(report, null, 2));

@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Models v5 · one fold panel per model, a row per installed build</title>
+<style>
+:root{--paper:#0b0c14;--surface:#161824;--surface-2:#252735;--wash:#1d1f2c;--line:#252735;--ink:#eaeaf4;--soft:#a3a4b6;--faint:#87899b;--accent:#c084b5;--accent-soft:#2a1f2d;--info:#6bb8d4;--success:#5fbf8a;--warning:#e0a458;--danger:#e07a7a;--weights:#7fa9e8;--ctx:#8fd9b0;--work:#6b9fb8;--free:#33354a;--shadow:0 6px 20px rgba(0,0,0,.35);font:14px/1.4 Geist,system-ui,sans-serif;color:var(--ink);background:#06070d}
+*{box-sizing:border-box}body{margin:24px}
+h1{font-size:22px;margin:0 0 4px}.lede{color:var(--soft);margin:0 0 8px;max-width:980px;font-size:13px}
+.dir{margin:40px 0 12px;font-size:18px}.dir small{display:block;font-size:13px;font-weight:400;color:var(--soft);margin-top:4px;max-width:980px}
+.canvas{display:flex;flex-wrap:wrap;gap:32px;align-items:flex-start}
+figure{margin:0;width:760px}figure.narrow{width:440px}
+figcaption{font-size:12px;font-weight:600;color:var(--soft);margin:0 0 8px}figcaption small{display:block;font-weight:400;color:var(--faint);margin-top:2px}
+.frame{background:var(--paper);border-radius:14px;padding:20px}
+.s{font-size:12px}.f{color:var(--faint)}.so{color:var(--soft)}.num{font-variant-numeric:tabular-nums}.mono{font-family:"Geist Mono",ui-monospace,monospace}
+.ok{color:var(--success)}.dz{color:var(--danger)}.i{color:var(--info)}.acc{color:var(--accent)}
+h3{font-size:16px;font-weight:600;margin:0}
+/* fold panel: the same object as Engines and System models */
+.fold{background:var(--surface);border-radius:16px;box-shadow:var(--shadow);margin-top:12px}
+.head{display:flex;align-items:center;gap:8px;min-height:56px;padding:0 20px;border-radius:16px}
+.head.hover{background:var(--wash)}
+.head .t{font-size:16px;font-weight:600}.head .chev{color:var(--faint);transition:transform .15s}.fold.open .head .chev{transform:rotate(90deg)}
+.head .sum{margin-left:auto;font-size:12px;color:var(--faint);text-align:right}
+.body{padding:0 20px 20px}
+.top{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--soft);margin-top:20px}.top .grow{flex:1}
+.select{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:8px;background:var(--wash);color:var(--ink);font-weight:500;font-size:12px}.select::after{content:"";width:6px;height:6px;border-right:1.5px solid var(--faint);border-bottom:1.5px solid var(--faint);transform:rotate(45deg) translateY(-2px)}
+.field{height:32px;border-radius:8px;background:var(--wash);color:var(--faint);font-size:13px;display:flex;align-items:center;padding:0 12px;margin-top:12px}
+.tabs{display:flex;gap:4px;margin-top:8px}.tab{font-size:12px;color:var(--soft);padding:4px 10px;border-radius:7px}.tab.on{background:var(--wash);color:var(--ink)}
+.glabel{font-size:12px;font-weight:600;color:var(--soft);margin:20px 0 8px}
+/* a build row: one installed file set */
+.build{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;column-gap:12px;min-height:40px;padding:8px;margin:0 -8px;border-radius:8px}
+.build.on{background:var(--accent-soft)}.build.hover{background:var(--wash)}
+.build .n{font-weight:500}.build .d{font-size:12px;color:var(--faint);margin-top:2px}
+.state{font-size:12px;color:var(--faint)}.state .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--success);margin-right:6px}
+.ico{display:inline-flex;gap:4px}.ico svg{width:16px;height:16px;stroke:var(--faint);fill:none;stroke-width:1.5;padding:6px;box-sizing:content-box;border-radius:6px}
+.btn{font:500 12px/1 inherit;font-family:inherit;height:28px;padding:0 12px;border:0;border-radius:8px;background:var(--wash);color:var(--ink);display:inline-flex;align-items:center;gap:6px}
+.btn.p{background:#9fd0f5;color:#0b0c14}.btn.q{background:none;color:var(--soft);padding:0 4px}
+.settings{padding:12px 0 4px 8px}
+/* one memory bar: weights, context at the setting, working space, free; milestones as ticks */
+.mem{position:relative;margin-top:8px}
+.track{display:flex;height:10px;border-radius:5px;overflow:hidden;background:var(--free)}.track i{display:block;height:100%}
+.track.over{box-shadow:0 0 0 1.5px var(--danger)}
+.ticks{position:relative;height:16px;font-size:11px;color:var(--faint)}.ticks span{position:absolute;top:2px;transform:translateX(-50%);white-space:nowrap}.ticks span::before{content:"";position:absolute;left:50%;top:-8px;width:1px;height:6px;background:var(--faint)}
+.edge{position:absolute;top:-3px;width:2px;height:16px;background:var(--ink);border-radius:1px}
+.legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:var(--soft);margin-top:8px}.legend b{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px}
+.line{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-size:12px}
+.slider{display:flex;align-items:center;height:16px;margin-top:8px}.slider .t{height:4px;border-radius:2px}.slider .k{width:14px;height:14px;border-radius:50%;background:var(--ctx);margin:0 -7px;position:relative}
+.toggle{width:32px;height:18px;border-radius:9px;background:var(--surface-2);position:relative}.toggle::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--soft)}.toggle.on{background:var(--accent)}.toggle.on::after{left:16px;background:#fff}
+.more{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--soft);margin-top:12px}
+.actions{display:flex;align-items:center;gap:12px;margin-top:20px}
+.cut{font-size:12px;color:var(--faint);margin:8px 0 0;padding-left:16px}.cut li{margin:2px 0}
+.ann{font-size:12px;color:var(--faint);margin-top:12px;max-width:720px}
+</style>
+
+<h1>Models v5 · one fold panel per model</h1>
+<p class="lede">The page had the same model twice: a search-result row with its own VRAM card, then a nested "On this machine" card with a second title, chips, a second icon cluster and a second memory bar. v5 makes each model one fold panel, the same object as Engines and System models, so it reads as clickable. Opening it lists every installed build as its own row, and the selected build's settings sit right under it. One memory bar replaces the two that disagreed. Numbers are Qwen4-35B-A3B on the M1 Max 64 GB from the screenshots.</p>
+
+<!-- ================= 1 ================= -->
+<h2 class="dir">1 · The list <small>Each model is a fold panel: title, chevron, a one-line summary on the right. Hovering the header washes it, like Engines. Nothing else on the row.</small></h2>
+<div class="canvas">
+<figure><figcaption>1a · Collapsed, hovering Qwen4<small>Right side says what matters without opening: builds on disk and whether one is in memory.</small></figcaption>
+<div class="frame">
+ <div class="top">Runs on <span class="select">MLX mlx-lm 0.31.3</span><span class="i">Most stable</span><span class="grow"></span><span class="num f">64.0 GB unified memory</span></div>
+ <div class="field">Search for new models or installed ones</div>
+ <div class="tabs"><span class="tab on">All</span><span class="tab">Chat</span><span class="tab">Pictures</span><span class="tab">Video</span><span class="tab">Best for this machine</span><span style="flex:1"></span><span class="s f" style="align-self:center">15 on this machine</span></div>
+ <div class="fold"><div class="head hover"><span class="t">Qwen4-35B-A3B</span><span class="chev">›</span><span class="sum">2 builds · 18.0 to 19.6 GB</span></div></div>
+ <div class="fold"><div class="head"><span class="t">Gemma 4 12B</span><span class="chev">›</span><span class="sum"><span class="ok">●</span> In memory · Q4_K_M</span></div></div>
+ <div class="fold"><div class="head"><span class="t">Qwen3.5-9B</span><span class="chev">›</span><span class="sum">1 build · 5.6 GB</span></div></div>
+ <div class="fold"><div class="head"><span class="t">FLUX.2 Schnell</span><span class="chev">›</span><span class="sum">Pictures · 1 build · 12.1 GB</span></div></div>
+</div></figure>
+
+<figure class="narrow"><figcaption>1b · Today, for reference<small>Two cards for one model, two icon clusters (check, chevron, star, check, delete, twice), two memory bars.</small></figcaption>
+<div class="frame">
+ <ul class="cut">
+  <li>Search row: title, "Vision · 35B, 3B active · 18.0 GB", fit line, 5 icons</li>
+  <li>VRAM card: 5-band bar + 5 legend values + "All 1.0M fit now"</li>
+  <li>"On this machine" + "1 model · 18.0 GB on disk"</li>
+  <li>Same title again, Format chip row, Supports chip row, params line, fit line, 6 icons + Load</li>
+  <li>Load-on-start toggle, "Won't fit" pill on its own row</li>
+  <li>Engine row, second memory bar (disagrees with the first), context slider, help paragraph</li>
+  <li>More controls, "Changes are saved…", Load model + Close</li>
+ </ul>
+</div></figure>
+</div>
+
+<!-- ================= 2 ================= -->
+<h2 class="dir">2 · Open: a row per build, its settings right under it <small>The parent and the nested page are one panel. Builds are flat rows (quant, format, engine, size). Picking one opens its settings beneath it, so there is no second title, no chips and no Close: the fold closes.</small></h2>
+<div class="canvas">
+<figure><figcaption>2a · Qwen4 open, Q3_K_M selected, fits<small>Load sits on the selected row. Star and delete are the only icons and appear on the selected or hovered row.</small></figcaption>
+<div class="frame">
+ <div class="fold open">
+  <div class="head"><span class="t">Qwen4-35B-A3B</span><span class="chev">›</span><span class="sum">Vision, chat · 35B, 3B active · up to 1.0M context</span></div>
+  <div class="body">
+   <div class="build on">
+    <div><div class="n">Q3_K_M <span class="s f">GGUF · llama.cpp</span></div><div class="d">18.0 GB · 430k context · q8_0 cache · 1 session</div></div>
+    <span class="ico"><svg viewBox="0 0 16 16"><path d="M8 2l1.8 3.7 4 .6-2.9 2.8.7 4L8 11.2 4.4 13.1l.7-4L2.2 6.3l4-.6z"/></svg><svg viewBox="0 0 16 16"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/></svg></span>
+    <button class="btn p">Load</button>
+   </div>
+   <div class="settings">
+    <div class="line"><span class="so">Unified memory</span><span class="num so">23.5 of 40.2 GB available</span></div>
+    <div class="mem">
+     <div class="track"><i style="width:44.8%;background:var(--weights)"></i><i style="width:12.2%;background:var(--ctx)"></i><i style="width:1.5%;background:var(--work)"></i></div>
+     <div class="ticks"><span style="left:45.1%">4k</span><span style="left:53.5%">256k</span><span style="left:74.6%">1.0M</span></div>
+    </div>
+    <div class="legend"><span><b style="background:var(--weights)"></b>Weights 18.0 GB</span><span><b style="background:var(--ctx)"></b>Context 4.9 GB</span><span><b style="background:var(--work)"></b>Working 0.6 GB</span><span><b style="background:var(--free)"></b>Free 16.7 GB</span></div>
+    <div class="line" style="margin-top:20px"><span>Context</span><span class="mono so">430k per session</span></div>
+    <div class="slider"><span class="t" style="width:42%;background:var(--ctx)"></span><span class="k"></span><span class="t" style="flex:1;background:var(--surface-2)"></span></div>
+    <div class="line" style="margin-top:4px"><span class="f">4k</span><span class="f">1.0M</span></div>
+    <div class="line" style="margin-top:20px"><span>Load when the engine starts</span><span class="toggle"></span></div>
+    <div class="more">More controls <span class="f">› engine, sessions, cache, offload</span></div>
+   </div>
+   <div class="build hover">
+    <div><div class="n">MLX 4-bit <span class="s f">MLX · mlx-lm</span></div><div class="d">19.6 GB · 128k context</div></div>
+    <span></span><button class="btn">Load</button>
+   </div>
+   <div class="more" style="margin-top:8px">Other sizes and builds <span class="f">› 6 on Hugging Face</span></div>
+  </div>
+ </div>
+</div></figure>
+
+<figure class="narrow"><figcaption>2b · What moved, what went<small>Each line is one cut from today's panel.</small></figcaption>
+<div class="frame">
+ <ul class="cut">
+  <li>Two cards and the "On this machine" heading → one fold panel</li>
+  <li>Second title, Format and Supports chips → "GGUF · llama.cpp" on the build row; Vision, chat in the header summary</li>
+  <li>Engine picker → the build row says its engine; changing it lives in More controls</li>
+  <li>Two memory bars → one. Context milestones (4k, 256k, 1.0M) become ticks on it</li>
+  <li>"Won't fit" pill + red sentence → the bar's red edge + one line</li>
+  <li>Help paragraph on context → a tooltip on "Context"</li>
+  <li>"Changes are saved…", Close → gone; settings save as you go, the fold closes</li>
+  <li>Load model at the bottom → Load on the selected row</li>
+ </ul>
+</div></figure>
+</div>
+
+<!-- ================= 3 ================= -->
+<h2 class="dir">3 · States <small>One bar, one number for "available", so the fit check and the drawing never disagree (the bug in the screenshots: the VRAM card read the GPU probe, 56.4 GB, while the loader read live memory, 15.6 GB).</small></h2>
+<div class="canvas">
+<figure><figcaption>3a · Won't fit as set<small>Apps hold most of memory. The bar shows it, and the fix is one click.</small></figcaption>
+<div class="frame">
+ <div class="fold open">
+  <div class="head"><span class="t">Qwen4-35B-A3B</span><span class="chev">›</span><span class="sum">Vision, chat · 35B, 3B active</span></div>
+  <div class="body">
+   <div class="build on">
+    <div><div class="n">Q3_K_M <span class="s f">GGUF · llama.cpp</span></div><div class="d">18.0 GB · 430k context · q8_0 cache</div></div>
+    <span></span><button class="btn">Load</button>
+   </div>
+   <div class="settings">
+    <div class="line"><span class="so">Unified memory</span><span class="num dz">Needs 23.5 GB · 19.8 GB available</span></div>
+    <div class="mem">
+     <div class="track over"><i style="width:64%;background:var(--faint)"></i><i style="width:27.6%;background:var(--weights)"></i><i style="width:8.4%;background:var(--ctx)"></i></div>
+     <span class="edge" style="left:94.3%"></span>
+    </div>
+    <div class="legend"><span><b style="background:var(--faint)"></b>Other apps 41.8 GB</span><span><b style="background:var(--weights)"></b>Weights 18.0 GB</span><span><b style="background:var(--ctx)"></b>Context 4.9 GB</span></div>
+    <div class="actions" style="margin-top:12px"><span class="s dz" style="flex:1">Short by 3.7 GB. Fits at 64k context.</span><button class="btn">Use 64k</button></div>
+   </div>
+  </div>
+ </div>
+</div></figure>
+
+<figure class="narrow"><figcaption>3b · In memory<small>A loaded build gets the dot and Unload; its settings show what it loaded with.</small></figcaption>
+<div class="frame">
+ <div class="fold open">
+  <div class="head"><span class="t">Gemma 4 12B</span><span class="chev">›</span><span class="sum"><span class="ok">●</span> In memory</span></div>
+  <div class="body">
+   <div class="build on">
+    <div><div class="n">Q4_K_M <span class="s f">GGUF · llama.cpp</span></div><div class="d">7.3 GB · 32k · 52 tok/s</div></div>
+    <span class="state"><span class="dot"></span>In memory</span><button class="btn">Unload</button>
+   </div>
+  </div>
+ </div>
+</div></figure>
+
+<figure class="narrow"><figcaption>3c · One build only<small>One row, nothing to choose between. Clicking it opens the same settings as 2a.</small></figcaption>
+<div class="frame">
+ <div class="fold open">
+  <div class="head"><span class="t">Qwen3.5-9B</span><span class="chev">›</span><span class="sum">Chat · 9B</span></div>
+  <div class="body">
+   <div class="build on">
+    <div><div class="n">Q4_K_M <span class="s f">GGUF · llama.cpp</span></div><div class="d">5.6 GB · 64k context</div></div>
+    <span></span><button class="btn p">Load</button>
+   </div>
+   <div class="more" style="margin-top:8px">Other sizes and builds <span class="f">›</span></div>
+  </div>
+ </div>
+</div></figure>
+</div>
+</html>

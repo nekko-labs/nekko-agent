@@ -538,6 +538,14 @@ export async function sweepClosedAccounts(
         if (user.auth_subject) {
           await tx.query("insert into pending_auth_deletions (auth_subject) values ($1) on conflict do nothing", [user.auth_subject]);
         }
+        // Queue a prefix-delete for all of this account's sealed files before the cascade
+        // removes the sync_blobs rows. The purge job calls deletePrefix(userId) to clean
+        // the object store; the prefix key has no slash so the purge distinguishes it from
+        // per-blob keys.
+        await tx.query(
+          "insert into sync_blob_deletes (key) values ($1) on conflict (key) do nothing",
+          [userId],
+        );
         await tx.query("delete from users where id = $1", [userId]);
       });
 

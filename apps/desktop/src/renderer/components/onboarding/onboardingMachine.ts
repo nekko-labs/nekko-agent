@@ -2,26 +2,39 @@ import type { WizardStepDef } from './WizardShell.js';
 
 export type StepOutcome = 'done' | 'skipped';
 
+/**
+ * Setup's pages, in order (onboarding v8, Option A): Hello, Updates, You,
+ * Models, Your old chats (only when an export is found), Make it yours. The
+ * last page finishes setup and opens the first chat.
+ */
 export const ONBOARDING_STEPS = [
-  { id: 'welcome', title: 'Welcome' },
-  { id: 'name', title: 'Name' },
-  { id: 'email', title: 'Email' },
-  { id: 'work', title: 'Your work' },
-  { id: 'detail', title: 'Detail' },
-  { id: 'theme', title: 'Look' },
-  { id: 'providers', title: 'Providers' },
-  { id: 'import', title: 'Your chats' },
-  { id: 'dictation', title: 'Dictation' },
-  { id: 'integrations', title: 'Integrations' },
-  { id: 'tracking', title: 'Work tracking' },
-  { id: 'help', title: 'Help improve' },
-  { id: 'done', title: 'All set' },
+  { id: 'welcome', title: 'Hello' },
+  { id: 'updates', title: 'Updates' },
+  { id: 'you', title: 'You' },
+  { id: 'providers', title: 'Models' },
+  { id: 'import', title: 'Your old chats' },
+  { id: 'look', title: 'Make it yours' },
 ] as const satisfies readonly WizardStepDef[];
 
-/** Steps laid out wider than the centred column: card grids and the side-by-side preview. */
-export const WIDE_STEP_IDS = new Set(['work', 'detail']);
+export type OnboardingStepId = (typeof ONBOARDING_STEPS)[number]['id'];
 
-export const SKIPPABLE_STEP_IDS = new Set(['name', 'email', 'work', 'detail', 'theme', 'providers', 'import', 'dictation', 'integrations', 'tracking', 'help']);
+/** The pages to walk through: Your old chats only when an export was found. */
+export function onboardingSteps(exportFound: boolean): readonly WizardStepDef[] {
+  return exportFound ? ONBOARDING_STEPS : ONBOARDING_STEPS.filter((s) => s.id !== 'import');
+}
+
+/** Pages laid out wider than the centred column. None today; kept for a page that needs a grid. */
+export const WIDE_STEP_IDS = new Set<string>();
+
+/**
+ * Pages with their own "Not now" or "Skip". Hello (the Terms) is required, and so
+ * will Models be once it asks for at least one model (build 2); until then Models
+ * keeps the skip it had. Updates and You carry their own buttons.
+ */
+export const SKIPPABLE_STEP_IDS = new Set<string>(['providers', 'import']);
+
+/** Pages whose primary action is inside the page (Updates: Keep me posted and Not now). */
+export const OWN_BUTTONS_STEP_IDS = new Set<string>(['updates']);
 
 export interface WizardState {
   index: number;
@@ -31,10 +44,7 @@ export interface WizardState {
 export type WizardAction =
   | { type: 'next' }
   | { type: 'back' }
-  | { type: 'goTo'; to: number }
-  | { type: 'skipStep' }
-  | { type: 'skipAll' }
-  | { type: 'finish' };
+  | { type: 'skipStep' };
 
 interface WizardResult {
   state: WizardState;
@@ -44,58 +54,29 @@ interface WizardResult {
 /**
  * Pure step transition logic for the first-run wizard. The caller owns the
  * current `index` and the `steps` outcome map; this returns the next state and
- * whether the wizard should write `completedAt` and close.
+ * whether the wizard should write `completedAt` and close. There is no
+ * skip-everything action: every page is passed through, and the optional ones
+ * are skipped one at a time.
  */
-export function wizardTransition(state: WizardState, action: WizardAction): WizardResult {
-  const lastIndex = ONBOARDING_STEPS.length - 1;
+export function wizardTransition(
+  state: WizardState,
+  action: WizardAction,
+  pages: readonly WizardStepDef[] = ONBOARDING_STEPS,
+): WizardResult {
+  const lastIndex = pages.length - 1;
+  const outcome = (to: StepOutcome): WizardResult => {
+    const steps: Record<string, StepOutcome> = { ...state.steps, [pages[state.index].id]: to };
+    return state.index >= lastIndex
+      ? { state: { ...state, steps }, complete: true }
+      : { state: { ...state, index: state.index + 1, steps }, complete: false };
+  };
 
   switch (action.type) {
     case 'back':
       return { state: { ...state, index: Math.max(0, state.index - 1) }, complete: false };
-
-    case 'next': {
-      const currentId = ONBOARDING_STEPS[state.index].id;
-      const steps: Record<string, StepOutcome> = { ...state.steps, [currentId]: 'done' };
-      if (state.index >= lastIndex) {
-        return { state: { ...state, steps }, complete: true };
-      }
-      return { state: { ...state, index: state.index + 1, steps }, complete: false };
-    }
-
-    case 'skipStep': {
-      const currentId = ONBOARDING_STEPS[state.index].id;
-      const steps: Record<string, StepOutcome> = { ...state.steps, [currentId]: 'skipped' };
-      if (state.index >= lastIndex) {
-        return { state: { ...state, steps }, complete: true };
-      }
-      return { state: { ...state, index: state.index + 1, steps }, complete: false };
-    }
-
-    case 'skipAll': {
-      const currentId = ONBOARDING_STEPS[state.index].id;
-      const steps: Record<string, StepOutcome> = { ...state.steps, [currentId]: 'skipped' };
-      return { state: { ...state, steps }, complete: true };
-    }
-
-    case 'finish': {
-      const lastId = ONBOARDING_STEPS[lastIndex].id;
-      const steps: Record<string, StepOutcome> = { ...state.steps, [lastId]: 'done' };
-      return { state: { ...state, steps }, complete: true };
-    }
-
-    case 'goTo': {
-      const to = Math.min(lastIndex, Math.max(0, action.to));
-      if (to > state.index) {
-        const steps: Record<string, StepOutcome> = { ...state.steps };
-        for (let i = state.index; i < to; i++) {
-          const id = ONBOARDING_STEPS[i].id;
-          if (!(id in steps)) {
-            steps[id] = 'skipped';
-          }
-        }
-        return { state: { ...state, index: to, steps }, complete: false };
-      }
-      return { state: { ...state, index: to }, complete: false };
-    }
+    case 'next':
+      return outcome('done');
+    case 'skipStep':
+      return outcome('skipped');
   }
 }
