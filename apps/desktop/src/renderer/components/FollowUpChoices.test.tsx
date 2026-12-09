@@ -14,24 +14,20 @@ describe('contextual follow-up choices', () => {
     expect(followUpOptions([], null)).toEqual([]);
     expect(followUpOptions('not an array', ' ')).toEqual([]);
   });
-  it('makes contextual responses primary and execution location a separate control', () => {
+  it('offers a subagent action alongside ordinary suggestions, not a destination toggle', () => {
     const html = renderToStaticMarkup(<FollowUpChoices options={['Inspect saved PNGs', 'Try another viewer']} canDelegate onSend={() => { throw Error('must not send during render'); }} />);
     expect(html).toContain('Suggested follow-ups');
     expect(html).toContain('Inspect saved PNGs</button>');
     expect(html).toContain('Try another viewer</button>');
-    expect(html).toContain('Where to run a suggested follow-up');
-    expect(html).not.toContain('Do it here');
-    expect(html).not.toContain('Here uses more context');
-    expect(html).toContain('role="radiogroup"');
-    expect(html).toContain('type="radio"');
-    expect(html).toContain('checked="" value="here"');
-    expect(html).toContain('Subagent</span>');
+    expect(html).toContain('Start in a subagent</summary>');
+    expect(html).toContain('Choose a suggestion to delegate');
+    expect(html).not.toContain('role="radiogroup"');
     expect(html).not.toContain('<select');
   });
   it('offers responses even when delegation is unavailable, without a delegation control', () => {
     const html = renderToStaticMarkup(<FollowUpChoices options={['Inspect saved PNGs']} canDelegate={false} onSend={() => {}} />);
     expect(html).toContain('Inspect saved PNGs</button>');
-    expect(html).not.toContain('data-follow-up-location');
+    expect(html).not.toContain('data-follow-up-delegate');
     expect(renderToStaticMarkup(<FollowUpChoices options={[]} canDelegate onSend={() => {}} />)).toBe('');
   });
   it('renders suggestions as escaped text, never markup', () => {

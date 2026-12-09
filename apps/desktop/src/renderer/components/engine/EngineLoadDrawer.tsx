@@ -61,7 +61,10 @@ export function EngineLoadDrawer({
   attached = false,
   memory,
   airllmBackend,
+  hideEngine = false,
 }: {
+  /** The model's setup row above already shows (and picks) its engine. */
+  hideEngine?: boolean;
   providerId: string;
   model: LocalModel & { loaded: boolean; gpuFit?: GpuFit };
   /** What the running copy was loaded with, when the engine says. */
@@ -85,6 +88,10 @@ export function EngineLoadDrawer({
   const saved = useMemo(() => fromPreset(model.preset), [model.preset]);
   const [params, setParams] = useState<LoadParams>(saved.params);
   const [split, setSplit] = useState<SplitPreset>(saved.split);
+  // The model's setup row (engine and draft) saves outside this drawer: take its picks, so a later edit here never writes the old ones back.
+  useEffect(() => {
+    setParams((p) => ({ ...p, engine: saved.params.engine, draftModelId: saved.params.draftModelId, speculative: saved.params.speculative }));
+  }, [saved.params.engine, saved.params.draftModelId, saved.params.speculative]);
   const { plan, hardware, pending, previous } = useLoadPlacement(providerId, model, params);
   const [rec, setRec] = useState<Recommendation | null>(null);
   const [applied, setApplied] = useState(false);
@@ -252,12 +259,9 @@ export function EngineLoadDrawer({
         {plan && plan.verdict !== 'unknown' && <VerdictChip plan={plan} />}
       </div>
 
-      <EnginePicker format={model.format === 'basalt' ? undefined : model.format}>
-        {air && <p className="mt-1 text-xs text-ink-faint" data-airllm-note>
-          Reads the whole model from disk for every token, so replies take seconds to minutes per token. The first load
-          splits the model into layers once; it needs about the model’s size in free disk.
-        </p>}
-      </EnginePicker>
+      {!hideEngine ? <EnginePicker format={model.format === 'basalt' ? undefined : model.format}>
+        {air && <AirllmNote />}
+      </EnginePicker> : air && <AirllmNote />}
 
       {air && airllmBackend === 'cuda' && (
         <Section
@@ -944,3 +948,9 @@ function nearest(stops: number[], value: number): number {
   return stops.reduce((best, s) => (Math.abs(s - value) < Math.abs(best - value) ? s : best), stops[0]);
 }
 
+function AirllmNote() {
+  return <p className="mt-1 text-xs text-ink-faint" data-airllm-note>
+    Reads the whole model from disk for every token, so replies take seconds to minutes per token. The first load
+    splits the model into layers once; it needs about the model’s size in free disk.
+  </p>;
+}

@@ -1506,6 +1506,13 @@ export function NotificationsSection({ settings, update }: { settings: AppSettin
         detail="When a chat you are not looking at finishes, fails, or stops to ask you something. Clicking it opens that chat."
         control={<Toggle aria-label="Desktop notifications" on={settings.desktopNotifications !== false} onChange={(v) => update({ desktopNotifications: v })} />}
       />
+      {settings.desktopNotifications !== false && (
+        <SettingRow
+          title="Billing notifications"
+          detail="When a payment fails or a trial is about to end. Emails are always sent. Clicking it opens Settings, Account."
+          control={<Toggle aria-label="Billing notifications" on={settings.billingNotifications !== false} onChange={(v) => update({ billingNotifications: v })} />}
+        />
+      )}
     </SettingsSection>
   );
 }

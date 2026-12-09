@@ -39,7 +39,7 @@ describe('agent apps catalog', () => {
     expect(getAgentApp('claude-code')!.chat.kind).toBe('claude-code');
     const acp = acpAgentApps().map((a) => a.id);
     expect(acp).toEqual([
-      'codex', 'openclaw', 'opencode', 'hermes', 'droid', 'pi', 'oh-my-pi', 'cline', 'copilot', 'dsh', 'qwen-code',
+      'codex', 'openclaw', 'opencode', 'hermes', 'droid', 'pi', 'oh-my-pi', 'cline', 'copilot', 'dsh', 'qwen-code', 'antigravity',
     ]);
     for (const app of acpAgentApps()) {
       if (app.chat.kind !== 'acp') throw new Error('unreachable');

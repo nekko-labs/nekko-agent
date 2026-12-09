@@ -1,7 +1,8 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, appendFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { PassThrough } from 'node:stream';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 // @ts-expect-error plain .mjs without types
 import { statusLine, visibleLength } from './status.mjs';
 // @ts-expect-error plain .mjs without types
@@ -9,7 +10,7 @@ import { renderScreen, loadBar, shows, ago, DEFAULT_SETTINGS } from './screen.mj
 // @ts-expect-error plain .mjs without types
 import { openFeed, FEED } from './feed.mjs';
 // @ts-expect-error plain .mjs without types
-import { splitKeys } from './app.mjs';
+import { splitKeys, startMonitor } from './app.mjs';
 import { feedDir } from './main.mjs';
 
 const dirs: string[] = [];
@@ -111,6 +112,22 @@ describe('the monitor screen', () => {
     expect(text).toContain('Starting up Nekko Agent...');
     expect(text).not.toContain('Connected');
     expect(renderScreen(view({ status: null, mode: 'attach' })).join('\n')).toContain('Waiting for Nekko Agent...');
+  });
+
+  it('links only the reopen label and shows the shortcut in both terminal modes', () => {
+    for (const mode of ['dev', 'attach']) {
+      const lines: string[] = renderScreen(view({ mode, columns: 40 }));
+      const link = lines.find((line) => line.includes('Reopen Nekko Agent'))!;
+      expect(link).toContain('\x1b]8;;nekko-agent://open\x1b\\Reopen Nekko Agent\x1b]8;;\x1b\\  (press o)');
+      expect(visibleLength(link)).toBe(39);
+      expect(lines.findIndex((line) => line.includes('Building') || line.includes('Idle'))).toBeLessThan(lines.indexOf(link));
+    }
+  });
+
+  it('hides the reopen action before startup, when stale, and while stopping', () => {
+    for (const overrides of [{ status: null }, { now: at + 3000 }, { status: { ...status, quitting: true } }, { stoppingSince: at }]) {
+      expect(renderScreen(view(overrides)).join('\n')).not.toContain('nekko-agent://open');
+    }
   });
 
   it('keeps every line inside the terminal, with or without colour, and the box edges aligned', () => {
@@ -215,6 +232,33 @@ describe('the monitor feed (the monitor side)', () => {
 });
 
 describe('keys', () => {
+  it.each(['dev', 'attach'])('asks the watched app to reopen without closing or restarting the %s monitor', (mode) => {
+    vi.useFakeTimers();
+    const dir = tmp();
+    const input = new PassThrough();
+    const out = new PassThrough();
+    const onClose = vi.fn();
+    const onStop = vi.fn();
+    const onRestart = vi.fn();
+    const monitor = startMonitor({ dir, mode, settingsFile: join(dir, 'settings.json'), input, out, onClose, onStop, onRestart });
+    const commands = () => readdirSync(dir).filter((name) => name.startsWith(FEED.cmdPrefix));
+    try {
+      input.write('o');
+      expect(commands()).toEqual([]);
+      writeFileSync(join(dir, FEED.status), JSON.stringify({ at: Date.now(), pid: 42 }));
+      vi.advanceTimersByTime(120);
+      input.write('O');
+      expect(commands()).toHaveLength(1);
+      expect(JSON.parse(readFileSync(join(dir, commands()[0]!), 'utf8'))).toEqual({ cmd: 'show-window', pid: 42 });
+      vi.advanceTimersByTime(3000);
+      input.write('o');
+      expect(commands()).toHaveLength(1);
+      expect(onClose).not.toHaveBeenCalled();
+      expect(onStop).not.toHaveBeenCalled();
+      expect(onRestart).not.toHaveBeenCalled();
+    } finally { monitor.close(); vi.useRealTimers(); }
+  });
+
   it('splits a burst of input into keys and escape sequences', () => {
     expect(splitKeys('q')).toEqual(['q']);
     expect(splitKeys('\x1b[A\x1b[B')).toEqual(['\x1b[A', '\x1b[B']);

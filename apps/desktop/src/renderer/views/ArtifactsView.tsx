@@ -12,6 +12,7 @@ import { LibraryArtwork, LibraryIntro, libraryIntroSeen, dismissLibraryIntro } f
 import { SlideToggle, type SlideOption } from '../components/library/SlideToggle.js';
 import { LibraryFileThumbnail } from '../components/library/LibraryFileThumbnail.js';
 import { DesignCanvas } from '../components/library/DesignCanvas.js';
+import { ArtifactMenu, CopyLinkButton, ShareButton } from '../components/ArtifactLinkMenu.js';
 import { TilePreview } from '../components/library/TilePreview.js';
 import { LibrarySyncGlyph, LibrarySyncSummary, useLibrarySync } from '../components/library/LibrarySync.js';
 import { fileComputer, fileSync, groupByComputer, remoteEntries } from '../components/library/librarySyncState.js';
@@ -21,7 +22,7 @@ import {
   type LibraryGroupBy, type LibraryLayout,
 } from '../components/library/libraryPrefs.js';
 import { thisComputerName } from '../components/ComputerChip.js';
-import { ChevronDownIcon, ChevronIcon, ExternalIcon, FocusLayoutIcon, PanelLeftIcon } from '../icons.js';
+import { ChevronDownIcon, ChevronIcon, ExternalIcon, PanelLeftIcon } from '../icons.js';
 import {
   artifactCandidates, folderDesigns, groupArtifacts, groupDesignVersions, helperCandidates, libraryEntryFor, mergeArtifacts, movedPaths, presentPaths, readProjectDesignFolders, relocate, sessionArtifacts, withFolderDesigns,
   type ArtifactEntry, type ArtifactKind,
@@ -106,6 +107,11 @@ const GROUP_BY_OPTIONS: ReadonlyArray<SlideOption<LibraryGroupBy>> = [
   { id: 'kind', label: 'Group by kind', content: 'Kind' },
   { id: 'computer', label: 'Group by computer', content: 'Computer' },
 ];
+/** A design shows on its canvas or as the file itself (source, viewport sizes, Add to design board). */
+const VIEW_AS_OPTIONS: ReadonlyArray<SlideOption<'canvas' | 'source'>> = [
+  { id: 'canvas', label: 'Canvas', content: 'Canvas' },
+  { id: 'source', label: 'Source', content: 'Source' },
+];
 const LAYOUT_OPTIONS: ReadonlyArray<SlideOption<LibraryLayout>> = LIBRARY_LAYOUTS.map((l) => ({
   id: l.id,
   label: l.label,
@@ -148,18 +154,20 @@ function Fold({ open, children }: { open: boolean; children: React.ReactNode }) 
  * Everything the agents have made, in one place: docs, web pages, designs,
  * diagrams, data and office files, grouped by kind. A slider at the top picks
  * All or one kind; another picks the layout. Each item names the chat it came
- * from and opens it on the Agents wall in Single agent view.
+ * from.
  */
 export function ArtifactsView() {
-  const { sessions, workspaces, refreshSessions, focusChatOnWall, profile } = useStore(useShallow((s) => ({
+  const { sessions, workspaces, refreshSessions, profile } = useStore(useShallow((s) => ({
     sessions: s.sessions,
     workspaces: s.settings?.workspaces ?? [],
     refreshSessions: s.refreshSessions,
-    focusChatOnWall: s.focusChatOnWall,
     profile: s.settings?.workProfile,
   })));
   // A chat's "Open in Library" goes straight to its file: the first-visit guide waits for a visit of its own.
   const [showIntro, setShowIntro] = useState(() => !libraryIntroSeen() && !useStore.getState().libraryRequest);
+  // One right-click menu for every tile and row: Copy link, Share, Open file and Download for the file under the pointer.
+  const [linkMenu, setLinkMenu] = useState<{ path: string; x: number; y: number } | null>(null);
+  const menuFor = (path: string) => (ev: React.MouseEvent) => { ev.preventDefault(); setLinkMenu({ path, x: ev.clientX, y: ev.clientY }); };
   const closeIntro = () => { dismissLibraryIntro(); setShowIntro(false); };
   // The list from the previous visit: shown immediately for a zero-layout-shift
   // repeat visit, then kept as the floor while new batches arrive (#3043).
@@ -405,7 +413,7 @@ export function ArtifactsView() {
     // e.at is the timestamp of the message that produced/linked this specific file.
     const revision = e.at;
     return (
-      <div key={e.path} role="listitem" className={`group rounded-lg ${active ? 'bg-accent-soft' : 'hover:bg-surface-2'}`}>
+      <div key={e.path} role="listitem" className={`group rounded-lg ${active ? 'bg-accent-soft' : 'hover:bg-surface-2'}`} onContextMenu={menuFor(e.path)}>
         <button type="button" data-artifact-row className="flex w-full min-w-0 items-center gap-3 px-2 py-1 text-left" onClick={() => select(e)} title={e.path}>
           <LibraryFileThumbnail kind={e.kind} path={e.path} revision={revision} thumbnailData={e.source === 'cloud' ? remoteThumbs.get(e.path) : undefined} className="h-7 w-7 shrink-0 rounded-md" />
           <span className="min-w-0 flex-1">
@@ -432,7 +440,7 @@ export function ArtifactsView() {
   const tile = (e: ArtifactEntry) => {
     const n = idOf(e.path);
     return (
-    <div key={e.path} role="listitem" className="library-tile" data-library-tile>
+    <div key={e.path} role="listitem" className="library-tile" data-library-tile onContextMenu={menuFor(e.path)}>
       <button type="button" className="library-tile-main" onClick={() => select(e)} title={e.path}>
         <TilePreview revision={e.at} kind={e.kind} path={e.path} ext={extOf(e.filename)} className="library-tile-preview" mover={`library-preview-${n}`} badge={sync(e)} />
         <span className="library-tile-label" data-library-mover={`library-label-${n}`} data-library-mover-class="library-label">
@@ -442,14 +450,10 @@ export function ArtifactsView() {
       </button>
       {layout === 'cards' && (
         <div className="library-tile-actions">
-          {e.sessionId && (
-            <button type="button" className="btn btn-ghost gap-1.5 px-2 py-0.5 text-2xs text-ink-soft" onClick={() => focusChatOnWall(e.sessionId)} title={`Open “${e.sessionTitle}” on the Agents wall in Single agent view`}>
-              <FocusLayoutIcon className="h-3 w-3" /> Open chat
-            </button>
-          )}
           <button type="button" className="btn btn-ghost gap-1.5 px-2 py-0.5 text-2xs text-ink-soft" onClick={() => window.nekko.openPath(e.path)} title="Open with the system's default app">
             <ExternalIcon className="h-3 w-3" /> Open file
           </button>
+          <CopyLinkButton path={e.path} className="btn btn-ghost gap-1.5 px-2 py-0.5 text-2xs text-ink-soft" />
         </div>
       )}
     </div>
@@ -566,7 +570,7 @@ export function ArtifactsView() {
         <section className={`${listWide ? 'hidden' : selected ? 'flex' : 'hidden md:flex'} min-w-0 flex-1 flex-col`}>
           {selected ? (
             <>
-              <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2">
+              <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2" onContextMenu={menuFor(openPath)}>
                 <button type="button" className="btn btn-ghost shrink-0 gap-1 px-2 py-1 text-xs" data-library-back aria-label="Back to Library" title="Back to Library (Esc)" onClick={() => select(null)}>
                   <ChevronIcon className="h-3.5 w-3.5 rotate-180" /> Library
                 </button>
@@ -576,26 +580,22 @@ export function ArtifactsView() {
                   <p className="truncate font-mono text-2xs text-ink-faint" title={openPath}>{openPath}</p>
                 </div>
                 {/* Narrow windows already give the file the whole width. */}
-                <button type="button" className="btn btn-ghost hidden shrink-0 gap-2 py-1 text-xs md:inline-flex" data-library-full aria-pressed={full}
-                  onClick={() => setFull((on) => !on)} title={full ? 'Show the Library list beside the file' : 'Give the file the whole of Library'}>
-                  <PanelLeftIcon className="h-3.5 w-3.5" /> {full ? 'Show list' : 'Full screen'}
+                <button type="button" className="btn btn-ghost hidden shrink-0 px-2 py-1 text-xs md:inline-flex" data-library-full aria-pressed={full}
+                  aria-label={full ? 'Show list' : 'Full screen'} onClick={() => setFull((on) => !on)} title={full ? 'Show the Library list beside the file' : 'Give the file the whole of Library'}>
+                  <PanelLeftIcon className="h-3.5 w-3.5" />
                 </button>
-                {selected.sessionId && (
-                  <button type="button" className="btn btn-primary gap-2 py-1 text-xs" onClick={() => focusChatOnWall(selected.sessionId)} title={`Open “${selected.sessionTitle}” on the Agents wall in Single agent view`}>
-                    <FocusLayoutIcon className="h-3.5 w-3.5" /> Open chat
-                  </button>
-                )}
-                <button type="button" className={`btn ${selected.sessionId ? 'btn-outline' : 'btn-primary'} gap-2 py-1 text-xs`} onClick={() => window.nekko.openPath(openPath)} title="Open with the system's default app">
+                {onCanvas && <SlideToggle label="Show the design as" options={VIEW_AS_OPTIONS} value={asFile ? 'source' : 'canvas'} onChange={(v) => setAsFile(v === 'source')} className="shrink-0" />}
+                <button type="button" className="btn shrink-0 gap-2 py-1 text-xs" onClick={() => window.nekko.openPath(openPath)} title="Open with the system's default app">
                   <ExternalIcon className="h-3.5 w-3.5" /> Open file
                 </button>
-                {onCanvas && asFile && <button type="button" className="btn btn-ghost py-1 text-xs" data-design-back onClick={() => setAsFile(false)} title="Show the design on its canvas again">Canvas</button>}
+                <ShareButton path={openPath} title={selected.title} />
               </div>
               <div className="min-h-0 flex-1 overflow-hidden" key={onCanvas && !asFile ? `canvas:${selected.path}` : `file:${openPath}`}>
                 {onCanvas && !asFile
-                  ? <DesignCanvas path={openPath} title={selected.title} versions={selected.versions} onVersion={setVersion} onSource={() => setAsFile(true)} />
+                  ? <DesignCanvas path={openPath} title={selected.title} versions={selected.versions} onVersion={setVersion} />
                   // A design changes by a new version beside it, never in place, so it opens view-only.
                   // Another computer's file is a copy: it changes there, never here.
-                  : <FilePane path={openPath} readOnly={selected.kind === 'design' || selected.source === 'cloud'} />}
+                  : <FilePane path={openPath} framed readOnly={selected.kind === 'design' || selected.source === 'cloud'} />}
               </div>
             </>
           ) : loading ? (
@@ -631,6 +631,7 @@ export function ArtifactsView() {
           )}
         </section>
       </div>}
+      {linkMenu && <ArtifactMenu path={linkMenu.path} x={linkMenu.x} y={linkMenu.y} onClose={() => setLinkMenu(null)} />}
     </div>
   );
 }

@@ -1,10 +1,10 @@
 # Usage and crash reports
 
-Nekko Agent can send reports of which features get used and what goes wrong, to help fix bugs, help you with problems and decide what to build. They never include your chats, prompts, files or model replies. **It is off unless you turn it on.**
+Nekko Agent can send reports of which features get used and what goes wrong, to help fix bugs, help you with problems and decide what to build. They never include your chats, prompts, files or model replies. **Setup turns it on by default; one switch turns it off.**
 
 ## Turning it on or off
 
-- During setup, the **Help improve Nekko Agent?** step asks once. Skipping it leaves reports off.
+- During setup, the last page, **Make it yours**, has **Help out the Nekko team**, on by default. Switch it off there and reports stay off.
 - Any time: **Settings > General > Help improve Nekko Agent** (the first card).
 
 Each time you turn it on, Nekko Agent makes a new random id, so reports from before and after are not linked.
@@ -21,7 +21,7 @@ A second switch on the same card, **Link reports to my Nekko Cloud account**, is
 
 ## What we promise
 
-- Off unless you turn it on. Turn it off any time in Settings.
+- On by default in setup. One switch turns it off, any time, in Settings.
 - Includes a random id, your approximate location (city and country, looked up from your IP address, which is not kept), your time zone and when you use the app, your app version, OS and hardware, which features, models, modes and settings you use, and how fast local models run on your computer.
 - Never your chats, prompts, files, folder names or model replies.
 - Error reports are scrubbed of secrets, personal details and file paths.
@@ -30,13 +30,13 @@ A second switch on the same card, **Link reports to my Nekko Cloud account**, is
 
 ## What a report contains
 
-Every report carries the app version, edition, OS and CPU type. Its UTC timestamp is recorded when the event happens, not when the batch is later sent; it also carries the local hour and weekday for that same instant, and your time zone (such as `Asia/Tokyo`). PostHog looks up the approximate location (city and country) from the IP address the report arrives from, and our PostHog project discards the IP address itself before storing anything.
+Every report carries the app version, edition, OS and CPU type, and whether the app is an installed release or was built from source. Its UTC timestamp is recorded when the event happens, not when the batch is later sent; it also carries the local hour and weekday for that same instant, and your time zone (such as `Asia/Tokyo`). PostHog looks up the approximate location (city and country) from the IP address the report arrives from, and our PostHog project discards the IP address itself before storing anything.
 
 If you turned reports on before 4 December 2026, you agreed to reports without location. Yours stay that way until you choose **Accept the updated reports** in Settings, or turn reports off.
 
 - **App started:** your hardware: CPU model and cores, RAM, GPU name and video memory (in whole gigabytes), whether memory is shared, and which compute backends work.
 - **App opened and closed:** and how long it ran, in seconds.
-- **A chat turn started:** the concrete provider and model route admitted for that turn, whether it ran locally, offline, in a sandbox or a worktree, the permission mode (Ask, Guardrails, YOLO or Plan), whether a person, automation or a subagent started it, how many other chats were running, which connector kinds are connected (such as `github`) and how many MCP servers you have. In a Fusion chat, its Fusion strategy (such as Balanced or Local first), and the orchestration strategy (Solo, Balanced or Swarm). For non-incognito turns it includes an opaque chat pseudonym so distinct chats can be counted within this opt-in install identity. The pseudonym changes when the install id changes and cannot link the same synced chat across installs. The raw chat id is never sent. A local file name or path is never used as model attribution: the report omits the model and records a reason if the route is path-based, if the provider chooses its default later, or if the model is unavailable. Not the prompt, reply, chat title, folders, files or connector accounts.
+- **A chat turn started:** the concrete provider and model route admitted for that turn, whether it ran locally, offline, in a sandbox or a worktree, the permission mode (Ask, Guardrails, YOLO or Plan), whether a person, automation or a subagent started it, how many other chats were running, which connector kinds are connected (such as `github`) and how many MCP servers you have. In a Fusion chat, its Fusion strategy (such as Balanced or Local first), and the orchestration strategy (Solo, Balanced or Swarm). For non-incognito turns it includes an opaque chat pseudonym so distinct chats can be counted within this opt-in install identity. The pseudonym changes when the install id changes and cannot link the same synced chat across installs. The raw chat id is never sent. A local file name or path is never sent. A local model from Nekko's model list is named by its list id (such as `qwen3.6-35b-a3b`); any other local model is described by its architecture, size and quantization (such as `unlisted qwen35 9B Q4_K_M`). When Claude Code picks the model itself, the report names the model Claude Code is set to use, if you set one. Not the prompt, reply, chat title, folders, files or connector accounts.
 - **Local model speeds, once a day:** for each local model build and the way it ran (the engine, such as llama.cpp or flyx, the speculative drafter, the context size, sessions at once, the KV cache type and how many layers were on the graphics card), only when it has new replies since the last report: how many replies, how fast it wrote and read (median and spread, in tokens per second), how deep into conversations they were, how many drafted tokens the model kept, and the speed Nekko estimated for it. With it, the GPU's model class, video memory, engine build, memory bandwidth and CPU cores. A model from Nekko's model list is named (such as `qwen3.6-35b-a3b`); any other model is described only by its architecture, quantization, size and parameter count, never its name or file. At most 20 a day.
 - **Voice dictation used:** which speech engine.
 - **A CI runner job ended:** how it ended and how long it took. Not the repository or workflow.

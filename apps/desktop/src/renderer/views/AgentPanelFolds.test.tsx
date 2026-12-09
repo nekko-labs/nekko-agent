@@ -6,7 +6,7 @@ import type { AppSettings, SessionSummary } from '@nekko-agent/shared';
 import { useStore } from '../store.js';
 import { PROJECT, agentSummary } from '../tests/renderSidebar.js';
 import {
-  AgentSidebar, COLLAPSED_CLUSTERS_KEY, COLLAPSED_GROUPS_KEY, EXPANDED_ARCHIVED_KEY, EXPANDED_GROUPS_KEY, SHOW_ARCHIVED_KEY, resetAgentListScroll,
+  AgentSidebar, COLLAPSED_CLUSTERS_KEY, COLLAPSED_GROUPS_KEY, EXPANDED_ARCHIVED_KEY, EXPANDED_GROUPS_KEY, HIDDEN_SUBAGENTS_KEY, SHOWN_SUBAGENTS_KEY, SHOW_ARCHIVED_KEY, resetAgentListScroll,
 } from './WorkspacesView.js';
 import { SUBAGENT_LIST_EXPANDED_KEY } from '../components/SubagentList.js';
 import { AGENT_PANEL_SHOWS_KEY, AGENT_PANEL_VIEW_KEY, DEFAULT_AGENT_PANEL_VIEW } from './agentPanelView.js';
@@ -29,6 +29,9 @@ let root: Root | null = null;
 /** Mounts the real Agents panel with `selectedId` open, as coming back to the Agents view does. */
 function mount(selectedId: string | null) {
   root = createRoot(host);
+  selectChat(selectedId);
+}
+function selectChat(selectedId: string | null) {
   const noop = () => {};
   act(() => root!.render(<AgentSidebar onOpenChat={noop} onOpenTerminal={noop} onCreate={async () => {}} selectedId={selectedId} onClosePanel={noop} onOpenFile={noop} />));
 }
@@ -37,7 +40,7 @@ function unmount() { act(() => root?.unmount()); root = null; }
 const heading = (name: string) => [...host.querySelectorAll<HTMLButtonElement>('button[aria-expanded]')].find((b) => b.textContent?.includes(name))!;
 
 beforeEach(() => {
-  for (const k of [AGENT_PANEL_VIEW_KEY, COLLAPSED_GROUPS_KEY, COLLAPSED_CLUSTERS_KEY, DEFINED_CHAT_GROUPS_KEY, SHOW_ARCHIVED_KEY, EXPANDED_GROUPS_KEY, EXPANDED_ARCHIVED_KEY, SUBAGENT_LIST_EXPANDED_KEY]) localStorage.removeItem(k);
+  for (const k of [AGENT_PANEL_VIEW_KEY, COLLAPSED_GROUPS_KEY, COLLAPSED_CLUSTERS_KEY, DEFINED_CHAT_GROUPS_KEY, SHOW_ARCHIVED_KEY, EXPANDED_GROUPS_KEY, EXPANDED_ARCHIVED_KEY, SUBAGENT_LIST_EXPANDED_KEY, HIDDEN_SUBAGENTS_KEY, SHOWN_SUBAGENTS_KEY]) localStorage.removeItem(k);
   resetAgentListScroll();
   localStorage.setItem(AGENT_PANEL_SHOWS_KEY, 'agents');
   localStorage.setItem(DEFINED_CHAT_GROUPS_KEY, JSON.stringify([{ id: 'g_upd00001', name: 'Nekko updates', color: 2 }]));
@@ -92,6 +95,88 @@ describe('Agents panel, folds survive leaving and coming back', () => {
   });
 });
 
+describe('Done subagent trees', () => {
+  const count = () => host.querySelector<HTMLButtonElement>('[data-subagent-fold]')!;
+  const childRow = () => host.querySelector('[data-subagent-row="child"]');
+  const setPair = (child: Partial<SessionSummary> = {}) => useStore.setState({
+    sessions: [agentSummary('parent'), agentSummary('child', { parentSessionId: 'parent', ...child })],
+  });
+
+  it('shows just the count until the Done parent or its child is selected', () => {
+    setPair();
+    mount(null);
+    expect(count().textContent).toContain('1 sub-agent');
+    expect(count().getAttribute('aria-expanded')).toBe('false');
+    expect(childRow()).toBeNull();
+    selectChat('parent');
+    expect(childRow()).not.toBeNull();
+    selectChat('child');
+    expect(childRow()).not.toBeNull();
+    selectChat(null);
+    expect(childRow()).toBeNull();
+  });
+
+  it('keeps rows on a parent with a queued subagent', () => {
+    setPair({ queue: ['Continue working'] });
+    mount(null);
+    expect(heading('Building')).toBeDefined();
+    expect(childRow()).not.toBeNull();
+  });
+
+  it('remembers disclosure from the count across remounts', () => {
+    setPair();
+    mount(null);
+    act(() => count().click());
+    expect(childRow()).not.toBeNull();
+    unmount();
+    mount(null);
+    expect(count().getAttribute('aria-expanded')).toBe('true');
+    act(() => count().click());
+    expect(childRow()).toBeNull();
+    unmount();
+    mount(null);
+    expect(count().getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('keeps a manual fold made before this preference existed', () => {
+    setPair();
+    localStorage.setItem(HIDDEN_SUBAGENTS_KEY, JSON.stringify(['parent']));
+    mount('parent');
+    expect(childRow()).toBeNull();
+    act(() => count().click());
+    expect(childRow()).not.toBeNull();
+  });
+
+  it('applies the Done default regardless of how the panel is grouped', () => {
+    setPair();
+    localStorage.setItem(AGENT_PANEL_VIEW_KEY, JSON.stringify({ groupBy: 'project' }));
+    mount(null);
+    expect(childRow()).toBeNull();
+  });
+
+  it('toggles and saves the default from the Agents panel Show menu', () => {
+    setPair();
+    mount(null);
+    const click = (selector: string) => act(() => host.querySelector<HTMLButtonElement>(selector)!.click());
+    click('[data-agent-view-button]');
+    click('[data-view-menu-row="show"]');
+    const choice = [...host.querySelectorAll<HTMLButtonElement>('[role="menuitemcheckbox"]')]
+      .find((button) => button.textContent?.includes('Collapse Done subagents'))!;
+    expect(choice.getAttribute('aria-checked')).toBe('true');
+    act(() => choice.click());
+    expect(choice.getAttribute('aria-checked')).toBe('false');
+    expect(childRow()).not.toBeNull();
+    unmount();
+    mount(null);
+    expect(childRow()).not.toBeNull();
+    click('[data-agent-view-button]');
+    const reset = [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
+      .find((button) => button.textContent?.includes('Reset to defaults'))!;
+    act(() => reset.click());
+    expect(childRow()).toBeNull();
+  });
+});
+
 describe('Agents panel, everything else sticks too', () => {
   const sessionsOf = (list: SessionSummary[]) => useStore.setState({ sessions: list });
 
@@ -122,12 +207,12 @@ describe('Agents panel, everything else sticks too', () => {
 
   it("keeps a chat's sub-agent Show more open after coming back", () => {
     sessionsOf([agentSummary('p'), ...['k1', 'k2', 'k3', 'k4'].map((id) => agentSummary(id, { parentSessionId: 'p' }))]);
-    mount(null);
+    mount('p');
     const toggle = () => host.querySelector<HTMLButtonElement>('[data-subagent-toggle]')!;
     expect(toggle().getAttribute('aria-expanded')).toBe('false');
     act(() => toggle().click());
     unmount();
-    mount(null);
+    mount('p');
     expect(toggle().getAttribute('aria-expanded')).toBe('true');
   });
 

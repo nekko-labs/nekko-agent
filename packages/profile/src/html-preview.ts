@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { createReadStream } from 'node:fs';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
+import { connect } from 'node:net';
 import { homedir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, parse, relative } from 'node:path';
 import { isServableHtml, phoneFilesSecret, type HtmlPreviewOptions } from '@nekko-agent/shared';
@@ -98,6 +99,20 @@ export function previewPolicy(internet: boolean): string {
 /** Inserted first in every served page: storage that works in an opaque origin. */
 export const STORAGE_SHIM = "<script>(()=>{const s=()=>{const m=new Map();return{get length(){return m.size},key:i=>[...m.keys()][i]??null,getItem:k=>m.has(String(k))?m.get(String(k)):null,setItem:(k,v)=>{m.set(String(k),String(v))},removeItem:k=>{m.delete(String(k))},clear:()=>m.clear()}};for(const n of['localStorage','sessionStorage']){try{void window[n]}catch{try{Object.defineProperty(window,n,{value:s(),configurable:true})}catch{}}}})()</script>";
 
+// Only the press crosses the boundary. The canvas takes over as soon as it receives it.
+const MIDDLE_PAN = `
+  addEventListener('pointerdown', e => {
+    if (!e.isTrusted || e.pointerType !== 'mouse' || e.button !== 1) return;
+    e.preventDefault();
+    e.stopPropagation();
+    window.parent.postMessage({ nekkoPreview: 'pan', x: e.clientX, y: e.clientY }, '*');
+  }, true);
+  addEventListener('auxclick', e => {
+    if (e.button !== 1) return;
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
+`;
 /**
  * Inserted after the storage stand-in when the design canvas asked for it
  * (`controls`): the page answers its viewer, and only its viewer, over
@@ -106,11 +121,10 @@ export const STORAGE_SHIM = "<script>(()=>{const s=()=>{const m=new Map();return
  * `requestAnimationFrame` loops, video and audio). The design takes clicks and
  * hover itself, so the script also passes the canvas the gestures that move it:
  * a scroll the page has no scroll box for, any pinch or Ctrl/Cmd+scroll, and
- * Space held down (outside a field or button) to drag, and Ctrl/Cmd with Plus,
- * Minus or 0 (the canvas zooms or fits the design). It tells the frame
- * above nothing else, and takes nothing from it but the three commands.
+ * Space held down (outside a field or button), middle-button drags, and
+ * Ctrl/Cmd with Plus, Minus or 0 (the canvas zooms or fits the design).
  */
-export const CONTROL_SHIM = "<script>(()=>{if(window.parent===window)return;const raf=window.requestAnimationFrame.bind(window),caf=window.cancelAnimationFrame.bind(window);let paused=false,frames=0,seq=0;const held=new Map(),playing=new Set();window.requestAnimationFrame=cb=>{frames++;if(!paused)return raf(cb);const id=-(++seq);held.set(id,cb);return id};window.cancelAnimationFrame=id=>{if(id<0)held.delete(id);else caf(id)};const anims=()=>{try{return document.getAnimations().filter(a=>a.playState==='running'||a.playState==='paused')}catch{return[]}};const media=()=>[...document.querySelectorAll('video,audio')];const tell=()=>{const d=document.documentElement,b=document.body;window.parent.postMessage({nekkoPreview:'state',animations:anims().length,media:media().length,frames,paused,width:Math.max(d.scrollWidth,b?b.scrollWidth:0),height:Math.max(d.scrollHeight,b?b.scrollHeight:0)},'*')};addEventListener('message',e=>{if(e.source!==window.parent||!e.data||typeof e.data.nekkoPreview!=='string')return;const c=e.data.nekkoPreview;if(c==='pause'&&!paused){paused=true;anims().forEach(a=>{try{a.pause()}catch{}});media().forEach(m=>{if(!m.paused){playing.add(m);m.pause()}})}else if(c==='play'&&paused){paused=false;anims().forEach(a=>{try{a.play()}catch{}});playing.forEach(m=>{m.play().catch(()=>{})});playing.clear();const q=[...held.values()];held.clear();q.forEach(cb=>raf(cb))}if(c==='targets'){aim=true;watch();targets()}else if(c==='untargets')aim=false;if(c==='pause'||c==='play'||c==='probe')tell()});let aim=false,aimT=0,mo=null;const CLICKY='a[href],button,input,select,textarea,summary,label[for],[role=button],[role=link],[role=tab],[role=checkbox],[role=switch],[role=menuitem],[onclick],[tabindex]:not([tabindex=\"-1\"]),[contenteditable=\"\"],[contenteditable=true]';const targets=()=>{const seen=new Set(),boxes=[];const add=el=>{if(seen.has(el)||boxes.length>=400)return;seen.add(el);const r=el.getBoundingClientRect();if(r.width>=1&&r.height>=1)boxes.push([r.left+(window.scrollX||0),r.top+(window.scrollY||0),r.width,r.height])};try{document.querySelectorAll(CLICKY).forEach(add);const all=document.body?document.body.getElementsByTagName('*'):[];for(let i=0;i<all.length&&i<4000&&boxes.length<400;i++){const el=all[i];if(seen.has(el))continue;const p=el.parentElement;if(window.getComputedStyle(el).cursor==='pointer'&&!(p&&window.getComputedStyle(p).cursor==='pointer'))add(el)}}catch{}window.parent.postMessage({nekkoPreview:'targets',boxes},'*')};const retarget=()=>{if(aim&&!aimT)aimT=setTimeout(()=>{aimT=0;if(aim)targets()},250)};const watch=()=>{if(mo)return;mo=new window.MutationObserver(retarget);mo.observe(document.documentElement,{subtree:true,childList:true,attributes:true});addEventListener('transitionend',retarget,true);addEventListener('resize',retarget)};addEventListener('load',tell);const room=(d,s,c,t,o)=>d!==0&&/(auto|scroll)/.test(o)&&s>c+1&&(d>0?t+c<s-1:t>0);const scrolls=(el,dx,dy)=>{for(;el&&el.nodeType===1&&el!==document.body&&el!==document.documentElement;el=el.parentElement){let st;try{st=window.getComputedStyle(el)}catch{continue}if(room(dy,el.scrollHeight,el.clientHeight,el.scrollTop,st.overflowY)||room(dx,el.scrollWidth,el.clientWidth,el.scrollLeft,st.overflowX))return true}return false};addEventListener('wheel',e=>{const zoom=!!(e.ctrlKey||e.metaKey);if(!zoom&&scrolls(e.target,e.deltaX,e.deltaY))return;e.preventDefault();const k=e.deltaMode===1?16:e.deltaMode===2?800:1;window.parent.postMessage({nekkoPreview:'wheel',dx:e.deltaX*k,dy:e.deltaY*k,x:e.clientX,y:e.clientY,zoom},'*')},{passive:false});let hand=false;const grab=down=>{if(down!==hand){hand=down;window.parent.postMessage({nekkoPreview:'hand',down},'*')}};const field=t=>!!t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(t.tagName||''));addEventListener('keydown',e=>{const z=(e.ctrlKey||e.metaKey)&&!e.altKey?(e.key==='+'||e.key==='='?'in':e.key==='-'||e.key==='_'?'out':e.key==='0'&&!e.shiftKey?'fit':''):'';if(z){e.preventDefault();window.parent.postMessage({nekkoPreview:'zoomKey',key:z},'*');return}if(e.code==='Space'&&!field(e.target)){e.preventDefault();grab(true)}});addEventListener('keyup',e=>{if(e.code==='Space')grab(false)});addEventListener('blur',()=>grab(false))})()</script>";
+export const CONTROL_SHIM = `<script>(()=>{if(window.parent===window)return;const raf=window.requestAnimationFrame.bind(window),caf=window.cancelAnimationFrame.bind(window);let paused=false,frames=0,seq=0;const held=new Map(),playing=new Set();window.requestAnimationFrame=cb=>{frames++;if(!paused)return raf(cb);const id=-(++seq);held.set(id,cb);return id};window.cancelAnimationFrame=id=>{if(id<0)held.delete(id);else caf(id)};const anims=()=>{try{return document.getAnimations().filter(a=>a.playState==='running'||a.playState==='paused')}catch{return[]}};const media=()=>[...document.querySelectorAll('video,audio')];const tell=()=>{const d=document.documentElement,b=document.body;window.parent.postMessage({nekkoPreview:'state',animations:anims().length,media:media().length,frames,paused,width:Math.max(d.scrollWidth,b?b.scrollWidth:0),height:Math.max(d.scrollHeight,b?b.scrollHeight:0)},'*')};addEventListener('message',e=>{if(e.source!==window.parent||!e.data||typeof e.data.nekkoPreview!=='string')return;const c=e.data.nekkoPreview;if(c==='pause'&&!paused){paused=true;anims().forEach(a=>{try{a.pause()}catch{}});media().forEach(m=>{if(!m.paused){playing.add(m);m.pause()}})}else if(c==='play'&&paused){paused=false;anims().forEach(a=>{try{a.play()}catch{}});playing.forEach(m=>{m.play().catch(()=>{})});playing.clear();const q=[...held.values()];held.clear();q.forEach(cb=>raf(cb))}if(c==='targets'){aim=true;watch();targets()}else if(c==='untargets')aim=false;if(c==='pause'||c==='play'||c==='probe')tell()});let aim=false,aimT=0,mo=null;const CLICKY='a[href],button,input,select,textarea,summary,label[for],[role=button],[role=link],[role=tab],[role=checkbox],[role=switch],[role=menuitem],[onclick],[tabindex]:not([tabindex=\"-1\"]),[contenteditable=\"\"],[contenteditable=true]';const targets=()=>{const seen=new Set(),boxes=[];const add=el=>{if(seen.has(el)||boxes.length>=400)return;seen.add(el);const r=el.getBoundingClientRect();if(r.width>=1&&r.height>=1)boxes.push([r.left+(window.scrollX||0),r.top+(window.scrollY||0),r.width,r.height])};try{document.querySelectorAll(CLICKY).forEach(add);const all=document.body?document.body.getElementsByTagName('*'):[];for(let i=0;i<all.length&&i<4000&&boxes.length<400;i++){const el=all[i];if(seen.has(el))continue;const p=el.parentElement;if(window.getComputedStyle(el).cursor==='pointer'&&!(p&&window.getComputedStyle(p).cursor==='pointer'))add(el)}}catch{}window.parent.postMessage({nekkoPreview:'targets',boxes},'*')};const retarget=()=>{if(aim&&!aimT)aimT=setTimeout(()=>{aimT=0;if(aim)targets()},250)};const watch=()=>{if(mo)return;mo=new window.MutationObserver(retarget);mo.observe(document.documentElement,{subtree:true,childList:true,attributes:true});addEventListener('transitionend',retarget,true);addEventListener('resize',retarget)};addEventListener('load',tell);const room=(d,s,c,t,o)=>d!==0&&/(auto|scroll)/.test(o)&&s>c+1&&(d>0?t+c<s-1:t>0);const scrolls=(el,dx,dy)=>{for(;el&&el.nodeType===1&&el!==document.body&&el!==document.documentElement;el=el.parentElement){let st;try{st=window.getComputedStyle(el)}catch{continue}if(room(dy,el.scrollHeight,el.clientHeight,el.scrollTop,st.overflowY)||room(dx,el.scrollWidth,el.clientWidth,el.scrollLeft,st.overflowX))return true}return false};addEventListener('wheel',e=>{const zoom=!!(e.ctrlKey||e.metaKey);if(!zoom&&scrolls(e.target,e.deltaX,e.deltaY))return;e.preventDefault();const k=e.deltaMode===1?16:e.deltaMode===2?800:1;window.parent.postMessage({nekkoPreview:'wheel',dx:e.deltaX*k,dy:e.deltaY*k,x:e.clientX,y:e.clientY,zoom},'*')},{passive:false});let hand=false;const grab=down=>{if(down!==hand){hand=down;window.parent.postMessage({nekkoPreview:'hand',down},'*')}};const field=t=>!!t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(t.tagName||''));addEventListener('keydown',e=>{const z=(e.ctrlKey||e.metaKey)&&!e.altKey?(e.key==='+'||e.key==='='?'in':e.key==='-'||e.key==='_'?'out':e.key==='0'&&!e.shiftKey?'fit':''):'';if(z){e.preventDefault();window.parent.postMessage({nekkoPreview:'zoomKey',key:z},'*');return}if(e.code==='Space'&&!field(e.target)){e.preventDefault();grab(true)}});addEventListener('keyup',e=>{if(e.code==='Space')grab(false)});${MIDDLE_PAN}addEventListener('blur',()=>grab(false))})()</script>`;
 
 /** The page with the stand-in (and `extra`) after its doctype (before it would force quirks mode). */
 /**
@@ -220,6 +234,9 @@ export function createHtmlPreviewServer(options: HtmlPreviewServerOptions = {}):
     const [, id, ...rest] = raw.split('/');
     const page = id ? pages.get(id) : undefined;
     if (!page) return fail(404);
+    // A page being used is the newest: only the ones nobody asks for fall off the end (#4740).
+    pages.delete(id as string);
+    pages.set(id as string, page);
     let parts: string[];
     try {
       parts = rest.map(decodeURIComponent);
@@ -337,4 +354,32 @@ export function createHtmlPreviewServer(options: HtmlPreviewServerOptions = {}):
       await new Promise<void>((resolve) => server.close(() => resolve()));
     },
   };
+}
+
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1', '0.0.0.0']);
+
+/**
+ * Whether something accepts connections at the loopback address a reply linked
+ * to (`http://localhost:5173/pricing`): a dev server the agent started that is
+ * still running. Only loopback is ever probed; any other host, scheme or a
+ * malformed address answers false without a connection. Nothing is sent, so a
+ * page on the other end learns only that something connected.
+ */
+export function probeLoopbackLink(href: unknown, timeoutMs = 1200): Promise<boolean> {
+  if (typeof href !== 'string') return Promise.resolve(false);
+  let url: URL;
+  try { url = new URL(href); } catch { return Promise.resolve(false); }
+  if (!/^https?:$/.test(url.protocol) || url.username || url.password || !LOOPBACK_HOSTS.has(url.hostname.toLowerCase())) return Promise.resolve(false);
+  const port = Number(url.port || (url.protocol === 'https:' ? 443 : 80));
+  const host = url.hostname === '0.0.0.0' ? 'localhost' : url.hostname.replace(/^\[|\]$/g, '');
+  // `localhost` may be IPv4 or IPv6 depending on the server; either one counts.
+  const hosts = host === 'localhost' ? ['127.0.0.1', '::1'] : [host];
+  const tryHost = (h: string) => new Promise<boolean>((resolve) => {
+    const socket = connect({ host: h, port });
+    const done = (ok: boolean) => { socket.destroy(); resolve(ok); };
+    socket.setTimeout(timeoutMs, () => done(false));
+    socket.once('connect', () => done(true));
+    socket.once('error', () => done(false));
+  });
+  return Promise.all(hosts.map(tryHost)).then((r) => r.some(Boolean));
 }

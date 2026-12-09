@@ -26,6 +26,8 @@ query {
           mergeCommitAllowed
           rebaseMergeAllowed
           viewerDefaultMergeMethod
+          viewerPermission
+          autoMergeAllowed
         }
         reviewDecision
         mergeable
@@ -136,16 +138,13 @@ fn map_gh_pr(node: &Value, viewer: &str) -> Option<Value> {
     if rebase_ok {
         methods.push("rebase");
     }
-    if methods.is_empty() {
-        methods.push("merge");
-    } // Fallback.
 
     let viewer_default = repo.get("viewerDefaultMergeMethod").and_then(Value::as_str).unwrap_or("");
     let default_method = match viewer_default.to_uppercase().as_str() {
         "SQUASH" if squash_ok => "squash",
         "MERGE" if merge_ok => "merge",
         "REBASE" if rebase_ok => "rebase",
-        _ => methods[0],
+        _ => methods.first().copied().unwrap_or("merge"),
     };
 
     // Review decision.
@@ -209,6 +208,8 @@ fn map_gh_pr(node: &Value, viewer: &str) -> Option<Value> {
         "unresolved": unresolved,
         "mergeable": mergeable,
         "canAdminMerge": can_admin,
+        "canMerge": viewer_can_merge(repo),
+        "canAutoMerge": repo.get("autoMergeAllowed").and_then(Value::as_bool),
         "autoMerge": auto_merge,
         "methods": methods,
         "defaultMethod": default_method,
@@ -509,6 +510,16 @@ async fn merge_graphql(
         return Ok(json!({ "ok": false, "message": msg }));
     }
     Ok(json!({ "ok": true, "message": "Merged." }))
+}
+
+/// Repository role is necessary for ordinary merges. The host still enforces the
+/// token's permissions, branch rules, and the current PR state at submission.
+pub(super) fn viewer_can_merge(repo: &Value) -> Option<bool> {
+    match repo.get("viewerPermission").and_then(Value::as_str) {
+        Some("ADMIN" | "MAINTAIN" | "WRITE") => Some(true),
+        Some("TRIAGE" | "READ") => Some(false),
+        _ => None,
+    }
 }
 
 pub fn gh_headers(token: &str) -> reqwest::header::HeaderMap {

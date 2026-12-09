@@ -1,5 +1,5 @@
 import { cannotLoadReason, type LocalModel } from '@nekko-agent/shared';
-import { dflash2DraftName, isStockDflash2Target } from './draftModels.js';
+import { dflash2DraftName, draftFitsByName, isStockDflash2Target } from './draftModels.js';
 
 // These optional fields are projected by engine:models. sourceRepo describes
 // distribution (which may be a merge or a conversion), not checkpoint identity.
@@ -28,7 +28,7 @@ export function unpairedCompanionReason(model: LocalModel & CompanionMetadata): 
       return `Install the compatible GGUF base: ${model.companion.baseRepo}.`;
     case 'draft':
       if (dflash2DraftName(model)) return `Install the stock Qwen3.8-27B base in ${model.format === 'mlx' ? 'MLX' : 'GGUF'} format.`;
-      return 'This draft cannot run alone. No compatible base was verified.';
+      return 'This draft cannot run alone. Download its base model to use it.';
     case 'other':
       return 'These adapter weights cannot run on their own.';
   }
@@ -39,7 +39,8 @@ function canPair(base: LocalModel & CompanionMetadata, pair: InstalledPair): boo
   const format = base.format ?? 'gguf';
   if (base.id === model.id || base.path === model.path || format !== (model.format ?? 'gguf')) return false;
   if (base.readable === false || model.readable === false || model.loadCheck?.level === 'blocked' || cannotLoadReason(base)) return false;
-  if (pair.kind === 'draft') return isStockDflash2Target(base) && !!dflash2DraftName(model);
+  // A draft sits under the base it is named for too (the stock head only under its exact target), so it is found there even before it can load.
+  if (pair.kind === 'draft') return (isStockDflash2Target(base) && !!dflash2DraftName(model)) || (!dflash2DraftName(model) && base.modality !== 'draft' && draftFitsByName(model, base));
   if (format !== 'gguf' || !['chat', 'vision', 'embedding'].includes(base.modality ?? '')) return false;
   const repo = model.companion?.baseRepo;
   return !!repo && repoId.test(repo) && repo === base.loraBaseRepo && !!base.architecture &&

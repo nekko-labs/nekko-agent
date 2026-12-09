@@ -236,3 +236,96 @@ async fn machine_channels_are_served_without_a_backend() {
     drop(d);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A fake Gradle daemon (#4243): a program whose command line names Gradle's
+/// daemon class, started from a terminal through `cmd /c start`, so the
+/// `cmd` that started it exits at once and it outlives its parent, as a real
+/// Gradle daemon outlives its client.
+#[cfg(windows)]
+const FAKE_GRADLE: &str = "cmd /c start \"\" /b powershell -NoProfile -Command \"Start-Sleep 600; [void]'org.gradle.launcher.daemon.bootstrap.GradleDaemon 9.9 '\"";
+
+/// The fake Gradle daemon's row and the group it is in, once listed.
+#[cfg(windows)]
+async fn find_gradle(port: u16) -> Option<(Value, Value)> {
+    let mut last = Value::Null;
+    for _ in 0..60 {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        let (_, listed) = post(port, "processes:list", json!([])).await;
+        last = listed.clone();
+        let view = &listed["view"];
+        let groups = view["groups"].as_array().cloned().unwrap_or_default();
+        let service = json!({ "owner": null, "processes": view["service"]["processes"] });
+        for g in groups.iter().chain([&service]) {
+            if let Some(row) = g["processes"].as_array().and_then(|p| p.iter().find(|r| r["build"]["tool"] == "gradle"))
+            {
+                return Some((row.clone(), g.clone()));
+            }
+        }
+    }
+    eprintln!("processes:list said: {last}");
+    None
+}
+
+/// A build daemon whose parent exited is still the terminal's (its environment
+/// names it), says what it is and how long it has idled, and stops.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_orphaned_build_daemon_is_traced_to_its_terminal_and_stops() {
+    let dir = std::env::temp_dir().join(format!("nekkod-builds-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let d = start(&dir);
+    let (status, term) = post(d.port, "terminal:create", json!([{ "cols": 80, "rows": 24 }])).await;
+    assert_eq!(status, 200, "{term}");
+    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    let (status, ran) = post(d.port, "terminal:run", json!([term["id"], FAKE_GRADLE])).await;
+    assert_eq!(status, 200, "{ran}");
+    // Read nothing until the cmd that started it has exited, so no listing ever
+    // saw its parent: only its environment can name the terminal.
+    tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+    let (row, group) = find_gradle(d.port).await.expect("the fake Gradle daemon is listed");
+    assert_eq!(
+        row["build"],
+        json!({ "family": "android", "tool": "gradle", "label": "Gradle daemon 9.9", "stoppable": true })
+    );
+    assert!(row["idleSecs"].is_u64(), "{row}");
+    assert_eq!(group["owner"]["kind"], "terminal", "its terminal, not the service: {group}");
+    assert_eq!(group["owner"]["id"], term["id"], "{group}");
+    let (status, stopped) = post(d.port, "processes:stop", json!([{ "pid": row["pid"] }])).await;
+    assert_eq!((status, stopped["ok"].clone()), (200, json!(true)), "{stopped}");
+    drop(d);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Auto stop ends a build daemon idle for the minutes set. Takes over a minute.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "waits a minute for the daemon to idle: run with --ignored"]
+async fn auto_stop_ends_an_idle_build_daemon() {
+    let dir = std::env::temp_dir().join(format!("nekkod-autostop-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    // SAFETY: set before the daemon (a child process) starts; nothing else reads it here.
+    unsafe { std::env::set_var("NEKKO_BUILD_AUTO_STOP_EVERY_MS", "2000") };
+    let d = start(&dir);
+    let (status, _) = post(d.port, "settings:update", json!([{ "buildAutoStopMinutes": 1 }])).await;
+    assert_eq!(status, 200);
+    let (_, term) = post(d.port, "terminal:create", json!([{ "cols": 80, "rows": 24 }])).await;
+    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    post(d.port, "terminal:run", json!([term["id"], FAKE_GRADLE])).await;
+    let (row, _) = find_gradle(d.port).await.expect("the fake Gradle daemon is listed");
+    let pid = row["pid"].as_u64().unwrap();
+    let started = std::time::Instant::now();
+    let gone = loop {
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        let (_, listed) = post(d.port, "processes:list", json!([])).await;
+        let here = listed.to_string().contains(&format!("\"pid\":{pid},"));
+        if !here || started.elapsed() > std::time::Duration::from_secs(120) {
+            break !here;
+        }
+    };
+    assert!(gone, "an idle build daemon stops after the minute set");
+    assert!(started.elapsed() >= std::time::Duration::from_secs(50), "not before it has idled that long");
+    drop(d);
+    let _ = std::fs::remove_dir_all(&dir);
+}

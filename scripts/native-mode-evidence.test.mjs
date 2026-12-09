@@ -11,7 +11,9 @@ test('Android voice baseline assertions and media use the runner revision argume
   assert.match(voiceFixture, /getString\("nekkoRevision"\) == "before"/);
   assert.match(voiceFixture, /getString\("nekkoRevision", "after"\)/);
   assert.doesNotMatch(voiceFixture, /nekkoModeRevision/);
-  assert.match(androidScript, /\$out\/\$revision-phone-voice-motion\.mp4/);
+  assert.ok(androidScript.includes('device="${NEKKO_EVIDENCE_DEVICE:-phone}"'));
+  assert.match(androidScript, /^motion=voice$/m);
+  assert.ok(androidScript.includes('adb pull "/sdcard/nekko-$motion-motion.mp4" "$out/$revision-$device-$motion-motion.mp4"'));
   assert.match(androidScript, /\[\[ "\$revision" == "before" \|\| "\$revision" == "after" \]\]/);
 });
 
