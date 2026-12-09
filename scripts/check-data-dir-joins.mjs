@@ -34,6 +34,7 @@ export const ALLOW = [
   { path: 'crates/nekkod/src/profiles/', joins: '*', why: 'the scope module: the one place a profile or machine path is made' },
   // Machine level: what holds no profile content.
   { path: 'crates/nekkod/src/datalock.rs', level: 'machine', joins: ['LOCK_FILE'], why: 'the data folder lock, taken before any scope exists' },
+  { path: 'crates/nekkod/src/layout.rs', level: 'machine', joins: ['LAYOUT_FILE'], why: 'the layout guard, checked before any scope exists' },
   { path: 'crates/nekkod/src/runner/keychain.rs', level: 'machine', joins: ['runners/secrets.json'], why: "CI runners' keys" },
   { path: 'crates/nekkod/src/runner/mod.rs', level: 'machine', joins: ['runners'], why: 'CI runners and their virtual machines' },
   { path: 'crates/nekko-machine/src/nudges.rs', level: 'machine', joins: ['FILE'], why: "this computer's model recommendations (recommendations-seen.json)" },
