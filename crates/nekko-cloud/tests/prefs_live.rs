@@ -1,8 +1,8 @@
 //! The person's look syncs between two computers (#4335), against the local
 //! Nekko Cloud dev stack. Skipped unless `NEKKO_CLOUD_ITEST_URL` is set:
 //!
-//!   cd apps/nekko-agent-api && DEV_CODE=123456 npm run dev:local
-//!   NEKKO_CLOUD_ITEST_URL=http://127.0.0.1:4330 cargo test -p nekko-cloud --test prefs_live -- --nocapture
+//!   cd apps/nekko-agent-api && PORT=4337 DEV_CODE=123456 npm run dev:local
+//!   NEKKO_CLOUD_ITEST_URL=http://127.0.0.1:4337 cargo test -p nekko-cloud --test prefs_live -- --nocapture
 
 use nekko_cloud::prefs::{Snapshot, Store};
 use nekko_cloud::vault::FileVault;
@@ -22,6 +22,9 @@ impl Look {
     }
     fn set(&self, field: &str, v: Value) {
         self.0.lock().unwrap().values.insert(field.into(), v);
+    }
+    fn follow(&self, field: &str) {
+        self.0.lock().unwrap().device_only.retain(|f| f != field);
     }
     fn pinned(&self) -> Vec<String> {
         self.0.lock().unwrap().device_only.clone()
@@ -117,6 +120,18 @@ async fn a_look_follows_between_computers_and_a_joining_one_keeps_its_own() {
     call(&a, "sync:now", json!([])).await.unwrap();
     assert_eq!(desk.get("pieces"), Some(json!({ "model": "show" })));
     assert_eq!(desk.get("theme"), Some(json!({ "mode": "dark", "preset": "midnight" })));
+
+    // The laptop follows its theme again: it takes the desk's, and the desk keeps it.
+    laptop.follow("theme");
+    call(&b, "sync:now", json!([])).await.unwrap();
+    call(&a, "sync:now", json!([])).await.unwrap();
+    assert_eq!(laptop.get("theme"), Some(json!({ "mode": "dark", "preset": "midnight" })));
+    assert_eq!(desk.get("theme"), Some(json!({ "mode": "dark", "preset": "midnight" })));
+    // And from then on it follows like any field.
+    desk.set("theme", json!({ "mode": "dark", "preset": "ember" }));
+    call(&a, "sync:now", json!([])).await.unwrap();
+    call(&b, "sync:now", json!([])).await.unwrap();
+    assert_eq!(laptop.get("theme"), Some(json!({ "mode": "dark", "preset": "ember" })));
 
     // Back to defaults on the desk: the laptop goes back too.
     desk.compare_set("pieces", desk.get("pieces").as_ref(), None).unwrap();

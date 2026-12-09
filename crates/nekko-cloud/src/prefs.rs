@@ -47,6 +47,10 @@ pub struct Synced {
     /// Digest of the last cloud value (None: the default), never the value.
     digest: Option<String>,
     key_id: u32,
+    /// Kept on this device when last seen: following again takes the cloud's
+    /// value instead of sending this device's (`follow_again`).
+    #[serde(default)]
+    pinned: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -110,7 +114,9 @@ impl Cloud {
         let prior = lock(&self.state).prefs.get(&field).map(|s| s.digest.clone());
         let remote_digest = digest(value.as_ref());
         let device_only = snap.device_only.contains(&field);
-        match decide(device_only, prior.as_ref(), &digest(current.as_ref()), &remote_digest) {
+        let take = decide(device_only, prior.as_ref(), &digest(current.as_ref()), &remote_digest);
+        let pinned = device_only || take == Take::Pin;
+        match take {
             Take::Keep => {}
             Take::Adopt => {
                 if store.compare_set(&field, current.as_ref(), value.as_ref())? {
@@ -122,20 +128,64 @@ impl Cloud {
             Take::Pin => store.pin(&field)?,
         }
         self.edit(|s| {
-            s.prefs.insert(field, Synced { digest: remote_digest, key_id: kid });
+            s.prefs.insert(field, Synced { digest: remote_digest, key_id: kid, pinned });
             s.revisions.insert(oid.into(), rev);
         })
     }
 
+    /// A field this device kept to itself that now follows again takes the
+    /// cloud's value: its record is fetched and applied as if this device had
+    /// never changed the field. Without this the next push would send this
+    /// device's value over the others'. A field kept here is marked as such.
+    async fn follow_again(&self, token: &str, snap: &Snapshot) -> Result<(), String> {
+        let prior = lock(&self.state).prefs.clone();
+        let current = |field: &str| digest(snap.values.get(field));
+        for (field, synced) in &prior {
+            let kept = snap.device_only.contains(field);
+            if kept && !synced.pinned {
+                self.edit(|s| {
+                    if let Some(p) = s.prefs.get_mut(field) {
+                        p.pinned = true;
+                    }
+                })?;
+            }
+            if kept || !synced.pinned {
+                continue;
+            }
+            let ring = self.keyring(synced.key_id).ok_or("This device has no sync keys.")?;
+            let oid = object_id(&ring, COLLECTION, field).map_err(|err| err.to_string())?;
+            let fetched = match self.api.get(token, &format!("/v1/sync/objects/{COLLECTION}/{oid}")).await {
+                Ok(o) => Some(o),
+                Err(err) if err.status == 404 => None,
+                Err(err) => return Err(err.message),
+            };
+            self.edit(|s| {
+                match &fetched {
+                    // As if unchanged here since the last sync, so the cloud's value is adopted.
+                    Some(_) => {
+                        s.prefs.insert(field.clone(), Synced { digest: current(field), key_id: synced.key_id, pinned: false });
+                        s.revisions.remove(&oid);
+                    }
+                    // Nothing in the cloud any more: this device's value goes up.
+                    None => {
+                        s.prefs.remove(field);
+                    }
+                }
+            })?;
+            if let Some(o) = fetched {
+                self.apply(&self.account_id()?, &o)?;
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) async fn push_prefs(&self, token: &str) -> Result<bool, String> {
         let Some(store) = self.prefs.get() else { return Ok(false) };
-        let prior = {
-            let s = lock(&self.state);
-            if s.skips_collection(COLLECTION) {
-                return Ok(false);
-            }
-            s.prefs.clone()
-        };
+        if lock(&self.state).skips_collection(COLLECTION) {
+            return Ok(false);
+        }
+        self.follow_again(token, &store.snapshot()?).await?;
+        let prior = lock(&self.state).prefs.clone();
         let snap = store.snapshot()?;
         let account = self.account_id()?;
         let kid = self.key_id();
@@ -159,7 +209,7 @@ impl Cloud {
             }
             let oid = object_id(&ring, COLLECTION, field).map_err(|err| err.to_string())?;
             let seen = lock(&self.state).revisions.get(&oid).copied().unwrap_or(0);
-            queue.push((*field, oid, seen, plain, Synced { digest, key_id: kid }));
+            queue.push((*field, oid, seen, plain, Synced { digest, key_id: kid, pinned: false }));
         }
         let sizes = queue.iter().map(|(_, _, _, plain, _)| plain.len()).collect::<Vec<_>>();
         let mut again = false;
