@@ -43,7 +43,7 @@ import { AgentsBreadcrumb } from '../components/AgentsBreadcrumb.js';
 import { ProjectManagementToggles, PullRequestToggles } from '../components/WorkTrackingToggles.js';
 import { WallLayoutSettings } from './WallLayoutSettings.js';
 import { AnimationsSection, DesktopBehaviorSection, FunSection } from './DesktopBehaviorSections.js';
-import { SkillsColorIcon, ConnectorsColorIcon } from '../navIcons.js';
+import { SidebarSettings } from './SidebarSettings.js';
 import { StorageSettings, formatBytes } from '../components/StorageSettings.js';
 import { SETTINGS_PAGE_EVENT, takePendingSettingsPage } from '../settingsPage.js';
 import { DeleteEverythingDialog, wipeEverything } from '../components/DeleteEverythingDialog.js';
@@ -249,13 +249,9 @@ export function SettingsView() {
     <div className="settings-panel" onWheel={(e) => forwardWheelToContent(e, scrollRef.current)}>
       <aside className="settings-rail">
         {!hasAppChrome && <h1 className="view-title">{tr('settings.title')}</h1>}
-        <div aria-label="Skills and connectors" className="settings-shortcuts">
+        {/* Skills and Connectors moved to the rail's More group (2026-12-09). */}
+        <div aria-label="Shortcuts" className="settings-shortcuts">
           <button className="settings-nav-item" onClick={openCustomize}>Customize</button>
-          {([{ view: 'skills', label: tr('nav.skills'), Icon: SkillsColorIcon }, { view: 'connectors', label: tr('nav.connectors'), Icon: ConnectorsColorIcon }] as const).map(({ view, label, Icon }) => (
-            <button key={view} type="button" onClick={() => useStore.getState().setView(view)} className="settings-nav-item">
-              <Icon className="h-4 w-4 shrink-0" />{label}<span aria-hidden="true" className="ml-auto text-ink-faint">↗</span>
-            </button>
-          ))}
           <button type="button" className="settings-nav-item" aria-current={active === SERVER_GROUP.id ? 'page' : undefined} onClick={() => goTo(SERVER_GROUP.id)}>
             <SERVER_GROUP.icon className="h-4 w-4 shrink-0" />{SERVER_GROUP.label}
           </button>
@@ -409,11 +405,7 @@ export function SettingsView() {
                 />
               </SettingsSection>
               <ErrorBoundary label="Open new agents"><OpenNewAgentsSettings /></ErrorBoundary>
-              <SettingsSection id="view-settings" title="View settings" help="Optional sidebar shortcuts. Skills and Connectors are always at the top of Settings.">
-                {(['skills', 'connectors'] as const).map((view) => (
-                  <SettingRow key={view} title={`Show ${tr(`nav.${view}`)} in sidebar`} control={<Toggle aria-label={`Show ${view === 'skills' ? 'Skills' : 'Connectors'} in sidebar`} on={settings.sidebarViews?.[view] === true} onChange={(v) => update({ sidebarViews: { ...settings.sidebarViews, [view]: v } })} />} />
-                ))}
-              </SettingsSection>
+              <ErrorBoundary label="Sidebar"><SidebarSettings settings={settings} update={update} /></ErrorBoundary>
               <SettingsSection id="working-steps" title="Working steps" help="The tools and reasoning behind each reply. The status line under the conversation always says what is happening now.">
                 <WorkingStepsChoice />
               </SettingsSection>
