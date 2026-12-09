@@ -60,7 +60,7 @@ pub fn fake_claude() {
             Some(a.get(i + 1)?.as_str()?.split(',').map(str::to_string).collect())
         })
         .unwrap_or_default();
-    let down = token.is_empty() || std::env::var("NEKKOD_TEST_BRIDGE_DOWN").is_ok();
+    let down = token.is_empty() || std::env::var("FAKE_CLAUDE_BRIDGE_DOWN").is_ok();
     let bridge = if down { "failed" } else { "connected" };
     // libtest has printed "test fake_claude ... " with no newline: end that line first.
     println!();
@@ -1748,7 +1748,7 @@ async fn permissions_come_on_the_stream_and_need_no_bridge() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_tool_bridge_that_does_not_connect_leaves_permissions_working() {
-    let rig = rig_env("bridgedown", "guardrails", true, &[("NEKKOD_TEST_BRIDGE_DOWN", Some("1"))]);
+    let rig = rig_env("bridgedown", "guardrails", true, &[("FAKE_CLAUDE_BRIDGE_DOWN", Some("1"))]);
     let (status, _) = post(rig.d.port, "chat:turn", json!([spec(&rig, "ccD", "run rm")]), Some(TOKEN)).await;
     assert_eq!(status, 200);
     wait_pending(rig.d.port, "s_cc", "approval", "toolu_rm").await;

@@ -32,6 +32,7 @@ pub mod jsre;
 pub mod nodefs;
 pub mod owners;
 pub mod path;
+pub mod procenv;
 pub mod process;
 mod sandbox;
 mod search;

@@ -541,7 +541,7 @@ async fn bash(call: &ToolCall, ctx: &ToolContext) -> Outcome {
     let needs_approval = ctx.mode != ChatMode::Yolo && (asks_everything(ctx) || decision.action == Action::Ask);
     // An auto-run git gets an environment, and options, that keep repo config from running anything.
     let auto_git = !needs_approval && ctx.mode == ChatMode::Guardrails && runs_git(&command, Dialect::host());
-    let mut env = ctx.secrets.as_ref().map(|s| s.env()).unwrap_or_default();
+    let mut env = ctx.process_env();
     if auto_git {
         env.extend(hardened_git_env());
     }

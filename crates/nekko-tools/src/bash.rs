@@ -49,7 +49,8 @@ pub struct RunRequest<'a> {
     pub cancel: &'a Cancel,
     /// Every decoded chunk of stdout and stderr, as it arrives.
     pub on_output: &'a (dyn Fn(&str) + Send + Sync),
-    /// Environment changes on top of the daemon's own (and [`platform_env`]).
+    /// Environment changes on top of the daemon's own, less the app's own
+    /// variables ([`crate::procenv`]), and [`platform_env`].
     pub env: &'a [EnvChange],
     /// The chat this command runs for, so the Running monitor can name it
     /// beside the programs the command starts ([`crate::owners`]).
@@ -90,9 +91,12 @@ pub fn platform_env(windows: bool) -> Vec<EnvChange> {
     }
 }
 
-/// Apply [`platform_env`] and then `env` to a command about to spawn.
+/// Apply the scrub of the app's own variables ([`crate::procenv::scrubbed`]),
+/// [`platform_env`] and then `env` to a command about to spawn. What the
+/// caller sets after this (the chat id) is set on purpose and stays.
 pub(crate) fn apply_env(cmd: &mut tokio::process::Command, env: &[EnvChange]) {
-    for (key, value) in platform_env(cfg!(windows)).iter().chain(env) {
+    let scrub = crate::procenv::scrubbed();
+    for (key, value) in scrub.iter().chain(&platform_env(cfg!(windows))).chain(env) {
         match value {
             Some(v) => cmd.env(key, v),
             None => cmd.env_remove(key),

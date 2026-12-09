@@ -703,8 +703,10 @@ impl Turns {
                 cwd: cwd.clone(),
                 // Read-only git in the app's shell must not run programs repository configuration names.
                 // What it starts names this chat, even once orphaned (owners::CHAT_ENV).
+                // None of the app's own variables (`NEKKO_*`) reach the app or its shell.
                 env: {
-                    let mut env = nekko_tools::gitguard::agent_git_env();
+                    let mut env = nekko_tools::procenv::harness_launch_env(None);
+                    env.extend(nekko_tools::gitguard::agent_git_env());
                     env.push((nekko_tools::owners::CHAT_ENV.into(), Some(session_id.to_string())));
                     env
                 },

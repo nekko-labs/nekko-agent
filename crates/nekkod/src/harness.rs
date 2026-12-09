@@ -256,8 +256,11 @@ impl Wanted {
             config_dir: self.config_dir.clone(),
             // Claude Code runs read-only git without asking: keep repository
             // configuration from naming programs those commands run.
+            // None of the app's own variables (`NEKKO_*`): Claude Code's shell
+            // inherits whatever it gets.
             env: {
-                let mut env = nekko_tools::gitguard::agent_git_env();
+                let mut env = nekko_tools::procenv::harness_launch_env(None);
+                env.extend(nekko_tools::gitguard::agent_git_env());
                 if let Some(m) = &self.subagent_model {
                     env.push((SUBAGENT_MODEL_ENV.into(), Some(m.clone())));
                 }
