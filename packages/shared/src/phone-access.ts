@@ -756,6 +756,20 @@ export function phoneProviderResultView(result: unknown): Obj {
  */
 export const PHONE_SUMMARY_OMIT = ['agentPlan', 'recentTurns'] as const;
 
+/**
+ * Profiles on a phone (spec/platform/profiles.md, slice 4; #3680, #3681). With
+ * Experimental profiles on and more than one profile, `settings:get` adds
+ * `profiles` (these fields of each) and `activeProfileId`; otherwise neither.
+ * An uploaded picture icon longer than `iconChars` is left out. A phone's
+ * `session:create` may name a profile as `[workspaceId, { profileId }]`.
+ */
+export const PHONE_PROFILES = {
+  view: ['color', 'icon', 'id', 'name'],
+  createKeys: ['profileId'],
+  idChars: 64,
+  iconChars: 131072,
+} as const;
+
 export const PHONE_PROVIDER_VIEW = ['account.email', 'account.name', 'account.plan', 'account.scope', 'account.signedIn', 'enabled', 'id', 'kind', 'label'] as const;
 
 /**
@@ -1814,6 +1828,7 @@ export function phoneAccessPolicy() {
     settingsView: [...PHONE_SETTINGS_VIEW],
     providerView: [...PHONE_PROVIDER_VIEW],
     summaryOmit: [...PHONE_SUMMARY_OMIT],
+    profiles: { view: [...PHONE_PROFILES.view], createKeys: [...PHONE_PROFILES.createKeys], idChars: PHONE_PROFILES.idChars, iconChars: PHONE_PROFILES.iconChars },
     providerKinds: [...PHONE_PROVIDER_KINDS],
     providerCloudKinds: [...PHONE_PROVIDER_CLOUD_KINDS],
     providerSaveKeys: [...PHONE_PROVIDER_SAVE_KEYS],

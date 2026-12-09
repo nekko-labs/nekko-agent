@@ -182,7 +182,11 @@ impl Table {
         let mut t = Table { handlers: HashMap::new(), twice: Vec::new() };
         t.add(
             &["session:create"],
-            handler!(|ctx, channel, args| create_session(ctx, arg(&args, 0).as_str(), None, None).await),
+            handler!(|ctx, channel, args| {
+                // `[workspaceId, { profileId }]`: a paired phone names the profile its list shows.
+                let profile = arg(&args, 1).get("profileId").and_then(Value::as_str);
+                create_session_in(ctx, profile, arg(&args, 0).as_str(), None, None).await
+            }),
         );
         t.add(&["claude:policy"], handler!(|ctx, channel, args| Ok(ctx.claude_policy.status())));
         t.add(
@@ -1498,8 +1502,33 @@ pub async fn create_session(
     parent_id: Option<&str>,
     supporting: Option<Value>,
 ) -> Result<Value, String> {
+    create_session_in(ctx, None, workspace_id, parent_id, supporting).await
+}
+
+/// [`create_session`] in `profile` when it is one of the profiles in settings,
+/// else in the active one. A sub-agent always takes its parent's.
+pub async fn create_session_in(
+    ctx: &Ctx,
+    profile: Option<&str>,
+    workspace_id: Option<&str>,
+    parent_id: Option<&str>,
+    supporting: Option<Value>,
+) -> Result<Value, String> {
     let store = ctx.sessions.clone();
-    let settings = crate::settings::current(ctx).await;
+    let mut settings = crate::settings::current(ctx).await;
+    let known = |p: &str| {
+        settings
+            .get("profiles")
+            .and_then(Value::as_array)
+            .is_some_and(|list| list.iter().any(|q| q.get("id").and_then(Value::as_str) == Some(p)))
+    };
+    if parent_id.is_none()
+        && let Some(p) = profile.filter(|p| known(p)).map(str::to_string)
+        && let Some(s) = settings.as_object_mut()
+    {
+        // The store stamps a top-level chat with `activeProfileId`: this one's.
+        s.insert("activeProfileId".into(), Value::String(p));
+    }
     if let Some(w) = workspace_id.filter(|w| !w.is_empty()) {
         let known = settings
             .get("workspaces")

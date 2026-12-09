@@ -455,6 +455,19 @@
   "agentPlan",
   "recentTurns"
  ],
+ "profiles": {
+  "view": [
+   "color",
+   "icon",
+   "id",
+   "name"
+  ],
+  "createKeys": [
+   "profileId"
+  ],
+  "idChars": 64,
+  "iconChars": 131072
+ },
  "providerKinds": [
   "anthropic",
   "openai",

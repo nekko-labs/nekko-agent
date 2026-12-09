@@ -537,6 +537,8 @@ pub fn screen(channel: &str, args: &[Value]) -> Result<Screened, Denied> {
                 return Err(denied("option-denied", "extra argument"));
             }
         }
+        // A new chat in a folder, a profile, both or neither (profiles, slice 4).
+        "session:create" => crate::phone_profiles::screen_create(args).map_err(|(code, what)| denied(code, what))?,
         "changes:list" | "session:watches" => id(0, "chat id")?,
         "sessions:finderText" => {
             crate::phone_finder::screen(args, &policy().finder).map_err(|(code, what)| denied(code, what))?
@@ -794,6 +796,7 @@ pub fn redact(channel: &str, result: Value) -> Value {
             {
                 o.insert("prompts".into(), crate::phone_views::prompts(&p, &policy().views));
             }
+            crate::phone_profiles::add_to_settings(&mut view, &result);
             view
         }
         "engine:models" => crate::phone_image::models(&result),

@@ -525,6 +525,8 @@ public struct SessionSummary: Equatable, Sendable, Identifiable {
     public var contextWindow: Int64? = nil
     public var chatType: String? = nil
     public var imageParams: ImageChatParams? = nil
+    /// The profile it was made in (profiles, slice 4); nil or unknown is the first (`PhoneProfiles`).
+    public var profileId: String? = nil
 
     /// Real, top-level chats, active or archived: what the phone lists.
     public var isVisible: Bool { parentSessionId == nil && taskId == nil && trainingRunId == nil }
@@ -544,7 +546,7 @@ public struct SessionSummary: Equatable, Sendable, Identifiable {
             transcriptTokens: v.long("transcriptTokens").flatMap { $0 > 0 ? $0 : nil },
             contextUsed: v.str("modelId") != nil && v["claudeCodeContext"]?.str("modelId") == v.str("modelId") ? v["claudeCodeContext"]?.long("used").flatMap { $0 >= 0 ? $0 : nil } : nil,
             contextWindow: v.str("modelId") != nil && v["claudeCodeContext"]?.str("modelId") == v.str("modelId") ? v["claudeCodeContext"]?.long("window").flatMap { $0 > 0 ? $0 : nil } : nil,
-            chatType: v.str("chatType"), imageParams: ImageChatParams.from(v["imageParams"]))
+            chatType: v.str("chatType"), imageParams: ImageChatParams.from(v["imageParams"]), profileId: v.str("profileId"))
     }
 
     /// Every chat the computer listed, children and task chats included, as sent.

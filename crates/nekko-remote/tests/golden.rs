@@ -2,7 +2,8 @@
 //!
 //! `golden/*.json` is a frozen record of the deleted TS code (edit it by hand
 //! per docs/runbooks/golden-fixtures.md), apart from `phone-files.json`, `phone-artifacts.json` and
-//! `phone-git.json`, which packages/shared still writes. Everything must come
+//! `phone-git.json`, which packages/shared still writes, and `phone-profiles.json`,
+//! written by hand after the TS was gone (tests/phone_profiles.rs). Everything must come
 //! out exactly as the TS wrote it:
 //! keys, sealed blobs, verdicts, `remote.json` and the relay agent's frames.
 
