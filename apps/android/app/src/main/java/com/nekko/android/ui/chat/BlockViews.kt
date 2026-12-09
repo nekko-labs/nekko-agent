@@ -49,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.layout
@@ -122,6 +123,8 @@ fun BlockView(block: Block, fork: ForkAction? = null, voice: Voice? = null, reas
     }
 }
 
+private val bubbleShape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 16.dp, bottomEnd = 4.dp)
+
 @Composable
 private fun UserBubble(b: Block.User, fork: ForkAction?) {
     val p = Nekko.palette
@@ -129,8 +132,10 @@ private fun UserBubble(b: Block.User, fork: ForkAction?) {
         Column(
             Modifier
                 .widthIn(max = 320.dp)
-                .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 16.dp, bottomEnd = 4.dp))
-                .background(p.userBubble)
+                // A touch lighter at the top, lifted off the page.
+                .shadow(8.dp, bubbleShape, ambientColor = p.userBubble, spotColor = p.userBubble)
+                .clip(bubbleShape)
+                .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(p.userBubble.copy(alpha = 0.8f), p.userBubble)))
                 .padding(horizontal = 12.dp, vertical = 10.dp),
         ) {
             if (b.thumbs.isNotEmpty()) {
@@ -263,16 +268,22 @@ private fun Reply(b: Block.Assistant, fork: ForkAction?, voice: Voice?, showReas
 @Composable
 fun StepsLine(steps: Int, running: Boolean, durationMs: Long?, open: Boolean, onToggle: () -> Unit) {
     val p = Nekko.palette
-    Row(
-        Modifier.fillMaxWidth().testTag("chat.steps"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        if (running) CircularProgressIndicator(color = p.accent, strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
-        else Icon(Icons.Outlined.Check, contentDescription = null, tint = p.inkFaint, modifier = Modifier.size(16.dp))
-        val words = TurnSteps.Words(stringResource(R.string.simple_steps_one), stringResource(R.string.simple_steps_other), stringResource(R.string.simple_steps_working), stringResource(R.string.simple_steps_took))
-        Text(TurnSteps.label(steps, running, durationMs, words), style = MaterialTheme.typography.bodySmall, color = p.inkSoft, modifier = Modifier.weight(1f))
-        TextButton(onClick = onToggle) { Text(stringResource(if (open) R.string.simple_steps_hide else R.string.simple_steps_show), style = MaterialTheme.typography.labelLarge, color = p.accent) }
+    // The status gets the whole width; Show steps sits on its own line under it.
+    Column(Modifier.fillMaxWidth().testTag("chat.steps")) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                if (running) CircularProgressIndicator(color = p.accent, strokeWidth = 2.5.dp, modifier = Modifier.size(20.dp))
+                else Icon(Icons.Outlined.Check, contentDescription = null, tint = p.inkFaint, modifier = Modifier.size(22.dp))
+            }
+            val words = TurnSteps.Words(stringResource(R.string.simple_steps_one), stringResource(R.string.simple_steps_other), stringResource(R.string.simple_steps_working), stringResource(R.string.simple_steps_took))
+            Text(
+                TurnSteps.label(steps, running, durationMs, words), maxLines = 2,
+                style = MaterialTheme.typography.bodyLarge.copy(brush = androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(p.ink, p.inkFaint))),
+            )
+        }
+        TextButton(onClick = onToggle, modifier = Modifier.padding(start = 22.dp)) {
+            Text(stringResource(if (open) R.string.simple_steps_hide else R.string.simple_steps_show), style = MaterialTheme.typography.labelLarge, color = p.accent)
+        }
     }
 }
 

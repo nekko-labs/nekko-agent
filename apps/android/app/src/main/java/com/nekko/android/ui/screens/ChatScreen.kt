@@ -1205,15 +1205,29 @@ internal fun transcriptRows(
             strategyAfter(item)
         }
     } else {
-        TurnSteps.fold(keyed, { it.second }, { it.first }, running, open).forEach { r ->
+        val rows = TurnSteps.fold(keyed, { it.second }, { it.first }, running, open)
+        // A turn's approach line opens with its steps; a turn with none to fold keeps it under the prompt.
+        val foldedPrompts = HashSet<String>()
+        var prompt: String? = null
+        rows.forEach { r ->
+            if (r is TurnSteps.Row.Item && r.item.second is Block.User) prompt = r.item.second.id
+            if (r is TurnSteps.Row.Summary) prompt?.let(foldedPrompts::add)
+        }
+        var approach: TranscriptRow.Strategy? = null
+        rows.forEach { r ->
             when (r) {
-                is TurnSteps.Row.Summary -> { footersBefore(index[r.turn] ?: 0); flush(); out += TranscriptRow.Steps(r) }
+                is TurnSteps.Row.Summary -> {
+                    footersBefore(index[r.turn] ?: 0); flush(); out += TranscriptRow.Steps(r)
+                    approach?.takeIf { r.open }?.let { out += it }
+                    approach = null
+                }
                 is TurnSteps.Row.Item -> {
                     footersBefore(index[r.item.first] ?: 0)
                     if (r.stepsOpen != pendingOpen) flush()
                     pendingOpen = r.stepsOpen
                     pending += r.item
-                    strategyAfter(r.item)
+                    val id = r.item.second.id
+                    if (id in foldedPrompts) approach = strategies[id]?.let { TranscriptRow.Strategy(r.item.first, it) } else strategyAfter(r.item)
                 }
             }
         }

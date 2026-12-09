@@ -706,6 +706,11 @@ enum TranscriptRow: Identifiable {
                 if first[t] == nil { first[t] = i }
             }
         }
+        // A turn's approach line opens with its steps; a turn with none to fold keeps it under the prompt.
+        var approach = Array(repeating: FoldItem?.none, count: turnIds.count)
+        for (i, row) in rows.enumerated() where first[turnOf[i]] != nil {
+            if let section = row.strategyItem(strategies) { approach[turnOf[i]] = section }
+        }
         var out: [FoldItem] = []
         for (i, row) in rows.enumerated() {
             let t = turnOf[i]
@@ -713,10 +718,11 @@ enum TranscriptRow: Identifiable {
             if first[t] == i {
                 let live = running && t == turnIds.count - 1
                 out.append(.summary(turn: turnIds[t], steps: steps[t], thought: thought[t], running: live, note: live ? latest[t] : nil))
+                if isOpen, let section = approach[t] { out.append(section) }
             }
             if !(row.isStep || note(row) != nil) || isOpen {
                 out.append(.row(row, reasoning: isOpen && reasoning))
-                if let section = row.strategyItem(strategies) { out.append(section) }
+                if first[t] == nil, let section = row.strategyItem(strategies) { out.append(section) }
             }
             // End-of-turn details stay visible even when Simple folds the tool-only turn.
             out += row.footerItems(footers)
@@ -883,7 +889,7 @@ struct BlockView: View {
                         .foregroundStyle(palette.userInk)
                         .padding(10)
                         .frame(maxWidth: .infinity, alignment: .trailing)
-                        .background(palette.userBubble, in: RoundedRectangle(cornerRadius: 18))
+                        .userBubble(palette)
                 }
             } else {
                 HStack {
@@ -903,7 +909,7 @@ struct BlockView: View {
                         }
                     }
                     .padding(.horizontal, 14).padding(.vertical, 10)
-                    .background(palette.userBubble, in: RoundedRectangle(cornerRadius: 18))
+                    .userBubble(palette)
                 }
                 // A text-only prompt is one leaf element that says everything it shows. A merged
                 // element can come out of the lazy transcript missing from the accessibility tree
@@ -2071,25 +2077,38 @@ struct StepsSummaryRow: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        HStack(spacing: 8) {
-            Group {
-                if running {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Image(systemName: "list.bullet").font(.caption).foregroundStyle(palette.inkFaint)
+        // The status gets the whole width; Show steps sits on its own line under it.
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                Group {
+                    if running {
+                        ProgressView().controlSize(.regular)
+                    } else {
+                        Image(systemName: "list.bullet").font(.body).foregroundStyle(palette.inkFaint)
+                    }
                 }
+                .frame(width: 24)
+                .accessibilityHidden(true)
+                Text(text).font(.subheadline).lineLimit(2)
+                    .foregroundStyle(LinearGradient(colors: [palette.ink, palette.inkFaint], startPoint: .leading, endPoint: .trailing))
             }
-            .frame(width: 18)
-            .accessibilityHidden(true)
-            Text(text).font(.footnote).foregroundStyle(palette.inkSoft).lineLimit(1)
-            Spacer(minLength: 8)
             Button(action: toggle) {
                 Text(open ? LocalizedStringKey("Hide steps") : "Show steps").font(.footnote.weight(.semibold)).foregroundStyle(palette.accent)
-                    .padding(.horizontal, 4).frame(minHeight: 44).contentShape(Rectangle())
+                    .padding(.trailing, 8).frame(minHeight: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .padding(.leading, 34)
             .accessibilityIdentifier("chat.steps")
         }
         .accessibilityElement(children: .contain)
+    }
+}
+
+extension View {
+    /// A prompt's bubble: the user colour, a touch lighter at the top, lifted off the page.
+    func userBubble(_ palette: Palette, radius: CGFloat = 18) -> some View {
+        background(LinearGradient(colors: [palette.userBubble.opacity(0.8), palette.userBubble], startPoint: .top, endPoint: .bottom),
+                   in: RoundedRectangle(cornerRadius: radius))
+            .shadow(color: palette.userBubble.opacity(0.3), radius: 10, y: 5)
     }
 }

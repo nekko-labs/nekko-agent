@@ -212,7 +212,7 @@ struct PhoneChatView: View {
                         Spacer(minLength: 48)
                         MarkdownText(text: m.text, bubble: true, selectable: false).foregroundStyle(palette.userInk)
                             .padding(.horizontal, 14).padding(.vertical, 10)
-                            .background(palette.userBubble, in: RoundedRectangle(cornerRadius: 18))
+                            .userBubble(palette)
                             .accessibilityElement(children: .combine)
                             .accessibilityLabel("You: \(m.text)")
                     }

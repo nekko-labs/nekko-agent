@@ -117,6 +117,14 @@ final class SimpleModeTests: XCTestCase {
         if case .row(_, let reasoning) = open[2] { XCTAssertTrue(reasoning) }
         let live = TranscriptRow.folded(Array(rows.prefix(4)), open: [], running: true)
         if case .summary(_, _, _, let running, _) = live[1] { XCTAssertTrue(running) } else { XCTFail() }
+
+        // The approach line opens with the steps; a turn with nothing folded keeps it under the prompt.
+        let direct = TurnStrategy.from(["tools": "list", "orchestration": "direct"])!
+        let strategies = ["u1": direct, "u2": direct]
+        XCTAssertEqual(TranscriptRow.folded(rows, open: [], strategies: strategies).map(\.id),
+                       ["u1", "steps-u1", "a1", "a2", "u2", "turn-strategy-u2", "a3"])
+        XCTAssertEqual(TranscriptRow.folded(rows, open: ["u1"], strategies: strategies).map(\.id),
+                       ["u1", "steps-u1", "turn-strategy-u1", "a1", "t1", "t2", "a2", "u2", "turn-strategy-u2", "a3"])
     }
 
     func testProgressNotesFoldIntoTheTurnLineWhichSaysTheLatest() {
