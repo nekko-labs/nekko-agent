@@ -124,7 +124,6 @@ import { usePrivacyPreviewFetch } from './PrivacyShield.js';
 import { draftPrivacyMarks, usePrivacyPreviews } from '../privacyMarks.js';
 import { ChatControls, INCOGNITO_OFF_HINT, INCOGNITO_ON_HINT, InternetToggle, McpMenu, ToolsMenu } from './ChatControls.js';
 import { useElementCompact } from './agent-console/useElementWidth.js';
-import { PromptAnalyzer } from './PromptAnalyzer.js';
 import { ScheduleTaskModal } from './ScheduleTaskModal.js';
 import { PrCard } from './PrCard.js';
 import { NekkoAvatar } from './Mascot.js';
@@ -948,7 +947,6 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const showContextCount = useShown('context-count');
   const showCost = useShown('cost');
   const showTools = useShown('tools');
-  const showSuggest = useShown('suggest');
   const showThinking = useShown('thinking');
   const showWorktree = useShown('worktree');
   const showLogs = useShown('logs');
@@ -3212,24 +3210,13 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     </div>
   );
 
-  // On the wall, Suggestions sit just before the right-aligned context gauge.
+  // On the wall, the prompt-reuse tip sits just before the right-aligned context gauge.
   const showReuseTip = !!reuseOffer && paneShown && canSavePrompt && !streaming && !slashMenuOpen && !attachMenuOpen && !savePrompt;
-  const promptSuggestions = !imageMode && (showSuggest || showReuseTip) && <div className={`composer-suggestions ${wallWindow ? '' : 'ml-auto shrink-0'} flex items-center gap-2 empty:hidden`} data-composer-suggestions>
-    {showReuseTip && <PromptReuseTip
+  const promptSuggestions = !imageMode && showReuseTip && <div className={`composer-suggestions ${wallWindow ? '' : 'ml-auto shrink-0'} flex items-center gap-2 empty:hidden`} data-composer-suggestions>
+    <PromptReuseTip
       onDismiss={() => { setReuseOffer(null); composerRef.current?.focus(); }}
       onSave={() => { beginSavePrompt('prompt', reuseOffer); setReuseOffer(null); }}
-    />}
-    {showSuggest && <PromptAnalyzer
-      text={deferredDraft}
-      sessionId={sessionId}
-      workspaces={settings?.workspaces ?? []}
-      contextItems={ctx?.items ?? []}
-      activeWorkspaceIds={session ? getSessionWorkspaceIds(session) : []}
-      onFill={(snippet) => {
-        setDraft((d) => `${d.trimEnd()}\n\n${snippet}`);
-        composerRef.current?.focus();
-      }}
-    />}
+    />
   </div>;
 
   return (
@@ -4137,7 +4124,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                     </button>
                 </div>
               </div>
-                {/* The box's bottom row: folder and Mode on the left, Suggestions and wall context on the right. */}
+                {/* The box's bottom row: folder and Mode on the left, the prompt-reuse tip and wall context on the right. */}
                 {!imageMode && <div className="composer-foot-row flex min-w-0 items-center gap-2 border-t border-line px-2 py-1 empty:hidden" data-composer-mode-row>
                   <div className="composer-folders min-w-0">
                     <FolderPicker sessionId={sessionId} session={session} disabled={hasLive} onChange={setSession} selectedSummary />

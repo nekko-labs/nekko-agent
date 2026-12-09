@@ -68,7 +68,6 @@ export const SIMPLE_ITEMS: readonly SimpleItem[] = [
   { id: 'stats', area: 'Chat · conversation', label: 'Reply stats', hint: 'Tokens, speed and time under each reply', platforms: D, default: 'hide' },
   { id: 'pr-status', area: 'Chat · conversation', label: 'Pull request status', hint: 'The live PR card and PR chips, while this chat has a pull request', platforms: DP, default: 'show', needs: 'pr' },
   { id: 'privacy', area: 'Chat · message box', label: 'Privacy Shield', hint: 'What is masked before a message leaves this computer, above the message box', platforms: D, default: 'hide' },
-  { id: 'suggest', area: 'Chat · message box', label: 'Prompt suggestions', hint: 'Tips to make a request clearer, as you type', platforms: D, default: 'hide' },
   { id: 'model', area: 'Chat · message box', label: 'Model name and picker', hint: 'Switch between Claude, ChatGPT or a local model', platforms: DP, default: 'show' },
   { id: 'effort', area: 'Chat · message box', label: 'Effort', hint: 'How hard the model works, beside the model', platforms: DP, default: 'show' },
   { id: 'asks', area: 'Chat · message box', label: 'Approvals', hint: 'When the agent stops to ask you, in plain words', platforms: DP, default: 'show' },
@@ -202,8 +201,7 @@ export function migrateModeChoices(expert: boolean, raw: unknown): Record<string
     const saved = old[item.id];
     const was = saved === 'show' || saved === 'expert' || saved === 'hide' || (saved === 'auto' && item.default === 'auto') ? saved : fallback;
     if (was === 'hide' || was === 'auto') next[item.id] = was;
-    // Simple never drew prompt suggestions, whatever its choice said.
-    else if (was === 'show') next[item.id] = item.id === 'suggest' && !expert ? 'hide' : 'show';
+    else if (was === 'show') next[item.id] = 'show';
     else next[item.id] = expert ? 'show' : item.when ? 'auto' : 'hide';
   }
   return parseSimpleChoices(next);
