@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { GitCheckItem, GitMergeMethod, GitPr, GitRepoHygiene, GitThread } from '@nekko-agent/shared';
-import { gitPrGroup, gitPrRef, gitRepoName } from '@nekko-agent/shared';
+import { gitMergeBlockedReason, gitPrGroup, gitPrRef, gitRepoName } from '@nekko-agent/shared';
 import { Toggle } from '../primitives/index.js';
 import { BranchIcon, CheckIcon, ChevronDownIcon, CloudIcon, ExternalIcon, LaptopIcon, ShieldIcon, WorktreeIcon } from '../../icons.js';
 import { isChecks, isThreads, sendLabel, sendTarget, useGitPanel } from './gitPanelStore.js';
@@ -39,7 +39,8 @@ export function PrGlyph({ pr, size = 16 }: { pr: GitPr; size?: number }) {
 
 // --- Words -----------------------------------------------------------------
 
-const METHOD_LABEL: Record<GitMergeMethod, string> = { squash: 'Squash and merge', merge: 'Create a merge commit', rebase: 'Rebase and merge' };
+const METHOD_LABEL: Record<GitMergeMethod, string> = { squash: 'Squash and merge', merge: 'Merge with a commit', rebase: 'Rebase and merge' };
+const HOST_LABEL: Record<GitPr['provider'], string> = { github: 'GitHub', ghe: 'GitHub Enterprise', gitlab: 'GitLab', gitea: 'Gitea', forgejo: 'Forgejo', bitbucket: 'Bitbucket', azure: 'Azure DevOps' };
 
 /** Why a PR sits where it does, in a few words: the one thing to know. */
 export function prReason(pr: GitPr): string {
@@ -103,13 +104,7 @@ function useDismiss(open: boolean, close: () => void, ref: React.RefObject<HTMLE
   }, [open, close, ref, menu]);
 }
 
-/**
- * The merge split button. Its face is the one thing to do now: merge with the
- * repository's default method when the PR is ready, otherwise turn on
- * auto-merge. The menu holds the other methods (blocked ones say why) and,
- * where the account may bypass the branch rules, Merge as admin behind one
- * confirmation that says what it skips.
- */
+/** Merge is always a disclosure, not an implicit merge or schedule action. */
 export function MergeButton({ pr, size = 'sm' }: { pr: GitPr; size?: 'sm' | 'md' }) {
   const merge = useGitPanel((s) => s.merge);
   const busy = useGitPanel((s) => s.busy[pr.url]);
@@ -125,27 +120,21 @@ export function MergeButton({ pr, size = 'sm' }: { pr: GitPr; size?: 'sm' | 'md'
   useLayoutEffect(() => {
     if (!open || !ref.current) return;
     const r = ref.current.getBoundingClientRect();
-    const right = Math.max(8, window.innerWidth - r.right);
-    setAt(window.innerHeight - r.bottom < 300 && r.top > 300 ? { right, bottom: window.innerHeight - r.top + 4 } : { right, top: r.bottom + 4 });
+    const width = Math.min(280, window.innerWidth - 16);
+    const left = Math.max(8, Math.min(r.right - width, window.innerWidth - width - 8));
+    setAt(window.innerHeight - r.bottom < 300 && r.top > 300 ? { left, bottom: window.innerHeight - r.top + 4 } : { left, top: r.bottom + 4 });
   }, [open, confirmAdmin]);
-  const ready = gitPrGroup(pr) === 'ready';
-  const blocked = ready ? null : pr.draft ? 'draft' : pr.ci === 'failing' ? 'checks failing' : pr.mergeable === 'conflicts' ? 'conflicts' : pr.review === 'changesRequested' ? 'changes requested' : pr.review === 'required' ? 'needs review' : pr.ci === 'running' ? 'checks running' : 'blocked';
-  const canAuto = !pr.autoMerge && !pr.draft && pr.mergeable !== 'conflicts';
+  const blocked = gitMergeBlockedReason(pr);
+  const canAuto = pr.canMerge === true && pr.canAutoMerge === true && !pr.autoMerge && !pr.draft && pr.mergeable !== 'conflicts' && pr.methods.includes(pr.defaultMethod);
+  const canAdmin = pr.canAdminMerge && !pr.draft && pr.mergeable !== 'conflicts' && pr.methods.includes(pr.defaultMethod);
   const run = (method: GitMergeMethod, mode: 'now' | 'auto' | 'admin') => { close(); void merge(pr, method, mode); };
-  const face = ready
-    ? { label: pr.provider === 'gitlab' && pr.defaultMethod === 'merge' ? 'Merge' : METHOD_LABEL[pr.defaultMethod], act: () => run(pr.defaultMethod, 'now') }
-    : canAuto ? { label: 'Auto-merge', act: () => run(pr.defaultMethod, 'auto') } : null;
   const btn = size === 'sm' ? 'btn py-0.5 text-xs' : 'btn';
   if (busy) return <span className="git-busy text-xs text-ink-faint" role="status">{busy}…</span>;
-  if (!face && !pr.canAdminMerge) return null;
   return (
     <div className="git-merge" ref={ref}>
-      <span className="git-split">
-        {face && <button type="button" className={btn} onClick={face.act}>{face.label}</button>}
-        <button type="button" className={`${btn} git-split__more`} aria-haspopup="menu" aria-expanded={open} aria-label={`More ways to merge ${gitPrRef(pr)}`} onClick={() => setOpen((v) => !v)}>
-          {!face && <span className="mr-1">Merge</span>}<ChevronDownIcon className="h-3.5 w-3.5" />
-        </button>
-      </span>
+      <button type="button" className={btn} aria-haspopup="menu" aria-expanded={open} title={blocked ?? undefined} onClick={() => setOpen((v) => !v)}>
+        Merge <ChevronDownIcon className="h-3.5 w-3.5" />
+      </button>
       {open && createPortal(
         <div ref={menuRef} className="git-menu quiet-popover" role="menu" aria-label="Merge options" style={at}>
           {confirmAdmin ? (
@@ -164,17 +153,19 @@ export function MergeButton({ pr, size = 'sm' }: { pr: GitPr; size?: 'sm' | 'md'
                 <span className="git-menu__detail">{METHOD_LABEL[pr.defaultMethod].toLowerCase()}, after review and checks</span>
               </button>
             )}
-            {pr.methods.map((m) => (
-              <button key={m} type="button" role="menuitem" className="git-menu__item" disabled={!ready} onClick={() => run(m, 'now')}>
-                <span className="git-menu__title">{METHOD_LABEL[m]}</span>
-                {!ready && <span className="git-menu__detail">{blocked}</span>}
-              </button>
-            ))}
-            {pr.canAdminMerge && <>
+            {pr.methods.length === 0 && <span className="git-menu__item git-menu__detail">No merge methods are available on this repository.</span>}
+            {pr.methods.map((m) => {
+              const reason = gitMergeBlockedReason(pr, m);
+              return <button key={m} type="button" role="menuitem" className="git-menu__item" aria-disabled={reason ? true : undefined} title={reason ?? undefined} onClick={() => { if (!reason) run(m, 'now'); }}>
+                <span className="git-menu__title">{pr.provider === 'gitlab' && m === 'merge' ? 'Merge' : METHOD_LABEL[m]}</span>
+                {reason && <span className="git-menu__detail">{reason}</span>}
+              </button>;
+            })}
+            {canAdmin && <>
               <hr className="git-menu__rule" />
               <button type="button" role="menuitem" className="git-menu__item git-menu__item--danger" onClick={() => setConfirmAdmin(true)}>
                 <span className="git-menu__title"><ShieldIcon className="h-3.5 w-3.5" />Merge as admin</span>
-                <span className="git-menu__detail">{ready ? 'skips the branch rules' : `skips: ${blocked}`}</span>
+                <span className="git-menu__detail">{blocked ? `skips: ${blocked}` : 'skips the branch rules'}</span>
               </button>
             </>}
           </>}
@@ -189,12 +180,12 @@ export function MergeButton({ pr, size = 'sm' }: { pr: GitPr; size?: 'sm' | 'md'
 
 const timeAgo = (at: number) => agoLabel(at, Date.now()).replace('just now', 'now');
 
-function ReplyBox({ placeholder, onSend, busy }: { placeholder: string; onSend: (body: string) => Promise<boolean>; busy: boolean }) {
+function ReplyBox({ placeholder, onSend, busy, conversation }: { placeholder: string; onSend: (body: string) => Promise<boolean>; busy: boolean; conversation?: boolean }) {
   const [text, setText] = useState('');
   const send = async () => { if (text.trim() && !busy && await onSend(text.trim())) setText(''); };
   return (
     <div className="git-reply">
-      <textarea className="quiet-field git-reply__field" rows={text.includes('\n') ? 3 : 1} placeholder={placeholder} aria-label={placeholder} value={text}
+      <textarea data-git-conversation={conversation || undefined} className="quiet-field git-reply__field" rows={text.includes('\n') ? 3 : 1} placeholder={placeholder} aria-label={placeholder} value={text}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); } }} />
       {text.trim() && <button type="button" className="btn btn-primary py-0.5 text-xs" disabled={busy} onClick={() => void send()}>Send</button>}
@@ -219,10 +210,10 @@ function Thread({ pr, thread }: { pr: GitPr; thread: GitThread }) {
           <div className="git-comment__body">{c.body}</div>
         </div>
       ))}
-      {!thread.resolved && <ReplyBox placeholder={thread.kind === 'review' ? `Reply to ${first?.mine ? 'this thread' : first?.author ?? 'this thread'}` : 'Add a comment'} busy={busy} onSend={(body) => comment(pr.url, body, thread.kind === 'review' ? thread.id : undefined)} />}
+      {!thread.resolved && <ReplyBox conversation={thread.kind === 'conversation'} placeholder={thread.kind === 'review' ? `Reply to ${first?.mine ? 'this thread' : first?.author ?? 'this thread'}` : 'Add a comment'} busy={busy} onSend={(body) => comment(pr.url, body, thread.kind === 'review' ? thread.id : undefined)} />}
       {thread.kind === 'review' && (
         <div className="git-thread__actions">
-          {thread.canResolve && <button type="button" className="btn btn-ghost py-0.5 text-xs" disabled={busy} onClick={() => void resolve(pr.url, thread.id, !thread.resolved)}>{thread.resolved ? 'Reopen' : 'Resolve'}</button>}
+          {thread.canResolve && <button type="button" className="btn btn-ghost py-0.5 text-xs" data-git-resolve={!thread.resolved || undefined} disabled={busy} onClick={() => void resolve(pr.url, thread.id, !thread.resolved)}>{thread.resolved ? 'Reopen' : 'Resolve'}</button>}
           {!thread.resolved && (
             <SendButton pr={pr} sent={sent} disabled={busy} onSend={() => void sendToAgent(pr, { kind: 'thread', thread })} />
           )}
@@ -239,6 +230,8 @@ export function PrThreads({ pr }: { pr: GitPr }) {
   const comment = useGitPanel((s) => s.comment);
   const busy = Boolean(useGitPanel((s) => s.busy[pr.url]));
   const [showResolved, setShowResolved] = useState(false);
+  const section = useRef<HTMLDivElement>(null);
+  const focusAction = (selector: string) => section.current?.querySelector<HTMLElement>(selector)?.focus();
   useEffect(() => { void loadThreads(pr.url); }, [pr.url, loadThreads]);
   if (state === undefined || state === 'loading') return <p className="git-faint" role="status">Loading comments…</p>;
   if (!isThreads(state)) return <p className="git-error" role="alert">{state.error}</p>;
@@ -246,10 +239,14 @@ export function PrThreads({ pr }: { pr: GitPr }) {
   const conversation = state.threads.find((t) => t.kind === 'conversation');
   const resolved = state.threads.filter((t) => t.kind === 'review' && t.resolved);
   return (
-    <div className="git-threads">
+    <div className="git-threads" ref={section}>
+      <div className="flex flex-wrap gap-1" role="group" aria-label="Comment actions">
+        <button type="button" className="btn btn-ghost py-0.5 text-xs" onClick={() => focusAction('[data-git-conversation]')}>Add a comment</button>
+        {open.some((t) => t.canResolve) && <button type="button" className="btn btn-ghost py-0.5 text-xs" disabled={busy} onClick={() => focusAction('[data-git-resolve]')}>Resolve open comments</button>}
+      </div>
       {open.map((t) => <Thread key={t.id} pr={pr} thread={t} />)}
       {conversation && conversation.comments.length > 0 && <Thread pr={pr} thread={conversation} />}
-      {(!conversation || conversation.comments.length === 0) && <ReplyBox placeholder={`Add a comment to ${gitPrRef(pr)}`} busy={busy} onSend={(body) => comment(pr.url, body)} />}
+      {(!conversation || conversation.comments.length === 0) && <ReplyBox conversation placeholder={`Add a comment to ${gitPrRef(pr)}`} busy={busy} onSend={(body) => comment(pr.url, body)} />}
       {resolved.length > 0 && (
         <button type="button" className="git-disclosure" aria-expanded={showResolved} onClick={() => setShowResolved((v) => !v)}>
           <ChevronDownIcon className="h-3 w-3" data-open={showResolved || undefined} />{resolved.length} resolved thread{resolved.length === 1 ? '' : 's'}
@@ -261,7 +258,7 @@ export function PrThreads({ pr }: { pr: GitPr }) {
 }
 
 /** Send to agent, named for where it goes ("Send to <chat>", "Start a chat"). */
-function SendButton({ pr, sent, disabled, onSend }: { pr: GitPr; sent: boolean; disabled?: boolean; onSend: () => void }) {
+function SendButton({ pr, sent, disabled, label, onSend }: { pr: GitPr; sent: boolean; disabled?: boolean; label?: string; onSend: () => void }) {
   const sessions = useStore((s) => s.sessions);
   const workspaces = useStore((s) => s.settings?.workspaces);
   const target = sendTarget(pr, sessions, workspaces ?? []);
@@ -269,7 +266,7 @@ function SendButton({ pr, sent, disabled, onSend }: { pr: GitPr; sent: boolean; 
   return (
     <button type="button" className="btn btn-ghost py-0.5 text-xs git-send-btn" data-sent={sent || undefined} disabled={disabled || none}
       title={none ? `No project folder for ${pr.repo}` : undefined} onClick={onSend}>
-      {sent ? 'Sent' : sendLabel(target)}
+      {sent ? 'Sent' : (label ?? sendLabel(target))}
     </button>
   );
 }
@@ -307,6 +304,21 @@ export function FailingChecks({ pr }: { pr: GitPr }) {
   );
 }
 
+function ResolveConflicts({ pr }: { pr: GitPr }) {
+  const send = useGitPanel((s) => s.sendToAgent);
+  const sent = useGitPanel((s) => s.sent.has(`${pr.url}:conflicts`));
+  return <SendButton pr={pr} sent={sent} disabled={sent} label="Resolve conflicts with an agent" onSend={() => void send(pr, { kind: 'conflicts' })} />;
+}
+
+function ProviderPrLink({ pr }: { pr: GitPr }) {
+  const host = HOST_LABEL[pr.provider];
+  const label = host ? `Open in ${host}` : 'Open in browser';
+  if (!/^https?:\/\//i.test(pr.url)) return null;
+  return <a className="git-icon-btn" title={label} aria-label={label} href={pr.url} target="_blank" rel="noopener noreferrer">
+    <span aria-hidden="true">{host ? <HostMark kind={pr.provider} size={15} /> : <ExternalIcon className="h-3.5 w-3.5" />}</span>
+  </a>;
+}
+
 // --- Rows ------------------------------------------------------------------
 
 /**
@@ -328,10 +340,11 @@ export function PrRow({ pr, open, onToggle, dense = false }: { pr: GitPr; open: 
         </button>
         <span className="git-pr__actions">
           <MergeButton pr={pr} />
-          <button type="button" className="git-icon-btn" title="Open in the browser" aria-label={`Open ${gitPrRef(pr)} in the browser`} onClick={() => openUrl(pr.url)}><ExternalIcon className="h-3.5 w-3.5" /></button>
+          <ProviderPrLink pr={pr} />
         </span>
       </div>
       {open && <div id={actionsId} className="git-pr__more">
+        {pr.mergeable === 'conflicts' && <ResolveConflicts pr={pr} />}
         {pr.ci === 'failing' && <FailingChecks pr={pr} />}
         <PrThreads pr={pr} />
       </div>}

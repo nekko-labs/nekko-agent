@@ -337,7 +337,9 @@ function wireAppWindow(win: BrowserWindow): void {
   win.webContents.on('did-start-loading', forgetVisibility);
   win.webContents.on('render-process-gone', forgetVisibility);
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
+    // The click comes from this foreground desktop window, not the background daemon.
+    // The default browser decides how to reuse its windows and tabs.
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url, { activate: true }).catch(console.warn);
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (event, url) => {

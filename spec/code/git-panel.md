@@ -24,10 +24,11 @@ Issue [#4240](https://github.com/nekko-labs/nekko-agent/issues/4240). Design opt
 
 ## Acting on a PR `[implemented 2026-12-06; renderer tests with a mocked engine]`
 
-- **Merge**: a split button. Its face is the one thing to do now: merge with the repository's default method when ready, otherwise **Auto-merge** (merges itself once checks and reviews pass; GitLab: merge when the pipeline succeeds). The menu lists the repository's allowed methods; when the PR is blocked each says why.
+- **Merge** is a separate dropdown with the repository’s allowed merge methods. If the connected account cannot merge, or the PR has not met the host’s conditions, methods are disabled and explain why on focus/hover and in the menu. Unknown merge permission or readiness does not enable merging. Auto-merge appears only for a supported repository and a permitted account; it does not replace the normal action.
+- **Open in GitHub**, **Open in GitLab**, and other providers use their own marks and labels. Local Web uses a normal new-tab link. Desktop routes the link through its foreground window to the default browser with activation requested; the browser and OS decide whether to reuse a window. Windows foreground/tab reuse has not been verified with a live browser.
 - **Merge as admin** shows only when the account may bypass the branch rules on that PR (GitHub `viewerCanMergeAsAdmin`; never on GitLab), and asks once, naming the base branch and what it skips. The engine refuses an admin merge a fresh read does not allow.
 - **On the Git page**, ready PRs can be picked and merged together with their default methods.
-- **Comments**: pressing a row opens it in place: open review threads first (file and line, the last diff lines, every comment), the conversation, then resolved threads behind a disclosure. Reply in a thread, resolve or reopen it, and add a comment to the PR. Enter sends, Shift+Enter is a new line.
+- **Comments**: pressing a row opens it in place. **Add a comment** focuses the conversation editor, and **Resolve open comments** focuses the first permitted thread-resolution action. The view shows open review threads first (file and line, the last diff lines, every comment), the conversation, then resolved threads behind a disclosure. Reply in a thread, resolve or reopen it, and add a comment to the PR. Enter sends, Shift+Enter is a new line.
 - The merge menu floats in the page body, so a scrolling monitor or column never clips it.
 
 ## Send to agent `[implemented 2026-12-06; renderer unit tests with a mocked engine; not yet tried on a real chat]`
@@ -36,6 +37,7 @@ Issue [#4258](https://github.com/nekko-labs/nekko-agent/issues/4258). In an open
 
 - **Failing checks** load on demand (`pr:checks`): each failing check has its name, **Log**, and **Send to agent**. Passing checks are not listed.
 - **Open review threads** have **Send to agent** beside Resolve.
+- **Resolve conflicts with an agent** appears on a conflicted PR. It sends the PR link and head/base branches using the existing chat routing; the prompt asks to resolve conflicts, not merge the PR.
 
 **Where it goes** (`sendTarget`): the chat that opened the PR (its `prUrls`), else the chat whose worktree is on the PR's head branch, else a **new chat** in the project folder whose repository is the PR's (matched without case). Never another repository's folder: with no such folder the button is disabled and says why. The button names the target: "Send to <chat>" or "Start a chat".
 

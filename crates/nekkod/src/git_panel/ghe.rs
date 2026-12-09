@@ -29,6 +29,8 @@ query {
           mergeCommitAllowed
           rebaseMergeAllowed
           viewerDefaultMergeMethod
+          viewerPermission
+          autoMergeAllowed
         }
         reviewDecision
         mergeable
@@ -154,16 +156,13 @@ fn map_ghe_pr(node: &Value, _viewer: &str, site: &str) -> Option<Value> {
     if rebase_ok {
         methods.push("rebase");
     }
-    if methods.is_empty() {
-        methods.push("merge");
-    }
 
     let viewer_default = repo.get("viewerDefaultMergeMethod").and_then(Value::as_str).unwrap_or("");
     let default_method = match viewer_default.to_uppercase().as_str() {
         "SQUASH" if squash_ok => "squash",
         "MERGE" if merge_ok => "merge",
         "REBASE" if rebase_ok => "rebase",
-        _ => methods[0],
+        _ => methods.first().copied().unwrap_or("merge"),
     };
 
     let review_decision = node.get("reviewDecision").and_then(Value::as_str).unwrap_or("");
@@ -223,6 +222,8 @@ fn map_ghe_pr(node: &Value, _viewer: &str, site: &str) -> Option<Value> {
         "unresolved": unresolved,
         "mergeable": mergeable,
         "canAdminMerge": can_admin,
+        "canMerge": super::github::viewer_can_merge(repo),
+        "canAutoMerge": repo.get("autoMergeAllowed").and_then(Value::as_bool),
         "autoMerge": auto_merge,
         "methods": methods,
         "defaultMethod": default_method,
