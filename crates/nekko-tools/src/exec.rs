@@ -11,9 +11,10 @@ use crate::gitguard::{harden_git_command, hardened_git_env, touches_git_config};
 use crate::guardrails::{Action, NOT_READ_ONLY, Severity, classify_command_scoped, default_guardrails};
 use crate::js;
 use crate::nodefs;
+use crate::path::native;
 use crate::sandbox::{
-    Access, Blocked, asks_everything, assert_command_paths, assert_readable, assert_writable, first_workspace,
-    grant_folders, process_cwd, resolve_path, strip_doubled_workspace_prefix,
+    Access, Blocked, asks_everything, assert_command_not_denied, assert_command_paths, assert_readable,
+    assert_writable, first_workspace, grant_folders, process_cwd, resolve_path, strip_doubled_workspace_prefix,
 };
 use crate::search::{glob_files, grep_files};
 use crate::secrets::{Secrets, StreamRedactor};
@@ -74,7 +75,8 @@ async fn approve_folder(call: &ToolCall, ctx: &ToolContext, reason: &str) -> boo
 /// chat's folders gets the same prompt `execute` gives a built-in tool; an
 /// approval grants those paths for the rest of the chat. A refusal, a jail
 /// refusal with no prompt (yolo under WorkspaceJail), or a denied prompt is the
-/// error. Paths inside the folders pass.
+/// error, as is a path in the deny set, which never prompts. Paths inside the
+/// folders pass.
 pub async fn gate_folders(
     call: &ToolCall,
     ctx: &ToolContext,
@@ -86,7 +88,7 @@ pub async fn gate_folders(
     for path in paths {
         match access(path, ctx) {
             Ok(()) => {}
-            Err(Blocked::Message(m)) => return Err(m),
+            Err(Blocked::Message(m) | Blocked::Denied { message: m, .. }) => return Err(m),
             Err(Blocked::Outside { paths, message: m }) => {
                 outside.extend(paths);
                 message = m;
@@ -419,8 +421,17 @@ fn list_dir(call: &ToolCall, ctx: &ToolContext) -> Outcome {
     if !nodefs::exists(&p) {
         return Ok(ToolResult::err(call, format!("Directory not found: {p}")));
     }
-    let entries: Vec<String> =
-        nodefs::read_dir(&p)?.into_iter().map(|e| if e.is_dir { format!("{}/", e.name) } else { e.name }).collect();
+    // Entries in the deny set are left out: a folder may hold another profile's.
+    let real_dir = (!ctx.deny.is_empty()).then(|| crate::sandbox::real_location(&p));
+    let entries: Vec<String> = nodefs::read_dir(&p)?
+        .into_iter()
+        .filter(|e| {
+            real_dir.as_deref().is_none_or(|real| {
+                !ctx.deny.hides_entry(&native::join(&[&p, &e.name]), &native::join(&[real, &e.name]), e)
+            })
+        })
+        .map(|e| if e.is_dir { format!("{}/", e.name) } else { e.name })
+        .collect();
     let listing = if entries.is_empty() { "(empty)".to_string() } else { entries.join("\n") };
     Ok(ToolResult::ok(call, format!("{path_note}{listing}")))
 }
@@ -435,7 +446,7 @@ fn glob(call: &ToolCall, ctx: &ToolContext) -> Outcome {
     if !nodefs::exists(&root) {
         return Ok(ToolResult::err(call, format!("Directory not found: {root}")));
     }
-    let matches = glob_files(&root, arg(call, "pattern"), GLOB_LIMIT)?;
+    let matches = glob_files(&root, arg(call, "pattern"), GLOB_LIMIT, &ctx.deny)?;
     Ok(ToolResult::ok(call, if matches.is_empty() { "(no matches)".to_string() } else { matches.join("\n") }))
 }
 
@@ -449,7 +460,7 @@ fn grep(call: &ToolCall, ctx: &ToolContext) -> Outcome {
     if !nodefs::exists(&root) {
         return Ok(ToolResult::err(call, format!("Path not found: {root}")));
     }
-    let lines = grep_files(&root, arg(call, "pattern"), GREP_LIMIT);
+    let lines = grep_files(&root, arg(call, "pattern"), GREP_LIMIT, &ctx.deny);
     Ok(ToolResult::ok(call, if lines.is_empty() { "(no matches)".to_string() } else { lines.join("\n") }))
 }
 
@@ -512,6 +523,11 @@ async fn bash(call: &ToolCall, ctx: &ToolContext) -> Outcome {
     // the folder check, so a denied command never prompts for a folder or grants one.
     if decision.action == Action::Deny {
         return Ok(ToolResult::err(call, format!("Blocked by guardrail ({labels}).")));
+    }
+    // The deny set (another profile's content) is refused in every mode, YOLO
+    // included, before any prompt.
+    if let Ok(dir) = &cwd {
+        assert_command_not_denied(&command, dir, Dialect::host(), ctx)?;
     }
     // The shell can reach anything its words name: those must be in the chat's
     // folders too. A path outside them stops the call here (`exec::execute` asks).

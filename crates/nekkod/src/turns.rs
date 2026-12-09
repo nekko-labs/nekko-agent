@@ -3739,6 +3739,8 @@ fn native_context(
     ctx.default_cwd = workspaces.first().and_then(|w| str_at(w, "path")).map(str::to_string);
     ctx.session_id = Some(session_id.to_string());
     ctx.chat_access = turns.chat_access(session_id);
+    // Other profiles' folders, refused in every mode and never offered for approval.
+    ctx.deny = Arc::new(turns.profiles.deny_for(&turns.profiles.locate(session_id).0));
     ctx.changes = Some(shared.stores.changes.clone());
     ctx.processes = Some(turns.processes.clone());
     ctx.command_log = Some(shared.stores.agent_logs.clone() as Arc<dyn CommandLog>);
