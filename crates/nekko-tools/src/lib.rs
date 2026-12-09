@@ -43,7 +43,7 @@ pub use bash::{BashLimits, CommandRunner, Failure, RunOutcome, RunRequest, Shell
 pub use changes::{ChangeTracker, FileChange};
 pub use context::{
     Approver, BoxFuture, Cancel, ChatMode, CommandLog, SandboxMode, ToolCall, ToolContext, ToolResult, Workspace,
-    agent_terminal_id, approver_fn,
+    agent_terminal_id, approver_fn, plain_env_command,
 };
 pub use delete_guard::{DeleteScope, UNSAFE_DELETE, delete_roots};
 pub use deny::{DenyHit, DenySet};

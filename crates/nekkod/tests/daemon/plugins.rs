@@ -112,7 +112,8 @@ async fn a_plugins_connectors_join_the_mcp_list_while_it_is_on() {
     let (code, rows) = post(d.port, "mcp:status", json!([]), Some(TOKEN)).await;
     assert_eq!(code, 200, "{rows}");
     assert_eq!(rows[0]["id"], "mine");
-    assert_eq!(rows[1]["id"], "com-example-notes-notes", "{rows}");
+    let id = rows[1]["id"].as_str().unwrap_or_default();
+    assert!(id.starts_with("com-example-notes-notes-") && id.len() == 32, "{rows}");
     assert_eq!(rows[1]["plugin"], json!({ "id": "com.example.notes", "name": "Notes kit", "connector": "notes" }));
     assert_eq!(rows[1]["connected"], false, "the program does not exist");
     let saved: Value = serde_json::from_str(&std::fs::read_to_string(root.join("settings.json")).unwrap()).unwrap();
@@ -429,6 +430,18 @@ async fn a_plugin_runs_tools_only_where_and_when_the_person_allows() {
     };
     assert_eq!(ask["plugin"], id);
     assert_eq!(ask["tool"], "write_file");
+    // One question at a time: a second run is refused while this one waits.
+    let (_, out) = post(
+        d.port,
+        "plugins:runTool",
+        json!([id, { "tool": "read_file", "input": { "path": "notes.txt" } }]),
+        Some(TOKEN),
+    )
+    .await;
+    assert_eq!(out["isError"], true, "{out}");
+    assert!(out["output"].as_str().unwrap().contains("still waiting"), "{out}");
+    let (_, asks) = post(d.port, "plugins:toolAsks", json!([]), Some(TOKEN)).await;
+    assert_eq!(asks.as_array().unwrap().len(), 1, "{asks}");
     post(d.port, "plugins:answerToolAsk", json!([ask["id"], false]), Some(TOKEN)).await;
     let (_, out) = run.await.unwrap();
     assert_eq!(out["output"], "The person said no", "{out}");
