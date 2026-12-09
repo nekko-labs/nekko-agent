@@ -5,7 +5,7 @@ area: platform
 
 # Plugins: Style, Mod and Full access levels, and Connectors
 
-`[Planned. Implemented 2026-10-28 in TypeScript, unit-tested and not used by the app: the .nekko package checks and signatures, the layout and customization documents, and the mod sandbox's policy and bridge. Nothing a person sees has changed. The package reader moves to Rust (#4322, #4323).]`
+`[Planned. Implemented 2026-12-07 in Rust (crates/nekko-plugins), unit-tested and not used by the app: manifest format 2 and the computed level, with the schema and TypeScript types generated from it (#4322). Implemented 2026-10-28 in TypeScript, unit-tested and not used by the app: format 1's package checks and signatures (moving to Rust in #4323), the layout and customization documents, and the mod sandbox's policy and bridge. Nothing a person sees has changed.]`
 
 **User intent.**
 - Philip, 2026-10-28: "Let's enable people to customize their UI however they want." People can rearrange, restyle, extend or replace the interface, and share what they make as a package in an open, non-proprietary format.
@@ -74,7 +74,8 @@ MCP servers are **Connectors**, next to the built-in connectors (GitHub, Slack, 
 
 ## Status
 
-- **Implemented, unit-tested, not used by the app (2026-10-28, #1327), in TypeScript.** These move to Rust in #4322 and #4323:
+- **Implemented, unit-tested, not used by the app (2026-12-07, #4322), in Rust:** `crates/nekko-plugins` reads `nekko.json` format 2 and computes the level; `packages/shared/schemas/nekko-package-2.json` and `packages/shared/src/nekko-plugin.generated.ts` are generated from it.
+- **Implemented, unit-tested, not used by the app (2026-10-28, #1327), in TypeScript.** Format 1; the package checks and signatures move to Rust in #4323:
   - `packages/shared/src/nekko-package.ts`: manifest and entry checks;
   - `nekko-package-signature.ts`: the listing, signing and verification;
   - `ui-layout.ts`: layout and customization documents and slot resolution.
@@ -82,7 +83,7 @@ MCP servers are **Connectors**, next to the built-in connectors (GitHub, Slack, 
   - `apps/desktop/src/modPolicy.ts`: the sandbox content policy and path resolution;
   - `renderer/mods/bridge.ts`: the permission-checked bridge.
 - **Planned (#1326):**
-  - Format 2 and the reader in Rust (#4322, #4323).
+  - Reading the zip and checking signatures in Rust (#4323).
   - The plugin manager and where each piece came from (#4324, #4325).
   - Settings › Plugins and themes (#4326, #4327).
   - Skills, Connectors, hooks and installing Claude Code plugins (#4328 to #4331).
