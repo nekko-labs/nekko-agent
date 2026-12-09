@@ -10,6 +10,8 @@
 //! same cases: pointed at one folder twice it must match byte for byte, and
 //! over two folders it must give the same settings with each key in its own
 //! file.
+//!
+//! Compare settings and secrets without dumping them in assertion failures.
 
 use nekko_settings::{SettingsStore, is_machine_key};
 use nekko_vault::{FileVault, Vault};
@@ -57,10 +59,10 @@ fn every_case_byte_for_byte(open: impl Fn(&Path) -> SettingsStore) {
         }
         let store = open(&dir);
         for (j, op) in case["ops"].as_array().unwrap().iter().enumerate() {
-            assert_eq!(run(&store, op), want["results"][j], "{name}: op {j}");
+            assert!(run(&store, op) == want["results"][j], "{name}: op {j}");
         }
         let file = std::fs::read_to_string(dir.join("settings.json")).ok();
-        assert_eq!(file.as_deref(), want["file"].as_str(), "{name}: settings.json differs");
+        assert!(file.as_deref() == want["file"].as_str(), "{name}: settings.json differs");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
@@ -87,8 +89,9 @@ fn object(text: &str) -> Map<String, Value> {
 fn keys_in(file: &Path, machine: bool) -> Vec<String> {
     let Ok(text) = std::fs::read_to_string(file) else { return Vec::new() };
     let keys: Vec<String> = object(&text).keys().cloned().collect();
-    for k in &keys {
-        assert_eq!(is_machine_key(k), machine, "{k} is in {}", file.display());
+    let role = if machine { "machine" } else { "profile" };
+    for (i, key) in keys.iter().enumerate() {
+        assert!(is_machine_key(key) == machine, "key at index {i} does not belong in the {role} settings file");
     }
     keys
 }
@@ -120,7 +123,7 @@ fn a_split_store_gives_the_flat_settings_with_each_key_in_its_file() {
             let (got, want) = (run(&store, op), &want["results"][j]);
             // Same settings; the order of keys outside the defaults may differ.
             let parse = |r: &Value| r["value"].as_str().map(|t| serde_json::from_str::<Value>(t).unwrap());
-            assert_eq!((parse(&got), got.get("error")), (parse(want), want.get("error")), "{name}: op {j}");
+            assert!((parse(&got), got.get("error")) == (parse(want), want.get("error")), "{name}: op {j}");
         }
         keys_in(&m.join("settings.json"), true);
         keys_in(&p.join("settings.json"), false);
@@ -129,11 +132,7 @@ fn a_split_store_gives_the_flat_settings_with_each_key_in_its_file() {
         if let Some(text) = want["file"].as_str() {
             std::fs::write(flat.join("settings.json"), text).unwrap();
         }
-        assert_eq!(
-            SettingsStore::split(&m, None, &p, None).get(),
-            SettingsStore::new(&flat).get(),
-            "{name}: read back"
-        );
+        assert!(SettingsStore::split(&m, None, &p, None).get() == SettingsStore::new(&flat).get(), "{name}: read back");
         for d in [m, p, flat] {
             let _ = std::fs::remove_dir_all(d);
         }
@@ -146,25 +145,29 @@ fn a_split_store_gives_the_flat_settings_with_each_key_in_its_file() {
 fn a_patch_lands_in_the_files_that_own_its_keys() {
     let (m, p) = (fresh("route-m"), fresh("route-p"));
     let store = SettingsStore::split(&m, None, &p, None);
-    assert_eq!(store.path(), m.join("settings.json"));
-    assert_eq!(store.profile_path(), Some(p.join("settings.json").as_path()));
+    assert!(store.path() == m.join("settings.json"), "incorrect machine settings path");
+    assert!(store.profile_path() == Some(p.join("settings.json").as_path()), "incorrect profile settings path");
     store.update(&json!({ "theme": "dark", "engine": { "port": 9 }, "profiles": [], "custom": 1 })).unwrap();
     let machine = keys_in(&m.join("settings.json"), true);
     let profile = keys_in(&p.join("settings.json"), false);
-    assert!(machine.contains(&"engine".into()) && machine.contains(&"profiles".into()), "{machine:?}");
-    assert!(profile.contains(&"theme".into()) && profile.contains(&"custom".into()), "{profile:?}");
+    assert!(machine.contains(&"engine".into()) && machine.contains(&"profiles".into()), "missing machine keys");
+    assert!(profile.contains(&"theme".into()) && profile.contains(&"custom".into()), "missing profile keys");
     // A fresh store merges them.
     let back = SettingsStore::split(&m, None, &p, None).get();
-    assert_eq!(
-        (back["theme"].clone(), back["engine"]["port"].clone(), back["custom"].clone()),
-        (json!("dark"), json!(9), json!(1))
+    assert!(
+        (back["theme"].clone(), back["engine"]["port"].clone(), back["custom"].clone())
+            == (json!("dark"), json!(9), json!(1)),
+        "incorrect settings after reopening the split store"
     );
 
     // A patch touching only the profile's keys leaves the machine's file as it is.
     std::fs::write(m.join("settings.json"), r#"{"engine":{"port":9}}"#).unwrap();
     let store = SettingsStore::split(&m, None, &p, None);
     store.update(&json!({ "theme": "light" })).unwrap();
-    assert_eq!(std::fs::read_to_string(m.join("settings.json")).unwrap(), r#"{"engine":{"port":9}}"#);
+    assert!(
+        std::fs::read_to_string(m.join("settings.json")).unwrap() == r#"{"engine":{"port":9}}"#,
+        "machine settings changed"
+    );
     store.update(&json!({ "connections": { "allOff": true } })).unwrap();
     assert!(std::fs::read_to_string(m.join("settings.json")).unwrap().contains("allOff"));
     assert!(!std::fs::read_to_string(p.join("settings.json")).unwrap().contains("allOff"));
@@ -174,8 +177,11 @@ fn a_patch_lands_in_the_files_that_own_its_keys() {
     std::fs::write(p.join("settings.json"), r#"{"theme":"light","engine":{"port":8}}"#).unwrap();
     let store = SettingsStore::split(&m, None, &p, None);
     let s = store.get();
-    assert_eq!((s["theme"].clone(), s["engine"]["port"].clone()), (json!("light"), json!(7)));
-    assert_eq!(store.read_files(), s.as_object().unwrap().clone());
+    assert!(
+        (s["theme"].clone(), s["engine"]["port"].clone()) == (json!("light"), json!(7)),
+        "misplaced keys were read"
+    );
+    assert!(store.read_files() == s.as_object().unwrap().clone(), "raw files differ from merged settings");
     store.update(&json!({ "theme": "system" })).unwrap();
     assert!(std::fs::read_to_string(m.join("settings.json")).unwrap().contains("theme"), "an unchanged file stays");
     store.update(&json!({ "engine": { "port": 6 } })).unwrap();
@@ -184,7 +190,10 @@ fn a_patch_lands_in_the_files_that_own_its_keys() {
 
     // A reset writes both files back to their defaults.
     store.reset().unwrap();
-    assert_eq!(SettingsStore::split(&m, None, &p, None).get(), Value::Object(nekko_settings::defaults()));
+    assert!(
+        SettingsStore::split(&m, None, &p, None).get() == Value::Object(nekko_settings::defaults()),
+        "reset did not restore defaults"
+    );
     keys_in(&m.join("settings.json"), true);
     keys_in(&p.join("settings.json"), false);
     for d in [m, p] {
@@ -212,48 +221,63 @@ fn each_file_keeps_its_secrets_in_its_own_keystore() {
         "apiServer": { "enabled": true, "token": "api_1" },
     });
     let saved = store.update(&patch).unwrap();
-    assert_eq!(saved["providers"][0]["apiKey"], "sk-1");
-    for file in [m.join("settings.json"), p.join("settings.json")] {
-        let text = std::fs::read_to_string(&file).unwrap();
-        for s in SECRETS {
-            assert!(!text.contains(s), "{s} in {}: {text}", file.display());
+    assert!(saved["providers"][0]["apiKey"] == "sk-1", "saved settings have the wrong provider key");
+    for (role, dir) in [("machine", &m), ("profile", &p)] {
+        let text = std::fs::read_to_string(dir.join("settings.json")).unwrap();
+        for (i, secret) in SECRETS.iter().enumerate() {
+            assert!(!text.contains(secret), "fixture secret at index {i} is in the {role} settings file");
         }
     }
     let (mv, pv) = (FileVault::new(m.join("keystore.json")), FileVault::new(p.join("keystore.json")));
-    assert_eq!(mv.get("hfToken").as_deref(), Some("hf_1"));
-    assert_eq!(mv.get("engine.apiKey").as_deref(), Some("eng_1"));
-    assert_eq!(mv.get("apiServer.token").as_deref(), Some("api_1"));
-    assert_eq!(mv.get("providers.p1.apiKey"), None, "the machine's keystore holds no profile key");
-    assert_eq!(pv.get("providers.p1.apiKey").as_deref(), Some("sk-1"));
-    assert_eq!(pv.get("connectors.github.token").as_deref(), Some("ghp_1"));
-    assert_eq!(pv.get("mcpServers.s1.token").as_deref(), Some("mcp_1"));
-    assert_eq!(pv.get("hfToken"), None, "the profile's keystore holds no machine key");
+    assert!(mv.get("hfToken").as_deref() == Some("hf_1"), "incorrect Hugging Face token in the machine keystore");
+    assert!(mv.get("engine.apiKey").as_deref() == Some("eng_1"), "incorrect engine key in the machine keystore");
+    assert!(
+        mv.get("apiServer.token").as_deref() == Some("api_1"),
+        "incorrect API server token in the machine keystore"
+    );
+    assert!(mv.get("providers.p1.apiKey").is_none(), "the machine keystore contains a profile key");
+    assert!(pv.get("providers.p1.apiKey").as_deref() == Some("sk-1"), "incorrect provider key in the profile keystore");
+    assert!(
+        pv.get("connectors.github.token").as_deref() == Some("ghp_1"),
+        "incorrect connector token in the profile keystore"
+    );
+    assert!(pv.get("mcpServers.s1.token").as_deref() == Some("mcp_1"), "incorrect MCP token in the profile keystore");
+    assert!(pv.get("hfToken").is_none(), "the profile keystore contains a machine key");
 
     // A restart reads them back from both keystores, and rewrites nothing.
     let files = || [m.join("settings.json"), p.join("settings.json")].map(|f| std::fs::read_to_string(f).unwrap());
     let before = files();
-    assert_eq!(open().get(), saved);
-    assert_eq!(files(), before);
+    assert!(open().get() == saved, "reopening did not restore saved settings");
+    assert!(files() == before, "reopening rewrote the settings files");
 
     // A profile key removed leaves its keystore; the machine's keys stay.
     open().update(&json!({ "providers": [{ "id": "p1", "kind": "openai" }] })).unwrap();
-    assert_eq!(pv.get("providers.p1.apiKey"), None);
-    assert_eq!(mv.get("hfToken").as_deref(), Some("hf_1"));
+    assert!(pv.get("providers.p1.apiKey").is_none(), "the removed provider key is still in the profile keystore");
+    assert!(mv.get("hfToken").as_deref() == Some("hf_1"), "removing the provider key changed the machine token");
 
     // A reset empties both keystores.
     open().reset().unwrap();
-    for d in [&m, &p] {
-        assert_eq!(std::fs::read_to_string(d.join("keystore.json")).unwrap().trim(), "{}");
+    for (role, dir) in [("machine", &m), ("profile", &p)] {
+        assert!(
+            std::fs::read_to_string(dir.join("keystore.json")).unwrap().trim() == "{}",
+            "reset did not empty the {role} keystore"
+        );
     }
 
     // Keys an older build left in either file move to that file's keystore on the first read.
     std::fs::write(m.join("settings.json"), r#"{"hfToken":"hf_2"}"#).unwrap();
     std::fs::write(p.join("settings.json"), r#"{"providers":[{"id":"p2","apiKey":"sk-2"}]}"#).unwrap();
     let s = open().get();
-    assert_eq!((s["hfToken"].clone(), s["providers"][0]["apiKey"].clone()), (json!("hf_2"), json!("sk-2")));
+    assert!(
+        (s["hfToken"].clone(), s["providers"][0]["apiKey"].clone()) == (json!("hf_2"), json!("sk-2")),
+        "reading older settings did not restore the original secrets"
+    );
     let [mt, pt] = files();
-    assert!(!mt.contains("hf_2") && !pt.contains("sk-2"), "{mt}\n{pt}");
-    assert_eq!((mv.get("hfToken").as_deref(), pv.get("providers.p2.apiKey").as_deref()), (Some("hf_2"), Some("sk-2")));
+    assert!(!mt.contains("hf_2") && !pt.contains("sk-2"), "migrated secrets remain in settings files");
+    assert!(
+        (mv.get("hfToken").as_deref(), pv.get("providers.p2.apiKey").as_deref()) == (Some("hf_2"), Some("sk-2")),
+        "migrated secrets are not in their respective keystores"
+    );
     for d in [m, p] {
         let _ = std::fs::remove_dir_all(d);
     }
