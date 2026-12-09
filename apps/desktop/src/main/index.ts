@@ -18,6 +18,7 @@ import { resolveAppIcon } from './appIcon.js';
 import { handOverToInstaller, shouldHandOver } from './linuxSetup.js';
 import { desktopVersion } from './appVersion.js';
 import { EngineProcess } from './engine-process.js';
+import { handleModProtocol, registerModScheme } from './modProtocol.js';
 import { confirmWindowsDevFirewall } from './windowsDevFirewall.js';
 import { showWindowsDevFirewall } from './windowsDevFirewallWindow.js';
 import { startAppLog } from './appLog.js';
@@ -660,6 +661,8 @@ function registerWebAuthnCeremony(): void {
 
 /** False in a second copy launched by a link; that one hands over and exits. */
 const isPrimary = claimSingleInstance();
+// Plugin frames' scheme must be known before the app is ready (#4333).
+registerModScheme();
 if (!isPrimary) app.quit();
 
 app.whenReady().then(async () => {
@@ -754,6 +757,9 @@ app.whenReady().then(async () => {
     },
   });
   engine.start();
+  // Plugin frames load their files through the engine, which serves only an active plugin's own (#4333).
+  const engineForMods = engine;
+  handleModProtocol((channel, ...args) => engineForMods.call(channel, ...args));
   // The Model Server Monitor's feed (`nekko-agent monitor`, the tray's "Open
   // Model Server Monitor", `npm run dev`): written only while a monitor
   // watches. npm run dev hands it its own folder; otherwise <dataDir>/monitor.

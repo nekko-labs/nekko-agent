@@ -164,3 +164,38 @@ fn connectors_show_their_own_badge_and_a_connector_only_plugin_no_level() {
     assert!(store.inspect(&both).unwrap().shows_level);
     assert!(store.inspect(&package("1.0.0", "", &[])).unwrap().shows_level, "an empty plugin is Style");
 }
+
+/// A mod frame loads only its own plugin's files, while it is on (#4333).
+#[test]
+fn a_frame_gets_its_plugins_files_and_nothing_else() {
+    let store = Store::new(&scratch());
+    let extra = r#", "permissions": ["network"], "network": { "hosts": ["api.example.com"] },
+        "contributes": { "panels": [{ "id": "wall", "label": "Wall", "slots": ["board.pane"], "entry": "ui/panel.html" }] }"#;
+    let pkg = package("1.0.0", extra, &[("ui/panel.html", "<p>hi</p>"), ("ui/app.js", "1")]);
+    let Outcome::NeedsApproval { inspection } = store.install(&pkg, None).unwrap() else { panic!() };
+    store.install(&pkg, Some(&inspection.fingerprint)).unwrap();
+
+    let page = store.asset("com.example.calm", "ui/panel.html", false).unwrap();
+    assert_eq!(page.bytes, b"<p>hi</p>");
+    assert_eq!(page.mime, "text/html; charset=utf-8");
+    assert!(page.csp.contains("connect-src https://api.example.com;"), "{}", page.csp);
+    assert!(page.csp.starts_with("default-src 'none'; script-src 'self';"));
+    assert_eq!(store.asset("com.example.calm", "ui/app.js", false).unwrap().mime, "text/javascript; charset=utf-8");
+
+    for bad in ["nekko.json", "SIGNATURES", "../state.json", "ui/../nekko.json", "/etc/passwd", "ui", "missing.html"] {
+        assert!(store.asset("com.example.calm", bad, false).is_err(), "{bad}");
+    }
+    assert!(store.asset("com.example.other", "ui/panel.html", false).is_err());
+    assert!(store.asset("com.example.calm", "ui/panel.html", true).is_err(), "safe mode serves nothing");
+    store.set_enabled("com.example.calm", false).unwrap();
+    assert!(store.asset("com.example.calm", "ui/panel.html", false).unwrap_err().contains("is not on"));
+}
+
+#[test]
+fn a_plugin_without_panels_serves_no_files() {
+    let store = Store::new(&scratch());
+    let pkg = package("1.0.0", THEME, &[("themes/calm.json", "{}")]);
+    let Outcome::NeedsApproval { inspection } = store.install(&pkg, None).unwrap() else { panic!() };
+    store.install(&pkg, Some(&inspection.fingerprint)).unwrap();
+    assert!(store.asset("com.example.calm", "themes/calm.json", false).unwrap_err().contains("no panels"));
+}

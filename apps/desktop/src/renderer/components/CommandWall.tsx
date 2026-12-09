@@ -1,6 +1,7 @@
 import { terminalPresentation } from './terminalActivity.js';
 import { computerIdOf, isPluginSurfaceId, officialSurface } from '@nekko-agent/shared';
 import { MissingSurface } from './MissingSurface.js';
+import { ModFrame } from '../mods/ModFrame.js';
 import { ComputerChip } from './ComputerChip.js';
 import { syncedComputer } from '../syncedComputers.js';
 import { terminalExcerpt } from './terminalExcerpt.js';
@@ -160,6 +161,12 @@ function CompanionResizer({ sessionId }: { sessionId: string }) {
       }}
     />
   );
+}
+
+/** A plugin's panel on the wall: its sandboxed frame while the plugin is on, else the placeholder (#4333). */
+function PluginPane({ id }: { id: string }) {
+  const surface = useStore((s) => s.pluginSurfaces.find((p) => p.id === id && p.slots.includes('board.pane')));
+  return surface ? <ModFrame surface={surface} /> : <MissingSurface id={id} compact />;
 }
 
 function CompanionBody({ pane }: { pane: WbPane }) {
@@ -370,6 +377,7 @@ export function CommandWall({
 }) {
   const workspaces = useStore((s) => s.workspaces);
   const computers = useStore((s) => s.computers);
+  const pluginSurfaces = useStore((s) => s.pluginSurfaces) ?? [];
   const wrapRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   // The window picked up off the board, and where it would land right now.
@@ -858,7 +866,7 @@ export function CommandWall({
     if (pane.kind === 'files') return folderLabel(pane.refId);
     if (pane.kind === 'file') return folderLabel(pane.refId);
     if (pane.kind === 'browser') return browserLabel(pane.refId);
-    return officialSurface(`pane.${pane.kind}`)?.label ?? (isPluginSurfaceId(pane.kind) ? 'Plugin panel' : pane.kind);
+    return officialSurface(`pane.${pane.kind}`)?.label ?? (isPluginSurfaceId(pane.kind) ? pluginSurfaces.find((p) => p.id === pane.kind)?.label ?? 'Plugin panel' : pane.kind);
   };
   const iconOf = (kind: PaneKind) => {
     const cls = 'h-3.5 w-3.5 shrink-0 text-ink-faint';
@@ -1036,6 +1044,7 @@ export function CommandWall({
             : pane.kind === 'files' ? <ExplorerPane key={pane.refId} paneId={pane.id} root={pane.refId} named />
             : pane.kind === 'browser' ? <BrowserPane key={pane.refId} url={pane.refId} />
             : pane.kind === 'file' ? <FilePane key={pane.refId} path={pane.refId} onMoved={(to) => useStore.getState().retargetPane(pane.id, to)} />
+            : isPluginSurfaceId(pane.kind) ? <PluginPane id={pane.kind} />
             : <MissingSurface id={officialSurface(`pane.${pane.kind}`) ? `pane.${pane.kind}` : pane.kind} compact />}
            </div>
             {pane.kind === 'chat' && showCompanions && companions.length > 0 && <CompanionResizer sessionId={pane.refId} />}

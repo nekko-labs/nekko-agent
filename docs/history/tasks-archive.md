@@ -221,7 +221,7 @@ From [the PF14 review](reports/rust-migration-review-2026-10-22.md). Behavior-pr
 - [ ] **CUI-7, Simple and Expert as layout documents** (`nekko.simple`, `nekko.expert`), reusing the Simple mode catalogue ids; the safe-mode launch and the fall-back to the last official layout.
 - [ ] **CUI-8, Settings > Look and layout** (Customize, Mods, Layouts), absorbing Style and Simple mode.
 - [ ] **CUI-9, Customizations migration and sync.** Fold AppSettings and Simple choices into one document; `prefs` collection in encrypted sync; "this device only" pins; first-join pinning; export and import as a `customization` package.
-- [ ] **CUI-10, Mod install.** `nekko-mod://` protocol, `ModFrame`, install sheet with permissions and Verified, on/off/remove, re-prompt on new permissions, the bridge handlers, and the engine's mod actor for `tools:run`.
+- [ ] **CUI-10, Mod install.** `nekko-mod://` protocol, `ModFrame`, install sheet with permissions and Verified, on/off/remove, re-prompt on new permissions, the bridge handlers, and the engine's mod actor for `tools:run`. The protocol, `ModFrame` and bridge handlers are done as #4333 (2026-12-08); the install sheet and on/off/remove as #4326; `tools:run` is #4334.
 - [ ] **CUI-11, Marketplace.** `nekko-labs/nekko-mods` repo, generated index, Browse view, offline Verified signing.
 - [ ] **CUI-12, Custom layouts.** Edit layout mode (also writes `placements` on Simple and Expert), `layouts/<id>/` and `mods-dev/<id>/` with reload, grants tied to a code hash, and the authoring skill so people can ask Nekko to build one.
 

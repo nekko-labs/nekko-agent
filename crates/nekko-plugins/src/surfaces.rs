@@ -220,6 +220,9 @@ pub struct SurfaceEntry {
     /// A plugin surface's entry file on disk.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<PathBuf>,
+    /// A plugin panel's or monitor's page inside its package, as its frame loads it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub entry: Option<String>,
 }
 
 impl SurfaceEntry {
@@ -238,6 +241,7 @@ fn official_entry(o: &Official) -> SurfaceEntry {
         platforms: o.platforms.iter().map(|s| s.to_string()).collect(),
         from: None,
         path: None,
+        entry: None,
     }
 }
 
@@ -267,6 +271,7 @@ pub fn plugin_surface(c: &Contribution) -> Option<SurfaceEntry> {
         platforms: vec!["desktop".to_string()],
         from: Some(c.from.clone()),
         path: c.path.clone(),
+        entry: c.detail.get("entry").and_then(|e| e.as_str()).map(String::from),
     })
 }
 

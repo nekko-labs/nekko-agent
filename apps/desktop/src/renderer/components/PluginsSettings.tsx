@@ -87,6 +87,7 @@ export function PluginsSettings() {
     try { setClaude((await window.nekko.claudeCodePlugins?.()) ?? []); } catch { setClaude([]); }
     // What the plugins add follows at once: their themes join the picker, or leave it.
     void useStore.getState().loadPluginThemes?.();
+    void useStore.getState().loadPluginSurfaces?.();
     void useStore.getState().refreshSkills?.();
   }, []);
   useEffect(() => { void load(); }, [load]);

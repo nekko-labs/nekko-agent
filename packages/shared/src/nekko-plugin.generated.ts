@@ -81,16 +81,18 @@ export const PLUGIN_MONITOR_SLOTS: readonly SurfaceSlot[] = ['dock.monitors'];
 
 /** One surface: official ids are `<kind>.<name>`, a plugin's are `<plugin id>:<part>`. */
 export interface SurfaceEntry {
-id: string;
-kind: SurfaceKind;
-label: string;
-hint?: string;
-/** Where it may sit; the first is where it goes unless moved. */
-slots: SurfaceSlot[];
-platforms: PluginPlatform[];
-/** The plugin it came from; absent for official surfaces. */
-from?: { plugin: string; name: string; version: string; level: PluginLevel; verified: boolean };
-path?: string;
+  id: string;
+  kind: SurfaceKind;
+  label: string;
+  hint?: string;
+  /** Where it may sit; the first is where it goes unless moved. */
+  slots: SurfaceSlot[];
+  platforms: PluginPlatform[];
+  /** The plugin it came from; absent for official surfaces. */
+  from?: { plugin: string; name: string; version: string; level: PluginLevel; verified: boolean };
+  path?: string;
+  /** A plugin panel's or monitor's page inside its package. */
+  entry?: string;
 }
 
 export const OFFICIAL_SURFACES: readonly SurfaceEntry[] = [

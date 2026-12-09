@@ -52,6 +52,7 @@ pub const CHANNELS: &[&str] = &[
     "plugins:log",
     "plugins:claudeCode",
     "plugins:surfaces",
+    "plugins:asset",
 ];
 
 /// One store change at a time, from any client.
@@ -183,6 +184,17 @@ fn route_blocking(data_dir: &Path, channel: &str, args: &[Value]) -> Result<Valu
                 "slots": nekko_plugins::surfaces::SLOTS.iter().map(|(id, about)| serde_json::json!({ "id": id, "about": about })).collect::<Vec<_>>(),
                 "problems": c.problems,
                 "safeMode": safe,
+            }))
+        }
+        // A file for a plugin's sandboxed frame (#4333): only an active
+        // plugin's own package files, with the policy to serve them under.
+        "plugins:asset" => {
+            let path = args.get(1).and_then(Value::as_str).ok_or("name the file")?;
+            let a = store.asset(&id()?, path, nekko_plugins::safe_mode())?;
+            Ok(serde_json::json!({
+                "mime": a.mime,
+                "csp": a.csp,
+                "data": base64::engine::general_purpose::STANDARD.encode(&a.bytes),
             }))
         }
         "plugins:log" => {
