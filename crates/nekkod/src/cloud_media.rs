@@ -81,21 +81,27 @@ fn cache() -> &'static Listed {
     CACHE.get_or_init(Mutex::default)
 }
 
+/// Every channel takes the chat it works for as `sessionId` in its first
+/// argument (`{ sessionId }` for the lists): the OpenRouter providers, and
+/// the key that pays, are that chat's profile's. Without one, the active
+/// profile's.
 pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, String> {
+    let req = args.first().unwrap_or(&Value::Null);
+    let chat = req.get("sessionId").and_then(Value::as_str);
     match channel {
-        "media:cloudModels" => Ok(Value::Array(models(ctx).await)),
-        "media:cloudImage" => image(ctx, args.first().unwrap_or(&Value::Null)).await,
-        "media:cloudVideoModels" => Ok(Value::Array(video_models(ctx).await)),
-        "media:cloudVideoStart" => video_start(ctx, args.first().unwrap_or(&Value::Null)).await,
-        "media:cloudVideoPoll" => video_poll(ctx, args.first().unwrap_or(&Value::Null)).await,
-        "media:cloudVideoFetch" => video_fetch(ctx, args.first().unwrap_or(&Value::Null)).await,
+        "media:cloudModels" => Ok(Value::Array(models(ctx, chat).await)),
+        "media:cloudImage" => image(ctx, chat, req).await,
+        "media:cloudVideoModels" => Ok(Value::Array(video_models(ctx, chat).await)),
+        "media:cloudVideoStart" => video_start(ctx, chat, req).await,
+        "media:cloudVideoPoll" => video_poll(ctx, chat, req).await,
+        "media:cloudVideoFetch" => video_fetch(ctx, chat, req).await,
         _ => Err(format!("unknown channel {channel}")),
     }
 }
 
 /// The enabled OpenRouter providers' ids.
-async fn providers(ctx: &Ctx) -> Vec<String> {
-    let settings = crate::settings::current(ctx).await;
+async fn providers(ctx: &Ctx, chat: Option<&str>) -> Vec<String> {
+    let settings = crate::settings::of_chat_or_active(ctx, chat).await;
     settings
         .get("providers")
         .and_then(Value::as_array)
@@ -108,8 +114,8 @@ async fn providers(ctx: &Ctx) -> Vec<String> {
 }
 
 /// A provider's base URL and key, resolved in the daemon.
-async fn access(ctx: &Ctx, provider_id: &str) -> Result<(String, String), String> {
-    let p = crate::providers::resolve_provider(ctx, provider_id).await?;
+async fn access(ctx: &Ctx, chat: Option<&str>, provider_id: &str) -> Result<(String, String), String> {
+    let p = crate::providers::resolve_provider_in(ctx, chat, provider_id).await?;
     let base = p
         .get("baseUrl")
         .and_then(Value::as_str)
@@ -125,24 +131,24 @@ async fn access(ctx: &Ctx, provider_id: &str) -> Result<(String, String), String
     Ok((base, key.to_string()))
 }
 
-async fn models(ctx: &Ctx) -> Vec<Value> {
+async fn models(ctx: &Ctx, chat: Option<&str>) -> Vec<Value> {
     let mut out = Vec::new();
-    for provider in providers(ctx).await {
+    for provider in providers(ctx, chat).await {
         if let Some((at, list)) = cache().lock().unwrap_or_else(|e| e.into_inner()).get(&provider).cloned()
             && at.elapsed() < LIST_TTL
         {
             out.extend(list);
             continue;
         }
-        let Ok(list) = list_provider(ctx, &provider).await else { continue };
+        let Ok(list) = list_provider(ctx, chat, &provider).await else { continue };
         cache().lock().unwrap_or_else(|e| e.into_inner()).insert(provider.clone(), (Instant::now(), list.clone()));
         out.extend(list);
     }
     out
 }
 
-async fn list_provider(ctx: &Ctx, provider: &str) -> Result<Vec<Value>, String> {
-    let (base, key) = access(ctx, provider).await?;
+async fn list_provider(ctx: &Ctx, chat: Option<&str>, provider: &str) -> Result<Vec<Value>, String> {
+    let (base, key) = access(ctx, chat, provider).await?;
     let client = client();
     let get = |url: String| {
         let (client, key) = (client.clone(), key.clone());
@@ -234,13 +240,13 @@ fn collect_pricing(v: &Value, out: &mut Vec<Value>, depth: usize) {
 }
 
 /// One picture: `{ id, prompt, aspectRatio?, images? }` in, `{ b64, mediaType, costUsd }` out.
-async fn image(ctx: &Ctx, req: &Value) -> Result<Value, String> {
+async fn image(ctx: &Ctx, chat: Option<&str>, req: &Value) -> Result<Value, String> {
     let id = req.get("id").and_then(Value::as_str).unwrap_or_default();
     let (provider, model) = parse_cloud_id(id).ok_or("Not a cloud picture model.")?;
-    if !providers(ctx).await.iter().any(|p| p == provider) {
+    if !providers(ctx, chat).await.iter().any(|p| p == provider) {
         return Err("That OpenRouter provider is not set up or is turned off.".into());
     }
-    let (base, key) = access(ctx, provider).await?;
+    let (base, key) = access(ctx, chat, provider).await?;
     let mut body = json!({
         "model": model, "prompt": req.get("prompt").cloned().unwrap_or(Value::Null), "n": 1,
         "output_format": if req.get("format").and_then(Value::as_str) == Some("svg") { "svg" } else { "png" },
@@ -290,16 +296,16 @@ fn video_cache() -> &'static Listed {
 /// The video models of every enabled OpenRouter provider (`GET {base}/videos/models`),
 /// as clip choices: durations, resolutions, whether it can start from a picture,
 /// and its per-second rates (`pricing_skus`). Cached an hour.
-async fn video_models(ctx: &Ctx) -> Vec<Value> {
+async fn video_models(ctx: &Ctx, chat: Option<&str>) -> Vec<Value> {
     let mut out = Vec::new();
-    for provider in providers(ctx).await {
+    for provider in providers(ctx, chat).await {
         if let Some((at, list)) = video_cache().lock().unwrap_or_else(|e| e.into_inner()).get(&provider).cloned()
             && at.elapsed() < LIST_TTL
         {
             out.extend(list);
             continue;
         }
-        let Ok((base, key)) = access(ctx, &provider).await else { continue };
+        let Ok((base, key)) = access(ctx, chat, &provider).await else { continue };
         let read = client().get(format!("{base}/videos/models")).bearer_auth(key).timeout(LIST_TIMEOUT).send().await;
         let Ok(res) = read else { continue };
         let Ok(listed) = res.json::<Value>().await else { continue };
@@ -393,13 +399,13 @@ pub fn rate_per_second(skus: &Value, audio: bool, resolution: Option<&str>) -> O
 }
 
 /// Start a clip: `{ id, prompt, duration, resolution?, aspectRatio?, audio, firstFrame? }` → `{ jobId }`.
-async fn video_start(ctx: &Ctx, req: &Value) -> Result<Value, String> {
+async fn video_start(ctx: &Ctx, chat: Option<&str>, req: &Value) -> Result<Value, String> {
     let id = req.get("id").and_then(Value::as_str).unwrap_or_default();
     let (provider, model) = parse_cloud_id(id).ok_or("Not a cloud video model.")?;
-    if !providers(ctx).await.iter().any(|p| p == provider) {
+    if !providers(ctx, chat).await.iter().any(|p| p == provider) {
         return Err("That OpenRouter provider is not set up or is turned off.".into());
     }
-    let (base, key) = access(ctx, provider).await?;
+    let (base, key) = access(ctx, chat, provider).await?;
     let mut body = json!({
         "model": model, "prompt": req.get("prompt").cloned().unwrap_or(Value::Null),
         "duration": req.get("duration").cloned().unwrap_or(Value::Null),
@@ -431,10 +437,10 @@ async fn video_start(ctx: &Ctx, req: &Value) -> Result<Value, String> {
 }
 
 /// A clip's state: `{ jobId }` → `{ status, costUsd, error? }`.
-async fn video_poll(ctx: &Ctx, req: &Value) -> Result<Value, String> {
+async fn video_poll(ctx: &Ctx, chat: Option<&str>, req: &Value) -> Result<Value, String> {
     let (provider, job) =
         parse_cloud_id(req.get("jobId").and_then(Value::as_str).unwrap_or_default()).ok_or("Not a clip job.")?;
-    let (base, key) = access(ctx, provider).await?;
+    let (base, key) = access(ctx, chat, provider).await?;
     let res = client()
         .get(format!("{base}/videos/{job}"))
         .bearer_auth(key)
@@ -451,11 +457,11 @@ async fn video_poll(ctx: &Ctx, req: &Value) -> Result<Value, String> {
 }
 
 /// A finished clip's file: `{ jobId }` → `{ b64, mediaType }`.
-async fn video_fetch(ctx: &Ctx, req: &Value) -> Result<Value, String> {
+async fn video_fetch(ctx: &Ctx, chat: Option<&str>, req: &Value) -> Result<Value, String> {
     use base64::Engine as _;
     let (provider, job) =
         parse_cloud_id(req.get("jobId").and_then(Value::as_str).unwrap_or_default()).ok_or("Not a clip job.")?;
-    let (base, key) = access(ctx, provider).await?;
+    let (base, key) = access(ctx, chat, provider).await?;
     let res = client()
         .get(format!("{base}/videos/{job}/content?index=0"))
         .bearer_auth(key)
