@@ -116,7 +116,9 @@ fun BlockView(block: Block, fork: ForkAction? = null, voice: Voice? = null, reas
                 }
             }
             ?: UserBubble(block, fork.takeUnless { block.id.startsWith("ask-answer:") })
-        is Block.Assistant -> Reply(block, fork, voice, reasoning)
+        is Block.Assistant -> androidx.compose.runtime.key(block.id) {
+            LiveReplyMotion(block.text, block.streaming) { Reply(block, fork, voice, reasoning) }
+        }
         // The agent's work, drawn as the desktop draws it: no fill, no stroke, one line each.
         is Block.Tool -> AgentToolRow(block)
     }
@@ -195,6 +197,7 @@ private fun Reply(b: Block.Assistant, fork: ForkAction?, voice: Voice?, showReas
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = p.inkFaint,
+                    modifier = Modifier.activeLabel(thinkingOnly && !open),
                 )
             }
             if (open || thinkingOnly) {
@@ -244,11 +247,10 @@ private fun Reply(b: Block.Assistant, fork: ForkAction?, voice: Voice?, showReas
             // Cards come once the reply is finished; a tapped link works meanwhile.
             if (!b.streaming) PreviewCards(b.text)
         } else if (b.streaming && reasoning.isNullOrEmpty() && b.thumbs.isEmpty()) {
-            CircularProgressIndicator(
-                color = p.accent,
-                strokeWidth = 2.dp,
-                modifier = Modifier.size(18.dp).semantics { contentDescription = writing },
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CircularProgressIndicator(color = p.accent, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                Text(writing, style = MaterialTheme.typography.bodySmall, color = p.inkSoft, modifier = Modifier.activeLabel(true))
+            }
         }
         if (b.interrupted) {
             Text(stringResource(R.string.chat_stopped_before_finishing), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
@@ -271,7 +273,7 @@ fun StepsLine(steps: Int, running: Boolean, durationMs: Long?, open: Boolean, on
         if (running) CircularProgressIndicator(color = p.accent, strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
         else Icon(Icons.Outlined.Check, contentDescription = null, tint = p.inkFaint, modifier = Modifier.size(16.dp))
         val words = TurnSteps.Words(stringResource(R.string.simple_steps_one), stringResource(R.string.simple_steps_other), stringResource(R.string.simple_steps_working), stringResource(R.string.simple_steps_took))
-        Text(TurnSteps.label(steps, running, durationMs, words), style = MaterialTheme.typography.bodySmall, color = p.inkSoft, modifier = Modifier.weight(1f))
+        Text(TurnSteps.label(steps, running, durationMs, words), style = MaterialTheme.typography.bodySmall, color = p.inkSoft, modifier = Modifier.weight(1f).activeLabel(running))
         TextButton(onClick = onToggle) { Text(stringResource(if (open) R.string.simple_steps_hide else R.string.simple_steps_show), style = MaterialTheme.typography.labelLarge, color = p.accent) }
     }
 }
@@ -382,6 +384,7 @@ fun PurposeGroupCard(purpose: ToolPurpose, blocks: List<Block>, calls: List<Purp
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = if (running) p.accent else p.inkSoft,
+                    modifier = Modifier.activeLabel(running),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

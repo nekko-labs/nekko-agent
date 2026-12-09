@@ -235,7 +235,7 @@ fun ToolRow(b: Block.Tool) {
             mark = { StepMark(b.status) },
             trailing = { if (hasOutput) Chevron(open) },
         ) { m ->
-            Text(b.label, style = Nekko.mono, color = p.inkSoft, maxLines = if (open) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis, modifier = m)
+            Text(b.label, style = Nekko.mono, color = p.inkSoft, maxLines = if (open) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis, modifier = m.activeLabel(b.status == ToolStatus.RUNNING))
         }
         if (open && hasOutput) OutputWell(b.output.orEmpty())
         // The pictures an agent made, under the step that made them (#2973).
@@ -305,7 +305,7 @@ fun WatchRow(b: Block.Tool, watches: List<AgentWatch>) {
             mark = { if (b.status == ToolStatus.RUNNING) RunningDots() else Mark(Icons.Outlined.Visibility, if (failed) p.danger else p.accent) },
             trailing = { if (call.action == AgentRows.WatchCall.Action.CREATE && !failed) WatchClockChip(call, view) },
         ) { m ->
-            Text(headline, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = p.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = m)
+            Text(headline, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = p.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = m.activeLabel(b.status == ToolStatus.RUNNING))
         }
         if (then.isNotEmpty() && call.action == AgentRows.WatchCall.Action.CREATE) ThenLine(then)
         if (open && hasOutput) OutputWell(b.output.orEmpty())
@@ -439,7 +439,7 @@ fun SubagentGroup(blocks: List<Block.Tool>, ctx: AgentContext) {
             mark = { if (working > 0) RunningDots() else Mark(Icons.Outlined.AccountTree, p.accent) },
             trailing = { ctx.modelId?.let { RowChip(AgentRows.shortModelName(it), accent = true) } },
         ) { m ->
-            Text(headline, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = m)
+            Text(headline, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = m.activeLabel(working > 0))
         }
         Hairline { blocks.forEach { SubagentRow(it, ctx) } }
     }
