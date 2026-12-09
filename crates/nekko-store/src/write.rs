@@ -149,7 +149,7 @@ impl JsObject {
 
 /// `Object.assign(s, sessionPatchForMode(options))`.
 fn apply_mode(s: &mut JsObject, options: &Value) {
-    // A saved mode written before work modes were retired carries `workMode`: its skills are the mode's skills.
+    // A saved mode written before work modes were retired carries `workMode`: the mode just loses it (only a chat or a phone patch turns it into skills).
     let mut migrated = options.clone();
     if let Some(o) = migrated.as_object_mut() {
         nekko_js::work_modes::drop_work_mode(o);
@@ -2217,6 +2217,28 @@ mod tests {
         assert_eq!(store.get(&id).unwrap()["syncOff"], json!(true));
         let fork = store.fork(&id, &json!("a1")).unwrap().unwrap();
         assert_eq!(fork["syncOff"], json!(true));
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_turn_save_keeps_the_skills_of_a_chat_that_still_has_a_work_mode_on_disk() {
+        let dir = std::env::temp_dir().join(format!("nekko-work-mode-turn-save-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sessions")).unwrap();
+        let store = SessionStore::new(&dir);
+        let mut session = store.create(None).unwrap();
+        let id = session["id"].as_str().unwrap().to_string();
+        // The file as an older build wrote it: a mode, no skills.
+        let path = dir.join("sessions").join(format!("{id}.json"));
+        let mut raw: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        raw["workMode"] = json!("best-output");
+        std::fs::write(&path, serde_json::to_vec(&raw).unwrap()).unwrap();
+        session["messages"] = json!([{"id":"u1","role":"user","content":"hi"}]);
+        store.save_turn(&mut session, None).unwrap();
+        for chat in [store.get(&id).unwrap(), store.meta(&id).unwrap().into_value()] {
+            assert_eq!(chat["approachSkills"], json!(["plan"]));
+            assert!(chat.get("workMode").is_none());
+        }
+        assert_eq!(session["approachSkills"], json!(["plan"]));
         std::fs::remove_dir_all(dir).ok();
     }
 

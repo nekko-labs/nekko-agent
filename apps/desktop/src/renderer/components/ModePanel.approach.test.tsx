@@ -65,20 +65,20 @@ afterEach(() => {
 describe('Approach: Skills picker', () => {
   it('lists the saved skills and adds one with a click, keeping the order picked', async () => {
     open('skills');
-    // No history yet: alphabetical.
-    expect(rows()).toEqual(['nyaa', 'review', 'tidy']);
-    await act(async () => { q('[data-picker-item="tidy"]')!.click(); });
-    expect(setSessionOptions).toHaveBeenLastCalledWith('chat', { approachSkills: ['tidy'] });
-    session = { ...session, approachSkills: ['tidy'] };
+    // No history yet: the built-in skills and the installed ones, alphabetical, five of them.
+    expect(rows()).toEqual(['commit', 'explain', 'fix', 'nyaa', 'plan']);
+    await act(async () => { q('[data-picker-item="fix"]')!.click(); });
+    expect(setSessionOptions).toHaveBeenLastCalledWith('chat', { approachSkills: ['fix'] });
+    session = { ...session, approachSkills: ['fix'] };
     render();
     await act(async () => { q('[data-picker-item="nyaa"]')!.click(); });
-    expect(setSessionOptions).toHaveBeenLastCalledWith('chat', { approachSkills: ['tidy', 'nyaa'] });
+    expect(setSessionOptions).toHaveBeenLastCalledWith('chat', { approachSkills: ['fix', 'nyaa'] });
   });
 
   it('shows the added skills first, removes one with its X, and still lets a deleted skill be removed', async () => {
     session = { ...session, approachSkills: ['review', 'long-gone'] };
     open('skills');
-    expect(rows()).toEqual(['review', 'long-gone', 'nyaa', 'tidy']);
+    expect(rows()).toEqual(['review', 'long-gone', 'commit', 'explain', 'fix', 'nyaa', 'plan']);
     expect(q('[data-picker-section="added"]')!.textContent).toContain('No longer saved');
     await act(async () => { q('[data-picker-remove="review"]')!.click(); });
     expect(setSessionOptions).toHaveBeenLastCalledWith('chat', { approachSkills: ['long-gone'] });
@@ -107,10 +107,34 @@ describe('Approach: Skills picker', () => {
     expect(q('[data-searchable-picker="skill"]')).toBeNull();
   });
 
-  it('says so when no skills are saved', () => {
+  it('offers the built-in skills, and does not call a picked one "No longer saved"', () => {
     store.installedSkillDefs = [];
+    session = { ...session, approachSkills: ['plan', 'security-review'] };
     open('skills');
-    expect(document.body.textContent).toContain('No saved skills yet.');
+    expect(rows()).toEqual(['plan', 'security-review', 'commit', 'explain', 'fix', 'pr', 'research']);
+    expect(document.body.textContent).not.toContain('No longer saved');
+    expect(q('[data-picker-remove="plan"]')).not.toBeNull();
+    // A built-in nothing has installed can be found by searching.
+    type(q('[data-searchable-picker="skill"] [data-picker-search]') as HTMLInputElement, 'simplif');
+    expect(rows()).toContain('simplify');
+  });
+
+  it('two quick picks before the first write returns both land', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    setSessionOptions.mockImplementationOnce(async (_id, patch) => { await gate; return { ...session, ...patch }; });
+    const actions = modePanelActions({ session, isCloudModel: false, onChange, onSandboxSetup: () => {} });
+    const first = actions.setApproachSkill('plan', true);
+    const second = actions.setApproachSkill('review', true);
+    release();
+    await Promise.all([first, second]);
+    expect(setSessionOptions.mock.calls.map((c) => c[1])).toEqual([{ approachSkills: ['plan'] }, { approachSkills: ['plan', 'review'] }]);
+    // The same for saved prompts, and a later pick starts from the chat again.
+    const more = modePanelActions({ session, isCloudModel: false, onChange, onSandboxSetup: () => {} });
+    await Promise.all([more.setSavedPrompt('p1', true), more.setSavedPrompt('p2', true)]);
+    expect(setSessionOptions).toHaveBeenLastCalledWith('chat', { savedPromptIds: ['p1', 'p2'] });
+    await more.setApproachSkill('fix', true);
+    expect(setSessionOptions).toHaveBeenLastCalledWith('chat', { approachSkills: ['fix'] });
   });
 
   it('has no work-mode UI at all, even for a chat that still carries one', () => {
@@ -180,14 +204,14 @@ describe('Approach: the five most used skills', () => {
     (window.nekko as unknown as Record<string, unknown>).finderChatText = vi.fn(async () => ({}));
     render();
     await act(async () => { q('[data-mode-fly="skills"]')!.click(); });
-    expect(rows()).toEqual(['alpha', 'bravo', 'charlie', 'delta', 'echo']);
+    expect(rows()).toEqual(['alpha', 'bravo', 'charlie', 'commit', 'delta']);
   });
 
   it('falls back to alphabetical when the host cannot answer', async () => {
     (window.nekko as unknown as Record<string, unknown>).finderChatText = vi.fn(async () => { throw new Error('no channel'); });
     render();
     await act(async () => { q('[data-mode-fly="skills"]')!.click(); });
-    expect(rows()).toEqual(['alpha', 'bravo', 'charlie', 'delta', 'echo']);
+    expect(rows()).toEqual(['alpha', 'bravo', 'charlie', 'commit', 'delta']);
   });
 
   it('does not limit the Saved prompt list: prompts have no usage to rank by', () => {

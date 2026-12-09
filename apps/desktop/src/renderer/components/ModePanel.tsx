@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { allowModeChange } from './YoloWarning.js';
 import { createPortal } from 'react-dom';
-import { CHAT_MODE_LABEL } from '@nekko-agent/shared';
+import { CHAT_MODE_LABEL, matchSkills } from '@nekko-agent/shared';
 import type { ChatMode, EffortLevel, SavedModeSummaryPart, ExecutionMode, ModelScope, GuidanceLevel, ChatMemory, SavedMode, SavedModeIcon, Session, ToolApproach } from '@nekko-agent/shared';
 import {
   CONNECTOR_CATALOG, chatModelScope, defaultSavedMode, getExecutionMode, isStarterMode, matchSavedMode, newSavedModeId,
@@ -80,6 +80,32 @@ const toastError = (e: unknown) => useStore.getState().pushToast('error', String
  * tested on its own. Per-chat settings (effort, MCP servers and connectors
  * included) go through setSessionOptions; saved modes are app settings.
  */
+/**
+ * Picks that come before an earlier one's write returns. Each pick is applied to the list the
+ * last write returned (not the snapshot the caller rendered), one write at a time, so two quick
+ * picks both land.
+ */
+const pickQueues = new Map<string, { tail: Promise<void>; pending: number; list?: string[] }>();
+function pickList(
+  session: Session, key: 'approachSkills' | 'savedPromptIds', id: string, on: boolean,
+  patchChat: (patch: Partial<Session>) => Promise<Session | null | undefined | void>,
+): Promise<void> {
+  const qk = `${session.id}:${key}`;
+  const q = pickQueues.get(qk) ?? { tail: Promise.resolve(), pending: 0 };
+  pickQueues.set(qk, q);
+  q.pending++;
+  const run = async () => {
+    try {
+      const rest = (q.list ?? session[key] ?? []).filter((n) => n !== id);
+      const next = await patchChat({ [key]: on ? [...rest, id] : rest });
+      q.list = (next && next[key]) || (on ? [...rest, id] : rest);
+    } catch (e) { q.list = undefined; toastError(e); }
+    finally { if (--q.pending === 0) pickQueues.delete(qk); }
+  };
+  q.tail = q.tail.then(run);
+  return q.tail;
+}
+
 export function modePanelActions({ session, isCloudModel, claudeAgent = false, onChange, onSandboxSetup }: Deps) {
   const settings = () => useStore.getState().settings;
   const saveSettings = async (patch: Parameters<typeof window.nekko.updateSettings>[0]) => {
@@ -142,13 +168,11 @@ export function modePanelActions({ session, isCloudModel, claudeAgent = false, o
     },
     /** Add or remove one saved skill this chat always runs; the order picked is the order they run in. */
     async setApproachSkill(name: string, on: boolean) {
-      const names = (session.approachSkills ?? []).filter((n) => n !== name);
-      try { await patchChat({ approachSkills: on ? [...names, name] : names }); } catch (e) { toastError(e); }
+      await pickList(session, 'approachSkills', name, on, patchChat);
     },
     /** Add or remove one saved prompt this chat's system prompt carries. */
     async setSavedPrompt(id: string, on: boolean) {
-      const ids = (session.savedPromptIds ?? []).filter((n) => n !== id);
-      try { await patchChat({ savedPromptIds: on ? [...ids, id] : ids }); } catch (e) { toastError(e); }
+      await pickList(session, 'savedPromptIds', id, on, patchChat);
     },
     /** Offer or withhold one MCP server's tools in this chat. It keeps running for other chats. */
     async setMcpServer(id: string, on: boolean) {
@@ -311,7 +335,8 @@ export function ModePanel({
   const connectorsOn = connected.filter((c) => !connectorsOff.has(c.kind)).length;
   // The skills picker reads what is installed now, not what was loaded at startup.
   useEffect(() => { if (fly === 'skills') void useStore.getState().refreshSkills?.(); }, [fly]);
-  const skillItems = (installedSkills ?? []).filter((k) => k.kind !== 'goal').map((k) => ({ id: k.name, name: k.name, description: k.description }));
+  // Built-in skills (plan, review, ...) are not in the installed list: the composer's own list adds them.
+  const skillItems = matchSkills('', installedSkills ?? []).filter((k) => k.kind !== 'goal').map((k) => ({ id: k.name, name: k.name, description: k.description }));
   const promptItems = (savedPrompts ?? []).map((p) => ({ id: p.id, name: p.name, description: p.body.replace(/\s+/g, ' ').trim() }));
   const chosenSkills = session.approachSkills ?? [];
   const chosenPrompts = session.savedPromptIds ?? [];

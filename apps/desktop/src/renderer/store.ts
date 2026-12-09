@@ -923,7 +923,8 @@ export const useStore = create<UiState>((set, get) => ({
   setMascotMood: (m) => set({ mascotMood: m }),
   // A destination that's been hidden can't be navigated to: land on the
   // Agent board instead of a dead end.
-  setView: (v) => set((s) => ({ view: viewEnabled(v, s.settings) ? v : 'command' })),
+  // Any way into a page but `openSkillsPage` opens Skills on its Library: the tab a jump asked for is used once.
+  setView: (v) => set((s) => ({ view: viewEnabled(v, s.settings) ? v : 'command', skillsTab: 'library' })),
   setOnboardingOpen: (open) => set({ onboardingOpen: open }),
   setDevState: (devState) => set({ devState }),
   replayOnboarding: async (step) => {
@@ -1032,8 +1033,8 @@ export const useStore = create<UiState>((set, get) => ({
     set((s) => ({ activeSkillsBySession: { ...s.activeSkillsBySession, [sessionId]: (s.activeSkillsBySession[sessionId] ?? []).filter((k) => k.name !== name) } })),
   skillsTab: 'library',
   openSkillsPage: (tab = 'library') => {
-    set({ skillsTab: tab });
     get().setView('skills');
+    set({ skillsTab: tab });
   },
 
   draftBySession: {},

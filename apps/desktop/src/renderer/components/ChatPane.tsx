@@ -66,7 +66,7 @@ import { reconcileModelAfterList } from './agent-console/modelPickerInteractions
 import { useAllProviderLimits, useProviderLimits } from '../useLimits.js';
 import { clearDraft, loadDraft, restoredDraftImages, saveDraft } from '../composerDrafts.js';
 import { indentListSelection } from '../composerLists.js';
-import { atTrigger, fileSelectionEdit, promptInDraft, promptSelectionEdit, removePromptText, skillSelectionEdit, slashCommitEdit, slashTrigger, togglePromptText, type ComposerEdit } from '../composerSkills.js';
+import { atTrigger, fileSelectionEdit, promptInDraft, promptSelectionEdit, removePromptText, skillSelectionEdit, slashCommitEdit, slashStagedOnClose, slashTrigger, togglePromptText, type ComposerEdit } from '../composerSkills.js';
 import { PickList } from './ComposerPickList.js';
 import { SavedPromptPills } from './SavedPromptPills.js';
 import {
@@ -2468,7 +2468,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const [slashTouched, setSlashTouched] = useState(false);
   const finishSlash = () => {
     setMenuClosed(true);
-    if (!slashTouched) return;
+    if (slashStagedOnClose({ touched: slashTouched, explicit: true, triggerPresent: slashQuery !== null }) !== 'commit') return;
     const bodies = slashPicks.flatMap((id) => savedPrompts.find((p) => p.id === id)?.body ?? []);
     setSlashPicks([]);
     setSlashTouched(false);
@@ -2494,8 +2494,15 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const slashChecked = (kind: 'skill' | 'prompt', key: string) => kind === 'skill'
     ? activeSkills.some((k) => k.name === key)
     : slashPicks.includes(key) || promptInDraft(draft, savedPrompts.find((p) => p.id === key)?.body ?? '');
-  // The menu went away with picks pending (the query no longer matches anything): apply them.
-  useEffect(() => { if (!slashMenuOpen && slashTouched) finishSlash(); }, [slashMenuOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The menu went away on its own with picks pending. Backspacing over the `/query` is a change of mind: the
+  // staged prompts are dropped (skills toggled in it stay). Otherwise they wait for Done, Escape or a click outside.
+  useEffect(() => {
+    if (slashMenuOpen) return;
+    if (slashStagedOnClose({ touched: slashTouched, explicit: false, triggerPresent: slashQuery !== null }) === 'discard') {
+      setSlashPicks([]);
+      setSlashTouched(false);
+    }
+  }, [slashMenuOpen, slashQuery]); // eslint-disable-line react-hooks/exhaustive-deps
   // A click outside the menu and the box closes it, keeping what was picked.
   useEffect(() => {
     if (!slashMenuOpen || !slashTouched) return;

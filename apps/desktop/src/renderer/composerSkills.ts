@@ -129,3 +129,15 @@ export function slashCommitEdit(draft: string, bodies: readonly string[], caret 
   const text = fresh.reduce(addPromptText, draft);
   return { text, caret: text.length };
 }
+
+/**
+ * What the saved prompts staged in the `/` menu do when the menu closes. They go into the box only when
+ * the user ends the pick (Done, Escape, a click outside, a space, Enter on an empty query: `explicit`).
+ * A menu that closes by itself keeps them while the `/query` is still there, and drops them once the
+ * trigger text is gone (the user backspaced over it), as that is a change of mind, not a pick.
+ */
+export function slashStagedOnClose(o: { touched: boolean; explicit: boolean; triggerPresent: boolean }): 'commit' | 'discard' | 'keep' {
+  if (!o.touched) return 'keep';
+  if (o.explicit) return 'commit';
+  return o.triggerPresent ? 'keep' : 'discard';
+}

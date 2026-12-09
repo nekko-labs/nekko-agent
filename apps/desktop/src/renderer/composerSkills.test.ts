@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SKILLS, type SkillDef } from '@nekko-agent/shared';
-import { addPromptText, atTrigger, draftAfterSkillSelection, fileSelectionEdit, promptInDraft, promptSelectionEdit, removePromptText, skillSelectionEdit, slashCommitEdit, slashTrigger, togglePromptText } from './composerSkills.js';
+import { addPromptText, atTrigger, draftAfterSkillSelection, fileSelectionEdit, promptInDraft, promptSelectionEdit, removePromptText, skillSelectionEdit, slashCommitEdit, slashStagedOnClose, slashTrigger, togglePromptText } from './composerSkills.js';
 
 const plan = SKILLS.find((skill) => skill.name === 'plan')!;
 const goal = SKILLS.find((skill) => skill.kind === 'goal')!;
@@ -180,5 +180,22 @@ describe('picking several skills and saved prompts in one go', () => {
     expect(slashCommitEdit('Please /re', [], 10)).toEqual({ text: 'Please ', caret: 7 });
     expect(slashCommitEdit('plain text', [], 10)).toEqual({ text: 'plain text', caret: 10 });
     expect(slashCommitEdit('plain', ['Cite.'], 5)).toEqual({ text: 'plain\nCite.', caret: 11 });
+  });
+});
+
+describe('slashStagedOnClose', () => {
+  it('commits the staged prompts only when the user ends the pick', () => {
+    expect(slashStagedOnClose({ touched: true, explicit: true, triggerPresent: true })).toBe('commit');
+  });
+  it('drops them when the menu closes after the /query was backspaced away', () => {
+    expect(slashStagedOnClose({ touched: true, explicit: false, triggerPresent: false })).toBe('discard');
+  });
+  it('keeps them while the /query is still there and the menu only closed by itself', () => {
+    expect(slashStagedOnClose({ touched: true, explicit: false, triggerPresent: true })).toBe('keep');
+  });
+  it('has nothing to do when nothing was picked', () => {
+    for (const explicit of [true, false]) for (const triggerPresent of [true, false]) {
+      expect(slashStagedOnClose({ touched: false, explicit, triggerPresent })).toBe('keep');
+    }
   });
 });

@@ -5,7 +5,7 @@ import { MonitorProject } from './MonitorProject.js';
 import { SimulatorSection } from './Simulators.js';
 import React, { useEffect, useMemo, useRef } from 'react';
 import type { QueuedPrompt, Session, SessionSummary } from '@nekko-agent/shared';
-import { DEFAULT_ORCHESTRATION, agentMonitorRelevant, getStrategy, queueItemPayload } from '@nekko-agent/shared';
+import { DEFAULT_ORCHESTRATION, agentMonitorRelevant, getStrategy, queueItemPayload, skillNamesOf } from '@nekko-agent/shared';
 import { useLiveRunsVersion, getLiveRun, runningSessionIds } from '../liveRuns.js';
 import { childActivity, activitySentence } from '../subagentActivity.js';
 import { useStore } from '../store.js';
@@ -17,7 +17,8 @@ import { ChatIcon, ControlPanelIcon, MinimizeIcon, RobotIcon } from '../icons.js
 function queueLabel(item: QueuedPrompt): string {
   const payload = queueItemPayload(item);
   const bits = [payload.text || '(no text)'];
-  if (payload.skill) bits.push(`/${payload.skill.name}`);
+  const skills = skillNamesOf(payload.skill);
+  if (skills.length) bits.push(skills.map((n) => `/${n}`).join(' '));
   if (payload.images?.length) bits.push(`${payload.images.length} image${payload.images.length === 1 ? '' : 's'}`);
   return bits.join(' · ');
 }
@@ -120,7 +121,7 @@ export function PlanRail({ sessionId, session, onMinimize }: {
           {queued.map((q, i) => {
             const payload = queueItemPayload(q);
             const label = queueLabel(q);
-            return <div key={i} className="flex items-start gap-2 px-1 py-0.5"><ChatIcon className="mt-0.5 h-3 w-3 shrink-0 text-ink-faint" /><span className="min-w-0 flex-1 truncate text-2xs text-ink-faint" title={label}>{label}</span>{payload.skill && <span className="text-2xs text-ink-faint">/{payload.skill.name}</span>}{!!payload.images?.length && <span className="text-2xs text-ink-faint">{payload.images.length} img</span>}</div>;
+            return <div key={i} className="flex items-start gap-2 px-1 py-0.5"><ChatIcon className="mt-0.5 h-3 w-3 shrink-0 text-ink-faint" /><span className="min-w-0 flex-1 truncate text-2xs text-ink-faint" title={label}>{label}</span>{!!skillNamesOf(payload.skill).length && <span className="text-2xs text-ink-faint">{skillNamesOf(payload.skill).map((n) => `/${n}`).join(' ')}</span>}{!!payload.images?.length && <span className="text-2xs text-ink-faint">{payload.images.length} img</span>}</div>;
           })}
         </section>}
       </div>
