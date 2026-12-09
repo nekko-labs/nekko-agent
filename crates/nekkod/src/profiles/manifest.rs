@@ -16,10 +16,10 @@
 /// Top-level names that belong to one profile: under `profiles/<id>/` once
 /// profiles are isolated, at the top of the data folder in the flat layout.
 pub const PROFILE_ENTRIES: &[&str] = &[
-    // Settings. The file splits into machine and profile parts later
-    // (spec: "settings.json splits in two"); until then all of it is the profile's.
+    // Settings. The one name is at both levels: the machine keys stay in
+    // `<data>/settings.json` and the rest go to the profile's (the migration
+    // splits the flat file with `nekko_settings::split_keys`, never moves it).
     "settings.json",
-    "settings-keystore.json",
     "fonts",
     // Chats and what they hold.
     "sessions",
@@ -43,7 +43,6 @@ pub const PROFILE_ENTRIES: &[&str] = &[
     "benchmarks.json",
     // Model accounts, their usage and limits.
     "tokens.json",
-    "tokens-keystore.json",
     "usage.jsonl",
     "replies.jsonl",
     "quota-history.jsonl",
@@ -121,6 +120,11 @@ pub const MACHINE_ENTRIES: &[&str] = &[
     "provider-seal.key",
     "project-identity",
     "secrets.json",
+    // A dev build's stand-ins for the OS keystore (keys.rs, `NEKKO_FILE_VAULT`):
+    // like the keystore they stand for, one per data folder, holding every
+    // profile's namespace.
+    "settings-keystore.json",
+    "tokens-keystore.json",
     // Other apps' config Nekko set up to use the Model Server.
     "app-config",
     // CI runners and their virtual machines.

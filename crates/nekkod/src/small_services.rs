@@ -400,8 +400,8 @@ async fn wipe(ctx: &Ctx, opts: &Value) -> Result<Value, String> {
     let mut cleared = Ok(0);
     let sets = ctx.profiles.each();
     for stores in &sets {
-        let tokens = stores.scope.dir().to_path_buf();
-        tokio::task::spawn_blocking(move || crate::keys::tokens(&tokens).clear())
+        let (scope, at) = (stores.scope.clone(), machine.clone());
+        tokio::task::spawn_blocking(move || crate::keys::tokens(&at, &scope).clear())
             .await
             .map_err(|e| e.to_string())??;
         // Chats, each command log first (a failure there keeps that chat).

@@ -666,6 +666,16 @@ export function isMachineSettingsKey(key: string): boolean {
 }
 
 /**
+ * Whose settings a `settings:get`, `settings:update` or `settings:reset` acts
+ * on: `profileId`'s, else the active profile's. The machine keys are every
+ * profile's whichever is named. The last argument of `get` and `reset`, the
+ * third of `update` (after the expected prompts, `null` when there are none).
+ */
+export interface SettingsScope {
+  profileId?: string;
+}
+
+/**
  * Tokens one model response may generate, 0 meaning no limit (the default).
  * A fixed default cut thinking models off mid-plan: their thinking counts
  * against the cap, so a long plan used it all and the turn ended with no

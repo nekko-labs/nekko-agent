@@ -69,8 +69,13 @@ const bus = {
 };
 
 const api: NekkoApi = {
-  getSettings: () => inv(IpcChannels.settingsGet),
-  updateSettings: (patch, expectedPrompts) => inv(IpcChannels.settingsUpdate, settingsPatchWithModeReset(patch), ...(expectedPrompts ? [expectedPrompts] : [])),
+  getSettings: (scope) => inv(IpcChannels.settingsGet, ...(scope ? [scope] : [])),
+  updateSettings: (patch, expectedPrompts, scope) =>
+    inv(
+      IpcChannels.settingsUpdate,
+      settingsPatchWithModeReset(patch),
+      ...(scope ? [expectedPrompts ?? null, scope] : expectedPrompts ? [expectedPrompts] : []),
+    ),
 
   listProviders: () => inv(IpcChannels.providersList),
   saveProvider: (p: ProviderConfig) => inv(IpcChannels.providersSave, p),

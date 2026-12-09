@@ -119,11 +119,15 @@ impl Messaging {
         // and whatever writes the file before then must still be seen).
         let me = self.clone();
         tokio::spawn(async move {
-            let path = me.host.settings.path().to_path_buf();
-            let read = tokio::task::spawn_blocking(move || std::fs::read(path).ok()).await;
-            if let Ok(Some(bytes)) = read {
-                let now = Value::Object(nekko_settings::from_text(&String::from_utf8_lossy(&bytes)));
-                me.configure(&now);
+            let store = me.host.settings.clone();
+            // Both files of a split store; nothing when there is no file yet.
+            let read = tokio::task::spawn_blocking(move || {
+                let any = store.path().exists() || store.profile_path().is_some_and(|p| p.exists());
+                any.then(|| store.read_files())
+            })
+            .await;
+            if let Ok(Some(now)) = read {
+                me.configure(&Value::Object(now));
             }
             drop(me);
             loop {

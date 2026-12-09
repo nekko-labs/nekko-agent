@@ -1738,6 +1738,8 @@ export async function callFromPhone(
   // Only what the computer's own call takes: an id, or nothing.
   if (channel === 'task:runNow' || channel === 'workflow:run') callArgs = [args[0]];
   if (channel === 'tasks:list' || channel === 'workflows:list' || channel === 'usage:summary') callArgs = [];
+  // The active profile's settings: the phone never names another profile.
+  if (channel === 'settings:get') callArgs = [];
   if (channel === 'system:stats' || channel === 'gpu:stats' || channel === 'engine:status') callArgs = [];
   // The computer's own idle threshold: the phone never sets it.
   if (channel === 'activity:state') callArgs = [];

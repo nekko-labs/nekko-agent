@@ -251,12 +251,12 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
             hub.publish("changes:updated", serde_json::json!({ "sessionId": session_id }), false);
         });
     }
-    let settings = settings::Settings::new(scope.dir().to_path_buf(), hub.clone());
-    let accounts = Arc::new(accounts::Accounts::new(scope.dir().to_path_buf(), hub.clone(), settings.store.clone()));
+    let settings = settings::Settings::open(&machine_dir, &scope, hub.clone());
+    let accounts = Arc::new(accounts::Accounts::open(&machine_dir, &scope, hub.clone(), settings.store.clone()));
     simulators::init(&machine_dir, hub.clone(), settings.store.clone(), sessions.clone());
     processes::start_auto_stop(settings.store.clone());
     // Older builds signed in to Claude plans; delete what they left (claude_plan.rs).
-    match claude_plan::migrate(scope.dir(), &settings.store, nekko_oauth::now_ms()) {
+    match claude_plan::migrate(&keys::tokens(&machine_dir, &scope), &settings.store, nekko_oauth::now_ms()) {
         Ok(done) if !done.is_empty() => eprintln!(
             "nekkod: removed {} Claude sign-in token(s) and turned off {} Claude plan provider(s)",
             done.tokens.len(),
@@ -281,7 +281,7 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     // Remote access and paired phones are this computer's; linked computers
     // are the profile's (decision 0131).
     let remote = Arc::new(remote::Remote::new(machine_dir.dir().to_path_buf(), hub.clone()));
-    let computers = computers::Computers::new(scope.dir().to_path_buf(), hub.clone());
+    let computers = computers::Computers::of_scope(&machine_dir, &scope, hub.clone());
     // Nekko Cloud sign-in and end-to-end encrypted sync. A chat a turn is
     // running in is never overwritten from the cloud; the turns are known
     // once the context below is built.
@@ -292,10 +292,12 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
         let busy = running.clone();
         let cloud = nekko_cloud::Cloud::new(nekko_cloud::Options {
             // Tests: a test run writes nothing to the login keychain (as computers.rs).
+            // The profile's namespace of the keystore `cloud/` always had (keys.rs).
             vault: if cfg!(debug_assertions) && std::env::var("NEKKO_FILE_VAULT").as_deref() == Ok("1") {
                 Box::new(nekko_cloud::vault::FileVault::new(dir.join("secrets.json")))
             } else {
-                nekko_cloud::vault::default_vault(&dir)
+                keys::profile_keystore_in(&machine_dir, &scope, "cloud", "cloud")
+                    .unwrap_or_else(|| Box::new(nekko_cloud::vault::FileVault::new(dir.join("secrets.json"))))
             },
             dir,
             api_url: feedback::cloud_url(),
@@ -348,6 +350,8 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
         automation: automation.clone(),
         workspace,
     }));
+    // Every profile's store caches the machine's settings.json: keep them in step.
+    settings::keep_machine_keys_in_step(profiles.each().iter().map(|s| s.settings.clone()).collect());
     {
         // `session_meta` events carry the chat's changed fields (title, plan,
         // updatedAt, ...), read from whichever profile holds the chat.
@@ -451,8 +455,9 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     );
     let _ = engine.server.set(server.model.clone());
     let runtimes = runtimes::new(&settings, machine.clone(), library.clone(), installs.clone(), server.clone());
-    let oauth = oauth::OAuth::new(
-        scope.dir().to_path_buf(),
+    let oauth = oauth::OAuth::open(
+        &machine_dir,
+        &scope,
         settings.store.clone(),
         accounts.clone(),
         hub.clone(),

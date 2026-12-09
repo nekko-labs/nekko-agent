@@ -6,6 +6,7 @@
 //! holds the profile); what the user asks of the app itself reads the active
 //! profile's with [`current`] and writes with [`update`].
 
+use crate::profiles::{MachineDir, ProfileScope};
 use crate::routes::Ctx;
 use nekko_settings::SettingsStore;
 use serde_json::{Value, json};
@@ -23,9 +24,25 @@ pub struct Settings {
 }
 
 impl Settings {
+    /// The flat layout's settings in `dir` (tests).
+    #[cfg(test)]
     pub fn new(dir: std::path::PathBuf, hub: crate::hub::Hub) -> Arc<Self> {
-        let store = SettingsStore::with_vault(dir.clone(), crate::keys::keystore(&dir, "settings"));
-        Arc::new(Settings { store: Arc::new(store), dir, hub })
+        Self::open(&MachineDir::new(&dir), &ProfileScope::flat(&dir), hub)
+    }
+
+    /// `scope`'s settings over this computer's: `<data>/settings.json` holds
+    /// the machine keys (`nekko_settings::MACHINE_KEYS`) and their secrets
+    /// under their own names, the profile's `settings.json` every other key
+    /// and its secrets in the profile's vault namespace (keys.rs). In the flat
+    /// layout both are the one file, as before profiles.
+    pub fn open(machine: &MachineDir, scope: &ProfileScope, hub: crate::hub::Hub) -> Arc<Self> {
+        let store = SettingsStore::split(
+            machine.dir(),
+            crate::keys::machine_keystore(machine, "settings"),
+            scope.dir(),
+            crate::keys::profile_keystore(machine, scope, "settings"),
+        );
+        Arc::new(Settings { store: Arc::new(store), dir: scope.dir().to_path_buf(), hub })
     }
 
     fn changed(&self, settings: &Value, patch: &Value) {
@@ -167,12 +184,84 @@ pub fn active(ctx: &Ctx) -> Arc<Settings> {
     ctx.profiles.active_stores().1.settings.clone()
 }
 
+/// The UI's `settings:*` channels. `settings:get`, `settings:update` and
+/// `settings:reset` take an optional `{ profileId }` (the first argument of
+/// `get` and `reset`, the third of `update`, after the expected prompts) and
+/// act on that profile's settings, else the active profile's. An id that is
+/// not a profile is refused, never read as another profile.
+pub async fn serve(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, String> {
+    let named = match channel {
+        "settings:get" | "settings:reset" => args.first(),
+        "settings:update" => args.get(2),
+        _ => None,
+    }
+    .and_then(|o| o.get("profileId"))
+    .filter(|id| !id.is_null());
+    let settings = match named {
+        None => active(ctx),
+        Some(Value::String(id)) if ctx.profiles.ids().contains(id) => ctx.profiles.stores(id).settings.clone(),
+        Some(_) => return Err(format!("{channel}: no such profile")),
+    };
+    route(&settings, channel, args).await
+}
+
 /// Where this computer's own settings are read (the network switch, crash
 /// reports, the engine, keep-awake), by a service that follows them for the
-/// whole run: the first profile's settings.json, until the file splits into a
-/// machine part and a profile part (spec/platform/profiles.md, "On disk").
+/// whole run: the first profile's store. Its machine keys are read from
+/// `<data>/settings.json`, which every profile's store shares, and
+/// [`keep_machine_keys_in_step`] carries a change made through any profile's
+/// store to this one, so a subscriber here hears it.
 pub fn machine(ctx: &Ctx) -> Arc<Settings> {
     ctx.profiles.stores(&ctx.profiles.ids()[0]).settings.clone()
+}
+
+/// The machine keys (`nekko_settings::MACHINE_KEYS`) of `settings`.
+fn machine_part(settings: &Value) -> serde_json::Map<String, Value> {
+    nekko_settings::split_keys(settings.as_object().unwrap_or(&serde_json::Map::new())).0
+}
+
+/// Every profile's store reads and writes the one machine file, but caches
+/// it: after a save through one store changes a machine key, the others
+/// take the new machine values too (saving them, which rewrites the machine
+/// file with the same values, and telling their own subscribers). Nothing
+/// to do with one store (the flat layout).
+pub fn keep_machine_keys_in_step(stores: Vec<Arc<Settings>>) {
+    if stores.len() < 2 {
+        return;
+    }
+    for (i, from) in stores.iter().enumerate() {
+        let others: Vec<Arc<Settings>> =
+            stores.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, s)| s.clone()).collect();
+        let mut changes = from.store.subscribe();
+        let mut seen = machine_part(&from.store.get());
+        tokio::spawn(async move {
+            while changes.changed().await.is_ok() {
+                let now = machine_part(&changes.borrow_and_update().clone());
+                if now == seen {
+                    continue;
+                }
+                seen = now.clone();
+                for other in &others {
+                    let store = other.store.clone();
+                    let now = now.clone();
+                    let _ = blocking(move || {
+                        let theirs = machine_part(&store.get());
+                        // Only the keys that differ (a save never removes a top-level key).
+                        let mut patch = serde_json::Map::new();
+                        for (k, v) in &now {
+                            if theirs.get(k) != Some(v) {
+                                patch.insert(k.clone(), v.clone());
+                            }
+                        }
+                        if !patch.is_empty() {
+                            let _ = store.update(&Value::Object(patch));
+                        }
+                    })
+                    .await;
+                }
+            }
+        });
+    }
 }
 
 /// Save a patch to the active profile's settings as `saveSettings` would, from a daemon service.
@@ -218,6 +307,59 @@ mod tests {
         let v = list_fonts(&dir);
         assert_eq!(v["fonts"], json!([{ "family": "Comic Neue", "file": "Comic Neue.ttf", "data": "YWJj" }]));
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Two profiles in their own folders over one machine file and one keystore.
+    #[tokio::test]
+    async fn a_profile_keeps_its_settings_and_secrets_to_itself_and_machine_keys_stay_in_step() {
+        let tmp = tempfile::tempdir().unwrap();
+        let machine = MachineDir::new(tmp.path());
+        let keystore = Arc::new(crate::keys::Mem::default());
+        crate::keys::use_test_keystore(tmp.path(), "settings", keystore.clone());
+        let (home, work) = (ProfileScope::of(&machine, "p_home", true), ProfileScope::of(&machine, "p_work", false));
+        for s in [&home, &work] {
+            std::fs::create_dir_all(s.dir()).unwrap();
+        }
+        let hub = crate::hub::Hub::new();
+        let (h, w) = (Settings::open(&machine, &home, hub.clone()), Settings::open(&machine, &work, hub));
+        h.store
+            .update(&json!({
+                "providers": [{ "id": "x", "kind": "openai", "apiKey": "sk-home" }],
+                "hfToken": "hf_1", "theme": "dark", "machineName": "Desk",
+            }))
+            .unwrap();
+        let items = keystore.all();
+        assert_eq!(items.get("p_home.providers.x.apiKey").map(String::as_str), Some("sk-home"), "{items:?}");
+        assert_eq!(items.get("hfToken").map(String::as_str), Some("hf_1"), "a machine secret keeps its name");
+        assert!(!items.keys().any(|k| k.starts_with("p_work.")));
+        let file = |p: &std::path::Path| -> Value {
+            serde_json::from_str(&std::fs::read_to_string(p.join("settings.json")).unwrap()).unwrap()
+        };
+        let (m, p) = (file(tmp.path()), file(home.dir()));
+        assert_eq!(p["theme"], "dark");
+        assert!(p.get("machineName").is_none() && m.get("theme").is_none());
+        assert_eq!(m["machineName"], "Desk");
+        assert!(!p.to_string().contains("sk-home") && !m.to_string().contains("hf_1"), "secrets stay in the keystore");
+
+        // Work sees the machine's keys, never Home's.
+        let seen = w.store.get();
+        assert_eq!(seen["providers"], json!([]));
+        assert_ne!(seen["theme"], "dark");
+        assert_eq!(seen["hfToken"], "hf_1");
+        assert_eq!(seen["machineName"], "Desk");
+
+        // A machine key saved through Work reaches Home's store too.
+        keep_machine_keys_in_step(vec![h.clone(), w.clone()]);
+        w.store.update(&json!({ "machineName": "Laptop" })).unwrap();
+        for _ in 0..100 {
+            if h.store.get()["machineName"] == "Laptop" {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        assert_eq!(h.store.get()["machineName"], "Laptop");
+        assert_eq!(h.store.get()["theme"], "dark", "Home's own keys are untouched");
+        assert_eq!(file(tmp.path())["machineName"], "Laptop");
     }
 
     #[tokio::test]

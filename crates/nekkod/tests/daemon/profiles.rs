@@ -120,3 +120,36 @@ async fn a_scheduled_task_runs_in_its_creator_s_profile_whichever_is_active() {
     drop(d);
     let _ = std::fs::remove_dir_all(&data);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn settings_calls_name_a_profile_or_act_on_the_active_one() {
+    let data = std::env::temp_dir().join(format!("nekkod-profile-settings-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(data.join("settings.json"), with(json!({ "theme": "dark" }), two_profiles("p_work")).to_string())
+        .unwrap();
+    let d = start_with(&data);
+    let (status, active) = post(d.port, "settings:get", json!([]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{active}");
+    assert_eq!(active["theme"], "dark");
+    // The flat layout: every profile reads the one settings.json until the migration.
+    let (status, home) = post(d.port, "settings:get", json!([{ "profileId": "p_home" }]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{home}");
+    assert_eq!(home["activeProfileId"], "p_work");
+    let (status, saved) =
+        post(d.port, "settings:update", json!([{ "theme": "light" }, null, { "profileId": "p_home" }]), Some(TOKEN))
+            .await;
+    assert_eq!(status, 200, "{saved}");
+    assert_eq!(saved["theme"], "light");
+    // A profile that is not listed is refused, never read as another.
+    let (_, refused) = post(d.port, "settings:get", json!([{ "profileId": "p_gone" }]), Some(TOKEN)).await;
+    assert!(refused.to_string().contains("no such profile"), "{refused}");
+    let (_, refused) =
+        post(d.port, "settings:update", json!([{ "theme": "dark" }, null, { "profileId": "p_gone" }]), Some(TOKEN))
+            .await;
+    assert!(refused.to_string().contains("no such profile"), "{refused}");
+    let (_, now) = post(d.port, "settings:get", json!([]), Some(TOKEN)).await;
+    assert_eq!(now["theme"], "light");
+    drop(d);
+    let _ = std::fs::remove_dir_all(&data);
+}

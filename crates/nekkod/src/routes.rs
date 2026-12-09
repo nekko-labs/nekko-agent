@@ -866,7 +866,7 @@ impl Table {
         );
         t.add(
             crate::settings::CHANNELS,
-            handler!(|ctx, channel, args| crate::settings::route(&crate::settings::active(ctx), channel, &args).await),
+            handler!(|ctx, channel, args| crate::settings::serve(ctx, channel, &args).await),
         );
         t.add(nekko_cloud::CHANNELS, handler!(|ctx, channel, args| ctx.cloud.route(channel, &args).await));
         t.add(crate::voice::CHANNELS, handler!(|ctx, channel, args| ctx.voice.route(channel, &args).await));
