@@ -45,6 +45,7 @@ import { profilesEnabled } from './profiles.js';
 import { DeepLinkListener } from './components/DeepLink.js';
 import { CustomizeExperience } from './components/CustomizeExperience.js';
 import { CommandCenterView } from './views/CommandCenterView.js';
+import { AgentsPage } from './components/CustomLayout.js';
 import { MissingSurface } from './components/MissingSurface.js';
 import { usePluginSlot } from './mods/PluginSlot.js';
 import { ModFrame } from './mods/ModFrame.js';
@@ -58,7 +59,8 @@ import {
 import { ClaudePlanSheet } from './components/claude/ClaudeAgent.js';
 /** Each view's page, by registry id; an id with no page draws a placeholder (#4332). */
 const VIEW_BODIES: Partial<Record<View, () => React.JSX.Element>> = {
-  command: () => <CommandCenterView />,
+  // A plugin's layout can draw the Agents page (#4336).
+  command: () => <AgentsPage nekko={<CommandCenterView />} />,
   artifacts: () => <ArtifactsView />,
   skills: () => <SkillsView />,
   training: () => <TrainingView />,

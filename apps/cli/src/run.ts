@@ -74,7 +74,7 @@ Usage:
   nekko-agent workspace list|add|remove|index|search [opts]
   nekko-agent prompts|tasks|skills|tools|models [opts]
   nekko-agent plugins list|inspect <file>|install <file> [--approve <fingerprint>]|enable|disable|remove <id>|contributions [<id>]|surfaces [<slot>]|log|claude-code
-  nekko-agent plugin create <folder> [--template theme|skills|mcp|panel]|validate <folder|file>|dev <folder>
+  nekko-agent plugin create <folder> [--template theme|skills|mcp|panel|layout]|validate <folder|file>|dev <folder>
   nekko-agent connectors list [--json]
   nekko-agent scheduled-task list|run <name>|trigger <command>|runs [--json]   (alias: workflow)
   nekko-agent computer serve --relay <wss://…>|list|revoke <device>
