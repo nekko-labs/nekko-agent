@@ -21,7 +21,7 @@ app.whenReady().then(async () => {
     await win.loadFile(path.join(out, 'index.html'));
     for (let i = 0; i < 60 && !await run('!!window.interfaceFixture'); i++) await sleep(100);
     await sleep(500);
-    const after = await run('!!document.querySelector("[data-follow-up-location]")');
+    const after = await run('!!document.querySelector("[data-follow-up-delegate]")');
     for (const [label, width] of [['desktop', 1000], ['narrow', 390]]) {
       win.setContentSize(width, 720); await sleep(200); await select();
       await capture(label);
@@ -40,22 +40,24 @@ app.whenReady().then(async () => {
       await check('active formatting exposed', `document.querySelector('[data-composer-toolbar] [aria-label="Bold"]')?.getAttribute('aria-pressed') === 'true'`);
       await run(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))`);
       await check('Escape dismisses toolbar', `!document.querySelector('[data-composer-toolbar]')`);
-      await run(`document.querySelector('[data-follow-up-location] [value="subagent"]').click()`); await sleep(200);
-      await check('changing destination does not send', 'interfaceFixture.sends.length === 0');
-      await run(`document.querySelector('[data-follow-up-choices] > div:last-child button').click()`);
-      await check('delegated payload is exact', String.raw`interfaceFixture.sends[0] === 'Do this in a subagent, then report back:\n\nCheck the latest CI and merge the PR'`);
-      await run(`document.querySelector('[data-follow-up-location] [value="here"]').click()`); await sleep(200);
-      await run(`document.querySelector('[data-follow-up-choices] > div:last-child button').click()`);
-      await check('direct payload is exact', `interfaceFixture.sends[1] === 'Check the latest CI and merge the PR'`);
-      await run('interfaceFixture.setCanDelegate(false)'); await sleep(200);
-      await check('unavailable delegation hides slider only', `!document.querySelector('[data-follow-up-location]') && !!document.querySelector('[data-follow-up-choices] > div:last-child button')`);
-      await run('interfaceFixture.setCanDelegate(true); interfaceFixture.setValue("Make the next step feel simple and connected.")'); await sleep(200);
-      await select();
-      await run(`document.querySelector('[data-follow-up-location] [value="here"]').focus()`);
-      win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Right' });
-      win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Right' });
+      await run("document.querySelector('[data-follow-up-delegate] summary').focus()");
+      // Deliver a real key to this renderer without focusing the OS window.
+      win.webContents.debugger.attach('1.3');
+      await win.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
+      for (const type of ['keyDown', 'keyUp']) await win.webContents.debugger.sendCommand('Input.dispatchKeyEvent', {
+        type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13,
+        ...(type === 'keyDown' ? { text: '\r', unmodifiedText: '\r' } : {}),
+      });
+      win.webContents.debugger.detach();
       await sleep(200);
-      await check('arrow key selects destination without sending', `document.querySelector('[data-follow-up-location] [value="subagent"]').checked && interfaceFixture.sends.length === 2`);
+      await check('keyboard opens delegation without sending', "document.querySelector('[data-follow-up-delegate]').open && interfaceFixture.sends.length === 0");
+      await capture('delegate-choices');
+      await run("document.querySelector('[data-follow-up-delegate] button:last-child').click()");
+      await check('delegates just the selected suggestion', "interfaceFixture.sends[0] === 'Do this in a subagent, then report back:\\n\\nInspect the saved screenshots'");
+      await run("document.querySelector('[data-follow-up-choices] button').click()");
+      await check('ordinary choices still send directly', "interfaceFixture.sends[1] === 'Check the latest CI and merge the PR'");
+      await run('interfaceFixture.setCanDelegate(false)'); await sleep(200);
+      await check('unavailable delegation hides action only', "!document.querySelector('[data-follow-up-delegate]') && !!document.querySelector('[data-follow-up-choices] button')");
       await run('interfaceFixture.setPosition("top")'); await sleep(200); await select();
       await check('top-edge selection flips toolbar below', `document.querySelector('[data-composer-toolbar]').dataset.side === 'below'`);
       report.topEdge = await run(`({toolbar: document.querySelector('[data-composer-toolbar]').getBoundingClientRect().toJSON(), editor: interfaceFixture.editor.current.getBoundingClientRect().toJSON()})`);
@@ -64,14 +66,6 @@ app.whenReady().then(async () => {
       await check('right-edge selection keeps toolbar inside viewport', `document.querySelector('[data-composer-toolbar]').getBoundingClientRect().right <= innerWidth - 8`);
       report.rightEdge = await run(`({toolbar: document.querySelector('[data-composer-toolbar]').getBoundingClientRect().toJSON(), editor: interfaceFixture.editor.current.getBoundingClientRect().toJSON()})`);
       await capture('right-edge');
-      await run('interfaceFixture.setPosition("normal")'); await sleep(200);
-      const frames = [];
-      for (let i = 0; i < 30; i++) {
-        if (i === 3 || i === 17) await run(`document.querySelector('[data-follow-up-location] [value="${i === 3 ? 'here' : 'subagent'}"]').click()`);
-        frames.push((await win.capturePage({ x: 16, y: 50, width: 370, height: 230 }, { stayHidden: true, stayAwake: false })).toPNG());
-        await sleep(70);
-      }
-      require('./evidence-gif.cjs')(path.join(out, 'slider-motion.gif'), frames, 7);
     }
   } catch (error) { report.errors.push(String(error.stack || error)); }
   report.hidden = !win.isVisible();
