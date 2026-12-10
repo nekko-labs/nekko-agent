@@ -49,6 +49,16 @@ Implemented in Nekko Cloud (the app's Share panel and the website's link page ar
 - **Invites.** `PUT /v1/shares/:id/people` with `notify` (`link`, `title`, optional `note`) emails each newly added person "<owner> shared “<title>” with you" with the link, through Resend. Only the share's own `https://nekkoagent.com/s/<id>#...` link is accepted. The link, key and title pass through and are not stored.
 - **Suggestions.** `GET /v1/shares/suggest?q=` offers up to 8 people whose email or name starts with what was typed, from the owner's orgs and from people the owner shared with before, and lists the owner's orgs for the Anyone in <org> choice.
 
+### The link's page (#4485)
+
+`[implemented 2026-12-10; unit tests and a headless Chromium run under the site's real headers, against a stand-in for the API; not yet opened against the live service]` Design: frames 7, 8 and 10 of [artifact-sharing-design.html](../../nekko-designs/artifact-sharing-design.html).
+
+- `nekkoagent.com/s/<id>#k=<key>` opens the file in the browser. The key stays in the fragment, so it reaches no server, and the page has no analytics and sends no referrer.
+- **A shared page is someone else's code on our site.** It runs only in `/share-frame`, which its own response header puts in an origin of its own with no network, forms, popups or access to the tab; the page around it frames only our site, so a shared page can't carry typed text out by navigating itself either. A page that loads fonts, scripts or pictures from elsewhere shows without them. Pictures show as pictures; every other file shows as plain text (Markdown included). **Download** saves the file as it was shared.
+- **A restricted file** asks the visitor to sign in, by email code only: a Google, GitHub or Apple round trip would come back without the key. Signing in needs an existing Nekko Cloud account.
+- It says plainly when a link is cut short, the key doesn't fit, the account isn't admitted, the file is no longer shared, or Nekko Cloud can't be reached.
+- Planned: **Open in Nekko Agent** (and with it saving a new version as someone with Can edit), and the sharer's name on the page.
+
 ## Versions and 30-day recovery (#2750)
 
 Implemented in Nekko Cloud (not yet in the app):

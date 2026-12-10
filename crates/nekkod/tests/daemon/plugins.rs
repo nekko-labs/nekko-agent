@@ -411,6 +411,38 @@ async fn a_plugin_runs_tools_only_where_and_when_the_person_allows() {
     assert_eq!(out["isError"], false, "{out}");
     assert!(out["output"].as_str().unwrap().contains("ran-by-plugin"), "{out}");
 
+    // On macOS the command runs in the OS sandbox: Nekko's data folder can't
+    // be read, and nothing outside the picked folders written (#4337).
+    if std::path::Path::new("/usr/bin/sandbox-exec").exists() {
+        let outside = std::env::current_dir().unwrap().join(format!("plugin-sbx-{}", std::process::id()));
+        // Paths the jail's reading of the words can't see: the sandbox must catch them.
+        let hidden = |p: String| {
+            use base64::Engine as _;
+            format!("\"$(echo {} | base64 -d)\"", base64::engine::general_purpose::STANDARD.encode(p))
+        };
+        let state = format!("{}/plugins/state.json", std::fs::canonicalize(&root).unwrap().display());
+        let line = format!(
+            "cat {} || echo read-refused; echo x > {} || echo write-refused; echo x > in.txt && echo in-ok",
+            hidden(state),
+            hidden(outside.display().to_string())
+        );
+        let bash = json!([id, { "tool": "bash", "input": { "command": line } }]);
+        let run = tokio::spawn(async move { post(port, "plugins:runTool", bash, Some(TOKEN)).await });
+        let ask = loop {
+            let (_, asks) = post(d.port, "plugins:toolAsks", json!([]), Some(TOKEN)).await;
+            if let Some(a) = asks.as_array().and_then(|a| a.first()).cloned() {
+                break a;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        };
+        post(d.port, "plugins:answerToolAsk", json!([ask["id"], true]), Some(TOKEN)).await;
+        let (_, out) = run.await.unwrap();
+        let text = out["output"].as_str().unwrap_or_default();
+        assert!(text.contains("read-refused") && !text.contains("com.example.runner"), "{out}");
+        assert!(text.contains("write-refused") && !outside.exists(), "{out}");
+        assert!(text.contains("in-ok") && work.join("in.txt").exists(), "{out}");
+    }
+
     // Ask: the run waits for the person; no means it never runs.
     post(
         d.port,

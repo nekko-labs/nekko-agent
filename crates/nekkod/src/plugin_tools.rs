@@ -262,6 +262,12 @@ async fn run_tool(ctx: &Ctx, data_dir: &Path, plugin: &str, tool: &str, input: V
         .collect();
     tc.default_cwd = folders.first().cloned();
     tc.plain_env = true;
+    // Commands also run under the OS sandbox where there is one (#4337): they
+    // write only to the picked folders and can't read Nekko's data or logins.
+    tc.runner = Arc::new(nekko_tools::os_sandbox::SandboxRunner {
+        policy: nekko_tools::os_sandbox::Policy { read: Vec::new(), write: folders.clone() },
+        cache: store.data_dir_of(plugin).join("cache"),
+    });
     tc.cancel = cancel;
 
     let started = std::time::Instant::now();
