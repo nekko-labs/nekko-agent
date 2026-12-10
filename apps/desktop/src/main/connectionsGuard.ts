@@ -28,7 +28,10 @@ export function guardSession(session: Session, id: string, read: () => Promise<C
     return s;
   };
   session.webRequest.onBeforeRequest((details, callback) => {
-    if (isLocalUrl(details.url) || (only && !only(details.webContentsId))) return callback({});
+    if (only && !only(details.webContentsId)) return callback({});
+    // A page in a guarded session (the browser pane) never loads plugin files (#4337).
+    if (details.url.startsWith('nekko-mod:')) return callback({ cancel: true });
+    if (isLocalUrl(details.url)) return callback({});
     void current().then((s) => callback({ cancel: !connectionAllowed(s, id) }));
   });
 }

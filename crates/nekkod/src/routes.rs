@@ -18,18 +18,18 @@ type ProtectedSession = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 
 #[derive(Clone)]
 pub struct Ctx {
-    /// The profile the stores below were opened from (profiles/): one, the
-    /// data folder itself, until profiles get folders of their own.
-    pub scope: crate::profiles::ProfileScope,
+    /// The profiles and each one's stores (profiles/): a chat's chats, pending
+    /// changes, settings and logs are reached through its profile
+    /// ([`crate::profiles::Profiles::stores_of`]), what the user asks of the app
+    /// itself through the active one, and what has to see every profile
+    /// iterates [`crate::profiles::Profiles::each`]. One store set, the data
+    /// folder's, until profiles get folders of their own.
+    pub profiles: Arc<crate::profiles::Profiles>,
     /// This computer's part of the data folder.
     pub machine_dir: crate::profiles::MachineDir,
     pub terminals: Arc<Registry>,
     pub hub: Hub,
     pub engine: Arc<crate::engine::Engine>,
-    /// Session reads (`nekko-store`).
-    pub sessions: Arc<nekko_store::SessionStore>,
-    /// Pending changes the agent's file tools recorded (`changes:*`).
-    pub changes: Arc<nekko_tools::ChangeTracker>,
     /// MCP servers, synced and called by turns (and `mcp:sync`, `mcp:call`).
     pub mcp: Arc<crate::mcp::Mcp>,
     /// Whole chat turns (`chat:turn`) and the input they wait on.
@@ -107,6 +107,20 @@ pub struct Ctx {
     pub git_panel: Arc<crate::git_panel::GitPanel>,
     /// Which handler answers each channel ([`Table`]).
     pub routes: Arc<Table>,
+}
+
+impl Ctx {
+    /// The chats of the profile chat `id` belongs to: where a route acting on
+    /// that chat reads and writes it.
+    pub fn sessions_of(&self, id: &str) -> Arc<nekko_store::SessionStore> {
+        self.profiles.stores_of(id).sessions.clone()
+    }
+
+    /// The active profile's chats: for what the user asks of the app outside
+    /// any chat (a new chat, an import).
+    pub fn active_sessions(&self) -> Arc<nekko_store::SessionStore> {
+        self.profiles.active_stores().1.sessions.clone()
+    }
 }
 
 /// The app around the daemon: its facts and the desktop bridge.
@@ -375,12 +389,12 @@ impl Table {
         t.add(
             &["audit:read"],
             handler!(|ctx, channel, args| {
-                let (store, id) = (ctx.sessions.clone(), str_arg(&args, 0).unwrap_or_default().to_string());
-                let trail = tokio::task::spawn_blocking(move || {
-                    store.dir().parent().map(|data| crate::audit::read(data, &id)).unwrap_or_default()
-                })
-                .await
-                .map_err(|e| e.to_string())?;
+                let id = str_arg(&args, 0).unwrap_or_default().to_string();
+                // The trail is kept in the chat's profile.
+                let scope = ctx.profiles.stores_of(&id).scope.clone();
+                let trail = tokio::task::spawn_blocking(move || crate::audit::read(scope.dir(), &id))
+                    .await
+                    .map_err(|e| e.to_string())?;
                 let mut trail = trail;
                 // Who answered by name: the registry's current name, never stored in the trail.
                 if let Ok(devices) = ctx.remote.route("remote:devices", &[]).await {
@@ -445,13 +459,13 @@ impl Table {
                 let sid = str_arg(&args, 0).unwrap_or_default().to_string();
                 let content = nekko_js::trim(str_arg(&args, 1).unwrap_or_default()).to_string();
                 if !content.is_empty() && ctx.turns.steer(&sid, crate::turns::Turns::steering_message(&content)) {
-                    let store = ctx.sessions.clone();
+                    let store = ctx.sessions_of(&sid);
                     return tokio::task::spawn_blocking(move || store.get(&sid).unwrap_or(Value::Null))
                         .await
                         .map_err(|e| e.to_string());
                 }
                 // Nothing running to steer: the text waits for after the turn, as `steerChat` queued it.
-                let store = ctx.sessions.clone();
+                let store = ctx.sessions_of(&sid);
                 if content.is_empty() {
                     return tokio::task::spawn_blocking(move || store.get(&sid).unwrap_or(Value::Null))
                         .await
@@ -490,7 +504,10 @@ impl Table {
         t.add(
             &["changes:list"],
             handler!(|ctx, channel, args| {
-                let (changes, id) = (ctx.changes.clone(), str_arg(&args, 0).unwrap_or_default().to_string());
+                let (changes, id) = (
+                    ctx.profiles.stores_of(str_arg(&args, 0).unwrap_or_default()).changes.clone(),
+                    str_arg(&args, 0).unwrap_or_default().to_string(),
+                );
                 let list = tokio::task::spawn_blocking(move || changes.list_changes(&id))
                     .await
                     .map_err(|e| e.to_string())??;
@@ -500,7 +517,7 @@ impl Table {
         t.add(
             &["changes:accept"],
             handler!(|ctx, channel, args| {
-                let changes = ctx.changes.clone();
+                let changes = ctx.profiles.stores_of(str_arg(&args, 0).unwrap_or_default()).changes.clone();
                 let id = str_arg(&args, 0).unwrap_or_default().to_string();
                 let path = str_arg(&args, 1).unwrap_or_default().to_string();
                 tokio::task::spawn_blocking(move || changes.accept_change(&id, &path))
@@ -512,7 +529,7 @@ impl Table {
         t.add(
             &["changes:acceptAll"],
             handler!(|ctx, channel, args| {
-                let changes = ctx.changes.clone();
+                let changes = ctx.profiles.stores_of(str_arg(&args, 0).unwrap_or_default()).changes.clone();
                 let id = str_arg(&args, 0).unwrap_or_default().to_string();
                 tokio::task::spawn_blocking(move || changes.accept_all(&id)).await.map_err(|e| e.to_string())??;
                 Ok(Value::Null)
@@ -522,7 +539,7 @@ impl Table {
         t.add(
             &["changes:record"],
             handler!(|ctx, channel, args| {
-                let changes = ctx.changes.clone();
+                let changes = ctx.profiles.stores_of(str_arg(&args, 0).unwrap_or_default()).changes.clone();
                 let (id, path) = (
                     str_arg(&args, 0).unwrap_or_default().to_string(),
                     str_arg(&args, 1).unwrap_or_default().to_string(),
@@ -537,7 +554,7 @@ impl Table {
         t.add(
             &["mcp:sync"],
             handler!(|ctx, channel, args| {
-                let configs = crate::plugins::mcp_servers(ctx.scope.dir(), &json!({ "mcpServers": arg(&args, 0) }));
+                let configs = crate::plugins::mcp_servers(ctx.profiles.active_stores().1.scope.dir(), &json!({ "mcpServers": arg(&args, 0) }));
                 Ok(ctx.mcp.sync(&configs).await)
             }),
         );
@@ -592,7 +609,7 @@ impl Table {
                     crate::settings::current(ctx).await.get("mcpServers").and_then(Value::as_array).cloned();
                 let list = crate::hypergate::with_hypergate(&configured.unwrap_or_default(), &info);
                 let saved = crate::settings::update(ctx, json!({ "mcpServers": list })).await?;
-                ctx.mcp.sync(&crate::plugins::mcp_servers(ctx.scope.dir(), &saved)).await;
+                ctx.mcp.sync(&crate::plugins::mcp_servers(ctx.profiles.active_stores().1.scope.dir(), &saved)).await;
                 Ok(info)
             }),
         );
@@ -618,7 +635,7 @@ impl Table {
             &["mcp:status"],
             handler!(|ctx, channel, args| {
                 let settings = crate::settings::current(ctx).await;
-                let configs = crate::plugins::mcp_servers(ctx.scope.dir(), &settings);
+                let configs = crate::plugins::mcp_servers(ctx.profiles.active_stores().1.scope.dir(), &settings);
                 let snapshot = ctx.mcp.sync(&configs).await;
                 Ok(crate::mcp::status(&configs, &snapshot))
             }),
@@ -901,7 +918,8 @@ impl Table {
                 if matches!(channel, "sessions:previewImport" | "sessions:import") {
                     let settings = crate::settings::current(ctx).await;
                     let connected = crate::import::connected_chatgpt(&settings, |key| ctx.oauth.stored(key));
-                    let (store, request, channel) = (ctx.sessions.clone(), arg(&args, 0).clone(), channel.to_string());
+                    // Imported chats go to the active profile, as a new chat does.
+                    let (store, request, channel) = (ctx.active_sessions(), arg(&args, 0).clone(), channel.to_string());
                     return tokio::task::spawn_blocking(move || match channel.as_str() {
                         "sessions:import" => crate::import::import(&store, &request, &connected),
                         _ => crate::import::preview(&store, &request, &connected),
@@ -926,7 +944,7 @@ impl Table {
                 let id = str_arg(&args, 0).unwrap_or_default().to_string();
                 // Not while a sub-agent below it is still working: archiving would stop it.
                 if closing && channel == "session:setOptions" {
-                    let (store, root, busy) = (ctx.sessions.clone(), id.clone(), busy_chats(ctx));
+                    let (store, root, busy) = (ctx.sessions_of(&id), id.clone(), busy_chats(ctx));
                     let kids = tokio::task::spawn_blocking(move || working_subagents(&root, &store.summaries(), &busy))
                         .await
                         .map_err(|e| e.to_string())?;
@@ -947,16 +965,7 @@ impl Table {
                 } else {
                     None
                 };
-                let result = session_op(
-                    ctx.sessions.clone(),
-                    Some(ctx.turns.agent_logs.clone()),
-                    Some(ctx.turns.watches.clone()),
-                    Some(ctx.turns.harness.clone()),
-                    protected,
-                    channel,
-                    args,
-                )
-                .await?;
+                let result = session_ops(ctx, protected, channel, args).await?;
                 if matches!(channel, "chat:queue" | "chat:dequeue" | "chat:editQueued") && !result.is_null() {
                     ctx.hub.publish("agent:event", json!({ "type": "session_meta", "sessionId": id }), false);
                 }
@@ -1036,7 +1045,7 @@ pub async fn route(ctx: &Ctx, channel: &str, args: Vec<Value>) -> Result<Value, 
             .and_then(Value::as_str)
             .or_else(|| if channel == "mcp:call" { str_arg(&args, 1) } else { None });
         if let Some(id) = session_id {
-            let (store, sid) = (ctx.sessions.clone(), id.to_string());
+            let (store, sid) = (ctx.sessions_of(id), id.to_string());
             // Only the chat's own fields are read: its transcript is skipped, off the async workers.
             let session = tokio::task::spawn_blocking(move || store.meta(&sid))
                 .await
@@ -1067,7 +1076,8 @@ pub async fn stop_chat(ctx: &Ctx, session_id: &str) -> Result<Value, String> {
 
 /// A chat and its sub-agents at any depth, from the cached summaries.
 async fn chat_tree(ctx: &Ctx, session_id: &str) -> Vec<String> {
-    let (store, root) = (ctx.sessions.clone(), session_id.to_string());
+    // Sub-agents are in their parent's profile.
+    let (store, root) = (ctx.sessions_of(session_id), session_id.to_string());
     tokio::task::spawn_blocking(move || chat_and_descendants(&root, &store.summaries()))
         .await
         .unwrap_or_else(|_| vec![session_id.to_string()])
@@ -1515,7 +1525,11 @@ pub async fn create_session(
     parent_id: Option<&str>,
     supporting: Option<Value>,
 ) -> Result<Value, String> {
-    let store = ctx.sessions.clone();
+    // A sub-agent is made in its parent's profile, a top-level chat in the active one.
+    let store = match parent_id {
+        Some(parent) => ctx.sessions_of(parent),
+        None => ctx.active_sessions(),
+    };
     let settings = crate::settings::current(ctx).await;
     if let Some(w) = workspace_id.filter(|w| !w.is_empty()) {
         let known = settings
@@ -1542,6 +1556,93 @@ pub fn delete_agent_log(logs: Option<&crate::agent_logs::AgentLogs>, id: &str) -
     }
 }
 
+/// The session channels across the profiles: one chat's in the profile that
+/// holds it; a listing, a clear or a usage total over every profile's chats
+/// (the mixed wall lists them all), added up, the newest first.
+async fn session_ops(
+    ctx: &Ctx,
+    protected: Option<ProtectedSession>,
+    channel: &str,
+    args: Vec<Value>,
+) -> Result<Value, String> {
+    let op = |stores: Arc<crate::profiles::ProfileStores>, args: Vec<Value>| {
+        session_op(
+            stores.sessions.clone(),
+            Some(stores.agent_logs.clone()),
+            Some(stores.watches.clone()),
+            Some(ctx.turns.harness.clone()),
+            protected.clone(),
+            channel,
+            args,
+        )
+    };
+    if !EVERY_PROFILE_SESSION_CHANNELS.contains(&channel) {
+        let stores = ctx.profiles.stores_of(str_arg(&args, 0).unwrap_or_default());
+        return op(stores, args).await;
+    }
+    let mut sets = ctx.profiles.each().into_iter();
+    let first = op(sets.next().expect("one profile at least"), args.clone()).await?;
+    let mut merged = first;
+    for stores in sets {
+        merged = merge_session_results(merged, op(stores, args.clone()).await?);
+    }
+    Ok(merged)
+}
+
+/// The session channels that act on every chat rather than one.
+const EVERY_PROFILE_SESSION_CHANNELS: &[&str] = &[
+    "sessions:summaries",
+    "sessions:list",
+    "sessions:finderText",
+    "sessions:clear",
+    "sessions:clearHistory",
+    "sessions:historyUsage",
+    "sessions:purgeArchived",
+    "sessions:importBatches",
+    "sessions:undoImport",
+    // Named by a picture, not a chat.
+    "session:blob",
+];
+
+/// Two profiles' answers to one of [`EVERY_PROFILE_SESSION_CHANNELS`] as one:
+/// lists joined newest first, counts and usage added, maps joined (a found
+/// chat over a null).
+fn merge_session_results(a: Value, b: Value) -> Value {
+    match (a, b) {
+        (Value::Array(mut a), Value::Array(b)) => {
+            a.extend(b);
+            let at = |v: &Value| v.get("updatedAt").and_then(Value::as_f64).unwrap_or(0.0);
+            a.sort_by(|x, y| at(y).total_cmp(&at(x)));
+            Value::Array(a)
+        }
+        (Value::Number(a), Value::Number(b)) => add(&a, &b),
+        (Value::Object(mut a), Value::Object(b)) => {
+            for (k, v) in b {
+                match (a.get(&k), &v) {
+                    (Some(Value::Number(x)), Value::Number(y)) => {
+                        let sum = add(x, y);
+                        a.insert(k, sum);
+                    }
+                    (Some(old), Value::Null) if !old.is_null() => {}
+                    _ => {
+                        a.insert(k, v);
+                    }
+                }
+            }
+            Value::Object(a)
+        }
+        (a, Value::Null) => a,
+        (_, b) => b,
+    }
+}
+
+fn add(a: &serde_json::Number, b: &serde_json::Number) -> Value {
+    match (a.as_u64(), b.as_u64()) {
+        (Some(a), Some(b)) => json!(a + b),
+        _ => json!(a.as_f64().unwrap_or(0.0) + b.as_f64().unwrap_or(0.0)),
+    }
+}
+
 /// Session reads and the UI's own writes, off the async threads: a listing
 /// reads every changed chat file, and one image chat can be tens of megabytes.
 async fn session_op(
@@ -1557,7 +1658,7 @@ async fn session_op(
     tokio::task::spawn_blocking(move || {
         let id = str_arg(&args, 0).unwrap_or_default();
         // A chat's agent log and audit trail go with it.
-        // The store keeps `<data>/sessions`; the trail is `<data>/audit`.
+        // The store keeps `<profile>/sessions`; the trail is `<profile>/audit`.
         let data = store.dir().parent().map(std::path::Path::to_path_buf).unwrap_or_default();
         let delete_log = |id: &str| {
             crate::audit::delete(&data, id);
@@ -1696,6 +1797,27 @@ mod tests {
         // Restoring the parent brings them back with it (#3958).
         store.set_options("s_root", &json!({ "archivedAt": null })).unwrap();
         assert_eq!((at("s_kid"), at("s_grandkid"), at("s_own")), (Value::Null, Value::Null, json!(5)));
+    }
+
+    #[test]
+    fn every_profile_s_answers_merge_into_one() {
+        let lists = merge_session_results(
+            json!([{ "id": "a", "updatedAt": 3 }, { "id": "b", "updatedAt": 1 }]),
+            json!([{ "id": "c", "updatedAt": 2 }]),
+        );
+        let ids: Vec<&str> = lists.as_array().unwrap().iter().filter_map(|c| c["id"].as_str()).collect();
+        assert_eq!(ids, ["a", "c", "b"], "newest first across profiles");
+        assert_eq!(merge_session_results(json!(2), json!(3)), json!(5));
+        assert_eq!(
+            merge_session_results(json!({ "bytes": 10, "count": 1 }), json!({ "bytes": 5, "count": 2 })),
+            json!({ "bytes": 15, "count": 3 })
+        );
+        assert_eq!(
+            merge_session_results(json!({ "s1": { "t": 1 }, "s2": null }), json!({ "s1": null, "s2": { "t": 2 } })),
+            json!({ "s1": { "t": 1 }, "s2": { "t": 2 } }),
+            "a chat's finder text from the profile that holds it"
+        );
+        assert_eq!(merge_session_results(json!("data:x"), Value::Null), json!("data:x"));
     }
 
     #[test]

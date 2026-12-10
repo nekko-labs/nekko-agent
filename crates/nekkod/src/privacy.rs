@@ -84,7 +84,7 @@ async fn preview(ctx: &Ctx, session_id: &str, draft: &str) -> Result<Value, Stri
     let session = if session_id.is_empty() {
         Value::Null
     } else {
-        let (store, id) = (ctx.sessions.clone(), session_id.to_string());
+        let (store, id) = (ctx.sessions_of(session_id), session_id.to_string());
         tokio::task::spawn_blocking(move || store.get(&id)).await.map_err(|e| e.to_string())?.unwrap_or(Value::Null)
     };
     let reach = chat_provider(&session, &settings).map(reach).unwrap_or(Reach::Cloud);

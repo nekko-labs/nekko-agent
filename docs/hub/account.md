@@ -56,6 +56,8 @@ A passkey signs you in with your fingerprint, face or screen lock instead of wai
 
 A passkey is exactly as strong as the email code and no stronger: it signs you in to your account, but it never opens your encrypted chats. A new computer still needs approval from another device or your recovery key. These passkeys belong to your Nekko account and are separate from the security keys that protect a single computer ([security keys](../security-keys.md)). The desktop, iPhone and Android apps will follow.
 
+**On Android**, the same steps are in the Nekko Cloud sign-in and in Settings > Nekko Cloud > Manage account > Sign-in: **Sign in with a passkey** opens the system sheet and you confirm with your fingerprint or face. The email field does not list passkeys there, so use the button. Passkeys need Android 9 or later with Google Play services up to date and a screen lock set.
+
 ## Signed-in devices
 
 **Settings > Sync > Devices** lists every device with an active session. You can sign out of any single device or sign out of all others from this screen.
