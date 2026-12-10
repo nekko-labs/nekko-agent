@@ -117,6 +117,28 @@ pub fn runs_code(m: &Manifest) -> bool {
     m.level == Level::Full || m.contributes.connectors.iter().any(Connector::is_local)
 }
 
+/// Whether semver `a` is older than `b`: major, minor and patch as numbers,
+/// a pre-release before its release; build metadata is ignored.
+pub fn is_older(a: &str, b: &str) -> bool {
+    fn parts(v: &str) -> (Vec<u64>, Option<&str>) {
+        let v = v.split('+').next().unwrap_or(v);
+        let (core, pre) = match v.split_once('-') {
+            Some((c, p)) => (c, Some(p)),
+            None => (v, None),
+        };
+        (core.split('.').map(|n| n.parse().unwrap_or(0)).collect(), pre)
+    }
+    let ((ca, pa), (cb, pb)) = (parts(a), parts(b));
+    if ca != cb {
+        return ca < cb;
+    }
+    match (pa, pb) {
+        (Some(_), None) => true,
+        (Some(x), Some(y)) => x < y,
+        _ => false,
+    }
+}
+
 /// Whether the same verified key signed the installed version and `pkg`.
 fn same_signer(old: &Installed, pkg: &Package) -> bool {
     old.verified && pkg.signature.verified && old.key_id.is_some() && old.key_id == pkg.signature.key_id
@@ -264,6 +286,15 @@ impl Store {
                 // changing the manifest, so code that runs asks again (#4337).
                 if grows.is_empty() && old.content_hash != hash && runs_code(&pkg.manifest) && !same_signer(old, pkg) {
                     grows.push("Changes the code it runs on your computer".into());
+                }
+                // An older version can bring back what a newer one fixed (#4337).
+                if is_older(&pkg.manifest.version, &old.version) {
+                    grows.push(format!("Goes back from {} to {}", old.version, pkg.manifest.version));
+                }
+                // `local.` ids have no publisher: any package can take one, so
+                // replacing a local plugin always asks (#4337).
+                if grows.is_empty() && old.content_hash != hash && old.id.starts_with("local.") {
+                    grows.push("Replaces a plugin made on a computer, not by a publisher".into());
                 }
                 grows
             }

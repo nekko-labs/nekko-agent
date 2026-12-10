@@ -304,3 +304,37 @@ fn tool_access_is_refused_without_tools_run() {
     let access = ToolAccess { folders: vec![scratch().to_string_lossy().into()], ..Default::default() };
     assert!(store.set_tool_access("com.example.calm", &access, None).unwrap_err().contains("can't run tools"));
 }
+
+#[test]
+fn going_back_a_version_or_replacing_a_local_plugin_asks_again() {
+    let store = Store::new(&scratch());
+    let v2 = package("2.0.0", THEME, &[]);
+    store.install(&v2, Some(&store.inspect(&v2).unwrap().fingerprint)).unwrap();
+    let v1 = package("1.9.0", THEME, &[("README.md", "old")]);
+    assert_eq!(store.inspect(&v1).unwrap().access_grows, ["Goes back from 2.0.0 to 1.9.0"]);
+
+    let local = |version: &str, readme: &str| {
+        let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        w.start_file("nekko.json", SimpleFileOptions::default()).unwrap();
+        let m = format!(
+            r#"{{ "format": 2, "kind": "plugin", "id": "local.my-setup", "name": "Mine", "version": "{version}"{THEME} }}"#
+        );
+        w.write_all(m.as_bytes()).unwrap();
+        w.start_file("README.md", SimpleFileOptions::default()).unwrap();
+        w.write_all(readme.as_bytes()).unwrap();
+        read_package(Cursor::new(w.finish().unwrap().into_inner()), &[]).unwrap()
+    };
+    let a = local("1.0.0", "a");
+    store.install(&a, Some(&store.inspect(&a).unwrap().fingerprint)).unwrap();
+    let b = local("1.0.1", "b");
+    assert_eq!(store.inspect(&b).unwrap().access_grows, ["Replaces a plugin made on a computer, not by a publisher"]);
+}
+
+#[test]
+fn versions_compare_as_semver() {
+    use nekko_plugins::is_older;
+    assert!(is_older("1.9.0", "1.10.0"));
+    assert!(is_older("1.0.0-beta.1", "1.0.0"));
+    assert!(!is_older("1.0.0", "1.0.0+build.2"));
+    assert!(!is_older("2.0.0", "1.99.99"));
+}
