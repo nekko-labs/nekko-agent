@@ -68,6 +68,8 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 #[derive(Default)]
 pub struct Slot {
     pub session: Option<Session>,
+    pub usage_account: Option<String>,
+    pub idle_usage: Option<Box<dyn Fn(serde_json::Value) + Send + Sync>>,
     pub last_used: Option<Instant>,
 }
 
@@ -124,7 +126,8 @@ pub struct Harness {
     /// Plan usage each Claude Agent provider's Claude Code last reported in its
     /// own stream (`rate_limit_event`, `/usage`), by provider id. Shown only
     /// where the `usage_limits` policy row allows (`claude:planUsage`).
-    plan_usage: Mutex<HashMap<String, serde_json::Value>>,
+    plan_usage: Mutex<HashMap<String, PlanSnapshot>>,
+    plan_usage_path: Option<PathBuf>,
     /// Background tasks each chat's Claude Code still runs, by chat id
     /// (`claude:backgroundTasks`); a chat with none is not listed.
     background: Mutex<HashMap<String, usize>>,
@@ -302,26 +305,67 @@ fn subagent_env(spec: &LaunchSpec) -> Option<&str> {
     spec.env.iter().rev().find(|(k, _)| k == SUBAGENT_MODEL_ENV).and_then(|(_, v)| v.as_deref())
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
+struct PlanSnapshot {
+    /// Fingerprint of the verified login, not a credential or raw identity.
+    account: Option<String>,
+    limits: serde_json::Value,
+}
+
 impl Harness {
+    #[cfg(test)]
     pub fn new() -> Arc<Self> {
         Arc::new(Self::default())
     }
 
-    /// Fold one plan-usage event from a provider's Claude Code, in a chat on
-    /// `model`, into what it last reported.
-    pub fn note_plan_usage(&self, provider_id: &str, model: Option<&str>, event: &serde_json::Value) {
+    pub fn with_plan_usage(dir: &std::path::Path) -> Arc<Self> {
+        let path = dir.join("harness").join("plan-usage.json");
+        let saved: HashMap<String, PlanSnapshot> =
+            std::fs::read(&path).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
+        let saved = saved.into_iter().filter(|(_, entry)| entry.account.is_some()).collect();
+        Arc::new(Self { plan_usage: Mutex::new(saved), plan_usage_path: Some(path), ..Self::default() })
+    }
+
+    pub fn has_saved_plan_usage(&self, provider_id: &str) -> bool {
+        lock(&self.plan_usage).get(provider_id).is_some_and(|entry| entry.account.is_some())
+    }
+
+    /// Record and publish a report together so concurrent chats on one plan
+    /// cannot deliver older snapshots after newer ones.
+    pub fn note_plan_usage(
+        &self,
+        provider_id: &str,
+        account: Option<&str>,
+        model: Option<&str>,
+        event: &serde_json::Value,
+        publish: impl FnOnce(&serde_json::Value),
+    ) {
         let mut all = lock(&self.plan_usage);
         let now = nekko_oauth::now_ms() as f64;
-        if let Some(next) = nekko_usage::parse_claude_code_usage(event, all.get(provider_id), model, now) {
-            all.insert(provider_id.to_string(), next);
+        let previous = all.get(provider_id).filter(|entry| entry.account.as_deref() == account);
+        let Some(next) = nekko_usage::parse_claude_code_usage(event, previous.map(|entry| &entry.limits), model, now)
+        else {
+            return;
+        };
+        publish(&nekko_usage::roll_over_reset_windows(&next, now));
+        all.insert(provider_id.to_string(), PlanSnapshot { account: account.map(str::to_string), limits: next });
+        if let Some(path) = &self.plan_usage_path {
+            let saved: HashMap<_, _> = all.iter().filter(|(_, entry)| entry.account.is_some()).collect();
+            let result = serde_json::to_vec(&saved)
+                .map_err(std::io::Error::other)
+                .and_then(|bytes| nekko_js::fs::atomic_write(path, &bytes, nekko_js::fs::AtomicWrite::PRIVATE));
+            if let Err(err) = result {
+                eprintln!("nekkod: could not save Claude usage snapshot: {err}");
+            }
         }
     }
 
-    /// What a provider's Claude Code last reported about plan usage, if anything,
-    /// with any window whose reset time has passed read as fresh.
-    pub fn plan_usage(&self, provider_id: &str) -> Option<serde_json::Value> {
+    pub fn plan_usage(&self, provider_id: &str, account: Option<&str>) -> Option<serde_json::Value> {
         let now = nekko_oauth::now_ms() as f64;
-        lock(&self.plan_usage).get(provider_id).map(|l| nekko_usage::roll_over_reset_windows(l, now))
+        lock(&self.plan_usage)
+            .get(provider_id)
+            .filter(|entry| entry.account.as_deref() == account)
+            .map(|entry| nekko_usage::roll_over_reset_windows(&entry.limits, now))
     }
 
     /// A chat's Claude Code now runs `n` background tasks, `watchers` of them watchers.
@@ -444,7 +488,8 @@ impl Harness {
                 s = slot.clone().lock_owned() => s,
                 _ = &mut notified => return Idle::Yielded,
             };
-            let Some(child) = s.session.as_mut() else { return Idle::Gone };
+            let Slot { session, idle_usage, .. } = &mut *s;
+            let Some(child) = session.as_mut() else { return Idle::Gone };
             let next = tokio::select! {
                 biased;
                 _ = &mut notified => Next::Yield,
@@ -454,7 +499,12 @@ impl Harness {
             match next {
                 Next::Yield => return Idle::Yielded,
                 Next::Line(false) => return Idle::Gone,
-                Next::Line(true) if child.skip_passive() => {}
+                Next::Line(true)
+                    if child.skip_passive(|event| {
+                        if let Some(report) = idle_usage.as_ref() {
+                            report(event);
+                        }
+                    }) => {}
                 Next::Line(true) => return Idle::Woke,
                 Next::Tick => {
                     let idle = s.last_used.is_none_or(|t| t.elapsed() >= IDLE_REAP);
