@@ -245,13 +245,9 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
         (profiles::ProfileScope::flat(data), profiles::MachineDir::new(data))
     };
     let sessions = Arc::new(nekko_store::SessionStore::new(scope.dir()));
-    // An import the daemon stopped in the middle of is taken back out before anything reads the chats.
+    // An import the daemon stopped in the middle of is taken back out before
+    // anything reads the chats: each profile's store as it is opened.
     import::recover(&sessions);
-    {
-        // `session_meta` events carry the chat's changed fields (title, plan, updatedAt, ...).
-        let sessions = sessions.clone();
-        hub.set_meta_fields(Arc::new(move |id| sessions.meta_event_fields(id)));
-    }
     let mcp: Arc<mcp::Mcp> = Arc::default();
     let changes = Arc::new(nekko_tools::ChangeTracker::persistent(sessions.clone()));
     {
@@ -340,6 +336,22 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     };
     // Agent watches (watches.rs).
     let agent_watches = watches::Watches::new(&scope, sessions.clone(), hub.clone());
+    let agent_logs = agent_logs::AgentLogs::new(&scope, sessions.clone(), Arc::new(read_settings()), hub.clone());
+    // One store set, every profile's, until the migration gives each its own (profiles/).
+    let profiles = profiles::Profiles::flat(Arc::new(profiles::ProfileStores {
+        scope: scope.clone(),
+        sessions: sessions.clone(),
+        changes: changes.clone(),
+        settings: settings.clone(),
+        agent_logs: agent_logs.clone(),
+        watches: agent_watches.clone(),
+    }));
+    {
+        // `session_meta` events carry the chat's changed fields (title, plan,
+        // updatedAt, ...), read from whichever profile holds the chat.
+        let profiles = profiles.clone();
+        hub.set_meta_fields(Arc::new(move |id| profiles.stores_of(id).sessions.meta_event_fields(id)));
+    }
     let machine = Arc::new(nekko_machine::Machine::new(Some(machine_dir.dir().to_path_buf()), Box::new(engine_bin)));
     let library = library::Library::new(settings.clone(), machine.clone(), engine.clone());
     let _ = engine.speeds.sink.set(speeds::Speeds::new(machine.clone(), library.clone(), engine.server.clone()));
@@ -458,13 +470,11 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
         Some(settings.store.clone()),
     ));
     let ctx = Ctx {
-        scope: scope.clone(),
+        profiles: profiles.clone(),
         machine_dir: machine_dir.clone(),
         terminals: terminals.clone(),
         hub: hub.clone(),
         engine: engine.clone(),
-        sessions: sessions.clone(),
-        changes: changes.clone(),
         turns: Arc::new(
             turns::Turns::new(
                 sessions.clone(),
@@ -474,7 +484,7 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
                 mcp.clone(),
                 engine.decide.clone(),
                 settings.store.clone(),
-                agent_logs::AgentLogs::new(&scope, sessions.clone(), Arc::new(read_settings()), hub.clone()),
+                agent_logs,
                 agent_watches.clone(),
                 sandboxes.clone(),
                 automation.training.clone(),
@@ -681,11 +691,13 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
 
     // Running turns hold their newest checkpoint for up to two seconds: write them.
     {
-        let sessions = sessions.clone();
+        let profiles = profiles.clone();
         let _ = tokio::task::spawn_blocking(move || {
-            sessions.flush_all();
-            // So the next launch reads only the chats changed after this.
-            sessions.save_index();
+            for stores in profiles.each() {
+                stores.sessions.flush_all();
+                // So the next launch reads only the chats changed after this.
+                stores.sessions.save_index();
+            }
         })
         .await;
     }
