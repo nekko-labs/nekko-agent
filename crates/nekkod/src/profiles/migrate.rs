@@ -18,30 +18,38 @@
 //!    legacy profile's), and which folders (`workspaceId`,
 //!    `supportingWorkspaceIds`) chats of which profiles used. Saved in the
 //!    journal, so a resumed move does the same thing.
-//! 2. **Folders.** `profiles/<id>/` for every profile.
-//! 3. **Settings.** `settings.json` splits with `nekko_settings::split_keys`:
+//! 2. **Layout.** `layout.json` becomes 2 before anything moves, so a build
+//!    from before profiles refuses the folder from here on (its layout guard,
+//!    #4564) instead of opening a half-moved one. The journal, not the
+//!    layout, says the move is under way: a start that finds it resumes,
+//!    whatever the layout says.
+//! 3. **Folders.** `profiles/<id>/` for every profile.
+//! 4. **Settings.** `settings.json` splits with `nekko_settings::split_keys`:
 //!    every profile key goes to the legacy profile's `settings.json` before
 //!    the machine file loses it, so no split store ever opens a file that
 //!    still holds the other file's keys (it would drop them at its next save).
 //!    Other profiles start with no settings of their own.
-//! 4. **Secrets.** The legacy profile's settings secrets and sign-in tokens
+//! 5. **Secrets.** The legacy profile's settings secrets and sign-in tokens
 //!    are re-keyed into its vault namespace now (read under the old name,
 //!    written under the new one, read back, then the old one removed); the
 //!    rest (connected computers', Nekko Cloud's) are adopted the first time
 //!    they are read, which the namespace does by itself.
-//! 5. **Folders by profile.** A folder only one other profile's chats used
+//! 6. **Folders by profile.** A folder only one other profile's chats used
 //!    moves to that profile's settings. One used by chats of more than one
 //!    profile stays with the legacy profile and is recorded in
 //!    `profiles/shared-folders.json`, to be asked about once
 //!    (`profiles:sharedFolders`, `profiles:resolveSharedFolder`).
-//! 6. **Chats.** Each chat of another profile moves to that profile's
+//! 7. **Chats.** Each chat of another profile moves to that profile's
 //!    `sessions/`, with its command log, the pictures it refers to (copied),
-//!    its pending changes, pictures and attachments.
-//! 7. **Entries.** Every other [`PROFILE_ENTRIES`] name moves into the legacy
+//!    its pending changes, pictures, attachments and audit trail.
+//! 8. **Lists.** The entries of another profile in the lists every profile
+//!    has its own of move to that profile's list: agent watches (by their
+//!    chat), scheduled tasks and workflows (by their `profileId`).
+//! 9. **Entries.** Every other [`PROFILE_ENTRIES`] name moves into the legacy
 //!    profile's folder. The chat list's saved index is removed (it is rebuilt).
-//! 8. **Registry.** `profiles.json`: the profiles that have folders and the
-//!    legacy profile's id, which fixes the profile that adopts old secrets.
-//! 9. **Layout.** `layout.json` becomes 2, last; then the journal goes.
+//! 10. **Registry.** `profiles.json`: the profiles that have folders and the
+//!     legacy profile's id, which fixes the profile that adopts old secrets.
+//!     Then the journal goes, last.
 //!
 //! A start in layout 2 then [`sweep`]s: a per-profile name an older build
 //! wrote at the top of the data folder moves into the legacy profile.
@@ -64,6 +72,10 @@ pub const REGISTRY: &str = "profiles.json";
 pub const SHARED_FOLDERS: &str = "shared-folders.json";
 /// The layout this module writes.
 pub const LAYOUT: u64 = 2;
+/// The exit code of a daemon whose start stopped because the move could not
+/// go on (a file held open, a full disk): the desktop app says so and what
+/// to do, instead of restarting into the same error.
+pub const STOPPED_EXIT: u8 = 5;
 
 /// What the journal holds.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -139,11 +151,18 @@ impl Hooks {
     }
 }
 
-/// Whether this start moves the data folder: a move under way always
-/// finishes; otherwise the folder must be flat (layout 1, checked by the
-/// caller) with Profiles turned on in its settings.
+/// Whether this start moves the data folder: a move under way ([`under_way`])
+/// always finishes; otherwise the folder must be flat (layout 1, checked by
+/// the caller) with Profiles turned on in its settings.
 pub fn wanted(machine: &MachineDir) -> bool {
-    machine.dir().join(JOURNAL).exists() || profiles_on(&read_object(&machine.dir().join("settings.json")))
+    under_way(machine) || profiles_on(&read_object(&machine.dir().join("settings.json")))
+}
+
+/// Whether a move started and has not finished: its journal is there. The
+/// layout is 2 by then (or about to be), so only this tells a half-moved
+/// folder from a moved one.
+pub fn under_way(machine: &MachineDir) -> bool {
+    machine.dir().join(JOURNAL).exists()
 }
 
 fn profiles_on(settings: &Map<String, Value>) -> bool {
@@ -157,9 +176,8 @@ pub fn run(machine: &MachineDir) -> Result<Outcome, String> {
 
 pub fn run_with(machine: &MachineDir, hooks: &Hooks) -> Result<Outcome, String> {
     let data = machine.dir();
-    // Already moved: nothing to do again (but the journal, if a stop left it).
-    if crate::layout::check(data)? >= LAYOUT {
-        remove(&data.join(JOURNAL))?;
+    // Already moved, and not part way: nothing to do again.
+    if crate::layout::check(data)? >= LAYOUT && !under_way(machine) {
         return read_registry(machine)
             .map(Outcome::Moved)
             .ok_or_else(|| format!("the data folder is in layout {LAYOUT} but {REGISTRY} cannot be read"));
@@ -190,6 +208,9 @@ pub fn run_with(machine: &MachineDir, hooks: &Hooks) -> Result<Outcome, String> 
         hooks.tick()
     };
 
+    // Before the first change: from here on a build from before profiles
+    // refuses the folder rather than open it half moved and write beside it.
+    step("layout", &mut || write_json(&data.join(crate::layout::LAYOUT_FILE), &json!({ "version": LAYOUT })))?;
     step("folders", &mut || {
         for id in &profiles {
             std::fs::create_dir_all(machine.profile_dir(id)).map_err(|e| format!("profiles/{id}: {e}"))?;
@@ -211,8 +232,18 @@ pub fn run_with(machine: &MachineDir, hooks: &Hooks) -> Result<Outcome, String> 
         for (chat, profile) in &moves {
             move_chat(data, &machine.profile_dir(profile), chat, hooks)?;
         }
+        // A copy a stop cut short, whose chat had moved by the next start.
+        for profile in &profiles {
+            let blobs = nekko_store::blobs::dir(&machine.profile_dir(profile).join("sessions"));
+            for entry in std::fs::read_dir(blobs).into_iter().flatten().flatten() {
+                if entry.file_name().to_string_lossy().ends_with(PART) {
+                    remove(&entry.path())?;
+                }
+            }
+        }
         Ok(())
     })?;
+    step("lists", &mut || split_lists(machine, &legacy_id, &profiles, &moves, hooks))?;
     step("entries", &mut || {
         remove(&data.join(nekko_store::CHAT_LIST_INDEX))?;
         for name in PROFILE_ENTRIES.iter().filter(|n| **n != "settings.json") {
@@ -223,7 +254,6 @@ pub fn run_with(machine: &MachineDir, hooks: &Hooks) -> Result<Outcome, String> 
     let registry =
         Registry { version: 1, legacy_profile_id: legacy_id.clone(), profiles: profiles.clone(), deleted: Vec::new() };
     step("registry", &mut || write_json(&data.join(REGISTRY), &serde_json::to_value(&registry).unwrap()))?;
-    step("layout", &mut || write_json(&data.join(crate::layout::LAYOUT_FILE), &json!({ "version": LAYOUT })))?;
     remove(&data.join(JOURNAL))?;
     Ok(Outcome::Moved(registry))
 }
@@ -303,7 +333,7 @@ fn chats(sessions: &Path) -> Vec<(String, ChatHead)> {
     out
 }
 
-/// Step 3. Idempotent: the profile keys still in the flat file are added to
+/// Step 4. Idempotent: the profile keys still in the flat file are added to
 /// (and win over) the profile file's, then the flat file keeps the machine keys.
 fn split_settings(data: &Path, legacy: &Path, hooks: &Hooks) -> Result<(), String> {
     let flat = data.join("settings.json");
@@ -324,7 +354,7 @@ fn split_settings(data: &Path, legacy: &Path, hooks: &Hooks) -> Result<(), Strin
     hooks.tick()
 }
 
-/// Step 5: a folder only another profile's chats used becomes that profile's;
+/// Step 6: a folder only another profile's chats used becomes that profile's;
 /// one used by chats of several profiles stays the legacy profile's and is
 /// recorded to be asked about.
 fn sort_folders(
@@ -375,6 +405,67 @@ fn sort_folders(
     Ok(())
 }
 
+/// The lists whose entries name their profile, and how: `true` by the chat
+/// (`sessionId`) an entry is for, `false` by its own `profileId`.
+const LISTS: [(&str, bool); 3] = [("agent-watches.json", true), ("tasks.json", false), ("workflows.json", false)];
+
+/// Step 8: each entry of [`LISTS`] that is another profile's goes to that
+/// profile's list (added before the flat list loses it, and only once, so a
+/// resumed move does it again safely); the flat list keeps the legacy
+/// profile's and moves with the other entries. A list this build cannot read
+/// moves whole to the legacy profile.
+fn split_lists(
+    machine: &MachineDir,
+    legacy: &str,
+    profiles: &[String],
+    moves: &BTreeMap<String, String>,
+    hooks: &Hooks,
+) -> Result<(), String> {
+    for (name, by_chat) in LISTS {
+        let flat = machine.dir().join(name);
+        let Some(Value::Array(all)) = std::fs::read(&flat).ok().and_then(|b| serde_json::from_slice(&b).ok()) else {
+            continue;
+        };
+        let owner = |entry: &Value| -> String {
+            let field = |k: &str| entry.get(k).and_then(Value::as_str);
+            let named = if by_chat {
+                field("sessionId").and_then(|chat| moves.get(chat)).map(String::as_str)
+            } else {
+                field("profileId").filter(|p| profiles.iter().any(|id| id == p))
+            };
+            named.unwrap_or(legacy).to_string()
+        };
+        let mut theirs: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+        let mut kept = Vec::new();
+        for entry in all {
+            match owner(&entry) {
+                p if p == legacy => kept.push(entry),
+                p => theirs.entry(p).or_default().push(entry),
+            }
+        }
+        if theirs.is_empty() {
+            continue;
+        }
+        for (profile, entries) in theirs {
+            let file = machine.profile_dir(&profile).join(name);
+            let mut list = match std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()) {
+                Some(Value::Array(list)) => list,
+                _ => Vec::new(),
+            };
+            for entry in entries {
+                if !list.contains(&entry) {
+                    list.push(entry);
+                }
+            }
+            write_json(&file, &Value::Array(list))?;
+            hooks.tick()?;
+        }
+        write_json(&flat, &Value::Array(kept))?;
+        hooks.tick()?;
+    }
+    Ok(())
+}
+
 fn workspaces(settings: &Map<String, Value>) -> Vec<Value> {
     settings.get("workspaces").and_then(Value::as_array).cloned().unwrap_or_default()
 }
@@ -412,10 +503,13 @@ pub fn take_shared_folder(machine: &MachineDir, workspace_id: &str) -> Result<Op
     Ok(Some(entry))
 }
 
-/// Step 6 for one chat: its pictures (copied, since other chats may share
-/// them), its pending changes, its agent pictures and attachments, any other
-/// file of it in `sessions/` (the command log), and the chat itself last, so
-/// a resumed move still finds it.
+/// What a picture being copied is called until it is whole.
+const PART: &str = ".part";
+
+/// Step 7 for one chat: its pictures (copied, since other chats may share
+/// them), its pending changes, its agent pictures and attachments, its audit
+/// trail, any other file of it in `sessions/` (the command log), and the
+/// chat itself last, so a resumed move still finds it.
 fn move_chat(data: &Path, to: &Path, chat: &str, hooks: &Hooks) -> Result<(), String> {
     let sessions = data.join("sessions");
     let file = sessions.join(format!("{chat}.json"));
@@ -427,10 +521,13 @@ fn move_chat(data: &Path, to: &Path, chat: &str, hooks: &Hooks) -> Result<(), St
     for name in blob_refs(&text) {
         let (from, dest) = (blobs.join(&name), nekko_store::blobs::dir(&to.join("sessions")).join(&name));
         if from.is_file() && !dest.exists() {
-            std::fs::create_dir_all(dest.parent().unwrap()).map_err(|e| e.to_string())?;
-            let part = dest.with_extension("part");
-            std::fs::copy(&from, &part).map_err(|e| format!("{name}: {e}"))?;
-            rename(&part, &dest).map_err(|e| format!("{name}: {e}"))?;
+            let parent = dest.parent().unwrap();
+            std::fs::create_dir_all(parent).map_err(|e| format!("could not make {}: {e}", parent.display()))?;
+            let part = dest.with_file_name(format!("{name}{PART}"));
+            std::fs::copy(&from, &part)
+                .map_err(|e| format!("could not copy {} to {}: {e}", from.display(), part.display()))?;
+            rename(&part, &dest)
+                .map_err(|e| format!("could not move {} to {}: {e}", part.display(), dest.display()))?;
             hooks.tick()?;
         }
     }
@@ -442,15 +539,15 @@ fn move_chat(data: &Path, to: &Path, chat: &str, hooks: &Hooks) -> Result<(), St
     for folder in ["agent-pictures", "attachments"] {
         move_entry(&data.join(folder).join(chat), &to.join(folder).join(chat), hooks)?;
     }
-    // Its audit trail (audit.rs: `audit/<id>.jsonl` and the older `<id>.1.jsonl`).
-    for name in [format!("{chat}.1.jsonl"), format!("{chat}.jsonl")] {
-        move_entry(&data.join("audit").join(&name), &to.join("audit").join(&name), hooks)?;
-    }
+    // Its audit trail (`audit/<id>.jsonl` and the older `<id>.1.jsonl`), and
+    // any other file of it in `sessions/` (the command log).
     let prefix = format!("{chat}.");
-    for entry in std::fs::read_dir(&sessions).into_iter().flatten().flatten() {
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if name.starts_with(&prefix) && name != format!("{chat}.json") {
-            move_entry(&entry.path(), &to.join("sessions").join(&name), hooks)?;
+    for folder in ["audit", "sessions"] {
+        for entry in std::fs::read_dir(data.join(folder)).into_iter().flatten().flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with(&prefix) && !(folder == "sessions" && name == format!("{chat}.json")) {
+                move_entry(&entry.path(), &to.join(folder).join(&name), hooks)?;
+            }
         }
     }
     move_entry(&file, &to.join("sessions").join(format!("{chat}.json")), hooks)
@@ -483,7 +580,7 @@ fn move_entry(from: &Path, to: &Path, hooks: &Hooks) -> Result<(), String> {
         return hooks.tick();
     }
     if meta.is_dir() && to.is_dir() {
-        for entry in std::fs::read_dir(from).map_err(|e| e.to_string())?.flatten() {
+        for entry in std::fs::read_dir(from).map_err(|e| format!("could not read {}: {e}", from.display()))?.flatten() {
             move_entry(&entry.path(), &to.join(entry.file_name()), hooks)?;
         }
         if std::fs::read_dir(from).map(|mut d| d.next().is_none()).unwrap_or(false) {
@@ -520,7 +617,6 @@ fn rename(from: &Path, to: &Path) -> io::Result<()> {
 pub fn sweep(machine: &MachineDir, registry: &Registry) -> Vec<String> {
     let data = machine.dir();
     let legacy = machine.profile_dir(&registry.legacy_profile_id);
-    let _ = remove(&data.join(JOURNAL));
     let _ = remove(&data.join(nekko_store::CHAT_LIST_INDEX));
     let hooks = Hooks::default();
     let mut moved = Vec::new();

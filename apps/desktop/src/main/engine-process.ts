@@ -143,6 +143,19 @@ const LOCKED_REASON = 'Another Nekko engine is already running on this data fold
 export const NEWER_LAYOUT_EXIT = 4;
 /** What the person is told then; apps/cli/src/engine.ts says the same. */
 export const NEWER_LAYOUT_REASON = 'This data folder was set up by a newer version of Nekko Agent. Update the app to open it.';
+/**
+ * nekkod's exit code when the data folder's move into a folder per profile
+ * stopped part way (crates/nekkod/src/profiles/migrate.rs `STOPPED_EXIT`),
+ * usually a file another app holds open. Restarting at once meets the same file.
+ */
+export const MOVE_STOPPED_EXIT = 5;
+
+/** What the person is told when the move stopped: what held it up (nekkod's last word on it), and what to do. */
+export function moveStoppedReason(tail: readonly string[]): string {
+  const line = [...tail].reverse().map(l => l.trim()).find(l => l.includes('move into profiles stopped part way'));
+  const why = line?.replace(/^nekkod:\s*/, '').replace(/^the data folder's move into profiles stopped part way:\s*/, '').replace(/; it resumes at the next start$/, '');
+  return `Nekko Agent could not finish moving your data into a folder per profile${why ? ` (${why})` : ''}. Another app probably has a file in the data folder open (an editor, a backup or sync tool, an antivirus scan): close it, then restart Nekko service from the tray. The move picks up where it stopped.`;
+}
 
 /**
  * The daemon binary: packaged resources, an explicit override, or a local cargo
@@ -432,6 +445,10 @@ export class EngineProcess {
       }
       if (code === LOCKED_EXIT) {
         this.fail(LOCKED_REASON);
+        return;
+      }
+      if (code === MOVE_STOPPED_EXIT) {
+        this.fail(moveStoppedReason(tail));
         return;
       }
       if (code === NEWER_LAYOUT_EXIT) {

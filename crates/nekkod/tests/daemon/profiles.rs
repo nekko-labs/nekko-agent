@@ -177,13 +177,17 @@ async fn a_flat_folder_with_profiles_on_moves_into_profile_folders_and_each_read
     let _ = std::fs::remove_dir_all(&data);
     std::fs::create_dir_all(data.join("sessions")).unwrap();
     let settings = with(
-        json!({ "experimental": { "profiles": true }, "theme": "dark", "machineName": "Desk" }),
+        json!({
+            "experimental": { "profiles": true }, "theme": "dark", "machineName": "Desk",
+            "workspaces": [{ "id": "w_both", "name": "both", "path": "/both", "addedAt": 1 }],
+        }),
         two_profiles("p_home"),
     );
     std::fs::write(data.join("settings.json"), settings.to_string()).unwrap();
     for (id, profile) in [("s_home", "p_home"), ("s_work", "p_work")] {
-        let chat =
-            json!({ "id": id, "title": id, "profileId": profile, "messages": [], "createdAt": 1, "updatedAt": 1 });
+        let chat = json!({
+            "id": id, "title": id, "profileId": profile, "workspaceId": "w_both", "messages": [], "createdAt": 1, "updatedAt": 1,
+        });
         std::fs::write(data.join(format!("sessions/{id}.json")), chat.to_string()).unwrap();
     }
     let d = start_with(&data);
@@ -242,6 +246,12 @@ async fn a_flat_folder_with_profiles_on_moves_into_profile_folders_and_each_read
     // The list is the profiles channels' only.
     let (_, refused) = post(d.port, "settings:update", json!([{ "profiles": [] }]), Some(TOKEN)).await;
     assert!(refused.to_string().contains("Settings > Profiles"), "{refused}");
+    // The folder both profiles' chats used is asked about once: shared, Work lists it too.
+    let (_, pending) = post(d.port, "profiles:sharedFolders", json!([]), Some(TOKEN)).await;
+    assert_eq!(pending[0]["workspaceId"], "w_both", "{pending}");
+    let (status, answer) = post(d.port, "profiles:resolveSharedFolder", json!(["w_both", true]), Some(TOKEN)).await;
+    assert_eq!((status, answer), (200, json!(true)));
+    assert_eq!(get("p_work").await["workspaces"][0]["id"], "w_both");
     let (_, pending) = post(d.port, "profiles:sharedFolders", json!([]), Some(TOKEN)).await;
     assert_eq!(pending, json!([]));
     drop(d);
