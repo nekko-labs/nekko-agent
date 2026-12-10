@@ -367,7 +367,7 @@ async fn prepare_sub_agent(
     }
     // Listing may wait on a provider. Do not create or send a child on choices
     // that changed while it was in flight.
-    let live_settings = crate::settings::current(ctx).await;
+    let live_settings = crate::settings::of_chat(ctx, &parent_id).await;
     let live_parent = store.meta(&parent_id).ok_or("Unknown parent session.")?.into_value();
     if !same_policy(parent, &live_parent, settings, &live_settings)
         || !same_provider(provider_id, settings, &live_settings)
@@ -485,7 +485,7 @@ pub(crate) async fn discover(ctx: &Ctx, req: &Value) -> Result<Vec<Value>, Strin
         .flatten()
         .ok_or("Delegation discovery is unavailable in this chat.")?
         .into_value();
-    let settings = crate::settings::current(ctx).await;
+    let settings = crate::settings::of_chat(ctx, s(req, "sessionId").unwrap_or_default()).await;
     if js::truthy(parent.get("incognito"))
         || crate::connections::offline(&parent)
         || !nekko_turn::plan::allows_spawn(settings.get("orchestration"))
@@ -517,7 +517,7 @@ pub(crate) async fn discover(ctx: &Ctx, req: &Value) -> Result<Vec<Value>, Strin
     }
     let mut models = delegation_models(ctx, target, true).await?;
     models.retain(|m| nekko_messaging::auto::is_chat_model(m) && m.get("id").is_some_and(exact));
-    let live_settings = crate::settings::current(ctx).await;
+    let live_settings = crate::settings::of_chat(ctx, s(&parent, "id").unwrap_or_default()).await;
     let live = s(&parent, "id").and_then(|id| ctx.sessions_of(id).meta(id)).map(|m| m.into_value());
     if live.as_ref().is_none_or(|live| !same_policy(&parent, live, &settings, &live_settings))
         || !same_provider(&target["id"], &settings, &live_settings)
@@ -540,7 +540,7 @@ pub async fn prepare(ctx: &Ctx, req: &Value) -> Value {
     if js::truthy(parent.get("incognito")) || crate::connections::offline(&parent) {
         return json!({ "error": "Offline or incognito chats cannot start or resume sub-agents." });
     }
-    let settings = crate::settings::current(ctx).await;
+    let settings = crate::settings::of_chat(ctx, s(&parent, "id").unwrap_or_default()).await;
     if !nekko_turn::plan::allows_spawn(settings.get("orchestration"))
         || js::truthy(parent.get("archivedAt"))
         || js::truthy(parent.pointer("/home/deviceId"))
@@ -657,7 +657,7 @@ pub async fn prepare(ctx: &Ctx, req: &Value) -> Value {
             // Derive the role from saved parent/child records, only after the
             // child's exact route is admitted. The worker projects its own
             // task from that turn's input or opening user message on resume.
-            let live_settings = crate::settings::current(ctx).await;
+            let live_settings = crate::settings::of_chat(ctx, s(&parent, "id").unwrap_or_default()).await;
             let live = s(&parent, "id").and_then(|id| ctx.sessions_of(id).meta(id)).map(|m| m.into_value());
             if live.as_ref().is_none_or(|live| !same_policy(&parent, live, &settings, &live_settings))
                 || !same_provider(&provider_id, &settings, &live_settings)

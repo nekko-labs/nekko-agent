@@ -594,7 +594,7 @@ pub fn start(ctx: Ctx) {
         previous(info);
     }));
     tokio::spawn(async move {
-        let settings = ctx.settings.clone();
+        let settings = crate::settings::machine(&ctx);
         let mut changes = settings.store.subscribe();
         configure(&changes.borrow_and_update());
         // Once per run, as soon as reports are on: at start, or when they are

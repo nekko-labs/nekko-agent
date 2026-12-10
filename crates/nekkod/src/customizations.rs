@@ -24,17 +24,18 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
     tokio::task::spawn_blocking(f).await.map_err(|e| e.to_string())
 }
 
-async fn document(ctx: &Ctx) -> Result<Value, String> {
-    let dir = ctx.profiles.active_stores().1.scope.dir().to_path_buf();
+async fn document(stores: &crate::profiles::ProfileStores) -> Result<Value, String> {
+    let dir = stores.scope.dir().to_path_buf();
     let local = blocking(move || style::load(&dir)).await?;
-    let settings = crate::settings::route(&ctx.settings, "settings:get", &[]).await?;
+    let settings = crate::settings::route(&stores.settings, "settings:get", &[]).await?;
     Ok(style::document(&local, &settings))
 }
 
 pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, String> {
-    let dir = ctx.profiles.active_stores().1.scope.dir().to_path_buf();
+    let (_, stores) = ctx.profiles.active_stores();
+    let dir = stores.scope.dir().to_path_buf();
     match channel {
-        "customizations:get" => document(ctx).await,
+        "customizations:get" => document(&stores).await,
         // [patch]: any of pieces, theme, nav, placements, deviceOnly, layout.
         "customizations:update" => {
             let patch = args.first().cloned().unwrap_or(Value::Null);
@@ -42,7 +43,7 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
                 return Err("give the fields to change".into());
             }
             if let Some(s) = style::settings_patch(&patch) {
-                crate::settings::route(&ctx.settings, "settings:update", &[s]).await?;
+                crate::settings::route(&stores.settings, "settings:update", &[s]).await?;
             }
             if ["pieces", "placements", "deviceOnly", "layout"].iter().any(|k| patch.get(*k).is_some()) {
                 let p = patch.clone();
@@ -52,7 +53,7 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
                 })
                 .await??;
             }
-            let doc = document(ctx).await?;
+            let doc = document(&stores).await?;
             ctx.hub.publish(CHANGED, doc.clone(), false);
             Ok(doc)
         }

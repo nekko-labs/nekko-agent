@@ -249,7 +249,8 @@ pub trait WatchHost: Send + Sync {
     }
     fn status_changed(&self, _session_id: &str) {}
     fn busy<'a>(&'a self, turns: Option<&'a Turns>, session_id: &'a str) -> BoxFut<'a, bool>;
-    fn snapshot<'a>(&'a self, url: &'a str) -> BoxFut<'a, Result<String, String>>;
+    /// The PR at `url` now, read with the GitHub sign-in of chat `session_id`'s profile.
+    fn snapshot<'a>(&'a self, session_id: &'a str, url: &'a str) -> BoxFut<'a, Result<String, String>>;
     fn resume<'a>(&'a self, session_id: &'a str, text: &'a str) -> BoxFut<'a, Result<(), String>>;
 }
 
@@ -286,10 +287,10 @@ impl WatchHost for HostSide {
 
     /// The PR's state as the watch compares it (`snapshot` in host.ts): a
     /// fresh read through gh or the REST API, as the host made it.
-    fn snapshot<'a>(&'a self, url: &'a str) -> BoxFut<'a, Result<String, String>> {
+    fn snapshot<'a>(&'a self, session_id: &'a str, url: &'a str) -> BoxFut<'a, Result<String, String>> {
         Box::pin(async move {
             let Some(d) = self.dispatch.get() else { return Err("Agent watch scheduler is unavailable".into()) };
-            let pr = d("watch:prInfo".into(), vec![json!(url)]).await?;
+            let pr = d("watch:prInfo".into(), vec![json!(url), json!(session_id)]).await?;
             if !js::truthy(Some(&pr)) {
                 return Err("PR catalog unavailable: check GitHub authentication, repository access, or network".into());
             }
@@ -403,7 +404,7 @@ impl Watches {
             if !crate::pr_autowatch::should_arm(&on_pr) {
                 continue;
             }
-            let Ok(snapshot) = self.host.snapshot(url).await else { continue };
+            let Ok(snapshot) = self.host.snapshot(session_id, url).await else { continue };
             let state = serde_json::from_str::<Value>(&snapshot)
                 .ok()
                 .and_then(|s| s.get("state").and_then(Value::as_str).map(str::to_string));
@@ -682,7 +683,7 @@ impl Watches {
         // A baseline before saving; an auth or network failure is not one.
         let fingerprint = match (&url, baseline) {
             (Some(_), Some(b)) => Some(b),
-            (Some(u), None) => Some(self.host.snapshot(u).await?),
+            (Some(u), None) => Some(self.host.snapshot(session_id, u).await?),
             (None, _) => None,
         };
         let _guard = self.write.lock().await;
@@ -847,7 +848,7 @@ impl Watches {
                     .unwrap_or_default();
                 pending = Some(format!("Watch deadline reached. Check current status before continuing.{last}"));
             } else if let Some(url) = str_of(w, "url").filter(|u| !u.is_empty()) {
-                let fingerprint = self.host.snapshot(url).await?;
+                let fingerprint = self.host.snapshot(session_id, url).await?;
                 let before = str_of(w, "fingerprint");
                 if actionable_change(before, &fingerprint) {
                     pending = Some(format!(
@@ -941,7 +942,7 @@ mod tests {
         fn busy<'a>(&'a self, _: Option<&'a Turns>, _: &'a str) -> BoxFut<'a, bool> {
             Box::pin(async move { self.busy.load(Ordering::SeqCst) })
         }
-        fn snapshot<'a>(&'a self, _: &'a str) -> BoxFut<'a, Result<String, String>> {
+        fn snapshot<'a>(&'a self, _: &'a str, _: &'a str) -> BoxFut<'a, Result<String, String>> {
             Box::pin(async move {
                 let gate = self.snapshot_gate.lock().unwrap().take();
                 if let Some((entered, release)) = gate {

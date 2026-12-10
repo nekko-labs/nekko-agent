@@ -41,7 +41,7 @@ use nekko_agent::{ProviderConfig, ProviderKind, create_provider};
 use nekko_js as js;
 use nekko_loop::{Cancel, ReplyOutcome, RunOptions, Steering, ToolRunner, run_agent};
 use nekko_store::SessionStore;
-use nekko_tools::{ChangeTracker, CommandLog, Processes, ToolCall, ToolContext, is_ported};
+use nekko_tools::{CommandLog, Processes, ToolCall, ToolContext, is_ported};
 use nekko_turn as turn;
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -330,6 +330,8 @@ enum Out {
 struct Shared {
     admitted: bool,
     session_id: String,
+    /// The stores of the chat's profile, found once when the turn starts.
+    stores: Arc<crate::profiles::ProfileStores>,
     cancel: Cancel,
     steering: Steering,
     events: mpsc::UnboundedSender<Out>,
@@ -450,12 +452,10 @@ impl Drop for TitleFlight {
 pub struct Turns {
     connectivity: Arc<crate::connectivity::Connectivity>,
     title_flights: TitleFlights,
-    store: Arc<SessionStore>,
-    /// The profile the turns run in: its pictures, audit trail, memory and tool root.
-    scope: crate::profiles::ProfileScope,
-    changes: Arc<ChangeTracker>,
-    /// The usage and reply logs and the limit state (accounts.rs).
-    accounts: Arc<Accounts>,
+    /// The profiles: each turn runs in its chat's, and reads and writes that
+    /// profile's chats, pictures, audit trail, memory, settings, usage, command
+    /// log and watches (`Shared::stores`), never another's.
+    profiles: Arc<crate::profiles::Profiles>,
     claude_policy: Option<Arc<crate::claude_policy::ClaudePolicyStore>>,
     /// The MCP servers (mcp.rs): a turn whose host hands over the server list
     /// syncs and calls them here, without a round trip through the host.
@@ -466,21 +466,15 @@ pub struct Turns {
     /// Background processes the agent started (`start_process`); they
     /// outlive the turn and die with the chat's Stop or the daemon.
     pub processes: Arc<Processes>,
-    /// settings.json: tool hooks are re-read from it per call, as the TS host did.
-    settings: Arc<nekko_settings::SettingsStore>,
     /// The desktop app's bridge to its in-app browser and window capturer
     /// (absent outside the desktop app), and the chats' browser sessions.
     bridge: Option<Arc<nekko_web::browser::HttpBridge>>,
     pub browsers: Arc<nekko_web::browser::Browsers>,
-    /// `agent_watch` and its scheduler (watches.rs).
-    pub watches: Arc<crate::watches::Watches>,
     /// Training and goal runs (nekko-automation `training`): a run chat's
     /// `report_experiment`, `report_artifact` and `update_plan` are handled here.
     pub training: Arc<nekko_automation::Training>,
     /// Sandbox chats' containers (sandbox.rs): a sandbox turn's tools run there.
     pub sandboxes: Arc<crate::sandbox::Sandboxes>,
-    /// The chats' agent command logs (agent_logs.rs).
-    pub agent_logs: Arc<crate::agent_logs::AgentLogs>,
     /// Claude Agent chats' Claude Code children (harness.rs).
     pub harness: Arc<crate::harness::Harness>,
     /// Agent-app chats' app processes (turns/agent_app.rs).
@@ -530,37 +524,25 @@ const WAKE_WAIT: Duration = Duration::from_secs(15);
 impl Turns {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
-        store: Arc<SessionStore>,
-        scope: crate::profiles::ProfileScope,
-        changes: Arc<ChangeTracker>,
-        accounts: Arc<Accounts>,
+        profiles: Arc<crate::profiles::Profiles>,
         mcp: Arc<Mcp>,
         decide: Arc<DecideService>,
-        settings: Arc<nekko_settings::SettingsStore>,
-        agent_logs: Arc<crate::agent_logs::AgentLogs>,
-        watches: Arc<crate::watches::Watches>,
         sandboxes: Arc<crate::sandbox::Sandboxes>,
         training: Arc<nekko_automation::Training>,
     ) -> Self {
-        let harness = crate::harness::Harness::with_plan_usage(scope.dir());
+        let harness = crate::harness::Harness::with_plan_usage(profiles.active_stores().1.scope.dir());
         Self {
             connectivity: crate::connectivity::Connectivity::new(),
             title_flights: TitleFlights::default(),
-            store,
-            scope,
-            changes,
-            accounts,
+            profiles,
             claude_policy: None,
             mcp,
             decide,
             processes: Processes::new(),
-            settings,
             bridge: None,
             browsers: nekko_web::browser::Browsers::new(),
-            watches,
             training,
             sandboxes,
-            agent_logs,
             harness,
             agent_apps: agent_app::AgentApps::new(),
             running: Mutex::default(),
@@ -629,7 +611,7 @@ impl Turns {
 
     /// A line of a chat's command output, in its agent log.
     pub fn command_output(&self, session_id: &str, workspace_id: &Value, text: &str) {
-        self.agent_logs.append(session_id, workspace_id.as_str(), text);
+        self.profiles.stores_of(session_id).agent_logs.append(session_id, workspace_id.as_str(), text);
     }
 
     /// The session's turn here: the one under way, else one waiting to start.
@@ -740,7 +722,12 @@ impl Turns {
         session_id: &str,
         incognito: bool,
     ) -> crate::connectivity::Sink {
-        let (st, sid, hub, logs) = (store.clone(), session_id.to_string(), hub.clone(), self.agent_logs.clone());
+        let (st, sid, hub, logs) = (
+            store.clone(),
+            session_id.to_string(),
+            hub.clone(),
+            self.profiles.stores_of(session_id).agent_logs.clone(),
+        );
         Arc::new(move |notice: Value| {
             let (st, sid, hub, logs) = (st.clone(), sid.clone(), hub.clone(), logs.clone());
             Box::pin(async move {
@@ -780,13 +767,13 @@ impl Turns {
     /// by itself when it comes back: the setting was on when it was cut off.
     /// Nobody presses anything then, so the caller also checks the provider's
     /// unattended-runs rule, as for automations.
-    async fn auto_continue_wanted(&self, summary: &Value, incognito: bool) -> bool {
-        str_at(summary, "stop") == Some("connectivity") && !incognito && self.auto_resume_on().await
+    async fn auto_continue_wanted(&self, session_id: &str, summary: &Value, incognito: bool) -> bool {
+        str_at(summary, "stop") == Some("connectivity") && !incognito && self.auto_resume_on(session_id).await
     }
 
     /// Settings › Automatically resume after internet restoration (strict opt-in).
-    pub(crate) async fn auto_resume_on(&self) -> bool {
-        let settings = self.settings.clone();
+    pub(crate) async fn auto_resume_on(&self, session_id: &str) -> bool {
+        let settings = self.profiles.stores_of(session_id).settings.store.clone();
         tokio::task::spawn_blocking(move || {
             settings.shared().get("autoResumeOnInternetRestore") == Some(&Value::Bool(true))
         })
@@ -875,8 +862,9 @@ impl Turns {
     /// is readable but names folders the settings do not resolve yet gets an
     /// empty list: its folders are not granted until they resolve.
     fn chat_folders(&self, session_id: &str) -> Option<Vec<nekko_tools::Workspace>> {
-        let session = self.store.meta(session_id)?.into_value();
-        let folders = crate::worktrees::chat_access_workspaces(Some(&session), &self.settings.get());
+        let stores = self.profiles.stores_of(session_id);
+        let session = stores.sessions.meta(session_id)?.into_value();
+        let folders = crate::worktrees::chat_access_workspaces(Some(&session), &stores.settings.store.get());
         let ws: Vec<Value> = folders.iter().map(|w| json!({ "id": w.get("id"), "path": w.get("path") })).collect();
         serde_json::from_value(Value::Array(ws)).ok()
     }
@@ -1014,8 +1002,10 @@ impl Turns {
             return claude_question_decision(&input, &request, &answers);
         }
         let mode = self.live_mode(&shared).await;
-        let rules: Vec<nekko_tools::GuardrailRule> = self
+        let rules: Vec<nekko_tools::GuardrailRule> = shared
+            .stores
             .settings
+            .store
             .get()
             .get("guardrails")
             .cloned()
@@ -1094,8 +1084,8 @@ impl Turns {
     /// router, an error, an unread sign-in or a row awaiting approval is no.
     async fn claude_allows(&self, provider: &Value, capability: &str) -> bool {
         let Some(d) = self.dispatch.get().cloned() else { return false };
-        let id = provider.get("id").cloned().unwrap_or(Value::Null);
-        let row = d("claude:capability".into(), vec![id, json!(capability)]).await;
+        // The provider itself, as the chat's profile saved it: an id would be looked up in the active profile.
+        let row = d("claude:capability".into(), vec![provider.clone(), json!(capability)]).await;
         crate::harness::policy_enabled(row.as_ref().ok())
     }
 
@@ -1106,17 +1096,18 @@ impl Turns {
     /// signed policy can change, after launch).
     pub async fn claude_code_tool(self: &Arc<Self>, token: &str, call: &Value) -> Option<Value> {
         let entry = self.harness.bridge_session(token)?;
+        let stores = self.profiles.stores_of(&entry.session_id);
         let fail = |message: &str| json!({ "ok": false, "error": message });
         let name = str_at(call, "name").unwrap_or_default();
         if !entry.tools.iter().any(|t| t == name) {
             return Some(fail(&format!("Nekko Agent does not offer {name} to this chat.")));
         }
-        let store = self.store.clone();
+        let store = stores.sessions.clone();
         let id = entry.session_id.clone();
         let session = tokio::task::spawn_blocking(move || store.meta(&id)).await.ok().flatten();
         let Some(session) = session.map(|s| s.into_value()) else { return Some(fail("Chat no longer exists")) };
         let provider_id = session.get("providerId").cloned().unwrap_or(Value::Null);
-        let settings = self.settings.shared();
+        let settings = stores.settings.store.shared();
         let provider = settings
             .get("providers")
             .and_then(Value::as_array)
@@ -1141,7 +1132,7 @@ impl Turns {
             if title.is_empty() {
                 return Some(fail("A nonblank title is required."));
             }
-            let (store, id) = (self.store.clone(), entry.session_id.clone());
+            let (store, id) = (stores.sessions.clone(), entry.session_id.clone());
             let landed = tokio::task::spawn_blocking(move || {
                 // Re-read privacy/eligibility after the async capability checks.
                 if !store.meta(&id).is_some_and(|s| claude_title_eligible(&s.into_value())) {
@@ -1169,7 +1160,7 @@ impl Turns {
                 ));
             }
             let Some(server) = &self.media else { return Some(fail("Clips are not available here.")) };
-            let kept = self.scope.join("agent-pictures").join(&entry.session_id);
+            let kept = stores.scope.join("agent-pictures").join(&entry.session_id);
             if let Err(e) = self.bridge_picture_gate(&entry.session_id, &entry.roots, &input, name).await {
                 return Some(fail(&e));
             }
@@ -1187,7 +1178,7 @@ impl Turns {
                 project_path: None,
                 kept,
             };
-            return Some(match crate::media_tools::start_clip(server.clone(), self.watches.clone(), clip).await {
+            return Some(match crate::media_tools::start_clip(server.clone(), stores.watches.clone(), clip).await {
                 Ok(text) => json!({ "ok": true, "text": text }),
                 Err(e) => fail(&e),
             });
@@ -1200,11 +1191,11 @@ impl Turns {
             }
             let Some(server) = &self.media else { return Some(fail("Picture tools are not available here.")) };
             let full = {
-                let (store, id) = (self.store.clone(), entry.session_id.clone());
+                let (store, id) = (stores.sessions.clone(), entry.session_id.clone());
                 tokio::task::spawn_blocking(move || store.get(&id)).await.ok().flatten().unwrap_or(session)
             };
             let default = settings.get("agentPictureModel").and_then(Value::as_str).map(str::to_string);
-            let saved = self.scope.join("agent-pictures").join(&entry.session_id);
+            let saved = stores.scope.join("agent-pictures").join(&entry.session_id);
             if let Err(e) = self.bridge_picture_gate(&entry.session_id, &entry.roots, &input, name).await {
                 return Some(fail(&e));
             }
@@ -1225,7 +1216,7 @@ impl Turns {
                 "Nekko's watch is not available for this Claude sign-in: on a Claude plan it waits for Anthropic's approval (Settings > Agents > Claude plan features).",
             ));
         }
-        Some(match self.watches.tool(&entry.session_id, &input).await {
+        Some(match stores.watches.tool(&entry.session_id, &input).await {
             Ok(text) => json!({ "ok": true, "text": text }),
             Err(e) => fail(&e),
         })
@@ -1234,7 +1225,8 @@ impl Turns {
     /// Whether a chat's folder boundary is off for a Claude Code call with no
     /// turn to read the mode from: No restrictions, or "Allow all this session".
     async fn bridge_open(&self, session_id: &str) -> bool {
-        let store = self.store.clone();
+        let stores = self.profiles.stores_of(session_id);
+        let store = stores.sessions.clone();
         let id = session_id.to_string();
         let mode = tokio::task::spawn_blocking(move || {
             store.get(&id).and_then(|s| s.get("mode").and_then(Value::as_str).map(str::to_string))
@@ -1242,7 +1234,7 @@ impl Turns {
         .await
         .ok()
         .flatten();
-        let default = self.settings.get().get("defaultChatMode").and_then(Value::as_str).map(str::to_string);
+        let default = stores.settings.store.get().get("defaultChatMode").and_then(Value::as_str).map(str::to_string);
         mode.or(default).as_deref() == Some("yolo") || lock(&self.chat_access(session_id)).open
     }
 
@@ -1293,7 +1285,7 @@ impl Turns {
 
     /// `getSession(id)?.mode ?? settings.defaultChatMode ?? 'guardrails'`.
     async fn live_mode(&self, shared: &Shared) -> String {
-        let store = self.store.clone();
+        let store = shared.stores.sessions.clone();
         let id = shared.session_id.clone();
         let mode = tokio::task::spawn_blocking(move || {
             store.get(&id).and_then(|s| s.get("mode").and_then(Value::as_str).map(str::to_string))
@@ -1343,13 +1335,15 @@ impl Turns {
         wake: bool,
         admitted: bool,
     ) -> Result<(String, Ended), String> {
-        let store = self.store.clone();
         let turn_id = str_at(&spec, "turnId").ok_or("chat:turn needs a turnId")?.to_string();
         let opts = spec.get("opts").cloned().ok_or("chat:turn needs the send options")?;
         let session_id = str_at(&opts, "sessionId").ok_or("chat:turn needs a sessionId")?.to_string();
         if !nekko_store::valid_id(&session_id) {
             return Err("Session not found.".into());
         }
+        // The chat's profile's stores: everything the turn reads and writes for it.
+        let stores = self.profiles.stores_of(&session_id);
+        let store = stores.sessions.clone();
         // Every turn starts here, whatever asked for it: an imported chat is history from another
         // provider (#2259) and its transcript is never sent to a model.
         if store.is_imported(&session_id) {
@@ -1361,6 +1355,7 @@ impl Turns {
         let shared = Arc::new(Shared {
             admitted,
             session_id,
+            stores,
             cancel: Cancel::default(),
             steering: Arc::default(),
             events: tx,
@@ -1405,7 +1400,7 @@ impl Turns {
             me.pending.release(&shared.session_id);
             let summary = me.after_turn(&hub, &store, &spec, &turn_id, summary).await;
             // The chat's agent terminal stops showing a running command.
-            me.agent_logs.finish(&shared.session_id);
+            shared.stores.agent_logs.finish(&shared.session_id);
             me.after_turn_hooks(&store, &spec, &summary);
             let _ = ended_tx.send((summary, lock(&shared.last_error).clone(), *lock(&shared.worker_reply)));
         });
@@ -1435,8 +1430,9 @@ impl Turns {
             spec.pointer("/facts/workspaces/0/path").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| {
                 std::env::current_dir().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default()
             });
-        let settings = self.settings.shared();
-        let rules = nekko_tools::hooks::rules(&crate::plugins::hook_rules(self.scope.dir(), &settings));
+        let stores = self.profiles.stores_of(&session_id);
+        let settings = stores.settings.store.shared();
+        let rules = nekko_tools::hooks::rules(&crate::plugins::hook_rules(stores.scope.dir(), &settings));
         for rule in nekko_tools::hooks::matching_hooks(&rules, "TurnEnd", None) {
             let rule = rule.clone();
             let payload = json!({ "sessionId": session_id, "cwd": cwd, "stop": stop, "event": "TurnEnd" });
@@ -1448,7 +1444,8 @@ impl Turns {
         // Every harness: the chat's open PRs are watched until merge-ready
         // (pr_autowatch.rs). A turn the user stopped arms nothing.
         if summary.get("aborted") != Some(&Value::Bool(true)) && crate::pr_autowatch::enabled(&settings) {
-            let (store, watches, id) = (store.clone(), self.watches.clone(), session_id.clone());
+            let (store, watches, id) =
+                (store.clone(), self.profiles.stores_of(&session_id).watches.clone(), session_id.clone());
             let dispatch = self.dispatch.get().cloned();
             tokio::spawn(async move {
                 let read = id.clone();
@@ -1461,7 +1458,7 @@ impl Turns {
                 // A chat the host may not wake (Claude Code on a Claude plan) is not watched:
                 // its wake-up would only be refused (pr_autowatch::wakes_allowed).
                 if let (Some(d), Some(provider)) = (dispatch, session.get("providerId").and_then(Value::as_str)) {
-                    let args = vec![json!(provider), json!("unattended_runs")];
+                    let args = vec![json!(provider), json!("unattended_runs"), json!(id)];
                     let capability = d("claude:capability".into(), args).await.ok();
                     if !crate::pr_autowatch::wakes_allowed(capability.as_ref()) {
                         return;
@@ -1519,7 +1516,13 @@ impl Turns {
             && sideband_title_supported(&spec["facts"]["provider"])
             && let Some(flight) = self.title_flights.claim(&session_id)
         {
-            tokio::spawn(generate_title(hub.clone(), store.clone(), self.accounts.clone(), spec.clone(), flight));
+            tokio::spawn(generate_title(
+                hub.clone(),
+                store.clone(),
+                self.profiles.stores_of(&session_id).accounts.clone(),
+                spec.clone(),
+                flight,
+            ));
         }
         if summary.get("aborted") == Some(&Value::Bool(true)) || js::truthy(fresh.get("archivedAt")) {
             return summary;
@@ -1595,7 +1598,7 @@ impl Turns {
         }
         let incognito = js::truthy(loaded.get("incognito"));
         if !incognito {
-            *lock(&shared.audit_to) = Some(self.scope.dir().to_path_buf());
+            *lock(&shared.audit_to) = Some(shared.stores.scope.dir().to_path_buf());
             shared.audit(json!({
                 "type": "turn",
                 "mode": str_at(&loaded, "mode").map(str::to_string).or_else(|| shared.default_mode.clone()).unwrap_or_else(|| "guardrails".into()),
@@ -1687,7 +1690,7 @@ impl Turns {
             // Admission sends only a subset of settings. Read the same exact
             // capability overrides that the worker router uses, without copying
             // the live settings or passing them into the prompt.
-            let st = self.settings.clone();
+            let st = shared.stores.settings.store.clone();
             let saved = tokio::task::spawn_blocking(move || st.shared()).await.ok();
             let tiers = saved.as_ref().and_then(|s| s.pointer("/fusion/modelTiers"));
             orchestrate_state::turn_role(&store, &loaded, opts, facts, settings, &tools, tiers).await
@@ -1731,7 +1734,7 @@ impl Turns {
         // Reuse this snapshot for the harness so the displayed default and the
         // launch setting cannot disagree if settings change before streaming.
         let claude_subagent_model = if claude_code {
-            let st = self.settings.clone();
+            let st = shared.stores.settings.store.clone();
             let saved = tokio::task::spawn_blocking(move || st.shared()).await.unwrap_or_default();
             let providers = saved.get("providers").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
             crate::subagent_model::claude_code_env(saved.get("orchestration"), providers, turn_model)
@@ -1802,7 +1805,7 @@ impl Turns {
         } else {
             facts.get("workspaces").and_then(Value::as_array).cloned().unwrap_or_default()
         };
-        let data_dir = Some(self.scope.dir().to_path_buf());
+        let data_dir = Some(shared.stores.scope.dir().to_path_buf());
         let parts = if sandbox {
             ContextParts::default()
         } else {
@@ -1956,7 +1959,7 @@ impl Turns {
         let forwarder = tokio::spawn(forward(
             rx,
             Forward {
-                account: (self.accounts.clone(), account.clone(), usage_attribution(opts, &lock(&session))),
+                account: (shared.stores.accounts.clone(), account.clone(), usage_attribution(opts, &lock(&session))),
                 hub: hub.clone(),
                 store: store.clone(),
                 session: session.clone(),
@@ -2000,7 +2003,7 @@ impl Turns {
             )
             .await;
             let summary = self.end_turn(&store, shared, &session, forwarder, incognito).await;
-            if self.auto_continue_wanted(&summary, incognito).await
+            if self.auto_continue_wanted(&shared.session_id, &summary, incognito).await
                 && self.claude_allows(&facts["provider"], "unattended_runs").await
             {
                 mark_auto_continue(&store, &session, incognito).await;
@@ -2021,7 +2024,7 @@ impl Turns {
             )
             .await;
             let summary = self.end_turn(&store, shared, &session, forwarder, incognito).await;
-            if self.auto_continue_wanted(&summary, incognito).await
+            if self.auto_continue_wanted(&shared.session_id, &summary, incognito).await
                 && agent_app::gate_turn(&facts["provider"], &json!({ "unattended": true })).is_ok()
             {
                 mark_auto_continue(&store, &session, incognito).await;
@@ -2039,7 +2042,7 @@ impl Turns {
         let provider = create_provider(config);
         // An Anthropic API key's own rate limits, read off each response.
         let client = if let Some(key) = str_at(facts, "apiLimitsKey").map(str::to_string) {
-            let accounts = self.accounts.clone();
+            let accounts = shared.stores.accounts.clone();
             ProviderClient::with_headers(
                 provider,
                 Arc::new(move |headers: &Vec<(String, String)>| {
@@ -2053,7 +2056,7 @@ impl Turns {
         let assignment_offered = role_guard.is_some() && !worker;
         let role_guard = role_guard.map(|(worker, projected_children)| orchestrate_state::LiveRole {
             store: store.clone(),
-            settings: self.settings.clone(),
+            settings: shared.stores.settings.store.clone(),
             session_id: session_id.clone(),
             worker,
             projected_children,
@@ -2076,7 +2079,7 @@ impl Turns {
         let allowed: crate::connectivity::Allowed = {
             let admitted = lock(&session);
             let (settings, st, sid, pid, spid, smid) = (
-                self.settings.clone(),
+                shared.stores.settings.store.clone(),
                 store.clone(),
                 session_id.clone(),
                 opts["providerId"].clone(),
@@ -2150,7 +2153,7 @@ impl Turns {
             let named = |m: &Value| m["skill"]["name"].as_str().is_some_and(|n| n.contains(':'));
             if messages.iter().any(named) {
                 let names: std::collections::HashSet<String> =
-                    nekko_workspace::skills::nekko_plugin_skills(self.scope.dir())
+                    nekko_workspace::skills::nekko_plugin_skills(shared.stores.scope.dir())
                         .iter()
                         .filter_map(|d| d["name"].as_str().map(str::to_string))
                         .collect();
@@ -2533,7 +2536,7 @@ impl Turns {
                     supporting: ids.iter().skip(1).cloned().collect(),
                     provider_id: opts.get("providerId").cloned().unwrap_or(Value::Null),
                     model_id: opts.get("modelId").cloned().unwrap_or(Value::Null),
-                    settings: self.settings.get(),
+                    settings: shared.stores.settings.store.get(),
                 },
                 sub_rx,
             ))
@@ -2635,7 +2638,7 @@ impl Turns {
                 }
                 if !incognito && let Some(text) = shell_log.text(&event) {
                     let text = nekko_tools::sanitize_for_terminal(&chat_secrets.redact(&text));
-                    self.agent_logs.append(&session_id, log_folder.as_deref(), &text);
+                    shared.stores.agent_logs.append(&session_id, log_folder.as_deref(), &text);
                 }
                 send(event, &history)
             }
@@ -3788,7 +3791,7 @@ fn native_context(
     session_id: &str,
 ) -> Option<ToolContext> {
     let mut ctx = ToolContext::new(Arc::new(DaemonApprover { turns: turns.clone(), shared: shared.clone() }));
-    ctx.app_data_root = Some(turns.scope.dir().to_string_lossy().into_owned());
+    ctx.app_data_root = Some(shared.stores.scope.dir().to_string_lossy().into_owned());
     let parse = |key: &str| settings.get(key).filter(|v| !v.is_null()).cloned();
     if let Some(v) = parse("sandboxMode") {
         ctx.sandbox_mode = serde_json::from_value(v).ok()?;
@@ -3802,9 +3805,9 @@ fn native_context(
     ctx.default_cwd = workspaces.first().and_then(|w| str_at(w, "path")).map(str::to_string);
     ctx.session_id = Some(session_id.to_string());
     ctx.chat_access = turns.chat_access(session_id);
-    ctx.changes = Some(turns.changes.clone());
+    ctx.changes = Some(shared.stores.changes.clone());
     ctx.processes = Some(turns.processes.clone());
-    ctx.command_log = Some(turns.agent_logs.clone() as Arc<dyn CommandLog>);
+    ctx.command_log = Some(shared.stores.agent_logs.clone() as Arc<dyn CommandLog>);
     ctx.secrets = Some(turns.secrets.for_chat(session_id));
     // Stop stops a running command too.
     let tools_cancel = ctx.cancel.clone();
@@ -3894,7 +3897,11 @@ impl CloudClipJob {
             if started.elapsed() > CLOUD_CLIP_LIMIT {
                 break format!("The clip did not arrive within an hour ({}); it may still be charged.", self.label);
             }
-            let Ok(state) = (self.dispatch)("media:cloudVideoPoll".into(), vec![json!({ "jobId": self.job })]).await
+            let Ok(state) = (self.dispatch)(
+                "media:cloudVideoPoll".into(),
+                vec![json!({ "jobId": self.job, "sessionId": self.session_id })],
+            )
+            .await
             else {
                 continue;
             };
@@ -3934,7 +3941,12 @@ impl CloudClipJob {
     async fn keep(&self, started: std::time::Instant) -> Result<Vec<String>, String> {
         use base64::Engine as _;
         let file = loop {
-            match (self.dispatch)("media:cloudVideoFetch".into(), vec![json!({ "jobId": self.job })]).await {
+            match (self.dispatch)(
+                "media:cloudVideoFetch".into(),
+                vec![json!({ "jobId": self.job, "sessionId": self.session_id })],
+            )
+            .await
+            {
                 Ok(file) => break file,
                 Err(e) if self.connectivity.confirm_offline().await => {
                     let left = CLOUD_CLIP_LIMIT.saturating_sub(started.elapsed());
@@ -3997,7 +4009,7 @@ impl crate::media_tools::CloudSide for ChatCloud<'_> {
     fn models(&self) -> CloudFut<'_, Vec<Value>> {
         Box::pin(async move {
             let Some(d) = self.tools.turns.dispatch.get() else { return Vec::new() };
-            match d("media:cloudModels".into(), vec![]).await {
+            match d("media:cloudModels".into(), vec![json!({ "sessionId": self.tools.shared.session_id })]).await {
                 Ok(Value::Array(list)) => list,
                 _ => Vec::new(),
             }
@@ -4007,7 +4019,7 @@ impl crate::media_tools::CloudSide for ChatCloud<'_> {
     fn video_models(&self) -> CloudFut<'_, Vec<Value>> {
         Box::pin(async move {
             let Some(d) = self.tools.turns.dispatch.get() else { return Vec::new() };
-            match d("media:cloudVideoModels".into(), vec![]).await {
+            match d("media:cloudVideoModels".into(), vec![json!({ "sessionId": self.tools.shared.session_id })]).await {
                 Ok(Value::Array(list)) => list,
                 _ => Vec::new(),
             }
@@ -4017,6 +4029,8 @@ impl crate::media_tools::CloudSide for ChatCloud<'_> {
     fn image(&self, request: Value) -> CloudFut<'_, Result<Value, String>> {
         Box::pin(async move {
             let d = self.tools.turns.dispatch.get().ok_or("Cloud pictures are not available here.")?;
+            let mut request = request;
+            request["sessionId"] = json!(self.tools.shared.session_id);
             d("media:cloudImage".into(), vec![request]).await
         })
     }
@@ -4051,7 +4065,7 @@ impl crate::media_tools::CloudSide for ChatCloud<'_> {
             let (allowed, spent) = self.spending();
             self.set_spending(allowed, spent + cost).await;
             let (provider, model_id) = crate::cloud_media::parse_cloud_id(model).unwrap_or(("", model));
-            self.tools.turns.accounts.usage_line(&json!({
+            self.tools.shared.stores.accounts.usage_line(&json!({
                 "ts": nekko_js::now_ms(), "providerId": provider, "modelId": model_id,
                 "sessionId": self.tools.shared.session_id, "inputTokens": 0, "outputTokens": 0,
                 "local": false, "kind": "picture", "costUsd": cost,
@@ -4190,7 +4204,8 @@ impl TurnTools {
     async fn guarded(&self, call: &Value) -> Result<Value, String> {
         if self.hooks {
             // Re-read per call, so a hook added mid-turn applies to the next tool.
-            let (store, data) = (self.turns.settings.clone(), self.turns.scope.dir().to_path_buf());
+            let store = self.shared.stores.settings.store.clone();
+            let data = self.shared.stores.scope.dir().to_path_buf();
             let merged =
                 tokio::task::spawn_blocking(move || crate::plugins::hook_rules(&data, &store.shared())).await.ok();
             let rules = nekko_tools::hooks::rules(merged.as_ref().unwrap_or(&Value::Null));
@@ -4447,7 +4462,7 @@ impl TurnTools {
             return Ok(self.fetch_url(call).await);
         }
         if name == "agent_watch" {
-            let watches = self.turns.watches.clone();
+            let watches = self.shared.stores.watches.clone();
             return Ok(self.agent_watch(&watches, call).await);
         }
         if name == crate::media_tools::VIDEO_TOOL {
@@ -4464,10 +4479,14 @@ impl TurnTools {
             {
                 let local = server.ready_video_models().await;
                 let cloud = match self.turns.dispatch.get() {
-                    Some(d) if !self.local_only() => match d("media:cloudVideoModels".into(), vec![]).await {
-                        Ok(Value::Array(list)) => list,
-                        _ => Vec::new(),
-                    },
+                    Some(d) if !self.local_only() => {
+                        match d("media:cloudVideoModels".into(), vec![json!({ "sessionId": self.shared.session_id })])
+                            .await
+                        {
+                            Ok(Value::Array(list)) => list,
+                            _ => Vec::new(),
+                        }
+                    }
                     _ => Vec::new(),
                 };
                 if let Some((m, why)) = crate::media_tools::fusion_clip_pick(&local, &cloud, &strategy) {
@@ -4513,10 +4532,10 @@ impl TurnTools {
                 input: &input,
                 first_frame: frame,
                 project_path: project,
-                kept: self.turns.scope.join("agent-pictures").join(&self.shared.session_id),
+                kept: self.shared.stores.scope.join("agent-pictures").join(&self.shared.session_id),
             };
             return Ok(routed(
-                match crate::media_tools::start_clip(server.clone(), self.turns.watches.clone(), clip).await {
+                match crate::media_tools::start_clip(server.clone(), self.shared.stores.watches.clone(), clip).await {
                     Ok(text) => result(id, text),
                     Err(e) => error(id, e),
                 },
@@ -4529,8 +4548,15 @@ impl TurnTools {
             self.refresh_folders(&mut ctx);
             let ctx = &ctx;
             let session = lock(&self.session).clone();
-            let default =
-                self.turns.settings.get().get("agentPictureModel").and_then(Value::as_str).map(str::to_string);
+            let default = self
+                .shared
+                .stores
+                .settings
+                .store
+                .get()
+                .get("agentPictureModel")
+                .and_then(Value::as_str)
+                .map(str::to_string);
             // Paid cloud pictures: never in an offline or Local only chat.
             let local_only = crate::connections::offline(&session) || str_at(&session, "models") == Some("local");
             let side = ChatCloud { tools: self, call };
@@ -4669,7 +4695,7 @@ impl TurnTools {
             .flatten()
             .map(nekko_store::Meta::into_value);
         let settings = {
-            let s = self.turns.settings.clone();
+            let s = self.shared.stores.settings.store.clone();
             tokio::task::spawn_blocking(move || s.get()).await.unwrap_or(Value::Null)
         };
         let run = sandboxes.run_tool(stored.ok_or_else(|| "Sandbox session required".to_string()), &settings, call);
@@ -5101,7 +5127,7 @@ impl TurnTools {
     /// The user's private terms (`settings.privacyTerms`), which the outbound
     /// DLP looks for as the Privacy Shield does.
     async fn private_terms(&self) -> Vec<String> {
-        let settings = self.turns.settings.clone();
+        let settings = self.shared.stores.settings.store.clone();
         tokio::task::spawn_blocking(move || settings.get())
             .await
             .ok()
@@ -5142,7 +5168,7 @@ impl TurnTools {
     /// `remember`: a global memory note. The chat's memory card reads the
     /// call's title and body and this result's first word after "Memory".
     async fn remember(&self, call: &Value, id: &str, input: &Value) -> Value {
-        let dir = self.turns.scope.dir().to_path_buf();
+        let dir = self.shared.stores.scope.dir().to_path_buf();
         let text = |k: &str| input.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
         let (title, body) = (text("title"), text("body"));
         let always = input.get("always").and_then(Value::as_bool);
@@ -5219,7 +5245,7 @@ impl TurnTools {
         if !scope.project() {
             return error(id, "This chat does not read memory.");
         }
-        let dir = self.turns.scope.dir().to_path_buf();
+        let dir = self.shared.stores.scope.dir().to_path_buf();
         let found = tokio::task::spawn_blocking(move || {
             let (notes, index) = chat_memory(&session, scope, &dir);
             let allowed: HashSet<String> =
@@ -5322,10 +5348,11 @@ impl TurnTools {
             return error(id, "Cloud clips are not available here.");
         };
         let asked = input.get("model").and_then(Value::as_str).unwrap_or_default();
-        let models = match d("media:cloudVideoModels".into(), vec![]).await {
-            Ok(Value::Array(list)) => list,
-            _ => Vec::new(),
-        };
+        let models =
+            match d("media:cloudVideoModels".into(), vec![json!({ "sessionId": self.shared.session_id })]).await {
+                Ok(Value::Array(list)) => list,
+                _ => Vec::new(),
+            };
         let Some(model) = models.into_iter().find(|m| m["id"] == asked) else {
             return error(id, format!("{asked} is not a priced video model on the user's OpenRouter provider."));
         };
@@ -5390,7 +5417,10 @@ impl TurnTools {
             }
             None => None,
         };
-        let mut start = json!({ "id": asked, "prompt": prompt, "duration": choice.duration, "audio": choice.audio });
+        let mut start = json!({
+            "id": asked, "prompt": prompt, "duration": choice.duration, "audio": choice.audio,
+            "sessionId": self.shared.session_id,
+        });
         if let Some(r) = &choice.resolution {
             start["resolution"] = json!(r);
         }
@@ -5403,20 +5433,25 @@ impl TurnTools {
         };
         let then = input.get("then").and_then(Value::as_str).map(str::trim).filter(|t| !t.is_empty());
         let then = then.unwrap_or("Show the user the clip and continue the task.");
-        let watch =
-            match self.turns.watches.arm_clip(&self.shared.session_id, then, nekko_loop::Cancel::default()).await {
-                Ok(w) => w,
-                Err(e) => {
-                    return error(
-                        id,
-                        format!("The clip was started on OpenRouter but its wake-up could not be armed: {e}"),
-                    );
-                }
-            };
+        let watch = match self
+            .shared
+            .stores
+            .watches
+            .arm_clip(&self.shared.session_id, then, nekko_loop::Cancel::default())
+            .await
+        {
+            Ok(w) => w,
+            Err(e) => {
+                return error(
+                    id,
+                    format!("The clip was started on OpenRouter but its wake-up could not be armed: {e}"),
+                );
+            }
+        };
         let job_task = CloudClipJob {
             dispatch: d,
-            watches: self.turns.watches.clone(),
-            accounts: self.turns.accounts.clone(),
+            watches: self.shared.stores.watches.clone(),
+            accounts: self.shared.stores.accounts.clone(),
             connectivity: self.turns.connectivity().clone(),
             session_id: self.shared.session_id.clone(),
             watch: watch.clone(),
@@ -5424,7 +5459,7 @@ impl TurnTools {
             model: asked.to_string(),
             label: format!("{name}, {}", choice.describe()),
             price,
-            kept: self.turns.scope.join("agent-pictures").join(&self.shared.session_id),
+            kept: self.shared.stores.scope.join("agent-pictures").join(&self.shared.session_id),
             project,
         };
         tokio::spawn(job_task.run());
@@ -5440,7 +5475,7 @@ impl TurnTools {
     /// The chat's Fusion strategy when the chat is in Fusion ([`fusion_strategy_of`]).
     fn fusion_strategy(&self) -> Option<String> {
         let s = lock(&self.session).clone();
-        fusion_strategy_of(&s, &self.turns.settings.get())
+        fusion_strategy_of(&s, &self.shared.stores.settings.store.get())
     }
 
     /// An offline or Local only chat: no cloud media.

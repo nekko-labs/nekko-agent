@@ -343,8 +343,9 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
         sessions: sessions.clone(),
         changes: changes.clone(),
         settings: settings.clone(),
-        agent_logs: agent_logs.clone(),
+        agent_logs,
         watches: agent_watches.clone(),
+        accounts: accounts.clone(),
     }));
     {
         // `session_meta` events carry the chat's changed fields (title, plan,
@@ -477,15 +478,9 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
         engine: engine.clone(),
         turns: Arc::new(
             turns::Turns::new(
-                sessions.clone(),
-                scope.clone(),
-                changes,
-                accounts.clone(),
+                profiles.clone(),
                 mcp.clone(),
                 engine.decide.clone(),
-                settings.store.clone(),
-                agent_logs,
-                agent_watches.clone(),
                 sandboxes.clone(),
                 automation.training.clone(),
             )
@@ -495,7 +490,6 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
         ),
         mcp: mcp.clone(),
         accounts: accounts.clone(),
-        settings: settings.clone(),
         admission,
         oauth,
         machine: machine.clone(),
@@ -549,7 +543,7 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     ctx.turns.set_background(background::Background::new(
         ctx.machine.clone(),
         Some(ctx.admission.clone()),
-        Some(ctx.settings.store.clone()),
+        Some(settings::machine(&ctx).store.clone()),
         ctx.hub.clone(),
     ));
     {

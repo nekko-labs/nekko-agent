@@ -253,7 +253,7 @@ pub async fn route(ctx: &Ctx, channel: &str, args: Vec<Value>) -> Result<Value, 
     if session.as_ref().is_some_and(|s| crate::worktrees::execution_mode(s) == "sandbox") {
         return Err(format!("{channel} is unsupported for sandbox sessions"));
     }
-    let settings = crate::settings::current(ctx).await;
+    let settings = crate::settings::of_chat(ctx, &sid).await;
     let connector = crate::connectors::chat_defaults(&settings, session.as_ref().unwrap_or(&Value::Null));
     let data_dir: PathBuf = store.dir().parent().map(PathBuf::from).unwrap_or_default();
     tokio::task::spawn_blocking(move || {

@@ -36,8 +36,6 @@ pub struct Ctx {
     pub turns: Arc<crate::turns::Turns>,
     /// Usage, reply and limit accounting (`usage:summary`, `limits:*`).
     pub accounts: Arc<crate::accounts::Accounts>,
-    /// settings.json (`settings:*`).
-    pub settings: Arc<crate::settings::Settings>,
     /// Nekko Voice (`voice:*`).
     pub voice: Arc<crate::voice::Voice>,
     /// Nekko Cloud sign-in and end-to-end encrypted sync (`cloud:*`, `sync:*`).
@@ -149,6 +147,11 @@ fn is_agent(id: &str) -> bool {
     id.starts_with(AGENT_PREFIX)
 }
 
+/// The command logs of the profile whose chat an `agent_<chat id>` terminal shows.
+fn agent_logs_of(ctx: &Ctx, terminal: &str) -> Arc<crate::agent_logs::AgentLogs> {
+    ctx.profiles.stores_of(terminal.strip_prefix(AGENT_PREFIX).unwrap_or(terminal)).agent_logs.clone()
+}
+
 /// A channel's reply, still to be awaited.
 pub type Reply<'a> = Pin<Box<dyn Future<Output = Result<Value, String>> + Send + 'a>>;
 
@@ -241,7 +244,8 @@ impl Table {
                 // `{ sessionId }` narrows it to one chat's terminals and its agent log.
                 let only = arg(&args, 0).get("sessionId").and_then(Value::as_str);
                 let mut native = ctx.terminals.list();
-                let mut agent = ctx.turns.agent_logs.list();
+                // Every profile's: the terminals panel shows every chat's, as the wall does.
+                let mut agent: Vec<Value> = ctx.profiles.each().iter().flat_map(|s| s.agent_logs.list()).collect();
                 if let Some(sid) = only {
                     native.retain(|t| t.session_id.as_deref() == Some(sid));
                     agent.retain(|t| t.get("agentSessionId").and_then(Value::as_str) == Some(sid));
@@ -270,7 +274,7 @@ impl Table {
                 if is_agent(&id) {
                     // A window's card asks for a few lines (`maxBytes`): only that much of the log is read.
                     let read = if channel == "terminal:snapshot" { max } else { None };
-                    let snap = ctx.turns.agent_logs.snapshot_tail(&id, read).await?;
+                    let snap = agent_logs_of(ctx, &id).snapshot_tail(&id, read).await?;
                     return Ok(match max {
                         Some(max) => cap_buffer(snap, max),
                         None => snap,
@@ -291,7 +295,7 @@ impl Table {
             handler!(|ctx, channel, args| {
                 let id = str_arg(&args, 0).unwrap_or_default().to_string();
                 if is_agent(&id) {
-                    return ctx.turns.agent_logs.route(channel, &id, &args).await;
+                    return agent_logs_of(ctx, &id).route(channel, &id, &args).await;
                 }
                 terminal_op(ctx, channel, &id, &args)
             }),
@@ -554,7 +558,10 @@ impl Table {
         t.add(
             &["mcp:sync"],
             handler!(|ctx, channel, args| {
-                let configs = crate::plugins::mcp_servers(ctx.profiles.active_stores().1.scope.dir(), &json!({ "mcpServers": arg(&args, 0) }));
+                let configs = crate::plugins::mcp_servers(
+                    ctx.profiles.active_stores().1.scope.dir(),
+                    &json!({ "mcpServers": arg(&args, 0) }),
+                );
                 Ok(ctx.mcp.sync(&configs).await)
             }),
         );
@@ -626,9 +633,12 @@ impl Table {
         // Internal: one PR's live state, for an agent watch's snapshot (watches.rs).
         t.add(
             &["watch:prInfo"],
-            handler!(|ctx, channel, args| Ok(
-                crate::workspace::pr_info(ctx, str_arg(&args, 0).unwrap_or_default()).await
-            )),
+            handler!(|ctx, channel, args| Ok(crate::workspace::pr_info(
+                ctx,
+                str_arg(&args, 0).unwrap_or_default(),
+                str_arg(&args, 1)
+            )
+            .await)),
         );
         // `mcpStatus`: sync the configured servers here, then report them.
         t.add(
@@ -786,34 +796,42 @@ impl Table {
         // An `agent_watch` call outside a turn.
         t.add(
             &["watch:tool"],
-            handler!(|ctx, channel, args| ctx
-                .turns
-                .watches
-                .tool(str_arg(&args, 0).unwrap_or_default(), arg(&args, 1))
-                .await
-                .map(Value::String)
-                .or_else(|e| Ok(json!({ "error": e })))),
+            handler!(|ctx, channel, args| {
+                let id = str_arg(&args, 0).unwrap_or_default();
+                ctx.profiles
+                    .stores_of(id)
+                    .watches
+                    .tool(id, arg(&args, 1))
+                    .await
+                    .map(Value::String)
+                    .or_else(|e| Ok(json!({ "error": e })))
+            }),
         );
         t.add(
             &["session:nextWatch"],
-            handler!(|ctx, channel, args| Ok(ctx.turns.watches.next_wake_at(str_arg(&args, 0).unwrap_or_default()))),
+            handler!(|ctx, channel, args| {
+                let id = str_arg(&args, 0).unwrap_or_default();
+                Ok(ctx.profiles.stores_of(id).watches.next_wake_at(id))
+            }),
         );
         t.add(
             &["session:cancelWatch"],
             handler!(|ctx, channel, args| {
-                ctx.turns
+                let id = str_arg(&args, 0).unwrap_or_default();
+                ctx.profiles
+                    .stores_of(id)
                     .watches
-                    .tool(
-                        str_arg(&args, 0).unwrap_or_default(),
-                        &json!({ "action": "cancel", "id": str_arg(&args, 1).unwrap_or_default() }),
-                    )
+                    .tool(id, &json!({ "action": "cancel", "id": str_arg(&args, 1).unwrap_or_default() }))
                     .await?;
                 Ok(Value::Null)
             }),
         );
         t.add(
             &["session:watches"],
-            handler!(|ctx, channel, args| Ok(ctx.turns.watches.views(str_arg(&args, 0).unwrap_or_default()))),
+            handler!(|ctx, channel, args| {
+                let id = str_arg(&args, 0).unwrap_or_default();
+                Ok(ctx.profiles.stores_of(id).watches.views(id))
+            }),
         );
         if native {
             t.add(
@@ -847,7 +865,7 @@ impl Table {
         );
         t.add(
             crate::settings::CHANNELS,
-            handler!(|ctx, channel, args| crate::settings::route(&ctx.settings, channel, &args).await),
+            handler!(|ctx, channel, args| crate::settings::route(&crate::settings::active(ctx), channel, &args).await),
         );
         t.add(nekko_cloud::CHANNELS, handler!(|ctx, channel, args| ctx.cloud.route(channel, &args).await));
         t.add(crate::voice::CHANNELS, handler!(|ctx, channel, args| ctx.voice.route(channel, &args).await));
@@ -1090,7 +1108,7 @@ async fn stop_chats(ctx: &Ctx, ids: &[String]) -> Result<Value, String> {
         ctx.image_turns.abort(id);
         ctx.turns.abort_session(id);
         ctx.turns.processes.kill_session(id);
-        ctx.turns.watches.cancel_session(id).await?;
+        ctx.profiles.stores_of(id).watches.cancel_session(id).await?;
     }
     Ok(Value::Null)
 }
@@ -1530,7 +1548,10 @@ pub async fn create_session(
         Some(parent) => ctx.sessions_of(parent),
         None => ctx.active_sessions(),
     };
-    let settings = crate::settings::current(ctx).await;
+    let settings = match parent_id {
+        Some(parent) => crate::settings::of_chat(ctx, parent).await,
+        None => crate::settings::current(ctx).await,
+    };
     if let Some(w) = workspace_id.filter(|w| !w.is_empty()) {
         let known = settings
             .get("workspaces")
