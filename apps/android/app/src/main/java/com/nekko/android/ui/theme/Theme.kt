@@ -123,7 +123,7 @@ val DarkPalette = Palette(
     catIndex = Color(0xFF5BC8C0),
     chipContact = Color(0xCC000000),
     chipAmbient = Color(0x99000000),
-    chipHighlight = Color(0x1FFFFFFF),
+    chipHighlight = Color(0x33FFFFFF),
 )
 
 /**

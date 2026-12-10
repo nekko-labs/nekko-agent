@@ -56,7 +56,7 @@ struct Palette {
                         userBubble: tinted == nil ? Color(hex: 0x3A1438) : Color(hex: a).opacity(0.28),
                         userInk: Color(hex: 0xEAEAF4), code: Color(hex: 0x101016),
                         catGuideline: Color(hex: 0xC08ADB), catIndex: Color(hex: 0x5BC8C0),
-                        chipContact: Color.black.opacity(0.80), chipAmbient: Color.black.opacity(0.60), chipHighlight: Color.white.opacity(0.12))
+                        chipContact: Color.black.opacity(0.80), chipAmbient: Color.black.opacity(0.60), chipHighlight: Color.white.opacity(0.20))
         } else {
             p = Palette(paper: Color(hex: 0xFBFBFD), surface: .white, surface2: Color(hex: 0xF2F2F7),
                         line: Color(hex: 0xE8E8EF), ink: Color(hex: 0x17171D), inkSoft: Color(hex: 0x52525E),
