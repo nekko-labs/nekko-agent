@@ -924,8 +924,10 @@ struct BlockView: View {
                     }
                 }
                 // A progress note shows in full wherever it shows: the folded turn's line already holds it.
-                if !text.isEmpty {
-                    replyText(text, streaming: streaming)
+                // The text still being written streams by whole words (#4676).
+                let shown = streaming ? StreamingText.wholeWords(text) : text
+                if !shown.isEmpty {
+                    replyText(shown, streaming: streaming)
                         .modifier(Voiced(voice: voice))
                 }
                 if !photos.isEmpty {
@@ -958,9 +960,11 @@ struct BlockView: View {
     private func replyText(_ text: String, streaming: Bool) -> some View {
         if let chat {
             AssistantReply(text: text, streaming: streaming, sessionId: chat.sessionId, voice: voice)
+                .modifier(StreamingReply(active: streaming, text: text))
         } else {
             MarkdownText(text: text, topics: true, askTail: voice == .reply || voice == .attention)
                 .foregroundStyle(voice == .working ? palette.inkSoft : palette.ink)
+                .modifier(StreamingReply(active: streaming, text: text))
         }
     }
 }

@@ -2999,6 +2999,41 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
   background: var(--surface-2);
   color: var(--ink);
 }
+/* The reply being written (#4676, streamText.tsx): a wide accent band drifts
+   left to right through the ink text. The band is one composited layer moved by
+   transform; the blend mode tints only the text it passes (multiply turns light
+   ink into the accent on dark themes, screen turns dark ink into it on light
+   ones) and leaves the paper all but unchanged, so nothing repaints for it.
+   Under reduced motion the band is never rendered. */
+.msg-ai[data-streaming] { position: relative; }
+.stream-wave {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  container-type: inline-size;
+  mix-blend-mode: screen;
+}
+[data-theme='dark'] .stream-wave { mix-blend-mode: multiply; }
+.stream-wave-band {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: 12em;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  animation: stream-wave 4.5s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  will-change: transform;
+}
+@keyframes stream-wave {
+  from { transform: translateX(-12em); }
+  to { transform: translateX(100cqw); }
+}
+/* New words fade in through these steps, newest first (useWordFade). */
+::highlight(stream-fade-0) { color: color-mix(in srgb, var(--ink) 12%, transparent); }
+::highlight(stream-fade-1) { color: color-mix(in srgb, var(--ink) 38%, transparent); }
+::highlight(stream-fade-2) { color: color-mix(in srgb, var(--ink) 64%, transparent); }
+::highlight(stream-fade-3) { color: color-mix(in srgb, var(--ink) 86%, transparent); }
+
 .msg-ai {
   overflow-wrap: anywhere;
   width: 100%;
