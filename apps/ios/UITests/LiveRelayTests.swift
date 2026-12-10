@@ -121,7 +121,9 @@ final class LiveRelayTests: XCTestCase {
         XCTAssertTrue(app.buttons["composer.newVideo"].exists, "the + menu offers a video chat")
         XCTAssertTrue(app.buttons["composer.terminal"].exists, "the + menu offers a terminal")
         attach(app, "\(theme)-4b-plus-menu")
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
+        // Beside the menu, not above it: opened out it reaches this high, and a tap at the screen's
+        // centre landed on Add repository and left its sheet over the message box (run 48341683961).
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.25)).tap()
         XCTAssertTrue(waitGone(app.buttons["composer.newAgent"], busyWait), "the + menu closes")
 
         let message = app.input("chat.message")
