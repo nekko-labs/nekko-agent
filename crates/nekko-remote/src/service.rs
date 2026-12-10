@@ -162,7 +162,13 @@ pub struct RemoteService {
     fleet_gate: Mutex<Option<Arc<dyn FleetGate>>>,
     /// Fleet devices admitted, by their link id (`fleet:<device>`).
     fleet: Mutex<std::collections::HashMap<String, FleetDevice>>,
+    /// The folder a chat's files live in (its profile's, with profiles);
+    /// none set means the folder `remote.json` is in.
+    chat_dir: Mutex<Option<ChatDir>>,
 }
+
+/// Where chat `chat`'s files are kept: its profile's folder.
+pub type ChatDir = Arc<dyn Fn(&str) -> Option<PathBuf> + Send + Sync>;
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -184,7 +190,14 @@ impl RemoteService {
             me: me.clone(),
             fleet_gate: Mutex::new(None),
             fleet: Mutex::default(),
+            chat_dir: Mutex::new(None),
         })
+    }
+
+    /// Where a chat's files are (`attachment:import` writes under its
+    /// `attachments/<chat>`): the daemon gives each chat its profile's folder.
+    pub fn set_chat_dir(&self, dir: ChatDir) {
+        *lock(&self.chat_dir) = Some(dir);
     }
 
     /// `load()`: every key in its declared place, `undefined` included.
@@ -1113,7 +1126,12 @@ impl crate::phone::Devices for RemoteService {
             })
             .collect();
         let dir = nekko_js::slice16(&dir, 64);
-        Some(self.file.parent()?.join("attachments").join(if dir.is_empty() { "chat" } else { dir }))
+        let chat_dir = lock(&self.chat_dir).clone();
+        let base = match chat_dir {
+            Some(of) => of(chat)?,
+            None => self.file.parent()?.to_path_buf(),
+        };
+        Some(base.join("attachments").join(if dir.is_empty() { "chat" } else { dir }))
     }
 
     fn device(&self, id: &str) -> Option<crate::phone::PhoneDevice> {
