@@ -28,7 +28,7 @@ export function LocalImageCard({ src, title, basePath, sessionId: origin }: { sr
   const current = !sandbox && preview?.target === target ? preview : null;
   const image = current?.data ? <img src={current.data} alt={title} referrerPolicy="no-referrer" draggable={false}
     className="block h-auto max-h-[640px] w-full object-contain" onError={() => setPreview({ target: current.target, data: '', error: 'Preview unavailable' })} /> : null;
-  return <span className="artifact-card my-2 inline-flex w-full max-w-[768px] min-w-0 flex-col overflow-hidden rounded-xl border align-middle" aria-label={title} onContextMenu={onContextMenu}>
+  return <span className="artifact-card my-2 inline-flex w-full max-w-[768px] min-w-0 flex-col overflow-hidden align-middle" aria-label={title} onContextMenu={onContextMenu}>
     {current?.data && chat ? <button type="button" className="block w-full cursor-zoom-in focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--ring)"
       title="Open the photo viewer" aria-label={`Open ${title} in photo viewer`}
       onClick={() => chat.open([{ src: current.data, alt: title }], 0)}>

@@ -21,6 +21,7 @@ import { GfGlobeIcon } from '../gentleface-icons.js';
 import { commandToRun } from '../suggestedCommands.js';
 import { ChatCodeRun, InlineChatTerminal, RunCommandButton, useInlineTerminals } from './ChatCodeRun.js';
 import { endsOnUnlabelledQuestion, topicLine, type Topic } from '../replyTopics.js';
+import { cardsBySegment, ReplyArtifactCards, type ReplyCards } from '../replyCards.js';
 
 
 /**
@@ -83,23 +84,47 @@ function ChatMarkdown({ text, basePath, topics, askTail, runnable, appendFrom }:
   const question = askTail && endsOnUnlabelledQuestion(text) ? segments.filter((s) => s.kind === 'text').at(-1) : undefined;
   // A fence still being written (an odd number of ```) is not a command yet.
   const open = (text.match(/```/g)?.length ?? 0) % 2 === 1 ? segments.filter((s) => s.kind === 'code').at(-1) : undefined;
+  const cards = React.useContext(ReplyArtifactCards);
+  const texts = segments.filter((s) => s.kind === 'text');
+  const found = useSegmentFinder(cards);
+  const perText = cards ? cardsBySegment(texts.map((s) => s.src), found) : [];
   return (
     <div className="space-y-1 text-sm leading-[1.6]">
-      {segments.map((s) =>
-        s.kind === 'code'
-          ? <MemoCodeBlock key={s.key} compact lang={s.lang} code={s.code} runnable={runnable && s !== open} streaming={s === open} fade={s === open && batches.some(b => b.end > s.offset) ? (value) => fadeLeaf(value, s.offset + s.code.indexOf(value), batches) : undefined} />
-          : (
-            <React.Fragment key={s.key}>
-              {s === question && <TopicHeader topic="question" label="Question" />}
-              <TextSegment src={s.src} blockKey={s.key} ctx={ctx} offset={s.offset} batches={batches.some(b => b.end > s.offset && b.start < s.offset + s.src.length) ? batches : undefined} />
-            </React.Fragment>
-          ),
-      )}
+      {segments.map((s) => {
+        if (s.kind === 'code') return <MemoCodeBlock key={s.key} compact lang={s.lang} code={s.code} runnable={runnable && s !== open} streaming={s === open} fade={s === open && batches.some(b => b.end > s.offset) ? (value) => fadeLeaf(value, s.offset + s.code.indexOf(value), batches) : undefined} />;
+        const own = cards ? perText[texts.indexOf(s)] : undefined;
+        return (
+          <React.Fragment key={s.key}>
+            {s === question && <TopicHeader topic="question" label="Question" />}
+            <TextSegment src={s.src} blockKey={s.key} ctx={ctx} offset={s.offset} batches={batches.some(b => b.end > s.offset && b.start < s.offset + s.src.length) ? batches : undefined} />
+            {own?.length ? cards!.render(own) : null}
+          </React.Fragment>
+        );
+      })}
     </div>
   );
 }
 
 const NO_EVIDENCE: EvidencePair[] = [];
+
+/**
+ * The chat's `find`, remembered per block source: a streamed reply only re-reads
+ * the block being written. Forgotten when the chat's finder changes.
+ */
+function useSegmentFinder(cards: ReplyCards | null): (src: string) => Array<{ path: string; inlineImage?: boolean }> {
+  const memo = React.useRef<{ find: ReplyCards['find'] | null; bySrc: Map<string, Array<{ path: string; inlineImage?: boolean }>> }>({ find: null, bySrc: new Map() });
+  if (memo.current.find !== (cards?.find ?? null)) memo.current = { find: cards?.find ?? null, bySrc: new Map() };
+  return (src) => {
+    const { bySrc, find } = memo.current;
+    let hit = bySrc.get(src);
+    if (!hit) {
+      hit = find ? find(src) : [];
+      if (bySrc.size > 200) bySrc.clear();
+      bySrc.set(src, hit);
+    }
+    return hit;
+  };
+}
 
 /** Keeps the previous array while the pairs are equal by value, so an unchanged result is the same object. */
 function useStableEvidence(next: EvidencePair[]): EvidencePair[] {
