@@ -286,43 +286,14 @@ fun NekkoNavHost(
                 navArgument("kind") { type = NavType.StringType; nullable = true; defaultValue = null },
                 navArgument("attach") { type = NavType.BoolType; defaultValue = false },
             )) { entry ->
-                // The phone's default model for the active computer (Settings → New chats).
-                val defaults = remember(phonePrefs) { NewChatDefaults(phonePrefs) }
-                val c by repo.state.collectAsStateWithLifecycle()
-                val models by defaults.modelsFlow.collectAsStateWithLifecycle()
-                val phonePick = remember(models, c.activeId) { c.activeId?.let(defaults::model) }
-                // Text shared from another app (Share to Nekko), editable here, never sent by itself.
-                val shared by shareInbox.shared.collectAsStateWithLifecycle()
-                // Taken once, so a later New chat opens on the usual default.
                 val startPick = remember { freshPick.also { freshPick = null } }
-                val newChatApp = LocalContext.current.applicationContext as com.nekko.android.NekkoApp
-                val newChatPhone by newChatApp.phoneChats.state.collectAsStateWithLifecycle()
-                NewChatScreen(
-                    repo = repo,
-                    openAttach = entry.arguments?.getBoolean("attach") == true,
-                    startKind = com.nekko.protocol.NewChatKind.parse(entry.arguments?.getString("kind")),
-                    phonePick = phonePick,
-                    startPick = startPick,
-                    shared = shared,
-                    onEditShared = shareInbox::edit,
-                    onBack = {
-                        shareInbox.clear()
-                        nav.popBackStack()
-                    },
-                    onPair = { nav.navigate(Routes.pair()) },
-                    onQueued = {
-                        shareInbox.clear()
-                        nav.popBackStack()
-                    },
-                    onCreated = { id ->
-                        shareInbox.handOff(id)
-                        nav.onMain { navigate(Routes.chat(id)) { popUpTo(Routes.NEW) { inclusive = true } } }
-                    },
-                    onThisPhone = if (newChatPhone.available) { { nav.navigate(Routes.phone()) { popUpTo(Routes.NEW) { inclusive = true } } } } else null,
-                    onFolders = { nav.navigate(Routes.FILES) },
-                    onConnectors = { nav.navigate(Routes.CONNECTORS) },
-                    connectors = newChatApp.connectors.state,
-                    phoneSent = newChatPhone.chats.any { chat -> chat.messages.any { it.role == "assistant" } },
+                NewChatDestination(
+                    repo, phonePrefs, shareInbox, nav, startPick,
+                    attach = entry.arguments?.getBoolean("attach") == true,
+                    kind = com.nekko.protocol.NewChatKind.parse(entry.arguments?.getString("kind")),
+                    minimize = false,
+                    onBack = { shareInbox.clear(); nav.popBackStack() },
+                    onQueued = { shareInbox.clear(); nav.popBackStack() },
                 )
             }
             composable(
@@ -700,25 +671,94 @@ private fun PhoneComputerHome(
         Panes(window, panes, repo, phonePrefs, shareInbox, nav, startFresh)
         return
     }
-    ChatsScreen(
-        repo = repo,
-        onOpenChat = { nav.navigate(Routes.chat(it)) },
-        onNewChat = { nav.navigate(Routes.new()) },
-        onPair = { nav.navigate(Routes.pair()) },
-        onComputers = { nav.navigate(Routes.COMPUTERS) },
-        onSettings = { nav.navigate(Routes.SETTINGS) },
-        onMonitors = { nav.navigate(Routes.MONITORS) },
-        onPullRequests = { nav.navigate(Routes.PULL_REQUESTS) },
-        onSkipFirstRun = firstRunSkip(phonePrefs),
-        phonePrefs = phonePrefs,
-        phone = phoneChats(),
-        onAttachNewChat = { nav.navigate(Routes.NEW_WITH_ATTACHMENT) },
-        onOpenPhone = { nav.navigate(Routes.phone(it)) },
-        onCustomize = { nav.navigate(Routes.CUSTOMIZE) { launchSingleTop = true } },
-        onCloud = { nav.navigate(Routes.CLOUD) { launchSingleTop = true } },
-        onRoute = { nav.navigate(it) { launchSingleTop = true } },
+    // The slim bar on Agents is the composer: it opens in place, over the list, never as a pushed screen.
+    val morph = com.nekko.android.ui.chat.rememberComposerMorph()
+    com.nekko.android.ui.chat.ComposerMorphHost(
+        morph = morph,
+        agents = {
+            ChatsScreen(
+                repo = repo,
+                onOpenChat = { nav.navigate(Routes.chat(it)) },
+                onNewChat = { morph.open() },
+                onPair = { nav.navigate(Routes.pair()) },
+                onComputers = { nav.navigate(Routes.COMPUTERS) },
+                onSettings = { nav.navigate(Routes.SETTINGS) },
+                onMonitors = { nav.navigate(Routes.MONITORS) },
+                onPullRequests = { nav.navigate(Routes.PULL_REQUESTS) },
+                onSkipFirstRun = firstRunSkip(phonePrefs),
+                phonePrefs = phonePrefs,
+                phone = phoneChats(),
+                onAttachNewChat = { morph.open(withAttach = true) },
+                onOpenPhone = { nav.navigate(Routes.phone(it)) },
+                onCustomize = { nav.navigate(Routes.CUSTOMIZE) { launchSingleTop = true } },
+                onCloud = { nav.navigate(Routes.CLOUD) { launchSingleTop = true } },
+                onRoute = { nav.navigate(it) { launchSingleTop = true } },
+            )
+        },
+        composer = {
+            NewChatDestination(
+                repo, phonePrefs, shareInbox, nav, startPick = null,
+                attach = morph.attach, kind = com.nekko.protocol.NewChatKind.AGENT, minimize = true,
+                // An unsent message stays in the slim bar (the draft), and no empty chat is created.
+                onBack = { morph.minimize() },
+                onQueued = { morph.minimize() },
+                onCreated = { id ->
+                    shareInbox.handOff(id)
+                    morph.minimize()
+                    nav.onMain { navigate(Routes.chat(id)) }
+                },
+            )
+        },
     )
 
+}
+
+/** New chat: the pushed route, and the screen the phone's Agents opens in place ([ComposerMorphHost]). */
+@Composable
+private fun NewChatDestination(
+    repo: ComputersRepository,
+    phonePrefs: PhonePrefs,
+    shareInbox: ShareInbox,
+    nav: NavHostController,
+    startPick: ModelPick?,
+    attach: Boolean,
+    kind: com.nekko.protocol.NewChatKind,
+    minimize: Boolean,
+    onBack: () -> Unit,
+    onQueued: () -> Unit,
+    onCreated: ((String) -> Unit)? = null,
+) {
+    // The phone's default model for the active computer (Settings → New chats).
+    val defaults = remember(phonePrefs) { NewChatDefaults(phonePrefs) }
+    val c by repo.state.collectAsStateWithLifecycle()
+    val models by defaults.modelsFlow.collectAsStateWithLifecycle()
+    val phonePick = remember(models, c.activeId) { c.activeId?.let(defaults::model) }
+    // Text shared from another app (Share to Nekko), editable here, never sent by itself.
+    val shared by shareInbox.shared.collectAsStateWithLifecycle()
+    val newChatApp = LocalContext.current.applicationContext as com.nekko.android.NekkoApp
+    val newChatPhone by newChatApp.phoneChats.state.collectAsStateWithLifecycle()
+    NewChatScreen(
+        repo = repo,
+        openAttach = attach,
+        startKind = kind,
+        minimize = minimize,
+        phonePick = phonePick,
+        startPick = startPick,
+        shared = shared,
+        onEditShared = shareInbox::edit,
+        onBack = onBack,
+        onPair = { nav.navigate(Routes.pair()) },
+        onQueued = onQueued,
+        onCreated = onCreated ?: { id ->
+            shareInbox.handOff(id)
+            nav.onMain { navigate(Routes.chat(id)) { popUpTo(Routes.NEW) { inclusive = true } } }
+        },
+        onThisPhone = if (newChatPhone.available) { { nav.navigate(Routes.phone()) { popUpTo(Routes.NEW) { inclusive = true } } } } else null,
+        onFolders = { nav.navigate(Routes.FILES) },
+        onConnectors = { nav.navigate(Routes.CONNECTORS) },
+        connectors = newChatApp.connectors.state,
+        phoneSent = newChatPhone.chats.any { chat -> chat.messages.any { it.role == "assistant" } },
+    )
 }
 
 /** This phone's own chats, listed with the computers' (#2108); none in previews and tests without the app. */

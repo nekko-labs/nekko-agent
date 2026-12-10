@@ -626,7 +626,10 @@ fun ChatsScreen(
                         Box(Modifier.weight(1f).heightIn(min = 48.dp).clickable(role = Role.Button) {
                             if (onPhone) onOpenPhone(null) else onNewChat()
                         }.testTag("agents.compose").padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {
-                            Text(stringResource(R.string.agents_ask_anything), color = p.inkSoft)
+                            // An unsent message waits here after the composer is minimized.
+                            val unsent = drafts[DraftStore.NEW_CHAT]?.text?.takeIf { it.isNotBlank() }
+                            Text(unsent ?: stringResource(R.string.agents_ask_anything), color = if (unsent != null) p.ink else p.inkSoft,
+                                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         }
                     }
                 }

@@ -41,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.testTag
@@ -373,12 +374,20 @@ fun NewChatGreeting(paused: Boolean, modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        PixelCat(Modifier.size(56.dp).clearAndSetSemantics {})
+        // Inside the phone's morph (ComposerMorph) Nekko's head and the words come up in turn; elsewhere they stay put.
+        val stage = LocalMorphStage.current
+        PixelCat(Modifier.size(56.dp).clearAndSetSemantics {}.graphicsLayer {
+            val n = stage?.invoke()?.n ?: 1f
+            translationY = (1f - n.coerceAtMost(1f)) * 64.dp.toPx(); alpha = (n * 4f).coerceIn(0f, 1f)
+        })
         androidx.compose.animation.Crossfade(index, animationSpec = androidx.compose.animation.core.tween(600), label = "greeting") { i ->
             Text(
                 stringResource(GREETING_QUESTIONS[i]),
                 style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = p.ink,
-                modifier = Modifier.semantics { heading() },
+                modifier = Modifier.graphicsLayer {
+                    val g = stage?.invoke()?.g ?: 1f
+                    translationY = (1f - g.coerceAtMost(1f)) * 52.dp.toPx(); alpha = g.coerceIn(0f, 1f)
+                }.semantics { heading() },
             )
         }
     }

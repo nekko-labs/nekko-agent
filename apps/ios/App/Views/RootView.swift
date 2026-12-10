@@ -169,7 +169,11 @@ struct RootView: View {
         guard app.newChatRequested || timedReturn else { return }
         app.newChatRequested = false
         guard !store.computers.isEmpty || phoneRuns else { app.newChatKind = nil; return }
-        guard timedReturn else { open(.newChat); return }
+        guard timedReturn else {
+            // On iPhone it opens from the Agents bar, with the bar's motion.
+            if size != .regular { path = []; app.composerEntry = .text } else { open(.newChat) }
+            return
+        }
         // A timeout layers New chat over the draft rather than replacing its route.
         if size == .regular {
             panes.sync(computer: store.activeId, prefs: app.prefs)

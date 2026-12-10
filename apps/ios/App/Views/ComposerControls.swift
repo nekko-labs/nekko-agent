@@ -45,9 +45,10 @@ struct ComposerPanel: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     static let radius: CGFloat = 18
+    var radius: CGFloat = ComposerPanel.radius
 
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         let dark = scheme == .dark
         let glass = style == .glass && !reduceTransparency
         // The desktop's two layers: a wide soft one (the accent's glow for the clean start, ink in a
@@ -94,7 +95,7 @@ struct ComposerRowSeparator: View {
 }
 
 extension View {
-    func composerPanel(_ style: ComposerPanel.Style) -> some View { modifier(ComposerPanel(style: style)) }
+    func composerPanel(_ style: ComposerPanel.Style, radius: CGFloat = ComposerPanel.radius) -> some View { modifier(ComposerPanel(style: style, radius: radius)) }
 }
 
 /// The active chat’s folder in the workspace row. A phone can't

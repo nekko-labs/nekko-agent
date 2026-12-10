@@ -332,12 +332,15 @@ final class LiveRelayTests: XCTestCase {
         // local prompt from the list, first by its row and then by New chat.
         let leaveNew = app.navigationBars["New chat"].buttons.element(boundBy: 0)
         leaveNew.tap()
-        let draftRow = app.buttons["chats.newDraft"]
-        XCTAssertTrue(draftRow.waitForExistence(timeout: 5))
-        draftRow.tap()
+        // The unsent text waits in the slim bar, which opens the composer in place.
+        let bar = app.buttons["agents.compose"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 5))
+        XCTAssertTrue(bar.label.contains(shared))
+        bar.tap()
         XCTAssertTrue(prefilled.waitForExistence(timeout: 5))
         XCTAssertEqual(prefilled.value as? String, shared)
-        leaveNew.tap()
+        app.buttons["newChat.minimize"].tap()
+        XCTAssertTrue(bar.waitForExistence(timeout: 5))
         app.navigationBars["Agents"].buttons["New chat"].tap()
         XCTAssertTrue(prefilled.waitForExistence(timeout: 5))
         XCTAssertEqual(prefilled.value as? String, shared)

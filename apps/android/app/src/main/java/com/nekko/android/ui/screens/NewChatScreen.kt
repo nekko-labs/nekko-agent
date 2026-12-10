@@ -3,6 +3,7 @@ package com.nekko.android.ui.screens
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalResources
 import com.nekko.android.R
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -160,6 +161,8 @@ fun NewChatScreen(
     /** What the screen opens as: a chat, or a picture or video (a Photo or Video row of a chat's **+**, #4030). */
     startKind: com.nekko.protocol.NewChatKind = com.nekko.protocol.NewChatKind.AGENT,
     openAttach: Boolean = false,
+    /** Hosted over Agents (the v2 morph): the arrow points down, minimizes, and the title gives way to the greeting. */
+    minimize: Boolean = false,
 ) {
     val c by repo.state.collectAsStateWithLifecycle()
     val p = Nekko.palette
@@ -429,10 +432,14 @@ fun NewChatScreen(
         containerColor = p.paper,
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.chats_new_chat)) },
+                title = { if (!minimize) Text(stringResource(R.string.chats_new_chat)) },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = p.paper),
                 navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.chats_back)) }
+                    if (minimize) {
+                        IconButton(onClick = onBack, modifier = Modifier.testTag("newChat.minimize")) {
+                            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = stringResource(R.string.agents_minimize))
+                        }
+                    } else IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.chats_back)) }
                 },
             )
         },
