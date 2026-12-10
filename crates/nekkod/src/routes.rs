@@ -2,6 +2,9 @@
 //! for any other.
 
 pub mod callers;
+pub mod inventory;
+#[cfg(test)]
+mod inventory_tests;
 
 use crate::hub::Hub;
 pub use callers::Caller;

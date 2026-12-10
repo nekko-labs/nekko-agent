@@ -252,6 +252,21 @@ export function callerHeaders(profile?: string | null): Record<string, string> {
   return { 'X-Nekko-Caller': 'cli', ...(profile ? { 'X-Nekko-Profile': profile } : {}) };
 }
 
+/**
+ * Remote access's state for a status summary, or `null` where this caller may
+ * not see it: remote access hands out every profile, so the daemon answers a
+ * CLI bound to one profile "only available in the app" (routes/inventory.rs).
+ * Any other failure still fails.
+ */
+export async function remoteStatusIfShown(client: Pick<Client, 'remoteStatus'>): Promise<RemoteStatus | null> {
+  try {
+    return await client.remoteStatus();
+  } catch (e) {
+    if (/only available in the app/.test(e instanceof Error ? e.message : String(e))) return null;
+    throw e;
+  }
+}
+
 /** The events socket's address: the same caller, as query parameters (a socket sets no headers). */
 export function eventsUrl(base: string, token?: string, profile?: string | null): string {
   const query = new URLSearchParams(profile === null ? {} : { caller: 'cli' });

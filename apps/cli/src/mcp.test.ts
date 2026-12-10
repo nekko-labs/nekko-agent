@@ -130,6 +130,17 @@ describe('MCP tool identity and legacy dispatch', () => {
     });
   });
 
+  it('summarizes status without remote access for a CLI bound to one profile', async () => {
+    // Remote access spans every profile: the daemon refuses its status to a bound caller.
+    client.remoteStatus.mockRejectedValue(new Error('remote:status is only available in the app.'));
+    receive(JSON.stringify({ id: 1, method: 'tools/call', params: { name: 'nekko-agent_status', arguments: {} } }) + '\n');
+    await vi.waitFor(() => expect(messages).toHaveLength(1));
+    expect(messages[0].result.isError).toBeUndefined();
+    const summary = JSON.parse(messages[0].result.content[0].text);
+    expect(summary.remote).toBeNull();
+    expect(summary.providers).toEqual([{ id: 'nekko-engine', label: 'Engine', kind: 'llamacpp' }]);
+  });
+
   it.each(['nekko-agent_missing', 'other_status'])('rejects unknown tool %s', async (name) => {
     receive(JSON.stringify({ id: 1, method: 'tools/call', params: { name } }) + '\n');
     await vi.waitFor(() => expect(messages).toHaveLength(1));
