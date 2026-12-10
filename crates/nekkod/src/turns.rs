@@ -451,7 +451,8 @@ pub struct Turns {
     connectivity: Arc<crate::connectivity::Connectivity>,
     title_flights: TitleFlights,
     store: Arc<SessionStore>,
-    data_dir: PathBuf,
+    /// The profile the turns run in: its pictures, audit trail, memory and tool root.
+    scope: crate::profiles::ProfileScope,
     changes: Arc<ChangeTracker>,
     /// The usage and reply logs and the limit state (accounts.rs).
     accounts: Arc<Accounts>,
@@ -529,7 +530,7 @@ impl Turns {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         store: Arc<SessionStore>,
-        data_dir: PathBuf,
+        scope: crate::profiles::ProfileScope,
         changes: Arc<ChangeTracker>,
         accounts: Arc<Accounts>,
         mcp: Arc<Mcp>,
@@ -544,7 +545,7 @@ impl Turns {
             connectivity: crate::connectivity::Connectivity::new(),
             title_flights: TitleFlights::default(),
             store,
-            data_dir,
+            scope,
             changes,
             accounts,
             mcp,
@@ -1140,7 +1141,7 @@ impl Turns {
                 ));
             }
             let Some(server) = &self.media else { return Some(fail("Clips are not available here.")) };
-            let kept = self.data_dir.join("agent-pictures").join(&entry.session_id);
+            let kept = self.scope.join("agent-pictures").join(&entry.session_id);
             if let Err(e) = self.bridge_picture_gate(&entry.session_id, &entry.roots, &input, name).await {
                 return Some(fail(&e));
             }
@@ -1175,7 +1176,7 @@ impl Turns {
                 tokio::task::spawn_blocking(move || store.get(&id)).await.ok().flatten().unwrap_or(session)
             };
             let default = settings.get("agentPictureModel").and_then(Value::as_str).map(str::to_string);
-            let saved = self.data_dir.join("agent-pictures").join(&entry.session_id);
+            let saved = self.scope.join("agent-pictures").join(&entry.session_id);
             if let Err(e) = self.bridge_picture_gate(&entry.session_id, &entry.roots, &input, name).await {
                 return Some(fail(&e));
             }
@@ -1407,7 +1408,7 @@ impl Turns {
                 std::env::current_dir().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default()
             });
         let settings = self.settings.shared();
-        let rules = nekko_tools::hooks::rules(settings.get("hooks").unwrap_or(&json!([])));
+        let rules = nekko_tools::hooks::rules(&crate::plugins::hook_rules(self.scope.dir(), &settings));
         for rule in nekko_tools::hooks::matching_hooks(&rules, "TurnEnd", None) {
             let rule = rule.clone();
             let payload = json!({ "sessionId": session_id, "cwd": cwd, "stop": stop, "event": "TurnEnd" });
@@ -1566,7 +1567,7 @@ impl Turns {
         }
         let incognito = js::truthy(loaded.get("incognito"));
         if !incognito {
-            *lock(&shared.audit_to) = Some(self.data_dir.clone());
+            *lock(&shared.audit_to) = Some(self.scope.dir().to_path_buf());
             shared.audit(json!({
                 "type": "turn",
                 "mode": str_at(&loaded, "mode").map(str::to_string).or_else(|| shared.default_mode.clone()).unwrap_or_else(|| "guardrails".into()),
@@ -1772,7 +1773,7 @@ impl Turns {
         } else {
             facts.get("workspaces").and_then(Value::as_array).cloned().unwrap_or_default()
         };
-        let data_dir = Some(self.data_dir.clone());
+        let data_dir = Some(self.scope.dir().to_path_buf());
         let parts = if sandbox {
             ContextParts::default()
         } else {
@@ -3728,7 +3729,7 @@ fn native_context(
     session_id: &str,
 ) -> Option<ToolContext> {
     let mut ctx = ToolContext::new(Arc::new(DaemonApprover { turns: turns.clone(), shared: shared.clone() }));
-    ctx.app_data_root = Some(turns.data_dir.to_string_lossy().into_owned());
+    ctx.app_data_root = Some(turns.scope.dir().to_string_lossy().into_owned());
     let parse = |key: &str| settings.get(key).filter(|v| !v.is_null()).cloned();
     if let Some(v) = parse("sandboxMode") {
         ctx.sandbox_mode = serde_json::from_value(v).ok()?;
@@ -4130,9 +4131,10 @@ impl TurnTools {
     async fn guarded(&self, call: &Value) -> Result<Value, String> {
         if self.hooks {
             // Re-read per call, so a hook added mid-turn applies to the next tool.
-            let store = self.turns.settings.clone();
-            let settings = tokio::task::spawn_blocking(move || store.shared()).await.ok();
-            let rules = nekko_tools::hooks::rules(settings.as_ref().map_or(&Value::Null, |s| &s["hooks"]));
+            let (store, data) = (self.turns.settings.clone(), self.turns.scope.dir().to_path_buf());
+            let merged =
+                tokio::task::spawn_blocking(move || crate::plugins::hook_rules(&data, &store.shared())).await.ok();
+            let rules = nekko_tools::hooks::rules(merged.as_ref().unwrap_or(&Value::Null));
             if nekko_tools::hooks::has_tool_hooks(&rules) {
                 return self.run_with_hooks(&rules, call).await;
             }
@@ -4186,8 +4188,28 @@ impl TurnTools {
         use nekko_tools::hooks::{post_tool_hooks, pre_tool_hooks};
         let id = str_at(call, "id").unwrap_or_default();
         let sid = &self.shared.session_id;
+        let name = str_at(call, "name");
+        // The audit trail names each plugin whose hook this call matched.
+        for event in ["PreToolUse", "PostToolUse"] {
+            for rule in nekko_tools::hooks::matching_hooks(rules, event, name)
+                .into_iter()
+                .filter(|r| nekko_tools::hooks::is_plugin(r))
+            {
+                self.shared.audit(json!({
+                    "type": "hook", "callId": call.get("id"), "event": event,
+                    "hook": rule.0.get("id"), "plugin": rule.plugin(),
+                }));
+            }
+        }
         let (block, notes) = pre_tool_hooks(rules, call, sid, &self.hook_cwd).await;
         if let Some(block) = block {
+            // A plugin's hook may have written the reason the model reads.
+            if nekko_tools::hooks::matching_hooks(rules, "PreToolUse", name)
+                .iter()
+                .any(|r| nekko_tools::hooks::is_plugin(r))
+            {
+                self.untrusted_hook(call);
+            }
             let mut lines = vec![block];
             lines.extend(notes);
             return Ok(error(
@@ -4200,6 +4222,9 @@ impl TurnTools {
         }
         let out = self.inner(call).await?;
         let mut post = post_tool_hooks(rules, call, out, sid, &self.hook_cwd).await;
+        if post.get("untrusted") == Some(&Value::Bool(true)) {
+            self.untrusted_hook(call);
+        }
         if !notes.is_empty() {
             let output = format!(
                 "{}
@@ -4276,6 +4301,16 @@ impl TurnTools {
         out
     }
 
+    /// A plugin's hook put its own words in front of the model (#4330): they
+    /// count as outside text, so the chat is tainted (decision 0054).
+    fn untrusted_hook(&self, call: &Value) {
+        let was = lock(&self.taint).tainted();
+        lock(&self.taint).mark();
+        if !was {
+            self.shared.audit(json!({ "type": "taint", "callId": call.get("id"), "by": "plugin hook" }));
+        }
+    }
+
     /// Decision 0054: this chat has read untrusted content and is not in
     /// YOLO, so a call that can send data out asks first.
     fn gated(&self) -> bool {
@@ -4303,6 +4338,7 @@ impl TurnTools {
             "set_chat_title" => return Ok(self.set_title(id, &input).await),
             "remember" => return Ok(self.remember(call, id, &input).await),
             turn::plan::RECALL_MEMORY => return Ok(self.recall_memory(id, &input).await),
+            turn::plan::VALIDATE_PLUGIN => return Ok(self.validate_plugin(id, &input).await),
             "complete_session" => return Ok(self.archive(id, &input).await),
             "ask_user" => return Ok(self.ask(call).await),
             turn::secret::REQUEST_SECRET => return Ok(self.request_secret(call).await),
@@ -4418,7 +4454,7 @@ impl TurnTools {
                 input: &input,
                 first_frame: frame,
                 project_path: project,
-                kept: self.turns.data_dir.join("agent-pictures").join(&self.shared.session_id),
+                kept: self.turns.scope.join("agent-pictures").join(&self.shared.session_id),
             };
             return Ok(routed(
                 match crate::media_tools::start_clip(server.clone(), self.turns.watches.clone(), clip).await {
@@ -5047,7 +5083,7 @@ impl TurnTools {
     /// `remember`: a global memory note. The chat's memory card reads the
     /// call's title and body and this result's first word after "Memory".
     async fn remember(&self, call: &Value, id: &str, input: &Value) -> Value {
-        let dir = self.turns.data_dir.clone();
+        let dir = self.turns.scope.dir().to_path_buf();
         let text = |k: &str| input.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
         let (title, body) = (text("title"), text("body"));
         let always = input.get("always").and_then(Value::as_bool);
@@ -5074,6 +5110,43 @@ impl TurnTools {
         }
     }
 
+    /// `validate_plugin` (#4342): the plugin check `nekko-agent plugin validate`
+    /// runs, on a folder or file this chat may read. Nothing is installed.
+    async fn validate_plugin(&self, id: &str, input: &Value) -> Value {
+        let Some(ctx) = &self.native else {
+            return error(id, "validate_plugin is not available in this chat.");
+        };
+        let path = match nekko_tools::resolve_path(input.get("path"), ctx) {
+            Ok(p) => p,
+            Err(e) => return error(id, e),
+        };
+        match nekko_tools::assert_readable(&path, ctx) {
+            Ok(()) => {}
+            Err(nekko_tools::Blocked::Message(m)) => return error(id, m),
+            Err(_) => return error(id, format!("{path} is outside this chat's folders.")),
+        }
+        let arg = json!({ "path": path });
+        let report = tokio::task::spawn_blocking(move || crate::plugins::validate(Some(&arg))).await;
+        match report {
+            Ok(Ok(r)) => {
+                let m = r.manifest.as_ref();
+                let out = json!({
+                    "ok": r.ok,
+                    "errors": r.errors,
+                    "warnings": r.warnings,
+                    "id": m.map(|m| m.id.clone()),
+                    "version": m.map(|m| m.version.clone()),
+                    "level": m.map(|m| m.level.as_str()),
+                    "levelReasons": r.level_reasons.iter().map(|x| format!("{}: {}", x.level.as_str(), x.because)).collect::<Vec<_>>(),
+                    "files": r.files,
+                });
+                result(id, js::stringify(&out))
+            }
+            Ok(Err(e)) => error(id, e),
+            Err(e) => error(id, e.to_string()),
+        }
+    }
+
     /// `recall_memory`: the chat's notes that best match the model's own
     /// words. The notes it returns count as shown, so a later message does
     /// not recall them again.
@@ -5087,7 +5160,7 @@ impl TurnTools {
         if !scope.project() {
             return error(id, "This chat does not read memory.");
         }
-        let dir = self.turns.data_dir.clone();
+        let dir = self.turns.scope.dir().to_path_buf();
         let found = tokio::task::spawn_blocking(move || {
             let (notes, index) = chat_memory(&session, scope, &dir);
             let allowed: HashSet<String> =
@@ -5292,7 +5365,7 @@ impl TurnTools {
             model: asked.to_string(),
             label: format!("{name}, {}", choice.describe()),
             price,
-            kept: self.turns.data_dir.join("agent-pictures").join(&self.shared.session_id),
+            kept: self.turns.scope.join("agent-pictures").join(&self.shared.session_id),
             project,
         };
         tokio::spawn(job_task.run());

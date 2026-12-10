@@ -1,0 +1,252 @@
+import type { PluginLevel, PluginManifest, SurfaceEntry, SurfaceSlot } from './nekko-plugin.generated.js';
+
+/*
+ * What nekkod's `plugins:*` channels answer (#4324 to #4326, decision 0157).
+ * The engine reads, checks and installs plugins; clients only show this.
+ */
+
+/** A connector a plugin brings, as its badge shows it (decision 0157). */
+export interface PluginConnectorSummary {
+  id: string;
+  name: string;
+  /** Runs a program on this computer. */
+  local: boolean;
+  /** The host a remote connector talks to. */
+  host?: string;
+}
+
+export interface InstalledPlugin {
+  id: string;
+  name: string;
+  version: string;
+  level: PluginLevel;
+  enabled: boolean;
+  permissions: string[];
+  /** The connectors it brings, for the Local connector and Remote connector badges. */
+  connectors?: PluginConnectorSummary[];
+  /** False for a plugin that brings only connectors: it shows no level badge. */
+  showsLevel: boolean;
+  contentHash: string;
+  fingerprint: string;
+  verified: boolean;
+  keyId?: string;
+  installedAt: number;
+}
+
+/** The consent sheet's words, made by the engine so every client says the same. */
+export interface PluginConsent {
+  /** What it adds to Nekko. */
+  adds: string[];
+  /** The permissions it asks for. */
+  asks: string[];
+  /** Programs it runs on this computer, and servers it talks to. */
+  runs: string[];
+}
+
+export interface PluginInspection {
+  manifest: PluginManifest;
+  consent: PluginConsent;
+  levelReasons: Array<{ level: PluginLevel; because: string }>;
+  connectors: PluginConnectorSummary[];
+  showsLevel: boolean;
+  signature: { verified: boolean; keyId?: string; reason?: string };
+  contentHash: string;
+  /** What to approve with: bound to these bytes, the level and the access asked for. */
+  fingerprint: string;
+  installed?: InstalledPlugin;
+  /** What an update asks for that the installed version did not. */
+  accessGrows: string[];
+  needsApproval: boolean;
+  /** Set when a Claude Code plugin was turned into this package (#4331): what did not come over. */
+  imported?: { from: 'claude-code'; notes: string[] };
+}
+
+/** `plugins:validate` (#4342): what installing would refuse, warnings, and the level and why. Installs nothing. */
+export interface PluginValidation {
+  /** No errors: it installs. */
+  ok: boolean;
+  errors: string[];
+  warnings: string[];
+  manifest?: PluginManifest;
+  levelReasons: Array<{ level: PluginLevel; because: string }>;
+  showsLevel: boolean;
+  connectors: PluginConnectorSummary[];
+  files: number;
+  bytes: number;
+}
+
+/** The starting folders `plugins:template` writes. */
+export const PLUGIN_TEMPLATES = ['theme', 'skills', 'mcp', 'panel'] as const;
+export type PluginTemplate = (typeof PLUGIN_TEMPLATES)[number];
+
+/** A Claude Code plugin installed on the engine's computer (`~/.claude/plugins/cache`). */
+export interface ClaudeCodePlugin {
+  name: string;
+  marketplace: string;
+  version: string;
+  /** Its folder, to inspect and install from: `{ path, marketplace }`. */
+  path: string;
+  /** Turned on in Claude Code. */
+  enabled: boolean;
+  /** The id it gets as a Nekko plugin. */
+  id: string;
+  /** The version installed as a Nekko plugin, if it is. */
+  installedVersion?: string;
+}
+
+export type PluginInstallOutcome =
+  | { status: 'unchanged' | 'installed'; plugin: InstalledPlugin }
+  | { status: 'updated'; plugin: InstalledPlugin; from: string }
+  | { status: 'needsApproval'; inspection: PluginInspection };
+
+/**
+ * A package for `plugins:inspect` and `plugins:install`: a path on the engine's
+ * computer (a `.nekko` file, a zip, or a Claude Code plugin's folder), or a zip
+ * as base64. A Claude Code plugin is turned into a package by the engine.
+ */
+export type PluginPackageRef = ({ path: string } | { data: string }) & {
+  /** The Claude Code marketplace a Claude Code plugin came from, for its id. */
+  marketplace?: string;
+};
+
+export interface PluginContribution {
+  kind: string;
+  /** `<plugin id>:<part id>`. */
+  id: string;
+  part: string;
+  label?: string;
+  path?: string;
+  detail: unknown;
+  from: { plugin: string; name: string; version: string; level: PluginLevel; verified: boolean };
+}
+
+export interface PluginContributions {
+  items: PluginContribution[];
+  problems: string[];
+  safeMode: boolean;
+}
+
+export interface PluginLogEvent {
+  at: number;
+  event: 'installed' | 'updated' | 'enabled' | 'disabled' | 'removed' | 'toolRun';
+  plugin: string;
+  name: string;
+  version: string;
+  level: PluginLevel;
+  /** For `toolRun`: the tool, what it touched (never file contents), the answer and whether it failed. */
+  detail?: PluginToolRunDetail;
+}
+
+/** One tool run a plugin asked for, as the plugin log keeps it (#4334). */
+export interface PluginToolRunDetail {
+  tool: string;
+  detail: string;
+  /** `approved` (the person said yes), `ran` (Guardrails let it through), `denied` or `refused` (it named a credential). */
+  answer: string;
+  isError: boolean;
+}
+
+/** The agent tools a plugin with `tools:run` may run (decision 0033). */
+export const PLUGIN_RUNNABLE_TOOLS = ['read_file', 'write_file', 'edit_file', 'list_dir', 'glob', 'grep', 'bash'] as const;
+export type PluginRunnableTool = (typeof PLUGIN_RUNNABLE_TOOLS)[number];
+
+/**
+ * What a plugin's tool runs may reach, as the person set it (#4334): only these
+ * folders, and `ask` (every run asks, where each plugin starts) or `guardrails`
+ * (only risky runs ask). A plugin never sets this itself.
+ */
+export interface PluginToolAccess {
+  folders: string[];
+  policy: 'ask' | 'guardrails';
+}
+
+/** A plugin's tool run waiting for the person's yes or no. */
+export interface PluginToolAsk {
+  id: string;
+  plugin: string;
+  name: string;
+  tool: string;
+  input: Record<string, unknown>;
+  reason: string;
+  severity: 'low' | 'medium' | 'high';
+}
+
+export interface PluginToolResult {
+  isError: boolean;
+  output: string;
+}
+
+/** A connector a plugin that is on brings, as the MCP lists show it (#4329). */
+export interface PluginMcpConnector {
+  /** The id it runs under in nekkod, and in its tools' names (`mcp__<serverId>__<tool>`). */
+  serverId: string;
+  /** `<plugin id>:<connector id>`. */
+  id: string;
+  name: string;
+  pluginId: string;
+  pluginName: string;
+  /** Runs a program on this computer. */
+  local: boolean;
+  /** The program line for a local one, the host for a remote one. */
+  where: string;
+}
+
+/** The id nekkod runs a plugin connector under: `acme.notes:notes` → `acme-notes-notes` (plugins.rs `connector_server_id`). */
+export function connectorServerId(qualified: string): string {
+  return qualified.replace(/[^A-Za-z0-9-]/g, '-');
+}
+
+/** The connectors in `plugins:contributions`, for the MCP lists. Never copied into settings. */
+export function pluginConnectorsFrom(items: PluginContribution[]): PluginMcpConnector[] {
+  return items.filter((c) => c.kind === 'connector').map((c) => {
+    const d = (c.detail ?? {}) as { command?: string; args?: string[]; url?: string };
+    const local = typeof d.command === 'string';
+    const host = d.url ? d.url.replace(/^https:\/\//, '').split(/[/?#]/)[0] : '';
+    return {
+      serverId: connectorServerId(c.id),
+      id: c.id,
+      name: c.label ?? c.part,
+      pluginId: c.from.plugin,
+      pluginName: c.from.name,
+      local,
+      where: local ? [d.command, ...(d.args ?? [])].join(' ') : host,
+    };
+  });
+}
+
+/** A hook a plugin that is on brings, as Settings › Hooks lists it (#4330). */
+export interface PluginHookRow {
+  /** `<plugin id>:<hook id>`. */
+  id: string;
+  name?: string;
+  event: 'PreToolUse' | 'PostToolUse' | 'TurnEnd';
+  matcher?: string;
+  command: string;
+  pluginId: string;
+  pluginName: string;
+}
+
+/** The hooks in `plugins:contributions`. nekkod runs them from the plugin's folder; they are never copied into settings. */
+export function pluginHooksFrom(items: PluginContribution[]): PluginHookRow[] {
+  return items.filter((c) => c.kind === 'hook').map((c) => {
+    const d = (c.detail ?? {}) as { event?: PluginHookRow["event"]; matcher?: string; command?: string; name?: string };
+    return {
+      id: c.id,
+      name: d.name ?? c.label,
+      event: d.event ?? 'PreToolUse',
+      matcher: d.matcher,
+      command: d.command ?? '',
+      pluginId: c.from.plugin,
+      pluginName: c.from.name,
+    };
+  });
+}
+
+/** The surface registry as the engine sends it (`plugins:surfaces`, #4332). */
+export interface PluginSurfaces {
+  /** Official surfaces first, then what the plugins that are on add. */
+  items: SurfaceEntry[];
+  slots: Array<{ id: SurfaceSlot; about: string }>;
+  problems: string[];
+  safeMode: boolean;
+}

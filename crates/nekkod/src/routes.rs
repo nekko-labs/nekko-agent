@@ -18,6 +18,11 @@ type ProtectedSession = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 
 #[derive(Clone)]
 pub struct Ctx {
+    /// The profile the stores below were opened from (profiles/): one, the
+    /// data folder itself, until profiles get folders of their own.
+    pub scope: crate::profiles::ProfileScope,
+    /// This computer's part of the data folder.
+    pub machine_dir: crate::profiles::MachineDir,
     pub terminals: Arc<Registry>,
     pub hub: Hub,
     pub engine: Arc<crate::engine::Engine>,
@@ -532,7 +537,14 @@ impl Table {
                 Ok(Value::Null)
             }),
         );
-        t.add(&["mcp:sync"], handler!(|ctx, channel, args| Ok(ctx.mcp.sync(arg(&args, 0)).await)));
+        // The list a client sends, plus the connectors plugins that are on bring, so a sync never stops those.
+        t.add(
+            &["mcp:sync"],
+            handler!(|ctx, channel, args| {
+                let configs = crate::plugins::mcp_servers(ctx.scope.dir(), &json!({ "mcpServers": arg(&args, 0) }));
+                Ok(ctx.mcp.sync(&configs).await)
+            }),
+        );
         t.add(
             &["mcp:hypergate"],
             handler!(|ctx, channel, args| {
@@ -584,8 +596,7 @@ impl Table {
                     crate::settings::current(ctx).await.get("mcpServers").and_then(Value::as_array).cloned();
                 let list = crate::hypergate::with_hypergate(&configured.unwrap_or_default(), &info);
                 let saved = crate::settings::update(ctx, json!({ "mcpServers": list })).await?;
-                let servers = saved.get("mcpServers").cloned().unwrap_or(json!([]));
-                ctx.mcp.sync(&servers).await;
+                ctx.mcp.sync(&crate::plugins::mcp_servers(ctx.scope.dir(), &saved)).await;
                 Ok(info)
             }),
         );
@@ -611,7 +622,7 @@ impl Table {
             &["mcp:status"],
             handler!(|ctx, channel, args| {
                 let settings = crate::settings::current(ctx).await;
-                let configs = settings.get("mcpServers").filter(|v| v.is_array()).cloned().unwrap_or(json!([]));
+                let configs = crate::plugins::mcp_servers(ctx.scope.dir(), &settings);
                 let snapshot = ctx.mcp.sync(&configs).await;
                 Ok(crate::mcp::status(&configs, &snapshot))
             }),
@@ -627,7 +638,7 @@ impl Table {
         t.add(
             crate::decisions::CHANNELS,
             handler!(|ctx, channel, args| {
-                crate::decisions::route(ctx, ctx.workspace.data_dir(), channel, &args).await
+                crate::decisions::route(ctx, ctx.machine_dir.dir(), channel, &args).await
             }),
         );
         t.add(crate::context::CHANNELS, handler!(|ctx, channel, args| crate::context::route(ctx, channel, args).await));
@@ -752,9 +763,7 @@ impl Table {
         t.add(crate::telemetry::CHANNELS, handler!(|ctx, channel, args| crate::telemetry::route(channel, &args).await));
         t.add(
             crate::connections::CHANNELS,
-            handler!(|ctx, channel, args| {
-                crate::connections::route(Some(ctx.workspace.data_dir()), channel, &args).await
-            }),
+            handler!(|ctx, channel, args| crate::connections::route(Some(&ctx.machine_dir), channel, &args).await),
         );
         t.add(crate::support::CHANNELS, handler!(|ctx, channel, _args| crate::support::route(ctx, channel).await));
         t.add(
@@ -864,6 +873,14 @@ impl Table {
             handler!(|ctx, channel, args| {
                 crate::machine::route(&ctx.machine, Some(&ctx.library), channel, &args).await
             }),
+        );
+        t.add(
+            crate::customizations::CHANNELS,
+            handler!(|ctx, channel, args| crate::customizations::route(ctx, channel, &args).await),
+        );
+        t.add(
+            crate::plugins::CHANNELS,
+            handler!(|ctx, channel, args| crate::plugins::route(ctx, channel, &args).await),
         );
         t.add(
             crate::activity::CHANNELS,
@@ -1806,7 +1823,8 @@ mod tests {
             { "status": "active" },
             { "sessionId": "s1" }
         ]).to_string()).unwrap();
-        let watches = crate::watches::Watches::new(tmp.path().to_path_buf(), store.clone(), Hub::new());
+        let watches =
+            crate::watches::Watches::new(&crate::profiles::ProfileScope::flat(tmp.path()), store.clone(), Hub::new());
         let harness = crate::harness::Harness::new();
         harness.note_background("s3", 3, 2);
         for channel in ["sessions:list", "sessions:summaries"] {
@@ -1860,7 +1878,8 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let store = Arc::new(nekko_store::SessionStore::new(tmp.path()));
         store.create(None).unwrap();
-        let watches = crate::watches::Watches::new(tmp.path().to_path_buf(), store.clone(), Hub::new());
+        let watches =
+            crate::watches::Watches::new(&crate::profiles::ProfileScope::flat(tmp.path()), store.clone(), Hub::new());
         for state in [None, Some("not json")] {
             if let Some(state) = state {
                 std::fs::write(tmp.path().join("agent-watches.json"), state).unwrap();

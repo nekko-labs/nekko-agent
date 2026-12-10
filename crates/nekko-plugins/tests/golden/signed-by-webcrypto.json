@@ -1,0 +1,11 @@
+{
+  "note": "Signed by the TypeScript signer (WebCrypto ECDSA P-256, packages/shared/src/nekko-package-signature.ts) on 2026-12-07, before it was removed. Frozen: do not regenerate.",
+  "keyId": "nekko-test-2026",
+  "publicKeySec1": "BCWKS6ksKLoh9zY4+Wq5EefUn/aITk8vbAC3eJx49u/xFcH53CZLfOI6ShlgP02dJQCMa8uzGqXlgq4q5XlnNEI=",
+  "files": {
+    "nekko.json": "ewogICJmb3JtYXQiOiAyLAogICJraW5kIjogInBsdWdpbiIsCiAgImlkIjogImNvbS5leGFtcGxlLmNhbG0iLAogICJuYW1lIjogIkNhbG0iLAogICJ2ZXJzaW9uIjogIjEuMC4wIiwKICAiY29udHJpYnV0ZXMiOiB7CiAgICAidGhlbWVzIjogWwogICAgICB7CiAgICAgICAgImlkIjogImNhbG0iCiAgICAgIH0KICAgIF0KICB9Cn0K",
+    "themes/calm.json": "eyJpZCI6ImNhbG0ifQo=",
+    "README.md": "IyBDYWxtCg==",
+    "SIGNATURES": "bmVra28tc2lnbmF0dXJlcyAxCmQ4MTIzOWIyZjBkMWU5MzA5YWQwZTg3NWI0MzdkYWUyMGQ5M2M1NTEwMjI0Njk1MmMxOWFhY2JmYWZhNjRjNjYgIFJFQURNRS5tZAo1ODkwZjI1YTcyMWNmNjBiNzI2MDYyNWQzYzFhOTJhMGQ0ODQ5YjM5ZWI2YzEwOGRhZjQxOTNkYzdkMmRmNGYyICBuZWtrby5qc29uCjRhZDBkYTA1NmJkOTQ3MmE3NjY5OGM4YWUxZmZkZmI5MjQ4YWRhOGM0ZWVlY2NjZDViMmEwYjIxNTgxMmMzNDIgIHRoZW1lcy9jYWxtLmpzb24KLS0Kc2lnIG5la2tvLXRlc3QtMjAyNiBHUm1QOXp3V1p2QkU5bThHcWdwWTd5cG5NQWNsRWpTUWcxSWY1NkVOcHNmVUcxbWY0eml4WnREWFpuS3lrNHJWajVoTGtNV3EreTE2TGkyZys0RXoxdz09Cg=="
+  }
+}

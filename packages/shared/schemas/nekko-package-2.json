@@ -1,0 +1,537 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nekkoagent.com/schemas/package-2.json",
+  "title": "Nekko plugin manifest (nekko.json), format 2",
+  "description": "The manifest at the root of a .nekko package. Every package is a plugin; its level (style, mod or full) is computed from what it contributes and its permissions, and the highest wins. Generated from crates/nekko-plugins. See spec/platform/plugins.md and decision 0157.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "kind",
+    "id",
+    "name",
+    "version"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "format": {
+      "const": 2
+    },
+    "kind": {
+      "const": "plugin"
+    },
+    "id": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^[a-z0-9]+(\\.[a-z0-9-]+)+$",
+      "not": {
+        "pattern": "^nekko\\."
+      }
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
+    },
+    "version": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^\\d+\\.\\d+\\.\\d+(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$"
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 10000
+    },
+    "author": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "url": {
+          "type": "string",
+          "maxLength": 500
+        }
+      }
+    },
+    "license": {
+      "type": "string",
+      "maxLength": 100
+    },
+    "engines": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "nekko-agent": {
+          "type": "string",
+          "maxLength": 100
+        }
+      }
+    },
+    "platforms": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "enum": [
+          "desktop",
+          "phone"
+        ]
+      },
+      "default": [
+        "desktop"
+      ]
+    },
+    "level": {
+      "enum": [
+        "style",
+        "mod",
+        "full"
+      ],
+      "description": "Optional. Nekko computes the level from the contents; a lower level than the contents need is refused, a higher one is kept."
+    },
+    "permissions": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "chats:read",
+          "chats:content",
+          "chats:write",
+          "hardware:read",
+          "usage:read",
+          "network",
+          "files:read",
+          "files:write",
+          "tools:run"
+        ]
+      },
+      "default": []
+    },
+    "network": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "hosts"
+      ],
+      "properties": {
+        "hosts": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9-]+(\\.[a-z0-9-]+)+(:\\d{1,5})?$"
+          }
+        }
+      }
+    },
+    "contributes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "themes": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "label",
+              "mode",
+              "accent",
+              "accent2"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/partId"
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "mode": {
+                "enum": [
+                  "light",
+                  "dark"
+                ]
+              },
+              "accent": {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              "accent2": {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              "swatch": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 4,
+                "items": {
+                  "type": "string",
+                  "pattern": "^#[0-9a-fA-F]{6}$"
+                }
+              },
+              "paper": {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              "surface": {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              "surface2": {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              "ink": {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              "inkSoft": {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              "inkFaint": {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              "line": {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              }
+            }
+          },
+          "description": "Level: Style."
+        },
+        "pieces": {
+          "type": "object",
+          "maxProperties": 200,
+          "propertyNames": {
+            "$ref": "#/$defs/partId"
+          },
+          "additionalProperties": {
+            "type": "boolean"
+          },
+          "description": "Level: Style."
+        },
+        "savedPrompts": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "label",
+              "text"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/partId"
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 10000
+              }
+            }
+          },
+          "description": "Level: Style."
+        },
+        "panels": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "label",
+              "slots",
+              "entry"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/partId"
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "slots": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "enum": [
+                    "main",
+                    "board.pane",
+                    "chat.footer",
+                    "settings.section"
+                  ]
+                }
+              },
+              "entry": {
+                "$ref": "#/$defs/path"
+              }
+            }
+          },
+          "description": "Level: Mod."
+        },
+        "monitors": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "label",
+              "slots",
+              "entry"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/partId"
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "slots": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "enum": [
+                    "dock.monitors"
+                  ]
+                }
+              },
+              "entry": {
+                "$ref": "#/$defs/path"
+              }
+            }
+          },
+          "description": "Level: Mod."
+        },
+        "commands": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "label"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/partId"
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "shortcut": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "minLength": 1,
+                "maxLength": 40
+              }
+            }
+          },
+          "description": "Level: Mod."
+        },
+        "settings": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/path"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Level: Mod."
+        },
+        "layouts": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "label",
+              "entry"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/partId"
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "entry": {
+                "$ref": "#/$defs/path"
+              }
+            }
+          },
+          "description": "Level: Mod."
+        },
+        "skills": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "path"
+            ],
+            "properties": {
+              "path": {
+                "$ref": "#/$defs/path"
+              }
+            }
+          },
+          "description": "Level: Mod."
+        },
+        "hooks": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "event",
+              "command"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/partId"
+              },
+              "event": {
+                "enum": [
+                  "PreToolUse",
+                  "PostToolUse",
+                  "TurnEnd"
+                ]
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "matcher": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "command": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000
+              },
+              "timeoutMs": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 600000
+              },
+              "stdin": {
+                "enum": [
+                  "nekko",
+                  "claude-code"
+                ]
+              }
+            }
+          },
+          "description": "Level: Full access."
+        },
+        "connectors": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "name"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/partId"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "command": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000
+              },
+              "args": {
+                "type": "array",
+                "maxItems": 100,
+                "items": {
+                  "type": "string",
+                  "maxLength": 2000
+                }
+              },
+              "url": {
+                "type": "string",
+                "maxLength": 2000,
+                "pattern": "^https://"
+              }
+            },
+            "oneOf": [
+              {
+                "required": [
+                  "command"
+                ]
+              },
+              {
+                "required": [
+                  "url"
+                ]
+              }
+            ]
+          },
+          "description": "Level: its own type, Connectors."
+        }
+      }
+    }
+  },
+  "$defs": {
+    "partId": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9.-]{0,63}$"
+    },
+    "path": {
+      "type": "string",
+      "maxLength": 512,
+      "pattern": "^(?!/)(?!.*\\\\)(?!.*:)(?!(.*/)?\\.{1,2}(/|$))(?!.*//)[^/].*[^/]$|^[^/\\\\:.]$"
+    }
+  }
+}

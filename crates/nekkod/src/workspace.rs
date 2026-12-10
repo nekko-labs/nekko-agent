@@ -106,7 +106,10 @@ pub const DATA_CHANNELS: &[&str] = &[
 const DESIGN_TIMEOUT_MS: u64 = 10 * 60 * 1000;
 
 pub struct Workspace {
-    data_dir: PathBuf,
+    /// The profile's notes, skills, comments, designs and linked files.
+    scope: crate::profiles::ProfileScope,
+    /// This computer's id for local checkouts (`project-identity`).
+    machine: crate::profiles::MachineDir,
     project_device: std::sync::Mutex<Option<String>>,
     index: Arc<Index>,
     prs: Arc<Prs>,
@@ -122,7 +125,11 @@ impl Workspace {
     /// `NEKKO_GITHUB_API_URL` for the Local Web UI, whose server writes the
     /// config). Tests point it at a loopback server, with `NEKKO_GH_PATH`
     /// naming a `gh` that does not exist so the REST fallback runs.
-    pub fn new(data_dir: PathBuf, github_api: Option<&str>) -> Self {
+    pub fn new(
+        scope: crate::profiles::ProfileScope,
+        machine: crate::profiles::MachineDir,
+        github_api: Option<&str>,
+    ) -> Self {
         let gh = std::env::var("NEKKO_GH_PATH").unwrap_or_else(|_| "gh".into());
         let api = github_api
             .map(str::to_string)
@@ -130,7 +137,8 @@ impl Workspace {
             .unwrap_or_else(|| "https://api.github.com".into());
         let prs = Arc::new(Prs::new(&gh, &api));
         Self {
-            data_dir,
+            scope,
+            machine,
             project_device: Default::default(),
             index: Arc::new(Index::new()),
             git: Git::new(prs.clone()),
@@ -142,9 +150,9 @@ impl Workspace {
         }
     }
 
-    /// The data directory.
-    pub fn data_dir(&self) -> &std::path::Path {
-        &self.data_dir
+    /// The profile's folder.
+    fn profile_dir(&self) -> PathBuf {
+        self.scope.dir().to_path_buf()
     }
 
     /// The PR reads and their caches, shared with the stacked-PR channels.
@@ -168,7 +176,7 @@ impl Workspace {
     /// `getVaizerCatalog(refresh)` (`refreshVaizerCatalog` with `true`), for
     /// the update checks.
     pub async fn vaizer_catalog(&self, refresh: bool) -> Value {
-        self.vaizer.catalog(&self.data_dir, refresh).await
+        self.vaizer.catalog(self.scope.dir(), refresh).await
     }
 }
 
@@ -358,7 +366,7 @@ impl Workspace {
         // different machine. Do not put either the filesystem path or home name on the chat.
         let mut device = self.project_device.lock().unwrap_or_else(|e| e.into_inner());
         if device.is_none() {
-            let file = self.data_dir.join("project-identity");
+            let file = self.machine.join("project-identity");
             let id = std::fs::read_to_string(&file)
                 .ok()
                 .filter(|id| id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()));
@@ -734,7 +742,7 @@ async fn route_inner(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, 
         }
         "dir:list" => blocking(move || files::list_dir(&text(&args, 0))).await?,
         "repo:locate" => {
-            let cache = ws.data_dir.join(nekko_workspace::locate::CACHE_FOLDER);
+            let cache = ws.scope.join(nekko_workspace::locate::CACHE_FOLDER);
             ws.locator.locate(&cache, arg(&args, 0).unwrap_or(&Value::Null)).await
         }
         "files:list" | "files:search" | "files:read" | "files:write" => scoped(ctx, channel, args).await,
@@ -843,7 +851,7 @@ async fn route_inner(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, 
         "workspace:remove" => remove_folder(ctx, &text(&args, 0)).await,
         "skills:installed" | "skills:targets" | "skill:install" | "skill:uninstall" | "skills:external"
         | "skills:runnable" | "workflow:skillDefs" => {
-            let dir = ws.data_dir.clone();
+            let dir = ws.profile_dir();
             let roots: Vec<String> = if matches!(channel, "skills:external" | "skills:runnable" | "workflow:skillDefs")
             {
                 folders(ctx).await.iter().filter_map(|w| w.get("path").map(nekko_js::display)).collect()
@@ -853,11 +861,11 @@ async fn route_inner(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, 
             let channel = channel.to_string();
             blocking(move || skills_route(&dir, &channel, &args, &roots)).await?
         }
-        "vaizer:catalog" => Ok(ws.vaizer.catalog(&ws.data_dir, nekko_js::truthy(arg(&args, 0))).await),
+        "vaizer:catalog" => Ok(ws.vaizer.catalog(ws.scope.dir(), nekko_js::truthy(arg(&args, 0))).await),
         "vaizer:skillMd" => Ok(ws.vaizer.skill_md(&text(&args, 0)).await),
         "bench:results" => {
             let refresh = nekko_js::truthy(arg(&args, 0));
-            let mut feed = ws.benchmarks.feed(&ws.data_dir, refresh).await;
+            let mut feed = ws.benchmarks.feed(ws.scope.dir(), refresh).await;
             // Determine this machine's hardware class from the first GPU.
             let gpu_name = ctx
                 .machine
@@ -922,16 +930,16 @@ async fn route_inner(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, 
         }
         "spec:build" | "spec:buildDoc" => build_spec(ctx, args).await,
         "design:addPage" => {
-            let dir = ws.data_dir.clone();
+            let dir = ws.profile_dir();
             let folder = folder_path(&folders(ctx).await, &arg(&args, 0).map(nekko_js::display).unwrap_or_default());
             blocking(move || design::add_page(&dir, arg(&args, 0), arg(&args, 1), arg(&args, 2), folder.as_deref()))
                 .await?
         }
-        "design:generate" => generate_design(ctx, ws.data_dir.clone(), args).await,
+        "design:generate" => generate_design(ctx, ws.profile_dir(), args).await,
         // The board follows the project's designs folder; a folder that cannot
         // be read still opens the board as it was saved.
         "design:get" => {
-            let dir = ws.data_dir.clone();
+            let dir = ws.profile_dir();
             let folder = folder_path(&folders(ctx).await, &arg(&args, 0).map(nekko_js::display).unwrap_or_default());
             blocking(move || {
                 design::follow_folder(&dir, arg(&args, 0), folder.as_deref())
@@ -939,7 +947,7 @@ async fn route_inner(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, 
             })
             .await
         }
-        _ => data_route(ws.data_dir.clone(), channel, args).await,
+        _ => data_route(ws.profile_dir(), channel, args).await,
     }
 }
 

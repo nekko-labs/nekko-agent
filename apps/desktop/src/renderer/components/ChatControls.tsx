@@ -12,6 +12,7 @@ import { afterPaint } from '../afterPaint.js';
 import { useFloatingMenu } from './floatingMenu.js';
 import { PrivacyShieldMenu } from './PrivacyShield.js';
 import { toolMatchesQuery, toolPickerLabel } from './toolPresentation.js';
+import { usePluginConnectors } from './pluginConnectors.js';
 
 /** Where we point people for hardened, local-first MCP server management. */
 const HYPERGATE_URL = 'https://hypergate.app';
@@ -41,7 +42,9 @@ export function McpMenu() {
     return () => { document.removeEventListener('mousedown', onDoc); document.removeEventListener('keydown', onKey); };
   }, [open]);
 
-  const enabledCount = servers.filter((s) => s.enabled).length;
+  // A plugin's connectors are on while the plugin is.
+  const fromPlugins = usePluginConnectors().length;
+  const enabledCount = servers.filter((s) => s.enabled).length + fromPlugins;
 
   return (
     <div ref={ref} className="relative shrink-0">
@@ -55,7 +58,7 @@ export function McpMenu() {
       >
         <PlugIcon className="h-3 w-3 text-ink-faint" />
         <span className="ctl-menu-label">MCP</span>
-        <span className="tabular-nums">{enabledCount}/{servers.length}</span>
+        <span className="tabular-nums">{enabledCount}/{servers.length + fromPlugins}</span>
         <span className="ctl-caret">▾</span>
       </button>
       {open && createPortal(
@@ -76,19 +79,20 @@ export function McpMenu() {
  */
 export function McpServerList({ onLeave }: { onLeave?: () => void }) {
   const servers = useStore((s) => s.settings?.mcpServers) ?? [];
+  const fromPlugins = usePluginConnectors();
   const [status, setStatus] = useState<McpServerStatus[] | null>(null);
   const [checking, setChecking] = useState(false);
 
   // Probe live connection status once the list shows (getMcpStatus can
   // spawn/dial servers, so we don't do it on every render).
   useEffect(() => {
-    if (status !== null || servers.length === 0) return;
+    if (status !== null || servers.length + fromPlugins.length === 0) return;
     setChecking(true);
     window.nekko.getMcpStatus()
       .then(setStatus)
       .catch(() => setStatus([]))
       .finally(() => setChecking(false));
-  }, [status, servers.length]);
+  }, [status, servers.length, fromPlugins.length]);
 
   const statusOf = (id: string) => status?.find((s) => s.id === id);
 
@@ -101,7 +105,7 @@ export function McpServerList({ onLeave }: { onLeave?: () => void }) {
   };
 
   return (<>
-          {servers.length === 0 && (
+          {servers.length + fromPlugins.length === 0 && (
             <p className="px-3 py-2 text-2xs text-ink-faint">
               No MCP servers yet. Add one to extend every chat with its tools.
             </p>
@@ -137,6 +141,30 @@ export function McpServerList({ onLeave }: { onLeave?: () => void }) {
                     {/* Enable/disable switch */}
                     <span className="quiet-switch" data-on={s.enabled} aria-hidden="true" />
                   </button>
+                );
+              })}
+            </div>
+          )}
+          {fromPlugins.length > 0 && (
+            <div className="max-h-40 overflow-y-auto" aria-label="Connectors from plugins">
+              {fromPlugins.map((c) => {
+                const st = statusOf(c.serverId);
+                const dot = st ? (st.connected ? 'var(--success)' : 'var(--danger)') : 'var(--warning)';
+                const state = st
+                  ? (st.connected ? `${st.tools.length} tools` : 'offline')
+                  : (checking ? 'checking…' : (c.local ? 'local' : c.where));
+                return (
+                  <div
+                    key={c.id}
+                    className="flex w-full items-center gap-2 px-3 py-1"
+                    title={`Comes with ${c.pluginName}: turn it off in Settings › Plugins`}
+                  >
+                    <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: dot }} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-xs">{c.name}</span>
+                      <span className="block truncate text-2xs text-ink-faint">From {c.pluginName} · {state}</span>
+                    </span>
+                  </div>
                 );
               })}
             </div>

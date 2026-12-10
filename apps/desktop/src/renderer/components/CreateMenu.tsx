@@ -29,7 +29,10 @@ export function CreateRow({ label, icon, onClick, ...rest }: { label: string; ic
 }
 
 /** Hover menu with a grace period to cross the portal gap, also operable by keyboard. */
-export function CreateMenu({ onCreate, onAddZone, anchorRef }: { onCreate: (kind: CreateKind) => void; onAddZone?: () => void; anchorRef?: React.RefObject<HTMLButtonElement | null> }) {
+/** A row a plugin adds to the menu: one of its panels (#4333). */
+export interface PluginCreateRow { id: string; label: string; plugin: string }
+
+export function CreateMenu({ onCreate, onAddZone, anchorRef, plugins = [], onAddPlugin }: { onCreate: (kind: CreateKind) => void; onAddZone?: () => void; anchorRef?: React.RefObject<HTMLButtonElement | null>; plugins?: PluginCreateRow[]; onAddPlugin?: (id: string) => void }) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState({ top: 0, left: 0 });
   const ownAnchor = useRef<HTMLButtonElement>(null);
@@ -68,6 +71,13 @@ export function CreateMenu({ onCreate, onAddZone, anchorRef }: { onCreate: (kind
         <span className="create-tile"><LayoutIcon className="h-4 w-4" /></span>
         <span className="min-w-0 flex-1 text-sm font-medium leading-snug">Add agent zone</span>
       </button>}
+      {onAddPlugin && plugins.length > 0 && <div role="group" aria-label="From plugins" data-create-plugins>
+        <div className="px-2 pb-0.5 pt-1.5 text-xs text-ink-faint">From plugins</div>
+        {plugins.map((p) => <button key={p.id} type="button" className="create-row flex w-full items-center gap-2 rounded-md px-2 py-1 text-left" aria-label={`${p.label} (from ${p.plugin})`} title={`From ${p.plugin}`} data-create-plugin={p.id} onClick={() => { close(); onAddPlugin(p.id); }}>
+          <span className="create-tile"><LayoutIcon className="h-4 w-4" /></span>
+          <span className="min-w-0 flex-1 text-sm font-medium leading-snug">{p.label}</span>
+        </button>)}
+      </div>}
     </div>, document.body)}
   </>;
 }
