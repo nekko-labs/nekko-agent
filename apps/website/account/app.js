@@ -4,6 +4,7 @@
  * No framework. Tokens from /ds/tokens.css. No external resources.
  */
 import { renderNotices } from './notices.js';
+import {passkeyState, showOffer, renderReminder, renderSignIn} from './passkey-pages.js';
 import {api, signIn, signOut, getToken, getBase} from './session.js';
 import {el, action, row, feedback, clearFeedback, successMsg} from './ui.js';
 import {renderTrialStart} from './trial-start.js';
