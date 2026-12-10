@@ -141,7 +141,8 @@ async fn run_hygiene_check(ctx: &crate::routes::Ctx, state: Arc<Mutex<HygieneSta
 /// One remote computer's response entry per repository, as returned by
 /// `gitPanel:worktreesByRepo`. Keyed by normalised remote URL for fast lookup.
 async fn fetch_remote_worktrees(ctx: &crate::routes::Ctx) -> HashMap<String, Vec<Value>> {
-    let computers = ctx.computers.online_for_hygiene();
+    // The Git panel is the active profile's: its own connected computers only.
+    let computers = ctx.profiles.active_stores().1.computers.online_for_hygiene();
     if computers.is_empty() {
         return HashMap::new();
     }

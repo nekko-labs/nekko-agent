@@ -485,7 +485,9 @@ pub(crate) async fn discover(ctx: &Ctx, req: &Value) -> Result<Vec<Value>, Strin
         .flatten()
         .ok_or("Delegation discovery is unavailable in this chat.")?
         .into_value();
-    let settings = crate::settings::of_chat(ctx, s(req, "sessionId").unwrap_or_default()).await;
+    let mut settings = crate::settings::of_chat(ctx, s(req, "sessionId").unwrap_or_default()).await;
+    // Only its own profile's connected computers (decision 0131).
+    crate::computers::keep_chat_s_own(ctx, s(req, "sessionId").unwrap_or_default(), &mut settings);
     if js::truthy(parent.get("incognito"))
         || crate::connections::offline(&parent)
         || !nekko_turn::plan::allows_spawn(settings.get("orchestration"))
@@ -540,7 +542,9 @@ pub async fn prepare(ctx: &Ctx, req: &Value) -> Value {
     if js::truthy(parent.get("incognito")) || crate::connections::offline(&parent) {
         return json!({ "error": "Offline or incognito chats cannot start or resume sub-agents." });
     }
-    let settings = crate::settings::of_chat(ctx, s(&parent, "id").unwrap_or_default()).await;
+    let mut settings = crate::settings::of_chat(ctx, s(&parent, "id").unwrap_or_default()).await;
+    // A sub-agent runs on its own profile's connected computers only (decision 0131).
+    crate::computers::keep_chat_s_own(ctx, s(&parent, "id").unwrap_or_default(), &mut settings);
     if !nekko_turn::plan::allows_spawn(settings.get("orchestration"))
         || js::truthy(parent.get("archivedAt"))
         || js::truthy(parent.pointer("/home/deviceId"))
