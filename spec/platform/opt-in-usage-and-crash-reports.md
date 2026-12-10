@@ -11,7 +11,7 @@ area: platform
 
 ## How people choose
 
-- **Onboarding:** **Help out the Nekko team** on the last page, **Make it yours** (onboarding v8, [first-run setup](../brand/first-run-setup.md)). The switch starts on; switching it off there records off; Done writes `telemetryChoice` (terms version and install id included). Someone who chose off before keeps off on a replayed setup. People who finished onboarding earlier are not asked again: their choice stays and is in Settings.
+- **Onboarding:** **Help out the Nekko team** on the last page, **Make it yours** (onboarding v8, [first-run setup](../brand/first-run-setup.md)). The switch starts on; switching it off there records off; Done writes `telemetryChoice` (terms version and install id included). Someone who chose off before keeps off on a replayed setup. People who finished onboarding earlier are not asked again: their choice stays and is in Settings. A setup that brings the answers back from the account skips that page and never turns reports on ([decision 0173](../../docs/decisions/0173-setup-answers-are-kept-readable-with-the-account.md)).
 - **Settings > General > Help improve Nekko Agent:** the same switch, with the same promises. It is the first card in General (moved from System on 2026-10-28 so it is easy to find).
 - **Settings > Connections > Usage and crash reports:** every send appears in its log, and All connections off stops it.
 

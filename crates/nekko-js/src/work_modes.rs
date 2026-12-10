@@ -4,7 +4,7 @@
 //! the new-chat defaults only lose their `workMode`: the user did not want a saved mode
 //! to gain skills it never listed.
 //!
-//! The mapping is `work_modes.json`, built-in skills only (decision 0174: a marketplace name
+//! The mapping is `work_modes.json`, built-in skills only (decision 0175: a marketplace name
 //! would work only for users who installed it, and the modes' instructions are not carried over;
 //! Design has no built-in skill and maps to none); only the daemon reads it (the desktop never
 //! reads or writes `workMode`). The functions here

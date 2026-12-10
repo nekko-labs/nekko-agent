@@ -12,7 +12,7 @@ describe('the retired work modes table', () => {
     }
   });
 
-  it('is the rule of decision 0174', () => {
+  it('is the rule of decision 0175', () => {
     expect(table).toEqual({ 'better-review': ['review', 'security-review'], design: [], 'best-output': ['plan'] });
   });
 });

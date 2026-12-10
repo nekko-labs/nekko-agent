@@ -3,7 +3,7 @@ status: accepted
 date: 2026-12-10
 ---
 
-# 0174. Retired work modes become built-in skills in chats, and nothing anywhere else
+# 0175. Retired work modes become built-in skills in chats, and nothing anywhere else
 
 ## Context
 

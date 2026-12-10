@@ -228,7 +228,7 @@ export function CloudSignIn({ status, pending, onPending, onClose, start = 'acco
     await fetch('https://nekko-agent-api.fly.dev/v1/signups', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ email: cleanEmail, list: 'cloud', source: 'app-desktop', marketing: waitlistMarketing, policyVersion: '2026-12-07' }),
+      body: JSON.stringify({ email: cleanEmail, list: 'cloud', source: 'app-desktop', marketing: waitlistMarketing, policyVersion: '2026-12-10' }),
     }).then((r) => { if (!r.ok) throw new Error('Join failed'); });
     setWaitlistDone(true);
     setError('');
