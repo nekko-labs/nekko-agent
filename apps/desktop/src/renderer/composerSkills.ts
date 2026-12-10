@@ -141,3 +141,12 @@ export function slashStagedOnClose(o: { touched: boolean; explicit: boolean; tri
   if (o.explicit) return 'commit';
   return o.triggerPresent ? 'keep' : 'discard';
 }
+
+/**
+ * What a send does while saved prompts are still staged in the `/` menu (the menu closed on its own because the
+ * query matched nothing, and Enter or the send button came next): the picks go into the box and nothing is sent, so
+ * the user sees the text that would go and no pick is lost. With nothing staged, the send goes ahead.
+ */
+export function stagedBeforeSend(o: { touched: boolean; picks: readonly string[] }): 'apply' | 'send' {
+  return o.touched && o.picks.length > 0 ? 'apply' : 'send';
+}

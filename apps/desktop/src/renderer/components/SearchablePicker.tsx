@@ -24,7 +24,9 @@ export function filterPickerItems<T extends PickerItem>(items: readonly T[], que
  *
  * Keyboard: the list is one tab stop (a roving tabindex). Arrow Up/Down, Home and End move between
  * rows, Enter or Space adds or removes the focused row, and Arrow Down from the search lands on the
- * first row. Each remove button is a tab stop of its own.
+ * first row. Each remove button is a tab stop of its own and sits beside its row, not inside it (an
+ * option holds no controls). When the row focus was on goes away, focus moves to the next row, or to
+ * the search field when none is left.
  *
  * Add and remove are the caller's: the picker holds only the search text.
  */
@@ -72,6 +74,17 @@ export function SearchablePicker({ label, noun, items, selectedIds, onAdd, onRem
 
   const shownIds = [...pickedShown, ...available].map((i) => i.id);
   const tabStop = activeId && shownIds.includes(activeId) ? activeId : shownIds[0];
+  // A row went (added, removed) and the focus went with it: land on a row, or on the search.
+  const keptFocus = useRef(false);
+  const shownKey = shownIds.join('|');
+  useEffect(() => {
+    if (!keptFocus.current) return;
+    const at = document.activeElement;
+    if (at && at !== document.body && listRef.current?.contains(at)) return;
+    keptFocus.current = false;
+    const row = tabStop ? listRef.current?.querySelector<HTMLElement>(`[data-picker-item="${CSS.escape(tabStop)}"]`) : null;
+    (row ?? document.getElementById(`${uid}-search`))?.focus();
+  }, [shownKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!refocus.current) return;
     refocus.current = false;
@@ -84,6 +97,7 @@ export function SearchablePicker({ label, noun, items, selectedIds, onAdd, onRem
     const i = shownIds.indexOf(item.id);
     setActiveId(shownIds[i + 1] ?? shownIds[i - 1] ?? null);
     refocus.current = true;
+    keptFocus.current = true;
     if (on) onRemove(item.id); else onAdd(item.id);
   };
   const onRowKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -96,7 +110,7 @@ export function SearchablePicker({ label, noun, items, selectedIds, onAdd, onRem
     else if (e.key === 'ArrowUp') { if (at === 0) { e.preventDefault(); document.getElementById(`${uid}-search`)?.focus(); } else go(rows[at - 1]); }
     else if (e.key === 'Home') go(rows[0]);
     else if (e.key === 'End') go(rows[rows.length - 1]);
-    else if (e.key === 'Enter' || e.key === ' ') {
+    else if (e.key === 'Enter' || e.key === ' ' || ((e.key === 'Delete' || e.key === 'Backspace') && chosen.has(e.currentTarget.getAttribute('data-picker-item') ?? ''))) {
       e.preventDefault();
       const item = [...picked, ...available].find((x) => x.id === e.currentTarget.getAttribute('data-picker-item'));
       if (item) activate(item, chosen.has(item.id));
@@ -104,34 +118,36 @@ export function SearchablePicker({ label, noun, items, selectedIds, onAdd, onRem
   };
 
   const row = (item: PickerItem, on: boolean) => (
-    <div
-      key={item.id}
-      role="option"
-      aria-selected={on}
-      tabIndex={item.id === tabStop ? 0 : -1}
-      onKeyDown={onRowKey}
-      className="chat-picker-option"
-      data-picker-item={item.id}
-      onMouseDown={(e) => e.preventDefault()}
-      onClick={() => (on ? onRemove(item.id) : onAdd(item.id))}
-      title={item.description}
-    >
-      <span className="min-w-0 flex-1">
-        <span className="block truncate">{prefix}{item.name}</span>
-        {item.description && <span className="pill-picker-sub block">{item.description}</span>}
-      </span>
-      {on ? (
+    <div key={item.id} role="presentation" className="chat-picker-row">
+      <div
+        role="option"
+        aria-selected={on}
+        tabIndex={item.id === tabStop ? 0 : -1}
+        onKeyDown={onRowKey}
+        className="chat-picker-option"
+        data-picker-item={item.id}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => activate(item, on)}
+        title={item.description}
+      >
+        <span className="min-w-0 flex-1">
+          <span className="block truncate">{prefix}{item.name}</span>
+          {item.description && <span className="pill-picker-sub block">{item.description}</span>}
+        </span>
+        {!on && <span className="chat-picker-lead" aria-hidden>+</span>}
+      </div>
+      {on && (
         <button
           type="button"
-          className="pill-list-pop-x"
+          className="pill-list-pop-x chat-picker-row-x"
           aria-label={`Remove ${item.name}`}
           title={`Remove ${noun}`}
           data-picker-remove={item.id}
-          onClick={(e) => { e.stopPropagation(); onRemove(item.id); }}
+          onClick={() => activate(item, true)}
         >
           <CloseIcon className="h-3 w-3" />
         </button>
-      ) : <span className="chat-picker-lead" aria-hidden>+</span>}
+      )}
     </div>
   );
 

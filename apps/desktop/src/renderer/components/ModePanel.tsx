@@ -18,6 +18,7 @@ import {
 import { BrainCircuitIcon, CHAT_MODE_ICON, FusionIcon, GfLockIcon, ShieldQuestionIcon } from '../gentleface-icons.js';
 import { HoverTip } from './HoverTip.js';
 import { SearchablePicker } from './SearchablePicker.js';
+import { pickInList, writeAfterPicks } from '../pickQueue.js';
 import { loadSkillUsage, quickPicks } from '../skillUsage.js';
 import { usePluginConnectors } from './pluginConnectors.js';
 
@@ -81,32 +82,6 @@ const toastError = (e: unknown) => useStore.getState().pushToast('error', String
  * tested on its own. Per-chat settings (effort, MCP servers and connectors
  * included) go through setSessionOptions; saved modes are app settings.
  */
-/**
- * Picks that come before an earlier one's write returns. Each pick is applied to the list the
- * last write returned (not the snapshot the caller rendered), one write at a time, so two quick
- * picks both land.
- */
-const pickQueues = new Map<string, { tail: Promise<void>; pending: number; list?: string[] }>();
-function pickList(
-  session: Session, key: 'approachSkills' | 'savedPromptIds', id: string, on: boolean,
-  patchChat: (patch: Partial<Session>) => Promise<Session | null | undefined | void>,
-): Promise<void> {
-  const qk = `${session.id}:${key}`;
-  const q = pickQueues.get(qk) ?? { tail: Promise.resolve(), pending: 0 };
-  pickQueues.set(qk, q);
-  q.pending++;
-  const run = async () => {
-    try {
-      const rest = (q.list ?? session[key] ?? []).filter((n) => n !== id);
-      const next = await patchChat({ [key]: on ? [...rest, id] : rest });
-      q.list = (next && next[key]) || (on ? [...rest, id] : rest);
-    } catch (e) { q.list = undefined; toastError(e); }
-    finally { if (--q.pending === 0) pickQueues.delete(qk); }
-  };
-  q.tail = q.tail.then(run);
-  return q.tail;
-}
-
 export function modePanelActions({ session, isCloudModel, claudeAgent = false, onChange, onSandboxSetup }: Deps) {
   const settings = () => useStore.getState().settings;
   const saveSettings = async (patch: Parameters<typeof window.nekko.updateSettings>[0]) => {
@@ -169,11 +144,11 @@ export function modePanelActions({ session, isCloudModel, claudeAgent = false, o
     },
     /** Add or remove one saved skill this chat always runs; the order picked is the order they run in. */
     async setApproachSkill(name: string, on: boolean) {
-      await pickList(session, 'approachSkills', name, on, patchChat);
+      try { await pickInList(session.id, 'approachSkills', session.approachSkills, name, on, patchChat); } catch (e) { toastError(e); }
     },
     /** Add or remove one saved prompt this chat's system prompt carries. */
     async setSavedPrompt(id: string, on: boolean) {
-      await pickList(session, 'savedPromptIds', id, on, patchChat);
+      try { await pickInList(session.id, 'savedPromptIds', session.savedPromptIds, id, on, patchChat); } catch (e) { toastError(e); }
     },
     /** Offer or withhold one MCP server's tools in this chat. It keeps running for other chats. */
     async setMcpServer(id: string, on: boolean) {
@@ -215,9 +190,10 @@ export function modePanelActions({ session, isCloudModel, claudeAgent = false, o
       if (intoSandbox) { delete patch.executionMode; delete patch.gitIsolation; delete patch.mode; }
       if (patch.mode && !await allowModeChange(session.mode ?? settings()?.defaultChatMode, patch.mode)) return;
       try {
-        const next = await patchChat(patch);
+        // A mode that carries skills waits for the picks in flight and is remembered by them.
+        const next = 'approachSkills' in patch || 'savedPromptIds' in patch ? await writeAfterPicks(session.id, patch, patchChat) : await patchChat(patch);
         lastApplied.set(session.id, mode.id);
-        if (patch.autoModel) announceBrain(next);
+        if (patch.autoModel) announceBrain(next ?? null);
         if (skipped) useStore.getState().pushToast('info', SKIP_NOTE[skipped]);
         if (intoSandbox) onSandboxSetup();
       } catch (e) { toastError(e); }

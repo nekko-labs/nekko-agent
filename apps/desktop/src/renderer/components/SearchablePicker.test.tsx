@@ -79,4 +79,44 @@ describe('SearchablePicker keyboard', () => {
     key(x, 'Enter');
     expect(onRemove).not.toHaveBeenCalled();
   });
+
+  it('holds no control inside an option: the remove button sits beside its row', () => {
+    render(['a']);
+    expect(host.querySelector('[role="option"] button, [role="option"] [tabindex="0"] button')).toBeNull();
+    const x = host.querySelector('[data-picker-remove="a"]')!;
+    expect(x.closest('[role="option"]')).toBeNull();
+    expect(x.closest('[role="listbox"]')).not.toBeNull();
+  });
+
+  it('Delete on a picked row removes it, and not on an unpicked one', () => {
+    render(['a']);
+    key(rowEls()[2], 'Delete');
+    expect(onRemove).not.toHaveBeenCalled();
+    key(rowEls()[0], 'Delete');
+    expect(onRemove).toHaveBeenLastCalledWith('a');
+  });
+
+  it('removing the only row with its x puts focus in the search field, not on the page', () => {
+    const only = (ids: string[]) => act(() => root.render(
+      <SearchablePicker label="Skills" noun="skill" items={[items[0]]} selectedIds={ids} onAdd={onAdd} onRemove={onRemove} onManage={() => {}} manageLabel="Open" emptyText="none" />,
+    ));
+    only(['a']);
+    const x = host.querySelector<HTMLButtonElement>('[data-picker-remove="a"]')!;
+    x.focus();
+    act(() => { x.click(); });
+    expect(onRemove).toHaveBeenLastCalledWith('a');
+    // The parent takes it away: the row is the picked one only until then, and it becomes an unpicked one.
+    act(() => root.render(
+      <SearchablePicker label="Skills" noun="skill" items={[]} selectedIds={[]} onAdd={onAdd} onRemove={onRemove} onManage={() => {}} manageLabel="Open" emptyText="none" />,
+    ));
+    expect(document.activeElement).toBe(host.querySelector('[data-picker-search]'));
+  });
+
+  it('removing a row with the keyboard moves focus to the next one', () => {
+    render(['a', 'b']);
+    rowEls()[0].focus();
+    key(rowEls()[0], 'Enter');
+    render(['b']);
+    expect(document.activeElement).toBe(host.querySelector('[data-picker-item="b"]'));
+  });
 });

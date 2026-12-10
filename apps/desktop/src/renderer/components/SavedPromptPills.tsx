@@ -2,6 +2,7 @@ import React from 'react';
 import type { PromptTemplate, Session } from '@nekko-agent/shared';
 import { PillList } from './PillList.js';
 import { useStore } from '../store.js';
+import { pickInList } from '../pickQueue.js';
 
 /**
  * The saved prompts a chat adds to its system prompt, as removable pills above
@@ -25,9 +26,12 @@ export function SavedPromptPills({ sessionId, ids, prompts, onSaved }: {
           return { id, label: p?.name ?? 'Removed prompt', title: p?.body };
         })}
         onRemove={(id) => {
-          void window.nekko.setSessionOptions(sessionId, { savedPromptIds: ids.filter((x) => x !== id) })
-            .then((updated) => { if (updated) onSaved(updated); })
-            .catch((e) => useStore.getState().pushToast('error', String(e)));
+          // The same per-chat queue as the Mode panel's picks, so a x never races one.
+          void pickInList(sessionId, 'savedPromptIds', ids, id, false, async (patch) => {
+            const updated = await window.nekko.setSessionOptions(sessionId, patch);
+            if (updated) onSaved(updated);
+            return updated;
+          }).catch((e) => useStore.getState().pushToast('error', String(e)));
         }}
       />
       <span className="truncate text-2xs text-ink-faint">Saved prompt · in the system prompt, shown in context →</span>

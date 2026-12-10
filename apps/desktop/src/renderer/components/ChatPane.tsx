@@ -68,7 +68,7 @@ import { reconcileModelAfterList } from './agent-console/modelPickerInteractions
 import { useAllProviderLimits, useProviderLimits } from '../useLimits.js';
 import { clearDraft, loadDraft, restoredDraftImages, saveDraft } from '../composerDrafts.js';
 import { indentListSelection } from '../composerLists.js';
-import { atTrigger, fileSelectionEdit, promptInDraft, promptSelectionEdit, removePromptText, skillSelectionEdit, slashCommitEdit, slashStagedOnClose, slashTrigger, togglePromptText, type ComposerEdit } from '../composerSkills.js';
+import { atTrigger, fileSelectionEdit, promptInDraft, promptSelectionEdit, removePromptText, skillSelectionEdit, slashCommitEdit, slashStagedOnClose, slashTrigger, stagedBeforeSend, togglePromptText, type ComposerEdit } from '../composerSkills.js';
 import { PickList } from './ComposerPickList.js';
 import { SavedPromptPills } from './SavedPromptPills.js';
 import {
@@ -1927,6 +1927,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
    * `admitted` fires once the turn has begun or been queued; the returned promise settles only when the turn ends.
    */
   const send = async (override?: string, admitted?: () => void, wrap: (text: string) => string = (t) => t): Promise<boolean | undefined> => {
+    // Saved prompts still staged in the `/` menu go into the box first; that is the whole send.
+    if (override === undefined && stagedBeforeSend({ touched: slashTouched, picks: slashPicks }) === 'apply') { finishSlash(); return false; }
     // The first send ends the first chat's coach for good (a refused send is rare enough to cost it too).
     if (firstChatCoachRef.current) closeFirstChatCoach();
     try { return await sendDraft(override, admitted, wrap); }
@@ -2489,6 +2491,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     setSlashTouched(false);
     applyComposerEdit(slashCommitEdit(draft, bodies, caretAt));
   };
+  // Staged picks belong to the chat they were made in.
+  useEffect(() => { setSlashPicks([]); setSlashTouched(false); }, [sessionId]);
   const toggleSlashIndex = (i: number) => {
     const sk = skillMatches[i];
     if (sk && sk.kind !== 'goal') {

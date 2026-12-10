@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SKILLS, type SkillDef } from '@nekko-agent/shared';
-import { addPromptText, atTrigger, draftAfterSkillSelection, fileSelectionEdit, promptInDraft, promptSelectionEdit, removePromptText, skillSelectionEdit, slashCommitEdit, slashStagedOnClose, slashTrigger, togglePromptText } from './composerSkills.js';
+import { addPromptText, atTrigger, draftAfterSkillSelection, fileSelectionEdit, promptInDraft, promptSelectionEdit, removePromptText, skillSelectionEdit, slashCommitEdit, slashStagedOnClose, slashTrigger, stagedBeforeSend, togglePromptText } from './composerSkills.js';
 
 const plan = SKILLS.find((skill) => skill.name === 'plan')!;
 const goal = SKILLS.find((skill) => skill.kind === 'goal')!;
@@ -197,5 +197,19 @@ describe('slashStagedOnClose', () => {
     for (const explicit of [true, false]) for (const triggerPresent of [true, false]) {
       expect(slashStagedOnClose({ touched: false, explicit, triggerPresent })).toBe('keep');
     }
+  });
+});
+
+describe('stagedBeforeSend', () => {
+  it('applies staged prompts to the box instead of sending', () => {
+    expect(stagedBeforeSend({ touched: true, picks: ['p1'] })).toBe('apply');
+  });
+  it('sends when nothing is staged, even after a skill was toggled in the menu', () => {
+    expect(stagedBeforeSend({ touched: true, picks: [] })).toBe('send');
+    expect(stagedBeforeSend({ touched: false, picks: [] })).toBe('send');
+  });
+  it('and what it applies is what closing the menu commits: the prompts, in pick order, in place of the query', () => {
+    const edit = slashCommitEdit('/zzzz', ['Be brief.', 'Cite sources.'], 5);
+    expect(edit.text).toBe(['Be brief.', 'Cite sources.'].join(String.fromCharCode(10)));
   });
 });
