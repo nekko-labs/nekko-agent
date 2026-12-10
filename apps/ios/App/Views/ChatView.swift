@@ -41,7 +41,7 @@ struct ChatView: View {
     @State private var pull = PawPull()
     /// The transcript's rows between renders (a streamed token patches only the last one).
     @State private var rowCache = TranscriptRowCache()
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     @Environment(Prefs.self) private var prefs
     /// Expert mode's hardware and loaded models, read while the chat is on screen.
     @State private var monitor: HardwareMonitorModel?

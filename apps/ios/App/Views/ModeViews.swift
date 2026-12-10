@@ -129,7 +129,7 @@ struct EffortGauge: View {
     let count: Int
     var size: CGFloat = 24
     @Environment(\.palette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
 
     var body: some View {
         let f = level.map { Double($0 + 1) / Double(max(1, count)) }
@@ -598,7 +598,7 @@ struct EffortSlider: View {
     var busy: Effort?
     var set: (Effort) -> Void
     @Environment(\.palette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     /// The stop under a finger mid-drag.
     @State private var dragged: Int?
 

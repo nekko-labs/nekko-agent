@@ -108,7 +108,7 @@ struct NekkoApp: App {
 enum NativeFixtureRoute {
     static var isolated: Bool {
         #if DEBUG
-        let flags = ["-uiTestPermissionsSettings", "-uiTestNotificationStep", "-uiTestComputerSettingsEvidence", "-uiTestCloudProfileEvidence", "-uiTestChatRefresh", "-uiTestNewChat", "-uiTestMarkdownLab", "-uiTestChatStatus",
+        let flags = ["-uiTestPermissionsSettings", "-uiTestAccessibilitySettings", "-uiTestNotificationStep", "-uiTestComputerSettingsEvidence", "-uiTestCloudProfileEvidence", "-uiTestChatRefresh", "-uiTestNewChat", "-uiTestMarkdownLab", "-uiTestChatStatus",
                      "-uiTestPreviews", "-uiTestPurposeGroups", "-uiTestReplyVoices", "-uiTestModelTabs",
                      "-uiTestTurnDetails", "-uiTestAttentionNotifications", "-uiTestSystemAttentionNotifications",
                      "-uiTestSecurityEvidence", "-uiTestRunSettings", "-uiTestStarAsk", "-uiTestQuietReconnectEvidence", "-uiTestFolderPicker", "-uiTestLibrary"]
@@ -137,6 +137,7 @@ private struct NativeAppContent: View {
     @ViewBuilder private var root: some View {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-uiTestPermissionsSettings") { NavigationStack { SettingsView() } } else
+        if ProcessInfo.processInfo.arguments.contains("-uiTestAccessibilitySettings") { NavigationStack { AccessibilitySettingsView() } } else
         if ProcessInfo.processInfo.arguments.contains("-uiTestComputerSettingsEvidence") { ComputerSettingsEvidenceFixture() } else
         if ProcessInfo.processInfo.arguments.contains("-uiTestCloudProfileEvidence") { CloudProfileEvidenceFixture() } else
         if ProcessInfo.processInfo.arguments.contains("-uiTestVoiceConversation") { VoiceConversationFixture() } else
@@ -194,7 +195,7 @@ private struct NativeAppContent: View {
             .environment(app.phone)
             .environment(app.connectors)
             .environment(app.prefs)
-            .modifier(Themed(choice: app.prefs.theme, appearance: app.store.appearance))
+            .modifier(Themed(choice: app.prefs.theme, appearance: app.store.appearance, reduceMotion: app.prefs.reduceMotion))
             .onOpenURL { app.handle(url: $0) }
             .task {
                 guard !NativeFixtureRoute.isolated else { return }

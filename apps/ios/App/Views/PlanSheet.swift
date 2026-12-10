@@ -21,7 +21,7 @@ struct PlanSheet: View {
     @Environment(Prefs.self) private var prefs
     @Environment(\.palette) private var palette
     @Environment(\.openURL) private var openURL
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     @State private var openOverride: Bool?
     @State private var completedOpen = false
     private var open: Bool { openOverride ?? (prefs.planDisplay == .full) }

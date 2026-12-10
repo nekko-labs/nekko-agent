@@ -42,7 +42,7 @@ struct SidePanelHost<Content: View>: View {
     @State private var panel = SidePanel()
     /// Where a drag started from, as progress.
     @State private var dragFrom: CGFloat?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     @Environment(\.palette) private var palette
 
     var body: some View {
@@ -137,7 +137,7 @@ struct SidePanelView: View {
     @Environment(CloudSync.self) private var cloud
     @Environment(ConnectorsModel.self) private var connectors
     @Environment(\.palette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     @AppStorage("sidePanel.more") private var moreOpen = false
     @AppStorage("sidePanel.code") private var codeOpen = false
     @State private var accountOpen = false
@@ -454,7 +454,7 @@ struct SidePanelView: View {
 private struct Arrive: ViewModifier {
     let index: Int
     let progress: CGFloat
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         let t = min(1, max(0, progress * 1.5 - CGFloat(index) * 0.08))

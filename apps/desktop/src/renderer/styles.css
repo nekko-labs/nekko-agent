@@ -2967,6 +2967,16 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
     scroll-behavior: auto !important;
   }
 }
+/* Settings > Accessibility > Reduce motion: Always. The same collapse as the
+   OS rule above, for someone who wants less motion in Nekko only. */
+:root[data-reduce-motion='always'] *,
+:root[data-reduce-motion='always'] *::before,
+:root[data-reduce-motion='always'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0s !important;
+  scroll-behavior: auto !important;
+}
 
 /* Clean, conversational thread (no bubbles). The user's turn sits in a soft
    rounded block on the right; the assistant's reply is plain full-width prose on

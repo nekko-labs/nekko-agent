@@ -76,6 +76,12 @@
           "description": "Text size, the interface and code fonts, and adding your own fonts."
         },
         {
+          "slug": "accessibility",
+          "title": "Accessibility",
+          "source": "docs/accessibility.md",
+          "description": "Reduce motion in Nekko on its own, on the desktop and the iPhone."
+        },
+        {
           "slug": "browser-automation",
           "title": "Browser automation",
           "source": "docs/browser-automation.md",
