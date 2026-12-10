@@ -183,6 +183,8 @@ fn main() -> std::process::ExitCode {
     // `<dataDir>/logs/nekkod.log` (logs.rs): stderr teed to a rotating file,
     // held until main returns so the last lines are copied out.
     let machine_dir = profiles::MachineDir::new(std::path::Path::new(&cfg.data_dir));
+    // Plugin code never reads or writes the data folder or the CLI's link (#4337).
+    nekko_tools::os_sandbox::protect(vec![machine_dir.dir().to_path_buf(), cli_install::cli_link_dir()]);
     let _daemon_log = logs::start_daemon_log(&machine_dir.join("logs"));
     logs::note(&format!("nekkod {} starting, pid {}", env!("CARGO_PKG_VERSION"), std::process::id()));
     report_keychain_waits();
