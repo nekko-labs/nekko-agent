@@ -105,6 +105,13 @@ fn package(arg: Option<&Value>) -> Result<Loaded, String> {
         let inferred = given.clone().or_else(|| nekko_js::home_dir().and_then(|h| claude_code::marketplace_of(&h, p)));
         let marketplace = inferred.as_deref();
         if p.is_dir() {
+            // A folder without either manifest is refused before any of its
+            // files are read: a home folder would be slow to read, and a file
+            // another program holds open (a daemon's lock) fails the read on
+            // Windows with a less useful error.
+            if !p.join(nekko_plugins::MANIFEST_FILE).is_file() && !p.join(claude_code::CLAUDE_MANIFEST).is_file() {
+                return Err(format!("{path} is not a Claude Code plugin: it has no {}", claude_code::CLAUDE_MANIFEST));
+            }
             let files = claude_code::read_dir(p).map_err(|e| e.join("\n"))?;
             // A plugin being written (#4342): its own folder, read like a package.
             if files.contains_key(nekko_plugins::MANIFEST_FILE) {
