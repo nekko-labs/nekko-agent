@@ -14,15 +14,16 @@ export function moveNav<T extends string>(order: readonly T[], from: T, to: T): 
 /**
  * Bumped when a default placement must reach rail orders people already saved
  * (`settings.navOrderVersion`). 2: Git moved under Library (2026-12-06).
- * 3: the Code and More groups (2026-12-09).
+ * 3: the Code and More groups (2026-12-09). 4: Plugins after Connectors (2026-12-10).
  */
-export const NAV_ORDER_VERSION = 3;
+export const NAV_ORDER_VERSION = 4;
 
 /** A saved order brought up to `NAV_ORDER_VERSION`, one placement per version it missed. */
 export function upgradeNavOrder<T extends string>(order: readonly T[], savedVersion = 1): T[] {
   let next = [...order];
   if (savedVersion < 2) next = placeGitUnderLibrary(next);
   if (savedVersion < 3) next = placeRailGroups(next);
+  if (savedVersion < 4) next = placeAfter(next, 'plugins' as T, 'connectors' as T);
   return next;
 }
 
@@ -61,7 +62,7 @@ export type RailGroupId = 'code' | 'more';
  */
 export const RAIL_GROUPS: Record<RailGroupId, readonly string[]> = {
   code: ['git', 'workflows'],
-  more: ['skills', 'connectors', 'fleet', 'training', 'design', 'memory'],
+  more: ['skills', 'connectors', 'plugins', 'fleet', 'training', 'design', 'memory'],
 };
 
 export const isRailGroup = (key: string): key is RailGroupId => key === 'code' || key === 'more';
@@ -100,6 +101,14 @@ export function railTree<T extends string>(order: readonly T[], shown: (key: T) 
     } else nodes.push({ key });
   }
   return nodes;
+}
+
+/** `key` moved to right after `anchor`, when both are there. */
+export function placeAfter<T extends string>(order: readonly T[], key: T, anchor: T): T[] {
+  if (!order.includes(key) || !order.includes(anchor)) return [...order];
+  const next = order.filter((k) => k !== key);
+  next.splice(next.indexOf(anchor) + 1, 0, key);
+  return next;
 }
 
 /** Code right after Library and More right before Settings, everything else where it was. */

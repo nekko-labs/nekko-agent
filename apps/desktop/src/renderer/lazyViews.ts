@@ -15,6 +15,7 @@ const loaders = {
   models: () => import('./views/ModelsWorkspace.js').then((m) => ({ default: m.ModelsWorkspace })),
   git: () => import('./views/GitView.js').then((m) => ({ default: m.GitView })),
   connectors: () => import('./views/ConnectorsView.js').then((m) => ({ default: m.ConnectorsView })),
+  plugins: () => import('./views/PluginsView.js').then((m) => ({ default: m.PluginsView })),
   memory: () => import('./views/MemoryView.js').then((m) => ({ default: m.MemoryView })),
   fleet: () => import('./views/FleetView.js').then((m) => ({ default: m.FleetView })),
   settings: () => import('./views/SettingsView.js').then((m) => ({ default: m.SettingsView })),
@@ -29,6 +30,7 @@ export const DesignBoardView = lazy(loaders.design);
 export const ModelsWorkspace = lazy(loaders.models);
 export const GitView = lazy(loaders.git);
 export const ConnectorsView = lazy(loaders.connectors);
+export const PluginsView = lazy(loaders.plugins);
 export const MemoryView = lazy(loaders.memory);
 export const FleetView = lazy(loaders.fleet);
 export const SettingsView = lazy(loaders.settings);

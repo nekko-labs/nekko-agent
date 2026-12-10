@@ -100,6 +100,7 @@ export function CommandPalette() {
       ...go('modelserver'),
       ...cmd('go-agent-apps', () => useStore.getState().openModelsSection('apps'), 'Go to'),
       ...go('connectors'),
+      ...go('plugins'),
       // Experimental destinations stay out of the palette while their flag is off.
       ...(viewEnabled('memory', settings) ? go('memory') : []),
       ...(viewEnabled('fleet', settings) ? go('fleet') : []),

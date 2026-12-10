@@ -100,6 +100,14 @@ export const ConnectorsColorIcon = (p: P) => (
   </Svg>
 );
 
+/** Plugins: a blue puzzle piece. */
+export const PluginsColorIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M5 8.2h3.2a2.2 2.2 0 1 1 4.4 0H16v3.4a2.2 2.2 0 1 1 0 4.4V19.4H5z" fill="#3b82f6" />
+    <path d="M5 13.6h3.4a2.2 2.2 0 1 0 0-1.6" stroke="#1d4ed8" strokeWidth="1.2" strokeLinecap="round" opacity="0.55" fill="none" />
+  </Svg>
+);
+
 /** Git: an orange branch meeting the trunk at a merge. */
 export const GitColorIcon = (p: P) => (
   <Svg {...p}>
