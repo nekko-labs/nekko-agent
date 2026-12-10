@@ -883,6 +883,10 @@ impl Table {
             crate::settings::SHARED_FOLDER_CHANNELS,
             handler!(|ctx, channel, args| crate::settings::shared_folders(ctx, channel, &args).await),
         );
+        t.add(
+            crate::profiles::channels::CHANNELS,
+            handler!(|ctx, channel, args| crate::profiles::channels::route(ctx, channel, &args).await),
+        );
         t.add(nekko_cloud::CHANNELS, handler!(|ctx, channel, args| ctx.cloud.route(channel, &args).await));
         t.add(crate::voice::CHANNELS, handler!(|ctx, channel, args| ctx.voice.route(channel, &args).await));
         // What the agent linked in a chat, for a phone (#1095).

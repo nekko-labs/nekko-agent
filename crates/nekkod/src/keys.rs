@@ -144,6 +144,32 @@ fn namespaced(dir: &Path, scope: &ProfileScope, name: &str) -> Option<Box<dyn Va
     vault.map(|v| Box::new(Shared(v)) as Box<dyn Vault>)
 }
 
+/// Delete profile: every secret in profile `id`'s namespace, from each of
+/// the data folder's keystores a profile keeps secrets in (its settings,
+/// sign-in tokens, connected computers and Nekko Cloud), long values' pieces
+/// included. Other profiles' items and the old names are left alone.
+/// Returns how many items went.
+pub fn delete_profile(machine: &MachineDir, id: &str) -> Result<usize, String> {
+    let parts = [
+        (machine.dir().to_path_buf(), "settings"),
+        (machine.dir().to_path_buf(), "tokens"),
+        (machine.dir().to_path_buf(), "computers"),
+        (machine.flat_path_of("cloud"), "cloud"),
+    ];
+    let mut removed = 0;
+    let mut failed = Vec::new();
+    for (dir, name) in parts {
+        let Some(vault) = shared(&dir, name) else { continue };
+        match nekko_cloud::vault::delete_profile_namespace(vault.as_ref(), id) {
+            Ok(n) => removed += n,
+            Err(e) => failed.push(e),
+        }
+    }
+    // A namespace opened before is not handed out again.
+    lock(&NAMESPACES).retain(|(_, _, profile), _| profile != id);
+    if failed.is_empty() { Ok(removed) } else { Err(failed.join("; ")) }
+}
+
 /// The sign-in tokens of `scope`: `tokens.json` in its folder, the tokens
 /// themselves in its keystore.
 pub fn tokens(machine: &MachineDir, scope: &ProfileScope) -> nekko_oauth::TokenStore {
@@ -209,6 +235,27 @@ mod tests {
         profile_keystore(&machine, &work, "tokens").unwrap().set("tokens", "w").unwrap();
         assert_eq!(v.get("tokens").as_deref(), Some("{\"a\":1}"), "Work's write is Work's");
         assert_eq!(machine_keystore(&machine, "tokens").unwrap().get("p_work.tokens").as_deref(), Some("w"));
+    }
+
+    #[test]
+    fn deleting_a_profile_removes_only_its_namespace_from_every_part() {
+        let tmp = tempfile::tempdir().unwrap();
+        let machine = MachineDir::new(tmp.path());
+        let (settings, cloud) = (Arc::new(Mem::default()), Arc::new(Mem::default()));
+        use_test_keystore(tmp.path(), "settings", settings.clone());
+        use_test_keystore(&tmp.path().join("cloud"), "cloud", cloud.clone());
+        for (k, v) in
+            [("p_work.providers", "w"), ("p_work.providers.1", "w2"), ("p_home.providers", "h"), ("hfToken", "m")]
+        {
+            settings.set(k, v).unwrap();
+        }
+        cloud.set("p_work.token", "nk").unwrap();
+        let work = ProfileScope::of(&machine, "p_work", false);
+        assert!(profile_keystore(&machine, &work, "settings").is_some());
+        assert_eq!(delete_profile(&machine, "p_work").unwrap(), 3);
+        assert_eq!(settings.all().keys().cloned().collect::<Vec<_>>(), vec!["hfToken", "p_home.providers"]);
+        assert!(cloud.all().is_empty());
+        assert!(!lock(&NAMESPACES).keys().any(|(_, _, p)| p == "p_work"), "its namespace is not handed out again");
     }
 
     #[test]

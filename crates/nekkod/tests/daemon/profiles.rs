@@ -37,8 +37,23 @@ async fn a_sub_agent_and_a_fork_take_their_parent_s_profile_not_the_active_one()
         say_text("parent done"),
     ])
     .await;
-    // Home is active: a new top-level chat would go there, the sub-agent must not.
-    write_settings(&rig, with(scripted_settings(&rig, &model), two_profiles("p_home"))).await;
+    // Home (the implicit first profile) is active: a new top-level chat would
+    // go there, the sub-agent must not. Work is made through the registry's
+    // channel, and the chat moved into it with its folder (as an Undo would).
+    write_settings(&rig, scripted_settings(&rig, &model)).await;
+    let (_, made) = post(
+        rig.d.port,
+        "profiles:create",
+        json!([{ "name": "Work", "color": 1, "icon": { "kind": "cat", "id": "tabler" } }]),
+        Some(TOKEN),
+    )
+    .await;
+    let work = made["profile"]["id"].as_str().unwrap_or_else(|| panic!("{made}")).to_string();
+    let home = made["activeProfileId"].as_str().unwrap().to_string();
+    let restore = json!({ "restore": { "s_work_parent": { "workspaceId": "w1" } } });
+    let (status, body) =
+        post(rig.d.port, "sessions:move", json!([["s_work_parent"], work, restore]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
     let (status, body) = post(
         rig.d.port,
         "chat:send",
@@ -49,23 +64,23 @@ async fn a_sub_agent_and_a_fork_take_their_parent_s_profile_not_the_active_one()
     assert_eq!(status, 200, "{body}");
     let parent = saved_session(&rig, "s_work_parent");
     let child = child_of(&rig, "s_work_parent").unwrap_or_else(|| panic!("no child chat: {}", parent["messages"]));
-    assert_eq!(child["profileId"], "p_work", "the sub-agent is in its parent's profile");
+    assert_eq!(child["profileId"], json!(work), "the sub-agent is in its parent's profile");
 
     // A fork of the Work chat stays in Work.
     let last = parent["messages"].as_array().unwrap().last().unwrap()["id"].clone();
     let (status, fork) = post(rig.d.port, "session:fork", json!(["s_work_parent", last]), Some(TOKEN)).await;
     assert_eq!(status, 200, "{fork}");
-    assert_eq!(fork["profileId"], "p_work", "{fork}");
+    assert_eq!(fork["profileId"], json!(work), "{fork}");
 
     // A new top-level chat goes to the active profile.
     let (_, made) = post(rig.d.port, "session:create", json!([null]), Some(TOKEN)).await;
-    assert_eq!(made["profileId"], "p_home", "{made}");
+    assert_eq!(made["profileId"], json!(home), "{made}");
     // Unless it is made for a named profile (a task's or workflow's run).
-    let (_, made) = post(rig.d.port, "session:create", json!([null, { "profileId": "p_work" }]), Some(TOKEN)).await;
-    assert_eq!(made["profileId"], "p_work", "{made}");
+    let (_, made) = post(rig.d.port, "session:create", json!([null, { "profileId": work }]), Some(TOKEN)).await;
+    assert_eq!(made["profileId"], json!(work), "{made}");
     // A profile that is not listed is not one: the active one.
     let (_, made) = post(rig.d.port, "session:create", json!([null, { "profileId": "p_gone" }]), Some(TOKEN)).await;
-    assert_eq!(made["profileId"], "p_home", "{made}");
+    assert_eq!(made["profileId"], json!(home), "{made}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -106,7 +121,7 @@ async fn a_scheduled_task_runs_in_its_creator_s_profile_whichever_is_active() {
 
     // The user switches to Home and the task's chat is gone: the next run
     // makes a new chat, in Work, not in Home.
-    let (status, body) = post(d.port, "settings:update", json!([{ "activeProfileId": "p_home" }]), Some(TOKEN)).await;
+    let (status, body) = post(d.port, "profiles:setActive", json!(["p_home"]), Some(TOKEN)).await;
     assert_eq!(status, 200, "{body}");
     let (status, body) = post(d.port, "session:delete", json!([first]), Some(TOKEN)).await;
     assert_eq!(status, 200, "{body}");
@@ -216,14 +231,23 @@ async fn a_flat_folder_with_profiles_on_moves_into_profile_folders_and_each_read
     .await;
 
     // A profile made now gets a folder of its own, not another's settings.
-    let mut list = get("p_home").await["profiles"].clone();
-    list.as_array_mut().unwrap().push(
-        json!({ "id": "p_new", "name": "New", "color": 2, "icon": { "kind": "cat", "id": "c3" }, "createdAt": 3 }),
-    );
-    post(d.port, "settings:update", json!([{ "profiles": list }]), Some(TOKEN)).await;
-    let fresh = get("p_new").await;
+    let (status, made) = post(
+        d.port,
+        "profiles:create",
+        json!([{ "name": "New", "color": 2, "icon": { "kind": "cat", "id": "c3" } }]),
+        Some(TOKEN),
+    )
+    .await;
+    assert_eq!(status, 200, "{made}");
+    let new_id = made["profile"]["id"].as_str().unwrap().to_string();
+    let fresh = post(d.port, "settings:get", json!([{ "profileId": new_id }]), Some(TOKEN)).await.1;
     assert_ne!(fresh["theme"], "dark", "{fresh}");
-    assert!(data.join("profiles/p_new").is_dir());
+    assert!(data.join("profiles").join(&new_id).is_dir());
+    let registry: Value = serde_json::from_str(&std::fs::read_to_string(data.join("profiles.json")).unwrap()).unwrap();
+    assert!(registry["profiles"].as_array().unwrap().contains(&json!(new_id)), "{registry}");
+    // The list is the profiles channels' only.
+    let (_, refused) = post(d.port, "settings:update", json!([{ "profiles": [] }]), Some(TOKEN)).await;
+    assert!(refused.to_string().contains("Settings > Profiles"), "{refused}");
     // The folder both profiles' chats used is asked about once: shared, Work lists it too.
     let (_, pending) = post(d.port, "profiles:sharedFolders", json!([]), Some(TOKEN)).await;
     assert_eq!(pending[0]["workspaceId"], "w_both", "{pending}");
@@ -238,6 +262,127 @@ async fn a_flat_folder_with_profiles_on_moves_into_profile_folders_and_each_read
     let d = start_with(&data);
     let (status, again) = post(d.port, "session:get", json!(["s_work"]), Some(TOKEN)).await;
     assert_eq!(status, 200, "{again}");
+    drop(d);
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+/// Move to profile and Delete profile in layout 2 (profiles/channels.rs): a
+/// moved chat's files go to the other profile's folder without its folders
+/// and connector choices, an Undo brings it back with them, and a deleted
+/// profile's folder goes with its chats.
+#[tokio::test(flavor = "multi_thread")]
+async fn moving_a_chat_and_deleting_a_profile_act_on_the_profiles_folders() {
+    let data = std::env::temp_dir().join(format!("nekkod-profile-move-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(data.join("sessions")).unwrap();
+    std::fs::create_dir_all(data.join("audit")).unwrap();
+    let folder = json!({ "id": "w1", "name": "repo", "path": data.join("repo").to_string_lossy(), "addedAt": 1 });
+    let settings =
+        with(json!({ "experimental": { "profiles": true }, "workspaces": [folder] }), two_profiles("p_home"));
+    std::fs::write(data.join("settings.json"), settings.to_string()).unwrap();
+    let chats = [
+        json!({ "id": "s_top", "title": "Top", "profileId": "p_home", "workspaceId": "w1", "disabledConnectors": ["gmail"], "messages": [], "createdAt": 1, "updatedAt": 1 }),
+        json!({ "id": "s_kid", "title": "Kid", "profileId": "p_home", "parentSessionId": "s_top", "workspaceId": "w1", "messages": [], "createdAt": 2, "updatedAt": 2 }),
+    ];
+    for chat in &chats {
+        let id = chat["id"].as_str().unwrap();
+        std::fs::write(data.join(format!("sessions/{id}.json")), chat.to_string()).unwrap();
+    }
+    std::fs::write(data.join("audit/s_top.jsonl"), "{\"kind\":\"x\"}\n").unwrap();
+    let d = start_with(&data);
+    let home = data.join("profiles/p_home");
+    let work = data.join("profiles/p_work");
+    assert!(home.join("sessions/s_top.json").exists());
+
+    // A sub-agent moves only with its chat.
+    let (_, refused) = post(d.port, "sessions:move", json!([["s_kid"], "p_work"]), Some(TOKEN)).await;
+    assert!(refused.to_string().contains("sub-agent"), "{refused}");
+
+    let (status, moved) = post(d.port, "sessions:move", json!([["s_top"], "p_work"]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{moved}");
+    let ids: Vec<&str> = moved["moved"].as_array().unwrap().iter().filter_map(|m| m["id"].as_str()).collect();
+    assert_eq!(ids, vec!["s_top", "s_kid"], "{moved}");
+    let dropped = moved["moved"][0]["dropped"].clone();
+    assert_eq!(dropped["workspaceId"], "w1");
+    assert_eq!(dropped["disabledConnectors"], json!(["gmail"]));
+    assert!(work.join("sessions/s_top.json").exists() && work.join("sessions/s_kid.json").exists());
+    assert!(!home.join("sessions/s_top.json").exists());
+    assert!(work.join("audit/s_top.jsonl").exists(), "the audit trail goes with the chat");
+    let (_, top) = post(d.port, "session:get", json!(["s_top"]), Some(TOKEN)).await;
+    assert_eq!(top["profileId"], "p_work", "{top}");
+    assert!(top.get("workspaceId").is_none() && top.get("disabledConnectors").is_none(), "{top}");
+
+    // A chat option cannot move it.
+    post(d.port, "session:setOptions", json!(["s_top", { "profileId": "p_home" }]), Some(TOKEN)).await;
+    let (_, top) = post(d.port, "session:get", json!(["s_top"]), Some(TOKEN)).await;
+    assert_eq!(top["profileId"], "p_work", "{top}");
+
+    // Undo: back to Home with its folder and choices.
+    let restore = json!({ "s_top": dropped, "s_kid": moved["moved"][1]["dropped"].clone() });
+    let (status, back) =
+        post(d.port, "sessions:move", json!([["s_top"], "p_home", { "restore": restore }]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{back}");
+    let (_, top) = post(d.port, "session:get", json!(["s_top"]), Some(TOKEN)).await;
+    assert_eq!(top["profileId"], "p_home");
+    assert_eq!(top["workspaceId"], "w1");
+    assert_eq!(top["disabledConnectors"], json!(["gmail"]));
+    assert!(home.join("sessions/s_top.json").exists() && !work.join("sessions/s_top.json").exists());
+
+    // Delete Work, with a chat in it: its folder goes, its id is never used again.
+    post(d.port, "sessions:move", json!([["s_top"], "p_work"]), Some(TOKEN)).await;
+    let (status, gone) = post(d.port, "profiles:delete", json!(["p_work"]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{gone}");
+    assert_eq!(gone["removed"]["chats"], 2, "{gone}");
+    assert!(!work.exists(), "Work's folder is gone");
+    let ids: Vec<&str> = gone["profiles"].as_array().unwrap().iter().filter_map(|p| p["id"].as_str()).collect();
+    assert_eq!(ids, vec!["p_home"]);
+    let registry: Value = serde_json::from_str(&std::fs::read_to_string(data.join("profiles.json")).unwrap()).unwrap();
+    assert_eq!(registry["profiles"], json!(["p_home"]));
+    assert_eq!(registry["deleted"], json!(["p_work"]));
+    let (_, list) = post(d.port, "sessions:summaries", json!([]), Some(TOKEN)).await;
+    assert!(!list.to_string().contains("s_top"), "{list}");
+
+    // The last profile stays; the one that holds this computer's Nekko Cloud sign-in too.
+    let (_, refused) = post(d.port, "profiles:delete", json!(["p_home"]), Some(TOKEN)).await;
+    assert!(refused.to_string().contains("at least one"), "{refused}");
+    let (_, made) = post(
+        d.port,
+        "profiles:create",
+        json!([{ "name": "Client", "color": "#336699", "icon": { "kind": "cat", "id": "tabler" } }]),
+        Some(TOKEN),
+    )
+    .await;
+    let client = made["profile"]["id"].as_str().unwrap().to_string();
+    assert_ne!(client, "p_work");
+    let (_, refused) = post(d.port, "profiles:delete", json!(["p_home"]), Some(TOKEN)).await;
+    assert!(refused.to_string().contains("cannot be deleted yet"), "{refused}");
+    let (status, active) = post(d.port, "profiles:setActive", json!([client]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{active}");
+    assert_eq!(active["activeProfileId"], json!(client));
+    let (_, renamed) = post(d.port, "profiles:rename", json!([client, "  Acme  "]), Some(TOKEN)).await;
+    assert_eq!(renamed["profiles"][1]["name"], "Acme", "{renamed}");
+    drop(d);
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+/// Before the migration (the flat layout) a deleted profile's chats are kept,
+/// in the first other profile.
+#[tokio::test(flavor = "multi_thread")]
+async fn in_the_flat_layout_a_deleted_profile_s_chats_move_to_the_first() {
+    let data = std::env::temp_dir().join(format!("nekkod-profile-flat-delete-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(data.join("sessions")).unwrap();
+    std::fs::write(data.join("settings.json"), two_profiles("p_work").to_string()).unwrap();
+    let chat =
+        json!({ "id": "s_w", "title": "W", "profileId": "p_work", "messages": [], "createdAt": 1, "updatedAt": 1 });
+    std::fs::write(data.join("sessions/s_w.json"), chat.to_string()).unwrap();
+    let d = start_with(&data);
+    let (status, gone) = post(d.port, "profiles:delete", json!(["p_work"]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{gone}");
+    assert_eq!(gone["moved"], 1);
+    assert_eq!(gone["activeProfileId"], "p_home");
+    let (_, w) = post(d.port, "session:get", json!(["s_w"]), Some(TOKEN)).await;
+    assert_eq!(w["profileId"], "p_home", "{w}");
     drop(d);
     let _ = std::fs::remove_dir_all(&data);
 }

@@ -372,6 +372,10 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
         if !swept.is_empty() {
             logs::note(&format!("nekkod: moved {} into the {} profile", swept.join(", "), r.legacy_profile_id));
         }
+        let removed = profiles::migrate::sweep_deleted(&machine_dir, &r);
+        if !removed.is_empty() {
+            logs::note(&format!("nekkod: removed what was left of deleted profile(s) {}", removed.join(", ")));
+        }
         Some(r)
     } else {
         None
@@ -394,7 +398,7 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
             // its schedulers do not start and no chat routes to it.
             let mut sets = std::collections::HashMap::from([(r.legacy_profile_id.clone(), first.clone())]);
             for id in profiles::registry_ids(&first.settings.store.shared()) {
-                if !sets.contains_key(&id) && nekko_cloud::vault::is_profile_id(&id) {
+                if !sets.contains_key(&id) && nekko_cloud::vault::is_profile_id(&id) && !r.deleted.contains(&id) {
                     sets.insert(id.clone(), open(profiles::ProfileScope::of(&machine_dir, &id, false)));
                 }
             }

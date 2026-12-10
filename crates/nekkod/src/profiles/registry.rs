@@ -115,6 +115,27 @@ impl Profiles {
         let _ = self.opener.set(opener);
     }
 
+    /// Whether every profile shares the one store set (layout 1).
+    pub fn is_flat(&self) -> bool {
+        matches!(self.layout, Layout::Flat(_))
+    }
+
+    /// The settings store the list is read from: `profiles` and
+    /// `activeProfileId` are written through it (and every other profile's
+    /// store, which caches the same machine keys) by the `profiles:*` channels.
+    pub fn registry_store(&self) -> Arc<nekko_settings::SettingsStore> {
+        self.registry.clone()
+    }
+
+    /// A deleted profile's stores are dropped (layout 2), so nothing reaches
+    /// its folder through them again; returned for the caller to stop.
+    pub fn forget(&self, profile: &str) -> Option<Arc<ProfileStores>> {
+        match &self.layout {
+            Layout::Flat(_) => None,
+            Layout::PerProfile(sets) => sets.write().unwrap_or_else(|e| e.into_inner()).remove(profile),
+        }
+    }
+
     fn sets(&self) -> Option<std::sync::RwLockReadGuard<'_, HashMap<String, Arc<ProfileStores>>>> {
         match &self.layout {
             Layout::Flat(_) => None,

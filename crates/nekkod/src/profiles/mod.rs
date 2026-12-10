@@ -16,6 +16,7 @@
 //! the [`manifest::PROFILE_ENTRIES`] into `profiles/<id>/` (layout 2), and each
 //! profile gets its own scope and store set.
 
+pub mod channels;
 pub mod manifest;
 pub mod migrate;
 mod registry;
