@@ -73,7 +73,7 @@ impl Store {
     /// monitors or layouts, the manifest and signatures, and any path outside
     /// the package.
     pub fn asset(&self, plugin: &str, path: &str, safe_mode: bool) -> Result<Asset, String> {
-        if !is_plugin_id(plugin) || !safe_package_path(path) || METADATA.contains(&path) {
+        if !is_plugin_id(plugin) || !safe_package_path(path) || METADATA.iter().any(|m| m.eq_ignore_ascii_case(path)) {
             return Err("not a file a plugin's frame can load".into());
         }
         let p: Installed = self

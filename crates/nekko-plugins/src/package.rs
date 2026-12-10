@@ -51,7 +51,8 @@ pub fn check_entries(entries: &[Entry]) -> Vec<String> {
             errors.push(format!("{} is encrypted, which packages may not be", e.path));
         } else if !safe_package_path(&e.path) {
             errors.push(format!("{} is not a path inside the package", e.path.escape_debug()));
-        } else if !seen.insert(e.path.as_str()) {
+        } else if !seen.insert(e.path.to_lowercase()) {
+            // macOS and Windows see Panel.js and panel.js as one file (#4337).
             errors.push(format!("{} is in the package twice", e.path));
         }
     }
@@ -198,6 +199,8 @@ mod tests {
             entry("../escape", 1),
             entry("a.txt", 1),
             entry("a.txt", 1),
+            entry("Panel.js", 1),
+            entry("panel.JS", 1),
             Entry { encrypted: true, ..entry("secret", 1) },
         ]);
         assert_eq!(
@@ -206,6 +209,7 @@ mod tests {
                 "link is a link, which packages may not contain",
                 "../escape is not a path inside the package",
                 "a.txt is in the package twice",
+                "panel.JS is in the package twice",
                 "secret is encrypted, which packages may not be",
             ]
         );
