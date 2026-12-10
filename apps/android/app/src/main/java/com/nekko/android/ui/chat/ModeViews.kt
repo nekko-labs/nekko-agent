@@ -58,7 +58,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.UnfoldMore
 import androidx.compose.material.icons.outlined.ViewInAr
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -85,6 +84,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -321,9 +321,9 @@ internal fun RunOptionRow(option: RunOption, value: JsonElement?, onSet: (JsonEl
 
 /** The model and effort control beside Add; Simple may hide either part. */
 @Composable
-fun ChatModelControl(chat: ChatUi, enabled: Boolean, onClick: () -> Unit) {
+fun ChatModelControl(chat: ChatUi, enabled: Boolean, open: Boolean = false, onClick: () -> Unit) {
     val (model, effort) = modelEffortShown(chat)
-    if (model || effort) ModelEffortButton(chat, enabled, onClick, model, effort && (LocalSimple.current.expert || !model))
+    if (model || effort) ModelEffortButton(chat, enabled, onClick, model, effort && (LocalSimple.current.expert || !model), open)
 }
 
 /**
@@ -348,7 +348,7 @@ fun LongChatNudge(tokens: Long, onStartFresh: (() -> Unit)?, onDismiss: () -> Un
 
 /** An effort dial and the model's name (either can be hidden by Simple); opens the model and effort sheet. */
 @Composable
-private fun ModelEffortButton(chat: ChatUi, enabled: Boolean, onClick: () -> Unit, showModel: Boolean, showEffort: Boolean) {
+private fun ModelEffortButton(chat: ChatUi, enabled: Boolean, onClick: () -> Unit, showModel: Boolean, showEffort: Boolean, open: Boolean) {
     val p = Nekko.palette
     val levels = Effort.levels(chat.modelId)
     val level = chat.effort?.let { levels.indexOf(it) }?.takeIf { it >= 0 }
@@ -357,9 +357,10 @@ private fun ModelEffortButton(chat: ChatUi, enabled: Boolean, onClick: () -> Uni
     val effort = chat.effort?.let { effortLabel(it) } ?: stringResource(R.string.effort_computer_default)
     Row(
         Modifier
-            .heightIn(min = 48.dp)
+            .liftedChip(open)
+            .clip(CircleShape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(start = 4.dp, end = 6.dp)
+            .padding(horizontal = 10.dp)
             .testTag(ModeTags.MODEL_EFFORT)
             .semantics(mergeDescendants = true) {
                 contentDescription = label
@@ -370,7 +371,7 @@ private fun ModelEffortButton(chat: ChatUi, enabled: Boolean, onClick: () -> Uni
     ) {
         if (showEffort) EffortDial(level, levels.size, 18.dp)
         if (showModel) Text(name, style = MaterialTheme.typography.labelLarge, color = if (enabled) p.ink else p.inkFaint, maxLines = 1, overflow = TextOverflow.MiddleEllipsis, modifier = Modifier.weight(1f, fill = false))
-        Icon(Icons.Outlined.UnfoldMore, contentDescription = null, tint = p.inkFaint, modifier = Modifier.size(14.dp))
+        ChipCaret()
     }
 }
 

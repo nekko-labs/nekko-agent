@@ -36,11 +36,11 @@ struct ToolPolicyPicker: View {
                 Self.image(selection).foregroundStyle(palette.inkSoft)
                 if !iconOnly {
                     Text(SimpleMode.asksName(selection)).lineLimit(1).truncationMode(.tail)
-                    Image(systemName: "chevron.up.chevron.down").font(.caption2)
+                    ChipCaret()
                 }
             }
             .font(.footnote.weight(.medium)).foregroundStyle(palette.ink)
-            .padding(.horizontal, 4).frame(minWidth: iconOnly ? 44 : nil, minHeight: 44).contentShape(Rectangle())
+            .liftedChip(open: open)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("When the agent asks you")

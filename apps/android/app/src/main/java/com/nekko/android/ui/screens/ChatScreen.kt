@@ -871,7 +871,7 @@ private fun ChatScreenContent(
                                 TextButton(onClick = { showImageSettings = true }, modifier = Modifier.testTag("image.settings")) {
                                     Text(stringResource(R.string.image_settings) + " · " + (chat.imageParams?.modelId ?: stringResource(R.string.image_model)), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
-                            } else ChatModelControl(chat, online) { showModelEffort = true }
+                            } else ChatModelControl(chat, online, open = showModelEffort) { showModelEffort = true }
                         },
                         footer = {
                             val asks = chat.chatType != "image" && simple.shown("asks")
@@ -881,12 +881,12 @@ private fun ChatScreenContent(
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                     FirstThatFits(Modifier.weight(1f), variants = listOf(false, true).map { compact ->
                                         { _ ->
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                                 chat.workspaceId?.let { id ->
                                                     val name = computers.workspaces.firstOrNull { it.id == id }?.name ?: stringResource(R.string.chats_folder)
                                                     com.nekko.android.ui.chat.ComposerFolderChip(name, enabled = chat.savedAt == null, onOpenFiles = vm::openFiles, modifier = if (compact) Modifier.weight(1f, fill = false) else Modifier, compact = compact)
                                                 }
-                                                if (asks) com.nekko.android.ui.chat.ComposerAsksChip(chat.mode ?: vm.defaultMode, enabled = online, onClick = { showMode = true }, compact = compact)
+                                                if (asks) com.nekko.android.ui.chat.ComposerAsksChip(chat.mode ?: vm.defaultMode, enabled = online, onClick = { showMode = true }, compact = compact, open = showMode)
                                             }
                                         }
                                     })

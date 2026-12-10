@@ -33,6 +33,9 @@ struct Palette {
     var userBubble, userInk, code: Color
     /// The desktop's `--cat-guideline` and `--cat-index`, for the context breakdown's sources.
     var catGuideline, catIndex: Color
+    /// The composer's lifted chip (docs/design-system.md): a 1pt contact shadow, a soft ambient shadow
+    /// and a faint top highlight that lift a bar item off the panel. Same values as Android's `Palette`.
+    var chipContact, chipAmbient, chipHighlight: Color
 
     static func make(dark: Bool, accent: UInt32?, preset: ThemePreset? = nil) -> Palette {
         let base = dark ? 0xC084B5 : 0x5A2352
@@ -52,7 +55,8 @@ struct Palette {
                         attention: Color(hex: 0xF58A3A), info: Color(hex: 0x6BB8D4), neutral: Color(hex: 0x8A8F98),
                         userBubble: tinted == nil ? Color(hex: 0x3A1438) : Color(hex: a).opacity(0.28),
                         userInk: Color(hex: 0xEAEAF4), code: Color(hex: 0x101016),
-                        catGuideline: Color(hex: 0xC08ADB), catIndex: Color(hex: 0x5BC8C0))
+                        catGuideline: Color(hex: 0xC08ADB), catIndex: Color(hex: 0x5BC8C0),
+                        chipContact: Color.black.opacity(0.80), chipAmbient: Color.black.opacity(0.60), chipHighlight: Color.white.opacity(0.12))
         } else {
             p = Palette(paper: Color(hex: 0xFBFBFD), surface: .white, surface2: Color(hex: 0xF2F2F7),
                         line: Color(hex: 0xE8E8EF), ink: Color(hex: 0x17171D), inkSoft: Color(hex: 0x52525E),
@@ -60,7 +64,8 @@ struct Palette {
                         success: Color(hex: 0x226F49), danger: Color(hex: 0xAF392C), warning: Color(hex: 0x87580C),
                         attention: Color(hex: 0xA0490A), info: Color(hex: 0x1F6680), neutral: Color(hex: 0x8A8F98),
                         userBubble: Color(hex: a), userInk: onAccent, code: Color(hex: 0xF2F2F7),
-                        catGuideline: Color(hex: 0xA06FBF), catIndex: Color(hex: 0x3F9E97))
+                        catGuideline: Color(hex: 0xA06FBF), catIndex: Color(hex: 0x3F9E97),
+                        chipContact: Color(hex: 0x1B1A22).opacity(0.18), chipAmbient: Color(hex: 0x1B1A22).opacity(0.14), chipHighlight: .white)
         }
         // A preset's surfaces only fit the mode it was drawn for.
         guard let preset, (preset.mode == .dark) == dark else { return p }
