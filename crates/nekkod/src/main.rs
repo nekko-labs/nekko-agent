@@ -184,16 +184,19 @@ fn main() -> std::process::ExitCode {
     let machine_dir = profiles::MachineDir::new(std::path::Path::new(&cfg.data_dir));
     let _daemon_log = logs::start_daemon_log(&machine_dir.join("logs"));
     logs::note(&format!("nekkod {} starting, pid {}", env!("CARGO_PKG_VERSION"), std::process::id()));
+    // Before the move below: its secrets step reads the keychain, and a
+    // consent dialog then must hold the app's ready timeout, not trip it.
+    report_keychain_waits();
     // Experimental > Profiles: the flat folder moves into a folder per
     // profile, still under the lock and before any store opens (profiles/migrate.rs).
     let layout = match migrate_to_profiles(&machine_dir, layout) {
         Ok(layout) => layout,
         Err(e) => {
+            // The last line the app shows: what stopped it, by name.
             eprintln!("nekkod: {e}");
-            return std::process::ExitCode::FAILURE;
+            return std::process::ExitCode::from(profiles::migrate::STOPPED_EXIT);
         }
     };
-    report_keychain_waits();
     procgroup::init();
     processes::init(cfg.edition.as_deref() == Some("desktop"));
     // Each job VM's NAT holds a socket per guest flow; 256 runs out.
@@ -303,13 +306,16 @@ fn automation_route(ctx: &Ctx) -> automation::Dispatcher {
     })
 }
 
-/// Run the move into a folder per profile when it is wanted (or under way),
-/// and return the layout the daemon opens. A move that fails before it
-/// started leaves the folder flat; one that fails part way stops the start,
-/// since half the data is in the profiles' folders: the next start resumes it.
+/// Run the move into a folder per profile when it is wanted (a flat folder
+/// with Profiles on) or under way (its journal is there, whatever the
+/// layout says: the move writes layout 2 before its first change), and
+/// return the layout the daemon opens. A move that fails before it started
+/// leaves the folder flat; one that fails part way stops the start (exit
+/// [`profiles::migrate::STOPPED_EXIT`]), since half the data is in the
+/// profiles' folders: the next start resumes it.
 fn migrate_to_profiles(machine: &profiles::MachineDir, layout: u64) -> Result<u64, String> {
     use profiles::migrate;
-    if layout != layout::FLAT || !migrate::wanted(machine) {
+    if !migrate::under_way(machine) && (layout != layout::FLAT || !migrate::wanted(machine)) {
         return Ok(layout);
     }
     match migrate::run(machine) {
@@ -323,7 +329,7 @@ fn migrate_to_profiles(machine: &profiles::MachineDir, layout: u64) -> Result<u6
             Ok(layout)
         }
         Err(e) => {
-            Err(format!("the data folder's move into profiles stopped part way ({e}); it resumes at the next start"))
+            Err(format!("the data folder's move into profiles stopped part way: {e}; it resumes at the next start"))
         }
     }
 }
@@ -383,10 +389,11 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
     let profiles = match &registry {
         None => profiles::Profiles::flat(first.clone()),
         Some(r) => {
+            // Settings' list is the authority: a profile deleted there (and
+            // still in profiles.json, which lists the folders) is not opened,
+            // its schedulers do not start and no chat routes to it.
             let mut sets = std::collections::HashMap::from([(r.legacy_profile_id.clone(), first.clone())]);
-            let mut ids = profiles::registry_ids(&first.settings.store.shared());
-            ids.extend(r.profiles.iter().cloned());
-            for id in ids {
+            for id in profiles::registry_ids(&first.settings.store.shared()) {
                 if !sets.contains_key(&id) && nekko_cloud::vault::is_profile_id(&id) {
                     sets.insert(id.clone(), open(profiles::ProfileScope::of(&machine_dir, &id, false)));
                 }
@@ -425,6 +432,13 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
     // Remote access and paired phones are this computer's; linked computers
     // are the profile's (decision 0131).
     let remote = Arc::new(remote::Remote::new(machine_dir.dir().to_path_buf(), hub.clone()));
+    {
+        // A chat's files are its profile's (attachment:import writes there).
+        let weak = Arc::downgrade(&profiles);
+        remote.set_chat_dir(Arc::new(move |chat: &str| {
+            weak.upgrade().map(|p| p.stores_of(chat).scope.dir().to_path_buf())
+        }));
+    }
     let computers = computers::Computers::of_scope(&machine_dir, &scope, hub.clone());
     // Nekko Cloud sign-in and end-to-end encrypted sync. A chat a turn is
     // running in is never overwritten from the cloud; the turns are known
@@ -635,6 +649,17 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
         routes: Arc::new(routes::Table::new(native.is_some(), cfg.native.is_some())),
     };
     let _ = running.set(ctx.turns.clone());
+    if registry.is_some() {
+        // A profile made from now on gets its own folder and stores, started
+        // like the rest. Set before anything can ask for one (until then such
+        // a profile would read as the first one).
+        let (c, machine) = (ctx.clone(), machine_dir.clone());
+        profiles.set_opener(Arc::new(move |id: &str| {
+            let stores = open(profiles::ProfileScope::of(&machine, id, false));
+            wire_stores(&c, &stores);
+            stores
+        }));
+    }
     cloud.start(std::time::Duration::from_secs(60));
     // Presence and sync nudges through Nekko Cloud Relay, for accounts whose plan includes it (decision 0116).
     cloud.start_relay_channel(nekko_remote::route::cloud_relay_url());
@@ -688,15 +713,6 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
         wire_stores(&ctx, &stores);
     }
     automation.start_nekko_app_offers();
-    if registry.is_some() {
-        // A profile made from now on gets its own folder and stores, started like the rest.
-        let (c, machine) = (ctx.clone(), machine_dir.clone());
-        profiles.set_opener(Arc::new(move |id: &str| {
-            let stores = open(profiles::ProfileScope::of(&machine, id, false));
-            wire_stores(&c, &stores);
-            stores
-        }));
-    }
     if let Some(n) = &ctx.native {
         n.start(ctx.clone());
     }

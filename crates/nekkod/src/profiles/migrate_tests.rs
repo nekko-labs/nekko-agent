@@ -92,7 +92,32 @@ fn flat(profiles_on: bool) -> Rig {
     write(&d.join("changes/s_home.json"), "[]");
     write(&d.join("agent-pictures/s_work/a.png"), "a");
     write(&d.join("memory/note.md"), "remember");
-    write(&d.join("tasks.json"), "[]");
+    write(
+        &d.join("audit/s_work.jsonl"),
+        "{}
+",
+    );
+    write(
+        &d.join("audit/s_work.1.jsonl"),
+        "{}
+",
+    );
+    write(
+        &d.join("audit/s_home.jsonl"),
+        "{}
+",
+    );
+    // Lists every profile has its own of: Work's entries must leave Home's.
+    let tasks = json!([{ "id": "t_work", "profileId": "p_work" }, { "id": "t_old" }, { "id": "t_gone", "profileId": "p_gone" }]);
+    write(&d.join("tasks.json"), &tasks.to_string());
+    write(
+        &d.join("workflows.json"),
+        &json!([{ "id": "f_work", "profileId": "p_work" }, { "id": "f_home", "profileId": "p_home" }]).to_string(),
+    );
+    write(
+        &d.join("agent-watches.json"),
+        &json!([{ "id": "a_work", "sessionId": "s_work" }, { "id": "a_home", "sessionId": "s_home" }]).to_string(),
+    );
     write(&d.join(nekko_store::CHAT_LIST_INDEX), "index");
     write(&d.join("models/m.gguf"), "model");
     write(&d.join("logs/nekkod.log"), "log");
@@ -154,6 +179,26 @@ fn assert_moved(rig: &Rig) {
     assert!(rig.home().join("sessions/blobs").join(BLOB).exists(), "and Home's chat kept its own");
     assert!(rig.work().join("changes/s_work.json").exists() && rig.home().join("changes/s_home.json").exists());
     assert!(rig.work().join("agent-pictures/s_work/a.png").exists());
+    // The audit trail goes with its chat, the older file too.
+    assert!(rig.work().join("audit/s_work.jsonl").exists() && rig.work().join("audit/s_work.1.jsonl").exists());
+    assert!(rig.home().join("audit/s_home.jsonl").exists() && !rig.home().join("audit/s_work.jsonl").exists());
+    // Each list's entries are in their own profile's list; no or an unknown profile is the first's.
+    let list_ids = |dir: &Path, name: &str| -> Vec<String> {
+        read_json(&dir.join(name)).as_array().unwrap().iter().map(|e| e["id"].as_str().unwrap().to_string()).collect()
+    };
+    assert_eq!(list_ids(&rig.work(), "tasks.json"), ["t_work"]);
+    assert_eq!(list_ids(&rig.home(), "tasks.json"), ["t_old", "t_gone"]);
+    assert_eq!(list_ids(&rig.work(), "workflows.json"), ["f_work"]);
+    assert_eq!(list_ids(&rig.home(), "workflows.json"), ["f_home"]);
+    assert_eq!(list_ids(&rig.work(), "agent-watches.json"), ["a_work"]);
+    assert_eq!(list_ids(&rig.home(), "agent-watches.json"), ["a_home"]);
+    // No picture copy a stop cut short is left behind.
+    for dir in [rig.home(), rig.work()] {
+        let blobs = nekko_store::blobs::dir(&dir.join("sessions"));
+        let parts =
+            std::fs::read_dir(blobs).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".part"));
+        assert_eq!(parts.count(), 0, "{}", dir.display());
+    }
     // Every other per-profile entry is Home's; the machine's stay.
     assert_eq!(std::fs::read_to_string(rig.home().join("memory/note.md")).unwrap(), "remember");
     assert!(rig.home().join("tasks.json").exists() && !d.join("tasks.json").exists());
@@ -221,6 +266,16 @@ fn a_move_stopped_at_any_step_resumes_to_the_same_result() {
         }
         stopped += 1;
         assert!(wanted(&rig.machine()), "a started move is always finished (step {n})");
+        // Once anything has moved, a build from before profiles refuses the
+        // folder: it would open it half moved and write beside the moved data.
+        if rig.data().join("profiles").exists() {
+            assert!(
+                crate::layout::check_with(rig.data(), crate::layout::FLAT).is_err(),
+                "step {n}: an older build opens it"
+            );
+            // And this build resumes, though the layout already says 2.
+            assert_eq!(crate::layout::check(rig.data()), Ok(LAYOUT), "step {n}");
+        }
         // The next start resumes it, whatever the switch says now.
         assert!(matches!(run(&rig.machine()), Ok(Outcome::Moved(_))), "step {n}");
         assert_moved(&rig);
@@ -291,8 +346,20 @@ fn a_per_profile_file_an_older_build_wrote_at_the_top_is_swept_into_the_first_pr
     assert!(rig.home().join("sessions/s_new.json").exists(), "a folder's new entries join the profile's");
     assert!(!rig.data().join("sessions").exists());
     // One the profile already has stays where it is: the moved copy is kept.
-    assert_eq!(std::fs::read_to_string(rig.home().join("tasks.json")).unwrap(), "[]");
+    assert_eq!(read_json(&rig.home().join("tasks.json"))[0]["id"], "t_old");
     assert!(rig.data().join("tasks.json").exists());
+}
+
+/// A picture copy a stop cut short, whose chat then moved: the next start's
+/// chats step removes it.
+#[test]
+fn a_picture_copy_cut_short_is_cleaned_up() {
+    let rig = flat(true);
+    let stray = nekko_store::blobs::dir(&rig.work().join("sessions")).join(format!("{BLOB}.part"));
+    write(&stray, "half");
+    run(&rig.machine()).unwrap();
+    assert!(!stray.exists());
+    assert_moved(&rig);
 }
 
 #[test]
@@ -308,4 +375,22 @@ fn the_plan_reads_chats_and_folders_from_the_flat_folder() {
     write(&rig.data().join("settings.json"), "{\"experimental\":{\"profiles\":true}}");
     assert_eq!(plan(rig.data()).unwrap().legacy_profile_id, "p_personal");
     assert_eq!(blob_refs(&format!("x nekko-blob:{BLOB}\" nekko-blob:nope")), BTreeSet::from([BLOB.to_string()]));
+}
+
+/// A file another app holds open (Windows refuses to move it): the move stops
+/// with an error naming it, under way for the next start, which finishes it
+/// once the file is let go.
+#[cfg(windows)]
+#[test]
+fn a_file_held_open_stops_the_move_with_its_name_and_the_next_start_finishes() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let rig = flat(true);
+    let held = rig.data().join("sessions").join("s_work.commands.log");
+    let lock = std::fs::OpenOptions::new().read(true).share_mode(0).open(&held).unwrap();
+    let err = run(&rig.machine()).unwrap_err();
+    assert!(err.contains("s_work.commands.log"), "{err}");
+    assert!(under_way(&rig.machine()));
+    drop(lock);
+    assert!(matches!(run(&rig.machine()), Ok(Outcome::Moved(_))));
+    assert_moved(&rig);
 }
