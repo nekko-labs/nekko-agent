@@ -48,7 +48,7 @@ const toggle = (get: (s: AppSettings) => boolean, set: (v: boolean, s: AppSettin
 export const SETTINGS_INDEX: SettingEntry[] = [
   { id: 'telemetry', label: 'Help improve Nekko Agent', group: 'support', keywords: 'usage crash reports telemetry analytics privacy', control: toggle((s) => s.telemetry?.enabled === true, (v) => ({ telemetry: telemetryChoice(v) })) },
   // Every rail item the person can hide (Settings > Appearance > Sidebar), experimental pages aside.
-  ...(['artifacts', 'code', 'git', 'workflows', 'models', 'more', 'skills', 'connectors'] as const).map((key): SettingEntry => ({
+  ...(['artifacts', 'code', 'git', 'workflows', 'models', 'more', 'skills', 'connectors', 'plugins'] as const).map((key): SettingEntry => ({
     id: `sidebar-${key}`, label: `Show ${translate('en', `nav.${key}`)} in sidebar`, group: 'customize', keywords: 'view nav rail hide',
     control: toggle((s) => railItemVisible(key, s.sidebarViews), (v, s) => ({ sidebarViews: { ...s.sidebarViews, [key]: v } })),
   })),

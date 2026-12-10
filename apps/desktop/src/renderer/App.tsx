@@ -53,7 +53,7 @@ import { officialSurface } from '@nekko-agent/shared';
 import { ViewSkeleton } from './components/Skeleton.js';
 import { frameCommitted } from './framePainted.js';
 import {
-  ArtifactsView, ConnectorsView, DesignBoardView, FleetView, GitView, MemoryView, ModelsWorkspace, OnboardingView,
+  ArtifactsView, ConnectorsView, DesignBoardView, FleetView, GitView, MemoryView, ModelsWorkspace, OnboardingView, PluginsView,
   SettingsView, SkillsView, TrainingView, WorkflowsView, prefetchViews,
 } from './lazyViews.js';
 import { ClaudePlanSheet } from './components/claude/ClaudeAgent.js';
@@ -68,6 +68,7 @@ const VIEW_BODIES: Partial<Record<View, () => React.JSX.Element>> = {
   design: () => <DesignBoardView />,
   models: () => <ModelsWorkspace />,
   connectors: () => <ConnectorsView />,
+  plugins: () => <PluginsView />,
   git: () => <GitView />,
   memory: () => <MemoryView />,
   fleet: () => <FleetView />,
