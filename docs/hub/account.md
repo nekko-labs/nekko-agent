@@ -58,6 +58,8 @@ A passkey is exactly as strong as the email code and no stronger: it signs you i
 
 **On iPhone**, Settings > Account does the same with Face ID or Touch ID. After you sign in to a new account, once for a first sign-in with Apple, Google or GitHub, and any time from **Account > Passkeys**, Nekko Agent offers to add one; **Not now** moves on. On the Nekko Cloud sign-in, **Sign in with a passkey** (or your passkey in the email field) signs you in with no code. **Passkeys** lists them, and **Remove** asks first. A passkey you add on iPhone is the same one you can use on nekkoagent.com, and an account without one sees a reminder on the account page: **Later** hides it for 30 days and, after a second one, for good. The desktop and Android apps will follow.
 
+**On Android**, the same steps are in the Nekko Cloud sign-in and in Settings > Nekko Cloud > Manage account > Sign-in: **Sign in with a passkey** opens the system sheet and you confirm with your fingerprint or face. The email field does not list passkeys there, so use the button. Passkeys need Android 9 or later with Google Play services up to date and a screen lock set.
+
 ## Signed-in devices
 
 **Settings > Sync > Devices** lists every device with an active session. You can sign out of any single device or sign out of all others from this screen.

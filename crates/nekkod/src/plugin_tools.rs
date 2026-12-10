@@ -262,6 +262,12 @@ async fn run_tool(ctx: &Ctx, data_dir: &Path, plugin: &str, tool: &str, input: V
         .collect();
     tc.default_cwd = folders.first().cloned();
     tc.plain_env = true;
+    // Commands also run under the OS sandbox where there is one (#4337): they
+    // write only to the picked folders and can't read Nekko's data or logins.
+    tc.runner = Arc::new(nekko_tools::os_sandbox::SandboxRunner {
+        policy: nekko_tools::os_sandbox::Policy { read: Vec::new(), write: folders.clone() },
+        cache: store.data_dir_of(plugin).join("cache"),
+    });
     tc.cancel = cancel;
 
     let started = std::time::Instant::now();
@@ -286,7 +292,7 @@ async fn run_tool(ctx: &Ctx, data_dir: &Path, plugin: &str, tool: &str, input: V
 }
 
 pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, String> {
-    let data_dir = ctx.scope.dir().to_path_buf();
+    let data_dir = ctx.profiles.active_stores().1.scope.dir().to_path_buf();
     let id = || args.first().and_then(Value::as_str).map(str::to_string).ok_or("give the plugin's id");
     match channel {
         // [plugin, { tool, input }]

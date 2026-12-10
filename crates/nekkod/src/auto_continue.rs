@@ -223,7 +223,7 @@ struct Daemon(Ctx);
 
 impl Deps for Daemon {
     fn session(&self, id: &str) -> Fut<'_, Option<Value>> {
-        let (store, id) = (self.0.sessions.clone(), id.to_string());
+        let (store, id) = (self.0.sessions_of(id), id.to_string());
         Box::pin(async move { tokio::task::spawn_blocking(move || store.get(&id)).await.ok().flatten() })
     }
     fn is_running(&self, id: &str) -> Fut<'_, bool> {

@@ -236,7 +236,7 @@ pub async fn route(ctx: &Ctx, channel: &str, args: Vec<Value>) -> Result<Value, 
             json!({ "small": text(nekko_context::PromptProfile::Small), "medium": text(nekko_context::PromptProfile::Medium), "large": text(nekko_context::PromptProfile::Large) }),
         );
     }
-    let store = ctx.sessions.clone();
+    let store = ctx.sessions_of(args.first().and_then(Value::as_str).unwrap_or_default());
     let sid = args.first().and_then(Value::as_str).unwrap_or_default().to_string();
     if channel == "context:setPrefs" {
         let prefs = args.get(1).cloned().unwrap_or(Value::Null);

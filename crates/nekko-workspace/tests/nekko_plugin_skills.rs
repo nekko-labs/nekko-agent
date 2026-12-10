@@ -57,6 +57,7 @@ fn a_plugin_skill_is_listed_and_named_for_its_plugin() {
     let defs = skills::resolve_skill_defs(data.path(), &home, &[]);
     let d = defs.iter().find(|s| s["name"] == "kit:review").unwrap();
     assert_eq!(d["source"], "plugin", "workflow steps list it with the plugins");
+    assert_eq!(d["allowedTools"], serde_json::json!([]), "nor do workflow steps take its allowed-tools (#4337)");
 
     let runnable = skills::runnable_skills(data.path(), &home, &[]);
     let r = runnable.iter().find(|s| s["name"] == "kit:review").unwrap();
@@ -69,4 +70,47 @@ fn turning_the_plugin_off_takes_its_skills_away() {
     nekko_plugins::Store::new(data.path()).set_enabled("com.example.kit", false).unwrap();
     assert!(skills::external_skills(data.path(), &home, &[]).iter().all(|s| s["origin"]["tool"] != "nekko-plugin"));
     assert!(skills::runnable_skills(data.path(), &home, &[]).iter().all(|s| s["name"] != "kit:review"));
+}
+
+#[test]
+fn plugins_whose_ids_end_the_same_go_by_their_full_ids() {
+    let (data, home) = installed();
+    let other = MANIFEST.replace("com.example.kit", "com.other.kit").replace("Review kit", "Other kit");
+    let store = nekko_plugins::Store::new(data.path());
+    let pkg = package(&[
+        ("nekko.json", &other),
+        ("skills/review/SKILL.md", SKILL),
+        ("skills/empty/SKILL.md", "---\nname: empty\n---\n"),
+    ]);
+    store.install(&pkg, Some(&store.inspect(&pkg).unwrap().fingerprint)).unwrap();
+    let names: Vec<String> = skills::external_skills(data.path(), &home, &[])
+        .iter()
+        .filter(|s| s["origin"]["tool"] == "nekko-plugin")
+        .map(|s| s["name"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(names, ["com.example.kit:review", "com.other.kit:review"]);
+}
+
+#[test]
+fn a_claude_code_plugin_skill_keeps_its_name_beside_a_nekko_plugins() {
+    let (data, home) = installed();
+    // A Claude Code plugin `kit` enabled in ~/.claude, with its own `review` skill.
+    let h = std::path::Path::new(&home);
+    std::fs::create_dir_all(h.join(".claude")).unwrap();
+    std::fs::write(h.join(".claude/settings.json"), r#"{ "enabledPlugins": { "kit@market": true } }"#).unwrap();
+    let root = h.join(".claude/plugins/cache/market/kit/1.0.0");
+    std::fs::create_dir_all(root.join(".claude-plugin")).unwrap();
+    std::fs::write(root.join(".claude-plugin/plugin.json"), r#"{ "name": "kit", "version": "1.0.0" }"#).unwrap();
+    std::fs::create_dir_all(root.join("skills/review")).unwrap();
+    std::fs::write(
+        root.join("skills/review/SKILL.md"),
+        "---\nname: review\ndescription: Theirs\n---\n\nClaude Code's.\n",
+    )
+    .unwrap();
+
+    let defs = skills::resolve_skill_defs(data.path(), &home, &[]);
+    let by = |name: &str| defs.iter().find(|s| s["name"] == name).cloned();
+    assert_eq!(by("kit:review").expect("Claude Code's")["description"], "Theirs");
+    let nekko = by("com.example.kit:review").expect("the Nekko plugin's, by its full id");
+    assert_eq!(nekko["origin"]["tool"], "nekko-plugin");
 }

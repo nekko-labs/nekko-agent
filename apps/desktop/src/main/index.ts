@@ -18,7 +18,7 @@ import { resolveAppIcon } from './appIcon.js';
 import { handOverToInstaller, shouldHandOver } from './linuxSetup.js';
 import { desktopVersion } from './appVersion.js';
 import { EngineProcess } from './engine-process.js';
-import { guardModFrames, handleModProtocol, registerModScheme } from './modProtocol.js';
+import { guardModFrames, guardModPermissions, handleModProtocol, registerModScheme } from './modProtocol.js';
 import { confirmWindowsDevFirewall } from './windowsDevFirewall.js';
 import { showWindowsDevFirewall } from './windowsDevFirewallWindow.js';
 import { startAppLog } from './appLog.js';
@@ -339,6 +339,9 @@ function wireAppWindow(win: BrowserWindow): void {
   win.webContents.on('render-process-gone', forgetVisibility);
   // Plugin frames stay on their own plugin's files (#4337).
   guardModFrames(win.webContents);
+  // The app makes no WebRTC calls; without UDP outside a proxy a plugin frame
+  // can't send data around its content policy that way (#4337).
+  win.webContents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
   win.webContents.setWindowOpenHandler(({ url }) => {
     // The click comes from this foreground desktop window, not the background daemon.
     // The default browser decides how to reuse its windows and tabs.
@@ -764,6 +767,7 @@ app.whenReady().then(async () => {
   // Plugin frames load their files through the engine, which serves only an active plugin's own (#4333).
   const engineForMods = engine;
   handleModProtocol((channel, ...args) => engineForMods.call(channel, ...args));
+  guardModPermissions(session.defaultSession);
   // The Model Server Monitor's feed (`nekko-agent monitor`, the tray's "Open
   // Model Server Monitor", `npm run dev`): written only while a monitor
   // watches. npm run dev hands it its own folder; otherwise <dataDir>/monitor.

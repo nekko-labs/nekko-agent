@@ -699,6 +699,13 @@ pub fn external_skills(data_dir: &Path, home: &str, project_roots: &[String]) ->
 pub fn nekko_plugin_skills(data_dir: &Path) -> Vec<Value> {
     let store = nekko_plugins::Store::new(data_dir);
     let Ok(list) = store.contributions(nekko_plugins::safe_mode()) else { return Vec::new() };
+    // Two plugins whose ids end the same (`com.a.kit`, `com.b.kit`) would both
+    // say `/kit:…`; theirs go by the full id, so neither stands in for the other (#4337).
+    let mut ends: std::collections::HashMap<&str, std::collections::HashSet<&str>> = Default::default();
+    for c in list.items.iter().filter(|c| c.kind == "skill") {
+        let short = c.from.plugin.rsplit('.').next().unwrap_or(&c.from.plugin);
+        ends.entry(short).or_default().insert(c.from.plugin.as_str());
+    }
     let mut out = Vec::new();
     for c in list.items.iter().filter(|c| c.kind == "skill") {
         let (Some(dir), Ok(plugin_dir)) =
@@ -716,7 +723,8 @@ pub fn nekko_plugin_skills(data_dir: &Path) -> Vec<Value> {
             continue;
         }
         let short = c.from.plugin.rsplit('.').next().unwrap_or(&c.from.plugin);
-        let name = format!("{short}:{skill}");
+        let shared = ends.get(short).is_some_and(|p| p.len() > 1);
+        let name = format!("{}:{skill}", if shared { c.from.plugin.as_str() } else { short });
         let dir_s = shown_path(dir);
         // A plugin's skill does not pick its own tools: `allowed-tools` would
         // let a workflow made from it run them unattended (#4337).
@@ -1043,7 +1051,10 @@ pub fn resolve_skill_defs(data_dir: &Path, home: &str, project_roots: &[String])
         .filter(|s| s.get("kind").and_then(Value::as_str) != Some("goal"))
         .cloned()
         .collect();
-    let external: Vec<Value> = external_skills(data_dir, home, project_roots)
+    let is_nekko_plugin = |s: &Value| s.pointer("/origin/tool").and_then(Value::as_str) == Some("nekko-plugin");
+    let (nekko_plugins, external): (Vec<Value>, Vec<Value>) =
+        external_skills(data_dir, home, project_roots).into_iter().partition(is_nekko_plugin);
+    let external: Vec<Value> = external
         .into_iter()
         .map(|mut s| {
             let file = s.pointer("/origin/dir").and_then(Value::as_str).map(|d| path::join(&[d, "SKILL.md"]));
@@ -1061,13 +1072,21 @@ pub fn resolve_skill_defs(data_dir: &Path, home: &str, project_roots: &[String])
         (installed_skill_defs(data_dir), "installed"),
         (external, "external"),
         (plugin_skills(home), "plugin"),
+        // Last, and never with their own `allowed-tools` (#4337): a Nekko
+        // plugin's skill can't take the name of a skill already here.
+        (nekko_plugins, "plugin"),
     ];
     let mut seen = std::collections::HashSet::new();
     let mut out = Vec::new();
     for (list, source) in lists {
         for mut s in list {
             if !seen.insert(show(s.get("name")).to_lowercase()) {
-                continue;
+                // A Nekko plugin's skill whose short name is taken goes by its full id.
+                let full = s.get("id").and_then(Value::as_str).map(str::to_string);
+                match full.filter(|f| is_nekko_plugin(&s) && seen.insert(f.to_lowercase())) {
+                    Some(f) => s["name"] = json!(f),
+                    None => continue,
+                }
             }
             // A Nekko plugin's skill arrives with the other tools' ones; it is a plugin's all the same.
             let from_plugin = s.pointer("/origin/tool").and_then(Value::as_str) == Some("nekko-plugin");

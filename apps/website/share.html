@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en" data-theme="white">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Shared file · Nekko Agent</title>
+    <meta name="description" content="A file shared from Nekko Agent." />
+    <!-- A link to one person's file is not a page to find in search, and its URL never goes anywhere as a referrer. -->
+    <meta name="robots" content="noindex" />
+    <meta name="referrer" content="no-referrer" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=plum-white-2" />
+    <link rel="stylesheet" href="/styles.css?v=20" />
+    <link rel="stylesheet" href="/fonts.css?v=1" />
+    <style>
+      body.share { margin: 0; height: 100dvh; display: flex; flex-direction: column; }
+      .share-bar { display: flex; align-items: center; gap: 12px; padding: 10px 20px; }
+      .share-bar .brand { flex: none; }
+      .share-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; color: var(--muted); }
+      .share button { min-height: 40px; padding: 0 18px; border: 0; border-radius: 10px; font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; background: var(--accent); color: #fff; }
+      .share button:disabled { opacity: .6; cursor: default; }
+      :root[data-theme='dark'] .share button { color: var(--bg); }
+      .share main { flex: 1; min-height: 0; display: flex; }
+      .share iframe { flex: 1; width: 100%; border: 0; background: #fff; }
+      .share-text { flex: 1; margin: 0; padding: 24px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink); }
+      .share-picture { flex: 1; min-width: 0; display: grid; place-items: center; overflow: auto; padding: 24px; }
+      .share-picture img { max-width: 100%; }
+      .share-message { width: 100%; max-width: 420px; margin: 0 auto; padding: 96px 24px; text-align: center; }
+      .share-message h1 { font-size: clamp(26px, 4vw, 36px); font-weight: 800; letter-spacing: -.03em; line-height: 1.15; margin: 0 0 12px; color: var(--ink); }
+      .share-message p { font-size: 16px; line-height: 1.5; color: var(--muted); margin: 0 0 20px; }
+      .share-message form { display: grid; gap: 12px; text-align: left; }
+      .share-message label { display: grid; gap: 8px; font-size: 13px; color: var(--muted); }
+      .share-message input { height: 44px; padding: 0 12px; border: 0; border-radius: 10px; font: inherit; font-size: 16px; background: rgba(22, 22, 28, .06); color: var(--ink); }
+      :root[data-theme='dark'] .share-message input { background: rgba(255, 255, 255, .08); }
+      .share-message .sign-in-legal { margin: 20px 0 0; font-size: 13px; }
+      .share-message .sign-in-legal a { color: inherit; }
+      .share-message .feedback { margin: 0; font-size: 14px; color: var(--ink); }
+      .share-message form + button { margin-top: 12px; background: none; color: var(--muted); }
+      :root[data-theme='dark'] .share-message form + button { color: var(--muted); }
+    </style>
+  </head>
+  <body class="share">
+    <header class="share-bar">
+      <a class="brand" href="/" aria-label="Nekko Agent home"><img class="brand-mark" src="/logo.svg?v=plum-white-2" alt="" width="30" height="23" /> NEKKO AGENT</a>
+      <span class="share-name" data-share-name></span>
+      <button type="button" data-share-download hidden>Download</button>
+    </header>
+    <main data-share aria-live="polite"><div class="share-message"><p>Opening…</p></div></main>
+    <noscript><p style="padding:24px">This page opens the file in your browser, so it needs JavaScript.</p></noscript>
+    <!-- No analytics here: the page's URL holds the key to someone's file. -->
+    <script type="module" src="/share.js?v=1"></script>
+  </body>
+</html>
