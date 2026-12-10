@@ -48,3 +48,26 @@ describe('share', () => {
     expect(out).toContain('data-share-copy');
   });
 });
+
+describe('one link for a shared file', () => {
+  it('copies the share link once shared, and opens Share first for an account that can share', async () => {
+    const mem = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => mem.set(k, v) });
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    const ready = { signedIn: true, account: { email: 'p@acme.co', plan: 'pro', canSync: true, features: { libraryCloud: true } } };
+    vi.stubGlobal('window', { nekko: { cloudStatus: async () => ready } });
+    const needsShare = vi.fn();
+    await copyArtifactLink('/w/a.html', needsShare);
+    expect(needsShare).toHaveBeenCalled();
+    expect(writeText).not.toHaveBeenCalled();
+    // Once shared (and unchanged), Copy link copies the share link.
+    mem.set('nekko.shares.v1', JSON.stringify({ '/w/a.html': { id: 'AAAAAAAAAAAAAAAAAAAAAA', key: 'k', revision: 1, digest: 'd', updatedAt: '' } }));
+    vi.doMock('../shareService.js', async (orig) => ({ ...(await orig<object>()), refreshShare: async () => null }));
+    vi.resetModules();
+    const fresh = await import('./ArtifactLinkMenu.js');
+    await fresh.copyArtifactLink('/w/a.html', needsShare);
+    expect(writeText).toHaveBeenCalledWith('https://nekkoagent.com/s/AAAAAAAAAAAAAAAAAAAAAA#k=k');
+    vi.doUnmock('../shareService.js');
+  });
+});
