@@ -348,6 +348,8 @@ final class StoreTests: XCTestCase {
         XCTAssertNil(s.activity["s2"])
         XCTAssertEqual(s.appearance, Appearance(theme: .light, accent: 0x112233))
         XCTAssertEqual(seen.count, 2)
+        // The re-read is debounced, and a busy runner can take longer than `settle` to reach it.
+        for _ in 0..<100 where c.callsTo(Channels.sessionsSummaries).count <= before { try await Task.sleep(nanoseconds: 20_000_000) }
         XCTAssertGreaterThan(c.callsTo(Channels.sessionsSummaries).count, before, "a finished turn re-reads the list")
         s.unsubscribe(sub)
     }
