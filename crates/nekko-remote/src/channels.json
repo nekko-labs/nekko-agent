@@ -95,6 +95,7 @@
  "engine:status",
  "engine:uninstall",
  "engine:unloadAll",
+ "file:imageThumbnail",
  "file:read",
  "file:write",
  "files:list",

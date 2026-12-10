@@ -20,6 +20,7 @@ mod project_icon_publish;
 /// Channels served here whatever the edition.
 pub const CHANNELS: &[&str] = &[
     "file:read",
+    "file:imageThumbnail",
     "file:write",
     "dir:list",
     // Files in a chat's folder, relative to it (IO-33 FA-1, nekko-workspace scoped.rs).
@@ -731,11 +732,18 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
     Ok(board)
 }
 
+// A reply may display many screenshots at once. Bound concurrent decodes on the host.
+static IMAGE_THUMBNAILS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+
 async fn route_inner(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, String> {
     let ws = &ctx.workspace;
     let args = args.to_vec();
     match channel {
         "file:read" => blocking(move || files::read_file(&text(&args, 0))).await?,
+        "file:imageThumbnail" => {
+            let _permit = IMAGE_THUMBNAILS.acquire().await.map_err(|e| e.to_string())?;
+            blocking(move || files::read_image_thumbnail(&text(&args, 0))).await?
+        }
         "file:write" => {
             blocking(move || files::write_file(&text(&args, 0), arg(&args, 1).unwrap_or(&Value::Null))).await??;
             Ok(Value::Null)

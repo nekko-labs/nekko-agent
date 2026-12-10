@@ -308,6 +308,7 @@ export const IpcChannels = {
   storageRemoveRunnerImage: 'storage:removeRunnerImage',
 
   fileRead: 'file:read',
+  fileImageThumbnail: 'file:imageThumbnail',
   fileWrite: 'file:write',
   dirList: 'dir:list',
   /** Files in a chat's or saved folder, relative to it, secrets hidden (IO-33 FA-1). */
@@ -1402,6 +1403,8 @@ export interface NekkoApi {
 
   /** Read a file as text (for the in-app viewer/editor). */
   readFile(path: string): Promise<FileContent>;
+  /** A bounded local raster preview; never returns the original bytes. */
+  readImageThumbnail?(path: string): Promise<FileContent>;
   /**
    * Serve a local .html page with its folder so it renders with its own
    * stylesheets, scripts and images (answered by the host, not the engine).

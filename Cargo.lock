@@ -2866,6 +2866,7 @@ version = "0.10.1004"
 dependencies = [
  "futures-util",
  "getrandom 0.3.4",
+ "image 0.25.10",
  "memchr",
  "nekko-context",
  "nekko-js",

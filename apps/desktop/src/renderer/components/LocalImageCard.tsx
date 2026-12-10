@@ -12,28 +12,60 @@ export function LocalImageCard({ src, title, basePath, sessionId: origin }: { sr
   const session = React.useContext(MarkdownSession);
   const sessionId = origin ?? session;
   const target = localImagePath(src, basePath);
+  const vector = !!target && /\.svg$/i.test(target);
   const [preview, setPreview] = React.useState<{ target: string; data: string; error: string } | null>(null);
+  const [opening, setOpening] = React.useState(false);
+  const [openError, setOpenError] = React.useState('');
+  const pendingOpen = React.useRef<AbortController | null>(null);
   React.useEffect(() => {
+    setOpening(false);
+    setOpenError('');
     if (sandbox || !target) return;
     let active = true;
-    void window.nekko.readFile(target).then(file => {
+    const read = vector ? window.nekko.readFile(target) : window.nekko.readImageThumbnail?.(target);
+    if (read) void read.then(file => {
       const data = localImageData(target, file);
-      // A read of a missing path comes back empty: say so rather than blaming the preview.
       const missing = !file.binary && !file.truncated && !file.imageDataUrl && !file.content;
       if (active) setPreview({ target, data: data ?? '', error: data ? '' : missing ? 'File not found' : 'Preview unavailable' });
     }).catch(() => { if (active) setPreview({ target, data: '', error: 'Could not read image' }); });
-    return () => { active = false; };
-  }, [target, sandbox]);
+    else setPreview({ target, data: '', error: 'Preview unavailable' });
+    return () => { active = false; pendingOpen.current?.abort(); pendingOpen.current = null; };
+  }, [target, sandbox, vector, sessionId]);
   const { onContextMenu, menu } = useArtifactMenu(sandbox ? null : target);
   const current = !sandbox && preview?.target === target ? preview : null;
+  const open = async () => {
+    if (!chat || !target || sandbox || pendingOpen.current) return;
+    if (vector && current?.data) {
+      chat.open([{ src: current.data, alt: title }], 0);
+      return;
+    }
+    const request = new AbortController();
+    pendingOpen.current = request;
+    setOpening(true);
+    setOpenError('');
+    try {
+      const original = localImageData(target, await window.nekko.readFile(target));
+      if (!request.signal.aborted) {
+        if (original) chat.open([{ src: original, alt: title }], 0);
+        else setOpenError('Original unavailable in the photo viewer');
+      }
+    } catch {
+      if (!request.signal.aborted) setOpenError('Could not read the original');
+    } finally {
+      if (!request.signal.aborted) { pendingOpen.current = null; setOpening(false); }
+    }
+  };
   const image = current?.data ? <img src={current.data} alt={title} referrerPolicy="no-referrer" draggable={false}
     className="block h-auto max-h-[640px] w-full object-contain" onError={() => setPreview({ target: current.target, data: '', error: 'Preview unavailable' })} /> : null;
   return <span className="artifact-card my-2 inline-flex w-full max-w-[768px] min-w-0 flex-col overflow-hidden align-middle" aria-label={title} onContextMenu={onContextMenu}>
-    {current?.data && chat ? <button type="button" className="block w-full cursor-zoom-in focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--ring)"
-      title="Open the photo viewer" aria-label={`Open ${title} in photo viewer`}
-      onClick={() => chat.open([{ src: current.data, alt: title }], 0)}>
+    {image && chat ? <button type="button" className="block w-full cursor-zoom-in focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--ring)"
+      title="Open the photo viewer" aria-label={`Open ${title} in photo viewer`} aria-busy={opening || undefined}
+      onClick={() => void open()}>
       {image}
-    </button> : image ?? <span className="p-4 text-xs text-ink-soft">{sandbox ? 'Host image previews are unavailable in Sandbox' : !target ? 'Preview unavailable' : current?.error || 'Loading image…'}</span>}
+    </button> : image ?? <span className="p-4 text-xs text-ink-soft">{sandbox ? 'Host image previews are unavailable in Sandbox' : !target ? 'Preview unavailable' : current?.error || 'Loading image…'}
+      {current?.error && current.error !== 'File not found' && !vector && chat && <button type="button" className="ml-2 underline" aria-busy={opening || undefined} onClick={() => void open()}>Open original</button>}
+    </span>}
+    {(opening || openError) && <span role="status" className="px-3 pt-2 text-xs text-ink-soft">{opening ? 'Loading original…' : openError}</span>}
     <span className="flex min-w-0 items-center gap-3 px-3 py-2">
       <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium text-ink" style={{ color: 'var(--ink)' }}>{title}</span><span className="block truncate text-2xs text-ink-soft" style={{ color: 'var(--ink-soft)' }}>{src.split(/[\\/]/).pop()}</span></span>
       <button type="button" disabled={sandbox || !target} className="shrink-0 text-xs underline disabled:opacity-50" title={target ? `Open ${target}` : src}

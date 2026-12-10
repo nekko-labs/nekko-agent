@@ -90,3 +90,9 @@ Settings > Look and layout > **Working steps** decides how much of each reply's 
 
 A folded summary still opens with a click. The setting is kept on this computer.
 
+
+## Open an evidence screenshot at full resolution
+
+In desktop and Local Web UI chats, file-backed PNG, JPEG, GIF and WebP screenshots appear as small, uncropped previews. Click a preview (or focus it and press Enter) to read the original file and open it in the photo viewer. A GIF or animated WebP shows a still in chat and animates when opened. **Open source** still opens the file in the chat’s file pane. If the file is missing or too large for the viewer, the preview cannot substitute for the original.
+
+This does not change your original screenshots or any copy uploaded as PR evidence. It applies to local screenshot links, not image attachments or remote images.
