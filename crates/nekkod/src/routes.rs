@@ -643,9 +643,12 @@ impl Table {
         // Internal: one PR's live state, for an agent watch's snapshot (watches.rs).
         t.add(
             &["watch:prInfo"],
-            handler!(|ctx, channel, args| Ok(
-                crate::workspace::pr_info(ctx, str_arg(&args, 0).unwrap_or_default()).await
-            )),
+            handler!(|ctx, channel, args| Ok(crate::workspace::pr_info(
+                ctx,
+                str_arg(&args, 0).unwrap_or_default(),
+                str_arg(&args, 1)
+            )
+            .await)),
         );
         // `mcpStatus`: sync the configured servers here, then report them.
         t.add(

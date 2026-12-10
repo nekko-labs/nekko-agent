@@ -424,8 +424,6 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
             Ok(_) => {}
             Err(e) => eprintln!("nekkod: Claude sign-in cleanup failed: {e}"),
         }
-        // Every profile's store caches the machine's settings.json: keep them in step.
-        settings::follow_machine_keys(&profiles, &stores.settings);
     }
     // Settings > Connections: the switch, before anything below reaches the network.
     connections::start(&machine_dir, &settings);
@@ -674,13 +672,10 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
     profile_cloud::follow_active(&profiles, &hub);
     if registry.is_some() {
         // A profile made from now on gets its own folder and stores, started like the rest.
-        let (c, machine, weak, host) = (ctx.clone(), machine_dir.clone(), Arc::downgrade(&profiles), host.clone());
+        let (c, machine, host) = (ctx.clone(), machine_dir.clone(), host.clone());
         profiles.set_opener(Arc::new(move |id: &str| {
             let stores = open(profiles::ProfileScope::of(&machine, id, false));
             wire_stores(&c, &stores, &host);
-            if let Some(p) = weak.upgrade() {
-                settings::follow_machine_keys(&p, &stores.settings);
-            }
             stores
         }));
     }
