@@ -294,6 +294,8 @@ fly secrets set ALERT_EMAIL='<who gets alerts>'
   `0016`): the Stripe customer behind a paid plan, whether the address was ever
   proven at sign-in, and the switches for unreleased features (no row means off;
   who switched it last, cleared when that account is deleted).
+- `users.setup_answers` (migration `0035`): the app's setup answers, so signing in
+  on a new computer skips the questions. Only the fields in `SETUP_FIELDS`.
 
 ## Sign-in: Supabase Auth
 

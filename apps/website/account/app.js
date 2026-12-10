@@ -1122,7 +1122,7 @@ function showComingSoon(prefillEmail) {
       const res = await fetch('https://nekko-agent-api.fly.dev/v1/signups', {
         method: 'POST',
         headers: {'content-type': 'application/json'},
-        body: JSON.stringify({email, list: 'cloud', source: 'account', marketing: mktCheck.checked, policyVersion: '2026-12-07'}),
+        body: JSON.stringify({email, list: 'cloud', source: 'account', marketing: mktCheck.checked, policyVersion: '2026-12-10'}),
       });
       if (!res.ok) throw new Error('Join failed');
       done = true;
