@@ -100,7 +100,9 @@ pub struct ClaudePolicyStore {
     /// The daemon's settings, for [`USER_APPROVAL_SETTING`]; read on every
     /// gate (the store keeps them in memory) so a change applies at once.
     settings: Option<Arc<nekko_settings::SettingsStore>>,
-    /// Each Claude Code harness provider's last `claude auth status --json`, by provider id.
+    /// Each Claude Code harness provider's last `claude auth status --json`,
+    /// by [`status_key`]: the provider id and its Claude Code account, so two
+    /// profiles' providers that share an id but not a login never share a row.
     auth_status: Mutex<HashMap<String, Value>>,
     /// Who each Claude Code harness provider is signed in as, from the same
     /// read, and when it was read ([`account_view`]).
@@ -321,9 +323,8 @@ impl ClaudePolicyStore {
 
     /// How the Claude behind `provider` is paid for; `None` for a non-Claude provider.
     pub fn auth_for(&self, provider: &Value) -> Option<ClaudeAuth> {
-        let id = provider.get("id").and_then(Value::as_str).unwrap_or_default();
         let statuses = self.auth_status.lock().unwrap_or_else(|e| e.into_inner());
-        policy::auth_for(provider, statuses.get(id))
+        policy::auth_for(provider, statuses.get(&key_of(provider)))
     }
 
     /// Whether `provider` may use `cap`. A non-Claude provider always may.
@@ -372,7 +373,23 @@ impl ClaudePolicyStore {
     }
 }
 
-/// The settings provider `id`.
+/// Where a provider's auth status and identity are kept: its id, and its
+/// Claude Code account when it names one (the login the status describes).
+pub fn status_key(provider_id: &str, account: Option<&str>) -> String {
+    match account.filter(|a| !a.is_empty()) {
+        Some(account) => format!("{provider_id}\u{1f}{account}"),
+        None => provider_id.to_string(),
+    }
+}
+
+/// [`status_key`] for a saved provider.
+pub fn key_of(provider: &Value) -> String {
+    status_key(
+        provider.get("id").and_then(Value::as_str).unwrap_or_default(),
+        crate::harness::provider_account(provider),
+    )
+}
+
 /// `claude:codeStatus(providerId?, account?)`: whether the user's own Claude
 /// Code is installed and how it is signed in, for the Claude Agent setup
 /// states. It runs `claude --version` and `claude auth status`, never reads
@@ -383,12 +400,24 @@ impl ClaudePolicyStore {
 pub async fn code_status_route(ctx: &crate::routes::Ctx, args: &[Value]) -> Result<Value, String> {
     let provider_id = args.first().and_then(Value::as_str).filter(|id| !id.is_empty());
     let saved = match provider_id {
-        Some(id) => provider(ctx, id).await.ok(),
+        Some(id) => provider(ctx, None, id).await.ok(),
         None => None,
     };
-    let account = match &saved {
+    let account = args.get(1).and_then(Value::as_str).filter(|a| !a.is_empty());
+    read_status(ctx, provider_id, saved.as_ref(), account).await
+}
+
+/// `claude:codeStatus` for `provider_id` (`saved`, the provider as its
+/// profile saved it, when there is one; else `account`, before it is saved).
+async fn read_status(
+    ctx: &crate::routes::Ctx,
+    provider_id: Option<&str>,
+    saved: Option<&Value>,
+    account: Option<&str>,
+) -> Result<Value, String> {
+    let account = match saved {
         Some(p) => crate::harness::provider_account(p).map(str::to_string),
-        None => args.get(1).and_then(Value::as_str).filter(|a| !a.is_empty()).map(str::to_string),
+        None => account.map(str::to_string),
     };
     let config_dir = nekko_harness::account_config_dir(account.as_deref())?;
     let bin = match nekko_harness::locate(None).await {
@@ -399,8 +428,9 @@ pub async fn code_status_route(ctx: &crate::routes::Ctx, args: &[Value]) -> Resu
         Ok(s) => {
             let status = json!({ "loggedIn": s.logged_in, "authMethod": s.auth_method, "apiProvider": s.api_provider });
             if let Some(id) = provider_id {
-                ctx.claude_policy.note_auth_status(id, status.clone());
-                ctx.claude_policy.note_identity(id, AccountIdentity::from_status(&s));
+                let key = status_key(id, account.as_deref());
+                ctx.claude_policy.note_auth_status(&key, status.clone());
+                ctx.claude_policy.note_identity(&key, AccountIdentity::from_status(&s));
             }
             let auth = if s.logged_in { policy::auth_from_status(Some(&status)) } else { ClaudeAuth::Unknown };
             Ok(json!({
@@ -422,19 +452,21 @@ pub async fn code_status_route(ctx: &crate::routes::Ctx, args: &[Value]) -> Resu
 
 /// Read Claude Code's auth status for a Claude Agent provider that has none
 /// recorded yet, so its first turn gets the right rows rather than `unknown`.
-/// Any failure leaves it unrecorded, which fails closed.
+/// `provider` is the chat's, as its profile saved it. Any failure leaves it
+/// unrecorded, which fails closed.
 pub async fn ensure_auth_status(ctx: &crate::routes::Ctx, provider: &Value) {
     let id = provider.get("id").and_then(Value::as_str).unwrap_or_default();
     if provider.get("kind").and_then(Value::as_str) != Some(policy::CLAUDE_CODE_KIND)
-        || ctx.claude_policy.has_auth_status(id)
+        || ctx.claude_policy.has_auth_status(&key_of(provider))
     {
         return;
     }
-    let _ = code_status_route(ctx, &[json!(id)]).await;
+    let _ = read_status(ctx, Some(id), Some(provider), None).await;
 }
 
-async fn provider(ctx: &crate::routes::Ctx, id: &str) -> Result<Value, String> {
-    let settings = crate::settings::current(ctx).await;
+/// Saved provider `id`: from chat `chat`'s profile, else the active one's.
+async fn provider(ctx: &crate::routes::Ctx, chat: Option<&str>, id: &str) -> Result<Value, String> {
+    let settings = crate::settings::of_chat_or_active(ctx, chat).await;
     settings
         .get("providers")
         .and_then(Value::as_array)
@@ -442,13 +474,20 @@ async fn provider(ctx: &crate::routes::Ctx, id: &str) -> Result<Value, String> {
         .ok_or_else(|| "Provider not found.".into())
 }
 
-/// `claude:capability(providerId, capability)`: the row a provider gets, with
-/// its reason's id and line, for a greyed control and its "Why?" link.
-/// `{ claude: false }` for a provider that is not Claude.
+/// `claude:capability(providerId, capability, sessionId?)`: the row a
+/// provider gets, with its reason's id and line, for a greyed control and its
+/// "Why?" link. `{ claude: false }` for a provider that is not Claude. The
+/// provider is the chat `sessionId`'s profile's when given, else the active
+/// profile's; a turn passes the provider itself in place of the id.
 pub async fn capability_route(ctx: &crate::routes::Ctx, args: &[Value]) -> Result<Value, String> {
-    let id = args.first().and_then(Value::as_str).ok_or("claude:capability needs a provider id")?;
     let cap = args.get(1).and_then(Value::as_str).and_then(Capability::parse).ok_or("unknown capability")?;
-    let provider = provider(ctx, id).await?;
+    let provider = match args.first() {
+        Some(p @ Value::Object(_)) => p.clone(),
+        other => {
+            let id = other.and_then(Value::as_str).ok_or("claude:capability needs a provider id")?;
+            provider(ctx, args.get(2).and_then(Value::as_str), id).await?
+        }
+    };
     let store = &ctx.claude_policy;
     let Some(auth) = store.auth_for(&provider) else { return Ok(json!({ "claude": false })) };
     let kind = provider.get("kind").and_then(Value::as_str).unwrap_or_default();
@@ -468,7 +507,7 @@ pub async fn capability_route(ctx: &crate::routes::Ctx, args: &[Value]) -> Resul
 /// renders `claudePlanUsageExample()`).
 pub async fn plan_usage_route(ctx: &crate::routes::Ctx, args: &[Value]) -> Result<Value, String> {
     let id = args.first().and_then(Value::as_str).ok_or("claude:planUsage needs a provider id")?;
-    let provider = provider(ctx, id).await?;
+    let provider = provider(ctx, None, id).await?;
     Ok(match ctx.claude_policy.plan_usage(&provider, ctx.turns.harness.plan_usage(id)) {
         PlanUsage::Unavailable(message) => json!({ "source": "none", "message": message }),
         PlanUsage::Example => json!({ "source": "example", "label": "Example data" }),
@@ -489,7 +528,7 @@ pub fn limits_key_provider<'a>(channel: &str, args: &'a [Value]) -> Option<&'a s
 /// printed, where `usage_limits` allows it; `null` otherwise (nothing yet,
 /// an unread sign-in, or the dev preview, whose example the UI renders itself).
 pub async fn plan_usage_limits(ctx: &crate::routes::Ctx, id: &str) -> Result<Value, String> {
-    let Ok(provider) = provider(ctx, id).await else { return Ok(Value::Null) };
+    let Ok(provider) = provider(ctx, None, id).await else { return Ok(Value::Null) };
     Ok(match ctx.claude_policy.plan_usage(&provider, ctx.turns.harness.plan_usage(id)) {
         PlanUsage::Observed(limits) => limits,
         PlanUsage::Unavailable(_) | PlanUsage::Example => Value::Null,
@@ -698,6 +737,19 @@ mod tests {
         settings.update(&json!({ USER_APPROVAL_SETTING: false })).unwrap();
         assert!(s.gate_turn(&plan, &json!({ "unattended": true })).is_err());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_status_is_kept_per_login_so_two_profiles_providers_with_one_id_never_share_it() {
+        let s = store(None);
+        let home = json!({ "id": "cc", "kind": "claude-code", "claudeCode": { "account": "home" } });
+        let work = json!({ "id": "cc", "kind": "claude-code", "claudeCode": { "account": "work" } });
+        s.note_auth_status(&key_of(&home), json!({ "loggedIn": true, "authMethod": "claude.ai" }));
+        assert!(s.has_auth_status(&key_of(&home)));
+        assert!(!s.has_auth_status(&key_of(&work)), "another login's status is not this one's");
+        assert_eq!(s.auth_for(&work), s.auth_for(&json!({ "id": "unread", "kind": "claude-code" })));
+        assert_ne!(s.auth_for(&home), s.auth_for(&work));
+        assert_eq!(key_of(&harness(None)), "cc", "a provider on the default login keeps its id as the key");
     }
 
     #[test]

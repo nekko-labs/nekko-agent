@@ -409,8 +409,6 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
             Ok(_) => {}
             Err(e) => eprintln!("nekkod: Claude sign-in cleanup failed: {e}"),
         }
-        // Every profile's store caches the machine's settings.json: keep them in step.
-        settings::follow_machine_keys(&profiles, &stores.settings);
     }
     // Settings > Connections: the switch, before anything below reaches the network.
     connections::start(&machine_dir, &settings);
@@ -692,13 +690,10 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
     automation.start_nekko_app_offers();
     if registry.is_some() {
         // A profile made from now on gets its own folder and stores, started like the rest.
-        let (c, machine, weak) = (ctx.clone(), machine_dir.clone(), Arc::downgrade(&profiles));
+        let (c, machine) = (ctx.clone(), machine_dir.clone());
         profiles.set_opener(Arc::new(move |id: &str| {
             let stores = open(profiles::ProfileScope::of(&machine, id, false));
             wire_stores(&c, &stores);
-            if let Some(p) = weak.upgrade() {
-                settings::follow_machine_keys(&p, &stores.settings);
-            }
             stores
         }));
     }
