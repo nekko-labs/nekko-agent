@@ -263,7 +263,10 @@ pub async fn shared_folders(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<
             let id =
                 args.first().and_then(Value::as_str).ok_or("profiles:resolveSharedFolder: a folder id")?.to_string();
             let share = args.get(1).and_then(Value::as_bool).ok_or("profiles:resolveSharedFolder: share or not")?;
-            let Some(entry) = blocking(move || migrate::take_shared_folder(&machine, &id)).await?? else {
+            // Read, act, then take it off the list: a save that fails leaves it pending.
+            let (m, wanted) = (machine.clone(), id.clone());
+            let pending = blocking(move || migrate::shared_folders(&m)).await?;
+            let Some(entry) = pending.into_iter().find(|p| p.workspace_id == wanted) else {
                 return Ok(json!(false));
             };
             if share {
@@ -281,6 +284,7 @@ pub async fn shared_folders(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<
                     }
                 }
             }
+            blocking(move || migrate::take_shared_folder(&machine, &id)).await??;
             Ok(json!(true))
         }
         _ => Err(format!("unknown channel {channel}")),
