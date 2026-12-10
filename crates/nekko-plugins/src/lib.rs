@@ -59,4 +59,4 @@ pub use provenance::{
     Contribution, Contributions, LOG_MAX_BYTES, LogEvent, Origin, contributions_of, origin_of, qualified_id, safe_mode,
 };
 pub use signatures::{Verification, is_key_id, listing, sign_listing, verify};
-pub use store::{Inspection, Installed, Outcome, Store, access_growth, content_hash, fingerprint};
+pub use store::{Inspection, Installed, Outcome, Store, access_growth, content_hash, fingerprint, is_older};

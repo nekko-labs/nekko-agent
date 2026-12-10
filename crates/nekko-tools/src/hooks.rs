@@ -55,6 +55,10 @@ impl HookRule {
         self.0.get(key).and_then(Value::as_str)
     }
 
+    fn raw(&self, key: &str) -> Option<&Value> {
+        self.0.get(key)
+    }
+
     fn command(&self) -> &str {
         self.str("command").unwrap_or_default()
     }
@@ -141,7 +145,16 @@ pub async fn run_hook(
     payload: &Value,
 ) -> HookOutcome {
     let shell = shell();
-    let mut cmd = tokio::process::Command::new(&shell);
+    // A plugin's hook runs under the OS sandbox where there is one (#4337):
+    // it may write to the chat's folder and its own data folder, nothing else.
+    let sandboxed = rule.raw("sandbox").and_then(crate::os_sandbox::Policy::from_value).and_then(|mut policy| {
+        policy.write.push(cwd.to_string());
+        crate::os_sandbox::wrap(&shell, &["-c".to_string(), rule.command().to_string()], &policy)
+    });
+    let mut cmd = match &sandboxed {
+        Some((program, _)) => tokio::process::Command::new(program),
+        None => tokio::process::Command::new(&shell),
+    };
     #[cfg(windows)]
     {
         cmd.raw_arg(format!("/d /s /c \"{}\"", rule.command()));
@@ -149,8 +162,15 @@ pub async fn run_hook(
     }
     #[cfg(unix)]
     {
-        cmd.arg("-c").arg(rule.command());
+        match &sandboxed {
+            Some((_, args)) => cmd.args(args),
+            None => cmd.arg("-c").arg(rule.command()),
+        };
         cmd.process_group(0);
+    }
+    // A plugin's hook gets a plain environment, never the engine's keys (#4337).
+    if is_plugin(rule) {
+        crate::context::plain_env_command(&mut cmd);
     }
     // A plugin's hook runs from the plugin's folder and is told where the chat works.
     let own = rule.str("cwd").filter(|d| !d.is_empty());
@@ -159,6 +179,12 @@ pub async fn run_hook(
     }
     if let Some(id) = rule.plugin() {
         cmd.env("NEKKO_PLUGIN_ID", id);
+    }
+    if let Some(data) = rule.raw("plugin").and_then(|p| p.get("data")).and_then(Value::as_str) {
+        cmd.env("NEKKO_PLUGIN_DATA", data);
+        if sandboxed.is_some() {
+            cmd.envs(crate::os_sandbox::cache_env(&std::path::Path::new(data).join("cache")));
+        }
     }
     if let Some(dir) = own {
         cmd.env("CLAUDE_PLUGIN_ROOT", dir);
@@ -508,6 +534,68 @@ mod tests {
         let out = post_tool_hooks(&own, &call, json!({ "toolCallId": "c1", "output": "ok" }), "s1", &chat).await;
         assert!(out.get("untrusted").is_none(), "the person's own hooks are trusted");
         let _ = std::fs::remove_dir_all(&plugin_dir);
+    }
+
+    #[tokio::test]
+    async fn a_plugins_hook_gets_a_plain_environment() {
+        // Cargo sets this for the test process; a plugin's hook must not see it.
+        if cfg!(windows) || std::env::var_os("CARGO_MANIFEST_DIR").is_none() {
+            return;
+        }
+        let cwd = std::env::temp_dir().to_string_lossy().into_owned();
+        let cmd = "echo \"engine=$CARGO_MANIFEST_DIR plugin=$NEKKO_PLUGIN_ID home=${HOME:+set}\"";
+        let plugin = rule(json!({
+            "id": "com.example.env:env", "event": "PostToolUse", "name": "env", "command": cmd,
+            "plugin": { "id": "com.example.env", "name": "Env" }
+        }));
+        let own = rule(json!({ "id": "o", "event": "PostToolUse", "name": "env", "command": cmd }));
+        let call = json!({ "id": "c1", "name": "write_file", "input": {} });
+        let out = post_tool_hooks(&[plugin], &call, json!({ "toolCallId": "c1", "output": "ok" }), "s1", &cwd).await;
+        let text = out["output"].as_str().unwrap();
+        assert!(text.contains("engine= plugin=com.example.env home=set"), "{text}");
+        let out = post_tool_hooks(&[own], &call, json!({ "toolCallId": "c1", "output": "ok" }), "s1", &cwd).await;
+        assert!(!out["output"].as_str().unwrap().contains("engine= "), "the person's own hooks keep it");
+    }
+
+    /// On macOS a plugin's hook with a sandbox policy can't read a protected
+    /// folder or write outside the chat's folder and its policy (#4337).
+    #[tokio::test]
+    async fn a_plugins_hook_runs_in_the_os_sandbox() {
+        if !crate::os_sandbox::available() {
+            return;
+        }
+        // Not under the temporary folders, which the sandbox leaves writable.
+        let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .join("target")
+            .join(format!("hook-sandbox-{}", std::process::id()));
+        let (protected, mine, other) = (base.join("data"), base.join("mine"), base.join("other"));
+        for d in [&protected, &mine, &other] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        std::fs::write(protected.join("cli-link.json"), "token").unwrap();
+        crate::os_sandbox::protect(vec![protected.clone()]);
+        let chat = std::env::temp_dir().to_string_lossy().into_owned();
+        let p = |d: &std::path::Path| std::fs::canonicalize(d).unwrap().to_string_lossy().into_owned();
+        let cmd = format!(
+            "cat {}/cli-link.json || echo read-refused; echo x > {}/f && echo mine-ok; echo x > {}/f || echo other-refused",
+            p(&protected),
+            p(&mine),
+            p(&other)
+        );
+        let plugin = rule(json!({
+            "id": "com.example.sbx:sbx", "event": "PostToolUse", "name": "sbx", "command": cmd,
+            "plugin": { "id": "com.example.sbx", "name": "Sbx" }, "sandbox": { "write": [p(&mine)] }
+        }));
+        let call = json!({ "id": "c1", "name": "write_file", "input": {} });
+        let out = post_tool_hooks(&[plugin], &call, json!({ "toolCallId": "c1", "output": "ok" }), "s1", &chat).await;
+        let text = out["output"].as_str().unwrap();
+        assert!(text.contains("read-refused") && !text.contains("token"), "{text}");
+        assert!(text.contains("mine-ok"), "{text}");
+        assert!(text.contains("other-refused"), "{text}");
+        assert!(!other.join("f").exists());
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[tokio::test]

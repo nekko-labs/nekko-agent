@@ -184,6 +184,11 @@ export function registerAccountManagement(
 
     const user = userRow.rows[0];
     if (!user) return reply.code(404).send({ error: "not-found" });
+    // Passkeys: names and dates only. The public keys are not the person's to read and are no use outside this service.
+    const passkeyRows = await db.query<{ id: string; name: string; created_at: Date; last_used_at: Date | null }>(
+      "select id, name, created_at, last_used_at from passkeys where user_id = $1 order by created_at",
+      [caller.userId],
+    );
 
     const doc = {
       exportedAt: new Date().toISOString(),
@@ -223,6 +228,7 @@ export function registerAccountManagement(
         isCurrent: r.id === caller.tokenId,
         hasSyncDevice: r.device_id !== null,
       })),
+      passkeys: passkeyRows.rows.map((r) => ({ id: r.id, name: r.name, createdAt: r.created_at, lastUsedAt: r.last_used_at })),
       syncDevices: {
         note: "Synced data is end-to-end encrypted. The ciphertext lives here but your devices hold the only readable copy. The server never has a key.",
         devices: syncDeviceRows.rows.map((r) => ({
