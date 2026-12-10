@@ -19,16 +19,31 @@ A person can protect their Nekko account with a passkey and sign in with it: no 
 - **Account > Sign-in.** Lists passkeys by name, when added and when last used, with Add and Remove. **Remove asks for confirmation** (no Undo toast) and says the email code still works. An older account, or one that chose Not now, sees a reminder; **Later** hides it for 30 days and after a second Later it does not return.
 - **No icon plates.** Icons stand on the page alone, Gentleface `key` and `check` ([design system](../../docs/design-system.md)).
 
+## Product defaults (confirmed by Philip, 2026-12-10)
+
+Every default below is settled, not pending. The web, iPhone and Android all follow them.
+
+- The email code always still works. There are no passkey-only accounts.
+- The passkey step after the sign-up code is optional and recommended: **Create a passkey** is the primary, **Not now** moves on.
+- **Later** on the reminder hides it for 30 days, and it is gone after the second dismissal.
+- Removing a passkey asks for confirmation first, and says the email code still works.
+- There is one passkey list per account, separate from a computer's security-key second factor ([security keys](../../docs/security-keys.md)).
+- A sign-in with Apple, Google or GitHub sees the offer once.
+- The passkey button shows wherever the device supports passkeys, and the email field offers them as autofill.
+
 ## Acceptance criteria
 
 - A passkey sign-in answers with the same device token a completed email code does, behind the same invite-only gate, and never creates a sync device or key. It does not unlock encrypted sync: a new computer still needs approval from another device or the recovery key ([sync encryption](../../docs/SYNC-ENCRYPTION.md)).
 - The server checks, on every ceremony, a single-use challenge that expires after three minutes, the origin, the RP ID (`nekkoagent.com`), user presence and user verification, and that the sign count does not go backwards. Only the credential id, public key and count are stored. Both routes are rate limited.
 - At most ten passkeys per account. Deleting the account deletes them; the export lists names and dates only.
+- The server accepts the iPhone app's ceremonies as the web origin `https://nekkoagent.com` (the app's associated domain makes it the relying party) and the Android app's as `android:apk-key-hash:<unpadded base64url of its signing certificate's SHA-256>`, configured with `PASSKEY_ANDROID_CERT_SHA256` (a public fingerprint, not a secret). Without that value set, Android passkeys are refused.
+- nekkoagent.com serves `/.well-known/apple-app-site-association` (`webcredentials` for the app's team and bundle id) and `/.well-known/assetlinks.json` (`get_login_creds` for the Android package and its signing certificate) as `application/json`, directly, with no redirect.
 - A computer's step-up security keys ([security keys](../../docs/security-keys.md)) stay separate: a different relying party and a different job.
 
 ## Status
 
 - [implemented 2026-12-10, not yet deployed] Server: `apps/nekko-agent-api/src/passkeys.ts`, migration 0036, tests with a software authenticator.
 - [implemented 2026-12-10, not yet verified in a real browser with a real authenticator] Web: nekkoagent.com/account.
-- [planned] Desktop, iPhone and Android, which need the platform's association with nekkoagent.com (see the follow-up issues).
+- [implemented 2026-12-10, not yet deployed] The association files, the Android origin setting and their tests ([#4655](https://github.com/nekko-labs/nekko-agent/issues/4655)). The Android file still holds a named placeholder for the release certificate's SHA-256: see the iPhone and Android entries for what is blocked.
+- [planned] Desktop ([#4647](https://github.com/nekko-labs/nekko-agent/issues/4647)).
 - [planned] The rest of the v3 sign-in page (an email-first flow that also creates accounts); today the page only signs existing accounts in.
