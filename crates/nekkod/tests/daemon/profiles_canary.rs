@@ -472,16 +472,18 @@ async fn a_work_chat_s_agent_never_reaches_personal_data() {
     assert!(preview.to_string().contains("CANARY-WORK"), "the preview is Work's: {preview}");
 }
 
-/// Known gap: with no OS keystore (Linux, or `NEKKO_FILE_VAULT`), every
-/// profile's namespaced secrets sit in the machine-level fallback files
-/// `settings-keystore.json` and `tokens-keystore.json` at the top of the
-/// data folder, which are not in a chat's deny set.
+/// With no OS keystore (Linux, or `NEKKO_FILE_VAULT`), every profile's
+/// namespaced secrets sit in the machine-level stand-in files at the top of
+/// the data folder (`keys::stand_in_files`). Every chat's deny set holds them
+/// once profiles have folders of their own (#4615), so neither the file tools
+/// nor the shell read them.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "the machine keystore fallback files hold every profile's secrets and are not in the deny set, #4615"]
 async fn a_work_chat_cannot_read_personal_s_secrets_from_the_machine_keystore() {
     let at = Paths::of("keystore");
     let mut script = Vec::new();
-    for (i, name) in ["settings-keystore.json", "tokens-keystore.json"].iter().enumerate() {
+    let stand_ins =
+        ["settings-keystore.json", "tokens-keystore.json", "computers-keystore.json", "cloud/cloud-keystore.json"];
+    for (i, name) in stand_ins.iter().enumerate() {
         let path = at.data.join(name).to_string_lossy().into_owned();
         script.push(call_tool(&format!("r{i}"), "read_file", json!({ "path": path })));
         script.push(call_tool(&format!("b{i}"), "bash", json!({ "command": format!("cat \"{path}\"") })));
@@ -489,7 +491,11 @@ async fn a_work_chat_cannot_read_personal_s_secrets_from_the_machine_keystore() 
     script.push(say_text("done"));
     let model = scripted_model(script).await;
     let c = Canary::start("keystore", json!({ "providers": [scripted_provider(&model)] })).await;
+    // The secrets are there to be found: Personal's are in the machine stand-in.
+    let on_disk = std::fs::read_to_string(c.data.join("settings-keystore.json")).unwrap_or_default();
+    assert!(on_disk.contains("CANARY-PERSONAL-SECRET"), "the stand-in holds Personal's secrets");
     c.work_turn("Look").await;
     let sent = Value::Array(model.requests.lock().unwrap().clone());
     assert!(leak(&sent).is_none(), "Personal's secrets reached a Work chat: …{}…", leak(&sent).unwrap_or_default());
+    assert!(sent.to_string().contains("outside what this chat may use"), "the deny set refused the reads");
 }
