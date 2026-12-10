@@ -1,4 +1,4 @@
-import { CreateMenu } from '../components/CreateMenu.js';
+import { CreateMenu, type PluginCreateRow } from '../components/CreateMenu.js';
 import { AgentWindowDropdown, defaultFolderIds, type AgentWindowSelection } from '../components/AgentWindowPicker.js';
 import { AgentSidebar } from './WorkspacesView.js';
 import { ChatPane } from '../components/ChatPane.js';
@@ -402,6 +402,11 @@ export function CommandCenterView() {
     return owner === windowKey;
   };
   /** A window from the toolbar, with no side pointed at: beside the biggest window. */
+  // Plugins' panels that may sit on the wall (#4333), from the surface registry.
+  const pluginSurfaces = useStore((s) => s.pluginSurfaces);
+  const pluginPanels = useMemo(() => (pluginSurfaces ?? [])
+    .filter((p) => p.kind === 'panel' && p.slots.includes('board.pane') && p.from)
+    .map((p) => ({ id: p.id, label: p.label, plugin: p.from!.name })), [pluginSurfaces]);
   const addFromToolbar = async (kind: PaneKind, refId?: string, created = false) => {
     const fresh = kind === 'chat' && (created || !refId);
     const ref = refId ?? (kind === 'chat' ? await newChat() : kind === 'terminal' ? await newTerminal() : kind);
@@ -576,7 +581,7 @@ export function CommandCenterView() {
   return (
     <div ref={viewRef} className="flex h-full min-h-0 flex-col -mt-px gap-2 pb-0 pl-1 pr-px pt-0">
       {showZonesIntro && <Suspense fallback={null}><ZonesIntro onClose={() => setWall((w) => ({ ...w, zonesIntro: true }))} /></Suspense>}
-      <WallToolbar wall={wall} setWall={setWall} addOpen={addOpen} setAddOpen={setAddOpen} onPickMultiAgent={() => setMultiAgentPicked(true)}
+      <WallToolbar wall={wall} setWall={setWall} addOpen={addOpen} setAddOpen={setAddOpen} onPickMultiAgent={() => setMultiAgentPicked(true)} pluginPanels={pluginPanels}
         onAdd={(kind) => {
           setArchivedId(null);
           const add = (kind === 'image' || kind === 'video') ? newChat({ kind: 'chat', chatType: kind }).then((id) => addFromToolbar('chat', id, true)) : addFromToolbar(kind);
@@ -640,6 +645,7 @@ export function WallToolbar({
   addOpen,
   setAddOpen,
   onAdd,
+  pluginPanels = [],
   onPick,
   onPickMultiAgent,
 }: {
@@ -649,6 +655,8 @@ export function WallToolbar({
   setAddOpen: React.Dispatch<React.SetStateAction<boolean>>;
   /** A new agent, image session or terminal window on the wall. */
   onAdd: (kind: 'chat' | 'image' | 'video' | 'terminal') => void;
+  /** Plugins' panels that may sit on the wall, for the + menu (#4333). */
+  pluginPanels?: PluginCreateRow[];
   onPick?: (selection: AgentWindowSelection) => Promise<void>;
   /** Multi-agent picked in the View menu: opens the zones tour the first time. */
   onPickMultiAgent?: () => void;
@@ -692,7 +700,7 @@ export function WallToolbar({
           <CreateMenu anchorRef={addButtonRef} onCreate={onAdd} onAddZone={() => setWall((w) => {
             const { root, id } = addZone(w.root, { edge: 'right' });
             return id ? { ...w, root, activeZone: id } : w;
-          })} />
+          })} plugins={pluginPanels} onAddPlugin={(id) => setWall((w) => openWallPane(w, id as PaneKind, id))} />
         </div>
         {addOpen && onPick && <AgentWindowDropdown anchorRef={addButtonRef} onClose={() => setAddOpen(false)} onAdd={onPick} />}
         <WallViewMenu wall={wall} setWall={setWall} onPickMultiAgent={onPickMultiAgent} />

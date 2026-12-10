@@ -542,7 +542,10 @@ async fn bash(call: &ToolCall, ctx: &ToolContext) -> Outcome {
     let needs_approval = ctx.mode != ChatMode::Yolo && (asks_everything(ctx) || decision.action == Action::Ask);
     // An auto-run git gets an environment, and options, that keep repo config from running anything.
     let auto_git = !needs_approval && ctx.mode == ChatMode::Guardrails && runs_git(&command, Dialect::host());
-    let mut env = ctx.process_env();
+    // A plugin's run starts from a plain environment first; the profile's
+    // harness folders and the chat's secrets are set on top of it.
+    let mut env = if ctx.plain_env { crate::context::plain_env_changes() } else { Vec::new() };
+    env.extend(ctx.process_env());
     if auto_git {
         env.extend(hardened_git_env());
     }

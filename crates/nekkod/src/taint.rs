@@ -53,6 +53,10 @@ impl Taint {
                     let name = r.get("toolCallId").and_then(Value::as_str).and_then(|id| names.get(id));
                     let failed = r.get("isError") == Some(&Value::Bool(true));
                     taint.observe(name.map_or("", String::as_str), &text_of(r.get("output")), failed);
+                    // A plugin's hook added to this result (#4330).
+                    if r.get("untrusted") == Some(&Value::Bool(true)) {
+                        taint.mark();
+                    }
                 }
                 _ => {}
             }
@@ -66,6 +70,11 @@ impl Taint {
             self.tainted = true;
         }
         self.note_urls(output);
+    }
+
+    /// Outside text reached the chat some other way: a plugin's hook (#4330).
+    pub fn mark(&mut self) {
+        self.tainted = true;
     }
 
     pub fn tainted(&self) -> bool {
@@ -192,5 +201,19 @@ mod tests {
         assert!(!t.allows("https://collect.example/"));
         let clean = Taint::from_messages(&messages[..1]);
         assert!(!clean.tainted());
+    }
+
+    #[test]
+    fn a_result_a_plugins_hook_added_to_taints_a_reopened_chat() {
+        let clean = [
+            json!({ "role": "assistant", "toolCalls": [{ "id": "c1", "name": "read_file" }] }),
+            json!({ "role": "tool", "content": "", "toolResult": { "toolCallId": "c1", "output": "body" } }),
+        ];
+        assert!(!Taint::from_messages(&clean).tainted());
+        let hooked = [
+            json!({ "role": "assistant", "toolCalls": [{ "id": "c1", "name": "read_file" }] }),
+            json!({ "role": "tool", "content": "", "toolResult": { "toolCallId": "c1", "output": "body\n\n[hook fmt from Formatter]: hi", "untrusted": true } }),
+        ];
+        assert!(Taint::from_messages(&hooked).tainted());
     }
 }
