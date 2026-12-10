@@ -48,7 +48,7 @@ beforeEach(() => {
     { id: 'p2', name: 'Cite sources', body: 'Link every claim.' },
   ] };
   store.installedSkillDefs = [skill('nyaa', 'Five reviewer cats'), skill('tidy', 'Tidy the repo'), skill('review')];
-  Object.assign(window, { matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }), innerWidth: 1400, innerHeight: 900, nekko: { setSessionOptions, updateSettings: vi.fn(async () => ({})), listTools: vi.fn(async () => []), openPath: vi.fn() } });
+  Object.assign(window, { matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }), innerWidth: 1400, innerHeight: 900, nekko: { setSessionOptions, updateSettings: vi.fn(async () => ({})), listTools: vi.fn(async () => []), pluginContributions: vi.fn(async () => ({ items: [] })), openPath: vi.fn() } });
   // jsdom has no SMIL clock; the icons pause theirs on mount.
   Object.assign(SVGElement.prototype, { pauseAnimations() {}, unpauseAnimations() {}, setCurrentTime() {} });
   host = document.createElement('div');
@@ -111,7 +111,8 @@ describe('Approach: Skills picker', () => {
     store.installedSkillDefs = [];
     session = { ...session, approachSkills: ['plan', 'security-review'] };
     open('skills');
-    expect(rows()).toEqual(['plan', 'security-review', 'commit', 'explain', 'fix', 'pr', 'research']);
+    expect(rows().slice(0, 2)).toEqual(['plan', 'security-review']);
+    expect(rows()).toContain('commit');
     expect(document.body.textContent).not.toContain('No longer saved');
     expect(q('[data-picker-remove="plan"]')).not.toBeNull();
     // A built-in nothing has installed can be found by searching.
@@ -178,7 +179,8 @@ describe('Approach: the five most used skills', () => {
     await act(async () => { q('[data-mode-fly="skills"]')!.click(); });
     // golf 3, echo 2 (one use, one chat that always runs it), then one use each, alphabetical.
     expect(rows()).toEqual(['golf', 'echo', 'delta', 'foxtrot', 'alpha']);
-    expect(q('[data-picker-more]')!.textContent).toContain('2 more');
+    // The two skills left over and every built-in one wait behind the search.
+    expect(q('[data-picker-more]')!.textContent).toBe(`Search to find ${2 + SKILLS.filter((k) => k.kind !== 'goal').length} more.`);
     // The history of an incognito chat is never read.
     expect((window.nekko as unknown as { finderChatText: ReturnType<typeof vi.fn> }).finderChatText.mock.calls.flat(2)).not.toContain('inc');
   });

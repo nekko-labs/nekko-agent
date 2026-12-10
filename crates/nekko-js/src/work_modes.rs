@@ -4,7 +4,9 @@
 //! the new-chat defaults only lose their `workMode`: the user did not want a saved mode
 //! to gain skills it never listed.
 //!
-//! The mapping is `work_modes.json`; only the daemon reads it (the desktop never
+//! The mapping is `work_modes.json`, built-in skills only (decision 0174: a marketplace name
+//! would work only for users who installed it, and the modes' instructions are not carried over;
+//! Design has no built-in skill and maps to none); only the daemon reads it (the desktop never
 //! reads or writes `workMode`). The functions here
 //! run wherever stored data is read (a chat file, the settings file), so old
 //! data is migrated in memory on read and written back the next time it is
@@ -106,20 +108,38 @@ mod tests {
     fn a_mode_becomes_its_skills_merged_without_repeats_and_is_removed() {
         let mut s = json!({ "workMode": "better-review", "approachSkills": ["tidy", "review"], "effort": "low" });
         assert!(migrate_session(&mut s));
-        assert_eq!(
-            s,
-            json!({ "approachSkills": ["tidy", "review", "security-review", "review-council"], "effort": "low" })
-        );
+        assert_eq!(s, json!({ "approachSkills": ["tidy", "review", "security-review"], "effort": "low" }));
     }
 
     #[test]
     fn migrating_twice_changes_nothing_more() {
-        let mut s = json!({ "workMode": "design" });
+        let mut s = json!({ "workMode": "best-output" });
         assert!(migrate_session(&mut s));
         let once = s.clone();
         assert!(!migrate_session(&mut s));
         assert_eq!(s, once);
-        assert_eq!(s["approachSkills"], json!(["a11y-audit"]));
+        assert_eq!(s["approachSkills"], json!(["plan"]));
+    }
+
+    #[test]
+    fn design_has_no_skills_so_it_only_clears_the_mode_and_keeps_the_chats_own() {
+        let mut bare = json!({ "workMode": "design" });
+        assert!(migrate_session(&mut bare));
+        assert_eq!(bare, json!({}));
+        let mut own = json!({ "workMode": "design", "approachSkills": ["tidy"] });
+        assert!(migrate_session(&mut own));
+        assert_eq!(own, json!({ "approachSkills": ["tidy"] }));
+        assert!(!migrate_session(&mut own));
+        let mut patch = obj(json!({ "workMode": "design" }));
+        migrate_patch(&mut patch, Some(&json!(["tidy"])));
+        assert!(patch.is_empty());
+    }
+
+    #[test]
+    fn better_review_is_exactly_review_and_security_review() {
+        assert_eq!(skills_for("better-review"), ["review", "security-review"]);
+        assert_eq!(skills_for("best-output"), ["plan"]);
+        assert!(skills_for("design").is_empty());
     }
 
     #[test]

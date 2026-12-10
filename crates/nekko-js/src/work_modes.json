@@ -1,5 +1,5 @@
 {
-  "better-review": ["review", "security-review", "review-council"],
-  "design": ["a11y-audit"],
+  "better-review": ["review", "security-review"],
+  "design": [],
   "best-output": ["plan"]
 }

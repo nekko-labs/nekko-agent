@@ -1946,7 +1946,7 @@ mod tests {
         std::fs::write(&path, serde_json::to_vec(&raw).unwrap()).unwrap();
         let read = SessionStore::new(&dir).get(&id).unwrap();
         assert!(read.get("workMode").is_none());
-        assert_eq!(read["approachSkills"], json!(["review", "mine", "security-review", "review-council"]));
+        assert_eq!(read["approachSkills"], json!(["review", "mine", "security-review"]));
         // Any save writes the migrated chat back, and reading it again changes nothing.
         let saved = store.set_options(&id, &json!({ "title": "x" })).unwrap().unwrap();
         assert_eq!(saved["approachSkills"], read["approachSkills"]);
