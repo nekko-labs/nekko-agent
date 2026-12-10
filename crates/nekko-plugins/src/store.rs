@@ -203,6 +203,12 @@ impl Store {
         self.root.join(id).join(version)
     }
 
+    /// The folder a plugin's code may keep its own data in (#4337): beside
+    /// its versions, so an update keeps it and removal deletes it.
+    pub fn data_dir_of(&self, id: &str) -> PathBuf {
+        self.root.join(id).join("data")
+    }
+
     /// The folder holding an installed plugin's files.
     pub fn plugin_dir(&self, p: &Installed) -> PathBuf {
         self.root.join(&p.id).join(&p.version)
