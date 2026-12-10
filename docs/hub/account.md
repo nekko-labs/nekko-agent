@@ -51,4 +51,6 @@ If you are on a yearly plan, you will receive a reminder email 30 days before yo
 
 ## What syncs
 
-With a Pro account, your chats sync end-to-end encrypted between your signed-in devices. The encryption key never leaves your devices. Preferences, model choices and connections are not synced; they stay local to each device.
+With a Pro account, your chats sync end-to-end encrypted between your signed-in devices. The encryption key never leaves your devices. Model choices and connections are not synced; they stay local to each device.
+
+On any plan, your account also keeps your setup answers: your name, what you use Nekko for, your theme, and the internet and usage report switches. Sign in while setting up a new computer and those questions are skipped. These answers are not end-to-end encrypted. Usage and crash reports stay off on the new computer until you turn them on in Settings.

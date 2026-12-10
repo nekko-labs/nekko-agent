@@ -79,6 +79,12 @@ Both: JVM or Linux unit tests only; neither app's screens have been looked at on
 | --- | --- | --- | --- |
 | Fusion as the model picker's third row: a per-chat switch, Strategy, Subagents ([spec](../chat/fusion-routing-and-model-tiers.md#in-the-model-picker-4478), desktop since #4478) | Not built. The computer's model sheet offers neither Auto nor Fusion and cannot show the Subagents preference | Same | [#4479](https://github.com/nekko-labs/nekko-agent/issues/4479) (iPhone), [#4480](https://github.com/nekko-labs/nekko-agent/issues/4480) (Android) |
 
+## Setup answers from the account (#4621)
+
+| Feature | iPhone | Android | Gap / follow-up |
+| --- | --- | --- | --- |
+| Signing in brings back setup's answers and skips the questions (desktop, 2026-12-10) | No setup questions to skip | No setup questions to skip | Read and save the same answers when either app asks one: [#4628](https://github.com/nekko-labs/nekko-agent/issues/4628) |
+
 ## Pending response messages (#2476, #2497)
 
 Both phones keep in-chat answers and one-time Allow/Deny as pending response messages: the iPhone since #2499 (2026-11-13), Android since [#2497](https://github.com/nekko-labs/nekko-agent/issues/2497) (2026-11-16, JVM-tested and emulator-verified, not on a physical phone).

@@ -1,8 +1,8 @@
 /**
  * Self-serve account management (Floop #4585):
  *   GET  /v1/account/export         – full data export (GDPR Art. 15/20)
- *   GET  /v1/account/profile        – display name + consent state
- *   PUT  /v1/account/profile        – update display name or consents
+ *   GET  /v1/account/profile        – display name, consent state and the app's setup answers
+ *   PUT  /v1/account/profile        – update any of them
  *   GET  /v1/account/sessions       – signed-in devices (api_tokens)
  *   DELETE /v1/account/sessions/:id – revoke one token
  *   POST /v1/account/sessions/revoke-others – revoke every other token
@@ -30,6 +30,37 @@ function clean(v: unknown, max: number): string | null {
 function bool(v: unknown): boolean | null {
   if (typeof v === "boolean") return v;
   return null;
+}
+
+const word = (max: number) => (v: unknown) => typeof v === "string" && v.length <= max && /^[a-z0-9-]+$/.test(v);
+const flag = (v: unknown) => typeof v === "boolean";
+const colour = (v: unknown) => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v);
+
+/** The setup answers an account may hold (#4621) and what each may be. Nothing else is stored. */
+const SETUP_FIELDS: Record<string, (v: unknown) => boolean> = {
+  name: (v) => typeof v === "string" && v.trim() !== "" && v.length <= 60 && !/[\u0000-\u001f]/.test(v),
+  uses: (v) => Array.isArray(v) && v.length <= 16 && v.every(word(16)),
+  workProfile: word(16),
+  firstTimeAI: flag,
+  theme: (v) => v === "light" || v === "dark" || v === "system",
+  themePreset: word(64),
+  accent: colour,
+  accent2: colour,
+  internet: flag,
+  reports: flag,
+};
+
+/** The known fields of `v` (null forgets one), or null when it isn't an object or a known field is wrong. Unknown fields are dropped, so a newer app still saves the rest. */
+function setupPatch(v: unknown): Record<string, unknown> | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const out: Record<string, unknown> = {};
+  for (const [key, valid] of Object.entries(SETUP_FIELDS)) {
+    const value = (v as Record<string, unknown>)[key];
+    if (value === undefined) continue;
+    if (value !== null && !valid(value)) return null;
+    out[key] = value;
+  }
+  return out;
 }
 
 /** How many export requests one account may make per hour. */
@@ -77,9 +108,9 @@ export function registerAccountManagement(
         id: string; email: string; plan: string; display_name: string | null;
         marketing_consent: boolean; product_updates_consent: boolean;
         created_at: Date; referral_code: string | null; referred_at: Date | null;
-        delete_at: Date | null;
+        delete_at: Date | null; setup_answers: Record<string, unknown> | null;
       }>(
-        "select id, email, plan, display_name, marketing_consent, product_updates_consent, created_at, referral_code, referred_at, delete_at from users where id = $1",
+        "select id, email, plan, display_name, marketing_consent, product_updates_consent, created_at, referral_code, referred_at, delete_at, setup_answers from users where id = $1",
         [caller.userId],
       ),
       db.query<{ list: string; status: string; marketing_opt_in: boolean; policy_version: string | null; created_at: Date; consented_at: Date }>(
@@ -161,6 +192,7 @@ export function registerAccountManagement(
         email: user.email,
         plan: user.plan,
         displayName: user.display_name,
+        setup: user.setup_answers,
         createdAt: user.created_at,
         closing: user.delete_at ? { deleteAt: user.delete_at } : null,
       },
@@ -280,13 +312,15 @@ export function registerAccountManagement(
       marketing_consent: boolean;
       product_updates_consent: boolean;
       delete_at: Date | null;
-    }>("select display_name, marketing_consent, product_updates_consent, delete_at from users where id = $1", [caller.userId]);
+      setup_answers: Record<string, unknown> | null;
+    }>("select display_name, marketing_consent, product_updates_consent, delete_at, setup_answers from users where id = $1", [caller.userId]);
     const u = rows[0];
     if (!u) return reply.code(404).send({ error: "not-found" });
     return {
       displayName: u.display_name,
       marketing: u.marketing_consent,
       productUpdates: u.product_updates_consent,
+      setup: u.setup_answers,
       closing: u.delete_at ? { deleteAt: u.delete_at.toISOString() } : null,
     };
   });
@@ -313,8 +347,10 @@ export function registerAccountManagement(
     if (body.policyVersion !== undefined && body.policyVersion !== null && (!policyVersion || !POLICY_VERSION.test(policyVersion))) {
       return reply.code(400).send({ error: "invalid policyVersion" });
     }
+    const setup = "setup" in body ? setupPatch(body.setup) : undefined;
+    if (setup === null) return reply.code(400).send({ error: "invalid setup" });
 
-    if (displayName === undefined && marketing === undefined && productUpdates === undefined) {
+    if (displayName === undefined && marketing === undefined && productUpdates === undefined && setup === undefined) {
       return reply.code(400).send({ error: "nothing to update" });
     }
 
@@ -332,6 +368,11 @@ export function registerAccountManagement(
       if (displayName !== undefined) {
         params.push(displayName);
         updates.push(`display_name = $${params.length}`);
+      }
+      if (setup !== undefined) {
+        // Merged, so an answer left blank on one computer keeps what another gave.
+        params.push(JSON.stringify(setup));
+        updates.push(`setup_answers = jsonb_strip_nulls(coalesce(setup_answers, '{}'::jsonb) || $${params.length}::jsonb)`);
       }
       if (marketing !== undefined && marketing !== current.marketing_consent) {
         params.push(marketing);
@@ -352,8 +393,8 @@ export function registerAccountManagement(
 
       await tx.query(`update users set ${updates.join(", ")} where id = $1`, params);
 
-      const { rows: updated } = await tx.query<{ display_name: string | null; marketing_consent: boolean; product_updates_consent: boolean; delete_at: Date | null }>(
-        "select display_name, marketing_consent, product_updates_consent, delete_at from users where id = $1",
+      const { rows: updated } = await tx.query<{ display_name: string | null; marketing_consent: boolean; product_updates_consent: boolean; delete_at: Date | null; setup_answers: Record<string, unknown> | null }>(
+        "select display_name, marketing_consent, product_updates_consent, delete_at, setup_answers from users where id = $1",
         [caller.userId],
       );
       const u = updated[0];
@@ -361,6 +402,7 @@ export function registerAccountManagement(
         displayName: u.display_name,
         marketing: u.marketing_consent,
         productUpdates: u.product_updates_consent,
+        setup: u.setup_answers,
         closing: u.delete_at ? { deleteAt: u.delete_at.toISOString() } : null,
       };
     });
