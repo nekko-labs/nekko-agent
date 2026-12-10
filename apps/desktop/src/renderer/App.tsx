@@ -7,6 +7,7 @@ import { startTelemetryTermsReminder } from './telemetryTerms.js';
 import { useModelCatalogVersion } from './modelCatalog.js';
 import { startLiveRuns } from './liveRuns.js';
 import { startSessionSummaryRefresh } from './sessionSummaryRefresh.js';
+import { startShareRefresh } from './shareService.js';
 import { startAgentSubscription } from './agentSubscription.js';
 import { startDesktopNotifications } from './notifications.js';
 import { startCompactionStatus } from './compactionStatus.js';
@@ -148,6 +149,7 @@ export function App() {
     });
   }, []);
   useEffect(() => startSessionSummaryRefresh(refreshSessions), [refreshSessions]);
+  useEffect(() => startShareRefresh(), []);
   // Take only the streams of the chats this window shows (agentSubscription.ts);
   // every chat's start, waits and end still arrive for the sidebar and board.
   useEffect(() => startAgentSubscription({ list: () => useStore.getState().sessions, watch: (fn) => useStore.subscribe(fn) }), []);
