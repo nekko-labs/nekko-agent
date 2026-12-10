@@ -1046,8 +1046,8 @@ impl Turns {
     /// router, an error, an unread sign-in or a row awaiting approval is no.
     async fn claude_allows(&self, provider: &Value, capability: &str) -> bool {
         let Some(d) = self.dispatch.get().cloned() else { return false };
-        let id = provider.get("id").cloned().unwrap_or(Value::Null);
-        let row = d("claude:capability".into(), vec![id, json!(capability)]).await;
+        // The provider itself, as the chat's profile saved it: an id would be looked up in the active profile.
+        let row = d("claude:capability".into(), vec![provider.clone(), json!(capability)]).await;
         crate::harness::policy_enabled(row.as_ref().ok())
     }
 
@@ -1419,7 +1419,7 @@ impl Turns {
                 // A chat the host may not wake (Claude Code on a Claude plan) is not watched:
                 // its wake-up would only be refused (pr_autowatch::wakes_allowed).
                 if let (Some(d), Some(provider)) = (dispatch, session.get("providerId").and_then(Value::as_str)) {
-                    let args = vec![json!(provider), json!("unattended_runs")];
+                    let args = vec![json!(provider), json!("unattended_runs"), json!(id)];
                     let capability = d("claude:capability".into(), args).await.ok();
                     if !crate::pr_autowatch::wakes_allowed(capability.as_ref()) {
                         return;
@@ -3833,7 +3833,11 @@ impl CloudClipJob {
             if started.elapsed() > CLOUD_CLIP_LIMIT {
                 break format!("The clip did not arrive within an hour ({}); it may still be charged.", self.label);
             }
-            let Ok(state) = (self.dispatch)("media:cloudVideoPoll".into(), vec![json!({ "jobId": self.job })]).await
+            let Ok(state) = (self.dispatch)(
+                "media:cloudVideoPoll".into(),
+                vec![json!({ "jobId": self.job, "sessionId": self.session_id })],
+            )
+            .await
             else {
                 continue;
             };
@@ -3873,7 +3877,12 @@ impl CloudClipJob {
     async fn keep(&self, started: std::time::Instant) -> Result<Vec<String>, String> {
         use base64::Engine as _;
         let file = loop {
-            match (self.dispatch)("media:cloudVideoFetch".into(), vec![json!({ "jobId": self.job })]).await {
+            match (self.dispatch)(
+                "media:cloudVideoFetch".into(),
+                vec![json!({ "jobId": self.job, "sessionId": self.session_id })],
+            )
+            .await
+            {
                 Ok(file) => break file,
                 Err(e) if self.connectivity.confirm_offline().await => {
                     let left = CLOUD_CLIP_LIMIT.saturating_sub(started.elapsed());
@@ -3936,7 +3945,7 @@ impl crate::media_tools::CloudSide for ChatCloud<'_> {
     fn models(&self) -> CloudFut<'_, Vec<Value>> {
         Box::pin(async move {
             let Some(d) = self.tools.turns.dispatch.get() else { return Vec::new() };
-            match d("media:cloudModels".into(), vec![]).await {
+            match d("media:cloudModels".into(), vec![json!({ "sessionId": self.tools.shared.session_id })]).await {
                 Ok(Value::Array(list)) => list,
                 _ => Vec::new(),
             }
@@ -3946,7 +3955,7 @@ impl crate::media_tools::CloudSide for ChatCloud<'_> {
     fn video_models(&self) -> CloudFut<'_, Vec<Value>> {
         Box::pin(async move {
             let Some(d) = self.tools.turns.dispatch.get() else { return Vec::new() };
-            match d("media:cloudVideoModels".into(), vec![]).await {
+            match d("media:cloudVideoModels".into(), vec![json!({ "sessionId": self.tools.shared.session_id })]).await {
                 Ok(Value::Array(list)) => list,
                 _ => Vec::new(),
             }
@@ -3956,6 +3965,8 @@ impl crate::media_tools::CloudSide for ChatCloud<'_> {
     fn image(&self, request: Value) -> CloudFut<'_, Result<Value, String>> {
         Box::pin(async move {
             let d = self.tools.turns.dispatch.get().ok_or("Cloud pictures are not available here.")?;
+            let mut request = request;
+            request["sessionId"] = json!(self.tools.shared.session_id);
             d("media:cloudImage".into(), vec![request]).await
         })
     }
@@ -4368,10 +4379,14 @@ impl TurnTools {
             {
                 let local = server.ready_video_models().await;
                 let cloud = match self.turns.dispatch.get() {
-                    Some(d) if !self.local_only() => match d("media:cloudVideoModels".into(), vec![]).await {
-                        Ok(Value::Array(list)) => list,
-                        _ => Vec::new(),
-                    },
+                    Some(d) if !self.local_only() => {
+                        match d("media:cloudVideoModels".into(), vec![json!({ "sessionId": self.shared.session_id })])
+                            .await
+                        {
+                            Ok(Value::Array(list)) => list,
+                            _ => Vec::new(),
+                        }
+                    }
                     _ => Vec::new(),
                 };
                 if let Some((m, why)) = crate::media_tools::fusion_clip_pick(&local, &cloud, &strategy) {
@@ -5196,10 +5211,11 @@ impl TurnTools {
             return error(id, "Cloud clips are not available here.");
         };
         let asked = input.get("model").and_then(Value::as_str).unwrap_or_default();
-        let models = match d("media:cloudVideoModels".into(), vec![]).await {
-            Ok(Value::Array(list)) => list,
-            _ => Vec::new(),
-        };
+        let models =
+            match d("media:cloudVideoModels".into(), vec![json!({ "sessionId": self.shared.session_id })]).await {
+                Ok(Value::Array(list)) => list,
+                _ => Vec::new(),
+            };
         let Some(model) = models.into_iter().find(|m| m["id"] == asked) else {
             return error(id, format!("{asked} is not a priced video model on the user's OpenRouter provider."));
         };
@@ -5264,7 +5280,10 @@ impl TurnTools {
             }
             None => None,
         };
-        let mut start = json!({ "id": asked, "prompt": prompt, "duration": choice.duration, "audio": choice.audio });
+        let mut start = json!({
+            "id": asked, "prompt": prompt, "duration": choice.duration, "audio": choice.audio,
+            "sessionId": self.shared.session_id,
+        });
         if let Some(r) = &choice.resolution {
             start["resolution"] = json!(r);
         }
