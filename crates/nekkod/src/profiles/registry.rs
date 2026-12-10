@@ -244,13 +244,6 @@ impl Profiles {
         (owner == profile && stores.sessions.meta(chat_id).is_some()).then_some(stores)
     }
 
-    /// What the tools of a chat in `profile` may never reach, whatever the
-    /// sandbox mode or an approval says (`ToolContext::deny`): every other
-    /// profile's own folder and the folders (`workspaces`) only other profiles
-    /// list. A root that would also cover this profile's folder or one of its
-    /// folders is left out: what the profile lists stays its own. In the flat
-    /// layout every profile shares the one folder and one settings file, so
-    /// the set is empty.
     /// Deny `files` to every chat once each profile has its own folder:
     /// files at the machine level holding every profile's secrets (a dev
     /// build's keystore stand-ins, `keys::stand_in_files`), which no chat
@@ -259,6 +252,14 @@ impl Profiles {
         *self.always_denied.lock().unwrap_or_else(|e| e.into_inner()) = files;
     }
 
+    /// What the tools of a chat in `profile` may never reach, whatever the
+    /// sandbox mode or an approval says (`ToolContext::deny`): every other
+    /// profile's own folder and the folders (`workspaces`) only other profiles
+    /// list. A root that would also cover this profile's folder or one of its
+    /// folders is left out: what the profile lists stays its own. With a
+    /// folder per profile, also the [`Profiles::deny_always`] files. In the
+    /// flat layout every profile shares the one folder and one settings
+    /// file, so the set is empty.
     pub fn deny_for(&self, profile: &str) -> nekko_tools::DenySet {
         let own = self.stores(profile);
         let mut own_paths: Vec<String> = workspace_paths(&own.settings.store.shared());
