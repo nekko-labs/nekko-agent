@@ -419,3 +419,31 @@ mod unix {
             .await;
     }
 }
+
+#[tokio::test]
+async fn a_refusal_tells_the_app_whose_folder_it_was_and_the_model_nothing() {
+    let rig = Rig::new("owner");
+    let (ctx, _) = chat(&rig.home, rig.deny(), ChatMode::Guardrails, SandboxMode::WorkspaceJail);
+    let shell_cat = if cfg!(windows) { "type" } else { "cat" };
+    let secret = s(&rig.work.join("secret.txt"));
+    for (what, result) in [
+        ("read", call(&ctx, "read_file", json!({ "path": secret })).await),
+        ("bash", call(&ctx, "bash", json!({ "command": format!("{shell_cat} \"{secret}\"") })).await),
+    ] {
+        assert_denied(&result, what);
+        let other = result.other_profile.as_ref().unwrap_or_else(|| panic!("{what}: no owner for the app"));
+        assert_eq!(other.profile_id, OWNER, "{what}");
+        assert_eq!(other.root, s(&rig.work), "{what}");
+        // What a provider is sent is `output` alone; the owner rides beside it.
+        let wire = serde_json::to_value(&result).unwrap();
+        assert_eq!(wire["otherProfile"]["profileId"], OWNER, "{what}");
+        assert!(!wire["output"].as_str().unwrap().contains(OWNER), "{what}");
+    }
+    // A folder outside the chat's but in no other profile: no owner.
+    let free = rig.dir.join("free.txt");
+    std::fs::write(&free, "x").unwrap();
+    let (strict, _) = chat(&rig.home, DenySet::new(), ChatMode::Guardrails, SandboxMode::WorkspaceJail);
+    let plain = call(&strict, "read_file", json!({ "path": s(&free) })).await;
+    assert!(plain.other_profile.is_none());
+    assert!(serde_json::to_value(&plain).unwrap().get("otherProfile").is_none());
+}

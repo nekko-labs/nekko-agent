@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { uniqueFolders, type RemoteRepo, type SandboxRepo, type Session, type SessionMeta, type WorkspaceFolder } from '@nekko-agent/shared';
 import { CloseIcon, FolderIcon, PlugIcon, PlusIcon, StarIcon, TrashIcon } from '../icons.js';
@@ -8,6 +8,7 @@ import { toggleDefaultFolder } from '../defaultFolders.js';
 import { addFolderToChat, addRepoToChat, applyFolderSelection, hasRepoProvider, withoutPrimary, withPrimary, withExcluded } from '../sessionFolders.js';
 import { MiddleTruncate } from './primitives/MiddleTruncate.js';
 import { RepoBrowser } from './RepoBrowser.js';
+import { ChatProfileContext, useChatSettings } from '../chatProfileSettings.js';
 
 type ChatFolders = Pick<SessionMeta, 'workspaceId' | 'supportingWorkspaceIds'>;
 const NO_DEFAULTS: string[] = [];
@@ -22,15 +23,18 @@ function Heading({ children }: { children: React.ReactNode }) {
  * repositories from a git provider, each with an add action (or "Connect
  * repositories" when no provider is connected), then "No folder".
  */
-export function FolderPickerMenu({ folders, chat, defaults = [], onPick, onClear, onAdd, onRemove, onExclude, onToggleDefault, reposConnected, onAddRepo, onConnectRepos, sandboxRepos = [], onRemoveSandboxRepo }: {
+export function FolderPickerMenu({ folders, chat, defaults = [], onPick, onClear, onAdd, onRemove, onExclude, onToggleDefault, reposConnected, onAddRepo, onConnectRepos, sandboxRepos = [], onRemoveSandboxRepo, addHint }: {
   folders: WorkspaceFolder[];
   chat: ChatFolders | null;
   /** Starred folders new chats start with. */
   defaults?: string[];
   onPick: (id: string) => void;
   onClear: () => void;
-  onAdd: () => void;
-  onRemove: (id: string) => void;
+  /** Without it there is no Add folder (`addHint` says why, if given). */
+  onAdd?: () => void;
+  /** Without it a folder cannot be revoked from here. */
+  onRemove?: (id: string) => void;
+  addHint?: string;
   /** Unwire only this chat, without revoking the saved folder for other chats. */
   onExclude?: (id: string) => void;
   onToggleDefault?: (id: string) => void;
@@ -77,9 +81,9 @@ export function FolderPickerMenu({ folders, chat, defaults = [], onPick, onClear
         {onExclude && (primary === f.id || supporting.has(f.id)) && <button type="button" aria-label={`Remove ${f.name} from this chat`} title="Remove from this chat, keep saved folder access" className="shrink-0 rounded p-2 text-ink-faint hover:bg-surface-2 hover:text-ink" onClick={() => onExclude(f.id)}>
           <CloseIcon className="h-3.5 w-3.5" />
         </button>}
-        <button type="button" aria-label={`Revoke access to ${f.name}`} title="Revoke saved folder access, not delete files" className="shrink-0 rounded p-2 text-ink-faint hover:bg-surface-2 hover:text-ink" onClick={() => onRemove(f.id)}>
+        {onRemove && <button type="button" aria-label={`Revoke access to ${f.name}`} title="Revoke saved folder access, not delete files" className="shrink-0 rounded p-2 text-ink-faint hover:bg-surface-2 hover:text-ink" onClick={() => onRemove(f.id)}>
           <TrashIcon className="h-3.5 w-3.5" />
-        </button>
+        </button>}
       </div>
       );
   };
@@ -87,9 +91,11 @@ export function FolderPickerMenu({ folders, chat, defaults = [], onPick, onClear
   return <>
     {showRepos && <Heading>Folders</Heading>}
     {(showRepos ? local : folders).map(folderRow)}
-    <button role="menuitem" className={action} onClick={onAdd}>
-      <PlusIcon className="h-3.5 w-3.5" /> Add folder…
-    </button>
+    {onAdd
+      ? <button role="menuitem" className={action} onClick={onAdd}>
+          <PlusIcon className="h-3.5 w-3.5" /> Add folder…
+        </button>
+      : addHint && <p className="px-3 py-1 text-2xs text-ink-faint" data-folder-add-hint>{addHint}</p>}
 
     {showRepos && <>
       <div className="mt-1 border-t border-line pt-1" role="presentation" />
@@ -146,9 +152,10 @@ export function FolderPicker({ sessionId, session, disabled, onChange, selectedS
   onChange: (session: Session) => void;
 }) {
   // Older profiles can still hold one folder under two ids; show it once.
-  const saved = useStore((s) => s.settings?.workspaces);
+  // The chat's own profile's folders, on a wall that mixes profiles.
+  const saved = useChatSettings((s) => s?.workspaces);
   const folders = useMemo(() => uniqueFolders(saved ?? []).folders, [saved]);
-  const defaults = useStore((s) => s.settings?.defaultWorkspaceIds) ?? NO_DEFAULTS;
+  const defaults = useChatSettings((s) => s?.defaultWorkspaceIds) ?? NO_DEFAULTS;
   // The store's summary sees Context Inspector edits the pane's own copy misses.
   const summary = useStore((s) => s.sessions.find((x) => x.id === sessionId));
   const chat: ChatFolders | null = summary ?? session;
@@ -160,7 +167,11 @@ export function FolderPicker({ sessionId, session, disabled, onChange, selectedS
   const environment = primary ? names : names && `Supporting: ${names}`;
   const label = primary && !selectedSummary ? primary.name : environment || 'No folder';
 
-  const reposConnected = hasRepoProvider(useStore((s) => s.settings?.connectors));
+  const reposConnected = hasRepoProvider(useChatSettings((s) => s?.connectors));
+  // A chat of a profile that is not the active one: folders are added and
+  // removed in its own profile, so from here it only picks among them.
+  const otherProfile = useContext(ChatProfileContext);
+  const otherProfileName = useStore((s) => (otherProfile ? s.settings?.profiles?.find((p) => p.id === otherProfile)?.name : undefined));
   const [open, setOpen] = useState(false);
   // 'repos': the menu shows the connected accounts' repositories to clone.
   const [mode, setMode] = useState<'list' | 'repos'>('list');
@@ -206,13 +217,13 @@ export function FolderPicker({ sessionId, session, disabled, onChange, selectedS
   // The composer's + menu (and anything else) can open the repository list.
   useEffect(() => {
     const show = (e: Event) => {
-      if ((e as CustomEvent<{ sessionId?: string }>).detail?.sessionId !== sessionId || disabled) return;
+      if ((e as CustomEvent<{ sessionId?: string }>).detail?.sessionId !== sessionId || disabled || otherProfile) return;
       setMode('repos');
       setOpen(true);
     };
     window.addEventListener(ADD_REPO_EVENT, show);
     return () => window.removeEventListener(ADD_REPO_EVENT, show);
-  }, [sessionId, disabled]);
+  }, [sessionId, disabled, otherProfile]);
   const run = (work: () => Promise<Session | null>) => {
     setOpen(false);
     button.current?.focus({ preventScroll: true });
@@ -272,8 +283,10 @@ export function FolderPicker({ sessionId, session, disabled, onChange, selectedS
               <RepoBrowser onPick={addRepo} onConnect={connectRepos} />
             </div>
           : <div ref={menu} style={position} className="card fixed z-[100] overflow-y-auto p-2 shadow-(--shadow-float)" role="menu" aria-label="Environment">
-              <FolderPickerMenu folders={folders} chat={chat} defaults={defaults} onPick={pick} onClear={clear} onAdd={add} onRemove={remove} onExclude={(id) => run(() => applyFolderSelection(sessionId, withExcluded(chat, id)))} onToggleDefault={toggleDefaultFolder}
-                reposConnected={reposConnected} onAddRepo={() => setMode('repos')} onConnectRepos={connectRepos}
+              <FolderPickerMenu folders={folders} chat={chat} defaults={defaults} onPick={pick} onClear={clear} onExclude={(id) => run(() => applyFolderSelection(sessionId, withExcluded(chat, id)))}
+                {...(otherProfile
+                  ? { addHint: `To add a folder, switch to ${otherProfileName}. Folders are kept per profile.` }
+                  : { onAdd: add, onRemove: remove, onToggleDefault: toggleDefaultFolder, reposConnected, onAddRepo: () => setMode('repos'), onConnectRepos: connectRepos })}
                 sandboxRepos={session?.sandboxRepos ?? session?.sandbox?.sourceRepos}
                 onRemoveSandboxRepo={session && !session.sandbox ? (r) => run(() => window.nekko.setSandboxRepos(sessionId, (session.sandboxRepos ?? []).filter((x) => x !== r))) : undefined} />
             </div>, document.body,

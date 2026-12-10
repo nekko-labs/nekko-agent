@@ -59,7 +59,19 @@ pub async fn execute(call: &ToolCall, ctx: &ToolContext) -> ToolResult {
         }
         other => other,
     };
-    outcome.unwrap_or_else(|blocked| ToolResult::err(call, String::from(blocked)))
+    outcome.unwrap_or_else(|blocked| refused(call, blocked))
+}
+
+/// The error result for a refused call. A refusal by the deny set keeps whose
+/// folder it was for the app's row; the model's text stays the generic one.
+fn refused(call: &ToolCall, blocked: Blocked) -> ToolResult {
+    let other = match &blocked {
+        Blocked::Denied { hit, .. } => {
+            hit.owner.clone().map(|profile_id| crate::OtherProfile { profile_id, root: hit.root.clone() })
+        }
+        _ => None,
+    };
+    ToolResult { other_profile: other, ..ToolResult::err(call, String::from(blocked)) }
 }
 
 /// Ask about a path outside the chat's folders; a cancel counts as a no.

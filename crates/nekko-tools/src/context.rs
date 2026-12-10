@@ -31,15 +31,30 @@ pub struct ToolResult {
     pub output: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub is_error: bool,
+    /// The call reached another profile's folder (the deny set's
+    /// [`crate::Blocked::Denied`] with an owner). For the app's refusal row
+    /// only: providers read `output`, which names neither the folder's owner
+    /// nor that another profile exists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub other_profile: Option<OtherProfile>,
+}
+
+/// Whose folder a refused call reached, and which folder (`otherProfile` on a tool result).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OtherProfile {
+    pub profile_id: String,
+    /// The denied folder the path is inside, as the deny set was given it.
+    pub root: String,
 }
 
 impl ToolResult {
     pub fn ok(call: &ToolCall, output: impl Into<String>) -> Self {
-        Self { tool_call_id: call.id.clone(), output: output.into(), is_error: false }
+        Self { tool_call_id: call.id.clone(), output: output.into(), is_error: false, other_profile: None }
     }
 
     pub fn err(call: &ToolCall, output: impl Into<String>) -> Self {
-        Self { tool_call_id: call.id.clone(), output: output.into(), is_error: true }
+        Self { tool_call_id: call.id.clone(), output: output.into(), is_error: true, other_profile: None }
     }
 }
 

@@ -42,8 +42,8 @@ pub use allowlist::Dialect;
 pub use bash::{BashLimits, CommandRunner, Failure, RunOutcome, RunRequest, ShellRunner, platform_env, shell};
 pub use changes::{ChangeTracker, FileChange};
 pub use context::{
-    Approver, BoxFuture, Cancel, ChatMode, CommandLog, SandboxMode, ToolCall, ToolContext, ToolResult, Workspace,
-    agent_terminal_id, approver_fn,
+    Approver, BoxFuture, Cancel, ChatMode, CommandLog, OtherProfile, SandboxMode, ToolCall, ToolContext, ToolResult,
+    Workspace, agent_terminal_id, approver_fn,
 };
 pub use delete_guard::{DeleteScope, UNSAFE_DELETE, delete_roots};
 pub use deny::{DenyHit, DenySet};
