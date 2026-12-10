@@ -49,6 +49,8 @@ export function createWebsiteServer() {
     }
     // vercel.json rewrites /go/<code> to the one discount-link page.
     if (/^\/go\/[^/]+\/?$/.test(pathname)) pathname = '/go';
+    // And /s/<id> to the page that opens a shared file.
+    if (/^\/s\/[^/]+\/?$/.test(pathname)) pathname = '/share';
     for (const candidate of candidates(pathname)) {
       const file = resolve(root, `.${candidate}`);
       if (!file.startsWith(inside)) {
