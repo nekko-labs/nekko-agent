@@ -61,4 +61,7 @@
     <string name="newchat_q_start">¿Por dónde empezamos?</string>
     <string name="newchat_q_hand">¿En qué te echo una mano?</string>
     <string name="context_new_chat_folder">Las directrices de la carpeta cuentan en cuanto empieza el chat.</string>
+    <string name="agents_ask_anything">Pregunta lo que quieras</string>
+    <string name="agents_minimize">Minimizar a Agentes</string>
+    <string name="agents_add_photos">Añadir fotos</string>
 </resources>

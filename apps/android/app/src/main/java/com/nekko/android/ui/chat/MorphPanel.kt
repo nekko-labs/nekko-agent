@@ -1,0 +1,252 @@
+package com.nekko.android.ui.chat
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
+import com.nekko.android.ui.theme.Nekko
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/** The geometry of the phone's panel, as the iPhone's `ComposerMorphLayout` (all in dp). */
+internal object PanelDims {
+    /** The slim bar's height on Agents. */
+    const val SLIM = 52f
+    /** The open panel's corner radius; the slim bar is fully round. */
+    const val RADIUS_OPEN = 20f
+    const val RADIUS_SLIM = 26f
+    /** The 48 dp touch target is Material's; the iPhone's rows are 44 pt. */
+    const val ROW = 48f
+}
+
+internal fun clamp01(x: Float) = x.coerceIn(0f, 1f)
+
+/**
+ * The one panel whose edges, + and text all move with p. Children, in order: the + (48 x 48), the message (with any
+ * photos above it), the action row (model leading, mic and send trailing) and the settings row. At p = 0 the last two
+ * sit under the panel's edge, clipped.
+ */
+@Composable
+private fun MorphLayout(p: () -> Float, modifier: Modifier, content: @Composable () -> Unit) {
+    Layout(content, modifier) { measurables, constraints ->
+        val w = constraints.maxWidth
+        val t = p().coerceIn(0f, 1.03f)
+        fun lerp(a: Float, b: Float) = a + (b - a) * t
+        // The field keeps 8 dp of its own on each side, so its text sits 16 dp in when open and clears the + when slim.
+        val side = 8.dp.toPx()
+        val row = PanelDims.ROW.dp.toPx()
+        val gap = 4.dp.toPx()
+        val slim = PanelDims.SLIM.dp.toPx()
+        val plusLeft = 2.dp.toPx()
+        val leftSlim = 48.dp.toPx()
+        val row2X = 52.dp.toPx()
+        val promptW = lerp(w - leftSlim - 2 * side, w - 2 * side).roundToInt().coerceAtLeast(0)
+        val plus = measurables[0].measure(Constraints.fixed(row.roundToInt(), row.roundToInt()))
+        val prompt = measurables[1].measure(Constraints(0, promptW, 0, Constraints.Infinity))
+        val natural = max(prompt.height.toFloat(), 24.dp.toPx())
+        val slimH = min(natural, row)
+        val row2 = measurables[2].measure(Constraints.fixed((w - row2X - 4.dp.toPx()).roundToInt().coerceAtLeast(0), row.roundToInt()))
+        val row3W = (w - 28.dp.toPx()).roundToInt().coerceAtLeast(0)
+        val row3 = measurables[3].measure(Constraints(row3W, row3W, row.roundToInt(), Constraints.Infinity))
+        val promptTop = 8.dp.toPx()
+        val row2Y = promptTop + natural + gap
+        val row3Y = row2Y + row + gap
+        val openH = row3Y + max(row3.height.toFloat(), row) + gap
+        val height = lerp(slim, openH).roundToInt()
+        layout(w, height) {
+            plus.place(plusLeft.roundToInt(), lerp((slim - row) / 2, row2Y).roundToInt())
+            prompt.place(lerp(leftSlim, side).roundToInt(), lerp((slim - slimH) / 2, promptTop).roundToInt())
+            row2.place(row2X.roundToInt(), lerp(slim, row2Y).roundToInt())
+            row3.place((14.dp.toPx()).roundToInt(), lerp(slim + 50.dp.toPx(), row3Y).roundToInt())
+        }
+    }
+}
+
+/**
+ * The panel as one object (the open composer): glass-free (solid) surface, shadow and radius that follow p, and the
+ * slots that move with it. Nekko and his greeting come up from behind its top edge, which clips them.
+ */
+@Composable
+internal fun MorphPanel(
+    morph: ComposerMorph,
+    modifier: Modifier,
+    clean: Boolean,
+    eyeShift: Float,
+    greeting: @Composable () -> Unit,
+    plus: @Composable () -> Unit,
+    prompt: @Composable () -> Unit,
+    row2: @Composable () -> Unit,
+    row3: @Composable () -> Unit,
+) {
+    val pal = Nekko.palette
+    val dark = pal.paper.luminance() < 0.5f
+    val ink = if (dark) pal.paper else pal.ink
+    val p = { morph.frame.p }
+    val interactive by remember(morph) { derivedStateOf { morph.frame.p > .9f } }
+    Box(modifier) {
+        MorphLayout(
+            p,
+            Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    val r = (PanelDims.RADIUS_SLIM + (PanelDims.RADIUS_OPEN - PanelDims.RADIUS_SLIM) * clamp01(p())).dp.toPx()
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(r)
+                    clip = true
+                    shadowElevation = (if (clean) 14.dp else 6.dp).toPx()
+                    ambientShadowColor = ink.copy(alpha = if (dark) 0.30f else 0.10f)
+                    spotShadowColor = (if (clean) pal.accent else ink).copy(alpha = if (clean) (if (dark) 0.45f else 0.38f) else 0.5f)
+                }
+                .drawBehind {
+                    val r = (PanelDims.RADIUS_SLIM + (PanelDims.RADIUS_OPEN - PanelDims.RADIUS_SLIM) * clamp01(p())).dp.toPx()
+                    drawRoundRect(pal.surface, cornerRadius = CornerRadius(r, r), size = Size(size.width, size.height))
+                },
+        ) {
+            Box { plus() }
+            Box(Modifier.clipToBounds()) { prompt() }
+            Box(Modifier.graphicsLayer { alpha = clamp01((p() - .45f) * 2.5f) }.blockTouchesUnless { interactive }) { row2() }
+            Box(Modifier.graphicsLayer { alpha = clamp01((p() - .6f) * 2.8f) }.blockTouchesUnless { interactive }) { row3() }
+        }
+        // Nekko and his greeting, rising from behind the panel's top edge: the perch's own bounds are the clip.
+        Box(Modifier.align(Alignment.TopStart).offset(y = (-96).dp).fillMaxWidth().height(96.dp).clipToBounds()) {
+            NekkoPerch(morph, eyeShift, greeting)
+        }
+        // His paws hang in front of the edge: they grow down from it.
+        Box(
+            Modifier.align(Alignment.TopStart).offset(x = 9.dp, y = (-62.5).dp).size(80.dp, 75.dp)
+                .graphicsLayer {
+                    val w = clamp01(morph.frame.w)
+                    scaleY = w
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 62.5f / 75f)
+                    alpha = clamp01(morph.frame.w * 4f)
+                },
+        ) { NekkoPaws() }
+    }
+}
+
+/** Until the panel is nearly open the settings under its edge are for looking at only: touches on them do nothing. */
+private fun Modifier.blockTouchesUnless(open: () -> Boolean): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        val event = awaitPointerEvent(PointerEventPass.Initial)
+        if (!open()) event.changes.forEach { it.consume() }
+    }
+}
+
+/** Nekko and the greeting beside him, in the perch above the panel. */
+@Composable
+private fun NekkoPerch(morph: ComposerMorph, eyeShift: Float, greeting: @Composable () -> Unit) {
+    Box(Modifier.fillMaxWidth().height(96.dp)) {
+        NekkoHead(
+            eyeShift,
+            Modifier.align(Alignment.BottomStart).padding(start = 9.dp).size(80.dp, 62.5.dp)
+                .graphicsLayer { translationY = (1f - min(morph.frame.n, 1f)) * 64.dp.toPx() },
+        )
+        Box(
+            Modifier.align(Alignment.BottomStart).padding(start = 96.dp, end = 4.dp, bottom = 12.dp).fillMaxWidth()
+                .graphicsLayer {
+                    val g = morph.frame.g
+                    translationY = (1f - g) * 52.dp.toPx()
+                    alpha = clamp01(g)
+                },
+            contentAlignment = Alignment.CenterStart,
+        ) { greeting() }
+    }
+}
+
+private val FACE = listOf(
+    4 to 5, 6 to 5, 6 to 7, 8 to 7, 8 to 9, 11 to 9, 11 to 10, 21 to 10, 21 to 9, 24 to 9, 24 to 7, 26 to 7, 26 to 5, 28 to 5,
+    28 to 19, 27 to 19, 27 to 22, 25 to 22, 25 to 24, 22 to 24, 22 to 26, 10 to 26, 10 to 24, 7 to 24, 7 to 22, 5 to 22, 5 to 19, 4 to 19,
+)
+
+/** Nekko's head, over the panel's top edge (the design's 32 x 25 box). The edge clips it. */
+@Composable
+internal fun NekkoHead(eyeShift: Float, modifier: Modifier = Modifier) {
+    val pal = Nekko.palette
+    Canvas(modifier.clipToBounds()) {
+        scale(size.width / 32f, size.height / 25f, pivot = Offset.Zero) {
+            val face = Path().apply {
+                FACE.forEachIndexed { i, (x, y) -> if (i == 0) moveTo(x.toFloat(), y.toFloat()) else lineTo(x.toFloat(), y.toFloat()) }
+                close()
+            }
+            drawPath(face, pal.surface)
+            drawPath(face, pal.ink, style = Stroke(width = 2f, join = StrokeJoin.Miter))
+            for (x in listOf(11f, 20f)) drawRect(pal.ink, Offset(x + eyeShift, 16f), Size(2f, 3f))
+        }
+    }
+}
+
+/** His paws, hanging in front of the panel's edge. */
+@Composable
+internal fun NekkoPaws(modifier: Modifier = Modifier) {
+    val pal = Nekko.palette
+    Canvas(modifier) {
+        scale(size.width / 32f, size.height / 30f, pivot = Offset.Zero) {
+            fun polygon(points: List<Pair<Int, Int>>) = Path().apply {
+                points.forEachIndexed { i, (x, y) -> if (i == 0) moveTo(x.toFloat(), y.toFloat()) else lineTo(x.toFloat(), y.toFloat()) }
+                close()
+            }
+            for (x in listOf(6f, 21f)) drawRect(pal.surface, Offset(x, 22f), Size(5f, 4f))
+            drawPath(polygon(listOf(5 to 27, 12 to 27, 12 to 23, 11 to 23, 11 to 26, 6 to 26, 6 to 23, 5 to 23)), pal.ink)
+            drawPath(polygon(listOf(20 to 27, 27 to 27, 27 to 23, 26 to 23, 26 to 26, 21 to 26, 21 to 23, 20 to 23)), pal.ink)
+        }
+    }
+}
+
+/**
+ * The new-chat frost behind the open composer: the page's ground with the accent's wash, and a slow drift through four
+ * prism tints (30 s each). Still with animations off.
+ */
+@Composable
+internal fun NewChatBackdrop(modifier: Modifier = Modifier) {
+    val pal = Nekko.palette
+    val dark = pal.paper.luminance() < 0.5f
+    val calm = com.nekko.android.ui.simple.rememberReduceMotion()
+    var step by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    androidx.compose.runtime.LaunchedEffect(calm) {
+        while (!calm) {
+            kotlinx.coroutines.delay(30_000)
+            step = (step + 1) % Nekko.prisms.size
+        }
+    }
+    Box(modifier.background(pal.paper)) {
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(pal.accent.copy(alpha = if (dark) .16f else .14f), pal.accent.copy(alpha = if (dark) .05f else .04f)))))
+        Nekko.prisms.forEachIndexed { i, (top, mid, bottom) ->
+            val shown by androidx.compose.animation.core.animateFloatAsState(if (i == step) 1f else 0f, androidx.compose.animation.core.tween(30_000), label = "prism")
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = shown }
+                .background(Brush.verticalGradient(0f to top.copy(alpha = .12f), .45f to mid.copy(alpha = .10f), 1f to bottom.copy(alpha = .10f))))
+        }
+    }
+}

@@ -95,6 +95,9 @@ internal object Morph {
 /** What the greeting reads to stage Nekko's paws, head and words; null outside the morph (always in place). */
 internal val LocalMorphStage = staticCompositionLocalOf<(() -> Morph.Frame)?> { null }
 
+/** The morph New chat is hosted in over Agents, so its one panel can grow from the slim bar; null when pushed as a page. */
+internal val LocalComposerMorph = staticCompositionLocalOf<ComposerMorph?> { null }
+
 @Stable
 internal class ComposerMorph(private val calm: Boolean, private val buzz: () -> Unit) {
     var frame by mutableStateOf(Morph.rest(0))
@@ -157,36 +160,36 @@ internal fun rememberComposerMorph(): ComposerMorph {
 }
 
 /**
- * The New chat composer over Agents. Agents fades out as it opens, the composer rises with the finger on a swipe down,
- * and Back or the arrow minimize it. [agents] is the list with its slim bar; [composer] is the open screen.
+ * The New chat composer over Agents. Agents gives way as the bar opens (fades, rises a little), the one panel at the
+ * bottom grows from the slim bar's place, a swipe down follows the finger, and Back or the arrow minimize it.
+ * [agents] is the list with its slim bar (hidden once the panel is up); [composer] is the open screen.
  */
 @Composable
 internal fun ComposerMorphHost(
     morph: ComposerMorph,
-    agents: @Composable () -> Unit,
+    agents: @Composable (barHidden: Boolean) -> Unit,
     composer: @Composable () -> Unit,
 ) {
     val calm = rememberReduceMotion()
     val travel = with(LocalDensity.current) { Morph.TRAVEL_DP.dp.toPx() }
     val crossfade by animateFloatAsState(if (morph.open) 1f else 0f, tween(160), label = "calm")
+    val mounted = morph.visible || (calm && crossfade > 0f)
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().graphicsLayer {
             val p = if (calm) crossfade else morph.frame.p
             alpha = (1f - p * 1.25f).coerceIn(0f, 1f)
+            val s = 1f - .02f * p.coerceIn(0f, 1f)
+            scaleX = s; scaleY = s
             translationY = -p.coerceIn(0f, 1f) * 10.dp.toPx()
-        }) { agents() }
-        if (morph.visible || (calm && crossfade > 0f)) {
+        }) { agents(mounted) }
+        if (mounted) {
             BackHandler(enabled = morph.open) { morph.minimize() }
             Box(
                 Modifier.fillMaxSize()
-                    .graphicsLayer {
-                        val p = morph.frame.p
-                        alpha = if (calm) crossfade else (p * 2.5f).coerceIn(0f, 1f)
-                        translationY = if (calm) 0f else (1f - p) * travel
-                    }
+                    .graphicsLayer { alpha = if (calm) crossfade else 1f }
                     .swipeToMinimize(morph, travel),
             ) {
-                CompositionLocalProvider(LocalMorphStage provides { morph.frame }) { composer() }
+                CompositionLocalProvider(LocalMorphStage provides { morph.frame }, LocalComposerMorph provides morph) { composer() }
             }
         }
     }

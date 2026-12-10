@@ -171,6 +171,23 @@ object Nekko {
         @Composable @ReadOnlyComposable get() = LocalPalette.current
 
     val mono = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 18.sp)
+
+    /** The composer's chips (model, computer, folder, asks first): the iPhone's footnote (13 pt medium). */
+    val chip = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium)
+
+    /**
+     * The new-chat frost's four prism tints (the desktop's `new-chat-colors`, the iPhone's `NewChatBackdrop`), as top, middle and
+     * bottom stops of a gradient laid over the page.
+     */
+    val prisms = listOf(
+        listOf(Color(0xFF073B40), Color(0xFF154E50), Color(0xFFB38B3B)),
+        listOf(Color(0xFF362B7D), Color(0xFF623982), Color(0xFFAD4F77)),
+        listOf(Color(0xFF1E457E), Color(0xFF23697B), Color(0xFF4B9176)),
+        listOf(Color(0xFF743958), Color(0xFF975844), Color(0xFFA4894C)),
+    )
+
+    /** The question beside Nekko over the open composer, the iPhone's title3 (20 pt semibold). */
+    val greeting = TextStyle(fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold)
 }
 
 private val typography = Typography().let { t ->

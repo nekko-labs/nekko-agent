@@ -61,4 +61,7 @@
     <string name="newchat_q_start">Par où commencer ?</string>
     <string name="newchat_q_hand">Pour quoi voulez-vous un coup de main ?</string>
     <string name="context_new_chat_folder">Les consignes du dossier comptent dès que la discussion commence.</string>
+    <string name="agents_ask_anything">Demandez ce que vous voulez</string>
+    <string name="agents_minimize">Réduire vers Agents</string>
+    <string name="agents_add_photos">Ajouter des photos</string>
 </resources>

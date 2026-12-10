@@ -66,7 +66,7 @@ fun ComposerFolderChip(name: String, enabled: Boolean, onOpenFiles: () -> Unit, 
         ) {
             Icon(painterResource(R.drawable.composer_folder), contentDescription = null, tint = p.inkSoft, modifier = Modifier.size(16.dp))
             // The name gives way (ellipsizes) before anything else on the row does; in a narrow row it is shorter still.
-            Text(name, style = MaterialTheme.typography.labelLarge, color = p.ink, maxLines = 1, overflow = TextOverflow.MiddleEllipsis, modifier = Modifier.widthIn(max = if (compact) 88.dp else 140.dp))
+            Text(name, style = Nekko.chip, color = p.ink, maxLines = 1, overflow = TextOverflow.MiddleEllipsis, modifier = Modifier.widthIn(max = if (compact) 88.dp else 140.dp))
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = p.surface) {
             Text(name, style = MaterialTheme.typography.labelMedium, color = p.inkSoft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
@@ -106,6 +106,6 @@ fun ComposerAsksChip(mode: ChatMode, enabled: Boolean, onClick: () -> Unit, modi
     ) {
         PermissionIcon(mode)
         // A narrow row keeps the icon alone; the name stays in the description for TalkBack.
-        if (!compact) Text(name, style = MaterialTheme.typography.labelLarge, color = if (enabled) p.ink else p.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 140.dp))
+        if (!compact) Text(name, style = Nekko.chip, color = if (enabled) p.ink else p.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 140.dp))
     }
 }

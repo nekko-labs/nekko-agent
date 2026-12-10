@@ -675,9 +675,10 @@ private fun PhoneComputerHome(
     val morph = com.nekko.android.ui.chat.rememberComposerMorph()
     com.nekko.android.ui.chat.ComposerMorphHost(
         morph = morph,
-        agents = {
+        agents = { barHidden ->
             ChatsScreen(
                 repo = repo,
+                barHidden = barHidden,
                 onOpenChat = { nav.navigate(Routes.chat(it)) },
                 onNewChat = { morph.open() },
                 onPair = { nav.navigate(Routes.pair()) },

@@ -61,4 +61,7 @@
     <string name="newchat_q_start">Wo fangen wir an?</string>
     <string name="newchat_q_hand">Wobei kann ich helfen?</string>
     <string name="context_new_chat_folder">Die Richtlinien des Ordners zählen, sobald der Chat beginnt.</string>
+    <string name="agents_ask_anything">Frag, was du willst</string>
+    <string name="agents_minimize">Auf Agenten minimieren</string>
+    <string name="agents_add_photos">Fotos hinzufügen</string>
 </resources>

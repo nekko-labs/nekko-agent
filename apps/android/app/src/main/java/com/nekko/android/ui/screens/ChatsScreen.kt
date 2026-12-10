@@ -103,6 +103,8 @@ import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Monitor
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Edit
+import com.nekko.android.ui.chat.PanelDims
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
@@ -233,6 +235,8 @@ fun ChatsScreen(
     /** Opens one of [com.nekko.android.ui.Routes] from the side panel (#4274): Library, Connectors, Logs and the rest. */
     onRoute: (String) -> Unit = {},
     onAttachNewChat: () -> Unit = onNewChat,
+    /** The composer is open over this list (ComposerMorph): its own slim bar gives way to the one panel. */
+    barHidden: Boolean = false,
 ) {
     val s by repo.state.collectAsStateWithLifecycle()
     val drafts by repo.drafts.drafts.collectAsStateWithLifecycle()
@@ -600,6 +604,10 @@ fun ChatsScreen(
                         },
                         actions = {
                             if (active != null) ChatListViewMenu(view, setView, onReorder = { reordering = true }, places = all.places.size, onCustomize = onCustomize)
+                            // The iPhone's pencil: a new chat from the top bar too, offline included (it starts when the computer is back).
+                            if (active != null) IconButton(onClick = onNewChat, modifier = Modifier.testTag("agents.newChat")) {
+                                Icon(Icons.Outlined.Edit, contentDescription = stringResource(R.string.chats_new_chat), tint = p.inkSoft)
+                            }
                             IconButton(onClick = onSettings) {
                                 Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.chats_settings), tint = p.inkSoft)
                             }
@@ -610,11 +618,13 @@ fun ChatsScreen(
                 }
             },
             bottomBar = {
-                if (active != null && !searching) {
+                if (active != null && !searching && !barHidden) {
                     val onPhone = all.shown.singleOrNull()?.isPhone == true
+                    // The slim bar is the closed composer: the same panel the open one grows from (ComposerMorph).
                     Row(
                         Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 4.dp)
-                            .alpha(1f - panelProgress).composerPanel(clean = true).padding(horizontal = 4.dp),
+                            .alpha(1f - panelProgress).composerPanel(clean = true, radius = PanelDims.RADIUS_SLIM.dp)
+                            .height(PanelDims.SLIM.dp).padding(start = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (!onPhone && s.conn == RelayState.ONLINE) {
@@ -625,11 +635,11 @@ fun ChatsScreen(
                         }
                         Box(Modifier.weight(1f).heightIn(min = 48.dp).clickable(role = Role.Button) {
                             if (onPhone) onOpenPhone(null) else onNewChat()
-                        }.testTag("agents.compose").padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {
+                        }.testTag("agents.compose").padding(start = 6.dp, end = 8.dp), contentAlignment = Alignment.CenterStart) {
                             // An unsent message waits here after the composer is minimized.
                             val unsent = drafts[DraftStore.NEW_CHAT]?.text?.takeIf { it.isNotBlank() }
                             Text(unsent ?: stringResource(R.string.agents_ask_anything), color = if (unsent != null) p.ink else p.inkSoft,
-                                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -697,7 +707,9 @@ fun ChatsScreen(
                             // One place shown: say which. Every place: the rows (or the groups) say it.
                             all.shown.singleOrNull()?.let { only -> item(key = "header") { SectionHeader(stringResource(R.string.chats_on_computer, only.name)) } }
                             actionError?.let { msg -> item(key = "action-error") { Notice(msg, Tone.DANGER, Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) } }
+                            // On the phone the slim bar holds the unsent message; the row only shows in a search.
                             val newDraft = drafts[DraftStore.NEW_CHAT]?.takeIf {
+                                searching &&
                                 all.shown.any { place -> place.id == s.activeId } &&
                                     (query.isBlank() || it.text.contains(query.trim(), ignoreCase = true))
                             }

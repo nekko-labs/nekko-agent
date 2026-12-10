@@ -43,10 +43,10 @@ import com.nekko.android.ui.theme.Nekko
  * blur a translucent box would let the shadow and the backdrop show through the text. Shared by both screens.
  */
 @Composable
-fun Modifier.composerPanel(clean: Boolean): Modifier {
+fun Modifier.composerPanel(clean: Boolean, radius: androidx.compose.ui.unit.Dp = 18.dp): Modifier {
     val p = Nekko.palette
     val dark = p.paper.luminance() < 0.5f
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(radius)
     // The shadow's ink: the darkest end of the theme (the desktop's --shadow-ink).
     val ink = if (dark) p.paper else p.ink
     val fill = p.surface
