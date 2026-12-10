@@ -1242,7 +1242,7 @@ async fn a_chats_agent_starts_a_clip_and_its_watch_gets_the_news() {
 
 /// A stand-in OpenRouter: one picture model priced per picture, and the
 /// requests it got, so a test sees the key and body that reached it.
-async fn fake_openrouter(seen: std::sync::Arc<std::sync::Mutex<Vec<Value>>>) -> u16 {
+pub(crate) async fn fake_openrouter(seen: std::sync::Arc<std::sync::Mutex<Vec<Value>>>) -> u16 {
     use axum::extract::Path;
     use axum::http::HeaderMap;
     use axum::routing::{get, post};
