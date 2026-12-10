@@ -318,6 +318,76 @@ class ComposerEvidenceTest {
         assertTrue(remote.calls.indexOf(Channels.SESSION_CREATE) < remote.calls.indexOfFirst { it == Channels.CHAT_SEND || it == Channels.CHAT_QUEUE })
     }
 
+    @Test fun parityNewChatLight() = parityNewChat(false)
+    @Test fun parityNewChatDark() = parityNewChat(true)
+    @Test fun parityChatLight() = parityChat(false)
+    @Test fun parityChatDark() = parityChat(true)
+
+    /** The iPhone parity pass: Agents with the slim bar, the open New chat, three typed lines and the model menu. */
+    private fun parityNewChat(dark: Boolean) {
+        if (before) return
+        val t = if (dark) "dark" else "light"
+        val repo = repo()
+        compose.runOnUiThread {
+            compose.activity.enableEdgeToEdge()
+            @Suppress("DEPRECATION")
+            compose.activity.window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        }
+        compose.setContent {
+            NekkoTheme(dark = dark) {
+                CompositionLocalProvider(LocalAppLock provides appLock, LocalSimple provides rememberSimpleView(prefs)) {
+                    val morph = com.nekko.android.ui.chat.rememberComposerMorph()
+                    com.nekko.android.ui.chat.ComposerMorphHost(
+                        morph = morph,
+                        agents = {
+                            com.nekko.android.ui.screens.ChatsScreen(repo, onOpenChat = {}, onNewChat = { morph.open() },
+                                onAttachNewChat = { morph.open(withAttach = true) }, onComputers = {}, onPair = {}, onSettings = {})
+                        },
+                        composer = {
+                            NewChatScreen(repo, minimize = true, onBack = { morph.minimize() }, onPair = {}, onCreated = {})
+                        },
+                    )
+                }
+            }
+        }
+        compose.onNodeWithTag("chats.list").assertExists()
+        shot("$t-1-agents-slim")
+        compose.onNodeWithTag("agents.compose").performClick()
+        compose.onNode(hasSetTextAction()).assertIsFocused()
+        shot("$t-2-new-chat-open")
+        compose.onNode(hasSetTextAction()).performTextInput("Tidy up the settings page\nand fix the spacing between rows\nthen run the tests")
+        shot("$t-3-new-chat-three-lines")
+        compose.onNodeWithTag("newChat.model").performScrollTo().performClick()
+        shot("$t-4-model-menu")
+    }
+
+    /** The iPhone parity pass: a chat's composer with one typed line. */
+    private fun parityChat(dark: Boolean) {
+        if (before) return
+        val t = if (dark) "dark" else "light"
+        val repo = repo()
+        val vm = ChatViewModel("composer-session", repo, AndroidMic(compose.activity), prefs)
+        stores.put("parity", vm)
+        compose.runOnUiThread {
+            compose.activity.enableEdgeToEdge()
+            @Suppress("DEPRECATION")
+            compose.activity.window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        }
+        compose.setContent {
+            NekkoTheme(dark = dark) {
+                CompositionLocalProvider(LocalAppLock provides appLock, LocalSimple provides rememberSimpleView(prefs)) {
+                    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.safeDrawingPadding()) {
+                        ChatScreen(vm, onBack = {}, onSettings = {}, onNewChat = {}, dictationOn = true)
+                    }
+                }
+            }
+        }
+        compose.waitUntil(10_000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) { repo.state.value.workspaces.isNotEmpty() }
+        compose.onAllNodes(hasSetTextAction()).onFirst().performTextInput("Tidy up the settings page")
+        shot("$t-5-chat-composer")
+    }
+
     private fun shot(name: String) {
         compose.waitForIdle()
         Thread.sleep(500)
