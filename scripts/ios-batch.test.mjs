@@ -94,3 +94,24 @@ test('main moving re-runs the same heads only when it touched what Native iOS te
     assert.equal(batchDecision({ lastHeads: heads, lastBase: 'm1', main: 'm1', included, changed: unasked }), 'run');
   }
 });
+
+test('a head with a batch verdict keeps out of later batches; a conflict with main does not count (#4673)', async () => {
+  const { batchSettled } = await import('./ios-batch.mjs');
+  assert.equal(batchSettled([{ context: BATCH_CONTEXT, state: 'success' }]), true);
+  assert.equal(batchSettled([{ context: BATCH_CONTEXT, state: 'failure', description: 'Native iOS failed in this batch.' }]), true);
+  assert.equal(batchSettled([{ context: BATCH_CONTEXT, state: 'failure', description: 'Conflicts with main: merge main to join a batch.' }]), false);
+  assert.equal(batchSettled([{ context: BATCH_CONTEXT, state: 'pending', description: 'Queued in a batch.' }]), false);
+  assert.equal(batchSettled([{ context: 'Vercel', state: 'failure' }]), false);
+});
+
+test('the same heads run again when the last batch never reported on them (#4673)', async () => {
+  const { batchReported } = await import('./ios-batch.mjs');
+  const heads = [{ number: 1, headRefOid: 'a'.repeat(40) }];
+  const same = { lastHeads: heads, lastBase: 'b', main: 'c', included: heads, changed: () => ['README.md'] };
+  assert.equal(batchDecision(same), 'main-not-ios');
+  assert.equal(batchDecision({ ...same, reported: false }), 'main-ios');
+  assert.equal(batchDecision({ ...same, lastBase: 'c', reported: false }), 'main-ios');
+  assert.equal(batchReported([[{ context: BATCH_CONTEXT, state: 'failure' }], [{ context: BATCH_CONTEXT, state: 'success' }]]), true);
+  assert.equal(batchReported([[{ context: BATCH_CONTEXT, state: 'pending' }]]), false);
+  assert.equal(batchReported([[]]), false);
+});
