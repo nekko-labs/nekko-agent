@@ -40,6 +40,19 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #4657 Defer original chat images (2026-12-10)
+Area: renderer | Result: less image data needed for initial chat display
+Conditions: Mac, Electron 45, hidden isolated fixture with two local raster files, matched at 1440px and 480px viewport widths. One separate working-copy test used the 1440px viewport screenshot captured at 2×.
+
+| Metric | Before | After |
+|---|---|---|
+| Original file requests before opening a screenshot | Original read during chat render | 0 |
+| Embedded image width in the fixture | 1,920 px | 760 px |
+| Image width when opened | 1,920 px | 1,920 px |
+| One separate inspection copy | 217,106 bytes, 2,880 × 1,800 PNG | 64,706 bytes, 1,200 × 750 WebP |
+
+The chat fixture uses a simulated thumbnail response; the Rust tests separately exercise the host encoder. The inspection copy is opt-in and does not replace the PR upload. Time, memory, Claude tokens and quota were not measured. [PR #4659](https://github.com/nekko-labs/nekko-agent/pull/4659).
+
 ### #4544 Shorter automated verification updates (2026-12-09)
 Area: engine daemon | Result: improvement in estimated prompt size
 
