@@ -37,6 +37,10 @@ app.whenReady().then(async () => {
   const displays = screen.getAllDisplays();
   const win = new BrowserWindow({ width: 1440, height: 1000, useContentSize: true, show: false, focusable: false, skipTaskbar: true, x: Math.min(...displays.map(d => d.bounds.x)) - 1700, y: -1500, webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false } });
   const run = code => win.webContents.executeJavaScript(code, true);
+  const waitFor = async (code, message) => {
+    for (let i = 0; i < 60; i++) { if (await run(code)) return; await sleep(40); }
+    assert.fail(message);
+  };
   win.on('focus', () => report.errors.push('Window received focus'));
   win.webContents.on('console-message', e => { if (e.level === 'error') report.errors.push(e.message.slice(0, 300)); });
   try {
@@ -50,7 +54,7 @@ app.whenReady().then(async () => {
       f.bridge.readFile = async p => {
         if (!${!!raster}) return { content: p.endsWith('before.svg') ? ${JSON.stringify(svg('Before'))} : ${JSON.stringify(svg('After'))}, binary: false, truncated: false };
         window.evidenceReads.originals.push(p);
-        if (${thumbnailOnly}) await new Promise(resolve => setTimeout(resolve, 150));
+        if (${thumbnailOnly}) await new Promise(resolve => setTimeout(resolve, 350));
         return { content:'', binary: true, truncated: false, imageDataUrl: p.endsWith('before.png') ? ${JSON.stringify(raster ? rasterUrl('Before', 1920) : '')} : ${JSON.stringify(raster ? rasterUrl('After', 1920) : '')} };
       };
       f.bridge.readImageThumbnail = async p => {
@@ -100,7 +104,13 @@ app.whenReady().then(async () => {
           }
           win.webContents.sendInputEvent({ type: 'mouseDown', x: point.x, y: point.y, button: 'left', clickCount: 1 });
           win.webContents.sendInputEvent({ type: 'mouseUp', x: point.x, y: point.y, button: 'left', clickCount: 1 });
-          await sleep(250);
+          let loadingFrame;
+          if (thumbnailOnly && width === 1440 && side === 'Before') {
+            await waitFor(`document.querySelector(${selector}).closest('button')?.getAttribute('aria-busy') === 'true'`, 'The thumbnail must indicate the original is loading');
+            loadingFrame = (await win.capturePage(undefined, { stayHidden:true })).toPNG();
+          }
+          if (raster) await waitFor(`document.querySelector('[data-photo-viewer] img')?.naturalWidth === 1920`, 'Original must finish decoding');
+          else await sleep(250);
           const shown = await run(`(() => {
             const viewer = document.querySelector('[data-photo-viewer]');
             const img = viewer?.querySelector('img');
@@ -124,6 +134,11 @@ app.whenReady().then(async () => {
           const file = path.join(out, `viewer-${viewerMode}-${width}-${side.toLowerCase()}.png`);
           fs.writeFileSync(file, (await win.capturePage(undefined, { stayHidden:true })).toPNG());
           report.captures.push(file);
+          if (loadingFrame) {
+            const gif = path.join(out, 'open-original.gif');
+            require('./evidence-gif.cjs')(gif, [fs.readFileSync(path.join(out, `chat-${width}.png`)), loadingFrame, fs.readFileSync(file)], [80, 35, 120]);
+            report.captures.push(gif);
+          }
           if (shown) {
             win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
             win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' });
@@ -131,8 +146,7 @@ app.whenReady().then(async () => {
             assert(await run(`!document.querySelector('[data-photo-viewer]') && document.activeElement === document.querySelector(${selector}).closest('button')`), 'Escape must close and return focus');
             win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Space' });
             win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Space' });
-            await sleep(150);
-            assert(await run(`document.querySelector('[data-photo-viewer] img')?.alt === ${JSON.stringify(metrics.alt)}`), 'Space must open the same image');
+            await waitFor(`document.querySelector('[data-photo-viewer] img')?.alt === ${JSON.stringify(metrics.alt)}`, 'Space must open the same image');
             await run(`document.querySelector('[data-photo-viewer] [aria-label="Close image"]').click()`);
             await sleep(150);
             assert(await run(`!document.querySelector('[data-photo-viewer]')`), 'Close must dismiss the viewer');
