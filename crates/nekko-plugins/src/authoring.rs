@@ -21,6 +21,7 @@ pub const TEMPLATES: &[(&str, &str)] = &[
     ("skills", "A Mod plugin with one skill the agent can use."),
     ("mcp", "A connector: a small MCP server, run on this computer with Node."),
     ("panel", "A Mod plugin with a panel for the Agents wall, drawn in a sandboxed frame."),
+    ("layout", "A Mod plugin with a layout for the Agents page: your own chat screen, in a sandboxed frame."),
 ];
 
 /// A starting folder: path inside the folder to its text.
@@ -98,6 +99,23 @@ pub fn template(kind: &str, id: &str, name: &str) -> Result<BTreeMap<String, Str
             files.insert("panel/panel.js".into(), PANEL_JS.into());
             files.insert("panel/nekko-bridge.js".into(), BRIDGE_JS.into());
             files.insert("README.md".into(), readme(name, id, PANEL_README));
+        }
+        "layout" => {
+            files.insert(
+                MANIFEST_FILE.into(),
+                manifest(base(
+                    json!({ "layouts": [{ "id": "main", "label": name, "entry": "layout/index.html" }] }),
+                    json!({
+                        "description": "A layout for the Agents page.",
+                        "permissions": ["chats:read", "chats:content", "chats:write"],
+                    }),
+                )),
+            );
+            files.insert("layout/index.html".into(), LAYOUT_HTML.replace("{{name}}", &html_text(name)));
+            files.insert("layout/layout.css".into(), LAYOUT_CSS.into());
+            files.insert("layout/layout.js".into(), LAYOUT_JS.into());
+            files.insert("layout/nekko-bridge.js".into(), BRIDGE_JS.into());
+            files.insert("README.md".into(), readme(name, id, LAYOUT_README));
         }
         other => {
             let kinds: Vec<&str> = TEMPLATES.iter().map(|(k, _)| *k).collect();
@@ -209,6 +227,8 @@ const MCP_README: &str = "A connector: `server.mjs` is a small MCP server (JSON-
 
 const PANEL_README: &str = "A panel for the Agents wall. It runs in a sandboxed frame: it can only reach the\napp through `panel/nekko-bridge.js`, and each call needs the permission it names\n(listed in `permissions`; `ui.toast` and `storage` need none). Pick it from the\nwall's + menu under **From plugins**.\n";
 
+const LAYOUT_README: &str = "A layout for the Agents page: the page's main area is yours, drawn in a sandboxed\nframe, while Nekko keeps the side bar and the title bar. Pick it in Settings ›\nLook and layout › Layout; it stays on this computer. `layout/layout.js` lists your\nchats, opens one and sends messages through `layout/nekko-bridge.js`, each call with\nthe permission it names in `permissions`.\n\nCall `layout.ready` once the page has drawn. A layout that hasn't within 10 seconds,\nor that navigates away, is replaced by Nekko's own until the person tries it again.\n";
+
 const SKILL: &str = "---\nname: hello\ndescription: Greets the person by name and says what day it is. Use when they say hello.\n---\n\n# Hello\n\nGreet the person warmly, by name if you know it, and tell them today's date.\nKeep it to one sentence.\n";
 
 const MCP_SERVER: &str = r#"// A small MCP server over stdin and stdout: one JSON-RPC message per line.
@@ -318,6 +338,117 @@ button.addEventListener("click", async () => {
 });
 "#;
 
+const LAYOUT_HTML: &str = r#"<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8">
+    <link rel="stylesheet" href="layout.css">
+  </head>
+  <body>
+    <nav>
+      <h1>{{name}}</h1>
+      <button id="new" type="button">New chat</button>
+      <ul id="chats"></ul>
+    </nav>
+    <main>
+      <ol id="messages"><li class="note">Pick a chat, or start one below.</li></ol>
+      <form id="compose">
+        <input id="text" autocomplete="off" placeholder="Message">
+        <button type="submit">Send</button>
+      </form>
+    </main>
+    <!-- Plain scripts: a plugin's frame has no origin of its own, so module scripts don't load. -->
+    <script src="nekko-bridge.js"></script>
+    <script src="layout.js"></script>
+  </body>
+</html>
+"#;
+
+const LAYOUT_CSS: &str = r#"/* The app's colours and fonts arrive as variables (see nekko-bridge.js). */
+html, body { height: 100%; margin: 0; }
+body {
+  display: grid;
+  grid-template-columns: 240px 1fr;
+  font: 14px/1.5 var(--font-sans, system-ui, sans-serif);
+  color: var(--ink, #1c1a26);
+  background: var(--paper, #fff);
+}
+nav { padding: 16px; border-right: 1px solid var(--line, #ddd); overflow: auto; }
+h1 { margin: 0 0 12px; font-size: 16px; }
+ul, ol { list-style: none; margin: 0; padding: 0; }
+#chats li { padding: 6px 8px; border-radius: 6px; cursor: pointer; }
+#chats li[aria-current] { background: var(--surface-2, #eee); }
+main { display: flex; flex-direction: column; min-height: 0; }
+#messages { flex: 1; overflow: auto; padding: 16px; }
+#messages li { margin-bottom: 12px; white-space: pre-wrap; }
+#messages .user { color: var(--accent, #7c5cff); }
+.note { color: var(--ink-soft, #555); }
+form { display: flex; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line, #ddd); }
+input { flex: 1; }
+input, button {
+  font: inherit;
+  padding: 6px 10px;
+  border: 1px solid var(--line, #ccc);
+  border-radius: 8px;
+  color: var(--ink, #1c1a26);
+  background: var(--surface, #f5f5f5);
+}
+"#;
+
+const LAYOUT_JS: &str = r#"// nekko-bridge.js, loaded first, sets window.nekkoBridge.
+const bridge = window.nekkoBridge;
+const list = document.getElementById("chats");
+const messages = document.getElementById("messages");
+let open = null;
+
+function item(text, className) {
+  const li = document.createElement("li");
+  li.textContent = text;
+  if (className) li.className = className;
+  return li;
+}
+
+async function showChats() {
+  const chats = await bridge.call("chats.list");
+  list.replaceChildren(...chats.slice(0, 50).map((c) => {
+    const li = item(c.title);
+    if (c.id === open) li.setAttribute("aria-current", "true");
+    li.addEventListener("click", () => openChat(c.id));
+    return li;
+  }));
+}
+
+async function openChat(id) {
+  open = id;
+  const said = await bridge.call("chats.messages", { id });
+  messages.replaceChildren(...(said.length ? said.map((m) => item(m.text, m.role)) : [item("No messages yet.", "note")]));
+  await showChats();
+}
+
+document.getElementById("new").addEventListener("click", () => {
+  open = null;
+  messages.replaceChildren(item("A new chat starts with your first message.", "note"));
+  showChats();
+});
+
+document.getElementById("compose").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const input = document.getElementById("text");
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = "";
+  if (open) await bridge.call("chats.send", { id: open, text });
+  else open = (await bridge.call("chats.start", { text })).id;
+  await openChat(open);
+});
+
+bridge.ready.then(async () => {
+  await showChats();
+  // Tell Nekko the layout drew; without it, Nekko puts its own page back.
+  await bridge.call("layout.ready");
+});
+"#;
+
 const BRIDGE_JS: &str = r#"// Talks to Nekko from a plugin's frame. The app sends a port once the page has
 // loaded; every call goes through it as { id, method, params } and comes back
 // as { id, result } or { id, error }. The app's look arrives the same way and
@@ -393,6 +524,7 @@ mod tests {
             ("skills", Level::Mod, true),
             ("mcp", Level::Style, false),
             ("panel", Level::Mod, true),
+            ("layout", Level::Mod, true),
         ] {
             let files = template(kind, "com.example.hello", "Hello <there>").unwrap();
             let r = validate(Ok(bytes(files)));

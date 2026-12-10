@@ -15,6 +15,7 @@ import {
   type PluginLogEvent,
   type PluginToolAccess,
   type Customizations,
+  type CustomizationsPatch,
   type StyleExport,
   type StyleTheme,
   styleThemeOfDocument,
@@ -55,6 +56,7 @@ export interface PluginClient {
   pluginsToolAccess(id: string): Promise<PluginToolAccess>;
   pluginsSetToolAccess(id: string, access: PluginToolAccess): Promise<PluginToolAccess>;
   customizationsGet(): Promise<Customizations>;
+  customizationsUpdate(patch: CustomizationsPatch): Promise<Customizations>;
   pluginsExportStyle(opts: { name: string; theme?: StyleTheme | null }): Promise<StyleExport>;
   pluginsValidate(pkg: PackageRef): Promise<PluginValidation>;
   pluginsTemplate(
@@ -75,7 +77,8 @@ export const PLUGINS_USAGE = `Usage:
   nekko-agent plugins tools <id>
   nekko-agent plugins tools <id> ask|guardrails [<folder>...]
   nekko-agent plugins export-style <file.nekko> [<name>]
-  nekko-agent plugins create <folder> [--template theme|skills|mcp|panel] [--id <id>] [--name <name>]
+  nekko-agent plugins layout [<layout id>|nekko]
+  nekko-agent plugins create <folder> [--template theme|skills|mcp|panel|layout] [--id <id>] [--name <name>]
   nekko-agent plugins validate <folder|file.nekko>
   nekko-agent plugins dev <folder>`;
 
@@ -319,6 +322,34 @@ export async function pluginsCommand(
         )
         .join("\n"),
     };
+  }
+  // The Agents page's layout on this computer (#4336): a plugin's, or Nekko's own.
+  if (sub === "layout") {
+    const layouts = (await client.pluginsSurfaces()).items.filter(
+      (i) => i.kind === "layout",
+    );
+    if (target) {
+      const id = target === "nekko" ? null : target;
+      if (id && !layouts.some((l) => l.id === id))
+        throw new Error(
+          `${id} is not a layout from a plugin that is on. ${layouts.length ? `Layouts: ${layouts.map((l) => l.id).join(", ")}` : "No plugin that is on brings a layout."}`,
+        );
+      await client.customizationsUpdate({ layout: id });
+    }
+    const current = (await client.customizationsGet()).layout ?? null;
+    if (json) return { output: { layout: current, layouts } };
+    const lines = [
+      `${current ? "  " : "* "}nekko  Nekko's own`,
+      ...layouts.map(
+        (l) =>
+          `${l.id === current ? "* " : "  "}${l.id}  ${l.label}  from ${l.from?.name ?? l.from?.plugin}`,
+      ),
+    ];
+    if (current && !layouts.some((l) => l.id === current))
+      lines.push(
+        `${current} is chosen, but its plugin is off or removed, so the Agents page shows Nekko's own.`,
+      );
+    return { output: lines.join("\n") };
   }
   if (!target) return { usage: PLUGINS_USAGE };
   // Your look as a Style plugin (#4335): what shows and the theme, nothing that runs.
