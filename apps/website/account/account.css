@@ -272,3 +272,31 @@ textarea.field-input{height:72px;padding:8px 12px;resize:vertical;line-height:1.
   .ts-spinner{animation:none;border-top-color:currentColor;opacity:.5}
   .ts .feedback,.check-row.required-waiver:not([hidden]){animation-name:ts-fade-in}
 }
+
+/* Passkeys (nekko-designs/web-sign-in-design-v3.html). Icons stand on the page alone: no plate behind them. */
+.gf-icon{flex:none;display:block}
+.pk-offer{display:flex;flex-direction:column;align-items:center;text-align:center;max-width:360px;margin:0 auto;padding-top:clamp(16px,6vh,56px)}
+.pk-mark{color:var(--accent);margin:0 0 20px;transition:color .2s ease-out}
+.pk-mark.ok{color:var(--success)}
+.pk-why{font-size:14px;max-width:320px;margin:12px auto 0}
+.pk-actions{display:flex;flex-direction:column;gap:8px;width:100%;margin-top:28px}
+.pk-actions .feedback{font-size:13px;color:var(--ink-soft);margin:8px 0 0}
+.btn-wide{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:44px;border:0;border-radius:10px;font:500 15px/1 inherit;font-family:inherit;cursor:pointer;transition:opacity .12s ease-out,transform .12s ease-out}
+.btn-wide:active:not(:disabled){transform:scale(.97)}
+.btn-wide:disabled{opacity:.8;cursor:wait}
+.btn-wide-primary{background:var(--accent);color:var(--paper)}
+.btn-wide-ghost{background:none;color:var(--ink-soft);min-height:36px}
+.pk-nudge{margin:0 0 20px}
+.pk-nudge-line{display:flex;gap:8px;align-items:flex-start;font-size:14px;color:var(--ink-soft)}
+.pk-dot{width:6px;height:6px;border-radius:50%;background:var(--info);flex:none;margin-top:8px}
+.pk-row{gap:12px;transition:opacity .16s ease-out}
+.pk-row.leaving{opacity:0}
+.pk-row-icon{color:var(--ink-soft)}
+.pk-add{margin-top:12px}
+.faint-line{font-size:12px;color:var(--ink-faint);margin:8px 0 0}
+.passkey-btn{display:flex;align-items:center;justify-content:center;gap:8px}
+@media (prefers-reduced-motion:reduce){.btn-wide,.pk-row,.pk-mark{transition:none}.btn-wide:active:not(:disabled){transform:none}}
+.sign-in-divider{display:flex;align-items:center;gap:12px;margin:20px 0;font-size:12px;color:var(--ink-faint)}
+.sign-in-divider::before,.sign-in-divider::after{content:"";flex:1;height:1px;background:var(--line)}
+.provider-btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:44px;margin-bottom:8px;border:0;border-radius:10px;background:var(--surface-2);color:var(--ink);font:500 15px/1 inherit;font-family:inherit;cursor:pointer}
+.provider-btn:disabled{opacity:.6;cursor:wait}
