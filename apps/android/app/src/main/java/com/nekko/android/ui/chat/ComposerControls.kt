@@ -32,12 +32,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -63,18 +65,26 @@ fun Modifier.liftedChip(open: Boolean = false): Modifier {
     val p = Nekko.palette
     val base = this.minimumInteractiveComponentSize().height(32.dp)
     if (open) return base.background(p.accentSoft, CircleShape).border(1.dp, p.accent, CircleShape)
-    return base
-        .shadow(4.dp, CircleShape, clip = false, ambientColor = p.chipAmbient, spotColor = p.chipAmbient)
-        .shadow(1.dp, CircleShape, clip = false, ambientColor = p.chipContact, spotColor = p.chipContact)
-        .drawWithContent {
-            // The 1dp highlight along the top edge, inside the pill.
-            val r = CornerRadius(size.height / 2)
-            val lift = 1.dp.toPx()
-            val pill = Path().apply { addRoundRect(RoundRect(0f, 0f, size.width, size.height, r)) }
-            val lower = Path().apply { addRoundRect(RoundRect(0f, lift, size.width, size.height + lift, r)) }
-            clipPath(pill) { clipPath(lower, ClipOp.Difference) { drawRect(p.chipHighlight) } }
-            drawContent()
+    return base.drawWithContent {
+        val r = CornerRadius(size.height / 2)
+        val lift = 1.dp.toPx()
+        val pill = Path().apply { addRoundRect(RoundRect(0f, 0f, size.width, size.height, r)) }
+        // Only the shadows show: they are drawn from the pill and cut away under it, so the chip has no fill
+        // (the platform's elevation shadow would show through a see-through pill as a grey fill).
+        clipPath(pill, ClipOp.Difference) {
+            drawIntoCanvas { canvas ->
+                val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+                for ((blur, dy, color) in listOf(Triple(0.5.dp, 1.dp, p.chipContact), Triple(4.dp, 3.dp, p.chipAmbient))) {
+                    paint.setShadowLayer(blur.toPx(), 0f, dy.toPx(), color.toArgb())
+                    canvas.nativeCanvas.drawRoundRect(0f, 0f, size.width, size.height, r.x, r.y, paint)
+                }
+            }
         }
+        // The 1dp highlight along the top edge, inside the pill.
+        val lower = Path().apply { addRoundRect(RoundRect(0f, lift, size.width, size.height + lift, r)) }
+        clipPath(pill) { clipPath(lower, ClipOp.Difference) { drawRect(p.chipHighlight) } }
+        drawContent()
+    }
 }
 
 /** The down caret that says a lifted chip opens something. */
