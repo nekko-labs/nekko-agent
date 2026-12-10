@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -231,6 +232,45 @@ class ComposerEvidenceTest {
         compose.onNode(hasSetTextAction()).assertIsFocused()
         compose.onNode(androidx.compose.ui.test.hasText("Resume this draft")).assertExists()
         shot("agents-expanded")
+        assertFalse(remote.calls.any { it == Channels.CHAT_SEND || it == Channels.SESSION_CREATE })
+    }
+
+    @Test fun morphOpensInPlaceAndMinimizesKeepingTheDraft() {
+        if (before) return
+        val repo = repo()
+        var created = false
+        compose.runOnUiThread {
+            compose.activity.enableEdgeToEdge()
+            @Suppress("DEPRECATION")
+            compose.activity.window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        }
+        compose.setContent {
+            NekkoTheme(dark = false) {
+                CompositionLocalProvider(LocalAppLock provides appLock, LocalSimple provides rememberSimpleView(prefs)) {
+                    val morph = com.nekko.android.ui.chat.rememberComposerMorph()
+                    com.nekko.android.ui.chat.ComposerMorphHost(
+                        morph = morph,
+                        agents = {
+                            com.nekko.android.ui.screens.ChatsScreen(repo, onOpenChat = {}, onNewChat = { morph.open() },
+                                onAttachNewChat = { morph.open(withAttach = true) }, onComputers = {}, onPair = {}, onSettings = {})
+                        },
+                        composer = {
+                            NewChatScreen(repo, minimize = true, onBack = { morph.minimize() }, onPair = {}, onCreated = { created = true })
+                        },
+                    )
+                }
+            }
+        }
+        compose.onNodeWithTag("chats.list").assertExists()
+        shot("agents-compact")
+        compose.onNodeWithTag("agents.compose").performClick()
+        compose.onNode(hasSetTextAction()).assertIsFocused().performTextInput("Resume this draft")
+        shot("agents-expanded")
+        compose.onNodeWithTag("newChat.minimize").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("agents.compose").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("agents.compose").assert(androidx.compose.ui.test.hasText("Resume this draft"))
+        shot("agents-minimized")
+        assertFalse(created)
         assertFalse(remote.calls.any { it == Channels.CHAT_SEND || it == Channels.SESSION_CREATE })
     }
 
