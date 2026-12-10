@@ -376,6 +376,10 @@ test('privacy disclosures match consent, session identity, disabled recording, r
   const shown = /Version (\d{4}-\d{2}-\d{2}) ·/.exec(policy)?.[1];
   assert.ok(shown, 'privacy.html shows its version');
   assert.match(read('apps/website/site.js'), new RegExp(`policyVersion: '${shown}'`));
+  // Setup records the Terms version it showed; changing the Terms means bumping ONBOARDING_TERMS_VERSION too.
+  const terms = /Version (\d{4}-\d{2}-\d{2}) ·/.exec(read('apps/website/terms.html'))?.[1];
+  assert.ok(terms, 'terms.html shows its version');
+  assert.match(read('packages/shared/src/settings.ts'), new RegExp(`ONBOARDING_TERMS_VERSION = '${terms}'`));
   const css = read('apps/website/privacy-controls.css');
   assert.doesNotMatch(css, /privacy-choice:(?:first|last)-child/);
   assert.match(css, /min-height: 44px/);
