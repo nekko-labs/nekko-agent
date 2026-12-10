@@ -41,6 +41,7 @@ mod connectivity;
 mod connectivity_resume;
 mod connectors;
 mod context;
+mod customizations;
 mod datalock;
 mod decide;
 mod decisions;
@@ -78,6 +79,9 @@ mod native;
 mod nekko_app_offers;
 mod oauth;
 mod pair_lobby;
+mod plugin_tools;
+mod plugins;
+mod prefs_sync;
 // Prompt integration for Orchestrate is separate from its read-only projection.
 #[allow(dead_code)]
 mod orchestrate_state;
@@ -179,6 +183,8 @@ fn main() -> std::process::ExitCode {
     // `<dataDir>/logs/nekkod.log` (logs.rs): stderr teed to a rotating file,
     // held until main returns so the last lines are copied out.
     let machine_dir = profiles::MachineDir::new(std::path::Path::new(&cfg.data_dir));
+    // Plugin code never reads or writes the data folder or the CLI's link (#4337).
+    nekko_tools::os_sandbox::protect(vec![machine_dir.dir().to_path_buf(), cli_install::cli_link_dir()]);
     let _daemon_log = logs::start_daemon_log(&machine_dir.join("logs"));
     logs::note(&format!("nekkod {} starting, pid {}", env!("CARGO_PKG_VERSION"), std::process::id()));
     report_keychain_waits();
@@ -305,6 +311,7 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
             busy: Arc::new(move |id| busy.get().is_some_and(|t| t.running_sessions().iter().any(|s| s == id))),
         });
         cloud.attach_reusable(reusable::store(settings.store.clone(), scope.dir().to_path_buf()));
+        cloud.attach_prefs(prefs_sync::store(settings.store.clone(), scope.dir().to_path_buf(), hub.clone()));
         cloud
     };
     // Wire the Cloud client into the automation engine so GitHub actions can
@@ -458,6 +465,11 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
         .clone()
         .filter(|_| cfg.browser_bridge.is_some())
         .map(|n| native::Native::new(n, cfg.app_version.clone()));
+    let claude_policy = Arc::new(claude_policy::ClaudePolicyStore::new(
+        Some(machine_dir.dir().to_path_buf()),
+        cfg.native.as_ref().is_some_and(|n| n.is_packaged),
+        Some(settings.store.clone()),
+    ));
     let ctx = Ctx {
         profiles: profiles.clone(),
         machine_dir: machine_dir.clone(),
@@ -472,6 +484,7 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
                 sandboxes.clone(),
                 automation.training.clone(),
             )
+            .with_claude_policy(claude_policy.clone())
             .with_bridge(cfg.browser_bridge.clone().map(|b| (b.url, b.token)))
             .with_media(server.clone()),
         ),
@@ -514,11 +527,7 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
             decision_models_url: cfg.decision_models_url.clone(),
         }),
         update_checks: small_services::UpdateChecks::new(),
-        claude_policy: Arc::new(claude_policy::ClaudePolicyStore::new(
-            Some(machine_dir.dir().to_path_buf()),
-            cfg.native.as_ref().is_some_and(|n| n.is_packaged),
-            Some(settings.store.clone()),
-        )),
+        claude_policy,
         model_feed: Arc::new(model_feed::ModelFeedStore::new(machine.clone(), Some(machine_dir.dir().to_path_buf()))),
         messaging: messaging.clone(),
         native: native.clone(),

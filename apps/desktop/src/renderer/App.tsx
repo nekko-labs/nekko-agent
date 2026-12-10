@@ -29,6 +29,7 @@ import { startTextZoom } from './textZoom.js';
 import { ResourceHud } from './components/ResourceMonitor.js';
 import { Toasts } from './components/Toasts.js';
 import { StepUpSheet } from './components/security/StepUpSheet.js';
+import { PluginToolAskSheet } from './components/PluginToolAccess.js';
 import { installStepUpHandler } from './stepUp.js';
 import { CommandPalette } from './components/CommandPalette.js';
 import { UpdateBanner } from './components/UpdateBanner.js';
@@ -44,6 +45,11 @@ import { profilesEnabled } from './profiles.js';
 import { DeepLinkListener } from './components/DeepLink.js';
 import { CustomizeExperience } from './components/CustomizeExperience.js';
 import { CommandCenterView } from './views/CommandCenterView.js';
+import { AgentsPage } from './components/CustomLayout.js';
+import { MissingSurface } from './components/MissingSurface.js';
+import { usePluginSlot } from './mods/PluginSlot.js';
+import { ModFrame } from './mods/ModFrame.js';
+import { officialSurface } from '@nekko-agent/shared';
 import { ViewSkeleton } from './components/Skeleton.js';
 import { frameCommitted } from './framePainted.js';
 import {
@@ -51,6 +57,29 @@ import {
   SettingsView, SkillsView, TrainingView, WorkflowsView, prefetchViews,
 } from './lazyViews.js';
 import { ClaudePlanSheet } from './components/claude/ClaudeAgent.js';
+/** Each view's page, by registry id; an id with no page draws a placeholder (#4332). */
+const VIEW_BODIES: Partial<Record<View, () => React.JSX.Element>> = {
+  // A plugin's layout can draw the Agents page (#4336).
+  command: () => <AgentsPage nekko={<CommandCenterView />} />,
+  artifacts: () => <ArtifactsView />,
+  skills: () => <SkillsView />,
+  training: () => <TrainingView />,
+  workflows: () => <WorkflowsView />,
+  design: () => <DesignBoardView />,
+  models: () => <ModelsWorkspace />,
+  connectors: () => <ConnectorsView />,
+  git: () => <GitView />,
+  memory: () => <MemoryView />,
+  fleet: () => <FleetView />,
+  settings: () => <SettingsView />,
+};
+
+/** The page for a view: Model Server is a part of Models. */
+function ViewBody({ view }: { view: View }) {
+  const page = view === 'modelserver' ? 'models' : view;
+  const Body = officialSurface(`view.${page}`) ? VIEW_BODIES[page] : undefined;
+  return Body ? <Body /> : <MissingSurface id={`view.${page}`} />;
+}
 
 /** Phone bottom-tab destinations (the remote-control essentials). */
 const MOBILE_NAV: View[] = ['command', 'training', 'workflows', 'settings'];
@@ -74,6 +103,10 @@ export function App() {
   );
   const t = useT();
 
+  // Plugin pages (#4336): panels placed in `main` open in the main area; NavRail lists them.
+  const pluginPage = useStore((s) => s.pluginPage);
+  const pluginPages = usePluginSlot('main');
+  const openPage = pluginPages.find((p) => p.id === pluginPage) ?? null;
   const mobileNav = MOBILE_NAV.filter((v) => viewEnabled(v, settings));
 
   // The frame is on screen: the launch cover can lift (main.tsx).
@@ -81,6 +114,15 @@ export function App() {
 
   // A guarded call the computer refuses `step-up-required` opens the step-up sheet (SK-4, SK-5).
   useEffect(() => installStepUpHandler(window.nekko), []);
+
+  // A plugin changed in any app or from the CLI (`plugin dev` reinstalls on each save, #4342):
+  // its themes, panels and skills come again, and its open panels load the new version.
+  useEffect(() => window.nekko.onPluginsChanged?.(() => {
+    const s = useStore.getState();
+    void s.loadPluginThemes?.();
+    void s.loadPluginSurfaces?.();
+    void s.refreshSkills?.();
+  }), []);
 
   // If the surface you're looking at gets switched off (say from another
   // client over the same settings file), land somewhere real.
@@ -290,24 +332,13 @@ export function App() {
             </button>
           )}
           {/* Keyed on the wizard too: setup writes wall prefs (the Monitors panel) the open view loaded before it. */}
-          <ErrorBoundary key={`${view === 'modelserver' ? 'models' : view}${onboardingOpen ? ':setup' : ''}`} label={t(`nav.${view}`)}>
+          <ErrorBoundary key={`${openPage ? openPage.id : view === 'modelserver' ? 'models' : view}${onboardingOpen ? ':setup' : ''}`} label={openPage ? openPage.label : t(`nav.${view}`)}>
           {/* The Agents page is drawn before settings arrive: its panel, zones and toolbar
               paint at once, and only the chat list and each chat show loading. */}
-          {!settingsLoaded && view !== 'command' ? <ViewSkeleton /> : (
+          {openPage ? <div className="min-h-0 flex-1" data-plugin-page-body={openPage.id}><ModFrame surface={openPage} /></div> : !settingsLoaded && view !== 'command' ? <ViewSkeleton /> : (
           // A view whose code is not loaded yet shows its skeleton, which waits a beat so a quick load never flashes it.
           <Suspense fallback={<ViewSkeleton />}>
-          {view === 'command' && <CommandCenterView />}
-          {view === 'artifacts' && <ArtifactsView />}
-          {view === 'skills' && <SkillsView />}
-          {view === 'training' && <TrainingView />}
-          {view === 'workflows' && <WorkflowsView />}
-          {view === 'design' && <DesignBoardView />}
-          {(view === 'models' || view === 'modelserver') && <ModelsWorkspace />}
-          {view === 'connectors' && <ConnectorsView />}
-          {view === 'git' && <GitView />}
-          {view === 'memory' && <MemoryView />}
-          {view === 'fleet' && <FleetView />}
-          {view === 'settings' && <SettingsView />}
+          <ViewBody view={view} />
           </Suspense>)}
           </ErrorBoundary>
         </main>
@@ -358,6 +389,7 @@ export function App() {
       <ErrorBoundary label="Claude plan"><ClaudePlanSheet /></ErrorBoundary>
       <ErrorBoundary label="Notifications"><Toasts /></ErrorBoundary>
       <ErrorBoundary label="Step-up"><StepUpSheet /></ErrorBoundary>
+      <ErrorBoundary label="Plugin tool requests"><PluginToolAskSheet /></ErrorBoundary>
     </div>
   );
 }

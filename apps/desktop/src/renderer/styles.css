@@ -1280,14 +1280,15 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
   padding-right: 12px;
   white-space: nowrap;
 }
-.titlebar-trailing:empty { display: none; }
+/* Empty means no children but the effort slot, and that one empty too (#4336). */
+.titlebar-trailing:not(:has(> :not(#titlebar-effort-slot:empty))) { display: none; }
 .titlebar-mac .titlebar-trailing { margin-right: 12px; }
 /* The Agents controls share the title bar row. Keep them clear of the
    Windows/Linux caption buttons unless the trailing controls already do:
    their width, read from the Window Controls Overlay (138px when it reports
    none), then an 8px gap between the View button and Minimise. */
-.titlebar:not(.titlebar-mac):not(:has(.titlebar-trailing:not(:empty))) #command-titlebar-slot { margin-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 138px)) + 8px); }
-.titlebar-mac:not(:has(.titlebar-trailing:not(:empty))) #command-titlebar-slot { margin-right: 12px; }
+.titlebar:not(.titlebar-mac):not(:has(.titlebar-trailing > :not(#titlebar-effort-slot:empty))) #command-titlebar-slot { margin-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 138px)) + 8px); }
+.titlebar-mac:not(:has(.titlebar-trailing > :not(#titlebar-effort-slot:empty))) #command-titlebar-slot { margin-right: 12px; }
 /* The strip is 46px with 12px top padding (mark and heading centred at 29px),
    but the native caption buttons keep their 38px band (`TITLEBAR_HEIGHT`).
    Hold the trailing controls in that band, pulling them back over the padding. */
@@ -3720,57 +3721,52 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
 @media (prefers-reduced-motion: reduce) { .pane-flash { animation: none; } }
 
 
-/* Response artifact cards (ChatArtifacts). A quieter cousin of the merged-PR
-   banner: the same left-to-right wash, but tinted from --accent so it follows
-   the theme, preset and any custom accent, and kept faint so a list of files
-   never reads as a celebration. Text stays --ink on a wash of at most ~12%. */
+/* Response artifact cards (ChatArtifacts, LocalImageCard, RemoteImageCard).
+   A file is a thing, not a grouping, so it is a raised object: one --surface
+   with --shadow-md, 16px corners and no border, like a fold panel. It lifts to
+   --shadow-float on hover. Inside, nothing gets a border: the type chip and
+   the actions are neutral washes, and plum is kept for focus. */
 .artifact-card {
-  border-color: color-mix(in srgb, var(--accent) 22%, var(--line));
-  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 8%, var(--surface)), var(--surface) 75%);
-  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+  transition: box-shadow var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
 }
 @media (hover: hover) {
-  .artifact-card:hover:not(:disabled) {
-    border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
-    background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 12%, var(--surface)), color-mix(in srgb, var(--accent) 3%, var(--surface)) 75%);
-    box-shadow: var(--shadow-sm);
-  }
+  .artifact-card:hover:not(:disabled) { box-shadow: var(--shadow-float); }
 }
-.artifact-card:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
-/* The cards under a reply sit in columns up to 320 px wide, left aligned, so
-   one file never stretches across the transcript; a narrow chat gets one column. */
-.chat-artifact-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 320px)); align-items: start; }
+.artifact-card:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+/* The cards sit in columns up to 320 px wide, left aligned, so one file never
+   stretches across the transcript; a narrow chat gets one column. The gap
+   leaves room for the shadows. */
+.chat-artifact-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 320px)); align-items: start; gap: 12px; }
 .chat-artifact-grid > * { margin-block: 0; max-width: 100%; }
 .artifact-card-chip {
-  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
-  color: color-mix(in srgb, var(--accent) 55%, var(--ink));
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--ink-soft);
 }
-.artifact-card-open { color: color-mix(in srgb, var(--accent) 40%, var(--ink-faint)); }
+.artifact-card-open { color: var(--ink-faint); transition: color var(--dur-fast) var(--ease-out); }
 @media (hover: hover) {
-  .artifact-card:hover:not(:disabled) .artifact-card-open { color: var(--accent); }
+  .artifact-card:hover:not(:disabled) .artifact-card-open { color: var(--ink); }
 }
-/* An HTML page drawn small above its card row, and a localhost preview server.
-   The thumbnail well is the card's tint until the page arrives; the page itself
-   sits on white, as a browser would draw it. */
-.artifact-render-thumb {
-  background: color-mix(in srgb, var(--accent) 5%, var(--surface-2));
-  border-bottom: 1px solid color-mix(in srgb, var(--accent) 18%, var(--line));
-}
+/* An HTML page drawn small above its card row. The well is a neutral wash
+   until the page arrives; the page itself sits on white, as a browser draws it. */
+.artifact-render-thumb { background: var(--surface-2); }
 .artifact-card-action {
-  border-color: color-mix(in srgb, var(--accent) 30%, var(--line));
-  background: var(--surface);
+  border: 0;
+  border-radius: 8px;
+  background: var(--surface-2);
   color: var(--ink);
-  transition: border-color 140ms ease, background-color 140ms ease;
+  transition: background-color var(--dur-fast) var(--ease-out), transform 160ms var(--ease-out);
 }
 @media (hover: hover) {
-  .artifact-card-action:hover:not(:disabled) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
+  .artifact-card-action:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 10%, var(--surface-2)); }
 }
+.artifact-card-action:active:not(:disabled) { transform: scale(0.97); }
 .artifact-card-action:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
-.artifact-live-label { color: color-mix(in srgb, var(--accent) 55%, var(--ink)); }
-@media (hover: hover) {
-  a.artifact-card:hover .artifact-card-open { color: var(--accent); }
-}
-@media (prefers-reduced-motion: reduce) { .artifact-card, .artifact-card-action { transition: none; } }
+.artifact-live-label { color: var(--ink-soft); }
+@media (prefers-reduced-motion: reduce) { .artifact-card, .artifact-card-action, .artifact-card-open { transition: none; } }
 
 /* The wall's one composer and the agent it speaks for. */
 .wall-num {

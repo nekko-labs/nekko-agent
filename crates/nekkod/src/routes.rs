@@ -554,7 +554,17 @@ impl Table {
                 Ok(Value::Null)
             }),
         );
-        t.add(&["mcp:sync"], handler!(|ctx, channel, args| Ok(ctx.mcp.sync(arg(&args, 0)).await)));
+        // The list a client sends, plus the connectors plugins that are on bring, so a sync never stops those.
+        t.add(
+            &["mcp:sync"],
+            handler!(|ctx, channel, args| {
+                let configs = crate::plugins::mcp_servers(
+                    ctx.profiles.active_stores().1.scope.dir(),
+                    &json!({ "mcpServers": arg(&args, 0) }),
+                );
+                Ok(ctx.mcp.sync(&configs).await)
+            }),
+        );
         t.add(
             &["mcp:hypergate"],
             handler!(|ctx, channel, args| {
@@ -606,8 +616,7 @@ impl Table {
                     crate::settings::current(ctx).await.get("mcpServers").and_then(Value::as_array).cloned();
                 let list = crate::hypergate::with_hypergate(&configured.unwrap_or_default(), &info);
                 let saved = crate::settings::update(ctx, json!({ "mcpServers": list })).await?;
-                let servers = saved.get("mcpServers").cloned().unwrap_or(json!([]));
-                ctx.mcp.sync(&servers).await;
+                ctx.mcp.sync(&crate::plugins::mcp_servers(ctx.profiles.active_stores().1.scope.dir(), &saved)).await;
                 Ok(info)
             }),
         );
@@ -636,7 +645,7 @@ impl Table {
             &["mcp:status"],
             handler!(|ctx, channel, args| {
                 let settings = crate::settings::current(ctx).await;
-                let configs = settings.get("mcpServers").filter(|v| v.is_array()).cloned().unwrap_or(json!([]));
+                let configs = crate::plugins::mcp_servers(ctx.profiles.active_stores().1.scope.dir(), &settings);
                 let snapshot = ctx.mcp.sync(&configs).await;
                 Ok(crate::mcp::status(&configs, &snapshot))
             }),
@@ -895,6 +904,14 @@ impl Table {
             handler!(|ctx, channel, args| {
                 crate::machine::route(&ctx.machine, Some(&ctx.library), channel, &args).await
             }),
+        );
+        t.add(
+            crate::customizations::CHANNELS,
+            handler!(|ctx, channel, args| crate::customizations::route(ctx, channel, &args).await),
+        );
+        t.add(
+            crate::plugins::CHANNELS,
+            handler!(|ctx, channel, args| crate::plugins::route(ctx, channel, &args).await),
         );
         t.add(
             crate::activity::CHANNELS,

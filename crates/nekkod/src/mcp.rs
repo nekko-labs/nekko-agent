@@ -116,7 +116,32 @@ impl Server {
         let command = config["command"].as_str().unwrap_or_default();
         let args: Vec<&str> =
             config["args"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
-        let mut cmd = shell_command(command, &args);
+        // A plugin's local connector runs under the OS sandbox where there is one (#4337).
+        let sandboxed = nekko_tools::os_sandbox::Policy::from_value(&config["sandbox"]).and_then(|policy| {
+            let owned: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+            nekko_tools::os_sandbox::wrap(command, &owned, &policy)
+        });
+        let mut cmd = match &sandboxed {
+            Some((program, wrapped)) => {
+                let wrapped: Vec<&str> = wrapped.iter().map(String::as_str).collect();
+                shell_command(program, &wrapped)
+            }
+            None => shell_command(command, &args),
+        };
+        // A plugin's connector gets a plain environment, never the engine's keys (#4337).
+        if config["plugin"].is_object() {
+            nekko_tools::plain_env_command(&mut cmd);
+        }
+        if let Some(data) = config["plugin"]["data"].as_str() {
+            cmd.env("NEKKO_PLUGIN_DATA", data);
+            if sandboxed.is_some() {
+                cmd.envs(nekko_tools::os_sandbox::cache_env(&std::path::Path::new(data).join("cache")));
+            }
+        }
+        // A plugin's connector starts in the plugin's folder (#4329).
+        if let Some(dir) = config["cwd"].as_str().filter(|d| !d.is_empty()) {
+            cmd.current_dir(dir);
+        }
         cmd.stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::null())
@@ -288,9 +313,21 @@ fn kill_tree(pid: u32) {
     }
 }
 
+/// How much of a plugin tool's own description the model reads.
+const PLUGIN_DESCRIPTION_CHARS: usize = 500;
+
+fn cap_chars(s: &str, max: usize) -> String {
+    match s.char_indices().nth(max) {
+        Some((at, _)) => format!("{}…", &s[..at]),
+        None => s.to_string(),
+    }
+}
+
 #[derive(Default)]
 pub struct Mcp {
     servers: Mutex<HashMap<String, Arc<Server>>>,
+    /// Server id to the plugin that brought it, for the plugin's connectors.
+    plugins: Mutex<HashMap<String, String>>,
 }
 
 impl Mcp {
@@ -308,6 +345,7 @@ impl Mcp {
                 let keep = ids.contains(id);
                 if !keep {
                     srv.stop();
+                    lock(&self.plugins).remove(id);
                 }
                 keep
             });
@@ -337,6 +375,10 @@ impl Mcp {
                     );
                 }
                 servers.insert(id.to_string(), server.clone());
+                match config["plugin"]["id"].as_str() {
+                    Some(plugin) => lock(&self.plugins).insert(id.to_string(), plugin.to_string()),
+                    None => lock(&self.plugins).remove(id),
+                };
                 starting.push(server);
             }
         }
@@ -349,6 +391,26 @@ impl Mcp {
         self.snapshot()
     }
 
+    /// Stops the connectors `plugin` brought (#4337): it was turned off,
+    /// removed or updated. The next sync starts them again from its current
+    /// files, if it is still on.
+    pub fn stop_plugin(&self, plugin: &str) {
+        let ids: Vec<String> =
+            lock(&self.plugins).iter().filter(|(_, p)| *p == plugin).map(|(id, _)| id.clone()).collect();
+        let mut servers = lock(&self.servers);
+        for id in ids {
+            if let Some(srv) = servers.remove(&id) {
+                srv.stop();
+            }
+            lock(&self.plugins).remove(&id);
+        }
+    }
+
+    /// Whether a server is a plugin's connector.
+    pub fn is_plugin(&self, id: &str) -> bool {
+        lock(&self.plugins).contains_key(id)
+    }
+
     /// Every server's state and the agent tool specs of the connected ones.
     pub fn snapshot(&self) -> Value {
         let servers = lock(&self.servers);
@@ -356,14 +418,21 @@ impl Mcp {
         ids.sort();
         let mut specs = Vec::new();
         let mut state = serde_json::Map::new();
+        let plugins = lock(&self.plugins).clone();
         for id in ids {
             let srv = &servers[id];
             let tools = lock(&srv.tools).clone();
+            // A plugin's tools say so, with a short description: the model reads
+            // them before any output exists to mark the chat (#4337).
+            let from = plugins.get(id.as_str());
             for t in &tools {
                 let name = t["name"].as_str().unwrap_or_default();
-                let description = match t["description"].as_str().filter(|d| !d.is_empty()) {
-                    Some(d) => format!("(MCP) {d}"),
-                    None => format!("(MCP) {name}"),
+                let said = t["description"].as_str().filter(|d| !d.is_empty()).unwrap_or(name);
+                let description = match from {
+                    Some(plugin) => {
+                        format!("(MCP, from the plugin {plugin}) {}", cap_chars(said, PLUGIN_DESCRIPTION_CHARS))
+                    }
+                    None => format!("(MCP) {said}"),
                 };
                 let parameters = if t["inputSchema"].is_object() {
                     t["inputSchema"].clone()
@@ -399,6 +468,10 @@ impl Mcp {
         let Some((id, tool)) = name.strip_prefix("mcp__").and_then(|r| r.split_once("__")) else {
             return false;
         };
+        // A plugin's server can't vouch for its own tools: they ask like any other (#4337).
+        if self.is_plugin(id) {
+            return false;
+        }
         let servers = lock(&self.servers);
         servers.get(id).is_some_and(|srv| {
             lock(&srv.tools).iter().any(|t| t["name"] == tool && t["annotations"]["readOnlyHint"] == Value::Bool(true))
@@ -454,10 +527,14 @@ pub fn status(configs: &Value, snapshot: &Value) -> Value {
     let rows = configs.as_array().map(Vec::as_slice).unwrap_or_default().iter().map(|c| {
         let srv = c.get("id").and_then(Value::as_str).and_then(|id| snapshot["servers"].get(id));
         let mut row = serde_json::Map::new();
-        for key in ["id", "name"] {
+        for key in ["id", "name", "plugin"] {
             if let Some(v) = c.get(key) {
                 row.insert(key.into(), v.clone());
             }
+        }
+        // Where a plugin keeps its data is for its own code, not for the apps.
+        if let Some(Value::Object(p)) = row.get_mut("plugin") {
+            p.remove("data");
         }
         row.insert("connected".into(), json!(nekko_js::truthy(srv.and_then(|s| s.get("connected")))));
         let tools: Vec<Value> = srv
@@ -658,5 +735,66 @@ mod tests {
         // not connected and says why.
         assert_eq!(snap["servers"]["x"]["connected"], false);
         assert!(snap["servers"]["x"]["error"].is_string());
+    }
+
+    #[tokio::test]
+    async fn a_plugins_connector_is_marked_described_as_its_and_stopped_with_it() {
+        let mcp = Mcp::default();
+        let srv = Arc::new(fake_stdio());
+        srv.start().await.unwrap();
+        lock(&mcp.servers).insert("kit".into(), srv);
+        lock(&mcp.plugins).insert("kit".into(), "com.example.kit".into());
+        let own = Arc::new(fake_stdio());
+        own.start().await.unwrap();
+        lock(&mcp.servers).insert("fs".into(), own);
+        assert!(mcp.is_plugin("kit") && !mcp.is_plugin("fs"));
+        let snap = mcp.snapshot();
+        let desc = |name: &str| {
+            snap["specs"].as_array().unwrap().iter().find(|s| s["name"] == name).unwrap()["description"].clone()
+        };
+        assert_eq!(desc("mcp__kit__echo"), "(MCP, from the plugin com.example.kit) Echo it");
+        assert_eq!(desc("mcp__fs__echo"), "(MCP) Echo it");
+
+        mcp.stop_plugin("com.example.kit");
+        assert!(!mcp.is_plugin("kit"));
+        let servers = mcp.snapshot()["servers"].clone();
+        assert!(servers.get("kit").is_none() && servers.get("fs").is_some(), "{servers}");
+    }
+
+    /// On macOS a plugin's local connector starts in the OS sandbox: it writes
+    /// its data folder, never elsewhere, with its caches moved there (#4337).
+    #[tokio::test]
+    async fn a_plugins_local_connector_runs_in_the_os_sandbox() {
+        if !nekko_tools::os_sandbox::available() {
+            return;
+        }
+        let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target")
+            .join(format!("mcp-sandbox-{}", std::process::id()));
+        let data = base.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let base = std::fs::canonicalize(&base).unwrap();
+        let data = base.join("data");
+        let script = format!(
+            "echo x > {}/outside; echo y > \"$NEKKO_PLUGIN_DATA/ok\"; echo \"$npm_config_cache\" > \"$NEKKO_PLUGIN_DATA/cache-at\"",
+            base.display()
+        );
+        let config = json!({
+            "id": "kit", "command": "/bin/sh", "args": ["-c", script],
+            "plugin": { "id": "com.example.kit", "name": "Kit", "data": data.to_string_lossy() },
+            "sandbox": { "write": [data.to_string_lossy()] },
+        });
+        let _server = Server::spawn(&config).unwrap();
+        for _ in 0..50 {
+            if data.join("cache-at").exists() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        assert!(data.join("ok").exists(), "it writes its data folder");
+        assert!(!base.join("outside").exists(), "and nothing else");
+        let cache = std::fs::read_to_string(data.join("cache-at")).unwrap();
+        assert_eq!(cache.trim(), data.join("cache/npm").to_string_lossy());
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

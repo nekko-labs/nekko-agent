@@ -2,7 +2,9 @@ import { PROMPT_SAVE_ACTIONS, recordPromptRun, type PromptSaveKind } from '../pr
 import { SavePromptDialog } from './SavePromptDialog.js';
 import { PromptReuseTip } from './PromptReuseTip.js';
 import { TurnStrategyRow } from './agent-console/TurnStrategyRow';
-import { fusionEnabled, fusionLead, fusionMode, fusionStrategy, getStrategy, isChatModel } from '@nekko-agent/shared';
+import { fusionEnabled, fusionLead, fusionMode, fusionStrategy, getStrategy, isChatModel, OFFICIAL_SURFACES } from '@nekko-agent/shared';
+import { usePlaceOf } from '../placements.js';
+import { PluginSlot } from '../mods/PluginSlot.js';
 import { useChatEngine, useDropCodeModeOnClaudeAgent } from './codeModeLock.js';
 import { ContextChangeNotice, showContextChangeNotice } from './ContextChangeNotice.js';
 import { useClaudePlan } from '../providerAccounts.js';
@@ -18,10 +20,11 @@ import { captureFirstSend, playFirstSend } from './firstSendMotion.js';
 import { firstChatGreeting, shouldShowFirstChat, shouldShowFirstPromptIntro, startersFor, usesOf } from '../firstPromptIntroGate.js';
 import { PrWatchContinuation } from './PrWatchContinuation.js';
 import { canOfferPrWatch } from '../prWatchContinuation.js';
-import { chatArtifacts } from '../chatArtifacts.js';
+import { chatArtifacts, type ChatArtifact } from '../chatArtifacts.js';
 import { toolPaths } from '../artifactPaths.js';
 import { ChatArtifacts } from './ChatArtifacts.js';
 import { MarkdownSession } from './Markdown.js';
+import type { ReplyCards } from '../replyCards.js';
 import { MarkdownRefs } from './ReplyRefChips.js';
 import { onlyRepo, projectRepo, touchedFiles, type ReplyRefs } from '../replyRefs.js';
 import { ChatCodeRun, type ChatCodeRunTarget } from './ChatCodeRun.js';
@@ -491,6 +494,11 @@ const TranscriptRowView = memo(function TranscriptRowView({
   /** Photo chats: attach a generated picture to the composer to change it. */
   onEditImage?: (src: string) => void;
 }) {
+  // A reply's file cards sit right after the paragraph that names each file, not in a pile after the reply.
+  const cards = React.useMemo<ReplyCards<ChatArtifact>>(() => ({
+    find: (src) => chatArtifacts(src, basePath, knownPaths),
+    render: (artifacts) => <ChatArtifacts artifacts={artifacts} sessionId={sessionId} knownPaths={knownPaths} working={streaming} basePath={basePath} />,
+  }), [basePath, knownPaths, sessionId, streaming]);
   if (row.kind === 'strategy') return <TurnStrategyRow strategy={row.strategy} />;
   if (row.kind === 'activity') return <ActivityGroup items={row.items} />;
   if (row.kind === 'compaction') return <CompactionSummary message={row.message} latest={row.latest} />;
@@ -518,9 +526,9 @@ const TranscriptRowView = memo(function TranscriptRowView({
         onImageContextMenu={onImageContextMenu}
         onEditImage={!readOnly && !streaming && row.message.role === 'assistant' ? onEditImage : undefined}
         chronological
+        cards={row.message.role === 'assistant' ? cards : null}
       />
       </MarkdownSession.Provider>
-      {row.message.role === 'assistant' && <ChatArtifacts artifacts={chatArtifacts(row.message.content, basePath, knownPaths).filter(artifact => !artifact.inlineImage)} sessionId={sessionId} knownPaths={knownPaths} working={streaming} basePath={basePath} />}
       {/* A PR card right after the message that first names it. */}
       {row.prUrls.map((u) => <PrCard key={u} url={u} info={prByUrl.get(u)} event="created" sessionId={sessionId} />)}
     </>
@@ -627,6 +635,9 @@ const LiveReplyStatus = memo(function LiveReplyStatus({
   const iconState = !streaming ? 'idle' : label === 'Thinking' ? 'thinking' : replyIconState(run?.activity);
   return <ReplyStatus {...status} streaming={streaming} tps={liveRate?.rate ?? status.tps} estimatedRate={!!liveRate} status={label} iconState={iconState} quiet={quiet} elapsed={streaming ? elapsed : 0} nextWakeAt={nextWakeAt} now={now} />;
 });
+
+/** Effort, the one app piece a person can move (to the title bar). */
+const EFFORT_SURFACE = OFFICIAL_SURFACES.find((s) => s.id === 'control.effort') ?? null;
 
 function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCenter = false, surface = 'full', status, selected, header, cleanStart: cleanStartWanted = false }: {
   sessionId: string;
@@ -942,7 +953,17 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // has scrolled up.
   const [showJump, setShowJump] = useState(false);
   const showModel = useShown('model');
-  const showEffort = useShown('effort');
+  const effortShown = useShown('effort');
+  // Effort can move to the title bar (#4336): then only the active chat's
+  // composer hands it there, and the composer leaves it out.
+  const effortInTitleBar = usePlaceOf(EFFORT_SURFACE) === 'titlebar.end';
+  const showEffort = effortShown && !effortInTitleBar;
+  const chatIsActive = useStore((s) => s.activeSessionId === sessionId);
+  const [titleBarEffortSlot, setTitleBarEffortSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!effortShown || !effortInTitleBar || !chatIsActive) { setTitleBarEffortSlot(null); return; }
+    setTitleBarEffortSlot(document.getElementById('titlebar-effort-slot'));
+  }, [effortShown, effortInTitleBar, chatIsActive]);
   const showContext = useShown('context');
   const showContextCount = useShown('context-count');
   const showCost = useShown('cost');
@@ -4207,6 +4228,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
           </div>
         </div>
         )}
+        {/* Plugin panels placed under the chat (#4336). */}
+        {surface !== 'transcript' && !cleanStart && <PluginSlot slot="chat.footer" height={160} className="shrink-0 px-4 pb-2" />}
+        {surface !== 'transcript' && titleBarEffortSlot && createPortal(<span data-titlebar-effort><EffortSlider {...effortProps} /></span>, titleBarEffortSlot)}
         {/* Open PRs show their status and actions on their own PR card in the
             transcript, and on the plan sheet's PR chip. */}
       </section>

@@ -45,10 +45,23 @@ If you are on a yearly plan, you will receive a reminder email 30 days before yo
 
 **Delete immediately**: on the account closing screen you can also choose to delete now, which skips the grace period.
 
+## Sign in with a passkey
+
+A passkey signs you in with your fingerprint, face or screen lock instead of waiting for an email code: nothing to type, and it cannot be phished. Your email code always still works, so a passkey never locks you out.
+
+- **Add one.** After you sign in to a new account, and once the first time you sign in with Apple, Google or GitHub, nekkoagent.com/account offers to add a passkey. **Create a passkey** asks your device to confirm; **Not now** moves on. You can also add one any time in **Sign-in**.
+- **Use one.** On the sign-in page, **Sign in with a passkey** opens your device's own sheet, and the email field also lists your passkeys when you tap it. Where your browser can't make passkeys, neither shows.
+- **See and remove them.** **Sign-in** lists each passkey with when you added it and last used it. **Remove** asks first, and tells you the email code still works.
+- **A reminder, not a nag.** An account without a passkey sees one line on the overview. **Later** hides it for 30 days; after a second **Later** it does not come back.
+
+A passkey is exactly as strong as the email code and no stronger: it signs you in to your account, but it never opens your encrypted chats. A new computer still needs approval from another device or your recovery key. These passkeys belong to your Nekko account and are separate from the security keys that protect a single computer ([security keys](../security-keys.md)). The desktop, iPhone and Android apps will follow.
+
 ## Signed-in devices
 
 **Settings > Sync > Devices** lists every device with an active session. You can sign out of any single device or sign out of all others from this screen.
 
 ## What syncs
 
-With a Pro account, your chats sync end-to-end encrypted between your signed-in devices. The encryption key never leaves your devices. Preferences, model choices and connections are not synced; they stay local to each device.
+With a Pro account, your chats sync end-to-end encrypted between your signed-in devices. The encryption key never leaves your devices. Model choices and connections are not synced; they stay local to each device.
+
+On any plan, your account also keeps your setup answers: your name, what you use Nekko for, your theme, and the internet and usage report switches. Sign in while setting up a new computer and those questions are skipped. These answers are not end-to-end encrypted. Usage and crash reports stay off on the new computer until you turn them on in Settings.

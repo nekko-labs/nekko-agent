@@ -1,4 +1,5 @@
 import { useVisibleInterval } from '../visibleInterval.js';
+import { PluginSlot } from '../mods/PluginSlot.js';
 import { monitorPickup } from './monitorPickup.js';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { AutomationTask, EngineStatus, GpuStats, LocalModel, MonitorKind, ProviderConfig, RuntimeStatus, SessionSummary, SubscriptionLimits, SystemStats, UsageSlice, UsageSummary } from '@nekko-agent/shared';
@@ -7,6 +8,7 @@ import { MONITORS, normalizeMonitorOrder, placeMonitor, reorderMonitor, type Com
 import { useStore } from '../store.js';
 import { stableSelector } from '../selectStable.js';
 import { useProviderLimitsPortfolio } from '../useLimits.js';
+import { accountIdentity, identityLine } from '../providerAccounts.js';
 import { accountEmailOf, useAccountEmails } from '../accountEmails.js';
 import { BUDGET_RANGE_LABEL, attributionRange, budgetRange, localRuntimeMetrics, utilizationProviders } from './monitorMetrics.js';
 import { RunningMonitor } from './RunningMonitor.js';
@@ -396,6 +398,8 @@ export function MonitorsDock(props: MonitorsDockProps) {
         })}
         {lift && <LandingZone open={slot === expandedMonitors.length - 1} height={lift.height} />}
         {selectedMonitors.length === 0 && <p className="monitors-dock__empty">No monitors selected. Use Configure to restore them.</p>}
+        {/* Plugins' monitors, and panels moved here (#4336), each in its sandboxed frame. */}
+        <PluginSlot slot="dock.monitors" height={220} />
       </div>
     </aside>
     </>
@@ -526,15 +530,17 @@ function Utilization({ providers, usage: localUsage, now, onOpenModels }: Pick<M
       // A Claude plan card from an older build: no sign-in to fix it with here.
       const retiredClaudePlan = provider.kind === 'anthropic' && provider.auth === 'subscription' && !oauthProviderOffered('claude');
       const status = retiredClaudePlan ? 'Claude plan sign-in is no longer available. Add an Anthropic API key in Models.'
-        : provider.auth === 'subscription' && !provider.tokenKey ? 'Not signed in.'
+        : provider.kind === 'claude-code' && provider.account?.signedIn === false ? 'Not signed in.'
+        : provider.kind !== 'claude-code' && provider.auth === 'subscription' && !provider.tokenKey ? 'Not signed in.'
         : !key ? 'Usage API unavailable.'
         : problem ? describeLimitsProblem(problem, now)
-        : !limits ? (answered.has(key) ? 'Quota unavailable.' : 'Reading provider quota…')
+        : !limits ? (answered.has(key) ? provider.kind === 'claude-code' && provider.account?.plan ? 'No usage reported yet.' : 'Quota unavailable.' : 'Reading provider quota…')
         : windows.length === 0 ? 'No quota windows reported.' : null;
       const needsSignIn = problem?.kind === 'auth_expired' || problem?.kind === 'signed_out';
-      const email = accountEmailOf(provider, accountEmails);
-      // Shorten the billing descriptor, not the account name after the dot.
-      const label = provider.auth === 'subscription' || provider.kind === 'claude-code'
+      const claude = provider.kind === 'claude-code' && provider.account?.plan ? accountIdentity(provider) : null;
+      const email = claude?.email ?? accountEmailOf(provider, accountEmails);
+      // Use the actual personal/organization identity, not a shared email or generic label.
+      const label = claude ? identityLine(claude) : provider.auth === 'subscription' || provider.kind === 'claude-code'
         ? provider.label.replace(/^([^·]*?)(?:\s+subscription|\s*\(subscription\))(?=\s*(?:·|$))/i, '$1 (sub)')
         : provider.label;
       return <div key={provider.id} className="monitors-dock__provider" data-limits-problem={problem?.kind}>
@@ -558,6 +564,7 @@ function Utilization({ providers, usage: localUsage, now, onOpenModels }: Pick<M
         })}
         {limits?.creditsState === 'balance' && limits.creditsBalance != null && <div className="monitors-dock__metric-row"><span>API usage credits</span><strong>{formatUSD(limits.creditsBalance)}</strong></div>}
         {limits?.creditsState === 'disabled' && <p className="monitors-dock__note">Extra usage credits disabled</p>}
+        {provider.kind === 'claude-code' && limits?.updatedAt ? <p className="monitors-dock__note">Last reported {new Date(limits.updatedAt).toLocaleString()}</p> : null}
       </div>;
     })}
     <div><div className="monitors-dock__metric-row"><span>Tokens today</span><strong title={todayTokens?.toLocaleString()}>{todayTokens == null ? 'Unavailable' : compact(todayTokens)}</strong></div>

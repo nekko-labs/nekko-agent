@@ -37,14 +37,27 @@ Verified: engine unit tests (record format, refused records, the 8 MB file fitti
 
 `[implemented 2026-11-21; renderer tests and a hidden full-App journey with synthetic synced files]` User intent (Philip): "the library should work the same" as chats from other computers (#3143). Once Library holds a file from another computer, two controls join *Include archived chats*: **Show computer** (on by default) starts each file's line with its computer (*Laptop · Trip planning notes · Nov 21*, this one as *This Mac*, *This PC* or *This computer*), and **Group by Kind / Computer** lists one group per computer (this one first) instead of one per kind; the kind slider still filters within it, and computer groups show every file with no "See all". Both choices are kept on this computer. With the computer named on the line or as the heading, another computer's file names the chat it came from instead of *From Laptop*. A synced copy of another computer's chat is not read for Library files: its files are on that computer and arrive here through Library sync, so they are never listed (or backed up) as this computer's.
 
-## Share (#2749)
+## Share (#2749, #4485)
 
-Implemented in Nekko Cloud (not yet in the app or on the website):
+Implemented in Nekko Cloud (the app's Share panel and the website's link page are #4485's later layers):
 
 - The app sends a file sealed with a fresh key; the service gives it a random 22-character id and serves the sealed bytes to anyone who asks for that id (`GET /v1/s/:id`, any site may read it). The link's page will decrypt it in the browser with the key from the link.
 - The owner lists their shares (`GET /v1/shares`), changes one by revision (a stale write is told the current revision), and stops sharing (`DELETE`): the link answers "no longer shared" at once. A stopped share can be restored for 30 days; `?forever=1` deletes it now.
 - An edit link carries a second secret; the service keeps only its SHA-256, and holding it lets someone change the file (paid for by the owner's plan) and see its versions, never delete it or restore it.
 - Files up to 10 MB sealed.
+- **Who can open it (#4485, [decision 0174](../../docs/decisions/0174-shares-gate-on-who-not-just-the-link.md)).** Requested 2026-12-08 (Philip): "show the visibility of who can see it, who it's shared with and permissions for the link. anyone, within org, or only people who have access", with invites emailed and name suggestions from the org. Each share has general access: **Only people added**, **Anyone in <org>** (an org the owner is in) or **Anyone with the link** (every share made before #4485), and a role for it, **Can view** or **Can edit**. For the first two, `GET /v1/s/:id` answers `401 sign-in` without an account and `403 no-access` for an account it does not admit; the owner, the people listed (by email, signed in as that address, which the account must have proven) and, for an org share, the org's members are admitted, and a person's first open is recorded. An editor may save a new version and list versions; only the owner changes access (`PUT /v1/shares/:id/access`), the people (`PUT /v1/shares/:id/people`, the whole list, up to 100) or stops sharing. `GET /v1/shares/:id` gives the owner the access, the org and each person's role, name and first open.
+- **Invites.** `PUT /v1/shares/:id/people` with `notify` (`link`, `title`, optional `note`) emails each newly added person "<owner> shared “<title>” with you" with the link, through Resend. Only the share's own `https://nekkoagent.com/s/<id>#...` link is accepted. The link, key and title pass through and are not stored.
+- **Suggestions.** `GET /v1/shares/suggest?q=` offers up to 8 people whose email or name starts with what was typed, from the owner's orgs and from people the owner shared with before, and lists the owner's orgs for the Anyone in <org> choice.
+
+### The link's page (#4485)
+
+`[implemented 2026-12-10; unit tests and a headless Chromium run under the site's real headers, against a stand-in for the API; not yet opened against the live service]` Design: frames 7, 8 and 10 of [artifact-sharing-design.html](../../nekko-designs/artifact-sharing-design.html).
+
+- `nekkoagent.com/s/<id>#k=<key>` opens the file in the browser. The key stays in the fragment, so it reaches no server, and the page has no analytics and sends no referrer.
+- **A shared page is someone else's code on our site.** It runs only in `/share-frame`, which its own response header puts in an origin of its own with no network, forms, popups or access to the tab; the page around it frames only our site, so a shared page can't carry typed text out by navigating itself either. A page that loads fonts, scripts or pictures from elsewhere shows without them. Pictures show as pictures; every other file shows as plain text (Markdown included). **Download** saves the file as it was shared.
+- **A restricted file** asks the visitor to sign in, by email code only: a Google, GitHub or Apple round trip would come back without the key. Signing in needs an existing Nekko Cloud account.
+- It says plainly when a link is cut short, the key doesn't fit, the account isn't admitted, the file is no longer shared, or Nekko Cloud can't be reached.
+- Planned: **Open in Nekko Agent** (and with it saving a new version as someone with Can edit), and the sharer's name on the page.
 
 ## Versions and 30-day recovery (#2750)
 
@@ -61,7 +74,8 @@ Planned, behind `library-multiplayer` (off). The switch exists in Nekko Cloud; t
 ## Privacy and security
 
 - The service stores ciphertext, sizes, revisions and times. It never receives a share's key or an edit link's secret in a form it keeps (the secret is checked against its SHA-256 when presented).
-- Share ids are 128-bit random. Anyone holding a link can read the file until the owner stops sharing; anyone holding an edit link can change it.
+- Share ids are 128-bit random. Anyone holding a link to an Anyone-with-the-link share can read the file until the owner stops sharing; anyone holding an edit link can change it. A restricted share also needs an admitted, signed-in account.
+- The service knows the emails a file is shared with and when each first opened it, never its name or content, except the name and link inside an invite while it is sent (decision 0174).
 - Public reads carry no cookies or account, are not cached, and are rate-limited with the sync routes.
 
 ## Thumbnails in synced Library records (#3044)

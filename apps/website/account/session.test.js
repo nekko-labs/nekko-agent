@@ -76,3 +76,54 @@ describe('OAuth return with a token in the fragment', () => {
     expect(location.hash).toBe('');
   });
 });
+
+describe('sign in with a passkey', () => {
+  const config = passkeys => ({supabaseUrl: 'https://p.supabase.co', supabaseAnonKey: 'anon', providers: [], passkeys});
+  const open = async (cfg, conditional = false, page) => {
+    fetchMock.mockImplementation(async u => String(u).includes('/v1/auth/config')
+      ? {ok: true, status: 200, json: async () => cfg}
+      : {ok: true, status: 201, json: async () => ({challengeId: 'c', options: {challenge: 'AQ'}, ...fakeSession})});
+    vi.stubGlobal('PublicKeyCredential', Object.assign(function () {}, {isConditionalMediationAvailable: async () => conditional}));
+    const get = vi.fn(() => new Promise(() => {}));
+    vi.stubGlobal('navigator', {...navigator, credentials: {get}});
+    const root = document.createElement('div');
+    document.body.replaceChildren(root);
+    signIn(root, vi.fn(), null, null, page);
+    return {root, get};
+  };
+
+  test('shows the button where the browser supports passkeys, and wires autofill to the email field', async () => {
+    const {root, get} = await open(config(true), true);
+    await vi.waitFor(() => expect(root.querySelector('.passkey-btn')).not.toBeNull());
+    expect(root.querySelector('.passkey-btn').textContent).toBe('Sign in with a passkey');
+    expect(root.querySelector('.passkey-btn svg.gf-icon')).not.toBeNull();
+    expect(root.querySelector('input[type=email]').autocomplete).toBe('username webauthn');
+    await vi.waitFor(() => expect(get).toHaveBeenCalled());
+    expect(get.mock.calls[0][0].mediation).toBe('conditional');
+  });
+
+  test('keeps restricted sharing email-only even when account sign-in offers providers and passkeys', async () => {
+    const {root, get} = await open({...config(true), providers: [{name: 'Google'}]}, true, {emailOnly: true});
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(root.querySelector('input[type=email]').autocomplete).not.toContain('webauthn');
+    expect(root.querySelector('.provider-btn')).toBeNull();
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  test('draws nothing where the server has passkeys off, and no message', async () => {
+    const {root} = await open(config(false));
+    await new Promise(r => setTimeout(r, 20));
+    expect(root.querySelector('.passkey-btn')).toBeNull();
+    expect(root.textContent).not.toMatch(/passkey/i);
+  });
+
+  test('draws nothing in a browser without passkey support', async () => {
+    fetchMock.mockImplementation(async () => ({ok: true, status: 200, json: async () => config(true)}));
+    vi.stubGlobal('PublicKeyCredential', undefined);
+    const root = document.createElement('div');
+    document.body.replaceChildren(root);
+    signIn(root, vi.fn(), null, null);
+    await new Promise(r => setTimeout(r, 20));
+    expect(root.querySelector('.passkey-btn')).toBeNull();
+  });
+});

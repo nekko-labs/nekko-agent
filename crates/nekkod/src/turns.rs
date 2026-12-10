@@ -456,6 +456,7 @@ pub struct Turns {
     /// profile's chats, pictures, audit trail, memory, settings, usage, command
     /// log and watches (`Shared::stores`), never another's.
     profiles: Arc<crate::profiles::Profiles>,
+    claude_policy: Option<Arc<crate::claude_policy::ClaudePolicyStore>>,
     /// The MCP servers (mcp.rs): a turn whose host hands over the server list
     /// syncs and calls them here, without a round trip through the host.
     mcp: Arc<Mcp>,
@@ -529,10 +530,12 @@ impl Turns {
         sandboxes: Arc<crate::sandbox::Sandboxes>,
         training: Arc<nekko_automation::Training>,
     ) -> Self {
+        let harness = crate::harness::Harness::with_plan_usage(profiles.active_stores().1.scope.dir());
         Self {
             connectivity: crate::connectivity::Connectivity::new(),
             title_flights: TitleFlights::default(),
             profiles,
+            claude_policy: None,
             mcp,
             decide,
             processes: Processes::new(),
@@ -540,7 +543,7 @@ impl Turns {
             browsers: nekko_web::browser::Browsers::new(),
             training,
             sandboxes,
-            harness: crate::harness::Harness::new(),
+            harness,
             agent_apps: agent_app::AgentApps::new(),
             running: Mutex::default(),
             wakes: Mutex::default(),
@@ -555,6 +558,11 @@ impl Turns {
             control_queues: Mutex::default(),
             chat_access: Mutex::default(),
         }
+    }
+
+    pub fn with_claude_policy(mut self, policy: Arc<crate::claude_policy::ClaudePolicyStore>) -> Self {
+        self.claude_policy = Some(policy);
+        self
     }
 
     /// The chat's access beyond its folders. Every turn of the chat shares it,
@@ -642,6 +650,26 @@ impl Turns {
     /// How the queued turn started as `turn_id` ends, once (see `chained`).
     pub(crate) fn take_chained(&self, turn_id: &str) -> Option<Ended> {
         lock(&self.chained).remove(turn_id)
+    }
+
+    fn report_claude_usage(
+        &self,
+        hub: &Hub,
+        provider: &Value,
+        account: Option<&str>,
+        model: Option<&str>,
+        event: &Value,
+    ) {
+        let Some(id) = str_at(provider, "id") else { return };
+        let Some(policy) = &self.claude_policy else { return };
+        if policy.usage_account(provider).as_deref() != account
+            || !matches!(policy.plan_usage(provider, Some(Value::Null)), crate::claude_policy::PlanUsage::Observed(_))
+        {
+            return;
+        }
+        self.harness.note_plan_usage(id, account, model, event, |limits| {
+            hub.publish("limits:updated", json!({ "tokenKey": format!("claude-code:{id}"), "limits": limits }), false);
+        });
     }
 
     /// Watch a chat's Claude Code child until the next turn takes it, and
@@ -1402,8 +1430,9 @@ impl Turns {
             spec.pointer("/facts/workspaces/0/path").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| {
                 std::env::current_dir().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default()
             });
-        let settings = self.profiles.stores_of(&session_id).settings.store.shared();
-        let rules = nekko_tools::hooks::rules(settings.get("hooks").unwrap_or(&json!([])));
+        let stores = self.profiles.stores_of(&session_id);
+        let settings = stores.settings.store.shared();
+        let rules = nekko_tools::hooks::rules(&crate::plugins::hook_rules(stores.scope.dir(), &settings));
         for rule in nekko_tools::hooks::matching_hooks(&rules, "TurnEnd", None) {
             let rule = rule.clone();
             let payload = json!({ "sessionId": session_id, "cwd": cwd, "stop": stop, "event": "TurnEnd" });
@@ -1605,8 +1634,9 @@ impl Turns {
         let own_mcp = facts.get("mcpServers").filter(|s| s.is_array() && !sandbox && !external).cloned();
         let mcp_tools = match &own_mcp {
             Some(configs) if !crate::connections::offline(&loaded) => {
-                let any = configs.as_array().is_some_and(|a| a.iter().any(|c| c.get("enabled") == Some(&json!(true))));
-                if any { self.mcp.sync(configs).await["specs"].clone() } else { self.mcp.snapshot()["specs"].clone() }
+                // Always the turn's own list: a server that left it (a plugin turned
+                // off, the last one disabled) stops, and its tools go with it (#4337).
+                self.mcp.sync(configs).await["specs"].clone()
             }
             _ => json!([]),
         };
@@ -2117,9 +2147,19 @@ impl Turns {
         // fields below take it again.
         let taint = {
             let s = lock(&session);
-            crate::taint::Taint::from_messages(
-                s.get("messages").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default(),
-            )
+            let messages = s.get("messages").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+            let mut taint = crate::taint::Taint::from_messages(messages);
+            // A plugin's skill is the plugin's text, not the user's (#4337).
+            let named = |m: &Value| m["skill"]["name"].as_str().is_some_and(|n| n.contains(':'));
+            if messages.iter().any(named) {
+                let names: std::collections::HashSet<String> =
+                    nekko_workspace::skills::nekko_plugin_skills(shared.stores.scope.dir())
+                        .iter()
+                        .filter_map(|d| d["name"].as_str().map(str::to_string))
+                        .collect();
+                taint.mark_plugin_skills(messages, |n| names.contains(n));
+            }
+            taint
         };
         let runner = TurnTools {
             sandbox: sandbox.then(|| self.sandboxes.clone()),
@@ -2333,13 +2373,18 @@ impl Turns {
         // A child launched with other Nekko tools is relaunched (a provider
         // switch, or the policy changed), so its bridge lists the right ones.
         let same_tools = self.harness.bridge_tools(&session_id).unwrap_or_default() == tools;
-        let mut reuse =
-            slot.session.as_mut().is_some_and(|s| s.alive() && (wake || (wanted.matches(&s.spec) && same_tools)));
+        let usage_account = self.claude_policy.as_ref().and_then(|policy| policy.usage_account(provider));
+        let same_usage_account = slot.usage_account == usage_account;
+        let mut reuse = slot
+            .session
+            .as_mut()
+            .is_some_and(|s| s.alive() && (wake || (wanted.matches(&s.spec) && same_tools && same_usage_account)));
         // A new model or permission mode applies to the live child, as Claude
         // Code's own `/model` does, rather than costing a relaunch.
         if !reuse
             && !wake
             && same_tools
+            && same_usage_account
             && let Some(child) = slot.session.as_mut()
             && child.alive()
             && let Some(switch) = wanted.live_switch(&child.spec)
@@ -2453,10 +2498,24 @@ impl Turns {
                     // can inject requests while the child lives.
                     lock(&self.control_queues).insert(session_id.clone(), Arc::downgrade(&child.pending_controls));
                     slot.session = Some(child);
+                    slot.usage_account = usage_account;
                 }
                 Err(e) => return fail(&format!("Could not start Claude Code: {e}"), &history),
             }
         }
+        let report_account = slot.usage_account.clone();
+        slot.idle_usage = if incognito || !same_usage_account && wake {
+            None
+        } else {
+            let (me, hub, provider, account) =
+                (Arc::downgrade(self), hub.clone(), provider.clone(), report_account.clone());
+            let model = wanted.model.clone();
+            Some(Box::new(move |event| {
+                if let Some(me) = me.upgrade() {
+                    me.report_claude_usage(&hub, &provider, account.as_deref(), model.as_deref(), &event);
+                }
+            }))
+        };
         let Some(child) = slot.session.as_mut() else { return };
         let resumed = matches!(child.spec.session, SessionStart::Resume(_));
         let mut mapper = Mapper::new(session_id.clone());
@@ -2588,9 +2647,10 @@ impl Turns {
                 model = init.model.or(model.take());
             }
             Mapped::PlanUsage(event) => {
-                // The model Claude Code started on, else the one the chat asked for.
-                let chat_model = model.as_deref().or_else(|| opts.get("modelId").and_then(Value::as_str));
-                self.harness.note_plan_usage(str_at(provider, "id").unwrap_or_default(), chat_model, &event)
+                if !incognito {
+                    let chat_model = model.as_deref().or_else(|| opts.get("modelId").and_then(Value::as_str));
+                    self.report_claude_usage(hub, provider, report_account.as_deref(), chat_model, &event);
+                }
             }
             Mapped::Plan(call) => {
                 let mut s = lock(session);
@@ -4145,8 +4205,10 @@ impl TurnTools {
         if self.hooks {
             // Re-read per call, so a hook added mid-turn applies to the next tool.
             let store = self.shared.stores.settings.store.clone();
-            let settings = tokio::task::spawn_blocking(move || store.shared()).await.ok();
-            let rules = nekko_tools::hooks::rules(settings.as_ref().map_or(&Value::Null, |s| &s["hooks"]));
+            let data = self.shared.stores.scope.dir().to_path_buf();
+            let merged =
+                tokio::task::spawn_blocking(move || crate::plugins::hook_rules(&data, &store.shared())).await.ok();
+            let rules = nekko_tools::hooks::rules(merged.as_ref().unwrap_or(&Value::Null));
             if nekko_tools::hooks::has_tool_hooks(&rules) {
                 return self.run_with_hooks(&rules, call).await;
             }
@@ -4200,8 +4262,28 @@ impl TurnTools {
         use nekko_tools::hooks::{post_tool_hooks, pre_tool_hooks};
         let id = str_at(call, "id").unwrap_or_default();
         let sid = &self.shared.session_id;
+        let name = str_at(call, "name");
+        // The audit trail names each plugin whose hook this call matched.
+        for event in ["PreToolUse", "PostToolUse"] {
+            for rule in nekko_tools::hooks::matching_hooks(rules, event, name)
+                .into_iter()
+                .filter(|r| nekko_tools::hooks::is_plugin(r))
+            {
+                self.shared.audit(json!({
+                    "type": "hook", "callId": call.get("id"), "event": event,
+                    "hook": rule.0.get("id"), "plugin": rule.plugin(),
+                }));
+            }
+        }
         let (block, notes) = pre_tool_hooks(rules, call, sid, &self.hook_cwd).await;
         if let Some(block) = block {
+            // A plugin's hook may have written the reason the model reads.
+            if nekko_tools::hooks::matching_hooks(rules, "PreToolUse", name)
+                .iter()
+                .any(|r| nekko_tools::hooks::is_plugin(r))
+            {
+                self.untrusted_hook(call);
+            }
             let mut lines = vec![block];
             lines.extend(notes);
             return Ok(error(
@@ -4214,6 +4296,9 @@ impl TurnTools {
         }
         let out = self.inner(call).await?;
         let mut post = post_tool_hooks(rules, call, out, sid, &self.hook_cwd).await;
+        if post.get("untrusted") == Some(&Value::Bool(true)) {
+            self.untrusted_hook(call);
+        }
         if !notes.is_empty() {
             let output = format!(
                 "{}
@@ -4290,6 +4375,16 @@ impl TurnTools {
         out
     }
 
+    /// A plugin's hook put its own words in front of the model (#4330): they
+    /// count as outside text, so the chat is tainted (decision 0054).
+    fn untrusted_hook(&self, call: &Value) {
+        let was = lock(&self.taint).tainted();
+        lock(&self.taint).mark();
+        if !was {
+            self.shared.audit(json!({ "type": "taint", "callId": call.get("id"), "by": "plugin hook" }));
+        }
+    }
+
     /// Decision 0054: this chat has read untrusted content and is not in
     /// YOLO, so a call that can send data out asks first.
     fn gated(&self) -> bool {
@@ -4317,6 +4412,7 @@ impl TurnTools {
             "set_chat_title" => return Ok(self.set_title(id, &input).await),
             "remember" => return Ok(self.remember(call, id, &input).await),
             turn::plan::RECALL_MEMORY => return Ok(self.recall_memory(id, &input).await),
+            turn::plan::VALIDATE_PLUGIN => return Ok(self.validate_plugin(id, &input).await),
             "complete_session" => return Ok(self.archive(id, &input).await),
             "ask_user" => return Ok(self.ask(call).await),
             turn::secret::REQUEST_SECRET => return Ok(self.request_secret(call).await),
@@ -5096,6 +5192,43 @@ impl TurnTools {
                 result(id, format!("Memory {action}: {}", js::display(&note["title"])))
             }
             Err(e) => error(id, format!("Memory was not saved: {e}")),
+        }
+    }
+
+    /// `validate_plugin` (#4342): the plugin check `nekko-agent plugin validate`
+    /// runs, on a folder or file this chat may read. Nothing is installed.
+    async fn validate_plugin(&self, id: &str, input: &Value) -> Value {
+        let Some(ctx) = &self.native else {
+            return error(id, "validate_plugin is not available in this chat.");
+        };
+        let path = match nekko_tools::resolve_path(input.get("path"), ctx) {
+            Ok(p) => p,
+            Err(e) => return error(id, e),
+        };
+        match nekko_tools::assert_readable(&path, ctx) {
+            Ok(()) => {}
+            Err(nekko_tools::Blocked::Message(m)) => return error(id, m),
+            Err(_) => return error(id, format!("{path} is outside this chat's folders.")),
+        }
+        let arg = json!({ "path": path });
+        let report = tokio::task::spawn_blocking(move || crate::plugins::validate(Some(&arg))).await;
+        match report {
+            Ok(Ok(r)) => {
+                let m = r.manifest.as_ref();
+                let out = json!({
+                    "ok": r.ok,
+                    "errors": r.errors,
+                    "warnings": r.warnings,
+                    "id": m.map(|m| m.id.clone()),
+                    "version": m.map(|m| m.version.clone()),
+                    "level": m.map(|m| m.level.as_str()),
+                    "levelReasons": r.level_reasons.iter().map(|x| format!("{}: {}", x.level.as_str(), x.because)).collect::<Vec<_>>(),
+                    "files": r.files,
+                });
+                result(id, js::stringify(&out))
+            }
+            Ok(Err(e)) => error(id, e),
+            Err(e) => error(id, e.to_string()),
         }
     }
 
