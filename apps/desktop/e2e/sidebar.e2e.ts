@@ -119,8 +119,9 @@ for (const theme of ['light', 'dark'] as const) for (const width of [1200, 400])
       await page.evaluate(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
     });
 
-    await test.step('dragging a card onto a group refiles it and saves the order', async () => {
+    await test.step('dragging a card onto a group refiles it', async () => {
       // Synthetic DOM drag checks the host payload; real pointer drags are not covered here.
+      // A drop files the chat and saves no order: the panel has no manual order (decision 0171).
       await page.evaluate(() => {
         const c = [...document.querySelectorAll('div[role=button]')].find((e) => e.getAttribute('title')?.includes('Active conversation'))!;
         c.parentElement!.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: new DataTransfer() }));
@@ -131,7 +132,6 @@ for (const theme of ['light', 'dark'] as const) for (const width of [1200, 400])
         g.closest('.mb-1')!.dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer: new DataTransfer() }));
       });
       await called(`(c) => c.method === 'workspace' && c.id === 'active' && c.workspaceId === 'finished-project'`);
-      await called(`(c) => c.method === 'options' && c.id === 'active' && c.options.order === 0`);
     });
 
     await test.step('Archive stops and archives the owning chat', async () => {
