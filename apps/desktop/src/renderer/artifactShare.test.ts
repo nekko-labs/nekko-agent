@@ -18,8 +18,8 @@ describe('shareGate', () => {
     expect(shareGate(status({ email: 'a@b.c', plan: 'pro', canSync: true }))).toBe('upgrade');
   });
 
-  it('says soon for a paid account with the switch on', () => {
-    expect(shareGate(status({ email: 'a@b.c', plan: 'pro', canSync: true, features: { libraryCloud: true } }))).toBe('soon');
-    expect(shareGate(status({ email: 'a@b.c', plan: 'team', canSync: true, features: { libraryCloud: true } }))).toBe('soon');
+  it('is ready for a paid account with the switch on', () => {
+    expect(shareGate(status({ email: 'a@b.c', plan: 'pro', canSync: true, features: { libraryCloud: true } }))).toBe('ready');
+    expect(shareGate(status({ email: 'a@b.c', plan: 'team', canSync: true, features: { libraryCloud: true } }))).toBe('ready');
   });
 });
