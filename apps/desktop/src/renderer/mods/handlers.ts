@@ -1,6 +1,7 @@
-import { officialSurface } from '@nekko-agent/shared';
+import { officialSurface, type ChatMode } from '@nekko-agent/shared';
 import type { BridgeHandler } from './bridge.js';
 import { useStore, type View } from '../store.js';
+import { askForPlugin } from './PluginAsk.js';
 
 /*
  * What a plugin's frame can ask of the app (#4333). The bridge host checks
@@ -11,7 +12,43 @@ import { useStore, type View } from '../store.js';
 
 const MAX_TEXT = 20_000;
 const MAX_STORED = 64 * 1024;
+/** All of one plugin's storage together. */
+const MAX_STORED_TOTAL = 1024 * 1024;
 const MAX_TOAST = 200;
+/** File types a plugin may save; anything else is saved as text. */
+const SAVE_TYPES = /\.(txt|md|csv|tsv|json|log)$/i;
+
+/**
+ * How often a plugin may do the things a person notices (#4337): calls past
+ * the limit are refused, so a frame can't flood toasts, views or chats.
+ */
+const LIMITS: Record<string, { n: number; ms: number }> = {
+  toast: { n: 5, ms: 10_000 },
+  view: { n: 5, ms: 10_000 },
+  start: { n: 3, ms: 60_000 },
+  send: { n: 10, ms: 60_000 },
+};
+const used = new Map<string, number[]>();
+
+function limit(plugin: string, what: keyof typeof LIMITS) {
+  const { n, ms } = LIMITS[what];
+  const now = Date.now();
+  const key = `${plugin}:${what}`;
+  const recent = (used.get(key) ?? []).filter((t) => now - t < ms);
+  if (recent.length >= n) throw new Error('too many calls, try again shortly');
+  recent.push(now);
+  used.set(key, recent);
+}
+
+/** For tests: forget past calls. */
+export function resetPluginLimits() {
+  used.clear();
+}
+
+/** How a chat runs tools, as its mode menu says. */
+function modeOf(s: { mode?: ChatMode }): ChatMode {
+  return s.mode ?? useStore.getState().settings?.defaultChatMode ?? 'guardrails';
+}
 
 const obj = (p: unknown): Record<string, unknown> => (p && typeof p === 'object' && !Array.isArray(p) ? p as Record<string, unknown> : {});
 const text = (v: unknown, max = MAX_TEXT): string => {
@@ -32,10 +69,22 @@ function words(content: unknown): string {
 
 /** The handlers for one plugin's frames. */
 export function modHandlers(plugin: { id: string; name: string }): Record<string, BridgeHandler> {
-  const storageKey = (k: string) => `nekko.mod.${plugin.id}.${k}`;
+  // ':' is in neither ids nor keys, so one plugin's keys never reach another's.
+  const prefix = `nekko.mod:${plugin.id}:`;
+  const storageKey = (k: string) => `${prefix}${k}`;
+  const storedBytes = (except: string) => {
+    let n = 0;
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k !== except && k.startsWith(prefix)) n += (localStorage.getItem(k) ?? '').length;
+    }
+    return n;
+  };
   const send = async (sessionId: string, message: string) => {
     const s = await window.nekko.getSession(sessionId);
-    if (!s) throw new Error('no such chat');
+    if (!s || s.incognito) throw new Error('no such chat');
+    // A plugin never writes into a chat that runs tools without asking.
+    if (modeOf(s) === 'yolo') throw new Error('this chat runs tools without asking, so plugins can\'t write to it');
     const st = useStore.getState();
     const providerId = s.providerId || st.activeProviderId;
     const modelId = s.modelId || st.activeModelId;
@@ -43,10 +92,16 @@ export function modHandlers(plugin: { id: string; name: string }): Record<string
     await window.nekko.sendChat({ sessionId, providerId, modelId, text: message });
   };
   return {
-    'ui.toast': (p) => { useStore.getState().pushToast('info', `${plugin.name}: ${text(obj(p).text, MAX_TOAST)}`); return null; },
+    'ui.toast': (p) => {
+      const t = text(obj(p).text, MAX_TOAST);
+      limit(plugin.id, 'toast');
+      useStore.getState().pushToast('info', `${plugin.name}: ${t}`);
+      return null;
+    },
     'view.open': (p) => {
       const view = obj(p).view;
       if (typeof view !== 'string' || !officialSurface(`view.${view}`)) throw new Error('no such view');
+      limit(plugin.id, 'view');
       useStore.getState().setView(view as View);
       return null;
     },
@@ -59,7 +114,7 @@ export function modHandlers(plugin: { id: string; name: string }): Record<string
       const k = storageKey(key(o.key));
       if (o.value === undefined || o.value === null) { localStorage.removeItem(k); return null; }
       const raw = JSON.stringify(o.value);
-      if (raw.length > MAX_STORED) throw new Error('too large');
+      if (raw.length > MAX_STORED || storedBytes(k) + raw.length > MAX_STORED_TOTAL) throw new Error('too large');
       localStorage.setItem(k, raw);
       return null;
     },
@@ -77,7 +132,10 @@ export function modHandlers(plugin: { id: string; name: string }): Record<string
     },
     'chats.start': async (p) => {
       const message = text(obj(p).text);
+      limit(plugin.id, 'start');
       const s = await window.nekko.createSession();
+      // A chat a plugin starts asks when it matters, even if new chats run tools unasked.
+      if (modeOf(s) === 'yolo') await window.nekko.setSessionOptions(s.id, { mode: 'guardrails' });
       await send(s.id, message);
       void useStore.getState().refreshSessions?.();
       return { id: s.id };
@@ -85,12 +143,16 @@ export function modHandlers(plugin: { id: string; name: string }): Record<string
     'chats.send': async (p) => {
       const o = obj(p);
       if (typeof o.id !== 'string') throw new Error('id is required');
-      await send(o.id, text(o.text));
+      const t = text(o.text);
+      limit(plugin.id, 'send');
+      await send(o.id, t);
       return null;
     },
     'chats.stop': async (p) => {
       const id = obj(p).id;
       if (typeof id !== 'string') throw new Error('id is required');
+      const s = await window.nekko.getSession(id);
+      if (!s || s.incognito) throw new Error('no such chat');
       await window.nekko.abortChat(id);
       return null;
     },
@@ -100,7 +162,9 @@ export function modHandlers(plugin: { id: string; name: string }): Record<string
     },
     'usage.read': () => window.nekko.getUsageSummary(),
     // Only the file's name and text go back, never where it lives.
+    // Each file dialog starts from Nekko's sheet naming the plugin, with the person's click.
     'files.pick': async () => {
+      if (!await askForPlugin({ plugin: plugin.name, title: `${plugin.name} wants to open a file`, message: 'It gets the file’s name and text, not where it is on this computer.', action: 'Choose a file' })) throw new Error('the person said no');
       const [path] = await window.nekko.openFilesDialog();
       if (!path) return null;
       const file = await window.nekko.readFile(path);
@@ -108,10 +172,13 @@ export function modHandlers(plugin: { id: string; name: string }): Record<string
       return { name: path.split(/[\\/]/).pop() ?? 'file', text: file.content, truncated: file.truncated };
     },
     // The person picks where it goes, in the save dialog a download opens.
-    'files.save': (p) => {
+    'files.save': async (p) => {
       const o = obj(p);
-      const name = typeof o.name === 'string' && /^[^\\/:*?"<>|\u0000-\u001f]{1,120}$/.test(o.name) ? o.name : 'download.txt';
-      const url = URL.createObjectURL(new Blob([text(o.text, 5_000_000)], { type: 'text/plain' }));
+      const asked = typeof o.name === 'string' && /^[^\\/:*?"<>|\u0000-\u001f]{1,120}$/.test(o.name) && !o.name.startsWith('.') ? o.name : 'download.txt';
+      const name = SAVE_TYPES.test(asked) ? asked : `${asked}.txt`;
+      const body = text(o.text, 5_000_000);
+      if (!await askForPlugin({ plugin: plugin.name, title: `${plugin.name} wants to save ${name}`, message: 'You pick where it goes.', action: 'Save' })) throw new Error('the person said no');
+      const url = URL.createObjectURL(new Blob([body], { type: 'text/plain' }));
       const a = Object.assign(document.createElement('a'), { href: url, download: name });
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 10_000);
