@@ -1184,7 +1184,8 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
   position: absolute;
   inset: 0;
   border-radius: 0 12px 12px 0;
-  background: var(--surface);
+  /* Halfway from the rail's own fill to a raised surface: one step up from the rail, in both themes. */
+  background: color-mix(in srgb, var(--surface), color-mix(in srgb, var(--paper) 92%, black));
   box-shadow: var(--shadow-float);
   transform: translateX(-100%);
   visibility: hidden;

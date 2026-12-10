@@ -5,7 +5,7 @@ area: desktop
 
 # Code and Extras in the rail, and hiding rail items (2026-12-09)
 
-`[implemented 2026-12-09 (#4552); desktop unit and shell-render tests, typecheck, and before/after captures of the full App in a hidden off-screen renderer (dark, 1280×820: rest, open, groups open, right-click menu, hidden item, Settings > Sidebar, Fleet); not yet checked in the light theme, the packaged app or the Local Web UI. Sub-panels 2026-12-11 (#4684): unit tests, and pointer, keyboard and frame timing in the same hidden renderer]`
+`[implemented 2026-12-09 (#4552); desktop unit and shell-render tests, typecheck, and before/after captures of the full App in a hidden off-screen renderer (dark, 1280×820: rest, open, groups open, right-click menu, hidden item, Settings > Sidebar, Fleet); not yet checked in the light theme, the packaged app or the Local Web UI. Sub-panels 2026-12-11 (#4684): unit tests, and pointer, keyboard and frame timing in the same hidden renderer, dark and light]`
 
 **User intent (Philip, 2026-12-09):** the desktop's left rail should work like the phone's side panel, with a **Code** section and a **More** section (called **Extras** since 2026-12-11) holding the related pages. Skills and Connectors move out of Settings into the rail, Fleet joins that section, and people can right-click a rail item to hide it and turn it back on in Settings.
 

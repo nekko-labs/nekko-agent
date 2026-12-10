@@ -56,6 +56,10 @@ app.whenReady().then(async () => {
       await expectOpen('more', 'pointer over the sub-panel');
       await move({ x: 900, y: 500 }); await sleep(700);
       await expectOpen(null, 'pointer gone');
+      const theme = t => run(`(() => { const s = layoutFixture.store.getState(); layoutFixture.store.setState({ settings: { ...s.settings, theme: '${t}', themePreset: '${t === 'dark' ? 'x-plum-dark' : 'x-plum-white'}' } }); s.applyTheme(); })()`);
+      await theme('light'); await click('more'); await sleep(700);
+      await shot('rail-groups-open-light', railRect);
+      await theme('dark'); await click('more'); await sleep(500);
       // Real-speed frame times while it slides.
       const p = await at('more');
       await move(p); await sleep(400);
