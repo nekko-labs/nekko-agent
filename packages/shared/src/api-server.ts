@@ -58,8 +58,31 @@ export interface ApiServerSettings {
    * Required as `Authorization: Bearer <token>` on every request. Never empty
    * while the server is enabled: an unauthenticated agent endpoint is a remote
    * shell, and the one on a laptop's network is a remote shell for the café.
+   *
+   * With profiles, this token opens one profile: `profileId`, else the first
+   * profile (the one every install had before profiles).
    */
   token: string;
+  /** The profile `token` opens; absent, the first profile. */
+  profileId?: string;
+  /**
+   * The tokens minted for other profiles (`AppSettings.apiTokens`), copied in
+   * by the server card's status; never saved inside `apiServer`.
+   */
+  profileTokens?: ApiProfileToken[];
+}
+
+/**
+ * A token minted for one profile (`apiServer:newToken({ profileId })`): a
+ * caller holding it reaches that profile's chats, settings and folders only,
+ * and cannot name another (spec/platform/profiles.md, "Enforcement" 7). The
+ * token is a secret: kept in the OS keystore, left out of a backup.
+ */
+export interface ApiProfileToken {
+  /** The profile's id: one token per profile. */
+  id: string;
+  token: string;
+  createdAt?: number;
 }
 
 /** Live state of the local API server, as the Models tab shows it. */

@@ -491,6 +491,8 @@ pub struct Turns {
     /// The router (`routes::route`), for a tool that asks another service
     /// (`delegation_targets` lists a provider's models).
     dispatch: OnceLock<crate::automation::Dispatcher>,
+    /// The router for one chat's agent, bound to that chat's profile.
+    agent_dispatch: OnceLock<AgentDispatcher>,
     /// The model server, for the picture tools (media_tools.rs).
     media: Option<Arc<crate::model_server::Server>>,
     /// Live control queues for each Claude Code child (stop_task / background_tasks
@@ -502,6 +504,9 @@ pub struct Turns {
     /// the user allowed all for the chat (see `nekko_tools::ChatAccess`).
     chat_access: Mutex<HashMap<String, nekko_tools::SharedChatAccess>>,
 }
+
+/// The router as chat `chat`'s agent reaches it (main.rs): bound to the chat's profile.
+pub type AgentDispatcher = Arc<dyn Fn(&str) -> crate::automation::Dispatcher + Send + Sync>;
 
 /// Admits the next queued prompt of a chain the daemon admitted itself
 /// (admission.rs `admit_queued`): the `turn:prepare` reply, or `None` when the
@@ -541,6 +546,7 @@ impl Turns {
             preparer: OnceLock::new(),
             background: OnceLock::new(),
             dispatch: OnceLock::new(),
+            agent_dispatch: OnceLock::new(),
             media: None,
             control_queues: Mutex::default(),
             chat_access: Mutex::default(),
@@ -572,6 +578,18 @@ impl Turns {
     /// The router, set once the context exists.
     pub fn set_dispatcher(&self, d: crate::automation::Dispatcher) {
         let _ = self.dispatch.set(d);
+    }
+
+    /// The router as a chat's agent reaches it, set once the context exists.
+    pub fn set_agent_dispatcher(&self, d: AgentDispatcher) {
+        let _ = self.agent_dispatch.set(d);
+    }
+
+    /// The router for chat `chat`'s agent (and its sub-agents): its calls act
+    /// in the chat's profile only (`Caller::Agent`, routes/callers.rs).
+    /// `None` before the context exists.
+    pub fn dispatch_for(&self, chat: &str) -> Option<crate::automation::Dispatcher> {
+        self.agent_dispatch.get().map(|d| d(chat))
     }
 
     /// Who admits the queued prompts of chains the daemon admitted.
@@ -1058,8 +1076,16 @@ impl Turns {
     /// signed policy can change, after launch).
     pub async fn claude_code_tool(self: &Arc<Self>, token: &str, call: &Value) -> Option<Value> {
         let entry = self.harness.bridge_session(token)?;
-        let stores = self.profiles.stores_of(&entry.session_id);
         let fail = |message: &str| json!({ "ok": false, "error": message });
+        // The bridge is bound to its chat's profile: a chat moved to another
+        // profile since is no chat for it (routes/callers.rs).
+        let caller =
+            crate::routes::Caller::HarnessBridge { profile: entry.profile.clone(), chat: entry.session_id.clone() };
+        let (profiles, chat) = (self.profiles.clone(), entry.session_id.clone());
+        if !tokio::task::spawn_blocking(move || caller.reaches(&profiles, &chat)).await.unwrap_or(false) {
+            return Some(fail("Chat no longer exists"));
+        }
+        let stores = self.profiles.stores_of(&entry.session_id);
         let name = str_at(call, "name").unwrap_or_default();
         if !entry.tools.iter().any(|t| t == name) {
             return Some(fail(&format!("Nekko Agent does not offer {name} to this chat.")));
@@ -2366,7 +2392,12 @@ impl Turns {
             if tools.is_empty() {
                 self.harness.drop_bridge(&session_id);
             } else {
-                match self.harness.prepare_bridge_with(&session_id, &roots, &tools) {
+                match self.harness.prepare_bridge_with(
+                    &session_id,
+                    &self.profiles.locate(&session_id).0,
+                    &roots,
+                    &tools,
+                ) {
                     Ok(config) => spec.mcp_config = Some(config),
                     Err(e) => return fail(&e, &history),
                 }
@@ -3944,7 +3975,7 @@ impl ChatCloud<'_> {
 impl crate::media_tools::CloudSide for ChatCloud<'_> {
     fn models(&self) -> CloudFut<'_, Vec<Value>> {
         Box::pin(async move {
-            let Some(d) = self.tools.turns.dispatch.get() else { return Vec::new() };
+            let Some(d) = self.tools.turns.dispatch_for(&self.tools.shared.session_id) else { return Vec::new() };
             match d("media:cloudModels".into(), vec![json!({ "sessionId": self.tools.shared.session_id })]).await {
                 Ok(Value::Array(list)) => list,
                 _ => Vec::new(),
@@ -3954,7 +3985,7 @@ impl crate::media_tools::CloudSide for ChatCloud<'_> {
 
     fn video_models(&self) -> CloudFut<'_, Vec<Value>> {
         Box::pin(async move {
-            let Some(d) = self.tools.turns.dispatch.get() else { return Vec::new() };
+            let Some(d) = self.tools.turns.dispatch_for(&self.tools.shared.session_id) else { return Vec::new() };
             match d("media:cloudVideoModels".into(), vec![json!({ "sessionId": self.tools.shared.session_id })]).await {
                 Ok(Value::Array(list)) => list,
                 _ => Vec::new(),
@@ -3964,7 +3995,11 @@ impl crate::media_tools::CloudSide for ChatCloud<'_> {
 
     fn image(&self, request: Value) -> CloudFut<'_, Result<Value, String>> {
         Box::pin(async move {
-            let d = self.tools.turns.dispatch.get().ok_or("Cloud pictures are not available here.")?;
+            let d = self
+                .tools
+                .turns
+                .dispatch_for(&self.tools.shared.session_id)
+                .ok_or("Cloud pictures are not available here.")?;
             let mut request = request;
             request["sessionId"] = json!(self.tools.shared.session_id);
             d("media:cloudImage".into(), vec![request]).await
@@ -4331,7 +4366,7 @@ impl TurnTools {
         // TypeSafe's hosted Jev, through the daemon's decision service (`decisions:run`).
         if name == "decide"
             && self.decide_with.as_deref() == Some("typesafe")
-            && let Some(d) = self.turns.dispatch.get()
+            && let Some(d) = self.turns.dispatch_for(&self.shared.session_id)
         {
             let request = turn::decide::decide_request_from_tool(&input);
             return Ok(match d("decisions:run".into(), vec![json!("typesafe"), request]).await {
@@ -4350,7 +4385,7 @@ impl TurnTools {
         if self.spawn && name == "spawn_agent" {
             return Ok(self.spawn_agent(call).await);
         }
-        if name == "delegation_targets" && self.turns.dispatch.get().is_some() {
+        if name == "delegation_targets" && self.turns.dispatch_for(&self.shared.session_id).is_some() {
             return Ok(self.delegation_targets(id, &input).await);
         }
         if let Some(mcp) = &self.mcp
@@ -4378,7 +4413,7 @@ impl TurnTools {
                 && let Some(strategy) = self.fusion_strategy()
             {
                 let local = server.ready_video_models().await;
-                let cloud = match self.turns.dispatch.get() {
+                let cloud = match self.turns.dispatch_for(&self.shared.session_id) {
                     Some(d) if !self.local_only() => {
                         match d("media:cloudVideoModels".into(), vec![json!({ "sessionId": self.shared.session_id })])
                             .await
@@ -4460,7 +4495,7 @@ impl TurnTools {
             // Paid cloud pictures: never in an offline or Local only chat.
             let local_only = crate::connections::offline(&session) || str_at(&session, "models") == Some("local");
             let side = ChatCloud { tools: self, call };
-            let cloud = (!local_only && self.turns.dispatch.get().is_some())
+            let cloud = (!local_only && self.turns.dispatch_for(&self.shared.session_id).is_some())
                 .then_some(&side as &dyn crate::media_tools::CloudSide);
             let fusion = self.fusion_strategy();
             return Ok(crate::media_tools::run(
@@ -4743,7 +4778,7 @@ impl TurnTools {
         if self.shared.cancel.is_cancelled() {
             return failure("cancelled", "Discovery cancelled.");
         }
-        let Some(d) = self.turns.dispatch.get() else {
+        let Some(d) = self.turns.dispatch_for(&self.shared.session_id) else {
             return failure("delegation_unavailable", "Delegation discovery is unavailable.");
         };
         let request = json!({"sessionId": self.shared.session_id, "sourceId": self.provider_id, "providerId": pid});
@@ -4809,7 +4844,7 @@ impl TurnTools {
             failure = None;
             reply = None;
             lost = false;
-            let prepared = match self.turns.dispatch.get() {
+            let prepared = match self.turns.dispatch_for(&self.shared.session_id) {
                 // Checked, made and admitted here (spawn.rs); the parent's own mode is the child's.
                 Some(d) => {
                     // The child takes the parent's settings, never its transcript.
@@ -5207,7 +5242,7 @@ impl TurnTools {
         if crate::connections::offline(&session) || str_at(&session, "models") == Some("local") || self.incognito {
             return error(id, "Paid cloud clips are not available in an offline, Local only or incognito chat.");
         }
-        let Some(d) = self.turns.dispatch.get().cloned() else {
+        let Some(d) = self.turns.dispatch_for(&self.shared.session_id) else {
             return error(id, "Cloud clips are not available here.");
         };
         let asked = input.get("model").and_then(Value::as_str).unwrap_or_default();

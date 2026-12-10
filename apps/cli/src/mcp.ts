@@ -491,7 +491,7 @@ async function callTool(client: Client, name: string, args: Record<string, any>)
   }
 }
 
-export function runMcpServer(opts: { url?: string; token?: string } = {}): void {
+export function runMcpServer(opts: { url?: string; token?: string; profile?: string } = {}): void {
   // Protect the stdout protocol stream: route any stray logs to stderr.
   console.log = (...a: unknown[]) => console.error(...a);
   const client = getClient({ ...opts, longLived: true });

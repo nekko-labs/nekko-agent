@@ -1,7 +1,10 @@
 //! Channel routing: every channel the daemon serves, and `unknown channel`
 //! for any other.
 
+pub mod callers;
+
 use crate::hub::Hub;
+pub use callers::Caller;
 use nekko_store::chat_and_descendants;
 use nekko_term::{
     CreateSpec, Registry, RegistryEvent, TAIL_DEFAULT, TAIL_MAX, TerminalViewer, UpdatePatch, detect_shells,
@@ -1053,8 +1056,26 @@ impl Table {
     }
 }
 
-/// Answer one call: the checks every caller gets, then the channel's handler.
+/// Answer one call from the daemon's own services ([`Caller::Daemon`]).
 pub async fn route(ctx: &Ctx, channel: &str, args: Vec<Value>) -> Result<Value, String> {
+    route_as(ctx, &Caller::Daemon, channel, args).await
+}
+
+/// Answer one call from `caller`: a caller bound to one profile is checked
+/// and runs on that profile's view, and its reply is narrowed to it
+/// (callers.rs); then the checks every caller gets, then the handler.
+pub async fn route_as(ctx: &Ctx, caller: &Caller, channel: &str, mut args: Vec<Value>) -> Result<Value, String> {
+    match callers::admit(ctx, caller, channel, &mut args)? {
+        None => route_unchecked(ctx, channel, args).await,
+        Some(bound) => {
+            let out = route_unchecked(&bound, channel, args).await?;
+            Ok(callers::redact(ctx, caller, channel, out))
+        }
+    }
+}
+
+/// The checks every caller gets, then the channel's handler.
+async fn route_unchecked(ctx: &Ctx, channel: &str, args: Vec<Value>) -> Result<Value, String> {
     if channel == "session:setOptions"
         && ["executionMode", "gitIsolation"].iter().any(|key| arg(&args, 1).get(*key).is_some())
     {
@@ -1569,7 +1590,10 @@ pub async fn create_session_in(
     parent_id: Option<&str>,
     supporting: Option<Value>,
 ) -> Result<Value, String> {
-    let profile = profile.filter(|p| ctx.profiles.ids().iter().any(|id| id == p));
+    // Else the active one, named here: a caller bound to one profile has its
+    // own "active" profile, which the settings' `activeProfileId` is not.
+    let active = ctx.profiles.active();
+    let profile = profile.filter(|p| ctx.profiles.ids().iter().any(|id| id == p)).or(Some(active.as_str()));
     let (store, settings) = match (parent_id, profile) {
         (Some(parent), _) => (ctx.sessions_of(parent), crate::settings::of_chat(ctx, parent).await),
         (None, Some(p)) => {

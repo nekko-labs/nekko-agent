@@ -139,6 +139,9 @@ pub struct Harness {
 #[derive(Debug, Clone)]
 pub struct BridgeEntry {
     pub session_id: String,
+    /// The chat's profile when the bridge was made: the token answers only
+    /// while the chat is still that profile's (`Caller::HarnessBridge`).
+    pub profile: String,
     pub roots: Vec<PathBuf>,
     /// The Nekko tools this launch's bridge offers Claude Code, as the Claude
     /// policy allowed them at launch. A call is checked against the policy
@@ -486,13 +489,14 @@ impl Harness {
     /// `--mcp-config` file that starts `nekko-agent mcp --bridge` with it.
     #[cfg(test)]
     pub fn prepare_bridge(&self, session_id: &str, roots: &[PathBuf]) -> Result<PathBuf, String> {
-        self.prepare_bridge_with(session_id, roots, &[])
+        self.prepare_bridge_with(session_id, "p_personal", roots, &[])
     }
 
     /// [`Harness::prepare_bridge`], with the Nekko tools the bridge offers.
     pub fn prepare_bridge_with(
         &self,
         session_id: &str,
+        profile: &str,
         roots: &[PathBuf],
         tools: &[String],
     ) -> Result<PathBuf, String> {
@@ -506,8 +510,15 @@ impl Harness {
         // The file holds the token: owner-only (0600), written atomically.
         nekko_settings::write_json_atomic(&file, &command.mcp_config_with(&setup.wire_url, &token, tools))
             .map_err(|e| format!("Could not write the tool bridge's config: {e}"))?;
-        lock(&self.bridges)
-            .insert(token, BridgeEntry { session_id: session_id.into(), roots: roots.to_vec(), tools: tools.to_vec() });
+        lock(&self.bridges).insert(
+            token,
+            BridgeEntry {
+                session_id: session_id.into(),
+                profile: profile.into(),
+                roots: roots.to_vec(),
+                tools: tools.to_vec(),
+            },
+        );
         Ok(file)
     }
 
@@ -1445,9 +1456,9 @@ mod tests {
         assert_eq!(h.bridge_tools("s1"), None);
         h.prepare_bridge("s1", &roots()).unwrap();
         assert_eq!(h.bridge_tools("s1"), Some(vec![]));
-        h.prepare_bridge_with("s1", &roots(), &[BRIDGE_WATCH.into()]).unwrap();
+        h.prepare_bridge_with("s1", "p_personal", &roots(), &[BRIDGE_WATCH.into()]).unwrap();
         assert_eq!(h.bridge_tools("s1"), Some(vec![BRIDGE_WATCH.to_string()]));
-        h.prepare_bridge_with("s1", &roots(), &[BRIDGE_TITLE.into()]).unwrap();
+        h.prepare_bridge_with("s1", "p_personal", &roots(), &[BRIDGE_TITLE.into()]).unwrap();
         assert_eq!(h.bridge_tools("s1"), Some(vec![BRIDGE_TITLE.to_string()]));
         let _ = std::fs::remove_dir_all(dir);
     }
