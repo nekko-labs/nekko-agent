@@ -1,4 +1,5 @@
 import { useVisibleInterval } from '../visibleInterval.js';
+import { PluginSlot } from '../mods/PluginSlot.js';
 import { monitorPickup } from './monitorPickup.js';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { AutomationTask, EngineStatus, GpuStats, LocalModel, MonitorKind, ProviderConfig, RuntimeStatus, SessionSummary, SubscriptionLimits, SystemStats, UsageSlice, UsageSummary } from '@nekko-agent/shared';
@@ -396,6 +397,8 @@ export function MonitorsDock(props: MonitorsDockProps) {
         })}
         {lift && <LandingZone open={slot === expandedMonitors.length - 1} height={lift.height} />}
         {selectedMonitors.length === 0 && <p className="monitors-dock__empty">No monitors selected. Use Configure to restore them.</p>}
+        {/* Plugins' monitors, and panels moved here (#4336), each in its sandboxed frame. */}
+        <PluginSlot slot="dock.monitors" height={220} />
       </div>
     </aside>
     </>

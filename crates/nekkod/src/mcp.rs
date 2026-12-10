@@ -117,6 +117,10 @@ impl Server {
         let args: Vec<&str> =
             config["args"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
         let mut cmd = shell_command(command, &args);
+        // A plugin's connector starts in the plugin's folder (#4329).
+        if let Some(dir) = config["cwd"].as_str().filter(|d| !d.is_empty()) {
+            cmd.current_dir(dir);
+        }
         cmd.stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::null())
@@ -454,7 +458,7 @@ pub fn status(configs: &Value, snapshot: &Value) -> Value {
     let rows = configs.as_array().map(Vec::as_slice).unwrap_or_default().iter().map(|c| {
         let srv = c.get("id").and_then(Value::as_str).and_then(|id| snapshot["servers"].get(id));
         let mut row = serde_json::Map::new();
-        for key in ["id", "name"] {
+        for key in ["id", "name", "plugin"] {
             if let Some(v) = c.get(key) {
                 row.insert(key.into(), v.clone());
             }

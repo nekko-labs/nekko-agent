@@ -1,4 +1,4 @@
-import { currentPresetAccent, findThemePreset, resolveThemePreset, themePresetOf } from '@nekko-agent/shared';
+import { currentPresetAccent, findThemePreset, isPluginThemeId, resolveThemePreset, themePresetOf } from '@nekko-agent/shared';
 import type { AppSettings, ThemePreset } from '@nekko-agent/shared';
 
 type Mode = 'light' | 'dark';
@@ -32,8 +32,13 @@ function defaults(id: string | undefined, mode: Mode) {
 
 /** Resolve mode and palette independently, including settings from older versions. */
 export function resolveThemeAppearance(settings: Settings | null | undefined, prefersDark: boolean) {
+  // A plugin theme whose plugin is off or gone falls back to System, colours and all.
+  const gone = isPluginThemeId(themePresetOf(settings)) && !findThemePreset(themePresetOf(settings));
+  if (gone) settings = { ...settings, themePreset: 'system', accent: undefined, accent2: undefined };
   const picked = themePresetOf(settings);
-  const mode: Mode = !settings?.theme || settings.theme === 'system' ? (prefersDark ? 'dark' : 'light') : settings.theme;
+  const fromPlugin = isPluginThemeId(picked) ? findThemePreset(picked) : undefined;
+  // A plugin theme is made for one mode and carries its own surfaces, so it sets the mode.
+  const mode: Mode = fromPlugin ? (fromPlugin.mode as Mode) : !settings?.theme || settings.theme === 'system' ? (prefersDark ? 'dark' : 'light') : settings.theme;
   const presetId = variant(picked, mode);
   const colors = defaults(presetId, mode);
   const original = findThemePreset(picked);
@@ -47,6 +52,8 @@ export function resolveThemeAppearance(settings: Settings | null | undefined, pr
 
 /** Palette selection keeps the current mode and intentionally resets custom colors. */
 export function themePalettePatch(settings: Settings, id: string, prefersDark: boolean): Partial<AppSettings> {
+  const plugin = isPluginThemeId(id) ? findThemePreset(id) : undefined;
+  if (plugin) return { theme: plugin.mode as Mode, themePreset: id, accent: plugin.accent, accent2: plugin.accent2 };
   const { mode } = resolveThemeAppearance(settings, prefersDark);
   const presetId = variant(id, mode);
   const colors = defaults(presetId, mode);
@@ -55,6 +62,11 @@ export function themePalettePatch(settings: Settings, id: string, prefersDark: b
 
 /** A mode change keeps both the palette and each individually customized channel. */
 export function themeModePatch(settings: Settings, mode: Mode, prefersDark: boolean): Partial<AppSettings> {
+  // A plugin theme is made for one mode: switching mode leaves it for Nekko's own look.
+  if (isPluginThemeId(themePresetOf(settings))) {
+    const colors = defaults(variant('system', mode), mode);
+    return { theme: mode, themePreset: 'system', accent: colors.accent, accent2: colors.accent2 };
+  }
   const before = resolveThemeAppearance(settings, prefersDark);
   const presetId = variant(before.presetId, mode);
   const from = defaults(before.presetId, before.mode);

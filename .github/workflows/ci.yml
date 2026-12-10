@@ -57,6 +57,10 @@ jobs:
       # come back (Anthropic's third-party rules).
       - name: Claude compliance check
         run: node scripts/check-claude-compliance.mjs
+      # Every file the daemon keeps is a profile's or this computer's
+      # (crates/nekkod/src/profiles/); no new join onto the raw data folder.
+      - name: Data folder joins
+        run: node scripts/check-data-dir-joins.mjs
       - name: Skip a scheduled run when main has not moved
         id: fresh
         env:

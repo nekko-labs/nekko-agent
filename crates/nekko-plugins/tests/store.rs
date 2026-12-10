@@ -1,0 +1,240 @@
+//! Installing, updating, switching and removing plugins in a scratch data folder.
+
+use nekko_plugins::{Level, Outcome, Package, Store, read_package};
+use std::io::{Cursor, Write};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use zip::write::SimpleFileOptions;
+
+fn scratch() -> PathBuf {
+    static N: AtomicUsize = AtomicUsize::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "nekko-plugins-store-{}-{}",
+        std::process::id(),
+        N.fetch_add(1, Ordering::SeqCst)
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn package(version: &str, extra: &str, files: &[(&str, &str)]) -> Package {
+    let manifest = format!(
+        r#"{{ "format": 2, "kind": "plugin", "id": "com.example.calm", "name": "Calm", "version": "{version}"{extra} }}"#
+    );
+    let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    w.start_file("nekko.json", SimpleFileOptions::default()).unwrap();
+    w.write_all(manifest.as_bytes()).unwrap();
+    for (p, b) in files {
+        w.start_file(*p, SimpleFileOptions::default()).unwrap();
+        w.write_all(b.as_bytes()).unwrap();
+    }
+    read_package(Cursor::new(w.finish().unwrap().into_inner()), &[]).unwrap()
+}
+
+const THEME: &str = r##", "contributes": { "themes": [{ "id": "calm", "label": "Calm", "mode": "light", "accent": "#5a2352", "accent2": "#8a4a7f" }] }"##;
+
+#[test]
+fn a_new_plugin_needs_the_fingerprint_it_was_shown() {
+    let store = Store::new(&scratch());
+    let pkg = package("1.0.0", THEME, &[("themes/calm.json", "{}")]);
+
+    let Outcome::NeedsApproval { inspection } = store.install(&pkg, None).unwrap() else { panic!("expected approval") };
+    assert!(inspection.needs_approval);
+    assert!(inspection.installed.is_none());
+    assert!(store.list().unwrap().is_empty(), "nothing is written without approval");
+
+    let wrong = "0".repeat(64);
+    assert!(store.install(&pkg, Some(&wrong)).unwrap_err().contains("does not match"));
+
+    let Outcome::Installed { plugin } = store.install(&pkg, Some(&inspection.fingerprint)).unwrap() else {
+        panic!("expected installed")
+    };
+    assert!(plugin.enabled);
+    assert_eq!(plugin.level, Level::Style);
+    assert_eq!(std::fs::read_to_string(store.plugin_dir(&plugin).join("themes/calm.json")).unwrap(), "{}");
+    assert_eq!(store.manifest(&plugin).unwrap().id, "com.example.calm");
+    assert!(matches!(store.install(&pkg, None).unwrap(), Outcome::Unchanged { .. }));
+}
+
+#[test]
+fn an_update_that_asks_for_nothing_new_installs_quietly_and_keeps_off() {
+    let store = Store::new(&scratch());
+    let v1 = package("1.0.0", THEME, &[]);
+    let fp = store.inspect(&v1).unwrap().fingerprint;
+    store.install(&v1, Some(&fp)).unwrap();
+    store.set_enabled("com.example.calm", false).unwrap();
+
+    let v2 = package("1.1.0", THEME, &[("README.md", "new")]);
+    let Outcome::Updated { plugin, from } = store.install(&v2, None).unwrap() else {
+        panic!("expected a quiet update")
+    };
+    assert_eq!(from, "1.0.0");
+    assert!(!plugin.enabled, "an update keeps the person's off");
+    assert!(!store.plugin_dir(&plugin).with_file_name("1.0.0").exists(), "the old version's files are gone");
+}
+
+#[test]
+fn an_update_that_asks_for_more_needs_approval_again() {
+    let store = Store::new(&scratch());
+    let v1 = package("1.0.0", THEME, &[]);
+    store.install(&v1, Some(&store.inspect(&v1).unwrap().fingerprint)).unwrap();
+
+    let hook = r##", "contributes": { "themes": [{ "id": "calm", "label": "Calm", "mode": "light", "accent": "#5a2352", "accent2": "#8a4a7f" }],
+        "hooks": [{ "id": "fmt", "event": "PostToolUse", "command": "./fmt.sh" }] }"##;
+    let v2 = package("2.0.0", hook, &[]);
+    let Outcome::NeedsApproval { inspection } = store.install(&v2, None).unwrap() else { panic!("expected approval") };
+    assert_eq!(
+        inspection.access_grows,
+        ["Goes from Style to Full access", "Adds or changes what runs after the agent uses a tool: ./fmt.sh"]
+    );
+    assert_eq!(store.list().unwrap()[0].version, "1.0.0", "nothing changed without approval");
+
+    store.install(&v2, Some(&inspection.fingerprint)).unwrap();
+    assert_eq!(store.list().unwrap()[0].level, Level::Full);
+}
+
+#[test]
+fn safe_mode_turns_every_plugin_off_and_remove_deletes_the_files() {
+    let data = scratch();
+    let store = Store::new(&data);
+    let pkg = package("1.0.0", THEME, &[]);
+    store.install(&pkg, Some(&store.inspect(&pkg).unwrap().fingerprint)).unwrap();
+    assert_eq!(store.active(false).unwrap().len(), 1);
+    assert!(store.active(true).unwrap().is_empty());
+
+    store.remove("com.example.calm").unwrap();
+    assert!(store.list().unwrap().is_empty());
+    assert!(!data.join("plugins/com.example.calm").exists());
+    assert!(store.remove("com.example.calm").unwrap_err().contains("not installed"));
+}
+
+#[test]
+fn a_recorded_id_that_could_leave_the_folder_is_ignored() {
+    let data = scratch();
+    std::fs::create_dir_all(data.join("plugins")).unwrap();
+    std::fs::write(
+        data.join("plugins/state.json"),
+        r#"{ "format": 1, "plugins": [{ "id": "../../etc", "version": "1.0.0", "level": "style", "contentHash": "x", "fingerprint": "y" }] }"#,
+    )
+    .unwrap();
+    assert!(Store::new(&data).list().unwrap().is_empty());
+}
+
+#[test]
+fn connectors_show_their_own_badge_and_a_connector_only_plugin_no_level() {
+    let store = Store::new(&scratch());
+    let only = package(
+        "1.0.0",
+        r#", "contributes": { "connectors": [
+            { "id": "notes", "name": "Notes", "command": "node", "args": ["server.js"] },
+            { "id": "web", "name": "Web", "url": "https://mcp.example.com/mcp" }
+        ] }"#,
+        &[],
+    );
+    let Outcome::NeedsApproval { inspection } = store.install(&only, None).unwrap() else {
+        panic!("expected approval")
+    };
+    assert!(!inspection.shows_level, "only connectors: no level badge");
+    assert_eq!(inspection.connectors.len(), 2);
+    assert!(inspection.connectors[0].local);
+    assert_eq!(inspection.connectors[1].host.as_deref(), Some("mcp.example.com"));
+
+    let Outcome::Installed { plugin } = store.install(&only, Some(&inspection.fingerprint)).unwrap() else {
+        panic!("expected installed")
+    };
+    // Read back from state.json, the badges are still there.
+    let listed = store.list().unwrap().remove(0);
+    assert_eq!(listed, plugin);
+    assert!(!listed.shows_level);
+    assert_eq!(listed.connectors.iter().filter(|c| c.local).count(), 1);
+
+    // The local connector starts in the plugin's folder; the remote one has no folder.
+    let items = store.contributions(false).unwrap().items;
+    assert_eq!(items[0].path.as_deref(), Some(store.plugin_dir(&plugin).as_path()));
+    assert!(items[1].path.is_none());
+
+    // A theme as well: the level shows, beside the connector badge.
+    let both = package(
+        "1.0.0",
+        r##", "contributes": { "themes": [{ "id": "calm", "label": "Calm", "mode": "light", "accent": "#5a2352", "accent2": "#8a4a7f" }],
+            "connectors": [{ "id": "notes", "name": "Notes", "command": "node" }] }"##,
+        &[],
+    );
+    assert!(store.inspect(&both).unwrap().shows_level);
+    assert!(store.inspect(&package("1.0.0", "", &[])).unwrap().shows_level, "an empty plugin is Style");
+}
+
+/// A mod frame loads only its own plugin's files, while it is on (#4333).
+#[test]
+fn a_frame_gets_its_plugins_files_and_nothing_else() {
+    let store = Store::new(&scratch());
+    let extra = r#", "permissions": ["network"], "network": { "hosts": ["api.example.com"] },
+        "contributes": { "panels": [{ "id": "wall", "label": "Wall", "slots": ["board.pane"], "entry": "ui/panel.html" }] }"#;
+    let pkg = package("1.0.0", extra, &[("ui/panel.html", "<p>hi</p>"), ("ui/app.js", "1")]);
+    let Outcome::NeedsApproval { inspection } = store.install(&pkg, None).unwrap() else { panic!() };
+    store.install(&pkg, Some(&inspection.fingerprint)).unwrap();
+
+    let page = store.asset("com.example.calm", "ui/panel.html", false).unwrap();
+    assert_eq!(page.bytes, b"<p>hi</p>");
+    assert_eq!(page.mime, "text/html; charset=utf-8");
+    assert!(page.csp.contains("connect-src https://api.example.com;"), "{}", page.csp);
+    assert!(page.csp.starts_with("default-src 'none'; script-src 'self';"));
+    assert_eq!(store.asset("com.example.calm", "ui/app.js", false).unwrap().mime, "text/javascript; charset=utf-8");
+
+    for bad in ["nekko.json", "SIGNATURES", "../state.json", "ui/../nekko.json", "/etc/passwd", "ui", "missing.html"] {
+        assert!(store.asset("com.example.calm", bad, false).is_err(), "{bad}");
+    }
+    assert!(store.asset("com.example.other", "ui/panel.html", false).is_err());
+    assert!(store.asset("com.example.calm", "ui/panel.html", true).is_err(), "safe mode serves nothing");
+    store.set_enabled("com.example.calm", false).unwrap();
+    assert!(store.asset("com.example.calm", "ui/panel.html", false).unwrap_err().contains("is not on"));
+}
+
+#[test]
+fn a_plugin_without_panels_serves_no_files() {
+    let store = Store::new(&scratch());
+    let pkg = package("1.0.0", THEME, &[("themes/calm.json", "{}")]);
+    let Outcome::NeedsApproval { inspection } = store.install(&pkg, None).unwrap() else { panic!() };
+    store.install(&pkg, Some(&inspection.fingerprint)).unwrap();
+    assert!(store.asset("com.example.calm", "themes/calm.json", false).unwrap_err().contains("no panels"));
+}
+
+/// The folders a plugin's tool runs may use are the person's to pick (#4334).
+#[test]
+fn tool_access_takes_only_safe_existing_folders_for_a_plugin_with_tools_run() {
+    use nekko_plugins::tool_access::{RunPolicy, ToolAccess};
+    let data = scratch();
+    let store = Store::new(&data);
+    let pkg = package("1.0.0", r#", "permissions": ["tools:run"]"#, &[]);
+    let Outcome::NeedsApproval { inspection } = store.install(&pkg, None).unwrap() else { panic!() };
+    store.install(&pkg, Some(&inspection.fingerprint)).unwrap();
+    assert_eq!(store.tool_access("com.example.calm"), ToolAccess::default(), "nothing until the person picks");
+    assert_eq!(ToolAccess::default().policy, RunPolicy::Ask);
+
+    let work = scratch();
+    let set = |folders: Vec<String>| {
+        store.set_tool_access("com.example.calm", &ToolAccess { folders, policy: RunPolicy::Ask }, None)
+    };
+    let got = set(vec![work.to_string_lossy().into(), work.to_string_lossy().into()]).unwrap();
+    assert_eq!(got.folders, [std::fs::canonicalize(&work).unwrap().to_string_lossy().to_string()]);
+    assert_eq!(store.tool_access("com.example.calm"), got);
+
+    assert!(set(vec!["relative/path".into()]).unwrap_err().contains("not a full path"));
+    assert!(set(vec![work.join("missing").to_string_lossy().into()]).unwrap_err().contains("does not exist"));
+    assert!(set(vec![data.join("plugins").to_string_lossy().into()]).unwrap_err().contains("Nekko's own data"));
+
+    store.remove("com.example.calm").unwrap();
+    assert_eq!(store.tool_access("com.example.calm"), ToolAccess::default(), "removal drops it");
+}
+
+#[test]
+fn tool_access_is_refused_without_tools_run() {
+    use nekko_plugins::tool_access::ToolAccess;
+    let store = Store::new(&scratch());
+    let pkg = package("1.0.0", THEME, &[("themes/calm.json", "{}")]);
+    let Outcome::NeedsApproval { inspection } = store.install(&pkg, None).unwrap() else { panic!() };
+    store.install(&pkg, Some(&inspection.fingerprint)).unwrap();
+    let access = ToolAccess { folders: vec![scratch().to_string_lossy().into()], ..Default::default() };
+    assert!(store.set_tool_access("com.example.calm", &access, None).unwrap_err().contains("can't run tools"));
+}
