@@ -66,6 +66,12 @@ export interface EngineOptions {
    * the windows only see the calls that were in flight fail, one report each.
    */
   onRecovered?: (crash: EngineCrash) => void;
+  /**
+   * Told when nekkod refuses the data folder because a newer version set it
+   * up (`NEWER_LAYOUT_EXIT`), with what to say. Main says it and quits rather
+   * than leave an empty app open; nothing restarts the daemon meanwhile.
+   */
+  onNewerLayout?: (reason: string) => void;
 }
 
 /** How many of a daemon's last stderr lines are kept, to say what went wrong if it stops. */
@@ -133,6 +139,10 @@ const KILL_AFTER_TERM_MS = 3000;
 /** nekkod's exit code when another daemon holds the data directory (crates/nekkod/src/datalock.rs). */
 export const LOCKED_EXIT = 3;
 const LOCKED_REASON = 'Another Nekko engine is already running on this data folder (the nekko-agent CLI, the Local Web UI, or another copy of the app). Quit it, then restart Nekko service from the tray.';
+/** nekkod's exit code when the data folder's layout is newer than it knows (crates/nekkod/src/layout.rs). */
+export const NEWER_LAYOUT_EXIT = 4;
+/** What the person is told then; apps/cli/src/engine.ts says the same. */
+export const NEWER_LAYOUT_REASON = 'This data folder was set up by a newer version of Nekko Agent. Update the app to open it.';
 
 /**
  * The daemon binary: packaged resources, an explicit override, or a local cargo
@@ -422,6 +432,11 @@ export class EngineProcess {
       }
       if (code === LOCKED_EXIT) {
         this.fail(LOCKED_REASON);
+        return;
+      }
+      if (code === NEWER_LAYOUT_EXIT) {
+        this.fail(NEWER_LAYOUT_REASON);
+        this.opts.onNewerLayout?.(NEWER_LAYOUT_REASON);
         return;
       }
       // The first exit of a run of restarts is the one worth reporting.

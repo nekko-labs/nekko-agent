@@ -1974,3 +1974,43 @@ async fn a_long_imported_note_is_recalled_cut_to_what_matches() {
     let text = answer["content"].as_str().unwrap();
     assert!(text.contains("try other keywords") && !text.contains("There is no saved note"), "{answer}");
 }
+
+/// `validate_plugin` (#4342): an agent writing a plugin checks it the way
+/// installing would, inside the chat's folders only.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_checks_the_plugin_it_writes() {
+    let session = json!({
+        "id": "s_plugin", "title": "Named", "workspaceId": "w1", "messages": [], "createdAt": 1, "updatedAt": 1
+    });
+    let rig = turn_rig("validate-plugin", session);
+    let folder = rig.workspace.join("dusk");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join("nekko.json"),
+        r##"{ "format": 2, "kind": "plugin", "id": "local.dusk", "name": "Dusk", "version": "0.1.0",
+             "contributes": { "themes": [{ "id": "main", "label": "Dusk", "mode": "dark", "accent": "#7c5cff", "accent2": "#2bb3a3" }] } }"##,
+    )
+    .unwrap();
+    std::fs::write(folder.join("extra.js"), "alert(1)").unwrap();
+    let outside = std::env::temp_dir().join(format!("nekkod-outside-plugin-{}", std::process::id()));
+    std::fs::create_dir_all(&outside).unwrap();
+    let model = scripted_model(vec![
+        call_tool("c1", "validate_plugin", json!({ "path": "dusk" })),
+        call_tool("c2", "validate_plugin", json!({ "path": outside.to_string_lossy() })),
+        say_text("It has a script, which a Style plugin may not."),
+    ])
+    .await;
+    let spec = turn_spec(&rig, &model, "t1", "s_plugin", json!({ "text": "Check my plugin" }));
+    let (status, body) = post(rig.d.port, "chat:turn", json!([spec]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    let (_, end) = turn_record(&rig, "t1", "s_plugin").await;
+    assert_eq!(end["stop"], "complete", "{end}");
+    let reqs = turn_requests(&model);
+    let checked = reqs[1]["messages"].as_array().unwrap().last().unwrap()["content"].as_str().unwrap().to_string();
+    let report: Value = serde_json::from_str(&checked).unwrap_or_else(|_| panic!("{checked}"));
+    assert_eq!(report["ok"], false, "{report}");
+    assert_eq!(report["errors"][0], "extra.js is code, which a Style plugin may not contain");
+    let refused = reqs[2]["messages"].as_array().unwrap().last().unwrap()["content"].as_str().unwrap().to_string();
+    assert!(!refused.contains("\"ok\""), "a folder outside the chat's is not read: {refused}");
+    let _ = std::fs::remove_dir_all(&outside);
+}

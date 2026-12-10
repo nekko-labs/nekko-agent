@@ -40,6 +40,11 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #4544 Shorter automated verification updates (2026-12-09)
+Area: engine daemon | Result: improvement in estimated prompt size
+
+On macOS, the same frozen `nekko-context` fixture estimates the base system prompt at 4,417 tokens before and 4,361 after. Total fixture context is 9,762 versus 9,706 estimated tokens. The longer mandatory wrap-up rule was replaced with shorter delta-only watch guidance. Live model output, billing, and the cost of unchanged watch wakes were not measured. [Issue #4544](https://github.com/nekko-labs/nekko-agent/issues/4544).
+
 ### #4468 Speed-first local test workers (2026-12-08)
 Area: perf harness | Result: mixed
 

@@ -157,12 +157,15 @@ export function guideFirstModel(providers: Pick<ProviderConfig, 'enabled' | 'kin
  */
 function useFirstLocalModel() {
   const [value, set] = useState<boolean | null>(null);
+  // Settings > Developer's First local model shows the guided screen whatever is installed.
+  const forced = useStore((s) => s.devState === 'firstLocalModel');
   useEffect(() => {
+    if (forced) { set(true); return; }
     let live = true;
     window.nekko.engineModels()
       .then((models) => { if (live) set(guideFirstModel(useStore.getState().providers, models)); })
       .catch(() => { if (live) set(false); });
     return () => { live = false; };
-  }, []);
+  }, [forced]);
   return { value, set };
 }

@@ -13,7 +13,7 @@ User intent: find the QR code that links a phone without hunting through one lon
   - Help out the Nekko Team: Help improve Nekko Agent (usage reports), Support by starring the project on GitHub.
   - Nekko Cloud: Account (sign in, plan, sign out). Once signed in: Sync, Fleet management (the organization, Share this computer, its computers and members), then the Danger zone (Delete everything synced, Delete account).
   - General: Notifications, Chats, Desktop behavior, Language and help, Dictation, and a pointer to Chat history, which moved to Storage.
-  - Appearance: Theme, Fonts and text ([Style](style-fonts-and-text-size.md)), Animations, Agents wall, View settings, Simple mode visibility, Fun.
+  - Appearance: Theme, Fonts and text ([Style](style-fonts-and-text-size.md)), Animations, Agents wall, Sidebar ([Code and More](rail-code-and-more-groups.md)), Simple mode visibility, Fun.
   - Agents: Agent loop, Customization (system prompt and server prompt wrapper), System prompt size, Spec-driven development, Agent orchestration, Delegation routes, Hooks, Automations, Claude plan features.
   - Safety: Chat modes, Sandbox, Guardrails, Security.
   - Connections: every connection with its log, then All connections off at the bottom in danger red ([Connections](../platform/connections-switch-and-activity-log.md)).
@@ -30,7 +30,9 @@ Status: implemented. The animated jump `[2026-10-23]` was checked in the same hi
 
 ## Optional sidebar shortcuts (issue #1178)
 
-Implemented. Skills and Connectors are rows at the very top of the Settings rail, before the section navigation, and wrap in a narrow window. **Server** follows them (2026-11-20): unlike the two shortcuts it jumps to a section of the Settings page itself, the Agent server, which leads the page (see [Server, model browser and desktop tray](../models/server-model-browser-and-desktop-tray.md)).
+**Superseded 2026-12-09** by [Code and More in the rail](rail-code-and-more-groups.md): Skills and Connectors left Settings for the rail's More group, show by default, and Customize > View settings became Appearance > Sidebar. What follows is the earlier behavior.
+
+Was implemented. Skills and Connectors were rows at the very top of the Settings rail, before the section navigation, and wrap in a narrow window. **Server** follows them (2026-11-20): unlike the two shortcuts it jumps to a section of the Settings page itself, the Agent server, which leads the page (see [Server, model browser and desktop tray](../models/server-model-browser-and-desktop-tray.md)).
 
 **Wheel over the side menu (2026-11-20).** `[implemented, unit-tested and checked in a hidden Electron fixture]` On Settings, Models and Automations a mouse wheel turned over the side menu or the gutters scrolls the page's content, as it does over the content itself; a menu long enough to scroll still scrolls itself first and hands over at its end. Pinch zoom is left alone. Both sidebar shortcuts are hidden by default, including for existing settings with no saved preference. Customize > View settings independently opts each shortcut into the left rail. Hiding a shortcut does not disable its view or change access through Settings, the command palette or chat skill menus. Preferences persist through the existing settings API as `sidebarViews`; no credentials, permissions or remote calls are added.
 

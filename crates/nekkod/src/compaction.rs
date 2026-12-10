@@ -108,10 +108,10 @@ impl Compactions {
         if crate::routes::running_chats(ctx).iter().any(|s| s == session_id) || ctx.admission.is_admitting(session_id) {
             return Err("Wait for the current reply to finish before compacting.".into());
         }
-        let store = ctx.sessions.clone();
+        let store = ctx.sessions_of(session_id);
         let (st, id) = (store.clone(), session_id.to_string());
         let session = tokio::task::spawn_blocking(move || st.get(&id)).await.map_err(|e| e.to_string())?;
-        let settings = crate::settings::current(ctx).await;
+        let settings = crate::settings::of_chat(ctx, session_id).await;
         let provider = session.as_ref().and_then(|s| {
             settings
                 .get("providers")
@@ -211,7 +211,7 @@ async fn run(
     let plan = v::compaction_plan(&messages, window)?;
 
     let config: ProviderConfig = serde_json::from_value(resolved.clone()).map_err(|e| format!("provider: {e}"))?;
-    let settings = crate::settings::current(ctx).await;
+    let settings = crate::settings::of_chat(ctx, &session_id).await;
     // One shield for every part of the summary, so a value keeps one placeholder throughout.
     let shield = crate::privacy::shield_for(&session, &settings, &provider);
     let summary = {

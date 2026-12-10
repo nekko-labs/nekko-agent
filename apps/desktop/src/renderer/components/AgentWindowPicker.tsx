@@ -158,7 +158,7 @@ export function AgentWindowPicker({ onAdd, onClose, terminal = true }: AgentWind
       ? { providerId: activeProviderId, modelId: activeProviderModel }
       : null;
   const model = choice ?? (runOn ? null : defaultModel);
-  const modelName = model?.modelId === AUTO_MODEL_ID ? 'Auto' : (runOn ? remoteModels : models).find((m) => m.id === model?.modelId && m.providerId === model?.providerId)?.name ?? model?.modelId;
+  const modelName = model?.modelId === AUTO_MODEL_ID ? 'Fusion' : (runOn ? remoteModels : models).find((m) => m.id === model?.modelId && m.providerId === model?.providerId)?.name ?? model?.modelId;
   const providerLabel = enabledProviders.find((p) => p.id === model?.providerId)?.label;
   const savedDefaults = runOn ? [] : defaultFolderIds(settings?.defaultWorkspaceIds, folders);
   const fallbackFolder = folders.find((f) => f.id === activeProjectId) ?? folders[0];

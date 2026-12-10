@@ -372,10 +372,16 @@ test('privacy disclosures match consent, session identity, disabled recording, r
     /84 months/,
     /never sell personal information or share it for cross-context behavioural advertising/,
   ]) assert.match(policy, claim);
-  // The beta form records the version the page shows, so the two never drift.
+  // Every form that records the policy version records the one the page shows, so they never drift.
   const shown = /Version (\d{4}-\d{2}-\d{2}) ·/.exec(policy)?.[1];
   assert.ok(shown, 'privacy.html shows its version');
-  assert.match(read('apps/website/site.js'), new RegExp(`policyVersion: '${shown}'`));
+  for (const form of ['apps/website/site.js', 'apps/website/account/app.js', 'apps/desktop/src/renderer/components/cloud/CloudSignIn.tsx']) {
+    assert.match(read(form), new RegExp(`policyVersion: '${shown}'`), form);
+  }
+  // Setup agrees to both documents at once, so it records the newer of the two versions.
+  const terms = /Version (\d{4}-\d{2}-\d{2}) ·/.exec(read('apps/website/terms.html'))?.[1];
+  assert.ok(terms, 'terms.html shows its version');
+  assert.match(read('packages/shared/src/settings.ts'), new RegExp(`ONBOARDING_TERMS_VERSION = '${terms > shown ? terms : shown}'`));
   const css = read('apps/website/privacy-controls.css');
   assert.doesNotMatch(css, /privacy-choice:(?:first|last)-child/);
   assert.match(css, /min-height: 44px/);
@@ -389,8 +395,20 @@ test('website hosting has no CSP that blocks the PostHog SDK or ingest host', ()
   );
   // Signed-in pages (/console, /account, /admin) hold session tokens and must not load analytics.
   // They are exempt from the PostHog host requirement; instead they must deny framing.
-  const SIGNED_IN_PAGES = new Set(['/console', '/account', '/admin']);
-  const publicPolicies = policies.filter((policy) => !SIGNED_IN_PAGES.has(policy.source));
+  const privateSharePolicies = new Map([
+    ['/s/(.*)', /frame-ancestors 'none'/],
+    ['/share', /frame-ancestors 'none'/],
+    ['/share-frame', /frame-ancestors 'self'/],
+  ]);
+  const noAnalytics = new Set(['/console', '/account', '/admin', ...privateSharePolicies.keys()]);
+  const publicPolicies = policies.filter((policy) => !noAnalytics.has(policy.source));
+  for (const [source, framing] of privateSharePolicies) {
+    const matching = policies.filter((policy) => policy.source === source);
+    assert.equal(matching.length, 1, `${source} must have one Content-Security-Policy`);
+    assert.match(matching[0].value, /default-src 'none'/, source);
+    assert.match(matching[0].value, framing, source);
+    assert.doesNotMatch(matching[0].value, /posthog\.com/i, source);
+  }
   for (const policy of publicPolicies) {
     assert.match(policy.value, /script-src[^;]*https:\/\/us-assets\.i\.posthog\.com/);
     assert.match(policy.value, /connect-src[^;]*https:\/\/us\.i\.posthog\.com/);

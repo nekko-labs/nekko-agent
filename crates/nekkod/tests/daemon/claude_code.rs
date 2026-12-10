@@ -356,14 +356,21 @@ pub fn fake_claude() {
             let reply = json!({ "raw": raw, "systemFlag": args.iter().any(|a| a == "--system-prompt" || a == "--append-system-prompt") }).to_string();
             out(assistant("m_design", json!([{ "type": "text", "text": reply }])));
             out(result(&reply, "completed"));
-        } else if text == "usage" {
+        } else if matches!(text.as_str(), "usage" | "usage personal") {
+            let fraction = if text == "usage personal" { 0.31 } else { 0.62 };
             // Plan usage Claude Code reports on its own while it works. The reset is
             // far off: a window past its reset reads as fresh.
             out(json!({ "type": "rate_limit_event", "rate_limit_info": {
-                "status": "allowed_warning", "resetsAt": 4_102_444_800_u64, "utilization": 0.62,
+                "status": "allowed_warning", "resetsAt": 4_102_444_800_u64, "utilization": fraction,
             } }));
             out(assistant("m_u", json!([{ "type": "text", "text": "used" }])));
             out(result("used", "completed"));
+            if text == "usage personal" {
+                std::thread::sleep(Duration::from_millis(400));
+                out(json!({ "type": "rate_limit_event", "rate_limit_info": {
+                    "status": "allowed", "resetsAt": 4_102_444_800_u64, "utilization": 0.21,
+                } }));
+            }
         } else if text == "run rm" {
             // A prompt only a person may answer in guardrails mode, through the bridge.
             out(assistant(
@@ -688,7 +695,7 @@ fn fake_bin(name: &str, cli: bool) -> (PathBuf, String) {
     let libtest = "--exact fake_claude --nocapture --test-threads=1";
     if cfg!(windows) {
         let script = format!(
-            "@echo off\r\nif \"%~1\"==\"--version\" goto version\r\nset {FAKE_CLAUDE}=1\r\nset \"FAKE_CLAUDE_ARGS=%*\"\r\n\"{exe}\" {libtest}\r\nexit /b %errorlevel%\r\n:version\r\necho 2.1.284 (Claude Code)\r\n"
+            "@echo off\r\nif \"%~1\"==\"--version\" goto version\r\nif \"%~1\"==\"auth\" if exist \"%CLAUDE_CONFIG_DIR%\\fake-auth.json\" goto auth\r\nset {FAKE_CLAUDE}=1\r\nset \"FAKE_CLAUDE_ARGS=%*\"\r\n\"{exe}\" {libtest}\r\nexit /b %errorlevel%\r\n:version\r\necho 2.1.284 (Claude Code)\r\nexit /b 0\r\n:auth\r\ntype \"%CLAUDE_CONFIG_DIR%\\fake-auth.json\"\r\n"
         );
         std::fs::write(dir.join("claude.cmd"), script).unwrap();
         if cli {
@@ -698,7 +705,7 @@ fn fake_bin(name: &str, cli: bool) -> (PathBuf, String) {
         (dir.clone(), format!("{};{system}\\System32;{system}", dir.display()))
     } else {
         let script = format!(
-            "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo \"2.1.284 (Claude Code)\"; exit 0; fi\n{FAKE_CLAUDE}=1 FAKE_CLAUDE_ARGS=\"$*\" exec \"{exe}\" {libtest}\n"
+            "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo \"2.1.284 (Claude Code)\"; exit 0; fi\nif [ \"$1\" = auth ] && [ -f \"$CLAUDE_CONFIG_DIR/fake-auth.json\" ]; then exec cat \"$CLAUDE_CONFIG_DIR/fake-auth.json\"; fi\n{FAKE_CLAUDE}=1 FAKE_CLAUDE_ARGS=\"$*\" exec \"{exe}\" {libtest}\n"
         );
         write_exec(&dir.join("claude"), &script);
         if cli {
@@ -990,15 +997,15 @@ async fn plan_usage_claude_code_printed_is_its_limits() {
         provider("cc", json!({})),
         provider("cc_key", json!({ "authSource": "nekko-anthropic-key" })),
     ] });
-    write_settings(&rig, settings).await;
+    write_settings(&rig, settings.clone()).await;
     let port = rig.d.port;
     let read = |id: &'static str| async move {
         post(port, "limits:get", json!([format!("claude-code:{id}")]), Some(TOKEN)).await.1
     };
     assert_eq!(read("cc_key").await, Value::Null, "nothing until Claude Code reports");
 
-    for (turn, id) in [("cu1", "cc"), ("cu2", "cc_key")] {
-        let spec = spec_on(&rig, turn, "usage", provider(id, json!({})));
+    for (turn, configured) in [("cu1", &settings["providers"][0]), ("cu2", &settings["providers"][1])] {
+        let spec = spec_on(&rig, turn, "usage", configured.clone());
         let (status, body) = post(rig.d.port, "chat:turn", json!([spec]), Some(TOKEN)).await;
         assert_eq!(status, 200, "{body}");
         let (_, end) = turn_record(&rig, turn, "s_cc").await;
@@ -1009,6 +1016,87 @@ async fn plan_usage_claude_code_printed_is_its_limits() {
     assert_eq!((window["id"].clone(), window["status"].clone()), (json!("session"), json!("warning")), "{limits}");
     assert_eq!(window["usedPercent"].as_f64(), Some(62.0));
     assert_eq!(read("cc").await, Value::Null, "an unread sign-in shows no plan usage");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn claude_plan_usage_pushes_and_survives_restart_per_account() {
+    let home = tempfile::tempdir().unwrap();
+    let h = home.path().to_string_lossy();
+    let mut rig = rig_env("usage-restart", "guardrails", true, &[("HOME", Some(&h)), ("USERPROFILE", Some(&h))]);
+    let config = rig.data.join("claude-config");
+    let personal_config = home.path().join(".claude-personal");
+    let auth = |dir: &Path, org: &str, plan: &str| {
+        std::fs::create_dir_all(dir).unwrap();
+        std::fs::write(
+            dir.join("fake-auth.json"),
+            json!({
+                "loggedIn": true, "authMethod": "claude.ai", "email": "shared@example.test",
+                "orgId": org, "orgName": org, "subscriptionType": plan,
+            })
+            .to_string(),
+        )
+        .unwrap();
+    };
+    auth(&config, "Team", "team");
+    auth(&personal_config, "Personal", "max");
+    let provider = |id: &str, account: Value| json!({ "id": id, "kind": "claude-code", "label": id, "baseUrl": "", "enabled": true, "claudeCode": account });
+    let team = provider("team", json!({}));
+    let personal = provider("personal", json!({ "account": "personal" }));
+    write_settings(&rig, json!({ "providers": [team.clone(), personal.clone()] })).await;
+    let port = rig.d.port;
+    let (_, providers) = post(port, "providers:list", json!([]), Some(TOKEN)).await;
+    assert_eq!(providers[0]["account"]["scope"], "organization", "{providers}");
+    assert_eq!(providers[1]["account"]["scope"], "personal", "{providers}");
+    let push = record_channel(port, "limits:updated");
+    for (turn, prompt, provider) in [("team-use", "usage", team), ("personal-use", "usage personal", personal)] {
+        let (status, body) = post(port, "chat:turn", json!([spec_on(&rig, turn, prompt, provider)]), Some(TOKEN)).await;
+        assert_eq!(status, 200, "{body}");
+        let (_, end) = turn_record(&rig, turn, "s_cc").await;
+        assert_eq!(end["aborted"], false, "{end}");
+    }
+    let read = |port, id: &'static str| async move {
+        post(port, "limits:get", json!([format!("claude-code:{id}")]), Some(TOKEN)).await.1
+    };
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while push.lock().unwrap().len() < 3 && Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let events = push.lock().unwrap().clone();
+    assert_eq!(events.len(), 3, "{events:?}");
+    let team = read(port, "team").await;
+    let personal = read(port, "personal").await;
+    assert_eq!(team["windows"][0]["usedPercent"].as_f64(), Some(62.0));
+    assert_eq!(personal["windows"][0]["usedPercent"].as_f64(), Some(21.0));
+    assert_eq!(events[0], json!({ "tokenKey": "claude-code:team", "limits": team }));
+    assert_eq!(events[1]["tokenKey"], "claude-code:personal");
+    assert_eq!(events[1]["limits"]["windows"][0]["usedPercent"].as_f64(), Some(31.0));
+    assert_eq!(events[2], json!({ "tokenKey": "claude-code:personal", "limits": personal }));
+
+    let cached = std::fs::read_to_string(rig.data.join("harness/plan-usage.json")).unwrap();
+    assert!(!cached.contains("shared@example.test"));
+    let path = if cfg!(windows) {
+        let system = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+        format!("{};{system}\\System32;{system}", rig.bin.display())
+    } else {
+        format!("{}:/usr/bin:/bin", rig.bin.display())
+    };
+    let config = config.to_string_lossy();
+    let env = [
+        ("HOME", Some(h.as_ref())),
+        ("USERPROFILE", Some(h.as_ref())),
+        ("PATH", Some(path.as_str())),
+        ("CLAUDE_CONFIG_DIR", Some(config.as_ref())),
+        ("ANTHROPIC_API_KEY", None),
+    ];
+    drop(rig.t.d.child.stdin.take());
+    let _ = rig.t.d.child.wait();
+    rig.t.d = start_with_env(&rig.data, json!({}), &env);
+    assert_eq!(read(rig.d.port, "team").await, team);
+    assert_eq!(read(rig.d.port, "personal").await, personal);
+    auth(&personal_config, "Other org", "team");
+    post(rig.d.port, "claude:codeStatus", json!(["personal"]), Some(TOKEN)).await;
+    assert_eq!(read(rig.d.port, "personal").await, Value::Null, "another login cannot inherit the old snapshot");
+    assert_eq!(read(rig.d.port, "team").await, team);
 }
 
 fn title_provider(key: bool) -> Value {

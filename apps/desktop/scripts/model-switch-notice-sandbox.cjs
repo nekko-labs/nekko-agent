@@ -65,7 +65,8 @@ app.whenReady().then(async () => {
     for (const width of [1100, 390]) {
       win.setContentSize(width, 900);
       await run('noticeFixture.settings()'); await sleep(500);
-      await run("[...document.querySelectorAll('#settings-system h2')].find(e=>e.textContent==='Developer').closest('section').scrollIntoView({block:'start'})");
+      await run("[...document.querySelectorAll('.settings-nav-item')].find(e=>e.textContent.trim()==='Developer').click()"); await sleep(250);
+      await run("document.querySelector('#developer-controls').scrollIntoView({block:'start'})");
       await sleep(250);
       await shot('settings-' + width);
     }

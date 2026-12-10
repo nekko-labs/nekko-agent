@@ -126,7 +126,8 @@ impl Runner for CancellableRunner {
 #[derive(Default)]
 pub struct Sandboxes {
     runtimes: Mutex<HashMap<String, Arc<Runtime>>>,
-    data_dir: PathBuf,
+    /// The profile's `sandboxes/`.
+    dir: PathBuf,
 }
 
 fn session_workspace_ids(s: &Value) -> Vec<Value> {
@@ -156,14 +157,14 @@ fn execution_mode(s: &Value) -> &str {
 }
 
 impl Sandboxes {
-    pub fn new(data_dir: PathBuf) -> Arc<Self> {
-        Arc::new(Self { runtimes: Mutex::default(), data_dir })
+    pub fn new(scope: &crate::profiles::ProfileScope) -> Arc<Self> {
+        Arc::new(Self { runtimes: Mutex::default(), dir: scope.join("sandboxes") })
     }
 
     /// The chat as stored, but for its transcript (nothing here reads it),
     /// read off the async workers.
     async fn session(&self, ctx: &Ctx, id: &str) -> Result<Value, String> {
-        let (store, id) = (ctx.sessions.clone(), id.to_string());
+        let (store, id) = (ctx.sessions_of(id), id.to_string());
         tokio::task::spawn_blocking(move || store.meta(&id))
             .await
             .ok()
@@ -175,7 +176,7 @@ impl Sandboxes {
     /// Where a sandbox's repositories are cloned before they are copied in:
     /// beside its state, in app data, never in the user's folders.
     fn seed_dir(&self, identity: &str) -> PathBuf {
-        self.data_dir.join("sandboxes").join(format!("{identity}.repos"))
+        self.dir.join(format!("{identity}.repos"))
     }
 
     async fn clone_seeds(&self, ctx: &Ctx, s: &Value, dir: &std::path::Path) -> Result<(), String> {
@@ -183,7 +184,7 @@ impl Sandboxes {
         if repos.is_empty() {
             return Ok(());
         }
-        let settings = crate::settings::current(ctx).await;
+        let settings = crate::settings::of_chat(ctx, s["id"].as_str().unwrap_or_default()).await;
         let dir = dir.to_path_buf();
         tokio::task::spawn_blocking(move || {
             for (i, pick) in repos.iter().enumerate() {
@@ -205,7 +206,7 @@ impl Sandboxes {
 
     /// `runtime(s)`: the chat's container handle, made once per identity.
     async fn runtime(&self, ctx: &Ctx, s: &Value) -> Result<Arc<Runtime>, String> {
-        let settings = crate::settings::current(ctx).await;
+        let settings = crate::settings::of_chat(ctx, s["id"].as_str().unwrap_or_default()).await;
         self.runtime_with(s, &settings)
     }
 
@@ -236,7 +237,7 @@ impl Sandboxes {
         let runner = Arc::new(CancellableRunner { inner: ProcessRunner, state: state.clone() });
         let config = Config {
             session_id: id.clone(),
-            state_directory: self.data_dir.join("sandboxes").join(&identity),
+            state_directory: self.dir.join(&identity),
             source_folders: folders,
             seed_folders: (0..source_repos(s).len())
                 .map(|i| self.seed_dir(&identity).join(i.to_string()).to_string_lossy().into_owned())
@@ -251,7 +252,7 @@ impl Sandboxes {
     }
 
     async fn ready(&self, ctx: &Ctx, s: &Value) -> Result<Arc<Runtime>, String> {
-        let settings = crate::settings::current(ctx).await;
+        let settings = crate::settings::of_chat(ctx, s["id"].as_str().unwrap_or_default()).await;
         self.ready_with(s, &settings).await
     }
 
@@ -323,7 +324,7 @@ impl Sandboxes {
     /// `executeSandboxTool` after the host's approval (`sandbox:tool`).
     async fn tool(&self, ctx: &Ctx, id: &str, call: &Value) -> Value {
         let session = self.sandbox_session(ctx, id).await;
-        let settings = crate::settings::current(ctx).await;
+        let settings = crate::settings::of_chat(ctx, id).await;
         self.run_tool(session, &settings, call).await
     }
 
@@ -395,7 +396,7 @@ impl Sandboxes {
                     return Err("Wait for the current reply to finish before sandbox setup.".into());
                 }
                 self.session(ctx, &id).await?;
-                let store = ctx.sessions.clone();
+                let store = ctx.sessions_of(&id);
                 let image = arg(1).as_str().map(str::to_string).unwrap_or_else(|| js::display(&arg(1)));
                 let (sid, ident) = (id.clone(), nekko_js::uuid());
                 let s = tokio::task::spawn_blocking(move || {

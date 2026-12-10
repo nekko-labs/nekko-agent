@@ -566,7 +566,7 @@ export function skillSourceLabel(s: SkillDef): string | undefined {
   const o = s.origin;
   if (s.source === 'plugin' && o?.plugin) {
     const at = [o.marketplace && `@${o.marketplace}`, o.version && ` ${o.version}`].filter(Boolean).join('');
-    return `${o.kind === 'command' ? 'Command' : 'Skill'} from ${o.plugin}${at} · ${s.pluginRoot ?? o.dir}`;
+    return `${o.kind === 'command' ? 'Command' : 'Skill'} from ${o.pluginName ?? o.plugin}${at} · ${s.pluginRoot ?? o.dir}`;
   }
   return o?.dir;
 }
@@ -1135,7 +1135,7 @@ function WebhookTriggerFields({
           POST https://&lt;your-host&gt;/api/hooks/{slug}?key={secret}
         </code>
         <p className="mt-1 text-2xs text-ink-faint">
-          Requires the server edition or a reachable URL. The desktop can opt in to a loopback listener (127.0.0.1:1441) under Settings → Experimental.
+          Requires the server edition or a reachable URL. The desktop can opt in to a loopback listener (127.0.0.1:1441) under Settings → Developer → Experimental.
         </p>
       </div>
     </div>
