@@ -1365,8 +1365,7 @@ private fun ChatListViewMenu(
                     HorizontalDivider(color = p.line)
                     opens(stringResource(R.string.chats_group_by), stringResource(groupName(view.groupBy)), "chats.view.groupBy", ViewPage.GROUP_BY)
                     opens(stringResource(R.string.chats_sort_by), stringResource(sortName(view.sortBy)), "chats.view.sortBy", ViewPage.SORT_BY)
-                    // Manual order has no direction: it is whatever was dragged on the computer.
-                    if (view.sortBy != ChatListView.SortBy.MANUAL) opens(stringResource(R.string.chats_order), orderName, "chats.view.order", ViewPage.ORDER)
+                    opens(stringResource(R.string.chats_order), orderName, "chats.view.order", ViewPage.ORDER)
                     HorizontalDivider(color = p.line)
                     opens(stringResource(R.string.chats_card_details), null, "chats.view.cardDetails", ViewPage.CARD_DETAILS)
                     opens(stringResource(R.string.chats_show), null, "chats.view.show", ViewPage.SHOW)
@@ -1441,7 +1440,6 @@ private fun groupName(g: ChatListView.GroupBy): Int = when (g) {
 
 @StringRes
 private fun sortName(s: ChatListView.SortBy): Int = when (s) {
-    ChatListView.SortBy.MANUAL -> R.string.chats_sort_manual
     ChatListView.SortBy.UPDATED -> R.string.chats_sort_updated
     ChatListView.SortBy.NAME -> R.string.chats_sort_name
 }

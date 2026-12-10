@@ -130,7 +130,6 @@
     <string name="chats_group_status">Status</string>
     <string name="chats_group_date">Date</string>
     <string name="chats_group_none">None</string>
-    <string name="chats_sort_manual">Manual</string>
     <string name="chats_sort_updated">Last updated</string>
     <string name="chats_sort_name">Name</string>
     <string name="chats_move_up">Move %1$s up</string>

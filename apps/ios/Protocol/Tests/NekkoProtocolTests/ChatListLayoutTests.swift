@@ -82,7 +82,7 @@ final class ChatListLayoutTests: XCTestCase {
         XCTAssertEqual(sections[3].chats.first?.prUrls, ["https://github.com/o/r/pull/8"], "A PR URL alone must not imply Watching")
     }
 
-    func testProjectViewKeepsDraggedOrder() throws {
+    func testProjectViewSortsNewestFirstIgnoringAnOldDragOrder() throws {
         let list = try chats("""
         [{"id":"a","title":"A","updatedAt":5},
          {"id":"b","title":"B","updatedAt":9,"workspaceId":"w1","order":2},
@@ -91,7 +91,7 @@ final class ChatListLayoutTests: XCTestCase {
         """)
         let s = ChatSections.make(list, folders: folders, view: projectView, activity: [:], now: now, calendar: utc)
         XCTAssertEqual(s.map(\.name), ["General", "App", "Empty"])
-        XCTAssertEqual(s[1].chats.map(\.id), ["c", "b", "e"], "active in dragged order, then archived")
+        XCTAssertEqual(s[1].chats.map(\.id), ["b", "c", "e"], "active newest first, whatever was dragged, then archived")
         XCTAssertEqual(s[1].activeCount, 2)
         XCTAssertEqual(s[1].archivedCount, 1)
     }
@@ -185,10 +185,20 @@ final class ChatListLayoutTests: XCTestCase {
         XCTAssertEqual(ChatListView.parse(v.encoded), v)
         let partial = ChatListView.parse(Data(#"{"groupBy":"status","sortBy":"created","showCompleted":false}"#.utf8))
         XCTAssertEqual(partial.groupBy, .status)
-        XCTAssertEqual(partial.sortBy, .manual, "an unknown sort falls back")
+        XCTAssertEqual(partial.sortBy, .updated, "an unknown sort falls back")
         XCTAssertFalse(partial.showArchived)
         XCTAssertEqual(ChatListView.parse(Data("nope".utf8)), .standard)
         XCTAssertEqual(ChatListView.parse(nil), .standard)
+    }
+
+    func testAViewSavedOnTheOldManualSortReadsAsLastUpdatedNewestFirst() {
+        for ascending in [true, false] {
+            let v = ChatListView.parse(Data(#"{"groupBy":"date","sortBy":"manual","ascending":\#(ascending)}"#.utf8))
+            XCTAssertEqual(v.sortBy, .updated)
+            XCTAssertFalse(v.ascending)
+            XCTAssertEqual(v.groupBy, .date)
+        }
+        XCTAssertEqual(ChatListView.SortBy.allCases, [.updated, .name])
     }
 
     func testGroupsByComputerWithEachOnesArchivedChats() throws {
