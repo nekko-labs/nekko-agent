@@ -42,6 +42,19 @@ export interface PasskeyConfig {
   origins: string[];
 }
 
+/**
+ * The origin the Android app's ceremonies carry: Credential Manager reports a native app as
+ * `android:apk-key-hash:` and the unpadded base64url of the SHA-256 of its signing certificate,
+ * not as a web origin. Takes the fingerprint the way assetlinks.json and Play Console write it
+ * (32 hex pairs, with or without colons), so the one value is pasted in both places. A public
+ * identifier of the app, config rather than a secret. Anything else is not a fingerprint: null.
+ */
+export function androidOrigin(fingerprint: string): string | null {
+  const hex = fingerprint.trim().replace(/:/g, "");
+  if (!/^[0-9a-f]{64}$/i.test(hex)) return null;
+  return `android:apk-key-hash:${Buffer.from(hex, "hex").toString("base64url")}`;
+}
+
 /** A challenge is good for this long, once. */
 export const CHALLENGE_TTL_SECONDS = 180;
 /** Passkeys one account may hold. */

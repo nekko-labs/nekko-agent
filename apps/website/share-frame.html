@@ -1,0 +1,21 @@
+<!doctype html>
+<!--
+  Where share.html shows a shared page. Its own response header (vercel.json) sandboxes it into an
+  origin of its own and allows no network at all, so a page someone else wrote can run its scripts
+  without reaching this site, an account or a server. It shows only what the page around it sends.
+-->
+<html lang="en">
+  <head><meta charset="UTF-8" /><meta name="robots" content="noindex" /><title>Shared page</title></head>
+  <body>
+    <script>
+      addEventListener('message', function show(e) {
+        if (e.source !== parent || parent === window || typeof e.data !== 'string') return;
+        removeEventListener('message', show);
+        document.open();
+        document.write(e.data);
+        document.close();
+      });
+      if (parent !== window) parent.postMessage('nekko-share-frame-ready', '*');
+    </script>
+  </body>
+</html>

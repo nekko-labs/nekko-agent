@@ -53,7 +53,7 @@ fn running(ctx: &Ctx, id: &str) -> bool {
 }
 
 async fn fire(ctx: &Ctx, id: &str) {
-    let (store, sid) = (ctx.sessions.clone(), id.to_string());
+    let (store, sid) = (ctx.sessions_of(id), id.to_string());
     let Some(session) = tokio::task::spawn_blocking(move || store.get(&sid)).await.ok().flatten() else { return };
     let on = ctx.turns.auto_resume_on().await;
     if !due(&session, on) || running(ctx, id) {
@@ -64,14 +64,14 @@ async fn fire(ctx: &Ctx, id: &str) {
     if let Some(f) = failure.as_object_mut() {
         f.remove("autoContinue");
     }
-    let (store, sid) = (ctx.sessions.clone(), id.to_string());
+    let (store, sid) = (ctx.sessions_of(id), id.to_string());
     let _ = tokio::task::spawn_blocking(move || store.set_options(&sid, &json!({ "turnFailure": failure }))).await;
     let notice = crate::connectivity::notice(
         "resuming",
         "Automatically continuing after the internet came back: the agent gets a new message asking it to carry on. This is a new request to the provider and may incur charges.",
     );
     let incognito = false; // `due` refuses incognito chats.
-    let sink = ctx.turns.connectivity_sink(&ctx.sessions, &ctx.hub, id, incognito);
+    let sink = ctx.turns.connectivity_sink(&ctx.sessions_of(id), &ctx.hub, id, incognito);
     sink(notice).await;
     // As the chat's Continue sends it (turns.rs reads the saved interruption).
     let opts = json!({

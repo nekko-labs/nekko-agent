@@ -366,7 +366,7 @@ pub async fn send(ctx: &Ctx, adm: &Arc<Admission>, args: Vec<Value>) -> Result<V
         None => None,
     };
     if let Some(cid) = &client_id {
-        let store = ctx.sessions.clone();
+        let store = ctx.sessions_of(s(&opts, "sessionId"));
         let id = s(&opts, "sessionId").to_string();
         let session = tokio::task::spawn_blocking(move || store.get(&id)).await.map_err(|e| e.to_string())?;
         let ids = session.as_ref().and_then(|v| v.get("clientMessageIds"));
@@ -383,7 +383,7 @@ pub async fn send(ctx: &Ctx, adm: &Arc<Admission>, args: Vec<Value>) -> Result<V
 /// The computer a chat synced from another computer belongs to, or `None` for this computer's
 /// own chats (their files name no home: nekko-cloud strips it from this computer's records).
 async fn synced_home(ctx: &Ctx, session_id: &str) -> Option<String> {
-    let store = ctx.sessions.clone();
+    let store = ctx.sessions_of(session_id);
     let id = session_id.to_string();
     let meta = tokio::task::spawn_blocking(move || store.meta(&id)).await.ok()??;
     let home = meta.get("home")?;
@@ -394,7 +394,7 @@ async fn synced_home(ctx: &Ctx, session_id: &str) -> Option<String> {
 
 /// Whether a chat was imported from another provider's export (#2259): read-only history.
 async fn imported(ctx: &Ctx, session_id: &str) -> bool {
-    let store = ctx.sessions.clone();
+    let store = ctx.sessions_of(session_id);
     let id = session_id.to_string();
     tokio::task::spawn_blocking(move || store.is_imported(&id)).await.unwrap_or(false)
 }
@@ -456,7 +456,7 @@ pub async fn interrupt_queued(ctx: &Ctx, adm: &Arc<Admission>, args: Vec<Value>)
     let session_id = args.first().and_then(Value::as_str).unwrap_or_default().to_string();
     let index = args.get(1).cloned().unwrap_or(Value::Null);
     let brain = args.get(2).cloned().unwrap_or(Value::Null);
-    let (st, id) = (ctx.sessions.clone(), session_id.clone());
+    let (st, id) = (ctx.sessions_of(&session_id), session_id.clone());
     let session = tokio::task::spawn_blocking(move || st.get(&id)).await.map_err(|e| e.to_string())?;
     let session = session.ok_or("Session not found.")?;
     let index = nekko_turn::variants::queued_index_valid(&session, &index).ok_or("Queued prompt not found.")?;
@@ -519,7 +519,7 @@ async fn admit(
     child_route: Option<(&Value, Option<&str>)>,
 ) -> Result<Admit, String> {
     let session_id = s(&opts, "sessionId").to_string();
-    let store = ctx.sessions.clone();
+    let store = ctx.sessions_of(&session_id);
     let session = {
         let (st, id) = (store.clone(), session_id.clone());
         tokio::task::spawn_blocking(move || st.get(&id)).await.map_err(|e| e.to_string())?
@@ -658,6 +658,9 @@ async fn admit(
     };
     let kind = s(&provider, "kind");
 
+    // The chat's own profile holds its plugins, servers and hooks.
+    let profile_stores = ctx.profiles.stores_of(&session_id);
+    let profile_dir = profile_stores.scope.dir();
     let mut facts = Map::new();
     facts.insert(
         "workspaces".into(),
@@ -669,7 +672,7 @@ async fn admit(
             json!([])
         } else {
             // The person's servers and the connectors plugins that are on bring (#4329).
-            crate::plugins::mcp_servers(ctx.scope.dir(), &settings)
+            crate::plugins::mcp_servers(profile_dir, &settings)
         },
     );
     facts.insert("decide".into(), json!(!decide_with.is_null()));
@@ -677,7 +680,7 @@ async fn admit(
     // Tool hooks run here (turns.rs, nekko-tools `hooks`); a sandbox chat runs none.
     if !sandbox {
         // The person's hooks and the ones plugins that are on bring (#4330).
-        facts.insert("hookRules".into(), crate::plugins::hook_rules(ctx.scope.dir(), &settings));
+        facts.insert("hookRules".into(), crate::plugins::hook_rules(profile_dir, &settings));
     }
     // Opt-in usage reports: the provider's kind (never its name), the model id,
     // modes and counts. Never the prompt, folders or connector accounts.
