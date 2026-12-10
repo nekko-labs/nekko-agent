@@ -401,6 +401,8 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
             profiles::Profiles::per_profile(first.settings.store.clone(), sets)
         }
     };
+    // A dev build's keystore files hold every profile's secrets: no chat reads them.
+    profiles.deny_always(keys::stand_in_files(&machine_dir).iter().map(|p| p.to_string_lossy().into_owned()).collect());
     let (sessions, settings, automation) = (first.sessions.clone(), first.settings.clone(), first.automation.clone());
     simulators::init(&machine_dir, hub.clone(), settings.store.clone(), sessions.clone());
     processes::start_auto_stop(settings.store.clone());
