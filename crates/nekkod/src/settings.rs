@@ -8,7 +8,7 @@
 
 use crate::profiles::{MachineDir, ProfileScope};
 use crate::routes::Ctx;
-use nekko_settings::SettingsStore;
+use nekko_settings::{MachineSettings, SettingsStore};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
@@ -34,15 +34,23 @@ impl Settings {
     /// the machine keys (`nekko_settings::MACHINE_KEYS`) and their secrets
     /// under their own names, the profile's `settings.json` every other key
     /// and its secrets in the profile's vault namespace (keys.rs). In the flat
-    /// layout both are the one file, as before profiles.
+    /// layout both are the one file, as before profiles. Every profile's store
+    /// over one machine folder shares one [`MachineSettings`] ([`machine_file`]):
+    /// one copy of the machine keys and one lock, so a save through one
+    /// profile never writes back another's older machine values, and the
+    /// others' subscribers hear it.
     pub fn open(machine: &MachineDir, scope: &ProfileScope, hub: crate::hub::Hub) -> Arc<Self> {
-        let store = SettingsStore::split(
-            machine.dir(),
-            crate::keys::machine_keystore(machine, "settings"),
-            scope.dir(),
-            crate::keys::profile_keystore(machine, scope, "settings"),
-        );
-        Arc::new(Settings { store: Arc::new(store), dir: scope.dir().to_path_buf(), hub })
+        let profile_vault = crate::keys::profile_keystore(machine, scope, "settings");
+        let store = match scope.id() {
+            None => Arc::new(SettingsStore::split(
+                machine.dir(),
+                crate::keys::machine_keystore(machine, "settings"),
+                scope.dir(),
+                profile_vault,
+            )),
+            Some(_) => SettingsStore::over(machine_file(machine), scope.dir(), profile_vault),
+        };
+        Arc::new(Settings { store, dir: scope.dir().to_path_buf(), hub })
     }
 
     fn changed(&self, settings: &Value, patch: &Value) {
@@ -51,6 +59,26 @@ impl Settings {
             self.hub.publish(APPEARANCE_UPDATED, appearance_of(settings), false);
         }
     }
+}
+
+/// The machine settings files opened so far, by folder: held weakly, so the
+/// last profile store over one lets it go.
+static MACHINE_FILES: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashMap<std::path::PathBuf, std::sync::Weak<MachineSettings>>>,
+> = std::sync::LazyLock::new(Default::default);
+
+/// `<machine>/settings.json`, shared by every profile's store over it (one
+/// per data folder for the run, however many times a profile's store opens).
+fn machine_file(machine: &MachineDir) -> Arc<MachineSettings> {
+    let mut open = MACHINE_FILES.lock().unwrap_or_else(|e| e.into_inner());
+    open.retain(|_, w| w.strong_count() > 0);
+    let key = machine.dir().to_path_buf();
+    if let Some(file) = open.get(&key).and_then(std::sync::Weak::upgrade) {
+        return file;
+    }
+    let file = MachineSettings::new(machine.dir(), crate::keys::machine_keystore(machine, "settings"));
+    open.insert(key, Arc::downgrade(&file));
+    file
 }
 
 /// The event a paired phone follows the desktop's theme by (`IpcEvents.appearanceUpdated`).
@@ -174,6 +202,15 @@ pub async fn of_chat(ctx: &Ctx, chat_id: &str) -> Value {
     read(&ctx.profiles.stores_of(chat_id).settings).await
 }
 
+/// [`of_chat`] when the work is for chat `chat`, else the active profile's
+/// ([`current`]): for a channel both a chat and a screen call.
+pub async fn of_chat_or_active(ctx: &Ctx, chat: Option<&str>) -> Value {
+    match chat.filter(|c| !c.is_empty()) {
+        Some(chat) => of_chat(ctx, chat).await,
+        None => current(ctx).await,
+    }
+}
+
 async fn read(settings: &Arc<Settings>) -> Value {
     let store = settings.store.clone();
     blocking(move || store.get()).await.unwrap_or(Value::Null)
@@ -271,63 +308,22 @@ pub async fn shared_folders(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<
 
 /// Where this computer's own settings are read (the network switch, crash
 /// reports, the engine, keep-awake), by a service that follows them for the
-/// whole run: the first profile's store. Its machine keys are read from
-/// `<data>/settings.json`, which every profile's store shares, and
-/// [`follow_machine_keys`] carries a change made through any profile's
-/// store to this one, so a subscriber here hears it.
+/// whole run: the first profile's store. Its machine keys are
+/// `<data>/settings.json`, one shared copy every profile's store reads and
+/// writes ([`Settings::open`]), so a change made through any profile's store
+/// reaches a subscriber here.
 pub fn machine(ctx: &Ctx) -> Arc<Settings> {
     ctx.profiles.stores(&ctx.profiles.ids()[0]).settings.clone()
 }
 
-/// The machine keys (`nekko_settings::MACHINE_KEYS`) of `settings`.
-fn machine_part(settings: &Value) -> serde_json::Map<String, Value> {
-    nekko_settings::split_keys(settings.as_object().unwrap_or(&serde_json::Map::new())).0
-}
-
-/// Every profile's store reads and writes the one machine file, but caches
-/// it: after a save through `from` changes a machine key, every other
-/// profile's store takes the new machine values too (saving them, which
-/// rewrites the machine file with the same values, and tells its own
-/// subscribers). Nothing happens with one store (the flat layout).
-pub fn follow_machine_keys(profiles: &Arc<crate::profiles::Profiles>, from: &Arc<Settings>) {
-    let profiles = Arc::downgrade(profiles);
-    let me = Arc::downgrade(from);
-    follow(from, move || {
-        let (Some(profiles), Some(me)) = (profiles.upgrade(), me.upgrade()) else { return Vec::new() };
-        profiles.each().into_iter().map(|s| s.settings.clone()).filter(|s| !Arc::ptr_eq(s, &me)).collect()
-    });
-}
-
-fn follow(from: &Arc<Settings>, others: impl Fn() -> Vec<Arc<Settings>> + Send + 'static) {
-    let mut changes = from.store.subscribe();
-    let mut seen = machine_part(&from.store.get());
-    tokio::spawn(async move {
-        while changes.changed().await.is_ok() {
-            let now = machine_part(&changes.borrow_and_update().clone());
-            if now == seen {
-                continue;
-            }
-            seen = now.clone();
-            for other in others() {
-                let store = other.store.clone();
-                let now = now.clone();
-                let _ = blocking(move || {
-                    let theirs = machine_part(&store.get());
-                    // Only the keys that differ (a save never removes a top-level key).
-                    let mut patch = serde_json::Map::new();
-                    for (k, v) in &now {
-                        if theirs.get(k) != Some(v) {
-                            patch.insert(k.clone(), v.clone());
-                        }
-                    }
-                    if !patch.is_empty() {
-                        let _ = store.update(&Value::Object(patch));
-                    }
-                })
-                .await;
-            }
-        }
-    });
+/// Reset everything in `s`: its profile's settings and secrets and, unlike
+/// `settings:reset`, the machine's file and its secrets too, which every
+/// profile shares. Only for a full wipe.
+pub async fn reset_all(s: &Arc<Settings>) -> Result<Value, String> {
+    let store = s.store.clone();
+    let next = blocking(move || store.reset_all()).await??;
+    s.changed(&next, &Value::Null);
+    Ok(next)
 }
 
 /// Save a patch to the active profile's settings as `saveSettings` would, from a daemon service.
@@ -414,20 +410,38 @@ mod tests {
         assert_eq!(seen["hfToken"], "hf_1");
         assert_eq!(seen["machineName"], "Desk");
 
-        // A machine key saved through Work reaches Home's store too.
-        let (hh, ww) = (h.clone(), w.clone());
-        follow(&h, move || vec![ww.clone()]);
-        follow(&w, move || vec![hh.clone()]);
+        // A machine key saved through Work is what Home reads next (one
+        // shared machine file), and Home's subscribers hear it.
+        let mut heard = h.store.subscribe();
         w.store.update(&json!({ "machineName": "Laptop" })).unwrap();
-        for _ in 0..100 {
-            if h.store.get()["machineName"] == "Laptop" {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        }
         assert_eq!(h.store.get()["machineName"], "Laptop");
+        assert_eq!(heard.borrow_and_update()["machineName"], "Laptop");
         assert_eq!(h.store.get()["theme"], "dark", "Home's own keys are untouched");
         assert_eq!(file(tmp.path())["machineName"], "Laptop");
+        // Saves alternating between the two never write back an older machine value.
+        for round in 0..20 {
+            let (a, b) = if round % 2 == 0 { (&h, &w) } else { (&w, &h) };
+            a.store.update(&json!({ "machineName": format!("m{round}") })).unwrap();
+            b.store.update(&json!({ "theme": "light" })).unwrap();
+            assert_eq!(file(tmp.path())["machineName"], format!("m{round}"), "round {round}");
+            assert_eq!(h.store.get()["machineName"], w.store.get()["machineName"], "round {round}");
+        }
+
+        // `settings:reset` with Work's id resets Work alone: the machine's
+        // keys and secrets (the profile list, hfToken) stay.
+        w.store.update(&json!({ "providers": [{ "id": "y", "kind": "openai", "apiKey": "sk-work" }] })).unwrap();
+        route(&w, "settings:reset", &[]).await.unwrap();
+        let items = keystore.all();
+        assert!(!items.keys().any(|k| k.starts_with("p_work.")), "{items:?}");
+        assert_eq!(items.get("hfToken").map(String::as_str), Some("hf_1"));
+        assert_eq!(items.get("p_home.providers.x.apiKey").map(String::as_str), Some("sk-home"));
+        assert_eq!(h.store.get()["machineName"], "m19");
+        assert_eq!(w.store.get()["hfToken"], "hf_1");
+        assert_eq!(file(tmp.path())["machineName"], "m19");
+        // A full wipe's reset takes the machine's file too.
+        reset_all(&w).await.unwrap();
+        assert!(!keystore.all().contains_key("hfToken"));
+        assert!(h.store.get().get("machineName").is_none_or(|n| n != "m19"));
     }
 
     #[tokio::test]

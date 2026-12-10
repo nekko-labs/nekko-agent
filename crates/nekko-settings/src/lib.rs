@@ -19,13 +19,15 @@
 //! `profiles/<id>/settings.json`. [`SettingsStore::split`] keeps one view over
 //! both, reads merge them and a save writes each key to the file that owns
 //! it, each file with its own keystore. Pointed at one folder twice it is the
-//! flat store, byte for byte.
+//! flat store, byte for byte. Every profile's store shares one
+//! [`MachineSettings`] ([`SettingsStore::over`]), so the machine's keys have
+//! one copy and one lock.
 
 use nekko_vault::Vault;
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 /// What the TS host starts from: `defaultSettings()`, `DEFAULT_ACCENT` and
 /// `LEGACY_ACCENTS`, written by the TS golden test.
@@ -441,14 +443,114 @@ impl SettingsFile {
     }
 }
 
+/// The machine's settings file, shared by every profile's store over it: one
+/// copy of its keys in memory and one lock, so a save through any profile
+/// works on the newest machine keys and never writes back an older copy. A
+/// change through one store re-reads into the others and reaches their
+/// subscribers.
+pub struct MachineSettings {
+    file: SettingsFile,
+    state: Mutex<MachineState>,
+    /// The stores over this file ([`SettingsStore::over`]), told when it changes.
+    stores: Mutex<Vec<Weak<SettingsStore>>>,
+}
+
+#[derive(Default)]
+struct MachineState {
+    /// The machine's keys, read on first use, as last saved.
+    part: Option<Arc<Map<String, Value>>>,
+    /// Bumped on every save, so a store knows its merged view is out of date.
+    version: u64,
+}
+
+impl MachineSettings {
+    /// `<dir>/settings.json`, holding the [`MACHINE_KEYS`], its secrets in `vault`.
+    pub fn new(dir: impl Into<PathBuf>, vault: Option<Box<dyn Vault>>) -> Arc<Self> {
+        Arc::new(MachineSettings {
+            file: SettingsFile::new(dir.into(), Some(true), vault),
+            state: Mutex::default(),
+            stores: Mutex::default(),
+        })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.file.path
+    }
+
+    fn state(&self) -> std::sync::MutexGuard<'_, MachineState> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The machine's keys, read (and its secrets moved to the vault) on first
+    /// use. Each store's lock is taken before this one, never after.
+    fn part(&self, st: &mut MachineState) -> Arc<Map<String, Value>> {
+        if let Some(part) = &st.part {
+            return part.clone();
+        }
+        let f = &self.file;
+        let file = read_own(f).unwrap_or_default();
+        let mut s = file.clone();
+        if let Some(vault) = f.vault.as_deref().filter(|_| f.path.exists()) {
+            let mut vaulted = f.vaulted();
+            f.fill(vault, &mut vaulted, &mut s);
+            let disk = f.stash(vault, &mut vaulted, &s);
+            if disk != file {
+                let _ = write_json_atomic(&f.path, &Value::Object(disk));
+            }
+        }
+        // As a merged view holds them: the defaults under the file's keys, so
+        // a save compares like with like and another store's view built on
+        // these keys has every default.
+        let part = Arc::new(f.part(&normalize(&Value::Object(s)).unwrap_or_else(defaults)));
+        st.part = Some(part.clone());
+        part
+    }
+
+    /// Tell every other store over this file that it changed.
+    fn notify(&self, from: &SettingsStore) {
+        let stores: Vec<Arc<SettingsStore>> = {
+            let mut list = self.stores.lock().unwrap_or_else(|e| e.into_inner());
+            list.retain(|w| w.strong_count() > 0);
+            list.iter().filter_map(Weak::upgrade).collect()
+        };
+        for store in stores.iter().filter(|s| !std::ptr::eq(Arc::as_ptr(s), from)) {
+            store.machine_changed();
+        }
+    }
+}
+
+/// A file's own keys (the others ignored), or `None` when it is missing,
+/// unreadable, not JSON or not an object.
+fn read_own(f: &SettingsFile) -> Option<Map<String, Value>> {
+    if !f.path.exists() {
+        return None;
+    }
+    ensure_private(&f.path);
+    let bytes = std::fs::read(&f.path).ok()?;
+    match serde_json::from_str::<Value>(&String::from_utf8_lossy(&bytes)).ok()? {
+        Value::Object(o) => Some(o.into_iter().filter(|(k, _)| f.owns(k)).collect()),
+        _ => None,
+    }
+}
+
+/// What a store holds in memory: its merged view, and the machine file's
+/// version it was merged with.
+#[derive(Default)]
+struct Cache {
+    value: Option<Arc<Value>>,
+    machine_version: u64,
+}
+
 /// The settings of one data directory, or of one profile over the machine's
 /// settings: cached after the first read, saved on every change, with every
 /// change also published to subscribers.
 pub struct SettingsStore {
-    /// The flat file alone, or the machine's file then the profile's.
+    /// The flat file, or the profile's in a split store.
     files: Vec<SettingsFile>,
+    /// The machine's file in a split store, shared with the other profiles' stores.
+    machine: Option<Arc<MachineSettings>>,
     /// Always an object; shared, so a reader that only looks need not copy it.
-    cache: Mutex<Option<Arc<Value>>>,
+    cache: Mutex<Cache>,
     changed: tokio::sync::watch::Sender<Value>,
 }
 
@@ -460,7 +562,7 @@ impl SettingsStore {
 
     /// A store whose secrets live in `vault`.
     pub fn with_vault(dir: impl Into<PathBuf>, vault: Option<Box<dyn Vault>>) -> Self {
-        Self::of(vec![SettingsFile::new(dir.into(), None, vault)])
+        Self::of(vec![SettingsFile::new(dir.into(), None, vault)], None)
     }
 
     /// One view over two files: `<machine_dir>/settings.json` holds the
@@ -472,7 +574,8 @@ impl SettingsStore {
     /// save: moving a flat file's keys over is the migration's job.
     ///
     /// When both folders are the same this is [`with_vault`](Self::with_vault)
-    /// with `machine_vault`, today's flat layout.
+    /// with `machine_vault`, today's flat layout. Several profiles over one
+    /// machine file share it through [`over`](Self::over) instead.
     pub fn split(
         machine_dir: impl Into<PathBuf>,
         machine_vault: Option<Box<dyn Vault>>,
@@ -483,31 +586,49 @@ impl SettingsStore {
         if same_dir(&machine_dir, &profile_dir) {
             return Self::with_vault(machine_dir, machine_vault);
         }
-        Self::of(vec![
-            SettingsFile::new(machine_dir, Some(true), machine_vault),
-            SettingsFile::new(profile_dir, Some(false), profile_vault),
-        ])
+        let machine = MachineSettings::new(machine_dir, machine_vault);
+        Self::of(vec![SettingsFile::new(profile_dir, Some(false), profile_vault)], Some(machine))
     }
 
-    fn of(files: Vec<SettingsFile>) -> Self {
-        SettingsStore { files, cache: Mutex::new(None), changed: tokio::sync::watch::Sender::new(Value::Null) }
+    /// A profile's store over `machine`, the machine file every profile's
+    /// store shares: a machine key saved through one is what every other
+    /// reads next, and their subscribers hear it. `profile_dir` must not be
+    /// the machine's folder (that is the flat layout: [`split`](Self::split)).
+    pub fn over(
+        machine: Arc<MachineSettings>,
+        profile_dir: impl Into<PathBuf>,
+        profile_vault: Option<Box<dyn Vault>>,
+    ) -> Arc<Self> {
+        let store = Arc::new(Self::of(
+            vec![SettingsFile::new(profile_dir.into(), Some(false), profile_vault)],
+            Some(machine.clone()),
+        ));
+        machine.stores.lock().unwrap_or_else(|e| e.into_inner()).push(Arc::downgrade(&store));
+        store
+    }
+
+    fn of(files: Vec<SettingsFile>, machine: Option<Arc<MachineSettings>>) -> Self {
+        SettingsStore { files, machine, cache: Mutex::default(), changed: tokio::sync::watch::Sender::new(Value::Null) }
     }
 
     /// The flat settings.json, or the machine's in a split store.
     pub fn path(&self) -> &Path {
-        &self.files[0].path
+        match &self.machine {
+            Some(m) => m.path(),
+            None => &self.files[0].path,
+        }
     }
 
     /// The profile's settings.json in a split store; `None` in the flat layout.
     pub fn profile_path(&self) -> Option<&Path> {
-        self.files.get(1).map(|f| f.path.as_path())
+        self.machine.as_ref().map(|_| self.files[0].path.as_path())
     }
 
     pub fn is_split(&self) -> bool {
-        self.files.len() > 1
+        self.machine.is_some()
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, Option<Arc<Value>>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Cache> {
         self.cache.lock().unwrap_or_else(|e| e.into_inner())
     }
 
@@ -517,43 +638,20 @@ impl SettingsStore {
     /// looked. In the flat layout, [`from_text`] of the file (the defaults
     /// when there is none).
     pub fn read_files(&self) -> Map<String, Value> {
-        if !self.is_split() {
-            return match std::fs::read(self.path()) {
+        match &self.machine {
+            None => match std::fs::read(self.path()) {
                 Ok(bytes) => from_text(&String::from_utf8_lossy(&bytes)),
                 Err(_) => defaults(),
-            };
-        }
-        self.read_split().0
-    }
-
-    /// Both files merged, each giving only its own keys (a file missing,
-    /// unreadable, not JSON or not an object gives none), read as
-    /// `getSettings` reads one file; and which files exist.
-    fn read_split(&self) -> (Map<String, Value>, Vec<bool>) {
-        let mut merged = Map::new();
-        let mut present = Vec::new();
-        for f in &self.files {
-            let bytes = if f.path.exists() {
-                ensure_private(&f.path);
-                std::fs::read(&f.path).ok()
-            } else {
-                None
-            };
-            present.push(bytes.is_some());
-            if let Some(Value::Object(o)) =
-                bytes.and_then(|b| serde_json::from_str::<Value>(&String::from_utf8_lossy(&b)).ok())
-            {
-                let mine: Map<String, Value> = o.into_iter().filter(|(k, _)| f.owns(k)).collect();
-                nekko_js::spread_into(&mut merged, &Value::Object(mine));
+            },
+            Some(machine) => {
+                let mut merged = read_own(&machine.file).unwrap_or_default();
+                nekko_js::spread_into(&mut merged, &Value::Object(read_own(&self.files[0]).unwrap_or_default()));
+                normalize(&Value::Object(merged)).unwrap_or_else(defaults)
             }
         }
-        (normalize(&Value::Object(merged)).unwrap_or_else(defaults), present)
     }
 
     fn load(&self) -> Map<String, Value> {
-        if self.is_split() {
-            return self.load_split();
-        }
         let flat = &self.files[0];
         if !flat.path.exists() {
             return defaults();
@@ -577,13 +675,17 @@ impl SettingsStore {
         s
     }
 
-    /// [`load`](Self::load) over two files: each file's vault fills in and
-    /// takes over that file's secrets, as the flat store does with its one.
-    fn load_split(&self) -> Map<String, Value> {
-        let (file, present) = self.read_split();
+    /// [`load`](Self::load) of the profile's file over the machine's keys:
+    /// its vault fills in and takes over its secrets, as the flat store does.
+    fn load_split(&self, machine: &Map<String, Value>) -> Map<String, Value> {
+        let f = &self.files[0];
+        let own = read_own(f);
+        let present = own.is_some() || f.path.exists();
+        let mut merged = machine.clone();
+        nekko_js::spread_into(&mut merged, &Value::Object(own.unwrap_or_default()));
+        let file = normalize(&Value::Object(merged)).unwrap_or_else(defaults);
         let mut s = file.clone();
-        for (f, present) in self.files.iter().zip(present) {
-            let Some(vault) = f.vault.as_deref().filter(|_| present) else { continue };
+        if let Some(vault) = f.vault.as_deref().filter(|_| present) {
             let mut vaulted = f.vaulted();
             f.fill(vault, &mut vaulted, &mut s);
             let disk = f.stash(vault, &mut vaulted, &f.part(&s));
@@ -594,8 +696,34 @@ impl SettingsStore {
         s
     }
 
-    fn current(&self, cache: &mut Option<Arc<Value>>) -> Arc<Value> {
-        cache.get_or_insert_with(|| Arc::new(Value::Object(self.load()))).clone()
+    /// The merged view, read on first use; in a split store brought up to the
+    /// machine file's newest keys (with `st`, the machine's lock, held).
+    fn current_with(&self, cache: &mut Cache, st: Option<&mut MachineState>) -> Arc<Value> {
+        let (Some(machine), Some(st)) = (&self.machine, st) else {
+            return cache.value.get_or_insert_with(|| Arc::new(Value::Object(self.load()))).clone();
+        };
+        let part = machine.part(st);
+        match &cache.value {
+            None => cache.value = Some(Arc::new(Value::Object(self.load_split(&part)))),
+            Some(old) if cache.machine_version != st.version => {
+                // The machine's keys as saved now, then this profile's own.
+                let mut view = (*part).clone();
+                for (k, v) in old.as_object().into_iter().flatten().filter(|(k, _)| self.files[0].owns(k)) {
+                    view.insert(k.clone(), v.clone());
+                }
+                cache.value = Some(Arc::new(Value::Object(view)));
+            }
+            Some(_) => {}
+        }
+        cache.machine_version = st.version;
+        cache.value.clone().unwrap_or_default()
+    }
+
+    fn current(&self, cache: &mut Cache) -> Arc<Value> {
+        match &self.machine {
+            Some(machine) => self.current_with(cache, Some(&mut machine.state())),
+            None => self.current_with(cache, None),
+        }
     }
 
     /// `getSettings()`.
@@ -614,86 +742,142 @@ impl SettingsStore {
         self.update_checked(patch, None)
     }
 
+    /// Run `f` on the newest view with this store's lock and, in a split
+    /// store, the machine file's held, so nothing another profile saves in
+    /// between is lost; then tell the other stores when the machine's keys
+    /// changed.
+    fn change<T>(
+        &self,
+        f: impl FnOnce(&Self, &mut Cache, Option<&mut MachineState>, Arc<Value>) -> Result<(T, bool), String>,
+    ) -> Result<T, String> {
+        let (out, machine_changed) = {
+            let mut cache = self.lock();
+            match &self.machine {
+                Some(machine) => {
+                    let mut st = machine.state();
+                    let now = self.current_with(&mut cache, Some(&mut st));
+                    f(self, &mut cache, Some(&mut st), now)?
+                }
+                None => {
+                    let now = self.current_with(&mut cache, None);
+                    f(self, &mut cache, None, now)?
+                }
+            }
+        };
+        if machine_changed && let Some(machine) = &self.machine {
+            machine.notify(self);
+        }
+        Ok(out)
+    }
+
     /// The prompt editor can reject a stale replacement after another window or sync added entries.
     pub fn update_checked(&self, patch: &Value, expected_prompts: Option<&Vec<Value>>) -> Result<Value, String> {
-        let mut cache = self.lock();
-        let current = self.current(&mut cache);
-        if let Some(expected) = expected_prompts {
-            let matches = match current.get("prompts") {
-                None => expected.is_empty(),
-                Some(Value::Array(existing)) => existing == expected,
-                _ => false,
-            };
-            if !matches {
-                return Err("Saved prompts changed. Try saving again.".into());
+        self.change(|me, cache, st, current| {
+            if let Some(expected) = expected_prompts {
+                let matches = match current.get("prompts") {
+                    None => expected.is_empty(),
+                    Some(Value::Array(existing)) => existing == expected,
+                    _ => false,
+                };
+                if !matches {
+                    return Err("Saved prompts changed. Try saving again.".into());
+                }
             }
-        }
-        let next = merge(current.as_object().unwrap_or(&Map::new()), patch)?;
-        self.commit(&mut cache, next)
+            let next = merge(current.as_object().unwrap_or(&Map::new()), patch)?;
+            me.commit_with(cache, st, next, Write::Changed)
+        })
     }
 
     /// Update just the saved prompt list under the settings lock. A refusal or
     /// identical list leaves the file alone.
     pub fn edit_prompts(&self, f: impl FnOnce(&mut Vec<Value>) -> bool) -> Result<bool, String> {
-        let mut cache = self.lock();
-        let current = self.current(&mut cache);
-        let mut prompts = match current.get("prompts") {
-            None => Vec::new(),
-            Some(Value::Array(list)) => list.clone(),
-            Some(_) => return Ok(false),
-        };
-        if !f(&mut prompts) {
-            return Ok(false);
-        }
-        let mut next = current.as_object().cloned().unwrap_or_default();
-        next.insert("prompts".into(), Value::Array(prompts));
-        self.commit(&mut cache, next)?;
-        Ok(true)
+        self.change(|me, cache, st, current| {
+            let mut prompts = match current.get("prompts") {
+                None => Vec::new(),
+                Some(Value::Array(list)) => list.clone(),
+                Some(_) => return Ok((false, false)),
+            };
+            if !f(&mut prompts) {
+                return Ok((false, false));
+            }
+            let mut next = current.as_object().cloned().unwrap_or_default();
+            next.insert("prompts".into(), Value::Array(prompts));
+            let (_, machine_changed) = me.commit_with(cache, st, next, Write::Changed)?;
+            Ok((true, machine_changed))
+        })
     }
 
-    /// `resetSettings()`. The vault's secrets go too.
+    /// `resetSettings()`. The vault's secrets go too. In a split store only
+    /// this profile's settings and secrets go back to the defaults: the
+    /// machine's file (this computer's settings, the profile list, the
+    /// switches) is every profile's, and resets only with
+    /// [`reset_all`](Self::reset_all).
     pub fn reset(&self) -> Result<Value, String> {
-        let mut cache = self.lock();
-        if self.files.iter().any(|f| f.vault.is_some()) {
-            // Read first, so the vault's items are known and can be deleted.
-            self.current(&mut cache);
-        }
-        self.commit_with(&mut cache, defaults(), true)
+        self.change(|me, cache, st, current| {
+            let Some(machine) = &me.machine else {
+                return me.commit_with(cache, st, defaults(), Write::All);
+            };
+            // The machine's keys as they are, then the profile's defaults.
+            let mut next = machine.file.part(current.as_object().unwrap_or(&Map::new()));
+            next.extend(me.files[0].part(&defaults()));
+            me.commit_with(cache, st, next, Write::Profile)
+        })
     }
 
-    fn commit(&self, cache: &mut Option<Arc<Value>>, next: Map<String, Value>) -> Result<Value, String> {
-        self.commit_with(cache, next, false)
+    /// `resetSettings()` of everything: in a split store the machine's file
+    /// and its secrets too, which every other profile's store then reads.
+    pub fn reset_all(&self) -> Result<Value, String> {
+        self.change(|me, cache, st, _| me.commit_with(cache, st, defaults(), Write::All))
     }
 
     /// Cache, then write, as the TS store does (a failed write leaves the new
     /// value cached and reports the error). The flat file is written every
-    /// time; a split store writes a file only when its keys changed, or
-    /// every file when `all`.
+    /// time; a split store writes a file only when its keys changed, or as
+    /// `write` says. Answers the new settings and whether the machine's keys
+    /// changed.
     fn commit_with(
         &self,
-        cache: &mut Option<Arc<Value>>,
+        cache: &mut Cache,
+        st: Option<&mut MachineState>,
         next: Map<String, Value>,
-        all: bool,
-    ) -> Result<Value, String> {
-        let before = cache.clone();
+        write: Write,
+    ) -> Result<(Value, bool), String> {
+        let before = cache.value.clone();
         let before = before.as_deref().and_then(Value::as_object);
         let mut writes = Vec::new();
+        let mut machine_changed = false;
+        if let (Some(machine), Some(st)) = (&self.machine, st) {
+            let f = &machine.file;
+            let mine = f.part(&next);
+            let now = machine.part(st);
+            if write == Write::All || *now != mine {
+                let disk = match f.vault.as_deref() {
+                    Some(vault) => f.stash(vault, &mut f.vaulted(), &mine),
+                    None => mine.clone(),
+                };
+                writes.push((f.path.clone(), Value::Object(disk)));
+                st.part = Some(Arc::new(mine));
+                st.version += 1;
+                machine_changed = true;
+            }
+            cache.machine_version = st.version;
+        }
         for f in &self.files {
             let mine = f.part(&next);
-            if f.machine.is_some() && !all && before.is_some_and(|b| f.part(b) == mine) {
+            if f.machine.is_some() && write == Write::Changed && before.is_some_and(|b| f.part(b) == mine) {
                 continue;
             }
             let disk = match f.vault.as_deref() {
                 Some(vault) => f.stash(vault, &mut f.vaulted(), &mine),
                 None => mine,
             };
-            writes.push((&f.path, Value::Object(disk)));
+            writes.push((f.path.clone(), Value::Object(disk)));
         }
         let value = Value::Object(next);
-        *cache = Some(Arc::new(value.clone()));
+        cache.value = Some(Arc::new(value.clone()));
         let mut failed = None;
         for (path, disk) in writes {
-            if let Err(e) = write_json_atomic(path, &disk) {
+            if let Err(e) = write_json_atomic(&path, &disk) {
                 failed.get_or_insert(e.to_string());
             }
         }
@@ -701,7 +885,19 @@ impl SettingsStore {
             return Err(e);
         }
         self.changed.send_replace(value.clone());
-        Ok(value)
+        Ok((value, machine_changed))
+    }
+
+    /// The machine's file changed through another profile's store: take its
+    /// keys now and tell this store's subscribers. A store nobody has read yet
+    /// waits for its first read.
+    fn machine_changed(&self) {
+        let mut cache = self.lock();
+        if cache.value.is_none() {
+            return;
+        }
+        let now = self.current(&mut cache);
+        self.changed.send_replace((*now).clone());
     }
 
     /// Every saved change from now on. The receiver starts at the current
@@ -715,6 +911,17 @@ impl SettingsStore {
         }
         self.changed.subscribe()
     }
+}
+
+/// Which files a save writes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Write {
+    /// Those whose keys changed (the flat file always).
+    Changed,
+    /// The profile's file (and the machine's if its keys changed).
+    Profile,
+    /// Every file, whatever changed.
+    All,
 }
 
 #[cfg(unix)]
