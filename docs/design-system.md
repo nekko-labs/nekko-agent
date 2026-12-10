@@ -87,6 +87,7 @@ Everything else (connected, expiring, offline) is a dot and a word: `StatusDot` 
 - Control icons are **Gentleface** (MIT, bundled in `gentleface-icons.tsx`), line at 16px. New ones go in [ASSETS.md](../ASSETS.md).
 - Each plays its motion **once** on the control's hover, focus or press, then rests. Never loop. Decorative and disabled icons stay still. Reduced motion stops playback.
 - `--ink-soft` at rest, `--ink` on hover, `--accent` only when the control is on (the composer's bar items are the one exception, see Colour).
+- **No shape behind an icon.** An icon stands on the surface by itself: no filled circle, rounded square, tinted disc or badge plate behind it, at any size, including the large icon on an empty state, a sign-in step or a success screen. Size, colour and space carry the emphasis. A control's own hover or pressed wash is not a backdrop and stays.
 - Status glyphs and the Nekko mascot are ours; provider logos keep their own marks.
 - **Phones** keep their platform's symbol set for controls (SF Symbols on iOS, Material Symbols Outlined on Android, line weight; the Gentleface PR and permission marks where both apps bundle them), coloured by the same rule: `inkSoft` at rest, the accent only for a selected check, a link or the screen's main action. Agent status is always our glyphs (`ChatStatusIcon`, `LiveStatusGlyph` on iOS, `StatusGlyph` on Android). The theme's accent is also UIKit's window tint on iOS, so popovers, menus and alerts never fall back to system blue.
 
@@ -142,9 +143,10 @@ Use these instead of re-declaring markup (`components/primitives/`): `Group`, `R
 - [ ] Agent status uses `StatusIcon` or `WallMascot`; other status is a dot and a word with `-text` words.
 - [ ] No hex, `rgb()`, Tailwind palette colour, `white`/`black` or token fallback in components.
 - [ ] Control icons are Gentleface and play once on hover, focus or press.
+- [ ] No circle, square or tinted plate behind any icon.
 - [ ] Every action has a motion from the table; removals offer Undo.
 - [ ] Checked in Light Nekko and Dusk, at 360px and desktop width.
 
 ## Migrating older screens
 
-Older screens still use `card` tiles, bordered rows and filled pills. Move a screen over when you touch it: the card becomes a `Group`, bordered rows become `Row`, a pill becomes a dot and a word. Reference screens already moved: the model picker, the Models page and its add-provider setup (`KeyFlow` for key-only providers), all of Settings (`SettingsSection`, `SettingRow` and `ChoiceList` in `components/SettingsSection.tsx`), the model library and change review.
+Older screens still use `card` tiles, bordered rows and filled pills. Move a screen over when you touch it: the card becomes a `Group`, bordered rows become `Row`, a pill becomes a dot and a word, an icon loses the circle or plate behind it. Reference screens already moved: the model picker, the Models page and its add-provider setup (`KeyFlow` for key-only providers), all of Settings (`SettingsSection`, `SettingRow` and `ChoiceList` in `components/SettingsSection.tsx`), the model library and change review.
