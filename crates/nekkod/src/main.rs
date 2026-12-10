@@ -350,8 +350,6 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
         automation: automation.clone(),
         workspace,
     }));
-    // Every profile's store caches the machine's settings.json: keep them in step.
-    settings::keep_machine_keys_in_step(profiles.each().iter().map(|s| s.settings.clone()).collect());
     {
         // `session_meta` events carry the chat's changed fields (title, plan,
         // updatedAt, ...), read from whichever profile holds the chat.

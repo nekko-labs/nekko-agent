@@ -420,10 +420,13 @@ async fn wipe(ctx: &Ctx, opts: &Value) -> Result<Value, String> {
     }
     nekko_net::clear();
     ctx.accounts.clear(None);
-    let mut next = Value::Null;
+    // Each profile's settings, then the machine's file every profile shares
+    // (`settings:reset` alone leaves it, so one profile's reset is not every one's).
     for stores in &sets {
-        next = crate::settings::route(&stores.settings, "settings:reset", &[]).await?;
+        crate::settings::route(&stores.settings, "settings:reset", &[]).await?;
     }
+    crate::settings::reset_all(&crate::settings::machine(ctx)).await?;
+    let next = crate::settings::current(ctx).await;
     cleared?;
     Ok(next)
 }
