@@ -104,7 +104,13 @@ pub struct ClaudePolicyStore {
     auth_status: Mutex<HashMap<String, Value>>,
     /// Who each Claude Code harness provider is signed in as, from the same
     /// read, and when it was read ([`account_view`]).
-    identity: Mutex<HashMap<String, (AccountIdentity, std::time::Instant)>>,
+    identity: Mutex<HashMap<String, CheckedIdentity>>,
+}
+
+struct CheckedIdentity {
+    identity: AccountIdentity,
+    profile: Option<String>,
+    at: std::time::Instant,
 }
 
 /// The account a Claude Code login belongs to, as `claude auth status` prints
@@ -300,18 +306,36 @@ impl ClaudePolicyStore {
     }
 
     /// Record who a harness provider is signed in as.
-    pub fn note_identity(&self, provider_id: &str, identity: AccountIdentity) {
+    fn note_identity(&self, provider_id: &str, identity: AccountIdentity, profile: Option<String>) {
         self.identity
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .insert(provider_id.to_string(), (identity, std::time::Instant::now()));
+            .insert(provider_id.to_string(), CheckedIdentity { identity, profile, at: std::time::Instant::now() });
+    }
+
+    /// Match saved snapshots to the verified login and organization, not just
+    /// the email (which a personal plan and a Team seat can share).
+    pub fn usage_account(&self, provider: &Value) -> Option<String> {
+        use sha2::{Digest, Sha256};
+        if self.auth_for(provider) != Some(ClaudeAuth::Subscription) {
+            return None;
+        }
+        let ids = self.identity.lock().unwrap_or_else(|e| e.into_inner());
+        let checked = ids.get(provider.get("id")?.as_str()?)?;
+        if !checked.identity.signed_in || checked.profile.as_deref() != crate::harness::provider_account(provider) {
+            return None;
+        }
+        let org = checked.identity.org_id.as_deref().filter(|org| !org.is_empty())?;
+        let email = checked.identity.email.as_deref().filter(|email| !email.is_empty())?;
+        let key = json!([checked.profile, org, email.to_lowercase(), checked.identity.is_organization()]);
+        Some(format!("{:x}", Sha256::digest(key.to_string().as_bytes())))
     }
 
     /// The provider's `account` view and how old the read is; `None` before
     /// any read.
     pub fn account_view(&self, provider_id: &str) -> Option<(Value, std::time::Duration)> {
         let ids = self.identity.lock().unwrap_or_else(|e| e.into_inner());
-        ids.get(provider_id).map(|(id, at)| (id.view(), at.elapsed()))
+        ids.get(provider_id).map(|checked| (checked.identity.view(), checked.at.elapsed()))
     }
 
     /// Whether a status has been recorded for `provider_id`.
@@ -400,7 +424,7 @@ pub async fn code_status_route(ctx: &crate::routes::Ctx, args: &[Value]) -> Resu
             let status = json!({ "loggedIn": s.logged_in, "authMethod": s.auth_method, "apiProvider": s.api_provider });
             if let Some(id) = provider_id {
                 ctx.claude_policy.note_auth_status(id, status.clone());
-                ctx.claude_policy.note_identity(id, AccountIdentity::from_status(&s));
+                ctx.claude_policy.note_identity(id, AccountIdentity::from_status(&s), account);
             }
             let auth = if s.logged_in { policy::auth_from_status(Some(&status)) } else { ClaudeAuth::Unknown };
             Ok(json!({
@@ -469,7 +493,7 @@ pub async fn capability_route(ctx: &crate::routes::Ctx, args: &[Value]) -> Resul
 pub async fn plan_usage_route(ctx: &crate::routes::Ctx, args: &[Value]) -> Result<Value, String> {
     let id = args.first().and_then(Value::as_str).ok_or("claude:planUsage needs a provider id")?;
     let provider = provider(ctx, id).await?;
-    Ok(match ctx.claude_policy.plan_usage(&provider, ctx.turns.harness.plan_usage(id)) {
+    Ok(match plan_usage_status(ctx, &provider, id).await {
         PlanUsage::Unavailable(message) => json!({ "source": "none", "message": message }),
         PlanUsage::Example => json!({ "source": "example", "label": "Example data" }),
         PlanUsage::Observed(limits) => json!({ "source": "claude-code", "limits": limits }),
@@ -490,10 +514,18 @@ pub fn limits_key_provider<'a>(channel: &str, args: &'a [Value]) -> Option<&'a s
 /// an unread sign-in, or the dev preview, whose example the UI renders itself).
 pub async fn plan_usage_limits(ctx: &crate::routes::Ctx, id: &str) -> Result<Value, String> {
     let Ok(provider) = provider(ctx, id).await else { return Ok(Value::Null) };
-    Ok(match ctx.claude_policy.plan_usage(&provider, ctx.turns.harness.plan_usage(id)) {
+    Ok(match plan_usage_status(ctx, &provider, id).await {
         PlanUsage::Observed(limits) => limits,
         PlanUsage::Unavailable(_) | PlanUsage::Example => Value::Null,
     })
+}
+
+async fn plan_usage_status(ctx: &crate::routes::Ctx, provider: &Value, id: &str) -> PlanUsage {
+    if ctx.turns.harness.has_saved_plan_usage(id) {
+        ensure_auth_status(ctx, provider).await;
+    }
+    let account = ctx.claude_policy.usage_account(provider);
+    ctx.claude_policy.plan_usage(provider, ctx.turns.harness.plan_usage(id, account.as_deref()))
 }
 
 /// Whether a `chat:send` was started by automation rather than a person.
@@ -592,6 +624,7 @@ mod tests {
                 plan: Some("pro".into()),
                 ..Default::default()
             },
+            None,
         );
         let (view, age) = store.account_view("p").unwrap();
         assert_eq!(view["scope"], "personal");

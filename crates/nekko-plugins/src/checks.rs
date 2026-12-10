@@ -8,7 +8,7 @@ pub const PART_ID_PATTERN: &str = r"^[a-z0-9][a-z0-9.-]{0,63}$";
 /// The schema pattern for [`is_semver`].
 pub const SEMVER_PATTERN: &str = r"^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$";
 /// The schema pattern for [`is_host`].
-pub const HOST_PATTERN: &str = r"^[a-z0-9-]+(\.[a-z0-9-]+)+(:\d{1,5})?$";
+pub const HOST_PATTERN: &str = r"^(?!.*\.(localhost|local|internal|lan|home\.arpa)(:|$))[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z0-9-]*[a-z-][a-z0-9-]*(:\d{1,5})?$";
 /// The schema pattern for [`safe_package_path`] (without the length and control-character limits).
 pub const PATH_PATTERN: &str = r"^(?!/)(?!.*\\)(?!.*:)(?!(.*/)?\.{1,2}(/|$))(?!.*//)[^/].*[^/]$|^[^/\\:.]$";
 
@@ -70,6 +70,20 @@ pub fn is_semver(s: &str) -> bool {
 }
 
 /// A host name with at least one dot and an optional port, like `api.example.com` or `api.example.com:8443`.
+/// A character that changes how text shows without being seen: control
+/// characters (other than tab and newline), C1 controls, direction overrides
+/// and zero-width marks. In a manifest they could make the consent sheet or
+/// the CLI say something other than what the plugin holds (#4337).
+pub fn hidden_char(c: char) -> bool {
+    let n = c as u32;
+    (n < 0x20 && c != '\t' && c != '\n')
+        || (0x7f..=0x9f).contains(&n)
+        || matches!(n, 0x061c | 0x200b..=0x200f | 0x202a..=0x202e | 0x2060..=0x2069 | 0xfeff)
+}
+
+/// A host name a plugin may reach: lower-case DNS labels, an optional port.
+/// Not an IP address, and not a name for this computer or the local network
+/// (`.localhost`, `.local`, `.internal`, `.lan`, `.home.arpa`).
 pub fn is_host(s: &str) -> bool {
     let (name, port) = match s.split_once(':') {
         Some((n, p)) => (n, Some(p)),
@@ -79,6 +93,12 @@ pub fn is_host(s: &str) -> bool {
         return false;
     }
     let parts: Vec<&str> = name.split('.').collect();
+    if parts.last().is_some_and(|tld| tld.chars().all(|c| c.is_ascii_digit())) {
+        return false;
+    }
+    if [".localhost", ".local", ".internal", ".lan", ".home.arpa"].iter().any(|s| name.ends_with(s)) {
+        return false;
+    }
     parts.len() >= 2 && parts.iter().all(|p| !p.is_empty() && p.chars().all(|c| lower_alnum(c) || c == '-'))
 }
 
@@ -89,7 +109,12 @@ pub fn safe_package_path(p: &str) -> bool {
         return false;
     }
     // Control characters would also break the SIGNATURES listing's one-line-per-file format.
-    if p.chars().any(|c| (c as u32) < 0x20 || c as u32 == 0x7f) {
+    if p.chars().any(|c| (c as u32) < 0x20 || hidden_char(c)) {
+        return false;
+    }
+    // Combining marks: "é" written as "e" and an accent would name the same
+    // file as "é" on macOS. Only the composed form is accepted (#4337).
+    if p.chars().any(|c| (0x300..=0x36f).contains(&(c as u32))) {
         return false;
     }
     p.split('/').all(|s| !s.is_empty() && s != "." && s != "..")
@@ -135,6 +160,18 @@ mod tests {
         assert!(!is_host("API.example.com"));
         assert!(!is_host("api.example.com:"));
         assert!(!is_host("https://api.example.com"));
+        for bad in [
+            "10.0.0.1",
+            "192.168.1.20:8080",
+            "127.0.0.1",
+            "printer.local",
+            "db.internal",
+            "nas.home.arpa",
+            "app.localhost",
+        ] {
+            assert!(!is_host(bad), "{bad}");
+        }
+        assert!(is_host("1password.com") && is_host("api.v2.example.io"));
     }
 
     #[test]
@@ -142,8 +179,34 @@ mod tests {
         for ok in ["panel.html", "a/b.js", "x", "skills/review"] {
             assert!(safe_package_path(ok), "{ok}");
         }
-        for bad in ["", "../x", "a/../x", "/x", "C:/x", "a\\b", "a/./b", "a//b", "a/", "a\nb"] {
+        for bad in [
+            "",
+            "../x",
+            "a/../x",
+            "/x",
+            "C:/x",
+            "a\\b",
+            "a/./b",
+            "a//b",
+            "a/",
+            "a\nb",
+            "a\u{202e}lmth.js",
+            "cafe\u{301}.css",
+            "a\u{85}b",
+        ] {
             assert!(!safe_package_path(bad), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn hidden_characters() {
+        for c in [
+            '\u{0}', '\u{1b}', '\u{7f}', '\u{85}', '\u{9b}', '\u{200b}', '\u{200f}', '\u{202e}', '\u{2066}', '\u{feff}',
+        ] {
+            assert!(hidden_char(c), "{:x}", c as u32);
+        }
+        for c in ['a', '\t', '\n', 'é', '日', '—'] {
+            assert!(!hidden_char(c), "{c}");
         }
     }
 }

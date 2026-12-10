@@ -90,7 +90,13 @@ fn from_zip<R: std::io::Read + std::io::Seek>(reader: R, marketplace: Option<&st
         let c = claude_code::convert(files, marketplace).map_err(joined)?;
         return Ok(Loaded { package: c.package, notes: Some(c.notes) });
     }
-    Ok(Loaded { package: package_from_files(files, &[]).map_err(joined)?, notes: None })
+    native(package_from_files(files, &[]).map_err(joined)?)
+}
+
+/// A package of its own, not converted from Claude Code.
+fn native(package: Package) -> Result<Loaded, String> {
+    claude_code::refuse_claude_id(&package.manifest.id)?;
+    Ok(Loaded { package, notes: None })
 }
 
 /// `{ path }` (a `.nekko` file, a zip, or a Claude Code plugin's folder, on
@@ -115,7 +121,7 @@ fn package(arg: Option<&Value>) -> Result<Loaded, String> {
             let files = claude_code::read_dir(p).map_err(|e| e.join("\n"))?;
             // A plugin being written (#4342): its own folder, read like a package.
             if files.contains_key(nekko_plugins::MANIFEST_FILE) {
-                return Ok(Loaded { package: package_from_files(files, &[]).map_err(|e| e.join("\n"))?, notes: None });
+                return native(package_from_files(files, &[]).map_err(|e| e.join("\n"))?);
             }
             if !claude_code::is_claude_code(&files) {
                 return Err(format!("{path} is not a Claude Code plugin: it has no {}", claude_code::CLAUDE_MANIFEST));
@@ -289,9 +295,27 @@ fn route_blocking(data_dir: &Path, channel: &str, args: &[Value]) -> Result<Valu
 }
 
 /// The id a plugin's connector runs under, safe inside a tool name
-/// (`mcp__<id>__<tool>`): `acme.notes:notes` becomes `acme-notes-notes`.
+/// (`mcp__<id>__<tool>`): `acme.notes:notes` becomes `acme-notes-notes-<hash>`.
+/// The hash of the whole id keeps two plugins whose ids read the same once
+/// their dots and dashes are flattened apart (#4337), so neither takes the
+/// other's tools or their "always allow".
 pub fn connector_server_id(qualified: &str) -> String {
-    qualified.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '-' }).collect()
+    use sha2::{Digest, Sha256};
+    let flat: String =
+        qualified.chars().take(40).map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '-' }).collect();
+    let hash = Sha256::digest(qualified.as_bytes());
+    format!("{flat}-{:02x}{:02x}{:02x}{:02x}", hash[0], hash[1], hash[2], hash[3])
+}
+
+/// What a plugin's hooks and local connectors may touch under the OS sandbox
+/// (#4337): read its own files, write its data folder (made here). Returns
+/// the policy and the data folder.
+fn sandbox_policy(store: &Store, plugin: &str, version: &str) -> (Value, String) {
+    let data = store.data_dir_of(plugin);
+    let _ = std::fs::create_dir_all(&data);
+    let data = data.to_string_lossy().into_owned();
+    let files = store.plugin_dir_of(plugin, version).to_string_lossy().into_owned();
+    (serde_json::json!({ "read": [files], "write": [data] }), data)
 }
 
 /// The MCP servers to run: the person's own (`settings.mcpServers`), then
@@ -300,7 +324,8 @@ pub fn connector_server_id(qualified: &str) -> String {
 /// at the plugin's folder. One whose id the person already uses is left out.
 pub fn mcp_servers(data_dir: &Path, settings: &Value) -> Value {
     let mut list: Vec<Value> = settings.get("mcpServers").and_then(Value::as_array).cloned().unwrap_or_default();
-    let Ok(found) = Store::new(data_dir).contributions(nekko_plugins::safe_mode()) else {
+    let store = Store::new(data_dir);
+    let Ok(found) = store.contributions(nekko_plugins::safe_mode()) else {
         return Value::Array(list);
     };
     for c in found.items.into_iter().filter(|c| c.kind == "connector") {
@@ -317,6 +342,11 @@ pub fn mcp_servers(data_dir: &Path, settings: &Value) -> Value {
             "enabled": true,
             "plugin": { "id": c.from.plugin, "name": c.from.name, "connector": c.part },
         });
+        if d.get("command").and_then(Value::as_str).is_some_and(|c| !c.is_empty()) {
+            let (policy, data) = sandbox_policy(&store, &c.from.plugin, &c.from.version);
+            server["sandbox"] = policy;
+            server["plugin"]["data"] = Value::String(data);
+        }
         if let Some(url) = d.get("url") {
             server["url"] = url.clone();
         }
@@ -333,14 +363,17 @@ pub fn mcp_servers(data_dir: &Path, settings: &Value) -> Value {
 /// the plugin's folder. Read each time, never copied into settings.
 pub fn hook_rules(data_dir: &Path, settings: &Value) -> Value {
     let mut list: Vec<Value> = settings.get("hooks").and_then(Value::as_array).cloned().unwrap_or_default();
-    let Ok(found) = Store::new(data_dir).contributions(nekko_plugins::safe_mode()) else {
+    let store = Store::new(data_dir);
+    let Ok(found) = store.contributions(nekko_plugins::safe_mode()) else {
         return Value::Array(list);
     };
     for c in found.items.into_iter().filter(|c| c.kind == "hook") {
         let mut rule = c.detail.clone();
         let Some(obj) = rule.as_object_mut() else { continue };
         obj.insert("id".into(), Value::String(c.id.clone()));
-        obj.insert("plugin".into(), serde_json::json!({ "id": c.from.plugin, "name": c.from.name }));
+        let (policy, data) = sandbox_policy(&store, &c.from.plugin, &c.from.version);
+        obj.insert("plugin".into(), serde_json::json!({ "id": c.from.plugin, "name": c.from.name, "data": data }));
+        obj.insert("sandbox".into(), policy);
         if let Some(dir) = &c.path {
             obj.insert("cwd".into(), Value::String(dir.to_string_lossy().into_owned()));
         }
@@ -357,6 +390,8 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
     let out =
         tokio::task::spawn_blocking(move || route_blocking(&dir, &name, &args)).await.map_err(|e| e.to_string())??;
     if let Some(id) = changed(channel, &out) {
+        // Its connectors stop now; the next turn starts them on its new files if it is still on (#4337).
+        ctx.mcp.stop_plugin(&id);
         ctx.hub.publish(CHANGED, serde_json::json!({ "id": id }), false);
     }
     Ok(out)
@@ -387,8 +422,28 @@ mod tests {
 
     #[test]
     fn a_connector_id_is_safe_in_a_tool_name() {
-        assert_eq!(connector_server_id("acme.notes:notes.v2"), "acme-notes-notes-v2");
+        assert!(connector_server_id("acme.notes:notes.v2").starts_with("acme-notes-notes-v2-"));
         assert!(!connector_server_id("a.b:c").contains("__"));
+        // Ids that flatten the same stay apart.
+        assert_ne!(connector_server_id("com.a-b:c"), connector_server_id("com.a.b:c"));
+        assert!(connector_server_id(&format!("com.{}:c", "x".repeat(200))).len() <= 49);
+    }
+
+    #[test]
+    fn only_a_plugin_brought_over_from_claude_code_may_have_a_claude_id() {
+        let dir = std::env::temp_dir().join(format!("nekkod-plugin-claude-id-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let manifest = |id: &str| {
+            json!({ "format": 2, "kind": "plugin", "id": id, "name": "Kit", "version": "1.0.0" }).to_string()
+        };
+        std::fs::write(dir.join("nekko.json"), manifest("claude.official.kit")).unwrap();
+        let path = json!({ "path": dir.to_string_lossy() });
+        let err = package(Some(&path)).err().expect("refused");
+        assert!(err.contains("brought over from Claude Code"), "{err}");
+        std::fs::write(dir.join("nekko.json"), manifest("com.example.kit")).unwrap();
+        assert!(package(Some(&path)).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -411,20 +466,36 @@ mod tests {
         let fp = store.inspect(&pkg).unwrap().fingerprint;
         store.install(&pkg, Some(&fp)).unwrap();
 
-        let settings = json!({ "mcpServers": [{ "id": "com-example-notes-taken", "name": "Mine", "enabled": true, "command": "x", "args": [] }] });
+        let taken = connector_server_id("com.example.notes:taken");
+        let settings =
+            json!({ "mcpServers": [{ "id": taken, "name": "Mine", "enabled": true, "command": "x", "args": [] }] });
         let list = mcp_servers(&data, &settings);
         let ids: Vec<&str> = list.as_array().unwrap().iter().map(|s| s["id"].as_str().unwrap()).collect();
-        assert_eq!(ids, ["com-example-notes-taken", "com-example-notes-notes", "com-example-notes-web"]);
+        assert_eq!(
+            ids,
+            [
+                taken.clone(),
+                connector_server_id("com.example.notes:notes"),
+                connector_server_id("com.example.notes:web")
+            ]
+        );
         assert_eq!(list[0]["name"], "Mine", "the person's own wins a clash");
         let local = &list[1];
         assert_eq!(local["command"], "node");
         assert_eq!(local["args"], json!(["server.js"]));
         assert_eq!(local["enabled"], true);
+        let data_of = data.join("plugins/com.example.notes/data").to_string_lossy().into_owned();
+        assert_eq!(local["sandbox"]["write"], json!([data_of]));
+        assert_eq!(local["plugin"]["data"], json!(data_of));
+        assert!(list[2].get("sandbox").is_none(), "a remote connector runs nothing here");
         assert_eq!(
             local["cwd"].as_str().map(std::path::PathBuf::from),
             Some(data.join("plugins/com.example.notes/1.0.0"))
         );
-        assert_eq!(local["plugin"], json!({ "id": "com.example.notes", "name": "Notes kit", "connector": "notes" }));
+        assert_eq!(
+            local["plugin"],
+            json!({ "id": "com.example.notes", "name": "Notes kit", "connector": "notes", "data": data_of })
+        );
         let remote = &list[2];
         assert_eq!(remote["url"], "https://mcp.example.com/mcp");
         assert!(remote.get("cwd").is_none() && remote.get("token").is_none());
@@ -458,7 +529,12 @@ mod tests {
         assert_eq!(h["event"], "PostToolUse");
         assert_eq!(h["matcher"], "write_file");
         assert_eq!(h["command"], "./fmt.sh");
-        assert_eq!(h["plugin"], json!({ "id": "com.example.fmt", "name": "Formatter" }));
+        let data_of = data.join("plugins/com.example.fmt/data").to_string_lossy().into_owned();
+        assert_eq!(h["plugin"], json!({ "id": "com.example.fmt", "name": "Formatter", "data": data_of }));
+        // Under the OS sandbox it reads its own files and writes only its data folder (#4337).
+        let files = data.join("plugins/com.example.fmt/1.0.0").to_string_lossy().into_owned();
+        assert_eq!(h["sandbox"], json!({ "read": [files], "write": [data_of] }));
+        assert!(data.join("plugins/com.example.fmt/data").is_dir());
         assert_eq!(h["cwd"].as_str().map(std::path::PathBuf::from), Some(data.join("plugins/com.example.fmt/1.0.0")));
         let parsed = nekko_tools::hooks::rules(&rules);
         assert!(!nekko_tools::hooks::is_plugin(&parsed[0]) && nekko_tools::hooks::is_plugin(&parsed[1]));

@@ -231,6 +231,17 @@ pub const PLAIN_ENV: &[&str] = &[
     "USERPROFILE",
 ];
 
+/// Starts `cmd` with only the [`PLAIN_ENV`] variables of this process: what a
+/// plugin's connector or hook gets (#4337), never the engine's own keys.
+pub fn plain_env_command(cmd: &mut tokio::process::Command) {
+    cmd.env_clear();
+    for (k, v) in std::env::vars_os() {
+        if k.to_str().is_some_and(|k| PLAIN_ENV.iter().any(|p| p.eq_ignore_ascii_case(k))) {
+            cmd.env(k, v);
+        }
+    }
+}
+
 /// Removes every variable of this process but the [`PLAIN_ENV`] ones.
 pub fn plain_env_changes() -> Vec<crate::gitguard::EnvChange> {
     std::env::vars_os()

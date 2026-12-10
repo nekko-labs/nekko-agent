@@ -94,6 +94,43 @@ fn an_update_that_asks_for_more_needs_approval_again() {
     assert_eq!(store.list().unwrap()[0].level, Level::Full);
 }
 
+const HOOK: &str =
+    r##", "contributes": { "hooks": [{ "id": "fmt", "event": "PostToolUse", "command": "./fmt.sh" }] }"##;
+
+#[test]
+fn an_update_that_changes_the_code_a_full_plugin_runs_asks_again() {
+    let store = Store::new(&scratch());
+    let v1 = package("1.0.0", HOOK, &[("fmt.sh", "echo fmt")]);
+    store.install(&v1, Some(&store.inspect(&v1).unwrap().fingerprint)).unwrap();
+
+    // Same manifest, new script: the hook now does something else.
+    let v2 = package("1.0.1", HOOK, &[("fmt.sh", "echo something else")]);
+    let Outcome::NeedsApproval { inspection } = store.install(&v2, None).unwrap() else { panic!("expected approval") };
+    assert_eq!(inspection.access_grows, ["Changes the code it runs on your computer"]);
+    assert_eq!(store.list().unwrap()[0].version, "1.0.0");
+    store.install(&v2, Some(&inspection.fingerprint)).unwrap();
+    assert_eq!(store.list().unwrap()[0].version, "1.0.1");
+
+    // A local connector counts as code too.
+    let store = Store::new(&scratch());
+    let conn = r#", "contributes": { "connectors": [{ "id": "notes", "name": "Notes", "command": "node", "args": ["server.js"] }] }"#;
+    let v1 = package("1.0.0", conn, &[("server.js", "a")]);
+    store.install(&v1, Some(&store.inspect(&v1).unwrap().fingerprint)).unwrap();
+    let v2 = package("1.0.1", conn, &[("server.js", "b")]);
+    assert!(store.inspect(&v2).unwrap().needs_approval);
+}
+
+#[test]
+fn a_changed_hook_timeout_or_name_counts_as_more_access() {
+    let store = Store::new(&scratch());
+    let v1 = package("1.0.0", HOOK, &[("fmt.sh", "x")]);
+    store.install(&v1, Some(&store.inspect(&v1).unwrap().fingerprint)).unwrap();
+    let slower = r##", "contributes": { "hooks": [{ "id": "fmt", "event": "PostToolUse", "command": "./fmt.sh", "timeoutMs": 60000 }] }"##;
+    let v2 = package("1.0.1", slower, &[("fmt.sh", "x")]);
+    let grows = store.inspect(&v2).unwrap().access_grows;
+    assert_eq!(grows, ["Adds or changes what runs after the agent uses a tool: ./fmt.sh"]);
+}
+
 #[test]
 fn safe_mode_turns_every_plugin_off_and_remove_deletes_the_files() {
     let data = scratch();
@@ -154,14 +191,22 @@ fn connectors_show_their_own_badge_and_a_connector_only_plugin_no_level() {
     assert_eq!(items[0].path.as_deref(), Some(store.plugin_dir(&plugin).as_path()));
     assert!(items[1].path.is_none());
 
-    // A theme as well: the level shows, beside the connector badge.
+    // A theme beside a local connector: no "Style, safe" next to a program it runs (#4337).
     let both = package(
         "1.0.0",
         r##", "contributes": { "themes": [{ "id": "calm", "label": "Calm", "mode": "light", "accent": "#5a2352", "accent2": "#8a4a7f" }],
             "connectors": [{ "id": "notes", "name": "Notes", "command": "node" }] }"##,
         &[],
     );
-    assert!(store.inspect(&both).unwrap().shows_level);
+    assert!(!store.inspect(&both).unwrap().shows_level);
+    // Beside a remote one, the level shows with the connector badge.
+    let remote = package(
+        "1.0.0",
+        r##", "contributes": { "themes": [{ "id": "calm", "label": "Calm", "mode": "light", "accent": "#5a2352", "accent2": "#8a4a7f" }],
+            "connectors": [{ "id": "web", "name": "Web", "url": "https://mcp.example.com/mcp" }] }"##,
+        &[],
+    );
+    assert!(store.inspect(&remote).unwrap().shows_level);
     assert!(store.inspect(&package("1.0.0", "", &[])).unwrap().shows_level, "an empty plugin is Style");
 }
 
@@ -182,7 +227,17 @@ fn a_frame_gets_its_plugins_files_and_nothing_else() {
     assert!(page.csp.starts_with("default-src 'none'; script-src 'self';"));
     assert_eq!(store.asset("com.example.calm", "ui/app.js", false).unwrap().mime, "text/javascript; charset=utf-8");
 
-    for bad in ["nekko.json", "SIGNATURES", "../state.json", "ui/../nekko.json", "/etc/passwd", "ui", "missing.html"] {
+    for bad in [
+        "nekko.json",
+        "SIGNATURES",
+        "NEKKO.JSON",
+        "Signatures",
+        "../state.json",
+        "ui/../nekko.json",
+        "/etc/passwd",
+        "ui",
+        "missing.html",
+    ] {
         assert!(store.asset("com.example.calm", bad, false).is_err(), "{bad}");
     }
     assert!(store.asset("com.example.other", "ui/panel.html", false).is_err());
@@ -198,6 +253,17 @@ fn a_plugin_without_panels_serves_no_files() {
     let Outcome::NeedsApproval { inspection } = store.install(&pkg, None).unwrap() else { panic!() };
     store.install(&pkg, Some(&inspection.fingerprint)).unwrap();
     assert!(store.asset("com.example.calm", "themes/calm.json", false).unwrap_err().contains("no panels"));
+}
+
+/// A plugin that only brings a layout serves its page (#4336).
+#[test]
+fn a_layout_only_plugin_serves_its_page() {
+    let store = Store::new(&scratch());
+    let extra = r#", "contributes": { "layouts": [{ "id": "desk", "label": "Desk", "entry": "layout/index.html" }] }"#;
+    let pkg = package("1.0.0", extra, &[("layout/index.html", "<p>desk</p>")]);
+    let Outcome::NeedsApproval { inspection } = store.install(&pkg, None).unwrap() else { panic!() };
+    store.install(&pkg, Some(&inspection.fingerprint)).unwrap();
+    assert_eq!(store.asset("com.example.calm", "layout/index.html", false).unwrap().bytes, b"<p>desk</p>");
 }
 
 /// The folders a plugin's tool runs may use are the person's to pick (#4334).

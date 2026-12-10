@@ -18,7 +18,7 @@ import { resolveAppIcon } from './appIcon.js';
 import { handOverToInstaller, shouldHandOver } from './linuxSetup.js';
 import { desktopVersion } from './appVersion.js';
 import { EngineProcess } from './engine-process.js';
-import { handleModProtocol, registerModScheme } from './modProtocol.js';
+import { guardModFrames, handleModProtocol, registerModScheme } from './modProtocol.js';
 import { confirmWindowsDevFirewall } from './windowsDevFirewall.js';
 import { showWindowsDevFirewall } from './windowsDevFirewallWindow.js';
 import { startAppLog } from './appLog.js';
@@ -337,6 +337,8 @@ function wireAppWindow(win: BrowserWindow): void {
   win.once('closed', () => { applicationWindows.delete(windowId); forgetVisibility(); });
   win.webContents.on('did-start-loading', forgetVisibility);
   win.webContents.on('render-process-gone', forgetVisibility);
+  // Plugin frames stay on their own plugin's files (#4337).
+  guardModFrames(win.webContents);
   win.webContents.setWindowOpenHandler(({ url }) => {
     // The click comes from this foreground desktop window, not the background daemon.
     // The default browser decides how to reuse its windows and tabs.

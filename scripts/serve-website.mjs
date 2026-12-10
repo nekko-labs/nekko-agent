@@ -59,7 +59,7 @@ export function createWebsiteServer() {
       }
       try {
         const body = await readFile(file);
-        res.writeHead(200, { 'Content-Type': types[extname(file)] ?? 'application/octet-stream', 'Cache-Control': 'no-store' });
+        res.writeHead(200, { 'Content-Type': pathname === '/.well-known/apple-app-site-association' ? 'application/json' : (types[extname(file)] ?? 'application/octet-stream'), 'Cache-Control': 'no-store' });
         res.end(req.method === 'HEAD' ? undefined : body);
         return;
       } catch (error) {

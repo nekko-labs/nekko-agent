@@ -21,7 +21,7 @@ use nekko_plugins::Store;
 use nekko_plugins::tool_access::{RUNNABLE_TOOLS, RunPolicy, ToolAccess, secret_path};
 use nekko_tools::{
     Action, Approver, BoxFuture, Cancel, ChatMode, SandboxMode, Severity, ToolCall, ToolContext, Workspace,
-    default_guardrails, execute,
+    classify_command, default_guardrails, execute,
 };
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -92,6 +92,25 @@ fn plugin_guardrails() -> Vec<nekko_tools::GuardrailRule> {
     rules
 }
 
+/// Whether one of `plugin`'s questions is waiting for the person.
+fn waiting(plugin: &str) -> bool {
+    lock(&ASKS).values().any(|a| a.plugin == plugin)
+}
+
+/// What the first question says. A yes to it covers the guardrails' own
+/// questions about the same call, so it names what they would ask about.
+fn ask_reason(call: &ToolCall) -> (String, Severity) {
+    let command = call.input.get("command").and_then(Value::as_str).filter(|_| call.name == "bash");
+    let Some(command) = command else { return ("Run a tool".into(), Severity::Medium) };
+    let decision = classify_command(command, &plugin_guardrails());
+    let labels: Vec<&str> =
+        decision.matches.iter().filter(|m| m.action == Action::Ask).map(|m| m.label.as_str()).collect();
+    if labels.is_empty() {
+        return ("Run a tool".into(), Severity::Medium);
+    }
+    (format!("The guardrails flag it: {}", labels.join(", ")), decision.severity.max(Severity::Medium))
+}
+
 /// The audit file a plugin's runs go to: `audit/plugin-<id>.jsonl`.
 fn audit_id(plugin: &str) -> String {
     format!("plugin-{}", plugin.replace('.', "-"))
@@ -121,7 +140,15 @@ impl PluginApprover {
             "severity": severity,
         });
         let (tx, rx) = oneshot::channel();
-        lock(&ASKS).insert(id.clone(), Ask { plugin: self.plugin.clone(), view: view.clone(), tx });
+        {
+            // One question per plugin at a time: a plugin can't queue a pile
+            // of them for the person to click through (#4337).
+            let mut asks = lock(&ASKS);
+            if asks.values().any(|a| a.plugin == self.plugin) {
+                return false;
+            }
+            asks.insert(id.clone(), Ask { plugin: self.plugin.clone(), view: view.clone(), tx });
+        }
         self.hub.publish(ASK_EVENT, view, false);
         let answer = matches!(tokio::time::timeout(ASK_TIMEOUT, rx).await, Ok(Ok(true)));
         lock(&ASKS).remove(&id);
@@ -196,6 +223,10 @@ async fn run_tool(ctx: &Ctx, data_dir: &Path, plugin: &str, tool: &str, input: V
         log("refused", true);
         return Ok(refusal("Plugins can't read or change files that hold credentials"));
     }
+    if waiting(plugin) {
+        log("refused", true);
+        return Ok(refusal(format!("{} is still waiting for an answer to its last question", p.name)));
+    }
     let cancel = cancel_for(plugin);
     let mut approver = PluginApprover {
         hub: ctx.hub.clone(),
@@ -208,8 +239,9 @@ async fn run_tool(ctx: &Ctx, data_dir: &Path, plugin: &str, tool: &str, input: V
     // commands ask every time, under either policy.
     let asks = policy == RunPolicy::Ask || tool == "bash";
     if asks {
+        let (reason, severity) = ask_reason(&call);
         let ok = tokio::select! {
-            ok = approver.ask(&call, "Run a tool", Severity::Medium) => ok,
+            ok = approver.ask(&call, &reason, severity) => ok,
             _ = cancel.cancelled() => false,
         };
         if !ok {
@@ -230,6 +262,12 @@ async fn run_tool(ctx: &Ctx, data_dir: &Path, plugin: &str, tool: &str, input: V
         .collect();
     tc.default_cwd = folders.first().cloned();
     tc.plain_env = true;
+    // Commands also run under the OS sandbox where there is one (#4337): they
+    // write only to the picked folders and can't read Nekko's data or logins.
+    tc.runner = Arc::new(nekko_tools::os_sandbox::SandboxRunner {
+        policy: nekko_tools::os_sandbox::Policy { read: Vec::new(), write: folders.clone() },
+        cache: store.data_dir_of(plugin).join("cache"),
+    });
     tc.cancel = cancel;
 
     let started = std::time::Instant::now();
@@ -312,6 +350,17 @@ mod tests {
     fn only_file_tools_paths_are_checked_for_credentials() {
         assert_eq!(paths_in("read_file", &json!({ "path": ".env", "x": 1 })), [".env"]);
         assert!(paths_in("bash", &json!({ "command": "cat .env" })).is_empty());
+    }
+
+    #[test]
+    fn the_first_question_names_what_the_guardrails_would_ask_about() {
+        let call = |name: &str, input: Value| ToolCall { id: "c".into(), name: name.into(), input };
+        assert_eq!(ask_reason(&call("bash", json!({ "command": "echo hi" }))), ("Run a tool".into(), Severity::Medium));
+        assert_eq!(ask_reason(&call("write_file", json!({ "path": "a" }))).0, "Run a tool");
+        let (reason, severity) = ask_reason(&call("bash", json!({ "command": "rm -rf build" })));
+        assert!(reason.starts_with("The guardrails flag it: "), "{reason}");
+        assert!(reason.len() > "The guardrails flag it: ".len(), "{reason}");
+        assert!(severity >= Severity::Medium);
     }
 
     #[test]

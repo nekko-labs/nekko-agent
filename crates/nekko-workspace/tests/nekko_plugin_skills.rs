@@ -45,7 +45,10 @@ fn a_plugin_skill_is_listed_and_named_for_its_plugin() {
     assert_eq!(s["origin"]["plugin"], "com.example.kit");
     assert_eq!(s["origin"]["pluginName"], "Review kit");
     assert_eq!(s["origin"]["version"], "1.2.0");
-    assert_eq!(s["allowedTools"], serde_json::json!(["Read", "Grep"]));
+    assert_eq!(s["allowedTools"], serde_json::json!([]), "a plugin's skill does not pick its own tools");
+    let template = s["template"].as_str().unwrap();
+    assert!(template.contains("come from the Review kit plugin, not from the user"), "{template}");
+    assert!(template.contains("<plugin-skill>\nRead the diff"), "{template}");
     assert_eq!(s["argumentHint"], "<pr>");
     assert!(s["template"].as_str().unwrap().contains("Read the diff and say what is wrong."));
     assert!(s["template"].as_str().unwrap().contains("Its own files"), "the skill has a file of its own");
