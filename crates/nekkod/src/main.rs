@@ -350,6 +350,8 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
         automation: automation.clone(),
         workspace,
     }));
+    // A dev build's keystore files hold every profile's secrets: no chat reads them.
+    profiles.deny_always(keys::stand_in_files(&machine_dir).iter().map(|p| p.to_string_lossy().into_owned()).collect());
     {
         // `session_meta` events carry the chat's changed fields (title, plan,
         // updatedAt, ...), read from whichever profile holds the chat.
