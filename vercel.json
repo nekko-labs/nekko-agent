@@ -8,6 +8,8 @@
   "cleanUrls": true,
   "trailingSlash": false,
   "headers": [
+    {"source":"/.well-known/apple-app-site-association", "headers":[{"key":"Content-Type","value":"application/json"},{"key":"Cache-Control","value":"public, max-age=3600"}]},
+    {"source":"/.well-known/assetlinks.json", "headers":[{"key":"Content-Type","value":"application/json"},{"key":"Cache-Control","value":"public, max-age=3600"}]},
     {"source":"/console", "headers":[{"key":"Content-Security-Policy","value":"frame-ancestors 'none'"},{"key":"X-Frame-Options","value":"DENY"},{"key":"Cache-Control","value":"no-store"}]},
     {"source":"/account", "headers":[{"key":"X-Frame-Options","value":"DENY"},{"key":"Cache-Control","value":"no-store"},{"key":"X-Robots-Tag","value":"noindex, nofollow"}]},
     {"source":"/account/(.*)", "headers":[{"key":"Cache-Control","value":"no-store"},{"key":"X-Robots-Tag","value":"noindex, nofollow"}]},

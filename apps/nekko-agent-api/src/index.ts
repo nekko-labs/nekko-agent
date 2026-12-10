@@ -28,6 +28,7 @@ import { sweepDailyReplies } from "./github-offers.js";
 import type { WebhookConfig } from "./github-webhook.js";
 import { vapidFromEnv, createPushDispatch, sendDailyDigest } from "./push.js";
 import { processNewsletterBatch } from "./team-dashboard.js";
+import { androidOrigin } from "./passkeys.js";
 
 const url = process.env.DATABASE_URL;
 if (!url) {
@@ -280,7 +281,14 @@ setInterval(purgeAuditLog, 24 * 60 * 60 * 1000).unref();
 
 // Passkeys (#4646): on once the relying party id is set. The id is the registrable domain the passkeys belong to and cannot change later.
 const passkeyRpId = process.env.PASSKEY_RP_ID?.trim().toLowerCase();
-const passkeys = passkeyRpId ? { rpId: passkeyRpId, origins: parseList(process.env.PASSKEY_ORIGINS).length ? parseList(process.env.PASSKEY_ORIGINS) : allowedOrigins } : undefined;
+// The Android app's ceremonies carry its own origin, derived from its signing certificate (PASSKEY_ANDROID_CERT_SHA256, comma separated, as in assetlinks.json). Unset until the release certificate is known.
+const androidPasskeyOrigins = parseList(process.env.PASSKEY_ANDROID_CERT_SHA256).flatMap((f) => {
+  const origin = androidOrigin(f);
+  if (!origin) console.warn("PASSKEY_ANDROID_CERT_SHA256 has an entry that is not a SHA-256 fingerprint; ignored");
+  return origin ? [origin] : [];
+});
+const passkeyOrigins = [...(parseList(process.env.PASSKEY_ORIGINS).length ? parseList(process.env.PASSKEY_ORIGINS) : allowedOrigins), ...androidPasskeyOrigins];
+const passkeys = passkeyRpId ? { rpId: passkeyRpId, origins: passkeyOrigins } : undefined;
 const app = buildServer({ db, passkeys, memoryGate, hypergateBridge, relayPresence, relay, accountsAllowedDomains, accountsAllowedEmails, cloudSignupMode, billingProvider, stripe, staffEmails, privacyReviewers: parseList(process.env.NEKKO_PRIVACY_REVIEWER_SUBJECTS), fleetEnabled: process.env.NEKKO_FLEET_ENABLED === "1", orgsEnabled: process.env.NEKKO_ORGS_ENABLED === "1", orgsAllowedEmails, allowedOrigins, logger: true, signIn, machines, mailer, publicUrl: process.env.PUBLIC_URL || undefined, deleteAuthUser, alert, githubApp, webhookConfig, lifecycleSink, pushDispatch, teamDashboard: { screenshotSigningKey: screenshotSigningKey ?? undefined, vapid, postalAddress, adminEmails: parseList(process.env.NEKKO_ADMIN_EMAILS) } });
 const port = Number(process.env.PORT ?? 4320);
 await app.listen({ host: "0.0.0.0", port });
