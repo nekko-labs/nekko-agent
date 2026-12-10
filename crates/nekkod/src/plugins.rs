@@ -90,7 +90,13 @@ fn from_zip<R: std::io::Read + std::io::Seek>(reader: R, marketplace: Option<&st
         let c = claude_code::convert(files, marketplace).map_err(joined)?;
         return Ok(Loaded { package: c.package, notes: Some(c.notes) });
     }
-    Ok(Loaded { package: package_from_files(files, &[]).map_err(joined)?, notes: None })
+    native(package_from_files(files, &[]).map_err(joined)?)
+}
+
+/// A package of its own, not converted from Claude Code.
+fn native(package: Package) -> Result<Loaded, String> {
+    claude_code::refuse_claude_id(&package.manifest.id)?;
+    Ok(Loaded { package, notes: None })
 }
 
 /// `{ path }` (a `.nekko` file, a zip, or a Claude Code plugin's folder, on
@@ -115,7 +121,7 @@ fn package(arg: Option<&Value>) -> Result<Loaded, String> {
             let files = claude_code::read_dir(p).map_err(|e| e.join("\n"))?;
             // A plugin being written (#4342): its own folder, read like a package.
             if files.contains_key(nekko_plugins::MANIFEST_FILE) {
-                return Ok(Loaded { package: package_from_files(files, &[]).map_err(|e| e.join("\n"))?, notes: None });
+                return native(package_from_files(files, &[]).map_err(|e| e.join("\n"))?);
             }
             if !claude_code::is_claude_code(&files) {
                 return Err(format!("{path} is not a Claude Code plugin: it has no {}", claude_code::CLAUDE_MANIFEST));
@@ -401,6 +407,23 @@ mod tests {
         // Ids that flatten the same stay apart.
         assert_ne!(connector_server_id("com.a-b:c"), connector_server_id("com.a.b:c"));
         assert!(connector_server_id(&format!("com.{}:c", "x".repeat(200))).len() <= 49);
+    }
+
+    #[test]
+    fn only_a_plugin_brought_over_from_claude_code_may_have_a_claude_id() {
+        let dir = std::env::temp_dir().join(format!("nekkod-plugin-claude-id-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let manifest = |id: &str| {
+            json!({ "format": 2, "kind": "plugin", "id": id, "name": "Kit", "version": "1.0.0" }).to_string()
+        };
+        std::fs::write(dir.join("nekko.json"), manifest("claude.official.kit")).unwrap();
+        let path = json!({ "path": dir.to_string_lossy() });
+        let err = package(Some(&path)).err().expect("refused");
+        assert!(err.contains("brought over from Claude Code"), "{err}");
+        std::fs::write(dir.join("nekko.json"), manifest("com.example.kit")).unwrap();
+        assert!(package(Some(&path)).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

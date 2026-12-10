@@ -86,6 +86,10 @@ pub fn read_dir(dir: &Path) -> Result<BTreeMap<String, Vec<u8>>, Vec<String>> {
                 stack.push((e.path(), rel));
                 continue;
             }
+            // A pipe or device would block the read, holding up every plugin call (#4337).
+            if !kind.is_file() && !kind.is_symlink() {
+                return Err(vec![format!("{rel} is not a regular file")]);
+            }
             let size = e.metadata().map(|m| m.len()).unwrap_or(0);
             entries.push(Entry { path: rel.clone(), size, symlink: kind.is_symlink(), encrypted: false });
             paths.push((rel, e.path()));
@@ -124,6 +128,16 @@ fn slug(s: &str) -> String {
         }
     }
     out.trim_end_matches('-').chars().take(60).collect()
+}
+
+/// Ids starting `claude.` are for plugins brought over from Claude Code
+/// ([`plugin_id`]): a package of its own can't take one, so it can't stand in
+/// for, or update, a plugin the person brought over (#4337).
+pub fn refuse_claude_id(id: &str) -> Result<(), String> {
+    if id.starts_with("claude.") {
+        return Err(format!("{id}: ids starting with \"claude.\" are for plugins brought over from Claude Code"));
+    }
+    Ok(())
 }
 
 /// The Nekko id a Claude Code plugin gets: `claude.<plugin>`, or

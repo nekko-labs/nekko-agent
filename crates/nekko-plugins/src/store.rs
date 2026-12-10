@@ -5,19 +5,20 @@
 //! Consent is bound to the package's bytes: a new plugin installs only with
 //! the [`fingerprint`] the person was shown, and an update installs quietly
 //! unless it asks for more ([`access_growth`]), when it needs approval again.
+//! An update to a plugin that runs code on the computer asks again whenever
+//! its files change, unless the same verified key signed both versions (#4337).
 //!
 //! The store is synchronous and holds no lock; the daemon serializes calls.
 
 use crate::manifest::{
-    Connector, ConnectorSummary, Hook, Level, MANIFEST_FILE, Manifest, connector_summary, level_reasons,
-    parse_manifest, shows_level,
+    Connector, ConnectorSummary, Level, MANIFEST_FILE, Manifest, connector_summary, level_reasons, parse_manifest,
+    shows_level,
 };
 use crate::package::Package;
 use crate::signatures::{Verification, listing};
 use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 const STATE_FILE: &str = "state.json";
@@ -105,16 +106,20 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn connector_line(c: &Connector) -> String {
-    match (&c.command, &c.url) {
-        (Some(cmd), _) => format!("{} local {} {}", c.id, cmd, c.args.join(" ")),
-        (None, Some(url)) => format!("{} remote {url}", c.id),
-        _ => c.id.clone(),
-    }
+/// One connector or hook as JSON: every field, with nothing two values could share.
+fn exact<T: Serialize>(v: &T) -> String {
+    serde_json::to_string(v).unwrap_or_default()
 }
 
-fn hook_line(h: &Hook) -> String {
-    format!("{} {} {} {}", h.id, h.event, h.matcher.as_deref().unwrap_or(""), h.command)
+/// Whether a plugin runs code on the computer: Full access (hooks,
+/// `tools:run`) or a local connector.
+pub fn runs_code(m: &Manifest) -> bool {
+    m.level == Level::Full || m.contributes.connectors.iter().any(Connector::is_local)
+}
+
+/// Whether the same verified key signed the installed version and `pkg`.
+fn same_signer(old: &Installed, pkg: &Package) -> bool {
+    old.verified && pkg.signature.verified && old.key_id.is_some() && old.key_id == pkg.signature.key_id
 }
 
 /// What a person approves: the exact bytes, the level, the permissions and hosts,
@@ -128,7 +133,7 @@ pub fn fingerprint(pkg: &Package) -> String {
         v.join(",")
     };
     let mut text = format!(
-        "nekko-plugin-consent 1\nid {}\ncontent {}\nlevel {}\npermissions {}\nhosts {}\n",
+        "nekko-plugin-consent 2\nid {}\ncontent {}\nlevel {}\npermissions {}\nhosts {}\n",
         m.id,
         content_hash(pkg),
         m.level.as_str(),
@@ -136,10 +141,10 @@ pub fn fingerprint(pkg: &Package) -> String {
         sorted(&m.network.hosts)
     );
     for c in &m.contributes.connectors {
-        text.push_str(&format!("connector {}\n", connector_line(c)));
+        text.push_str(&format!("connector {}\n", exact(c)));
     }
     for h in &m.contributes.hooks {
-        text.push_str(&format!("hook {}\n", hook_line(h)));
+        text.push_str(&format!("hook {}\n", exact(h)));
     }
     hex(&Sha256::digest(text.as_bytes()))
 }
@@ -158,12 +163,11 @@ pub fn access_growth(old: &Manifest, new: &Manifest) -> Vec<String> {
     for h in new.network.hosts.iter().filter(|h| !old.network.hosts.contains(h)) {
         out.push(format!("Can reach {h}"));
     }
-    let old_conn: BTreeSet<String> = old.contributes.connectors.iter().map(connector_line).collect();
-    for c in new.contributes.connectors.iter().filter(|c| !old_conn.contains(&connector_line(c))) {
+    // Compared field by field: a changed timeout, name or stdin shape counts too.
+    for c in new.contributes.connectors.iter().filter(|c| !old.contributes.connectors.contains(c)) {
         out.push(format!("Adds or changes the {} connector", c.name));
     }
-    let old_hooks: BTreeSet<String> = old.contributes.hooks.iter().map(hook_line).collect();
-    for h in new.contributes.hooks.iter().filter(|h| !old_hooks.contains(&hook_line(h))) {
+    for h in new.contributes.hooks.iter().filter(|h| !old.contributes.hooks.contains(h)) {
         out.push(format!("Adds or changes what runs {}: {}", crate::consent::event_words(&h.event), h.command));
     }
     out
@@ -252,8 +256,17 @@ impl Store {
     /// What installing `pkg` would do. Writes nothing.
     pub fn inspect(&self, pkg: &Package) -> Result<Inspection, String> {
         let installed = self.read_state()?.into_iter().find(|p| p.id == pkg.manifest.id);
+        let hash = content_hash(pkg);
         let access_grows = match &installed {
-            Some(old) => access_growth(&self.manifest(old)?, &pkg.manifest),
+            Some(old) => {
+                let mut grows = access_growth(&self.manifest(old)?, &pkg.manifest);
+                // New files can change what a hook or connector does without
+                // changing the manifest, so code that runs asks again (#4337).
+                if grows.is_empty() && old.content_hash != hash && runs_code(&pkg.manifest) && !same_signer(old, pkg) {
+                    grows.push("Changes the code it runs on your computer".into());
+                }
+                grows
+            }
             None => Vec::new(),
         };
         let needs_approval = installed.is_none() || !access_grows.is_empty();
@@ -264,7 +277,7 @@ impl Store {
             connectors: connector_summary(&pkg.manifest.contributes),
             shows_level: shows_level(&pkg.manifest.contributes, &pkg.manifest.permissions),
             signature: pkg.signature.clone(),
-            content_hash: content_hash(pkg),
+            content_hash: hash,
             fingerprint: fingerprint(pkg),
             installed,
             access_grows,
