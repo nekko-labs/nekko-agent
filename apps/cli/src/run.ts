@@ -220,7 +220,8 @@ export async function runCli(argv: string[]): Promise<void> {
   if (cmd === 'monitor') { process.exitCode = await runMonitor({ feed: value(flags, 'feed'), dataDir: dataDir() }); return; }
   if (!['status', 'sessions', 'chat', 'watch', 'computer', 'workspace', 'prompts', 'tasks', 'scheduled-task', 'scheduled-tasks', 'workflow', 'workflows', 'skills', 'tools', 'models', 'local', 'train'].includes(cmd)) throw new CliError(`Unknown command: ${cmd}`, EXIT_CODES.usage);
   // `computer serve` stays up, with the model server, until it is stopped.
-  const client = getClient({ url: value(flags, 'url'), token: value(flags, 'token'), profile: value(flags, 'profile'), longLived: cmd === 'computer' && _[1] === 'serve' });
+  // `computer` pairs and lists other devices, which reach every profile: the person at this computer, not one profile.
+  const client = getClient({ url: value(flags, 'url'), token: value(flags, 'token'), profile: value(flags, 'profile'), person: cmd === 'computer', longLived: cmd === 'computer' && _[1] === 'serve' });
   const json = isMachine(flags);
   try {
     if (cmd === 'status') {

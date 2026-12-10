@@ -51,4 +51,21 @@ describe('--profile', () => {
       ['cli', undefined, 'Bearer tok'],
     ]);
   });
+
+  it('binds `computer` to no profile: pairing a device is the person at this computer', async () => {
+    expect(callerHeaders(null)).toEqual({});
+    expect(eventsUrl('http://127.0.0.1:1439', 'tok', null)).toBe('ws://127.0.0.1:1439/api/events?token=tok');
+    const seen: Array<Record<string, string>> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init: { headers: Record<string, string> }) => {
+        seen.push(init.headers);
+        return new Response('null', { status: 200 });
+      }),
+    );
+    process.env.NEKKO_PROFILE = 'Work';
+    await getClient({ url: 'http://127.0.0.1:9', token: 'tok', profile: 'Work', person: true }).remotePairing();
+    expect(seen[0]['X-Nekko-Caller']).toBeUndefined();
+    expect(seen[0]['X-Nekko-Profile']).toBeUndefined();
+  });
 });
