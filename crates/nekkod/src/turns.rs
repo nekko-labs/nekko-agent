@@ -1603,8 +1603,9 @@ impl Turns {
         let own_mcp = facts.get("mcpServers").filter(|s| s.is_array() && !sandbox && !external).cloned();
         let mcp_tools = match &own_mcp {
             Some(configs) if !crate::connections::offline(&loaded) => {
-                let any = configs.as_array().is_some_and(|a| a.iter().any(|c| c.get("enabled") == Some(&json!(true))));
-                if any { self.mcp.sync(configs).await["specs"].clone() } else { self.mcp.snapshot()["specs"].clone() }
+                // Always the turn's own list: a server that left it (a plugin turned
+                // off, the last one disabled) stops, and its tools go with it (#4337).
+                self.mcp.sync(configs).await["specs"].clone()
             }
             _ => json!([]),
         };
@@ -2115,9 +2116,19 @@ impl Turns {
         // fields below take it again.
         let taint = {
             let s = lock(&session);
-            crate::taint::Taint::from_messages(
-                s.get("messages").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default(),
-            )
+            let messages = s.get("messages").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+            let mut taint = crate::taint::Taint::from_messages(messages);
+            // A plugin's skill is the plugin's text, not the user's (#4337).
+            let named = |m: &Value| m["skill"]["name"].as_str().is_some_and(|n| n.contains(':'));
+            if messages.iter().any(named) {
+                let names: std::collections::HashSet<String> =
+                    nekko_workspace::skills::nekko_plugin_skills(self.scope.dir())
+                        .iter()
+                        .filter_map(|d| d["name"].as_str().map(str::to_string))
+                        .collect();
+                taint.mark_plugin_skills(messages, |n| names.contains(n));
+            }
+            taint
         };
         let runner = TurnTools {
             sandbox: sandbox.then(|| self.sandboxes.clone()),
