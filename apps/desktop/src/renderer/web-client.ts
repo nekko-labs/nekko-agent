@@ -573,6 +573,7 @@ function makeWebClient(): NekkoApi {
     dequeuePrompt: (sessionId, index) => call(IpcChannels.chatDequeue, sessionId, index),
     steerChat: (sessionId, text) => call(IpcChannels.chatSteer, sessionId, text),
   interruptQueuedPrompt: (sessionId, index, brain) => call(IpcChannels.chatInterruptQueued, sessionId, index, brain),
+  sendQueuedPrompt: (sessionId, index, brain) => call(IpcChannels.chatSendQueued, sessionId, index, brain),
     resourceQueue: (action, input) => call(IpcChannels.resourceQueue, action, input),
   suggestReplies: (sessionId) => call(IpcChannels.chatSuggest, sessionId),
     fillPromptPart: (sessionId, part, draft) => call(IpcChannels.chatFillPrompt, sessionId, part, draft),

@@ -650,7 +650,11 @@ impl Table {
         t.add(&["chat:send"], handler!(|ctx, channel, args| crate::admission::send(ctx, &ctx.admission, args).await));
         t.add(
             &["chat:interruptQueued"],
-            handler!(|ctx, channel, args| crate::admission::interrupt_queued(ctx, &ctx.admission, args).await),
+            handler!(|ctx, channel, args| crate::admission::start_queued(ctx, &ctx.admission, args, true).await),
+        );
+        t.add(
+            &["chat:sendQueued"],
+            handler!(|ctx, channel, args| crate::admission::start_queued(ctx, &ctx.admission, args, false).await),
         );
         t.add(
             crate::compaction::CHANNELS,

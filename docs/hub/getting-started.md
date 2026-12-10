@@ -397,7 +397,7 @@ square before its name and as a thin bar on the cards of the agents it holds. On
 Press a zone's name bar and move the pointer to start dragging it; a click without movement only selects the zone and does not lift it. Hold Shift at a board edge to span the
 whole side, and right-click the name bar to change its colour, rename it or close it. Minimizing or archiving
 an agent leaves its zone in place, dotted, until you fill it.
-The composer's borderless action switches from Send to a Stop icon while the agent runs with an empty draft. Type a follow-up and it becomes Send again, queuing the message without interrupting the agent. Clear the draft to get Stop back. To schedule work, open **+ > Automate**; Automate no longer takes up a separate place on the composer.
+**Stop** stays available while a reply runs, even with a draft in the box. **Add to queue** saves the draft as a follow-up without interrupting. Choose **Interrupt and send now** on a queued message to stop the reply and start that message, or **Send now** to start a saved message in an idle chat. To schedule work, open **+ > Automate**; Automate no longer takes up a separate place on the composer.
 In Dynamic View (including Fixed grid), a window also minimizes automatically
 when its agent finishes a successful reply. Errors and requests for input stay
 visible, and Focused View keeps finished replies open. Select the chat in the

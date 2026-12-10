@@ -23,6 +23,7 @@
  "chat:queue",
  "chat:running",
  "chat:send",
+ "chat:sendQueued",
  "chat:steer",
  "chat:suggest",
  "chatGroups:change",

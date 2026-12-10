@@ -208,6 +208,7 @@ export const IpcChannels = {
   /** Change or remove a queued prompt, checked against the text the editor showed (a phone's queue). */
   chatEditQueued: 'chat:editQueued',
   chatInterruptQueued: 'chat:interruptQueued',
+  chatSendQueued: 'chat:sendQueued',
   chatSteer: 'chat:steer',
   chatSuggest: 'chat:suggest',
   resourceQueue: 'resource:queue',
@@ -1189,6 +1190,7 @@ export interface NekkoApi {
   steerChat(sessionId: string, text: string): Promise<Session | null>;
   /** Stop active work, then start the selected queued prompt on the chosen model. Resolves when its turn ends. */
   interruptQueuedPrompt(sessionId: string, index: number, brain?: { providerId: string; modelId: string }): Promise<void>;
+  sendQueuedPrompt(sessionId: string, index: number, brain?: { providerId: string; modelId: string }): Promise<void>;
   /**
    * Model-written next-step ideas for a chat that just answered: a few short
    * follow-ups for one-click chips plus the single most likely next message
