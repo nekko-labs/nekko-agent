@@ -8,6 +8,7 @@ import {
   approvalPolicy,
   dataDir,
   resolveTarget,
+  remoteStatusIfShown,
   type ChatOutputEvent,
 } from './lib.js';
 import { runMcpServer } from './mcp.js';
@@ -228,7 +229,7 @@ export async function runCli(argv: string[]): Promise<void> {
       const [s, sessions, remote] = await Promise.all([
         client.getSettings(),
         client.listSessionSummaries(),
-        client.remoteStatus(),
+        remoteStatusIfShown(client),
       ]);
       if (json) {
         return void print({
@@ -251,7 +252,7 @@ export async function runCli(argv: string[]): Promise<void> {
       console.log(`Default model: ${s.defaultModelId ?? '-'}`);
       console.log(`Workspaces: ${s.workspaces.map((w) => w.name).join(', ') || 'none'}`);
       console.log(`Sessions: ${sessions.length}`);
-      console.log(`Remote relay: ${remote.enabled ? 'enabled' : 'off'}`);
+      console.log(`Remote relay: ${remote ? (remote.enabled ? 'enabled' : 'off') : 'shown in the app only (this CLI works in one profile)'}`);
       return;
     }
     if (cmd === 'sessions') {
