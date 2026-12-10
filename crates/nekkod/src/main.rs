@@ -450,6 +450,11 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
         .clone()
         .filter(|_| cfg.browser_bridge.is_some())
         .map(|n| native::Native::new(n, cfg.app_version.clone()));
+    let claude_policy = Arc::new(claude_policy::ClaudePolicyStore::new(
+        Some(machine_dir.dir().to_path_buf()),
+        cfg.native.as_ref().is_some_and(|n| n.is_packaged),
+        Some(settings.store.clone()),
+    ));
     let ctx = Ctx {
         scope: scope.clone(),
         machine_dir: machine_dir.clone(),
@@ -472,6 +477,7 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
                 sandboxes.clone(),
                 automation.training.clone(),
             )
+            .with_claude_policy(claude_policy.clone())
             .with_bridge(cfg.browser_bridge.clone().map(|b| (b.url, b.token)))
             .with_media(server.clone()),
         ),
@@ -515,11 +521,7 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
             decision_models_url: cfg.decision_models_url.clone(),
         }),
         update_checks: small_services::UpdateChecks::new(),
-        claude_policy: Arc::new(claude_policy::ClaudePolicyStore::new(
-            Some(machine_dir.dir().to_path_buf()),
-            cfg.native.as_ref().is_some_and(|n| n.is_packaged),
-            Some(settings.store.clone()),
-        )),
+        claude_policy,
         model_feed: Arc::new(model_feed::ModelFeedStore::new(machine.clone(), Some(machine_dir.dir().to_path_buf()))),
         messaging: messaging.clone(),
         native: native.clone(),
