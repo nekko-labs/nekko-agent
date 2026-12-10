@@ -25,6 +25,10 @@ test('apple-app-site-association names the iPhone app for webcredentials, from t
   assert.match(aasa.webcredentials.apps[0], new RegExp(`^[0-9A-Z]{10}\\.${bundle.replaceAll('.', '\\.')}$`));
 });
 
+test('the iPhone entitlements carry webcredentials:nekkoagent.com', () => {
+  assert.match(read('apps/ios/App/NekkoNative.entitlements'), /<key>com\.apple\.developer\.associated-domains<\/key>\s*<array>\s*<string>webcredentials:nekkoagent\.com<\/string>\s*<\/array>/);
+});
+
 test('assetlinks.json names the Android package, with a real fingerprint or the named placeholder', () => {
   const links = JSON.parse(read('apps/website/.well-known/assetlinks.json'));
   assert.equal(links.length, 1);

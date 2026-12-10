@@ -54,7 +54,9 @@ A passkey signs you in with your fingerprint, face or screen lock instead of wai
 - **See and remove them.** **Sign-in** lists each passkey with when you added it and last used it. **Remove** asks first, and tells you the email code still works.
 - **A reminder, not a nag.** An account without a passkey sees one line on the overview. **Later** hides it for 30 days; after a second **Later** it does not come back.
 
-A passkey is exactly as strong as the email code and no stronger: it signs you in to your account, but it never opens your encrypted chats. A new computer still needs approval from another device or your recovery key. These passkeys belong to your Nekko account and are separate from the security keys that protect a single computer ([security keys](../security-keys.md)). The desktop, iPhone and Android apps will follow.
+A passkey is exactly as strong as the email code and no stronger: it signs you in to your account, but it never opens your encrypted chats. A new computer still needs approval from another device or your recovery key. These passkeys belong to your Nekko account and are separate from the security keys that protect a single computer ([security keys](../security-keys.md)).
+
+**On iPhone**, Settings > Account does the same with Face ID or Touch ID. After you sign in to a new account, once for a first sign-in with Apple, Google or GitHub, and any time from **Account > Passkeys**, Nekko Agent offers to add one; **Not now** moves on. On the Nekko Cloud sign-in, **Sign in with a passkey** (or your passkey in the email field) signs you in with no code. **Passkeys** lists them, and **Remove** asks first. A passkey you add on iPhone is the same one you can use on nekkoagent.com, and an account without one sees a reminder on the account page: **Later** hides it for 30 days and, after a second one, for good. The desktop and Android apps will follow.
 
 ## Signed-in devices
 
