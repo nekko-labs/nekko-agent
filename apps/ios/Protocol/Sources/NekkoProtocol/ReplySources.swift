@@ -39,26 +39,35 @@ public enum ReplySources {
     public static func of(name: String, input: [String: JSONValue], output: String? = nil) -> [ReplySource] {
         if fetchTools.contains(name) { return input["url"]?.string.flatMap { source($0) }.map { [$0] } ?? [] }
         guard searchTools.contains(name), let output, !output.isEmpty else { return [] }
-        // Claude Code's WebSearch: `Links: [{"title":"…","url":"…"}, …]`.
-        if let range = output.range(of: #"Links:\s*\[[\s\S]*?\]\s*(?:\n|$)"#, options: .regularExpression),
-           let open = output[range].firstIndex(of: "["), let close = output[range].lastIndex(of: "]"),
-           let data = String(output[open...close]).data(using: .utf8),
-           let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
-            let found = list.compactMap { l in (l["url"] as? String).flatMap { source($0, title: l["title"] as? String) } }
-            if !found.isEmpty { return found }
+        // Claude Code's WebSearch: `Links: [{"title":"…","url":"…"}, …]` on one line.
+        // Plain scans, no backtracking regexes: the output is untrusted and may be huge.
+        if let at = output.range(of: "Links:") {
+            let rest = output[at.upperBound...]
+            let line = rest[..<(rest.firstIndex(of: "\n") ?? rest.endIndex)].trimmingCharacters(in: .whitespaces)
+            if line.hasPrefix("["), line.hasSuffix("]"), let data = line.data(using: .utf8),
+               let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
+                let found = list.compactMap { l in (l["url"] as? String).flatMap { source($0, title: l["title"] as? String) } }
+                if !found.isEmpty { return found }
+            }
         }
         var out: [ReplySource] = []
-        let pattern = #"\[([^\]\n]{1,200})\]\((https?://[^\s)]+)\)|(https?://[^\s<>"'`)\]]+)"#
-        guard let re = try? NSRegularExpression(pattern: pattern) else { return [] }
+        guard let re = try? NSRegularExpression(pattern: #"https?://[^\s<>"'`)\]]+"#) else { return [] }
         let ns = output as NSString
         for m in re.matches(in: output, range: NSRange(location: 0, length: ns.length)) {
-            if m.range(at: 2).location != NSNotFound {
-                if let s = source(ns.substring(with: m.range(at: 2)), title: ns.substring(with: m.range(at: 1))) { out.append(s) }
-            } else {
-                var bare = ns.substring(with: m.range(at: 3))
-                while let last = bare.last, ".,;:!?".contains(last) { bare.removeLast() }
-                if let s = source(bare) { out.append(s) }
+            var url = ns.substring(with: m.range)
+            while let last = url.last, ".,;:!?".contains(last) { url.removeLast() }
+            // A markdown link `[title](url)`: the title sits just before `](`.
+            var title: String?
+            let start = m.range.location
+            if start >= 3, ns.substring(with: NSRange(location: start - 2, length: 2)) == "](" {
+                let lo = max(0, start - 3 - 200)
+                let open = ns.range(of: "[", options: .backwards, range: NSRange(location: lo, length: start - 2 - lo))
+                if open.location != NSNotFound {
+                    let text = ns.substring(with: NSRange(location: open.location + 1, length: start - 2 - open.location - 1))
+                    if !text.contains("\n"), !text.contains("]") { title = text }
+                }
             }
+            if let s = source(url, title: title) { out.append(s) }
         }
         return out
     }

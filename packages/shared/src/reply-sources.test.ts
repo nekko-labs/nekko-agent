@@ -33,6 +33,13 @@ describe('sourcesOf', () => {
     expect(sourcesOf({ name: 'fetch_url', input: { url: 'file:///etc/passwd' } })).toEqual([]);
     expect(sourcesOf(search)).toEqual([]);
   });
+  it('stays fast on hostile output (no backtracking scans)', () => {
+    const search = { name: 'web_search', input: {} };
+    const hostile = ['Links:['.repeat(20_000), '[!](http://'.repeat(20_000), 'https://a.dev/' + '!'.repeat(50_000)];
+    const t0 = performance.now();
+    for (const out of hostile) sourcesOf(search, out);
+    expect(performance.now() - t0).toBeLessThan(500);
+  });
 });
 
 describe('mergeSources', () => {

@@ -35,18 +35,34 @@ export function sourcesOf(call: Pick<ToolCall, 'name' | 'input'>, output?: strin
     return url ? [url] : [];
   }
   if (!SEARCH_TOOLS.has(call.name) || !output) return [];
-  // Claude Code's WebSearch: `Links: [{"title":"…","url":"…"}, …]`.
-  const links = /Links:\s*(\[[\s\S]*?\])\s*(?:\n|$)/.exec(output);
-  if (links) {
-    try {
-      const list = JSON.parse(links[1]) as Array<{ title?: unknown; url?: unknown }>;
-      const found = list.flatMap((l) => (typeof l?.url === 'string' ? [source(l.url, typeof l.title === 'string' ? l.title : undefined)] : []));
-      if (found.some(Boolean)) return found.filter((s): s is ReplySource => !!s);
-    } catch { /* fall through to links in the text */ }
+  // Claude Code's WebSearch: `Links: [{"title":"…","url":"…"}, …]` on one line.
+  // Plain index scans, not regexes: the output is untrusted and may be huge.
+  const at = output.indexOf('Links:');
+  if (at >= 0) {
+    const open = output.indexOf('[', at);
+    const end = output.indexOf('\n', at);
+    const line = output.slice(open, end < 0 ? undefined : end).trimEnd();
+    if (open >= 0 && (end < 0 || open < end) && line.endsWith(']')) {
+      try {
+        const list = JSON.parse(line) as Array<{ title?: unknown; url?: unknown }>;
+        const found = list.flatMap((l) => (typeof l?.url === 'string' ? [source(l.url, typeof l.title === 'string' ? l.title : undefined)] : []));
+        if (found.some(Boolean)) return found.filter((s): s is ReplySource => !!s);
+      } catch { /* fall through to links in the text */ }
+    }
   }
   const out: ReplySource[] = [];
-  for (const m of output.matchAll(/\[([^\]\n]{1,200})\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>"'`)\]]+)/g)) {
-    const s = m[2] ? source(m[2], m[1]) : source(m[3].replace(/[.,;:!?]+$/, ''));
+  for (const m of output.matchAll(/https?:\/\/[^\s<>"'`)\]]+/g)) {
+    let url = m[0];
+    while (url && '.,;:!?'.includes(url[url.length - 1])) url = url.slice(0, -1);
+    // A markdown link `[title](url)`: the title sits just before `](`.
+    const start = m.index ?? 0;
+    let title: string | undefined;
+    if (output.slice(start - 2, start) === '](') {
+      const opened = output.lastIndexOf('[', start - 3);
+      const text = opened >= 0 ? output.slice(opened + 1, start - 2) : '';
+      if (opened >= 0 && start - 3 - opened <= 200 && !text.includes('\n') && !text.includes(']')) title = text;
+    }
+    const s = source(url, title);
     if (s) out.push(s);
   }
   return out;

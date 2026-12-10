@@ -43,4 +43,12 @@ final class ReplySourcesTests: XCTestCase {
         XCTAssertEqual(Array(map.keys), ["a1"])
         XCTAssertEqual(map["a1"]?.map(\.host), ["cloud.near.ai", "llm24.net"])
     }
+
+    func testHostileOutputStaysFast() {
+        let hostile = [String(repeating: "Links:[", count: 20_000), String(repeating: "[!](http://", count: 20_000),
+                       "https://a.dev/" + String(repeating: "!", count: 50_000)]
+        let start = Date()
+        for out in hostile { _ = ReplySources.of(name: "web_search", input: [:], output: out) }
+        XCTAssertLessThan(Date().timeIntervalSince(start), 2)
+    }
 }
