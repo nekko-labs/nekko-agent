@@ -202,8 +202,27 @@ pub async fn serve(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
         Some(Value::String(id)) if ctx.profiles.ids().contains(id) => ctx.profiles.stores(id).settings.clone(),
         Some(_) => return Err(format!("{channel}: no such profile")),
     };
+    // The profile list is the `profiles:*` channels' (profiles/channels.rs).
+    if channel == "settings:update" && REGISTRY_KEYS.iter().any(|k| args.first().and_then(|p| p.get(*k)).is_some()) {
+        return Err("Profiles are changed in Settings > Profiles, not as settings.".into());
+    }
+    if channel == "settings:reset" {
+        // A reset puts every setting back but keeps the profiles and their folders.
+        let kept: serde_json::Map<String, Value> = {
+            let now = settings.store.shared();
+            REGISTRY_KEYS.iter().filter_map(|k| now.get(*k).map(|v| ((*k).to_string(), v.clone()))).collect()
+        };
+        let next = route(&settings, channel, args).await?;
+        if kept.is_empty() {
+            return Ok(next);
+        }
+        return route(&settings, "settings:update", &[Value::Object(kept)]).await;
+    }
     route(&settings, channel, args).await
 }
+
+/// The settings keys only the `profiles:*` channels write.
+pub const REGISTRY_KEYS: &[&str] = &["profiles", "activeProfileId"];
 
 /// The folders chats of more than one profile used before the move into
 /// profile folders, asked about once (spec/platform/profiles.md, "Migration").

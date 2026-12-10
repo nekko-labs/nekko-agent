@@ -52,7 +52,22 @@ pub(crate) const OPTION_KEYS: &[&str] = &[
     "privacy",
     "allowedMcpTools",
     "knownRecipients",
-    "profileId",
+];
+
+/// What Move to profile drops from a chat (spec/platform/profiles.md,
+/// "Crossing over is the user's act only"): its folders and checkouts, which
+/// are the old profile's, and its connector and MCP choices. The user adds
+/// them again in the new profile; an Undo puts them back.
+pub const MOVE_DROPS: &[&str] = &[
+    "workspaceId",
+    "supportingWorkspaceIds",
+    "attachedPaths",
+    "gitWorktrees",
+    "specLinked",
+    "disabledConnectors",
+    "disabledMcpServers",
+    "allowedMcpTools",
+    "knownRecipients",
 ];
 
 /// `STARTER_MODES` (packages/shared/src/saved-modes.ts): the saved modes until
@@ -958,6 +973,60 @@ impl SessionStore {
         self.touched(id);
         self.forget_meta_fields(id);
         removed
+    }
+
+    /// Move to profile, the chat's half (spec/platform/profiles.md): chat
+    /// `id` names `profile` from now on, and the fields in [`MOVE_DROPS`] are
+    /// taken off it, returned as they were (the Undo's `restore`). `restore`,
+    /// when given, is put back afterwards: only [`MOVE_DROPS`] keys are read
+    /// from it. `None` when there is no such chat. The only write that
+    /// changes `profileId` after a chat is made; `setSessionOptions` cannot.
+    pub fn reassign(
+        &self,
+        id: &str,
+        profile: &str,
+        drop: bool,
+        restore: Option<&Map<String, Value>>,
+    ) -> Result<Option<Map<String, Value>>, String> {
+        if !valid_id(id) {
+            return Ok(None);
+        }
+        let mut dropped = Map::new();
+        let saved = self.patch(id, |s| {
+            s.insert("profileId".into(), json!(profile));
+            if drop {
+                for k in MOVE_DROPS {
+                    if let Some(v) = s.shift_remove(*k) {
+                        dropped.insert((*k).to_string(), v);
+                    }
+                }
+            }
+            for (k, v) in restore.into_iter().flatten() {
+                if MOVE_DROPS.contains(&k.as_str()) && !v.is_null() {
+                    s.insert(k.clone(), v.clone());
+                }
+            }
+            true
+        })?;
+        Ok(saved.map(|_| dropped))
+    }
+
+    /// Chat `id`'s file was moved out of this store's folder (to another
+    /// profile's): forget what is held of it, so it reads as no chat here.
+    pub fn released(&self, id: &str) {
+        self.discard_deferred(id);
+        self.touched(id);
+        self.forget_meta_fields(id);
+        self.finder.lock().unwrap_or_else(|e| e.into_inner()).forget(id);
+    }
+
+    /// Chat `id`'s file was put in this store's folder from outside (another
+    /// profile's): list it from now on, and let its `session_meta` events carry its fields.
+    pub fn adopted(&self, id: &str) {
+        self.touched(id);
+        if let Some(Value::Object(s)) = self.get_raw(id) {
+            self.note_meta_fields(&s);
+        }
     }
 
     /// `clearSessions`: local calendar boundaries, inclusive on updatedAt.

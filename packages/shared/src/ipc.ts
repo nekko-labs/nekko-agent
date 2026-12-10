@@ -1,6 +1,6 @@
 /** IPC channel contracts between renderer and main. */
 
-import type { AppSettings, SettingsScope, UsageSummary } from './settings.js';
+import type { AppSettings, Profile, ProfileCopy, ProfileDeleted, ProfilesState, SessionsMoved, SettingsScope, SharedFolder, UsageSummary } from './settings.js';
 import type { ProviderConfig, ModelInfo } from './models.js';
 import type { Session, SendOptions, AgentEvent, PendingInput, ReplySuggestions, ImportBatch, ImportPreview, ImportReceipt, ImportRequest, ImportUndoResult } from './chat.js';
 import type { TerminalInfo, TerminalSnapshot, ShellOption, SshHost } from './terminal.js';
@@ -54,6 +54,17 @@ export function sessionGetArgs(id: string, opts?: { pictures?: 'refs' | 'inline'
 export const IpcChannels = {
   settingsGet: 'settings:get',
   settingsUpdate: 'settings:update',
+  /** The profile registry (spec/platform/profiles.md): the daemon is its only writer. */
+  profilesList: 'profiles:list',
+  profilesCreate: 'profiles:create',
+  profilesRename: 'profiles:rename',
+  profilesRecolor: 'profiles:recolor',
+  profilesSetActive: 'profiles:setActive',
+  profilesDelete: 'profiles:delete',
+  profilesSharedFolders: 'profiles:sharedFolders',
+  profilesResolveSharedFolder: 'profiles:resolveSharedFolder',
+  /** Move to profile: the user's act only. */
+  sessionsMove: 'sessions:move',
 
   providersList: 'providers:list',
   providersSave: 'providers:save',
@@ -869,6 +880,21 @@ export interface NekkoApi {
   voicePermission(action?: 'status' | 'request' | 'settings'): Promise<import('./voice.js').VoicePermission>;
   /** The active profile's settings, or `profileId`'s (spec/platform/profiles.md); an unknown profile is refused. */
   getSettings(scope?: SettingsScope): Promise<AppSettings>;
+  /** The profile list (`profiles:list`). */
+  profilesList(): Promise<ProfilesState>;
+  /** A new profile, with a fresh id and, in folders, its own folder; `copy` copies those settings from the active profile once. */
+  profilesCreate(draft: Pick<Profile, 'name' | 'color' | 'icon'>, opts?: { copy?: ProfileCopy[] }): Promise<ProfilesState & { profile: Profile }>;
+  profilesRename(id: string, name: string): Promise<ProfilesState>;
+  profilesRecolor(id: string, look: Partial<Pick<Profile, 'color' | 'icon'>>): Promise<ProfilesState>;
+  profilesSetActive(id: string): Promise<ProfilesState>;
+  /** Delete a profile: in folders, its chats, settings, keys and folder go. The last profile cannot be deleted. */
+  profilesDelete(id: string): Promise<ProfileDeleted>;
+  /** Folders chats of more than one profile used before the move, not yet asked about. */
+  profilesSharedFolders(): Promise<SharedFolder[]>;
+  /** Answer one: `share` adds it to every profile that used it; otherwise it stays in the first only. */
+  profilesResolveSharedFolder(workspaceId: string, share: boolean): Promise<boolean>;
+  /** Move to profile, with sub-agents; drops folders and connector choices. `restore` (an Undo) puts back what a move dropped. */
+  moveSessions(ids: string[], profileId: string, opts?: { restore?: Record<string, Record<string, unknown>> }): Promise<SessionsMoved>;
   updateSettings(
     patch: Partial<AppSettings>,
     expectedPrompts?: NonNullable<AppSettings['prompts']>,
@@ -1258,7 +1284,7 @@ export interface NekkoApi {
   specPath(sessionId: string): Promise<string | null>;
   setSessionOptions(
     id: string,
-    patch: Partial<Pick<Session, 'title' | 'pinned' | 'tags' | 'chatGroup' | 'order' | 'mode' | 'disabledTools' | 'effort' | 'disabledMcpServers' | 'disabledConnectors' | 'memory' | 'guidance' | 'toolApproach' | 'orchestrate' | 'offline' | 'cloudOnly' | 'incognito' | 'syncOff' | 'executionMode' | 'gitIsolation' | 'autoModel' | 'autoQuality' | 'autoProviderSwitch' | 'workMode' | 'thinking' | 'providerId' | 'modelId' | 'chatType' | 'imageParams' | 'archivedAt' | 'privacy' | 'turnFailure' | 'allowedMcpTools' | 'knownRecipients' | 'profileId'>>,
+    patch: Partial<Pick<Session, 'title' | 'pinned' | 'tags' | 'chatGroup' | 'order' | 'mode' | 'disabledTools' | 'effort' | 'disabledMcpServers' | 'disabledConnectors' | 'memory' | 'guidance' | 'toolApproach' | 'orchestrate' | 'offline' | 'cloudOnly' | 'incognito' | 'syncOff' | 'executionMode' | 'gitIsolation' | 'autoModel' | 'autoQuality' | 'autoProviderSwitch' | 'workMode' | 'thinking' | 'providerId' | 'modelId' | 'chatType' | 'imageParams' | 'archivedAt' | 'privacy' | 'turnFailure' | 'allowedMcpTools' | 'knownRecipients'>>,
     /** `chatOnly` leaves the new-chat defaults alone, for a change the app made rather than the user. */
     opts?: { chatOnly?: boolean },
   ): Promise<Session | null>;

@@ -659,7 +659,8 @@ export function CommandWall({
   const intoViewedProfile = async (chatId: string): Promise<string> => {
     const target = profileView !== 'all' && profileView !== 'grouped' ? profileView : null;
     if (target && target !== appSettings?.activeProfileId && !(appSettings?.activeProfileId == null && target === profiles[0]?.id)) {
-      await moveChatsToProfile([chatId], target).catch(() => undefined);
+      // A new, empty chat: it has nothing of the active profile's to lose, so no Undo.
+      await moveChatsToProfile([chatId], target);
     }
     return chatId;
   };

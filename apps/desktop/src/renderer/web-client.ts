@@ -387,6 +387,15 @@ function makeWebClient(): NekkoApi {
 
   return {
     getSettings: () => call(IpcChannels.settingsGet),
+    profilesList: () => call(IpcChannels.profilesList),
+    profilesCreate: (draft, opts) => call(IpcChannels.profilesCreate, draft, opts ?? {}),
+    profilesRename: (id, name) => call(IpcChannels.profilesRename, id, name),
+    profilesRecolor: (id, look) => call(IpcChannels.profilesRecolor, id, look),
+    profilesSetActive: (id) => call(IpcChannels.profilesSetActive, id),
+    profilesDelete: (id) => call(IpcChannels.profilesDelete, id),
+    profilesSharedFolders: () => call(IpcChannels.profilesSharedFolders),
+    profilesResolveSharedFolder: (workspaceId, share) => call(IpcChannels.profilesResolveSharedFolder, workspaceId, share),
+    moveSessions: (ids, profileId, opts) => call(IpcChannels.sessionsMove, ids, profileId, opts ?? {}),
     updateSettings: (patch, expectedPrompts) => call(IpcChannels.settingsUpdate, settingsPatchWithModeReset(patch), ...(expectedPrompts ? [expectedPrompts] : [])),
 
     listProviders: () => call(IpcChannels.providersList),

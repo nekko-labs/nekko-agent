@@ -10,7 +10,7 @@ use crate::write::OPTION_KEYS;
 use serde_json::{Map, Value};
 
 /// The chat fields beside the options a user can set ([`OPTION_KEYS`]) the event carries.
-const EXTRA_FIELDS: &[&str] = &["updatedAt", "titleAuto", "workspaceId"];
+const EXTRA_FIELDS: &[&str] = &["updatedAt", "titleAuto", "workspaceId", "profileId"];
 
 impl SessionStore {
     /// Remember the event fields of the chat `fields` (a whole chat record, its

@@ -70,6 +70,15 @@ const bus = {
 
 const api: NekkoApi = {
   getSettings: (scope) => inv(IpcChannels.settingsGet, ...(scope ? [scope] : [])),
+  profilesList: () => inv(IpcChannels.profilesList),
+  profilesCreate: (draft, opts) => inv(IpcChannels.profilesCreate, draft, opts ?? {}),
+  profilesRename: (id, name) => inv(IpcChannels.profilesRename, id, name),
+  profilesRecolor: (id, look) => inv(IpcChannels.profilesRecolor, id, look),
+  profilesSetActive: (id) => inv(IpcChannels.profilesSetActive, id),
+  profilesDelete: (id) => inv(IpcChannels.profilesDelete, id),
+  profilesSharedFolders: () => inv(IpcChannels.profilesSharedFolders),
+  profilesResolveSharedFolder: (workspaceId, share) => inv(IpcChannels.profilesResolveSharedFolder, workspaceId, share),
+  moveSessions: (ids, profileId, opts) => inv(IpcChannels.sessionsMove, ids, profileId, opts ?? {}),
   updateSettings: (patch, expectedPrompts, scope) =>
     inv(
       IpcChannels.settingsUpdate,
