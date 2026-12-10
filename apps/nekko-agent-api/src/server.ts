@@ -233,7 +233,7 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
   }
 
   // Console calls use explicit bearers, never cookies. Only configured web origins may preflight.
-  for (const path of ["hypergate/setup", "auth/*", "orgs", "orgs/*", "billing/*", "machines", "privacy/cases", "staff/privacy/cases", "staff/privacy/cases/*", "account/profile", "account/sessions", "account/sessions/*", "account/closure", "account/closure/cancel", "account/export"]) {
+  for (const path of ["hypergate/setup", "auth/*", "orgs", "orgs/*", "billing/*", "machines", "privacy/cases", "staff/privacy/cases", "staff/privacy/cases/*", "account/profile", "account/sessions", "account/sessions/*", "account/closure", "account/closure/cancel", "account/export", "s/*"]) {
     app.options("/v1/" + path, async (req, reply) => {
       if (!req.headers.origin || !canRead(req.headers.origin, req.url)) return reply.code(403).send();
       return reply.header("access-control-allow-methods", path === "hypergate/setup" ? "GET,PUT" : "GET,POST,PATCH,DELETE")
@@ -371,7 +371,7 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
     if (blobStore) blobStore.registerRoutes(scope);
     registerSync(scope, opts.db, { hasBlobs: !!blobStore, blobStore: blobStore ?? undefined });
     registerBlobs(scope, opts.db, features, blobStore);
-    registerShares(scope, opts.db, features);
+    registerShares(scope, opts.db, features, { mailer: opts.mailer });
     if (opts.fleetEnabled) registerFleet(scope, opts.db);
     if (opts.orgsEnabled) registerOrgs(scope, opts.db, { allowedEmails: opts.orgsAllowedEmails });
     // Determine which billing provider to use. billingProvider takes precedence over stripe

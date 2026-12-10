@@ -14,13 +14,13 @@ it('lists each registry terminal once, regardless of workspace anchors or splits
     { id: 'wt', anchor: { kind: 'terminal', refId: 'anchored' }, activePaneId: 'pt', root: { id: 'pt', kind: 'terminal', refId: 'anchored' } },
     { id: 'wc', anchor: { kind: 'chat', refId: 's1' }, activePaneId: 'pc', root: { id: 'r', dir: 'row', sizes: [.5,.5], children: [{ id: 'pc', kind: 'chat', refId: 's1' }, { id: 'ps', kind: 'terminal', refId: 'split' }] } },
   ] });
-  const html = renderSidebar({ shows: 'terminals' });
+  const html = renderSidebar();
+  // Rows in the one agent list, beside the chats.
   expect([...html.matchAll(/data-terminal-row="([^"]+)"/g)].map(m => m[1]).sort()).toEqual(['anchored', 'exited', 'split', 'unopened']);
-  // Terminals have their own view: the agent cards leave them out.
-  expect(renderSidebar()).not.toContain('data-terminal-row');
+  expect(html).toContain('Chat s1');
 });
 it('shows smart title and attention state without pretending the terminal is a chat', () => {
   useStore.setState({ terminals: [{ ...t('claude'), activity: { title: 'Fix login', state: 'attention', detail: 'Claude Code needs permission' } }] });
-  const html = renderSidebar({ shows: 'terminals' });
+  const html = renderSidebar();
   expect(html).toContain('Fix login'); expect(html).toContain('Needs attention'); expect(html).toContain('Claude Code needs permission');
 });

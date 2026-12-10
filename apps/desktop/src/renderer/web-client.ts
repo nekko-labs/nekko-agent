@@ -52,6 +52,9 @@ function makeWebClient(): NekkoApi {
   const terminalCbs = new Set<(e: TerminalEvent) => void>();
   const changesCbs = new Set<(e: { sessionId: string }) => void>();
   const gitChangedCbs = new Set<(e: { path: string }) => void>();
+  const pluginAskCbs = new Set<() => void>();
+  const pluginsChangedCbs = new Set<(e: { id: string }) => void>();
+  const customizationsCbs = new Set<(doc: import('@nekko-agent/shared').Customizations) => void>();
   const tasksCbs = new Set<(t: import('@nekko-agent/shared').AutomationTask[]) => void>();
   const trainingCbs = new Set<(r: import('@nekko-agent/shared').TrainingRun[]) => void>();
   const workflowCbs = new Set<(s: import('@nekko-agent/shared').WorkflowsSnapshot) => void>();
@@ -79,6 +82,9 @@ function makeWebClient(): NekkoApi {
     else if (channel === IpcEvents.terminalEvent) terminalCbs.forEach((cb) => cb(payload));
     else if (channel === IpcEvents.changesUpdated) changesCbs.forEach((cb) => cb(payload));
     else if (channel === IpcEvents.gitChanged) gitChangedCbs.forEach((cb) => cb(payload));
+    else if (channel === IpcEvents.customizationsChanged) customizationsCbs.forEach((cb) => cb(payload));
+    else if (channel === IpcEvents.pluginsChanged) pluginsChangedCbs.forEach((cb) => cb(payload));
+    else if (channel === IpcEvents.pluginToolAsk || channel === IpcEvents.pluginToolAskDone) pluginAskCbs.forEach((cb) => cb());
     else if (channel === IpcEvents.tasksUpdated) tasksCbs.forEach((cb) => cb(payload));
     else if (channel === IpcEvents.backgroundUpdated) backgroundCbs.forEach((cb) => cb(payload));
     else if (channel === IpcEvents.simulatorsUpdated) simulatorsCbs.forEach((cb) => cb(payload));
@@ -746,6 +752,23 @@ function makeWebClient(): NekkoApi {
     generateDesign: (workspaceId, input) => call(IpcChannels.designGenerate, workspaceId, input),
 
     listInstalledSkills: () => call(IpcChannels.skillsInstalled),
+    listPlugins: () => call(IpcChannels.pluginsList),
+    inspectPlugin: (pkg) => call(IpcChannels.pluginsInspect, pkg),
+    installPlugin: (pkg, approve) => call(IpcChannels.pluginsInstall, pkg, approve),
+    setPluginEnabled: (id, enabled) => call(IpcChannels.pluginsSetEnabled, id, enabled),
+    removePlugin: (id) => call(IpcChannels.pluginsRemove, id),
+    pluginContributions: () => call(IpcChannels.pluginsContributions),
+    pluginLog: (limit) => call(IpcChannels.pluginsLog, limit),
+    claudeCodePlugins: () => call(IpcChannels.pluginsClaudeCode),
+    pluginSurfaces: () => call(IpcChannels.pluginsSurfaces),
+    pluginRunTool: (id, req) => call(IpcChannels.pluginsRunTool, id, req),
+    pluginToolAccess: (id) => call(IpcChannels.pluginsToolAccess, id),
+    setPluginToolAccess: (id, access) => call(IpcChannels.pluginsSetToolAccess, id, access),
+    pluginToolAsks: () => call(IpcChannels.pluginsToolAsks),
+    getCustomizations: () => call(IpcChannels.customizationsGet),
+    updateCustomizations: (patch) => call(IpcChannels.customizationsUpdate, patch),
+    exportStylePlugin: (opts) => call(IpcChannels.pluginsExportStyle, opts),
+    answerPluginToolAsk: async (id, approved) => { await call(IpcChannels.pluginsAnswerToolAsk, id, approved); },
         listExternalSkills: () => call(IpcChannels.skillsExternal),
     skillTargets: () => call(IpcChannels.skillsTargets),
     detectAgentApps: (apps) => call(IpcChannels.agentAppsDetect, apps),
@@ -979,6 +1002,18 @@ function makeWebClient(): NekkoApi {
     onChangesUpdated: (cb) => {
       changesCbs.add(cb);
       return () => changesCbs.delete(cb);
+    },
+    onCustomizationsChanged: (cb) => {
+      customizationsCbs.add(cb);
+      return () => customizationsCbs.delete(cb);
+    },
+    onPluginsChanged: (cb) => {
+      pluginsChangedCbs.add(cb);
+      return () => pluginsChangedCbs.delete(cb);
+    },
+    onPluginToolAsks: (cb) => {
+      pluginAskCbs.add(cb);
+      return () => pluginAskCbs.delete(cb);
     },
     onGitChanged: (cb) => {
       gitChangedCbs.add(cb);

@@ -33,7 +33,7 @@ export interface SkillDef {
   /**
    * Where a skill a workflow step can run comes from (`workflow:skillDefs`):
    * built in, installed from the marketplace, another tool's SKILL.md folder,
-   * or a Claude Code plugin (`<plugin>:<name>`).
+   * or a plugin, Claude Code's or Nekko's (`<plugin>:<name>`).
    */
   source?: 'builtin' | 'installed' | 'external' | 'plugin';
   /** The skill's `allowed-tools`, the default allowlist of a step that runs it. */
@@ -47,7 +47,8 @@ export interface SkillDef {
 export type SkillCategory = 'Research & planning' | 'Code quality' | 'Delivery' | 'Automation' | 'Imported';
 
 /** Agent tools whose SKILL.md folders Nekko Agent can read. */
-export type ExternalSkillTool = 'claude' | 'codex' | 'gemini' | 'agents' | 'claude-plugin';
+/** `nekko-plugin` is a skill from a Nekko plugin that is on (#4328). */
+export type ExternalSkillTool = 'claude' | 'codex' | 'gemini' | 'agents' | 'claude-plugin' | 'nekko-plugin';
 
 /** Where an imported skill came from; absent for built-in and marketplace skills. */
 export interface SkillOrigin {
@@ -55,8 +56,10 @@ export interface SkillOrigin {
   scope: 'user' | 'project';
   /** The skill's folder on disk. */
   dir: string;
-  /** A Claude Code plugin skill: its plugin, marketplace, version, and skill or command. */
+  /** A plugin skill: its plugin (a Nekko plugin's id), marketplace, version, and skill or command. */
   plugin?: string;
+  /** A Nekko plugin's name, as its Settings › Plugins row shows it. */
+  pluginName?: string;
   marketplace?: string;
   version?: string;
   kind?: 'skill' | 'command';
@@ -321,6 +324,45 @@ export const SKILLS: SkillDef[] = [
         { from: 'run', to: 'check' },
         { from: 'check', to: 'diag', label: 'no', back: true },
         { from: 'check', to: 'out', label: 'yes' },
+      ],
+    ),
+  },
+  {
+    // #4342: the agent writes a Nekko plugin and checks it with validate_plugin until it installs.
+    id: 'plugin',
+    name: 'plugin',
+    description: 'Write a Nekko plugin (a theme, skills, a connector, a panel or a layout) and check it until it installs',
+    template: [
+      'Write a Nekko plugin that does the following. Make it in a new folder in this workspace, named after the plugin, unless I name one.',
+      '',
+      'How a plugin is made:',
+      '- `nekko.json` at the folder\'s root: `{ "$schema": "https://nekkoagent.com/schemas/package-2.json", "format": 2, "kind": "plugin", "id": "local.<name>", "name", "version": "0.1.0", "description", "author": { "name" }, "license", "contributes": { … } }`. The id is reverse-DNS and never starts with `nekko.`.',
+      '- `contributes` may hold `themes` ([{ id, label, mode: "light"|"dark", accent, accent2, and optional paper, surface, surface2, ink, inkSoft, inkFaint, line }], colours like #5a2352), `skills` ([{ path }], each a folder with a SKILL.md whose front matter has name and description), `connectors` ([{ id, name, command, args }] for a local MCP server, or [{ id, name, url }] with an https URL; never a token), `panels` ([{ id, label, slots: ["board.pane"], entry }] for the Agents wall), `layouts` ([{ id, label, entry }]: a page that draws the whole Agents page in place of Nekko\'s chats, while Nekko keeps the side bar and title bar) and `savedPrompts`. Ask for `permissions` only when a panel or layout needs them.',
+      '- The level is computed from the contents: themes only is Style (no .js, .html or .svg files allowed), skills, panels and layouts are Mod, hooks are Full access. Keep it as low as the job allows.',
+      '- A panel or layout is a page in a sandboxed frame with no origin of its own: plain `<script src>` files only (no `type="module"`), no network unless `permissions` has "network" and `network.hosts` lists the hosts. It talks to Nekko through a MessagePort the page receives in a `message` event `{ type: "nekko-bridge", version: 1, theme }`: calls are `{ id, method, params }` answered `{ id, result }` or `{ id, error }`, and `{ type: "theme", theme }` follows the app\'s look (`theme.vars` are CSS variables like --paper and --ink). Methods: ui.toast { text }, storage.get { key }, storage.set { key, value }, view.open { view }; chats.list needs chats:read, chats.messages { id } needs chats:content, chats.start { text } and chats.send { id, text } need chats:write, hardware.read needs hardware:read, usage.read needs usage:read. A layout calls layout.ready once it has drawn; one that doesn\'t within 10 seconds is replaced by Nekko\'s page.',
+      '',
+      'After writing the files, call validate_plugin on the folder. Fix every problem it reports and call it again until ok is true; fix the warnings that make sense. Then tell me its level and why, and that I install it with `nekko-agent plugin install <folder>` (or `nekko-agent plugin dev <folder>` to reinstall on each save). Don\'t install it yourself.',
+      '',
+      'The plugin: ',
+    ].join('\n'),
+    category: 'Automation',
+    tools: ['write_file', 'validate_plugin'],
+    workflow: wf(
+      [
+        { id: 't', kind: 'trigger', label: '/plugin <what it does>' },
+        { id: 'design', kind: 'agent', label: 'Pick the parts', detail: 'Theme, skills, connector, panel or layout' },
+        { id: 'write', kind: 'tool', label: 'Write the files', detail: 'nekko.json and what it names' },
+        { id: 'check', kind: 'tool', label: 'validate_plugin', detail: 'What installing would refuse' },
+        { id: 'ok', kind: 'decision', label: 'Installs?' },
+        { id: 'out', kind: 'output', label: 'Plugin folder + level' },
+      ],
+      [
+        { from: 't', to: 'design' },
+        { from: 'design', to: 'write' },
+        { from: 'write', to: 'check' },
+        { from: 'check', to: 'ok' },
+        { from: 'ok', to: 'write', label: 'no', back: true },
+        { from: 'ok', to: 'out', label: 'yes' },
       ],
     ),
   },

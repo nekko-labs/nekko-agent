@@ -6,7 +6,7 @@ import { SHORTCUTS } from '../shortcuts.js';
 import { Modal } from './primitives/index.js';
 import { openFeedback } from './FeedbackSheet.js';
 import { openWhatsNew } from '../whatsNew.js';
-import { SIMPLE_ITEMS, pieceChoice, pieceOn } from '@nekko-agent/shared';
+import { SIMPLE_ITEMS, officialSurface, pieceChoice, pieceOn } from '@nekko-agent/shared';
 import { setChoice, useSimpleChoices } from '../simpleMode.js';
 import { Toggle } from './primitives/Toggle.js';
 import { openSettingsGroup, saveSettings, SETTINGS_INDEX, SETTINGS_PAGES, type SettingEntry } from '../settingsIndex.js';
@@ -84,23 +84,30 @@ export function CommandPalette() {
   const deferredQuery = useDeferredValue(query);
 
   const commands = useMemo<Command[]>(() => {
-    const go = (v: View, label: string, description: string): Command => ({ id: `go-${v}`, label, description, hint: 'Go to', run: () => setView(v) });
+    // Fixed entries are the registry's commands (#4332): its id, label and
+    // description; an id the registry drops leaves the palette with it.
+    const cmd = (name: string, run: () => void, hint?: string): Command[] => {
+      const s = officialSurface(`command.${name}`);
+      return s ? [{ id: name, label: s.label, description: s.hint ?? '', hint, run }] : [];
+    };
+    const go = (v: View): Command[] => cmd(`go-${v}`, () => setView(v), 'Go to');
     return [
-      { id: 'new-chat', label: 'New agent', description: 'Start a new chat with an agent', hint: SHORTCUTS.newAgent.label, run: () => newChat() },
-      { id: 'new-terminal', label: 'New terminal', description: 'Open a shell in a new pane', hint: SHORTCUTS.newTerminal.label, run: () => newTerminal() },
-      go('artifacts', 'Go to Library', 'Files, pictures and other artifacts your chats made'),
-      go('skills', 'Go to Skills', 'Installed skills and the skill catalog'),
-      go('models', 'Go to Models', 'Local and cloud models, providers and downloads'),
-      go('modelserver', 'Go to Model Server', 'Run local models for other apps on this machine'),
-      { id: 'go-agent-apps', label: 'Go to Agent apps', description: 'Find, install and open Codex, OpenCode, Hermes and the other coding agents', hint: 'Go to', run: () => useStore.getState().openModelsSection('apps') },
-      go('connectors', 'Go to Connectors', 'MCP servers and app integrations'),
+      ...cmd('new-chat', () => newChat(), SHORTCUTS.newAgent.label),
+      ...cmd('new-terminal', () => newTerminal(), SHORTCUTS.newTerminal.label),
+      ...go('artifacts'),
+      ...go('skills'),
+      ...go('models'),
+      ...go('modelserver'),
+      ...cmd('go-agent-apps', () => useStore.getState().openModelsSection('apps'), 'Go to'),
+      ...go('connectors'),
       // Experimental destinations stay out of the palette while their flag is off.
-      ...(viewEnabled('memory', settings) ? [go('memory', 'Go to Memory', 'Global and per-project memory')] : []),
-      go('settings', 'Go to Settings', 'Every preference, in one page'),
-      { id: 'toggle-context', label: 'Toggle context panel', description: 'Show or hide the panel beside the chat', run: () => toggleContextPanel() },
-      { id: 'feedback', label: 'Send feedback', description: 'Report a bug or share an idea with the Nekko team', hint: 'Help', run: () => openFeedback('palette') },
-      { id: 'whats-new', label: "What's new", description: 'The changes in this version, and the full release notes', hint: 'Help', run: openWhatsNew },
-      { id: 'what-shows', label: 'Choose what shows', description: 'Show or hide each part of a chat', hint: 'Settings', run: () => openSettingsGroup('what-shows') },
+      ...(viewEnabled('memory', settings) ? go('memory') : []),
+      ...(viewEnabled('fleet', settings) ? go('fleet') : []),
+      ...go('settings'),
+      ...cmd('toggle-context', () => toggleContextPanel()),
+      ...cmd('feedback', () => openFeedback('palette'), 'Help'),
+      ...cmd('whats-new', openWhatsNew, 'Help'),
+      ...cmd('what-shows', () => openSettingsGroup('what-shows'), 'Settings'),
       // Hidden pieces stay findable: each one shows again from here. One that
       // only waits for something to show (a change, a PR) is not hidden.
       ...SIMPLE_ITEMS.filter((i) => i.platforms.includes('desktop') && !pieceOn(i.id, choices)).map((i): Command => (
@@ -108,7 +115,7 @@ export function CommandPalette() {
       )),
       // Only when there is a daemon to reach: an entry that can only fail is
       // worse than no entry. Connected, it is the way back to the tab.
-      ...(hypergate
+      ...(hypergate && officialSurface('command.hypergate')
         ? [{
             id: 'hypergate',
             label: hypergateConnected ? 'Open Hypergate' : 'Connect Hypergate',

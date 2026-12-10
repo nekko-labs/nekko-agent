@@ -21,6 +21,7 @@ mod bash;
 mod changes;
 mod context;
 pub mod delete_guard;
+mod deny;
 mod edit_batch;
 mod exec;
 pub mod gitguard;
@@ -42,9 +43,10 @@ pub use bash::{BashLimits, CommandRunner, Failure, RunOutcome, RunRequest, Shell
 pub use changes::{ChangeTracker, FileChange};
 pub use context::{
     Approver, BoxFuture, Cancel, ChatMode, CommandLog, SandboxMode, ToolCall, ToolContext, ToolResult, Workspace,
-    agent_terminal_id, approver_fn,
+    agent_terminal_id, approver_fn, plain_env_command,
 };
 pub use delete_guard::{DeleteScope, UNSAFE_DELETE, delete_roots};
+pub use deny::{DenyHit, DenySet};
 pub use exec::{approve_new_file, execute, gate_folders, sanitize_for_terminal, save_new_file};
 pub use guardrails::{
     Action, GuardrailDecision, GuardrailMatch, GuardrailRule, NOT_READ_ONLY, SHELL_SYNTAX, Severity, classify_command,
@@ -53,8 +55,9 @@ pub use guardrails::{
 pub use nodefs::code_name as node_error_code;
 pub use process::{Processes, describe_process};
 pub use sandbox::{
-    Access, Blocked, ChatAccess, SharedChatAccess, assert_in_jail, assert_readable, assert_writable, command_paths,
-    command_paths_in, drive_path, grant_folders, real_location, resolve_path, strip_doubled_workspace_prefix,
+    Access, Blocked, ChatAccess, SharedChatAccess, assert_command_not_denied, assert_in_jail, assert_not_denied,
+    assert_readable, assert_writable, command_paths, command_paths_in, drive_path, grant_folders, real_location,
+    resolve_path, strip_doubled_workspace_prefix,
 };
 pub use secrets::Secrets;
 pub use spec::{NOT_PORTED, PORTED_TOOLS, ToolSpec, builtin_tools, is_ported};

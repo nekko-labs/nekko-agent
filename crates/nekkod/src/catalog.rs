@@ -43,13 +43,17 @@ pub const CHANNELS: &[&str] = &["engine:catalog", "engine:catalogModel", "engine
 pub const CHECK_CHANNELS: &[&str] = &["engine:catalogChecks"];
 
 /// The catalog over the daemon's settings store (`hfToken`, for gated repos).
-pub fn new(settings: &crate::settings::Settings, hf: Option<String>, data_dir: &std::path::Path) -> Arc<Catalog> {
+pub fn new(
+    settings: &crate::settings::Settings,
+    hf: Option<String>,
+    machine: &crate::profiles::MachineDir,
+) -> Arc<Catalog> {
     let store = settings.store.clone();
     let token = move || nekko_js::truthy_str(store.get().get("hfToken")).map(str::to_string);
     // MLX folders are offered only where `mlx_lm` runs: an Apple Silicon Mac.
     let mlx = || cfg!(all(target_os = "macos", target_arch = "aarch64"));
     // What a build's header says is kept for good, one small file per Hugging Face file hash.
-    let headers = data_dir.join("catalog").join("gguf-headers");
+    let headers = machine.join("catalog").join("gguf-headers");
     Arc::new(
         Catalog::new(Arc::new(Rebased(HttpFetch(reqwest::Client::new()), hf)), Box::new(token), Box::new(mlx))
             .with_header_cache(headers)

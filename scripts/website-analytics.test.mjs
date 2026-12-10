@@ -372,10 +372,16 @@ test('privacy disclosures match consent, session identity, disabled recording, r
     /84 months/,
     /never sell personal information or share it for cross-context behavioural advertising/,
   ]) assert.match(policy, claim);
-  // The beta form records the version the page shows, so the two never drift.
+  // Every form that records the policy version records the one the page shows, so they never drift.
   const shown = /Version (\d{4}-\d{2}-\d{2}) ·/.exec(policy)?.[1];
   assert.ok(shown, 'privacy.html shows its version');
-  assert.match(read('apps/website/site.js'), new RegExp(`policyVersion: '${shown}'`));
+  for (const form of ['apps/website/site.js', 'apps/website/account/app.js', 'apps/desktop/src/renderer/components/cloud/CloudSignIn.tsx']) {
+    assert.match(read(form), new RegExp(`policyVersion: '${shown}'`), form);
+  }
+  // Setup agrees to both documents at once, so it records the newer of the two versions.
+  const terms = /Version (\d{4}-\d{2}-\d{2}) ·/.exec(read('apps/website/terms.html'))?.[1];
+  assert.ok(terms, 'terms.html shows its version');
+  assert.match(read('packages/shared/src/settings.ts'), new RegExp(`ONBOARDING_TERMS_VERSION = '${terms > shown ? terms : shown}'`));
   const css = read('apps/website/privacy-controls.css');
   assert.doesNotMatch(css, /privacy-choice:(?:first|last)-child/);
   assert.match(css, /min-height: 44px/);

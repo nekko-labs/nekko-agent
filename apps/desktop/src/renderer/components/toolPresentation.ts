@@ -30,6 +30,7 @@ export const TOOL_LABELS: Readonly<Record<string, string>> = {
   complete_session: 'Archive this chat',
   remember: 'Remember something about you',
   recall_memory: 'Look up what I remember about you',
+  validate_plugin: 'Check a plugin',
 };
 
 function humanize(name: string): string {

@@ -82,7 +82,8 @@ pub async fn shareable_models(library: &Arc<Library>) -> Vec<nekko_cloud::LocalM
 pub struct Library {
     settings: Arc<crate::settings::Settings>,
     store: Arc<SettingsStore>,
-    data_dir: PathBuf,
+    /// The machine level of the data folder.
+    machine_dir: PathBuf,
     machine: Arc<nekko_machine::Machine>,
     engine: Arc<crate::engine::Engine>,
     /// One library operation at a time: they all read, change and write the index.
@@ -100,11 +101,12 @@ impl Library {
         engine: Arc<crate::engine::Engine>,
     ) -> Arc<Self> {
         let store = settings.store.clone();
-        let data_dir = store.path().parent().map(std::path::Path::to_path_buf).unwrap_or_default();
+        // Models and calibration are this computer's (profiles/), not the settings file's folder.
+        let machine_dir = machine.data_dir().map(std::path::Path::to_path_buf).unwrap_or_default();
         Arc::new(Self {
             settings,
             store,
-            data_dir,
+            machine_dir,
             machine,
             engine,
             lock: tokio::sync::Mutex::new(()),
@@ -118,7 +120,7 @@ impl Library {
         let engine = engine_settings(&self.store.get());
         let models_dir = nekko_js::truthy_str(engine.get("modelsDir"))
             .map(str::to_string)
-            .unwrap_or_else(|| path::join(&[&self.data_dir.to_string_lossy(), "models"]));
+            .unwrap_or_else(|| path::join(&[&self.machine_dir.to_string_lossy(), "models"]));
         LibraryConfig {
             models_dir,
             folders: engine.get("modelFolders").and_then(Value::as_array).cloned().unwrap_or_default(),
@@ -203,7 +205,7 @@ impl Library {
 
     /// `overheadFloorFor('llamacpp', version)` from `runtime-calibration.json`.
     pub fn overhead_floor(&self, version: Option<&Value>) -> f64 {
-        let calibration = std::fs::read(self.data_dir.join("runtime-calibration.json"))
+        let calibration = std::fs::read(self.machine_dir.join("runtime-calibration.json"))
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_else(|| json!({}));

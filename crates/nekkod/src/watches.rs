@@ -364,10 +364,10 @@ fn stamp_of(meta: &std::fs::Metadata) -> Option<(std::time::SystemTime, u64)> {
 }
 
 impl Watches {
-    pub fn new(data_dir: PathBuf, store: Arc<SessionStore>, hub: crate::hub::Hub) -> Arc<Self> {
+    pub fn new(scope: &crate::profiles::ProfileScope, store: Arc<SessionStore>, hub: crate::hub::Hub) -> Arc<Self> {
         let dispatch: Arc<std::sync::OnceLock<crate::automation::Dispatcher>> = Arc::default();
         let host = Arc::new(HostSide { store, hub, dispatch: dispatch.clone() });
-        let mut me = Self::with(data_dir.join("agent-watches.json"), host, Arc::new(nekko_js::now_ms_f64));
+        let mut me = Self::with(scope.join("agent-watches.json"), host, Arc::new(nekko_js::now_ms_f64));
         Arc::get_mut(&mut me).expect("just made").dispatch = dispatch;
         me
     }

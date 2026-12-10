@@ -97,8 +97,8 @@ pub fn on_child_spawn(cmd: &mut tokio::process::Command) {
 pub fn on_child_spawn(_cmd: &mut tokio::process::Command) {}
 
 /// `<dataDir>/run`, where the child record lives.
-pub fn run_dir(data_dir: &Path) -> PathBuf {
-    data_dir.join("run")
+pub fn run_dir(machine: &crate::profiles::MachineDir) -> PathBuf {
+    machine.join("run")
 }
 
 const RECORD: &str = "children.json";

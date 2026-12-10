@@ -18,6 +18,7 @@ import { resolveAppIcon } from './appIcon.js';
 import { handOverToInstaller, shouldHandOver } from './linuxSetup.js';
 import { desktopVersion } from './appVersion.js';
 import { EngineProcess } from './engine-process.js';
+import { guardModFrames, handleModProtocol, registerModScheme } from './modProtocol.js';
 import { confirmWindowsDevFirewall } from './windowsDevFirewall.js';
 import { showWindowsDevFirewall } from './windowsDevFirewallWindow.js';
 import { startAppLog } from './appLog.js';
@@ -336,6 +337,8 @@ function wireAppWindow(win: BrowserWindow): void {
   win.once('closed', () => { applicationWindows.delete(windowId); forgetVisibility(); });
   win.webContents.on('did-start-loading', forgetVisibility);
   win.webContents.on('render-process-gone', forgetVisibility);
+  // Plugin frames stay on their own plugin's files (#4337).
+  guardModFrames(win.webContents);
   win.webContents.setWindowOpenHandler(({ url }) => {
     // The click comes from this foreground desktop window, not the background daemon.
     // The default browser decides how to reuse its windows and tabs.
@@ -660,6 +663,8 @@ function registerWebAuthnCeremony(): void {
 
 /** False in a second copy launched by a link; that one hands over and exits. */
 const isPrimary = claimSingleInstance();
+// Plugin frames' scheme must be known before the app is ready (#4333).
+registerModScheme();
 if (!isPrimary) app.quit();
 
 app.whenReady().then(async () => {
@@ -752,8 +757,13 @@ app.whenReady().then(async () => {
       void engine?.call(IpcChannels.telemetryCapture, 'error', { source: 'engine-exit', message: `EngineExit: nekkod exited (${crash.exit})`, stack: '' }).catch(() => {});
       for (const win of BrowserWindow.getAllWindows()) if (!win.isDestroyed()) win.webContents.send(IpcEvents.engineRecovered, crash);
     },
+    // An older build on a data folder a newer one has moved on: say so and quit, never an empty app.
+    onNewerLayout: (reason) => { void dialog.showMessageBox({ type: 'warning', title: 'Nekko Agent', message: reason, buttons: ['Quit'], noLink: true }).finally(() => app.quit()); },
   });
   engine.start();
+  // Plugin frames load their files through the engine, which serves only an active plugin's own (#4333).
+  const engineForMods = engine;
+  handleModProtocol((channel, ...args) => engineForMods.call(channel, ...args));
   // The Model Server Monitor's feed (`nekko-agent monitor`, the tray's "Open
   // Model Server Monitor", `npm run dev`): written only while a monitor
   // watches. npm run dev hands it its own folder; otherwise <dataDir>/monitor.

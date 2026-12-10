@@ -3,6 +3,7 @@ import { PLAN_CATALOG, cloudError, type CloudStatus } from '@nekko-agent/shared'
 import { useOnboardingT } from '../../onboardingMessages.js';
 import { useStore } from '../../store.js';
 import { ShieldCheckIcon } from '../../icons.js';
+import { OWN_SERVER_URL } from '../../artifactShare.js';
 import { CloudSignIn, CODE_LIFETIME_MS, hasBeenWelcomed, type PendingCode } from '../cloud/CloudSignIn.js';
 import { SetupNekko, saveEmail } from './AboutYouSteps.js';
 import { validEmail } from './aboutYou.js';
@@ -14,7 +15,7 @@ export const cloudPerks = (): string[] => PLAN_CATALOG.plans.find((p) => p.id ==
 /**
  * Setup's second page: updates by email, first. Email field and Keep me posted
  * (disabled until the address is valid), the promise, a fold-out for what Nekko
- * Cloud is, and Not now. Sign in sits in the header corner (`SetupSignIn`).
+ * Cloud is (Create an account, See plans, Use my own server), and Not now. Sign in sits in the header corner (`SetupSignIn`).
  * Keep me posted joins the update list through `saveEmail`, which keeps the
  * address and retries later when Nekko Cloud can't be reached.
  *
@@ -125,9 +126,10 @@ export function UpdatesStep({
             <ul className="mt-2 flex list-disc flex-col gap-1 pl-5 text-ink">
               {cloudPerks().map((perk) => <li key={perk}>{perk}</li>)}
             </ul>
-            <div className="mt-3 flex items-center gap-2">
+            <div className="mt-3 flex flex-wrap items-center gap-2">
               <button type="button" className="btn" onClick={onCreateAccount}>{t('createAccount')}</button>
               <button type="button" className="btn btn-ghost" onClick={() => void window.nekko.openPath('https://nekkoagent.com/pricing').catch(() => {})}>{t('seePlans')}</button>
+              <button type="button" className="btn btn-ghost" onClick={() => void window.nekko.openPath(OWN_SERVER_URL).catch(() => {})}>{t('ownServer')}</button>
             </div>
           </div>
         )}

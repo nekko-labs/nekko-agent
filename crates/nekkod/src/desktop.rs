@@ -21,7 +21,6 @@ use crate::mdns::NetworkVisibility;
 use crate::routes::Ctx;
 use crate::webhook_listener::WebhookListener;
 use serde_json::{Map, Value, json};
-use std::path::Path;
 use std::sync::Arc;
 
 pub const CHANNELS: &[&str] = &[
@@ -75,7 +74,8 @@ impl Desktop {
         &self.visibility
     }
 
-    pub fn new(native: &NativeConfig, data_dir: &Path) -> Arc<Self> {
+    pub fn new(native: &NativeConfig, machine: &crate::profiles::MachineDir) -> Arc<Self> {
+        let data_dir = machine.dir();
         let app = AppPaths {
             is_packaged: native.is_packaged,
             exe: native.exe_path.clone(),
@@ -84,12 +84,12 @@ impl Desktop {
             user_data: native.user_data.clone().unwrap_or_else(|| data_dir.to_string_lossy().into_owned()),
         };
         let relay_command = native.relay_entry.clone().filter(|_| !app.exe.is_empty()).map(|e| (app.exe.clone(), e));
-        let relay = LocalRelay::new(data_dir.join("local-relay.json"), relay_command);
+        let relay = LocalRelay::new(machine.join("local-relay.json"), relay_command);
         // Mentions the local relay while it runs.
         let visibility = {
             let relay = Arc::downgrade(&relay);
             NetworkVisibility::new(
-                data_dir.join("network-visibility.json"),
+                machine.join("network-visibility.json"),
                 Arc::new(move || relay.upgrade().and_then(|r| r.running_at())),
             )
         };
