@@ -147,6 +147,7 @@ export interface Client {
   pluginsToolAccess: PluginClient['pluginsToolAccess'];
   pluginsSetToolAccess: PluginClient['pluginsSetToolAccess'];
   customizationsGet: PluginClient['customizationsGet'];
+  customizationsUpdate: PluginClient['customizationsUpdate'];
   pluginsExportStyle: PluginClient['pluginsExportStyle'];
   pluginsValidate: PluginClient['pluginsValidate'];
   pluginsTemplate: PluginClient['pluginsTemplate'];
@@ -334,6 +335,7 @@ function httpClient(url: string, token?: string): Client {
     pluginsToolAccess: (id) => call('plugins:toolAccess', id),
     pluginsSetToolAccess: (id, access) => call('plugins:setToolAccess', id, access),
     customizationsGet: () => call('customizations:get'),
+    customizationsUpdate: (patch) => call('customizations:update', patch),
     pluginsExportStyle: (opts) => call('plugins:exportStyle', opts),
     pluginsValidate: (pkg) => call('plugins:validate', pkg),
     pluginsTemplate: (kind, opts) => call('plugins:template', kind, opts),

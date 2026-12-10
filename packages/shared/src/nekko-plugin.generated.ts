@@ -73,7 +73,7 @@ contributes: PluginContributes;
 
 /** The named places a layout fills (the surface registry, #4332). */
 export type SurfaceSlot = 'rail' | 'titlebar.start' | 'titlebar.end' | 'main' | 'board.pane' | 'board' | 'dock.monitors' | 'chat.header' | 'chat.conversation' | 'chat.composer' | 'chat.footer' | 'settings.section' | 'palette' | 'overlay';
-export type SurfaceKind = 'view' | 'pane' | 'monitor' | 'panel' | 'control' | 'command' | 'overlay';
+export type SurfaceKind = 'view' | 'pane' | 'monitor' | 'panel' | 'control' | 'command' | 'overlay' | 'layout';
 export const SURFACE_SLOTS: readonly SurfaceSlot[] = ['rail', 'titlebar.start', 'titlebar.end', 'main', 'board.pane', 'board', 'dock.monitors', 'chat.header', 'chat.conversation', 'chat.composer', 'chat.footer', 'settings.section', 'palette', 'overlay'];
 /** Where a plugin's panels and monitors may go. */
 export const PLUGIN_PANEL_SLOTS: readonly SurfaceSlot[] = ['main', 'board.pane', 'chat.footer', 'settings.section'];

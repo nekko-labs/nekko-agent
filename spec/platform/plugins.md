@@ -175,8 +175,15 @@ MCP servers are **Connectors**, next to the built-in connectors (GitHub, Slack, 
   - Effort (`control.effort`) can sit in `titlebar.end`: then the active chat draws its Effort gauge in the title bar and the message box and model menu leave it out. Turning Effort off in What shows hides it in both places.
   - The desktop follows `placements` from `customizations:changed`, with a copy on this computer for the first frame (`renderer/placements.ts`, `setPlacement` saves through `customizations:update`).
   - **Edit layout (second PR):** Settings › Look and layout › **Edit layout** (`EditLayoutSection.tsx`) lists Effort and each plugin panel that has more than one place, each with a menu of its places (Its own page, Under the message box, Settings › Plugins, Message box, Title bar) and Put back once moved. A plugin panel's header has the same menu where it sits. Choosing where a piece starts removes its placement rather than saving it, so a piece that was never moved keeps following its plugin's first place. Monitors have only the dock, and the app's own pages and panels stay where they are.
-  - Not yet: custom layouts (third PR).
+- **Custom layouts (2026-12-10, #4336, third PR):**
+  - A plugin's `contributes.layouts` (`{ id, label, entry }`) is a registry surface of kind `layout` with the slot `main`. It draws the **Agents page** in its sandboxed frame, in place of Nekko's chats and wall; the rail, the title bar and every other page stay Nekko's.
+  - The choice is the `layout` of the customizations document (`<plugin id>:<layout id>`, or null for Nekko's own). It stays on this computer: it is not one of the fields that sync, and an export doesn't carry it. Settings › Look and layout › **Layout** (`LayoutSection.tsx`) offers Nekko's layout and each layout a plugin that is on brings; `nekko-agent plugins layout [<id>|nekko]` lists and sets it.
+  - The way back:
+    - A strip above the layout names it and its plugin, with **Use Nekko's layout**.
+    - Turning the plugin off, removing it or safe mode gives the page back to Nekko. The choice is kept, so the layout comes back with its plugin; Settings says so meanwhile.
+    - A layout calls `layout.ready` (no permission; only a layout's frame answers it) once it has drawn. One that hasn't within 10 seconds, or that navigates away, gives the page back to Nekko for the rest of the run, with a note, until the person chooses **Try again** in Settings.
+  - It reaches the app through the same bridge and permissions as a panel: a layout that lists, opens and writes to chats asks for `chats:read`, `chats:content` and `chats:write`. Installing asks once for the exact files (the consent fingerprint), and `plugin dev` reloads it on each save.
+  - `nekko-agent plugin create --template layout` writes a small chat screen (chat list, messages, a message box) that calls `layout.ready`; the `/plugin` skill knows layouts.
 - **Planned (#1326):**
-  - Custom layouts (#4336, third PR).
   - The security review, the catalog, browsing and the Verified badge (#4337 to #4339).
   - The phones (#4340, #4341).
