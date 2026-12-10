@@ -278,7 +278,10 @@ const purgeAuditLog = () => db.query("delete from staff_audit_log where created_
 startupJobs.push(purgeAuditLog);
 setInterval(purgeAuditLog, 24 * 60 * 60 * 1000).unref();
 
-const app = buildServer({ db, memoryGate, hypergateBridge, relayPresence, relay, accountsAllowedDomains, accountsAllowedEmails, cloudSignupMode, billingProvider, stripe, staffEmails, privacyReviewers: parseList(process.env.NEKKO_PRIVACY_REVIEWER_SUBJECTS), fleetEnabled: process.env.NEKKO_FLEET_ENABLED === "1", orgsEnabled: process.env.NEKKO_ORGS_ENABLED === "1", orgsAllowedEmails, allowedOrigins, logger: true, signIn, machines, mailer, publicUrl: process.env.PUBLIC_URL || undefined, deleteAuthUser, alert, githubApp, webhookConfig, lifecycleSink, pushDispatch, teamDashboard: { screenshotSigningKey: screenshotSigningKey ?? undefined, vapid, postalAddress, adminEmails: parseList(process.env.NEKKO_ADMIN_EMAILS) } });
+// Passkeys (#4646): on once the relying party id is set. The id is the registrable domain the passkeys belong to and cannot change later.
+const passkeyRpId = process.env.PASSKEY_RP_ID?.trim().toLowerCase();
+const passkeys = passkeyRpId ? { rpId: passkeyRpId, origins: parseList(process.env.PASSKEY_ORIGINS).length ? parseList(process.env.PASSKEY_ORIGINS) : allowedOrigins } : undefined;
+const app = buildServer({ db, passkeys, memoryGate, hypergateBridge, relayPresence, relay, accountsAllowedDomains, accountsAllowedEmails, cloudSignupMode, billingProvider, stripe, staffEmails, privacyReviewers: parseList(process.env.NEKKO_PRIVACY_REVIEWER_SUBJECTS), fleetEnabled: process.env.NEKKO_FLEET_ENABLED === "1", orgsEnabled: process.env.NEKKO_ORGS_ENABLED === "1", orgsAllowedEmails, allowedOrigins, logger: true, signIn, machines, mailer, publicUrl: process.env.PUBLIC_URL || undefined, deleteAuthUser, alert, githubApp, webhookConfig, lifecycleSink, pushDispatch, teamDashboard: { screenshotSigningKey: screenshotSigningKey ?? undefined, vapid, postalAddress, adminEmails: parseList(process.env.NEKKO_ADMIN_EMAILS) } });
 const port = Number(process.env.PORT ?? 4320);
 await app.listen({ host: "0.0.0.0", port });
 // A wedged process is killed so Fly restarts it: its health check alone never does (README "Liveness").
