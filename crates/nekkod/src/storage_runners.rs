@@ -86,7 +86,7 @@ fn named_images(_runners: &Path) -> Option<Vec<PathBuf>> {
 }
 
 pub async fn route(ctx: &crate::routes::Ctx, channel: &str, args: &[Value]) -> Result<Value, String> {
-    let dir = ctx.workspace.data_dir().join("runners");
+    let dir = ctx.machine_dir.join("runners");
     let name = args.first().and_then(Value::as_str).unwrap_or_default().to_string();
     let removing = channel == "storage:removeRunnerImage";
     tokio::task::spawn_blocking(move || {

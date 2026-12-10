@@ -191,7 +191,7 @@ describe("push and shares on the pooled database", () => {
     // No statement carried the blob through this process.
     expect(log.filter((q) => q.includes("update library_shares set blob = (select blob"))).toHaveLength(1);
     const open = await app.inject({ method: "GET", url: `/v1/s/${created.id}` });
-    expect(open.json()).toEqual({ id: created.id, revision: 3, blob: first });
+    expect(open.json()).toEqual({ id: created.id, revision: 3, blob: first, access: "link", role: "viewer" });
     expect((await call("POST", `/v1/shares/${created.id}/versions/9/restore`)).statusCode).toBe(404);
     await app.close();
   });

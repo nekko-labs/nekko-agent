@@ -1,0 +1,22 @@
+[package]
+name = "nekko-plugins"
+description = "Nekko plugins: the .nekko manifest (format 2), its checks, and the Style, Mod or Full access level computed from what a plugin contains (decision 0157)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64.workspace = true
+p256 = { version = "0.13", default-features = false, features = ["ecdsa", "std"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+# zip leaves the deflate backend to the caller; the same pure-Rust one nekko-import uses.
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+zip = { version = "9.8", default-features = false, features = ["deflate-flate2"] }
+
+[dev-dependencies]
+# The published schema's patterns are ECMAScript regular expressions; the tests check they agree with the Rust checks.
+regress.workspace = true

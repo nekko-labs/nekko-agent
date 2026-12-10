@@ -143,14 +143,13 @@ fun ComputerLimitLine(
     activeId: String?,
     online: Boolean,
     modifier: Modifier = Modifier,
-    /** The chat's provider and model, for the plan note; null or Auto says nothing. */
+    /** The chat's provider and model, for scoped windows and the plan note. */
     provider: com.nekko.protocol.PublicProvider? = null,
     modelId: String? = null,
     switchModel: (() -> Unit)? = null,
 ) {
-    var limits by remember { mutableStateOf<ProviderLimits?>(null) }
-    LaunchedEffect(activeId, providerId, online) {
-        limits = null
+    var limits by remember(activeId, providerId, modelId, online) { mutableStateOf<ProviderLimits?>(null) }
+    LaunchedEffect(activeId, providerId, modelId, online) {
         if (providerId == null || !online) return@LaunchedEffect
         while (true) {
             limits = try {
@@ -163,7 +162,7 @@ fun ComputerLimitLine(
             delay(30_000)
         }
     }
-    val line = LimitLine.tightest(limits)
+    val line = LimitLine.tightest(limits, modelId)
     AnimatedVisibility(line != null, enter = fadeIn(), exit = fadeOut()) {
         line?.let { LimitLineView(it, modifier, switchModel) }
     }

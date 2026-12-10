@@ -422,6 +422,23 @@ const api: NekkoApi = {
   generateDesign: (workspaceId, input) => inv(IpcChannels.designGenerate, workspaceId, input),
 
   listInstalledSkills: () => inv(IpcChannels.skillsInstalled),
+  listPlugins: () => inv(IpcChannels.pluginsList),
+  inspectPlugin: (pkg) => inv(IpcChannels.pluginsInspect, pkg),
+  installPlugin: (pkg, approve) => inv(IpcChannels.pluginsInstall, pkg, approve),
+  setPluginEnabled: (id, enabled) => inv(IpcChannels.pluginsSetEnabled, id, enabled),
+  removePlugin: (id) => inv(IpcChannels.pluginsRemove, id),
+  pluginContributions: () => inv(IpcChannels.pluginsContributions),
+  pluginLog: (limit) => inv(IpcChannels.pluginsLog, limit),
+  claudeCodePlugins: () => inv(IpcChannels.pluginsClaudeCode),
+  pluginSurfaces: () => inv(IpcChannels.pluginsSurfaces),
+  pluginRunTool: (id, call) => inv(IpcChannels.pluginsRunTool, id, call),
+  pluginToolAccess: (id) => inv(IpcChannels.pluginsToolAccess, id),
+  setPluginToolAccess: (id, access) => inv(IpcChannels.pluginsSetToolAccess, id, access),
+  pluginToolAsks: () => inv(IpcChannels.pluginsToolAsks),
+  getCustomizations: () => inv(IpcChannels.customizationsGet),
+  updateCustomizations: (patch) => inv(IpcChannels.customizationsUpdate, patch),
+  exportStylePlugin: (opts) => inv(IpcChannels.pluginsExportStyle, opts),
+  answerPluginToolAsk: async (id, approved) => { await inv(IpcChannels.pluginsAnswerToolAsk, id, approved); },
   listExternalSkills: () => inv(IpcChannels.skillsExternal),
   skillTargets: () => inv(IpcChannels.skillsTargets),
   detectAgentApps: (apps) => inv(IpcChannels.agentAppsDetect, apps),
@@ -653,6 +670,22 @@ const api: NekkoApi = {
     const listener = (_: unknown, e: { sessionId: string }) => cb(e);
     bus.on(IpcEvents.changesUpdated, listener);
     return () => bus.removeListener(IpcEvents.changesUpdated, listener);
+  },
+  onCustomizationsChanged: (cb) => {
+    const listener = (_: unknown, doc: import('@nekko-agent/shared').Customizations) => cb(doc);
+    bus.on(IpcEvents.customizationsChanged, listener);
+    return () => bus.removeListener(IpcEvents.customizationsChanged, listener);
+  },
+  onPluginsChanged: (cb) => {
+    const listener = (_: unknown, e: { id: string }) => cb(e);
+    bus.on(IpcEvents.pluginsChanged, listener);
+    return () => bus.removeListener(IpcEvents.pluginsChanged, listener);
+  },
+  onPluginToolAsks: (cb) => {
+    const listener = () => cb();
+    bus.on(IpcEvents.pluginToolAsk, listener);
+    bus.on(IpcEvents.pluginToolAskDone, listener);
+    return () => { bus.removeListener(IpcEvents.pluginToolAsk, listener); bus.removeListener(IpcEvents.pluginToolAskDone, listener); };
   },
   onGitChanged: (cb) => {
     const listener = (_: unknown, e: { path: string }) => cb(e);

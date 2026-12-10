@@ -13,7 +13,8 @@ import { BrandMark } from './BrandMark.js';
 import { RailBackdrop } from './RailBackdrop.js';
 import { ContextAction, ContextMenu } from './ContextMenu.js';
 import { ErrorBoundary } from './ErrorBoundary.js';
-import { FeedbackIcon, ChevronIcon } from '../icons.js';
+import { FeedbackIcon, ChevronIcon, CubeIcon } from '../icons.js';
+import { usePluginSlot } from '../mods/PluginSlot.js';
 import { openFeedback } from './FeedbackSheet.js';
 import { ProfileSwitcher } from './profiles/ProfileSwitcher.js';
 
@@ -55,6 +56,11 @@ export function NavRail({ profilesOn }: { profilesOn: boolean }) {
   const railKey = tree.flatMap((n) => [n.key, ...(n.children ?? [])]).join(',');
   useEffect(() => { if (settingsLoaded) rememberRail(railKey.split(',')); }, [settingsLoaded, railKey]);
 
+  // Plugin pages (#4336): panels placed in `main` follow the app's own rows.
+  const pluginPage = useStore((s) => s.pluginPage);
+  const pluginPages = usePluginSlot('main');
+  const openPage = pluginPages.find((p) => p.id === pluginPage) ?? null;
+
   const rows: Row[] = tree.flatMap((n): Row[] => n.children
     ? [{ key: n.key, head: n.key as RailGroupId }, ...(open[n.key as RailGroupId] ? n.children.map((c, k) => ({ key: c, parent: n.key as RailGroupId, k })) : [])]
     : [{ key: n.key }]);
@@ -62,6 +68,7 @@ export function NavRail({ profilesOn }: { profilesOn: boolean }) {
   let activeIndex = rows.findIndex((r) => r.key === current && !r.head);
   // A destination inside a closed group lights its group's head.
   if (activeIndex < 0) activeIndex = rows.findIndex((r) => r.head && r.head === railGroupOf(current));
+  if (openPage) activeIndex = rows.length + pluginPages.indexOf(openPage);
 
   const toggle = (g: RailGroupId) => setOpen((prev) => { const next = { ...prev, [g]: !prev[g] }; rememberOpenGroups(next); return next; });
 
@@ -154,6 +161,22 @@ export function NavRail({ profilesOn }: { profilesOn: boolean }) {
                 </button>
               );
             })}
+            {pluginPages.map((p, k) => (
+              <button
+                key={p.id}
+                type="button"
+                className={`nav-item${openPage?.id === p.id ? ' active' : ''}`}
+                aria-label={`${p.label}, from ${p.from?.name ?? p.from?.plugin}`}
+                aria-current={openPage?.id === p.id ? 'page' : undefined}
+                title={`${p.label}, from ${p.from?.name ?? p.from?.plugin}`}
+                style={{ '--n': rows.length + k } as React.CSSProperties}
+                onClick={() => useStore.getState().setPluginPage(p.id)}
+                data-plugin-page={p.id}
+              >
+                <span className="grid h-10 w-10 shrink-0 place-items-center"><CubeIcon /></span>
+                <span className="rail-label text-sm font-medium">{p.label}</span>
+              </button>
+            ))}
           </div>
           {/* Not a destination: it opens the Send feedback sheet over the current view,
               so a divider sets it apart below the last destination. */}

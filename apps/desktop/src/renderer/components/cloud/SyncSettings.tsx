@@ -233,6 +233,9 @@ export function SyncKinds({ status, busy, act }: { status: CloudStatus; busy: bo
       {typeof kinds.reusable === 'boolean' && row('reusable', 'Saved prompts and personal skills',
         'Syncs saved prompts and skills you created in Nekko. Installed and workspace skills stay here.',
         'Stays on this computer. Turn this on on each computer where you want these items.')}
+      {typeof kinds.prefs === 'boolean' && row('prefs', 'Your look',
+        'What shows, the theme, the side bar and where you moved things. A computer that joins keeps what it already set its own way.',
+        'Your look stays on this computer. Turn this back on to follow your other computers again.')}
     </div>
   );
 }
