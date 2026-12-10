@@ -98,3 +98,19 @@ fn a_package_over_the_size_limit_is_refused_while_reading() {
     assert!(bomb.len() < 1024 * 1024);
     assert_eq!(read_package(Cursor::new(bomb), &[]).unwrap_err(), ["the package is larger than 20 MB"]);
 }
+
+#[test]
+fn manifest_text_with_control_or_direction_characters_is_refused() {
+    let manifest = |name: &str| {
+        serde_json::json!({ "format": 2, "kind": "plugin", "id": "com.example.calm", "version": "1.0.0", "name": name, "description": "Two\nlines" })
+            .to_string()
+    };
+    for bad in ["Calm\u{202e}txt.exe", "Calm\u{1b}[2J", "Calm\u{85}", "Calm\u{200b}"] {
+        let errors = nekko_plugins::parse_manifest(&manifest(bad)).unwrap_err();
+        assert!(
+            errors.iter().any(|e| e.contains("\"name\" holds a control or direction character")),
+            "{bad:?}: {errors:?}"
+        );
+    }
+    assert!(nekko_plugins::parse_manifest(&manifest("Café — 日本")).is_ok());
+}

@@ -378,8 +378,7 @@ pub const DOWNLOADS: &[&str] = &["models", "engine", "voice"];
 /// Settings go back to their defaults.
 async fn wipe(ctx: &Ctx, opts: &Value) -> Result<Value, String> {
     let models = opts.get("models").and_then(Value::as_bool) == Some(true);
-    let store = ctx.sessions.clone();
-    let (scope, machine) = (ctx.scope.clone(), ctx.machine_dir.clone());
+    let machine = ctx.machine_dir.clone();
     // Stop what could write a chat back: turns, their admission, compactions,
     // image turns, and the processes the agent started.
     for id in crate::routes::running_chats(ctx) {
@@ -397,18 +396,34 @@ async fn wipe(ctx: &Ctx, opts: &Value) -> Result<Value, String> {
     // sign-ins (the settings' own go with the reset below).
     ctx.computers.forget_all().await?;
     ctx.cloud.sign_out_and_forget().await?;
-    let tokens = scope.dir().to_path_buf();
-    tokio::task::spawn_blocking(move || crate::keys::tokens(&tokens).clear()).await.map_err(|e| e.to_string())??;
-    // Chats, each command log first (a failure there keeps that chat).
-    let logs = ctx.turns.agent_logs.clone();
-    let cleared = tokio::task::spawn_blocking(move || store.clear_with("all", |id| logs.delete_blocking(id)))
-        .await
-        .map_err(|e| e.to_string())?;
-    tokio::task::spawn_blocking(move || wipe_files(&scope, &machine, models)).await.map_err(|e| e.to_string())??;
-    ctx.changes.clear_memory();
+    // Every profile's sign-ins, chats, files and settings.
+    let mut cleared = Ok(0);
+    let sets = ctx.profiles.each();
+    for stores in &sets {
+        let tokens = stores.scope.dir().to_path_buf();
+        tokio::task::spawn_blocking(move || crate::keys::tokens(&tokens).clear())
+            .await
+            .map_err(|e| e.to_string())??;
+        // Chats, each command log first (a failure there keeps that chat).
+        let (store, logs) = (stores.sessions.clone(), stores.agent_logs.clone());
+        let done = tokio::task::spawn_blocking(move || store.clear_with("all", |id| logs.delete_blocking(id)))
+            .await
+            .map_err(|e| e.to_string())?;
+        if cleared.is_ok() {
+            cleared = done;
+        }
+        let (scope, machine) = (stores.scope.clone(), machine.clone());
+        tokio::task::spawn_blocking(move || wipe_files(&scope, &machine, models))
+            .await
+            .map_err(|e| e.to_string())??;
+        stores.changes.clear_memory();
+    }
     nekko_net::clear();
     ctx.accounts.clear(None);
-    let next = crate::settings::route(&ctx.settings, "settings:reset", &[]).await?;
+    let mut next = Value::Null;
+    for stores in &sets {
+        next = crate::settings::route(&stores.settings, "settings:reset", &[]).await?;
+    }
     cleared?;
     Ok(next)
 }
@@ -487,7 +502,7 @@ fn git_error(args: &[String], stderr: &str) -> String {
 
 impl StackHost for DaemonStacks<'_> {
     fn session(&self, id: &str) -> Option<Value> {
-        self.ctx.sessions.get(id)
+        self.ctx.sessions_of(id).get(id)
     }
 
     fn workspaces(&self) -> Vec<Value> {
@@ -524,7 +539,7 @@ impl StackHost for DaemonStacks<'_> {
 
     fn save<'b>(&'b self, session: &'b mut Value) -> BoxFuture<'b, Result<(), String>> {
         Box::pin(async move {
-            let store = self.ctx.sessions.clone();
+            let store = self.ctx.sessions_of(session.get("id").and_then(Value::as_str).unwrap_or_default());
             let mut s = session.clone();
             let saved = tokio::task::spawn_blocking(move || store.save_whole(&mut s).map(|()| s))
                 .await

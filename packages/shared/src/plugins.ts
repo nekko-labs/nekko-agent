@@ -76,7 +76,7 @@ export interface PluginValidation {
 }
 
 /** The starting folders `plugins:template` writes. */
-export const PLUGIN_TEMPLATES = ['theme', 'skills', 'mcp', 'panel'] as const;
+export const PLUGIN_TEMPLATES = ['theme', 'skills', 'mcp', 'panel', 'layout'] as const;
 export type PluginTemplate = (typeof PLUGIN_TEMPLATES)[number];
 
 /** A Claude Code plugin installed on the engine's computer (`~/.claude/plugins/cache`). */

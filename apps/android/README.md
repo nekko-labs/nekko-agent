@@ -33,6 +33,14 @@ CI have been removed. Remaining native feature gaps below stay tracked separatel
   is shown or approvable, recents stay blank (`FLAG_SECURE`), and after a restart
   the relay doesn't connect until the first unlock.
 
+- **Account passkeys (unverified on a device):** sign in to Nekko Cloud with a
+  passkey (*Sign in with a passkey* on the sign-in screen), the one-time offer
+  after sign-in, and the passkey list with Add and a confirmed Remove on the
+  account page (Credential Manager, relying party `nekkoagent.com`, decision
+  0176). It works only in a build signed with the certificate named in
+  `apps/website/.well-known/assetlinks.json` and the server's
+  `PASSKEY_ANDROID_CERT_SHA256`; a debug build is refused and says so.
+
 - **Step-up (unverified on hardware):** when the computer answers a mode raise
   with `step-up-required`, a sheet asks for a security key or passkey
   (Credential Manager) or a one-time code and sends the call again with

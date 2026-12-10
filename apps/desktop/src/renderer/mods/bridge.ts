@@ -22,6 +22,8 @@ export const METHOD_PERMISSIONS: Readonly<Record<string, PluginPermission | null
   'files.pick': 'files:read',
   'files.save': 'files:write',
   'tools.run': 'tools:run',
+  // Only a layout's frame answers it (#4336): it says the layout drew.
+  'layout.ready': null,
 };
 
 export type BridgeHandler = (params: unknown) => unknown | Promise<unknown>;

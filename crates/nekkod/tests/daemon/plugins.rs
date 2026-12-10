@@ -112,7 +112,8 @@ async fn a_plugins_connectors_join_the_mcp_list_while_it_is_on() {
     let (code, rows) = post(d.port, "mcp:status", json!([]), Some(TOKEN)).await;
     assert_eq!(code, 200, "{rows}");
     assert_eq!(rows[0]["id"], "mine");
-    assert_eq!(rows[1]["id"], "com-example-notes-notes", "{rows}");
+    let id = rows[1]["id"].as_str().unwrap_or_default();
+    assert!(id.starts_with("com-example-notes-notes-") && id.len() == 32, "{rows}");
     assert_eq!(rows[1]["plugin"], json!({ "id": "com.example.notes", "name": "Notes kit", "connector": "notes" }));
     assert_eq!(rows[1]["connected"], false, "the program does not exist");
     let saved: Value = serde_json::from_str(&std::fs::read_to_string(root.join("settings.json")).unwrap()).unwrap();
@@ -410,6 +411,38 @@ async fn a_plugin_runs_tools_only_where_and_when_the_person_allows() {
     assert_eq!(out["isError"], false, "{out}");
     assert!(out["output"].as_str().unwrap().contains("ran-by-plugin"), "{out}");
 
+    // On macOS the command runs in the OS sandbox: Nekko's data folder can't
+    // be read, and nothing outside the picked folders written (#4337).
+    if std::path::Path::new("/usr/bin/sandbox-exec").exists() {
+        let outside = std::env::current_dir().unwrap().join(format!("plugin-sbx-{}", std::process::id()));
+        // Paths the jail's reading of the words can't see: the sandbox must catch them.
+        let hidden = |p: String| {
+            use base64::Engine as _;
+            format!("\"$(echo {} | base64 -d)\"", base64::engine::general_purpose::STANDARD.encode(p))
+        };
+        let state = format!("{}/plugins/state.json", std::fs::canonicalize(&root).unwrap().display());
+        let line = format!(
+            "cat {} || echo read-refused; echo x > {} || echo write-refused; echo x > in.txt && echo in-ok",
+            hidden(state),
+            hidden(outside.display().to_string())
+        );
+        let bash = json!([id, { "tool": "bash", "input": { "command": line } }]);
+        let run = tokio::spawn(async move { post(port, "plugins:runTool", bash, Some(TOKEN)).await });
+        let ask = loop {
+            let (_, asks) = post(d.port, "plugins:toolAsks", json!([]), Some(TOKEN)).await;
+            if let Some(a) = asks.as_array().and_then(|a| a.first()).cloned() {
+                break a;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        };
+        post(d.port, "plugins:answerToolAsk", json!([ask["id"], true]), Some(TOKEN)).await;
+        let (_, out) = run.await.unwrap();
+        let text = out["output"].as_str().unwrap_or_default();
+        assert!(text.contains("read-refused") && !text.contains("com.example.runner"), "{out}");
+        assert!(text.contains("write-refused") && !outside.exists(), "{out}");
+        assert!(text.contains("in-ok") && work.join("in.txt").exists(), "{out}");
+    }
+
     // Ask: the run waits for the person; no means it never runs.
     post(
         d.port,
@@ -429,6 +462,18 @@ async fn a_plugin_runs_tools_only_where_and_when_the_person_allows() {
     };
     assert_eq!(ask["plugin"], id);
     assert_eq!(ask["tool"], "write_file");
+    // One question at a time: a second run is refused while this one waits.
+    let (_, out) = post(
+        d.port,
+        "plugins:runTool",
+        json!([id, { "tool": "read_file", "input": { "path": "notes.txt" } }]),
+        Some(TOKEN),
+    )
+    .await;
+    assert_eq!(out["isError"], true, "{out}");
+    assert!(out["output"].as_str().unwrap().contains("still waiting"), "{out}");
+    let (_, asks) = post(d.port, "plugins:toolAsks", json!([]), Some(TOKEN)).await;
+    assert_eq!(asks.as_array().unwrap().len(), 1, "{asks}");
     post(d.port, "plugins:answerToolAsk", json!([ask["id"], false]), Some(TOKEN)).await;
     let (_, out) = run.await.unwrap();
     assert_eq!(out["output"], "The person said no", "{out}");

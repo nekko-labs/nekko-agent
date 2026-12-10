@@ -3,6 +3,7 @@ import React, { memo, useState } from 'react';
 import type { ChatMessage } from '@nekko-agent/shared';
 import { skillNamesOf } from '@nekko-agent/shared';
 import { Markdown } from '../Markdown.js';
+import { ReplyArtifactCards, type ReplyCards } from '../../replyCards.js';
 import { ReasoningBlock } from './ReasoningBlock.js';
 import { ToolCard } from './ToolCard.js';
 import { fmtDateTime, fmtTime, type Voice } from './transcript.js';
@@ -32,6 +33,7 @@ export const MessageBubble = memo(function MessageBubble({
   onImageContextMenu,
   onEditImage,
   chronological,
+  cards,
 }: {
   message: ChatMessage;
   /** How this text reads in its turn: a note, something left for the reader, or the reply. */
@@ -53,6 +55,8 @@ export const MessageBubble = memo(function MessageBubble({
   /** Photo chats: an Edit button under each generated picture. */
   onEditImage?: (src: string) => void;
   chronological?: boolean;
+  /** A reply's file cards, drawn after the paragraph that names each file. Only the reply's own text gets them. */
+  cards?: ReplyCards | null;
 }) {
   const [copied, setCopied] = useState(false);
   // Kept per transcript row, so an edit in progress survives the row scrolling
@@ -113,7 +117,7 @@ export const MessageBubble = memo(function MessageBubble({
           <div className="msg-ai" data-voice={voice}>
             {!entering && claudeCode && <ClaudeCodeSpeaker />}
             {voice === 'working' && <ThoughtIcon className="msg-voice-icon" />}
-            <div data-chat-search-text><Markdown basePath={basePath} text={message.content} topics askTail={voice === 'reply' || voice === 'attention'} runnable /></div>
+            <div data-chat-search-text><ReplyArtifactCards.Provider value={cards ?? null}><Markdown basePath={basePath} text={message.content} topics askTail={voice === 'reply' || voice === 'attention'} runnable /></ReplyArtifactCards.Provider></div>
             {/* A note between steps is not the end of anything. */}
             {!entering && <DoneRow done={!message.interrupted && !message.toolCalls?.length && voice !== 'working' && voice !== 'attention'} stats={message.turnStats} />}
             {displayText && message.content && (
@@ -191,7 +195,7 @@ export const MessageBubble = memo(function MessageBubble({
         )}
         {/* Your own messages render as markdown too: people type dashed lists and
             `code` in the composer and expect them to come out formatted. */}
-        {displayText && <div data-chat-search-text><Markdown basePath={basePath} text={isUser ? displayText : message.content} runnable={!isUser} /></div>}
+        {displayText && <div data-chat-search-text><ReplyArtifactCards.Provider value={isUser ? null : cards ?? null}><Markdown basePath={basePath} text={isUser ? displayText : message.content} runnable={!isUser} /></ReplyArtifactCards.Provider></div>}
         {message.toolCalls?.map((c) => <ToolCard key={c.id} call={c} />)}
         {!isUser && !entering && <DoneRow done={!message.interrupted && !message.toolCalls?.length} stats={message.turnStats} />}
         {(displayText && message.content || (isUser && (message.images?.length || message.videos?.length))) && (

@@ -395,8 +395,20 @@ test('website hosting has no CSP that blocks the PostHog SDK or ingest host', ()
   );
   // Signed-in pages (/console, /account, /admin) hold session tokens and must not load analytics.
   // They are exempt from the PostHog host requirement; instead they must deny framing.
-  const SIGNED_IN_PAGES = new Set(['/console', '/account', '/admin']);
-  const publicPolicies = policies.filter((policy) => !SIGNED_IN_PAGES.has(policy.source));
+  const privateSharePolicies = new Map([
+    ['/s/(.*)', /frame-ancestors 'none'/],
+    ['/share', /frame-ancestors 'none'/],
+    ['/share-frame', /frame-ancestors 'self'/],
+  ]);
+  const noAnalytics = new Set(['/console', '/account', '/admin', ...privateSharePolicies.keys()]);
+  const publicPolicies = policies.filter((policy) => !noAnalytics.has(policy.source));
+  for (const [source, framing] of privateSharePolicies) {
+    const matching = policies.filter((policy) => policy.source === source);
+    assert.equal(matching.length, 1, `${source} must have one Content-Security-Policy`);
+    assert.match(matching[0].value, /default-src 'none'/, source);
+    assert.match(matching[0].value, framing, source);
+    assert.doesNotMatch(matching[0].value, /posthog\.com/i, source);
+  }
   for (const policy of publicPolicies) {
     assert.match(policy.value, /script-src[^;]*https:\/\/us-assets\.i\.posthog\.com/);
     assert.match(policy.value, /connect-src[^;]*https:\/\/us\.i\.posthog\.com/);

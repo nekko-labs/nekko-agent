@@ -94,6 +94,7 @@ function client(over: Partial<PluginClient> = {}): PluginClient {
       theme: { mode: "dark" as const, preset: "dark", accent: null, accent2: null, fontSans: null, fontMono: null, textScale: null },
       nav: { order: null, views: null },
     })),
+    customizationsUpdate: vi.fn(async () => { throw new Error("not stubbed"); }),
     pluginsExportStyle: vi.fn(async () => ({ id: "local.desk", fileName: "desk.nekko", data: Buffer.from("PK").toString("base64") })),
     pluginsValidate: vi.fn(async () => validation),
     pluginsTemplate: vi.fn(async (_kind: string, opts: { id: string; name: string }) => ({
@@ -393,6 +394,35 @@ describe("nekko-agent plugins surfaces", () => {
     expect("output" in pane && String(pane.output)).toContain("com.example.gpu:wall");
     expect("output" in pane && String(pane.output)).not.toContain("view.command");
     await expect(pluginsCommand(client(), ["surfaces", "nowhere"], undefined, false)).rejects.toThrow(/nowhere is not a slot/);
+  });
+});
+
+describe("nekko-agent plugins layout", () => {
+  const grid = { id: "com.example.grid:main", kind: "layout" as const, label: "Grid", slots: ["main" as const], platforms: ["desktop" as const], from: { plugin: "com.example.grid", name: "Grid kit", version: "1.0.0", level: "mod" as const, verified: false } };
+  function layoutClient() {
+    let layout: string | null = null;
+    const base = client();
+    const doc = async () => ({ ...(await base.customizationsGet()), layout });
+    return client({
+      pluginsSurfaces: vi.fn(async () => ({ ...(await base.pluginsSurfaces()), items: [grid] })),
+      customizationsGet: vi.fn(doc),
+      customizationsUpdate: vi.fn(async (patch) => { layout = patch.layout ?? null; return doc(); }),
+    });
+  }
+
+  it("lists the layouts with the one in use, and switches between them", async () => {
+    const c = layoutClient();
+    const shown = await pluginsCommand(c, ["layout"], undefined, false);
+    expect("output" in shown && String(shown.output).split("\n")).toEqual([
+      "* nekko  Nekko's own",
+      "  com.example.grid:main  Grid  from Grid kit",
+    ]);
+    const set = await pluginsCommand(c, ["layout", "com.example.grid:main"], undefined, false);
+    expect(c.customizationsUpdate).toHaveBeenCalledWith({ layout: "com.example.grid:main" });
+    expect("output" in set && String(set.output)).toContain("* com.example.grid:main");
+    await pluginsCommand(c, ["layout", "nekko"], undefined, false);
+    expect(c.customizationsUpdate).toHaveBeenLastCalledWith({ layout: null });
+    await expect(pluginsCommand(c, ["layout", "com.example.other:x"], undefined, false)).rejects.toThrow(/not a layout from a plugin that is on/);
   });
 });
 
