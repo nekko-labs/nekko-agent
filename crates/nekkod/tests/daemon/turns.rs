@@ -1797,11 +1797,13 @@ async fn nothing_else_can_run_queue_or_cut_an_imported_chat() {
 }
 
 /// #2259: "Continue in a new chat" copies an imported chat into an ordinary one. The copy takes
-/// turns, and the model reads the imported history as the conversation so far.
+/// turns, and the model reads the imported history as the conversation so far, an attached
+/// document's text after the message it came with (#4097).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_copy_of_an_imported_chat_carries_its_history_to_the_model() {
     let history = json!([
-        { "id": "m1", "role": "user", "content": "My sourdough starter is called Bubbles.", "createdAt": 1 },
+        { "id": "m1", "role": "user", "content": "My sourdough starter is called Bubbles.", "createdAt": 1,
+          "attachments": [{ "name": "feeding.txt", "text": "Feed at 1:1:1." }] },
         { "id": "m2", "role": "assistant", "content": "Bubbles is a fine name for a starter.", "createdAt": 2 }
     ]);
     let session = json!({
@@ -1845,6 +1847,7 @@ async fn a_copy_of_an_imported_chat_carries_its_history_to_the_model() {
     );
     assert!(first < second && second < asked, "in order, before the new message: {said:?}");
     assert_eq!((said[first].0, said[second].0), ("user", "assistant"));
+    assert!(said[first].1.contains("[Attached file: feeding.txt]\\nFeed at 1:1:1."), "{said:?}");
 }
 
 /// Memory recall (#3276): the system prompt keeps the core (notes tagged

@@ -36,6 +36,7 @@ export function importReceiptLines(r: ImportReceipt): string[] {
   return [
     first,
     r.imported && r.duplicates ? `${r.duplicates} ${r.duplicates === 1 ? 'was' : 'were'} already here and ${r.duplicates === 1 ? 'was' : 'were'} left as ${r.duplicates === 1 ? 'it is' : 'they are'}.` : '',
+    r.attachmentTexts ? (r.attachmentTexts === 1 ? "1 attachment's text was kept on its message." : `${r.attachmentTexts} attachments' text was kept on their messages.`) : '',
     r.offBranchMessages ? `${count(r.offBranchMessages, 'message', 'messages')} on other branches of a chat ${r.offBranchMessages === 1 ? 'was' : 'were'} left out.` : '',
     r.otherSenderMessages ? `${count(r.otherSenderMessages, 'system message was', 'system messages were')} left out.` : '',
     r.missingAttachments ? `${count(r.missingAttachments, 'attachment was', 'attachments were')} not brought over.` : '',

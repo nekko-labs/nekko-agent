@@ -55,6 +55,17 @@ describe('the import receipt (#2259)', () => {
     ]);
   });
 
+  it('says how many attachments kept their text, before what was left out', () => {
+    const lines = importReceiptLines({ ...receipt, provider: 'claude', imported: 3, attachmentTexts: 51, missingAttachments: 353 });
+
+    expect(lines).toEqual([
+      '3 chats imported from Claude.',
+      "51 attachments' text was kept on their messages.",
+      '353 attachments were not brought over.',
+    ]);
+    expect(importReceiptLines({ ...receipt, attachmentTexts: 1 })[1]).toBe("1 attachment's text was kept on its message.");
+  });
+
   it('says so when the file held nothing new', () => {
     expect(importReceiptLines({ ...receipt, imported: 0, duplicates: 101 })).toEqual([
       'No new chats: all 101 were already here.',

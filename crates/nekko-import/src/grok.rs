@@ -186,6 +186,7 @@ fn chat(entry: &Value, held: &dyn Fn(&str) -> bool) -> Option<Option<Chat>> {
         other_senders,
         missing_attachments,
         no_text,
+        attachment_texts: 0,
     }))
 }
 

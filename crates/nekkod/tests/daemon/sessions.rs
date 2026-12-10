@@ -988,11 +988,14 @@ async fn a_claude_export_is_recognised_previewed_and_imported_without_naming_the
         json!({ "uuid": id, "sender": sender, "text": text, "parent_message_uuid": parent,
             "created_at": format!("2026-09-22T10:00:{second:02}.000000Z"), "content": [], "attachments": [], "files": [] })
     };
+    let mut asked = message("m1", "human", "What hydration?", "00000000-0000-4000-8000-000000000000", 0);
+    asked["attachments"] =
+        json!([{ "file_name": "recipe.txt", "file_type": "txt", "extracted_content": "500 g flour" }]);
     let chats = json!([{
         "uuid": "conv-c1", "name": "Bread hydration", "account": { "uuid": "acct-c" },
         "created_at": "2026-09-22T10:00:00.000000Z", "updated_at": "2026-09-22T10:05:00.000000Z",
         "chat_messages": [
-            message("m1", "human", "What hydration?", "00000000-0000-4000-8000-000000000000", 0),
+            asked,
             message("m2", "assistant", "", "m1", 3),
             message("m3", "assistant", "About 70 percent.", "m2", 5),
         ]
@@ -1018,11 +1021,18 @@ async fn a_claude_export_is_recognised_previewed_and_imported_without_naming_the
         (&json!("claude"), &json!(1), &json!(1)),
         "{receipt}"
     );
+    assert_eq!((&receipt["attachmentTexts"], &receipt["missingAttachments"]), (&json!(1), &json!(0)), "{receipt}");
     let (_, list) = post(d.port, "sessions:summaries", json!([]), Some(TOKEN)).await;
     let source = &list[0]["imported"];
     assert_eq!(
         (&source["provider"], &source["account"], &source["externalId"], &source["format"]),
         (&json!("claude"), &json!("acct-c"), &json!("conv-c1"), &json!("claude-export-2026-11"))
+    );
+    let (_, saved) = post(d.port, "session:get", json!([list[0]["id"]]), Some(TOKEN)).await;
+    assert_eq!(
+        (&saved["messages"][0]["content"], &saved["messages"][0]["attachments"]),
+        (&json!("What hydration?"), &json!([{ "name": "recipe.txt", "text": "500 g flour" }])),
+        "{saved}"
     );
     assert!(list[0].get("syncOff").is_none(), "synced like any chat (Q7)");
 
