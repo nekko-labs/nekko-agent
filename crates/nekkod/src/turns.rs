@@ -456,6 +456,7 @@ pub struct Turns {
     changes: Arc<ChangeTracker>,
     /// The usage and reply logs and the limit state (accounts.rs).
     accounts: Arc<Accounts>,
+    claude_policy: Option<Arc<crate::claude_policy::ClaudePolicyStore>>,
     /// The MCP servers (mcp.rs): a turn whose host hands over the server list
     /// syncs and calls them here, without a round trip through the host.
     mcp: Arc<Mcp>,
@@ -541,6 +542,7 @@ impl Turns {
         sandboxes: Arc<crate::sandbox::Sandboxes>,
         training: Arc<nekko_automation::Training>,
     ) -> Self {
+        let harness = crate::harness::Harness::with_plan_usage(scope.dir());
         Self {
             connectivity: crate::connectivity::Connectivity::new(),
             title_flights: TitleFlights::default(),
@@ -548,6 +550,7 @@ impl Turns {
             scope,
             changes,
             accounts,
+            claude_policy: None,
             mcp,
             decide,
             processes: Processes::new(),
@@ -558,7 +561,7 @@ impl Turns {
             training,
             sandboxes,
             agent_logs,
-            harness: crate::harness::Harness::new(),
+            harness,
             agent_apps: agent_app::AgentApps::new(),
             running: Mutex::default(),
             wakes: Mutex::default(),
@@ -573,6 +576,11 @@ impl Turns {
             control_queues: Mutex::default(),
             chat_access: Mutex::default(),
         }
+    }
+
+    pub fn with_claude_policy(mut self, policy: Arc<crate::claude_policy::ClaudePolicyStore>) -> Self {
+        self.claude_policy = Some(policy);
+        self
     }
 
     /// The chat's access beyond its folders. Every turn of the chat shares it,
@@ -660,6 +668,26 @@ impl Turns {
     /// How the queued turn started as `turn_id` ends, once (see `chained`).
     pub(crate) fn take_chained(&self, turn_id: &str) -> Option<Ended> {
         lock(&self.chained).remove(turn_id)
+    }
+
+    fn report_claude_usage(
+        &self,
+        hub: &Hub,
+        provider: &Value,
+        account: Option<&str>,
+        model: Option<&str>,
+        event: &Value,
+    ) {
+        let Some(id) = str_at(provider, "id") else { return };
+        let Some(policy) = &self.claude_policy else { return };
+        if policy.usage_account(provider).as_deref() != account
+            || !matches!(policy.plan_usage(provider, Some(Value::Null)), crate::claude_policy::PlanUsage::Observed(_))
+        {
+            return;
+        }
+        self.harness.note_plan_usage(id, account, model, event, |limits| {
+            hub.publish("limits:updated", json!({ "tokenKey": format!("claude-code:{id}"), "limits": limits }), false);
+        });
     }
 
     /// Watch a chat's Claude Code child until the next turn takes it, and
@@ -2331,13 +2359,18 @@ impl Turns {
         // A child launched with other Nekko tools is relaunched (a provider
         // switch, or the policy changed), so its bridge lists the right ones.
         let same_tools = self.harness.bridge_tools(&session_id).unwrap_or_default() == tools;
-        let mut reuse =
-            slot.session.as_mut().is_some_and(|s| s.alive() && (wake || (wanted.matches(&s.spec) && same_tools)));
+        let usage_account = self.claude_policy.as_ref().and_then(|policy| policy.usage_account(provider));
+        let same_usage_account = slot.usage_account == usage_account;
+        let mut reuse = slot
+            .session
+            .as_mut()
+            .is_some_and(|s| s.alive() && (wake || (wanted.matches(&s.spec) && same_tools && same_usage_account)));
         // A new model or permission mode applies to the live child, as Claude
         // Code's own `/model` does, rather than costing a relaunch.
         if !reuse
             && !wake
             && same_tools
+            && same_usage_account
             && let Some(child) = slot.session.as_mut()
             && child.alive()
             && let Some(switch) = wanted.live_switch(&child.spec)
@@ -2451,10 +2484,24 @@ impl Turns {
                     // can inject requests while the child lives.
                     lock(&self.control_queues).insert(session_id.clone(), Arc::downgrade(&child.pending_controls));
                     slot.session = Some(child);
+                    slot.usage_account = usage_account;
                 }
                 Err(e) => return fail(&format!("Could not start Claude Code: {e}"), &history),
             }
         }
+        let report_account = slot.usage_account.clone();
+        slot.idle_usage = if incognito || !same_usage_account && wake {
+            None
+        } else {
+            let (me, hub, provider, account) =
+                (Arc::downgrade(self), hub.clone(), provider.clone(), report_account.clone());
+            let model = wanted.model.clone();
+            Some(Box::new(move |event| {
+                if let Some(me) = me.upgrade() {
+                    me.report_claude_usage(&hub, &provider, account.as_deref(), model.as_deref(), &event);
+                }
+            }))
+        };
         let Some(child) = slot.session.as_mut() else { return };
         let resumed = matches!(child.spec.session, SessionStart::Resume(_));
         let mut mapper = Mapper::new(session_id.clone());
@@ -2586,9 +2633,10 @@ impl Turns {
                 model = init.model.or(model.take());
             }
             Mapped::PlanUsage(event) => {
-                // The model Claude Code started on, else the one the chat asked for.
-                let chat_model = model.as_deref().or_else(|| opts.get("modelId").and_then(Value::as_str));
-                self.harness.note_plan_usage(str_at(provider, "id").unwrap_or_default(), chat_model, &event)
+                if !incognito {
+                    let chat_model = model.as_deref().or_else(|| opts.get("modelId").and_then(Value::as_str));
+                    self.report_claude_usage(hub, provider, report_account.as_deref(), chat_model, &event);
+                }
             }
             Mapped::Plan(call) => {
                 let mut s = lock(session);

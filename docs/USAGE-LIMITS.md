@@ -8,7 +8,7 @@ The app does not guess your usage. It asks the provider:
 
 - **Claude (Anthropic API key)** - Every response on an API key carries the standard `anthropic-ratelimit-requests-*`, `-input-tokens-*` and `-output-tokens-*` headers: that key's own per-minute limits. The engine daemon reads them after each turn. Nekko Agent never reads Claude plan (Pro/Max) limits with your login.
 
-- **Claude plan (your Claude Code)** - The usage your own Claude Code prints in its stream while it works (`rate_limit_event`) or for `/usage` (its `usage_report`). Nekko shows the latest one per account and never asks for it on its own, so it is only as fresh as Claude Code's last report.
+- **Claude plan (your Claude Code)** - The usage your own Claude Code prints in its stream while it works (`rate_limit_event`) or for `/usage` (its `usage_report`). Nekko updates the desktop and Local Web UI as soon as a report arrives and saves the latest report locally for each verified subscription account. It never asks Claude for plan usage on its own, so the numbers are only as fresh as Claude Code's last report.
 
 - **ChatGPT (Codex subscription)** - The host polls `GET https://chatgpt.com/backend-api/wham/usage` with the current Bearer token and `ChatGPT-Account-Id`. The endpoint returns optional `primary_window` and `secondary_window` usage, plus plan type and credits. These are slots, not fixed periods: a primary window can be weekly, and either slot can be absent or null. Each window's `limit_window_seconds` determines its identity and label. Reported durations of 18,000 and 604,800 seconds become `5-hour` and `7-day`, respectively, regardless of slot; other positive integer durations get explicit duration labels. Missing or invalid durations retain the usage/reset data under neutral `Primary usage` or `Secondary usage` labels; neither the slot nor time until reset is used to guess a period.
 
@@ -18,7 +18,7 @@ All of these are normalized into the same `SubscriptionLimits` shape in `package
 
 ## Live reads, not estimates
 
-The numbers in the chat header chip and the Models card are live reads from the provider. They update after each subscription response and on a throttled poll. Nekko Agent does not extrapolate or predict your usage locally; if a provider does not return a window, that window is simply not shown.
+Numbers come from provider responses or reports, not local usage estimates. Where a provider offers a usage read, Nekko can refresh it on a throttled poll. For Claude subscriptions, Refresh rereads the last Claude Code report; it does not request new numbers from Anthropic. Unknown windows are not shown.
 
 ## Limits in the model picker
 
@@ -28,7 +28,7 @@ Provider groups have dividers and more breathing room. The dropdown has 12px inn
 
 ## Utilization and Budget on the Agents wall
 
-Utilization lists every enabled cloud provider on its own row, led by the provider's logo. Subscription labels are shortened to `(sub)` here, for example `Claude (sub) · personal`. A Claude plan card left over from an older build says the plan sign-in is no longer available and points to adding an API key in Models.
+Utilization lists every enabled cloud provider on its own row. Personal and Team Claude subscriptions get separate rows, even on one email. Each says when its usage was last reported or that no usage has been reported yet. In Models, you can expand both Claude accounts to compare their details. A direct Claude sign-in left over from an older build points to adding an API key in Models.
 
 Each quota bar is green through 60% used, yellow above 60% and below 80%, and red from 80% used. ChatGPT bars show how much quota is left, but their colour still follows how much you've used: for example, **40% left** is still green. These colours don't change the provider's limits.
 
