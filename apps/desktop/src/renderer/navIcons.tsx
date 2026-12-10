@@ -103,8 +103,7 @@ export const ConnectorsColorIcon = (p: P) => (
 /** Plugins: a blue puzzle piece. */
 export const PluginsColorIcon = (p: P) => (
   <Svg {...p}>
-    <path d="M5 8.2h3.2a2.2 2.2 0 1 1 4.4 0H16v3.4a2.2 2.2 0 1 1 0 4.4V19.4H5z" fill="#3b82f6" />
-    <path d="M5 13.6h3.4a2.2 2.2 0 1 0 0-1.6" stroke="#1d4ed8" strokeWidth="1.2" strokeLinecap="round" opacity="0.55" fill="none" />
+    <path d="M3.6 7h4.2a2.6 2.6 0 1 1 5.2 0h4.2v4.2a2.6 2.6 0 1 1 0 5.2v4.2H3.6z" fill="#3b82f6" stroke="#1d4ed8" strokeWidth="1.2" strokeLinejoin="round" />
   </Svg>
 );
 
