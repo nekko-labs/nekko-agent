@@ -1,4 +1,6 @@
-import {el, form, action} from './ui.js';
+import {el, form, action, feedback} from './ui.js';
+import {passkeysSupported, conditionalSupported, signInWithPasskey, cancelled} from './passkeys.js';
+import {icon} from './icons.js';
 // Loopback uses a same-origin local development proxy; no query parameter can redirect credentials.
 const local = ['127.0.0.1', 'localhost'].includes(location.hostname);
 const base = local ? location.origin : 'https://nekko-agent-api.fly.dev';
@@ -100,7 +102,15 @@ export function signIn(root, done, offerCallout, onError) {
   let cfg = null;
   const loadConfig = api('/v1/auth/config').then(c => { cfg = c; }).catch(() => {});
 
-  form(root, 'Send code', [['email', 'Email address', 'email']], async ({email}) => {
+  // Passkeys: the button, and autofill in the email field (conditional UI). Both end where a completed code does.
+  let passkeyWait = null;
+  const finishPasskey = async session => {
+    passkeyWait?.abort();
+    token = session.token;
+    await done(session.account);
+  };
+  const signInForm = form(root, 'Send code', [['email', 'Email address', 'email']], async ({email}) => {
+    passkeyWait?.abort();
     if (!cfg) cfg = await api('/v1/auth/config');
     const host = new URL(cfg.supabaseUrl);
     if (local && ['127.0.0.1', 'localhost'].includes(host.hostname)) host.host = location.host;
@@ -138,15 +148,45 @@ export function signIn(root, done, offerCallout, onError) {
     });
     action(root, 'Use another email', () => signIn(root, done, offerCallout, onError));
   });
+  signInForm.querySelector('input[name=email]').autocomplete = 'username webauthn';
 
   // Show OAuth provider buttons once config is loaded
   loadConfig.then(() => {
     if (!cfg || !root.isConnected) return;
     const providers = cfg.providers ?? [];
-    if (!providers.length) return;
+    const passkeys = cfg.passkeys === true && passkeysSupported();
+    if (passkeys) {
+      // Autofill: the browser lists this device's passkeys under the email field; one tap signs in.
+      void conditionalSupported().then(ok => {
+        if (!ok || !root.isConnected) return;
+        passkeyWait = new AbortController();
+        return signInWithPasskey({conditional: true, signal: passkeyWait.signal}).then(finishPasskey).catch(() => {});
+      });
+    }
+    if (!providers.length && !passkeys) return;
     const divider = el('div', null, root);
     divider.className = 'sign-in-divider';
     el('span', 'or', divider);
+    if (passkeys) {
+      const pk = el('button', null, root);
+      pk.className = 'provider-btn passkey-btn';
+      pk.type = 'button';
+      pk.append(icon('key', 18), document.createTextNode('Sign in with a passkey'));
+      pk.onclick = async () => {
+        passkeyWait?.abort();
+        pk.disabled = true;
+        root.querySelector(':scope > .feedback')?.remove();
+        try {
+          await finishPasskey(await signInWithPasskey());
+        } catch (err) {
+          if (onError && err && err.code === 'account-not-available') { onError(err); return; }
+          // A closed sheet is not an error: say so quietly, the email field is right there.
+          feedback(root, cancelled(err) ? 'Passkey cancelled. Use your email, or try again.' : err.message);
+        } finally {
+          pk.disabled = false;
+        }
+      };
+    }
     for (const p of providers) {
       const btn = el('button', 'Continue with ' + (p.name || p.id), root);
       btn.className = 'provider-btn';
