@@ -329,7 +329,7 @@ impl Profiles {
     /// build's keystore stand-ins, `keys::stand_in_files`), which no chat
     /// should read raw. The flat layout has no namespaces to keep apart.
     pub fn deny_always(&self, files: Vec<String>) {
-        *self.always_denied.lock().unwrap_or_else(|e| e.into_inner()) = files;
+        *self.shared.always_denied.lock().unwrap_or_else(|e| e.into_inner()) = files;
     }
 
     pub fn deny_for(&self, profile: &str) -> nekko_tools::DenySet {
@@ -354,8 +354,8 @@ impl Profiles {
                 seen.push(root);
             }
         }
-        if matches!(self.layout, Layout::PerProfile(_)) {
-            for file in self.always_denied.lock().unwrap_or_else(|e| e.into_inner()).iter() {
+        if matches!(self.shared.layout, Layout::PerProfile(_)) {
+            for file in self.shared.always_denied.lock().unwrap_or_else(|e| e.into_inner()).iter() {
                 deny.add(file, None);
             }
         }
