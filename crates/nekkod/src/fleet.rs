@@ -96,25 +96,20 @@ fn with_lan(mut routes: Vec<String>, desktop: Option<&crate::desktop::Desktop>) 
     routes
 }
 
-/// Install the gate and keep fleet connections honest: on every account change
-/// and on a timer, cut off devices the account no longer allows, and drop this
-/// desktop's own fleet links once it is signed out or locked.
-pub fn start(remote: Arc<Remote>, computers: Arc<Computers>, cloud: Arc<Cloud>, hub: &Hub) {
+/// Install this computer's gate and keep its fleet connections honest: on every
+/// account change and on a timer, cut off devices the account no longer allows,
+/// hold Nekko Cloud Relay where the plan includes it, and keep the `reach`
+/// record current. Remote access is this computer's, so `cloud` is the legacy
+/// profile's account (profile_cloud.rs).
+pub fn start_remote(remote: Arc<Remote>, cloud: Arc<Cloud>, hub: &Hub) {
     remote.set_fleet_gate(Arc::new(CloudGate(cloud.clone())));
     remote.set_relay_tickets(relay_tickets(cloud.clone()));
-    computers.set_cloud(cloud.clone());
     let mut events = hub.subscribe();
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(RECHECK_EVERY);
         loop {
-            tokio::select! {
-                _ = tick.tick() => {}
-                ev = events.recv() => match ev {
-                    Ok(ev) if ev.text.starts_with(&format!(r#"{{"channel":"{}""#, nekko_cloud::EVENT)) => {}
-                    Ok(_) => continue,
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
-                    Err(_) => return,
-                },
+            if !next_check(&mut tick, &mut events).await {
+                return;
             }
             let r = remote.clone();
             // The vault may be the OS key store: off the async workers.
@@ -131,6 +126,22 @@ pub fn start(remote: Arc<Remote>, computers: Arc<Computers>, cloud: Arc<Cloud>, 
             // Decision 0128: the account's devices learn a changed route, room or switch within seconds.
             let c = cloud.clone();
             let _ = tokio::task::spawn_blocking(move || c.publish_reach_soon()).await;
+        }
+    });
+}
+
+/// Keep one profile's connected computers in step with its own account
+/// (decision 0131): drop its fleet links once it is signed out or locked, and
+/// link the account's other computers with no pairing (#3795).
+pub fn start_computers(computers: Arc<Computers>, cloud: Arc<Cloud>, hub: &Hub) {
+    computers.set_cloud(cloud.clone());
+    let mut events = hub.subscribe();
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(RECHECK_EVERY);
+        loop {
+            if !next_check(&mut tick, &mut events).await {
+                return;
+            }
             computers.drop_fleet_unless_ready().await;
             // #3795: the account's other computers, with no pairing, as a phone finds them.
             if cloud.reach_read_due()
@@ -141,4 +152,22 @@ pub fn start(remote: Arc<Remote>, computers: Arc<Computers>, cloud: Arc<Cloud>, 
             computers.sync_account(cloud.account_computers()).await;
         }
     });
+}
+
+/// Wait for the next check: the timer, or a Nekko Cloud status change. False once the hub is gone.
+async fn next_check(
+    tick: &mut tokio::time::Interval,
+    events: &mut tokio::sync::broadcast::Receiver<crate::hub::Event>,
+) -> bool {
+    loop {
+        tokio::select! {
+            _ = tick.tick() => return true,
+            ev = events.recv() => match ev {
+                Ok(ev) if ev.text.starts_with(&format!(r#"{{"channel":"{}""#, nekko_cloud::EVENT)) => return true,
+                Ok(_) => continue,
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => return true,
+                Err(_) => return false,
+            },
+        }
+    }
 }

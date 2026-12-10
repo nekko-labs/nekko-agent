@@ -59,6 +59,8 @@ export interface ComputerStatus extends PairedComputer {
   change: boolean;
   /** Its `machineIcon`, when it has one. */
   icon?: string;
+  /** The profile whose connected computer it is (decision 0131), once profiles have folders of their own. */
+  profileId?: string;
 }
 
 /** A computer on this network with a pairing lobby open (`computers:nearby`). */

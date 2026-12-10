@@ -207,14 +207,15 @@ async fn route_from(
         if !matches!(surface, crate::security::Surface::Desktop) {
             return Err(format!("{channel} is only available in the desktop app."));
         }
-        return ctx.computers.route(channel, &args).await;
+        return crate::computers::route_profiles(&ctx.profiles, channel, &args).await;
     }
     let desktop = matches!(surface, crate::security::Surface::Desktop);
-    let args = if desktop && ctx.computers.any() {
+    let args = if desktop && crate::computers::any_of(&ctx.profiles) {
         match crate::federation::route(channel, &args) {
             crate::federation::Route::Local => args,
             crate::federation::Route::Remote(computer, args) => {
-                return ctx.computers.forward(&computer, channel, args).await;
+                // On the profile whose computer it is.
+                return crate::computers::holding(&ctx.profiles, &computer).forward(&computer, channel, args).await;
             }
             crate::federation::Route::Refused(why) => return Err(why),
         }
@@ -236,7 +237,7 @@ async fn route_from(
         tokio::task::spawn_blocking(move || security.guard(surface, &ch)).await.map_err(|e| e.to_string())??;
     }
     let out = route(ctx, channel, args).await?;
-    Ok(if desktop { ctx.computers.merged(channel, out) } else { out })
+    Ok(if desktop { crate::computers::merged_profiles(&ctx.profiles, channel, out) } else { out })
 }
 
 async fn events(

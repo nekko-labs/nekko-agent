@@ -276,8 +276,11 @@ fn open_stores(
     let cloud = profile_cloud::open(machine, &scope, sessions.clone(), &settings, hub, &feedback::cloud_url(), running);
     // GitHub actions of its automations post as nekko-agent[bot] (decision 0140, phase 3).
     automation.set_cloud(cloud.clone());
+    // Its connected computers: their keys in its namespace, their Model Servers in its settings.
+    let computers = computers::Computers::of_scope(machine, &scope, hub.clone(), settings.clone());
     Arc::new(profiles::ProfileStores {
         cloud,
+        computers,
         scope,
         sessions,
         changes,
@@ -302,6 +305,9 @@ fn wire_stores(ctx: &Ctx, stores: &profiles::ProfileStores, host: &profile_cloud
     stores.watches.set_dispatcher(automation_route(ctx));
     stores.watches.start(ctx.turns.clone());
     profile_cloud::start(ctx, stores, host);
+    // Its connected computers' links, and its account's computers from its own sign-in.
+    stores.computers.start(ctx.clone());
+    fleet::start_computers(stores.computers.clone(), stores.cloud.clone(), &ctx.hub);
 }
 
 /// The router, for a service that calls a channel as the UI would.
@@ -366,8 +372,8 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
     // itself (profiles/). In the flat layout the one scope is the data folder;
     // in layout 2 each profile has its own folder, and the legacy profile (the
     // one the migration gave the data from before profiles) is `scope` here:
-    // what is still daemon-wide (Nekko Cloud, connected computers, the
-    // messaging bridges, sandboxes, Claude Code's files) is its.
+    // what is still daemon-wide (the messaging bridges, sandboxes, Claude
+    // Code's files) is its.
     let machine_dir = profiles::MachineDir::new(std::path::Path::new(&cfg.data_dir));
     let registry = if layout_version >= profiles::migrate::LAYOUT {
         let r = profiles::migrate::read_registry(&machine_dir)
@@ -440,13 +446,11 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
     let admission = admission::Admission::new(compactions.clone(), cfg.allow_browser_control);
     let catalog = catalog::new(&settings, cfg.hugging_face_url.clone(), &machine_dir);
     // Remote access and paired phones are this computer's; linked computers
-    // are the profile's (decision 0131).
+    // are each profile's (decision 0131, ProfileStores::computers).
     let remote = Arc::new(remote::Remote::new(machine_dir.dir().to_path_buf(), hub.clone()));
-    let computers = computers::Computers::of_scope(&machine_dir, &scope, hub.clone());
     // Each profile has its own Nekko Cloud sign-in and sync (profile_cloud.rs).
-    // What is this computer's and still needs an account (remote access, the
-    // connected computers until they move per profile, CI runners) uses the
-    // legacy profile's.
+    // What is this computer's and still needs an account (remote access, CI
+    // runners) uses the legacy profile's.
     let cloud = first.cloud.clone();
     // The messaging bridges.
     let messaging = {
@@ -612,7 +616,6 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
         catalog,
         remote: remote.clone(),
         tunnel: Arc::default(),
-        computers: computers.clone(),
         security: Arc::new(security::Security::new(Some(remote.security_store()), nekko_remote::system_clock())),
         sandboxes,
         compactions,
@@ -705,8 +708,8 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
         }));
     }
     remote.start();
-    computers.start(ctx.clone());
-    fleet::start(remote.clone(), computers.clone(), cloud.clone(), &hub);
+    // This computer's remote access admits the legacy profile's account's computers.
+    fleet::start_remote(remote.clone(), cloud.clone(), &hub);
     {
         // A chat's turn, approvals and answers go through the router, as the UI's do.
         let ctx = ctx.clone();
@@ -803,7 +806,9 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
     #[cfg(unix)]
     after.runners.shutdown().await;
     remote.stop();
-    computers.stop();
+    for stores in profiles.each() {
+        stores.computers.stop();
+    }
     messaging.stop();
     engine.shutdown();
     // The servers this daemon started (Ollama) go down with it.

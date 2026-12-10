@@ -53,6 +53,10 @@ pub struct ProfileStores {
     /// folder, its keys in its vault namespace, its sync into its own chats
     /// and its own Relay account channel (profile_cloud.rs).
     pub cloud: Arc<nekko_cloud::Cloud>,
+    /// The profile's connected computers (decision 0131): `computers.json`,
+    /// `computers-secrets.json` and `computers/` in its folder, their Model
+    /// Servers in its settings only; what its chats may delegate to.
+    pub computers: Arc<crate::computers::Computers>,
 }
 
 /// Where the profiles' stores are.
@@ -323,8 +327,25 @@ pub(crate) mod tests {
 
     /// A store set opened from `dir`, holding chats `chats` (`(id, profileId)`).
     pub(crate) fn stores_at(dir: &std::path::Path, chats: &[(&str, Option<&str>)]) -> Arc<ProfileStores> {
+        stores_in(dir, ProfileScope::flat(dir), chats)
+    }
+
+    /// [`stores_at`] for profile `id` with a folder of its own under `data` (layout 2).
+    pub(crate) fn profile_stores_at(
+        data: &std::path::Path,
+        id: &str,
+        chats: &[(&str, Option<&str>)],
+    ) -> Arc<ProfileStores> {
+        let scope = ProfileScope::of(&crate::profiles::MachineDir::new(data), id, false);
+        std::fs::create_dir_all(scope.dir()).unwrap();
+        stores_in(data, scope, chats)
+    }
+
+    fn stores_in(data: &std::path::Path, scope: ProfileScope, chats: &[(&str, Option<&str>)]) -> Arc<ProfileStores> {
         let hub = crate::hub::Hub::new();
-        let scope = ProfileScope::flat(dir);
+        let machine = crate::profiles::MachineDir::new(data);
+        let dir = scope.dir().to_path_buf();
+        let dir = dir.as_path();
         let sessions = Arc::new(SessionStore::new(scope.dir()));
         std::fs::create_dir_all(sessions.dir()).unwrap();
         for (id, profile) in chats {
@@ -334,11 +355,11 @@ pub(crate) mod tests {
             }
             std::fs::write(sessions.dir().join(format!("{id}.json")), chat.to_string()).unwrap();
         }
-        let settings = crate::settings::Settings::new(dir.to_path_buf(), hub.clone());
+        let settings = crate::settings::Settings::open(&machine, &scope, hub.clone());
         let read: crate::agent_logs::ReadSettings = Arc::new(|| Value::Null);
         let accounts = Arc::new(crate::accounts::Accounts::new(dir.to_path_buf(), hub.clone(), settings.store.clone()));
         let cloud = crate::profile_cloud::open(
-            &crate::profiles::MachineDir::new(dir),
+            &machine,
             &scope,
             sessions.clone(),
             &settings,
@@ -346,15 +367,22 @@ pub(crate) mod tests {
             "http://127.0.0.1:9",
             &Arc::default(),
         );
+        let computers = crate::computers::Computers::of_scope(
+            &machine,
+            &scope,
+            hub.clone(),
+            settings.clone(),
+        );
         Arc::new(ProfileStores {
             cloud,
+            computers,
             changes: Arc::new(nekko_tools::ChangeTracker::persistent(sessions.clone())),
             agent_logs: crate::agent_logs::AgentLogs::new(&scope, sessions.clone(), read, hub.clone()),
             watches: crate::watches::Watches::new(&scope, sessions.clone(), hub.clone()),
             mcp: Arc::default(),
             workspace: Arc::new(crate::workspace::Workspace::new(
                 scope.clone(),
-                crate::profiles::MachineDir::new(dir),
+                machine.clone(),
                 Some("http://127.0.0.1:9"),
             )),
             automation: Arc::new(crate::automation::Automation::new(sessions.clone(), settings.clone(), hub.clone())),
