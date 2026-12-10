@@ -126,7 +126,7 @@
           "type": "array",
           "items": {
             "type": "string",
-            "pattern": "^[a-z0-9-]+(\\.[a-z0-9-]+)+(:\\d{1,5})?$"
+            "pattern": "^(?!.*\\.(localhost|local|internal|lan|home\\.arpa)(:|$))[a-z0-9-]+(\\.[a-z0-9-]+)*\\.[a-z0-9-]*[a-z-][a-z0-9-]*(:\\d{1,5})?$"
           }
         }
       }

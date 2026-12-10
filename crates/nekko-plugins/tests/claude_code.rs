@@ -185,3 +185,21 @@ fn installed_plugins_are_found_in_the_claude_code_cache_highest_version_first() 
     assert_eq!(nekko_plugins::claude_code::marketplace_of(&home, &found[0].path).as_deref(), Some("acme"));
     assert_eq!(nekko_plugins::claude_code::marketplace_of(&home, &home), None);
 }
+
+/// A pipe in a plugin folder would block the read and hold up every plugin
+/// call; it is refused before anything is read (#4337).
+#[cfg(unix)]
+#[test]
+fn a_folder_with_a_pipe_is_refused() {
+    let dir = std::env::temp_dir().join(format!("nekko-plugins-fifo-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("nekko.json"), "{}").unwrap();
+    let ok = std::process::Command::new("mkfifo").arg(dir.join("pipe")).status().is_ok_and(|s| s.success());
+    if !ok {
+        return;
+    }
+    let errors = nekko_plugins::claude_code::read_dir(&dir).unwrap_err();
+    assert_eq!(errors, ["pipe is not a regular file"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
