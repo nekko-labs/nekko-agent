@@ -260,12 +260,13 @@ fn e(err: HttpError) -> String {
 /// Validates a path for the `cloud:api` generic proxy channel.
 ///
 /// Allowed prefixes: `/v1/account/`, `/v1/billing/`, `/v1/referrals/`, `/v1/offers/`,
-/// or the exact path `/v1/account` (no trailing slash).
+/// `/v1/shares/` and `/v1/s/` (shared Library files, #4485), or the exact paths
+/// `/v1/account` and `/v1/shares` (no trailing slash).
 ///
 /// Rejected: non-ASCII, `..` segments, `//`, any `://` scheme, backslashes,
 /// paths over 200 characters.
 pub fn validate_api_path(path: &str) -> bool {
-    const ALLOWED_PREFIXES: &[&str] = &["/v1/account/", "/v1/billing/", "/v1/referrals/", "/v1/offers/"];
+    const ALLOWED_PREFIXES: &[&str] = &["/v1/account/", "/v1/billing/", "/v1/referrals/", "/v1/offers/", "/v1/shares/", "/v1/s/"];
     if path.len() > 200 {
         return false;
     }
@@ -284,7 +285,7 @@ pub fn validate_api_path(path: &str) -> bool {
     if path.contains('\\') {
         return false;
     }
-    if path == "/v1/account" {
+    if path == "/v1/account" || path == "/v1/shares" {
         return true;
     }
     // The suffix after the prefix must be non-empty (no bare trailing slash).
