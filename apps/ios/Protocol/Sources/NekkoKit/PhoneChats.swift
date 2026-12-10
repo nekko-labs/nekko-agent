@@ -617,5 +617,16 @@ extension PhoneChats {
             text: "# Markdown works\n\n**Bold**, _italic_, and `code`.\n\n- First item\n- Second item\n\n| Feature | State |\n| --- | --- |\n| Markdown | Ready |", at: 0)]
         chats = [chat]
     }
+
+    /// Enough chats on this iPhone to scroll, which pin with no computer behind them (the chat list's swipe, #4684).
+    public func seedListFixture() {
+        available = true
+        let at = now()
+        chats = (1...20).map { n in
+            var chat = PhoneChat(id: "\(PhoneProviders.chatPrefix)list-\(n)", title: "Phone chat \(n)", providerId: "fixture", modelId: "fixture", createdAt: at - Int64(n) * 60_000)
+            chat.messages = [PhoneMessage(id: "m\(n)", role: .user, text: "Hello", at: at - Int64(n) * 60_000)]
+            return chat
+        }
+    }
 }
 #endif

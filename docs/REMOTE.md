@@ -295,14 +295,15 @@ From New chat's folder picker, choose **Manage folders** to add a computer path 
 > git provider is connected, one line offers **Connect**. Close either with **×** (and **Undo** if
 > you change your mind); it stays closed on this iPhone.
 >
-> **The side panel** (iPhone): the button at the top left of the chat list, or a swipe in from the
-> left edge, opens a glass panel over the list: **Search** and **New chat**, then **Agents**,
-> **Library**, **Code** (Git, Automations, Logs) and **More** (Computers, Models on this iPhone,
+> **The side panel** (iPhone): the button at the top left of the chat list, or a swipe right
+> anywhere on the list, opens a glass panel over it: **Search** and **New chat**, then **Agents**,
+> **Library**, **Code** (Git, Automations, Logs) and **Extras** (Computers, Models on this iPhone,
 > Connectors, Send feedback). Your recent agents come next, and your account and **Settings** sit
-> at the bottom. Tap beside it or swipe it left to close it. With more than one computer, **Show
+> at the bottom. Tap beside it or swipe it left to close it. On a chat, keep
+> swiping right past **Menu** to **Pin** it instead; you feel each step. Android works the same way. With more than one computer, **Show
 > chats from** in the Agents page's filter menu picks whose agents the list shows.
 >
-> **Connectors** (iPhone): **Settings → Connectors** (or **More → Connectors** in the side panel)
+> **Connectors** (iPhone): **Settings → Connectors** (or **Extras → Connectors** in the side panel)
 > connects this iPhone to a git provider (GitHub, GitHub Enterprise, GitLab, Bitbucket) and to
 > project tools (Linear, Jira, Floop, Asana, ClickUp, Trello, Todoist). Each token stays in this
 > iPhone's Keychain and goes only to its own service; your computers keep their own connectors.

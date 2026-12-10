@@ -1,4 +1,4 @@
-// The rail's Code and More groups, right-click Hide, Settings > Appearance >
+// The rail's Code and Extras sub-panels, right-click Hide, Settings > Appearance >
 // Sidebar and the Fleet placeholder, captured in a hidden, off-screen,
 // non-focusable window. Interaction is DOM events, never OS input.
 // NEKKO_LAYOUT_SANDBOX=rail-groups-evidence-sandbox.cjs node apps/desktop/scripts/layout-evidence-integration.cjs
@@ -23,9 +23,9 @@ app.whenReady().then(async () => {
   const items = () => run("JSON.stringify([...document.querySelectorAll('.rail [data-rail-item], .rail .nav-item')].map(e => e.dataset.railItem || e.getAttribute('aria-label')))").then(JSON.parse);
   const step = async (name, fn) => { try { await fn(); } catch (e) { report.errors.push(`${name}: ${String(e && e.message || e)}`); } };
   try {
-    // Groups start closed, as on a first launch: clear what an earlier run remembered, then load again.
+    // As on a first launch: clear what an earlier run remembered, then load again.
     await win.loadFile(path.join(out, 'index.html'));
-    await run("localStorage.removeItem('nekko.railGroups'); localStorage.removeItem('nekko.rail')");
+    await run("localStorage.removeItem('nekko.rail')");
     await win.loadFile(path.join(out, 'index.html'));
     for (let i = 0; i < 50 && !(await run("!!document.querySelector('.rail .nav-item')")); i++) await sleep(200);
     await sleep(900);
@@ -35,28 +35,61 @@ app.whenReady().then(async () => {
     await run("document.querySelector('.rail').setAttribute('data-open', '')");
     await sleep(500);
     await shot('rail-open', railRect);
+    const at = async key => JSON.parse(await run(`JSON.stringify((() => { const r = document.querySelector('[data-rail-item=${key}]').getBoundingClientRect(); return { x: Math.round(r.left + 20), y: Math.round(r.top + r.height / 2) }; })())`));
+    const move = async p => { win.webContents.sendInputEvent({ type: 'mouseMove', ...p }); await sleep(60); };
+    const click = async key => { const p = await at(key); await move(p); for (const type of ['mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type, ...p, button: 'left', clickCount: 1 }); };
+    const openGroup = () => run("document.querySelector('.rail [aria-expanded=true]')?.dataset.railItem ?? null");
+    const expectOpen = async (want, when) => { const got = await openGroup(); if (got !== want) report.errors.push(`${when}: open group is ${got}, not ${want}`); };
+    await run("document.querySelector('.rail').removeAttribute('data-open')");
     await step('open groups', async () => {
-      await run("document.querySelector('[data-rail-item=code]').click()");
-      await sleep(80);
-      // Motion: frames of More opening, its rows arriving one after another. A capture takes
-      // longer than the whole 180ms entrance, so the recording plays it 10x slower (say so in the PR).
-      fs.mkdirSync(path.join(out, 'motion'), { recursive: true });
-      const slow = await win.webContents.insertCSS(':is([data-rail-item=skills], [data-rail-item=connectors]).rail-child { animation-duration: 1800ms !important; animation-delay: calc(var(--k, 0) * 300ms) !important; }');
-      await run("document.querySelector('[data-rail-item=more]').click()");
-      for (let i = 0; i < 24; i++) { fs.writeFileSync(path.join(out, 'motion', String(i).padStart(3, '0') + '.png'), (await win.capturePage(railRect, { stayHidden: true })).toPNG()); await sleep(25); }
-      await win.webContents.removeInsertedCSS(slow);
-      await sleep(400);
-      report.metrics.open = await items();
-      report.metrics.childRow = JSON.parse(await run(`JSON.stringify((() => { const b = document.querySelector('[data-rail-item=git]'); const c = getComputedStyle(b);
-        return { opacity: c.opacity, visibility: c.visibility, rect: b.getBoundingClientRect().toJSON(), animations: b.getAnimations().map(a => [a.animationName, a.playState, a.currentTime]), hidden: document.hidden, vis: document.visibilityState }; })())`));
+      await click('code');
+      await sleep(500);
+      await expectOpen('code', 'click Code');
+      await shot('rail-code-open', railRect);
+      await click('more');
+      await sleep(500);
+      await expectOpen('more', 'click Extras');
       await shot('rail-groups-open', railRect);
+      report.metrics.open = await items();
+      // The pointer may cross the sub-panel; leaving both closes it.
+      await move(await at('connectors')); await sleep(500);
+      await expectOpen('more', 'pointer over the sub-panel');
+      await move({ x: 900, y: 500 }); await sleep(700);
+      await expectOpen(null, 'pointer gone');
+      // Real-speed frame times while it slides.
+      const p = await at('more');
+      await move(p); await sleep(400);
+      const frames = run(`new Promise(done => { const t = [], xs = []; const p = document.querySelector('.rail-sub-panel'); const tick = n => { t.push(n); xs.push(Math.round(new DOMMatrix(getComputedStyle(p).transform).m41)); t.length < 60 ? requestAnimationFrame(tick) : done(JSON.stringify({ longest: Math.max(...t.slice(1).map((v, i) => v - t[i])), xs })); }; requestAnimationFrame(tick); })`);
+      for (const type of ['mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type, ...p, button: 'left', clickCount: 1 });
+      report.metrics.slide = JSON.parse(await frames);
+      await click('more'); await sleep(500);
+      // A capture takes longer than the slide, so the recording plays it 8x slower (say so in the PR).
+      fs.mkdirSync(path.join(out, 'motion'), { recursive: true });
+      const slow = await win.webContents.insertCSS('.rail-sub-panel { transition-duration: 1440ms, 0s !important; transition-delay: 0s, 1440ms !important; } .rail-sub[data-open] .rail-sub-panel { transition-duration: 1920ms, 0s !important; transition-delay: 0s !important; }');
+      for (let i = 0; i < 48; i++) {
+        if (i === 0 || i === 24) await click('more');
+        fs.writeFileSync(path.join(out, 'motion', String(i).padStart(3, '0') + '.png'), (await win.capturePage(railRect, { stayHidden: true })).toPNG()); await sleep(50);
+      }
+      await win.webContents.removeInsertedCSS(slow);
+    });
+    await step('keyboard', async () => {
+      await move({ x: 900, y: 500 }); await sleep(700);
+      const focused = () => run("document.activeElement?.dataset?.railItem ?? null");
+      const key = async keyCode => { for (const type of ['keyDown', 'char', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode }); await sleep(300); };
+      await run("document.querySelector('[data-rail-item=more]').focus()");
+      await run("document.querySelector('[data-rail-item=more]').click()"); await sleep(400);
+      report.metrics.keyboard = [await openGroup(), await focused()];
+      await key('Escape');
+      report.metrics.keyboard.push(await openGroup(), await focused());
+      await run("document.querySelector('[data-rail-item=more]').click()"); await sleep(400);
     });
     await step('open a page inside a group', async () => {
       await run("document.querySelector('[data-rail-item=connectors]').click()");
       await sleep(700);
-      await shot('connectors-from-more');
+      await shot('connectors-from-extras');
     });
     await step('right-click hide', async () => {
+      await click('more'); await sleep(400);
       await run(`(() => { const b = document.querySelector('[data-rail-item=skills]'); const r = b.getBoundingClientRect();
         b.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 30, clientY: r.top + 20 })); })()`);
       await sleep(400);
