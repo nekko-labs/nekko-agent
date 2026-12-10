@@ -55,6 +55,18 @@ pub fn use_test_keystore(dir: &Path, name: &str, vault: Arc<dyn Vault>) {
     lock(&KEYSTORES).insert((dir.to_path_buf(), name.to_string()), Some(vault));
 }
 
+/// The files a dev build's keystore stand-ins (`NEKKO_FILE_VAULT`, see
+/// [`keystore`]) keep outside every profile's folder, each holding every
+/// profile's namespace: the settings', the sign-in tokens', the connected
+/// computers' and Nekko Cloud's. No chat's tools may read them
+/// (`Profiles::deny_always`); named whether or not they exist.
+pub fn stand_in_files(machine: &MachineDir) -> Vec<PathBuf> {
+    let mut files: Vec<PathBuf> =
+        ["settings", "tokens", "computers"].iter().map(|n| machine.join(&format!("{n}-keystore.json"))).collect();
+    files.push(machine.flat_path_of("cloud").join("cloud-keystore.json"));
+    files
+}
+
 /// A shared vault handed out as a box.
 struct Shared(Arc<dyn Vault>);
 

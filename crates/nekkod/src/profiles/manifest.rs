@@ -125,6 +125,7 @@ pub const MACHINE_ENTRIES: &[&str] = &[
     // profile's namespace.
     "settings-keystore.json",
     "tokens-keystore.json",
+    "computers-keystore.json",
     // Other apps' config Nekko set up to use the Model Server.
     "app-config",
     // CI runners and their virtual machines.
