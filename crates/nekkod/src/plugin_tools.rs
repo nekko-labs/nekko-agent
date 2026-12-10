@@ -292,7 +292,7 @@ async fn run_tool(ctx: &Ctx, data_dir: &Path, plugin: &str, tool: &str, input: V
 }
 
 pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, String> {
-    let data_dir = ctx.scope.dir().to_path_buf();
+    let data_dir = ctx.profiles.active_stores().1.scope.dir().to_path_buf();
     let id = || args.first().and_then(Value::as_str).map(str::to_string).ok_or("give the plugin's id");
     match channel {
         // [plugin, { tool, input }]
