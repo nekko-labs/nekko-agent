@@ -58,6 +58,7 @@ nekko-native = { path = "../nekko-native" }
 nekko-net = { path = "../nekko-net" }
 nekko-sandbox = { path = "../nekko-sandbox" }
 nekko-import = { path = "../nekko-import" }
+nekko-plugins = { path = "../nekko-plugins" }
 nekko-store = { path = "../nekko-store" }
 nekko-term = { path = "../nekko-term" }
 nekko-tools = { path = "../nekko-tools" }

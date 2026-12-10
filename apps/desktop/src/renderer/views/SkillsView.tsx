@@ -118,6 +118,7 @@ const ORIGIN_TOOL_LABEL: Record<SkillOrigin['tool'], string> = {
   gemini: 'Gemini CLI',
   agents: '.agents',
   'claude-plugin': 'Claude Code plugin',
+  'nekko-plugin': 'Nekko plugins',
 };
 
 /** Source chip for a skill read from another tool's folder (read-only, not a marketplace install). */
@@ -129,7 +130,7 @@ function OriginChip({ origin }: { origin?: SkillOrigin }) {
       style={{ background: 'var(--surface-2)', color: 'var(--ink-soft)' }}
       title={`Read from ${origin.dir}. Nekko Agent never edits or removes these files.`}
     >
-      {ORIGIN_TOOL_LABEL[origin.tool]} · {origin.scope}
+      {origin.tool === 'nekko-plugin' ? `From ${origin.pluginName ?? origin.plugin}` : `${ORIGIN_TOOL_LABEL[origin.tool]} · ${origin.scope}`}
     </span>
   );
 }

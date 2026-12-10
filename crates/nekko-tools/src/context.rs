@@ -200,6 +200,44 @@ pub struct ToolContext {
     /// approved and whether the boundary is off (see `sandbox::ChatAccess`).
     /// The daemon shares one per chat across its turns.
     pub chat_access: crate::sandbox::SharedChatAccess,
+    /// Paths no tool may reach, in every sandbox mode and whatever the user
+    /// approved: other profiles' content (`spec/platform/profiles.md`). Checked
+    /// before the jail and never offered for approval. Empty by default.
+    pub deny: Arc<crate::deny::DenySet>,
+    /// Commands start with only a plain environment (PATH, HOME, locale and
+    /// the like), never the engine's own variables, which can hold API keys.
+    /// Set for runs a plugin asks for (decision 0033).
+    pub plain_env: bool,
+}
+
+/// The variables a plain environment keeps.
+pub const PLAIN_ENV: &[&str] = &[
+    "PATH",
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "SHELL",
+    "LANG",
+    "LC_ALL",
+    "LC_CTYPE",
+    "TERM",
+    "TMPDIR",
+    "TEMP",
+    "TMP",
+    "SYSTEMROOT",
+    "COMSPEC",
+    "PATHEXT",
+    "WINDIR",
+    "USERPROFILE",
+];
+
+/// Removes every variable of this process but the [`PLAIN_ENV`] ones.
+pub fn plain_env_changes() -> Vec<crate::gitguard::EnvChange> {
+    std::env::vars_os()
+        .filter_map(|(k, _)| k.into_string().ok())
+        .filter(|k| !PLAIN_ENV.iter().any(|p| p.eq_ignore_ascii_case(k)))
+        .map(|k| (k, None))
+        .collect()
 }
 
 impl ToolContext {
@@ -225,6 +263,8 @@ impl ToolContext {
             secrets: None,
             tool_call_id: None,
             chat_access: Arc::default(),
+            deny: Arc::default(),
+            plain_env: false,
         }
     }
 

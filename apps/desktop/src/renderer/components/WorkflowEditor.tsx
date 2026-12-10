@@ -566,7 +566,7 @@ export function skillSourceLabel(s: SkillDef): string | undefined {
   const o = s.origin;
   if (s.source === 'plugin' && o?.plugin) {
     const at = [o.marketplace && `@${o.marketplace}`, o.version && ` ${o.version}`].filter(Boolean).join('');
-    return `${o.kind === 'command' ? 'Command' : 'Skill'} from ${o.plugin}${at} · ${s.pluginRoot ?? o.dir}`;
+    return `${o.kind === 'command' ? 'Command' : 'Skill'} from ${o.pluginName ?? o.plugin}${at} · ${s.pluginRoot ?? o.dir}`;
   }
   return o?.dir;
 }

@@ -19,6 +19,7 @@ import { BrainCircuitIcon, CHAT_MODE_ICON, FusionIcon, GfLockIcon, ShieldQuestio
 import { HoverTip } from './HoverTip.js';
 import { SearchablePicker } from './SearchablePicker.js';
 import { loadSkillUsage, quickPicks } from '../skillUsage.js';
+import { usePluginConnectors } from './pluginConnectors.js';
 
 const WORKTREE_DOCS = 'https://git-scm.com/docs/git-worktree';
 export const CODE_MODE_DOCS = 'https://nekkoagent.com/docs/code-mode';
@@ -329,7 +330,11 @@ export function ModePanel({
   const { enabled: toolsOn, usable: toolsUsable } = toolCounts(session, tools);
   const mcpServers = settings?.mcpServers ?? [];
   const mcpOff = new Set(session.disabledMcpServers ?? []);
-  const mcpOn = mcpServers.filter((s) => s.enabled && !mcpOff.has(s.id)).length;
+  // Connectors a plugin brings are on while the plugin is; a chat can still switch them off.
+  const pluginConnectors = usePluginConnectors();
+  const mcpOn = mcpServers.filter((s) => s.enabled && !mcpOff.has(s.id)).length
+    + pluginConnectors.filter((c) => !mcpOff.has(c.serverId)).length;
+  const mcpCount = mcpServers.length + pluginConnectors.length;
   const connected = (settings?.connectors ?? []).filter((c) => c.connected);
   const connectorsOff = new Set(session.disabledConnectors ?? []);
   const connectorsOn = connected.filter((c) => !connectorsOff.has(c.kind)).length;
@@ -374,9 +379,11 @@ export function ModePanel({
           {sandbox ? <p className="mode-note">MCP is unavailable in Sandbox.</p>
             : session.offline ? <p className="mode-note">Internet is blocked for this chat, so MCP servers are off.</p>
             : <p className="mode-note">Which servers' tools this chat sees. A server switched off here keeps running for other chats.</p>}
-          {mcpServers.length === 0 && <p className="mode-note">No MCP servers yet.</p>}
+          {mcpCount === 0 && <p className="mode-note">No MCP servers yet.</p>}
           {mcpServers.map((m) => flyItem(m.id, m.name, !m.enabled ? 'Off in Settings for every chat' : m.url != null ? 'http' : 'stdio', !mcpOff.has(m.id),
             (on) => void actions.setMcpServer(m.id, on), sandbox || !!session.offline || !m.enabled, { 'data-chat-mcp': m.id }))}
+          {pluginConnectors.map((c) => flyItem(c.serverId, c.name, `From ${c.pluginName}`, !mcpOff.has(c.serverId),
+            (on) => void actions.setMcpServer(c.serverId, on), sandbox || !!session.offline, { 'data-chat-mcp': c.serverId }))}
           <button className="mode-link" onClick={() => goTo('settings')}>Add or turn off servers for every chat in Settings</button>
         </>
       : f === 'connectors'
@@ -521,7 +528,7 @@ export function ModePanel({
                 (v) => void (!sandbox && actions.setApprovals(v)))}
             </div>
             {flyRow('tools', <WrenchIcon />, 'Tools', `${toolsOn} of ${toolsUsable} on`)}
-            {flyRow('mcp', <ServerIcon />, 'MCP servers', sandbox ? 'Off in Sandbox' : session.offline ? 'Off while offline' : `${mcpOn} of ${mcpServers.length} on`)}
+            {flyRow('mcp', <ServerIcon />, 'MCP servers', sandbox ? 'Off in Sandbox' : session.offline ? 'Off while offline' : `${mcpOn} of ${mcpCount} on`)}
             {flyRow('connectors', <PlugIcon />, 'Connectors', sandbox ? 'Off in Sandbox' : session.offline ? 'Off while offline' : `${connectorsOn} of ${connected.length} on`)}
           </section>
 

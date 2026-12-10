@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import type { AppSettings } from '@nekko-agent/shared';
-import { findThemePreset } from '@nekko-agent/shared';
+import { findThemePreset, pluginThemePresets } from '@nekko-agent/shared';
+import { useStore } from '../store.js';
 import { useT } from '../i18n.js';
 import { ChevronDownIcon, MoonIcon, SunIcon } from '../icons.js';
 import { resolveThemeAppearance, themeModePatch, themePaletteDefaults, themePalettePatch } from '../themeMode.js';
@@ -53,6 +54,9 @@ export function ThemePresetPicker({
   const customized = !!defaults && (accent !== defaults.accent || accent2 !== defaults.accent2);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<'accent' | 'accent2'>('accent');
+  // Re-read when the engine's plugin themes change (#4327).
+  useStore((s) => s.pluginThemes);
+  const fromPlugins = pluginThemePresets().map((p) => ({ id: p.id, label: p.label, swatch: p.swatch, plugin: p.plugin?.name }));
 
   const setColor = (hex: string) => void update(editing === 'accent' ? { accent: hex } : { accent2: hex });
 
@@ -84,8 +88,12 @@ export function ThemePresetPicker({
         {/* Setup shows every palette in one row; Settings keeps the seasonal group apart. */}
         {(large
           ? [{ key: 'themes', title: 'Themes', entries: [...THEMES, ...SEASONAL] }]
-          : [{ key: 'themes', title: 'Themes', entries: THEMES }, { key: 'seasonal', title: 'Seasonal', entries: SEASONAL }]
-        ).map((section) => (
+          : [
+              { key: 'themes', title: 'Themes', entries: THEMES },
+              { key: 'seasonal', title: 'Seasonal', entries: SEASONAL },
+              ...(fromPlugins.length ? [{ key: 'plugins', title: 'From plugins', entries: fromPlugins }] : []),
+            ]
+        ).map((section: { key: string; title: string; entries: Array<{ id: string; label: string; swatch?: string[]; plugin?: string }> }) => (
           <div key={section.key}>
             {!large && <span className="quiet-group-label">{section.title}</span>}
             <div className={`theme-swatch-list${large ? ' theme-swatch-row' : ''}`} role="radiogroup" aria-label={section.title}>
@@ -106,15 +114,15 @@ export function ThemePresetPicker({
                       buttons[next].focus();
                       buttons[next].click();
                     }}
-                    title={entry.label}
+                    title={entry.plugin ? `${entry.label}, from ${entry.plugin}` : entry.label}
                     role="radio"
                     aria-checked={active}
                     tabIndex={active || (entry === section.entries[0] && !section.entries.some((item) => themePaletteDefaults(findThemePreset(item.id)!, mode).id === activeId)) ? 0 : -1}
                     className={`theme-swatch-button${large ? ' theme-swatch-large' : ''}`}
                   >
-                    <span className="theme-swatch" style={{ color: palette.accent }}>
-                      <ThemeIcon name={THEME_ICON[entry.id]} />
-                    </span>
+                    {entry.swatch
+                      ? <span className="theme-swatch" data-plugin-theme={entry.id} style={{ background: slicedSwatch(entry.swatch) }} />
+                      : <span className="theme-swatch" style={{ color: palette.accent }}><ThemeIcon name={THEME_ICON[entry.id]} /></span>}
                     <span className="text-2xs font-medium">{entry.label}</span>
                   </button>
                 );
