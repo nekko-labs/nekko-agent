@@ -217,6 +217,13 @@ extension XCUIApplication {
     }
 }
 
+extension XCUIApplication {
+    /// The New chat composer's text field. Its placeholder differs by place and design ("Ask anything"
+    /// in the anchored composer, "What should your computer do?" in the pushed page), so find it by
+    /// the identifier that stays the same, which is also what VoiceOver users and UI tests rely on.
+    var newChatPrompt: XCUIElement { input("newChat.prompt") }
+}
+
 extension XCUIElement {
     /// Taps until `done`, again every `timeout` while the element is still there.
     /// A menu still settling swallows a tap on its item and stays up with nothing

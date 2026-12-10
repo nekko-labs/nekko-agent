@@ -90,7 +90,7 @@ final class LiveRelayTests: XCTestCase {
         auditAccessibility(app, "\(theme)-chats")
 
         newChat.tap()
-        let prompt = app.input("What should your computer do?")
+        let prompt = app.newChatPrompt
         XCTAssertTrue(prompt.waitForExistence(timeout: 5))
         prompt.tap()
         prompt.typeText("Say hello")
@@ -375,7 +375,7 @@ final class LiveRelayTests: XCTestCase {
         XCTAssertTrue(waitOnline(app, 30), "connected to the computer")
 
         app.navigationBars.buttons["New chat"].tap()
-        let prompt = app.input("What should your computer do?")
+        let prompt = app.newChatPrompt
         XCTAssertTrue(prompt.waitForExistence(timeout: 5))
         prompt.tap()
         prompt.typeText("Say hello")
@@ -460,7 +460,7 @@ final class LiveRelayTests: XCTestCase {
         XCTAssertTrue(waitOnline(app, 30), "connected to the computer")
 
         app.navigationBars.buttons["New chat"].tap()
-        let prompt = app.input("What should your computer do?")
+        let prompt = app.newChatPrompt
         XCTAssertTrue(prompt.waitForExistence(timeout: 5))
         prompt.tap()
         prompt.typeText("Say hello")
@@ -638,7 +638,7 @@ final class LiveRelayTests: XCTestCase {
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
         app.navigationBars.buttons["New chat"].tap()
-        let prompt = app.input("What should your computer do?")
+        let prompt = app.newChatPrompt
         XCTAssertTrue(prompt.waitForExistence(timeout: 5))
         prompt.tap()
         prompt.typeText("Say hello")
@@ -764,7 +764,7 @@ final class LiveRelayTests: XCTestCase {
         XCTAssertTrue(waitOnline(app, 30), "connected to the computer")
 
         app.navigationBars.buttons["New chat"].tap()
-        let prompt = app.input("What should your computer do?")
+        let prompt = app.newChatPrompt
         XCTAssertTrue(prompt.waitForExistence(timeout: 5))
         prompt.tap()
         // The fake model answers "make a plan" with update_plan; the task link lands on the first step.
@@ -897,7 +897,7 @@ final class LiveRelayTests: XCTestCase {
 
         // A chat on the computer.
         app.navigationBars.buttons["New chat"].tap()
-        let prompt = app.input("What should your computer do?")
+        let prompt = app.newChatPrompt
         XCTAssertTrue(prompt.waitForExistence(timeout: 5))
         prompt.tap()
         prompt.typeText("Say hello")
