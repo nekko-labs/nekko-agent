@@ -1131,9 +1131,9 @@ async fn merged_reminder(ctx: &crate::routes::Ctx) -> Result<Value, String> {
         return Ok(json!(show));
     }
     let settings = crate::settings::current(ctx).await;
-    let (store, running) = (ctx.sessions.clone(), crate::routes::running_chats(ctx));
+    let (sets, running) = (ctx.profiles.each(), crate::routes::running_chats(ctx));
     let proofs = tokio::task::spawn_blocking(move || {
-        let sessions = store.list_meta();
+        let sessions = every_chat_meta(&sets);
         let cs = candidates(&settings, &|r| owner_in(&sessions, &running, r));
         if cs.len() < REMINDER_THRESHOLD {
             return Vec::new();
@@ -1320,11 +1320,11 @@ pub async fn sweep_merged(ctx: &crate::routes::Ctx) -> Vec<(String, String)> {
     if settings.pointer("/gitManagement/removeMerged") == Some(&Value::Bool(false)) {
         return Vec::new();
     }
-    let store = ctx.sessions.clone();
-    let owners = |store: Arc<nekko_store::SessionStore>, running: Vec<String>| {
+    let store = ctx.profiles.each();
+    let owners = |sets: Vec<Arc<crate::profiles::ProfileStores>>, running: Vec<String>| {
         // Owners need only `id`, `title` and `gitWorktrees`: never the transcripts,
         // which are hundreds of MB across every chat.
-        let sessions = store.list_meta();
+        let sessions = every_chat_meta(&sets);
         move |r: &str| owner_in(&sessions, &running, r)
     };
     let running = crate::routes::running_chats(ctx);
@@ -1370,6 +1370,12 @@ pub async fn sweep_merged(ctx: &crate::routes::Ctx) -> Vec<(String, String)> {
     removed
 }
 
+/// Every profile's chats without their transcripts: a worktree on disk is
+/// kept while any chat, in any profile, still owns it.
+fn every_chat_meta(sets: &[Arc<crate::profiles::ProfileStores>]) -> Vec<Value> {
+    sets.iter().flat_map(|stores| stores.sessions.list_meta()).collect()
+}
+
 /// Each entry with `bytes` from the last storage walk, when it measured that root.
 fn with_sizes(entries: Vec<Value>, sizes: &std::collections::HashMap<String, u64>) -> Vec<Value> {
     entries
@@ -1392,9 +1398,9 @@ async fn merged_head(ctx: &crate::routes::Ctx, root: &str, branch: &str) -> Opti
 /// `storage:idleWorktrees`: what "Remove idle worktrees" would remove, and how many it keeps and why.
 pub(crate) async fn idle_preview(ctx: &crate::routes::Ctx) -> Result<Value, String> {
     let settings = crate::settings::current(ctx).await;
-    let (store, running) = (ctx.sessions.clone(), crate::routes::running_chats(ctx));
+    let (sets, running) = (ctx.profiles.each(), crate::routes::running_chats(ctx));
     let states = tokio::task::spawn_blocking(move || {
-        let sessions = store.list_meta();
+        let sessions = every_chat_meta(&sets);
         let lookup = |r: &str| owner_in(&sessions, &running, r);
         idle_states(&settings, &lookup, std::time::SystemTime::now(), &nekko_machine::probe::process_cwds())
     })
@@ -1437,9 +1443,9 @@ pub(crate) async fn remove_many(ctx: &crate::routes::Ctx, roots: Vec<String>) ->
         let branch = branch.trim();
         let merged = if branch.is_empty() || branch == "HEAD" { None } else { merged_head(ctx, &root, branch).await };
         let settings = crate::settings::current(ctx).await;
-        let (store, running, r) = (ctx.sessions.clone(), crate::routes::running_chats(ctx), root.clone());
+        let (sets, running, r) = (ctx.profiles.each(), crate::routes::running_chats(ctx), root.clone());
         let done = tokio::task::spawn_blocking(move || {
-            let sessions = store.list_meta();
+            let sessions = every_chat_meta(&sets);
             let lookup = |x: &str| owner_in(&sessions, &running, x);
             let cwds = nekko_machine::probe::process_cwds();
             remove_idle(&settings, &r, &lookup, std::time::SystemTime::now(), &cwds, merged.as_deref())
@@ -1469,14 +1475,14 @@ pub async fn route(ctx: &crate::routes::Ctx, channel: &str, args: &[Value]) -> R
         _ => {}
     }
     let settings = crate::settings::current(ctx).await;
-    let store = ctx.sessions.clone();
+    let sets = ctx.profiles.each();
     let running = crate::routes::running_chats(ctx);
     let root = args.first().and_then(Value::as_str).unwrap_or_default().to_string();
     let channel = channel.to_string();
     tokio::task::spawn_blocking(move || {
         // Owners need only `id`, `title` and `gitWorktrees`: never the transcripts,
         // which are hundreds of MB across every chat.
-        let sessions = store.list_meta();
+        let sessions = every_chat_meta(&sets);
         let lookup = |r: &str| owner_in(&sessions, &running, r);
         match channel.as_str() {
             "chatWorktrees:list" => {

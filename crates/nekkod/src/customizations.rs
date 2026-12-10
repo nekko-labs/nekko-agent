@@ -25,14 +25,14 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
 }
 
 async fn document(ctx: &Ctx) -> Result<Value, String> {
-    let dir = ctx.scope.dir().to_path_buf();
+    let dir = ctx.profiles.active_stores().1.scope.dir().to_path_buf();
     let local = blocking(move || style::load(&dir)).await?;
     let settings = crate::settings::route(&ctx.settings, "settings:get", &[]).await?;
     Ok(style::document(&local, &settings))
 }
 
 pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, String> {
-    let dir = ctx.scope.dir().to_path_buf();
+    let dir = ctx.profiles.active_stores().1.scope.dir().to_path_buf();
     match channel {
         "customizations:get" => document(ctx).await,
         // [patch]: any of pieces, theme, nav, placements, deviceOnly, layout.

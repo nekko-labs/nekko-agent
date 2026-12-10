@@ -31,6 +31,22 @@ Option 2, with the two kinds of passkey kept apart.
 - **One passkey list per account, separate from a computer's security keys.** The account list is the relying party `nekkoagent.com` and lives in Nekko Cloud; a computer's step-up methods stay on that computer under its own relying party, as 0018 decided. Merging them would either put step-up keys where Nekko Labs can read their public halves, against 0018's point, or make an account sign-in unlock guarded actions on a computer. The Security settings page and the account page say which is which.
 - **Web first.** The desktop, iPhone and Android apps follow in [#4647](https://github.com/nekko-labs/nekko-agent/issues/4647), [#4648](https://github.com/nekko-labs/nekko-agent/issues/4648) and [#4649](https://github.com/nekko-labs/nekko-agent/issues/4649). The same relying party serves them: native apps need the platform's domain association files on nekkoagent.com.
 
+## Product defaults, confirmed
+
+Philip confirmed these on 2026-12-10; they are no longer open questions, and every client follows them.
+
+- The email code always still works.
+- The passkey step after the sign-up code is optional and recommended.
+- "Later" hides the reminder for 30 days, and it is gone after the second dismissal.
+- Removing a passkey asks for confirmation.
+- One passkey list per account, separate from the desktop's security-key second factor.
+- Provider sign-ins (Apple, Google, GitHub) see the offer once.
+- The passkey button shows wherever passkeys are supported, with autofill in the email field.
+
+## The phones (#4648, #4649)
+
+The phones use the same relying party and the same routes, with the platform's own API: AuthenticationServices on iPhone, Credential Manager on Android. Two things follow from the relying party being a web domain. nekkoagent.com serves `/.well-known/apple-app-site-association` and `/.well-known/assetlinks.json` so each OS lets the app act for it. And the server's allowed origins gain the Android app's `android:apk-key-hash:` origin, derived from the SHA-256 of its signing certificate (`PASSKEY_ANDROID_CERT_SHA256`, a public fingerprint, so config rather than a secret); the iPhone needs nothing extra, because its ceremonies carry `https://nekkoagent.com`.
+
 ## Consequences
 
 - We carry the WebAuthn code, with an audited library under it and software-authenticator tests (wrong origin, wrong RP ID, replayed and expired challenges, missing user verification, a regressing counter).
