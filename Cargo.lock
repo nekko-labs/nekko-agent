@@ -2634,6 +2634,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "nekko-plugins"
+version = "0.10.1004"
+dependencies = [
+ "base64 0.22.1",
+ "flate2",
+ "p256",
+ "regress",
+ "serde",
+ "serde_json",
+ "sha2",
+ "zip",
+]
+
+[[package]]
 name = "nekko-privacy"
 version = "0.10.1004"
 dependencies = [
@@ -2856,6 +2870,7 @@ dependencies = [
  "nekko-context",
  "nekko-js",
  "nekko-net",
+ "nekko-plugins",
  "nekko-store",
  "nekko-tools",
  "regress",
@@ -2864,6 +2879,7 @@ dependencies = [
  "sha2",
  "tempfile",
  "tokio",
+ "zip",
 ]
 
 [[package]]
@@ -2905,6 +2921,7 @@ dependencies = [
  "nekko-native",
  "nekko-net",
  "nekko-oauth",
+ "nekko-plugins",
  "nekko-privacy",
  "nekko-remote",
  "nekko-runner",

@@ -236,3 +236,16 @@ async fn a_delete_that_could_wipe_the_drive_is_refused_even_in_yolo() {
     }
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// A plugin's run gets a plain environment, never the engine's variables (#4334).
+#[cfg(not(windows))]
+#[tokio::test]
+async fn a_plain_environment_keeps_path_and_home_and_drops_the_rest() {
+    // cargo test sets CARGO_MANIFEST_DIR for the test process.
+    assert!(std::env::var("CARGO_MANIFEST_DIR").is_ok());
+    let mut ctx = context(BashLimits::default());
+    let probe = r#"echo "${CARGO_MANIFEST_DIR:-none} ${HOME:+home} ${PATH:+path}""#;
+    assert!(!bash(&ctx, probe).await.output.starts_with("none"));
+    ctx.plain_env = true;
+    assert_eq!(bash(&ctx, probe).await.output.trim(), "none home path");
+}

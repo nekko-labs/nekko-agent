@@ -24,20 +24,24 @@ import { useT } from '../i18n.js';
  */
 export function TitleBar() {
   const view = useStore((s) => s.view);
+  // A plugin's page (#4336) is headed with its own name.
+  const page = useStore((s) => (s.pluginPage ? s.pluginSurfaces.find((p) => p.id === s.pluginPage) : undefined));
   const t = useT();
   if (!hasAppChrome) return null;
   return (
     <div className={`titlebar ${isMacChrome ? 'titlebar-mac' : ''}`}>
       <span className="titlebar-mark"><BrandMark size={28} title="Nekko Agent" /></span>
-      <h1 className="titlebar-heading">{t(`nav.${view === 'modelserver' ? 'models' : view}`)}</h1>
+      <h1 className="titlebar-heading">{page ? page.label : t(`nav.${view === 'modelserver' ? 'models' : view}`)}</h1>
 
       <UpdateControl />
       {/* The resource chip follows the version; the Agent board's Monitors dock already shows the same. */}
       {view !== 'command' && <ErrorBoundary label="Resource monitor"><ResourceHud placement="titlebar" /></ErrorBoundary>}
       {/* Layout controls follow the heading and version in the same row. */}
       <div id="command-titlebar-slot" className="ml-4 flex min-w-0 flex-1 items-center gap-3" />
-      {/* Empty, and taking no room, unless one of these is on. */}
+      {/* Empty, and taking no room, unless one of these is on. Effort sits first when the
+          person moved it here from the message box (#4336): the active chat draws it in. */}
       <div className="titlebar-trailing no-drag">
+        <div id="titlebar-effort-slot" className="flex items-center empty:hidden" />
         <DeveloperServerControls />
         <DevStatePill />
       </div>
