@@ -258,6 +258,7 @@ pub const SECRETS: &[(&str, &str, &str)] = &[
     ("", "", "typesafeApiKey"),
     ("engine", "", "apiKey"),
     ("apiServer", "", "token"),
+    ("apiTokens", "id", "token"),
 ];
 
 /// The top-level settings that belong to this computer rather than to a
@@ -282,6 +283,7 @@ pub const MACHINE_KEYS: &[&str] = &[
     // The network switch, the API server, reports and this computer as other devices see it.
     "connections",
     "apiServer",
+    "apiTokens",
     "telemetry",
     "machineName",
     "machineIcon",
@@ -772,9 +774,10 @@ mod tests {
     fn each_secret_sits_in_the_file_its_key_names() {
         let machine: Vec<&str> =
             SECRETS.iter().map(|(l, _, f)| if l.is_empty() { *f } else { *l }).filter(|k| is_machine_key(k)).collect();
-        // The Model Server's key, the API server's token and the model-download token are this computer's;
+        // The Model Server's key, the API server's tokens (its own and those minted per profile) and the
+        // model-download token are this computer's;
         // model accounts, connectors and MCP servers are the profile's.
-        assert_eq!(machine, ["hfToken", "engine", "apiServer"]);
+        assert_eq!(machine, ["hfToken", "engine", "apiServer", "apiTokens"]);
         let (m, p) = split_keys(&defaults());
         assert!(m.keys().all(|k| is_machine_key(k)) && p.keys().all(|k| !is_machine_key(k)));
         assert_eq!(m.len() + p.len(), defaults().len());

@@ -27,6 +27,7 @@ pub const CHANNELS: &[&str] = &[
     "apiServer:status",
     "apiServer:save",
     "apiServer:newToken",
+    "apiServer:revokeToken",
     "cli:installStatus",
     "cli:install",
     // Internal: how an MCP entry written now should reach this app (small_services.rs).
@@ -55,13 +56,40 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
     tokio::task::spawn_blocking(f).await.map_err(|e| e.to_string())
 }
 
-/// The saved server settings with the defaults filled in.
+/// The saved server settings with the defaults filled in, and the tokens
+/// minted for one profile each (`apiTokens`) as `profileTokens`.
 async fn api_settings(ctx: &Ctx) -> Value {
-    api_server::with_defaults(crate::settings::current(ctx).await.get("apiServer"))
+    let all = crate::settings::current(ctx).await;
+    let mut s = api_server::with_defaults(all.get("apiServer"));
+    s["profileTokens"] = all.get("apiTokens").filter(|t| t.is_array()).cloned().unwrap_or_else(|| json!([]));
+    s
 }
 
-async fn save_api(ctx: &Ctx, next: Value) -> Result<(), String> {
+async fn save_api(ctx: &Ctx, mut next: Value) -> Result<(), String> {
+    if let Some(obj) = next.as_object_mut() {
+        obj.remove("profileTokens");
+    }
     crate::settings::update(ctx, json!({ "apiServer": next })).await.map(|_| ())
+}
+
+/// `apiServer:newToken({ profileId })` and `apiServer:revokeToken({ profileId })`:
+/// mint (or replace) the token that opens one profile, or take it back.
+async fn save_profile_token(ctx: &Ctx, profile: &str, mint: bool) -> Result<(), String> {
+    if !ctx.profiles.ids().iter().any(|p| p == profile) {
+        return Err("No such profile.".into());
+    }
+    let all = crate::settings::current(ctx).await;
+    let mut list: Vec<Value> = all.get("apiTokens").and_then(Value::as_array).cloned().unwrap_or_default();
+    list.retain(|t| t.get("id").and_then(Value::as_str) != Some(profile));
+    if mint {
+        list.push(json!({ "id": profile, "token": api_server::new_token(), "createdAt": nekko_js::now_ms() }));
+    }
+    crate::settings::update(ctx, json!({ "apiTokens": list })).await.map(|_| ())
+}
+
+/// The `profileId` a token channel names, if any.
+fn named_profile(args: &[Value]) -> Option<&str> {
+    args.first().and_then(|o| o.get("profileId")).and_then(Value::as_str).filter(|p| !p.is_empty())
 }
 
 impl Desktop {
@@ -223,9 +251,18 @@ impl Desktop {
                 self.after_change(ctx).await
             }
             "apiServer:newToken" => {
+                if let Some(profile) = named_profile(args) {
+                    save_profile_token(ctx, profile, true).await?;
+                    return self.after_change(ctx).await;
+                }
                 let mut next = api_settings(ctx).await;
                 next["token"] = json!(api_server::new_token());
                 save_api(ctx, next).await?;
+                self.after_change(ctx).await
+            }
+            "apiServer:revokeToken" => {
+                let profile = named_profile(args).ok_or("apiServer:revokeToken: a profileId")?;
+                save_profile_token(ctx, profile, false).await?;
                 self.after_change(ctx).await
             }
             "cli:installStatus" => {

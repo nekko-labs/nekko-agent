@@ -661,6 +661,21 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
             let c = c.clone();
             Box::pin(async move { routes::route(&c, &channel, args).await })
         }));
+        // A chat's agent (a sub-agent included) calling back into the app acts
+        // in its chat's profile only (routes/callers.rs).
+        let c = ctx.clone();
+        ctx.turns.set_agent_dispatcher(Arc::new(move |chat: &str| -> automation::Dispatcher {
+            let (c, chat) = (c.clone(), chat.to_string());
+            Arc::new(move |channel: String, args: Vec<serde_json::Value>| {
+                let (c, chat) = (c.clone(), chat.clone());
+                Box::pin(async move {
+                    let (profiles, id) = (c.profiles.clone(), chat.clone());
+                    let profile =
+                        tokio::task::spawn_blocking(move || profiles.locate(&id).0).await.map_err(|e| e.to_string())?;
+                    routes::route_as(&c, &routes::Caller::Agent { profile, chat }, &channel, args).await
+                })
+            })
+        }));
     }
     // What a host used to do when it started (boot.rs): first, so no turn
     // starts before the last run's leftovers are written off. Each profile's
@@ -703,7 +718,7 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
                 let serde_json::Value::Array(args) = args else {
                     return Err(format!("{channel}: args is not a list"));
                 };
-                routes::route(&ctx, &channel, args).await
+                routes::route_as(&ctx, &routes::Caller::Phone, &channel, args).await
             })
         }));
     }

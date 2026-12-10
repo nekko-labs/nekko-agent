@@ -64,8 +64,8 @@ enum Layout {
 /// Opens a listed profile's stores from its own folder (main.rs).
 pub type Opener = Arc<dyn Fn(&str) -> Arc<ProfileStores> + Send + Sync>;
 
-/// The profiles and their stores (spec/platform/profiles.md, "Enforcement" 1).
-pub struct Profiles {
+/// What every view of the profiles shares: the stores and the list.
+struct Shared {
     layout: Layout,
     /// Where the list is read: settings.json in the flat layout, its machine
     /// keys (`profiles`, `activeProfileId`) in layout 2.
@@ -74,11 +74,25 @@ pub struct Profiles {
     opener: std::sync::OnceLock<Opener>,
 }
 
+/// The profiles and their stores (spec/platform/profiles.md, "Enforcement" 1).
+///
+/// The daemon holds the whole view, which sees every profile. A caller bound
+/// to one profile (an API token, the CLI, an agent: routes/callers.rs) gets a
+/// view of that profile alone ([`Profiles::bound_to`]): its "active" profile
+/// is that one, its list names only that one, [`Profiles::each`] is that
+/// one's stores, and another profile's chat is located in it as no chat at
+/// all. The same stores sit behind both views.
+pub struct Profiles {
+    shared: Arc<Shared>,
+    /// `Some` in a view bound to one profile.
+    bound: Option<String>,
+}
+
 impl Profiles {
     /// The flat layout: every profile's stores are `stores`.
     pub fn flat(stores: Arc<ProfileStores>) -> Arc<Self> {
         let registry = stores.settings.store.clone();
-        Arc::new(Self { layout: Layout::Flat(stores), registry, opener: Default::default() })
+        Self::over(Shared { layout: Layout::Flat(stores), registry, opener: Default::default() })
     }
 
     /// Layout 2: a store set per profile id, the list read from `registry`.
@@ -86,53 +100,102 @@ impl Profiles {
         registry: Arc<nekko_settings::SettingsStore>,
         sets: HashMap<String, Arc<ProfileStores>>,
     ) -> Arc<Self> {
-        Arc::new(Self { layout: Layout::PerProfile(RwLock::new(sets)), registry, opener: Default::default() })
+        Self::over(Shared { layout: Layout::PerProfile(RwLock::new(sets)), registry, opener: Default::default() })
+    }
+
+    fn over(shared: Shared) -> Arc<Self> {
+        Arc::new(Self { shared: Arc::new(shared), bound: None })
+    }
+
+    /// A view of `profile` alone, over the same stores: what a caller bound
+    /// to that profile acts through. `profile` is a listed one: the callers
+    /// are refused before a view is made for an id that is not (callers.rs).
+    pub fn bound_to(&self, profile: &str) -> Arc<Self> {
+        Arc::new(Self { shared: self.shared.clone(), bound: Some(profile.to_string()) })
     }
 
     /// How a profile made after the start is opened (layout 2): its folder,
     /// its stores, and whatever the daemon starts for each profile. Until it
     /// is set, such a profile reads as the first one.
     pub fn set_opener(&self, opener: Opener) {
-        let _ = self.opener.set(opener);
+        let _ = self.shared.opener.set(opener);
     }
 
     fn sets(&self) -> Option<std::sync::RwLockReadGuard<'_, HashMap<String, Arc<ProfileStores>>>> {
-        match &self.layout {
+        match &self.shared.layout {
             Layout::Flat(_) => None,
             Layout::PerProfile(sets) => Some(sets.read().unwrap_or_else(|e| e.into_inner())),
         }
     }
 
-    /// The profile ids, in the user's order; never empty.
+    /// The profile ids, in the user's order; never empty. A bound view lists
+    /// its own profile only.
     pub fn ids(&self) -> Vec<String> {
-        ids_of(&self.registry.shared())
+        match &self.bound {
+            Some(p) => vec![p.clone()],
+            None => self.all_ids(),
+        }
+    }
+
+    /// Every listed profile, whatever the view: for reading which profile a
+    /// chat belongs to, which never depends on who asks.
+    fn all_ids(&self) -> Vec<String> {
+        ids_of(&self.shared.registry.shared())
+    }
+
+    /// The listed profile `name_or_id` names: its id, or its name in any
+    /// case (`nekko-agent --profile Work`). `None` for no such profile. A
+    /// bound view finds its own profile only.
+    pub fn find(&self, name_or_id: &str) -> Option<String> {
+        let wanted = name_or_id.trim();
+        let settings = self.shared.registry.shared();
+        let named = settings
+            .get("profiles")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .find(|p| p.get("name").and_then(Value::as_str).is_some_and(|n| n.trim().eq_ignore_ascii_case(wanted)))
+            .and_then(|p| p.get("id").and_then(Value::as_str))
+            .map(str::to_string);
+        let id = self.all_ids().into_iter().find(|id| id == wanted).or(named)?;
+        self.bound.as_deref().is_none_or(|b| b == id).then_some(id)
     }
 
     /// The active profile: the one new top-level chats are made in and
-    /// Settings shows.
+    /// Settings shows. A bound view's is its own profile.
     pub fn active(&self) -> String {
-        active_of(&self.registry.shared())
+        match &self.bound {
+            Some(p) => p.clone(),
+            None => active_of(&self.shared.registry.shared()),
+        }
     }
 
     /// The profile a chat whose `profileId` field is `field` belongs to: that
     /// one when it is listed, else the first.
     pub fn profile_of(&self, field: Option<&Value>) -> String {
-        profile_of(&self.ids(), field.and_then(Value::as_str))
+        profile_of(&self.all_ids(), field.and_then(Value::as_str))
     }
 
     /// `profile`'s stores. An unlisted id gets the first profile's, as its
-    /// chats would.
+    /// chats would. A bound view only ever hands out its own profile's.
     pub fn stores(&self, profile: &str) -> Arc<ProfileStores> {
-        let sets = match &self.layout {
+        match &self.bound {
+            Some(p) => self.stores_unbound(p),
+            None => self.stores_unbound(profile),
+        }
+    }
+
+    fn stores_unbound(&self, profile: &str) -> Arc<ProfileStores> {
+        let sets = match &self.shared.layout {
             Layout::Flat(set) => return set.clone(),
             Layout::PerProfile(sets) => sets,
         };
         if let Some(set) = self.sets().and_then(|s| s.get(profile).cloned()) {
             return set;
         }
-        let ids = self.ids();
+        let ids = self.all_ids();
         if ids.iter().any(|id| id == profile)
-            && let Some(open) = self.opener.get()
+            && let Some(open) = self.shared.opener.get()
         {
             // A profile made since the start: its own folder, never another's.
             let mut sets = sets.write().unwrap_or_else(|e| e.into_inner());
@@ -164,16 +227,37 @@ impl Profiles {
     /// active profile's, where it reads as "not found" as before. Reads no
     /// chat file in the flat layout.
     pub fn stores_of(&self, chat_id: &str) -> Arc<ProfileStores> {
-        match &self.layout {
+        match &self.shared.layout {
             Layout::Flat(set) => set.clone(),
             Layout::PerProfile(_) => self.locate(chat_id).1,
         }
     }
 
     /// The profile chat `chat_id` belongs to, and its stores. A chat no
-    /// profile holds gets the active profile.
+    /// profile holds gets the active profile. In a bound view another
+    /// profile's chat is located as one its own profile does not hold.
     pub fn locate(&self, chat_id: &str) -> (String, Arc<ProfileStores>) {
-        match &self.layout {
+        let (owner, stores) = self.locate_unbound(chat_id);
+        match &self.bound {
+            Some(p) if *p != owner => (p.clone(), self.stores_unbound(p)),
+            _ => (owner, stores),
+        }
+    }
+
+    /// Whether `chat_id` is a chat of `profile`, whoever asks.
+    pub fn holds(&self, profile: &str, chat_id: &str) -> bool {
+        let (owner, stores) = self.locate_unbound(chat_id);
+        owner == profile && stores.sessions.meta(chat_id).is_some()
+    }
+
+    /// Whether `chat_id` is a chat some profile other than `profile` holds.
+    pub fn located_elsewhere(&self, profile: &str, chat_id: &str) -> bool {
+        let (owner, stores) = self.locate_unbound(chat_id);
+        owner != profile && stores.sessions.meta(chat_id).is_some()
+    }
+
+    fn locate_unbound(&self, chat_id: &str) -> (String, Arc<ProfileStores>) {
+        match &self.shared.layout {
             Layout::Flat(set) => {
                 let field = set.sessions.meta(chat_id).and_then(|m| m.get("profileId").cloned());
                 let profile = match field {
@@ -198,7 +282,10 @@ impl Profiles {
     /// how a tool acting for a chat in `profile` looks up another chat by an
     /// id a model gave it. Another profile's chat reads as no chat at all.
     pub fn find_in(&self, profile: &str, chat_id: &str) -> Option<Arc<ProfileStores>> {
-        let (owner, stores) = self.locate(chat_id);
+        if self.bound.as_deref().is_some_and(|b| b != profile) {
+            return None;
+        }
+        let (owner, stores) = self.locate_unbound(chat_id);
         (owner == profile && stores.sessions.meta(chat_id).is_some()).then_some(stores)
     }
 
@@ -210,7 +297,8 @@ impl Profiles {
     /// layout every profile shares the one folder and one settings file, so
     /// the set is empty.
     pub fn deny_for(&self, profile: &str) -> nekko_tools::DenySet {
-        let own = self.stores(profile);
+        // Whoever asks: a bound view's own list names one profile only.
+        let own = self.stores_unbound(profile);
         let mut own_paths: Vec<String> = workspace_paths(&own.settings.store.shared());
         own_paths.push(own.scope.dir().to_string_lossy().into_owned());
         let covers_own = |root: &str| -> bool {
@@ -218,8 +306,8 @@ impl Profiles {
         };
         let mut deny = nekko_tools::DenySet::new();
         let mut seen: Vec<String> = Vec::new();
-        for other in self.ids().into_iter().filter(|id| id != profile) {
-            let stores = self.stores(&other);
+        for other in self.all_ids().into_iter().filter(|id| id != profile) {
+            let stores = self.stores_unbound(&other);
             let mut roots = vec![stores.scope.dir().to_string_lossy().into_owned()];
             roots.extend(workspace_paths(&stores.settings.store.shared()));
             for root in roots {
@@ -234,9 +322,13 @@ impl Profiles {
     }
 
     /// Every store set once: for what has to see every profile (the mixed
-    /// wall's chat list, a restart's recovery, the wipe). One in the flat layout.
+    /// wall's chat list, a restart's recovery, the wipe). One in the flat
+    /// layout; a bound view's own profile's only.
     pub fn each(&self) -> Vec<Arc<ProfileStores>> {
-        match &self.layout {
+        if let Some(p) = &self.bound {
+            return vec![self.stores_unbound(p)];
+        }
+        match &self.shared.layout {
             Layout::Flat(set) => vec![set.clone()],
             Layout::PerProfile(_) => {
                 let sets = self.sets().expect("layout 2");
@@ -453,6 +545,43 @@ mod tests {
             .update(&json!({ "profiles": [{ "id": "p_home" }, { "id": "p_work" }], "activeProfileId": "p_home" }))
             .unwrap();
         (Profiles::flat(set.clone()), set)
+    }
+
+    /// A caller bound to one profile (routes/callers.rs) acts through a view
+    /// of it alone: its active profile, its list, its stores, and another
+    /// profile's chat located as one it does not hold.
+    #[test]
+    fn a_bound_view_sees_its_own_profile_alone() {
+        let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let home = stores_at(a.path(), &[("s_home", Some("p_home"))]);
+        let work = stores_at(b.path(), &[("s_work", Some("p_work"))]);
+        home.settings
+            .store
+            .update(&json!({ "profiles": [{ "id": "p_home", "name": "Home" }, { "id": "p_work", "name": "Work" }], "activeProfileId": "p_home" }))
+            .unwrap();
+        let sets = HashMap::from([("p_home".to_string(), home.clone()), ("p_work".to_string(), work.clone())]);
+        let profiles = Profiles::per_profile(home.settings.store.clone(), sets);
+        let view = profiles.bound_to("p_work");
+        assert_eq!(view.active(), "p_work");
+        assert_eq!(view.ids(), vec!["p_work"]);
+        assert!(view.each().iter().all(|s| Arc::ptr_eq(s, &work)) && view.each().len() == 1);
+        assert!(Arc::ptr_eq(&view.stores("p_home"), &work), "never another profile's stores");
+        assert!(Arc::ptr_eq(&view.stores_of("s_home"), &work), "Home's chat is located where it is not");
+        assert!(view.find_in("p_home", "s_home").is_none());
+        assert!(view.find_in("p_work", "s_work").is_some());
+        assert_eq!(view.locate("s_home").0, "p_work");
+        // Which profile holds a chat does not depend on who asks.
+        assert!(view.holds("p_home", "s_home") && !view.holds("p_work", "s_home"));
+        assert!(view.located_elsewhere("p_work", "s_home"));
+        // Names and ids resolve, the view's own profile only.
+        assert_eq!(profiles.find("work").as_deref(), Some("p_work"));
+        assert_eq!(profiles.find(" HOME ").as_deref(), Some("p_home"));
+        assert_eq!(profiles.find("p_home").as_deref(), Some("p_home"));
+        assert_eq!(profiles.find("nope"), None);
+        assert_eq!(view.find("Home"), None);
+        assert_eq!(view.find("Work").as_deref(), Some("p_work"));
+        // The deny set is the same whoever asks.
+        assert_eq!(view.deny_for("p_work").is_empty(), profiles.deny_for("p_work").is_empty());
     }
 
     #[test]

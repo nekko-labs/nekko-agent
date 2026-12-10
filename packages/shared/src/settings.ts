@@ -543,6 +543,8 @@ export interface AppSettings {
    * Absent = never switched on, which reads as DEFAULT_API_SERVER_SETTINGS.
    */
   apiServer?: import('./api-server.js').ApiServerSettings;
+  /** The API server's tokens minted for one profile each (machine level, with `apiServer`). */
+  apiTokens?: import('./api-server.js').ApiProfileToken[];
   /**
    * Hugging Face access token, used only to reach repos the user already has
    * access to. Never required: the catalog and every public model work without
@@ -636,6 +638,7 @@ export const MACHINE_SETTINGS_KEYS = [
   'terminal',
   'connections',
   'apiServer',
+  'apiTokens',
   'telemetry',
   'machineName',
   'machineIcon',
@@ -713,6 +716,7 @@ export const SECRET_FIELDS: ReadonlyArray<readonly [string, string, string]> = [
   ['', '', 'typesafeApiKey'],
   ['engine', '', 'apiKey'],
   ['apiServer', '', 'token'],
+  ['apiTokens', 'id', 'token'],
 ];
 
 type Holder = Record<string, unknown>;

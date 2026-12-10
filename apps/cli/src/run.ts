@@ -85,6 +85,8 @@ Install: shipped with the Nekko Agent app, or npm install -g nekko-agent
 
 Target (first one that applies wins):
   --url <http://host:port>       Remote server, with --token <token>
+  --profile <name|id>            The profile to act in (or NEKKO_PROFILE). Default: the
+                                 active one; with a token, the profile the token opens
   NEKKO_URL / NEKKO_TOKEN        The same two, from the environment
   the app on this machine        Read from its cli-link.json while it is serving
   the local data directory       No server: this CLI runs the agent itself
@@ -211,14 +213,14 @@ export async function runCli(argv: string[]): Promise<void> {
   // Claude Agent's approval bridge: started by nekkod in a chat's --mcp-config, not by hand.
   // The token comes in the environment (NEKKO_BRIDGE_TOKEN), where other users can't list it; `--bridge <token>` is the older form.
   if (cmd === 'mcp' && flags.bridge) return runBridgeServer({ token: process.env.NEKKO_BRIDGE_TOKEN || value(flags, 'bridge'), url: value(flags, 'url'), tools: value(flags, 'tools') });
-  if (cmd === 'mcp') return runMcpServer({ url: value(flags, 'url'), token: value(flags, 'token') });
+  if (cmd === 'mcp') return runMcpServer({ url: value(flags, 'url'), token: value(flags, 'token'), profile: value(flags, 'profile') });
   // Before getClient: building a client opens the data root, which refuses to start while an earlier profile is unmerged.
   if (cmd === 'migrate') { process.exitCode = await migrateCommand(flags); return; }
   // Reads the feed folder the running app fills (monitorFeed.ts); no client, no server needed.
   if (cmd === 'monitor') { process.exitCode = await runMonitor({ feed: value(flags, 'feed'), dataDir: dataDir() }); return; }
   if (!['status', 'sessions', 'chat', 'watch', 'computer', 'workspace', 'prompts', 'tasks', 'scheduled-task', 'scheduled-tasks', 'workflow', 'workflows', 'skills', 'tools', 'models', 'local', 'train'].includes(cmd)) throw new CliError(`Unknown command: ${cmd}`, EXIT_CODES.usage);
   // `computer serve` stays up, with the model server, until it is stopped.
-  const client = getClient({ url: value(flags, 'url'), token: value(flags, 'token'), longLived: cmd === 'computer' && _[1] === 'serve' });
+  const client = getClient({ url: value(flags, 'url'), token: value(flags, 'token'), profile: value(flags, 'profile'), longLived: cmd === 'computer' && _[1] === 'serve' });
   const json = isMachine(flags);
   try {
     if (cmd === 'status') {

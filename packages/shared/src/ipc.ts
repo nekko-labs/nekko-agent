@@ -124,6 +124,7 @@ export const IpcChannels = {
   apiServerStatus: 'apiServer:status',
   apiServerSave: 'apiServer:save',
   apiServerNewToken: 'apiServer:newToken',
+  apiServerRevokeToken: 'apiServer:revokeToken',
   cliInstallStatus: 'cli:installStatus',
   cliInstall: 'cli:install',
 

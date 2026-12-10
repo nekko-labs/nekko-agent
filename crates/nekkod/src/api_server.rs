@@ -41,6 +41,7 @@ pub const WINDOW_ONLY: &[&str] = &[
     "apiServer:status",
     "apiServer:save",
     "apiServer:newToken",
+    "apiServer:revokeToken",
     "cli:installStatus",
     "cli:install",
     "integrations:target",
@@ -165,7 +166,7 @@ struct Running {
     served: tokio::task::JoinHandle<()>,
     /// The token requests are checked against. A new token goes in here, on the
     /// listener that is already bound: see `rotate`.
-    token: watch::Sender<Arc<str>>,
+    token: watch::Sender<Arc<Tokens>>,
 }
 
 #[derive(Default)]
@@ -187,8 +188,43 @@ fn applied_of(s: &Value) -> [Value; 4] {
         s.get("port").cloned().unwrap_or(Value::Null),
         s.get("bind").cloned().unwrap_or(Value::Null),
         s.get("host").cloned().filter(|h| !h.is_null()).unwrap_or(json!("")),
-        s.get("token").cloned().unwrap_or(Value::Null),
+        json!([s.get("token"), s.get("profileId"), s.get("profileTokens")]),
     ]
+}
+
+/// The tokens requests are checked against, each with the profile it opens
+/// (spec/platform/profiles.md, "Enforcement" 7): the server's own token
+/// (`apiServer.token`, which the CLI's link file and the MCP entries carry)
+/// opens `apiServer.profileId`, else the first profile, as every token from
+/// before profiles does; each of `profileTokens` (`apiTokens` in settings,
+/// minted by `apiServer:newToken({ profileId })`) opens its profile.
+#[derive(Default, PartialEq, Debug)]
+pub struct Tokens(Vec<(Arc<str>, Option<String>)>);
+
+impl Tokens {
+    /// From the server card's settings ([`with_defaults`] plus `profileTokens`).
+    pub fn of(s: &Value) -> Self {
+        let mut list = Vec::new();
+        let main = nekko_js::trim(str_of(s, "token"));
+        if !main.is_empty() {
+            let profile = s.get("profileId").and_then(Value::as_str).filter(|p| !p.is_empty()).map(str::to_string);
+            list.push((Arc::from(main), profile));
+        }
+        for t in s.get("profileTokens").and_then(Value::as_array).into_iter().flatten() {
+            let (id, token) = (str_of(t, "id"), nekko_js::trim(str_of(t, "token")));
+            if !id.is_empty() && !token.is_empty() {
+                list.push((Arc::from(token), Some(id.to_string())));
+            }
+        }
+        Self(list)
+    }
+
+    /// The profile `bearer` opens, `None` for no token of ours. The server's
+    /// own token with no profile of its own opens the first listed profile.
+    pub fn profile_of(&self, bearer: &str, profiles: &crate::profiles::Profiles) -> Option<String> {
+        let (_, profile) = self.0.iter().find(|(t, _)| crate::wire::token_eq(bearer, t))?;
+        Some(profile.clone().unwrap_or_else(|| profiles.ids()[0].clone()))
+    }
 }
 
 /// Node's `listen` error text for the common failures.
@@ -205,7 +241,7 @@ fn listen_error(e: &std::io::Error, host: &str, port: u16) -> String {
 #[derive(Clone)]
 struct App {
     ctx: Ctx,
-    token: watch::Receiver<Arc<str>>,
+    token: watch::Receiver<Arc<Tokens>>,
     counters: Arc<Counters>,
     stop: watch::Receiver<bool>,
 }
@@ -244,8 +280,7 @@ impl ApiServer {
         if !same_listener || running.served.is_finished() {
             return false;
         }
-        let token: Arc<str> = str_of(settings, "token").into();
-        running.token.send_replace(token);
+        running.token.send_replace(Arc::new(Tokens::of(settings)));
         live.applied = Some(next);
         live.last_error = None;
         live.counters.clients.store(0, Ordering::SeqCst);
@@ -274,7 +309,7 @@ impl ApiServer {
         };
         let (stop, stopped) = watch::channel(false);
         let counters = Arc::new(Counters::default());
-        let (token, token_rx) = watch::channel::<Arc<str>>(str_of(settings, "token").into());
+        let (token, token_rx) = watch::channel(Arc::new(Tokens::of(settings)));
         let app = App { ctx: ctx.clone(), token: token_rx, counters: counters.clone(), stop: stopped.clone() };
         let served = serve(listener, app, stopped);
         let mut live = lock(&self.live);
@@ -367,14 +402,29 @@ async fn handle(State(app): State<App>, req: Request) -> Response {
         Ok(u) => u,
         Err(_) => return send(StatusCode::NOT_FOUND, json!({ "error": "not found" })),
     };
-    let token = app.token.borrow().clone();
-    let authorized = bearer_of(&req, &url).is_some_and(|t| crate::wire::token_eq(&t, &token));
+    let tokens = app.token.borrow().clone();
+    let profile = bearer_of(&req, &url).and_then(|t| tokens.profile_of(&t, &app.ctx.profiles));
+    // The CLI may name the profile it means (`--profile`): it has to be the
+    // token's own. A token cannot name another profile.
+    let named = req
+        .headers()
+        .get(crate::wire::PROFILE_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string)
+        .or_else(|| url.query_pairs().find(|(k, _)| k == "profile").map(|(_, v)| v.into_owned()))
+        .filter(|p| !p.trim().is_empty());
+    if let (Some(profile), Some(named)) = (&profile, &named)
+        && app.ctx.profiles.find(named).as_ref() != Some(profile)
+    {
+        return send(StatusCode::FORBIDDEN, json!({ "error": "This token cannot open that profile." }));
+    }
     if req.headers().contains_key(header::UPGRADE) {
-        return upgrade(app, req, &url, authorized, token).await;
+        return upgrade(app, req, &url, profile, tokens).await;
     }
-    if !authorized {
+    let Some(profile) = profile else {
         return send(StatusCode::UNAUTHORIZED, json!({ "error": "unauthorized" }));
-    }
+    };
+    let caller = crate::routes::Caller::ApiToken { profile };
     // A "what is this port" probe, so a misconfigured client gets a name instead of a 404.
     if req.method() == axum::http::Method::GET && url.path() == "/api/health" {
         return send(StatusCode::OK, json!({ "ok": true, "app": "nekko-agent", "edition": "desktop" }));
@@ -405,7 +455,7 @@ async fn handle(State(app): State<App>, req: Request) -> Response {
     if WINDOW_ONLY.contains(&channel.as_str()) {
         return send(StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": unknown() }));
     }
-    match crate::routes::route(&app.ctx, &channel, args).await {
+    match crate::routes::route_as(&app.ctx, &caller, &channel, args).await {
         Ok(v) => send(StatusCode::OK, v),
         // The TS dispatcher's wording, which the CLI has always shown.
         Err(e) if e == format!("unknown channel {channel}") => {
@@ -419,14 +469,15 @@ async fn stopped(rx: &mut watch::Receiver<bool>) {
     let _ = rx.wait_for(|s| *s).await;
 }
 
-/// `/api/events`: every chat's agent events as `{ channel, payload }` frames.
-async fn upgrade(app: App, req: Request, url: &url::Url, authorized: bool, token: Arc<str>) -> Response {
+/// `/api/events`: the agent events of every chat of the token's profile, as
+/// `{ channel, payload }` frames.
+async fn upgrade(app: App, req: Request, url: &url::Url, profile: Option<String>, token: Arc<Tokens>) -> Response {
     if url.path() != "/api/events" || !req.headers().contains_key(header::SEC_WEBSOCKET_KEY) {
         return bare(StatusCode::NOT_FOUND);
     }
-    if !authorized {
+    let Some(profile) = profile else {
         return bare(StatusCode::UNAUTHORIZED);
-    }
+    };
     let (mut parts, _) = req.into_parts();
     let ws = match WebSocketUpgrade::from_request_parts(&mut parts, &()).await {
         Ok(ws) => ws,
@@ -439,6 +490,7 @@ async fn upgrade(app: App, req: Request, url: &url::Url, authorized: bool, token
         if *current.borrow_and_update() != token {
             return;
         }
+        let mut seen = std::collections::HashMap::new();
         app.counters.clients.fetch_add(1, Ordering::SeqCst);
         let (mut sink, mut stream) = socket.split();
         let mut rx = app.ctx.hub.subscribe();
@@ -451,6 +503,7 @@ async fn upgrade(app: App, req: Request, url: &url::Url, authorized: bool, token
                 ev = rx.recv() => match ev {
                     Ok(ev) => {
                         if !ev.text.starts_with(prefix.as_str()) { continue }
+                        if !crate::routes::callers::event_reaches(&app.ctx.profiles, &profile, &ev, &mut seen) { continue }
                         if sink.send(Message::Text(ev.text.clone())).await.is_err() { break }
                     }
                     Err(RecvError::Lagged(_)) => {
