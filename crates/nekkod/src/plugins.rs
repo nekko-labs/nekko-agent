@@ -289,9 +289,16 @@ fn route_blocking(data_dir: &Path, channel: &str, args: &[Value]) -> Result<Valu
 }
 
 /// The id a plugin's connector runs under, safe inside a tool name
-/// (`mcp__<id>__<tool>`): `acme.notes:notes` becomes `acme-notes-notes`.
+/// (`mcp__<id>__<tool>`): `acme.notes:notes` becomes `acme-notes-notes-<hash>`.
+/// The hash of the whole id keeps two plugins whose ids read the same once
+/// their dots and dashes are flattened apart (#4337), so neither takes the
+/// other's tools or their "always allow".
 pub fn connector_server_id(qualified: &str) -> String {
-    qualified.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '-' }).collect()
+    use sha2::{Digest, Sha256};
+    let flat: String =
+        qualified.chars().take(40).map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '-' }).collect();
+    let hash = Sha256::digest(qualified.as_bytes());
+    format!("{flat}-{:02x}{:02x}{:02x}{:02x}", hash[0], hash[1], hash[2], hash[3])
 }
 
 /// The MCP servers to run: the person's own (`settings.mcpServers`), then
@@ -357,6 +364,8 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
     let out =
         tokio::task::spawn_blocking(move || route_blocking(&dir, &name, &args)).await.map_err(|e| e.to_string())??;
     if let Some(id) = changed(channel, &out) {
+        // Its connectors stop now; the next turn starts them on its new files if it is still on (#4337).
+        ctx.mcp.stop_plugin(&id);
         ctx.hub.publish(CHANGED, serde_json::json!({ "id": id }), false);
     }
     Ok(out)
@@ -387,8 +396,11 @@ mod tests {
 
     #[test]
     fn a_connector_id_is_safe_in_a_tool_name() {
-        assert_eq!(connector_server_id("acme.notes:notes.v2"), "acme-notes-notes-v2");
+        assert!(connector_server_id("acme.notes:notes.v2").starts_with("acme-notes-notes-v2-"));
         assert!(!connector_server_id("a.b:c").contains("__"));
+        // Ids that flatten the same stay apart.
+        assert_ne!(connector_server_id("com.a-b:c"), connector_server_id("com.a.b:c"));
+        assert!(connector_server_id(&format!("com.{}:c", "x".repeat(200))).len() <= 49);
     }
 
     #[test]
@@ -411,10 +423,19 @@ mod tests {
         let fp = store.inspect(&pkg).unwrap().fingerprint;
         store.install(&pkg, Some(&fp)).unwrap();
 
-        let settings = json!({ "mcpServers": [{ "id": "com-example-notes-taken", "name": "Mine", "enabled": true, "command": "x", "args": [] }] });
+        let taken = connector_server_id("com.example.notes:taken");
+        let settings =
+            json!({ "mcpServers": [{ "id": taken, "name": "Mine", "enabled": true, "command": "x", "args": [] }] });
         let list = mcp_servers(&data, &settings);
         let ids: Vec<&str> = list.as_array().unwrap().iter().map(|s| s["id"].as_str().unwrap()).collect();
-        assert_eq!(ids, ["com-example-notes-taken", "com-example-notes-notes", "com-example-notes-web"]);
+        assert_eq!(
+            ids,
+            [
+                taken.clone(),
+                connector_server_id("com.example.notes:notes"),
+                connector_server_id("com.example.notes:web")
+            ]
+        );
         assert_eq!(list[0]["name"], "Mine", "the person's own wins a clash");
         let local = &list[1];
         assert_eq!(local["command"], "node");

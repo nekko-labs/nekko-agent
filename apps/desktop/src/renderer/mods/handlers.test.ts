@@ -1,13 +1,20 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useStore } from '../store.js';
-import { modHandlers } from './handlers.js';
+import { modHandlers, resetPluginLimits } from './handlers.js';
+
+const ask = vi.hoisted(() => ({ answer: true, calls: [] as unknown[] }));
+vi.mock('./PluginAsk.js', () => ({ askForPlugin: async (o: unknown) => { ask.calls.push(o); return ask.answer; } }));
 
 const h = modHandlers({ id: 'com.example.gpu', name: 'GPU kit' });
 const nekko: Record<string, ReturnType<typeof vi.fn>> = {};
 
 beforeEach(() => {
   localStorage.clear();
+  resetPluginLimits();
+  ask.answer = true;
+  ask.calls = [];
+  useStore.setState({ refreshSessions: vi.fn(async () => {}) } as never);
   for (const k of Object.keys(nekko)) delete nekko[k];
   (window as unknown as { nekko: unknown }).nekko = new Proxy(nekko, { get: (t, k: string) => (t[k] ??= vi.fn(async () => null)) });
 });
@@ -15,12 +22,25 @@ beforeEach(() => {
 describe('mod bridge handlers', () => {
   it("keeps each plugin's storage to itself and small", async () => {
     await h['storage.set']({ key: 'last', value: { n: 1 } });
-    expect(localStorage.getItem('nekko.mod.com.example.gpu.last')).toBe('{"n":1}');
+    expect(localStorage.getItem('nekko.mod:com.example.gpu:last')).toBe('{"n":1}');
     expect(await h['storage.get']({ key: 'last' })).toEqual({ n: 1 });
     expect(() => h['storage.set']({ key: '../x', value: 1 })).toThrow();
     expect(() => h['storage.set']({ key: 'big', value: 'x'.repeat(70_000) })).toThrow();
     await h['storage.set']({ key: 'last', value: null });
     expect(await h['storage.get']({ key: 'last' })).toBeNull();
+  });
+
+  it("never reaches the storage of a plugin whose id extends this one's (#4337)", async () => {
+    const parent = modHandlers({ id: 'com.example', name: 'Parent' });
+    await h['storage.set']({ key: 'token', value: 'mine' });
+    expect(await parent['storage.get']({ key: 'gpu.token' })).toBeNull();
+    await parent['storage.set']({ key: 'gpu.token', value: 'theirs' });
+    expect(await h['storage.get']({ key: 'token' })).toBe('mine');
+  });
+
+  it('caps all of one plugin\'s storage together', async () => {
+    for (let i = 0; i < 17; i++) await h['storage.set']({ key: `k${i}`, value: 'x'.repeat(60_000) });
+    expect(() => h['storage.set']({ key: 'k17', value: 'x'.repeat(60_000) })).toThrow(/too large/);
   });
 
   it('opens only views the registry has', () => {
@@ -35,6 +55,61 @@ describe('mod bridge handlers', () => {
     nekko.openFilesDialog = vi.fn(async () => ['/Users/someone/private/notes.txt']);
     nekko.readFile = vi.fn(async () => ({ content: 'hello', truncated: false, binary: false }));
     expect(await h['files.pick'](undefined)).toEqual({ name: 'notes.txt', text: 'hello', truncated: false });
+    expect(ask.calls[0]).toMatchObject({ plugin: 'GPU kit', title: 'GPU kit wants to open a file' });
+  });
+
+  it("opens no dialog unless the person says yes on Nekko's sheet", async () => {
+    ask.answer = false;
+    nekko.openFilesDialog = vi.fn(async () => ['/x.txt']);
+    await expect(h['files.pick'](undefined)).rejects.toThrow(/said no/);
+    expect(nekko.openFilesDialog).not.toHaveBeenCalled();
+    await expect(h['files.save']({ name: 'x.txt', text: 'hi' })).rejects.toThrow(/said no/);
+  });
+
+  it('saves only plain kinds of file', async () => {
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL: () => {} });
+    for (const [asked, saved] of [['notes.md', 'notes.md'], ['run.command', 'run.command.txt'], ['.zshrc', 'download.txt'], ['a/b.txt', 'download.txt']]) {
+      await h['files.save']({ name: asked, text: 'hi' });
+      expect((click.mock.contexts.at(-1) as HTMLAnchorElement).download, asked).toBe(saved);
+    }
+    click.mockRestore();
+  });
+
+  it("writes only to chats that ask before running tools, and never to incognito ones", async () => {
+    useStore.setState({ settings: { defaultChatMode: 'guardrails' }, activeProviderId: 'p', activeModelId: 'm' } as never);
+    nekko.getSession = vi.fn(async (id: string) => ({ id, providerId: 'p', modelId: 'm', mode: id === 'free' ? 'yolo' : undefined, incognito: id === 'secret', messages: [] }));
+    await h['chats.send']({ id: 'ok', text: 'hi' });
+    expect(nekko.sendChat).toHaveBeenCalledTimes(1);
+    await expect(h['chats.send']({ id: 'free', text: 'hi' })).rejects.toThrow(/without asking/);
+    await expect(h['chats.send']({ id: 'secret', text: 'hi' })).rejects.toThrow(/no such chat/);
+    await expect(h['chats.stop']({ id: 'secret' })).rejects.toThrow(/no such chat/);
+    expect(nekko.sendChat).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts chats that ask when it matters, even when new chats run tools unasked', async () => {
+    useStore.setState({ settings: { defaultChatMode: 'yolo' }, activeProviderId: 'p', activeModelId: 'm' } as never);
+    let mode: string | undefined;
+    nekko.createSession = vi.fn(async () => ({ id: 'n', messages: [] }));
+    nekko.setSessionOptions = vi.fn(async (_id: string, patch: { mode: string }) => { mode = patch.mode; return {}; });
+    nekko.getSession = vi.fn(async () => ({ id: 'n', providerId: 'p', modelId: 'm', mode, messages: [] }));
+    expect(await h['chats.start']({ text: 'hello' })).toEqual({ id: 'n' });
+    expect(nekko.setSessionOptions).toHaveBeenCalledWith('n', { mode: 'guardrails' });
+    expect(nekko.sendChat).toHaveBeenCalledTimes(1);
+  });
+
+  it('limits how often a plugin can start chats, show toasts or switch views', async () => {
+    useStore.setState({ pushToast: vi.fn(), setView: vi.fn(), settings: {}, activeProviderId: 'p', activeModelId: 'm' } as never);
+    for (let i = 0; i < 5; i++) h['ui.toast']({ text: 'hi' });
+    expect(() => h['ui.toast']({ text: 'hi' })).toThrow(/too many/);
+    for (let i = 0; i < 5; i++) h['view.open']({ view: 'models' });
+    expect(() => h['view.open']({ view: 'models' })).toThrow(/too many/);
+    nekko.createSession = vi.fn(async () => ({ id: 'n', messages: [] }));
+    nekko.getSession = vi.fn(async () => ({ id: 'n', providerId: 'p', modelId: 'm', messages: [] }));
+    for (let i = 0; i < 3; i++) await h['chats.start']({ text: 'hi' });
+    await expect(h['chats.start']({ text: 'hi' })).rejects.toThrow(/too many/);
+    // Another plugin has its own allowance.
+    expect(() => modHandlers({ id: 'com.example.other', name: 'Other' })['ui.toast']({ text: 'hi' })).not.toThrow();
   });
 
   it("lists chats without incognito ones and reads only a chat's words", async () => {

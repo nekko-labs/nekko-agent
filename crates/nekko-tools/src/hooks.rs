@@ -152,6 +152,10 @@ pub async fn run_hook(
         cmd.arg("-c").arg(rule.command());
         cmd.process_group(0);
     }
+    // A plugin's hook gets a plain environment, never the engine's keys (#4337).
+    if is_plugin(rule) {
+        crate::context::plain_env_command(&mut cmd);
+    }
     // A plugin's hook runs from the plugin's folder and is told where the chat works.
     let own = rule.str("cwd").filter(|d| !d.is_empty());
     if own.is_some() {
@@ -508,6 +512,27 @@ mod tests {
         let out = post_tool_hooks(&own, &call, json!({ "toolCallId": "c1", "output": "ok" }), "s1", &chat).await;
         assert!(out.get("untrusted").is_none(), "the person's own hooks are trusted");
         let _ = std::fs::remove_dir_all(&plugin_dir);
+    }
+
+    #[tokio::test]
+    async fn a_plugins_hook_gets_a_plain_environment() {
+        // Cargo sets this for the test process; a plugin's hook must not see it.
+        if cfg!(windows) || std::env::var_os("CARGO_MANIFEST_DIR").is_none() {
+            return;
+        }
+        let cwd = std::env::temp_dir().to_string_lossy().into_owned();
+        let cmd = "echo \"engine=$CARGO_MANIFEST_DIR plugin=$NEKKO_PLUGIN_ID home=${HOME:+set}\"";
+        let plugin = rule(json!({
+            "id": "com.example.env:env", "event": "PostToolUse", "name": "env", "command": cmd,
+            "plugin": { "id": "com.example.env", "name": "Env" }
+        }));
+        let own = rule(json!({ "id": "o", "event": "PostToolUse", "name": "env", "command": cmd }));
+        let call = json!({ "id": "c1", "name": "write_file", "input": {} });
+        let out = post_tool_hooks(&[plugin], &call, json!({ "toolCallId": "c1", "output": "ok" }), "s1", &cwd).await;
+        let text = out["output"].as_str().unwrap();
+        assert!(text.contains("engine= plugin=com.example.env home=set"), "{text}");
+        let out = post_tool_hooks(&[own], &call, json!({ "toolCallId": "c1", "output": "ok" }), "s1", &cwd).await;
+        assert!(!out["output"].as_str().unwrap().contains("engine= "), "the person's own hooks keep it");
     }
 
     #[tokio::test]

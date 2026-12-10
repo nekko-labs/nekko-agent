@@ -200,6 +200,17 @@ fn a_plugin_without_panels_serves_no_files() {
     assert!(store.asset("com.example.calm", "themes/calm.json", false).unwrap_err().contains("no panels"));
 }
 
+/// A plugin that only brings a layout serves its page (#4336).
+#[test]
+fn a_layout_only_plugin_serves_its_page() {
+    let store = Store::new(&scratch());
+    let extra = r#", "contributes": { "layouts": [{ "id": "desk", "label": "Desk", "entry": "layout/index.html" }] }"#;
+    let pkg = package("1.0.0", extra, &[("layout/index.html", "<p>desk</p>")]);
+    let Outcome::NeedsApproval { inspection } = store.install(&pkg, None).unwrap() else { panic!() };
+    store.install(&pkg, Some(&inspection.fingerprint)).unwrap();
+    assert_eq!(store.asset("com.example.calm", "layout/index.html", false).unwrap().bytes, b"<p>desk</p>");
+}
+
 /// The folders a plugin's tool runs may use are the person's to pick (#4334).
 #[test]
 fn tool_access_takes_only_safe_existing_folders_for_a_plugin_with_tools_run() {
