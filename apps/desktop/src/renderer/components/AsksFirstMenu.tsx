@@ -8,6 +8,7 @@ import { toolPickerLabel } from './toolPresentation.js';
 import { CHAT_MODE_ICON } from '../gentleface-icons.js';
 import { usePopover } from './ModeViews.js';
 import { allowModeChange } from './YoloWarning.js';
+import { useChatSettings } from '../chatProfileSettings.js';
 
 /** A chat's approvals in plain words. Same values, behaviour and icons as the Mode panel's Approvals tiles. */
 export const ASKS_FIRST: ReadonlyArray<{ mode: ChatMode; label: string; hint: string; icon: (p: { className?: string }) => React.ReactElement }> = [
@@ -163,8 +164,9 @@ export function GrantRows({ grants, onRemove, busy = false }: { grants: ChatGran
 
 /** A chat's approvals: one choice, in the row under the message box. */
 export function AsksFirstMenu({ session, onChange, iconOnly = false, isCloudModel = true }: { iconOnly?: boolean; session: Session; onChange: (s: Session | null) => void; isCloudModel?: boolean }) {
-  const fallback = useStore((s) => s.settings?.defaultChatMode);
-  const settings = useStore((s) => s.settings);
+  // The chat's own profile's default and Privacy Shield, on a wall that mixes profiles.
+  const fallback = useChatSettings((s) => s?.defaultChatMode);
+  const settings = useChatSettings((s) => s);
   const pop = usePopover(ASKS_MENU_WIDTH, 560);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
