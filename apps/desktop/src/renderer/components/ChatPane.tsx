@@ -25,6 +25,7 @@ import { toolPaths } from '../artifactPaths.js';
 import { ChatArtifacts } from './ChatArtifacts.js';
 import { MarkdownSession } from './Markdown.js';
 import type { ReplyCards } from '../replyCards.js';
+import { SourcesRow } from './agent-console/SourcesRow.js';
 import { MarkdownRefs } from './ReplyRefChips.js';
 import { onlyRepo, projectRepo, touchedFiles, type ReplyRefs } from '../replyRefs.js';
 import { ChatCodeRun, type ChatCodeRunTarget } from './ChatCodeRun.js';
@@ -529,6 +530,8 @@ const TranscriptRowView = memo(function TranscriptRowView({
         cards={row.message.role === 'assistant' ? cards : null}
       />
       </MarkdownSession.Provider>
+      {/* The pages the turn read, under its reply (#4677). */}
+      {row.sources && <div className="msg-ai"><SourcesRow sources={row.sources} /></div>}
       {/* A PR card right after the message that first names it. */}
       {row.prUrls.map((u) => <PrCard key={u} url={u} info={prByUrl.get(u)} event="created" sessionId={sessionId} />)}
     </>

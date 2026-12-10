@@ -9,6 +9,7 @@ import { MessageBubble } from './MessageBubble.js';
 import { midTurnVoice } from './transcript.js';
 import { NEKKO_WORKER, useWorkingVerb } from './workingVerbs.js';
 import { wholeWords } from './streamText.js';
+import { SourcesRow } from './SourcesRow.js';
 
 /**
  * The reply being written right now: its working steps and its text, read
@@ -77,6 +78,8 @@ export const LiveTurn = memo(function LiveTurn({
             })()}
         </Fragment>
       ))}
+      {/* The pages this turn has read so far, filling in as it searches (#4677). */}
+      {run.sources?.length ? <div className="msg-ai"><SourcesRow sources={run.sources} /></div> : null}
     </>
   );
 });

@@ -61,7 +61,7 @@
           "slug": "replies",
           "title": "Replies",
           "source": "docs/replies.md",
-          "description": "How a reply looks while Nekko writes it."
+          "description": "How a reply looks while Nekko writes it, and the sources it read."
         },
         {
           "slug": "chat-progress",
