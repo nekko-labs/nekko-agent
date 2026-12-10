@@ -1654,7 +1654,8 @@ mod tests {
             vec![json!({ "id": "@cd56ef78:s_far", "profileId": "p_their_own" })];
         lock(&profiles.stores("p_home").computers.seen).entry("ab12cd34".into()).or_default().summaries =
             vec![json!({ "id": "@ab12cd34:s_near" })];
-        let merged = merged_profiles(&profiles, "sessions:summaries", json!([{ "id": "s_home", "profileId": "p_home" }]));
+        let merged =
+            merged_profiles(&profiles, "sessions:summaries", json!([{ "id": "s_home", "profileId": "p_home" }]));
         let marks: Vec<(&str, &str)> = merged
             .as_array()
             .unwrap()

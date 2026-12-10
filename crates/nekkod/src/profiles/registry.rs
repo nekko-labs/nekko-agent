@@ -367,12 +367,7 @@ pub(crate) mod tests {
             "http://127.0.0.1:9",
             &Arc::default(),
         );
-        let computers = crate::computers::Computers::of_scope(
-            &machine,
-            &scope,
-            hub.clone(),
-            settings.clone(),
-        );
+        let computers = crate::computers::Computers::of_scope(&machine, &scope, hub.clone(), settings.clone());
         Arc::new(ProfileStores {
             cloud,
             computers,
