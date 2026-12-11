@@ -46,7 +46,7 @@ const STAGES: Array<[SharedStage, string, string]> = [
 const FILL: Record<SharedStage, number> = { download: 0.3, unlock: 0.7, open: 1 };
 
 const PROBLEMS: Record<SharedProblem, [string, string]> = {
-  'sign-in': ['Sign in to open this file', 'Opening shared files in the app needs Nekko Cloud. Sign in as someone it was shared with, or view it on the web.'],
+  'sign-in': ['Sign in to open this file', 'Only certain people can open this one. Sign in as someone it was shared with, or view it on the web.'],
   denied: ['This account can’t open the file', 'Ask the person who sent it to add you, or sign in as the address it was shared with.'],
   gone: ['This file is no longer shared', 'Ask the person who sent it to share it again.'],
   damaged: ['This file can’t be opened', 'The link doesn’t match the file. Ask the person who sent it for a new link.'],
