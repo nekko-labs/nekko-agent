@@ -39,7 +39,7 @@ Verified: engine unit tests (record format, refused records, the 8 MB file fitti
 
 ## Share (#2749, #4485)
 
-Implemented in Nekko Cloud (the app's Share panel and the website's link page are #4485's later layers):
+Implemented in Nekko Cloud, on the website ([the link's page](#the-links-page-4485)) and in the desktop app ([Share](../chat/chat-artifact-cards-and-session-local-documents.md#one-link-and-share-on-every-artifact-4738-4739-4485)):
 
 - The app sends a file sealed with a fresh key; the service gives it a random 22-character id and serves the sealed bytes to anyone who asks for that id (`GET /v1/s/:id`, any site may read it). The link's page will decrypt it in the browser with the key from the link.
 - The owner lists their shares (`GET /v1/shares`), changes one by revision (a stale write is told the current revision), and stops sharing (`DELETE`): the link answers "no longer shared" at once. A stopped share can be restored for 30 days; `?forever=1` deletes it now.

@@ -170,21 +170,22 @@ const ACCOUNT_FIRST_READ: Duration = Duration::from_secs(4);
 /// as two accounts. A login never read is read now, briefly; an old read is
 /// shown and refreshed in the background.
 async fn with_accounts(ctx: &Ctx, mut list: Vec<Value>) -> Vec<Value> {
-    let claude: Vec<String> = list
+    // (id, where its login is kept: claude_policy::status_key).
+    let claude: Vec<(String, String)> = list
         .iter()
         .filter(|p| p.get("kind").and_then(Value::as_str) == Some("claude-code") && is_enabled(p))
-        .filter_map(|p| p.get("id").and_then(Value::as_str).map(str::to_string))
+        .filter_map(|p| Some((p.get("id").and_then(Value::as_str)?.to_string(), crate::claude_policy::key_of(p))))
         .collect();
-    let unread: Vec<String> =
-        claude.iter().filter(|id| ctx.claude_policy.account_view(id).is_none()).cloned().collect();
+    let unread: Vec<&String> =
+        claude.iter().filter(|(_, key)| ctx.claude_policy.account_view(key).is_none()).map(|(id, _)| id).collect();
     if !unread.is_empty() {
         let reads = unread.iter().map(|id| async move {
             let _ = crate::claude_policy::code_status_route(ctx, &[json!(id)]).await;
         });
         let _ = tokio::time::timeout(ACCOUNT_FIRST_READ, futures_util::future::join_all(reads)).await;
     }
-    for id in &claude {
-        if ctx.claude_policy.account_view(id).is_some_and(|(_, age)| age > ACCOUNT_FRESH) {
+    for (id, key) in &claude {
+        if ctx.claude_policy.account_view(key).is_some_and(|(_, age)| age > ACCOUNT_FRESH) {
             let (ctx, id) = (ctx.clone(), id.clone());
             tokio::spawn(async move {
                 let _ = crate::claude_policy::code_status_route(&ctx, &[json!(id)]).await;
@@ -193,7 +194,8 @@ async fn with_accounts(ctx: &Ctx, mut list: Vec<Value>) -> Vec<Value> {
     }
     for p in &mut list {
         let Some(id) = p.get("id").and_then(Value::as_str).map(str::to_string) else { continue };
-        let account = claude.contains(&id).then(|| ctx.claude_policy.account_view(&id)).flatten();
+        let key = claude.iter().find(|(i, _)| *i == id).map(|(_, key)| key);
+        let account = key.and_then(|key| ctx.claude_policy.account_view(key));
         if let Some(o) = p.as_object_mut() {
             o.remove("account");
             if let Some((view, _)) = account {
@@ -285,6 +287,15 @@ pub async fn resolve(ctx: &Ctx, config: &Value) -> Result<Value, String> {
 /// A saved provider by id, ready to call: [`resolve`] applied.
 pub async fn resolve_provider(ctx: &Ctx, id: &str) -> Result<Value, String> {
     let p = find(&providers(ctx).await, id).cloned().ok_or("Provider not found.")?;
+    resolve(ctx, &p).await
+}
+
+/// [`resolve_provider`] from chat `chat`'s profile's saved providers, or
+/// the active profile's when `None`.
+pub async fn resolve_provider_in(ctx: &Ctx, chat: Option<&str>, id: &str) -> Result<Value, String> {
+    let settings = crate::settings::of_chat_or_active(ctx, chat).await;
+    let list = settings.get("providers").and_then(Value::as_array).cloned().unwrap_or_default();
+    let p = find(&list, id).cloned().ok_or("Provider not found.")?;
     resolve(ctx, &p).await
 }
 

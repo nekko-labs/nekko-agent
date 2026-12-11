@@ -36,6 +36,8 @@ pub struct ProfileStores {
     pub agent_logs: Arc<crate::agent_logs::AgentLogs>,
     /// `agent_watch` and its scheduler (`agent-watches.json`).
     pub watches: Arc<crate::watches::Watches>,
+    /// Usage and reply accounting and the limit state (`usage.jsonl`, `replies.jsonl`).
+    pub accounts: Arc<crate::accounts::Accounts>,
 }
 
 /// Where the profiles' stores are.
@@ -74,13 +76,13 @@ impl Profiles {
 
     /// The profile ids, in the user's order; never empty.
     pub fn ids(&self) -> Vec<String> {
-        ids_of(&self.registry.get())
+        ids_of(&self.registry.shared())
     }
 
     /// The active profile: the one new top-level chats are made in and
     /// Settings shows.
     pub fn active(&self) -> String {
-        active_of(&self.registry.get())
+        active_of(&self.registry.shared())
     }
 
     /// The profile a chat whose `profileId` field is `field` belongs to: that
@@ -231,7 +233,8 @@ mod tests {
         Arc::new(ProfileStores {
             changes: Arc::new(nekko_tools::ChangeTracker::persistent(sessions.clone())),
             agent_logs: crate::agent_logs::AgentLogs::new(&scope, sessions.clone(), read, hub.clone()),
-            watches: crate::watches::Watches::new(&scope, sessions.clone(), hub),
+            watches: crate::watches::Watches::new(&scope, sessions.clone(), hub.clone()),
+            accounts: Arc::new(crate::accounts::Accounts::new(dir.to_path_buf(), hub, settings.store.clone())),
             settings,
             sessions,
             scope,
@@ -280,5 +283,10 @@ mod tests {
         assert!(Arc::ptr_eq(&profiles.stores_of("s_nowhere"), &home), "the active profile's");
         assert!(Arc::ptr_eq(&profiles.stores("p_unlisted"), &home), "the first profile's");
         assert_eq!(profiles.each().len(), 2);
+        // A chat's turn reads its own profile's settings (settings::of_chat), never the active one's.
+        work.settings.store.update(&json!({ "defaultChatMode": "yolo" })).unwrap();
+        let mode = |chat: &str| profiles.stores_of(chat).settings.store.get()["defaultChatMode"].clone();
+        assert_eq!(mode("s_work"), json!("yolo"));
+        assert_ne!(mode("s_home"), json!("yolo"));
     }
 }
