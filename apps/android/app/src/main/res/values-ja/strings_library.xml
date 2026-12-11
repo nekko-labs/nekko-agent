@@ -36,4 +36,29 @@
     <string name="library_unreadable">このファイルを開けませんでした。</string>
     <string name="library_from">%1$sから</string>
     <string name="library_image">ライブラリの画像</string>
+    <!-- A Nekko Cloud share link opened on this phone (#4729). -->
+    <string name="library_shared_with_you">あなたと共有</string>
+    <string name="library_shared_row_description">%1$s、%2$s、あなたと共有、%3$s</string>
+    <string name="library_shared_opening">「%1$s」を開いています</string>
+    <string name="library_shared_opening_unnamed">共有ファイルを開いています</string>
+    <string name="library_shared_from_cloud">あなたと共有 · Nekko Cloud から</string>
+    <string name="library_shared_progress">共有ファイルを開いています</string>
+    <string name="library_shared_step_download">Nekko Cloud からダウンロード中</string>
+    <string name="library_shared_step_downloaded">ダウンロード完了</string>
+    <string name="library_shared_step_unlock">このスマートフォンでロック解除中</string>
+    <string name="library_shared_step_unlocked">ロック解除完了</string>
+    <string name="library_shared_step_open">ライブラリで開いています</string>
+    <string name="library_shared_problem_sign_in">このファイルを開くにはサインインしてください</string>
+    <string name="library_shared_problem_sign_in_body">特定のユーザーだけが開けます。共有相手としてサインインするか、Web で表示してください。</string>
+    <string name="library_shared_problem_denied">このアカウントではファイルを開けません</string>
+    <string name="library_shared_problem_denied_body">送信者に追加を依頼するか、共有先のアドレスでサインインしてください。</string>
+    <string name="library_shared_problem_gone">このファイルは共有されていません</string>
+    <string name="library_shared_problem_gone_body">送信者にもう一度共有するよう依頼してください。</string>
+    <string name="library_shared_problem_damaged">このファイルは開けません</string>
+    <string name="library_shared_problem_damaged_body">リンクがファイルと一致しません。送信者に新しいリンクを依頼してください。</string>
+    <string name="library_shared_problem_unavailable">共有ファイルを開けませんでした</string>
+    <string name="library_shared_sign_in">サインイン</string>
+    <string name="library_shared_web">Web で表示</string>
+    <string name="library_shared_close">閉じる</string>
+    <string name="library_shared_remove">ライブラリから削除</string>
 </resources>

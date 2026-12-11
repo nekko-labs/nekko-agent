@@ -212,6 +212,15 @@ public final class ComputersStore {
     public private(set) var providers: [PublicProvider] = []
     public private(set) var defaults = RemoteDefaults()
     public private(set) var appearance: Appearance?
+    /// The active computer's plugins (decision 0179); empty until `plugins:list` answers.
+    public private(set) var plugins: [PhonePlugin] = []
+    /// Whether `plugins:list` has answered, and why not when it failed (an older computer refuses it).
+    public private(set) var pluginsLoaded = false
+    public private(set) var pluginsError: String?
+    /// The themes of the Style plugins that are on, as the computer last sent them.
+    public private(set) var pluginThemes: [PluginTheme] = []
+    /// Called with the computer's plugin themes each time they are read, so the app can keep them.
+    public var onPluginThemes: (@MainActor ([PluginTheme]) -> Void)?
     public private(set) var pcSettings = PcSettings()
     public private(set) var workspaces: [WorkspaceFolder] = []
     public internal(set) var activity: [String: Activity] = [:]
@@ -1013,6 +1022,10 @@ public final class ComputersStore {
                 appearance = Appearance.from(payload)
                 return
             }
+            if channel == Events.pluginsChanged {
+                Task { await refreshPlugins() }
+                return
+            }
             if channel == Events.runnerAlert {
                 if let id = payload.str("id") { onRunnerAlert?(computerId, id, payload.str("title") ?? "", payload.str("body") ?? "") }
                 return
@@ -1315,6 +1328,7 @@ public final class ComputersStore {
         async let providers = attempt { try await c.call(Channels.providersList) }
         async let settings = attempt { try await c.call(Channels.settingsGet) }
         async let workspaces = orNil { try await c.call(Channels.workspaceList) }
+        Task { await refreshPlugins() }
         async let info = orNil { try await c.call(Channels.appInfo) }
         async let pending = orNil { try await c.call(Channels.chatPending, [], timeout: 5) }
         let reads = (await summaries, await providers, await settings)
@@ -1354,6 +1368,39 @@ public final class ComputersStore {
         summariesLoading = false
         summariesLoaded = true
         lastError = [reads.0, reads.1, reads.2].lazy.compactMap { if case .failure(let e) = $0 { e.localizedDescription } else { nil } }.first
+    }
+
+    /// Read the computer's plugins and their themes. Each lands on its own: a computer from before
+    /// plugins refuses both, and then the list is empty with the reason.
+    public func refreshPlugins() async {
+        guard let c = client else { return }
+        async let list = attempt { try await c.call(Channels.pluginsList) }
+        async let themes = attempt { try await c.call(Channels.pluginsContributions) }
+        let (l, t) = (await list, await themes)
+        guard client === c else { return }
+        switch l {
+        case .success(let v):
+            plugins = PhonePlugin.list(v)
+            pluginsError = nil
+        case .failure(let e):
+            pluginsError = e.localizedDescription
+        }
+        pluginsLoaded = true
+        if case .success(let v) = t {
+            pluginThemes = PluginTheme.list(v)
+            onPluginThemes?(pluginThemes)
+        }
+    }
+
+    /// Turn a plugin on or off on the computer (Face ID, like every change). The computer refuses turning a
+    /// Full access plugin on from a phone; that comes back as the thrown error.
+    @discardableResult
+    public func setPluginEnabled(_ id: String, _ enabled: Bool) async throws -> PhonePlugin? {
+        let v = try await call(change: Channels.pluginsSetEnabled, [.string(id), .bool(enabled)])
+        let plugin = PhonePlugin.one(v)
+        if let plugin, let i = plugins.firstIndex(where: { $0.id == plugin.id }) { plugins[i] = plugin }
+        await refreshPlugins()
+        return plugin
     }
 
     /// Saved folders belong to the computer, not the phone's file system.
@@ -1711,6 +1758,10 @@ public final class ComputersStore {
         summaries = []
         subagents = [:]
         providers = []
+        plugins = []
+        pluginsLoaded = false
+        pluginsError = nil
+        pluginThemes = []
         models = [:]
         modelErrors = [:]
         workspaces = []
