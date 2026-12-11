@@ -152,6 +152,9 @@ export interface Client {
   pluginsValidate: PluginClient['pluginsValidate'];
   pluginsTemplate: PluginClient['pluginsTemplate'];
   pluginsClaudeCode: PluginClient['pluginsClaudeCode'];
+  pluginsCatalog: PluginClient['pluginsCatalog'];
+  pluginsCatalogInspect: PluginClient['pluginsCatalogInspect'];
+  pluginsCatalogInstall: PluginClient['pluginsCatalogInstall'];
   pluginsSurfaces: PluginClient['pluginsSurfaces'];
   listTools(): Promise<Array<{ name: string; description: string }>>;
   usageSummary(): Promise<UsageSummary>;
@@ -340,6 +343,9 @@ function httpClient(url: string, token?: string): Client {
     pluginsValidate: (pkg) => call('plugins:validate', pkg),
     pluginsTemplate: (kind, opts) => call('plugins:template', kind, opts),
     pluginsClaudeCode: () => call('plugins:claudeCode'),
+    pluginsCatalog: (refresh) => call('plugins:catalog', refresh ?? false),
+    pluginsCatalogInspect: (id) => call('plugins:catalogInspect', id),
+    pluginsCatalogInstall: (id, approve) => call('plugins:catalogInstall', id, approve),
     pluginsSurfaces: () => call('plugins:surfaces'),
     listTools: () => call('tools:list'),
     usageSummary: () => call('usage:summary'),

@@ -13,12 +13,48 @@ struct ThemePreset: Identifiable {
     let family: String?
     let paper, surface, surface2, ink, inkSoft, inkFaint, line: Int?
 
-    static func find(_ id: String?) -> ThemePreset? { all.first { $0.id == id } }
+    /// A desktop preset, or one of the computer's plugin themes (cached on this iPhone).
+    @MainActor static func find(_ id: String?) -> ThemePreset? {
+        all.first { $0.id == id } ?? PluginThemes.shared.presets.first { $0.id == id }
+    }
     /// System, Light and Dark keep the phone's own palette (its accents are tuned for contrast).
     var isBasic: Bool { ["system", "light", "dark"].contains(id) }
     /// The violet System, Light and Dark shipped before the plum palette; desktops still save them.
     static let retiredBasicAccents: Set<Int> = [0x6D5EFC, 0x8B7DFF]
     var isSpooky: Bool { id == "autumn" }
+}
+
+/// The themes of the computer's Style plugins that are on (decision 0179), kept in UserDefaults so a
+/// chosen one still draws offline. Replaced each time a computer sends them; a theme that is gone
+/// from the list stops resolving, and the app draws its default look instead.
+@MainActor
+@Observable
+final class PluginThemes {
+    static let shared = PluginThemes(defaults: .standard)
+    private static let key = "pluginThemes"
+
+    private(set) var presets: [ThemePreset]
+    private let d: UserDefaults
+
+    init(defaults: UserDefaults) {
+        d = defaults
+        let cached = defaults.string(forKey: Self.key).flatMap { try? JSONValue.parse($0) }
+        presets = PluginTheme.list(cached).map(Self.preset)
+    }
+
+    func set(_ themes: [PluginTheme]) {
+        let next = themes.map(Self.preset)
+        presets = next
+        d.set(JSONValue.array(themes.map { $0.json() }).serialized(), forKey: Self.key)
+    }
+
+    /// The plugin's name is the family, so the list reads "Dusk · Night".
+    static func preset(_ t: PluginTheme) -> ThemePreset {
+        func i(_ c: UInt32?) -> Int? { c.map(Int.init) }
+        return ThemePreset(id: t.id, label: t.label, mode: t.mode == .dark ? .dark : .light, accent: Int(t.accent), accent2: Int(t.accent2),
+                           family: t.pluginName, paper: i(t.paper), surface: i(t.surface), surface2: i(t.surface2),
+                           ink: i(t.ink), inkSoft: i(t.inkSoft), inkFaint: i(t.inkFaint), line: i(t.line))
+    }
 }
 
 /// Nekko Agent's palette (same values as Android's `Theme.kt` and the desktop),
@@ -168,7 +204,9 @@ private struct WindowTint: UIViewRepresentable {
 struct Themed: ViewModifier {
     let choice: String
     let appearance: Appearance?
+    var reduceMotion: ReduceMotionChoice = .system
     @Environment(\.colorScheme) private var system
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
 
     func body(content: Content) -> some View {
         let scheme = resolved
@@ -179,6 +217,7 @@ struct Themed: ViewModifier {
             }
             .environment(\.seasonalDecoration, SeasonalDecoration(preset: preset))
             .environment(\.palette, palette)
+            .environment(\.reduceMotion, ReduceMotion.resolve(reduceMotion, system: systemReduceMotion))
             .preferredColorScheme(scheme)
             .tint(palette.accent)
             .background { WindowTint(color: palette.accent) }

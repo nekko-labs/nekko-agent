@@ -338,3 +338,66 @@ fn versions_compare_as_semver() {
     assert!(!is_older("1.0.0", "1.0.0+build.2"));
     assert!(!is_older("2.0.0", "1.99.99"));
 }
+
+fn installed(store: &Store, pkg: &Package) {
+    let Outcome::NeedsApproval { inspection } = store.install(pkg, None).unwrap() else { panic!("expected approval") };
+    assert!(matches!(store.install(pkg, Some(&inspection.fingerprint)).unwrap(), Outcome::Installed { .. }));
+}
+
+#[test]
+fn the_safety_list_turns_a_plugin_off_and_back_on() {
+    let store = Store::new(&scratch());
+    let pkg = package("1.0.0", THEME, &[]);
+    installed(&store, &pkg);
+    let now = chrono_ms("2026-12-10T12:00:00Z");
+    let list = |at: &str, ids: &[&str]| {
+        let plugins: Vec<serde_json::Value> =
+            ids.iter().map(|id| serde_json::json!({ "id": id, "reason": "Sends your files away" })).collect();
+        serde_json::json!({ "version": 1, "generatedAt": at, "plugins": plugins }).to_string()
+    };
+
+    store.keep_kill_list(&list("2026-12-10T12:00:00Z", &["com.example.calm"]), now).unwrap();
+    assert!(store.active(false).unwrap().is_empty(), "a listed plugin does nothing");
+    assert!(store.contributions(false).unwrap().items.is_empty());
+    assert_eq!(store.list().unwrap().len(), 1, "but stays installed");
+    assert!(store.inspect(&pkg).unwrap_err().contains("safety list: Sends your files away"));
+
+    // An older copy can't undo the takedown.
+    assert!(store.keep_kill_list(&list("2026-12-01T00:00:00Z", &[]), now).is_err());
+    assert!(store.active(false).unwrap().is_empty());
+
+    store.keep_kill_list(&list("2026-12-11T00:00:00Z", &[]), now).unwrap();
+    assert_eq!(store.active(false).unwrap().len(), 1, "off the list, it is back");
+}
+
+fn chrono_ms(at: &str) -> i64 {
+    chrono::DateTime::parse_from_rfc3339(at).unwrap().timestamp_millis()
+}
+
+#[test]
+fn a_nekko_plugin_installs_from_the_official_catalog_and_reads_back() {
+    use nekko_plugins::catalog::{parse_catalog, verify_release};
+    use sha2::{Digest, Sha256};
+    let hex = |b: &[u8]| Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect::<String>();
+    let manifest = THEME.replacen(
+        ", ",
+        r#"{ "format": 2, "kind": "plugin", "id": "nekko.calm", "name": "Calm", "version": "1.0.0", "#,
+        1,
+    ) + " }";
+    let files: std::collections::BTreeMap<String, Vec<u8>> = [("nekko.json".to_string(), manifest.into_bytes())].into();
+    let listed: Vec<serde_json::Value> =
+        files.iter().map(|(p, b)| serde_json::json!({ "path": p, "sha256": hex(b), "size": b.len() })).collect();
+    let index = serde_json::json!({ "catalogVersion": 1, "name": "Nekko plugins", "owner": "nekko-labs", "plugins": [{
+        "id": "nekko.calm", "source": { "repo": "nekko-labs/nekko-agent", "path": "plugins/calm" },
+        "releases": [{ "version": "1.0.0", "commit": "c".repeat(40), "contentHash": hex(nekko_plugins::listing(&files).as_bytes()),
+            "level": "style", "permissions": [], "files": listed }] }] });
+    let catalog = parse_catalog(&index.to_string(), true).unwrap();
+    let entry = catalog.entry("nekko.calm").unwrap();
+    let pkg = verify_release(entry, &entry.releases[0], files, true, &[]).unwrap();
+
+    let store = Store::new(&scratch());
+    installed(&store, &pkg);
+    let p = &store.list().unwrap()[0];
+    assert_eq!(store.manifest(p).unwrap().id, "nekko.calm");
+    assert_eq!(store.active(false).unwrap().len(), 1);
+}

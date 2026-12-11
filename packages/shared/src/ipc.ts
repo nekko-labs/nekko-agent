@@ -21,6 +21,7 @@ import type {
 } from './files.js';
 import type { LogInfo, LogRead, LogReadOptions } from './logs.js';
 import type { DesignBoard, DesignPage, GenerateDesignInput } from './design.js';
+import type { SharedCopy, SharedCopyMeta } from './shared-files.js';
 import type { AutomationTask, NewTask } from './tasks.js';
 import type { TrainingRun, NewTrainingRun } from './training.js';
 import type { NewWorkflow, Workflow, WorkflowEvent, WorkflowRun, WorkflowsSnapshot } from './workflows.js';
@@ -396,6 +397,10 @@ export const IpcChannels = {
   pluginsContributions: 'plugins:contributions',
   pluginsLog: 'plugins:log',
   pluginsClaudeCode: 'plugins:claudeCode',
+  pluginsCatalog: 'plugins:catalog',
+  pluginsCatalogInspect: 'plugins:catalogInspect',
+  pluginsCatalogInstall: 'plugins:catalogInstall',
+  pluginsRefreshKillList: 'plugins:refreshKillList',
   pluginsSurfaces: 'plugins:surfaces',
   /** tools:run (#4334): a plugin's tool run, its folders and policy, and the questions waiting. */
   pluginsRunTool: 'plugins:runTool',
@@ -1420,6 +1425,15 @@ export interface NekkoApi {
    * Returns a data URL (`data:image/webp;base64,...`) or null when not cached.
    */
   libraryThumbGet?(path: string, revision: string | number): Promise<string | null>;
+  /**
+   * Keep an unlocked shared file as the copy for that share (main/sharedFiles.ts, #4720) and
+   * answer its path, so Library opens it like any other file. The desktop app only.
+   */
+  saveSharedCopy?(id: string, name: string, bytes: Uint8Array, meta?: SharedCopyMeta): Promise<string>;
+  /** Every shared copy kept, for Library's Shared with you files (#4728). The desktop app only. */
+  listSharedCopies?(): Promise<SharedCopy[]>;
+  /** Forget one share's kept copy. The desktop app only. */
+  removeSharedCopy?(id: string): Promise<void>;
   /** Write a Library thumbnail to the on-disk cache. `data` is a data URL. */
   libraryThumbPut?(path: string, revision: string | number, data: string): Promise<void>;
   /**
@@ -1554,6 +1568,12 @@ export interface NekkoApi {
   pluginLog(limit?: number): Promise<import('./plugins.js').PluginLogEvent[]>;
   /** The Claude Code plugins installed on the engine's computer, to add as Nekko plugins (#4331). */
   claudeCodePlugins(): Promise<import('./plugins.js').ClaudeCodePlugin[]>;
+  /** Nekko's plugin catalog (#4338, #4339); `refresh` fetches it now instead of using a copy up to 6 hours old. */
+  pluginCatalog?(refresh?: boolean): Promise<import('./plugins.js').PluginCatalog>;
+  /** What installing a catalog plugin would do; its files are fetched and checked first. */
+  inspectCatalogPlugin?(id: string): Promise<import('./plugins.js').CatalogInspection>;
+  /** Installs or updates a catalog plugin; `approve` is the fingerprint the person was shown. */
+  installCatalogPlugin?(id: string, approve?: string): Promise<import('./plugins.js').PluginInstallOutcome>;
   /** The surface registry: official surfaces, then plugins' panels, monitors and commands (#4332). */
   pluginSurfaces(): Promise<import('./plugins.js').PluginSurfaces>;
   /** Runs an agent tool for a plugin with `tools:run`, as the plugin, in its folders only (#4334). */

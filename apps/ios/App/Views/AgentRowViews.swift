@@ -12,7 +12,7 @@ import SwiftUI
 /// them never moves as the third lands.
 struct RunningDots: View {
     @Environment(\.palette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     @State private var on = false
 
     var body: some View {

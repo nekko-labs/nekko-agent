@@ -4,10 +4,11 @@ import { showSubagentsWorking } from './components/SubagentsWorkingDialog.js';
 import { needsProviderSetup } from './components/providers/providerSetup.js';
 import { create } from 'zustand';
 import { rememberSplashColours } from './splash.js';
-import type { ThemePreset, AppSettings, ComputerCatalog, ComputerStatus, Session, SessionSummary, ProviderConfig, ProviderKind, ModelInfo, TerminalInfo, InstalledSkillRecord, SkillDef, PrInfo, HypergateInfo, SurfaceEntry } from '@nekko-agent/shared';
+import type { ThemePreset, AppSettings, ComputerCatalog, ComputerStatus, Session, SessionSummary, ProviderConfig, ProviderKind, ModelInfo, TerminalInfo, InstalledSkillRecord, SkillDef, PrInfo, HypergateInfo, SurfaceEntry, SharedCopy } from '@nekko-agent/shared';
 import { piecesFromPlugins, setPluginThemePresets, themePresetFromPlugin, computerIdOf, AUTO_ARCHIVE_CHOICES, agentsToAutoArchive, autoArchiveDays, DEFAULT_IMAGE_CHAT_PARAMS, isArchived, getMarketSkill, marketToSkillDef, normalizeInstallTarget, summarizeSession, withSubagents, workingSubagents } from '@nekko-agent/shared';
 import { setPluginPieces } from './pluginPieces.js';
 import type { MascotMood } from './components/Mascot.js';
+import type { SharedOpening } from './sharedLinkOpen.js';
 import { setPageZoom, syncTitleBarOverlay } from './chrome.js';
 import { isScreenWindow } from './displays.js';
 import { closedChatIds, emptyChatsToDelete, EMPTY_CHAT_SETTLE_MS } from './emptyChats.js';
@@ -17,6 +18,7 @@ import { replayPatch } from './components/onboarding/onboardingReplay.js';
 import { putCachedSession } from './sessionCache.js';
 import { clearDraft, loadDraft } from './composerDrafts.js';
 import { autoDismisses, overflowToasts, TOAST_EXIT_MS, TOAST_MS } from './toastQueue.js';
+import { applyReduceMotion } from './motion.js';
 import { loadLayout, maxIdSeq, pruneLayout, saveLayout } from './workspacePersist.js';
 import {
   allPanes,
@@ -516,6 +518,12 @@ interface UiState {
   libraryRequest: { path: string; sessionId?: string } | null;
   /** Go to Library with this file open full screen. */
   openInLibrary: (path: string, sessionId?: string) => void;
+  /** A share link being opened in Library (#4720): what the loader card over Library shows. */
+  sharedOpening: SharedOpening | null;
+  /** The copies kept of files shared with you, Library's Shared with you files (#4728). */
+  sharedCopies: SharedCopy[];
+  /** Read the kept copies again: after a link opens, a newer version is kept, or one is removed. */
+  loadSharedCopies: () => Promise<void>;
   /** Bring a chat just created into focus: its Chat tab, or its window on the wall. */
   showNewChat: (sessionId: string) => void;
   /**
@@ -829,6 +837,12 @@ export const useStore = create<UiState>((set, get) => ({
 
   focusChatOnWall: (sessionId, opts) => set({ focusRequest: { sessionId, keepLayout: opts?.keepLayout }, view: 'command' }),
   libraryRequest: null,
+  sharedOpening: null,
+  sharedCopies: [],
+  loadSharedCopies: async () => {
+    const list = await window.nekko?.listSharedCopies?.().catch(() => null);
+    if (list) set({ sharedCopies: list });
+  },
   openInLibrary: (path, sessionId) => set({ libraryRequest: { path, sessionId }, view: 'artifacts' }),
   showNewChat: (sessionId) => {
     // The wall is where chats live: a new chat must be the selected window
@@ -1196,6 +1210,8 @@ export const useStore = create<UiState>((set, get) => ({
     const scale = textScaleOf(settings?.textScale);
     // A browser tab has no page zoom to set, so it falls back to CSS zoom.
     root.style.zoom = setPageZoom(scale / 100) || scale === 100 ? '' : `${scale}%`;
+    // Settings > Accessibility > Reduce motion.
+    applyReduceMotion(settings?.reduceMotion);
 
     // The native window buttons sit in our title bar, so they have to follow
     // the theme with everything else.

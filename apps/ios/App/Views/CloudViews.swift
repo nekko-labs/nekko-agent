@@ -436,7 +436,7 @@ struct SyncPicture: View {
     let phase: CloudSync.Phase
     let others: Int
     @Environment(\.palette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
 
     var body: some View {
         let moving = phase == .syncing && !reduceMotion
