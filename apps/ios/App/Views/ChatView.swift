@@ -41,7 +41,7 @@ struct ChatView: View {
     @State private var pull = PawPull()
     /// The transcript's rows between renders (a streamed token patches only the last one).
     @State private var rowCache = TranscriptRowCache()
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     @Environment(Prefs.self) private var prefs
     /// Expert mode's hardware and loaded models, read while the chat is on screen.
     @State private var monitor: HardwareMonitorModel?
@@ -163,7 +163,7 @@ struct ChatView: View {
                         case .row(let row, let reasoning):
                         switch row {
                         case .block(let b):
-                            BlockView(block: b, chat: chat, voice: rowCache.voices[b.id], photos: chat.photos(b.id), reasoning: reasoning,
+                            BlockView(block: b, chat: chat, voice: rowCache.voices[b.id], sources: rowCache.sources[b.id] ?? [], photos: chat.photos(b.id), reasoning: reasoning,
                                       openPhoto: { i in viewing = PhotoSet(photos: chat.photos(b.id), index: i, messageId: b.id) },
                                       editPicture: chat.canEdit(b.id) ? { i in editPicture(chat, b.id, i) } : nil)
                             .id(b.id)
@@ -816,6 +816,8 @@ final class TranscriptRowCache {
     private var running = false
     /// How each reply reads in its turn (spec/chat/thinking-and-replies.md), as of the last `rows`.
     private(set) var voices: [String: Voice] = [:]
+    /// Each turn's sources by its reply's id (#4677), as of the last `rows`.
+    private(set) var sources: [String: [ReplySource]] = [:]
 
     func rows(_ chat: ChatModel) -> [TranscriptRow] {
         let blocks = chat.blocks
@@ -831,6 +833,7 @@ final class TranscriptRowCache {
         running = chat.turn.running
         rows = TranscriptRow.of(blocks, footers: chat.turnDetails)
         voices = Dictionary(zip(blocks.map(\.id), ReplyTopics.voices(blocks, running: running)).compactMap { id, v in v.map { (id, $0) } }) { a, _ in a }
+        sources = ReplySources.byReply(blocks)
         return rows
     }
 
@@ -853,6 +856,8 @@ struct BlockView: View {
     var chat: ChatModel? = nil
     /// How a reply reads in its turn: a note, something left for the reader, or the reply.
     var voice: Voice? = nil
+    /// The pages the turn read, when this is its reply (#4677).
+    var sources: [ReplySource] = []
     /// A prompt's photos as the computer sent them (small copies; `""` for one it kept back).
     var photos: [String] = []
     /// Simple mode hides what the model thought (`thinking`).
@@ -925,8 +930,10 @@ struct BlockView: View {
                     }
                 }
                 // A progress note shows in full wherever it shows: the folded turn's line already holds it.
-                if !text.isEmpty {
-                    replyText(text, streaming: streaming)
+                // The text still being written streams by whole words (#4676).
+                let shown = streaming ? StreamingText.wholeWords(text) : text
+                if !shown.isEmpty {
+                    replyText(shown, streaming: streaming)
                         .modifier(Voiced(voice: voice))
                 }
                 if !photos.isEmpty {
@@ -937,6 +944,7 @@ struct BlockView: View {
                 } else if let count = chat?.session?.messages.first(where: { $0.id == block.id })?.imageCount, count > 0 {
                     Label("Reconnect to view generated images", systemImage: "photo")
                 }
+                if !sources.isEmpty { ReplySourcesRow(sources: sources).padding(.top, 4) }
                 if interrupted { Label("Interrupted", systemImage: "pause.circle").font(.caption).foregroundStyle(palette.warning) }
             }
         case .tool(_, let name, let label, let status, let output, let input):
@@ -959,9 +967,11 @@ struct BlockView: View {
     private func replyText(_ text: String, streaming: Bool) -> some View {
         if let chat {
             AssistantReply(text: text, streaming: streaming, sessionId: chat.sessionId, voice: voice)
+                .modifier(StreamingReply(active: streaming, text: text))
         } else {
             MarkdownText(text: text, topics: true, askTail: voice == .reply || voice == .attention, streaming: streaming)
                 .foregroundStyle(voice == .working ? palette.inkSoft : palette.ink)
+                .modifier(StreamingReply(active: streaming, text: text))
         }
     }
 }

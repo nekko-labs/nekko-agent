@@ -42,7 +42,7 @@ import { SettingsSearch } from '../components/SettingsSearch.js';
 import { AgentsBreadcrumb } from '../components/AgentsBreadcrumb.js';
 import { ProjectManagementToggles, PullRequestToggles } from '../components/WorkTrackingToggles.js';
 import { WallLayoutSettings } from './WallLayoutSettings.js';
-import { AnimationsSection, DesktopBehaviorSection, FunSection } from './DesktopBehaviorSections.js';
+import { AccessibilitySection, AnimationsSection, DesktopBehaviorSection, FunSection } from './DesktopBehaviorSections.js';
 import { SidebarSettings } from './SidebarSettings.js';
 import { StorageSettings, formatBytes } from '../components/StorageSettings.js';
 import { PluginsSettings } from '../components/PluginsSettings.js';
@@ -391,6 +391,9 @@ export function SettingsView() {
                 />
               </SettingsSection>
               {/* Keep existing subsection anchors while the rail groups them under Customize. */}
+              <div id="settings-accessibility">
+                <AccessibilitySection settings={settings} update={update} />
+              </div>
               <div id="settings-style">
                 <ErrorBoundary label="Style"><StyleSection settings={settings} update={update} /></ErrorBoundary>
               </div>

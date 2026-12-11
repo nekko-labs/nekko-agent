@@ -190,6 +190,7 @@ fun NekkoNavHost(
             DeepLink.Talk -> nav.navigate(Routes.VOICE) { launchSingleTop = true }
             is DeepLink.OpenRouterKey, DeepLink.ChatGptSignedIn -> nav.navigate(Routes.phone()) { launchSingleTop = true }
             is DeepLink.CloudCallback -> nav.navigate(Routes.CLOUD) { launchSingleTop = true }
+            is DeepLink.Shared -> nav.navigate(Routes.LIBRARY) { launchSingleTop = true }
             DeepLink.Dashboard -> nav.navigate(Routes.CHATS) { popUpTo(Routes.CHATS) { inclusive = true }; launchSingleTop = true }
         }
         onLinkHandled(l)

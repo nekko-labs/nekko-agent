@@ -271,7 +271,8 @@ fn e(err: HttpError) -> String {
 /// Rejected: non-ASCII, `..` segments, `//`, any `://` scheme, backslashes,
 /// paths over 200 characters.
 pub fn validate_api_path(path: &str) -> bool {
-    const ALLOWED_PREFIXES: &[&str] = &["/v1/account/", "/v1/billing/", "/v1/referrals/", "/v1/offers/", "/v1/shares/", "/v1/s/"];
+    const ALLOWED_PREFIXES: &[&str] =
+        &["/v1/account/", "/v1/billing/", "/v1/referrals/", "/v1/offers/", "/v1/shares/", "/v1/s/"];
     if path.len() > 200 {
         return false;
     }
@@ -295,6 +296,16 @@ pub fn validate_api_path(path: &str) -> bool {
     }
     // The suffix after the prefix must be non-empty (no bare trailing slash).
     ALLOWED_PREFIXES.iter().any(|prefix| path.starts_with(prefix) && path.len() > prefix.len())
+}
+
+/// Whether a `cloud:api` call may go out without a sign-in (#4727): reading one
+/// shared file's sealed bytes, `GET /v1/s/<id>`. A share anyone with the link can
+/// open needs no account; a restricted one still answers 401 to a signed-out caller.
+pub fn anonymous_read(method: &str, path: &str) -> bool {
+    method == "GET"
+        && path
+            .strip_prefix("/v1/s/")
+            .is_some_and(|id| id.len() == 22 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'))
 }
 
 impl Cloud {
@@ -461,7 +472,14 @@ impl Cloud {
                         Err(_) => return Err("cloud:api: body is not valid JSON".into()),
                     }
                 };
-                self.api.send(&self.token()?, method, &path, body).await.map_err(e)
+                // A shared file is read signed in when this computer is (a restricted share
+                // needs it), and without an account otherwise (#4727).
+                let token = match self.vault.get("token") {
+                    Some(t) => Some(t),
+                    None if anonymous_read(&method_str, &path) => None,
+                    None => Some(self.token()?),
+                };
+                self.api.send_as(token.as_deref(), method, &path, body).await.map_err(e)
             }
             // Team accounts only (decision 0092); the API answers 404 to everyone else.
             "cloud:teamFeatures" => self.api.get(&self.token()?, "/v1/staff/features").await.map_err(e),

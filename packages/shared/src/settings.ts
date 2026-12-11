@@ -366,6 +366,12 @@ export interface AppSettings {
   backgroundAnimation?: boolean;
   /** Move Nekko beside the Agent panel's live groups. On unless set to false; this setting decides, not the system's reduced-motion preference. */
   agentActivityAnimation?: boolean;
+  /**
+   * Settings > Accessibility > Reduce motion. `system` (the default, also when
+   * unset) follows the OS; `always` reduces motion even when the OS does not.
+   * There is no "never": the app does not override an OS request for less motion.
+   */
+  reduceMotion?: 'system' | 'always';
   /** Desktop close button defaults to keeping work alive in the tray. */
   desktopCloseBehavior?: 'tray' | 'shutdown';
   trayCloseHintSeen?: boolean;

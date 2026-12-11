@@ -27,15 +27,22 @@ const SEPARATOR: &str = "\n--\n";
 
 /// The listing every signature covers: each file but `SIGNATURES`, sorted by path (byte order).
 pub fn listing(files: &BTreeMap<String, Vec<u8>>) -> String {
+    let digests: BTreeMap<&str, String> = files
+        .iter()
+        .map(|(path, bytes)| (path.as_str(), Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()))
+        .collect();
+    listing_of(digests.iter().map(|(p, d)| (*p, d.as_str())))
+}
+
+/// The same listing from each file's SHA-256 (lowercase hex), as a catalog
+/// release lists them (#4338). Paths must come sorted by byte order.
+pub(crate) fn listing_of<'a>(digests: impl IntoIterator<Item = (&'a str, &'a str)>) -> String {
     let mut out = String::from(HEADER);
-    for (path, bytes) in files {
+    for (path, digest) in digests {
         if path == SIGNATURES_FILE {
             continue;
         }
-        let digest = Sha256::digest(bytes);
-        for b in digest {
-            out.push_str(&format!("{b:02x}"));
-        }
+        out.push_str(digest);
         out.push_str("  ");
         out.push_str(path);
         out.push('\n');

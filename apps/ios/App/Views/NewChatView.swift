@@ -1506,7 +1506,7 @@ struct NewChatGreeting: View {
     /// False beside the phone's open composer, which draws Nekko himself, rising from behind its edge.
     var showsCat = true
     @Environment(\.palette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     @State private var index = 0
 
     static let questions: [LocalizedStringResource] = [
@@ -1549,7 +1549,7 @@ struct NewChatGreeting: View {
 /// The desktop's new-chat frost: the theme's coloured ground under a slow drift through four
 /// prism tints (its `new-chat-colors`, 120 s around). Still with Reduce Motion.
 struct NewChatBackdrop: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     @State private var step = 0
     private static let prisms: [(Int, Int, Int)] = [
         (0x073B40, 0x154E50, 0xB38B3B), (0x362B7D, 0x623982, 0xAD4F77),
