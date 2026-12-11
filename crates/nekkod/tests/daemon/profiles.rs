@@ -1,0 +1,122 @@
+//! The real `nekkod` binary end to end with two profiles configured, in the
+//! flat layout (one store set until the migration): what is made for a chat or
+//! an automation lands in that one's profile, never in whichever is active.
+
+use crate::common::*;
+
+/// Two profiles, Home and Work, with `active` the active one.
+fn two_profiles(active: &str) -> Value {
+    json!({
+        "profiles": [
+            { "id": "p_home", "name": "Home", "color": 0, "icon": { "kind": "cat", "id": "c1" }, "createdAt": 1 },
+            { "id": "p_work", "name": "Work", "color": 1, "icon": { "kind": "cat", "id": "c2" }, "createdAt": 2 },
+        ],
+        "activeProfileId": active,
+    })
+}
+
+fn with(mut settings: Value, extra: Value) -> Value {
+    for (k, v) in extra.as_object().cloned().unwrap_or_default() {
+        settings[k] = v;
+    }
+    settings
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sub_agent_and_a_fork_take_their_parent_s_profile_not_the_active_one() {
+    let session = json!({
+        "id": "s_work_parent", "title": "Work chat", "workspaceId": "w1", "profileId": "p_work",
+        "messages": [], "createdAt": 1, "updatedAt": 1,
+    });
+    let rig = turn_rig("profile-spawn", session);
+    let model = scripted_model(vec![
+        call_tool("c_spawn", "spawn_agent", json!({ "task": "look around" })),
+        say_text("nothing here"),
+        say_text("parent done"),
+    ])
+    .await;
+    // Home is active: a new top-level chat would go there, the sub-agent must not.
+    write_settings(&rig, with(scripted_settings(&rig, &model), two_profiles("p_home"))).await;
+    let (status, body) = post(
+        rig.d.port,
+        "chat:send",
+        json!([{ "sessionId": "s_work_parent", "providerId": "p1", "modelId": "synthetic", "text": "Delegate" }]),
+        Some(TOKEN),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let parent = saved_session(&rig, "s_work_parent");
+    let child = child_of(&rig, "s_work_parent").unwrap_or_else(|| panic!("no child chat: {}", parent["messages"]));
+    assert_eq!(child["profileId"], "p_work", "the sub-agent is in its parent's profile");
+
+    // A fork of the Work chat stays in Work.
+    let last = parent["messages"].as_array().unwrap().last().unwrap()["id"].clone();
+    let (status, fork) = post(rig.d.port, "session:fork", json!(["s_work_parent", last]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{fork}");
+    assert_eq!(fork["profileId"], "p_work", "{fork}");
+
+    // A new top-level chat goes to the active profile.
+    let (_, made) = post(rig.d.port, "session:create", json!([null]), Some(TOKEN)).await;
+    assert_eq!(made["profileId"], "p_home", "{made}");
+    // Unless it is made for a named profile (a task's or workflow's run).
+    let (_, made) = post(rig.d.port, "session:create", json!([null, { "profileId": "p_work" }]), Some(TOKEN)).await;
+    assert_eq!(made["profileId"], "p_work", "{made}");
+    // A profile that is not listed is not one: the active one.
+    let (_, made) = post(rig.d.port, "session:create", json!([null, { "profileId": "p_gone" }]), Some(TOKEN)).await;
+    assert_eq!(made["profileId"], "p_home", "{made}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_scheduled_task_runs_in_its_creator_s_profile_whichever_is_active() {
+    let data = std::env::temp_dir().join(format!("nekkod-profile-task-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(data.join("sessions")).unwrap();
+    let model = scripted_model(vec![say_text("First run."), say_text("Second run.")]).await;
+    let settings = with(
+        json!({
+            "providers": [{ "id": "p1", "kind": "openai-compat", "label": "Scripted", "enabled": true, "baseUrl": format!("http://127.0.0.1:{}/v1", model.port) }],
+            "defaultProviderId": "p1", "defaultModelId": "m1", "defaultChatMode": "yolo", "automationRunPolicy": "always",
+        }),
+        two_profiles("p_work"),
+    );
+    std::fs::write(data.join("settings.json"), settings.to_string()).unwrap();
+    let d = start_with(&data);
+    boot_settled(&data);
+
+    // Made while Work is active: the task and its chat are Work's.
+    let input = json!({ "title": "Report", "kind": "recurring", "prompt": "Report", "intervalMs": 3_600_000, "providerId": "p1", "modelId": "m1" });
+    let (status, list) = post(d.port, "task:create", json!([input]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{list}");
+    assert_eq!(list[0]["profileId"], "p_work", "{list}");
+    let first = list[0]["lastSessionId"].as_str().unwrap().to_string();
+    let chat = |id: &str| -> Value {
+        serde_json::from_str(&std::fs::read_to_string(data.join(format!("sessions/{id}.json"))).unwrap_or_default())
+            .unwrap_or(Value::Null)
+    };
+    assert_eq!(chat(&first)["profileId"], "p_work");
+    let task_id = list[0]["id"].clone();
+    let tasks = || -> Value {
+        serde_json::from_str(&std::fs::read_to_string(data.join("tasks.json")).unwrap_or_default()).unwrap_or(json!([]))
+    };
+    // Finished: re-armed for the next hour.
+    wait_for("the first run", || tasks()[0]["runCount"] == json!(1) && tasks()[0]["nextRunAt"].is_number()).await;
+    wait_for("the first reply", || chat(&first)["messages"].to_string().contains("First run.")).await;
+
+    // The user switches to Home and the task's chat is gone: the next run
+    // makes a new chat, in Work, not in Home.
+    let (status, body) = post(d.port, "settings:update", json!([{ "activeProfileId": "p_home" }]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    let (status, body) = post(d.port, "session:delete", json!([first]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    let (status, body) = post(d.port, "task:runNow", json!([task_id]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    wait_for("the second run's chat", || {
+        tasks()[0]["lastSessionId"].as_str().is_some_and(|id| id != first && chat(id).is_object())
+    })
+    .await;
+    let second = tasks()[0]["lastSessionId"].as_str().unwrap().to_string();
+    assert_eq!(chat(&second)["profileId"], "p_work", "{}", chat(&second));
+    assert_eq!(chat(&second)["taskId"], task_id);
+    drop(d);
+    let _ = std::fs::remove_dir_all(&data);
+}
