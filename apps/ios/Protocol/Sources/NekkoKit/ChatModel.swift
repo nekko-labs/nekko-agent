@@ -163,6 +163,7 @@ public final class ChatModel {
     public private(set) var children: [SessionSummary] = []
 
     private let computerId: String?
+    public var isOnActiveComputer: Bool { computerId != nil && store.activeId == computerId }
     private let store: ComputersStore
     private let now: () -> Int64
     private var subscription: UUID?
@@ -470,6 +471,7 @@ public final class ChatModel {
 
     public func loadSkills() async {
         guard let r = try? store.remote(), let raw = try? await r.call(Channels.skillsRunnable) else { return }
+        guard isOnActiveComputer, (try? store.remote()) === r, !Task.isCancelled else { return }
         skills = SkillSummary.list(raw)
         skillsRead = true
     }
@@ -566,6 +568,7 @@ public final class ChatModel {
         promptsSent += 1
         // Load the authoritative chat kind before routing. Never guess text for an unread chat.
         if session == nil { await reload() }
+        guard store.activeId == computerId else { throw RelayError("This chat belongs to another computer.") }
         guard let currentSession = session else { throw RelayError("Read this chat before sending. Your prompt has not been sent.") }
         if currentSession.chatType == "image" { return try await sendImage(text, skill: skill, images: images) }
         let outbox = store.outbox
