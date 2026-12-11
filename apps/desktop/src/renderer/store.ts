@@ -8,6 +8,7 @@ import type { ThemePreset, AppSettings, ComputerCatalog, ComputerStatus, Session
 import { piecesFromPlugins, setPluginThemePresets, themePresetFromPlugin, computerIdOf, AUTO_ARCHIVE_CHOICES, agentsToAutoArchive, autoArchiveDays, DEFAULT_IMAGE_CHAT_PARAMS, isArchived, getMarketSkill, marketToSkillDef, normalizeInstallTarget, summarizeSession, withSubagents, workingSubagents } from '@nekko-agent/shared';
 import { setPluginPieces } from './pluginPieces.js';
 import type { MascotMood } from './components/Mascot.js';
+import type { SharedOpening } from './sharedLinkOpen.js';
 import { setPageZoom, syncTitleBarOverlay } from './chrome.js';
 import { isScreenWindow } from './displays.js';
 import { closedChatIds, emptyChatsToDelete, EMPTY_CHAT_SETTLE_MS } from './emptyChats.js';
@@ -517,6 +518,8 @@ interface UiState {
   libraryRequest: { path: string; sessionId?: string } | null;
   /** Go to Library with this file open full screen. */
   openInLibrary: (path: string, sessionId?: string) => void;
+  /** A share link being opened in Library (#4720): what the loader card over Library shows. */
+  sharedOpening: SharedOpening | null;
   /** Bring a chat just created into focus: its Chat tab, or its window on the wall. */
   showNewChat: (sessionId: string) => void;
   /**
@@ -830,6 +833,7 @@ export const useStore = create<UiState>((set, get) => ({
 
   focusChatOnWall: (sessionId, opts) => set({ focusRequest: { sessionId, keepLayout: opts?.keepLayout }, view: 'command' }),
   libraryRequest: null,
+  sharedOpening: null,
   openInLibrary: (path, sessionId) => set({ libraryRequest: { path, sessionId }, view: 'artifacts' }),
   showNewChat: (sessionId) => {
     // The wall is where chats live: a new chat must be the selected window
