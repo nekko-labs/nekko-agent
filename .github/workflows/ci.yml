@@ -425,6 +425,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
           SHA: ${{ github.event.pull_request.head.sha }}
+          # Repository variable: 'off' makes Native iOS advisory (it still runs and reports) while its suite is repaired.
+          NATIVE_IOS_BLOCKING: ${{ vars.NATIVE_IOS_BLOCKING }}
         run: node scripts/ci-label-gate.mjs pr --pr "$PR" --sha "$SHA"
       - name: File the scheduled failure
         if: failure() && github.event_name == 'schedule'

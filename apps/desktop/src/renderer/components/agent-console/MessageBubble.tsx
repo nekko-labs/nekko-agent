@@ -13,7 +13,7 @@ import { WatchWakeRow } from './WatchRow.js';
 import { DoneRow } from './TurnStatsLine.js';
 import { ClaudeCodeSpeaker, useClaudeCodeReply } from './ClaudeCodeResponse.js';
 import { missingPicture, PictureNotHere } from './PictureNotHere.js';
-import { StreamWave, useMotionAllowed, useWordFade } from './streamText.js';
+import { useMotionAllowed, useWordFade } from './streamText.js';
 
 /**
  * One message. Memoized: a transcript row re-renders only when its message (or
@@ -35,8 +35,11 @@ export const MessageBubble = memo(function MessageBubble({
   chronological,
   cards,
   streaming,
+  stamp,
 }: {
   message: ChatMessage;
+  /** Its time, shown when the reader swipes the transcript left. Only text outside a transcript row (the live turn) needs it: a row carries its own. */
+  stamp?: string;
   /** How this text reads in its turn: a note, something left for the reader, or the reply. */
   voice?: Voice;
   basePath?: string;
@@ -119,11 +122,10 @@ export const MessageBubble = memo(function MessageBubble({
     }
     if (displayText) {
       parts.push(
-        <div key="text" className={`group ${entering ? 'fade-in ' : ''}flex justify-start`}>
+        <div key="text" className={`group ${entering ? 'fade-in ' : ''}flex justify-start`} data-vt-stamp={stamp || undefined}>
           <div className="msg-ai" data-voice={voice} data-streaming={waving || undefined}>
             {!entering && claudeCode && <ClaudeCodeSpeaker />}
             {voice === 'working' && <ThoughtIcon className="msg-voice-icon" />}
-            {waving && <StreamWave />}
             <div data-chat-search-text ref={textRef}><ReplyArtifactCards.Provider value={cards ?? null}><Markdown basePath={basePath} text={message.content} topics askTail={voice === 'reply' || voice === 'attention'} runnable /></ReplyArtifactCards.Provider></div>
             {/* A note between steps is not the end of anything. */}
             {!entering && <DoneRow done={!message.interrupted && !message.toolCalls?.length && voice !== 'working' && voice !== 'attention'} stats={message.turnStats} />}

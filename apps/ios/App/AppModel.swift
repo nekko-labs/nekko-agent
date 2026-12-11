@@ -142,6 +142,8 @@ final class AppModel {
         computers.changeSigner = SecureEnclaveChangeSigner(store: keychain)
         // Every relay HELLO is signed with this iPhone's device key (decision 0036), without asking.
         computers.helloSigner = SecureEnclaveHelloSigner(store: keychain)
+        // A plugin theme the computer lists is kept here, so a chosen one still draws offline.
+        computers.onPluginThemes = { PluginThemes.shared.set($0) }
         store = computers
         #if DEBUG
         previews = ProcessInfo.processInfo.arguments.contains("-uiTestPreviews")

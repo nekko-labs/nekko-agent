@@ -21,7 +21,7 @@ app.whenReady().then(async () => {
   const run = s => win.webContents.executeJavaScript(s, true);
   const check = (name, passed) => report.checks.push({ name, passed: !!passed });
   const capture = async name => fs.writeFileSync(path.join(dir, name + '.png'), (await win.capturePage(undefined, { stayHidden: true })).toPNG());
-  const state = () => run(`(()=>{const s=document.querySelector('[data-transcript-scroll]'),l=s.querySelector('.vt-list');return {transform:l.style.transform,stamps:s.classList.contains('vt-stamps-on'),swiping:s.classList.contains('vt-swiping'),revealing:s.classList.contains('vt-revealing'),scrollLeft:s.scrollLeft}})()`);
+  const state = () => run(`(()=>{const s=document.querySelector('[data-transcript-scroll]'),l=s.querySelector('[data-vt-shift]')||s.querySelector('.vt-list');return {transform:l.style.transform,stamps:s.classList.contains('vt-stamps-on'),swiping:s.classList.contains('vt-swiping'),revealing:s.classList.contains('vt-revealing'),scrollLeft:s.scrollLeft}})()`);
   const wheel = dx => run(`document.querySelector('[data-transcript-scroll]').dispatchEvent(new WheelEvent('wheel',{deltaX:${dx},deltaY:0,bubbles:true,cancelable:true}))`);
   try {
     await win.loadFile(path.join(out, 'index.html'), { hash: 'timestamp-swipe' });

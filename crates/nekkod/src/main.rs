@@ -599,6 +599,7 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
                 let serde_json::Value::Array(args) = args else {
                     return Err(format!("{channel}: args is not a list"));
                 };
+                plugins::check_phone_call(&ctx, &channel, &args)?;
                 routes::route(&ctx, &channel, args).await
             })
         }));
