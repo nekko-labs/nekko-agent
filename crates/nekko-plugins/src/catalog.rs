@@ -45,6 +45,10 @@ pub const CATALOG_VERSION: u64 = 1;
 /// The account that owns Nekko's official catalog and plugins.
 pub const OFFICIAL_OWNER: &str = "nekko-labs";
 /// Where Nekko's official catalog is read from.
+/// GitHub's raw file server, where catalogs, the safety list and plugin files are read.
+pub const RAW_BASE: &str = "https://raw.githubusercontent.com";
+/// The folder of Nekko's official plugins on [`RAW_BASE`], at `main`: `index.json`, `kill-list.json`.
+pub const OFFICIAL_FOLDER: &str = "nekko-labs/nekko-agent/main/plugins";
 pub const OFFICIAL_CATALOG_URL: &str =
     "https://raw.githubusercontent.com/nekko-labs/nekko-agent/main/plugins/index.json";
 /// The largest catalog file read.
@@ -364,9 +368,14 @@ impl CatalogEntry {
 
 /// Where one file of a release is fetched: the raw file at the pinned commit.
 pub fn file_url(entry: &CatalogEntry, release: &Release, file: &str) -> String {
+    file_url_at(RAW_BASE, entry, release, file)
+}
+
+/// [`file_url`] from another raw file server, for tests and mirrors: `base` stands for `https://raw.githubusercontent.com`.
+pub fn file_url_at(base: &str, entry: &CatalogEntry, release: &Release, file: &str) -> String {
     let folder = entry.source.path.as_deref().map(|p| format!("{p}/")).unwrap_or_default();
     let path: Vec<String> = format!("{folder}{file}").split('/').map(encode_segment).collect();
-    format!("https://raw.githubusercontent.com/{}/{}/{}", entry.source.repo, release.commit, path.join("/"))
+    format!("{}/{}/{}/{}", base.trim_end_matches('/'), entry.source.repo, release.commit, path.join("/"))
 }
 
 fn encode_segment(s: &str) -> String {
@@ -443,6 +452,43 @@ pub fn verify_release(
         errors.push("the files don't match the catalog's content hash".into());
     }
     if errors.is_empty() { Ok(pkg) } else { Err(errors) }
+}
+
+/// The release entry for a plugin's files at `commit`, as a catalog lists it:
+/// what `examples/catalog_release.rs` prints and the official catalog's check
+/// compares against the `plugins/` folder (#4338).
+pub fn release_of(files: BTreeMap<String, Vec<u8>>, commit: &str) -> Result<Release, Vec<String>> {
+    if !is_hex(commit, 40) {
+        return Err(vec!["give the full commit id".into()]);
+    }
+    let official = files
+        .get(MANIFEST_FILE)
+        .and_then(|b| serde_json::from_slice::<Value>(b).ok())
+        .and_then(|v| v.get("id")?.as_str().map(reserved_id))
+        .unwrap_or(false);
+    let listed: Vec<ReleaseFile> = files
+        .iter()
+        .map(|(path, bytes)| ReleaseFile {
+            path: path.clone(),
+            sha256: hex(&Sha256::digest(bytes)),
+            size: bytes.len() as u64,
+        })
+        .collect();
+    let pkg = if official { package_from_official_files(files)? } else { package_from_files(files, &[])? };
+    let m = &pkg.manifest;
+    let mut permissions = m.permissions.clone();
+    permissions.sort();
+    permissions.dedup();
+    Ok(Release {
+        version: m.version.clone(),
+        commit: commit.to_string(),
+        content_hash: content_hash(&pkg),
+        level: m.level,
+        minimum_nekko: None,
+        name: Some(m.name.clone()),
+        permissions,
+        files: listed,
+    })
 }
 
 #[cfg(test)]

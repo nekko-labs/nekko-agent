@@ -28,6 +28,10 @@
 //!   why, without installing anything. `plugins:template(kind, { id, name })` →
 //!   `{ files }`, a starting folder (`nekko_plugins::authoring`).
 //!
+//! - The catalog (#4338): `plugins:catalog`, `plugins:catalogInspect`,
+//!   `plugins:catalogInstall`, `plugins:refreshKillList` (see `plugin_catalog`).
+//!   `plugins:list` marks a plugin on the safety list with `blocked`.
+//!
 //! - Event `plugins:changed` `{ id }` after an install, update, switch or
 //!   removal, so every window reloads what the plugins add (#4342).
 //!
@@ -68,10 +72,14 @@ pub const CHANNELS: &[&str] = &[
     "plugins:answerToolAsk",
     "plugins:validate",
     "plugins:template",
+    "plugins:catalog",
+    "plugins:catalogInspect",
+    "plugins:catalogInstall",
+    "plugins:refreshKillList",
 ];
 
 /// One store change at a time, from any client.
-static LOCK: Mutex<()> = Mutex::new(());
+pub(crate) static LOCK: Mutex<()> = Mutex::new(());
 
 /// Packages are small (20 MB at most); base64 adds a third.
 const MAX_DATA_CHARS: usize = 28 * 1024 * 1024;
@@ -205,7 +213,17 @@ fn route_blocking(data_dir: &Path, channel: &str, args: &[Value]) -> Result<Valu
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let id = || args.first().and_then(Value::as_str).map(str::to_string).ok_or("give the plugin's id");
     match channel {
-        "plugins:list" => to_value(store.list()?),
+        "plugins:list" => {
+            // A plugin on Nekko's safety list (#4338) says why it does nothing.
+            let kill = store.kill_list();
+            let mut list = to_value(store.list()?)?;
+            for p in list.as_array_mut().into_iter().flatten() {
+                if let Some(b) = kill.as_ref().and_then(|k| k.blocked(p["id"].as_str().unwrap_or_default())) {
+                    p["blocked"] = to_value(b)?;
+                }
+            }
+            Ok(list)
+        }
         "plugins:inspect" => {
             let loaded = package(args.first())?;
             Ok(with_notes(to_value(store.inspect(&loaded.package)?)?, loaded.notes))
@@ -386,6 +404,14 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
     if crate::plugin_tools::CHANNELS.contains(&channel) {
         return crate::plugin_tools::route(ctx, channel, args).await;
     }
+    if crate::plugin_catalog::CHANNELS.contains(&channel) {
+        let out = crate::plugin_catalog::route(ctx, channel, args).await?;
+        if let Some(id) = changed(channel, &out) {
+            ctx.mcp.stop_plugin(&id);
+            ctx.hub.publish(CHANGED, serde_json::json!({ "id": id }), false);
+        }
+        return Ok(out);
+    }
     let (dir, name, args) =
         (ctx.profiles.active_stores().1.scope.dir().to_path_buf(), channel.to_string(), args.to_vec());
     let out =
@@ -407,7 +433,7 @@ pub const CHANGED: &str = "plugins:changed";
 fn changed(channel: &str, out: &Value) -> Option<String> {
     let id = |v: &Value| v.get("id").and_then(Value::as_str).map(str::to_string);
     match channel {
-        "plugins:install" => match out.get("status").and_then(Value::as_str) {
+        "plugins:install" | "plugins:catalogInstall" => match out.get("status").and_then(Value::as_str) {
             Some("installed" | "updated") => out.get("plugin").and_then(id),
             _ => None,
         },
