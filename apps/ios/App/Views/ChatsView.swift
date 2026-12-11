@@ -69,6 +69,7 @@ struct ChatsView: View {
         // Room for the floating pill under the large title, while it sits there.
         .contentMargins(.top, searching ? 0 : AgentPillLayer.room(prefs.pillPlacement, gauges: gauges), for: .scrollContent)
         .hidesPillOnScroll($pillHidden)
+        .modifier(PanelPull())
         .pawRefreshable(pull) {
             await store.refresh()
             await store.refreshFleet()
@@ -763,6 +764,7 @@ struct ChatsView: View {
                 }
             }
         }
+        .modifier(ChatRowSwipe(pinned: s.pinned) { pin(s) })
         // Straight on the ground like the rest of the list, with the attention bar on a chat that needs you.
         // A chat with sub-agents meets their rows, so its tree line runs on into them.
         .listRowSeparator(.hidden)
@@ -780,11 +782,6 @@ struct ChatsView: View {
                 Button { archive(s) } label: { Label("Archive", systemImage: "archivebox") }
                     .tint(palette.success)
             }
-        }
-        .swipeActions(edge: .leading) {
-            Button { pin(s) } label: {
-                Label(s.pinned ? "Unpin" : "Pin", systemImage: s.pinned ? "pin.slash" : "pin")
-            }.tint(palette.warning)
         }
         .contextMenu {
             Button { renameText = s.title; renaming = s } label: { Label("Rename", systemImage: "pencil") }
