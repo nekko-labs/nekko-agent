@@ -178,7 +178,7 @@ The app's Share panel (artifacts, designs and Library files; Copy share link unt
 - **Kept with it.** Beside the copy, `shared-with-you/<share id>/.share.json` holds the link's key and the version the copy is (Nekko Cloud's `revision`). The key opens only that one share, whose unlocked bytes already sit beside it. A copy kept before this has no manifest and is not listed until its link opens again.
 - **Read-only.** Opened, the header shows a *Shared with you* pill where the path would be, the file pane is view-only, and **Open file**, **Share**, **Copy link** and the right-click menu are gone: the file changes only where it was shared from. In their place: **View on the web** (the share link) and **Remove from Library** (forgets the copy; the link opens it again).
 - **Newer versions.** Each time a copy is opened, Library asks Nekko Cloud for the share (at most once a minute per share) and the line beside the pill says what it found: *Checking for a newer version…*, *Up to date*, *Updated to the newest version* (the newer version is unlocked and kept, under its new name if it has one, and the open file follows it), *No longer shared. This is the last version you opened* (the copy stays), *Sign in as someone it was shared with to get newer versions*, or *Couldn't check for a newer version*.
-- Not yet: a check that runs without opening the copy. The iPhone lists a kept copy as Shared with you, read-only, but does not check it for a newer version yet (#4729).
+- Not yet: a check that runs without opening the copy. The phones list a kept copy as Shared with you, read-only, but do not check it for a newer version yet (#4729).
 
 ## Status
 
