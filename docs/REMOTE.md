@@ -30,6 +30,8 @@ If the request changed or was answered elsewhere, the message says **No longer p
 
 ## Draft photos and appearance on iPhone
 
+On iPhone, **+** lists what you can add first (Photos, Files, Paste image), then the chat's tools, and last **Mode** in New chat (or **New chat** inside a chat), which opens into Agent, Photo and Video. **+ → Files** sends any file up to 50 MB to your computer, which attaches it to the chat so the agent reads it with your next message. A file goes as soon as you pick it in a chat, or right after a new chat starts; it needs your computer connected.
+
 Photos added with **+ → Photos** or **Paste image** appear inside the message composer, above the message. Tap a thumbnail to preview it, or its remove button to leave it out. Adding or removing a photo saves the draft immediately on the phone; reopening the app restores its text and attachments. Photos stay local until you send the message.
 
 **+** starts with what the desktop's create menu has: **Agent** (a chat), **Photo** (an image chat), **Video** (a video chat) and **Terminal**. In New chat, Agent, Photo and Video choose what the new chat is; in a chat they open a new one of that kind, and Terminal opens that chat's terminals. Image and video chats run on a paired computer.
@@ -295,11 +297,12 @@ From New chat's folder picker, choose **Manage folders** to add a computer path 
 > git provider is connected, one line offers **Connect**. Close either with **×** (and **Undo** if
 > you change your mind); it stays closed on this iPhone.
 >
-> **The side panel** (iPhone): the button at the top left of the chat list, or a swipe in from the
-> left edge, opens a glass panel over the list: **Search** and **New chat**, then **Agents**,
-> **Library**, **Code** (Git, Automations, Logs) and **More** (Computers, Models on this iPhone,
+> **The side panel** (iPhone): the button at the top left of the chat list, or a swipe right
+> anywhere on the list, opens a glass panel over it: **Search** and **New chat**, then **Agents**,
+> **Library**, **Code** (Git, Automations, Logs) and **Extras** (Computers, Models on this iPhone,
 > Connectors, Send feedback). Your recent agents come next, and your account and **Settings** sit
-> at the bottom. Tap beside it or swipe it left to close it. With more than one computer, **Show
+> at the bottom. Tap beside it or swipe it left to close it. On a chat, keep
+> swiping right past **Menu** to **Pin** it instead; you feel each step. Android works the same way. With more than one computer, **Show
 > chats from** in the Agents page's filter menu picks whose agents the list shows.
 >
 > **A shared link** (iPhone): on a Nekko Cloud share page, **Open in Nekko Agent** opens the app on
@@ -309,7 +312,7 @@ From New chat's folder picker, choose **Manage folders** to add a computer path 
 > one for certain people asks you to sign in to Nekko Cloud as someone it was shared with, or to view
 > it on the web. The copy stays in Library as **Shared with you** until **Remove from Library**.
 >
-> **Connectors** (iPhone): **Settings → Connectors** (or **More → Connectors** in the side panel)
+> **Connectors** (iPhone): **Settings → Connectors** (or **Extras → Connectors** in the side panel)
 > connects this iPhone to a git provider (GitHub, GitHub Enterprise, GitLab, Bitbucket) and to
 > project tools (Linear, Jira, Floop, Asana, ClickUp, Trello, Todoist). Each token stays in this
 > iPhone's Keychain and goes only to its own service; your computers keep their own connectors.

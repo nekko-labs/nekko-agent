@@ -198,7 +198,9 @@ import com.nekko.android.ui.chat.RenameChatDialog
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.painterResource
+import com.nekko.android.ui.components.ChatRowSwipe
 import com.nekko.android.ui.components.SidePanelHost
+import com.nekko.android.ui.components.panelPull
 import com.nekko.android.ui.components.SidePanelState
 import com.nekko.android.ui.components.SidePanelContent
 import com.nekko.android.ui.components.PanelRow
@@ -398,6 +400,10 @@ fun ChatsScreen(
             }
         }
     }
+    val hapticView = androidx.compose.ui.platform.LocalView.current
+    val sidePanel = remember(hapticView) { SidePanelState { hapticView.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK) } }
+    val reduceMotion = com.nekko.android.ui.simple.rememberReduceMotion()
+    val pin: (SessionSummary) -> Unit = { chat -> onOwner(chat) { change(res.getString(R.string.chats_change_failed)) { repo.setPinned(chat.id, !chat.pinned) } } }
     // A chat's running sub-agents, under it (#2509), unless Card details hides them.
     val subagentsOf: (SessionSummary) -> List<SessionSummary> = { c ->
         if (!view.showSubagents || c.archived || ChatPlace.isPhoneChat(c.id)) emptyList() else all.subagents[c.id].orEmpty()
@@ -406,10 +412,15 @@ fun ChatsScreen(
     val activeRow: @Composable (SessionSummary) -> Unit = { summary ->
         val kids = subagentsOf(summary)
         Column {
-            ChatRow(summary, all.activity[summary.id], onLongClick = { press(summary) }, onClick = { openChat(summary) },
-                waiting = outbox.waitingFor(summary.id).size, details = view,
-                prs = rowPrMap[summary.id].orEmpty(), providerKind = providerKindOf(summary), place = placeOfRow(summary), placeIcons = view.showComputerIcons,
-                hasSubagents = kids.isNotEmpty())
+            val row = @Composable {
+                ChatRow(summary, all.activity[summary.id], onLongClick = { press(summary) }, onClick = { openChat(summary) },
+                    waiting = outbox.waitingFor(summary.id).size, details = view,
+                    prs = rowPrMap[summary.id].orEmpty(), providerKind = providerKindOf(summary), place = placeOfRow(summary), placeIcons = view.showComputerIcons,
+                    hasSubagents = kids.isNotEmpty())
+            }
+            // This phone's own chats have no pin on Android: on them the swipe is the list's, and only opens the panel.
+            if (ChatPlace.isPhoneChat(summary.id)) row()
+            else ChatRowSwipe(summary.pinned, onMenu = { scope.launch { sidePanel.settle(true, reduceMotion) } }, onPin = { pin(summary) }, content = row)
             kids.forEachIndexed { i, kid ->
                 SubagentRow(kid, all.activity[kid.id] ?: (if (kid.running) Activity.RUNNING else null), last = i == kids.lastIndex,
                     providerKind = providerKindOf(kid), showModel = view.showModel) { openChat(kid) }
@@ -430,7 +441,7 @@ fun ChatsScreen(
             },
             onPin = {
                 pressed = null
-                onOwner(chat) { change(res.getString(R.string.chats_change_failed)) { repo.setPinned(chat.id, !chat.pinned) } }
+                pin(chat)
             },
             onRename = { pressed = null; renaming = chat },
         )
@@ -499,9 +510,6 @@ fun ChatsScreen(
     active?.let { SafetyExitDialogs(exits, it.name) }
 
     // The glass side panel (#4274), as the iPhone's (#4273): every destination, Show chats from, Chats and the account.
-    val hapticView = androidx.compose.ui.platform.LocalView.current
-    val sidePanel = remember(hapticView) { SidePanelState { hapticView.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK) } }
-    val reduceMotion = com.nekko.android.ui.simple.rememberReduceMotion()
     var sendingFeedback by remember { mutableStateOf(false) }
     val localMore = remember { MutableStateFlow(false) }
     val moreOpen by (phonePrefs?.flow(SIDE_PANEL_MORE) ?: localMore).collectAsStateWithLifecycle()
@@ -663,7 +671,7 @@ fun ChatsScreen(
                         modifier = Modifier.fillMaxSize().padding(padding),
                     ) {
                         LazyColumn(
-                            Modifier.fillMaxSize().nestedScroll(pill.scroll).testTag("chats.list"),
+                            Modifier.fillMaxSize().panelPull(sidePanel).nestedScroll(pill.scroll).testTag("chats.list"),
                             state = list,
                             contentPadding = PaddingValues(top = if (searching) 0.dp else pill.topInset(simple.pill), bottom = 20.dp),
                         ) {
@@ -819,7 +827,7 @@ fun ChatsScreen(
     if (sendingFeedback) com.nekko.android.ui.settings.FeedbackSheet { sendingFeedback = false }
 }
 
-/** The side panel's More, open or closed, kept on this phone (the iPhone's `sidePanel.more`). */
+/** The side panel's Extras, open or closed, kept on this phone (the iPhone's `sidePanel.more`). */
 private val SIDE_PANEL_MORE = PhonePrefs.boolean("side_panel_more", false)
 
 /** Code, open or closed, kept on this phone (the iPhone's `sidePanel.code`). */

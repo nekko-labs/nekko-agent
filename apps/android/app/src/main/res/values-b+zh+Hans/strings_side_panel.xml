@@ -9,7 +9,7 @@
     <string name="panel_code">代码</string>
     <string name="panel_files">文件</string>
     <string name="panel_git">Git</string>
-    <string name="panel_more">更多</string>
+    <string name="panel_more">附加功能</string>
     <string name="panel_connectors">连接器</string>
     <string name="panel_models_phone">此手机上的模型</string>
     <string name="panel_profile">个人资料</string>

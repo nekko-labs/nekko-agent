@@ -40,6 +40,7 @@ struct PhoneParityFixture: View {
 struct ChatSearchFixture: View {
     @Environment(Prefs.self) private var prefs
     @Environment(ComputersStore.self) private var store
+    @Environment(PhoneChats.self) private var phone
     @State private var path: [Route] = []
     var body: some View {
         // The real panel and destinations, so the side panel's test can open them (#4273).
@@ -52,6 +53,10 @@ struct ChatSearchFixture: View {
             .task {
                 prefs.chatListView = .standard
                 store.seedFinderFixture(older: ProcessInfo.processInfo.arguments.contains("-uiTestChatSearchOlder"))
+                if ProcessInfo.processInfo.arguments.contains("-uiTestPhoneChats") {
+                    phone.seedListFixture()
+                    prefs.chatListView.groupBy = .none
+                }
             }
     }
 }

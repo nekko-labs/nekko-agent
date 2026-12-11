@@ -7,6 +7,8 @@ area: phone
 
 **Status `[implemented 2026-12-03 on PR #3955's branch; Android compiled and JVM tests green on Windows; iPhone built and tested on macOS CI only; not yet on a physical phone]`.**
 
+The + menu's order changed on 2026-12-09: attachments first, the kinds last behind one row. See [iPhone + menu: Mode at the bottom and Files](iphone-add-menu-mode-and-files.md).
+
 Philip asked (2026-12-03), reviewing [#3955](https://github.com/nekko-labs/nekko-agent/pull/3955), for the new chat and the chat on iPhone and Android:
 
 - the composer gets a background like the desktop composer, with similar shadowing, not the old Android thin border ([#4025](https://github.com/nekko-labs/nekko-agent/issues/4025));
