@@ -9,9 +9,11 @@ import WebKit
 /// Library (#4388): the artifacts the account's computers synced through Nekko Cloud, read-only. When there is
 /// nothing to read from, the page says what it needs: Nekko Cloud, or a server of your own. The rules for what
 /// it shows are `LibraryGate` (NekkoKit); `LibraryScreen` only draws them, so the Debug fixture can too.
+/// Files opened from a share link (#4729) are listed with them as Shared with you, and open here.
 struct LibraryView: View {
     @Binding var path: [Route]
     @Environment(CloudSync.self) private var cloud
+    @Environment(AppModel.self) private var app
     @Environment(\.openURL) private var openURL
     @State private var storefront: String?
     @State private var trialDays: Int?
@@ -19,11 +21,11 @@ struct LibraryView: View {
     private var page: LibraryGate.Page {
         LibraryGate.page(signedIn: cloud.signedIn, phase: cloud.phase, canSync: cloud.account?.canSync == true,
                          featureOn: cloud.libraryEnabled, storefront: storefront, trialDays: trialDays,
-                         entries: cloud.libraryEntries.count)
+                         entries: cloud.libraryEntries.count + app.shared.copies.count)
     }
 
     var body: some View {
-        LibraryScreen(page: page, entries: cloud.libraryEntries, storefront: storefront,
+        LibraryScreen(page: page, entries: cloud.libraryEntries, shared: app.shared, storefront: storefront,
                       thumbnail: { cloud.libraryThumbnail($0) }, fileURL: { cloud.libraryURL($0) },
                       refresh: { _ = try? await cloud.sync() }, act: act)
             .task { storefront = await Storefront.current?.countryCode }
@@ -50,6 +52,8 @@ struct LibraryView: View {
 struct LibraryScreen: View {
     let page: LibraryGate.Page
     let entries: [LibraryEntry]
+    /// Files opened from a share link: listed as Shared with you, and the card while one opens.
+    var shared: SharedWithYou?
     /// The storefront's country code, for the neutral account link's wording.
     var storefront: String?
     let thumbnail: (LibraryEntry) -> Data?
@@ -73,31 +77,58 @@ struct LibraryScreen: View {
         .navigationTitle("Library")
         .navigationBarTitleDisplayMode(.large)
         .fullScreenCover(item: $opened) { entry in
-            LibraryItemView(entry: entry, url: fileURL(entry), thumbnail: thumbnail(entry))
+            LibraryItemView(entry: entry, url: url(entry), thumbnail: entry.isShared ? nil : thumbnail(entry), shared: shared)
         }
+        .overlay {
+            if let opening = shared?.opening {
+                SharedFileCard(opening: opening, close: { shared?.dismiss() }, signIn: {
+                    shared?.dismiss()
+                    act(.signIn)
+                })
+                .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: shared?.opening == nil)
+        // A share link that just opened: show it full screen, as a tapped row would.
+        .onChange(of: shared?.opened, initial: true) { _, entry in
+            guard let entry else { return }
+            shared?.opened = nil
+            opened = entry
+        }
+        // Leaving Library closes a problem's card; one still opening finishes and shows next time.
+        .onDisappear { if shared?.opening?.problem != nil { shared?.dismiss() } }
+    }
+
+    /// The kept file of a row: a synced one's, or a shared copy's.
+    private func url(_ e: LibraryEntry) -> URL? { e.isShared ? shared?.url(e) : fileURL(e) }
+
+    /// Synced files and shared copies together, newest first.
+    private var all: [LibraryEntry] {
+        guard let shared, !shared.copies.isEmpty else { return entries }
+        return (shared.entries + entries).sorted { ($0.modifiedAt, $0.id) > ($1.modifiedAt, $1.id) }
     }
 
     // MARK: The list
 
     private var kinds: [LibraryKind] {
-        LibraryKind.allCases.filter { k in entries.contains { $0.kind == k.rawValue } }
+        LibraryKind.allCases.filter { k in all.contains { $0.kind == k.rawValue } }
     }
 
     private var shown: [LibraryEntry] {
         let words = query.lowercased().split(separator: " ").map(String.init)
-        return entries.filter { e in
+        return all.filter { e in
             if let kind, e.kind != kind.rawValue { return false }
-            let hay = "\(e.displayTitle) \(e.chat) \(e.device)".lowercased()
+            let hay = "\(e.displayTitle) \(e.chat) \(e.device) \(e.isShared ? Self.sharedWords : "")".lowercased()
             return words.allSatisfy { hay.contains($0) }
         }
     }
 
     @ViewBuilder private var list: some View {
         Group {
-            if page.loading {
+            if page.loading && all.isEmpty {
                 RowsSkeleton().padding(.horizontal, 20).padding(.top, 12).frame(maxHeight: .infinity, alignment: .top)
                     .accessibilityIdentifier("library.loading")
-            } else if entries.isEmpty {
+            } else if all.isEmpty {
                 ScrollView {
                     Text("Nothing here yet. What your agents make on a computer with Nekko Cloud sync on shows up here.")
                         .font(.body).foregroundStyle(palette.inkSoft)
@@ -153,20 +184,34 @@ struct LibraryScreen: View {
         .buttonStyle(.plain)
         // A Button already reads as one element; .accessibilityElement(children: .ignore) here wrapped it
         // in a second one that took the label and id, leaving the tappable button without either.
-        .accessibilityLabel("\(e.displayTitle), \(e.libraryKind?.singular ?? ""), \(e.device), \(e.modified.formatted(date: .abbreviated, time: .omitted))")
+        .accessibilityLabel("\(e.displayTitle), \(e.libraryKind?.singular ?? ""), \(e.isShared ? Self.sharedWords : e.device), \(e.modified.formatted(date: .abbreviated, time: .omitted))")
         .accessibilityIdentifier("library.row")
     }
 
-    /// The computer it came from, the chat when there is one, and when it changed.
+    /// The computer it came from, the chat when there is one, and when it changed. A shared copy says so where
+    /// the chat would be, and when it was kept.
     private func detail(_ e: LibraryEntry) -> String {
-        [e.device, e.chat, e.modified.formatted(date: .abbreviated, time: .omitted)].filter { !$0.isEmpty }.joined(separator: " · ")
+        [e.device, e.isShared ? Self.sharedWords : e.chat, e.modified.formatted(date: .abbreviated, time: .omitted)]
+            .filter { !$0.isEmpty }.joined(separator: " · ")
     }
+
+    static var sharedWords: String { String(localized: "Shared with you") }
 
     // MARK: What Library needs
 
     private var needs: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
+                // Opened from a link without Nekko Cloud sync: those files are here all the same.
+                if let shared, !shared.copies.isEmpty {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("Shared with you").font(.headline).foregroundStyle(palette.ink).accessibilityAddTraits(.isHeader)
+                            .padding(.bottom, 4)
+                        ForEach(shared.entries) { e in row(e) }
+                    }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("library.shared")
+                }
                 Text("Library shows what your agents make: documents, pages, designs, diagrams, data and images. It needs somewhere to read them from.")
                     .font(.body).foregroundStyle(palette.inkSoft)
                 way(title: "Nekko Cloud", id: "library.cloud") {
@@ -302,7 +347,10 @@ struct LibraryItemView: View {
     let entry: LibraryEntry
     let url: URL?
     let thumbnail: Data?
+    /// For a shared copy: View on the web and Remove from Library.
+    var shared: SharedWithYou?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     @Environment(\.palette) private var palette
     @State private var content: Content?
 
@@ -329,7 +377,7 @@ struct LibraryItemView: View {
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 0) {
                         Text(entry.displayTitle).font(.headline).foregroundStyle(palette.ink).lineLimit(1)
-                        Text(entry.device).font(.caption).foregroundStyle(palette.inkSoft).lineLimit(1)
+                        Text(entry.isShared ? LibraryScreen.sharedWords : entry.device).font(.caption).foregroundStyle(palette.inkSoft).lineLimit(1)
                     }
                     .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(.isHeader)
@@ -338,7 +386,22 @@ struct LibraryItemView: View {
                     Button("Done") { dismiss() }.accessibilityIdentifier("library.item.done")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    if let url, !entry.thumbOnly {
+                    if entry.isShared {
+                        // Read-only, as on the desktop (#4728): it changes only where it was shared from, so no Share
+                        // of the copy; the share itself is a tap away.
+                        Menu {
+                            if let web = shared?.web(entry) {
+                                Button { openURL(web) } label: { Label("View on the web", systemImage: "safari") }
+                                    .accessibilityIdentifier("library.item.web-link")
+                            }
+                            Button(role: .destructive) {
+                                shared?.remove(entry)
+                                dismiss()
+                            } label: { Label("Remove from Library", systemImage: "trash") }
+                                .accessibilityIdentifier("library.item.remove")
+                        } label: { Label("More", systemImage: "ellipsis.circle") }
+                            .accessibilityIdentifier("library.item.more")
+                    } else if let url, !entry.thumbOnly {
                         ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }
                             .accessibilityIdentifier("library.item.share")
                     }
@@ -384,7 +447,11 @@ struct LibraryItemView: View {
                 }
             }
         case .missing:
-            note(String(localized: "This file is not on your iPhone. Pull to refresh the Library, or open it on \(entry.device).")) { EmptyView() }
+            if entry.isShared {
+                note(String(localized: "This copy is no longer on your iPhone. Open the link again to get it.")) { EmptyView() }
+            } else {
+                note(String(localized: "This file is not on your iPhone. Pull to refresh the Library, or open it on \(entry.device).")) { EmptyView() }
+            }
         case .failed:
             note(String(localized: "This file could not be opened.")) { EmptyView() }
         }

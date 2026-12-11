@@ -21,6 +21,8 @@ final class AppModel {
     let previews: PreviewLoader
     /// Nekko Cloud sign-in and end-to-end encrypted sync (its own Keychain service).
     let cloud: CloudSync
+    /// Files opened from a Nekko Cloud share link, kept one per share and listed in Library (#4729).
+    let shared: SharedWithYou
     /// This iPhone as a place chats run, on its own cloud providers (decision 0050).
     let phone: PhoneChats
     /// GitHub, Linear, Jira and the rest, connected on this iPhone itself (decision 0058).
@@ -73,8 +75,14 @@ final class AppModel {
     var firstMessages: [String: UnsentPrompt] = [:]
     /// Text shared from another app (the share extension), waiting for New chat to take it.
     var sharedText: String?
+    /// `nekko-agent://library/shared?id=&k=` (a share page's Open in Nekko Agent): show Library once, where the
+    /// shared file's card and then the file itself show.
+    var openLibrary = false
     /// `nekko-agent://new` (the Control Center control): open New chat once.
     var newChatRequested = false
+    enum ComposerEntry { case text, photos }
+    /// One-shot intent on the existing new-chat route; never a second draft.
+    var composerEntry: ComposerEntry?
     /// What the requested New chat starts as (a photo or video chat from a chat's + menu); nil is an agent.
     /// Taken by New chat when it opens, like `newChatRequested`.
     var newChatKind: NewChatKind?
@@ -171,6 +179,12 @@ final class AppModel {
         #endif
         cloud = CloudSync(api: Self.cloudURL, secrets: cloudKeychain, files: offlineFiles, deviceLabel: deviceName,
                           libraryFiles: libraryFiles, key: { try key.get() })
+        // Not the account's: a copy opened from a link stays through sign-out, until Remove from Library.
+        let sharedFiles = LibraryFileStore(folder: "SharedWithYou")
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-uiTestReset") { sharedFiles.removeAll() }
+        #endif
+        shared = SharedWithYou(files: sharedFiles, index: offlineFiles)
         // Its keys have a Keychain service of their own, apart from the pairing keys.
         let phoneKeychain = KeychainStore(service: "dev.nekkolabs.nekkoagent.phone-providers")
         #if DEBUG
@@ -260,6 +274,10 @@ final class AppModel {
         notifier.onAlwaysAllow = { [weak self] sid, callId in self?.handle(url: LiveCardView.alwaysAllowURL(sid, callId: callId)) }
         IntentRouter.approve = { [weak self] sid, callId, allow in await self?.answerApproval(sid, callId, allow) }
         IntentRouter.stop = { [weak self] sid in await self?.stopChat(sid) }
+        phone.onAcceptedSend = { [weak self] in
+            if self?.foreground == true { Haptics.tap() }
+        }
+        phone.onReplyCompleted = { [weak self] in self?.replyCompleted() }
         store.onComputerEvent = { [weak self] id, e in self?.onEvent(e, computerId: id) }
         // Out of sight only, like a finished reply: the computer page shows the runners.
         store.onRunnerAlert = { [weak self] computerId, id, title, body in
@@ -668,6 +686,10 @@ final class AppModel {
 
     // MARK: Events → haptics, notifications, Live Activities
 
+    private func replyCompleted() {
+        if foreground, prefs.hapticDone { Haptics.done() }
+    }
+
     private func onEvent(_ e: AgentEvent, computerId: String) {
         let chat = store.chats(on: computerId).first { $0.id == e.sessionId }
         let computer = store.computers.first { $0.id == computerId }
@@ -677,7 +699,7 @@ final class AppModel {
         case .approvalRequired, .question:
             if foreground, prefs.hapticNeedsYou { Haptics.needsYou() }
         case .done:
-            if foreground, prefs.hapticDone { Haptics.done() }
+            replyCompleted()
         default:
             break
         }
@@ -743,7 +765,8 @@ final class AppModel {
 
     /// `nekko-agent-pair:?relay=…` (QR / camera), `https://…/?relay=…` (web
     /// edition link), `nekko-agent://chat/<id>` (`?listen=1` starts listening, `?alwaysAllow=<call id>`
-    /// runs that call's "Always allow this tool"), `nekko-agent://new` or `nekko-agent://chats`.
+    /// runs that call's "Always allow this tool"), `nekko-agent://new`, `nekko-agent://chats`, or a share link
+    /// `nekko-agent://library/shared?id=<id>&k=<key>`.
     func handle(url: URL) {
         backgroundReturn.cancel()
         if url.scheme == "nekko-agent", url.host == "chat" {
@@ -757,6 +780,13 @@ final class AppModel {
         }
         if url.scheme == "nekko-agent", url.host == "new" {
             newChatRequested = true
+            return
+        }
+        // A share link (#4729): Library, its loader card, then the file. Anything but a well-formed link does nothing.
+        if url.scheme == "nekko-agent", url.host == "library" {
+            guard let link = SharedLink.parse(url) else { return }
+            openLibrary = true
+            Task { await shared.open(link, fetch: cloud.fetchShare) }
             return
         }
         // The card's count line ("3 Working · 5 Done"): opening the app is the point.
@@ -835,7 +865,9 @@ final class AppModel {
         let name = store.active?.name ?? "Your computer"
         do {
             let result = try await store.sendTestNotification()
-            if case .local = result { notifier.postTest(computer: name) }
+            if case .local = result, !(await notifier.postTest(computer: name)) {
+                return ("\(name) answered, but iOS didn’t show the notification. Try again.", false)
+            }
             return (result.message(computer: name, relayHost: store.active?.relayHost ?? "the relay"), true)
         } catch {
             return ("Couldn’t reach \(name): \(error.localizedDescription)", false)

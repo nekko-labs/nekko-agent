@@ -99,6 +99,8 @@ public final class PhoneChats {
     private let http: PhoneHTTP
     private let now: () -> Int64
     private let newId: () -> String
+    @ObservationIgnored public var onAcceptedSend: (() -> Void)?
+    @ObservationIgnored public var onReplyCompleted: (() -> Void)?
     @ObservationIgnored private var attempts: [String: String] = [:]
     @ObservationIgnored private var providerEpoch: [String: UUID] = [:]
     @ObservationIgnored private var modelLoads: [String: UUID] = [:]
@@ -375,6 +377,7 @@ public final class PhoneChats {
         guard available, !text.isEmpty || !images.isEmpty, !running.contains(chatId), let i = index(chatId) else { return }
         chats[i].messages.append(PhoneMessage(id: newId(), role: .user, text: text, at: now(), images: images))
         chats[i].archivedAt = nil
+        onAcceptedSend?()
         reply(chatId)
     }
 
@@ -552,6 +555,7 @@ public final class PhoneChats {
         if let j = chats[i].messages.lastIndex(where: { $0.id == answerId }) {
             chats[i].messages[j].error = error ?? (chats[i].messages[j].text.isEmpty ? "The provider returned no text. Try another model." : nil)
             chats[i].messages[j].incomplete = false
+            if chats[i].messages[j].error == nil { onReplyCompleted?() }
         }
         chats[i].updatedAt = now()
         save()

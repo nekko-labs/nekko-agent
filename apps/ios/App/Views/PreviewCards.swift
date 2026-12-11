@@ -21,7 +21,7 @@ struct AssistantReply: View {
         // Cards come once the reply is finished; a tapped link works meanwhile.
         let links = streaming ? [] : PreviewLinks.of(text)
         VStack(alignment: .leading, spacing: 10) {
-            MarkdownText(text: text, topics: true, askTail: voice == .reply || voice == .attention)
+            MarkdownText(text: text, topics: true, askTail: voice == .reply || voice == .attention, streaming: streaming)
                 .foregroundStyle(voice == .working ? palette.inkSoft : palette.ink)
                 .environment(\.openURL, OpenURLAction { url in route(url, links) })
             if !links.isEmpty {
