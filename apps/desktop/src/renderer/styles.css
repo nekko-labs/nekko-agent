@@ -3000,33 +3000,29 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
   color: var(--ink);
 }
 /* The reply being written (#4676, streamText.tsx): a wide accent band drifts
-   left to right through the ink text. The band is one composited layer moved by
-   transform; the blend mode tints only the text it passes (multiply turns light
-   ink into the accent on dark themes, screen turns dark ink into it on light
-   ones) and leaves the paper all but unchanged, so nothing repaints for it.
-   Under reduced motion the band is never rendered. */
-.msg-ai[data-streaming] { position: relative; }
-.stream-wave {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-  container-type: inline-size;
-  mix-blend-mode: screen;
-}
-[data-theme='dark'] .stream-wave { mix-blend-mode: multiply; }
-.stream-wave-band {
-  position: absolute;
-  inset-block: 0;
-  left: 0;
-  width: 12em;
-  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+   left to right through the letters. It is the text's own colour, never a
+   background: the reply's text box paints an ink gradient with a 12em accent
+   band, clipped to its glyphs, and its paragraphs and list items take a
+   transparent colour so that fill shows through. The paper behind the words
+   never changes. (A blended overlay band used to sit here; over the
+   see-through transcript it had nothing to blend with and showed as a pink
+   block.) Code, link cards and file cards keep their own ink and surfaces. The
+   gradient is twice the box plus the band, so sliding it from 100% to 0% walks
+   the band from just off the left edge to just off the right. Under reduced
+   motion data-streaming is never set. */
+.msg-ai[data-streaming] [data-chat-search-text] {
+  background-image: linear-gradient(90deg, var(--ink) calc(50% - 6em), var(--accent) 50%, var(--ink) calc(50% + 6em));
+  background-size: calc(200% + 12em) 100%;
+  background-repeat: no-repeat;
+  -webkit-background-clip: text;
+  background-clip: text;
   animation: stream-wave 4.5s cubic-bezier(0.45, 0, 0.55, 1) infinite;
-  will-change: transform;
 }
+.msg-ai[data-streaming] [data-chat-search-text] :is(p, li) { color: transparent; }
+.msg-ai[data-streaming] [data-chat-search-text] :is(p, li) :is(code, [data-code-block], .md-link-card) { color: var(--ink); }
 @keyframes stream-wave {
-  from { transform: translateX(-12em); }
-  to { transform: translateX(100cqw); }
+  from { background-position: 100% 0; }
+  to { background-position: 0% 0; }
 }
 /* The pages a reply drew on (#4677, SourcesRow.tsx): numbered pills under the
    reply. A wash, not a border; the initial stands in for a favicon so nothing
@@ -3066,11 +3062,14 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
 .reply-source-n { color: var(--ink-faint); font-variant-numeric: tabular-nums; }
 .reply-source-host { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* New words fade in through these steps, newest first (useWordFade). */
-::highlight(stream-fade-0) { color: color-mix(in srgb, var(--ink) 12%, transparent); }
-::highlight(stream-fade-1) { color: color-mix(in srgb, var(--ink) 38%, transparent); }
-::highlight(stream-fade-2) { color: color-mix(in srgb, var(--ink) 64%, transparent); }
-::highlight(stream-fade-3) { color: color-mix(in srgb, var(--ink) 86%, transparent); }
+/* New words fade in through these steps, newest first (useWordFade). The
+   streaming prose draws its colour from the clipped wave fill underneath, where
+   a translucent ink would just add to the full ink below; so each step is an
+   opaque paper-to-ink mix, which reads the same over the fill and over code. */
+::highlight(stream-fade-0) { color: color-mix(in srgb, var(--ink) 12%, var(--paper)); }
+::highlight(stream-fade-1) { color: color-mix(in srgb, var(--ink) 38%, var(--paper)); }
+::highlight(stream-fade-2) { color: color-mix(in srgb, var(--ink) 64%, var(--paper)); }
+::highlight(stream-fade-3) { color: color-mix(in srgb, var(--ink) 86%, var(--paper)); }
 
 .msg-ai {
   overflow-wrap: anywhere;
