@@ -274,6 +274,41 @@ class ComposerEvidenceTest {
         assertFalse(remote.calls.any { it == Channels.CHAT_SEND || it == Channels.SESSION_CREATE })
     }
 
+    /** The model, folder and Asks first as lifted chips, in light and dark: a chat, the model sheet open, New chat. Runs on the base revision too. */
+    @Test fun liftedChipsLight() = liftedChips(dark = false)
+    @Test fun liftedChipsDark() = liftedChips(dark = true)
+
+    private fun liftedChips(dark: Boolean) {
+        val tone = if (dark) "dark" else "light"
+        val repo = repo()
+        val vm = ChatViewModel("composer-session", repo, AndroidMic(compose.activity), prefs)
+        stores.put("chips-$tone", vm)
+        val newChat = androidx.compose.runtime.mutableStateOf(false)
+        compose.setContent {
+            NekkoTheme(dark = dark) {
+                CompositionLocalProvider(LocalAppLock provides appLock, LocalSimple provides rememberSimpleView(prefs)) {
+                    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.safeDrawingPadding()) {
+                        if (newChat.value) NewChatScreen(repo, onBack = {}, onPair = {}, onCreated = {})
+                        else ChatScreen(vm, onBack = {}, onSettings = {}, onNewChat = {}, dictationOn = false)
+                    }
+                }
+            }
+        }
+        compose.waitUntil(10_000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) { repo.state.value.workspaces.isNotEmpty() }
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("composer.folder").fetchSemanticsNodes().isNotEmpty() }
+        shot("chip-chat-$tone")
+        compose.onNodeWithTag(com.nekko.android.ui.chat.ModeTags.MODEL_EFFORT).performClick()
+        compose.waitForIdle()
+        shot("chip-chat-model-open-$tone")
+        InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+        compose.waitForIdle()
+        newChat.value = true
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("newChat.composer").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("newChat.folder").fetchSemanticsNodes().isNotEmpty() }
+        shot("chip-new-chat-$tone")
+    }
+
     @Test fun newChatStartsWithItsFirstPrompt() {
         if (before) return
         val repo = repo()

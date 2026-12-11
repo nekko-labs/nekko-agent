@@ -90,6 +90,7 @@ import com.nekko.android.data.ModelSection
 import com.nekko.android.data.ModelSections
 import com.nekko.android.data.modelGroups
 import com.nekko.android.ui.chat.effortLabel
+import com.nekko.android.ui.chat.liftedChip
 import com.nekko.android.ui.simple.LocalSimple
 import com.nekko.android.ui.components.ComputerIcon
 import com.nekko.android.ui.components.NCard
@@ -521,6 +522,7 @@ fun NewChatScreen(
                         warning = if (phonePickMissing && !touched) stringResource(R.string.chats_default_missing, active.name, phonePick?.modelId.toString()) else null,
                         modelName = pick?.let { pk -> groups.firstOrNull { it.provider.id == pk.providerId }?.models?.firstOrNull { it.id == pk.modelId }?.name ?: pk.modelId },
                         onOpenModels = { modelsOpen = true },
+                        modelsOpen = modelsOpen,
                         effortLevels = pick?.let { Effort.levels(it.modelId) }.orEmpty(),
                         effort = effort.wire,
                         workspaces = c.workspaces,
@@ -528,6 +530,7 @@ fun NewChatScreen(
                         onWorkspace = { workspaceId = it },
                         mode = mode ?: c.pcSettings.effectiveMode,
                         onMode = { modeOpen = true },
+                        modeOpen = modeOpen,
                         onStart = start,
                         providerName = pick?.let { pk -> c.providers.firstOrNull { it.id == pk.providerId }?.let(ProviderAccounts::shortName) },
                         device = if (autoShown) stringResource(R.string.chats_auto) else active.name,
@@ -1062,6 +1065,7 @@ private fun NewChatComposer(
     warning: String?,
     modelName: String?,
     onOpenModels: () -> Unit,
+    modelsOpen: Boolean,
     effortLevels: List<Effort>,
     effort: String?,
     workspaces: List<WorkspaceFolder>,
@@ -1069,6 +1073,7 @@ private fun NewChatComposer(
     onWorkspace: (String?) -> Unit,
     mode: PcSettings.ChatMode,
     onMode: () -> Unit,
+    modeOpen: Boolean,
     onStart: suspend (String, List<String>) -> Unit,
     /** The chosen model's provider, after its name while the line has room. */
     providerName: String?,
@@ -1215,8 +1220,9 @@ private fun NewChatComposer(
                         } else null,
                         effortLevel = effortLevels.indexOfFirst { it.wire == effort }.takeIf { it >= 0 },
                         effortCount = effortLevels.size,
+                        modelsOpen = modelsOpen,
                     )
-                    if (simple.shown("asks")) com.nekko.android.ui.chat.ComposerAsksChip(mode, enabled = true, onClick = onMode)
+                    if (simple.shown("asks")) com.nekko.android.ui.chat.ComposerAsksChip(mode, enabled = true, onClick = onMode, open = modeOpen)
                     if (workspaces.isNotEmpty()) NewChatFolderChip(workspaces, workspaceId, onWorkspace, compact = true)
                     if (simple.shown("context")) {
                         com.nekko.android.ui.chat.ContextRing(
@@ -1241,10 +1247,10 @@ private fun NewChatFolderChip(workspaces: List<WorkspaceFolder>, selected: Strin
     Box(modifier) {
         Row(
             Modifier
-                .heightIn(min = 48.dp)
+                .liftedChip(open)
                 .clip(androidx.compose.foundation.shape.CircleShape)
                 .clickable(role = androidx.compose.ui.semantics.Role.Button) { open = true }
-                .padding(horizontal = 6.dp)
+                .padding(horizontal = 10.dp)
                 .testTag("newChat.folder")
                 .semantics(mergeDescendants = true) {
                     contentDescription = label
@@ -1255,6 +1261,7 @@ private fun NewChatFolderChip(workspaces: List<WorkspaceFolder>, selected: Strin
         ) {
             Icon(androidx.compose.ui.res.painterResource(R.drawable.composer_folder), contentDescription = null, tint = p.inkSoft, modifier = Modifier.size(16.dp))
             Text(name, style = MaterialTheme.typography.labelLarge, color = if (selected == null) p.inkSoft else p.ink, maxLines = 1, overflow = TextOverflow.MiddleEllipsis, modifier = Modifier.widthIn(max = if (compact) 88.dp else 140.dp))
+            com.nekko.android.ui.chat.ChipCaret()
         }
         androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = p.surface) {
             androidx.compose.material3.DropdownMenuItem(text = { Text(stringResource(R.string.chats_folder_none)) }, onClick = { onPick(null); open = false })
@@ -1277,7 +1284,7 @@ object ConnectChecklistPrefs {
 @Composable
 private fun NewChatModelControls(
     compact: Boolean, showModel: Boolean, modelName: String?, providerName: String?, onOpenModels: () -> Unit,
-    effort: String?, effortLevel: Int?, effortCount: Int,
+    effort: String?, effortLevel: Int?, effortCount: Int, modelsOpen: Boolean,
 ) {
     val p = Nekko.palette
     val chooseModel = stringResource(R.string.chats_choose_model)
@@ -1297,13 +1304,15 @@ private fun NewChatModelControls(
                 com.nekko.android.ui.chat.EffortDial(effortLevel, effortCount, 18.dp)
             }
         }
-        if (showModel) TextButton(
-            onClick = onOpenModels,
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp),
-            modifier = Modifier
-                .heightIn(min = 48.dp)
+        if (showModel) Row(
+            Modifier
+                .liftedChip(modelsOpen)
+                .clip(androidx.compose.foundation.shape.CircleShape)
+                .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onOpenModels)
+                .padding(horizontal = 10.dp)
                 .semantics(mergeDescendants = true) { contentDescription = modelSpoken }
                 .testTag("newChat.model"),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             // With effort's dial before it, the model needs no icon of its own.
             if (effort == null) {
@@ -1314,11 +1323,13 @@ private fun NewChatModelControls(
                 append(modelName ?: chooseModel)
                 if (!compact && modelName != null && providerName != null) {
                     pushStyle(androidx.compose.ui.text.SpanStyle(color = p.inkSoft))
-                    append(" · $providerName")
+                    append(" \u00b7 $providerName")
                     pop()
                 }
             }
-            Text(name, color = if (modelName == null) p.inkFaint else p.ink, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+            Text(name, color = if (modelName == null) p.inkFaint else p.ink, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.MiddleEllipsis, modifier = Modifier.weight(1f, fill = false))
+            Spacer(Modifier.size(4.dp))
+            com.nekko.android.ui.chat.ChipCaret()
         }
     }
 }
