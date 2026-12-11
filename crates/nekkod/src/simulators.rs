@@ -96,8 +96,13 @@ pub struct Simulators {
 static REGISTRY: OnceLock<Arc<Simulators>> = OnceLock::new();
 
 /// Start the registry (main.rs), with what was recorded before.
-pub fn init(data_dir: &std::path::Path, hub: Hub, settings: Arc<SettingsStore>, sessions: Arc<SessionStore>) {
-    let path = data_dir.join("simulators.json");
+pub fn init(
+    machine: &crate::profiles::MachineDir,
+    hub: Hub,
+    settings: Arc<SettingsStore>,
+    sessions: Arc<SessionStore>,
+) {
+    let path = machine.join("simulators.json");
     let uses = std::fs::read(&path)
         .ok()
         .and_then(|b| serde_json::from_slice::<HashMap<String, Use>>(&b).ok())

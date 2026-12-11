@@ -82,7 +82,7 @@ A new, empty focused chat places Nekko beside a welcoming question. Ten question
 
 ## Working steps
 
-Settings > Appearance > **Working steps** decides how much of each reply's working steps (tool calls and reasoning) a chat shows:
+Settings > Look and layout > **Working steps** decides how much of each reply's working steps (tool calls and reasoning) a chat shows:
 
 - **Smart** (the default): when the agent works on a project, the steps show. A chat counts as a project when its folder is a git repository, it has changed files or a pull request, or its sandbox has repositories. How many chats share its folder does not count: a folder that holds several repositories, or the one quick questions start in, is not a project by itself. Anything else (a greeting, research, questions, "how much storage am I using?") folds the steps behind one summary line and keeps reasoning out of sight, so the status line says what is happening.
 - **Always show**: every chat shows its steps, as before.
@@ -90,3 +90,9 @@ Settings > Appearance > **Working steps** decides how much of each reply's worki
 
 A folded summary still opens with a click. The setting is kept on this computer.
 
+
+### Writing from Agents on a phone
+
+Tap **Ask anything** at the bottom of Agents to write a new message. The editor stays above the keyboard and reveals computer, model and mode choices. You can go back to Agents without sending; opening the editor alone does not create a chat.
+
+On phones, accepted sends, successful completions and opening the side menu have tactile feedback where supported. On desktop and phones, only newly arriving reply text fades in; a moving highlight marks active work. Enable reduced motion for immediate text and static activity labels.

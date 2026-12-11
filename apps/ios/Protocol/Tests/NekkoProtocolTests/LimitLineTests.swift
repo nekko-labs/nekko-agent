@@ -27,6 +27,23 @@ final class LimitLineTests: XCTestCase {
         XCTAssertEqual(line?.level, .reached)
     }
 
+    func testOnlyTheSelectedModelsWindowsCompeteWithAccountWindows() {
+        let account = ProviderLimits.Window(id: "week", label: "7-day", usedPercent: 30, resetAt: 123, status: "allowed")
+        let astra = ProviderLimits.Window(id: "astra", label: "5-hour", usedPercent: 61, resetAt: 456, status: "allowed",
+                                          scope: "model", modelFamily: "Astra")
+        let sol = ProviderLimits.Window(id: "sol", label: "30-day", usedPercent: 0, resetAt: 789, status: "rate_limited",
+                                        scope: "model", modelFamily: "sol")
+        let unknown = ProviderLimits.Window(id: "unknown", label: "Unknown", usedPercent: 100, resetAt: nil, status: "rate_limited",
+                                            scope: "model", modelFamily: "")
+        let limits = ProviderLimits(planType: nil, windows: [account, astra, sol, unknown], updatedAt: nil)
+        XCTAssertEqual(LimitLine.tightest(limits, modelId: "gpt-6.2-astra")?.window, astra)
+        XCTAssertEqual(LimitLine.tightest(limits, modelId: "gpt-6.2-sol")?.window, sol)
+        XCTAssertEqual(LimitLine.tightest(limits, modelId: "other")?.window, account)
+        XCTAssertEqual(LimitLine.tightest(limits, modelId: autoModelId)?.window, account)
+        XCTAssertEqual(LimitLine.tightest(limits)?.window, account)
+        XCTAssertNil(LimitLine.tightest(ProviderLimits(planType: nil, windows: [sol], updatedAt: nil), modelId: "gpt-6.2-astra"))
+    }
+
     func testLevels() {
         XCTAssertEqual(LimitLine.tightest(limits([("a", 74.4, "allowed")]))?.level, .quiet)
         XCTAssertEqual(LimitLine.tightest(limits([("a", 75, "allowed")]))?.level, .near)

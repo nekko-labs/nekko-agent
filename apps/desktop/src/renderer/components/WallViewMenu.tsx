@@ -3,6 +3,9 @@ import { createPortal } from 'react-dom';
 import type { CommandWallState } from '../commandWall.js';
 import { ScreensControl } from './ScreensControl.js';
 import { openSettingsGroup } from '../settingsIndex.js';
+import { useStore } from '../store.js';
+import { profilesEnabled, profilesOf } from '../profiles.js';
+import { ProfileMark } from './profiles/ProfileMark.js';
 
 export const LAYOUT_LABEL = { focus: 'Single agent', grid: 'Multi-agent' } as const;
 type Props = {
@@ -48,12 +51,43 @@ export function WallViewOptions({ wall, setWall, onPickMultiAgent, onCustomize }
       <input type="checkbox" role="switch" data-view-snap checked={!!wall.snap} disabled={!snapAvailable}
         onChange={() => setWall(w => ({ ...w, snap: !w.snap }))} />
     </label>
+    <WallProfileView wall={wall} setWall={setWall} />
     <ScreensControl mode={wall.layout.mode} embedded />
     <div className="view-experience">
       <p className="view-experience__example">Choose which parts of a chat show in <button type="button" className="text-accent hover:underline" data-view-what-shows onClick={() => { onCustomize?.(); openSettingsGroup('what-shows'); }}>What shows</button>.</p>
     </div>
     <button type="button" className="view-customize" onClick={() => { onCustomize?.(); openSettingsGroup('customize'); }}>Customize <span aria-hidden="true">↗</span></button>
   </>;
+}
+
+/**
+ * Profiles, slice 2: which profiles' windows the wall shows. All profiles
+ * (mixed, the default), Grouped (a section per profile) or one profile. Only
+ * with profiles on and more than one of them; it never changes the active profile.
+ */
+export function WallProfileView({ wall, setWall }: Pick<Props, 'wall' | 'setWall'>) {
+  const settings = useStore((s) => s.settings);
+  const profiles = profilesEnabled(settings) ? profilesOf(settings) : [];
+  if (profiles.length < 2) return null;
+  const current = wall.profileView === 'grouped' || profiles.some((p) => p.id === wall.profileView) ? wall.profileView! : 'all';
+  const one = profiles.find((p) => p.id === current);
+  const hint = current === 'grouped' ? "Each profile's agents side by side, in a section of their own."
+    : one ? `Only ${one.name}'s agents. New agents here go to ${one.name}.` : 'Agents from every profile, mixed.';
+  const choice = (value: string, label: React.ReactNode, name: string) => (
+    <label key={value} className="wall-view-profile-choice">
+      <input type="radio" name="wall-profile-view" className="sr-only" data-profile-view={value} checked={current === value}
+        onChange={() => setWall((w) => ({ ...w, profileView: value }))} aria-label={name} />
+      {label}
+    </label>
+  );
+  return <fieldset className="wall-view-profiles" data-wall-profile-view>
+    <legend className="wall-view-profiles__legend"><strong>Profiles</strong><span>{hint}</span></legend>
+    <div className="wall-view-profile-choices">
+      {choice('all', 'All profiles', 'All profiles')}
+      {choice('grouped', 'Grouped', 'Grouped by profile')}
+      {profiles.map((p) => choice(p.id, <><ProfileMark profile={p} size={14} bare title="" /><span dir="auto">{p.name}</span></>, `Only ${p.name}`))}
+    </div>
+  </fieldset>;
 }
 
 /** One viewport-bounded popover, including screen controls rather than a nested menu. */

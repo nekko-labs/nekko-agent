@@ -57,6 +57,13 @@ jobs:
       # come back (Anthropic's third-party rules).
       - name: Claude compliance check
         run: node scripts/check-claude-compliance.mjs
+      # Every file the daemon keeps is a profile's or this computer's
+      # (crates/nekkod/src/profiles/); no new join onto the raw data folder.
+      - name: Data folder joins
+        run: node scripts/check-data-dir-joins.mjs
+      # Nekko's official plugin catalog (plugins/, #4338): each release is the bytes at its commit.
+      - name: Plugin catalog
+        run: node scripts/check-plugin-catalog.mjs
       - name: Skip a scheduled run when main has not moved
         id: fresh
         env:
@@ -418,6 +425,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
           SHA: ${{ github.event.pull_request.head.sha }}
+          # Repository variable: 'off' makes Native iOS advisory (it still runs and reports) while its suite is repaired.
+          NATIVE_IOS_BLOCKING: ${{ vars.NATIVE_IOS_BLOCKING }}
         run: node scripts/ci-label-gate.mjs pr --pr "$PR" --sha "$SHA"
       - name: File the scheduled failure
         if: failure() && github.event_name == 'schedule'

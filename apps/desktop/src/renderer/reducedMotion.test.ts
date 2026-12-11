@@ -17,3 +17,11 @@ describe('reduced-motion CSS', () => {
     expect(reduced('*')['animation-duration']).toBe('0.01ms !important');
   });
 });
+
+describe('Settings > Accessibility > Reduce motion: Always', () => {
+  const always = (selector: string) => cssRule(stylesheet('styles.css'), `:root[data-reduce-motion='always'] ${selector}`);
+  it.each(['*', '*::before', '*::after'])('collapses motion on %s like the OS rule', (selector) => {
+    expect(always(selector)['transition-duration']).toBe('0s !important');
+    expect(always(selector)['animation-duration']).toBe('0.01ms !important');
+  });
+});

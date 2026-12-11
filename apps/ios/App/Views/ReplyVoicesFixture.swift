@@ -27,6 +27,8 @@ struct ReplyVoicesFixture: View {
         .assistant(id: id, text: text, reasoning: nil, streaming: false, interrupted: false)
     }
 
+    private func tool(_ id: String, _ name: String, _ value: String, key: String) -> Block { Self.tool(id, name, value, key: key) }
+
     private static func tool(_ id: String, _ name: String, _ value: String, key: String) -> Block {
         .tool(id: id, name: name, label: value, status: .ok, output: "ok", input: [key: .string(value)])
     }
@@ -37,7 +39,24 @@ struct ReplyVoicesFixture: View {
     private var folded: Bool { WorkingSteps.parse(UserDefaults.standard.string(forKey: "workingSteps")).folded(project: false) }
     @State private var open: Set<String> = []
 
+    /// `-uiTestStreaming`: a web research reply still being written, growing a few characters at a time (#4676).
+    private var streamingDemo: Bool { ProcessInfo.processInfo.arguments.contains("-uiTestStreaming") }
+    private static let researchPrompt = "Who rents H200s by the hour right now, and roughly what does it cost?"
+    private static let researchReply = "A few providers list on-demand H200 capacity today. NEAR AI Cloud offers H200 nodes billed per hour with no minimum term, and aggregators like LLM24 compare spot prices across several hosts, which currently land in a band of roughly $3 to $4.50 per GPU hour. AM Compute sells reserved H200 blocks if you need a fixed monthly rate. For short experiments, on-demand is the better fit."
+    @State private var streamed = 40
+    private static let researchLinks = #"Links: [{"title":"NEAR AI Cloud pricing","url":"https://cloud.near.ai/pricing"},{"title":"H200 prices compared","url":"https://www.llm24.net/h200"},{"title":"H200 rental","url":"https://www.getdeploying.com/h200"},{"title":"GPU prices","url":"https://www.runpod.io/pricing"}]"#
+
     private var blocks: [Block] {
+        if streamingDemo {
+            let writing = streamed < Self.researchReply.count
+            return [
+                .user(id: "research", text: Self.researchPrompt, at: nil, images: 0),
+                .tool(id: "search", name: "web_search", label: "H200 hourly rental price", status: .ok, output: Self.researchLinks,
+                      input: ["query": .string("H200 hourly rental price")]),
+                Self.tool("fetch", "fetch_url", "https://www.amcompute.com/h200", key: "url"),
+                .assistant(id: "live-research", text: String(Self.researchReply.prefix(streamed)), reasoning: nil, streaming: writing, interrupted: false),
+            ]
+        }
         if running {
             return Array(Self.blocks.prefix(4)) + [Self.blocks[5], Self.say("note2", "Running the login test five times to be sure it holds.")]
         }
@@ -50,6 +69,7 @@ struct ReplyVoicesFixture: View {
     var body: some View {
         let voices = Dictionary(uniqueKeysWithValues: zip(blocks.map(\.id), ReplyTopics.voices(blocks, running: running)))
         let rows = TranscriptRow.of(blocks)
+        let sources = ReplySources.byReply(blocks)
         let items = folded ? TranscriptRow.folded(rows, open: open, running: running, voices: voices.compactMapValues { $0 })
             : TranscriptRow.detailed(rows, footers: [:])
         ScrollView {
@@ -63,7 +83,7 @@ struct ReplyVoicesFixture: View {
                         }
                     case .row(let row, let reasoning):
                         switch row {
-                        case .block(let block): BlockView(block: block, voice: voices[block.id] ?? nil, reasoning: reasoning)
+                        case .block(let block): BlockView(block: block, voice: voices[block.id] ?? nil, sources: sources[block.id] ?? [], reasoning: reasoning)
                         case .agents(let blocks): ForEach(blocks) { BlockView(block: $0) }
                         case .purpose(let purpose, let items, let calls):
                             PurposeGroupRow(purpose: purpose, blocks: items, calls: calls) { BlockView(block: $0) }
@@ -77,6 +97,13 @@ struct ReplyVoicesFixture: View {
         // `-scrollEnd` photographs the bottom of the transcript.
         .defaultScrollAnchor(ProcessInfo.processInfo.arguments.contains("-scrollEnd") ? .bottom : .top)
         .background(palette.paper)
+        .task {
+            guard streamingDemo else { return }
+            while streamed < Self.researchReply.count {
+                try? await Task.sleep(for: .milliseconds(45))
+                streamed += 3
+            }
+        }
     }
 }
 #endif

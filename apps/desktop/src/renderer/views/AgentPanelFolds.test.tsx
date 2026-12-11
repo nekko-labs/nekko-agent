@@ -9,7 +9,7 @@ import {
   AgentSidebar, COLLAPSED_CLUSTERS_KEY, COLLAPSED_GROUPS_KEY, EXPANDED_ARCHIVED_KEY, EXPANDED_GROUPS_KEY, HIDDEN_SUBAGENTS_KEY, SHOWN_SUBAGENTS_KEY, SHOW_ARCHIVED_KEY, resetAgentListScroll,
 } from './WorkspacesView.js';
 import { SUBAGENT_LIST_EXPANDED_KEY } from '../components/SubagentList.js';
-import { AGENT_PANEL_SHOWS_KEY, AGENT_PANEL_VIEW_KEY, DEFAULT_AGENT_PANEL_VIEW } from './agentPanelView.js';
+import { AGENT_PANEL_VIEW_KEY, DEFAULT_AGENT_PANEL_VIEW } from './agentPanelView.js';
 import { DEFINED_CHAT_GROUPS_KEY } from './chatGroups.js';
 
 vi.mock('react-dom', async (original) => ({ ...(await original<typeof import('react-dom')>()), createPortal: (node: unknown) => node }));
@@ -33,7 +33,7 @@ function mount(selectedId: string | null) {
 }
 function selectChat(selectedId: string | null) {
   const noop = () => {};
-  act(() => root!.render(<AgentSidebar onOpenChat={noop} onOpenTerminal={noop} onCreate={async () => {}} selectedId={selectedId} onClosePanel={noop} onOpenFile={noop} />));
+  act(() => root!.render(<AgentSidebar onOpenChat={noop} onOpenTerminal={noop} onCreate={async () => {}} selectedId={selectedId} onClosePanel={noop} />));
 }
 function unmount() { act(() => root?.unmount()); root = null; }
 
@@ -42,7 +42,6 @@ const heading = (name: string) => [...host.querySelectorAll<HTMLButtonElement>('
 beforeEach(() => {
   for (const k of [AGENT_PANEL_VIEW_KEY, COLLAPSED_GROUPS_KEY, COLLAPSED_CLUSTERS_KEY, DEFINED_CHAT_GROUPS_KEY, SHOW_ARCHIVED_KEY, EXPANDED_GROUPS_KEY, EXPANDED_ARCHIVED_KEY, SUBAGENT_LIST_EXPANDED_KEY, HIDDEN_SUBAGENTS_KEY, SHOWN_SUBAGENTS_KEY]) localStorage.removeItem(k);
   resetAgentListScroll();
-  localStorage.setItem(AGENT_PANEL_SHOWS_KEY, 'agents');
   localStorage.setItem(DEFINED_CHAT_GROUPS_KEY, JSON.stringify([{ id: 'g_upd00001', name: 'Nekko updates', color: 2 }]));
   const sessions: SessionSummary[] = [
     agentSummary('a', { chatGroup: 'g_upd00001' }),
@@ -90,7 +89,7 @@ describe('Agents panel, folds survive leaving and coming back', () => {
     mount('c');
     act(() => heading('Nekko updates').click());
     expect(heading('Nekko updates').getAttribute('aria-expanded')).toBe('false');
-    act(() => root!.render(<AgentSidebar onOpenChat={() => {}} onOpenTerminal={() => {}} onCreate={async () => {}} selectedId="a" onClosePanel={() => {}} onOpenFile={() => {}} />));
+    act(() => root!.render(<AgentSidebar onOpenChat={() => {}} onOpenTerminal={() => {}} onCreate={async () => {}} selectedId="a" onClosePanel={() => {}} />));
     expect(heading('Nekko updates').getAttribute('aria-expanded')).toBe('true');
   });
 });

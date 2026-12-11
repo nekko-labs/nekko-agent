@@ -30,6 +30,8 @@ If the request changed or was answered elsewhere, the message says **No longer p
 
 ## Draft photos and appearance on iPhone
 
+On iPhone, **+** lists what you can add first (Photos, Files, Paste image), then the chat's tools, and last **Mode** in New chat (or **New chat** inside a chat), which opens into Agent, Photo and Video. **+ → Files** sends any file up to 50 MB to your computer, which attaches it to the chat so the agent reads it with your next message. A file goes as soon as you pick it in a chat, or right after a new chat starts; it needs your computer connected.
+
 Photos added with **+ → Photos** or **Paste image** appear inside the message composer, above the message. Tap a thumbnail to preview it, or its remove button to leave it out. Adding or removing a photo saves the draft immediately on the phone; reopening the app restores its text and attachments. Photos stay local until you send the message.
 
 **+** starts with what the desktop's create menu has: **Agent** (a chat), **Photo** (an image chat), **Video** (a video chat) and **Terminal**. In New chat, Agent, Photo and Video choose what the new chat is; in a chat they open a new one of that kind, and Terminal opens that chat's terminals. Image and video chats run on a paired computer.
@@ -302,6 +304,13 @@ From New chat's folder picker, choose **Manage folders** to add a computer path 
 > at the bottom. Tap beside it or swipe it left to close it. With more than one computer, **Show
 > chats from** in the Agents page's filter menu picks whose agents the list shows.
 >
+> **A shared link** (iPhone): on a Nekko Cloud share page, **Open in Nekko Agent** opens the app on
+> **Library**, where a card shows the file downloading from Nekko Cloud and unlocking on the iPhone,
+> then the file opens read-only in the viewer its kind uses. It is unlocked on the phone with the key
+> from the link, so Nekko Labs never sees it. A share anyone with the link may open needs no sign-in;
+> one for certain people asks you to sign in to Nekko Cloud as someone it was shared with, or to view
+> it on the web. The copy stays in Library as **Shared with you** until **Remove from Library**.
+>
 > **Connectors** (iPhone): **Settings → Connectors** (or **More → Connectors** in the side panel)
 > connects this iPhone to a git provider (GitHub, GitHub Enterprise, GitLab, Bitbucket) and to
 > project tools (Linear, Jira, Floop, Asana, ClickUp, Trello, Todoist). Each token stays in this
@@ -317,6 +326,12 @@ From New chat's folder picker, choose **Manage folders** to add a computer path 
 >
 > **The side panel** (Android): the pill at the top left of the chat list opens the same glass panel as
 > the iPhone's, with the same rows. Back closes it (it never opens from the left edge, which is Back).
+>
+> **A shared link** (Android): **Open in Nekko Agent** on a Nekko Cloud share link's page opens the
+> file in **Library**. A card shows it downloading from Nekko Cloud and unlocking on the phone, then
+> the file opens read-only, with **View on the web** and **Remove from Library**. A link anyone may
+> open needs no sign-in; a link for certain people asks you to sign in as someone it was shared with.
+> The copy stays in Library under **Shared with you** until you remove it.
 >
 > **Pull requests** (Android): **Git** in the side panel, as on the iPhone: **Mine** and **Projects**,
 > filters, **Add a repository**, and the same one-tap prompts. A prompt opens New chat on the

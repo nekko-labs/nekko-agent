@@ -183,7 +183,12 @@ class ChatViewModel(
     fun canFork(block: Block): Boolean = controller.isSaved(block)
 
     /** Fork this chat from [block]: the new chat's id and the prompt for its message box. */
-    suspend fun fork(block: Block): Pair<String, String?> = controller.fork(block).also { repo.reloadList() }
+    suspend fun fork(block: Block): Pair<String, String?> {
+        val made = controller.fork(block)
+        if (made.images.isNotEmpty()) repo.drafts.set(made.id, repo.drafts.draft(made.id).copy(images = made.images))
+        repo.reloadList()
+        return made.id to made.seed
+    }
 
     /** The prompts saved on the computer, offered by `/` beside its skills. */
     val prompts: StateFlow<List<SavedPrompt>> = repo.state.map { it.pcSettings.prompts }.distinctUntilChanged()

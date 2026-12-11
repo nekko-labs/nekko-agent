@@ -13,6 +13,8 @@ type Gate = {
   settings: Pick<AppSettings, 'firstPromptIntroSeen' | 'showTips'> | null | undefined;
   sessions: Pick<SessionSummary, 'exchangeCount'>[];
   setupOpen?: boolean;
+  /** Settings > Developer's First chat: shown whatever chats exist or were dismissed. */
+  forced?: boolean;
 };
 
 /**
@@ -22,8 +24,9 @@ type Gate = {
  * so people who already chatted never see it. It also waits for first-run setup
  * to close, so it never stacks on the wizard. Ends by itself at the first send.
  */
-export function shouldShowFirstChat({ cleanStart, settings, sessions, setupOpen = false }: Gate): boolean {
+export function shouldShowFirstChat({ cleanStart, settings, sessions, setupOpen = false, forced = false }: Gate): boolean {
   if (!cleanStart || !settings || setupOpen) return false;
+  if (forced) return true;
   return sessions.length > 0 && sessions.every((s) => !s.exchangeCount);
 }
 
@@ -35,7 +38,7 @@ export function shouldShowFirstChat({ cleanStart, settings, sessions, setupOpen 
  * starters, which are the screen itself, and drops only the coach line.
  */
 export function shouldShowFirstPromptIntro(gate: Gate): boolean {
-  if (!shouldShowFirstChat(gate) || gate.settings?.firstPromptIntroSeen) return false;
+  if (!shouldShowFirstChat(gate) || (!gate.forced && gate.settings?.firstPromptIntroSeen)) return false;
   return gate.settings?.showTips !== false;
 }
 

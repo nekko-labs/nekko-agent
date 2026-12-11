@@ -1,7 +1,8 @@
 //! One audit trail per chat (P1 of the agent data security plan): what the
 //! agent did and who allowed it, never the data itself.
 //!
-//! `<data>/audit/<chat id>.jsonl`, one event per line, appended:
+//! `<profile>/audit/<chat id>.jsonl` (the profile's folder, profiles/), one
+//! event per line, appended:
 //!
 //! - `turn`: a turn started, with the chat's mode, provider and model;
 //! - `tool`: a tool ran, its outcome and a value-free detail (the host a
@@ -26,25 +27,25 @@ use std::path::{Path, PathBuf};
 /// When the current file passes this, it becomes `<id>.1.jsonl`.
 pub const MAX_BYTES: u64 = 2 * 1024 * 1024;
 
-fn dir(data_dir: &Path) -> PathBuf {
-    data_dir.join("audit")
+fn dir(profile_dir: &Path) -> PathBuf {
+    profile_dir.join("audit")
 }
 
-fn files(data_dir: &Path, session_id: &str) -> Option<(PathBuf, PathBuf)> {
+fn files(profile_dir: &Path, session_id: &str) -> Option<(PathBuf, PathBuf)> {
     if !nekko_store::valid_id(session_id) {
         return None;
     }
-    let d = dir(data_dir);
+    let d = dir(profile_dir);
     Some((d.join(format!("{session_id}.1.jsonl")), d.join(format!("{session_id}.jsonl"))))
 }
 
 /// Append `event` to the chat's trail, stamped with the time.
-pub fn record(data_dir: &Path, session_id: &str, mut event: Value) {
-    let Some((older, current)) = files(data_dir, session_id) else { return };
+pub fn record(profile_dir: &Path, session_id: &str, mut event: Value) {
+    let Some((older, current)) = files(profile_dir, session_id) else { return };
     if let Some(o) = event.as_object_mut() {
         o.insert("at".into(), json!(nekko_js::now_ms()));
     }
-    let _ = std::fs::create_dir_all(dir(data_dir));
+    let _ = std::fs::create_dir_all(dir(profile_dir));
     if std::fs::metadata(&current).is_ok_and(|m| m.len() > MAX_BYTES) {
         let _ = std::fs::rename(&current, &older);
     }
@@ -54,8 +55,8 @@ pub fn record(data_dir: &Path, session_id: &str, mut event: Value) {
 }
 
 /// The chat's trail, oldest first.
-pub fn read(data_dir: &Path, session_id: &str) -> Vec<Value> {
-    let Some((older, current)) = files(data_dir, session_id) else { return Vec::new() };
+pub fn read(profile_dir: &Path, session_id: &str) -> Vec<Value> {
+    let Some((older, current)) = files(profile_dir, session_id) else { return Vec::new() };
     [older, current]
         .iter()
         .filter_map(|p| std::fs::read_to_string(p).ok())
@@ -64,8 +65,8 @@ pub fn read(data_dir: &Path, session_id: &str) -> Vec<Value> {
 }
 
 /// Forget the chat's trail, with the chat.
-pub fn delete(data_dir: &Path, session_id: &str) {
-    if let Some((older, current)) = files(data_dir, session_id) {
+pub fn delete(profile_dir: &Path, session_id: &str) {
+    if let Some((older, current)) = files(profile_dir, session_id) {
         let _ = std::fs::remove_file(older);
         let _ = std::fs::remove_file(current);
     }

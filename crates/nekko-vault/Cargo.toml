@@ -18,6 +18,11 @@ sha2 = "0.10"
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]
 keyring = { version = "3", features = ["apple-native", "windows-native"] }
 
+# List a namespace's Credential Manager items (CredEnumerateW) to remove a
+# deleted profile's; keyring has no enumeration. Already in the workspace.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Security_Credentials"] }
+
 # Delete legacy items without reading their password a second time (and
 # potentially asking for another approval). Already used by keyring above.
 [target.'cfg(target_os = "macos")'.dependencies]

@@ -79,7 +79,7 @@ export function startOnOptions(c: Chosen): Array<{ id: StartOn; title: string; d
   const ln = localShort(c);
   const cn = firstCloudName(c);
   return [
-    { id: 'auto', title: 'Auto', detail: `${ln} for quick, private jobs; ${cn} for big ones` },
+    { id: 'auto', title: 'Fusion', detail: `${ln} for quick, private jobs; ${cn} for big ones` },
     { id: 'local', title: ln, detail: 'Everything stays on this computer' },
     { id: 'cloud', title: cn, detail: 'The strongest answers, on your plan' },
   ];

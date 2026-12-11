@@ -14,11 +14,11 @@ const settings = (orchestration?: AppSettings['orchestration']) => ({
 }) as unknown as AppSettings;
 
 describe('subagent model preference', () => {
-  it('defaults to Auto, and the parallel cap to two', () => {
+  it('defaults to a lighter model, and the parallel cap to two', () => {
     expect(subagentModelChoice(undefined)).toBe('auto');
     expect(subagentModelChoice({ ...DEFAULT_ORCHESTRATION, subagentModel: 'bogus' as never })).toBe('auto');
     expect(DEFAULT_ORCHESTRATION.maxParallel).toBe(2);
-    expect(subagentModelLabel(undefined, {})).toBe('Auto');
+    expect(subagentModelLabel(undefined, {})).toBe('Lighter model');
   });
 
   it('a model pick saves a route; an auto pick clears it', () => {
@@ -28,12 +28,16 @@ describe('subagent model preference', () => {
     const local = subagentModelPatch(route, 'auto-local');
     expect(local.delegationRoute).toBeUndefined();
     expect(local.subagentModel).toBe('auto-local');
-    expect(subagentModelLabel(local, {})).toBe('Auto · prefer local');
+    expect(subagentModelLabel(local, {})).toBe('Prefer local');
   });
 
-  it('lists the auto choices with Auto as the default, and hides on Solo', () => {
+  it('lists the auto choices with a lighter model as the default, and hides on Solo', () => {
     const open = renderToStaticMarkup(<SubagentModelControl settingsOverride={settings()} update={async () => {}} defaultOpen />);
-    for (const id of ['auto', 'auto-same-provider', 'auto-local', 'inherit']) expect(open).toContain(`data-subagent-choice="${id}"`);
+    for (const id of ['auto', 'auto-same-provider', 'auto-local']) expect(open).toContain(`data-subagent-choice="${id}"`);
+    // Same model as the chat is no longer offered (#4527), but a saved one still shows.
+    expect(open).not.toContain('data-subagent-choice="inherit"');
+    expect(renderToStaticMarkup(<SubagentModelControl settingsOverride={settings({ ...DEFAULT_ORCHESTRATION, subagentModel: 'inherit' })} update={async () => {}} defaultOpen />))
+      .toContain('data-subagent-choice="inherit"');
     expect(open).toMatch(/data-subagent-choice="auto"[^>]*aria-selected="true"|aria-selected="true"[^>]*data-subagent-choice="auto"/);
     expect(open).toContain('Search subagent models');
     const solo = renderToStaticMarkup(<SubagentModelControl settingsOverride={settings({ ...DEFAULT_ORCHESTRATION, strategy: 'solo' })} update={async () => {}} defaultOpen />);

@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Model picker: Fusion as the third column · Nekko Agent</title>
+<style>
+  :root { --paper:#0b0c14; --panel:#161722; --raise:#1e2030; --line:#2a2c3d; --ink:#eceaf3; --soft:#b5b3c4; --faint:#7d7b90; --accent:#c48fc0; --accent-soft:#2c2134; --info:#6bb8d4; --ok:#5cc28a; --warn:#e0b25c; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink); font:14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  header { padding:28px 32px 8px; }
+  h1 { margin:0 0 6px; font-size:20px; font-weight:600; }
+  header p { margin:0; color:var(--faint); max-width:960px; }
+  .canvas { display:flex; flex-wrap:wrap; gap:40px 32px; padding:24px 32px 48px; align-items:flex-start; }
+  .frame { flex:none; }
+  .label { font-size:12px; color:var(--soft); margin:0 0 8px; max-width:560px; }
+  .label b { color:var(--ink); font-weight:600; }
+  .pop { background:var(--panel); border-radius:14px; padding:8px; box-shadow:0 12px 40px rgba(0,0,0,.45); }
+  .w-3 { width:980px; } .w-2 { width:720px; } .w-1 { width:360px; } .w-col { width:380px; }
+  svg.i { width:14px; height:14px; flex:none; stroke:currentColor; fill:none; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
+  .tabs { display:flex; gap:4px; padding:4px; align-items:center; }
+  .tab { display:flex; gap:5px; align-items:center; padding:4px 10px; border-radius:8px; color:var(--soft); font-size:12.5px; }
+  .tab.on { background:var(--raise); color:var(--ink); }
+  .search { flex:1; background:var(--raise); border-radius:8px; padding:5px 10px; color:var(--faint); font-size:12px; margin-right:6px; }
+  .cols { display:grid; }
+  .c3 { grid-template-columns:1fr 1fr 1.3fr; } .c2 { grid-template-columns:1fr 1.15fr; }
+  .col + .col { box-shadow:inset 1px 0 0 var(--line); }
+  .colh { display:flex; gap:6px; align-items:center; font-size:12px; color:var(--soft); padding:8px 14px 4px; font-weight:600; }
+  .colh .rec { margin-left:auto; font-weight:400; color:var(--info); font-size:11px; }
+  .fam { font-size:13px; font-weight:600; padding:8px 14px 2px; }
+  .fam span { font-weight:400; color:var(--faint); font-size:11.5px; margin-left:6px; }
+  .row { display:flex; align-items:center; gap:8px; padding:6px 14px; font-size:12.5px; border-radius:8px; }
+  .row .meta { margin-left:auto; color:var(--faint); font-size:11px; }
+  .row.sel .name { color:var(--accent); }
+  .dot { width:6px; height:6px; border-radius:50%; background:var(--ok); flex:none; }
+  .dot.warn { background:var(--warn); } .dot.info { background:var(--info); } .dot.faint { background:var(--faint); }
+  .rule { box-shadow:inset 0 1px 0 var(--line); margin-top:8px; padding-top:8px; }
+  /* Fusion column */
+  .fcol { padding:0 4px; }
+  .fcol.on-wash { background:linear-gradient(180deg, var(--accent-soft), transparent 140px); border-radius:0 10px 10px 0; }
+  .fhead { display:flex; align-items:center; gap:10px; padding:6px 14px 2px; }
+  .fhead .t { font-size:15px; font-weight:600; }
+  .pitch { padding:2px 14px 8px; font-size:12px; color:var(--soft); }
+  .sw { margin-left:auto; width:36px; height:20px; border-radius:10px; background:var(--line); position:relative; flex:none; }
+  .sw::after { content:""; position:absolute; top:2px; left:2px; width:16px; height:16px; border-radius:50%; background:#fff; }
+  .sw.on { background:var(--accent); } .sw.on::after { left:18px; }
+  .sw.dis { opacity:.35; }
+  .btn-primary { margin:4px 14px 8px; display:flex; justify-content:center; align-items:center; gap:6px; height:32px; border-radius:8px; background:var(--accent); color:#190019; font-size:13px; font-weight:600; }
+  .grp { padding:12px 0 0; }
+  .glabel { font-size:12px; font-weight:600; color:var(--soft); padding:0 14px 4px; }
+  .ctl { display:flex; align-items:center; gap:8px; padding:6px 14px; font-size:12.5px; color:var(--ink); }
+  .ctl .v { margin-left:auto; color:var(--soft); font-size:12px; }
+  .seg { margin-left:auto; display:flex; background:var(--raise); border-radius:8px; padding:2px; }
+  .seg div { display:flex; gap:4px; align-items:center; padding:3px 10px; border-radius:6px; font-size:12px; color:var(--soft); }
+  .seg div.on { background:var(--line); color:var(--ink); }
+  .status { display:flex; gap:8px; align-items:baseline; padding:0 14px 4px; font-size:11.5px; color:var(--faint); }
+  .status .dot { position:relative; top:-1px; }
+  .status b { color:var(--soft); font-weight:500; }
+  .status.warn { color:var(--warn); }
+  .link { padding:6px 14px; font-size:11.5px; color:var(--faint); }
+  .link.acc { color:var(--accent); }
+  .summary { padding:4px 14px; font-size:11.5px; color:var(--faint); display:flex; gap:8px; align-items:center; }
+  /* pool list */
+  .poolbar { display:flex; align-items:center; gap:6px; padding:4px 14px 6px; }
+  .poolbar .back { font-size:13px; font-weight:600; display:flex; gap:6px; align-items:center; }
+  .ghost { padding:3px 9px; border-radius:7px; background:var(--raise); color:var(--soft); font-size:11.5px; }
+  .phead { display:grid; grid-template-columns:1fr 54px 64px; align-items:center; padding:4px 14px; font-size:11px; color:var(--soft); }
+  .phead span { display:flex; gap:5px; align-items:center; justify-content:center; }
+  .prow { display:grid; grid-template-columns:1fr 54px 64px; align-items:center; padding:5px 14px; font-size:12.5px; }
+  .prow .nm { display:flex; flex-direction:column; min-width:0; }
+  .prow .nm small { font-size:11px; color:var(--faint); }
+  .prow .nm small.warn { color:var(--warn); }
+  .prow.off .nm > span { color:var(--faint); }
+  .cb { flex:none; justify-self:center; width:15px; height:15px; border-radius:4px; box-shadow:inset 0 0 0 1.5px var(--faint); position:relative; }
+  .cb.on { background:var(--accent); box-shadow:none; }
+  .cb.on::after { content:""; position:absolute; left:5px; top:2px; width:4px; height:8px; border:solid #190019; border-width:0 2px 2px 0; transform:rotate(45deg); }
+  .cb.mix { background:var(--accent); box-shadow:none; }
+  .cb.mix::after { content:""; position:absolute; left:3px; top:6.5px; width:9px; height:2px; background:#190019; }
+  .cb.dis { opacity:.3; }
+  .psec { font-size:11.5px; font-weight:600; color:var(--soft); padding:10px 14px 2px; display:flex; gap:6px; align-items:center; }
+  .pfoot { display:flex; padding:8px 14px 4px; font-size:11.5px; color:var(--faint); }
+  .pfoot .warn { color:var(--warn); }
+  /* chips */
+  .chips { display:flex; flex-direction:column; gap:14px; }
+  .pair { display:flex; align-items:center; gap:14px; font-size:12px; color:var(--faint); }
+  .chip { display:inline-flex; gap:6px; align-items:center; border:1px solid var(--line); border-radius:9px; padding:4px 10px; font-size:12px; color:var(--ink); }
+  .chip.old { text-decoration:line-through; color:var(--faint); }
+  .chip .c { color:var(--faint); font-size:10px; }
+  .card { width:260px; background:var(--panel); border-radius:12px; padding:10px 12px; }
+  .card .ttl { font-size:13px; font-weight:500; }
+  .card .sub { font-size:11.5px; color:var(--accent); margin-top:2px; }
+  .card .sub.old { text-decoration:line-through; color:var(--faint); }
+  .arrow { color:var(--faint); }
+  .muted { color:var(--faint); }
+  .notes { flex-basis:100%; max-width:980px; color:var(--soft); font-size:13px; }
+  .notes h2 { font-size:15px; color:var(--ink); margin:24px 0 6px; }
+  .notes li { margin:5px 0; }
+  .notes b { color:var(--ink); font-weight:600; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="cloud" viewBox="0 0 16 16"><path d="M4.5 12.5h7.2a2.8 2.8 0 0 0 .3-5.6 4 4 0 0 0-7.7-.6A3.1 3.1 0 0 0 4.5 12.5z"/></symbol>
+  <symbol id="laptop" viewBox="0 0 16 16"><rect x="3" y="3.5" width="10" height="7" rx="1"/><path d="M1.5 12.5h13"/></symbol>
+  <symbol id="route" viewBox="0 0 16 16"><circle cx="3.5" cy="4" r="1.5"/><circle cx="12.5" cy="12" r="1.5"/><path d="M5 4h4.5a2.5 2.5 0 0 1 0 5h-3a2.5 2.5 0 0 0 0 5H11"/></symbol>
+  <symbol id="grid" viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/></symbol>
+  <symbol id="lead" viewBox="0 0 16 16"><circle cx="8" cy="5" r="2.5"/><path d="M3.5 13.5a4.5 4.5 0 0 1 9 0"/></symbol>
+  <symbol id="subs" viewBox="0 0 16 16"><circle cx="5" cy="6" r="2"/><circle cx="11" cy="6" r="2"/><path d="M1.5 13a3.5 3.5 0 0 1 7 0M7.5 13a3.5 3.5 0 0 1 7 0"/></symbol>
+  <symbol id="back" viewBox="0 0 16 16"><path d="M10 3 5 8l5 5"/></symbol>
+</svg>
+
+<header>
+  <h1>Model picker: Fusion as the third column</h1>
+  <p>Cloud, Local, Fusion side by side. Fusion is the easy path: one switch, two plain preferences, and a model list behind a tap for people who want control. The Auto mode is gone everywhere, including chips and chat cards. Follows #4478 (Fusion as the third row).</p>
+</header>
+
+<div class="canvas">
+
+  <!-- 1 -->
+  <div class="frame">
+    <p class="label"><b>1 · Desktop, Fusion off.</b> The third column sells Fusion in one line, with the view's one primary button. Two faint lines say what it will do with today's settings, so a newcomer knows before turning it on. Picking a model in Cloud or Local keeps working as now.</p>
+    <div class="pop w-3">
+      <div class="tabs"><div class="search">Search models</div><div class="tab on"><svg class="i"><use href="#grid"/></svg>All</div><div class="tab"><svg class="i"><use href="#cloud"/></svg>Cloud</div><div class="tab"><svg class="i"><use href="#laptop"/></svg>Local</div></div>
+      <div class="cols c3">
+        <div class="col">
+          <div class="colh"><svg class="i"><use href="#cloud"/></svg>Cloud</div>
+          <div class="fam">Claude <span>Personal · Max</span></div>
+          <div class="row sel"><span class="name">Opus 5.5</span><span class="meta" style="color:var(--accent)">✓</span></div>
+          <div class="row"><span class="name">Sonnet 5.5</span></div>
+          <div class="row"><span class="name">Haiku 5.5</span></div>
+          <div class="fam">ChatGPT <span>Plus</span></div>
+          <div class="row"><span class="name">GPT-5.5</span></div>
+          <div class="row"><span class="name">GPT-5.5 mini</span></div>
+        </div>
+        <div class="col">
+          <div class="colh"><svg class="i"><use href="#laptop"/></svg>Local</div>
+          <div class="fam">Model Server <span>PC</span></div>
+          <div class="row"><span class="dot"></span><span class="name">Qwen 3 32B</span><span class="meta">Free</span></div>
+          <div class="row"><span class="name">Gemma 4 12B</span><span class="meta">Free</span></div>
+          <div class="row"><span class="name">Qwen 3 8B</span><span class="meta">Free</span></div>
+          <div class="row"><span class="name">Llama 3.2 1B</span><span class="meta">Free</span></div>
+        </div>
+        <div class="col fcol">
+          <div class="colh"><svg class="i"><use href="#route"/></svg>Fusion<span class="rec">Recommended</span></div>
+          <div class="fhead"><span class="t">Let Nekko pick</span></div>
+          <div class="pitch">Each reply goes to the model that fits it, and helpers (subagents) run on lighter ones. You don't need to know which model is which.</div>
+          <div class="btn-primary"><svg class="i"><use href="#route"/></svg>Use Fusion in this chat</div>
+          <div class="summary"><span class="dot faint"></span>Leads with cloud models</div>
+          <div class="summary"><span class="dot faint"></span>Subagents run on this PC when they can</div>
+          <div class="link">Change what Fusion uses ›</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2 -->
+  <div class="frame">
+    <p class="label"><b>2 · Desktop, Fusion on.</b> The column fills with this chat's routing. <b>Lead</b> is the model driving the chat (the orchestrator): a Cloud / Local choice. <b>Subagents</b> gets its own switch. Under each, one line says what that actually means on this machine right now, because preferring local only helps if a local model is strong enough.</p>
+    <div class="pop w-3">
+      <div class="tabs"><div class="search">Search models</div><div class="tab on"><svg class="i"><use href="#grid"/></svg>All</div><div class="tab"><svg class="i"><use href="#cloud"/></svg>Cloud</div><div class="tab"><svg class="i"><use href="#laptop"/></svg>Local</div></div>
+      <div class="cols c3">
+        <div class="col">
+          <div class="colh"><svg class="i"><use href="#cloud"/></svg>Cloud</div>
+          <div class="fam">Claude <span>Personal · Max</span></div>
+          <div class="row"><span class="name">Opus 5.5</span></div>
+          <div class="row"><span class="name">Sonnet 5.5</span></div>
+          <div class="row"><span class="name">Haiku 5.5</span></div>
+          <div class="fam">ChatGPT <span>Plus</span></div>
+          <div class="row"><span class="name">GPT-5.5</span></div>
+          <div class="row"><span class="name">GPT-5.5 mini</span></div>
+        </div>
+        <div class="col">
+          <div class="colh"><svg class="i"><use href="#laptop"/></svg>Local</div>
+          <div class="fam">Model Server <span>PC</span></div>
+          <div class="row"><span class="dot"></span><span class="name">Qwen 3 32B</span><span class="meta">Free</span></div>
+          <div class="row"><span class="name">Gemma 4 12B</span><span class="meta">Free</span></div>
+          <div class="row"><span class="name">Qwen 3 8B</span><span class="meta">Free</span></div>
+          <div class="row"><span class="name">Llama 3.2 1B</span><span class="meta">Free</span></div>
+        </div>
+        <div class="col fcol on-wash">
+          <div class="colh"><svg class="i"><use href="#route"/></svg>Fusion<span class="sw on" style="margin-left:auto"></span></div>
+          <div class="pitch" style="padding-top:4px">On for this chat. Each reply goes to the model that fits it.</div>
+          <div class="grp">
+            <div class="glabel">Lead</div>
+            <div class="ctl">Prefer<div class="seg"><div class="on"><svg class="i"><use href="#cloud"/></svg>Cloud</div><div><svg class="i"><use href="#laptop"/></svg>Local</div></div></div>
+            <div class="status"><span class="dot"></span><span>Your cloud models lead. <b>Qwen 3 32B</b> could lead everyday tasks too.</span></div>
+          </div>
+          <div class="grp">
+            <div class="glabel">Subagents</div>
+            <div class="ctl">Prefer local subagents<span class="sw on"></span></div>
+            <div class="status"><span class="dot"></span><span>3 local models are strong enough. Bigger jobs still go to cloud.</span></div>
+          </div>
+          <div class="grp">
+            <div class="ctl">Models Fusion can use<span class="v">7 of 9 ›</span></div>
+            <div class="ctl" style="color:var(--soft)">More options<span class="v">Balanced ▾</span></div>
+          </div>
+          <div class="link">Model tiers and routing settings ›</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3 -->
+  <div class="frame">
+    <p class="label"><b>3 · Prefer Local for Lead, and a local model can do it.</b> The line names who leads and what happens to the harder turns. Nothing is promised that the machine can't keep.</p>
+    <div class="pop w-col">
+      <div class="fcol on-wash">
+        <div class="colh"><svg class="i"><use href="#route"/></svg>Fusion<span class="sw on" style="margin-left:auto"></span></div>
+        <div class="grp">
+          <div class="glabel">Lead</div>
+          <div class="ctl">Prefer<div class="seg"><div><svg class="i"><use href="#cloud"/></svg>Cloud</div><div class="on"><svg class="i"><use href="#laptop"/></svg>Local</div></div></div>
+          <div class="status"><span class="dot"></span><span><b>Qwen 3 32B</b> leads everyday tasks (about 38 tokens/s here). Harder ones go to Opus 5.5.</span></div>
+        </div>
+        <div class="grp">
+          <div class="glabel">Subagents</div>
+          <div class="ctl">Prefer local subagents<span class="sw on"></span></div>
+          <div class="status"><span class="dot"></span><span>3 local models are strong enough. Bigger jobs still go to cloud.</span></div>
+        </div>
+        <div class="grp"><div class="ctl">Models Fusion can use<span class="v">7 of 9 ›</span></div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4 -->
+  <div class="frame">
+    <p class="label"><b>4 · Prefer Local, but nothing local is strong enough.</b> The choice is kept, the line says it can't be honoured yet and why, and offers the fix: the Models page's "Best for this machine" pick. Turns still run, on cloud.</p>
+    <div class="pop w-col">
+      <div class="fcol on-wash">
+        <div class="colh"><svg class="i"><use href="#route"/></svg>Fusion<span class="sw on" style="margin-left:auto"></span></div>
+        <div class="grp">
+          <div class="glabel">Lead</div>
+          <div class="ctl">Prefer<div class="seg"><div><svg class="i"><use href="#cloud"/></svg>Cloud</div><div class="on"><svg class="i"><use href="#laptop"/></svg>Local</div></div></div>
+          <div class="status warn"><span class="dot warn"></span><span>No local model can lead yet: Qwen 3 8B is too small to drive a chat. Cloud leads until one can.</span></div>
+          <div class="link acc">Find a model that fits this PC ›</div>
+        </div>
+        <div class="grp">
+          <div class="glabel">Subagents</div>
+          <div class="ctl">Prefer local subagents<span class="sw on"></span></div>
+          <div class="status"><span class="dot"></span><span><b>Qwen 3 8B</b> takes small subagent jobs. Bigger ones go to cloud.</span></div>
+        </div>
+        <div class="grp"><div class="ctl">Models Fusion can use<span class="v">4 of 5 ›</span></div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5 -->
+  <div class="frame">
+    <p class="label"><b>5 · No local models at all.</b> Only what applies: both local preferences are gone, replaced by one line pointing to the Models page. Fusion still routes across cloud accounts.</p>
+    <div class="pop w-col">
+      <div class="fcol on-wash">
+        <div class="colh"><svg class="i"><use href="#route"/></svg>Fusion<span class="sw on" style="margin-left:auto"></span></div>
+        <div class="pitch" style="padding-top:4px">On for this chat. Each reply goes to the model that fits it.</div>
+        <div class="grp">
+          <div class="status"><span class="dot info"></span><span>Fusion uses your cloud models. Add a local model to run work on this PC for free.</span></div>
+          <div class="link acc">Get a local model ›</div>
+        </div>
+        <div class="grp"><div class="ctl">Models Fusion can use<span class="v">5 of 5 ›</span></div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 6 -->
+  <div class="frame">
+    <p class="label"><b>6 · Models Fusion can use (opened in place).</b> One list, two check columns: <b>Lead</b> and <b>Subagents</b>. Select all / Deselect all act on both; each column's header box toggles that column. A local model's line says how strong it is here (capability tier plus measured speed). One that can't lead has its Lead box off with the reason; one that can't do either says so. Unclassified models ask for a tier first.</p>
+    <div class="pop w-col">
+      <div class="fcol">
+        <div class="poolbar"><span class="back"><svg class="i"><use href="#back"/></svg>Models Fusion can use</span><span style="flex:1"></span><span class="ghost">Select all</span><span class="ghost">Deselect all</span></div>
+        <div class="phead"><span style="justify-content:flex-start">Model</span><span><span class="cb mix"></span>Lead</span><span><span class="cb mix"></span>Subagents</span></div>
+        <div class="psec"><svg class="i"><use href="#cloud"/></svg>Cloud</div>
+        <div class="prow"><div class="nm"><span>Opus 5.5</span><small>Claude · Frontier</small></div><span class="cb on"></span><span class="cb on"></span></div>
+        <div class="prow"><div class="nm"><span>Sonnet 5.5</span><small>Claude · Medium</small></div><span class="cb on"></span><span class="cb on"></span></div>
+        <div class="prow"><div class="nm"><span>Haiku 5.5</span><small>Claude · Small</small></div><span class="cb"></span><span class="cb on"></span></div>
+        <div class="prow"><div class="nm"><span>GPT-5.5</span><small>ChatGPT · Large</small></div><span class="cb on"></span><span class="cb"></span></div>
+        <div class="prow"><div class="nm"><span>GPT-5.5 mini</span><small>ChatGPT · Small</small></div><span class="cb"></span><span class="cb"></span></div>
+        <div class="psec"><svg class="i"><use href="#laptop"/></svg>Local · PC</div>
+        <div class="prow"><div class="nm"><span>Qwen 3 32B</span><small>Large · 38 tok/s · can lead</small></div><span class="cb on"></span><span class="cb on"></span></div>
+        <div class="prow"><div class="nm"><span>Gemma 4 12B</span><small>Medium · 61 tok/s · can lead</small></div><span class="cb"></span><span class="cb on"></span></div>
+        <div class="prow"><div class="nm"><span>Qwen 3 8B</span><small>Small · subagents only</small></div><span class="cb dis"></span><span class="cb on"></span></div>
+        <div class="prow off"><div class="nm"><span>Llama 3.2 1B</span><small>Too small for agent work</small></div><span class="cb dis"></span><span class="cb dis"></span></div>
+        <div class="prow off"><div class="nm"><span>my-finetune.gguf</span><small class="warn">No tier yet · Set one ›</small></div><span class="cb dis"></span><span class="cb dis"></span></div>
+        <div class="pfoot"><span>Lead: 4 · Subagents: 6</span><span style="flex:1"></span><span>Applies to every Fusion chat</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 7 -->
+  <div class="frame">
+    <p class="label"><b>7 · Deselect all, or nothing left to lead.</b> Fusion can't run without a lead, so the list says so and the switch row explains. Subagents may be empty: then the lead does the work itself.</p>
+    <div class="pop w-col">
+      <div class="fcol">
+        <div class="poolbar"><span class="back"><svg class="i"><use href="#back"/></svg>Models Fusion can use</span><span style="flex:1"></span><span class="ghost">Select all</span><span class="ghost">Deselect all</span></div>
+        <div class="phead"><span style="justify-content:flex-start">Model</span><span><span class="cb"></span>Lead</span><span><span class="cb"></span>Subagents</span></div>
+        <div class="psec"><svg class="i"><use href="#cloud"/></svg>Cloud</div>
+        <div class="prow"><div class="nm"><span>Opus 5.5</span><small>Claude · Frontier</small></div><span class="cb"></span><span class="cb"></span></div>
+        <div class="prow"><div class="nm"><span>Sonnet 5.5</span><small>Claude · Medium</small></div><span class="cb"></span><span class="cb"></span></div>
+        <div class="psec"><svg class="i"><use href="#laptop"/></svg>Local · PC</div>
+        <div class="prow"><div class="nm"><span>Qwen 3 32B</span><small>Large · 38 tok/s · can lead</small></div><span class="cb"></span><span class="cb"></span></div>
+        <div class="pfoot"><span class="warn">Pick at least one Lead model. Until then Fusion chats stay on their current model.</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 8 -->
+  <div class="frame">
+    <p class="label"><b>8 · More options (folded by default).</b> The strategies stay for people who want them. <b>Local first</b> leaves the list: the Lead preference now says it. Subagent size moves here from the old Subagents menu.</p>
+    <div class="pop w-col">
+      <div class="fcol">
+        <div class="ctl" style="color:var(--soft)">More options<span class="v">▴</span></div>
+        <div class="ctl">Balance<span class="v" style="background:var(--raise);border-radius:8px;padding:4px 10px;color:var(--ink)">Balanced ⌄</span></div>
+        <div class="status"><span>Match the model to the task, then prefer value. Also: Economical, Quality first, Capacity fallback.</span></div>
+        <div class="ctl">Subagent size<span class="v" style="background:var(--raise);border-radius:8px;padding:4px 10px;color:var(--ink)">Smaller than lead ⌄</span></div>
+        <div class="status"><span>Never bigger than the lead.</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 9 -->
+  <div class="frame">
+    <p class="label"><b>9 · Medium window (600 to 1000px).</b> Three columns would squeeze names, so Cloud and Local share one scrolling column and Fusion keeps its own.</p>
+    <div class="pop w-2">
+      <div class="tabs"><div class="search">Search models</div><div class="tab on"><svg class="i"><use href="#grid"/></svg>All</div><div class="tab"><svg class="i"><use href="#cloud"/></svg>Cloud</div><div class="tab"><svg class="i"><use href="#laptop"/></svg>Local</div></div>
+      <div class="cols c2">
+        <div class="col">
+          <div class="colh"><svg class="i"><use href="#cloud"/></svg>Cloud</div>
+          <div class="fam">Claude <span>Personal · Max</span></div>
+          <div class="row sel"><span class="name">Opus 5.5</span><span class="meta" style="color:var(--accent)">✓</span></div>
+          <div class="row"><span class="name">Sonnet 5.5</span></div>
+          <div class="rule"><div class="colh"><svg class="i"><use href="#laptop"/></svg>Local</div></div>
+          <div class="fam">Model Server <span>PC</span></div>
+          <div class="row"><span class="dot"></span><span class="name">Qwen 3 32B</span><span class="meta">Free</span></div>
+          <div class="row"><span class="name">Qwen 3 8B</span><span class="meta">Free</span></div>
+        </div>
+        <div class="col fcol">
+          <div class="colh"><svg class="i"><use href="#route"/></svg>Fusion<span class="rec">Recommended</span></div>
+          <div class="fhead"><span class="t">Let Nekko pick</span></div>
+          <div class="pitch">Each reply goes to the model that fits it, and helpers (subagents) run on lighter ones.</div>
+          <div class="btn-primary"><svg class="i"><use href="#route"/></svg>Use Fusion in this chat</div>
+          <div class="summary"><span class="dot faint"></span>Leads with cloud models</div>
+          <div class="summary"><span class="dot faint"></span>Subagents run on this PC when they can</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 10 -->
+  <div class="frame">
+    <p class="label"><b>10 · Narrow (under 600px, Local Web UI on a phone).</b> One scroll. Proposed: Fusion goes <i>first</i> here, so the easy option is what a small screen shows without scrolling.</p>
+    <div class="pop w-1">
+      <div class="tabs"><div class="tab on"><svg class="i"><use href="#grid"/></svg>All</div><div class="tab"><svg class="i"><use href="#cloud"/></svg>Cloud</div><div class="tab"><svg class="i"><use href="#laptop"/></svg>Local</div></div>
+      <div class="fcol">
+        <div class="colh"><svg class="i"><use href="#route"/></svg>Fusion<span class="rec">Recommended</span></div>
+        <div class="pitch">Each reply goes to the model that fits it, and helpers run on lighter ones.</div>
+        <div class="btn-primary"><svg class="i"><use href="#route"/></svg>Use Fusion in this chat</div>
+      </div>
+      <div class="rule"><div class="colh"><svg class="i"><use href="#cloud"/></svg>Cloud</div></div>
+      <div class="fam">Claude</div>
+      <div class="row sel"><span class="name">Opus 5.5</span><span class="meta" style="color:var(--accent)">✓</span></div>
+      <div class="row"><span class="name">Sonnet 5.5</span></div>
+      <div class="rule"><div class="colh"><svg class="i"><use href="#laptop"/></svg>Local</div></div>
+      <div class="row"><span class="dot"></span><span class="name">Qwen 3 32B</span><span class="meta">Free</span></div>
+    </div>
+  </div>
+
+  <!-- 11 -->
+  <div class="frame">
+    <p class="label"><b>11 · "Auto" leaves every surface.</b> Today the chat card, composer summary and window picker say "Auto" for any routed chat, Fusion included (the "PC · Auto" in the screenshot). They say Fusion. A chat still on the old Auto · this provider becomes a Fusion chat limited to its own provider, so it gains no permission it didn't have.</p>
+    <div class="pop" style="width:560px;padding:18px">
+      <div class="chips">
+        <div class="pair"><div class="card"><div class="ttl">Fix the release notes</div><div class="sub old">PC · Auto</div></div><span class="arrow">→</span><div class="card"><div class="ttl">Fix the release notes</div><div class="sub">PC · Fusion</div></div></div>
+        <div class="pair"><span class="chip old">Auto · Guardrails ▾</span><span class="arrow">→</span><span class="chip">Fusion · Guardrails <span class="c">▾</span></span><span>composer summary</span></div>
+        <div class="pair"><span class="chip old">Auto · this provider ▾</span><span class="chip old">Auto Normal ▾</span><span class="arrow">→</span><span class="chip">Fusion · Claude only <span class="c">▾</span></span></div>
+        <div class="pair muted" style="padding-left:2px">Old Auto chat, after: its Models list has only Claude's models ticked. Ticking another provider's model is the explicit step that lets it switch.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="notes">
+    <h2>How "strong enough" is decided</h2>
+    <ul>
+      <li><b>Lead</b> needs a capability tier of Medium or above (Settings › Fusion routing tiers, suggested or set by you) and a speed on this machine of about 20 tokens/s or more (measured when we have it, else the Models page estimate). Proposed numbers; easy to tune.</li>
+      <li><b>Subagents</b> need Small or above and about 10 tokens/s. A subagent is still never bigger than its lead.</li>
+      <li>Unclassified models are left out until they have a tier, as today. Too small or too slow models stay in the list with the reason, not hidden, so people learn why.</li>
+      <li>"Prefer" is a preference, not a lock: a turn too hard for the local lead still goes to cloud. Offline and incognito chats keep their current rules (Fusion greyed out with the reason).</li>
+    </ul>
+    <h2>Decisions in this design</h2>
+    <ul>
+      <li>Fusion is the third column on wide windows, its own column at medium width, and first in the stack on narrow ones.</li>
+      <li>Only the Fusion switch is per chat. Lead preference, local subagents, the model list and More options apply to every Fusion chat (as Strategy and Subagents do today).</li>
+      <li>The old Subagents menu (Auto, Auto · same provider, Auto · prefer local, an exact model) is replaced: "prefer local" is the switch, an exact model is ticking only that model under Subagents, and size moves to More options. With Fusion off, subagents stay on the chat's provider on a lighter model, with nothing to set.</li>
+      <li>The Local first strategy folds into Lead: Prefer Local.</li>
+    </ul>
+    <h2>Open questions for Philip</h2>
+    <ul>
+      <li><b>Old Auto chats:</b> convert them to Fusion limited to their own provider (frame 11)? Decision 0167 kept them as Auto; this changes that, and would get a new decision record.</li>
+      <li><b>New chats default to Fusion</b> for new installs? It fits "easiest for people new to agents", but it changes what a fresh chat costs.</li>
+      <li><b>"Same model as the chat"</b> for subagents: keep it under More options, or drop it?</li>
+      <li><b>Narrow order:</b> Fusion first (frame 10), or keep it third as on desktop?</li>
+    </ul>
+  </div>
+</div>
+</body>
+</html>

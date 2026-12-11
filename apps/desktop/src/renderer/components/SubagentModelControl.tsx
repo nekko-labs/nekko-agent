@@ -98,7 +98,8 @@ export function SubagentModelControl({ settingsOverride, update, defaultOpen = f
 
   const q = query.trim().toLowerCase();
   const choice = route ? null : subagentModelChoice(orchestration);
-  const choices = SUBAGENT_MODEL_CHOICES.filter((c) => !q || c.label.toLowerCase().includes(q) || c.description.toLowerCase().includes(q));
+  // Same model as the chat is no longer offered (#4527); a saved one still shows as the current choice.
+  const choices = SUBAGENT_MODEL_CHOICES.filter((c) => (c.id !== 'inherit' || choice === 'inherit') && (!q || c.label.toLowerCase().includes(q) || c.description.toLowerCase().includes(q)));
   const column = (local: boolean) => providers.filter((p) => servesLocalModels(p) === local);
   const pending = providers.some((p) => byProvider[p.id] === undefined);
   const providerRows = (p: ProviderConfig) => {
@@ -153,7 +154,7 @@ export function SubagentModelControl({ settingsOverride, update, defaultOpen = f
       <div role="listbox" aria-label="Subagent model">
         {choices.map((c) => <button key={c.id} type="button" role="option" aria-selected={choice === c.id} className="quiet-row items-start text-xs" onClick={() => void save(c.id)} data-subagent-choice={c.id}>
           <span className="flex min-w-0 flex-1 flex-col">
-            <span className={`font-medium ${choice === c.id ? 'text-accent' : 'text-ink'}`}>{c.id.startsWith('auto') ? `✨ ${c.label}` : c.label}{c.id === 'auto' && <span className="ml-2 text-2xs font-normal text-ink-faint">Default</span>}</span>
+            <span className={`font-medium ${choice === c.id ? 'text-accent' : 'text-ink'}`}>{c.label}{c.id === 'auto' && <span className="ml-2 text-2xs font-normal text-ink-faint">Default</span>}</span>
             <span className="text-2xs leading-snug text-ink-faint">{c.description}</span>
           </span>
           {choice === c.id && <CheckIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" aria-hidden="true" />}
