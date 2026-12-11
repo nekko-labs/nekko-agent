@@ -1,0 +1,622 @@
+//! Plugin catalogs (#4338): the index that lists installable plugins, and the
+//! checks that turn a listed release into a [`Package`].
+//!
+//! A catalog is one JSON file. Nekko's own lives in the `plugins/` folder of
+//! the `nekko-labs/nekko-agent` repository ([`OFFICIAL_CATALOG_URL`]); each
+//! plugin sits in its own folder there.
+//!
+//! ```json
+//! { "catalogVersion": 1, "name": "Nekko plugins", "owner": "nekko-labs",
+//!   "plugins": [ { "id": "nekko.dusk-theme",
+//!     "source": { "repo": "nekko-labs/nekko-agent", "path": "plugins/dusk-theme" },
+//!     "description": "…", "categories": ["themes"],
+//!     "releases": [ { "version": "1.0.0", "commit": "<40 hex>", "contentHash": "<64 hex>",
+//!       "level": "style", "minimumNekko": "0.10.0", "name": "Dusk", "permissions": [],
+//!       "files": [ { "path": "nekko.json", "sha256": "<64 hex>", "size": 312 } ] } ] } ] }
+//! ```
+//!
+//! A release pins the exact bytes: the commit they are fetched at, every
+//! file's SHA-256 and size, and `contentHash`, the SHA-256 of the same file
+//! listing [`crate::content_hash`] computes. [`verify_release`] refuses
+//! anything else. Files are fetched one by one from [`file_url`], so installing
+//! needs no git and no download of the whole repository.
+//!
+//! What the catalog says is never trusted beyond the pinned bytes: the
+//! manifest must agree with the listing (id, version, level, permissions).
+//!
+//! Only Nekko's official catalog may list `nekko.` ids, and only from a
+//! repository Nekko Labs owns; any other catalog that lists one is refused
+//! whole. One bad entry or release is left out on its own, and the reason is
+//! kept in [`Catalog::skipped`].
+
+use crate::checks::{is_plugin_id, is_semver, safe_package_path};
+use crate::manifest::{Level, MANIFEST_FILE, MAX_PACKAGE_BYTES};
+use crate::package::{MAX_ENTRIES, Package, package_from_files, package_from_official_files};
+use crate::signatures::listing_of;
+use crate::store::{content_hash, is_older};
+use p256::ecdsa::VerifyingKey;
+use serde::Serialize;
+use serde_json::{Map, Value};
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// The catalog format this build reads.
+pub const CATALOG_VERSION: u64 = 1;
+/// The account that owns Nekko's official catalog and plugins.
+pub const OFFICIAL_OWNER: &str = "nekko-labs";
+/// Where Nekko's official catalog is read from.
+pub const OFFICIAL_CATALOG_URL: &str =
+    "https://raw.githubusercontent.com/nekko-labs/nekko-agent/main/plugins/index.json";
+/// The largest catalog file read.
+pub const MAX_CATALOG_BYTES: usize = 16 * 1024 * 1024;
+/// The most plugins one catalog lists; later ones are left out.
+pub const MAX_PLUGINS: usize = 2_048;
+/// The most releases one plugin lists; later ones are left out.
+pub const MAX_RELEASES: usize = 32;
+/// The most categories one plugin lists; later ones are ignored.
+pub const MAX_CATEGORIES: usize = 16;
+
+/// A catalog as read: the plugins that passed, and why the others were left out.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Catalog {
+    pub name: String,
+    pub owner: String,
+    /// Whether this is Nekko's official catalog, as the caller said. Never read from the file.
+    pub official: bool,
+    pub plugins: Vec<CatalogEntry>,
+    /// One line per entry or release left out.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub skipped: Vec<String>,
+}
+
+/// One listed plugin.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogEntry {
+    pub id: String,
+    pub source: Source,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    pub categories: Vec<String>,
+    /// Newest first.
+    pub releases: Vec<Release>,
+}
+
+/// Where a plugin's files live: a GitHub repository, and the folder in it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Source {
+    /// `owner/name`.
+    pub repo: String,
+    /// The folder that holds `nekko.json`; absent for the repository's root.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+}
+
+impl Source {
+    /// The repository's owner, the plugin's publisher.
+    pub fn owner(&self) -> &str {
+        self.repo.split('/').next().unwrap_or_default()
+    }
+}
+
+/// The exact release a catalog vouches for.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Release {
+    pub version: String,
+    /// The full commit the files are fetched at.
+    pub commit: String,
+    /// SHA-256 of the file listing, as [`crate::content_hash`] computes it.
+    pub content_hash: String,
+    pub level: Level,
+    /// The oldest Nekko Agent that installs it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub minimum_nekko: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    pub permissions: Vec<String>,
+    pub files: Vec<ReleaseFile>,
+}
+
+/// One file of a release.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReleaseFile {
+    pub path: String,
+    pub sha256: String,
+    pub size: u64,
+}
+
+/// Reads a catalog. `official` is whether it was fetched from
+/// [`OFFICIAL_CATALOG_URL`]; the file can't say so itself.
+///
+/// The whole catalog is refused when it can't be read, is in a newer format,
+/// or lists a `nekko.` id without being official. A bad entry or release is
+/// left out and noted in [`Catalog::skipped`].
+pub fn parse_catalog(text: &str, official: bool) -> Result<Catalog, String> {
+    if text.len() > MAX_CATALOG_BYTES {
+        return Err(format!("the catalog is larger than {} MB", MAX_CATALOG_BYTES / (1024 * 1024)));
+    }
+    let v: Value = serde_json::from_str(text).map_err(|_| "the catalog is not valid JSON".to_string())?;
+    let v = v.as_object().ok_or("the catalog must be a JSON object")?;
+    match v.get("catalogVersion").and_then(Value::as_u64) {
+        Some(CATALOG_VERSION) => {}
+        Some(n) if n > CATALOG_VERSION => {
+            return Err(format!("the catalog is in format {n}: update Nekko Agent to browse it"));
+        }
+        _ => return Err(format!("the catalog must say \"catalogVersion\": {CATALOG_VERSION}")),
+    }
+    let name = short_text(v, "name", 100).ok_or("the catalog needs a \"name\"")?;
+    let owner = short_text(v, "owner", 100).ok_or("the catalog needs an \"owner\"")?;
+    if official && !owner.eq_ignore_ascii_case(OFFICIAL_OWNER) {
+        return Err(format!("Nekko's catalog must be owned by {OFFICIAL_OWNER}"));
+    }
+    let list = v.get("plugins").and_then(Value::as_array).ok_or("the catalog needs a \"plugins\" list")?;
+    if !official {
+        // A catalog that claims Nekko's names is not partly trusted: none of it is.
+        let reserved = list.iter().filter_map(|e| e.get("id")?.as_str()).find(|id| reserved_id(id));
+        if let Some(id) = reserved {
+            return Err(format!("the catalog lists {id}, a name only Nekko's own catalog may use"));
+        }
+    }
+
+    let mut catalog = Catalog { name, owner, official, plugins: Vec::new(), skipped: Vec::new() };
+    let mut seen = BTreeSet::new();
+    for (i, raw) in list.iter().enumerate() {
+        if catalog.plugins.len() == MAX_PLUGINS {
+            catalog
+                .skipped
+                .push(format!("{} more plugins left out: a catalog lists at most {MAX_PLUGINS}", list.len() - i));
+            break;
+        }
+        match entry(raw, official, &mut catalog.skipped) {
+            Ok(e) if !seen.insert(e.id.clone()) => {
+                catalog.skipped.push(format!("{}: listed twice; the first is kept", e.id))
+            }
+            Ok(e) => catalog.plugins.push(e),
+            Err(why) => catalog.skipped.push(format!("{}: {why}", label(raw, i))),
+        }
+    }
+    Ok(catalog)
+}
+
+/// Whether `id` is one of Nekko's own names.
+fn reserved_id(id: &str) -> bool {
+    id.to_ascii_lowercase().starts_with("nekko.")
+}
+
+fn label(raw: &Value, i: usize) -> String {
+    raw.get("id").and_then(Value::as_str).map_or_else(|| format!("entry {}", i + 1), |s| s.chars().take(128).collect())
+}
+
+fn short_text(v: &Map<String, Value>, key: &str, max: usize) -> Option<String> {
+    let s = v.get(key)?.as_str()?.trim();
+    (!s.is_empty() && s.chars().count() <= max && !s.chars().any(char::is_control)).then(|| s.to_string())
+}
+
+fn is_hex(s: &str, len: usize) -> bool {
+    s.len() == len && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// `owner/name` on GitHub: letters, digits and `-` for the owner; also `.` and `_` for the name.
+fn is_repo(s: &str) -> bool {
+    let Some((owner, name)) = s.split_once('/') else { return false };
+    let owner_ok = !owner.is_empty()
+        && owner.len() <= 39
+        && !owner.starts_with('-')
+        && owner.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+    let name_ok = !name.is_empty()
+        && name.len() <= 100
+        && name != "."
+        && name != ".."
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '_'));
+    owner_ok && name_ok
+}
+
+fn entry(raw: &Value, official: bool, skipped: &mut Vec<String>) -> Result<CatalogEntry, String> {
+    let v = raw.as_object().ok_or("not a JSON object")?;
+    let id = v.get("id").and_then(Value::as_str).ok_or("no \"id\"")?;
+    if !is_plugin_id(id) {
+        return Err("\"id\" must be reverse-DNS, like com.example.my-plugin".into());
+    }
+    let src = v.get("source").and_then(Value::as_object).ok_or("no \"source\"")?;
+    let repo = src.get("repo").and_then(Value::as_str).ok_or("\"source\" needs a \"repo\"")?;
+    if !is_repo(repo) {
+        return Err("\"source.repo\" must be a GitHub owner/name".into());
+    }
+    let path = match src.get("path") {
+        None => None,
+        Some(Value::String(p)) if safe_package_path(p) => Some(p.trim_end_matches('/').to_string()),
+        Some(_) => return Err("\"source.path\" must be a folder inside the repository".into()),
+    };
+    let source = Source { repo: repo.to_string(), path };
+    // Nekko's names come only from repositories Nekko Labs owns, even in its own catalog.
+    if official && reserved_id(id) && !source.owner().eq_ignore_ascii_case(OFFICIAL_OWNER) {
+        return Err(format!("a nekko. plugin must come from a {OFFICIAL_OWNER} repository"));
+    }
+    let description = short_text(v, "description", 1_000);
+    let categories: Vec<String> = v
+        .get("categories")
+        .and_then(Value::as_array)
+        .map(|a| {
+            let mut out: Vec<String> = Vec::new();
+            for c in a.iter().filter_map(Value::as_str) {
+                let ok = !c.is_empty()
+                    && c.len() <= 32
+                    && c.chars().all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-');
+                if ok && !out.iter().any(|x| x == c) && out.len() < MAX_CATEGORIES {
+                    out.push(c.to_string());
+                }
+            }
+            out
+        })
+        .unwrap_or_default();
+    let list = v.get("releases").and_then(Value::as_array).ok_or("no \"releases\" list")?;
+    let mut releases = Vec::new();
+    for (i, r) in list.iter().enumerate() {
+        if releases.len() == MAX_RELEASES {
+            skipped.push(format!("{id}: {} older releases left out: at most {MAX_RELEASES}", list.len() - i));
+            break;
+        }
+        match release(r) {
+            Ok(r) => releases.push(r),
+            Err(why) => {
+                let v = r.get("version").and_then(Value::as_str).unwrap_or("?").chars().take(64).collect::<String>();
+                skipped.push(format!("{id} {v}: {why}"));
+            }
+        }
+    }
+    if releases.is_empty() {
+        return Err("no release this version of Nekko Agent can read".into());
+    }
+    Ok(CatalogEntry { id: id.to_string(), source, description, categories, releases })
+}
+
+fn release(raw: &Value) -> Result<Release, String> {
+    let v = raw.as_object().ok_or("not a JSON object")?;
+    let text = |k: &str| v.get(k).and_then(Value::as_str);
+    let version = text("version").filter(|s| is_semver(s)).ok_or("\"version\" must be a semantic version")?;
+    let commit = text("commit").filter(|s| is_hex(s, 40)).ok_or("\"commit\" must be a full commit id")?;
+    let content_hash = text("contentHash").filter(|s| is_hex(s, 64)).ok_or("\"contentHash\" must be a SHA-256")?;
+    let level = text("level").and_then(Level::parse).ok_or("\"level\" must be style, mod or full")?;
+    let minimum_nekko = match text("minimumNekko") {
+        None => None,
+        Some(s) if is_semver(s) => Some(s.to_string()),
+        Some(_) => return Err("\"minimumNekko\" must be a semantic version".into()),
+    };
+    let name = short_text(v, "name", 100);
+    let mut permissions: Vec<String> = match v.get("permissions") {
+        None => Vec::new(),
+        Some(Value::Array(a)) => a
+            .iter()
+            .map(|p| p.as_str().map(str::to_string))
+            .collect::<Option<_>>()
+            .ok_or("\"permissions\" must be text")?,
+        Some(_) => return Err("\"permissions\" must be a list".into()),
+    };
+    permissions.sort();
+    permissions.dedup();
+
+    let list = v.get("files").and_then(Value::as_array).ok_or("no \"files\" list")?;
+    if list.len() > MAX_ENTRIES {
+        return Err(format!("more than {MAX_ENTRIES} files"));
+    }
+    let mut files = BTreeMap::new();
+    let mut total: u64 = 0;
+    for f in list {
+        let path = f
+            .get("path")
+            .and_then(Value::as_str)
+            .filter(|p| safe_package_path(p))
+            .ok_or("a file has an unsafe path")?;
+        let sha256 =
+            f.get("sha256").and_then(Value::as_str).filter(|s| is_hex(s, 64)).ok_or("a file has no SHA-256")?;
+        let size = f.get("size").and_then(Value::as_u64).ok_or("a file has no size")?;
+        total = total.saturating_add(size);
+        // Two names macOS would treat as one file can't both be installed (#4337).
+        if files.keys().any(|k: &String| k.to_lowercase() == path.to_lowercase()) {
+            return Err(format!("{path} is listed twice"));
+        }
+        files.insert(path.to_string(), ReleaseFile { path: path.to_string(), sha256: sha256.to_string(), size });
+    }
+    if total > MAX_PACKAGE_BYTES {
+        return Err(format!("larger than {} MB", MAX_PACKAGE_BYTES / (1024 * 1024)));
+    }
+    if !files.contains_key(MANIFEST_FILE) {
+        return Err(format!("{MANIFEST_FILE} is not listed"));
+    }
+    // The listed digests must add up to the listed hash, or the release can never install.
+    let listed = listing_of(files.values().map(|f| (f.path.as_str(), f.sha256.as_str())));
+    if hex(&Sha256::digest(listed.as_bytes())) != content_hash {
+        return Err("\"contentHash\" does not match the files listed".into());
+    }
+    Ok(Release {
+        version: version.to_string(),
+        commit: commit.to_string(),
+        content_hash: content_hash.to_string(),
+        level,
+        minimum_nekko,
+        name,
+        permissions,
+        files: files.into_values().collect(),
+    })
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+impl Catalog {
+    /// The plugin listed as `id`.
+    pub fn entry(&self, id: &str) -> Option<&CatalogEntry> {
+        self.plugins.iter().find(|e| e.id == id)
+    }
+}
+
+impl CatalogEntry {
+    /// The newest release that `app_version` installs.
+    pub fn release_for(&self, app_version: &str) -> Option<&Release> {
+        self.releases.iter().find(|r| r.minimum_nekko.as_deref().is_none_or(|min| !is_older(app_version, min)))
+    }
+}
+
+/// Where one file of a release is fetched: the raw file at the pinned commit.
+pub fn file_url(entry: &CatalogEntry, release: &Release, file: &str) -> String {
+    let folder = entry.source.path.as_deref().map(|p| format!("{p}/")).unwrap_or_default();
+    let path: Vec<String> = format!("{folder}{file}").split('/').map(encode_segment).collect();
+    format!("https://raw.githubusercontent.com/{}/{}/{}", entry.source.repo, release.commit, path.join("/"))
+}
+
+fn encode_segment(s: &str) -> String {
+    let mut out = String::new();
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+/// Turns the files fetched for `release` into a package, or says why not.
+///
+/// Every listed file must be there with its size and SHA-256, nothing else may
+/// be, and the manifest must agree with the listing: same id, version, level
+/// and permissions. `official` is whether `entry` came from Nekko's official
+/// catalog; only then may the id start with `nekko.`.
+pub fn verify_release(
+    entry: &CatalogEntry,
+    release: &Release,
+    files: BTreeMap<String, Vec<u8>>,
+    official: bool,
+    trusted: &[(String, VerifyingKey)],
+) -> Result<Package, Vec<String>> {
+    let mut errors = Vec::new();
+    for f in &release.files {
+        match files.get(&f.path) {
+            None => errors.push(format!("{} was not downloaded", f.path)),
+            Some(bytes) if bytes.len() as u64 != f.size => {
+                errors.push(format!("{} is not the size the catalog lists", f.path))
+            }
+            Some(bytes) if hex(&Sha256::digest(bytes)) != f.sha256 => {
+                errors.push(format!("{} is not the file the catalog lists", f.path))
+            }
+            Some(_) => {}
+        }
+    }
+    for path in files.keys() {
+        if !release.files.iter().any(|f| &f.path == path) {
+            errors.push(format!("{path} is not in the catalog's listing"));
+        }
+    }
+    if !errors.is_empty() {
+        return Err(errors);
+    }
+    let pkg = if reserved_id(&entry.id) {
+        if !official {
+            return Err(vec![format!("{} installs only from Nekko's own catalog", entry.id)]);
+        }
+        package_from_official_files(files)?
+    } else {
+        package_from_files(files, trusted)?
+    };
+    let m = &pkg.manifest;
+    if m.id != entry.id {
+        errors.push(format!("the plugin says it is {}, but the catalog lists {}", m.id, entry.id));
+    }
+    if m.version != release.version {
+        errors.push(format!("the plugin is version {}, but the catalog lists {}", m.version, release.version));
+    }
+    if m.level != release.level {
+        errors.push(format!("the plugin is {}, but the catalog lists it as {}", m.level.name(), release.level.name()));
+    }
+    let mut asked = m.permissions.clone();
+    asked.sort();
+    asked.dedup();
+    if asked != release.permissions {
+        errors.push("the plugin asks for other permissions than the catalog lists".into());
+    }
+    if content_hash(&pkg) != release.content_hash {
+        errors.push("the files don't match the catalog's content hash".into());
+    }
+    if errors.is_empty() { Ok(pkg) } else { Err(errors) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn sha(bytes: &[u8]) -> String {
+        hex(&Sha256::digest(bytes))
+    }
+
+    fn manifest(id: &str, version: &str) -> Vec<u8> {
+        serde_json::to_vec(&json!({
+            "format": 2, "kind": "plugin", "id": id, "name": "Dusk", "version": version,
+            "contributes": { "themes": [{ "id": "dusk", "label": "Dusk", "mode": "dark", "accent": "#C084B5", "accent2": "#c99bb3", "paper": "#0b0c14" }] }
+        }))
+        .unwrap()
+    }
+
+    /// A catalog release for these files, and the files.
+    fn listed(id: &str, version: &str) -> (Value, BTreeMap<String, Vec<u8>>) {
+        let files: BTreeMap<String, Vec<u8>> =
+            [("nekko.json".to_string(), manifest(id, version)), ("README.md".to_string(), b"# Dusk\n".to_vec())].into();
+        let digests: BTreeMap<&str, String> = files.iter().map(|(p, b)| (p.as_str(), sha(b))).collect();
+        let hash = sha(listing_of(digests.iter().map(|(p, d)| (*p, d.as_str()))).as_bytes());
+        let list: Vec<Value> =
+            files.iter().map(|(p, b)| json!({ "path": p, "sha256": sha(b), "size": b.len() })).collect();
+        let release = json!({ "version": version, "commit": "a".repeat(40), "contentHash": hash, "level": "style",
+            "minimumNekko": "0.10.0", "name": "Dusk", "permissions": [], "files": list });
+        (release, files)
+    }
+
+    fn catalog(owner: &str, plugins: Vec<Value>) -> String {
+        json!({ "catalogVersion": 1, "name": "Test", "owner": owner, "plugins": plugins }).to_string()
+    }
+
+    fn plugin(id: &str, repo: &str, releases: Vec<Value>) -> Value {
+        json!({ "id": id, "source": { "repo": repo, "path": "plugins/dusk" }, "categories": ["themes", "themes", "Bad"], "releases": releases })
+    }
+
+    #[test]
+    fn a_release_installs_only_its_exact_listed_bytes() {
+        let (rel, files) = listed("com.example.dusk", "1.0.0");
+        let c = parse_catalog(&catalog("acme", vec![plugin("com.example.dusk", "acme/plugins", vec![rel])]), false)
+            .unwrap();
+        assert!(c.skipped.is_empty(), "{:?}", c.skipped);
+        let e = c.entry("com.example.dusk").unwrap();
+        assert_eq!(e.categories, vec!["themes"]);
+        let r = e.release_for("0.10.4").unwrap();
+        let pkg = verify_release(e, r, files.clone(), false, &[]).unwrap();
+        assert_eq!(content_hash(&pkg), r.content_hash);
+
+        let mut changed = files.clone();
+        changed.insert("README.md".into(), b"# Dusk!\n".to_vec());
+        assert!(verify_release(e, r, changed, false, &[]).unwrap_err()[0].contains("size"));
+        let mut same_size = files.clone();
+        same_size.insert("README.md".into(), b"# Dusq\n".to_vec());
+        assert!(verify_release(e, r, same_size, false, &[]).unwrap_err()[0].contains("not the file"));
+        let mut extra = files.clone();
+        extra.insert("run.sh".into(), b"x".to_vec());
+        assert!(verify_release(e, r, extra, false, &[]).unwrap_err()[0].contains("not in the catalog"));
+        let mut missing = files;
+        missing.remove("README.md");
+        assert!(verify_release(e, r, missing, false, &[]).unwrap_err()[0].contains("not downloaded"));
+    }
+
+    #[test]
+    fn the_manifest_must_agree_with_the_listing() {
+        // Listed as 2.0.0, but the files say 1.0.0.
+        let (mut rel, files) = listed("com.example.dusk", "1.0.0");
+        rel["version"] = json!("2.0.0");
+        let c = parse_catalog(&catalog("acme", vec![plugin("com.example.dusk", "acme/plugins", vec![rel])]), false)
+            .unwrap();
+        let e = &c.plugins[0];
+        let err = verify_release(e, &e.releases[0], files, false, &[]).unwrap_err();
+        assert!(err.iter().any(|x| x.contains("version 1.0.0")), "{err:?}");
+
+        // Listed under another id.
+        let (rel, files) = listed("com.example.dusk", "1.0.0");
+        let c = parse_catalog(&catalog("acme", vec![plugin("com.example.other", "acme/plugins", vec![rel])]), false)
+            .unwrap();
+        let e = &c.plugins[0];
+        assert!(
+            verify_release(e, &e.releases[0], files, false, &[]).unwrap_err()[0]
+                .contains("says it is com.example.dusk")
+        );
+    }
+
+    #[test]
+    fn only_the_official_catalog_lists_nekko_names() {
+        let (rel, files) = listed("nekko.dusk", "1.0.0");
+        let text = catalog("nekko-labs", vec![plugin("nekko.dusk", "nekko-labs/nekko-agent", vec![rel.clone()])]);
+        // Any other catalog that lists one is refused whole.
+        assert!(parse_catalog(&text, false).unwrap_err().contains("only Nekko's own catalog"));
+        let c = parse_catalog(&text, true).unwrap();
+        let e = &c.plugins[0];
+        let pkg = verify_release(e, &e.releases[0], files.clone(), true, &[]).unwrap();
+        assert_eq!(pkg.manifest.id, "nekko.dusk");
+        // Even an entry from the official catalog read as unofficial is refused.
+        assert!(verify_release(e, &e.releases[0], files, false, &[]).is_err());
+        // In the official catalog, from a repository Nekko Labs doesn't own: left out.
+        let c =
+            parse_catalog(&catalog("nekko-labs", vec![plugin("nekko.dusk", "someone/fork", vec![rel])]), true).unwrap();
+        assert!(c.plugins.is_empty() && c.skipped[0].contains("nekko-labs repository"));
+        // The official catalog is Nekko Labs'.
+        assert!(parse_catalog(&catalog("acme", vec![]), true).is_err());
+        // And a sideloaded package still can't take a nekko. id.
+        assert!(crate::parse_manifest(std::str::from_utf8(&manifest("nekko.dusk", "1.0.0")).unwrap()).is_err());
+    }
+
+    #[test]
+    fn bad_entries_are_left_out_one_by_one() {
+        let (good, _) = listed("com.example.dusk", "1.0.0");
+        let mut bad_hash = good.clone();
+        bad_hash["contentHash"] = json!("b".repeat(64));
+        let mut short_commit = good.clone();
+        short_commit["commit"] = json!("main");
+        let mut unsafe_path = good.clone();
+        unsafe_path["files"][0]["path"] = json!("../escape");
+        let text = catalog(
+            "acme",
+            vec![
+                plugin("com.example.dusk", "acme/plugins", vec![bad_hash, good.clone()]),
+                plugin("com.example.dusk", "acme/plugins", vec![good.clone()]),
+                plugin("Not An Id", "acme/plugins", vec![good.clone()]),
+                plugin("com.example.a", "not a repo", vec![good.clone()]),
+                plugin("com.example.b", "acme/plugins", vec![short_commit, unsafe_path]),
+                json!("text"),
+            ],
+        );
+        let c = parse_catalog(&text, false).unwrap();
+        assert_eq!(c.plugins.len(), 1);
+        assert_eq!(c.plugins[0].releases.len(), 1, "the release whose hash doesn't add up is left out");
+        assert_eq!(c.skipped.len(), 8, "{:?}", c.skipped);
+    }
+
+    #[test]
+    fn a_whole_catalog_is_refused_only_for_what_it_says_of_itself() {
+        assert!(parse_catalog("{", false).unwrap_err().contains("not valid JSON"));
+        assert!(
+            parse_catalog(&json!({ "catalogVersion": 2, "name": "x", "owner": "y", "plugins": [] }).to_string(), false)
+                .unwrap_err()
+                .contains("update Nekko Agent")
+        );
+        assert!(parse_catalog(&json!({ "name": "x", "owner": "y", "plugins": [] }).to_string(), false).is_err());
+        assert!(parse_catalog(&"x".repeat(MAX_CATALOG_BYTES + 1), false).is_err());
+    }
+
+    #[test]
+    fn the_newest_release_this_version_installs_is_picked() {
+        let (new, _) = listed("com.example.dusk", "2.0.0");
+        let (old, _) = listed("com.example.dusk", "1.0.0");
+        let mut new = new;
+        new["minimumNekko"] = json!("0.11.0");
+        let c =
+            parse_catalog(&catalog("acme", vec![plugin("com.example.dusk", "acme/plugins", vec![new, old])]), false)
+                .unwrap();
+        let e = &c.plugins[0];
+        assert_eq!(e.release_for("0.10.9").unwrap().version, "1.0.0");
+        assert_eq!(e.release_for("0.11.0").unwrap().version, "2.0.0");
+    }
+
+    #[test]
+    fn files_are_fetched_at_the_pinned_commit() {
+        let (rel, _) = listed("com.example.dusk", "1.0.0");
+        let c = parse_catalog(&catalog("acme", vec![plugin("com.example.dusk", "acme/plugins", vec![rel])]), false)
+            .unwrap();
+        let e = &c.plugins[0];
+        assert_eq!(
+            file_url(e, &e.releases[0], "skills/a b/SKILL.md"),
+            format!(
+                "https://raw.githubusercontent.com/acme/plugins/{}/plugins/dusk/skills/a%20b/SKILL.md",
+                "a".repeat(40)
+            )
+        );
+    }
+}
