@@ -60,8 +60,7 @@ pub fn appearance_of(settings: &Value) -> Value {
     let mut out = serde_json::Map::new();
     out.insert("theme".into(), json!(theme));
     if let Some(p) = str_of("themePreset")
-        && (1..=32).contains(&p.len())
-        && p.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        && (is_preset_id(p) || is_plugin_theme_id(p))
     {
         out.insert("themePreset".into(), json!(p));
     }
@@ -75,6 +74,16 @@ pub fn appearance_of(settings: &Value) -> Value {
         }
     }
     Value::Object(out)
+}
+
+fn is_preset_id(p: &str) -> bool {
+    (1..=32).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// A plugin's theme, `<plugin id>:<theme id>` (#4327), so a phone matching
+/// this computer can use it too (decision 0179).
+fn is_plugin_theme_id(p: &str) -> bool {
+    p.split_once(':').is_some_and(|(plugin, theme)| nekko_plugins::is_plugin_id(plugin) && nekko_plugins::is_part_id(theme))
 }
 
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
@@ -206,6 +215,16 @@ mod tests {
             appearance_of(&json!({ "theme": "sepia", "themePreset": "<script>", "accent": "#12345" })),
             json!({ "theme": "system" })
         );
+    }
+
+    #[test]
+    fn a_plugin_theme_reaches_a_phone_that_matches_the_computer() {
+        let look = |p: &str| appearance_of(&json!({ "themePreset": p }))["themePreset"].clone();
+        assert_eq!(look("nekko.dusk:dusk"), json!("nekko.dusk:dusk"));
+        assert_eq!(look("com.example.x:night-2"), json!("com.example.x:night-2"));
+        for bad in ["nekko.dusk:", ":dusk", "Nekko.Dusk:dusk", "a:b:c", "x:<script>"] {
+            assert_eq!(look(bad), Value::Null, "{bad}");
+        }
     }
 
     #[test]

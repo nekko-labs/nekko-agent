@@ -11,6 +11,7 @@ import { useClaudePlan } from '../providerAccounts.js';
 import { FollowUpChoices, followUpOptions } from './FollowUpChoices.js';
 import { ActiveWatchChips } from './ActiveWatchChips.js';
 import { computerBlock, useComputerOf } from './ComputerChip.js';
+import { RunOnPicker } from './RunOnPicker.js';
 import { liveChatOf, syncedBlock } from '../syncedComputers.js';
 import { importedBlock, transcriptReadOnly } from '../importedChats.js';
 import { ConnectivityNotices, mergeConnectivityNotices, rememberedConnectivityNotices } from './ConnectivityNotices.js';
@@ -25,6 +26,7 @@ import { toolPaths } from '../artifactPaths.js';
 import { ChatArtifacts } from './ChatArtifacts.js';
 import { MarkdownSession } from './Markdown.js';
 import type { ReplyCards } from '../replyCards.js';
+import { SourcesRow } from './agent-console/SourcesRow.js';
 import { MarkdownRefs } from './ReplyRefChips.js';
 import { onlyRepo, projectRepo, touchedFiles, type ReplyRefs } from '../replyRefs.js';
 import { ChatCodeRun, type ChatCodeRunTarget } from './ChatCodeRun.js';
@@ -529,6 +531,8 @@ const TranscriptRowView = memo(function TranscriptRowView({
         cards={row.message.role === 'assistant' ? cards : null}
       />
       </MarkdownSession.Provider>
+      {/* The pages the turn read, under its reply (#4677). */}
+      {row.sources && <div className="msg-ai"><SourcesRow sources={row.sources} /></div>}
       {/* A PR card right after the message that first names it. */}
       {row.prUrls.map((u) => <PrCard key={u} url={u} info={prByUrl.get(u)} event="created" sessionId={sessionId} />)}
     </>
@@ -3666,7 +3670,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
             {/* Queued follow-ups expand inside the same surface as the input. */}
             <div className={`collapse-wrap ${queued.length > 0 ? '' : 'collapsed'}`} aria-hidden={queued.length === 0}>
               <div className="min-h-0 overflow-hidden">
-                <div className="border-b border-line bg-surface-2 px-3 py-2">
+                <div className="composer-queue border-b border-line bg-surface-2 px-3 py-2" data-composer-queue>
                   <div className="mb-1 flex items-center gap-2 text-xs text-ink-soft">
                     <ListIcon className="h-3 w-3" /> Queued · {queued.length} {streaming ? 'waiting for the agent' : 'waiting to run'}
                   </div>
@@ -4159,9 +4163,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
               </div>
                 {/* The box's bottom row: folder and Mode on the left, the prompt-reuse tip and wall context on the right. */}
                 {!imageMode && <div className="composer-foot-row flex min-w-0 items-center gap-2 border-t border-line px-2 py-1 empty:hidden" data-composer-mode-row>
-                  <div className="composer-folders min-w-0">
+                  <RunOnPicker session={session} disabled={hasLive} />
+                  {/* Another computer's chat takes its folder when it is made there: Run on lists those folders. */}
+                  {!computer && <div className="composer-folders min-w-0">
                     <FolderPicker sessionId={sessionId} session={session} disabled={hasLive} onChange={setSession} selectedSummary />
-                  </div>
+                  </div>}
                   {showMode && <ChatControls session={session} isCloudModel={isCloudModel} modelId={modelId ?? undefined} providerId={providerId} onChange={setSession} toolsInWindow only="mode" />}
                   {wallWindow ? <div className="ml-auto flex min-w-0 items-center gap-2 empty:hidden">
                     {promptSuggestions}

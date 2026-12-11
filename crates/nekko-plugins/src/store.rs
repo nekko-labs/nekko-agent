@@ -10,6 +10,7 @@
 //!
 //! The store is synchronous and holds no lock; the daemon serializes calls.
 
+use crate::kill_list::{Blocked, KillList, parse_kill_list, read_kept};
 use crate::manifest::{
     Connector, ConnectorSummary, Level, MANIFEST_FILE, Manifest, connector_summary, level_reasons, parse_manifest,
     shows_level,
@@ -22,6 +23,8 @@ use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
 const STATE_FILE: &str = "state.json";
+/// Nekko's plugin safety list as last fetched (#4338).
+const KILL_LIST_FILE: &str = "kill-list.json";
 const STATE_FORMAT: u64 = 1;
 
 /// One installed plugin, as the store records it.
@@ -266,23 +269,61 @@ impl Store {
         self.read_state()
     }
 
-    /// The plugins whose contributions apply now. In safe mode, none.
+    /// The plugins whose contributions apply now: those that are on and not on
+    /// Nekko's plugin safety list. In safe mode, none.
     pub fn active(&self, safe_mode: bool) -> Result<Vec<Installed>, String> {
         if safe_mode {
             return Ok(Vec::new());
         }
-        Ok(self.read_state()?.into_iter().filter(|p| p.enabled).collect())
+        let kill = self.kill_list();
+        Ok(self
+            .read_state()?
+            .into_iter()
+            .filter(|p| p.enabled && kill.as_ref().is_none_or(|k| k.blocked(&p.id).is_none()))
+            .collect())
+    }
+
+    /// Nekko's plugin safety list as last kept, if one was ever fetched.
+    pub fn kill_list(&self) -> Option<KillList> {
+        read_kept(&std::fs::read_to_string(self.root.join(KILL_LIST_FILE)).ok()?)
+    }
+
+    /// Why `id` is on the safety list, when it is.
+    pub fn blocked(&self, id: &str) -> Option<Blocked> {
+        self.kill_list()?.blocked(id).cloned()
+    }
+
+    /// Keeps a freshly fetched safety list, unless it is older than the one
+    /// kept or dated in the future. Plugins it names stop at once; ones it no
+    /// longer names come back.
+    pub fn keep_kill_list(&self, text: &str, now_ms: i64) -> Result<KillList, String> {
+        let list = parse_kill_list(text, self.kill_list().as_ref(), now_ms)?;
+        std::fs::create_dir_all(&self.root).map_err(|e| format!("the plugins folder could not be made: {e}"))?;
+        let tmp = self.root.join(format!("{KILL_LIST_FILE}.tmp-{}", std::process::id()));
+        std::fs::write(&tmp, text).map_err(|e| format!("the plugin safety list could not be saved: {e}"))?;
+        std::fs::rename(&tmp, self.root.join(KILL_LIST_FILE))
+            .map_err(|e| format!("the plugin safety list could not be saved: {e}"))?;
+        Ok(list)
     }
 
     /// An installed plugin's manifest, read back from its folder.
     pub fn manifest(&self, p: &Installed) -> Result<Manifest, String> {
         let text = std::fs::read_to_string(self.plugin_dir(p).join(MANIFEST_FILE))
             .map_err(|e| format!("{} could not be read: {e}", p.id))?;
-        parse_manifest(&text).map_err(|e| format!("{}'s manifest no longer reads: {}", p.id, e.join("; ")))
+        // A `nekko.` id got in only from the official catalog (#4338); its manifest reads back as installed.
+        let parsed = if p.id.starts_with("nekko.") {
+            crate::manifest::parse_official_manifest(&text)
+        } else {
+            parse_manifest(&text)
+        };
+        parsed.map_err(|e| format!("{}'s manifest no longer reads: {}", p.id, e.join("; ")))
     }
 
     /// What installing `pkg` would do. Writes nothing.
     pub fn inspect(&self, pkg: &Package) -> Result<Inspection, String> {
+        if let Some(b) = self.blocked(&pkg.manifest.id) {
+            return Err(format!("{} is on Nekko's plugin safety list: {}", pkg.manifest.id, b.reason));
+        }
         let installed = self.read_state()?.into_iter().find(|p| p.id == pkg.manifest.id);
         let hash = content_hash(pkg);
         let access_grows = match &installed {

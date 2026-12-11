@@ -38,6 +38,18 @@ class MiscTest {
     }
 
     @Test
+    fun `a Nekko Cloud share link opens in Library, and a malformed one is not understood`() {
+        val id = "AbCdEfGhIjKlMnOpQrSt_-"
+        val key = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
+        val raw = "nekko-agent://library/shared?id=$id&k=$key"
+        assertEquals(DeepLink.Shared(com.nekko.protocol.SharedLink(id, key)), DeepLink.from(raw, "nekko-agent", "library", listOf("shared")))
+        assertNull(DeepLink.from("nekko-agent://library/shared?id=$id", "nekko-agent", "library", listOf("shared")))
+        assertNull(DeepLink.from("nekko-agent://library/shared?id=$id&k=${key}x", "nekko-agent", "library", listOf("shared")))
+        // Never mistaken for a pairing link, whatever its query holds.
+        assertNull(DeepLink.from("nekko-agent://library/shared?id=$id&k=$key&relay=wss://r", "nekko-agent", "library", listOf("shared"))?.takeIf { it is DeepLink.Pair })
+    }
+
+    @Test
     fun `photos are scaled to a 1600 px long side and never enlarged`() {
         assertEquals(1600 to 1200, ImageAttachments.fit(4032, 3024))
         assertEquals(900 to 1600, ImageAttachments.fit(2160, 3840))

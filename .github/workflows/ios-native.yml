@@ -370,7 +370,9 @@ jobs:
           # On a hosted 3-vCPU Mac the fixture suites run serially, and together they took 71 of this leg's
           # 85 minutes with no retries (nightly 43484823985). The slowest classes in that run (about 31
           # minutes) are a leg of their own (#1165). New suites still land in `fixtures`.
-          HEAVY=(MarkdownTests FirstRunTests AuditTrailTests ThemeLanguageTests PermissionChecklistUITests TurnDetailsTests IconThemeEvidenceTests)
+          # The fixtures leg reached its 85 minutes on a hosted Mac again (batch 48687743802) while fixtures-heavy
+          # took 22, so its four slowest classes (about 9 minutes a theme in batch 48670475616) moved over.
+          HEAVY=(MarkdownTests FirstRunTests AuditTrailTests ThemeLanguageTests PermissionChecklistUITests TurnDetailsTests IconThemeEvidenceTests ComputerSettingsEvidenceUITests PhoneDirectCloudTests PhoneParityTests NewChatChoicesTests)
           if [ "$SHARD" = fixtures ]; then
             SELECT=(-skip-testing:NekkoNativeUITests/LiveRelayTests)
             for c in "${HEAVY[@]}"; do SELECT+=("-skip-testing:NekkoNativeUITests/$c"); done

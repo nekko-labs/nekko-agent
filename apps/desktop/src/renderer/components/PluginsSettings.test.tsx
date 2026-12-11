@@ -1,13 +1,13 @@
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { PluginInspection } from '@nekko-agent/shared';
+import type { CatalogPlugin, PluginCatalog, PluginInspection } from '@nekko-agent/shared';
 
 vi.mock('./primitives/Modal.js', () => ({
   Modal: ({ children }: { children: React.ReactNode }) => <div role="dialog">{children}</div>,
 }));
 
-import { ClaudeCodeList, ConsentSheet, fileToPackage } from './PluginsSettings.js';
+import { CatalogList, ClaudeCodeList, ConsentSheet, fileToPackage } from './PluginsSettings.js';
 
 const inspection = (level: 'style' | 'mod' | 'full', over: Partial<PluginInspection> = {}): PluginInspection => ({
   manifest: {
@@ -101,5 +101,43 @@ describe('Settings › Plugins', () => {
     expect(html).toContain(esc("Nekko hasn't checked who made it."));
     const signed = render({ ...base, manifest: { ...base.manifest, permissions: ['tools:run'] } as PluginInspection['manifest'], signature: { verified: true } as PluginInspection['signature'] });
     expect(signed).not.toContain(esc("Nekko hasn't checked who made it."));
+  });
+
+  it('nekkos_catalog_offers_install_update_or_says_why_not', () => {
+    const plugin = (id: string, over: Partial<CatalogPlugin> = {}): CatalogPlugin => ({
+      id, source: { repo: 'nekko-labs/nekko-agent', path: `plugins/${id}` }, description: 'A calm theme', categories: ['themes'],
+      releases: [{ version: '1.1.0', commit: 'c'.repeat(40), level: 'style', name: id.replace('nekko.', 'N '), permissions: [] }],
+      available: { version: '1.1.0', level: 'style', commit: 'c'.repeat(40) }, ...over,
+    });
+    const catalog = (plugins: CatalogPlugin[], over: Partial<PluginCatalog> = {}): PluginCatalog => ({
+      catalog: { name: 'Nekko plugins', owner: 'nekko-labs', official: true, plugins }, fetchedAt: 0, ...over,
+    });
+    const render = (c: PluginCatalog) => renderToStaticMarkup(<CatalogList catalog={c} busy={false} onAdd={() => {}} onRefresh={() => {}} />);
+    const html = render(catalog([
+      plugin('nekko.new'),
+      plugin('nekko.old', { installed: '1.0.0' }),
+      plugin('nekko.same', { installed: '1.1.0' }),
+      plugin('nekko.later', { available: undefined }),
+      plugin('nekko.bad', { blocked: { id: 'nekko.bad', reason: 'Broken' } }),
+    ]));
+    const row = (id: string) => html.slice(html.indexOf(`data-catalog-plugin="${id}"`)).split('data-catalog-plugin=')[1];
+    expect(html).toContain('From Nekko');
+    expect(row('nekko.new')).toMatch(/data-catalog-add[^>]*>Install</);
+    expect(row('nekko.old')).toMatch(/data-catalog-add[^>]*>Update</);
+    expect(row('nekko.same')).toContain('Installed');
+    expect(row('nekko.later')).toContain('Needs a newer Nekko Agent');
+    expect(row('nekko.bad')).toContain('Stopped by Nekko');
+    expect(render(catalog([]))).toContain('No plugins from Nekko yet');
+    expect(render(catalog([], { error: 'offline' }))).toContain('data-catalog-offline');
+  });
+
+  it('a_plugin_from_nekkos_catalog_says_so_instead_of_unverified', () => {
+    const fromCatalog = { ...inspection('style'), release: { version: '1.0.0', commit: 'c'.repeat(40) } };
+    fromCatalog.manifest = { ...fromCatalog.manifest, id: 'nekko.calm' };
+    const html = render(fromCatalog);
+    expect(html).toContain('From Nekko&#x27;s catalog');
+    expect(html).not.toContain('Not verified by Nekko');
+    expect(html).not.toContain('Verified by Nekko<');
+    expect(render(inspection('style'))).toContain('Not verified by Nekko');
   });
 });
