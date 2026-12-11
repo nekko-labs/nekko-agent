@@ -20,4 +20,6 @@
     <string name="plan_display_hidden">完全隐藏</string>
     <string name="plan_completed_group">已完成（%1$d）</string>
     <string name="effort_recommended">%1$s（推荐）</string>
+    <string name="chat_open_markdown_image">打开图片预览</string>
+    <string name="chat_open_markdown_preview">打开预览</string>
 </resources>
