@@ -1367,6 +1367,15 @@ public final class CloudSync {
 
     private func path(_ p: String) -> URL { URL(string: api.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + p)! }
 
+    /// `GET /v1/s/<id>` for a share link (#4729): as the account when signed in, with no Authorization header when
+    /// not. The token goes in `headers`, not `token:`, so a share that refuses this account (403, 401, 410) is only
+    /// that share's answer and never resets the fleet session.
+    func shareRequest(_ id: String) async throws -> JSONValue {
+        var headers: [String: String] = [:]
+        if signedIn, let t = secrets.get("cloud.token") { headers["Authorization"] = "Bearer \(t)" }
+        return try await request("GET", path("/v1/s/\(id)"), headers: headers)
+    }
+
     private func supabaseConfig() async throws -> (url: String, anon: String) {
         if let s = supabase { return s }
         let v: JSONValue
@@ -1527,6 +1536,13 @@ public struct CloudError: Error, Equatable, LocalizedError {
     public var code = ""
     public var message: String
     public var errorDescription: String? { message }
+
+    /// Public for the app's Debug fixtures, which play Nekko Cloud's refusals.
+    public init(status: Int = 0, code: String = "", message: String) {
+        self.status = status
+        self.code = code
+        self.message = message
+    }
 }
 
 /// HTTP for the cloud model, so tests can answer without a network.

@@ -85,6 +85,23 @@ The phone apps sell nothing and show no price, ever. What they may say about get
 - Files live in app-private storage excluded from device backups, and leave with the account.
 - The system share sheet is the only way a file leaves the app, and only when the person chooses it.
 
+## Opening a shared link (#4729)
+
+A Nekko Cloud share page (`https://nekkoagent.com/s/<id>#k=<key>`) offers **Open in Nekko Agent**, which hands over `nekko-agent://library/shared?id=<id>&k=<key>`. The phones open it the way the desktop does ([Opening a shared link in the app](../platform/library-on-nekko-cloud.md#opening-a-shared-link-in-the-app-4720)):
+
+- **The link.** A 22-character id and a 43-character key (URL-safe base64). Anything else does nothing.
+- **The move.** The app goes to Library, where a card shows over the page: "Opening “<name>”" (a shared file's name once it is unlocked), *Shared with you · from Nekko Cloud*, a bar that fills, and three steps: *Downloading from Nekko Cloud*, *Unlocking on this iPhone* (this phone), *Opening in Library*, each ticked as it finishes and shown for at least 300 ms. Then the file opens full screen, read-only, in the viewer Library uses for its kind (a page in the sandboxed preview, a document in the Markdown renderer, and so on). With nothing paired yet, Library opens over the welcome screen.
+- **Fetching.** `GET /v1/s/<id>` from Nekko Cloud, as the account the phone is signed in to, so a share for certain people opens for someone it admits. Signed out, the request carries no Authorization header at all, and a share anyone with the link may open still opens. A refusal from that call is only that share's answer: it never signs the phone out or drops its other Nekko Cloud connections.
+- **Unlocking.** On the phone, with the key from the link: share format v1 (AES-256-GCM), held to `scripts/fixtures/share-v1-vector.json` like the desktop and the website. A changed byte or the wrong key is refused. The key and the contents never leave the phone.
+- **Kept.** One copy per share in the app's private storage, left out of device backups, the newest replacing the last, with a small index (name, kind, when it was kept, the share's revision, and the link's key, which opens only that share). It is not the account's: signing out leaves it, and **Remove from Library** forgets it (opening the link again brings it back).
+- **Listed.** Library lists each copy with the synced files, newest first by when it was kept, under its kind (the kind comes from its name and type). Where a chat's name would be, the row says *Shared with you*. When Library has nothing synced to list (signed out, no plan), the copies show above the page that says what Library needs.
+- **Read-only.** Opened, the header says *Shared with you* where the computer's name would be. There is no Share of the copy: the menu offers **View on the web** (the share page) and **Remove from Library**.
+- **When it can't open,** the card stays with one way forward, in the desktop's words: *Sign in to open this file* (**Sign in**, **View on the web**), *This account can't open the file* (**View on the web**), *This file is no longer shared*, *This file can't be opened* (the link doesn't match the file), or *Couldn't open the shared file* with Nekko Cloud's own words (**View on the web**). Each has **Close**.
+- Only the newest link counts: a second one replaces the first one's card.
+- Not yet: checking a kept copy for a newer version (the desktop does, #4728), and a share link arriving as an https Universal Link / App Link instead of through the page's button.
+
+iPhone: `[implemented 2026-12-11 (PR for #4729); NekkoKit unit tests on Linux (the link, the vector, a changed byte, a wrong key, keeping and listing, every refusal, signed in and signed out requests) and the Library UI tests on the CI simulator against a stand-in Nekko Cloud (the card, the opened page, the Shared with you row, the sign-in and damaged cards); not yet tried with a real share, on a device, or with the link arriving from Safari]`
+
 ## Unfinished
 
 - Listing artifacts from **your own artifact server** on the phone (today the phone only explains it): needs the server's address and a read token on the phone, and a list call the server does not have yet ([publishing artifacts](../chat/publishing-artifacts.md)).

@@ -4,16 +4,17 @@ import NekkoKit
 /// Library files synced through Nekko Cloud (NekkoKit `LibraryFiles`): each file's bytes and thumbnail as files
 /// in a folder of their own in Application Support. Like the other offline files they are encrypted by the system
 /// until the iPhone is first unlocked and left out of iCloud and computer backups. Signing out, forgetting
-/// everything and removal from sync delete the folder.
+/// everything and removal from sync delete the folder. Copies opened from a share link (#4729) use a folder of
+/// their own, `SharedWithYou`, one per share id, that only Remove from Library deletes.
 @MainActor
 final class LibraryFileStore: LibraryFiles {
     private let dir: URL
     private let fm: FileManager
 
-    init(fileManager: FileManager = .default) {
+    init(folder: String = "LibraryFiles", fileManager: FileManager = .default) {
         fm = fileManager
         let base = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        dir = base.appendingPathComponent("LibraryFiles", isDirectory: true)
+        dir = base.appendingPathComponent(folder, isDirectory: true)
     }
 
     @discardableResult
