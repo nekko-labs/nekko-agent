@@ -430,18 +430,15 @@ struct ChatsView: View {
                     Text(Self.sortName(view.sortBy))
                 }
                 .accessibilityIdentifier("chats.view.sortBy")
-                // Manual order has no direction: it is whatever was dragged on the computer.
-                if view.sortBy != .manual {
-                    Menu {
-                        Picker("Order", selection: bind(\.ascending)) {
-                            Text(orderName(ascending: true)).tag(true)
-                            Text(orderName(ascending: false)).tag(false)
-                        }
-                        .pickerStyle(.inline).labelsHidden()
-                    } label: {
-                        Text("Order")
-                        Text(orderName(ascending: view.ascending))
+                Menu {
+                    Picker("Order", selection: bind(\.ascending)) {
+                        Text(orderName(ascending: true)).tag(true)
+                        Text(orderName(ascending: false)).tag(false)
                     }
+                    .pickerStyle(.inline).labelsHidden()
+                } label: {
+                    Text("Order")
+                    Text(orderName(ascending: view.ascending))
                 }
             }
             Section {
@@ -513,7 +510,6 @@ struct ChatsView: View {
 
     static func sortName(_ s: ChatListView.SortBy) -> String {
         switch s {
-        case .manual: String(localized: "Manual")
         case .updated: String(localized: "Last updated")
         case .name: String(localized: "Name")
         }
