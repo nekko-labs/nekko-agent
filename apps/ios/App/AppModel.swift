@@ -833,7 +833,9 @@ final class AppModel {
         let name = store.active?.name ?? "Your computer"
         do {
             let result = try await store.sendTestNotification()
-            if case .local = result { notifier.postTest(computer: name) }
+            if case .local = result, !(await notifier.postTest(computer: name)) {
+                return ("\(name) answered, but iOS didn’t show the notification. Try again.", false)
+            }
             return (result.message(computer: name, relayHost: store.active?.relayHost ?? "the relay"), true)
         } catch {
             return ("Couldn’t reach \(name): \(error.localizedDescription)", false)

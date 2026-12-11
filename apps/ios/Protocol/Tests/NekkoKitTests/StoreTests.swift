@@ -348,6 +348,8 @@ final class StoreTests: XCTestCase {
         XCTAssertNil(s.activity["s2"])
         XCTAssertEqual(s.appearance, Appearance(theme: .light, accent: 0x112233))
         XCTAssertEqual(seen.count, 2)
+        // The re-read is debounced, and a busy runner can take longer than `settle` to reach it.
+        for _ in 0..<100 where c.callsTo(Channels.sessionsSummaries).count <= before { try await Task.sleep(nanoseconds: 20_000_000) }
         XCTAssertGreaterThan(c.callsTo(Channels.sessionsSummaries).count, before, "a finished turn re-reads the list")
         s.unsubscribe(sub)
     }
@@ -359,26 +361,32 @@ final class StoreTests: XCTestCase {
         c.online()
         await settle()
         var pending: CheckedContinuation<JSONValue, Error>?
+        var second: CheckedContinuation<JSONValue, Error>?
         var requests = 0
         c.summariesReply = {
             requests += 1
             if requests == 1 {
                 return try await withCheckedThrowingContinuation { pending = $0 }
             }
-            return [["id": "s1", "activeWatchCount": 0]]
+            // Held too, so the first reply can be read however late this test runs again.
+            return try await withCheckedThrowingContinuation { second = $0 }
+        }
+        func until(_ met: () -> Bool) async throws {
+            for _ in 0..<100 where !met() { try await Task.sleep(nanoseconds: 20_000_000) }
         }
         c.event(["type": "session_meta", "sessionId": "s1"])
         c.event(["type": "done", "sessionId": "s1"])
-        await settle()
+        try await until { pending != nil }
         XCTAssertEqual(requests, 1, "debounce notifications coalesce")
         XCTAssertNotNil(pending)
         c.event(["type": "session_meta", "sessionId": "s1"])
         c.event(["type": "done", "sessionId": "s1"])
         await settle()
         pending?.resume(returning: [["id": "s1", "activeWatchCount": 1]])
-        for _ in 0..<20 { await Task.yield() }
+        try await until { second != nil }
         XCTAssertEqual(s.summaries.first?.activeWatchCount, 1)
-        await settle()
+        second?.resume(returning: [["id": "s1", "activeWatchCount": 0]])
+        try await until { s.summaries.first?.activeWatchCount == 0 }
         XCTAssertEqual(s.summaries.first?.activeWatchCount, 0)
         XCTAssertEqual(requests, 2)
         await settle()
