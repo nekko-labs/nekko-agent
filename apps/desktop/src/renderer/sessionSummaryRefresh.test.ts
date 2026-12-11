@@ -59,6 +59,24 @@ it('serializes delayed refreshes and follows an in-flight watch invalidation onc
   stop();
 });
 
+it('refreshes once for a remote archive-only pass without requiring a manual refresh', async () => {
+  vi.useFakeTimers();
+  let status!: (s: { sync: { phase: string; chatMetadataVersion: number; pulled: number; lastSyncAt: number } }) => void;
+  vi.stubGlobal('window', { nekko: { onAgentEvent: () => () => {}, onCloudStatus: (cb: typeof status) => { status = cb; return () => {}; } } });
+  const refresh = vi.fn(async () => {});
+  const stop = startSessionSummaryRefresh(refresh);
+  const sync = { phase: 'idle', chatMetadataVersion: 0, pulled: 0, lastSyncAt: 1 };
+  status({sync});
+  await vi.runAllTimersAsync();
+  expect(refresh).not.toHaveBeenCalled();
+  status({sync: { ...sync, phase: 'syncing', chatMetadataVersion: 1 }});
+  status({sync: { ...sync, chatMetadataVersion: 1 }});
+  status({sync: { ...sync, chatMetadataVersion: 1, lastSyncAt: 2 }});
+  await vi.runAllTimersAsync();
+  expect(refresh).toHaveBeenCalledOnce();
+  stop();
+});
+
 it('does not retry a failed refresh without a new invalidation', async () => {
   vi.useFakeTimers();
   let listener!: (event: AgentEvent) => void;

@@ -16,6 +16,7 @@ mod agent_apps;
 mod agent_logs;
 mod api_server;
 mod app_config;
+mod archive_sync;
 mod artifacts;
 mod audit;
 mod auto_continue;
@@ -315,6 +316,19 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
         cloud.attach_prefs(prefs_sync::store(settings.store.clone(), scope.dir().to_path_buf(), hub.clone()));
         cloud
     };
+    {
+        // A store-level notifier covers setOptions, cascades and complete_session alike.
+        // Keep only a weak reference: Cloud itself holds the session store.
+        let cloud = Arc::downgrade(&cloud);
+        archive_sync::start(&sessions, move || {
+            let cloud = cloud.upgrade();
+            async move {
+                if let Some(cloud) = cloud {
+                    let _ = cloud.sync_archive_change().await;
+                }
+            }
+        });
+    }
     // Wire the Cloud client into the automation engine so GitHub actions can
     // post as nekko-agent[bot] (decision 0140, phase 3).
     automation.set_cloud(cloud.clone());
