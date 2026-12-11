@@ -12,8 +12,9 @@ import { reducedMotionQuery } from '../../motion.js';
  * - The fade marks only the newest text with CSS Custom Highlights (no DOM
  *   changes), found by walking back from the end, so a long reply costs no more
  *   per word than a short one.
- * - The wave is one composited band moved by transform; a blend mode tints only
- *   what it covers, so the text never repaints for it.
+ * - The wave is the text's own colour: `data-streaming` on the reply turns on
+ *   an ink-and-accent fill clipped to the glyphs (styles.css), so it colours
+ *   only the letters, never the paper, and needs no element of its own.
  */
 
 /** The text up to its last whole word: everything through the last whitespace, or all of it once it ends in one. */
@@ -35,11 +36,6 @@ export function useMotionAllowed(active: boolean): boolean {
     return () => query.removeEventListener('change', changed);
   }, [active]);
   return allowed;
-}
-
-/** The drifting band. Sits inside the live reply's text box, behind nothing it can catch: it ignores the pointer and screen readers. */
-export function StreamWave() {
-  return <span className="stream-wave" aria-hidden="true"><span className="stream-wave-band" /></span>;
 }
 
 /** Steps of the fade, newest first; each lasts FADE_STEP_MS. Matches `::highlight(stream-fade-N)` in styles.css. */

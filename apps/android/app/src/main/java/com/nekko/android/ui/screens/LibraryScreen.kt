@@ -32,6 +32,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Language
@@ -101,8 +102,12 @@ import com.nekko.protocol.LibraryNeed
 import com.nekko.protocol.LibraryPage
 import com.nekko.protocol.PreviewUrls
 import com.nekko.protocol.RelayException
+import com.nekko.protocol.SharedCopy
+import com.nekko.protocol.SharedLinks
+import com.nekko.protocol.SharedOpening
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
@@ -123,13 +128,39 @@ internal const val ARTIFACT_SERVER_README = "https://github.com/nekko-labs/nekko
 @Composable
 fun LibraryScreen(app: NekkoApp, onBack: () -> Unit, onCloud: () -> Unit) {
     val view by app.cloud.view.collectAsStateWithLifecycle()
-    LibraryContent(view, app.libraryFiles, sync = { app.cloud.syncQuietly() }, onBack = onBack, onCloud = onCloud)
+    val shared by app.sharedCopies.copies.collectAsStateWithLifecycle()
+    val opening by app.sharedLinks.opening.collectAsStateWithLifecycle()
+    LibraryContent(
+        view, app.libraryFiles, sync = { app.cloud.syncQuietly() }, onBack = onBack, onCloud = onCloud,
+        shared = SharedInLibrary(shared, app.sharedCopies::fileOrNull, app.sharedCopies::remove),
+        opening = opening, onOpeningClosed = app.sharedLinks::dismiss,
+    )
+}
+
+/** The copies opened from share links (#4729): listed as Shared with you, opened read-only. */
+class SharedInLibrary(
+    val copies: List<SharedCopy> = emptyList(),
+    val file: (String) -> File? = { null },
+    val remove: suspend (String) -> Unit = {},
+) {
+    val entries: List<LibraryEntry> = copies.map(SharedLinks::entry)
+    fun copy(e: LibraryEntry): SharedCopy? = SharedLinks.idOf(e)?.let { id -> copies.firstOrNull { it.id == id } }
 }
 
 /** The page for a given sync [view]: what the screen draws, apart from where the view and the files come from. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LibraryContent(view: CloudSync.View, store: LibraryFileStore, sync: suspend () -> Unit, onBack: () -> Unit, onCloud: () -> Unit) {
+fun LibraryContent(
+    view: CloudSync.View,
+    store: LibraryFileStore,
+    sync: suspend () -> Unit,
+    onBack: () -> Unit,
+    onCloud: () -> Unit,
+    shared: SharedInLibrary = SharedInLibrary(),
+    /** A share link on its way in: the loader card over the page. */
+    opening: SharedOpening? = null,
+    onOpeningClosed: () -> Unit = {},
+) {
     val p = Nekko.palette
     var opened by remember { mutableStateOf<LibraryEntry?>(null) }
     var query by remember { mutableStateOf("") }
@@ -137,11 +168,23 @@ fun LibraryContent(view: CloudSync.View, store: LibraryFileStore, sync: suspend 
     var refreshing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val page = LibraryGate.page(view.signedIn, view.phase, view.account?.canSync == true, view.account?.libraryCloud == true, view.library.isNotEmpty(), view.synced)
+    // Synced files and the copies opened from share links, one list.
+    val all = remember(view.library, shared.entries) { view.library + shared.entries }
     // The sync loop reads on launch and on foreground; opening the page also asks once, so it is never older than this visit.
     LaunchedEffect(Unit) { runCatching { sync() } }
     // A file that leaves while it is open closes the viewer.
-    LaunchedEffect(view.library) { opened?.let { o -> if (view.library.none { it.key == o.key }) opened = null } }
+    LaunchedEffect(all) { opened?.let { o -> if (all.none { it.key == o.key }) opened = null } }
+    // A share link's copy is kept: it opens, and the card fades over it.
+    LaunchedEffect(opening?.opened, shared.entries) {
+        val key = opening?.opened ?: return@LaunchedEffect
+        val e = shared.entries.firstOrNull { it.key == key } ?: return@LaunchedEffect
+        opened = e
+        delay(150)
+        onOpeningClosed()
+    }
     BackHandler(enabled = opened != null) { opened = null }
+    // Back on a link that could not open closes its card.
+    BackHandler(enabled = opening?.problem != null) { onOpeningClosed() }
 
     Scaffold(
         containerColor = p.paper,
@@ -159,16 +202,18 @@ fun LibraryContent(view: CloudSync.View, store: LibraryFileStore, sync: suspend 
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
             when (val pg = page) {
-                is LibraryPage.Needs -> NeedsPage(pg, onCloud)
-                LibraryPage.Loading -> RowsSkeleton(Modifier.padding(horizontal = 20.dp).testTag("library.loading"))
-                LibraryPage.Failed -> Message(stringResource(R.string.library_failed), "library.failed")
+                // Without sync, the copies opened from share links still list, above what Library needs.
+                is LibraryPage.Needs -> WithShared(shared.entries, store, { opened = it }) { NeedsPage(pg, onCloud) }
+                LibraryPage.Loading -> WithShared(shared.entries, store, { opened = it }) { RowsSkeleton(Modifier.padding(horizontal = 20.dp).testTag("library.loading")) }
+                LibraryPage.Failed -> WithShared(shared.entries, store, { opened = it }) { Message(stringResource(R.string.library_failed), "library.failed") }
                 is LibraryPage.Entries -> {
-                    val kinds = LibraryGate.kinds(view.library)
+                    val empty = pg.empty && shared.entries.isEmpty()
+                    val kinds = LibraryGate.kinds(all)
                     // A filter whose kind has gone (its files were deleted) falls back to All.
                     val activeKind = kind?.takeIf { it in kinds }
-                    val shown = LibraryGate.filter(view.library, activeKind, query)
+                    val shown = LibraryGate.filter(all, activeKind, query)
                     Column(Modifier.fillMaxSize()) {
-                        if (!pg.empty) {
+                        if (!empty) {
                             SearchField(query) { query = it }
                             if (kinds.isNotEmpty()) KindChips(kinds, activeKind) { kind = it }
                         }
@@ -183,7 +228,7 @@ fun LibraryContent(view: CloudSync.View, store: LibraryFileStore, sync: suspend 
                             modifier = Modifier.weight(1f),
                         ) {
                             when {
-                                pg.empty -> Message(stringResource(R.string.library_empty), "library.empty")
+                                empty -> Message(stringResource(R.string.library_empty), "library.empty")
                                 shown.isEmpty() -> Message(stringResource(R.string.library_no_match), "library.noMatch")
                                 else -> LazyColumn(Modifier.fillMaxSize().testTag("library.list")) {
                                     items(shown, key = { it.key }) { e ->
@@ -196,8 +241,34 @@ fun LibraryContent(view: CloudSync.View, store: LibraryFileStore, sync: suspend 
                     }
                 }
             }
-            opened?.let { LibraryViewer(it, store, onClose = { opened = null }) }
+            opened?.let { e ->
+                LibraryViewer(e, store, shared.copy(e), shared.file, onRemove = { id -> scope.launch { runCatching { shared.remove(id) } } }, onClose = { opened = null })
+            }
+            opening?.let { o -> SharedLoader(o, onCloud = { onOpeningClosed(); onCloud() }, onClose = onOpeningClosed) }
         }
+    }
+}
+
+/** The copies opened from share links, under their heading, above [rest] (a page without synced files). */
+@Composable
+private fun WithShared(entries: List<LibraryEntry>, store: LibraryFileStore, onOpen: (LibraryEntry) -> Unit, rest: @Composable () -> Unit) {
+    if (entries.isEmpty()) {
+        rest()
+        return
+    }
+    val p = Nekko.palette
+    Column(Modifier.fillMaxSize()) {
+        Text(
+            stringResource(R.string.library_shared_with_you), style = MaterialTheme.typography.titleSmall, color = p.inkSoft,
+            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 8.dp).testTag("library.shared.heading"),
+        )
+        Column(Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()).testTag("library.shared.list")) {
+            entries.sortedByDescending { it.modifiedAt }.forEach { e ->
+                EntryRow(e, store) { onOpen(e) }
+                SlimDivider()
+            }
+        }
+        Box(Modifier.weight(1f)) { rest() }
     }
 }
 
@@ -274,8 +345,13 @@ private fun EntryRow(e: LibraryEntry, store: LibraryFileStore, onOpen: () -> Uni
     val p = Nekko.palette
     val kind = stringResource(kindLabel(e.kind))
     val date = remember(e.modifiedAt) { DateUtils.getRelativeTimeSpanString(e.modifiedAt.toLong(), System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString() }
-    val description = stringResource(R.string.library_row_description, e.name, kind, e.device.ifBlank { "?" }, date)
-    val line = listOf(e.device, e.chat, date).filter { it.isNotBlank() }.joinToString(" \u00b7 ")
+    // A copy from a share link says so where a chat's name would be.
+    val sharedWithYou = stringResource(R.string.library_shared_with_you)
+    val isShared = SharedLinks.isShared(e)
+    val chat = if (isShared) sharedWithYou else e.chat
+    val description = if (isShared) stringResource(R.string.library_shared_row_description, e.name, kind, date)
+    else stringResource(R.string.library_row_description, e.name, kind, e.device.ifBlank { "?" }, date)
+    val line = listOf(e.device, chat, date).filter { it.isNotBlank() }.joinToString(" \u00b7 ")
     Row(
         Modifier
             .fillMaxWidth()
@@ -377,11 +453,19 @@ private fun openUrl(context: Context, url: String) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun LibraryViewer(e: LibraryEntry, store: LibraryFileStore, onClose: () -> Unit) {
+private fun LibraryViewer(
+    e: LibraryEntry,
+    store: LibraryFileStore,
+    /** Set for a copy opened from a share link: read-only, with View on the web and Remove from Library instead of Share. */
+    shared: SharedCopy?,
+    sharedFile: (String) -> File?,
+    onRemove: (String) -> Unit,
+    onClose: () -> Unit,
+) {
     val p = Nekko.palette
     val context = LocalContext.current
     val kind = LibraryGate.viewer(e)
-    val file = remember(e.key, e.modifiedAt) { store.fileOrNull(e.key) }
+    val file = remember(e.key, e.modifiedAt) { if (shared != null) sharedFile(shared.id) else store.fileOrNull(e.key) }
     val scope = rememberCoroutineScope()
     var note by remember { mutableStateOf<String?>(null) }
     val noApp = stringResource(R.string.library_no_app)
@@ -396,7 +480,8 @@ private fun LibraryViewer(e: LibraryEntry, store: LibraryFileStore, onClose: () 
             title = {
                 Column {
                     Text(e.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (e.device.isNotBlank()) Text(stringResource(R.string.library_from, e.device), style = MaterialTheme.typography.bodySmall, color = p.inkFaint, maxLines = 1)
+                    if (shared != null) Text(stringResource(R.string.library_shared_with_you), style = MaterialTheme.typography.bodySmall, color = p.inkFaint, maxLines = 1, modifier = Modifier.testTag("library.viewer.shared"))
+                    else if (e.device.isNotBlank()) Text(stringResource(R.string.library_from, e.device), style = MaterialTheme.typography.bodySmall, color = p.inkFaint, maxLines = 1)
                 }
             },
             navigationIcon = {
@@ -405,7 +490,15 @@ private fun LibraryViewer(e: LibraryEntry, store: LibraryFileStore, onClose: () 
                 }
             },
             actions = {
-                if (file != null) IconButton(onClick = {
+                // Read-only: the file changes only where it was shared from. The link's page, and forgetting the copy.
+                if (shared != null) {
+                    IconButton(onClick = { openUrl(context, shared.link.web) }, modifier = Modifier.testTag("library.shared.web")) {
+                        Icon(Icons.Outlined.Language, contentDescription = stringResource(R.string.library_shared_web), tint = p.inkSoft)
+                    }
+                    IconButton(onClick = { onRemove(shared.id); onClose() }, modifier = Modifier.testTag("library.shared.remove")) {
+                        Icon(Icons.Outlined.Delete, contentDescription = stringResource(R.string.library_shared_remove), tint = p.inkSoft)
+                    }
+                } else if (file != null) IconButton(onClick = {
                     scope.launch { if (!shareFile(context, e, file, send = true)) note = noApp }
                 }, modifier = Modifier.testTag("library.share")) {
                     Icon(Icons.Filled.Share, contentDescription = stringResource(R.string.library_share), tint = p.inkSoft)

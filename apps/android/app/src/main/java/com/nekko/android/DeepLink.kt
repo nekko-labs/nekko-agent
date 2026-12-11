@@ -32,12 +32,20 @@ sealed interface DeepLink {
     /** `nekko-agent://cloud-callback?code=…`: the browser coming back from a Nekko Cloud sign-in (Apple, GitHub, Google). */
     data class CloudCallback(val raw: String) : DeepLink
 
+    /**
+     * `nekko-agent://library/shared?id=<id>&k=<key>`: a Nekko Cloud share link from its page's Open in Nekko Agent
+     * (#4729). Library downloads, unlocks and opens it; the key goes nowhere else.
+     */
+    data class Shared(val link: com.nekko.protocol.SharedLink) : DeepLink
+
     companion object {
         /** Pure so it can be unit-tested; MainActivity feeds it the parts of an android.net.Uri. */
         fun from(raw: String, scheme: String?, host: String?, path: List<String>, alwaysAllow: String? = null): DeepLink? {
             val s = scheme?.lowercase() ?: return null
             return when {
                 s == "nekko-agent-pair" -> Pair(raw)
+                // Before the pairing check: a share link is checked whole and is never a pairing link.
+                s == "nekko-agent" && host == "library" -> com.nekko.protocol.SharedLink.parse(raw)?.let(::Shared)
                 s == "nekko-agent" && raw.contains("relay=") -> Pair(raw)
                 s == "nekko-agent" && host == "chat" && path.isNotEmpty() -> Chat(path.first(), alwaysAllow?.takeIf { it.isNotEmpty() })
                 s == "nekko-agent" && host == "computer" && path.isNotEmpty() -> Computer(path.first())
