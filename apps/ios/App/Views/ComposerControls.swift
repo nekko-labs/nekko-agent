@@ -93,8 +93,66 @@ struct ComposerRowSeparator: View {
     }
 }
 
+/// A bar item as a lifted chip (docs/design-system.md, Composer bar items): a 32pt pill with no outline and
+/// no fill, raised off the panel by a contact shadow, an ambient shadow and a faint top highlight, behind a
+/// 44pt touch target. `open` is its pressed state (its menu or sheet is showing): an accent ring and wash.
+struct LiftedChip: ViewModifier {
+    var open = false
+    @Environment(\.palette) private var palette
+    @Environment(\.colorScheme) private var scheme
+
+    static let height: CGFloat = 32
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 10).frame(height: Self.height)
+            .background { chip }
+            .frame(minHeight: 44).contentShape(Rectangle())
+    }
+
+    @ViewBuilder private var chip: some View {
+        if open {
+            ZStack {
+                Capsule().fill(palette.accent.opacity(scheme == .dark ? 0.18 : 0.13))
+                Capsule().strokeBorder(palette.accent, lineWidth: 1)
+            }
+        } else {
+            ZStack {
+                // Only the chip's shadow shows, cut away under it, so it has no fill of its own.
+                Capsule().fill(Color.black)
+                    .shadow(color: palette.chipContact, radius: 0.5, y: 1)
+                    .shadow(color: palette.chipAmbient, radius: 4, y: 3)
+                    .mask {
+                        ZStack {
+                            Rectangle().padding(-40)
+                            Capsule().blendMode(.destinationOut)
+                        }
+                        .compositingGroup()
+                    }
+                // The 1pt highlight along the top edge, inside it.
+                Capsule().fill(palette.chipHighlight)
+                    .mask {
+                        Capsule().overlay { Capsule().offset(y: 1).blendMode(.destinationOut) }
+                            .compositingGroup()
+                    }
+            }
+            .allowsHitTesting(false)
+        }
+    }
+}
+
+/// The down caret that says a lifted chip opens something.
+struct ChipCaret: View {
+    @Environment(\.palette) private var palette
+    var body: some View {
+        Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(palette.inkFaint)
+            .accessibilityHidden(true)
+    }
+}
+
 extension View {
     func composerPanel(_ style: ComposerPanel.Style) -> some View { modifier(ComposerPanel(style: style)) }
+    func liftedChip(open: Bool = false) -> some View { modifier(LiftedChip(open: open)) }
 }
 
 /// The active chat’s folder in the workspace row. A phone can't
@@ -117,8 +175,9 @@ struct ComposerFolderMenu: View {
                 HStack(spacing: 6) {
                     ComposerGlyph(name: "folder", size: 16).foregroundStyle(palette.inkSoft)
                     Text(name).font(.footnote.weight(.medium)).foregroundStyle(palette.ink).lineLimit(1).truncationMode(.middle)
+                    ChipCaret()
                 }
-                .padding(.horizontal, 4).frame(minHeight: 44).contentShape(Rectangle())
+                .liftedChip()
             }
             .accessibilityLabel("Folder")
             .accessibilityValue(name)

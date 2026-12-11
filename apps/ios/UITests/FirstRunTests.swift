@@ -218,6 +218,24 @@ extension XCUIApplication {
 }
 
 extension XCUIElement {
+    /// Types into a text input once it really has the keyboard. Right after a screen
+    /// opens, a tap can land while the app is still settling: the field does not take
+    /// focus, and `typeText` fails with "Neither element nor any descendant has
+    /// keyboard focus" (the pair field in runs 48550781798 and 48550776284, #3536).
+    /// So wait for the field to be hittable, tap, and if it still has no focus after a
+    /// moment, tap it once more before typing.
+    func tapAndType(_ text: String) {
+        func focused() -> Bool { (value(forKey: "hasKeyboardFocus") as? Bool) == true }
+        for attempt in 1...2 {
+            let ready = Date().addingTimeInterval(10)
+            while !isHittable, Date() < ready { RunLoop.current.run(until: Date().addingTimeInterval(0.25)) }
+            tap()
+            let deadline = Date().addingTimeInterval(attempt == 1 ? 4 : 8)
+            while !focused(), Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.25)) }
+            if focused() { break }
+        }
+        typeText(text)
+    }
     /// Taps until `done`, again every `timeout` while the element is still there.
     /// A menu still settling swallows a tap on its item and stays up with nothing
     /// done (Settings in run 40418883765, "Ask about this change" in 40382380988),
