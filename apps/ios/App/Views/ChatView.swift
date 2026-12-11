@@ -89,6 +89,7 @@ struct ChatView: View {
                 await chat.reload()
                 do {
                     try await chat.send(first.text, images: first.images)
+                    Haptics.tap()
                     if chat.isImageChat && store.drafts.draft(sessionId).text == first.text { store.drafts.clear(sessionId) }
                 } catch {
                     chat.handBack(first)
@@ -222,7 +223,7 @@ struct ChatView: View {
                         let working = chat.turn.compacting ? String(localized: "Compacting context") : String(localized: "Working…")
                         HStack(spacing: 8) {
                             ProgressView().controlSize(.small)
-                            Text(working).font(.footnote).foregroundStyle(palette.inkSoft)
+                            Text(working).font(.footnote).modifier(ActivityInk(active: true))
                         }
                         // A status line a full row tall: the audit measures it as a target.
                         .frame(minHeight: 44)
@@ -983,7 +984,7 @@ struct BlockView: View {
             AssistantReply(text: text, streaming: streaming, sessionId: chat.sessionId, voice: voice)
                 .modifier(StreamingReply(active: streaming, text: text))
         } else {
-            MarkdownText(text: text, topics: true, askTail: voice == .reply || voice == .attention)
+            MarkdownText(text: text, topics: true, askTail: voice == .reply || voice == .attention, streaming: streaming)
                 .foregroundStyle(voice == .working ? palette.inkSoft : palette.ink)
                 .modifier(StreamingReply(active: streaming, text: text))
         }
@@ -2106,7 +2107,7 @@ struct StepsSummaryRow: View {
             }
             .frame(width: 18)
             .accessibilityHidden(true)
-            Text(text).font(.footnote).foregroundStyle(palette.inkSoft).lineLimit(1)
+            Text(text).font(.footnote).lineLimit(1).modifier(ActivityInk(active: running))
             Spacer(minLength: 8)
             Button(action: toggle) {
                 Text(open ? LocalizedStringKey("Hide steps") : "Show steps").font(.footnote.weight(.semibold)).foregroundStyle(palette.accent)

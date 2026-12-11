@@ -215,8 +215,8 @@ private fun Blocks(blocks: List<MarkdownBlock>, style: MarkdownStyle, previews: 
                 is MarkdownBlock.Code ->
                     if (MermaidRules.isMermaid(block.language)) MermaidBlock(block.body, block.closed, style)
                     else CodeBlock(block.language, block.body, style)
-                is MarkdownBlock.Heading -> Text(
-                    inline(block.text, style, previews, cards),
+                is MarkdownBlock.Heading -> ReplyText(
+                    inline(block.text, style, previews, cards), block.text,
                     style = when {
                         block.level <= 1 -> MaterialTheme.typography.titleLarge
                         block.level == 2 -> MaterialTheme.typography.titleMedium
@@ -231,7 +231,7 @@ private fun Blocks(blocks: List<MarkdownBlock>, style: MarkdownStyle, previews: 
                     Blocks(block.blocks, style.copy(ink = style.soft), previews, cards, Modifier.padding(start = 10.dp))
                 }
                 MarkdownBlock.Rule -> HorizontalDivider(color = style.line)
-                is MarkdownBlock.Paragraph -> Text(inline(block.text, style, previews, cards), style = body)
+                is MarkdownBlock.Paragraph -> ReplyText(inline(block.text, style, previews, cards), block.text, style = body)
             }
         }
     }
@@ -249,8 +249,8 @@ private fun ListView(list: MarkdownList, depth: Int, style: MarkdownStyle, previ
                 Marker(list, depth, list.start + i, item, style)
                 Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (item.text.isNotEmpty() || item.children.isEmpty()) {
-                        Text(
-                            inline(item.text, style, previews, cards),
+                        ReplyText(
+                            inline(item.text, style, previews, cards), item.text,
                             style = if (item.task == MarkdownListItem.Task.DONE) body.copy(color = style.ink.copy(alpha = 0.7f)) else body,
                         )
                     }
@@ -397,8 +397,8 @@ private fun TableGrid(table: MarkdownTable, style: MarkdownStyle, previews: Chat
                             else -> Alignment.TopStart
                         },
                     ) {
-                        Text(
-                            inline(cell, style, previews, cards),
+                        ReplyText(
+                            inline(cell, style, previews, cards), cell,
                             style = if (r == 0) text.copy(fontWeight = FontWeight.SemiBold) else text,
                             textAlign = align,
                         )
@@ -576,8 +576,8 @@ internal fun CodeBlock(language: String, code: String, style: MarkdownStyle) {
                 )
             }
         }
-        Text(
-            code,
+        ReplyText(
+            AnnotatedString(code), code,
             style = Nekko.mono.merge(TextStyle(color = style.codeInk)),
             softWrap = false,
             modifier = Modifier

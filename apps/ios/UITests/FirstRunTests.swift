@@ -217,6 +217,13 @@ extension XCUIApplication {
     }
 }
 
+extension XCUIApplication {
+    /// The New chat composer's text field. Its placeholder differs by place and design ("Ask anything"
+    /// in the anchored composer, "What should your computer do?" in the pushed page), so find it by
+    /// the identifier that stays the same, which is also what VoiceOver users and UI tests rely on.
+    var newChatPrompt: XCUIElement { input("newChat.prompt") }
+}
+
 extension XCUIElement {
     /// Types into a text input once it really has the keyboard. Right after a screen
     /// opens, a tap can land while the app is still settling: the field does not take
