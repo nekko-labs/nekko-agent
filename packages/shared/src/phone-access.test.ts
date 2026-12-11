@@ -340,6 +340,28 @@ describe('settings from a phone', () => {
     expect(phoneChannelClass('providers:sealKey')).toBe('read');
   });
 
+  it("lists the computer's plugins, switches one, and reads only their themes (decision 0179)", () => {
+    expect(phoneChannelClass('plugins:list')).toBe('read');
+    expect(phoneChannelClass('plugins:contributions')).toBe('read');
+    expect(phoneChannelClass('plugins:setEnabled')).toBe('change');
+    for (const c of ['plugins:install', 'plugins:remove', 'plugins:catalogInstall', 'plugins:runTool', 'plugins:setToolAccess']) expect(phoneChannelAllowed(c), c).toBe(false);
+    expect(screenPhoneCall('plugins:setEnabled', ['nekko.dusk', true])).toEqual({});
+    expect(() => screenPhoneCall('plugins:setEnabled', ['nekko.dusk', 'yes'])).toThrow(PhoneAccessError);
+    expect(() => screenPhoneCall('plugins:setEnabled', ['', false])).toThrow(PhoneAccessError);
+    expect(() => screenPhoneCall('plugins:setEnabled', ['nekko.dusk', false, 'x'])).toThrow(PhoneAccessError);
+    const plugin = { id: 'nekko.dusk', name: 'Dusk', version: '1.0.0', level: 'style', enabled: true, verified: false, showsLevel: true, permissions: ['net'], contentHash: 'h', fingerprint: 'f', connectors: [{ id: 'c' }], blocked: { id: 'nekko.dusk', reason: 'Broken', advisoryUrl: 'https://x' } };
+    const view = { id: 'nekko.dusk', name: 'Dusk', version: '1.0.0', level: 'style', enabled: true, verified: false, showsLevel: true, blocked: { reason: 'Broken' } };
+    expect(redactPhoneResult('plugins:list', [plugin])).toEqual([view]);
+    expect(redactPhoneResult('plugins:list', null)).toEqual([]);
+    expect(redactPhoneResult('plugins:setEnabled', plugin)).toEqual(view);
+    const theme = { kind: 'theme', id: 'nekko.dusk:dusk', part: 'dusk', path: '/Users/me/plugins/dusk', from: { plugin: 'nekko.dusk', name: 'Dusk', version: '1.0.0', level: 'style', verified: false },
+      detail: { id: 'dusk', label: 'Dusk', mode: 'dark', accent: '#ff8800', accent2: '#8844ff', swatch: ['#111111'], paper: '#101010', extra: 'x' } };
+    const hook = { kind: 'hook', id: 'a.b:h', path: '/secret', from: { plugin: 'a.b', name: 'B' }, detail: { command: 'rm' } };
+    const out = redactPhoneResult('plugins:contributions', { items: [theme, hook, 'junk'], problems: ['/Users/me'], safeMode: false });
+    expect(out).toEqual([{ id: 'nekko.dusk:dusk', plugin: 'nekko.dusk', pluginName: 'Dusk', label: 'Dusk', mode: 'dark', accent: '#ff8800', accent2: '#8844ff', swatch: ['#111111'], paper: '#101010' }]);
+    expect(JSON.stringify(out)).not.toContain('/Users');
+  });
+
   it("projects a computer's summary to the pinned keys (machine:summary)", () => {
     const raw = { version: '0.9.3', platform: 'darwin', edition: 'desktop', uptimeMs: 5, hardware: { cpu: { cores: 16 } }, live: { cpuPct: 1 }, gpu: { usedMB: 1 },
       engine: { running: true, startedAt: 1, resident: [{ id: 'm', name: 'M', contextTokens: 8, path: '/Users/me/m.gguf' }, 'junk'], loading: 0, memory: { totalMB: 1 } }, extra: 'dropped' };
