@@ -19,8 +19,8 @@ const root = new URL('../apps/website/', import.meta.url);
 const site = JSON.parse(await readFile(new URL('../vercel.json', import.meta.url), 'utf8'));
 const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
 const ID = 'AAAAAAAAAAAAAAAAAAAAAA';
-let reply;
-const hits = [];
+let reply, invited, signedIn = false;
+const hits = [], opened = [];
 
 async function seal(name, type, text) {
   const key = crypto.getRandomValues(new Uint8Array(32)), nonce = crypto.getRandomValues(new Uint8Array(12));
@@ -35,7 +35,17 @@ const server = createServer(async (req, res) => {
   const path = new URL(req.url, 'http://x').pathname;
   hits.push(req.url);
   const json = (status, body) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
-  if (path.startsWith('/v1/s/')) return json(...reply);
+  if (path.endsWith('/open')) {
+    // An invite opened without an account (decision 0177): choose first, then the file or a token.
+    const body = JSON.parse(await new Promise((ok) => { let d = ''; req.on('data', (c) => d += c); req.on('end', () => ok(d || '{}')); }));
+    opened.push(body);
+    if (!body.as) return json(200, { choose: true, email: 'dan@client.com' });
+    signedIn = body.as === 'account';
+    return body.as === 'account' ? json(201, { token: 'nk_' + 'a'.repeat(43), account: { email: 'dan@client.com' } }) : json(...invited);
+  }
+  if (path.startsWith('/v1/s/')) return json(...(signedIn && req.headers.authorization ? invited : reply));
+  if (path === '/auth/v1/otp') return json(200, {});
+  if (path === '/auth/v1/verify') return json(200, { access_token: 'jwt' });
   if (path === '/v1/auth/config') return json(200, { supabaseUrl: 'http://127.0.0.1', supabaseAnonKey: 'x', providers: [{ id: 'google', name: 'Google' }] });
   const headers = Object.fromEntries(site.headers.filter((h) => new RegExp(`^${h.source}$`).test(path)).flatMap((h) => h.headers.map((x) => [x.key, x.value])));
   const file = /^\/s\/[^/]+$/.test(path) ? 'share.html' : extname(path) ? path.slice(1) : `${path.slice(1)}.html`;
@@ -112,6 +122,29 @@ try {
   await (await open('text', ...ok(text))).context.close();
   await (await open('sign-in', [401, { error: 'sign-in' }], `#k=${good.key}`)).context.close();
   await (await open('sign-in-phone', [401, { error: 'sign-in' }], `#k=${good.key}`, { width: 390 })).context.close();
+  // Invited, no account: email, code, then Create account and open (encouraged) or Just open the file.
+  invited = [200, { blob: good.blob }];
+  for (const [name, opts, pick] of [['invite-choose', {}, 'Create account and open'], ['invite-choose-phone', { width: 390 }, 'Just open the file'], ['invite-choose-dark', { dark: true }, null]]) {
+    signedIn = false;
+    const { page, context, errors } = await open(name + '-email', [401, { error: 'sign-in' }], `#k=${good.key}`, opts);
+    await page.fill('input[name=email]', 'dan@client.com');
+    await page.getByRole('button', { name: 'Send code' }).click();
+    await page.fill('input[name=code]', '123456');
+    await page.getByRole('button', { name: 'Verify code' }).click();
+    await page.getByRole('button', { name: 'Create account and open' }).waitFor();
+    await page.screenshot({ path: `${out}/${name}.png` });
+    check(await page.locator('.sign-in-legal a').count() === 2, `${name}: Terms and Privacy policy are linked by Create account`);
+    if (pick) {
+      await page.getByRole('button', { name: pick }).click();
+      await page.locator('iframe').waitFor();
+      check(await page.frameLocator('iframe').getByRole('button').textContent() === 'Pay', `${name}: ${pick} opens the file`);
+      await page.screenshot({ path: `${out}/${name}-opened.png` });
+    }
+    check(!errors.length, `${name}: no page errors ${errors}`);
+    await context.close();
+  }
+  check(opened.some((b) => b.as === 'account' && /^\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2}$/.test(b.terms)), 'Create account sends the Terms version shown');
+  check(opened.some((b) => b.as === 'guest' && !b.terms), 'Just open sends no Terms acceptance');
   await (await open('denied', [403, { error: 'no-access' }], `#k=${good.key}`)).context.close();
   await (await open('gone', [410, { error: 'no-longer-shared' }], `#k=${good.key}`)).context.close();
   check(!hits.some((h) => h.includes(good.key)), 'the key never reached the server');

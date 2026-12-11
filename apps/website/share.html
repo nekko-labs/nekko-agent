@@ -36,6 +36,10 @@
       .share-message .feedback { margin: 0; font-size: 14px; color: var(--ink); }
       .share-message form + button { margin-top: 12px; background: none; color: var(--muted); }
       :root[data-theme='dark'] .share-message form + button { color: var(--muted); }
+      .share-choice button { width: 100%; }
+      .share-choice .sign-in-legal { margin: 8px 0 20px; }
+      .share .share-quiet, :root[data-theme='dark'] .share .share-quiet { background: none; color: var(--ink); }
+      .share-choice .share-note { margin: 0; font-size: 13px; }
     </style>
   </head>
   <body class="share">
@@ -47,6 +51,6 @@
     <main data-share aria-live="polite"><div class="share-message"><p>Opening…</p></div></main>
     <noscript><p style="padding:24px">This page opens the file in your browser, so it needs JavaScript.</p></noscript>
     <!-- No analytics here: the page's URL holds the key to someone's file. -->
-    <script type="module" src="/share.js?v=1"></script>
+    <script type="module" src="/share.js?v=2"></script>
   </body>
 </html>
