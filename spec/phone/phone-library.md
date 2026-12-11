@@ -100,7 +100,7 @@ A Nekko Cloud share page (`https://nekkoagent.com/s/<id>#k=<key>`) offers **Open
 - Only the newest link counts: a second one replaces the first one's card.
 - Not yet: checking a kept copy for a newer version (the desktop does, #4728), and a share link arriving as an https Universal Link / App Link instead of through the page's button.
 
-iPhone: `[implemented 2026-12-11 (PR for #4729); NekkoKit unit tests on Linux (the link, the vector, a changed byte, a wrong key, keeping and listing, every refusal, signed in and signed out requests) and the Library UI tests on the CI simulator against a stand-in Nekko Cloud (the card, the opened page, the Shared with you row, the sign-in and damaged cards); not yet tried with a real share, on a device, or with the link arriving from Safari]`
+iPhone: `[implemented 2026-12-11 (PR #4734); NekkoKit unit tests on Linux (the link, the vector, a changed byte, a wrong key, keeping and listing, every refusal, signed in and signed out requests) and the Library UI tests on the CI simulator against a stand-in Nekko Cloud (the card, the opened page, the Shared with you row, the sign-in and damaged cards); not yet tried with a real share, on a device, or with the link arriving from Safari]`
 
 ## Unfinished
 
