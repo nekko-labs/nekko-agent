@@ -256,7 +256,7 @@ pub async fn refresh_kill_list(ctx: &Ctx) -> Result<Value, String> {
         if list.blocked(id).is_some() {
             crate::plugin_tools::stop(id);
         }
-        ctx.mcp.stop_plugin(id);
+        crate::routes::active_mcp(ctx).stop_plugin(id);
         ctx.hub.publish(crate::plugins::CHANGED, json!({ "id": id }), false);
     }
     Ok(json!({ "generatedAt": list.generated_at, "blocked": list.plugins.len() }))

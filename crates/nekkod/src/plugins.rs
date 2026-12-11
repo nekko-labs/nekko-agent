@@ -407,7 +407,7 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
     if crate::plugin_catalog::CHANNELS.contains(&channel) {
         let out = crate::plugin_catalog::route(ctx, channel, args).await?;
         if let Some(id) = changed(channel, &out) {
-            ctx.mcp.stop_plugin(&id);
+            crate::routes::active_mcp(ctx).stop_plugin(&id);
             ctx.hub.publish(CHANGED, serde_json::json!({ "id": id }), false);
         }
         return Ok(out);
@@ -418,7 +418,7 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
         tokio::task::spawn_blocking(move || route_blocking(&dir, &name, &args)).await.map_err(|e| e.to_string())??;
     if let Some(id) = changed(channel, &out) {
         // Its connectors stop now; the next turn starts them on its new files if it is still on (#4337).
-        ctx.mcp.stop_plugin(&id);
+        crate::routes::active_mcp(ctx).stop_plugin(&id);
         ctx.hub.publish(CHANGED, serde_json::json!({ "id": id }), false);
     }
     Ok(out)
