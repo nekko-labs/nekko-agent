@@ -22,6 +22,7 @@ import {
   type LibraryGroupBy, type LibraryLayout,
 } from '../components/library/libraryPrefs.js';
 import { thisComputerName } from '../components/ComputerChip.js';
+import { SharedFileLoader } from '../components/library/SharedFileLoader.js';
 import { ChevronDownIcon, ChevronIcon, ExternalIcon, PanelLeftIcon } from '../icons.js';
 import {
   artifactCandidates, folderDesigns, groupArtifacts, groupDesignVersions, helperCandidates, libraryEntryFor, mergeArtifacts, movedPaths, presentPaths, readProjectDesignFolders, relocate, sessionArtifacts, withFolderDesigns,
@@ -164,7 +165,7 @@ export function ArtifactsView() {
     profile: s.settings?.workProfile,
   })));
   // A chat's "Open in Library" goes straight to its file: the first-visit guide waits for a visit of its own.
-  const [showIntro, setShowIntro] = useState(() => !libraryIntroSeen() && !useStore.getState().libraryRequest);
+  const [showIntro, setShowIntro] = useState(() => !libraryIntroSeen() && !useStore.getState().libraryRequest && !useStore.getState().sharedOpening);
   // One right-click menu for every tile and row: Copy link, Share, Open file and Download for the file under the pointer.
   const [linkMenu, setLinkMenu] = useState<{ path: string; x: number; y: number } | null>(null);
   const menuFor = (path: string) => (ev: React.MouseEvent) => { ev.preventDefault(); setLinkMenu({ path, x: ev.clientX, y: ev.clientY }); };
@@ -519,8 +520,9 @@ export function ArtifactsView() {
   );
 
   return (
-    <div className="flex h-full min-h-0 flex-col" data-artifacts-view data-library-layout={layout}>
+    <div className="relative flex h-full min-h-0 flex-col" data-artifacts-view data-library-layout={layout}>
       {showIntro && <LibraryIntro onClose={closeIntro} />}
+      <SharedFileLoader />
       <header className={`${full ? 'hidden' : selected ? 'hidden md:flex' : 'flex'} min-w-0 items-center gap-3 border-b border-line px-4 py-2`}>
         {!hasAppChrome && <h1 className="view-title shrink-0">Library</h1>}
         {!noFiles && (

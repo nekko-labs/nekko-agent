@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { useStore } from '../store.js';
 import { notificationSessionId, parseWorkflowRunLink } from '../notifications.js';
 import { hypergateConnectPort } from '../deepLinks.js';
-import { parseArtifactLink } from '../artifactLinks.js';
+import { parseArtifactLink, parseSharedLink } from '../artifactLinks.js';
+import { openSharedLink } from './library/SharedFileLoader.js';
 import { fileListed, locateFile } from '../locateFile.js';
 import { offerLinkCode, saveOffer } from '../offerCode.js';
 import { openSettingsPage } from '../settingsPage.js';
@@ -62,6 +63,12 @@ export function DeepLinkListener() {
       }
       if (url === 'nekko-agent://chat/new') {
         void useStore.getState().newChat().catch(e => useStore.getState().pushToast('error', e.message));
+        return;
+      }
+      // Open in Nekko Agent on a share link's page (#4720): Library, with a loader until the file is open.
+      const shared = parseSharedLink(url);
+      if (shared) {
+        void openSharedLink(shared);
         return;
       }
       // A copied artifact link: open that file in Library, or say it is not on this computer.

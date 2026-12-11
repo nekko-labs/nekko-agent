@@ -1424,6 +1424,11 @@ export interface NekkoApi {
    * Returns a data URL (`data:image/webp;base64,...`) or null when not cached.
    */
   libraryThumbGet?(path: string, revision: string | number): Promise<string | null>;
+  /**
+   * Keep an unlocked shared file as the copy for that share (main/sharedFiles.ts, #4720) and
+   * answer its path, so Library opens it like any other file. The desktop app only.
+   */
+  saveSharedCopy?(id: string, name: string, bytes: Uint8Array): Promise<string>;
   /** Write a Library thumbnail to the on-disk cache. `data` is a data URL. */
   libraryThumbPut?(path: string, revision: string | number, data: string): Promise<void>;
   /**
