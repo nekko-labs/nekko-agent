@@ -44,13 +44,16 @@ struct ReplyVoicesFixture: View {
     private static let researchPrompt = "Who rents H200s by the hour right now, and roughly what does it cost?"
     private static let researchReply = "A few providers list on-demand H200 capacity today. NEAR AI Cloud offers H200 nodes billed per hour with no minimum term, and aggregators like LLM24 compare spot prices across several hosts, which currently land in a band of roughly $3 to $4.50 per GPU hour. AM Compute sells reserved H200 blocks if you need a fixed monthly rate. For short experiments, on-demand is the better fit."
     @State private var streamed = 40
+    private static let researchLinks = #"Links: [{"title":"NEAR AI Cloud pricing","url":"https://cloud.near.ai/pricing"},{"title":"H200 prices compared","url":"https://www.llm24.net/h200"},{"title":"H200 rental","url":"https://www.getdeploying.com/h200"},{"title":"GPU prices","url":"https://www.runpod.io/pricing"}]"#
 
     private var blocks: [Block] {
         if streamingDemo {
             let writing = streamed < Self.researchReply.count
             return [
                 .user(id: "research", text: Self.researchPrompt, at: nil, images: 0),
-                tool("search", "web_search", "H200 hourly rental price", key: "query"),
+                .tool(id: "search", name: "web_search", label: "H200 hourly rental price", status: .ok, output: Self.researchLinks,
+                      input: ["query": .string("H200 hourly rental price")]),
+                Self.tool("fetch", "fetch_url", "https://www.amcompute.com/h200", key: "url"),
                 .assistant(id: "live-research", text: String(Self.researchReply.prefix(streamed)), reasoning: nil, streaming: writing, interrupted: false),
             ]
         }
@@ -66,6 +69,7 @@ struct ReplyVoicesFixture: View {
     var body: some View {
         let voices = Dictionary(uniqueKeysWithValues: zip(blocks.map(\.id), ReplyTopics.voices(blocks, running: running)))
         let rows = TranscriptRow.of(blocks)
+        let sources = ReplySources.byReply(blocks)
         let items = folded ? TranscriptRow.folded(rows, open: open, running: running, voices: voices.compactMapValues { $0 })
             : TranscriptRow.detailed(rows, footers: [:])
         ScrollView {
@@ -79,7 +83,7 @@ struct ReplyVoicesFixture: View {
                         }
                     case .row(let row, let reasoning):
                         switch row {
-                        case .block(let block): BlockView(block: block, voice: voices[block.id] ?? nil, reasoning: reasoning)
+                        case .block(let block): BlockView(block: block, voice: voices[block.id] ?? nil, sources: sources[block.id] ?? [], reasoning: reasoning)
                         case .agents(let blocks): ForEach(blocks) { BlockView(block: $0) }
                         case .purpose(let purpose, let items, let calls):
                             PurposeGroupRow(purpose: purpose, blocks: items, calls: calls) { BlockView(block: $0) }
