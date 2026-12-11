@@ -17,6 +17,7 @@ import { replayPatch } from './components/onboarding/onboardingReplay.js';
 import { putCachedSession } from './sessionCache.js';
 import { clearDraft, loadDraft } from './composerDrafts.js';
 import { autoDismisses, overflowToasts, TOAST_EXIT_MS, TOAST_MS } from './toastQueue.js';
+import { applyReduceMotion } from './motion.js';
 import { loadLayout, maxIdSeq, pruneLayout, saveLayout } from './workspacePersist.js';
 import {
   allPanes,
@@ -1216,6 +1217,8 @@ export const useStore = create<UiState>((set, get) => ({
     const scale = textScaleOf(settings?.textScale);
     // A browser tab has no page zoom to set, so it falls back to CSS zoom.
     root.style.zoom = setPageZoom(scale / 100) || scale === 100 ? '' : `${scale}%`;
+    // Settings > Accessibility > Reduce motion.
+    applyReduceMotion(settings?.reduceMotion);
 
     // The native window buttons sit in our title bar, so they have to follow
     // the theme with everything else.

@@ -168,7 +168,9 @@ private struct WindowTint: UIViewRepresentable {
 struct Themed: ViewModifier {
     let choice: String
     let appearance: Appearance?
+    var reduceMotion: ReduceMotionChoice = .system
     @Environment(\.colorScheme) private var system
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
 
     func body(content: Content) -> some View {
         let scheme = resolved
@@ -179,6 +181,7 @@ struct Themed: ViewModifier {
             }
             .environment(\.seasonalDecoration, SeasonalDecoration(preset: preset))
             .environment(\.palette, palette)
+            .environment(\.reduceMotion, ReduceMotion.resolve(reduceMotion, system: systemReduceMotion))
             .preferredColorScheme(scheme)
             .tint(palette.accent)
             .background { WindowTint(color: palette.accent) }
