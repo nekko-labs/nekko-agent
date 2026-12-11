@@ -23,7 +23,14 @@ export const SHARED_FILE_MAX_BYTES = 11 * 1024 * 1024;
 export function safeSharedName(name: string): string {
   const base = String(name).split(/[\\/]/).pop() ?? '';
   // eslint-disable-next-line no-control-regex
-  let out = base.replace(/[<>:"|?*\u0000-\u001f\u007f]/g, '_').replace(/^[.\s]+|[.\s]+$/g, '');
+  let out = base.replace(/[<>:"|?*\u0000-\u001f\u007f]/g, '_');
+  // Dots and spaces off both ends, in one pass each: a trailing-anchored regex is slow on long runs.
+  const edge = (c: string) => c === '.' || /\s/.test(c);
+  let start = 0;
+  let end = out.length;
+  while (start < end && edge(out[start])) start++;
+  while (end > start && edge(out[end - 1])) end--;
+  out = out.slice(start, end);
   if (out.length > 120) {
     const ext = /\.[A-Za-z0-9]{1,8}$/.exec(out)?.[0] ?? '';
     out = out.slice(0, 120 - ext.length) + ext;

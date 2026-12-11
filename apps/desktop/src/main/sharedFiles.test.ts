@@ -24,6 +24,12 @@ describe('a shared file kept on this computer (#4720)', () => {
     expect(safeSharedName('C:\\Windows\\a?b*.md')).toBe('a_b_.md');
     expect(safeSharedName('CON.txt')).toBe('_CON.txt');
     expect(safeSharedName(' . ')).toBe('shared-file');
+    expect(safeSharedName('. a b . ')).toBe('a b');
+    // Long runs of whitespace stay fast (CodeQL js/polynomial-redos).
+    const started = Date.now();
+    expect(safeSharedName('a' + '\t'.repeat(100_000) + 'b')).toMatch(/^a_+/);
+    expect(safeSharedName('a' + ' '.repeat(100_000) + '.')).toBe('a');
+    expect(Date.now() - started).toBeLessThan(500);
     expect(safeSharedName('x'.repeat(300) + '.html')).toMatch(/^x{115}\.html$/);
   });
 
