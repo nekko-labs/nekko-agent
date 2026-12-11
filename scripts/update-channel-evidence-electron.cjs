@@ -10,9 +10,12 @@ const resize=async width=>{win.setContentSize(width,H);for(let i=0;i<6;i++){awai
 const capture=async name=>{await stable();await win.capturePage(undefined,{stayHidden:true,stayAwake:true});await stable();const image=await win.capturePage(undefined,{stayHidden:true,stayAwake:true});if(image.isEmpty())throw Error('empty capture');const file=path.join(dir,name+'.png');fs.writeFileSync(file,image.toPNG());report.captures.push({file,size:image.getSize()})};
 const check=async(name,s)=>{try{report.checks.push({name,passed:!!await run(s)})}catch(e){report.checks.push({name,passed:false,error:String(e)})}};
 // React listens for input/change on the select; set the value through the native setter so it sees the change.
-const choose=v=>run(`(()=>{const s=document.querySelector('#update-channel');const set=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set;set.call(s,${JSON.stringify(v)});s.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);
+// One fixed script per channel, so no script is built from a value.
+const CHOOSE={nightly:"(()=>{const s=document.querySelector('#update-channel');const set=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set;set.call(s,'nightly');s.dispatchEvent(new Event('change',{bubbles:true}));return true})()",stable:"(()=>{const s=document.querySelector('#update-channel');const set=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set;set.call(s,'stable');s.dispatchEvent(new Event('change',{bubbles:true}));return true})()"};
+const choose=v=>run(CHOOSE[v]);
+const THEME={light:"document.documentElement.dataset.theme='light'",dark:"document.documentElement.dataset.theme='dark'"};
 try{await win.loadFile(path.join(dir,'index.html'));win.showInactive();await sleep(800);await stable();
-for(const width of [1280,480])for(const theme of ['light','dark']){await resize(width);await run(`document.documentElement.dataset.theme='${theme}'`);await stable();const label=`${width}-${theme}`;
+for(const width of [1280,480])for(const theme of ['light','dark']){await resize(width);await run(THEME[theme]);await stable();const label=`${width}-${theme}`;
 await check(label+' no horizontal overflow',`document.documentElement.scrollWidth<=innerWidth+1`);
 if(kind==='after'){
 await check(label+' channel row defaults to Stable',`document.querySelector('#update-channel').value==='stable'&&document.body.innerText.includes('A tested release once a week')`);
