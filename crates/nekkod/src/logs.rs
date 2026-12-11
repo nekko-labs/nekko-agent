@@ -679,10 +679,12 @@ impl Logs {
 }
 
 pub async fn route(ctx: &crate::routes::Ctx, channel: &str, args: &[Value]) -> Result<Value, String> {
-    let logs = Logs::new(&ctx.machine_dir, &ctx.scope);
+    // Settings > Logs is the active profile's: its chats' command logs, beside this computer's.
+    let (_, stores) = ctx.profiles.active_stores();
+    let logs = Logs::new(&ctx.machine_dir, &stores.scope);
     match channel {
         "logs:list" => {
-            let store = ctx.sessions.clone();
+            let store = stores.sessions.clone();
             tokio::task::spawn_blocking(move || {
                 let titles: std::collections::HashMap<String, String> = store
                     .summaries()

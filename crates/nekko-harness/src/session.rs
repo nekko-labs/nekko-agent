@@ -432,14 +432,16 @@ impl Session {
         }
     }
 
-    /// Drop the line [`Session::readable`] waited for, when it is only
-    /// bookkeeping ([`is_passive`]) that no turn needs to see.
-    pub fn skip_passive(&mut self) -> bool {
-        if self.held.front().is_some_and(|l| is_passive(l)) {
-            self.held.pop_front();
-            return true;
+    /// Consume passive output without waking a turn, but forward any plan usage.
+    pub fn skip_passive(&mut self, report_usage: impl FnOnce(Value)) -> bool {
+        let Some(line) = self.held.front().filter(|l| is_passive(l)) else { return false };
+        if let Ok(event) = serde_json::from_str::<Value>(line.trim())
+            && event["type"] == "rate_limit_event"
+        {
+            report_usage(event);
         }
-        false
+        self.held.pop_front();
+        true
     }
 
     /// Whether Claude Code has background tasks (shell commands, sub-agents)

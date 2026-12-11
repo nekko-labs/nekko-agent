@@ -42,7 +42,7 @@ import { SettingsSearch } from '../components/SettingsSearch.js';
 import { AgentsBreadcrumb } from '../components/AgentsBreadcrumb.js';
 import { ProjectManagementToggles, PullRequestToggles } from '../components/WorkTrackingToggles.js';
 import { WallLayoutSettings } from './WallLayoutSettings.js';
-import { AnimationsSection, DesktopBehaviorSection, FunSection } from './DesktopBehaviorSections.js';
+import { AccessibilitySection, AnimationsSection, DesktopBehaviorSection, FunSection } from './DesktopBehaviorSections.js';
 import { SidebarSettings } from './SidebarSettings.js';
 import { StorageSettings, formatBytes } from '../components/StorageSettings.js';
 import { PluginsSettings } from '../components/PluginsSettings.js';
@@ -60,6 +60,7 @@ import { forwardWheelToContent } from '../railWheel.js';
 import { AgentServerSection } from '../components/server/AgentServerSection.js';
 import { YourLookSection } from '../components/YourLookSection.js';
 import { EditLayoutSection } from '../components/EditLayoutSection.js';
+import { LayoutSection } from '../components/LayoutSection.js';
 import { ChoiceList, SettingRow, SettingsLabel, SettingsSection } from '../components/SettingsSection.js';
 import { RowsSkeleton } from '../components/Skeleton.js';
 
@@ -376,6 +377,7 @@ export function SettingsView() {
             </SettingsGroup>
             <SettingsGroup id="customize">
               <ErrorBoundary label="Your look"><YourLookSection /></ErrorBoundary>
+              <ErrorBoundary label="Layout"><LayoutSection /></ErrorBoundary>
               <ErrorBoundary label="Edit layout"><EditLayoutSection /></ErrorBoundary>
               <SettingsSection id="appearance" title="Theme">
                 <ErrorBoundary label="Appearance"><ThemePresetPicker settings={settings} update={update} /></ErrorBoundary>
@@ -389,6 +391,9 @@ export function SettingsView() {
                 />
               </SettingsSection>
               {/* Keep existing subsection anchors while the rail groups them under Customize. */}
+              <div id="settings-accessibility">
+                <AccessibilitySection settings={settings} update={update} />
+              </div>
               <div id="settings-style">
                 <ErrorBoundary label="Style"><StyleSection settings={settings} update={update} /></ErrorBoundary>
               </div>

@@ -8,6 +8,7 @@ import { MONITORS, normalizeMonitorOrder, placeMonitor, reorderMonitor, type Com
 import { useStore } from '../store.js';
 import { stableSelector } from '../selectStable.js';
 import { useProviderLimitsPortfolio } from '../useLimits.js';
+import { accountIdentity, identityLine } from '../providerAccounts.js';
 import { accountEmailOf, useAccountEmails } from '../accountEmails.js';
 import { BUDGET_RANGE_LABEL, attributionRange, budgetRange, localRuntimeMetrics, utilizationProviders } from './monitorMetrics.js';
 import { RunningMonitor } from './RunningMonitor.js';
@@ -31,6 +32,7 @@ import { usePanelPresence } from '../usePanelPresence.js';
 import { dockMinimizeTransition } from './dockMinimize.js';
 import { useWasDetailed } from '../simpleMode.js';
 import { EASE_OUT } from '../easing.js';
+import { reducedMotionQuery } from '../motion.js';
 
 const MONITOR_ICONS: Record<MonitorKey, (p: { className?: string }) => React.ReactElement> = { running: GfBoltIcon, utilization: GfBarChartHorizontalIcon, budget: MoneyIcon, hardware: ServerIcon, git: BranchIcon };
 
@@ -147,7 +149,7 @@ export function MonitorsDock(props: MonitorsDockProps) {
     if (!flight || lift) return;
     landed.current = null;
     const node = monitorsRef.current?.querySelector<HTMLElement>(`[data-monitor="${flight.key}"]`);
-    if (!node || typeof node.animate !== 'function' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (!node || typeof node.animate !== 'function' || reducedMotionQuery().matches) return;
     const r = node.getBoundingClientRect();
     const dx = flight.x - grab.current.x - r.left;
     const dy = flight.y - grab.current.y - r.top;
@@ -245,7 +247,7 @@ export function MonitorsDock(props: MonitorsDockProps) {
       setState((s) => ({ ...s, dock: { ...s.dock, minimized: { ...s.dock.minimized, [key]: value } } }));
       setCollapsing(null);
     };
-    minimizeTransition.current.start(!value || window.matchMedia('(prefers-reduced-motion: reduce)').matches, () => setCollapsing(key), commit);
+    minimizeTransition.current.start(!value || reducedMotionQuery().matches, () => setCollapsing(key), commit);
   };
 
   const setShow = (show: boolean) => setState((s) => ({ ...s, dock: { ...s.dock, show, simpleShow: show } }));
@@ -529,15 +531,17 @@ function Utilization({ providers, usage: localUsage, now, onOpenModels }: Pick<M
       // A Claude plan card from an older build: no sign-in to fix it with here.
       const retiredClaudePlan = provider.kind === 'anthropic' && provider.auth === 'subscription' && !oauthProviderOffered('claude');
       const status = retiredClaudePlan ? 'Claude plan sign-in is no longer available. Add an Anthropic API key in Models.'
-        : provider.auth === 'subscription' && !provider.tokenKey ? 'Not signed in.'
+        : provider.kind === 'claude-code' && provider.account?.signedIn === false ? 'Not signed in.'
+        : provider.kind !== 'claude-code' && provider.auth === 'subscription' && !provider.tokenKey ? 'Not signed in.'
         : !key ? 'Usage API unavailable.'
         : problem ? describeLimitsProblem(problem, now)
-        : !limits ? (answered.has(key) ? 'Quota unavailable.' : 'Reading provider quota…')
+        : !limits ? (answered.has(key) ? provider.kind === 'claude-code' && provider.account?.plan ? 'No usage reported yet.' : 'Quota unavailable.' : 'Reading provider quota…')
         : windows.length === 0 ? 'No quota windows reported.' : null;
       const needsSignIn = problem?.kind === 'auth_expired' || problem?.kind === 'signed_out';
-      const email = accountEmailOf(provider, accountEmails);
-      // Shorten the billing descriptor, not the account name after the dot.
-      const label = provider.auth === 'subscription' || provider.kind === 'claude-code'
+      const claude = provider.kind === 'claude-code' && provider.account?.plan ? accountIdentity(provider) : null;
+      const email = claude?.email ?? accountEmailOf(provider, accountEmails);
+      // Use the actual personal/organization identity, not a shared email or generic label.
+      const label = claude ? identityLine(claude) : provider.auth === 'subscription' || provider.kind === 'claude-code'
         ? provider.label.replace(/^([^·]*?)(?:\s+subscription|\s*\(subscription\))(?=\s*(?:·|$))/i, '$1 (sub)')
         : provider.label;
       return <div key={provider.id} className="monitors-dock__provider" data-limits-problem={problem?.kind}>
@@ -561,6 +565,7 @@ function Utilization({ providers, usage: localUsage, now, onOpenModels }: Pick<M
         })}
         {limits?.creditsState === 'balance' && limits.creditsBalance != null && <div className="monitors-dock__metric-row"><span>API usage credits</span><strong>{formatUSD(limits.creditsBalance)}</strong></div>}
         {limits?.creditsState === 'disabled' && <p className="monitors-dock__note">Extra usage credits disabled</p>}
+        {provider.kind === 'claude-code' && limits?.updatedAt ? <p className="monitors-dock__note">Last reported {new Date(limits.updatedAt).toLocaleString()}</p> : null}
       </div>;
     })}
     <div><div className="monitors-dock__metric-row"><span>Tokens today</span><strong title={todayTokens?.toLocaleString()}>{todayTokens == null ? 'Unavailable' : compact(todayTokens)}</strong></div>

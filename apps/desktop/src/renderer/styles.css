@@ -840,6 +840,13 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
   from { opacity: 0; transform: translateY(8px) scaleY(0.93); }
   to { opacity: 1; transform: none; }
 }
+/* With nothing above it (an agent window's composer has no header row), the
+   queue's fill is the composer's top edge, so its corners follow the
+   composer's inside its 1px border. Square, they painted over the rounded
+   border. Under a header or controls row it stays square. The resize grip
+   and the cat are positioned, not rows, so they do not count. */
+.composer-queue { border-radius: calc(var(--radius-2xl) - 1px) calc(var(--radius-2xl) - 1px) 0 0; }
+.composer > :not(.absolute, .chat-mascot) ~ .collapse-wrap .composer-queue { border-radius: 0; }
 
 /* The send control is Aphelion herself, not a filled button: no background,
    just the avatar that lifts and brightens a touch on hover / press. */
@@ -2967,6 +2974,16 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
     scroll-behavior: auto !important;
   }
 }
+/* Settings > Accessibility > Reduce motion: Always. The same collapse as the
+   OS rule above, for someone who wants less motion in Nekko only. */
+:root[data-reduce-motion='always'] *,
+:root[data-reduce-motion='always'] *::before,
+:root[data-reduce-motion='always'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0s !important;
+  scroll-behavior: auto !important;
+}
 
 /* Clean, conversational thread (no bubbles). The user's turn sits in a soft
    rounded block on the right; the assistant's reply is plain full-width prose on
@@ -2982,6 +2999,79 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
   background: var(--surface-2);
   color: var(--ink);
 }
+/* The reply being written (#4676, streamText.tsx): a wide accent band drifts
+   left to right through the ink text. The band is one composited layer moved by
+   transform; the blend mode tints only the text it passes (multiply turns light
+   ink into the accent on dark themes, screen turns dark ink into it on light
+   ones) and leaves the paper all but unchanged, so nothing repaints for it.
+   Under reduced motion the band is never rendered. */
+.msg-ai[data-streaming] { position: relative; }
+.stream-wave {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  container-type: inline-size;
+  mix-blend-mode: screen;
+}
+[data-theme='dark'] .stream-wave { mix-blend-mode: multiply; }
+.stream-wave-band {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: 12em;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  animation: stream-wave 4.5s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  will-change: transform;
+}
+@keyframes stream-wave {
+  from { transform: translateX(-12em); }
+  to { transform: translateX(100cqw); }
+}
+/* The pages a reply drew on (#4677, SourcesRow.tsx): numbered pills under the
+   reply. A wash, not a border; the initial stands in for a favicon so nothing
+   is fetched from the sites. */
+.reply-sources { margin-top: var(--q-inline); }
+.reply-sources-label { font-size: 0.75rem; color: var(--ink-faint); margin-bottom: var(--q-tight); }
+.reply-sources-list { display: flex; flex-wrap: wrap; gap: var(--q-inline); margin: 0; padding: 0; list-style: none; }
+.reply-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  max-width: 260px;
+  padding: 0 10px 0 4px;
+  border-radius: 14px;
+  background: var(--q-wash);
+  color: var(--ink-soft);
+  font-size: 0.75rem;
+  text-decoration: none;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+  &:hover { background: var(--q-wash-strong); color: var(--ink); }
+  &:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ring); }
+}
+.reply-source-more { padding: 0 10px; border: 0; cursor: pointer; font: inherit; font-size: 0.75rem; }
+.reply-source-initial {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.6875rem;
+  font-weight: 600;
+}
+.reply-source-n { color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.reply-source-host { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* New words fade in through these steps, newest first (useWordFade). */
+::highlight(stream-fade-0) { color: color-mix(in srgb, var(--ink) 12%, transparent); }
+::highlight(stream-fade-1) { color: color-mix(in srgb, var(--ink) 38%, transparent); }
+::highlight(stream-fade-2) { color: color-mix(in srgb, var(--ink) 64%, transparent); }
+::highlight(stream-fade-3) { color: color-mix(in srgb, var(--ink) 86%, transparent); }
+
 .msg-ai {
   overflow-wrap: anywhere;
   width: 100%;
@@ -3721,57 +3811,52 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
 @media (prefers-reduced-motion: reduce) { .pane-flash { animation: none; } }
 
 
-/* Response artifact cards (ChatArtifacts). A quieter cousin of the merged-PR
-   banner: the same left-to-right wash, but tinted from --accent so it follows
-   the theme, preset and any custom accent, and kept faint so a list of files
-   never reads as a celebration. Text stays --ink on a wash of at most ~12%. */
+/* Response artifact cards (ChatArtifacts, LocalImageCard, RemoteImageCard).
+   A file is a thing, not a grouping, so it is a raised object: one --surface
+   with --shadow-md, 16px corners and no border, like a fold panel. It lifts to
+   --shadow-float on hover. Inside, nothing gets a border: the type chip and
+   the actions are neutral washes, and plum is kept for focus. */
 .artifact-card {
-  border-color: color-mix(in srgb, var(--accent) 22%, var(--line));
-  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 8%, var(--surface)), var(--surface) 75%);
-  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+  transition: box-shadow var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
 }
 @media (hover: hover) {
-  .artifact-card:hover:not(:disabled) {
-    border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
-    background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 12%, var(--surface)), color-mix(in srgb, var(--accent) 3%, var(--surface)) 75%);
-    box-shadow: var(--shadow-sm);
-  }
+  .artifact-card:hover:not(:disabled) { box-shadow: var(--shadow-float); }
 }
-.artifact-card:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
-/* The cards under a reply sit in columns up to 320 px wide, left aligned, so
-   one file never stretches across the transcript; a narrow chat gets one column. */
-.chat-artifact-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 320px)); align-items: start; }
+.artifact-card:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+/* The cards sit in columns up to 320 px wide, left aligned, so one file never
+   stretches across the transcript; a narrow chat gets one column. The gap
+   leaves room for the shadows. */
+.chat-artifact-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 320px)); align-items: start; gap: 12px; }
 .chat-artifact-grid > * { margin-block: 0; max-width: 100%; }
 .artifact-card-chip {
-  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
-  color: color-mix(in srgb, var(--accent) 55%, var(--ink));
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--ink-soft);
 }
-.artifact-card-open { color: color-mix(in srgb, var(--accent) 40%, var(--ink-faint)); }
+.artifact-card-open { color: var(--ink-faint); transition: color var(--dur-fast) var(--ease-out); }
 @media (hover: hover) {
-  .artifact-card:hover:not(:disabled) .artifact-card-open { color: var(--accent); }
+  .artifact-card:hover:not(:disabled) .artifact-card-open { color: var(--ink); }
 }
-/* An HTML page drawn small above its card row, and a localhost preview server.
-   The thumbnail well is the card's tint until the page arrives; the page itself
-   sits on white, as a browser would draw it. */
-.artifact-render-thumb {
-  background: color-mix(in srgb, var(--accent) 5%, var(--surface-2));
-  border-bottom: 1px solid color-mix(in srgb, var(--accent) 18%, var(--line));
-}
+/* An HTML page drawn small above its card row. The well is a neutral wash
+   until the page arrives; the page itself sits on white, as a browser draws it. */
+.artifact-render-thumb { background: var(--surface-2); }
 .artifact-card-action {
-  border-color: color-mix(in srgb, var(--accent) 30%, var(--line));
-  background: var(--surface);
+  border: 0;
+  border-radius: 8px;
+  background: var(--surface-2);
   color: var(--ink);
-  transition: border-color 140ms ease, background-color 140ms ease;
+  transition: background-color var(--dur-fast) var(--ease-out), transform 160ms var(--ease-out);
 }
 @media (hover: hover) {
-  .artifact-card-action:hover:not(:disabled) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
+  .artifact-card-action:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 10%, var(--surface-2)); }
 }
+.artifact-card-action:active:not(:disabled) { transform: scale(0.97); }
 .artifact-card-action:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
-.artifact-live-label { color: color-mix(in srgb, var(--accent) 55%, var(--ink)); }
-@media (hover: hover) {
-  a.artifact-card:hover .artifact-card-open { color: var(--accent); }
-}
-@media (prefers-reduced-motion: reduce) { .artifact-card, .artifact-card-action { transition: none; } }
+.artifact-live-label { color: var(--ink-soft); }
+@media (prefers-reduced-motion: reduce) { .artifact-card, .artifact-card-action, .artifact-card-open { transition: none; } }
 
 /* The wall's one composer and the agent it speaks for. */
 .wall-num {

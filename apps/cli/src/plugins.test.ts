@@ -87,6 +87,16 @@ function client(over: Partial<PluginClient> = {}): PluginClient {
       enabled,
     })),
     pluginsRemove: vi.fn(async () => plugin),
+    pluginsCatalog: vi.fn(async () => ({
+      catalog: { name: "Nekko plugins", owner: "nekko-labs", official: true, plugins: [
+        { id: "nekko.calm", source: { repo: "nekko-labs/nekko-agent", path: "plugins/calm" }, categories: [],
+          releases: [{ version: "1.0.0", commit: "c".repeat(40), level: "style" as const, permissions: [] }],
+          available: { version: "1.0.0", level: "style" as const, commit: "c".repeat(40) } },
+      ] },
+      fetchedAt: 0,
+    })),
+    pluginsCatalogInspect: vi.fn(async () => ({ ...inspection, release: { version: "1.0.0", commit: "c".repeat(40) } })),
+    pluginsCatalogInstall: vi.fn(async () => ({ status: "installed" as const, plugin })),
     pluginsToolAccess: vi.fn(async () => ({ folders: [], policy: "ask" as const })),
     pluginsSetToolAccess: vi.fn(async (_id: string, access: PluginToolAccess) => access),
     customizationsGet: vi.fn(async () => ({
@@ -94,6 +104,7 @@ function client(over: Partial<PluginClient> = {}): PluginClient {
       theme: { mode: "dark" as const, preset: "dark", accent: null, accent2: null, fontSans: null, fontMono: null, textScale: null },
       nav: { order: null, views: null },
     })),
+    customizationsUpdate: vi.fn(async () => { throw new Error("not stubbed"); }),
     pluginsExportStyle: vi.fn(async () => ({ id: "local.desk", fileName: "desk.nekko", data: Buffer.from("PK").toString("base64") })),
     pluginsValidate: vi.fn(async () => validation),
     pluginsTemplate: vi.fn(async (_kind: string, opts: { id: string; name: string }) => ({
@@ -396,6 +407,35 @@ describe("nekko-agent plugins surfaces", () => {
   });
 });
 
+describe("nekko-agent plugins layout", () => {
+  const grid = { id: "com.example.grid:main", kind: "layout" as const, label: "Grid", slots: ["main" as const], platforms: ["desktop" as const], from: { plugin: "com.example.grid", name: "Grid kit", version: "1.0.0", level: "mod" as const, verified: false } };
+  function layoutClient() {
+    let layout: string | null = null;
+    const base = client();
+    const doc = async () => ({ ...(await base.customizationsGet()), layout });
+    return client({
+      pluginsSurfaces: vi.fn(async () => ({ ...(await base.pluginsSurfaces()), items: [grid] })),
+      customizationsGet: vi.fn(doc),
+      customizationsUpdate: vi.fn(async (patch) => { layout = patch.layout ?? null; return doc(); }),
+    });
+  }
+
+  it("lists the layouts with the one in use, and switches between them", async () => {
+    const c = layoutClient();
+    const shown = await pluginsCommand(c, ["layout"], undefined, false);
+    expect("output" in shown && String(shown.output).split("\n")).toEqual([
+      "* nekko  Nekko's own",
+      "  com.example.grid:main  Grid  from Grid kit",
+    ]);
+    const set = await pluginsCommand(c, ["layout", "com.example.grid:main"], undefined, false);
+    expect(c.customizationsUpdate).toHaveBeenCalledWith({ layout: "com.example.grid:main" });
+    expect("output" in set && String(set.output)).toContain("* com.example.grid:main");
+    await pluginsCommand(c, ["layout", "nekko"], undefined, false);
+    expect(c.customizationsUpdate).toHaveBeenLastCalledWith({ layout: null });
+    await expect(pluginsCommand(c, ["layout", "com.example.other:x"], undefined, false)).rejects.toThrow(/not a layout from a plugin that is on/);
+  });
+});
+
 describe("nekko-agent plugins tools", () => {
   it("shows a plugin's folders, and sets them with a policy", async () => {
     const c = client();
@@ -549,3 +589,18 @@ describe("nekko-agent plugin dev (#4342)", () => {
     await expect(pluginsDev(client(), file, fakeIo().io)).rejects.toThrow("is not a folder");
   });
 });
+
+describe("plugins catalog (#4339)", () => {
+  it("lists Nekko's catalog and installs from it by id", async () => {
+    const c = client();
+    const listed = await pluginsCommand(c, ["catalog"], undefined, false);
+    expect("output" in listed && String(listed.output)).toContain("nekko.calm 1.0.0");
+    expect("output" in listed && String(listed.output)).toContain("install: nekko-agent plugins install nekko.calm");
+    await pluginsCommand(c, ["install", "nekko.calm"], "f", false);
+    expect(c.pluginsCatalogInstall).toHaveBeenCalledWith("nekko.calm", "f");
+    expect(c.pluginsInstall).not.toHaveBeenCalled();
+    await pluginsCommand(c, ["inspect", "nekko.calm"], undefined, false);
+    expect(c.pluginsCatalogInspect).toHaveBeenCalledWith("nekko.calm");
+  });
+});
+

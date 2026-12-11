@@ -147,10 +147,14 @@ export interface Client {
   pluginsToolAccess: PluginClient['pluginsToolAccess'];
   pluginsSetToolAccess: PluginClient['pluginsSetToolAccess'];
   customizationsGet: PluginClient['customizationsGet'];
+  customizationsUpdate: PluginClient['customizationsUpdate'];
   pluginsExportStyle: PluginClient['pluginsExportStyle'];
   pluginsValidate: PluginClient['pluginsValidate'];
   pluginsTemplate: PluginClient['pluginsTemplate'];
   pluginsClaudeCode: PluginClient['pluginsClaudeCode'];
+  pluginsCatalog: PluginClient['pluginsCatalog'];
+  pluginsCatalogInspect: PluginClient['pluginsCatalogInspect'];
+  pluginsCatalogInstall: PluginClient['pluginsCatalogInstall'];
   pluginsSurfaces: PluginClient['pluginsSurfaces'];
   listTools(): Promise<Array<{ name: string; description: string }>>;
   usageSummary(): Promise<UsageSummary>;
@@ -334,10 +338,14 @@ function httpClient(url: string, token?: string): Client {
     pluginsToolAccess: (id) => call('plugins:toolAccess', id),
     pluginsSetToolAccess: (id, access) => call('plugins:setToolAccess', id, access),
     customizationsGet: () => call('customizations:get'),
+    customizationsUpdate: (patch) => call('customizations:update', patch),
     pluginsExportStyle: (opts) => call('plugins:exportStyle', opts),
     pluginsValidate: (pkg) => call('plugins:validate', pkg),
     pluginsTemplate: (kind, opts) => call('plugins:template', kind, opts),
     pluginsClaudeCode: () => call('plugins:claudeCode'),
+    pluginsCatalog: (refresh) => call('plugins:catalog', refresh ?? false),
+    pluginsCatalogInspect: (id) => call('plugins:catalogInspect', id),
+    pluginsCatalogInstall: (id, approve) => call('plugins:catalogInstall', id, approve),
     pluginsSurfaces: () => call('plugins:surfaces'),
     listTools: () => call('tools:list'),
     usageSummary: () => call('usage:summary'),

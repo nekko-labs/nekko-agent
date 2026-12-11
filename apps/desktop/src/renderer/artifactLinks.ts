@@ -1,8 +1,7 @@
 /**
- * The link an artifact or design copies for this computer: a `nekko-agent://`
- * deep link that opens the file in Library here. It names a path, so it works
- * on the computer that made it and nowhere else; sharing with other people is
- * a different link (see artifactShare.ts).
+ * The link of a file that is not shared: an https page that hands the app a
+ * `nekko-agent://` deep link, which opens the file in Library. It names a path, so
+ * it works on your own computers only; a shared file's link is in shareService.ts.
  *
  * Pure, and unit-tested: the URL is the one part another program controls, so
  * what the route does with it is decided here and nowhere else.

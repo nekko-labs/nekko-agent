@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { findThemePreset } from '@nekko-agent/shared';
+import { reducedMotionQuery } from '../motion.js';
 
 /** Dot colours blending `from` to `to` left to right, and the strongest dot's opacity. */
 export interface PixelWave { from: string; to: string; peak: number; speed?: number }
@@ -86,7 +87,7 @@ export function PixelWaveBackground({ wave, visible = true }: { wave: PixelWave;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     const speed = wave.speed ?? 0.8;
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const reduced = reducedMotionQuery();
     let last = 0, raf = 0;
 
     // Dots land on whole device pixels, so they stay crisp at fractional display
