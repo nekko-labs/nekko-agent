@@ -30,10 +30,12 @@ fn new_windows_snapshot_latest_defaults_and_old_chats_keep_theirs() {
         "toolApproach",
         "autoModel",
         "autoProviderSwitch",
-        "workMode",
     ] {
         assert_eq!(next[key], settings["defaultSessionOptions"][key], "{key}");
     }
+    // A retired work mode in the defaults is ignored, and so are skills: a new chat starts with none.
+    assert!(next.get("approachSkills").is_none());
+    assert!(next.get("workMode").is_none());
     // Incognito belongs to the chat it was turned on in, never the next one.
     assert_ne!(next["incognito"], true);
     assert_eq!(next["title"], "New chat");

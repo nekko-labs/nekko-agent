@@ -385,6 +385,8 @@ impl SessionStore {
         {
             blobs::restore(&mut chat, &blobs::dir(dir));
         }
+        // A chat saved while work modes existed: its mode becomes its skills (nekko-js `work_modes`).
+        nekko_js::work_modes::migrate_session(&mut chat);
         Some(chat)
     }
 
@@ -534,7 +536,14 @@ impl SessionStore {
         if !valid_id(id) {
             return None;
         }
-        meta::parse(&std::fs::read(self.dir.join(format!("{id}.json"))).ok()?)
+        meta::parse(&std::fs::read(self.dir.join(format!("{id}.json"))).ok()?).map(Self::migrated)
+    }
+
+    /// A chat saved while work modes existed reads the same here as in [`read_as`](Self::read_as):
+    /// its mode becomes its skills, so a save that takes `approachSkills` from disk keeps them.
+    fn migrated(mut meta: Meta) -> Meta {
+        nekko_js::work_modes::migrate_options(&mut meta.fields);
+        meta
     }
 
     /// `listSessions`: every chat with its transcript, newest first.
@@ -557,7 +566,7 @@ impl SessionStore {
             .files()
             .iter()
             .filter_map(|(p, _)| meta::parse(&std::fs::read(p).ok()?))
-            .map(Meta::into_value)
+            .map(|m| Self::migrated(m).into_value())
             .collect();
         newest_first(&mut all);
         all

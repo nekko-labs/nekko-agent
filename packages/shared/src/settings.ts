@@ -406,7 +406,7 @@ export interface AppSettings {
   /** Last changed Mode choices, merged by field by the daemon, snapshotted for new chats. Null clears a choice. */
   defaultSessionOptions?: Partial<Pick<import('./chat.js').Session,
     'executionMode' | 'gitIsolation' | 'mode' | 'offline' | 'cloudOnly' | 'incognito' |
-    'disabledTools' | 'workMode' | 'effort' | 'disabledMcpServers' | 'disabledConnectors' |
+    'disabledTools' | 'effort' | 'disabledMcpServers' | 'disabledConnectors' |
     'memory' | 'guidance' | 'toolApproach' | 'autoModel' | 'autoProviderSwitch'>>;
 
   /** Contextual UI tips are enabled by default. */

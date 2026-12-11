@@ -6,7 +6,7 @@ import type { AppSettings, NekkoApi, Session } from '@nekko-agent/shared';
  */
 const MODE_KEYS = [
   'executionMode', 'gitIsolation', 'mode', 'offline', 'cloudOnly',
-  'disabledTools', 'workMode', 'effort', 'disabledMcpServers', 'disabledConnectors',
+  'disabledTools', 'effort', 'disabledMcpServers', 'disabledConnectors',
   'memory', 'guidance', 'toolApproach', 'autoModel', 'autoProviderSwitch',
 ] as const;
 

@@ -143,7 +143,10 @@ pub fn queue(queue: &Value) -> Value {
                 let mut out = Map::new();
                 out.insert("text".into(), json!(o.get("text").and_then(Value::as_str).unwrap_or("")));
                 if let Some(skill) = o.get("skill").filter(|s| s.is_object()) {
-                    out.insert("skill".into(), Value::Object(pick_keys(skill, &["input".into(), "name".into()])));
+                    out.insert(
+                        "skill".into(),
+                        Value::Object(pick_keys(skill, &["input".into(), "name".into(), "names".into()])),
+                    );
                 }
                 let count = |k: &str| o.get(k).and_then(Value::as_array).map_or(0, Vec::len);
                 let photos = count("images") + count("videos");
@@ -736,5 +739,14 @@ mod tests {
         );
         let only = json!({ "system:stats": { "temps": { "gpuC": 55 } } });
         assert_eq!(monitor(only.as_object().unwrap(), 0.0, views)["hardware"]["gpu"], json!({ "tempC": 55 }));
+    }
+
+    #[test]
+    fn a_queued_prompt_keeps_every_skill_it_carries() {
+        let q = json!([{ "text": "go", "skill": { "name": "plan", "names": ["plan", "review"], "input": "x", "template": "secret" }, "images": ["data:secret"] }]);
+        assert_eq!(
+            queue(&q),
+            json!([{ "text": "go", "skill": { "name": "plan", "names": ["plan", "review"], "input": "x" }, "images": [""] }])
+        );
     }
 }

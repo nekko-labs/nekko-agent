@@ -16,7 +16,6 @@ import { CHAT_MODE_LABEL, type ChatMode, type ExecutionMode, type GuidanceLevel,
 import { getExecutionMode } from './chat.js';
 import { chatEffort } from './chat-scope.js';
 import type { EffortLevel } from './settings.js';
-import type { WorkModeId } from './work-modes.js';
 
 /** Glyphs a saved mode can wear in the rail; drawn by the renderer. */
 export type SavedModeIcon = 'bolt' | 'dial' | 'incognito' | 'box' | 'cap' | 'sparkle' | 'shield' | 'globe-off' | 'cloud' | 'route' | 'laptop';
@@ -40,7 +39,12 @@ export interface SavedModeOptions {
   incognito: boolean;
   /** Tools switched off, sorted so two modes compare by value. */
   disabledTools: string[];
-  workMode: WorkModeId;
+  /**
+   * Names of the saved skills the chat runs on every message. Unset (modes saved before this, and the
+   * starters) matches any and changes nothing. Work modes are retired: a mode saved with one carries the
+   * skills it named here (see nekko-js `work_modes`), and no `workMode` is written any more.
+   */
+  approachSkills?: string[];
   /**
    * The chat's effort. Modes saved before effort was per chat may leave it
    * unset, and an unset value matches any effort and leaves it as it is.
@@ -74,10 +78,10 @@ export interface SavedMode {
  * the whole chat on this machine).
  */
 export const STARTER_MODES: SavedMode[] = [
-  { id: 'cloud', name: 'Cloud only', icon: 'cloud', options: { executionMode: 'worktree', mode: 'guardrails', offline: false, incognito: false, disabledTools: [], workMode: 'default', models: 'cloud' } },
-  { id: 'fusion', name: 'Fusion', icon: 'route', options: { executionMode: 'worktree', mode: 'guardrails', offline: false, incognito: false, disabledTools: [], workMode: 'default', models: 'fusion' } },
-  { id: 'local', name: 'Local only', icon: 'laptop', options: { executionMode: 'worktree', mode: 'guardrails', offline: true, incognito: false, disabledTools: [], workMode: 'default', models: 'local', toolApproach: 'code' } },
-  { id: 'risky-business', name: 'Risky business', icon: 'box', options: { executionMode: 'sandbox', mode: 'ask', offline: true, incognito: false, disabledTools: [], workMode: 'default' } },
+  { id: 'cloud', name: 'Cloud only', icon: 'cloud', options: { executionMode: 'worktree', mode: 'guardrails', offline: false, incognito: false, disabledTools: [], models: 'cloud' } },
+  { id: 'fusion', name: 'Fusion', icon: 'route', options: { executionMode: 'worktree', mode: 'guardrails', offline: false, incognito: false, disabledTools: [], models: 'fusion' } },
+  { id: 'local', name: 'Local only', icon: 'laptop', options: { executionMode: 'worktree', mode: 'guardrails', offline: true, incognito: false, disabledTools: [], models: 'local', toolApproach: 'code' } },
+  { id: 'risky-business', name: 'Risky business', icon: 'box', options: { executionMode: 'sandbox', mode: 'ask', offline: true, incognito: false, disabledTools: [] } },
 ];
 
 type ModeSettings = { savedModes?: SavedMode[]; defaultSavedModeId?: string; defaultChatMode?: ChatMode; effort?: EffortLevel };
@@ -98,7 +102,7 @@ export function defaultSavedMode(settings: ModeSettings | null | undefined): Sav
   return id ? savedModes(settings).find((m) => m.id === id) : undefined;
 }
 
-type ChatSettings = Pick<Session, 'executionMode' | 'gitIsolation' | 'mode' | 'offline' | 'cloudOnly' | 'incognito' | 'disabledTools' | 'workMode' | 'effort' | 'disabledMcpServers' | 'disabledConnectors' | 'autoModel' | 'autoProviderSwitch' | 'memory' | 'guidance' | 'toolApproach'>;
+type ChatSettings = Pick<Session, 'executionMode' | 'gitIsolation' | 'mode' | 'offline' | 'cloudOnly' | 'incognito' | 'disabledTools' | 'approachSkills' | 'effort' | 'disabledMcpServers' | 'disabledConnectors' | 'autoModel' | 'autoProviderSwitch' | 'memory' | 'guidance' | 'toolApproach'>;
 
 /** Where a chat's models run, when its settings pin it; unset when they do not. */
 export function chatModelScope(session: Pick<ChatSettings, 'offline' | 'cloudOnly' | 'autoModel' | 'autoProviderSwitch'>): ModelScope | undefined {
@@ -119,7 +123,7 @@ export function sessionModeOptions(session: ChatSettings, settings?: ModeSetting
     offline: !!session.offline,
     incognito: !!session.incognito,
     disabledTools: [...(session.disabledTools ?? [])].sort(),
-    workMode: session.workMode ?? 'default',
+    approachSkills: [...(session.approachSkills ?? [])],
     ...(chatEffort(session, settings?.effort) ? { effort: chatEffort(session, settings?.effort) } : {}),
     disabledMcpServers: [...(session.disabledMcpServers ?? [])].sort(),
     disabledConnectors: [...(session.disabledConnectors ?? [])].sort(),
@@ -145,13 +149,14 @@ const sameList = (a: string[], b: string[]) => {
  */
 export function sameModeOptions(a: SavedModeOptions, b: SavedModeOptions): boolean {
   const sandboxed = a.executionMode === 'sandbox';
-  if (a.executionMode !== b.executionMode || a.incognito !== b.incognito || a.workMode !== b.workMode) return false;
+  if (a.executionMode !== b.executionMode || a.incognito !== b.incognito) return false;
   if (!sandboxed && (a.mode !== b.mode || a.offline !== b.offline)) return false;
   // Unset models on a chat means nothing pins them, which is a value of its own.
   if (a.models !== b.models) return false;
   if (a.effort && b.effort && a.effort !== b.effort) return false;
   if (a.disabledMcpServers && b.disabledMcpServers && !sameList(a.disabledMcpServers, b.disabledMcpServers)) return false;
   if (a.disabledConnectors && b.disabledConnectors && !sameList(a.disabledConnectors, b.disabledConnectors)) return false;
+  if (a.approachSkills && b.approachSkills && !sameList(a.approachSkills, b.approachSkills)) return false;
   if (a.memory && b.memory && a.memory !== b.memory) return false;
   if (a.guidance && b.guidance && a.guidance !== b.guidance) return false;
   if (a.toolApproach && b.toolApproach && a.toolApproach !== b.toolApproach) return false;
@@ -166,6 +171,7 @@ export function matchSavedMode(modes: SavedMode[], current: SavedModeOptions): S
     disabledMcpServers: m.options.disabledMcpServers ?? current.disabledMcpServers,
     disabledConnectors: m.options.disabledConnectors ?? current.disabledConnectors,
     models: m.options.models ?? current.models,
+    approachSkills: m.options.approachSkills ?? current.approachSkills,
     memory: m.options.memory ?? current.memory,
     guidance: m.options.guidance ?? current.guidance,
     toolApproach: m.options.toolApproach ?? current.toolApproach,
@@ -197,11 +203,11 @@ export function sessionPatchForMode(options: SavedModeOptions, opts: { cloudMode
     ...(opts.cloudModel && options.offline ? {} : { offline: options.offline }),
     incognito: options.incognito,
     disabledTools: [...options.disabledTools],
-    workMode: options.workMode,
     ...(options.effort ? { effort: options.effort } : {}),
     ...(options.disabledMcpServers ? { disabledMcpServers: [...options.disabledMcpServers] } : {}),
     ...(options.disabledConnectors ? { disabledConnectors: [...options.disabledConnectors] } : {}),
     ...modelScopePatch(options.models, localModel),
+    ...(options.approachSkills ? { approachSkills: [...options.approachSkills] } : {}),
     ...(options.memory ? { memory: options.memory } : {}),
     ...(options.guidance ? { guidance: options.guidance } : {}),
     ...(options.toolApproach ? { toolApproach: options.toolApproach } : {}),

@@ -1,6 +1,7 @@
 import { CheckIcon, CopyIcon, ThoughtIcon } from '../../icons.js';
 import React, { memo, useRef, useState } from 'react';
 import type { ChatMessage } from '@nekko-agent/shared';
+import { skillNamesOf } from '@nekko-agent/shared';
 import { Markdown } from '../Markdown.js';
 import { ReplyArtifactCards, type ReplyCards } from '../../replyCards.js';
 import { ReasoningBlock } from './ReasoningBlock.js';
@@ -154,9 +155,13 @@ export const MessageBubble = memo(function MessageBubble({
       <div className={isUser ? 'msg-user' : 'msg-ai'}>
         {!isUser && !entering && claudeCode && <ClaudeCodeSpeaker />}
         {isUser && message.skill && (
-          <span className="skill-pill mb-2 inline-flex text-2xs">
-            <span className="skill-pill-slash">/</span>{message.skill.name}
-          </span>
+          <div className="mb-2 flex flex-wrap gap-2">
+            {skillNamesOf(message.skill).map((name) => (
+              <span key={name} className="skill-pill inline-flex text-2xs">
+                <span className="skill-pill-slash">/</span>{name}
+              </span>
+            ))}
+          </div>
         )}
         {isUser && message.videos?.length ? (
           <div className="mb-2 flex flex-wrap gap-2">
