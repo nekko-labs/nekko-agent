@@ -87,6 +87,7 @@ export * from './phone-changes.js';
 export * from './phone-files.js';
 export * from './html-preview.js';
 export * from './library-thumbnails.js';
+export * from './shared-files.js';
 export * from './phone-views.js';
 export * from './phone-terminal.js';
 export * from './phone-git.js';
@@ -122,3 +123,4 @@ export * from './agent-apps.js';
 export * from './app-config.js';
 
 export * from './support.js';
+export * from './reply-sources.js';

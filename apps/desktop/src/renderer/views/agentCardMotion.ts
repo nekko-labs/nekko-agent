@@ -1,3 +1,5 @@
+import { reducedMotionQuery } from '../motion.js';
+
 /**
  * Cards that change group (an agent finishing moves from Working to Done)
  * glide there along a short arc that bows out to the right, rather than
@@ -48,7 +50,7 @@ export function arcKeyframes(dx: number, dy: number, bow: number, steps = 16): K
 
 /** Fly every card whose group changed since `before` from its old place to its new one. */
 export function flyMovedCards(list: HTMLElement | null, before: Map<string, CardSpot>): void {
-  if (!list || typeof window.matchMedia !== 'function' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (!list || typeof window.matchMedia !== 'function' || reducedMotionQuery().matches) return;
   for (const card of list.querySelectorAll<HTMLElement>(`[${CARD_ATTR}]`)) {
     const key = card.getAttribute(CARD_ATTR)!;
     const was = before.get(key);

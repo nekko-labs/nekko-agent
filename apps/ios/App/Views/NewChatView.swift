@@ -32,6 +32,9 @@ struct NewChatView: View {
     @State private var text = ""
     @State private var photos: [PhotosPickerItem] = []
     @State private var pickingPhotos = false
+    /// Set on the phone: this is the Agents bar's open composer (ComposerMorph), not a pushed page.
+    var morph: ComposerMorph?
+    private var anchored: Bool { morph != nil }
     @State private var typing = false
     @State private var images: [String] = []
     @State private var loadingPhotos = false
@@ -105,9 +108,8 @@ struct NewChatView: View {
 
     private var offline: Bool { !onPhone && store.conn != .online }
 
-    var body: some View {
-        ScrollView {
-            VStack(spacing: 14) {
+    /// The notes that sit in the empty space above the open composer, or at the top of the pushed page.
+    @ViewBuilder private var notes: some View {
                 if offline, let computer = store.active {
                     if !imageChat && !videoChat && supportingFolders.isEmpty {
                         if store.conn == .connecting {
@@ -127,6 +129,12 @@ struct NewChatView: View {
                 connectHints.padding(.horizontal, 12)
                 // Above the box, as nothing goes below it (#1599).
                 if let error { Text(error).font(.footnote).foregroundStyle(palette.danger) }
+    }
+
+    private var pushedBody: some View {
+        ScrollView {
+            VStack(spacing: 14) {
+                notes
                 // The desktop's clean start (2026-10-26): a peeking Nekko and a question over a glass message box.
                 NewChatGreeting(paused: !text.isEmpty || !images.isEmpty)
                     .padding(.top, 36)
@@ -144,6 +152,51 @@ struct NewChatView: View {
         .navigationTitle("New chat")
         .navigationBarTitleDisplayMode(.inline)
         .floatingKeyboardDismiss()
+    }
+
+    /// The Agents bar opened: the backdrop and notes fade in, Nekko rises from behind the panel's edge,
+    /// and the one panel at the bottom grows from the slim bar (ComposerMorph).
+    private func anchoredBody(_ morph: ComposerMorph) -> some View {
+        ZStack(alignment: .bottom) {
+            NewChatBackdrop().opacity(clamp01(morph.p)).ignoresSafeArea()
+            // Offline and limit notes fill the empty space at the top, so the composer never jumps.
+            VStack(spacing: 14) {
+                notes
+                limitLine.padding(.horizontal, 12)
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: 600).padding(.horizontal, 16).padding(.top, 8)
+            .opacity(clamp01((morph.p - 0.6) * 2.5))
+            .frame(maxHeight: .infinity, alignment: .top)
+            composer
+                .padding(.horizontal, 16).padding(.bottom, 4)
+                .frame(maxWidth: 600 + 32)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .simultaneousGesture(DragGesture(minimumDistance: 8, coordinateSpace: .global)
+            .onChanged { v in
+                guard morph.held || (v.translation.height > 8 && v.translation.height > abs(v.translation.width)) else { return }
+                if !morph.held { typing = false }
+                morph.drag(dy: v.translation.height)
+            }
+            .onEnded { v in
+                guard morph.held else { return }
+                morph.release(velocity: v.velocity.height / 1000) { minimize() }
+                if morph.isOpen { typing = true }
+            })
+    }
+
+    /// Every way down: the arrow, Back, VoiceOver's escape and the swipe all end here.
+    func minimize() {
+        typing = false
+        morph?.close()
+    }
+
+    var body: some View {
+        Group {
+            if let morph { anchoredBody(morph) } else { pushedBody }
+        }
         .sheet(isPresented: $firstPromptIntro, onDismiss: { app.prefs.firstPromptIntroSeen = true }) { FirstPromptIntroView() }
         .task(id: "\(onPhone) \(store.summariesLoaded)") { checkFirstPromptIntro() }
         .sheet(isPresented: $pickingPhoneModel) {
@@ -196,6 +249,11 @@ struct NewChatView: View {
         .onChange(of: app.newChatKind) { _, _ in takeKind() }
         .onAppear(perform: pickDefault)
         .onAppear(perform: pickPlace)
+        .onAppear {
+            guard let morph else { return }
+            if morph.entry == .photos && !attachmentsOff { pickingPhotos = true }
+            else { typing = true }
+        }
         .onAppear(perform: takeShared)
         .onAppear { autoOn = app.prefs.chatsFilter == nil }
         .task(id: autoRun) { await runAuto() }
@@ -295,7 +353,63 @@ struct NewChatView: View {
     }
 
     /// The photos, message, actions and compact options, in the desktop composer's panel.
-    private var composer: some View {
+    @ViewBuilder private var composer: some View {
+        if let morph { morphComposer(morph) } else { pushedComposer }
+    }
+
+    /// The phone's one panel: the slim bar grows into it as `p` runs 0 to 1. The text slides left, the +
+    /// drops into the row below, and the settings fade in under it.
+    private func morphComposer(_ morph: ComposerMorph) -> some View {
+        let p = morph.p
+        return ComposerMorphLayout(p: p) {
+            addMenu
+            VStack(alignment: .leading, spacing: 6) {
+                if loadingPhotos {
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.small)
+                        Text("Adding photos…").font(.caption)
+                    }.foregroundStyle(palette.inkSoft)
+                }
+                if !images.isEmpty {
+                    ComposerPhotos(photos: images) { index in
+                        images.remove(at: index)
+                        photos = []
+                    }
+                }
+                prompt
+            }
+            HStack(spacing: 4) {
+                if !imageChat && !(videoChat && onPhone) { modelControls }
+                Spacer(minLength: 0)
+                if !imageChat && !videoChat { voiceButton }
+                startButton
+            }
+            .opacity(clamp01((p - 0.45) * 2.5))
+            .allowsHitTesting(p > 0.9)
+            options
+                .opacity(clamp01((p - 0.6) * 2.8))
+                .allowsHitTesting(p > 0.9)
+                .overlay(alignment: .top) { ComposerRowSeparator().opacity(clamp01((p - 0.6) * 2.8)) }
+        }
+        .composerPanel(.glass, radius: 26 - clamp01(p) * 6)
+        // Nekko and his greeting come up from behind the panel's top edge, which clips them.
+        .overlay(alignment: .top) {
+            NekkoPerch(morph: morph, eyeShift: text.isEmpty ? 0 : min(2, -1 + CGFloat(text.count) * 0.12)) {
+                NewChatGreeting(paused: !text.isEmpty || !images.isEmpty, showsCat: false)
+            }
+            .offset(y: -96)
+        }
+        .overlay(alignment: .topLeading) {
+            NekkoPaws().frame(width: 80, height: 75)
+                .scaleEffect(y: clamp01(morph.paws), anchor: UnitPoint(x: 0.5, y: 62.5 / 75))
+                .opacity(clamp01(morph.paws * 4))
+                .offset(x: 9, y: -62.5)
+                .allowsHitTesting(false)
+        }
+        .accessibilityAction(.escape) { minimize() }
+    }
+
+    private var pushedComposer: some View {
         VStack(alignment: .leading, spacing: 10) {
             // Photos sit above the message, as in a chat's box.
             if loadingPhotos {
@@ -310,15 +424,19 @@ struct NewChatView: View {
                     photos = []
                 }
             }
-            MarkdownComposerField(text: $text, focused: $typing,
-                                  placeholder: imageChat ? "Describe an image to generate" : videoChat ? "What story should we make?" : onPhone ? "Ask anything" : "What should your computer do?",
-                                  identifier: "newChat.prompt", onPasteImages: pasteImages, boxed: false)
+            prompt
             actionRow
             ComposerRowSeparator()
             options
         }
         .padding(12)
         .composerPanel(.glass)
+    }
+
+    private var prompt: some View {
+        MarkdownComposerField(text: $text, focused: $typing,
+                                  placeholder: imageChat ? "Describe an image to generate" : videoChat ? "What story should we make?" : onPhone || anchored ? "Ask anything" : "What should your computer do?",
+                                  identifier: "newChat.prompt", onPasteImages: pasteImages, boxed: false)
     }
 
     private var addMenu: some View {
@@ -369,24 +487,32 @@ struct NewChatView: View {
         HStack(spacing: 6) {
             addMenu
             if !imageChat && !(videoChat && onPhone) {
-                if !onPhone, let model, app.prefs.shows("effort") { effortMenu(model, word: false) }
-                if onPhone || app.prefs.shows("model") || model == nil {
-                    ViewThatFits(in: .horizontal) {
-                        modelButton(provider: true).fixedSize(horizontal: true, vertical: false)
-                        modelButton(provider: false)
-                    }
-                }
+                modelControls
             }
             Spacer(minLength: 0)
-            VoiceConversationButton(makeTarget: makeVoiceTarget, finished: { target in
-                switch target {
-                case .computer(let chat, _): chat.stop(); opened(chat.sessionId)
-                case .phone(let id): opened(id)
-                }
-            })
-            .disabled(imageChat || videoChat)
+            voiceButton
             startButton
         }
+    }
+
+    @ViewBuilder private var modelControls: some View {
+        if !onPhone, let model, app.prefs.shows("effort") { effortMenu(model, word: false) }
+        if onPhone || app.prefs.shows("model") || model == nil {
+            ViewThatFits(in: .horizontal) {
+                modelButton(provider: true).fixedSize(horizontal: true, vertical: false)
+                modelButton(provider: false)
+            }
+        }
+    }
+
+    private var voiceButton: some View {
+        VoiceConversationButton(makeTarget: makeVoiceTarget, finished: { target in
+            switch target {
+            case .computer(let chat, _): chat.stop(); opened(chat.sessionId)
+            case .phone(let id): opened(id)
+            }
+        })
+        .disabled(imageChat || videoChat)
     }
 
     @ViewBuilder private var startButton: some View {
@@ -474,16 +600,25 @@ struct NewChatView: View {
     private var textOptions: some View {
         VStack(alignment: .leading, spacing: 0) {
             // Workspace controls and the run destination share the second row.
-            HStack(spacing: 0) {
-                ViewThatFits(in: .horizontal) {
-                    workspaceLine(namedMode: true).fixedSize(horizontal: true, vertical: false)
-                    workspaceLine(namedMode: false)
-                }
-                Spacer(minLength: 0)
-                if !onPhone && app.prefs.shows("context") {
-                    ContextGauge(reading: startReading, countShown: app.prefs.expertMode).fixedSize()
-                        // The catalog's window for the picked model, read once per provider.
-                        .task(id: model?.0) { if let p = model?.0 { _ = try? await store.loadModels(p) } }
+            if anchored {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 8) {
+                        placeMenu
+                        if !onPhone {
+                            if app.prefs.shows("asks") { toolsPicker(iconOnly: false) }
+                            folderMenu
+                        }
+                        startGauge
+                    }
+                }.scrollIndicators(.hidden)
+            } else {
+                HStack(spacing: 0) {
+                    ViewThatFits(in: .horizontal) {
+                        workspaceLine(namedMode: true).fixedSize(horizontal: true, vertical: false)
+                        workspaceLine(namedMode: false)
+                    }
+                    Spacer(minLength: 0)
+                    startGauge
                 }
             }
             if autoShown, let line = autoLine {
@@ -507,6 +642,13 @@ struct NewChatView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    @ViewBuilder private var startGauge: some View {
+        if !onPhone && app.prefs.shows("context") {
+            ContextGauge(reading: startReading, countShown: app.prefs.expertMode).fixedSize()
+                .task(id: model?.0) { if let p = model?.0 { _ = try? await store.loadModels(p) } }
+        }
+    }
+
     private func workspaceLine(namedMode: Bool) -> some View {
         HStack(spacing: 4) {
             if !onPhone {
@@ -524,22 +666,26 @@ struct NewChatView: View {
     private func modelButton(provider: Bool) -> some View {
         let parts = chosenModel
         return Button { if onPhone { pickingPhoneModel = true } else { showModels = true } } label: {
-            Label {
-                if let parts, provider {
-                    Text(verbatim: parts.name) + Text(verbatim: " · \(parts.provider)").foregroundStyle(palette.inkSoft)
-                } else if let parts {
-                    Text(verbatim: parts.name)
-                } else {
-                    Text("Choose a model")
+            HStack(spacing: 6) {
+                Label {
+                    if let parts, provider {
+                        Text(verbatim: parts.name) + Text(verbatim: " · \(parts.provider)").foregroundStyle(palette.inkSoft)
+                    } else if let parts {
+                        Text(verbatim: parts.name)
+                    } else {
+                        Text("Choose a model")
+                    }
+                } icon: {
+                    // Effort's dial stands before the model when it shows, as the desktop's EffortChipGauge.
+                    if onPhone || model == nil || !app.prefs.shows("effort") { Image(systemName: "cpu") }
                 }
-            } icon: {
-                // Effort's dial stands before the model when it shows, as the desktop's EffortChipGauge.
-                if onPhone || model == nil || !app.prefs.shows("effort") { Image(systemName: "cpu") }
+                .font(.footnote.weight(.medium)).lineLimit(1).truncationMode(.middle)
+                .foregroundStyle(parts == nil ? palette.inkSoft : palette.ink)
+                ChipCaret()
             }
-            .font(.footnote.weight(.medium)).lineLimit(1).truncationMode(.middle)
-            .foregroundStyle(parts == nil ? palette.inkSoft : palette.ink)
             // Squeezed, the computer's name has priority: the model shortens but stays a 44 pt-wide target.
-            .padding(.horizontal, 4).frame(minWidth: 64, minHeight: 44).contentShape(Rectangle())
+            .frame(minWidth: 44)
+            .liftedChip(open: showModels || pickingPhoneModel)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(parts.map { "\($0.name) · \($0.provider)" } ?? String(localized: "Choose a model"))
@@ -646,8 +792,9 @@ struct NewChatView: View {
             HStack(spacing: 6) {
                 ComposerGlyph(name: "folder", size: 16).foregroundStyle(palette.inkSoft)
                 Text(folderName).font(.footnote.weight(.medium)).foregroundStyle(palette.ink).lineLimit(1).truncationMode(.middle)
+                ChipCaret()
             }
-            .padding(.horizontal, 4).frame(minHeight: 44).contentShape(Rectangle())
+            .liftedChip()
         }
         .accessibilityLabel("Folder")
         .accessibilityValue(folderName)
@@ -1034,6 +1181,7 @@ struct NewChatView: View {
     private func startLater(_ p: String, _ m: String, _ first: String) {
         guard supportingFolders.isEmpty, !first.isEmpty || !images.isEmpty else { return }
         store.outbox.add(chatId: nil, text: first, images: images, newChat: NewChatSpec(providerId: p, modelId: m, workspaceId: folder, mode: selectedTools.rawValue, effort: selectedEffort.rawValue))
+        Haptics.tap()
         store.drafts.clear(DraftStore.newChat)
         text = ""
         images = []
@@ -1360,8 +1508,10 @@ struct ModelPicker: View {
 /// Local copy only; it holds still while there's a draft, or with Reduce Motion.
 struct NewChatGreeting: View {
     var paused = false
+    /// False beside the phone's open composer, which draws Nekko himself, rising from behind its edge.
+    var showsCat = true
     @Environment(\.palette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     @State private var index = 0
 
     static let questions: [LocalizedStringResource] = [
@@ -1375,11 +1525,13 @@ struct NewChatGreeting: View {
         HStack(alignment: .bottom, spacing: 12) {
             // Face clipping at y=25 meets the slot bottom: -2.5 + 25 × 2.5 = 60.
             // Only the downward-facing paws extend over the message box.
-            Color.clear.frame(width: 64, height: 60)
-                .overlay(alignment: .topLeading) { GreetingCat().frame(width: 80, height: 75).offset(x: -8, y: -2.5) }
+            if showsCat {
+                Color.clear.frame(width: 64, height: 60)
+                    .overlay(alignment: .topLeading) { GreetingCat().frame(width: 80, height: 75).offset(x: -8, y: -2.5) }
+            }
             Text(Self.questions[index])
                 .font(.title3.weight(.semibold)).foregroundStyle(palette.ink)
-                .frame(maxWidth: 260, minHeight: 60, alignment: .leading)
+                .frame(maxWidth: showsCat ? 260 : .infinity, minHeight: showsCat ? 60 : 40, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .id(index)
                 .transition(.opacity)
@@ -1402,7 +1554,7 @@ struct NewChatGreeting: View {
 /// The desktop's new-chat frost: the theme's coloured ground under a slow drift through four
 /// prism tints (its `new-chat-colors`, 120 s around). Still with Reduce Motion.
 struct NewChatBackdrop: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     @State private var step = 0
     private static let prisms: [(Int, Int, Int)] = [
         (0x073B40, 0x154E50, 0xB38B3B), (0x362B7D, 0x623982, 0xAD4F77),

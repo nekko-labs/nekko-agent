@@ -31,6 +31,9 @@ primary_region = "iad"   # next to Neon's aws-us-east-1
   # Passkeys for the account (#4646). The relying party id is the domain the passkeys belong to: it cannot change later.
   PASSKEY_RP_ID = "nekkoagent.com"
   PASSKEY_ORIGINS = "https://nekkoagent.com,https://www.nekkoagent.com"
+  # The Android app's ceremonies carry android:apk-key-hash:<its signing certificate's SHA-256>. Set the release certificate's
+  # fingerprint (the one in apps/website/.well-known/assetlinks.json, public, not a secret) to let Android passkeys in (#4649):
+  # PASSKEY_ANDROID_CERT_SHA256 = "AA:BB:...:FF"
 
 [http_service]
   internal_port = 8080

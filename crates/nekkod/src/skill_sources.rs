@@ -79,7 +79,8 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Option<Result<Va
     if !CHANNELS.contains(&channel) {
         return None;
     }
-    let dir = ctx.scope.dir().to_path_buf();
+    // Settings > Skills is the active profile's.
+    let dir = ctx.profiles.active_stores().1.scope.dir().to_path_buf();
     let settings = crate::settings::current(ctx).await;
     let gh = Gh::new(API_BASE, RAW_BASE, github_token(&settings, |k| std::env::var(k).ok()));
     let arg = args.first();

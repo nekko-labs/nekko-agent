@@ -36,4 +36,29 @@
     <string name="library_unreadable">Impossible d\'ouvrir ce fichier.</string>
     <string name="library_from">Depuis %1$s</string>
     <string name="library_image">Image de la bibliothèque</string>
+    <!-- A Nekko Cloud share link opened on this phone (#4729). -->
+    <string name="library_shared_with_you">Partagé avec vous</string>
+    <string name="library_shared_row_description">%1$s, %2$s, partagé avec vous, %3$s</string>
+    <string name="library_shared_opening">Ouverture de « %1$s »</string>
+    <string name="library_shared_opening_unnamed">Ouverture d’un fichier partagé</string>
+    <string name="library_shared_from_cloud">Partagé avec vous · depuis Nekko Cloud</string>
+    <string name="library_shared_progress">Ouverture du fichier partagé</string>
+    <string name="library_shared_step_download">Téléchargement depuis Nekko Cloud</string>
+    <string name="library_shared_step_downloaded">Téléchargé</string>
+    <string name="library_shared_step_unlock">Déverrouillage sur ce téléphone</string>
+    <string name="library_shared_step_unlocked">Déverrouillé</string>
+    <string name="library_shared_step_open">Ouverture dans la bibliothèque</string>
+    <string name="library_shared_problem_sign_in">Connectez-vous pour ouvrir ce fichier</string>
+    <string name="library_shared_problem_sign_in_body">Seules certaines personnes peuvent l’ouvrir. Connectez-vous en tant que personne avec qui il a été partagé, ou consultez-le sur le web.</string>
+    <string name="library_shared_problem_denied">Ce compte ne peut pas ouvrir le fichier</string>
+    <string name="library_shared_problem_denied_body">Demandez à la personne qui l’a envoyé de vous ajouter, ou connectez-vous avec l’adresse avec laquelle il a été partagé.</string>
+    <string name="library_shared_problem_gone">Ce fichier n’est plus partagé</string>
+    <string name="library_shared_problem_gone_body">Demandez à la personne qui l’a envoyé de le partager à nouveau.</string>
+    <string name="library_shared_problem_damaged">Ce fichier ne peut pas être ouvert</string>
+    <string name="library_shared_problem_damaged_body">Le lien ne correspond pas au fichier. Demandez un nouveau lien à la personne qui l’a envoyé.</string>
+    <string name="library_shared_problem_unavailable">Impossible d’ouvrir le fichier partagé</string>
+    <string name="library_shared_sign_in">Se connecter</string>
+    <string name="library_shared_web">Voir sur le web</string>
+    <string name="library_shared_close">Fermer</string>
+    <string name="library_shared_remove">Retirer de la bibliothèque</string>
 </resources>

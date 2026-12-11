@@ -1,4 +1,4 @@
-import { protocol, type WebContents } from 'electron';
+import { protocol, type Session, type WebContents } from 'electron';
 import { MOD_SCHEME, modNavigationAllowed, modRequest } from '../modPolicy.js';
 
 /*
@@ -50,3 +50,25 @@ export function guardModFrames(contents: Pick<WebContents, 'on'>): void {
   contents.on('will-frame-navigate', guard as never);
   contents.on('will-redirect', guard as never);
 }
+
+/** Whether a permission request or check comes from a plugin frame. */
+export function fromModFrame(requestingUrl: string | undefined): boolean {
+  return typeof requestingUrl === 'string' && requestingUrl.startsWith(`${MOD_SCHEME}:`);
+}
+
+type PermissionSession = Pick<Session, 'setPermissionRequestHandler' | 'setPermissionCheckHandler'>;
+
+/**
+ * A plugin frame gets no permission (#4337): camera, microphone, location,
+ * notifications, clipboard and the rest are refused without asking. The
+ * app's own pages keep what they had.
+ */
+export function guardModPermissions(session: PermissionSession): void {
+  session.setPermissionRequestHandler((_contents, _permission, callback, details) => {
+    callback(!fromModFrame((details as { requestingUrl?: string } | undefined)?.requestingUrl));
+  });
+  session.setPermissionCheckHandler((_contents, _permission, origin, details) => {
+    return !fromModFrame((details as { requestingUrl?: string } | undefined)?.requestingUrl) && !fromModFrame(origin);
+  });
+}
+
