@@ -257,6 +257,10 @@ struct SettingsView: View {
                     LabeledContent("Simple mode", value: prefs.expertMode ? String(localized: "Detailed") : String(localized: "Simple"))
                 }
                 .accessibilityIdentifier("settings.simpleMode")
+                NavigationLink(value: Route.accessibility) {
+                    LabeledContent("Accessibility", value: prefs.reduceMotion == .always ? String(localized: "Reduce motion") : String(localized: "Match iPhone"))
+                }
+                .accessibilityIdentifier("settings.accessibility")
                 Button {
                     if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                 } label: {
