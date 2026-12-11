@@ -222,6 +222,14 @@ Tracked privately with the Nekko Cloud launch tasks. Spec: [Billing pushes to ph
 | --- | --- | --- | --- |
 | Library page: kind filter, search, pull to refresh, five viewers (Markdown, sandboxed HTML, Mermaid, CSV table, system open-with), FileProvider share; pdf/svg/excalidraw/drawio go to system viewer; design versions collapse to newest; TalkBack semantics; files in no-backup storage; sign-out clears them ([spec](phone-library.md)) | In progress on `phones/4388-library-ios`, landed by a parallel agent | Built (#4439, 2026-12-08, draft): synced through CloudSync, unit-tested and emulator-verified | No gap between apps once the iPhone branch lands. Shared unfinished: 500 MB cache cap and fetch-on-open (redesigned in #4434); listing from own artifact server; versions and recently deleted; sharing thumb-only files; Open chat. |
 
+## Reduce motion, streaming reply text and sources (iPhone first, 2026-12-11)
+
+| Feature | iPhone | Android | Follow-up |
+| --- | --- | --- | --- |
+| [Reduce motion](../platform/accessibility-reduce-motion.md) in a new Accessibility page (Match iPhone / Always) that every animation reads | Implemented (#4675), compiled; not yet on a device | Not built | https://github.com/nekko-labs/nekko-agent/issues/4680 |
+| [Streaming reply text](../chat/streaming-reply-text.md): ink text with a wide accent band drifting through it, whole words fading in, no trailing dot | Implemented (#4676), simulator-captured in dark and light | Not built | https://github.com/nekko-labs/nekko-agent/issues/4680 |
+| [Reply sources](../chat/reply-sources.md): a numbered Sources row of the pages a turn searched or fetched, under its reply | Implemented (#4677), simulator-captured in dark and light | Not built | https://github.com/nekko-labs/nekko-agent/issues/4680 |
+
 ## Unfinished
 
 - Billing pushes to phones (planned, nothing built): see [Billing pushes to phones](../platform/plans-and-billing.md#billing-pushes-to-phones-planned-not-built). Missing: a billing kind and an authenticated Cloud API to relay route, account-level push tokens, FCM token registration on Android, the neutral Account notice and notification setting on both phones, and confirmation that the production relay holds the APNs and FCM credentials. Real delivery is unverified on both phones.

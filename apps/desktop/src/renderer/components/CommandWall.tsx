@@ -196,6 +196,7 @@ import { COMPANION_DEFAULT, clampCompanion, readCompanionWidth, saveCompanionWid
 import './commandWallLayouts.css';
 import { PaneVisibleContext } from '../paneVisibility.js';
 import { Shown } from './ModeViews.js';
+import { reducedMotionQuery } from '../motion.js';
 
 /** Length of the span button at the end of each add-zone rail. */
 
@@ -451,7 +452,7 @@ export function CommandWall({
     if (!flash) return;
     const el = wrapRef.current?.querySelector<HTMLElement>(`[data-wall-pane="${flash.paneId}"]`);
     if (!el) return;
-    el.scrollIntoView({ block: 'nearest', behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    el.scrollIntoView({ block: 'nearest', behavior: reducedMotionQuery().matches ? 'auto' : 'smooth' });
     const input = el.querySelector<HTMLElement>('[contenteditable]:not([contenteditable="false"]), textarea');
     input?.focus({ preventScroll: true });
   }, [flash]);
@@ -755,7 +756,7 @@ export function CommandWall({
       if (d.kind === 'chat') onSelect(d.id);
     };
     const el = chipRef.current;
-    if (!el || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { commit(); return; }
+    if (!el || reducedMotionQuery().matches) { commit(); return; }
     const to = e.currentTarget.getBoundingClientRect();
     setLanding(d);
     el.dataset.landing = '';

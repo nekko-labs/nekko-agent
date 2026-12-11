@@ -396,6 +396,10 @@ export const IpcChannels = {
   pluginsContributions: 'plugins:contributions',
   pluginsLog: 'plugins:log',
   pluginsClaudeCode: 'plugins:claudeCode',
+  pluginsCatalog: 'plugins:catalog',
+  pluginsCatalogInspect: 'plugins:catalogInspect',
+  pluginsCatalogInstall: 'plugins:catalogInstall',
+  pluginsRefreshKillList: 'plugins:refreshKillList',
   pluginsSurfaces: 'plugins:surfaces',
   /** tools:run (#4334): a plugin's tool run, its folders and policy, and the questions waiting. */
   pluginsRunTool: 'plugins:runTool',
@@ -1554,6 +1558,12 @@ export interface NekkoApi {
   pluginLog(limit?: number): Promise<import('./plugins.js').PluginLogEvent[]>;
   /** The Claude Code plugins installed on the engine's computer, to add as Nekko plugins (#4331). */
   claudeCodePlugins(): Promise<import('./plugins.js').ClaudeCodePlugin[]>;
+  /** Nekko's plugin catalog (#4338, #4339); `refresh` fetches it now instead of using a copy up to 6 hours old. */
+  pluginCatalog?(refresh?: boolean): Promise<import('./plugins.js').PluginCatalog>;
+  /** What installing a catalog plugin would do; its files are fetched and checked first. */
+  inspectCatalogPlugin?(id: string): Promise<import('./plugins.js').CatalogInspection>;
+  /** Installs or updates a catalog plugin; `approve` is the fingerprint the person was shown. */
+  installCatalogPlugin?(id: string, approve?: string): Promise<import('./plugins.js').PluginInstallOutcome>;
   /** The surface registry: official surfaces, then plugins' panels, monitors and commands (#4332). */
   pluginSurfaces(): Promise<import('./plugins.js').PluginSurfaces>;
   /** Runs an agent tool for a plugin with `tools:run`, as the plugin, in its folders only (#4334). */

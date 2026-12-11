@@ -25,6 +25,10 @@
 //! [`claude_code`] turns a Claude Code plugin (a folder or zip with
 //! `.claude-plugin/plugin.json`) into a package with its computed level.
 //!
+//! [`catalog`] reads plugin catalogs and checks a listed release's files
+//! against its pinned hashes; [`kill_list`] reads Nekko's plugin safety list,
+//! which turns listed plugins off (#4338).
+//!
 //! [`authoring`] writes starting folders for new plugins and validates them (#4342).
 //!
 //! The published JSON Schema and the TypeScript types are generated from this
@@ -32,10 +36,12 @@
 //! copies current.
 
 pub mod authoring;
+pub mod catalog;
 mod checks;
 pub mod claude_code;
 mod consent;
 mod generated;
+pub mod kill_list;
 mod manifest;
 mod package;
 mod provenance;

@@ -79,6 +79,7 @@ mod native;
 mod nekko_app_offers;
 mod oauth;
 mod pair_lobby;
+mod plugin_catalog;
 mod plugin_tools;
 mod plugins;
 mod prefs_sync;
@@ -623,6 +624,12 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     telemetry::start(ctx.clone());
     // A setup email that didn't reach Nekko Cloud is sent again later.
     feedback::start_retry(ctx.clone());
+    // Nekko's plugin safety list, at start and every 6 hours (#4338).
+    plugin_catalog::configure(
+        cfg.plugin_raw_url.clone(),
+        cfg.app_version.clone().unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string()),
+    );
+    plugin_catalog::start(ctx.clone());
     // Claude Agent chats' idle Claude Code children are ended after 5 minutes.
     ctx.turns.harness.start_reaper();
     // Agent-app chats' idle app processes likewise, and the terminals they run commands in.
