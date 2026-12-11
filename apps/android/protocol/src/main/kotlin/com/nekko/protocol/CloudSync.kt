@@ -1091,6 +1091,20 @@ class CloudSync(
         publish()
     }
 
+    /**
+     * `GET /v1/s/<id>`: a shared file's sealed bytes (#4729). Sent as the signed-in account, so a share for certain
+     * people opens for someone it admits; signed out, with no Authorization header at all, so a share anyone with the
+     * link may open opens and a restricted one answers 401 `sign-in`. It reads nothing else and changes no state.
+     */
+    suspend fun fetchShare(id: String): SharedBlob {
+        if (!SharedLink.validId(id)) throw CloudError("That isn't a share link.", 404, "not-found")
+        val t = if (signedIn) secrets.get(TOKEN) else null
+        val v = request("GET", path("/v1/s/$id"), token = t)
+        val blob = v.str("blob")?.takeIf { it.isNotEmpty() && it.length <= ShareSeal.MAX_BLOB_CHARS }
+            ?: throw CloudError("Nekko Cloud sent no file.")
+        return SharedBlob(id, v.long("revision") ?: 0, blob, v.str("access").orEmpty(), v.str("role").orEmpty())
+    }
+
     private suspend fun token(): String = secrets.get(TOKEN) ?: throw CloudError("Sign in to Nekko Cloud first.")
 
     private fun path(p: String) = api + p
