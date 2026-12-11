@@ -96,3 +96,10 @@ A folded summary still opens with a click. The setting is kept on this computer.
 Tap **Ask anything** at the bottom of Agents to write a new message. The editor stays above the keyboard and reveals computer, model and mode choices. You can go back to Agents without sending; opening the editor alone does not create a chat.
 
 On phones, accepted sends, successful completions and opening the side menu have tactile feedback where supported. On desktop and phones, only newly arriving reply text fades in; a moving highlight marks active work. Enable reduced motion for immediate text and static activity labels.
+
+
+## Open an evidence screenshot at full resolution
+
+In desktop and Local Web UI chats, file-backed PNG, JPEG, GIF and WebP screenshots appear as small, uncropped previews. Click a preview (or focus it and press Enter) to read the original file and open it in the photo viewer. A GIF or animated WebP shows a still in chat and animates when opened. **Open source** still opens the file in the chat’s file pane. If the file is missing or too large for the viewer, the preview cannot substitute for the original.
+
+This does not change your original screenshots or any copy uploaded as PR evidence. It applies to local screenshot links, not image attachments or remote images.
