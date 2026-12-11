@@ -18,9 +18,13 @@ export const ONBOARDING_STEPS = [
 
 export type OnboardingStepId = (typeof ONBOARDING_STEPS)[number]['id'];
 
-/** The pages to walk through: Your old chats only when an export was found. */
-export function onboardingSteps(exportFound: boolean): readonly WizardStepDef[] {
-  return exportFound ? ONBOARDING_STEPS : ONBOARDING_STEPS.filter((s) => s.id !== 'import');
+/**
+ * The pages to walk through: Your old chats only when an export was found, and
+ * no Make it yours when signing in brought the answers back (You then says
+ * welcome back instead of asking).
+ */
+export function onboardingSteps(exportFound: boolean, restored = false): readonly WizardStepDef[] {
+  return ONBOARDING_STEPS.filter((s) => (s.id !== 'import' || exportFound) && (s.id !== 'look' || !restored));
 }
 
 /** Pages laid out wider than the centred column. None today; kept for a page that needs a grid. */

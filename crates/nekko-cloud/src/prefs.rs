@@ -1,0 +1,300 @@
+//! The person's look in sync (#4335): the `prefs` collection, one record per
+//! field of the customizations document (`pieces`, `theme`, `nav`,
+//! `placements`). The newest change of a field wins, like any record.
+//!
+//! - A field this device keeps to itself ("this device only") is neither sent
+//!   nor taken.
+//! - A device that joins never changes on screen: a field it has set its own
+//!   way, which the cloud already has another way, is pinned to this device
+//!   instead of being overwritten. Fields it never changed follow the cloud.
+//! - A field back at its default goes up as null, so the others go back too.
+//!
+//! Only these preferences go up: no paths, chats, folder names or machine
+//! names (the store checks each value before it hands it over).
+
+use super::{Cloud, e, lock, push_batches, records};
+use nekko_sync::{Keyring, object_id, seal_record};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::{collections::BTreeMap, sync::Arc};
+
+pub const COLLECTION: &str = "prefs";
+/// The fields that sync, each its own record.
+pub const FIELDS: &[&str] = &["pieces", "theme", "nav", "placements"];
+const MAX_BYTES: usize = 256 * 1024;
+
+/// This device's side of the document.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Snapshot {
+    /// Each field's value; None while it is at its default (never changed here).
+    pub values: BTreeMap<String, Value>,
+    /// The fields this device keeps to itself.
+    pub device_only: Vec<String>,
+}
+
+pub trait Store: Send + Sync {
+    fn snapshot(&self) -> Result<Snapshot, String>;
+    /// Sets `field` to `next` (None: back to its default) if it is still
+    /// `expected`; false when it changed since it was read.
+    fn compare_set(&self, field: &str, expected: Option<&Value>, next: Option<&Value>) -> Result<bool, String>;
+    /// Keeps `field` on this device only from now on.
+    fn pin(&self, field: &str) -> Result<(), String>;
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Synced {
+    /// Digest of the last cloud value (None: the default), never the value.
+    digest: Option<String>,
+    key_id: u32,
+    /// Kept on this device when last seen: following again takes the cloud's
+    /// value instead of sending this device's (`follow_again`).
+    #[serde(default)]
+    pinned: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Record {
+    field: String,
+    value: Option<Value>,
+}
+
+fn digest(v: Option<&Value>) -> Option<String> {
+    v.and_then(|v| serde_json::to_vec(v).ok()).map(|b| records::digest(&b))
+}
+
+/// What to do with a pulled field, given what this device last took or sent
+/// (`prior`), what it has now (`current`) and what came (`remote`).
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Take {
+    /// Already the same, or this device keeps its own: nothing to change.
+    Keep,
+    /// Unchanged here since the last sync: take the cloud's value.
+    Adopt,
+    /// Never synced here and set another way: keep it on this device only.
+    Pin,
+}
+
+pub(crate) fn decide(
+    device_only: bool,
+    prior: Option<&Option<String>>,
+    current: &Option<String>,
+    remote: &Option<String>,
+) -> Take {
+    if device_only || current == remote {
+        return Take::Keep;
+    }
+    match prior {
+        // Changed here since the last sync: this device's edit is newer and goes up next.
+        Some(p) if p != current => Take::Keep,
+        Some(_) => Take::Adopt,
+        // First time: a field still at its default follows; one set here stays here.
+        None if current.is_none() => Take::Adopt,
+        None => Take::Pin,
+    }
+}
+
+impl Cloud {
+    pub fn attach_prefs(&self, store: Arc<dyn Store>) {
+        let _ = self.prefs.set(store);
+    }
+
+    pub(crate) fn has_prefs(&self) -> bool {
+        self.prefs.get().is_some()
+    }
+
+    pub(crate) fn apply_prefs(
+        &self,
+        keyring: &Keyring,
+        oid: &str,
+        rev: u64,
+        kid: u32,
+        plain: &[u8],
+    ) -> Result<(), String> {
+        let Some(store) = self.prefs.get() else { return Ok(()) };
+        if plain.len() > MAX_BYTES {
+            return Ok(());
+        }
+        let Ok(Record { field, value }) = serde_json::from_slice::<Record>(plain) else { return Ok(()) };
+        if !FIELDS.contains(&field.as_str()) || object_id(keyring, COLLECTION, &field).as_deref() != Ok(oid) {
+            return Ok(());
+        }
+        let value = value.filter(|v| !v.is_null());
+        let snap = store.snapshot()?;
+        let current = snap.values.get(&field).cloned();
+        let prior = lock(&self.state).prefs.get(&field).map(|s| s.digest.clone());
+        let remote_digest = digest(value.as_ref());
+        let device_only = snap.device_only.contains(&field);
+        let take = decide(device_only, prior.as_ref(), &digest(current.as_ref()), &remote_digest);
+        let pinned = device_only || take == Take::Pin;
+        match take {
+            Take::Keep => {}
+            Take::Adopt => {
+                if store.compare_set(&field, current.as_ref(), value.as_ref())? {
+                    let mut live = lock(&self.live);
+                    live.prefs_version += 1;
+                    live.pulled += 1;
+                }
+            }
+            Take::Pin => store.pin(&field)?,
+        }
+        self.edit(|s| {
+            s.prefs.insert(field, Synced { digest: remote_digest, key_id: kid, pinned });
+            s.revisions.insert(oid.into(), rev);
+        })
+    }
+
+    /// A field this device kept to itself that now follows again takes the
+    /// cloud's value: its record is fetched and applied as if this device had
+    /// never changed the field. Without this the next push would send this
+    /// device's value over the others'. A field kept here is marked as such.
+    async fn follow_again(&self, token: &str, snap: &Snapshot) -> Result<(), String> {
+        let prior = lock(&self.state).prefs.clone();
+        let current = |field: &str| digest(snap.values.get(field));
+        for (field, synced) in &prior {
+            let kept = snap.device_only.contains(field);
+            if kept && !synced.pinned {
+                self.edit(|s| {
+                    if let Some(p) = s.prefs.get_mut(field) {
+                        p.pinned = true;
+                    }
+                })?;
+            }
+            if kept || !synced.pinned {
+                continue;
+            }
+            let ring = self.keyring(synced.key_id).ok_or("This device has no sync keys.")?;
+            let oid = object_id(&ring, COLLECTION, field).map_err(|err| err.to_string())?;
+            let fetched = match self.api.get(token, &format!("/v1/sync/objects/{COLLECTION}/{oid}")).await {
+                Ok(o) => Some(o),
+                Err(err) if err.status == 404 => None,
+                Err(err) => return Err(err.message),
+            };
+            self.edit(|s| {
+                match &fetched {
+                    // As if unchanged here since the last sync, so the cloud's value is adopted.
+                    Some(_) => {
+                        s.prefs.insert(
+                            field.clone(),
+                            Synced { digest: current(field), key_id: synced.key_id, pinned: false },
+                        );
+                        s.revisions.remove(&oid);
+                    }
+                    // Nothing in the cloud any more: this device's value goes up.
+                    None => {
+                        s.prefs.remove(field);
+                    }
+                }
+            })?;
+            if let Some(o) = fetched {
+                self.apply(&self.account_id()?, &o)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn push_prefs(&self, token: &str) -> Result<bool, String> {
+        let Some(store) = self.prefs.get() else { return Ok(false) };
+        if lock(&self.state).skips_collection(COLLECTION) {
+            return Ok(false);
+        }
+        self.follow_again(token, &store.snapshot()?).await?;
+        let prior = lock(&self.state).prefs.clone();
+        let snap = store.snapshot()?;
+        let account = self.account_id()?;
+        let kid = self.key_id();
+        let ring = self.keyring(kid).ok_or("This device has no sync keys.")?;
+        let mut queue = Vec::new();
+        for field in FIELDS {
+            if snap.device_only.iter().any(|f| f == field) {
+                continue;
+            }
+            let value = snap.values.get(*field);
+            let digest = digest(value);
+            match prior.get(*field) {
+                Some(p) if p.digest == digest && p.key_id == kid => continue,
+                // Never synced and still at its default: nothing to say yet.
+                None if value.is_none() => continue,
+                _ => {}
+            }
+            let plain = serde_json::to_vec(&Record { field: (*field).into(), value: value.cloned() })
+                .map_err(|err| err.to_string())?;
+            if plain.len() > MAX_BYTES {
+                continue;
+            }
+            let oid = object_id(&ring, COLLECTION, field).map_err(|err| err.to_string())?;
+            let seen = lock(&self.state).revisions.get(&oid).copied().unwrap_or(0);
+            queue.push((*field, oid, seen, plain, Synced { digest, key_id: kid, pinned: false }));
+        }
+        let sizes = queue.iter().map(|(_, _, _, plain, _)| plain.len()).collect::<Vec<_>>();
+        let mut again = false;
+        for range in push_batches(&sizes) {
+            let batch = &queue[range];
+            let mut objects = Vec::new();
+            for (_, oid, seen, plain, _) in batch {
+                let revision = seen + 1;
+                let blob = seal_record(&ring, &account, kid, COLLECTION, oid, revision, plain)
+                    .map_err(|err| err.to_string())?;
+                objects.push(json!({"collection": COLLECTION, "objectId": oid, "revision": revision, "keyId": kid, "blob": blob}));
+            }
+            let result = self
+                .api
+                .send(token, reqwest::Method::POST, "/v1/sync/push", Some(json!({"objects": objects})))
+                .await
+                .map_err(e)?;
+            let results = result["results"].as_array().ok_or("Nekko Cloud did not confirm your look's sync.")?;
+            if results.len() != batch.len() {
+                return Err("Nekko Cloud did not confirm your look's sync.".into());
+            }
+            for ((field, oid, seen, _, synced), reply) in batch.iter().zip(results) {
+                match reply["status"].as_str() {
+                    Some("ok") => {
+                        lock(&self.live).pushed += 1;
+                        self.edit(|s| {
+                            s.revisions.insert(oid.clone(), seen + 1);
+                            s.prefs.insert((*field).to_string(), synced.clone());
+                        })?;
+                    }
+                    // Someone else changed it first: pull, then decide again.
+                    Some("conflict") | Some("stale-key") => again = true,
+                    _ => return Err("Nekko Cloud did not accept your look.".into()),
+                }
+            }
+        }
+        Ok(again)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn d(s: &str) -> Option<String> {
+        Some(s.to_string())
+    }
+
+    #[test]
+    fn a_joining_device_keeps_what_it_set_and_follows_the_rest() {
+        // Never synced here: at its default it follows; set here, it is pinned.
+        assert_eq!(decide(false, None, &None, &d("cloud")), Take::Adopt);
+        assert_eq!(decide(false, None, &d("mine"), &d("cloud")), Take::Pin);
+        assert_eq!(decide(false, None, &d("same"), &d("same")), Take::Keep);
+    }
+
+    #[test]
+    fn after_that_the_newest_change_wins() {
+        // Unchanged here since the last sync: the cloud's newer value comes in.
+        assert_eq!(decide(false, Some(&d("a")), &d("a"), &d("b")), Take::Adopt);
+        // Changed here since: this device's edit is newer and goes up instead.
+        assert_eq!(decide(false, Some(&d("a")), &d("mine"), &d("b")), Take::Keep);
+        // Back to default elsewhere: back to default here too.
+        assert_eq!(decide(false, Some(&d("a")), &d("a"), &None), Take::Adopt);
+    }
+
+    #[test]
+    fn a_field_kept_on_this_device_never_follows() {
+        assert_eq!(decide(true, Some(&d("a")), &d("a"), &d("b")), Take::Keep);
+        assert_eq!(decide(true, None, &None, &d("b")), Take::Keep);
+    }
+}

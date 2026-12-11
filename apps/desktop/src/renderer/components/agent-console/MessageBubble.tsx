@@ -1,7 +1,8 @@
 import { CheckIcon, CopyIcon, ThoughtIcon } from '../../icons.js';
-import React, { memo, useState } from 'react';
+import React, { memo, useRef, useState } from 'react';
 import type { ChatMessage } from '@nekko-agent/shared';
 import { Markdown } from '../Markdown.js';
+import { ReplyArtifactCards, type ReplyCards } from '../../replyCards.js';
 import { ReasoningBlock } from './ReasoningBlock.js';
 import { ToolCard } from './ToolCard.js';
 import { fmtDateTime, fmtTime, type Voice } from './transcript.js';
@@ -12,6 +13,7 @@ import { WatchWakeRow } from './WatchRow.js';
 import { DoneRow } from './TurnStatsLine.js';
 import { ClaudeCodeSpeaker, useClaudeCodeReply } from './ClaudeCodeResponse.js';
 import { missingPicture, PictureNotHere } from './PictureNotHere.js';
+import { StreamWave, useMotionAllowed, useWordFade } from './streamText.js';
 
 /**
  * One message. Memoized: a transcript row re-renders only when its message (or
@@ -31,6 +33,8 @@ export const MessageBubble = memo(function MessageBubble({
   onImageContextMenu,
   onEditImage,
   chronological,
+  cards,
+  streaming,
 }: {
   message: ChatMessage;
   /** How this text reads in its turn: a note, something left for the reader, or the reply. */
@@ -52,8 +56,15 @@ export const MessageBubble = memo(function MessageBubble({
   /** Photo chats: an Edit button under each generated picture. */
   onEditImage?: (src: string) => void;
   chronological?: boolean;
+  /** A reply's file cards, drawn after the paragraph that names each file. Only the reply's own text gets them. */
+  cards?: ReplyCards | null;
+  /** The live reply being written right now: its words fade in and the accent wave drifts through it (#4676). */
+  streaming?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
+  const textRef = useRef<HTMLDivElement>(null);
+  const waving = useMotionAllowed(!!streaming);
+  useWordFade(textRef, waving);
   // Kept per transcript row, so an edit in progress survives the row scrolling
   // out of the window and back.
   const [editing, setEditing] = useRowState('editing', false);
@@ -109,10 +120,11 @@ export const MessageBubble = memo(function MessageBubble({
     if (displayText) {
       parts.push(
         <div key="text" className={`group ${entering ? 'fade-in ' : ''}flex justify-start`}>
-          <div className="msg-ai" data-voice={voice}>
+          <div className="msg-ai" data-voice={voice} data-streaming={waving || undefined}>
             {!entering && claudeCode && <ClaudeCodeSpeaker />}
             {voice === 'working' && <ThoughtIcon className="msg-voice-icon" />}
-            <div data-chat-search-text><Markdown basePath={basePath} text={message.content} topics askTail={voice === 'reply' || voice === 'attention'} runnable /></div>
+            {waving && <StreamWave />}
+            <div data-chat-search-text ref={textRef}><ReplyArtifactCards.Provider value={cards ?? null}><Markdown basePath={basePath} text={message.content} topics askTail={voice === 'reply' || voice === 'attention'} runnable /></ReplyArtifactCards.Provider></div>
             {/* A note between steps is not the end of anything. */}
             {!entering && <DoneRow done={!message.interrupted && !message.toolCalls?.length && voice !== 'working' && voice !== 'attention'} stats={message.turnStats} />}
             {displayText && message.content && (
@@ -186,7 +198,7 @@ export const MessageBubble = memo(function MessageBubble({
         )}
         {/* Your own messages render as markdown too: people type dashed lists and
             `code` in the composer and expect them to come out formatted. */}
-        {displayText && <div data-chat-search-text><Markdown basePath={basePath} text={isUser ? displayText : message.content} runnable={!isUser} /></div>}
+        {displayText && <div data-chat-search-text><ReplyArtifactCards.Provider value={isUser ? null : cards ?? null}><Markdown basePath={basePath} text={isUser ? displayText : message.content} runnable={!isUser} /></ReplyArtifactCards.Provider></div>}
         {message.toolCalls?.map((c) => <ToolCard key={c.id} call={c} />)}
         {!isUser && !entering && <DoneRow done={!message.interrupted && !message.toolCalls?.length} stats={message.turnStats} />}
         {(displayText && message.content || (isUser && (message.images?.length || message.videos?.length))) && (

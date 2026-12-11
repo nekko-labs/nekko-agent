@@ -3,6 +3,7 @@ import { Player } from '@remotion/player';
 import { AbsoluteFill, Easing, interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion';
 import { Modal } from './primitives/Modal.js';
 import { CloseIcon } from '../icons.js';
+import { reducedMotionQuery } from '../motion.js';
 
 /*
  * The first-visit intro to zones on the Agent board: three short looping
@@ -313,7 +314,7 @@ const STEPS = [
 export function ZonesIntro({ onClose }: { onClose: () => void }) {
   const [step, setStep] = useState(0);
   const titleId = useId();
-  const reduced = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const reduced = typeof window !== 'undefined' && !!reducedMotionQuery().matches;
   const current = STEPS[step];
   const last = step === STEPS.length - 1;
   const frames = Math.round(current.seconds * FPS);

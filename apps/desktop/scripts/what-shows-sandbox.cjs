@@ -35,7 +35,7 @@ app.whenReady().then(async () => {
   };
   const section = () => run('!!document.getElementById("what-shows")');
   const scrollTo = (id) => run(`document.getElementById(${JSON.stringify(id)})?.scrollIntoView({ block: 'start' })`);
-  const page = () => run('[...document.querySelectorAll(".settings-nav button")].find(e => e.textContent.trim() === "Appearance")?.click()');
+  const page = () => run('[...document.querySelectorAll(".settings-nav button")].find(e => e.textContent.trim() === "Look and layout")?.click()');
   try {
     await win.loadFile(path.join(out, 'index.html'));
     await ready();

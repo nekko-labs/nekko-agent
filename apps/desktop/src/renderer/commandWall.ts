@@ -1,5 +1,5 @@
 import type { CommandWallSetting, PendingInput, SessionSummary, TerminalInfo, WallLayout, MonitorsDock, MonitorKey } from '@nekko-agent/shared';
-import { DEFAULT_WALL_LAYOUT, DEFAULT_MONITORS_DOCK, BLOCKED_META, getSessionWorkspaceIds, isArchived, sessionLane } from '@nekko-agent/shared';
+import { isPluginSurfaceId, officialSurfaces, surfaceName, DEFAULT_WALL_LAYOUT, DEFAULT_MONITORS_DOCK, BLOCKED_META, getSessionWorkspaceIds, isArchived, sessionLane } from '@nekko-agent/shared';
 import {
   allPanes,
   canSplit,
@@ -48,13 +48,10 @@ export const WALL_KINDS: readonly WallKind[] = ['chat', 'terminal', 'browser', '
 
 export type { WallLayout, WallLayoutMode, MonitorsDock, MonitorsSide, MonitorKey } from '@nekko-agent/shared';
 export { DEFAULT_WALL_LAYOUT, DEFAULT_MONITORS_DOCK };
-export const MONITORS: Array<{ key: MonitorKey; label: string; blurb: string }> = [
-  { key: 'running', label: 'Running', blurb: 'What Nekko is running and which chat started it' },
-  { key: 'hardware', label: 'Hardware', blurb: 'Local resource monitors' },
-  { key: 'utilization', label: 'Utilization', blurb: 'Tokens and model usage' },
-  { key: 'budget', label: 'Budget', blurb: 'Monthly spend against your advisory budget' },
-  { key: 'git', label: 'Git', blurb: 'Your open pull requests, their checks, and branches that can go' },
-];
+/** The dock's monitors, from the surface registry in its order (#4332). */
+export const MONITORS: Array<{ key: MonitorKey; label: string; blurb: string }> = officialSurfaces('monitor', 'dock.monitors').map((s) => (
+  { key: surfaceName(s.id) as MonitorKey, label: s.label, blurb: s.hint ?? '' }
+));
 
 export type ComposerSide = 'top' | 'bottom';
 export type ComposerAlign = 'left' | 'center' | 'right';
@@ -662,7 +659,9 @@ function sanitize(node: unknown, reserve: (id: string) => void, dock: MonitorsDo
     ...(Number.isInteger(n.tint) && (n.tint as number) >= 0 && (n.tint as number) < ZONE_TINTS ? { tint: n.tint as number } : {}),
   };
   if (n.kind === 'zone') { reserve(n.id); return { id: n.id, kind: 'zone', refId: '', ...zone }; }
-  if (!WALL_KINDS.includes(n.kind as WallKind) || typeof n.refId !== 'string') return null;
+  // A plugin's panel is kept by id even while its plugin is off (#4332).
+  const plugin = typeof n.kind === 'string' && isPluginSurfaceId(n.kind) && n.kind.length <= 200;
+  if ((!plugin && !WALL_KINDS.includes(n.kind as WallKind)) || typeof n.refId !== 'string') return null;
   reserve(n.id);
   return { id: n.id, kind: n.kind as PaneKind, refId: n.refId, ...zone };
 }

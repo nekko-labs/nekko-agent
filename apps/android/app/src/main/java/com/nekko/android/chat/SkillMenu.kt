@@ -90,6 +90,7 @@ object SkillMenu {
         "codex" -> "Codex"
         "gemini" -> "Gemini"
         "agents" -> "Agents"
+        "nekko-plugin" -> "Plugin"
         else -> source
     }
 }

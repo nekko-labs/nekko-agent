@@ -82,7 +82,7 @@ A new, empty focused chat places Nekko beside a welcoming question. Ten question
 
 ## Working steps
 
-Settings > Appearance > **Working steps** decides how much of each reply's working steps (tool calls and reasoning) a chat shows:
+Settings > Look and layout > **Working steps** decides how much of each reply's working steps (tool calls and reasoning) a chat shows:
 
 - **Smart** (the default): when the agent works on a project, the steps show. A chat counts as a project when its folder is a git repository, it has changed files or a pull request, or its sandbox has repositories. How many chats share its folder does not count: a folder that holds several repositories, or the one quick questions start in, is not a project by itself. Anything else (a greeting, research, questions, "how much storage am I using?") folds the steps behind one summary line and keeps reasoning out of sight, so the status line says what is happening.
 - **Always show**: every chat shows its steps, as before.

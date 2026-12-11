@@ -15,7 +15,7 @@ struct ChatsView: View {
     @Environment(ComputersStore.self) private var store
     @Environment(PhoneChats.self) private var phone
     @Environment(\.palette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     @State private var query = ""
     /// Read the shared preference directly so recreated lists and iPad panes agree.
     private var opened: Set<String> { prefs.openedChatGroups }
