@@ -42,6 +42,7 @@ import com.nekko.android.haptics.AndroidHaptics
 import com.nekko.android.data.ThemePrefs
 import com.nekko.android.ui.files.FilesScreen
 import com.nekko.android.ui.files.LogsScreen
+import com.nekko.android.ui.screens.PluginsScreen
 import com.nekko.android.ui.screens.ProvidersScreen
 import com.nekko.android.ui.screens.TailscaleSetupSheet
 import com.nekko.android.ui.screens.AutomationsScreen
@@ -118,6 +119,7 @@ object Routes {
     const val LIBRARY = "library"
     const val LOGS = "settings/logs"
     const val PROVIDERS = "settings/providers"
+    const val PLUGINS = "settings/plugins"
     const val CONNECTORS = "settings/connectors"
     const val PULL_REQUESTS = "pull-requests"
     const val SIMPLE_MODE = "settings/simple"
@@ -428,6 +430,9 @@ fun NekkoNavHost(
             composable(Routes.CONNECTORS) {
                 val app = LocalContext.current.applicationContext as com.nekko.android.NekkoApp
                 com.nekko.android.ui.screens.ConnectorsScreen(app.connectors, onBack = { nav.popBackStack() })
+            }
+            composable(Routes.PLUGINS) {
+                PluginsScreen(repo = repo, themePrefs = themePrefs, onBack = { nav.popBackStack() })
             }
             composable(Routes.PROVIDERS) {
                 ProvidersScreen(repo = repo, onBack = { nav.popBackStack() })
