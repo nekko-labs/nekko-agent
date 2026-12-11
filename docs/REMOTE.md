@@ -30,6 +30,8 @@ If the request changed or was answered elsewhere, the message says **No longer p
 
 ## Draft photos and appearance on iPhone
 
+On iPhone, **+** lists what you can add first (Photos, Files, Paste image), then the chat's tools, and last **Mode** in New chat (or **New chat** inside a chat), which opens into Agent, Photo and Video. **+ → Files** sends any file up to 50 MB to your computer, which attaches it to the chat so the agent reads it with your next message. A file goes as soon as you pick it in a chat, or right after a new chat starts; it needs your computer connected.
+
 Photos added with **+ → Photos** or **Paste image** appear inside the message composer, above the message. Tap a thumbnail to preview it, or its remove button to leave it out. Adding or removing a photo saves the draft immediately on the phone; reopening the app restores its text and attachments. Photos stay local until you send the message.
 
 **+** starts with what the desktop's create menu has: **Agent** (a chat), **Photo** (an image chat), **Video** (a video chat) and **Terminal**. In New chat, Agent, Photo and Video choose what the new chat is; in a chat they open a new one of that kind, and Terminal opens that chat's terminals. Image and video chats run on a paired computer.
