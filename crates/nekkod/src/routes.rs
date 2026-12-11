@@ -619,7 +619,9 @@ impl Table {
                     crate::settings::current(ctx).await.get("mcpServers").and_then(Value::as_array).cloned();
                 let list = crate::hypergate::with_hypergate(&configured.unwrap_or_default(), &info);
                 let saved = crate::settings::update(ctx, json!({ "mcpServers": list })).await?;
-                active_mcp(ctx).sync(&crate::plugins::mcp_servers(ctx.profiles.active_stores().1.scope.dir(), &saved)).await;
+                active_mcp(ctx)
+                    .sync(&crate::plugins::mcp_servers(ctx.profiles.active_stores().1.scope.dir(), &saved))
+                    .await;
                 Ok(info)
             }),
         );

@@ -475,7 +475,13 @@ mod tests {
     #[test]
     fn a_phone_turns_any_plugin_off_and_only_style_and_mod_ones_on() {
         use nekko_plugins::Level;
-        let levels = || Ok(vec![("a.style".to_string(), Level::Style), ("a.mod".into(), Level::Mod), ("a.full".into(), Level::Full)]);
+        let levels = || {
+            Ok(vec![
+                ("a.style".to_string(), Level::Style),
+                ("a.mod".into(), Level::Mod),
+                ("a.full".into(), Level::Full),
+            ])
+        };
         let call = |id: &str, on: bool| phone_may("plugins:setEnabled", &[json!(id), json!(on)], levels);
         assert!(call("a.style", true).is_ok());
         assert!(call("a.mod", true).is_ok());
