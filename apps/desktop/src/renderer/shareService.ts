@@ -29,6 +29,10 @@ function records(): Record<string, ShareRecord> {
   try { return JSON.parse(localStorage.getItem(STORE) ?? '{}') as Record<string, ShareRecord>; } catch { return {}; }
 }
 export function shareRecord(path: string): ShareRecord | null { return records()[path] ?? null; }
+/** The file on this computer a share was made from, when this computer made it. */
+export function pathForShare(id: string): string | null {
+  return Object.entries(records()).find(([, rec]) => rec.id === id)?.[0] ?? null;
+}
 /** One change to the shares at a time, across this app's windows, so two never send the same save. */
 const oneAtATime = <T>(run: () => Promise<T>): Promise<T> =>
   (globalThis.navigator?.locks ? navigator.locks.request('nekko.shares', run) as Promise<T> : run());

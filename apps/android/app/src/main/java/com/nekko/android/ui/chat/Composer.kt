@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.semantics.selected
 import androidx.compose.material.icons.filled.TextFormat
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -162,6 +164,7 @@ fun Composer(
     placeholder: String? = null,
     /** A clean start (New chat): the panel is translucent with an accent glow ([composerPanel]). */
     clean: Boolean = false,
+    entryFocus: FocusRequester? = null,
     /** Add a repository to this chat’s environment (#2415). */
     onAddRepository: (() -> Unit)? = null,
     /** The host-scoped skill in the saved draft; removable even before the catalog arrives. */
@@ -213,6 +216,7 @@ fun Composer(
     // The Markdown editing (MD-6): the selection the toolbar acts on, and the formatting toolbar's switch (*Aa*).
     val context = LocalContext.current
     val resources = LocalResources.current
+    val hapticView = androidx.compose.ui.platform.LocalView.current
     val draft = remember { MarkdownDraft() }
     val setText: (String) -> Unit = {
         text = it
@@ -257,7 +261,7 @@ fun Composer(
     }
 
     fun send(wrap: (String) -> String = { it }) {
-        if (canSend) {
+        if (canSend && !sending) {
             // `/name rest` typed out in full runs that skill too, as on the desktop.
             val liveCatalog = reusableAvailable()
             val (armed, value) = skill?.let { it to text.trim() }
@@ -271,6 +275,7 @@ fun Composer(
             scope.launch {
                 try {
                     onSend(wrap(value), armed, sentPhotos.map { it.dataUrl })
+                    hapticView.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
                     text = ""
                     skill = null
                     sentPhotos.forEach { attach?.onRemove?.invoke(it.id) }
@@ -338,7 +343,7 @@ fun Composer(
                 val messageLabel = stringResource(R.string.chat_message)
                 // The computer's suggested next message, while the box is empty (#4027, the desktop's ghost text).
                 val ghost = suggestion?.takeIf { text.isEmpty() && skill == null }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                val input: @Composable RowScope.() -> Unit = {
                     BasicTextField(
                         value = fieldValue,
                         readOnly = sending,
@@ -353,6 +358,7 @@ fun Composer(
                             .weight(1f)
                             .heightIn(min = 48.dp)
                             .padding(horizontal = 8.dp, vertical = 12.dp)
+                            .then(if (entryFocus != null) Modifier.focusRequester(entryFocus) else Modifier)
                             .onFocusChanged { focused = it.hasFocus }
                             .markdownKeys(draft, { text }, setText)
                             .markdownPaste(context, draft, { text }, setText, attach?.onPasteImages)
@@ -384,6 +390,7 @@ fun Composer(
                         }
                     }
                 }
+                if (!clean) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, content = input)
                 if (onDraftPause != null) {
                     // Privacy Shield's marks, asked of the computer once typing pauses (decision 0141).
                     LaunchedEffect(text) {
@@ -425,11 +432,13 @@ fun Composer(
                         }
                     }
                     // Shorten the model label before shrinking the mic or Send target.
-                    val narrow = 200.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
-                    BoxWithConstraints(Modifier.weight(1f)) {
-                        val compact = maxWidth < narrow
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                            leading?.invoke(this, compact)
+                    if (clean) input() else {
+                        val narrow = 200.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+                        BoxWithConstraints(Modifier.weight(1f)) {
+                            val compact = maxWidth < narrow
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                leading?.invoke(this, compact)
+                            }
                         }
                     }
                     // The desktop composer's mic beside Send (#2448): the voice conversation, not in the + menu any more.

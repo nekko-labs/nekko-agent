@@ -3,7 +3,7 @@ import React, { act, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { applyReduceMotion } from '../../motion.js';
-import { FADE_STEPS, tailRange, useWordFade, wholeWords, StreamWave, useMotionAllowed } from './streamText.js';
+import { FADE_STEPS, tailRange, useWordFade, wholeWords, useMotionAllowed } from './streamText.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -80,8 +80,9 @@ describe('useWordFade', () => {
 describe('the wave', () => {
   afterEach(() => applyReduceMotion('system'));
 
+  // The reply sets data-streaming from useMotionAllowed; the wave is CSS on that attribute.
   function Probe({ active }: { active: boolean }) {
-    return useMotionAllowed(active) ? <StreamWave /> : null;
+    return useMotionAllowed(active) ? <div className="stream-wave" /> : null;
   }
   const render = async (active: boolean) => {
     const host = document.createElement('div');
@@ -93,7 +94,7 @@ describe('the wave', () => {
   it('draws while streaming with motion allowed', async () => {
     os(false);
     const { host, root } = await render(true);
-    expect(host.querySelector('.stream-wave[aria-hidden="true"] .stream-wave-band')).not.toBeNull();
+    expect(host.querySelector('.stream-wave')).not.toBeNull();
     await act(async () => root.unmount());
   });
 

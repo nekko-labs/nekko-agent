@@ -90,6 +90,7 @@ struct ChatView: View {
                 await chat.reload()
                 do {
                     try await chat.send(first.text, skill: first.skill, images: first.images)
+                    Haptics.tap()
                     if chat.isImageChat && store.drafts.draft(sessionId).text == first.text { store.drafts.clear(sessionId) }
                 } catch {
                     chat.handBack(first)
@@ -115,6 +116,21 @@ struct ChatView: View {
         prefs.shows("hardware", localModelLoaded: monitor?.localModelLoaded ?? false) ? monitor : nil
     }
 
+    /// Up to this many blocks the transcript is a plain stack, not a lazy one.
+    private static let eagerBlocks = 80
+
+    /// The transcript's column. A short chat draws every row, because on iOS 27.2 a
+    /// `LazyVStack` leaves some rows (a prompt bubble and its strategy line) out of the
+    /// accessibility tree while they are drawn, so VoiceOver and XCTest can't reach them
+    /// (#2547, #2993). A long chat keeps the lazy stack: drawing hundreds of rows costs more.
+    @ViewBuilder private func transcriptStack<C: View>(blocks: Int, @ViewBuilder content: () -> C) -> some View {
+        if blocks <= Self.eagerBlocks {
+            VStack(alignment: .leading, spacing: 12, content: content)
+        } else {
+            LazyVStack(alignment: .leading, spacing: 12, content: content)
+        }
+    }
+
     @ViewBuilder private func content(_ chat: ChatModel) -> some View {
         let flex = self.flex
         ScrollViewReader { proxy in
@@ -131,7 +147,7 @@ struct ChatView: View {
             let left = ceil((bounds.minX + 16) * displayScale) / displayScale
             let right = floor((bounds.maxX - 16) * displayScale) / displayScale
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 12) {
+                transcriptStack(blocks: chat.blocks.count) {
                     if let n = chat.session?.omittedMessages, n > 0 {
                         Text("\(n) earlier messages are on \(store.active?.name ?? "your computer").")
                             .font(.footnote).foregroundStyle(palette.inkFaint).frame(maxWidth: .infinity)
@@ -208,7 +224,7 @@ struct ChatView: View {
                         let working = chat.turn.compacting ? String(localized: "Compacting context") : String(localized: "Working…")
                         HStack(spacing: 8) {
                             ProgressView().controlSize(.small)
-                            Text(working).font(.footnote).foregroundStyle(palette.inkSoft)
+                            Text(working).font(.footnote).modifier(ActivityInk(active: true))
                         }
                         // A status line a full row tall: the audit measures it as a target.
                         .frame(minHeight: 44)
@@ -969,7 +985,7 @@ struct BlockView: View {
             AssistantReply(text: text, streaming: streaming, sessionId: chat.sessionId, voice: voice)
                 .modifier(StreamingReply(active: streaming, text: text))
         } else {
-            MarkdownText(text: text, topics: true, askTail: voice == .reply || voice == .attention)
+            MarkdownText(text: text, topics: true, askTail: voice == .reply || voice == .attention, streaming: streaming)
                 .foregroundStyle(voice == .working ? palette.inkSoft : palette.ink)
                 .modifier(StreamingReply(active: streaming, text: text))
         }
@@ -2086,7 +2102,7 @@ struct StepsSummaryRow: View {
             }
             .frame(width: 18)
             .accessibilityHidden(true)
-            Text(text).font(.footnote).foregroundStyle(palette.inkSoft).lineLimit(1)
+            Text(text).font(.footnote).lineLimit(1).modifier(ActivityInk(active: running))
             Spacer(minLength: 8)
             Button(action: toggle) {
                 Text(open ? LocalizedStringKey("Hide steps") : "Show steps").font(.footnote.weight(.semibold)).foregroundStyle(palette.accent)
