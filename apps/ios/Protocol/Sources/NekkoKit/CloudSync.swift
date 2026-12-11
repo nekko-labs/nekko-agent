@@ -1373,6 +1373,15 @@ public final class CloudSync {
 
     private func path(_ p: String) -> URL { URL(string: api.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + p)! }
 
+    /// `GET /v1/s/<id>` for a share link (#4729): as the account when signed in, with no Authorization header when
+    /// not. The token goes in `headers`, not `token:`, so a share that refuses this account (403, 401, 410) is only
+    /// that share's answer and never resets the fleet session.
+    func shareRequest(_ id: String) async throws -> JSONValue {
+        var headers: [String: String] = [:]
+        if signedIn, let t = secrets.get("cloud.token") { headers["Authorization"] = "Bearer \(t)" }
+        return try await request("GET", path("/v1/s/\(id)"), headers: headers)
+    }
+
     private func supabaseConfig() async throws -> (url: String, anon: String) {
         if let s = supabase { return s }
         let v: JSONValue

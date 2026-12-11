@@ -21,6 +21,8 @@ final class AppModel {
     let previews: PreviewLoader
     /// Nekko Cloud sign-in and end-to-end encrypted sync (its own Keychain service).
     let cloud: CloudSync
+    /// Files opened from a Nekko Cloud share link, kept one per share and listed in Library (#4729).
+    let shared: SharedWithYou
     /// This iPhone as a place chats run, on its own cloud providers (decision 0050).
     let phone: PhoneChats
     /// GitHub, Linear, Jira and the rest, connected on this iPhone itself (decision 0058).
@@ -73,6 +75,9 @@ final class AppModel {
     var firstMessages: [String: UnsentPrompt] = [:]
     /// Text shared from another app (the share extension), waiting for New chat to take it.
     var sharedText: String?
+    /// `nekko-agent://library/shared?id=&k=` (a share page's Open in Nekko Agent): show Library once, where the
+    /// shared file's card and then the file itself show.
+    var openLibrary = false
     /// `nekko-agent://new` (the Control Center control): open New chat once.
     var newChatRequested = false
     /// What the requested New chat starts as (a photo or video chat from a chat's + menu); nil is an agent.
@@ -171,6 +176,12 @@ final class AppModel {
         #endif
         cloud = CloudSync(api: Self.cloudURL, secrets: cloudKeychain, files: offlineFiles, deviceLabel: deviceName,
                           libraryFiles: libraryFiles, key: { try key.get() })
+        // Not the account's: a copy opened from a link stays through sign-out, until Remove from Library.
+        let sharedFiles = LibraryFileStore(folder: "SharedWithYou")
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-uiTestReset") { sharedFiles.removeAll() }
+        #endif
+        shared = SharedWithYou(files: sharedFiles, index: offlineFiles)
         // Its keys have a Keychain service of their own, apart from the pairing keys.
         let phoneKeychain = KeychainStore(service: "dev.nekkolabs.nekkoagent.phone-providers")
         #if DEBUG
@@ -743,7 +754,8 @@ final class AppModel {
 
     /// `nekko-agent-pair:?relay=…` (QR / camera), `https://…/?relay=…` (web
     /// edition link), `nekko-agent://chat/<id>` (`?listen=1` starts listening, `?alwaysAllow=<call id>`
-    /// runs that call's "Always allow this tool"), `nekko-agent://new` or `nekko-agent://chats`.
+    /// runs that call's "Always allow this tool"), `nekko-agent://new`, `nekko-agent://chats`, or a share link
+    /// `nekko-agent://library/shared?id=<id>&k=<key>`.
     func handle(url: URL) {
         backgroundReturn.cancel()
         if url.scheme == "nekko-agent", url.host == "chat" {
@@ -757,6 +769,13 @@ final class AppModel {
         }
         if url.scheme == "nekko-agent", url.host == "new" {
             newChatRequested = true
+            return
+        }
+        // A share link (#4729): Library, its loader card, then the file. Anything but a well-formed link does nothing.
+        if url.scheme == "nekko-agent", url.host == "library" {
+            guard let link = SharedLink.parse(url) else { return }
+            openLibrary = true
+            Task { await shared.open(link, fetch: cloud.fetchShare) }
             return
         }
         // The card's count line ("3 Working · 5 Done"): opening the app is the point.

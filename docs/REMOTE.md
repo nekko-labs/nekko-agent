@@ -302,6 +302,13 @@ From New chat's folder picker, choose **Manage folders** to add a computer path 
 > at the bottom. Tap beside it or swipe it left to close it. With more than one computer, **Show
 > chats from** in the Agents page's filter menu picks whose agents the list shows.
 >
+> **A shared link** (iPhone): on a Nekko Cloud share page, **Open in Nekko Agent** opens the app on
+> **Library**, where a card shows the file downloading from Nekko Cloud and unlocking on the iPhone,
+> then the file opens read-only in the viewer its kind uses. It is unlocked on the phone with the key
+> from the link, so Nekko Labs never sees it. A share anyone with the link may open needs no sign-in;
+> one for certain people asks you to sign in to Nekko Cloud as someone it was shared with, or to view
+> it on the web. The copy stays in Library as **Shared with you** until **Remove from Library**.
+>
 > **Connectors** (iPhone): **Settings → Connectors** (or **More → Connectors** in the side panel)
 > connects this iPhone to a git provider (GitHub, GitHub Enterprise, GitLab, Bitbucket) and to
 > project tools (Linear, Jira, Floop, Asana, ClickUp, Trello, Todoist). Each token stays in this
