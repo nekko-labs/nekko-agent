@@ -52,6 +52,31 @@ describe('a shared file kept on this computer (#4720)', () => {
     await expect(save(event, ID, 'a.html', new Uint8Array(12 * 1024 * 1024))).rejects.toThrow('too large');
     await expect(save({ sender: { mainFrame: {} }, senderFrame: {} }, ID, 'a.html', new Uint8Array(1))).rejects.toThrow('main frame');
     registerSharedFiles(() => false);
-    await expect(handle.mock.calls[1][1](event, ID, 'a.html', new Uint8Array(1))).rejects.toThrow('main frame');
+    await expect(handle.mock.calls[3][1](event, ID, 'a.html', new Uint8Array(1))).rejects.toThrow('main frame');
+  });
+
+  it('lists the copies Library shows as Shared with you, and forgets one (#4728)', async () => {
+    registerSharedFiles(() => true);
+    const on = (channel: string) => handle.mock.calls.find((c) => c[0] === channel)![1];
+    const [save, list, remove] = [on(SHARED_FILE_CHANNELS.save), on(SHARED_FILE_CHANNELS.list), on(SHARED_FILE_CHANNELS.remove)];
+    const KEY = 'k'.repeat(43);
+    const OTHER = 'BBBBBBBBBBBBBBBBBBBBBB';
+    // A copy kept before #4728 has no manifest and is not listed.
+    await save(event, ID, 'plain.html', new TextEncoder().encode('one'));
+    expect(await list(event)).toEqual([]);
+    const path = await save(event, ID, 'report.md', new TextEncoder().encode('# hi'), { key: KEY, revision: 2 });
+    await save(event, OTHER, 'board.html', new TextEncoder().encode('<p>'), { key: KEY, revision: 0 });
+    expect(readdirSync(join(data.dir, 'shared-with-you', ID)).sort()).toEqual(['.share.json', 'report.md']);
+    const copies = await list(event);
+    expect(copies.map((c: { id: string }) => c.id).sort()).toEqual([ID, OTHER].sort());
+    expect(copies.find((c: { id: string }) => c.id === ID)).toMatchObject({ id: ID, name: 'report.md', path, key: KEY, revision: 2, savedAt: expect.any(Number) });
+    // A bad manifest is refused rather than kept.
+    for (const meta of [{ key: 'short', revision: 1 }, { key: KEY, revision: -1 }, { key: KEY, revision: 1.5 }, 'x']) {
+      await expect(save(event, ID, 'a.md', new Uint8Array(1), meta)).rejects.toThrow('could not be kept');
+    }
+    await remove(event, OTHER);
+    expect((await list(event)).map((c: { id: string }) => c.id)).toEqual([ID]);
+    await expect(remove(event, '../' + ID)).rejects.toThrow('not a share link');
+    await expect(list({ sender: { mainFrame: {} }, senderFrame: {} })).rejects.toThrow('main frame');
   });
 });
