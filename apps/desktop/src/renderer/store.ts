@@ -54,7 +54,7 @@ export function isDraftChat(sessions: SessionSummary[], sessionId: string): bool
 
 /** The Skills page's tabs: the skills you have, the marketplace, and your saved prompts. */
 export type SkillsTab = 'library' | 'market' | 'prompts';
-export type View = 'command' | 'artifacts' | 'models' | 'modelserver' | 'connectors' | 'memory' | 'settings' | 'design' | 'skills' | 'training' | 'workflows' | 'git' | 'fleet';
+export type View = 'command' | 'artifacts' | 'models' | 'modelserver' | 'connectors' | 'memory' | 'settings' | 'design' | 'skills' | 'training' | 'workflows' | 'git' | 'fleet' | 'plugins';
 
 /**
  * Nav destinations that live behind a Settings → Developer → Experimental
