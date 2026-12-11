@@ -11,8 +11,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,6 +40,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -78,8 +77,9 @@ internal fun SharedLoader(opening: SharedOpening, onCloud: () -> Unit, onClose: 
             Modifier
                 .fillMaxSize()
                 .background(p.paper.copy(alpha = 0.72f))
-                // The veil takes taps: nothing under the card moves while a link opens.
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                // The veil takes every touch: nothing under the card moves while a link opens. (Not clickable, which
+                // would merge the card into one node for TalkBack.)
+                .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } } }
                 .testTag("library.sharedLoader"),
             contentAlignment = Alignment.Center,
         ) {
