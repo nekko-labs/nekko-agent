@@ -24,6 +24,8 @@ enum Route: Hashable {
     case security
     /// Settings → Live Activities: the card's level, with a preview.
     case liveActivities
+    /// Settings → Accessibility: Reduce motion.
+    case accessibility
     /// Settings → Simple mode: what Simple and Expert show, with a preview.
     case customize
     case simpleMode
@@ -191,7 +193,7 @@ struct RootView: View {
         // the animation underneath takes over without a seam; after that it is the dissolving cat.
         let lock = LockView(phase: phase, cat: app.lock.everUnlocked, opening: !covered) { cover.opened() }
             .environment(app)
-            .modifier(Themed(choice: app.prefs.theme, appearance: store.appearance))
+            .modifier(Themed(choice: app.prefs.theme, appearance: store.appearance, reduceMotion: app.prefs.reduceMotion))
         if covered { cover.show(lock) } else { cover.open(lock) }
     }
 
@@ -263,6 +265,7 @@ struct RouteView: View {
         case .monitors: MonitorsView(open: { id in path.append(.chat(id)) })
         case .security: SecuritySettingsView()
         case .liveActivities: LiveActivitySettingsView()
+        case .accessibility: AccessibilitySettingsView()
         case .customize: CustomizeView()
         case .simpleMode: SimpleModeSettingsView()
         case .phoneModels: PhoneModelsView()

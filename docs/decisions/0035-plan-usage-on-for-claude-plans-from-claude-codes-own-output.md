@@ -21,6 +21,6 @@ Option 3. `subscription.usage_limits` is `enabled` in the shipped table (TS and 
 
 ## Consequences
 
-- Plan usage is only as fresh as Claude Code's last report. Nekko never sends `/usage` on its own (that would be automated use of the plan) and never reads a plan endpoint, header or credential.
+- Plan usage is only as fresh as Claude Code's last report. Nekko never sends `/usage` on its own (that would be automated use of the plan) and never reads a plan endpoint, header or credential. [#4630](https://github.com/nekko-labs/nekko-agent/issues/4630) delivers that report immediately to desktop/web and saves the latest normalized snapshot per verified login locally. The cache holds no raw sign-in details and is not populated from incognito chats.
 - The numbers must never drive automatic account switching or overflow onto another plan: getting around plan limits is what the terms rule out. Auto already never moves a turn onto a Claude Agent.
 - If Anthropic objects to apps showing plan usage at all, this is the decision to reverse: move the row back to `awaiting_approval` (a signed override can do that without a release).

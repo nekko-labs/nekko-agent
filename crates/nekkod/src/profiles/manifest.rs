@@ -20,6 +20,8 @@ pub const PROFILE_ENTRIES: &[&str] = &[
     // (spec: "settings.json splits in two"); until then all of it is the profile's.
     "settings.json",
     "settings-keystore.json",
+    // Where each piece sits and other look-and-layout choices that sync (#4335).
+    "customizations.json",
     "fonts",
     // Chats and what they hold.
     "sessions",

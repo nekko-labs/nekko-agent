@@ -8,6 +8,8 @@ import { ActivityGroup } from './ActivityGroup.js';
 import { MessageBubble } from './MessageBubble.js';
 import { midTurnVoice } from './transcript.js';
 import { NEKKO_WORKER, useWorkingVerb } from './workingVerbs.js';
+import { wholeWords } from './streamText.js';
+import { SourcesRow } from './SourcesRow.js';
 
 /**
  * The reply being written right now: its working steps and its text, read
@@ -68,9 +70,16 @@ export const LiveTurn = memo(function LiveTurn({
             ? <MessageBubble message={block.message} chronological />
             : block.kind === 'activity'
             ? <ActivityGroup items={block.items} streaming={!!live && i === run.blocks.length - 1} turnRunning={!!live} toolActivity={live?.activity} pendingCallId={pendingCallId} who={who} />
-            : <MessageBubble message={{ id: `live_${i}`, role: 'assistant', content: block.text, createdAt: 0 }} voice={i < last ? midTurnVoice(block.text) : !live && run.tools.length ? 'reply' : undefined} onImageClick={onImageClick} chronological />}
+            : (() => {
+              // Only the text still being written streams by whole words and waves (#4676).
+              const writing = !!live && i === last;
+              const content = writing ? wholeWords(block.text) : block.text;
+              return content ? <MessageBubble message={{ id: `live_${i}`, role: 'assistant', content, createdAt: 0 }} voice={i < last ? midTurnVoice(block.text) : !live && run.tools.length ? 'reply' : undefined} onImageClick={onImageClick} chronological streaming={writing} /> : null;
+            })()}
         </Fragment>
       ))}
+      {/* The pages this turn has read so far, filling in as it searches (#4677). */}
+      {run.sources?.length ? <div className="msg-ai"><SourcesRow sources={run.sources} /></div> : null}
     </>
   );
 });

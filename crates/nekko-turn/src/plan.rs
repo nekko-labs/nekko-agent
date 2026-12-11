@@ -113,6 +113,10 @@ pub fn turn_tools(input: &Value) -> Vec<Value> {
     {
         tools.push(recall_memory_tool());
     }
+    // Read-only and local: the agent checks a plugin it is writing (#4342).
+    if !training && !disabled.contains(VALIDATE_PLUGIN) {
+        tools.push(validate_plugin_tool());
+    }
     if training {
         tools.push(c.report_experiment.clone());
         tools.push(c.report_artifact.clone());
@@ -137,6 +141,26 @@ pub fn turn_tools(input: &Value) -> Vec<Value> {
         tools.push(c.video.clone());
     }
     tools
+}
+
+/// The plugin check's name (#4342).
+pub const VALIDATE_PLUGIN: &str = "validate_plugin";
+
+/// `validate_plugin`: what installing a Nekko plugin folder or `.nekko` file
+/// would refuse, and its level, so an agent writing one checks its own work.
+fn validate_plugin_tool() -> Value {
+    serde_json::json!({
+        "name": VALIDATE_PLUGIN,
+        "description": "Check a Nekko plugin (a folder with nekko.json, or a .nekko file) the way installing it would: returns ok, every problem that stops it installing, warnings worth fixing, and its level (style, mod or full) with the reasons. Installs nothing. Use it after each change while writing a plugin, until ok is true.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "path": { "type": "string", "description": "The plugin's folder (holding nekko.json) or a .nekko file." }
+            },
+            "required": ["path"],
+            "additionalProperties": false
+        }
+    })
 }
 
 /// The memory search tool's name.

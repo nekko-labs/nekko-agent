@@ -658,6 +658,9 @@ async fn admit(
     };
     let kind = s(&provider, "kind");
 
+    // The chat's own profile holds its plugins, servers and hooks.
+    let profile_stores = ctx.profiles.stores_of(&session_id);
+    let profile_dir = profile_stores.scope.dir();
     let mut facts = Map::new();
     facts.insert(
         "workspaces".into(),
@@ -668,14 +671,16 @@ async fn admit(
         if offline || sandbox {
             json!([])
         } else {
-            settings.get("mcpServers").filter(|v| !v.is_null()).cloned().unwrap_or(json!([]))
+            // The person's servers and the connectors plugins that are on bring (#4329).
+            crate::plugins::mcp_servers(profile_dir, &settings)
         },
     );
     facts.insert("decide".into(), json!(!decide_with.is_null()));
     facts.insert("decideWith".into(), decide_with.clone());
     // Tool hooks run here (turns.rs, nekko-tools `hooks`); a sandbox chat runs none.
     if !sandbox {
-        facts.insert("hookRules".into(), settings.get("hooks").filter(|h| h.is_array()).cloned().unwrap_or(json!([])));
+        // The person's hooks and the ones plugins that are on bring (#4330).
+        facts.insert("hookRules".into(), crate::plugins::hook_rules(profile_dir, &settings));
     }
     // Opt-in usage reports: the provider's kind (never its name), the model id,
     // modes and counts. Never the prompt, folders or connector accounts.

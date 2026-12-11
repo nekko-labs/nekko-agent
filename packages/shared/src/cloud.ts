@@ -30,7 +30,7 @@ export interface SyncDevice {
 }
 
 /** A kind of record Settings > Nekko Cloud > Sync can turn off on one computer (#3089). */
-export type SyncKind = 'chats' | 'library' | 'reusable';
+export type SyncKind = 'chats' | 'library' | 'reusable' | 'prefs';
 
 export interface PersonalProjectIconScope {
   accountId: string;
@@ -67,9 +67,11 @@ export interface CloudStatus {
     phase: SyncPhase;
     enabled: boolean;
     /** Per-computer switches. Reusable items are opt-in (#3880); null or absent on older/unsupported engines. */
-    kinds?: { chats: boolean; library: boolean; reusable?: boolean | null };
+    kinds?: { chats: boolean; library: boolean; reusable?: boolean | null; prefs?: boolean | null };
     /** Advances when a saved prompt or personal skill was applied to the local store. */
     reusableVersion?: number;
+    /** Advances when part of the person's look came from another computer (#4335). */
+    prefsVersion?: number;
     recoveryConfirmed: boolean;
     keyEpoch: number | null;
     lastSyncAt: number | null;
