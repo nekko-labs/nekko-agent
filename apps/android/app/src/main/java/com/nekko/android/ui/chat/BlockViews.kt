@@ -79,7 +79,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nekko.android.R
-import com.nekko.android.ui.previews.PreviewCards
 import com.nekko.android.chat.TurnSteps
 import androidx.compose.material3.TextButton
 import com.nekko.android.ui.theme.Nekko
@@ -249,8 +248,6 @@ private fun Reply(b: Block.Assistant, fork: ForkAction?, voice: Voice?, showReas
                     )
                 }
             }
-            // Cards come once the reply is finished; a tapped link works meanwhile.
-            if (!b.streaming) PreviewCards(b.text)
         } else if (b.streaming && reasoning.isNullOrEmpty() && b.thumbs.isEmpty()) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 CircularProgressIndicator(color = p.accent, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
