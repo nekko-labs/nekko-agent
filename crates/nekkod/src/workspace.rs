@@ -20,6 +20,7 @@ mod project_icon_publish;
 /// Channels served here whatever the edition.
 pub const CHANNELS: &[&str] = &[
     "file:read",
+    "file:imageThumbnail",
     "file:write",
     "dir:list",
     // Files in a chat's folder, relative to it (IO-33 FA-1, nekko-workspace scoped.rs).
@@ -104,6 +105,12 @@ pub const DATA_CHANNELS: &[&str] = &[
 /// A design generation has no limit in the host; this keeps a stuck model
 /// from holding the call forever.
 const DESIGN_TIMEOUT_MS: u64 = 10 * 60 * 1000;
+
+/// The active profile's workspace: what the Files, Skills, Memory and Git
+/// screens show. The screens ask with the active profile's folder ids.
+pub fn active(ctx: &Ctx) -> Arc<Workspace> {
+    ctx.profiles.active_stores().1.workspace.clone()
+}
 
 pub struct Workspace {
     /// The profile's notes, skills, comments, designs and linked files.
@@ -425,7 +432,7 @@ async fn checkout_project_key(
 
 async fn saved_project(ctx: &Ctx, folder: &Value) -> Option<Value> {
     let root = PathBuf::from(folder["path"].as_str()?);
-    let key = checkout_project_key(&ctx.workspace, &root, &folder["repo"], true).await?;
+    let key = checkout_project_key(&active(ctx), &root, &folder["repo"], true).await?;
     let icon = blocking(move || nekko_workspace::icon::cached_project_icon(&root)).await.ok()?;
     Some(
         json!({ "name": folder["name"], "workspaceId": folder["id"], "projectKey": key, "repo": folder["repo"], "nested": false, "icon": icon }),
@@ -538,7 +545,7 @@ async fn resolve_chat_project(ctx: &Ctx, meta: &Value, sid: String) -> Option<Va
         .await
         .ok()?
     };
-    let key = checkout_project_key(&ctx.workspace, &root, &folder["repo"], can_read_origin).await;
+    let key = checkout_project_key(&active(ctx), &root, &folder["repo"], can_read_origin).await;
     Some(json!({
         "name": root.file_name()?.to_str()?,
         "workspaceId": folder["id"],
@@ -731,11 +738,18 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
     Ok(board)
 }
 
+// A reply may display many screenshots at once. Bound concurrent decodes on the host.
+static IMAGE_THUMBNAILS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+
 async fn route_inner(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, String> {
-    let ws = &ctx.workspace;
+    let ws = &active(ctx);
     let args = args.to_vec();
     match channel {
         "file:read" => blocking(move || files::read_file(&text(&args, 0))).await?,
+        "file:imageThumbnail" => {
+            let _permit = IMAGE_THUMBNAILS.acquire().await.map_err(|e| e.to_string())?;
+            blocking(move || files::read_image_thumbnail(&text(&args, 0))).await?
+        }
         "file:write" => {
             blocking(move || files::write_file(&text(&args, 0), arg(&args, 1).unwrap_or(&Value::Null))).await??;
             Ok(Value::Null)
@@ -792,7 +806,7 @@ async fn route_inner(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, 
                 return Ok(Value::Null);
             };
             let Some(path) = folder["path"].as_str() else { return Ok(Value::Null) };
-            Ok(json!(checkout_project_key(&ctx.workspace, std::path::Path::new(path), &folder["repo"], true).await))
+            Ok(json!(checkout_project_key(&active(ctx), std::path::Path::new(path), &folder["repo"], true).await))
         }
         "workspace:chatProject" => Ok(chat_project(ctx, text(&args, 0)).await.unwrap_or(Value::Null)),
         "workspace:previewProjectIconPublish" | "workspace:publishProjectIcon" => {
@@ -978,7 +992,7 @@ pub async fn index_snippets(ctx: &Ctx, workspace_ids: &[String], text: &str) -> 
     let saved = if workspace_ids.is_empty() { Vec::new() } else { folders(ctx).await };
     let found: Vec<(String, bool)> =
         workspace_ids.iter().map(|id| (id.clone(), folder_path(&saved, id).is_some())).collect();
-    let (index, query) = (ctx.workspace.index.clone(), text.to_string());
+    let (index, query) = (active(ctx).index.clone(), text.to_string());
     blocking(move || index.snippets(&found, &query)).await.unwrap_or_default()
 }
 
@@ -1025,7 +1039,7 @@ pub async fn add_folder_with(ctx: &Ctx, path: Option<&Value>, repo: Option<Value
     let mut workspaces = current;
     workspaces.push(folder);
     crate::settings::update(ctx, json!({ "workspaces": workspaces })).await?;
-    let (index, hub, root) = (ctx.workspace.index.clone(), ctx.hub.clone(), path.clone());
+    let (index, hub, root) = (active(ctx).index.clone(), ctx.hub.clone(), path.clone());
     tokio::spawn(async move {
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         let _ = index_now(index, hub, id, root).await;
@@ -1096,7 +1110,7 @@ async fn remove_folder(ctx: &Ctx, id: &str) -> Result<Value, String> {
     let kept: Vec<Value> =
         folders(ctx).await.into_iter().filter(|w| w.get("id").and_then(Value::as_str) != Some(id)).collect();
     let saved = crate::settings::update(ctx, json!({ "workspaces": kept })).await?;
-    ctx.workspace.index.forget(id);
+    active(ctx).index.forget(id);
     Ok(saved.get("workspaces").cloned().unwrap_or(json!([])))
 }
 
@@ -1165,7 +1179,7 @@ async fn git_route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
     let Some(dir) = git_folder(ctx, &id).await.filter(|p| !p.is_empty()) else {
         return Err("This workspace has no folder to run git in.".into());
     };
-    let ops = &ctx.workspace.ops;
+    let ops = &active(ctx).ops;
     let paths = || -> Result<Vec<String>, String> {
         let list = arg(args, 1).and_then(Value::as_array).ok_or("Pass the paths as a list.")?;
         list.iter()
@@ -1192,7 +1206,7 @@ async fn git_route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
         channel,
         "git:stage" | "git:unstage" | "git:commit" | "git:push" | "git:switch" | "git:mergeAbort" | "pr:create"
     ) {
-        ctx.workspace.git.invalidate(&dir);
+        active(ctx).git.invalidate(&dir);
         // Cards showing this folder's git state read it again now instead of at their next poll.
         ctx.hub.publish("git:changed", json!({ "path": dir }), false);
     }
@@ -1202,7 +1216,7 @@ async fn git_route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
 /// `git:commitMessage`: a commit message for what is staged, written by the
 /// default provider and model from the file list and the (capped) diff.
 async fn commit_message(ctx: &Ctx, dir: &str) -> Result<Value, String> {
-    let (stat, patch, cut) = ctx.workspace.ops.staged_for_message(dir).await?;
+    let (stat, patch, cut) = active(ctx).ops.staged_for_message(dir).await?;
     let chosen = design_provider(ctx).await?;
     let provider = chosen.get("provider").cloned().unwrap_or(Value::Null);
     let model = chosen.get("model").cloned().unwrap_or(Value::Null);
@@ -1251,7 +1265,7 @@ async fn create_pr(ctx: &Ctx, dir: &str, opts: Option<&Value>) -> Result<Value, 
     }
     let base = get("base").and_then(Value::as_str).filter(|b| !b.is_empty()).map(gitops::safe_ref).transpose()?;
     let draft = nekko_js::truthy(get("draft"));
-    let ops = &ctx.workspace.ops;
+    let ops = &active(ctx).ops;
     let Some(branch) = ops.current_branch(dir).await? else {
         return Ok(json!({ "ok": false, "message": "Not on a branch (detached HEAD). Switch to a branch first." }));
     };
@@ -1260,7 +1274,7 @@ async fn create_pr(ctx: &Ctx, dir: &str, opts: Option<&Value>) -> Result<Value, 
         None => None,
     };
     let token = github_token(&settings(ctx).await);
-    let prs = &ctx.workspace.prs;
+    let prs = &active(ctx).prs;
     Ok(prs.create(dir, &branch, slug.as_deref(), &title, &body, base.as_deref(), draft, token.as_deref()).await)
 }
 
@@ -1269,7 +1283,11 @@ async fn create_pr(ctx: &Ctx, dir: &str, opts: Option<&Value>) -> Result<Value, 
 /// `null` when it cannot be read. For agent watches.
 pub async fn pr_info(ctx: &Ctx, url: &str, chat: Option<&str>) -> Value {
     let token = github_token(&crate::settings::of_chat_or_active(ctx, chat).await);
-    ctx.workspace.prs.fetch_info(url, token.as_deref()).await
+    let workspace = match chat.filter(|c| !c.is_empty()) {
+        Some(chat) => ctx.profiles.stores_of(chat).workspace.clone(),
+        None => active(ctx),
+    };
+    workspace.prs.fetch_info(url, token.as_deref()).await
 }
 
 /// `resolvedProvider(providerId)`: a saved provider, signed in (a subscription

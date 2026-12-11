@@ -214,11 +214,9 @@ struct ModelEffortButton: View {
                 // The dial stays visible in either mode when effort is enabled.
                 if parts.effort { EffortGauge(level: level, count: levels.count, size: 16) }
                 if parts.model { Text(name).font(.footnote.weight(.medium)).foregroundStyle(palette.ink).lineLimit(1).truncationMode(.middle) }
-                Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(palette.inkFaint)
+                ChipCaret()
             }
-            .padding(.leading, 4).padding(.trailing, 8)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
+            .liftedChip(open: open)
         }
         .buttonStyle(.plain)
         .disabled(chat.savedAt != nil)

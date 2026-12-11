@@ -454,12 +454,9 @@ pub struct Turns {
     title_flights: TitleFlights,
     /// The profiles: each turn runs in its chat's, and reads and writes that
     /// profile's chats, pictures, audit trail, memory, settings, usage, command
-    /// log and watches (`Shared::stores`), never another's.
+    /// log, watches and MCP servers (`Shared::stores`), never another's.
     profiles: Arc<crate::profiles::Profiles>,
     claude_policy: Option<Arc<crate::claude_policy::ClaudePolicyStore>>,
-    /// The MCP servers (mcp.rs): a turn whose host hands over the server list
-    /// syncs and calls them here, without a round trip through the host.
-    mcp: Arc<Mcp>,
     /// The resident decision model (decide.rs): the `decide` tool's local
     /// provider runs here.
     decide: Arc<DecideService>,
@@ -470,9 +467,6 @@ pub struct Turns {
     /// (absent outside the desktop app), and the chats' browser sessions.
     bridge: Option<Arc<nekko_web::browser::HttpBridge>>,
     pub browsers: Arc<nekko_web::browser::Browsers>,
-    /// Training and goal runs (nekko-automation `training`): a run chat's
-    /// `report_experiment`, `report_artifact` and `update_plan` are handled here.
-    pub training: Arc<nekko_automation::Training>,
     /// Sandbox chats' containers (sandbox.rs): a sandbox turn's tools run there.
     pub sandboxes: Arc<crate::sandbox::Sandboxes>,
     /// Claude Agent chats' Claude Code children (harness.rs).
@@ -525,10 +519,8 @@ impl Turns {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         profiles: Arc<crate::profiles::Profiles>,
-        mcp: Arc<Mcp>,
         decide: Arc<DecideService>,
         sandboxes: Arc<crate::sandbox::Sandboxes>,
-        training: Arc<nekko_automation::Training>,
     ) -> Self {
         let harness = crate::harness::Harness::with_plan_usage(profiles.active_stores().1.scope.dir());
         Self {
@@ -536,12 +528,10 @@ impl Turns {
             title_flights: TitleFlights::default(),
             profiles,
             claude_policy: None,
-            mcp,
             decide,
             processes: Processes::new(),
             bridge: None,
             browsers: nekko_web::browser::Browsers::new(),
-            training,
             sandboxes,
             harness,
             agent_apps: agent_app::AgentApps::new(),
@@ -1636,7 +1626,7 @@ impl Turns {
             Some(configs) if !crate::connections::offline(&loaded) => {
                 // Always the turn's own list: a server that left it (a plugin turned
                 // off, the last one disabled) stops, and its tools go with it (#4337).
-                self.mcp.sync(configs).await["specs"].clone()
+                shared.stores.mcp.sync(configs).await["specs"].clone()
             }
             _ => json!([]),
         };
@@ -2167,7 +2157,7 @@ impl Turns {
             decide: (facts.get("decideWith").and_then(Value::as_str) == Some("local")).then(|| self.decide.clone()),
             hub: hub.clone(),
             spawn: !worker && facts.get("spawn") == Some(&Value::Bool(true)),
-            mcp: own_mcp.is_some().then(|| self.mcp.clone()),
+            mcp: own_mcp.is_some().then(|| shared.stores.mcp.clone()),
             mode: mode.clone(),
             sandbox_mode: settings.get("sandboxMode").and_then(Value::as_str).map(str::to_string),
             turns: self.clone(),
@@ -3805,6 +3795,8 @@ fn native_context(
     ctx.default_cwd = workspaces.first().and_then(|w| str_at(w, "path")).map(str::to_string);
     ctx.session_id = Some(session_id.to_string());
     ctx.chat_access = turns.chat_access(session_id);
+    // Other profiles' folders, refused in every mode and never offered for approval.
+    ctx.deny = Arc::new(turns.profiles.deny_for(&turns.profiles.locate(session_id).0));
     ctx.changes = Some(shared.stores.changes.clone());
     ctx.processes = Some(turns.processes.clone());
     ctx.command_log = Some(shared.stores.agent_logs.clone() as Arc<dyn CommandLog>);
@@ -4420,7 +4412,7 @@ impl TurnTools {
             _ => {}
         }
         if self.training && matches!(name, "report_experiment" | "report_artifact" | "update_plan") {
-            let runs = self.turns.training.clone();
+            let runs = self.shared.stores.automation.training.clone();
             return Ok(self.run_tool(&runs, id, name, input).await);
         }
         if name == "decide"

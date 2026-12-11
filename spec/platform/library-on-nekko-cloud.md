@@ -167,7 +167,8 @@ The app's Share panel (artifacts, designs and Library files; Copy share link unt
 - **Your own share** (this computer made it) skips the download: "Your file on this computer", *Opening in Library*, and the original file opens.
 - **Anyone else's** is fetched as the account signed in to Nekko Cloud on this computer, so a share for certain people or an organization opens for someone it admits. Signed out, the app reads it without an account (#4727): a share anyone with the link may open opens, the same as on the web, and only a restricted one asks to sign in. Without a sign-in the engine sends no Authorization header, and only for `GET /v1/s/<id>`; everything else on the proxy still needs one. It is unlocked in the app with the key from the link (a changed byte or the wrong key is refused), and a copy is kept in the app's data, `shared-with-you/<share id>/<name>`, one copy per share, the newest replacing the last. That copy is what Library opens. Nekko Labs still never sees the key or the contents.
 - **When it can't open,** the card stays with one way forward: *Sign in to open this file* (a share for certain people, signed out: "Only certain people can open this one", **Sign in**, **View on the web**), *This account can't open the file* (**View on the web**), *This file is no longer shared*, *This file can't be opened* (the link doesn't match the file), or Nekko Cloud's own words when it can't be reached. The Local Web UI can't keep a copy and says to open the link in the desktop app or on the web.
-- Library lists the kept copy as Shared with you, read-only, and checks it for newer versions: see [Shared with you in Library](#shared-with-you-in-library-4728). Phones don't handle the link yet (#4729).
+- Library lists the kept copy as Shared with you, read-only, and checks it for newer versions: see [Shared with you in Library](#shared-with-you-in-library-4728).
+- **On the phones** the same link opens in the phone's Library, with the same card and words: see [Phones: Opening a shared link](../phone/phone-library.md#opening-a-shared-link-4729) (#4729; the iPhone and Android since 2026-12-11).
 
 ### Shared with you in Library (#4728)
 
@@ -177,7 +178,7 @@ The app's Share panel (artifacts, designs and Library files; Copy share link unt
 - **Kept with it.** Beside the copy, `shared-with-you/<share id>/.share.json` holds the link's key and the version the copy is (Nekko Cloud's `revision`). The key opens only that one share, whose unlocked bytes already sit beside it. A copy kept before this has no manifest and is not listed until its link opens again.
 - **Read-only.** Opened, the header shows a *Shared with you* pill where the path would be, the file pane is view-only, and **Open file**, **Share**, **Copy link** and the right-click menu are gone: the file changes only where it was shared from. In their place: **View on the web** (the share link) and **Remove from Library** (forgets the copy; the link opens it again).
 - **Newer versions.** Each time a copy is opened, Library asks Nekko Cloud for the share (at most once a minute per share) and the line beside the pill says what it found: *Checking for a newer version…*, *Up to date*, *Updated to the newest version* (the newer version is unlocked and kept, under its new name if it has one, and the open file follows it), *No longer shared. This is the last version you opened* (the copy stays), *Sign in as someone it was shared with to get newer versions*, or *Couldn't check for a newer version*.
-- Not yet: phones (#4729), and a check that runs without opening the copy.
+- Not yet: a check that runs without opening the copy. The phones list a kept copy as Shared with you, read-only, but do not check it for a newer version yet (#4729).
 
 ## Status
 
