@@ -53,6 +53,42 @@ describe("GET /v1/account/profile", () => {
   });
 });
 
+describe("setup answers on the profile (#4621)", () => {
+  const put = (token: string, setup: unknown) => server().inject({ method: "PUT", url: "/v1/account/profile", headers: auth(token), payload: { setup } });
+  const get = async (token: string) => (await server().inject({ method: "GET", url: "/v1/account/profile", headers: auth(token) })).json().setup;
+
+  it("keeps the answers for that account only, and exports and deletes them with it", async () => {
+    const ada = await createUser();
+    const bob = await createUser("bob@example.com");
+    const answers = { name: "Ada", uses: ["code", "design"], firstTimeAI: false, theme: "dark", themePreset: "x-plum-dark", accent: "#a1b2c3", internet: true, reports: false };
+    expect(await get(ada.token)).toBeNull();
+    expect((await put(ada.token, answers)).json().setup).toEqual(answers);
+    expect(await get(ada.token)).toEqual(answers);
+    expect(await get(bob.token)).toBeNull();
+    const doc = (await server().inject({ method: "GET", url: "/v1/account/export", headers: auth(ada.token) })).json();
+    expect(doc.account.setup).toEqual(answers);
+    expect((await server().inject({ method: "DELETE", url: "/v1/account", headers: auth(ada.token) })).statusCode).toBe(204);
+    expect((await db.query("select 1 from users where setup_answers is not null")).rows).toHaveLength(0);
+  });
+
+  it("merges: a missing answer keeps the earlier one, null forgets it, an unknown one is dropped", async () => {
+    const { token } = await createUser();
+    await put(token, { name: "Ada", uses: ["code"], reports: false });
+    await put(token, { name: null, theme: "light", aboutUser: "private note", __proto__x: 1 });
+    expect(await get(token)).toEqual({ uses: ["code"], reports: false, theme: "light" });
+  });
+
+  it("refuses values that aren't answers, and changes nothing", async () => {
+    const { token } = await createUser();
+    await put(token, { name: "Ada" });
+    for (const bad of [null, "x", [], { name: "x".repeat(61) }, { name: " " }, { uses: "code" }, { uses: Array(17).fill("code") }, { uses: ["<script>"] }, { themePreset: "plugin:theme" }, { theme: "sepia" }, { accent: "red" }, { reports: "no" }]) {
+      expect((await put(token, bad)).statusCode, JSON.stringify(bad)).toBe(400);
+    }
+    expect(await get(token)).toEqual({ name: "Ada" });
+    expect((await server().inject({ method: "PUT", url: "/v1/account/profile", payload: { setup: { name: "Eve" } } })).statusCode).toBe(401);
+  });
+});
+
 describe("PUT /v1/account/profile", () => {
   it("updates display name", async () => {
     const { token } = await createUser();

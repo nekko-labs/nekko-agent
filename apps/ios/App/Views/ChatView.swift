@@ -41,7 +41,7 @@ struct ChatView: View {
     @State private var pull = PawPull()
     /// The transcript's rows between renders (a streamed token patches only the last one).
     @State private var rowCache = TranscriptRowCache()
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     @Environment(Prefs.self) private var prefs
     /// Expert mode's hardware and loaded models, read while the chat is on screen.
     @State private var monitor: HardwareMonitorModel?
@@ -89,6 +89,7 @@ struct ChatView: View {
                 await chat.reload()
                 do {
                     try await chat.send(first.text, images: first.images)
+                    Haptics.tap()
                     if chat.isImageChat && store.drafts.draft(sessionId).text == first.text { store.drafts.clear(sessionId) }
                 } catch {
                     chat.handBack(first)
@@ -114,6 +115,21 @@ struct ChatView: View {
         prefs.shows("hardware", localModelLoaded: monitor?.localModelLoaded ?? false) ? monitor : nil
     }
 
+    /// Up to this many blocks the transcript is a plain stack, not a lazy one.
+    private static let eagerBlocks = 80
+
+    /// The transcript's column. A short chat draws every row, because on iOS 27.2 a
+    /// `LazyVStack` leaves some rows (a prompt bubble and its strategy line) out of the
+    /// accessibility tree while they are drawn, so VoiceOver and XCTest can't reach them
+    /// (#2547, #2993). A long chat keeps the lazy stack: drawing hundreds of rows costs more.
+    @ViewBuilder private func transcriptStack<C: View>(blocks: Int, @ViewBuilder content: () -> C) -> some View {
+        if blocks <= Self.eagerBlocks {
+            VStack(alignment: .leading, spacing: 12, content: content)
+        } else {
+            LazyVStack(alignment: .leading, spacing: 12, content: content)
+        }
+    }
+
     @ViewBuilder private func content(_ chat: ChatModel) -> some View {
         let flex = self.flex
         ScrollViewReader { proxy in
@@ -130,7 +146,7 @@ struct ChatView: View {
             let left = ceil((bounds.minX + 16) * displayScale) / displayScale
             let right = floor((bounds.maxX - 16) * displayScale) / displayScale
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 12) {
+                transcriptStack(blocks: chat.blocks.count) {
                     if let n = chat.session?.omittedMessages, n > 0 {
                         Text("\(n) earlier messages are on \(store.active?.name ?? "your computer").")
                             .font(.footnote).foregroundStyle(palette.inkFaint).frame(maxWidth: .infinity)
@@ -162,7 +178,7 @@ struct ChatView: View {
                         case .row(let row, let reasoning):
                         switch row {
                         case .block(let b):
-                            BlockView(block: b, chat: chat, voice: rowCache.voices[b.id], photos: chat.photos(b.id), reasoning: reasoning,
+                            BlockView(block: b, chat: chat, voice: rowCache.voices[b.id], sources: rowCache.sources[b.id] ?? [], photos: chat.photos(b.id), reasoning: reasoning,
                                       openPhoto: { i in viewing = PhotoSet(photos: chat.photos(b.id), index: i, messageId: b.id) },
                                       editPicture: chat.canEdit(b.id) ? { i in editPicture(chat, b.id, i) } : nil)
                             .id(b.id)
@@ -207,7 +223,7 @@ struct ChatView: View {
                         let working = chat.turn.compacting ? String(localized: "Compacting context") : String(localized: "Working…")
                         HStack(spacing: 8) {
                             ProgressView().controlSize(.small)
-                            Text(working).font(.footnote).foregroundStyle(palette.inkSoft)
+                            Text(working).font(.footnote).modifier(ActivityInk(active: true))
                         }
                         // A status line a full row tall: the audit measures it as a target.
                         .frame(minHeight: 44)
@@ -706,6 +722,11 @@ enum TranscriptRow: Identifiable {
                 if first[t] == nil { first[t] = i }
             }
         }
+        // A turn's approach line opens with its steps; a turn with none to fold keeps it under the prompt.
+        var approach = Array(repeating: FoldItem?.none, count: turnIds.count)
+        for (i, row) in rows.enumerated() where first[turnOf[i]] != nil {
+            if let section = row.strategyItem(strategies) { approach[turnOf[i]] = section }
+        }
         var out: [FoldItem] = []
         for (i, row) in rows.enumerated() {
             let t = turnOf[i]
@@ -713,10 +734,11 @@ enum TranscriptRow: Identifiable {
             if first[t] == i {
                 let live = running && t == turnIds.count - 1
                 out.append(.summary(turn: turnIds[t], steps: steps[t], thought: thought[t], running: live, note: live ? latest[t] : nil))
+                if isOpen, let section = approach[t] { out.append(section) }
             }
             if !(row.isStep || note(row) != nil) || isOpen {
                 out.append(.row(row, reasoning: isOpen && reasoning))
-                if let section = row.strategyItem(strategies) { out.append(section) }
+                if first[t] == nil, let section = row.strategyItem(strategies) { out.append(section) }
             }
             // End-of-turn details stay visible even when Simple folds the tool-only turn.
             out += row.footerItems(footers)
@@ -815,6 +837,8 @@ final class TranscriptRowCache {
     private var running = false
     /// How each reply reads in its turn (spec/chat/thinking-and-replies.md), as of the last `rows`.
     private(set) var voices: [String: Voice] = [:]
+    /// Each turn's sources by its reply's id (#4677), as of the last `rows`.
+    private(set) var sources: [String: [ReplySource]] = [:]
 
     func rows(_ chat: ChatModel) -> [TranscriptRow] {
         let blocks = chat.blocks
@@ -830,6 +854,7 @@ final class TranscriptRowCache {
         running = chat.turn.running
         rows = TranscriptRow.of(blocks, footers: chat.turnDetails)
         voices = Dictionary(zip(blocks.map(\.id), ReplyTopics.voices(blocks, running: running)).compactMap { id, v in v.map { (id, $0) } }) { a, _ in a }
+        sources = ReplySources.byReply(blocks)
         return rows
     }
 
@@ -852,6 +877,8 @@ struct BlockView: View {
     var chat: ChatModel? = nil
     /// How a reply reads in its turn: a note, something left for the reader, or the reply.
     var voice: Voice? = nil
+    /// The pages the turn read, when this is its reply (#4677).
+    var sources: [ReplySource] = []
     /// A prompt's photos as the computer sent them (small copies; `""` for one it kept back).
     var photos: [String] = []
     /// Simple mode hides what the model thought (`thinking`).
@@ -883,7 +910,7 @@ struct BlockView: View {
                         .foregroundStyle(palette.userInk)
                         .padding(10)
                         .frame(maxWidth: .infinity, alignment: .trailing)
-                        .background(palette.userBubble, in: RoundedRectangle(cornerRadius: 18))
+                        .userBubble(palette)
                 }
             } else {
                 HStack {
@@ -903,7 +930,7 @@ struct BlockView: View {
                         }
                     }
                     .padding(.horizontal, 14).padding(.vertical, 10)
-                    .background(palette.userBubble, in: RoundedRectangle(cornerRadius: 18))
+                    .userBubble(palette)
                 }
                 // A text-only prompt is one leaf element that says everything it shows. A merged
                 // element can come out of the lazy transcript missing from the accessibility tree
@@ -924,8 +951,10 @@ struct BlockView: View {
                     }
                 }
                 // A progress note shows in full wherever it shows: the folded turn's line already holds it.
-                if !text.isEmpty {
-                    replyText(text, streaming: streaming)
+                // The text still being written streams by whole words (#4676).
+                let shown = streaming ? StreamingText.wholeWords(text) : text
+                if !shown.isEmpty {
+                    replyText(shown, streaming: streaming)
                         .modifier(Voiced(voice: voice))
                 }
                 if !photos.isEmpty {
@@ -936,6 +965,7 @@ struct BlockView: View {
                 } else if let count = chat?.session?.messages.first(where: { $0.id == block.id })?.imageCount, count > 0 {
                     Label("Reconnect to view generated images", systemImage: "photo")
                 }
+                if !sources.isEmpty { ReplySourcesRow(sources: sources).padding(.top, 4) }
                 if interrupted { Label("Interrupted", systemImage: "pause.circle").font(.caption).foregroundStyle(palette.warning) }
             }
         case .tool(_, let name, let label, let status, let output, let input):
@@ -958,9 +988,11 @@ struct BlockView: View {
     private func replyText(_ text: String, streaming: Bool) -> some View {
         if let chat {
             AssistantReply(text: text, streaming: streaming, sessionId: chat.sessionId, voice: voice)
+                .modifier(StreamingReply(active: streaming, text: text))
         } else {
-            MarkdownText(text: text, topics: true, askTail: voice == .reply || voice == .attention)
+            MarkdownText(text: text, topics: true, askTail: voice == .reply || voice == .attention, streaming: streaming)
                 .foregroundStyle(voice == .working ? palette.inkSoft : palette.ink)
+                .modifier(StreamingReply(active: streaming, text: text))
         }
     }
 }
@@ -2071,25 +2103,37 @@ struct StepsSummaryRow: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        HStack(spacing: 8) {
-            Group {
-                if running {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Image(systemName: "list.bullet").font(.caption).foregroundStyle(palette.inkFaint)
+        // The status gets the whole width; Show steps sits on its own line under it.
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                Group {
+                    if running {
+                        ProgressView().controlSize(.regular)
+                    } else {
+                        Image(systemName: "list.bullet").font(.body).foregroundStyle(palette.inkFaint)
+                    }
                 }
+                .frame(width: 24)
+                .accessibilityHidden(true)
+                Text(text).font(.subheadline).lineLimit(2).modifier(ActivityInk(active: running))
             }
-            .frame(width: 18)
-            .accessibilityHidden(true)
-            Text(text).font(.footnote).foregroundStyle(palette.inkSoft).lineLimit(1)
-            Spacer(minLength: 8)
             Button(action: toggle) {
                 Text(open ? LocalizedStringKey("Hide steps") : "Show steps").font(.footnote.weight(.semibold)).foregroundStyle(palette.accent)
-                    .padding(.horizontal, 4).frame(minHeight: 44).contentShape(Rectangle())
+                    .padding(.trailing, 8).frame(minHeight: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .padding(.leading, 34)
             .accessibilityIdentifier("chat.steps")
         }
         .accessibilityElement(children: .contain)
+    }
+}
+
+extension View {
+    /// A prompt's bubble: the user colour, a touch lighter at the top, lifted off the page.
+    func userBubble(_ palette: Palette, radius: CGFloat = 18) -> some View {
+        background(LinearGradient(colors: [palette.userBubble.opacity(0.8), palette.userBubble], startPoint: .top, endPoint: .bottom),
+                   in: RoundedRectangle(cornerRadius: radius))
+            .shadow(color: palette.userBubble.opacity(0.3), radius: 10, y: 5)
     }
 }

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '../tests/browserGlobals.js';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { liveStore } from '../tests/liveStore.js';
+import { DEFAULT_PROFILE } from '../profiles.js';
 import { agentSummary, renderSidebar } from '../tests/renderSidebar.js';
 import { AGENT_PANEL_VIEW_KEY, DEFAULT_AGENT_PANEL_VIEW } from './agentPanelView.js';
 import { ArchivedRow, ChatGroupManageMenu } from './WorkspacesView.js';
@@ -11,8 +12,11 @@ import { ChatGroupSwatches, nextSwatchIndex } from '../components/ChatGroupSwatc
 import { ChatGroupColorPicker, rememberChosenColor } from '../components/ChatGroupColorPicker.js';
 import { ColorWheel } from '../components/ColorWheel.js';
 import { NewChatGroupForm } from '../components/NewChatGroupForm.js';
-import { CHAT_GROUP_ORDER_KEY, DEFINED_CHAT_GROUPS_KEY, SAVED_CUSTOM_COLORS_KEY } from './chatGroups.js';
-import { PANEL_ORDER_KEY } from './panelOrder.js';
+import { DEFINED_CHAT_GROUPS_KEY, SAVED_CUSTOM_COLORS_KEY } from './chatGroups.js';
+
+/** Where the removed Manual sort kept its orders: a window that used it still has them saved. */
+const OLD_PANEL_ORDER_KEY = 'nekko.agentPanelOrder';
+const OLD_CHAT_GROUP_ORDER_KEY = 'nekko.chatGroupOrder';
 
 vi.mock('../store.js', (original) => liveStore(original as never));
 vi.mock('../liveRuns.js', async (original) => ({ ...(await original<object>()), useLiveRun: () => undefined }));
@@ -21,18 +25,18 @@ vi.stubGlobal('requestAnimationFrame', () => 0);
 
 beforeEach(() => { localStorage.removeItem(AGENT_PANEL_VIEW_KEY); localStorage.removeItem(DEFINED_CHAT_GROUPS_KEY); localStorage.removeItem(SAVED_CUSTOM_COLORS_KEY); });
 
-/** The ids of the cards under each chat group sub-heading, and the ungrouped ones after them. */
+/** The chat group sub-headings and the cards, in the order they are drawn. */
 const titlesOrder = (html: string) => [...html.matchAll(/data-chat-group-cluster="([^"]*)"|>(Chat [a-z0-9]+)</g)].map((m) => m[1] ?? m[2]);
 
 describe('Agents panel, chat groups', () => {
-  it('gathers chats of one chat group under a sub-heading inside a status group, ungrouped chats after', () => {
+  it('gathers chats of one chat group under a sub-heading inside a status group, ungrouped chats where they sort', () => {
     const html = renderSidebar({ sessions: [
       agentSummary('a', { updatedAt: 5, chatGroup: 'Frontend fixes' }),
       agentSummary('b', { updatedAt: 4 }),
       agentSummary('c', { updatedAt: 3, chatGroup: 'frontend FIXES' }),
       agentSummary('d', { updatedAt: 2, chatGroup: 'API' }),
     ] });
-    expect(titlesOrder(html)).toEqual(['Frontend fixes', 'Chat a', 'Chat c', 'API', 'Chat d', 'Chat b']);
+    expect(titlesOrder(html)).toEqual(['Frontend fixes', 'Chat a', 'Chat c', 'Chat b', 'API', 'Chat d']);
     expect(html).toContain('data-chat-group-heading');
     // Name in the group's colour; the count a pill in that colour at the far end, shaped like the status headings'.
     expect(html).toMatch(/<span class="min-w-0 truncate" style="color:(var\(--zone-tint-[0-5]\))"[^>]*>Frontend fixes<\/span><span class="chat-group-count ms-auto shrink-0 rounded-full px-2 text-2xs font-semibold tabular-nums" style="--chat-group-color:\1" data-chat-group-count="true">2</);
@@ -92,54 +96,69 @@ describe('Agents panel, chat groups', () => {
     expect(html).toContain('data-chat-group-dot');
   });
 
-  it('clusters cards dragged into order (project grouping, manual sort), in their dragged order', () => {
+  it('ignores the order cards were once dragged into, in project grouping too', () => {
     localStorage.setItem(AGENT_PANEL_VIEW_KEY, JSON.stringify({ ...DEFAULT_AGENT_PANEL_VIEW, groupBy: 'project' }));
-    const html = renderSidebar({ sessions: [agentSummary('a', { chatGroup: 'X', order: 1 }), agentSummary('b', { order: 2 }), agentSummary('c', { chatGroup: 'X', order: 0 })] });
-    expect(titlesOrder(html)).toEqual(['X', 'Chat c', 'Chat a', 'Chat b']);
+    const html = renderSidebar({ sessions: [
+      agentSummary('a', { updatedAt: 3, chatGroup: 'X', order: 1 }), agentSummary('b', { updatedAt: 2, order: 2 }), agentSummary('c', { updatedAt: 1, chatGroup: 'X', order: 0 }),
+    ] });
+    expect(titlesOrder(html)).toEqual(['X', 'Chat a', 'Chat c', 'Chat b']);
   });
 
-  it('dots cards in manual order when clustering is off', () => {
+  it('keeps profile grouping and sorts chat boxes within each profile after migrating Manual', () => {
+    localStorage.setItem(AGENT_PANEL_VIEW_KEY, JSON.stringify({ groupBy: 'profile', sortBy: 'manual', direction: 'asc' }));
+    const work = { ...DEFAULT_PROFILE, id: 'p_work', name: 'Work' };
+    const html = renderSidebar({ settings: { experimental: { profiles: true }, profiles: [DEFAULT_PROFILE, work] }, sessions: [
+      agentSummary('a', { updatedAt: 5, lastReplyAt: 5, order: 8, chatGroup: 'Docs' }),
+      agentSummary('b', { updatedAt: 4, lastReplyAt: 4, order: 1 }),
+      agentSummary('c', { updatedAt: 9, lastReplyAt: 2, order: 0, chatGroup: 'Docs' }),
+      agentSummary('d', { updatedAt: 1, lastReplyAt: 1, order: 0, chatGroup: 'Code' }),
+      agentSummary('e', { updatedAt: 7, lastReplyAt: 7, profileId: work.id, chatGroup: 'Docs' }),
+    ] });
+    expect(html).toMatch(/data-agent-group="profile:p_personal"[^]*data-agent-group="profile:p_work"/);
+    expect([...html.matchAll(/data-profile-mark="([^"]+)"/g)].map((m) => m[1])).toEqual([DEFAULT_PROFILE.id, work.id]);
+    expect(titlesOrder(html)).toEqual(['Docs', 'Chat a', 'Chat c', 'Chat b', 'Code', 'Chat d', 'Docs', 'Chat e']);
+  });
+
+  it('dots cards in project grouping when clustering is off', () => {
     localStorage.setItem(AGENT_PANEL_VIEW_KEY, JSON.stringify({ ...DEFAULT_AGENT_PANEL_VIEW, groupBy: 'project', clusterChatGroups: false }));
     const html = renderSidebar({ sessions: [agentSummary('a', { chatGroup: 'X' }), agentSummary('b'), agentSummary('c', { chatGroup: 'X' })] });
     expect(html).not.toContain('data-chat-group-heading');
     expect(html).toContain('data-chat-group-dot');
   });
 
-  it('orders an Activity group by the panel order in manual sort, inside its chat-group boxes', () => {
-    localStorage.setItem(AGENT_PANEL_VIEW_KEY, JSON.stringify(DEFAULT_AGENT_PANEL_VIEW));
-    localStorage.setItem(PANEL_ORDER_KEY, JSON.stringify(['s:b', 's:c', 's:a', 's:d']));
+  it('puts the chat that finished last on top, whatever a window saved under the old Manual sort', () => {
+    localStorage.setItem(AGENT_PANEL_VIEW_KEY, JSON.stringify({ ...DEFAULT_AGENT_PANEL_VIEW, sortBy: 'manual' }));
+    localStorage.setItem(OLD_PANEL_ORDER_KEY, JSON.stringify(['s:b', 's:c', 's:a', 's:d']));
     try {
       const html = renderSidebar({ sessions: [
-        agentSummary('a', { updatedAt: 4, chatGroup: 'X' }), agentSummary('b', { updatedAt: 3 }),
-        agentSummary('c', { updatedAt: 2, chatGroup: 'X' }), agentSummary('d', { updatedAt: 1 }),
+        agentSummary('a', { updatedAt: 4, chatGroup: 'X', order: 3 }), agentSummary('b', { updatedAt: 3, order: 0 }),
+        agentSummary('c', { updatedAt: 2, chatGroup: 'X', order: 1 }), agentSummary('d', { updatedAt: 1 }),
       ] });
-      // The X box comes first by its first card (c, ranked before a); b and d keep their order below.
-      expect(titlesOrder(html)).toEqual(['X', 'Chat c', 'Chat a', 'Chat b', 'Chat d']);
-    } finally { localStorage.removeItem(PANEL_ORDER_KEY); }
+      expect(titlesOrder(html)).toEqual(['X', 'Chat a', 'Chat c', 'Chat b', 'Chat d']);
+    } finally { localStorage.removeItem(OLD_PANEL_ORDER_KEY); }
   });
 
-  it("keeps the chat groups in their own manual order under any sort, the sort ordering only the chats", () => {
+  it('places each chat group by its most recent chat, under every sort, ignoring an old saved group order', () => {
     localStorage.setItem(DEFINED_CHAT_GROUPS_KEY, JSON.stringify([{ id: 'g_neko0001', name: 'Neko Update', color: 3 }, { id: 'g_wip00001', name: 'Work in progress', color: 2 }]));
-    localStorage.setItem(CHAT_GROUP_ORDER_KEY, JSON.stringify(['g_wip00001', 'g_neko0001']));
+    localStorage.setItem(OLD_CHAT_GROUP_ORDER_KEY, JSON.stringify(['g_wip00001', 'g_neko0001']));
     try {
       const sessions = [
         agentSummary('a', { updatedAt: 4, chatGroup: 'g_neko0001' }), agentSummary('b', { updatedAt: 3 }),
         agentSummary('c', { updatedAt: 2, chatGroup: 'g_wip00001' }), agentSummary('d', { updatedAt: 1, chatGroup: 'g_neko0001' }),
       ];
-      for (const sort of [{ sortBy: 'updated', direction: 'desc' }, { sortBy: 'updated', direction: 'asc' }, { sortBy: 'name', direction: 'asc' }]) {
+      const order = (sort: object) => {
         localStorage.setItem(AGENT_PANEL_VIEW_KEY, JSON.stringify({ ...DEFAULT_AGENT_PANEL_VIEW, groupBy: 'none', ...sort }));
-        const order = titlesOrder(renderSidebar({ sessions }));
-        expect(order.filter((t) => !t.startsWith('Chat '))).toEqual(['Work in progress', 'Neko Update']);
-      }
-      // Inside a group the sort still applies.
-      localStorage.setItem(AGENT_PANEL_VIEW_KEY, JSON.stringify({ ...DEFAULT_AGENT_PANEL_VIEW, groupBy: 'none', sortBy: 'updated', direction: 'asc' }));
-      expect(titlesOrder(renderSidebar({ sessions }))).toEqual(['Work in progress', 'Chat c', 'Neko Update', 'Chat d', 'Chat a', 'Chat b']);
-    } finally { localStorage.removeItem(CHAT_GROUP_ORDER_KEY); }
+        return titlesOrder(renderSidebar({ sessions }));
+      };
+      expect(order({ sortBy: 'updated', direction: 'desc' })).toEqual(['Neko Update', 'Chat a', 'Chat d', 'Chat b', 'Work in progress', 'Chat c']);
+      expect(order({ sortBy: 'updated', direction: 'asc' })).toEqual(['Neko Update', 'Chat d', 'Chat a', 'Work in progress', 'Chat c', 'Chat b']);
+    } finally { localStorage.removeItem(OLD_CHAT_GROUP_ORDER_KEY); }
   });
 
-  it('makes a chat group heading draggable', () => {
+  it('does not let a chat group heading be dragged: groups have no order of their own', () => {
     const html = renderSidebar({ sessions: [agentSummary('a', { chatGroup: 'X' })] });
-    expect(html).toMatch(/<button type="button" draggable="true" title="Drag to move this group[^"]*"[^>]*data-chat-group-heading/);
+    expect(html).toMatch(/<button type="button" title="Right-click to edit this group"[^>]*data-chat-group-heading/);
+    expect(html).not.toMatch(/draggable="true"[^>]*data-chat-group-heading/);
   });
 
   it('clusters inside a project group once it is sorted', () => {
@@ -189,11 +208,6 @@ describe('defined chat groups', () => {
     const html = renderSidebar({ sessions: [agentSummary('a', { chatGroup: 'docs' }), agentSummary('b', { archivedAt: 5, chatGroup: 'Old' })] });
     expect(html).not.toContain('data-chat-group-empty');
     expect(html).toContain('data-chat-group-cluster="Docs"');
-  });
-
-  it('lists empty buckets only under Agents', () => {
-    define('Docs');
-    expect(renderSidebar({ shows: 'terminals' })).not.toContain('data-chat-group-empty');
   });
 
   it('offers the group menu exactly Edit group and Delete', () => {

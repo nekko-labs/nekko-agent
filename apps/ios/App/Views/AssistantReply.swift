@@ -15,7 +15,7 @@ struct AssistantReply: View {
 
     var body: some View {
         MarkdownText(text: text, topics: true, askTail: voice == .reply || voice == .attention,
-                     richPreviews: true, muted: voice == .working)
+                     richPreviews: true, muted: voice == .working, streaming: streaming)
             .foregroundStyle(voice == .working ? palette.inkSoft : palette.ink)
             .environment(\.openURL, OpenURLAction { url in route(url) })
             .fullScreenCover(item: $previewing) { link in

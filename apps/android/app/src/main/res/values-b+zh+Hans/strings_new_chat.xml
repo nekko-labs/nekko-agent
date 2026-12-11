@@ -61,4 +61,7 @@
     <string name="newchat_q_start">我们从哪里开始?</string>
     <string name="newchat_q_hand">需要我帮你做什么?</string>
     <string name="context_new_chat_folder">文件夹的指南在聊天开始后计入。</string>
+    <string name="agents_ask_anything">随便问</string>
+    <string name="agents_minimize">最小化到智能体</string>
+    <string name="agents_add_photos">添加照片</string>
 </resources>

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { SyncPhase } from '@nekko-agent/shared';
+import { reducedMotionQuery } from '../../motion.js';
 
 /**
  * The sync picture: this device on the left, the encrypted vault in the
@@ -101,10 +102,9 @@ function randomHex() {
 }
 
 function usePrefersReducedMotion() {
-  const query = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
-  const [reduced, setReduced] = useState(() => !!query?.matches);
+  const [query] = useState(reducedMotionQuery);
+  const [reduced, setReduced] = useState(() => query.matches);
   useEffect(() => {
-    if (!query) return;
     const on = () => setReduced(query.matches);
     query.addEventListener('change', on);
     return () => query.removeEventListener('change', on);

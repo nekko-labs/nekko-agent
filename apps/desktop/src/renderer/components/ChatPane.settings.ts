@@ -17,6 +17,7 @@ export function chatPaneSettings(settings: AppSettings | null | undefined) {
     localCostBenchmark: settings.localCostBenchmark,
     favoriteModels: settings.favoriteModels,
     fusion: settings.fusion,
+    orchestration: settings.orchestration,
     prompts: settings.prompts,
     workspaces: settings.workspaces,
     defaultChatMode: settings.defaultChatMode,

@@ -75,6 +75,17 @@ export function batchCandidates(prs) {
 /** Whether a head's commit statuses already hold a green batch. */
 export const batchPassed = statuses => statuses.some(s => s.context === BATCH_CONTEXT && s.state === 'success');
 
+/**
+ * Whether a head already has its batch verdict and should not take a batch slot again:
+ * a green batch, or a red one from a batch run (a new push re-enters). A head left out
+ * for conflicting with main may join once main moves, so that red does not count (#4673).
+ */
+export const batchSettled = statuses => statuses.some(s => s.context === BATCH_CONTEXT
+  && (s.state === 'success' || (['failure', 'error'].includes(s.state) && !/^Conflicts with main/.test(s.description ?? ''))));
+
+/** Whether every head has a final batch status. A batch whose run never reported leaves them pending (#4673). */
+export const batchReported = statusesOf => statusesOf.every(statuses => statuses.some(s => s.context === BATCH_CONTEXT && s.state !== 'pending'));
+
 /** The batch commit's message; its trailers say which heads it holds. */
 export function batchMessage(included) {
   return `Native iOS batch: ${included.map(pr => `#${pr.number}`).join(', ')}\n\n${included.map(pr => `Batch-PR: ${pr.number} ${pr.headRefOid}`).join('\n')}\n`;
@@ -109,8 +120,11 @@ export const sameBatch = (a, b) => a.length === b.length && a.every((pr, i) => p
  * main moved without touching iOS) | 'main-ios' (same heads, main touched iOS:
  * run, and cancel the last batch's run).
  */
-export function batchDecision({ lastHeads, lastBase, main, included, changed }) {
+export function batchDecision({ lastHeads, lastBase, main, included, changed, reported = true }) {
   if (!sameBatch(lastHeads, included)) return 'run';
+  // The last batch never reported on these heads (cancelled, or never started): run it again
+  // rather than letting a result nobody got stand (#4673).
+  if (!reported) return 'main-ios';
   if (lastBase === main) return 'same';
   return touchesIos(changed()) ? 'main-ios' : 'main-not-ios';
 }
@@ -169,7 +183,8 @@ function main({ dryRun }) {
   const runUrl = process.env.GITHUB_RUN_ID ? `${process.env.GITHUB_SERVER_URL}/${repo}/actions/runs/${process.env.GITHUB_RUN_ID}` : undefined;
   const open = JSON.parse(sh('gh', ['pr', 'list', '-R', repo, '--state', 'open', '--limit', '100',
     '--json', 'number,headRefName,headRefOid,isDraft,isCrossRepository,baseRefName,labels,files']));
-  const candidates = batchCandidates(open).filter(pr => !batchPassed(JSON.parse(sh('gh', ['api', `repos/${repo}/commits/${pr.headRefOid}/status`])).statuses));
+  const statusesOf = new Map(batchCandidates(open).map(pr => [pr.number, JSON.parse(sh('gh', ['api', `repos/${repo}/commits/${pr.headRefOid}/status`])).statuses]));
+  const candidates = batchCandidates(open).filter(pr => !batchSettled(statusesOf.get(pr.number)));
   console.log(`Candidates: ${candidates.map(pr => `#${pr.number}`).join(', ') || 'none'}`);
   if (!candidates.length) return;
 
@@ -232,7 +247,11 @@ function main({ dryRun }) {
   const last = tryGit('fetch', '--quiet', 'origin', BATCH_BRANCH) ? git('log', '-1', '--format=%B', 'FETCH_HEAD') : '';
   const lastSha = last ? git('rev-parse', 'FETCH_HEAD') : '';
   const lastBase = last ? git('rev-parse', 'FETCH_HEAD^') : '';
-  const decision = batchDecision({ lastHeads: parseBatch(last), lastBase, main, included,
+  // Pending is fine while the last batch's run is still going; only a run that ended without reporting reruns.
+  const lastRunning = () => JSON.parse(sh('gh', ['run', 'list', '-R', repo, '-w', 'ios-native.yml', '-b', BATCH_BRANCH, '--limit', '20',
+    '--json', 'headSha,status'])).some(r => r.headSha === lastSha && r.status !== 'completed');
+  const reported = !lastSha || batchReported(included.map(pr => statusesOf.get(pr.number) ?? [])) || lastRunning();
+  const decision = batchDecision({ lastHeads: parseBatch(last), lastBase, main, included, reported,
     changed: () => git('diff', '--name-only', lastBase, main).split('\n').filter(Boolean) });
   if (decision === 'same') {
     console.log('Same main and heads as the last batch: nothing to run.');

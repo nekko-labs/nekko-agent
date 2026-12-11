@@ -12,8 +12,8 @@ final class SidePanel {
     var search: (() -> Void)?
     var feedback: (() -> Void)?
     var newChat: (() -> Void)?
-    /// Counts each settle open, for the haptic.
-    var opens = 0
+    /// Drag progress can reach either endpoint before the gesture settles.
+    private var settledOpen = false
 
     /// The chat list hands over its actions as it appears, so the edge swipe offers them too.
     func offer(search: (() -> Void)?, feedback: (() -> Void)?, newChat: (() -> Void)?) {
@@ -27,7 +27,8 @@ final class SidePanel {
         let curve: Animation = reduceMotion ? .easeOut(duration: open ? 0.2 : 0.15)
             : .spring(response: open ? 0.42 : 0.32, dampingFraction: 1)
         withAnimation(curve) { progress = open ? 1 : 0 }
-        if open { opens += 1 }
+        if open && !settledOpen { UISelectionFeedbackGenerator().selectionChanged() }
+        settledOpen = open
     }
 }
 
@@ -42,7 +43,7 @@ struct SidePanelHost<Content: View>: View {
     @State private var panel = SidePanel()
     /// Where a drag started from, as progress.
     @State private var dragFrom: CGFloat?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     @Environment(\.palette) private var palette
 
     var body: some View {
@@ -86,7 +87,6 @@ struct SidePanelHost<Content: View>: View {
             .simultaneousGesture(p > 0 || edgeSwipe ? drag(width: width, fromEdge: p == 0) : nil)
             .environment(panel)
         }
-        .sensoryFeedback(.impact(weight: .light), trigger: panel.opens)
     }
 
     /// Opens from the edge or closes from anywhere, with the finger, then settles by where it was flung.
@@ -137,7 +137,7 @@ struct SidePanelView: View {
     @Environment(CloudSync.self) private var cloud
     @Environment(ConnectorsModel.self) private var connectors
     @Environment(\.palette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     @AppStorage("sidePanel.more") private var moreOpen = false
     @AppStorage("sidePanel.code") private var codeOpen = false
     @State private var accountOpen = false
@@ -454,7 +454,7 @@ struct SidePanelView: View {
 private struct Arrive: ViewModifier {
     let index: Int
     let progress: CGFloat
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         let t = min(1, max(0, progress * 1.5 - CGFloat(index) * 0.08))

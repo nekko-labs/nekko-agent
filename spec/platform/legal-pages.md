@@ -33,7 +33,7 @@ When lawyer review is complete (Floop #4595), Philip resolves placeholders and c
 2. EU and UK representative names and addresses in `dpa.html` and `privacy-next.html`.
 3. SCC governing-law member state in `dpa.html`.
 4. "to confirm" items in `subprocessors.html` (Neon and Supabase actual regions, Resend storage location, Vercel log retention).
-5. `[at launch]` effective dates in all pages.
+5. Add the effective date to each page. Each page already shows its version (`Version 2026-12-07 · Last updated: 7 December 2026`, #4622); a text change bumps both. `ONBOARDING_TERMS_VERSION` is the newer of the Terms' and the privacy policy's versions, so setup records the agreement again when either changes (a website test fails if they differ).
 6. Remove the draft banner from all pages.
 7. Remove `noindex` meta tags from all pages.
 8. Remove `Disallow` entries for these paths from `robots.txt`.

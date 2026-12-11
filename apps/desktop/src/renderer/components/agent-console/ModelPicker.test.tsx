@@ -79,13 +79,12 @@ describe('cloud and local columns', () => {
       // The header's text stays just its label, so screen readers hear "Cloud" and "Local".
       expect(h.replace(/<svg[\s\S]*?<\/svg>/, '')).toMatch(/^(Cloud|Local)$/);
     }
-    // Each header uses the same glyph as its source filter.
-    const glyph = (label: string, tag: string) => {
-      const end = out.indexOf(`</svg>${label}</${tag}>`);
+    // The two headers carry different glyphs (the source filter, shown while searching, uses the same ones).
+    const glyph = (label: string) => {
+      const end = out.indexOf(`</svg>${label}</h3>`);
       return out.slice(out.lastIndexOf('<svg', end), end);
     };
-    expect(glyph('Cloud', 'h3')).toBe(glyph('Cloud', 'button'));
-    expect(glyph('Local', 'h3')).toBe(glyph('Local', 'button'));
+    expect(glyph('Cloud')).not.toBe(glyph('Local'));
   });
   it('uses one column after provider filtering', () => {
     const out = renderToStaticMarkup(<ModelPicker {...props} filterProviders={(p) => p.id === 'local'} />);
@@ -181,37 +180,41 @@ describe('model chip name priority', () => {
   });
 });
 
-it('renders three accessible icon filters, with no Fusion tab', () => {
+it('keeps the source filter out of sight until there is a search term (#4527)', () => {
   const html = renderToStaticMarkup(<ModelPicker expanded open providers={[]} providerId={null} modelId={null} models={[]} onOpenChange={() => {}} onProvider={() => {}} onModel={() => {}} />);
-  expect(html).toContain('aria-label="Model source"');
-  for (const label of ['All', 'Cloud', 'Local']) expect(html).toContain(`</svg>${label}</button>`);
+  expect(html).toContain('aria-label="Filter models"');
+  expect(html).not.toContain('aria-label="Model source"');
   expect(html).not.toContain('</svg>Fusion</button>');
-  expect(html).toContain('aria-pressed="true"');
 });
 
-describe('Fusion as the third row (#4478)', () => {
+describe('Fusion as the third column (#4527)', () => {
   const two = [
     { id: 'cloud', kind: 'openai' as const, label: 'Cloud', enabled: true, baseUrl: 'https://api.example' },
     { id: 'local', kind: 'ollama' as const, label: 'Ollama', enabled: true, baseUrl: 'http://127.0.0.1:11434' },
   ];
   const props = { expanded: true, open: true, providers: two, providerId: 'cloud', modelId: 'm', models: [{ id: 'm', providerId: 'cloud', name: 'Model' }, { id: 'n', providerId: 'cloud', name: 'Other' }], onOpenChange: () => {}, onProvider: () => {}, onModel: () => {} };
   it('offers no Auto row', () => {
-    const out = renderToStaticMarkup(<ModelPicker {...props} fusion={<div>Fusion row</div>} />);
+    const out = renderToStaticMarkup(<ModelPicker {...props} fusion={() => <div>Fusion column</div>} />);
     expect(out).not.toContain('Auto · this provider');
     expect(out).not.toContain('Picks models without changing provider');
   });
-  it('draws the Fusion row after the Cloud and Local columns', () => {
-    const out = renderToStaticMarkup(<ModelPicker {...props} fusion={<div data-test-fusion>Fusion row</div>} />);
-    expect(out).toContain('data-model-fusion');
-    expect(out.indexOf('data-model-column="local"')).toBeGreaterThan(-1);
+  it('draws Fusion as a third column beside Cloud and Local, given what the picker listed', () => {
+    let seen: string[] = [];
+    const out = renderToStaticMarkup(<ModelPicker {...props} fusion={(catalog) => { seen = catalog.map((c) => `${c.provider.id}:${c.models.length}`); return <div data-test-fusion>Fusion column</div>; }} />);
+    expect(out).toContain('data-model-layout="three"');
+    expect(out).toContain('data-model-columns="3"');
     expect(out.indexOf('data-test-fusion')).toBeGreaterThan(out.indexOf('data-model-column="local"'));
+    expect(seen).toEqual(['cloud:2', 'local:0']);
   });
-  it('leaves the Fusion row out where routing is not offered', () => {
-    expect(renderToStaticMarkup(<ModelPicker {...props} allowAuto={false} fusion={<div data-test-fusion />} />)).not.toContain('data-test-fusion');
+  it('leaves the Fusion column out where routing is not offered', () => {
+    expect(renderToStaticMarkup(<ModelPicker {...props} allowAuto={false} fusion={() => <div data-test-fusion />} />)).not.toContain('data-test-fusion');
   });
-  it('still names a chat that is on Auto from before', () => {
-    const chip = renderToStaticMarkup(<ModelPicker {...props} expanded={false} open={false} modelId="__auto__" />);
-    expect(chip).toContain('Auto · this provider');
+  it('names a routed chat Fusion, and an old Auto chat Fusion on its own provider', () => {
+    const chip = (extra: object) => renderToStaticMarkup(<ModelPicker {...props} expanded={false} open={false} modelId="__auto__" {...extra} />);
+    expect(chip({ fusionActive: true })).toContain('data-model-chip-name="true">Fusion</span>');
+    expect(chip({ fusionOnly: 'Cloud' })).toContain('data-model-chip-name="true">Fusion · Cloud only</span>');
+    expect(chip({ fusionOnly: 'Cloud' })).toContain('data-gf-icon="atom"');
+    expect(chip({ fusionOnly: 'Cloud' })).not.toContain('Auto');
   });
 });
 

@@ -3,10 +3,12 @@
 //! because their output is the contract: walk order, the skipped folders,
 //! paths relative to the root with `/`, and the line format.
 
+use crate::deny::DenySet;
 use crate::js;
 use crate::jsre::JsRegex;
 use crate::nodefs::{self, DirEntry};
 use crate::path::native;
+use crate::sandbox::real_location;
 use serde_json::Value;
 
 /// Folders neither walker enters (nor lists, for glob and grep).
@@ -15,15 +17,25 @@ const SKIP: &[&str] = &["node_modules", ".git", "dist", "out", "build", ".next",
 /// Depth-first, entries in `readdirSync` order, descending into a directory
 /// as soon as it is met, like the recursive TS walkers. An unreadable
 /// directory is skipped. `visit` returns false to stop the walk.
-fn walk(root: &str, mut visit: impl FnMut(&str, &DirEntry) -> bool) {
+///
+/// Entries in the deny set are pruned, folder and all, so nothing under them
+/// is read or listed: a walk of a parent folder (home) may pass another
+/// profile's folder. The walk never enters a link, so each entry's real
+/// location is the walk root's real location joined with the same names; a
+/// link entry (which may point anywhere) is resolved on its own. The caller
+/// checks the root itself.
+fn walk(root: &str, deny: &DenySet, mut visit: impl FnMut(&str, &DirEntry) -> bool) {
     if std::fs::metadata(root).is_ok_and(|m| m.is_file()) {
         let name = std::path::Path::new(root).file_name().unwrap_or_default().to_string_lossy().into_owned();
         visit(root, &DirEntry { name, is_dir: false, is_file: true });
         return;
     }
     let Ok(first) = nodefs::read_dir(root) else { return };
-    let mut stack: Vec<(String, std::vec::IntoIter<DirEntry>)> = vec![(root.to_string(), first.into_iter())];
-    while let Some((dir, entries)) = stack.last_mut() {
+    // Where the walk really is, only needed when something is denied.
+    let real_root = (!deny.is_empty()).then(|| real_location(root));
+    type Level = (String, Option<String>, std::vec::IntoIter<DirEntry>);
+    let mut stack: Vec<Level> = vec![(root.to_string(), real_root, first.into_iter())];
+    while let Some((dir, real_dir, entries)) = stack.last_mut() {
         let Some(e) = entries.next() else {
             stack.pop();
             continue;
@@ -32,9 +44,15 @@ fn walk(root: &str, mut visit: impl FnMut(&str, &DirEntry) -> bool) {
             continue;
         }
         let full = native::join(&[dir, &e.name]);
+        let real_full = real_dir.as_deref().map(|r| native::join(&[r, &e.name]));
+        if let Some(real_full) = &real_full
+            && deny.hides_entry(&full, real_full, &e)
+        {
+            continue;
+        }
         if e.is_dir {
             if let Ok(children) = nodefs::read_dir(&full) {
-                stack.push((full, children.into_iter()));
+                stack.push((full, real_full, children.into_iter()));
             }
         } else if !visit(&full, &e) {
             return;
@@ -138,14 +156,14 @@ fn glob_regex(pattern: Option<&Value>) -> Result<JsRegex, String> {
     }
 }
 
-/// `globFiles(root, pattern)`, first `limit` matches.
-pub fn glob_files(root: &str, pattern: Option<&Value>, limit: usize) -> Result<Vec<String>, String> {
+/// `globFiles(root, pattern)`, first `limit` matches, nothing in `deny`.
+pub fn glob_files(root: &str, pattern: Option<&Value>, limit: usize, deny: &DenySet) -> Result<Vec<String>, String> {
     let re = glob_regex(pattern)?;
     let mut out = Vec::new();
     if limit == 0 {
         return Ok(out);
     }
-    walk(root, |full, _| {
+    walk(root, deny, |full, _| {
         let r = rel(root, full);
         let units: Vec<u16> = r.encode_utf16().collect();
         if re.find(&units).is_some() {
@@ -185,8 +203,8 @@ fn read_small(full: &str) -> Option<String> {
     Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
-/// `grepFiles(root, pattern)`, first `limit` lines.
-pub fn grep_files(root: &str, pattern: Option<&Value>, limit: usize) -> Vec<String> {
+/// `grepFiles(root, pattern)`, first `limit` lines, nothing in `deny`.
+pub fn grep_files(root: &str, pattern: Option<&Value>, limit: usize, deny: &DenySet) -> Vec<String> {
     // `new RegExp(undefined)` is the empty pattern; anything else is String(x).
     let source = if pattern.is_none() { String::new() } else { js::to_string(pattern) };
     let Ok(re) = JsRegex::new(&source, "i") else {
@@ -198,7 +216,7 @@ pub fn grep_files(root: &str, pattern: Option<&Value>, limit: usize) -> Vec<Stri
     // TS checks `out.length > 100` before each entry and slices to 100 at
     // the end, so nothing past the 101st line is ever visible.
     let stop = limit + 1;
-    walk(root, |full, _| {
+    walk(root, deny, |full, _| {
         if out.len() >= stop {
             return false;
         }

@@ -219,8 +219,8 @@ private fun Blocks(blocks: List<MarkdownBlock>, style: MarkdownStyle, previews: 
                 is MarkdownBlock.Code ->
                     if (MermaidRules.isMermaid(block.language)) MermaidBlock(block.body, block.closed, style)
                     else CodeBlock(block.language, block.body, style)
-                is MarkdownBlock.Heading -> Text(
-                    inline(block.text, style, previews, cards),
+                is MarkdownBlock.Heading -> ReplyText(
+                    inline(block.text, style, previews, cards), block.text,
                     style = when {
                         block.level <= 1 -> MaterialTheme.typography.titleLarge
                         block.level == 2 -> MaterialTheme.typography.titleMedium
@@ -406,8 +406,8 @@ private fun TableGrid(table: MarkdownTable, style: MarkdownStyle, previews: Chat
                             else -> Alignment.TopStart
                         },
                     ) {
-                        Text(
-                            inline(cell, style, previews, cards),
+                        ReplyText(
+                            inline(cell, style, previews, cards), cell,
                             style = if (r == 0) text.copy(fontWeight = FontWeight.SemiBold) else text,
                             textAlign = align,
                         )
@@ -592,8 +592,8 @@ internal fun CodeBlock(language: String, code: String, style: MarkdownStyle) {
                 )
             }
         }
-        Text(
-            code,
+        ReplyText(
+            AnnotatedString(code), code,
             style = Nekko.mono.merge(TextStyle(color = style.codeInk)),
             softWrap = false,
             modifier = Modifier

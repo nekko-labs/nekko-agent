@@ -106,7 +106,10 @@ pub const DATA_CHANNELS: &[&str] = &[
 const DESIGN_TIMEOUT_MS: u64 = 10 * 60 * 1000;
 
 pub struct Workspace {
-    data_dir: PathBuf,
+    /// The profile's notes, skills, comments, designs and linked files.
+    scope: crate::profiles::ProfileScope,
+    /// This computer's id for local checkouts (`project-identity`).
+    machine: crate::profiles::MachineDir,
     project_device: std::sync::Mutex<Option<String>>,
     index: Arc<Index>,
     prs: Arc<Prs>,
@@ -122,7 +125,11 @@ impl Workspace {
     /// `NEKKO_GITHUB_API_URL` for the Local Web UI, whose server writes the
     /// config). Tests point it at a loopback server, with `NEKKO_GH_PATH`
     /// naming a `gh` that does not exist so the REST fallback runs.
-    pub fn new(data_dir: PathBuf, github_api: Option<&str>) -> Self {
+    pub fn new(
+        scope: crate::profiles::ProfileScope,
+        machine: crate::profiles::MachineDir,
+        github_api: Option<&str>,
+    ) -> Self {
         let gh = std::env::var("NEKKO_GH_PATH").unwrap_or_else(|_| "gh".into());
         let api = github_api
             .map(str::to_string)
@@ -130,7 +137,8 @@ impl Workspace {
             .unwrap_or_else(|| "https://api.github.com".into());
         let prs = Arc::new(Prs::new(&gh, &api));
         Self {
-            data_dir,
+            scope,
+            machine,
             project_device: Default::default(),
             index: Arc::new(Index::new()),
             git: Git::new(prs.clone()),
@@ -142,9 +150,9 @@ impl Workspace {
         }
     }
 
-    /// The data directory.
-    pub fn data_dir(&self) -> &std::path::Path {
-        &self.data_dir
+    /// The profile's folder.
+    fn profile_dir(&self) -> PathBuf {
+        self.scope.dir().to_path_buf()
     }
 
     /// The PR reads and their caches, shared with the stacked-PR channels.
@@ -168,7 +176,7 @@ impl Workspace {
     /// `getVaizerCatalog(refresh)` (`refreshVaizerCatalog` with `true`), for
     /// the update checks.
     pub async fn vaizer_catalog(&self, refresh: bool) -> Value {
-        self.vaizer.catalog(&self.data_dir, refresh).await
+        self.vaizer.catalog(self.scope.dir(), refresh).await
     }
 }
 
@@ -193,7 +201,7 @@ async fn folders(ctx: &Ctx) -> Vec<Value> {
 /// reads `messages` should use: a long chat is megabytes of transcript and
 /// screenshots, and `workspace:gitStatus` asks every 15 s per card.
 async fn session_meta(ctx: &Ctx, id: &str) -> Value {
-    let store = ctx.sessions.clone();
+    let store = ctx.sessions_of(id);
     let id = id.to_string();
     blocking(move || store.meta(&id).map(nekko_store::Meta::into_value).unwrap_or(Value::Null))
         .await
@@ -358,7 +366,7 @@ impl Workspace {
         // different machine. Do not put either the filesystem path or home name on the chat.
         let mut device = self.project_device.lock().unwrap_or_else(|e| e.into_inner());
         if device.is_none() {
-            let file = self.data_dir.join("project-identity");
+            let file = self.machine.join("project-identity");
             let id = std::fs::read_to_string(&file)
                 .ok()
                 .filter(|id| id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()));
@@ -448,7 +456,7 @@ async fn chat_project(ctx: &Ctx, sid: String) -> Option<Value> {
         kept["icon"] = Value::Null;
     }
     if meta["chatProject"] != kept && !meta.is_null() {
-        let store = ctx.sessions.clone();
+        let store = ctx.sessions_of(&sid);
         let _ = blocking(move || store.set_chat_project(&sid, &kept)).await;
     }
     found
@@ -470,7 +478,7 @@ async fn resolve_nested_checkout(
         return None;
     }
     let scope = folder_path(saved, meta["workspaceId"].as_str()?)?;
-    let store = ctx.sessions.clone();
+    let store = ctx.sessions_of(&sid);
     let title = meta["title"].as_str().unwrap_or_default().to_string();
     let (scope, cwd, from_title) = blocking(move || {
         let scope = PathBuf::from(scope).canonicalize().ok()?;
@@ -548,7 +556,7 @@ const SESSION_LIST_MANY_MAX: usize = 64;
 /// the store keeps (no transcript is read or parsed): the chat's own first,
 /// then the ones rolled up from its children. Empty for no such chat.
 async fn session_pr_urls(ctx: &Ctx, id: &str) -> Vec<String> {
-    let store = ctx.sessions.clone();
+    let store = ctx.sessions_of(id);
     let id = id.to_string();
     let summary = blocking(move || store.summary(&id)).await.ok().flatten();
     summary
@@ -568,7 +576,7 @@ async fn settings(ctx: &Ctx) -> Value {
 
 /// A chat, from the daemon's store or else the host.
 async fn session(ctx: &Ctx, id: &str) -> Value {
-    let store = ctx.sessions.clone();
+    let store = ctx.sessions_of(id);
     let id = id.to_string();
     blocking(move || store.get(&id).unwrap_or(Value::Null)).await.unwrap_or(Value::Null)
 }
@@ -734,7 +742,7 @@ async fn route_inner(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, 
         }
         "dir:list" => blocking(move || files::list_dir(&text(&args, 0))).await?,
         "repo:locate" => {
-            let cache = ws.data_dir.join(nekko_workspace::locate::CACHE_FOLDER);
+            let cache = ws.scope.join(nekko_workspace::locate::CACHE_FOLDER);
             ws.locator.locate(&cache, arg(&args, 0).unwrap_or(&Value::Null)).await
         }
         "files:list" | "files:search" | "files:read" | "files:write" => scoped(ctx, channel, args).await,
@@ -843,7 +851,7 @@ async fn route_inner(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, 
         "workspace:remove" => remove_folder(ctx, &text(&args, 0)).await,
         "skills:installed" | "skills:targets" | "skill:install" | "skill:uninstall" | "skills:external"
         | "skills:runnable" | "workflow:skillDefs" => {
-            let dir = ws.data_dir.clone();
+            let dir = ws.profile_dir();
             let roots: Vec<String> = if matches!(channel, "skills:external" | "skills:runnable" | "workflow:skillDefs")
             {
                 folders(ctx).await.iter().filter_map(|w| w.get("path").map(nekko_js::display)).collect()
@@ -853,11 +861,11 @@ async fn route_inner(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, 
             let channel = channel.to_string();
             blocking(move || skills_route(&dir, &channel, &args, &roots)).await?
         }
-        "vaizer:catalog" => Ok(ws.vaizer.catalog(&ws.data_dir, nekko_js::truthy(arg(&args, 0))).await),
+        "vaizer:catalog" => Ok(ws.vaizer.catalog(ws.scope.dir(), nekko_js::truthy(arg(&args, 0))).await),
         "vaizer:skillMd" => Ok(ws.vaizer.skill_md(&text(&args, 0)).await),
         "bench:results" => {
             let refresh = nekko_js::truthy(arg(&args, 0));
-            let mut feed = ws.benchmarks.feed(&ws.data_dir, refresh).await;
+            let mut feed = ws.benchmarks.feed(ws.scope.dir(), refresh).await;
             // Determine this machine's hardware class from the first GPU.
             let gpu_name = ctx
                 .machine
@@ -895,7 +903,7 @@ async fn route_inner(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, 
         "spec:path" | "spec:readDocs" | "spec:setMethodology" | "spec:toggleTask" => {
             let sid = text(&args, 0);
             let (session, settings) = (session(ctx, &sid).await, settings(ctx).await);
-            let store = ctx.sessions.clone();
+            let store = ctx.sessions_of(&sid);
             let channel = channel.to_string();
             blocking(move || {
                 let wid = |i: usize| arg(&args, i).and_then(Value::as_str).map(str::to_string);
@@ -922,16 +930,16 @@ async fn route_inner(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, 
         }
         "spec:build" | "spec:buildDoc" => build_spec(ctx, args).await,
         "design:addPage" => {
-            let dir = ws.data_dir.clone();
+            let dir = ws.profile_dir();
             let folder = folder_path(&folders(ctx).await, &arg(&args, 0).map(nekko_js::display).unwrap_or_default());
             blocking(move || design::add_page(&dir, arg(&args, 0), arg(&args, 1), arg(&args, 2), folder.as_deref()))
                 .await?
         }
-        "design:generate" => generate_design(ctx, ws.data_dir.clone(), args).await,
+        "design:generate" => generate_design(ctx, ws.profile_dir(), args).await,
         // The board follows the project's designs folder; a folder that cannot
         // be read still opens the board as it was saved.
         "design:get" => {
-            let dir = ws.data_dir.clone();
+            let dir = ws.profile_dir();
             let folder = folder_path(&folders(ctx).await, &arg(&args, 0).map(nekko_js::display).unwrap_or_default());
             blocking(move || {
                 design::follow_folder(&dir, arg(&args, 0), folder.as_deref())
@@ -939,7 +947,7 @@ async fn route_inner(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, 
             })
             .await
         }
-        _ => data_route(ws.data_dir.clone(), channel, args).await,
+        _ => data_route(ws.profile_dir(), channel, args).await,
     }
 }
 
@@ -1047,7 +1055,8 @@ fn busy_chats(ctx: &Ctx) -> Vec<String> {
 /// `removeWorkspace(id)`: revoke saved access only, never touching the
 /// folder. Refused while a chat using it runs; chats using it lose it.
 async fn remove_folder(ctx: &Ctx, id: &str) -> Result<Value, String> {
-    let store = ctx.sessions.clone();
+    // The folder is the active profile's (Settings lists that profile's), and so are the chats using it.
+    let store = ctx.active_sessions();
     let wid = id.to_string();
     let affected: Vec<String> = blocking({
         let store = store.clone();
@@ -1115,7 +1124,8 @@ fn skills_route(dir: &std::path::Path, channel: &str, args: &[Value], roots: &[S
 /// host, the model call on the Rust providers, then the file written.
 async fn build_spec(ctx: &Ctx, args: Vec<Value>) -> Result<Value, String> {
     let sid = text(&args, 0);
-    let (session, settings) = (session(ctx, &sid).await, settings(ctx).await);
+    // The chat's profile's settings and providers: the spec is the chat's.
+    let (session, settings) = (session(ctx, &sid).await, crate::settings::of_chat(ctx, &sid).await);
     let plan = {
         let (sid, session, settings, args) = (sid.clone(), session.clone(), settings.clone(), args.clone());
         blocking(move || {
@@ -1128,7 +1138,7 @@ async fn build_spec(ctx: &Ctx, args: Vec<Value>) -> Result<Value, String> {
         Ok(plan) => plan,
         Err(refusal) => return Ok(refusal),
     };
-    let resolved = match resolved_provider(ctx, plan.provider_id.as_str().unwrap_or_default()).await {
+    let resolved = match resolved_provider(ctx, Some(&sid), plan.provider_id.as_str().unwrap_or_default()).await {
         Ok(v) => v,
         Err(e) => return Ok(json!({ "ok": false, "message": e })),
     };
@@ -1255,17 +1265,19 @@ async fn create_pr(ctx: &Ctx, dir: &str, opts: Option<&Value>) -> Result<Value, 
 }
 
 /// `fetchPrInfo(url)`: one PR's live state, read now (gh, else the REST API
-/// with the GitHub token), `null` when it cannot be read. For agent watches.
-pub async fn pr_info(ctx: &Ctx, url: &str) -> Value {
-    let token = github_token(&settings(ctx).await);
+/// with the GitHub token of chat `chat`'s profile, else the active one's),
+/// `null` when it cannot be read. For agent watches.
+pub async fn pr_info(ctx: &Ctx, url: &str, chat: Option<&str>) -> Value {
+    let token = github_token(&crate::settings::of_chat_or_active(ctx, chat).await);
     ctx.workspace.prs.fetch_info(url, token.as_deref()).await
 }
 
 /// `resolvedProvider(providerId)`: a saved provider, signed in (a subscription
 /// token refreshed) and ready for the Rust providers, with the prompt-caching
-/// setting. What a spec doc is built with.
-async fn resolved_provider(ctx: &Ctx, provider_id: &str) -> Result<Value, String> {
-    let settings = settings(ctx).await;
+/// setting. What a spec doc is built with: chat `chat`'s profile's, else the
+/// active profile's.
+async fn resolved_provider(ctx: &Ctx, chat: Option<&str>, provider_id: &str) -> Result<Value, String> {
+    let settings = crate::settings::of_chat_or_active(ctx, chat).await;
     let known = settings
         .get("providers")
         .and_then(Value::as_array)
@@ -1273,7 +1285,7 @@ async fn resolved_provider(ctx: &Ctx, provider_id: &str) -> Result<Value, String
     if !known {
         return Err("Pick a provider and model, then chat first.".into());
     }
-    let provider = crate::providers::resolve_provider(ctx, provider_id).await?;
+    let provider = crate::providers::resolve_provider_in(ctx, chat, provider_id).await?;
     Ok(json!({
         "provider": crate::admission::host_provider_config(ctx, &provider),
         "promptCaching": settings.get("promptCaching") != Some(&json!(false)),
@@ -1293,7 +1305,7 @@ async fn design_provider(ctx: &Ctx) -> Result<Value, String> {
     if !known {
         return Err(missing());
     }
-    let mut out = resolved_provider(ctx, id).await?;
+    let mut out = resolved_provider(ctx, None, id).await?;
     out["model"] = json!(model);
     Ok(out)
 }

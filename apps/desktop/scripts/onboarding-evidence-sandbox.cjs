@@ -76,8 +76,27 @@ app.whenReady().then(async () => {
     await click('Done'); await sleep(500);
     report.checks.settings = await run('(({ userName, workProfile, defaultSavedModeId, telemetry, onboarding, commandWall }) => ({ userName, workProfile, defaultSavedModeId, telemetry: telemetry && { enabled: telemetry.enabled, terms: telemetry.terms }, completed: !!onboarding?.completedAt, step: onboarding?.step, dock: commandWall?.dock && { show: commandWall.dock.show } }))(window.onboardingFixture.settings)');
     report.checks.closed = await run("!document.querySelector('[role=dialog][data-testid=\"Nekko Agent setup\"]')");
+    // A second computer: signing in from Updates brings the account's answers back (#4621).
+    await win.loadFile(path.join(out, 'index.html'), { query: { account: '1' } });
+    for (let i = 0; i < 100 && !(await run("!!document.querySelector('[data-testid=\"Nekko Agent setup\"] .setup-welcome')")); i++) await sleep(100);
+    await click('Let’s go'); await sleep(400);
+    await click('Have an account? Sign in'); await sleep(800);
+    await shot('7-signed-in-window');
+    await run("document.querySelector('[data-testid=\"cw-close\"]').click()");
+    await sleep(800);
+    await shot('7-after-sign-in');
+    report.checks.restored = await run("document.querySelector('[role=dialog] h1')?.textContent");
+    if (report.checks.restored?.startsWith('Welcome back')) {
+      await click('Set up this computer'); await sleep(400);
+      report.checks.restoredNext = await step();
+      await click('Skip step'); await sleep(400);
+      await click('Skip'); await sleep(600);
+      report.checks.restoredClosed = await run("!document.querySelector('[role=dialog][data-testid=\"Nekko Agent setup\"]')");
+      report.checks.restoredSettings = await run('(({ userName, uses, workProfile, themePreset, telemetry }) => ({ userName, uses, workProfile, themePreset, telemetry }))(window.onboardingFixture.settings)');
+      report.checks.savedAnswers = await run('window.onboardingFixture.saved');
+    }
     if (win.isVisible() || win.isFocused()) report.errors.push('visible or focused');
-    report.success = report.errors.length === 0 && (label === 'before' || (report.checks.noSkipSetup && report.checks.escapeStays && report.checks.closed));
+    report.success = report.errors.length === 0 && (label === 'before' || (report.checks.noSkipSetup && report.checks.escapeStays && report.checks.closed && (label === 'main' || report.checks.restoredClosed)));
   } catch (e) { report.errors.push(String(e.stack || e)); report.success = false; }
   finally {
     fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 2));

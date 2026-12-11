@@ -152,3 +152,7 @@ line out in the PR that fixes it.
 An admin merge skips `gate`, so the Native iOS run that follows it on `main` is the check
 it skipped. When that run is red, it comments on the merged PR: fix forward from there
 in a new PR, before the next iOS PR inherits the failure.
+
+## Native iOS advisory switch
+
+The repository variable `NATIVE_IOS_BLOCKING` set to `off` makes Native iOS advisory: it still runs and reports `Native iOS (batch)`, but `gate` neither waits for nor fails on it (`scripts/ci-label-gate.mjs`). It is off while the suite is repaired (#4740). Turn it back on (`gh variable set NATIVE_IOS_BLOCKING --body on`) once every leg is green on main twice in a row.

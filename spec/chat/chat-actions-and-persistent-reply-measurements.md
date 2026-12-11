@@ -122,7 +122,7 @@ Implemented with focused helper tests: opening a visible agent composer places t
 
 The existing-chat model/effort notice explains that continuing resends chat history on the next turn and shows an approximate input-token count when available. **Got it** keeps the user in the current chat. **Move to new chat** opens a fresh chat with the selected model and moves only the unsent prompt text. Nothing is sent automatically. History, queued prompts and attachments stay in the original chat. If opening the new chat fails, the prompt stays in the original composer.
 
-The compact **Don’t show me again** switch starts off. Either explicit action saves it when on, across chats and reloads. Escape or clicking outside does not save it. **Settings → System → Developer → Show model-switch token notice** restores the notice. A failed settings save leaves the dialog open. Scope: desktop and Local Web UI; native phone notices are unchanged.
+The compact **Don’t show me again** switch starts off. Either explicit action saves it when on, across chats and reloads. Escape or clicking outside does not save it. **Settings → Developer → Show model-switch token notice** restores the notice. A failed settings save leaves the dialog open. Scope: desktop and Local Web UI; native phone notices are unchanged.
 
 Acceptance: verify both actions, no automatic send or copied history, retry without losing the draft, persisted and reversible opt-out, keyboard focus, and readable narrow layout.
 

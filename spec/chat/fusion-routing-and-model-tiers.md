@@ -11,25 +11,48 @@ Implemented and locally verified in [PR #2737](https://github.com/nekko-labs/nek
 
 Choosing a ChatGPT model must not silently choose a local provider for its delegates. Model selection, provider-switching permission, and relative model capability are independent.
 
-- A pinned model (or a chat still on **Auto · this provider**, which the picker no longer offers) keeps automatic replies and subagents on that configured provider/account.
+- A pinned model (or a Fusion chat limited to its own provider: an Auto chat from before #4527, or an offline or incognito one) keeps automatic replies and subagents on that configured provider/account.
 - **Fusion** explicitly enables both existing per-chat flags: `autoModel: true` and `autoProviderSwitch: true`. Both must be true booleans; missing flags, stale switching flags on a pinned model, and the global subagent preference do not grant permission.
 - The daemon requires Fusion for *every* change of configured provider, including cloud-to-cloud, local-to-local, agent-supplied targets, saved exact routes, and resuming a child. It checks the persisted parent and target before discovery/creation/admission. A same-provider exact model remains allowed without Fusion.
 - Cloud-only, offline/incognito, endpoint/provider/model validation, and sandbox restrictions still win. Fusion does not clear privacy settings. Explicit cross-provider picks in a non-Fusion chat fail visibly without starting a child or silently replacing that exact route.
 - Automatic local preferences in a non-Fusion chat resolve on the current provider instead. The Subagents control explains this effective boundary.
 - Picking a concrete model from the composer clears stale `autoProviderSwitch`. Turning Fusion on enables the two flags without rewriting global privacy defaults.
 
-## In the model picker (#4478)
+## In the model picker (#4527)
 
-`[implemented 2026-12-08 in the shared desktop/Local Web UI renderer; unit tests and an isolated Electron fixture at 1200px and 390px; not yet seen in a packaged app]` Design: [model-picker-fusion-row-design.html](../../nekko-designs/model-picker-fusion-row-design.html).
+`[implemented 2026-12-09 in the shared desktop/Local Web UI renderer and the daemon; unit tests and an isolated Electron fixture at 1200px and 390px; not yet seen in a packaged app]` Design: [model-picker-fusion-column-design-v2.html](../../nekko-designs/model-picker-fusion-column-design-v2.html). Supersedes the Fusion row of #4478 ([decision 0169](../../docs/decisions/0169-fusion-is-the-model-pickers-third-column-and-the-default-for-new-chats.md)).
 
-- The picker has three rows: search with **All / Cloud / Local** (the Fusion source tab is gone), the Cloud and Local columns, then **Fusion**. On a window under 600px wide the three stack in one scroll, Fusion last.
-- There is no **Auto · this provider** row. A chat already on it keeps working, its chip still says so, and its Auto profile chip (Cheap / Normal / Quality) stays until it picks a model or turns Fusion on.
-- The Fusion row is a switch for this chat. Off, it says "Off: this chat stays on the model above". On, it shows all five **Fusion strategy** choices as a visible, single-choice radio list, with the selected strategy's explanation below. Settings › Agents › Fusion routing shows the same list. **Subagents** always shows there (it applies to every chat; hidden in a subagent's own chat), followed by a link to Settings › Agents › Fusion routing for model tiers.
-- Turning Fusion off puts the chat on a concrete model on its provider: the default model when it lives there, else the first chat model that can run now. It never falls back to a hidden Auto.
-- Offline and incognito chats grey the switch out with the reason ("Offline chats stay on this computer", "Incognito chats stay on one model").
-- A Fusion chat has no Auto profile chip: with a strategy set, `pickAcrossProviders` ranks by strategy and ignores the profile.
-- Pickers that cannot route (a workflow step, the new-window and bulk model pickers) show no Fusion row and, now, no Auto either.
+Fusion is the easy way to run a chat, for people who do not yet know one model from another, so it is a column of its own and the default.
+
+- **Layout.** Cloud, Local and **Fusion** side by side (the popover grows to 1000px when the window allows, else 760px with Cloud and Local stacked in one column beside Fusion). Under 600px the three stack in one scroll, **Fusion first**. A picker with only one kind of model shows that kind beside Fusion.
+- **Search.** One full-width field. The **All / Cloud / Local** filter appears inside it only while there is a search term; searching sets the Fusion column aside so the matches get the room. Clearing the term puts the filter back to All.
+- **Off.** The heading reads **Fusion** with a "Recommended" note. The title is **Let Nekko decide**, with **Use Fusion** as the view's one primary button; below it, that Nekko reads each prompt and sends it to the best agents and models for the job, lighter work going to subagents. The **Approach** shows (so its choice is visible before turning Fusion on), then "Change what Fusion uses ›".
+- **On.** The title reads **Nekko decides** with a switch to turn it off. Then the **Approach** as a 2×2 choice: Balanced, Economical, Quality first, Capacity fallback. With local models present, **Lead** and **Subagents** each offer **Cloud / Local**, each followed by one status line saying what that preference means on this computer now (below). Without local models: "Fusion uses your cloud models", with "Get a local model ›". Then **Models Fusion can use** (N of M) and a link to the tier settings.
+- **Models Fusion can use** opens in place of the column: one list grouped by provider, a **Lead** and a **Subagents** column of checkboxes. Each column's header box sits right of its label, lined up with the row boxes, and ticks or clears the whole column (mixed when some are ticked). A model too weak for a role has that box disabled, with why ("Small · subagents only", "Too small for agent work"); an unclassified one reads "No tier yet · Set one ›". With every Lead box cleared, the footer warns that Fusion cannot pick a model. Applies to every Fusion chat.
+- **No Auto.** There is no Auto anywhere: the picker, the composer, the agent card, the new-window picker and onboarding say Fusion. A chat that was on **Auto · this provider** is now on Fusion limited to its provider: its chip reads "Fusion · ChatGPT only" and the column says "Stays on ChatGPT." with "Use every provider ›". No data migration: such a chat has `autoModel` without `autoProviderSwitch` (`fusionMode` = `provider`), and routes with `pickFusion` over its own provider's pool, falling back to the old same-provider pick when no model there is classified.
+- **Default.** A new top-level chat starts on Fusion (`autoModel` and `autoProviderSwitch` true) unless the saved chat defaults say otherwise: picking a model records `autoModel: false` as the default, so anyone who chose a model keeps getting that. Offline chats never start on Fusion across providers.
+- Turning Fusion off puts the chat on a concrete model on its provider: the default model when it lives there, else the first chat model that can run now.
+- Offline and incognito chats keep Fusion on their own provider; **Use Fusion** is disabled, and "Use every provider" absent, with the reason ("Offline chats stay on this computer", "Incognito chats stay on one model").
+- Pickers that cannot route (a workflow step, the new-window and bulk model pickers) show no Fusion column.
 - Phones: [#4479](https://github.com/nekko-labs/nekko-agent/issues/4479) (iPhone), [#4480](https://github.com/nekko-labs/nekko-agent/issues/4480) (Android).
+
+### Is a local model strong enough? (#4527)
+
+Preferring local only helps when a local model can do the job, so the preference is a preference, never a downgrade:
+
+| Role | Needs | Otherwise |
+| --- | --- | --- |
+| Lead (drives the chat) | A local model at **Medium** or above (`LEAD_MIN_CAPABILITY`). A cloud model of any classified tier can lead. | Cloud leads. The column says which local model is too small ("No local model can lead yet: Qwen 8B is too small to drive a chat. Cloud leads until one can.") with "Find a model that fits this computer ›". |
+| Subagents | A local model at **Small** or above (`SUBAGENT_MIN_CAPABILITY`). | Subagents run on cloud, and the column says so. |
+| Either | A capability tier, suggested or set by the user. | An unclassified model takes no role until it has one. |
+
+The gate is the capability tier alone. Speed is not part of it yet: `ModelInfo` carries no measured tokens per second for the routing code, so a strong-but-slow local model can still lead. Measured speed as a second gate is planned, not implemented.
+
+Storage, in `AppSettings.fusion`:
+
+- `lead: 'cloud' | 'local'` (missing: cloud; a saved `strategy: 'local-first'` reads as Balanced with a local lead, and choosing a lead side rewrites it to Balanced).
+- `excluded: { lead?: string[]; subagents?: string[] }` of `providerId::modelId`. A list of what is *out*, so a newly added model takes part by default.
+- Subagents' side maps onto the existing global choice: Local is `auto-local`, Cloud is `auto-same-provider`; either clears a saved exact subagent model. The daemon skips models in `excluded.subagents` when the chat is on Fusion. **Same model as the chat** is no longer offered (a saved one still works and still shows).
 
 ## Strategies
 
@@ -40,10 +63,10 @@ Choosing a ChatGPT model must not silently choose a local provider for its deleg
 | Balanced | Rules classify a quick task as Small or above, a complex task as Medium or above. Prefer the closest suitable tier, then known per-turn cost. |
 | Economical | Same task suitability floor; prefer the lowest known per-turn cost first, then the closest tier. Unknown prices are not assumed free. |
 | Quality first | Prefer the strongest available classified tier, then known cost. |
-| Local first | Prefer a suitable local model before cloud, then closest tier and known cost. A too-small local model does not satisfy a complex task. |
+| Local first | No longer offered (#4527): it reads as Balanced with **Lead: Local**. Within the tier the task needs, the chosen lead side ranks first. |
 | Capacity fallback | Keep the current provider while it can serve; when spent/blocked, find a ready alternative at or above the home model's capability. |
 
-Eligibility precedes ranking: enabled and permitted providers, chat-capable model, model availability, provider limits, privacy restrictions, and the existing restriction against overflowing onto Claude Code. Loaded status, favorites and the home provider break remaining ties deterministically. A route reason names strategy, task complexity, capability, provider and loaded status when applicable. A Fusion pool with no eligible classified model returns no pick, not a fabricated runnable route.
+Eligibility precedes ranking: enabled and permitted providers, chat-capable model, model availability, provider limits, privacy restrictions, the existing restriction against overflowing onto Claude Code, the Lead list (`fusion.excluded.lead`), and the local lead floor (a local model below Medium never leads). Loaded status, favorites and the home provider break remaining ties deterministically. A route reason names strategy, task complexity, capability, provider and loaded status when applicable. A Fusion pool with no eligible classified model returns no pick, not a fabricated runnable route.
 
 These are deterministic rules. No extra classifier call, telemetry or credential disclosure is introduced. Existing same-provider Auto quality profiles and messaging Auto's legacy ranking remain unchanged unless the user explicitly assigns a model tier.
 
@@ -64,7 +87,7 @@ Storage: `fusion.modelTiers` maps `providerId::modelId` to `small | medium | lar
 
 ## Subagents
 
-The existing global Auto / same-provider / prefer-local / inherit / exact-model choices remain. `orchestration.subagentTier` adds `small | medium | large | frontier | smaller` (missing means smaller). A tier target selects that tier, then the nearest smaller eligible tier, never automatically exceeding the parent's capability. Loaded status breaks ties, rather than silently replacing a requested Medium with a loaded Small. Default Auto only considers already-loaded local models; prefer-local may use an unloaded model, but only in Fusion. With no eligible automatic choice, the parent model is inherited; exact picks never fall back.
+The global choices are now named Lighter model (`auto`), Prefer cloud (`auto-same-provider`), Prefer local (`auto-local`) and an exact model; Same model as the chat (`inherit`) is no longer offered but still honored when saved (#4527). `orchestration.subagentTier` adds `small | medium | large | frontier | smaller` (missing means smaller). A tier target selects that tier, then the nearest smaller eligible tier, never automatically exceeding the parent's capability. Loaded status breaks ties, rather than silently replacing a requested Medium with a loaded Small. Default Auto only considers already-loaded local models; prefer-local may use an unloaded model, but only in Fusion. With no eligible automatic choice, the parent model is inherited; exact picks never fall back.
 
 Legacy default same-provider Auto keeps its established top-family downshift (including the closest-family/name preference) when no tier settings exist. Explicit tier targets and classifications use the new scale. Claude Code uses its existing `CLAUDE_CODE_SUBAGENT_MODEL` mechanism: Small → Haiku, Medium → Sonnet, Large/Frontier → Opus, capped by the parent's tier. A Frontier alias is not invented for the installed CLI.
 

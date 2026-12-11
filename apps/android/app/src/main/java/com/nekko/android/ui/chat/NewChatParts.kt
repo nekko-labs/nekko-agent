@@ -41,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.testTag
@@ -143,14 +144,13 @@ fun ComputerLimitLine(
     activeId: String?,
     online: Boolean,
     modifier: Modifier = Modifier,
-    /** The chat's provider and model, for the plan note; null or Auto says nothing. */
+    /** The chat's provider and model, for scoped windows and the plan note. */
     provider: com.nekko.protocol.PublicProvider? = null,
     modelId: String? = null,
     switchModel: (() -> Unit)? = null,
 ) {
-    var limits by remember { mutableStateOf<ProviderLimits?>(null) }
-    LaunchedEffect(activeId, providerId, online) {
-        limits = null
+    var limits by remember(activeId, providerId, modelId, online) { mutableStateOf<ProviderLimits?>(null) }
+    LaunchedEffect(activeId, providerId, modelId, online) {
         if (providerId == null || !online) return@LaunchedEffect
         while (true) {
             limits = try {
@@ -163,7 +163,7 @@ fun ComputerLimitLine(
             delay(30_000)
         }
     }
-    val line = LimitLine.tightest(limits)
+    val line = LimitLine.tightest(limits, modelId)
     AnimatedVisibility(line != null, enter = fadeIn(), exit = fadeOut()) {
         line?.let { LimitLineView(it, modifier, switchModel) }
     }
@@ -209,7 +209,8 @@ fun FirstThatFits(modifier: Modifier = Modifier, variants: List<@Composable (liv
         }
         val chosen = subcompose("live$index") { variants[index](true) }.first()
             .measure(if (index == variants.lastIndex) constraints.copy(minWidth = 0) else loose)
-        layout(chosen.width, chosen.height) { chosen.place(0, 0) }
+        // At least the width it was given: a narrower result is centered by its parent, which floated the row off the edge.
+        layout(chosen.width.coerceAtLeast(constraints.minWidth), chosen.height) { chosen.place(0, 0) }
     }
 }
 
@@ -359,7 +360,7 @@ private val GREETING_QUESTIONS = intArrayOf(
  * ([paused]) or with animations off.
  */
 @Composable
-fun NewChatGreeting(paused: Boolean, modifier: Modifier = Modifier) {
+fun NewChatGreeting(paused: Boolean, modifier: Modifier = Modifier, showsCat: Boolean = true) {
     val p = Nekko.palette
     val still = paused || com.nekko.android.ui.simple.rememberReduceMotion()
     var index by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
@@ -370,15 +371,17 @@ fun NewChatGreeting(paused: Boolean, modifier: Modifier = Modifier) {
         }
     }
     Row(
-        modifier.fillMaxWidth().padding(start = 4.dp, top = 28.dp, bottom = 20.dp).testTag("newChat.greeting"),
+        modifier.fillMaxWidth().then(if (showsCat) Modifier.padding(start = 4.dp, top = 28.dp, bottom = 20.dp) else Modifier).testTag("newChat.greeting"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        PixelCat(Modifier.size(56.dp).clearAndSetSemantics {})
+        // Beside the phone's open composer Nekko is drawn by the panel, rising from behind its edge.
+        if (showsCat) PixelCat(Modifier.size(56.dp).clearAndSetSemantics {})
         androidx.compose.animation.Crossfade(index, animationSpec = androidx.compose.animation.core.tween(600), label = "greeting") { i ->
             Text(
                 stringResource(GREETING_QUESTIONS[i]),
-                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = p.ink,
+                style = if (showsCat) MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold) else Nekko.greeting,
+                color = p.ink,
                 modifier = Modifier.semantics { heading() },
             )
         }

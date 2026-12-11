@@ -871,7 +871,7 @@ private fun ChatScreenContent(
                                 TextButton(onClick = { showImageSettings = true }, modifier = Modifier.testTag("image.settings")) {
                                     Text(stringResource(R.string.image_settings) + " · " + (chat.imageParams?.modelId ?: stringResource(R.string.image_model)), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
-                            } else ChatModelControl(chat, online) { showModelEffort = true }
+                            } else ChatModelControl(chat, online, open = showModelEffort) { showModelEffort = true }
                         },
                         footer = {
                             val asks = chat.chatType != "image" && simple.shown("asks")
@@ -881,12 +881,12 @@ private fun ChatScreenContent(
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                     FirstThatFits(Modifier.weight(1f), variants = listOf(false, true).map { compact ->
                                         { _ ->
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                                 chat.workspaceId?.let { id ->
                                                     val name = computers.workspaces.firstOrNull { it.id == id }?.name ?: stringResource(R.string.chats_folder)
                                                     com.nekko.android.ui.chat.ComposerFolderChip(name, enabled = chat.savedAt == null, onOpenFiles = vm::openFiles, modifier = if (compact) Modifier.weight(1f, fill = false) else Modifier, compact = compact)
                                                 }
-                                                if (asks) com.nekko.android.ui.chat.ComposerAsksChip(chat.mode ?: vm.defaultMode, enabled = online, onClick = { showMode = true }, compact = compact)
+                                                if (asks) com.nekko.android.ui.chat.ComposerAsksChip(chat.mode ?: vm.defaultMode, enabled = online, onClick = { showMode = true }, compact = compact, open = showMode)
                                             }
                                         }
                                     })
@@ -1205,15 +1205,29 @@ internal fun transcriptRows(
             strategyAfter(item)
         }
     } else {
-        TurnSteps.fold(keyed, { it.second }, { it.first }, running, open).forEach { r ->
+        val rows = TurnSteps.fold(keyed, { it.second }, { it.first }, running, open)
+        // A turn's approach line opens with its steps; a turn with none to fold keeps it under the prompt.
+        val foldedPrompts = HashSet<String>()
+        var prompt: String? = null
+        rows.forEach { r ->
+            if (r is TurnSteps.Row.Item && r.item.second is Block.User) prompt = r.item.second.id
+            if (r is TurnSteps.Row.Summary) prompt?.let(foldedPrompts::add)
+        }
+        var approach: TranscriptRow.Strategy? = null
+        rows.forEach { r ->
             when (r) {
-                is TurnSteps.Row.Summary -> { footersBefore(index[r.turn] ?: 0); flush(); out += TranscriptRow.Steps(r) }
+                is TurnSteps.Row.Summary -> {
+                    footersBefore(index[r.turn] ?: 0); flush(); out += TranscriptRow.Steps(r)
+                    approach?.takeIf { r.open }?.let { out += it }
+                    approach = null
+                }
                 is TurnSteps.Row.Item -> {
                     footersBefore(index[r.item.first] ?: 0)
                     if (r.stepsOpen != pendingOpen) flush()
                     pendingOpen = r.stepsOpen
                     pending += r.item
-                    strategyAfter(r.item)
+                    val id = r.item.second.id
+                    if (id in foldedPrompts) approach = strategies[id]?.let { TranscriptRow.Strategy(r.item.first, it) } else strategyAfter(r.item)
                 }
             }
         }

@@ -64,7 +64,7 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun MarkdownProse(text: String, style: MarkdownStyle, body: TextStyle, previews: ChatPreviews?) {
     if (previews == null) {
-        Text(inline(text, style), style = body)
+        ReplyText(inline(text, style), text, style = body)
         return
     }
     val spans = remember(text) { Markdown.inline(text, rich = true) }
@@ -74,7 +74,7 @@ internal fun MarkdownProse(text: String, style: MarkdownStyle, body: TextStyle, 
         val annotated = remember(spans, style, previews) {
             buildAnnotatedString { spans.forEach { appendInlineSpan(it, style, previews, links) } }
         }
-        Text(annotated, style = body)
+        ReplyText(annotated, text, style = body)
         return
     }
     val embedded by key(spans) {

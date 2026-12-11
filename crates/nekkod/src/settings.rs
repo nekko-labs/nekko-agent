@@ -1,7 +1,10 @@
 //! `settings.json`: the daemon is its single writer (`nekko-settings`).
 //!
-//! The UI's `settings:get/update/reset` are served here. Daemon services
-//! read with [`current`] and write with [`update`].
+//! settings.json is per profile. The UI's `settings:get/update/reset` are
+//! served here from the active profile's. A service acting on a chat's behalf
+//! reads that chat's profile's with [`of_chat`] (or [`current_for`] when it
+//! holds the profile); what the user asks of the app itself reads the active
+//! profile's with [`current`] and writes with [`update`].
 
 use crate::routes::Ctx;
 use nekko_settings::SettingsStore;
@@ -57,8 +60,7 @@ pub fn appearance_of(settings: &Value) -> Value {
     let mut out = serde_json::Map::new();
     out.insert("theme".into(), json!(theme));
     if let Some(p) = str_of("themePreset")
-        && (1..=32).contains(&p.len())
-        && p.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        && (is_preset_id(p) || is_plugin_theme_id(p))
     {
         out.insert("themePreset".into(), json!(p));
     }
@@ -72,6 +74,16 @@ pub fn appearance_of(settings: &Value) -> Value {
         }
     }
     Value::Object(out)
+}
+
+fn is_preset_id(p: &str) -> bool {
+    (1..=32).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// A plugin's theme, `<plugin id>:<theme id>` (#4327), so a phone matching
+/// this computer can use it too (decision 0179).
+fn is_plugin_theme_id(p: &str) -> bool {
+    p.split_once(':').is_some_and(|(plugin, theme)| nekko_plugins::is_plugin_id(plugin) && nekko_plugins::is_part_id(theme))
 }
 
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
@@ -135,15 +147,55 @@ fn list_fonts(dir: &std::path::Path) -> Value {
     json!({ "dir": dir.display().to_string(), "fonts": fonts })
 }
 
-/// The current settings.
+/// The active profile's settings: what Settings shows, and what the app does
+/// outside any chat.
 pub async fn current(ctx: &Ctx) -> Value {
-    let store = ctx.settings.store.clone();
+    current_for(ctx, &ctx.profiles.active()).await
+}
+
+/// `profile`'s settings: for work that runs under a profile it carries (a
+/// scheduled task, a workflow run).
+pub async fn current_for(ctx: &Ctx, profile: &str) -> Value {
+    read(&ctx.profiles.stores(profile).settings).await
+}
+
+/// The settings of the profile chat `chat_id` belongs to: what a turn, a
+/// tool or a service acting for that chat reads. A chat no profile holds
+/// reads the active profile's, as a new chat would.
+pub async fn of_chat(ctx: &Ctx, chat_id: &str) -> Value {
+    read(&ctx.profiles.stores_of(chat_id).settings).await
+}
+
+/// [`of_chat`] when the work is for chat `chat`, else the active profile's
+/// ([`current`]): for a channel both a chat and a screen call.
+pub async fn of_chat_or_active(ctx: &Ctx, chat: Option<&str>) -> Value {
+    match chat.filter(|c| !c.is_empty()) {
+        Some(chat) => of_chat(ctx, chat).await,
+        None => current(ctx).await,
+    }
+}
+
+async fn read(settings: &Arc<Settings>) -> Value {
+    let store = settings.store.clone();
     blocking(move || store.get()).await.unwrap_or(Value::Null)
 }
 
-/// Save a patch as `saveSettings` would, from a daemon service.
+/// The active profile's settings store, for the UI's `settings:*` channels.
+pub fn active(ctx: &Ctx) -> Arc<Settings> {
+    ctx.profiles.active_stores().1.settings.clone()
+}
+
+/// Where this computer's own settings are read (the network switch, crash
+/// reports, the engine, keep-awake), by a service that follows them for the
+/// whole run: the first profile's settings.json, until the file splits into a
+/// machine part and a profile part (spec/platform/profiles.md, "On disk").
+pub fn machine(ctx: &Ctx) -> Arc<Settings> {
+    ctx.profiles.stores(&ctx.profiles.ids()[0]).settings.clone()
+}
+
+/// Save a patch to the active profile's settings as `saveSettings` would, from a daemon service.
 pub async fn update(ctx: &Ctx, patch: Value) -> Result<Value, String> {
-    route(&ctx.settings, "settings:update", &[patch]).await
+    route(&active(ctx), "settings:update", &[patch]).await
 }
 
 #[cfg(test)]
@@ -163,6 +215,16 @@ mod tests {
             appearance_of(&json!({ "theme": "sepia", "themePreset": "<script>", "accent": "#12345" })),
             json!({ "theme": "system" })
         );
+    }
+
+    #[test]
+    fn a_plugin_theme_reaches_a_phone_that_matches_the_computer() {
+        let look = |p: &str| appearance_of(&json!({ "themePreset": p }))["themePreset"].clone();
+        assert_eq!(look("nekko.dusk:dusk"), json!("nekko.dusk:dusk"));
+        assert_eq!(look("com.example.x:night-2"), json!("com.example.x:night-2"));
+        for bad in ["nekko.dusk:", ":dusk", "Nekko.Dusk:dusk", "a:b:c", "x:<script>"] {
+            assert_eq!(look(bad), Value::Null, "{bad}");
+        }
     }
 
     #[test]

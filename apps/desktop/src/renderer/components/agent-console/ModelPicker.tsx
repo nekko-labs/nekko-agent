@@ -2,10 +2,10 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { createPortal } from 'react-dom';
 import { pickerPlacement } from './pickerPlacement.js';
 import { MODEL_LIST_TIMEOUT_MS, filteredModelGroups, isModelPickerEscape, modelRowLabel, nextFavoriteModels, servesLocalModels, shouldDismissModelPickerPointer, withTimeout } from './modelPickerInteractions.js';
-import type { AutoQuality, ModelInfo, ProviderConfig } from '@nekko-agent/shared';
+import type { ModelInfo, ProviderConfig } from '@nekko-agent/shared';
 import { agentAppPlan } from '@nekko-agent/shared';
 import {
-  AUTO_MODEL_ID, AUTO_QUALITIES, AUTO_QUALITY_META, blockLabel, claudePlanNote, claudeSpentRunsOnCredits, claudePlanUsageNotice, formatModelPriceLabel,
+  AUTO_MODEL_ID, blockLabel, claudePlanNote, claudeSpentRunsOnCredits, claudePlanUsageNotice, formatModelPriceLabel,
   limitsKeyFor, modelPricing, resolveClaudeAlias, resolveModelAvailability, shortModelName,
 } from '@nekko-agent/shared';
 import { useShallow } from 'zustand/react/shallow';
@@ -16,6 +16,8 @@ import { ProviderUsageMeters } from './ProviderUsageMeters.js';
 import { ContextMenu, ContextAction } from '../ContextMenu.js';
 import { Group, QuietTabs } from '../primitives/Quiet.js';
 import { CheckIcon, CloudIcon, GridIcon, LaptopIcon, StarIcon } from '../../icons.js';
+import { FusionIcon } from '../../gentleface-icons.js';
+import type { FusionCatalog } from './FusionColumn.js';
 
 /**
  * Provider + model as one legible control: a chip naming the current model
@@ -47,6 +49,7 @@ export function ModelPicker({
   footer,
   leading,
   fusionActive = false,
+  fusionOnly,
   fusion,
 }: {
   providers: ProviderConfig[];
@@ -89,8 +92,13 @@ export function ModelPicker({
   leading?: React.ReactNode;
   /** This chat is in Fusion: the chip reads "Fusion". */
   fusionActive?: boolean;
-  /** The Fusion row (switch, strategy, subagents), drawn as the third row under the Cloud and Local columns. */
-  fusion?: React.ReactNode;
+  /** A Fusion chat that stays on its own provider: the chip reads "Fusion · Claude only". */
+  fusionOnly?: string;
+  /**
+   * The Fusion column (#4527), drawn beside Cloud and Local (first in the stack
+   * on a narrow window), given every model the picker has listed.
+   */
+  fusion?: (catalog: FusionCatalog) => React.ReactNode;
 }) {
   // A provider switched off on the Models page is neither listed nor contacted. Agent apps
   // (OpenCode, Hermes, ...) are not models, so the picker never lists them; a chat already
@@ -131,24 +139,31 @@ export function ModelPicker({
     const email = idOf(p).email;
     return email ? `${accountLabel(p)} · ${email}` : accountLabel(p);
   };
-  // Under 600px (a phone, a folded screen) Cloud and Local stack in one scroll instead of squeezing side by side.
-  const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && typeof window.innerWidth === 'number' && window.innerWidth < 600);
+  // Under 600px (a phone, a folded screen) everything stacks in one scroll; under 1060px Cloud and
+  // Local share a column so Fusion keeps its own (#4527).
+  const widthNow = () => (typeof window !== 'undefined' && typeof window.innerWidth === 'number' ? window.innerWidth : 1200);
+  const [viewport, setViewport] = useState(widthNow);
   useEffect(() => {
     if (!open && !expanded) return;
-    const measure = () => setNarrow(window.innerWidth < 600);
+    const measure = () => setViewport(widthNow());
     measure();
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
   }, [open, expanded]);
+  const narrow = viewport < 600;
+  // The source filter only exists while searching: clearing the search puts it back on All.
+  useEffect(() => { if (!query.trim()) setScope('all'); }, [query]);
   const bothKinds = scope === 'all' && providers.some((p) => servesLocalModels(p)) && providers.some((p) => !servesLocalModels(p));
+  const fusionShown = allowAuto && !!fusion && !query.trim();
   const twoColumns = bothKinds && !narrow;
+  const popoverWidth = narrow ? 480 : fusionShown ? (viewport >= 1060 && bothKinds ? 1000 : 760) : twoColumns ? 760 : 480;
   const ref = useRef<HTMLDivElement>(null);
   const popupRef = useRef<HTMLDivElement>(null);
   const [placement, setPlacement] = useState<React.CSSProperties>({});
   useLayoutEffect(() => {
     if (!open || expanded) return;
     const position = () => {
-      if (ref.current) setPlacement(pickerPlacement(ref.current.getBoundingClientRect(), window.innerWidth, window.innerHeight, twoColumns ? 760 : 480));
+      if (ref.current) setPlacement(pickerPlacement(ref.current.getBoundingClientRect(), window.innerWidth, window.innerHeight, popoverWidth));
     };
     position();
     window.addEventListener('resize', position);
@@ -160,7 +175,7 @@ export function ModelPicker({
       document.removeEventListener('scroll', position, true);
       observer.disconnect();
     };
-  }, [open, expanded, twoColumns]);
+  }, [open, expanded, popoverWidth]);
 
   useEffect(() => {
     if (!open || expanded) return;
@@ -240,7 +255,7 @@ export function ModelPicker({
     ? shortModelName(resolvedModelId)
     : null;
   const currentName =
-    modelId === AUTO_MODEL_ID ? (fusionActive ? 'Fusion' : 'Auto · this provider')
+    modelId === AUTO_MODEL_ID ? (fusionActive || !fusionOnly ? 'Fusion' : `Fusion · ${fusionOnly} only`)
       : claudeCodeResolved
         ? claudeCodeResolved
         : currentModel ? modelRowLabel(currentModel, !!currentProvider && servesLocalModels(currentProvider)).name
@@ -450,60 +465,86 @@ export function ModelPicker({
     { id: 'local', label: 'Local', Icon: LaptopIcon, providers: visibleProviders.filter((p) => servesLocalModels(p)) },
   ].filter((column) => column.providers.length > 0);
 
-  const stacked = columns.length === 2 && narrow;
-  // The third row: routing sits under the models it routes between, not above them (#4478).
-  const fusionRow = allowAuto && fusion && !q ? (
-    <div className="shrink-0" style={{ boxShadow: 'inset 0 1px 0 var(--line)', marginTop: stacked ? 'var(--q-group)' : 8, paddingTop: 8 }} data-model-fusion>{fusion}</div>
-  ) : null;
+  // Fusion is a column of its own (#4527): beside Cloud and Local on a wide window, beside the two of
+  // them sharing a column at medium width, and first in one scroll on a narrow one. It steps aside
+  // while searching for a model.
+  const fusionNode = fusionShown ? fusion!(providers.map((p) => ({ provider: p, models: modelsOf(p.id) }))) : null;
+  const layout: 'stack' | 'three' | 'two' | 'models' = narrow
+    ? 'stack'
+    : fusionNode ? (columns.length === 2 && viewport >= 1060 ? 'three' : 'two') : 'models';
+  const hairline = (stack: boolean) => (stack ? { boxShadow: 'inset 0 1px 0 var(--line)', marginTop: 'var(--q-group)', paddingTop: 16 } : { boxShadow: 'inset 1px 0 0 var(--line)' });
+  /** One source's models. `own`: it scrolls by itself, side by side with the others. */
+  const modelSection = (column: (typeof columns)[number], index: number, own: boolean) => (
+    <section key={column.id} aria-label={`${column.label} models`} className={own ? 'flex min-h-0 min-w-0 flex-col' : 'min-w-0'} style={index > 0 ? hairline(!own) : undefined} data-model-column={column.id}>
+      {/* The same glyphs as the Cloud and Local source filters, beside each column's header (#2482). */}
+      {(columns.length === 2 || fusionNode) && <h3 className="quiet-group-label-dense flex shrink-0 items-center gap-1.5 px-4 pb-2"><column.Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{column.label}</h3>}
+      <div className={own ? 'min-h-0 flex-1 overflow-y-auto overscroll-contain px-1' : 'px-1'} data-model-scroll={column.id}>
+        {pinnedGroup('Recent', recentModels, column.providers)}
+        {pinnedGroup('★ Starred', starred, column.providers)}
+        {families.map((f) => familyGroup(f, column.providers))}
+        {q && !groups.some((g) => column.providers.includes(g.provider)) && <p className="px-3 py-1 text-2xs text-ink-faint">No matches.</p>}
+      </div>
+    </section>
+  );
+  const fusionColumn = (scrolls: boolean) => fusionNode && (
+    <div className={scrolls ? 'min-h-0 min-w-0 overflow-y-auto overscroll-contain' : 'min-w-0'} style={scrolls ? hairline(false) : undefined} data-model-fusion>{fusionNode}</div>
+  );
+  const searching = !!query.trim();
 
   const popup = (
-        <div ref={popupRef} style={expanded ? undefined : placement} className={expanded ? 'flex h-full min-h-0 w-full flex-col text-left' : 'quiet-popover fixed z-50 flex flex-col p-2'} data-model-picker>
-          <div className="mb-2 flex shrink-0 flex-wrap items-center gap-2 px-1">
-            {(expanded || total > 8) && (
+        <div ref={popupRef} style={expanded ? undefined : placement} className={expanded ? 'flex h-full min-h-0 w-full flex-col text-left' : 'quiet-popover fixed z-50 flex flex-col p-2'} data-model-picker data-model-layout={layout}>
+          {(expanded || total > 8) && (
+            // One long field; the All / Cloud / Local filter only appears inside it once there is a search term.
+            <div className="relative mb-2 flex shrink-0 items-center px-1">
               <input
-                className="quiet-field min-w-40 flex-1 text-xs"
+                className="quiet-field min-w-0 flex-1 text-xs"
+                style={searching ? { paddingRight: 220 } : undefined}
                 placeholder="Search models"
                 value={query}
                 autoFocus={!expanded}
                 aria-label="Filter models"
                 onChange={(e) => setQuery(e.target.value)}
               />
-            )}
-            <div role="group" aria-label="Model source" className="flex shrink-0 items-center gap-1">
-              {([
-                ['all', 'All', GridIcon], ['cloud', 'Cloud', CloudIcon], ['local', 'Local', LaptopIcon],
-              ] as const).map(([value, label, Icon]) => (
-                <button key={value} type="button" aria-pressed={scope === value}
-                  title={`${label} models`}
-                  onClick={() => setScope(value)}
-                  className="quiet-tab items-center">
-                  <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{label}
-                </button>
-              ))}
+              {searching && <div role="group" aria-label="Model source" className="absolute right-2 flex items-center gap-1" data-model-source>
+                {([
+                  ['all', 'All', GridIcon], ['cloud', 'Cloud', CloudIcon], ['local', 'Local', LaptopIcon],
+                ] as const).map(([value, label, Icon]) => (
+                  <button key={value} type="button" aria-pressed={scope === value}
+                    title={`${label} models`}
+                    onClick={() => setScope(value)}
+                    className="quiet-tab items-center">
+                    <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{label}
+                  </button>
+                ))}
+              </div>}
             </div>
-          </div>
+          )}
           <div className="flex min-h-0 flex-1 flex-col" role="listbox" aria-label="Model">
             {providers.length === 0 && <p className="px-3 py-1 text-2xs text-ink-faint">No provider configured.</p>}
             {providers.length > 0 && groups.length === 0 && (
               <p className="px-3 py-1 text-2xs text-ink-faint">{q ? 'No models match.' : pending ? 'Loading models…' : 'No models available.'}</p>
             )}
-            <div className={stacked ? 'min-h-0 flex-1 overflow-y-auto overscroll-contain' : `grid min-h-0 flex-1 ${columns.length === 2 ? 'grid-cols-2' : 'grid-cols-1'}`} data-model-columns={columns.length}>
-              {columns.map((column, index) => (
-                <section key={column.id} aria-label={`${column.label} models`} className={stacked ? 'min-w-0' : 'flex min-h-0 min-w-0 flex-col'} style={index > 0 ? (stacked ? { boxShadow: 'inset 0 1px 0 var(--line)', marginTop: 'var(--q-group)', paddingTop: 16 } : { boxShadow: 'inset 1px 0 0 var(--line)' }) : undefined} data-model-column={column.id}>
-                  {/* The same glyphs as the Cloud and Local source filters, beside each column's header (#2482). */}
-                  {columns.length === 2 && <h3 className="quiet-group-label-dense flex shrink-0 items-center gap-1.5 px-4 pb-2"><column.Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{column.label}</h3>}
-                  <div className={stacked ? 'px-1' : 'min-h-0 flex-1 overflow-y-auto overscroll-contain px-1'} data-model-scroll={column.id}>
-                    {pinnedGroup('Recent', recentModels, column.providers)}
-                    {pinnedGroup('★ Starred', starred, column.providers)}
-                    {families.map((f) => familyGroup(f, column.providers))}
-                    {q && !groups.some((g) => column.providers.includes(g.provider)) && <p className="px-3 py-1 text-2xs text-ink-faint">No matches.</p>}
-                  </div>
-                </section>
-              ))}
-              {/* Narrow: Fusion follows Cloud and Local in the same scroll, as their third section. */}
-              {stacked && fusionRow}
-            </div>
-            {!stacked && fusionRow}
+            {layout === 'stack' ? (
+              // Narrow: one scroll, Fusion first so the easy option is what a small screen shows.
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain" data-model-columns={columns.length}>
+                {fusionColumn(false)}
+                {columns.map((column, index) => modelSection(column, fusionNode ? index + 1 : index, false))}
+              </div>
+            ) : layout === 'three' ? (
+              <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.3fr)]" data-model-columns={3}>
+                {columns.map((column, index) => modelSection(column, index, true))}
+                {fusionColumn(true)}
+              </div>
+            ) : layout === 'two' ? (
+              <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]" data-model-columns={2}>
+                <div className="min-h-0 min-w-0 overflow-y-auto overscroll-contain">{columns.map((column, index) => modelSection(column, index, false))}</div>
+                {fusionColumn(true)}
+              </div>
+            ) : (
+              <div className={`grid min-h-0 flex-1 ${columns.length === 2 ? 'grid-cols-2' : 'grid-cols-1'}`} data-model-columns={columns.length}>
+                {columns.map((column, index) => modelSection(column, index, true))}
+              </div>
+            )}
           </div>
           {footer}
         </div>
@@ -523,6 +564,7 @@ export function ModelPicker({
         title={unavailableModel ? `${unavailableModel} is not available right now. Pick a model again.` : needsChoice ? 'This chat has no model yet - pick one' : `Model: ${currentName} · ${providerLabel}`}
       >
         {leading}
+        {modelId === AUTO_MODEL_ID && !needsChoice && !unavailableModel && <FusionIcon className="h-3.5 w-3.5 shrink-0 text-accent" />}
         <span className="min-w-0 truncate text-left" data-model-chip-name>{unavailableModel ? <><s className="opacity-80">{unavailableModel}</s> · unavailable</> : needsChoice ? 'Choose a model' : placeholder && !modelId ? placeholder : chipName}</span>
         {chipAccount && !unavailableModel && !needsChoice && <span className="min-w-0 max-w-[96px] shrink truncate text-ink-faint" data-model-chip-account>{chipAccount}</span>}
         <span className="ctl-caret shrink-0">▾</span>
@@ -530,66 +572,6 @@ export function ModelPicker({
       {/* Portalled out of the pane's overflow clipping and clamped to the viewport. */}
       {(open || expanded) && (
         expanded ? popup : createPortal(popup, document.body)
-      )}
-    </div>
-  );
-}
-
-/**
- * How hard ✨ Auto leans on capability for this chat. Sits beside the model chip
- * and only while a chat is on Auto · this provider, which the picker no longer
- * offers (#4478): chats already on it keep this until they pick a model or
- * Fusion. Fusion has no profile: its strategy decides.
- */
-export function AutoQualityMenu({
-  quality,
-  onPick,
-}: {
-  quality: AutoQuality;
-  onPick: (q: AutoQuality) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onDoc = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
-    document.addEventListener('mousedown', onDoc);
-    document.addEventListener('keydown', onKey);
-    return () => { document.removeEventListener('mousedown', onDoc); document.removeEventListener('keydown', onKey); };
-  }, [open]);
-
-  return (
-    <div ref={ref} className="relative shrink-0">
-      <button
-        className="ctl-menu whitespace-nowrap"
-        onClick={() => setOpen((o) => !o)}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        title={`Auto profile: ${AUTO_QUALITY_META[quality].label} - ${AUTO_QUALITY_META[quality].description}`}
-      >
-        <span className="ctl-menu-label">Auto</span>
-        {AUTO_QUALITY_META[quality].label}
-        <span className="ctl-caret">▾</span>
-      </button>
-      {open && (
-        <div className="quiet-popover absolute bottom-8 left-0 z-40 w-60 p-2" role="menu">
-          {AUTO_QUALITIES.map((q) => (
-            <button
-              key={q}
-              role="menuitemradio"
-              aria-checked={quality === q}
-              className={`quiet-row flex-col items-start gap-0 ${quality === q ? 'text-accent' : ''}`}
-              onClick={() => { onPick(q); setOpen(false); }}
-            >
-              <span className="text-sm font-medium">{AUTO_QUALITY_META[q].label}</span>
-              <span className="text-2xs text-ink-faint">{AUTO_QUALITY_META[q].description}</span>
-            </button>
-          ))}
-        </div>
       )}
     </div>
   );

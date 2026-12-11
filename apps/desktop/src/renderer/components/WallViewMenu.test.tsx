@@ -2,6 +2,8 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_WALL_STATE } from '../commandWall.js';
+import { liveStore } from '../tests/liveStore.js';
+vi.mock('../store.js', (original) => liveStore(original as never));
 vi.mock('./ScreensControl.js', () => ({ ScreensControl: ({ embedded }: { embedded: boolean }) => <div data-embedded={embedded} /> }));
 import { WallViewMenu, WallViewOptions } from './WallViewMenu.js';
 
@@ -47,5 +49,32 @@ describe('View options', () => {
     expect(snap.includes('disabled=""')).toBe(mode !== 'grid');
     expect(html).not.toContain('Focused');
     expect(html).not.toContain('Dynamic');
+  });
+});
+
+describe('Profiles in the View menu (profiles slice 2)', () => {
+  const work = { id: 'p_work00000000', name: 'Work', color: 2, icon: { kind: 'cat' as const, id: 'x' }, createdAt: 1 };
+  const home = { id: 'p_personal', name: 'Personal', color: 0, icon: { kind: 'cat' as const, id: 'x' }, createdAt: 0 };
+  it('is hidden until profiles are on and there are two of them', async () => {
+    const { useStore } = await import('../store.js');
+    useStore.setState({ settings: { experimental: { profiles: true }, profiles: [home] } as never });
+    expect(renderToStaticMarkup(<WallViewOptions wall={DEFAULT_WALL_STATE} setWall={() => {}} />)).not.toContain('data-wall-profile-view');
+    useStore.setState({ settings: { experimental: { profiles: false }, profiles: [home, work] } as never });
+    expect(renderToStaticMarkup(<WallViewOptions wall={DEFAULT_WALL_STATE} setWall={() => {}} />)).not.toContain('data-wall-profile-view');
+  });
+  it('offers All profiles, Grouped and each profile, and says what one profile does to new agents', async () => {
+    const { useStore } = await import('../store.js');
+    useStore.setState({ settings: { experimental: { profiles: true }, profiles: [home, work], activeProfileId: home.id } as never });
+    const all = renderToStaticMarkup(<WallViewOptions wall={DEFAULT_WALL_STATE} setWall={() => {}} />);
+    expect(all).toContain('data-wall-profile-view');
+    expect(all).toMatch(/data-profile-view="all"[^>]*checked/);
+    expect(all).toContain('data-profile-view="grouped"');
+    expect(all).toContain(`data-profile-view="${work.id}"`);
+    expect(all).toContain('Agents from every profile, mixed.');
+    const one = renderToStaticMarkup(<WallViewOptions wall={{ ...DEFAULT_WALL_STATE, profileView: work.id }} setWall={() => {}} />);
+    expect(one).toContain('Only Work&#x27;s agents. New agents here go to Work.');
+    // A deleted profile's view falls back to All profiles.
+    const gone = renderToStaticMarkup(<WallViewOptions wall={{ ...DEFAULT_WALL_STATE, profileView: 'p_deleted' }} setWall={() => {}} />);
+    expect(gone).toMatch(/data-profile-view="all"[^>]*checked/);
   });
 });
