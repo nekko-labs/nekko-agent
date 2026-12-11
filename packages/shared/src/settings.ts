@@ -207,7 +207,16 @@ export interface UpdateCheckSettings {
   skills?: boolean;
   /** Open the What's new sheet once on the first launch on a newer line ("Show after updates"). */
   whatsNew?: boolean;
+  /**
+   * Which desktop releases to update to (decision 0178): `stable`, the weekly
+   * release (the default), or `nightly`, every night's signed prerelease.
+   * Read by the daemon's updater (crates/nekkod/src/native.rs).
+   */
+  channel?: UpdateChannel;
 }
+
+/** Desktop release channel: weekly stable by default, or every nightly. */
+export type UpdateChannel = 'stable' | 'nightly';
 
 /**
  * Resolve the effective per-check flags. `app` falls back to the legacy
@@ -221,6 +230,7 @@ export function updateChecks(s: AppSettings): Required<UpdateCheckSettings> {
     modelLists: s.updates?.modelLists ?? true,
     skills: s.updates?.skills ?? false,
     whatsNew: s.updates?.whatsNew ?? true,
+    channel: s.updates?.channel === 'nightly' ? 'nightly' : 'stable',
   };
 }
 
