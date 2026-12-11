@@ -169,6 +169,16 @@ The app's Share panel (artifacts, designs and Library files; Copy share link unt
 - **When it can't open,** the card stays with one way forward: *Sign in to open this file* (signed out: **Sign in**, **View on the web**), *This account can't open the file* (**View on the web**), *This file is no longer shared*, *This file can't be opened* (the link doesn't match the file), or Nekko Cloud's own words when it can't be reached. The Local Web UI can't keep a copy and says to open the link in the desktop app or on the web.
 - Not yet: a shared copy is not marked "Shared with you" in Library or listed among its files, it is not read-only there (Open file and Share work on the copy), it does not follow a newer version until the link is opened again, and opening any share in the app needs a Nekko Cloud sign-in, even one anyone with the link may open, because the engine's Nekko Cloud proxy always sends the account.
 
+### Shared with you in Library (#4728)
+
+`[implemented 2026-12-11; unit tests for the kept manifest, the list, the check for a newer version and the entries, and a hidden capture of Library against a stand-in Nekko Cloud; not yet tried with a real share]`
+
+- **Listed.** Each copy kept when a link opened is one of Library's files, under its kind like any other, newest first by when it was kept. Where a chat's name would be it says *Shared with you*. It is never backed up by Library sync (it is not this computer's file) and has no cloud badge.
+- **Kept with it.** Beside the copy, `shared-with-you/<share id>/.share.json` holds the link's key and the version the copy is (Nekko Cloud's `revision`). The key opens only that one share, whose unlocked bytes already sit beside it. A copy kept before this has no manifest and is not listed until its link opens again.
+- **Read-only.** Opened, the header shows a *Shared with you* pill where the path would be, the file pane is view-only, and **Open file**, **Share**, **Copy link** and the right-click menu are gone: the file changes only where it was shared from. In their place: **View on the web** (the share link) and **Remove from Library** (forgets the copy; the link opens it again).
+- **Newer versions.** Each time a copy is opened, Library asks Nekko Cloud for the share (at most once a minute per share) and the line beside the pill says what it found: *Checking for a newer version…*, *Up to date*, *Updated to the newest version* (the newer version is unlocked and kept, under its new name if it has one, and the open file follows it), *No longer shared. This is the last version you opened* (the copy stays), *Sign in as someone it was shared with to get newer versions*, or *Couldn't check for a newer version*.
+- Not yet: phones (#4729), and a check that runs without opening the copy.
+
 ## Status
 
 - Implemented and tested against PGlite (`apps/nekko-agent-api`, `src/shares.ts`, migration `0017`, `shares.test.ts`): both switches, share create, read, list, change, stop, restore, delete for good, versions and going back, edit links, storage limits, Library revision history, the 30-day purge.
