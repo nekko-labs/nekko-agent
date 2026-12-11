@@ -38,7 +38,12 @@ export function themeForFrame(): { mode: string; vars: Record<string, string> } 
   return { mode: root.getAttribute('data-theme') ?? 'light', vars };
 }
 
-export function ModFrame({ surface }: { surface: SurfaceEntry }) {
+/**
+ * `onReady` serves `layout.ready` to the page (a custom layout says it drew,
+ * #4336); `onLeave` replaces the "left its page" note when the page navigates
+ * away, so a layout can fall back to Nekko's page instead.
+ */
+export function ModFrame({ surface, onReady, onLeave }: { surface: SurfaceEntry; onReady?: () => void; onLeave?: () => void }) {
   const plugin = surface.from?.plugin ?? '';
   const name = surface.from?.name ?? plugin;
   const granted = useStore((s) => s.pluginGrants[plugin]);
@@ -50,6 +55,10 @@ export function ModFrame({ surface }: { surface: SurfaceEntry }) {
   const ref = useRef<HTMLIFrameElement>(null);
   const [attempt, setAttempt] = useState(0);
   const [left, setLeft] = useState(false);
+  // Read when called, so a new callback each render doesn't reload the page.
+  const calls = useRef({ onReady, onLeave });
+  calls.current = { onReady, onLeave };
+  const serveReady = !!onReady;
 
   useEffect(() => {
     const frame = ref.current;
@@ -60,10 +69,16 @@ export function ModFrame({ surface }: { surface: SurfaceEntry }) {
     const close = () => { stop?.(); stop = null; port = null; };
     const onLoad = () => {
       loads += 1;
-      if (loads > 1) { close(); setLeft(true); return; }
+      if (loads > 1) {
+        close();
+        if (calls.current.onLeave) calls.current.onLeave(); else setLeft(true);
+        return;
+      }
       const channel = new MessageChannel();
       port = channel.port1;
-      stop = createBridgeHost(channel.port1, { granted: granted as PluginPermission[], handlers: modHandlers({ id: plugin, name }) });
+      const handlers = modHandlers({ id: plugin, name });
+      if (serveReady) handlers['layout.ready'] = () => { calls.current.onReady?.(); return null; };
+      stop = createBridgeHost(channel.port1, { granted: granted as PluginPermission[], handlers });
       // An opaque origin can't be named as a target; the first-load rule above keeps the port with this page.
       frame.contentWindow?.postMessage({ type: 'nekko-bridge', version: 1, theme: themeForFrame() }, '*', [channel.port2]);
     };
@@ -73,7 +88,7 @@ export function ModFrame({ surface }: { surface: SurfaceEntry }) {
     frame.addEventListener('load', onLoad);
     return () => { frame.removeEventListener('load', onLoad); observer.disconnect(); close(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- grantsKey stands for granted
-  }, [url, grantsKey, content, plugin, name, attempt]);
+  }, [url, grantsKey, content, plugin, name, attempt, serveReady]);
 
   if (!surface.from || !url) return <MissingSurface id={surface.id} compact />;
   // Frames load through the desktop's nekko-mod:// handler; a browser tab has none.

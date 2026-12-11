@@ -20,10 +20,12 @@ import { captureFirstSend, playFirstSend } from './firstSendMotion.js';
 import { firstChatGreeting, shouldShowFirstChat, shouldShowFirstPromptIntro, startersFor, usesOf } from '../firstPromptIntroGate.js';
 import { PrWatchContinuation } from './PrWatchContinuation.js';
 import { canOfferPrWatch } from '../prWatchContinuation.js';
-import { chatArtifacts } from '../chatArtifacts.js';
+import { chatArtifacts, type ChatArtifact } from '../chatArtifacts.js';
 import { toolPaths } from '../artifactPaths.js';
 import { ChatArtifacts } from './ChatArtifacts.js';
 import { MarkdownSession } from './Markdown.js';
+import type { ReplyCards } from '../replyCards.js';
+import { SourcesRow } from './agent-console/SourcesRow.js';
 import { MarkdownRefs } from './ReplyRefChips.js';
 import { onlyRepo, projectRepo, touchedFiles, type ReplyRefs } from '../replyRefs.js';
 import { ChatCodeRun, type ChatCodeRunTarget } from './ChatCodeRun.js';
@@ -493,6 +495,11 @@ const TranscriptRowView = memo(function TranscriptRowView({
   /** Photo chats: attach a generated picture to the composer to change it. */
   onEditImage?: (src: string) => void;
 }) {
+  // A reply's file cards sit right after the paragraph that names each file, not in a pile after the reply.
+  const cards = React.useMemo<ReplyCards<ChatArtifact>>(() => ({
+    find: (src) => chatArtifacts(src, basePath, knownPaths),
+    render: (artifacts) => <ChatArtifacts artifacts={artifacts} sessionId={sessionId} knownPaths={knownPaths} working={streaming} basePath={basePath} />,
+  }), [basePath, knownPaths, sessionId, streaming]);
   if (row.kind === 'strategy') return <TurnStrategyRow strategy={row.strategy} />;
   if (row.kind === 'activity') return <ActivityGroup items={row.items} />;
   if (row.kind === 'compaction') return <CompactionSummary message={row.message} latest={row.latest} />;
@@ -520,9 +527,11 @@ const TranscriptRowView = memo(function TranscriptRowView({
         onImageContextMenu={onImageContextMenu}
         onEditImage={!readOnly && !streaming && row.message.role === 'assistant' ? onEditImage : undefined}
         chronological
+        cards={row.message.role === 'assistant' ? cards : null}
       />
       </MarkdownSession.Provider>
-      {row.message.role === 'assistant' && <ChatArtifacts artifacts={chatArtifacts(row.message.content, basePath, knownPaths).filter(artifact => !artifact.inlineImage)} sessionId={sessionId} knownPaths={knownPaths} working={streaming} basePath={basePath} />}
+      {/* The pages the turn read, under its reply (#4677). */}
+      {row.sources && <div className="msg-ai"><SourcesRow sources={row.sources} /></div>}
       {/* A PR card right after the message that first names it. */}
       {row.prUrls.map((u) => <PrCard key={u} url={u} info={prByUrl.get(u)} event="created" sessionId={sessionId} />)}
     </>
@@ -3660,7 +3669,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
             {/* Queued follow-ups expand inside the same surface as the input. */}
             <div className={`collapse-wrap ${queued.length > 0 ? '' : 'collapsed'}`} aria-hidden={queued.length === 0}>
               <div className="min-h-0 overflow-hidden">
-                <div className="border-b border-line bg-surface-2 px-3 py-2">
+                <div className="composer-queue border-b border-line bg-surface-2 px-3 py-2" data-composer-queue>
                   <div className="mb-1 flex items-center gap-2 text-xs text-ink-soft">
                     <ListIcon className="h-3 w-3" /> Queued · {queued.length} {streaming ? 'waiting for the agent' : 'waiting to run'}
                   </div>

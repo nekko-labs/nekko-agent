@@ -105,7 +105,9 @@ pub fn worktree_bytes() -> HashMap<String, u64> {
 
 pub async fn route(ctx: &crate::routes::Ctx, channel: &str, args: &[Value]) -> Result<Value, String> {
     // The whole data folder is measured from the machine level; chat history from the profile.
-    let (data, profile) = (ctx.machine_dir.dir().to_path_buf(), ctx.scope.clone());
+    // Settings > Storage is the active profile's.
+    let (_, stores) = ctx.profiles.active_stores();
+    let (data, profile) = (ctx.machine_dir.dir().to_path_buf(), stores.scope.clone());
     let d = data.clone();
     let disk = tokio::task::spawn_blocking(move || nekko_machine::probe::disk_space(&d))
         .await
@@ -120,7 +122,7 @@ pub async fn route(ctx: &crate::routes::Ctx, channel: &str, args: &[Value]) -> R
     if s.begin(refresh) {
         let settings = crate::settings::current(ctx).await;
         let models = ctx.library.models_dir();
-        let store = ctx.sessions.clone();
+        let store = stores.sessions.clone();
         tokio::task::spawn_blocking(move || measure(&s, &profile, &data, &models, &settings, &store));
     }
     let mut snap = shared().snapshot();

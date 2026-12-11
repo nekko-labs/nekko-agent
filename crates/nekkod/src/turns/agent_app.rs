@@ -262,8 +262,10 @@ fn decide_input(kind: &str, call: &Value) -> (String, Value) {
 impl ChatHost {
     fn guardrails(&self) -> Vec<nekko_tools::GuardrailRule> {
         self.0
-            .turns
+            .shared
+            .stores
             .settings
+            .store
             .get()
             .get("guardrails")
             .cloned()

@@ -51,7 +51,8 @@ pub fn check_entries(entries: &[Entry]) -> Vec<String> {
             errors.push(format!("{} is encrypted, which packages may not be", e.path));
         } else if !safe_package_path(&e.path) {
             errors.push(format!("{} is not a path inside the package", e.path.escape_debug()));
-        } else if !seen.insert(e.path.as_str()) {
+        } else if !seen.insert(e.path.to_lowercase()) {
+            // macOS and Windows see Panel.js and panel.js as one file (#4337).
             errors.push(format!("{} is in the package twice", e.path));
         }
     }
@@ -169,11 +170,25 @@ pub fn package_from_files(
     files: BTreeMap<String, Vec<u8>>,
     trusted: &[(String, VerifyingKey)],
 ) -> Result<Package, Vec<String>> {
+    package_from(files, trusted, false)
+}
+
+/// [`package_from_files`] for files fetched from Nekko's official catalog,
+/// where a `nekko.` id is allowed (#4338). Only [`crate::catalog`] calls it.
+pub(crate) fn package_from_official_files(files: BTreeMap<String, Vec<u8>>) -> Result<Package, Vec<String>> {
+    package_from(files, &[], true)
+}
+
+fn package_from(
+    files: BTreeMap<String, Vec<u8>>,
+    trusted: &[(String, VerifyingKey)],
+    official: bool,
+) -> Result<Package, Vec<String>> {
     let Some(manifest_bytes) = files.get(MANIFEST_FILE) else {
         return Err(vec![format!("{MANIFEST_FILE} is missing")]);
     };
     let text = std::str::from_utf8(manifest_bytes).map_err(|_| vec![format!("{MANIFEST_FILE} is not UTF-8 text")])?;
-    let manifest = parse_manifest(text)?;
+    let manifest = if official { crate::manifest::parse_official_manifest(text)? } else { parse_manifest(text)? };
     let errors = check_contents(&manifest, files.keys().map(String::as_str));
     if !errors.is_empty() {
         return Err(errors);
@@ -198,6 +213,8 @@ mod tests {
             entry("../escape", 1),
             entry("a.txt", 1),
             entry("a.txt", 1),
+            entry("Panel.js", 1),
+            entry("panel.JS", 1),
             Entry { encrypted: true, ..entry("secret", 1) },
         ]);
         assert_eq!(
@@ -206,6 +223,7 @@ mod tests {
                 "link is a link, which packages may not contain",
                 "../escape is not a path inside the package",
                 "a.txt is in the package twice",
+                "panel.JS is in the package twice",
                 "secret is encrypted, which packages may not be",
             ]
         );

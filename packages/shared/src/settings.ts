@@ -89,10 +89,12 @@ export interface OnboardingState {
   step?: string;
   /** The Terms of service and Privacy policy agreed to on the first page: which version, and when. */
   terms?: { version: string; at: number };
+  /** Signing in during this setup brought the account's answers back, so its questions are skipped (#4621). */
+  restored?: boolean;
 }
 
 /** The version of the Terms of service and Privacy policy shown on setup's first page. Bump it when either changes so the agreement is asked again. */
-export const ONBOARDING_TERMS_VERSION = '2026-12-07';
+export const ONBOARDING_TERMS_VERSION = '2026-12-10';
 
 /** What someone says they will use Nekko for (setup's "What will we do together?"). Several can be picked; the first picked also sets `workProfile`. */
 export const WORK_USES = ['code', 'design', 'writing', 'research', 'work', 'learn', 'fun', 'explore'] as const;
@@ -364,6 +366,12 @@ export interface AppSettings {
   backgroundAnimation?: boolean;
   /** Move Nekko beside the Agent panel's live groups. On unless set to false; this setting decides, not the system's reduced-motion preference. */
   agentActivityAnimation?: boolean;
+  /**
+   * Settings > Accessibility > Reduce motion. `system` (the default, also when
+   * unset) follows the OS; `always` reduces motion even when the OS does not.
+   * There is no "never": the app does not override an OS request for less motion.
+   */
+  reduceMotion?: 'system' | 'always';
   /** Desktop close button defaults to keeping work alive in the tray. */
   desktopCloseBehavior?: 'tray' | 'shutdown';
   trayCloseHintSeen?: boolean;

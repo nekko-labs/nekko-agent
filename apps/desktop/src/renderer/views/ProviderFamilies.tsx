@@ -70,7 +70,13 @@ function FamilySection({ family, identities, limits, onAdd, renderDetails }: {
   // A login row says its email; the family heading does not repeat it.
   const email = entries.some((e) => e.kind === 'login') ? undefined : sharedEmail(family.providers.map(idOf));
   const several = family.providers.length > 1;
-  const [open, setOpen] = useState<string | null>(null);
+  const [openAccounts, setOpenAccounts] = useState<ReadonlySet<string>>(() => new Set());
+  const toggleAccount = (id: string) => setOpenAccounts((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    return next;
+  });
   const markKind = providerMarkKind(family.providers[0]);
   const custom = family.id.startsWith('provider:');
   return (
@@ -97,9 +103,9 @@ function FamilySection({ family, identities, limits, onAdd, renderDetails }: {
               sharedEmail={login ?? email}
               inLogin={!!login}
               limits={limits[limitsKeyFor(p) ?? '']}
-              open={open === p.id}
-              onToggleOpen={() => setOpen((cur) => (cur === p.id ? null : p.id))}
-              details={open === p.id ? renderDetails(p) : null}
+              open={openAccounts.has(p.id)}
+              onToggleOpen={() => toggleAccount(p.id)}
+              details={openAccounts.has(p.id) ? renderDetails(p) : null}
             />
           );
           if (entry.kind === 'account') return account(entry.provider);
@@ -174,7 +180,8 @@ function AccountRow({ provider, identity, sharedEmail: loginEmail, inLogin, limi
   const usage = enabled ? busiestWindow(limits) : null;
   const which = inLogin ? accountScopeLine(identity) : '';
   const words = [which || identity.hint, identity.email && identity.email.toLowerCase() !== loginEmail?.toLowerCase() ? identity.email : ''].filter(Boolean).join(' · ');
-  const detail = usage ? <>{words}{words ? ' · ' : ''}<span style={usage.tone ? { color: `var(--${usage.tone})` } : undefined} data-account-usage>{usage.text}</span></> : words;
+  const usageText = usage?.text ?? (enabled && provider.kind === 'claude-code' && identity.plan ? 'No usage reported yet' : '');
+  const detail = usageText ? <>{words}{words ? ' · ' : ''}<span style={usage?.tone ? { color: `var(--${usage.tone})` } : undefined} data-account-usage>{usageText}</span></> : words;
   return (
     <div className={`min-w-0${inLogin ? ' pl-5' : ''}`} id={`provider-${provider.id}`} data-account-row={provider.id}>
       <Row

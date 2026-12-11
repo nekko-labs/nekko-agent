@@ -4,7 +4,9 @@ import { basename, dirname, join, resolve } from "node:path";
 import {
   PLUGIN_LEVELS,
   pluginConnectorsFrom,
+  type CatalogInspection,
   type ClaudeCodePlugin,
+  type PluginCatalog,
   type InstalledPlugin,
   type McpServerConfig,
   type PluginConnectorSummary,
@@ -15,6 +17,7 @@ import {
   type PluginLogEvent,
   type PluginToolAccess,
   type Customizations,
+  type CustomizationsPatch,
   type StyleExport,
   type StyleTheme,
   styleThemeOfDocument,
@@ -51,10 +54,14 @@ export interface PluginClient {
   pluginsContributions(): Promise<PluginContributions>;
   pluginsLog(limit?: number): Promise<PluginLogEvent[]>;
   pluginsClaudeCode(): Promise<ClaudeCodePlugin[]>;
+  pluginsCatalog(refresh?: boolean): Promise<PluginCatalog>;
+  pluginsCatalogInspect(id: string): Promise<CatalogInspection>;
+  pluginsCatalogInstall(id: string, approve?: string): Promise<PluginInstallOutcome>;
   pluginsSurfaces(): Promise<PluginSurfaces>;
   pluginsToolAccess(id: string): Promise<PluginToolAccess>;
   pluginsSetToolAccess(id: string, access: PluginToolAccess): Promise<PluginToolAccess>;
   customizationsGet(): Promise<Customizations>;
+  customizationsUpdate(patch: CustomizationsPatch): Promise<Customizations>;
   pluginsExportStyle(opts: { name: string; theme?: StyleTheme | null }): Promise<StyleExport>;
   pluginsValidate(pkg: PackageRef): Promise<PluginValidation>;
   pluginsTemplate(
@@ -65,8 +72,9 @@ export interface PluginClient {
 
 export const PLUGINS_USAGE = `Usage:
   nekko-agent plugins list
-  nekko-agent plugins inspect <file.nekko|plugin.zip|folder>
-  nekko-agent plugins install <file.nekko|plugin.zip|folder> [--approve <fingerprint>]
+  nekko-agent plugins catalog
+  nekko-agent plugins inspect <file.nekko|plugin.zip|folder|catalog id>
+  nekko-agent plugins install <file.nekko|plugin.zip|folder|catalog id> [--approve <fingerprint>]
   nekko-agent plugins claude-code
   nekko-agent plugins enable|disable|remove <id>
   nekko-agent plugins contributions [<id>]
@@ -75,7 +83,8 @@ export const PLUGINS_USAGE = `Usage:
   nekko-agent plugins tools <id>
   nekko-agent plugins tools <id> ask|guardrails [<folder>...]
   nekko-agent plugins export-style <file.nekko> [<name>]
-  nekko-agent plugins create <folder> [--template theme|skills|mcp|panel] [--id <id>] [--name <name>]
+  nekko-agent plugins layout [<layout id>|nekko]
+  nekko-agent plugins create <folder> [--template theme|skills|mcp|panel|layout] [--id <id>] [--name <name>]
   nekko-agent plugins validate <folder|file.nekko>
   nekko-agent plugins dev <folder>`;
 
@@ -90,6 +99,11 @@ export type PackageRef =
  * A file goes as data, so it works against a remote --url. A folder (a Claude
  * Code plugin) goes as its path, which only a local engine can read.
  */
+/** A plugin id from Nekko's catalog rather than a file: `nekko.<name>`, when no such file or folder is here. */
+export function isCatalogId(target: string): boolean {
+  return /^nekko\.[a-z0-9-]+$/.test(target) && !existsSync(resolve(target));
+}
+
 export function readPackage(file: string): PackageRef {
   const path = resolve(file);
   if (statSync(path).isDirectory()) return { path };
@@ -286,6 +300,27 @@ export async function pluginsCommand(
     for (const p of reg.problems) lines.push(`Left out: ${p}`);
     return { output: lines.join("\n") };
   }
+  // Nekko's catalog (#4338, #4339): what it lists, and what this computer has.
+  if (sub === "catalog") {
+    const c = await client.pluginsCatalog(true);
+    if (json) return { output: c };
+    const lines = c.catalog.plugins.map((p) => {
+      const r = p.available ?? p.releases[0];
+      const state = p.blocked
+        ? `stopped by Nekko: ${p.blocked.reason}`
+        : !p.available
+          ? `needs a newer Nekko Agent (${p.releases[p.releases.length - 1]?.minimumNekko ?? "?"})`
+          : !p.installed
+            ? `install: nekko-agent plugins install ${p.id}`
+            : p.installed === p.available.version
+              ? "installed"
+              : `installed ${p.installed}, update: nekko-agent plugins install ${p.id}`;
+      return `${p.id} ${r?.version ?? ""}  ${r ? badge(r.level) : ""}  ${state}`;
+    });
+    if (!lines.length) lines.push("Nekko's catalog lists no plugins yet.");
+    if (c.error) lines.unshift(`Showing the list from ${new Date(c.fetchedAt).toISOString()}: ${c.error}`);
+    return { output: lines.join("\n") };
+  }
   if (sub === "claude-code") {
     const found = await client.pluginsClaudeCode();
     if (json) return { output: found };
@@ -319,6 +354,34 @@ export async function pluginsCommand(
         )
         .join("\n"),
     };
+  }
+  // The Agents page's layout on this computer (#4336): a plugin's, or Nekko's own.
+  if (sub === "layout") {
+    const layouts = (await client.pluginsSurfaces()).items.filter(
+      (i) => i.kind === "layout",
+    );
+    if (target) {
+      const id = target === "nekko" ? null : target;
+      if (id && !layouts.some((l) => l.id === id))
+        throw new Error(
+          `${id} is not a layout from a plugin that is on. ${layouts.length ? `Layouts: ${layouts.map((l) => l.id).join(", ")}` : "No plugin that is on brings a layout."}`,
+        );
+      await client.customizationsUpdate({ layout: id });
+    }
+    const current = (await client.customizationsGet()).layout ?? null;
+    if (json) return { output: { layout: current, layouts } };
+    const lines = [
+      `${current ? "  " : "* "}nekko  Nekko's own`,
+      ...layouts.map(
+        (l) =>
+          `${l.id === current ? "* " : "  "}${l.id}  ${l.label}  from ${l.from?.name ?? l.from?.plugin}`,
+      ),
+    ];
+    if (current && !layouts.some((l) => l.id === current))
+      lines.push(
+        `${current} is chosen, but its plugin is off or removed, so the Agents page shows Nekko's own.`,
+      );
+    return { output: lines.join("\n") };
   }
   if (!target) return { usage: PLUGINS_USAGE };
   // Your look as a Style plugin (#4335): what shows and the theme, nothing that runs.
@@ -380,11 +443,15 @@ export async function pluginsCommand(
     };
   }
   if (sub === "inspect") {
-    const i = await client.pluginsInspect(readPackage(target));
+    const i = isCatalogId(target)
+      ? await client.pluginsCatalogInspect(target)
+      : await client.pluginsInspect(readPackage(target));
     return { output: json ? i : describeInspection(i, target) };
   }
   if (sub === "install") {
-    const out = await client.pluginsInstall(readPackage(target), approve);
+    const out = isCatalogId(target)
+      ? await client.pluginsCatalogInstall(target, approve)
+      : await client.pluginsInstall(readPackage(target), approve);
     if (out.status === "needsApproval")
       return {
         output: json ? out : describeInspection(out.inspection, target),

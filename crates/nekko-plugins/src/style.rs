@@ -37,6 +37,11 @@ pub struct Local {
     pub placements: BTreeMap<String, Value>,
     #[serde(default)]
     pub device_only: Vec<String>,
+    /// The plugin layout (`<plugin id>:<layout id>`) the Agents page draws on
+    /// this computer (#4336); None for Nekko's own. It never syncs or exports:
+    /// a layout stays on the computer where it was chosen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<String>,
 }
 
 fn piece_id(s: &str) -> bool {
@@ -88,6 +93,13 @@ pub fn clean_placements(v: &Value) -> BTreeMap<String, Value> {
     out
 }
 
+/// A plugin layout's id, `<plugin id>:<layout id>`, if `v` is one.
+pub fn clean_layout(v: &Value) -> Option<String> {
+    v.as_str()
+        .filter(|s| surface_or_slot(s, 128) && s.split_once(':').is_some_and(|(p, l)| !p.is_empty() && !l.is_empty()))
+        .map(String::from)
+}
+
 /// The fields in `v` a device may keep to itself.
 pub fn clean_device_only(v: &Value) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
@@ -111,10 +123,13 @@ pub fn load(data_dir: &Path) -> Local {
         pieces: v.get("pieces").filter(|p| p.is_object()).map(clean_pieces),
         placements: v.get("placements").map(clean_placements).unwrap_or_default(),
         device_only: v.get("deviceOnly").map(clean_device_only).unwrap_or_default(),
+        layout: v.get("layout").and_then(clean_layout),
     }
 }
 
-/// Applies `patch` (any of `pieces`, `placements`, `deviceOnly`) and saves.
+/// Applies `patch` (any of `pieces`, `placements`, `deviceOnly`, `layout`) and
+/// saves. `layout: null`, or anything that isn't a plugin layout's id, goes
+/// back to Nekko's own.
 pub fn update(data_dir: &Path, patch: &Value) -> Result<Local, String> {
     let mut doc = load(data_dir);
     if let Some(p) = patch.get("pieces") {
@@ -125,6 +140,9 @@ pub fn update(data_dir: &Path, patch: &Value) -> Result<Local, String> {
     }
     if let Some(p) = patch.get("deviceOnly") {
         doc.device_only = clean_device_only(p);
+    }
+    if let Some(p) = patch.get("layout") {
+        doc.layout = clean_layout(p);
     }
     let text = serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?;
     let tmp = path(data_dir).with_extension("json.tmp");
@@ -159,6 +177,7 @@ pub fn document(local: &Local, settings: &Value) -> Value {
                  "views": settings.get("sidebarViews").cloned().unwrap_or(Value::Null) },
         "placements": local.placements,
         "deviceOnly": local.device_only,
+        "layout": local.layout,
     })
 }
 
@@ -309,6 +328,27 @@ mod tests {
         );
         assert_eq!(pl.len(), 2);
         assert_eq!(clean_device_only(&json!(["theme", "theme", "secrets", "nav"])), vec!["theme", "nav"]);
+    }
+
+    #[test]
+    fn the_layout_is_a_plugin_layout_id_or_none() {
+        assert_eq!(clean_layout(&json!("com.example.grid:main")).as_deref(), Some("com.example.grid:main"));
+        for bad in [json!("nekko.expert"), json!(":main"), json!("com.example:"), json!("a b:c"), json!(3), Value::Null]
+        {
+            assert_eq!(clean_layout(&bad), None, "{bad}");
+        }
+        let dir = std::env::temp_dir().join(format!("nekko-style-layout-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(
+            update(&dir, &json!({ "layout": "com.example.grid:main" })).unwrap().layout.as_deref(),
+            Some("com.example.grid:main")
+        );
+        // Other fields leave it alone; null puts Nekko's back.
+        assert!(update(&dir, &json!({ "pieces": {} })).unwrap().layout.is_some());
+        assert_eq!(document(&load(&dir), &json!({}))["layout"], json!("com.example.grid:main"));
+        assert_eq!(update(&dir, &json!({ "layout": null })).unwrap().layout, None);
+        assert_eq!(document(&load(&dir), &json!({}))["layout"], Value::Null);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

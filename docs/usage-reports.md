@@ -5,6 +5,7 @@ Nekko Agent can send reports of which features get used and what goes wrong, to 
 ## Turning it on or off
 
 - During setup, the last page, **Make it yours**, has **Help out the Nekko team**, on by default. Switch it off there and reports stay off.
+- If you sign in during setup and your earlier answers come back, that page is skipped and reports stay off on that computer until you turn them on.
 - Any time: **Settings > General > Help improve Nekko Agent** (the first card).
 
 Each time you turn it on, Nekko Agent makes a new random id, so reports from before and after are not linked.

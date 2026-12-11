@@ -228,7 +228,13 @@ struct PhoneChatView: View {
                     }
                     .accessibilityElement(children: .combine)
                 } else if !m.text.isEmpty {
-                    MarkdownText(text: m.text, topics: true, askTail: !phone.running.contains(chatId)).foregroundStyle(palette.ink)
+                    // The reply still being written streams by whole words, with the wave (#4676).
+                    let writing = last && phone.running.contains(chatId)
+                    let shown = writing ? StreamingText.wholeWords(m.text) : m.text
+                    if !shown.isEmpty {
+                        MarkdownText(text: shown, topics: true, askTail: !phone.running.contains(chatId)).foregroundStyle(palette.ink)
+                            .modifier(StreamingReply(active: writing, text: shown))
+                    }
                 }
                 if let error = m.error {
                     Label(error, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(palette.danger)
