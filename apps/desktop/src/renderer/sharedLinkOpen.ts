@@ -3,7 +3,8 @@
  * the link's page (nekkoagent.com/s/<id>) hands over when someone picks Open in Nekko Agent.
  *
  * If this computer shared the file, its own file opens. Otherwise the sealed bytes come from
- * Nekko Cloud as the signed-in account (so a share for certain people works), are unlocked here
+ * Nekko Cloud as the signed-in account (so a share for certain people works), or with no account
+ * when this computer is signed out (#4727, a link share needs none), are unlocked here
  * with the key from the link, kept as a copy in the app's data (main/sharedFiles.ts), and opened
  * in Library. Library shows a loader card while that happens (SharedFileLoader).
  */
