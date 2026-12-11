@@ -67,4 +67,7 @@
     <string name="newchat_q_next_named">O que vem a seguir, %1$s?</string>
     <string name="newchat_q_mind_named">No que você está pensando, %1$s?</string>
     <string name="newchat_q_start_named">Por onde começamos, %1$s?</string>
+    <string name="agents_ask_anything">Pergunte o que quiser</string>
+    <string name="agents_minimize">Minimizar para Agentes</string>
+    <string name="agents_add_photos">Adicionar fotos</string>
 </resources>

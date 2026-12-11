@@ -405,7 +405,7 @@ struct NewChatView: View {
         // Nekko and his greeting come up from behind the panel's top edge, which clips them.
         .overlay(alignment: .top) {
             NekkoPerch(morph: morph, eyeShift: text.isEmpty ? 0 : min(2, -1 + CGFloat(text.count) * 0.12)) {
-                NewChatGreeting(paused: !text.isEmpty || !images.isEmpty, showsCat: false)
+                NewChatGreeting(paused: !text.isEmpty || !images.isEmpty || selectedSkill != nil, name: greetingName, showsCat: false)
             }
             .offset(y: -96)
         }

@@ -67,4 +67,7 @@
     <string name="newchat_q_next_named">%1$sさん、次は何をしましょうか？</string>
     <string name="newchat_q_mind_named">%1$sさん、何を考えていますか？</string>
     <string name="newchat_q_start_named">%1$sさん、どこから始めましょうか？</string>
+    <string name="agents_ask_anything">何でも聞いてください</string>
+    <string name="agents_minimize">エージェントに最小化</string>
+    <string name="agents_add_photos">写真を追加</string>
 </resources>
