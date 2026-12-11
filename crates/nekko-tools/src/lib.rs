@@ -33,6 +33,7 @@ pub mod nodefs;
 pub mod os_sandbox;
 pub mod owners;
 pub mod path;
+pub mod procenv;
 pub mod process;
 mod sandbox;
 mod search;
