@@ -8,10 +8,36 @@
 export const SHARED_FILE_CHANNELS = {
   /** Save an unlocked shared file's bytes as the copy for that share; answers the file's path. */
   save: 'sharedFile:save',
+  /** Every copy kept, for Library's Shared with you files (#4728). */
+  list: 'sharedFile:list',
+  /** Forget one share's copy (Remove from Library). */
+  remove: 'sharedFile:remove',
 } as const;
 
 /** A share's id: 22 URL-safe base64 characters (128 random bits). */
 export const SHARE_ID = /^[A-Za-z0-9_-]{22}$/;
+/** A share link's key: 43 URL-safe base64 characters (256 bits). */
+export const SHARE_KEY = /^[A-Za-z0-9_-]{43}$/;
+
+/**
+ * What is kept beside a shared copy (#4728), in `.share.json` in its folder: the link's key, so
+ * Library can fetch a newer version and offer View on the web, and which version the copy is.
+ */
+export interface SharedCopyMeta {
+  key: string;
+  /** Nekko Cloud's revision of the share when this copy was unlocked. */
+  revision: number;
+}
+
+/** One kept copy, as Library lists it. */
+export interface SharedCopy extends SharedCopyMeta {
+  id: string;
+  /** The file's name, as the person who shared it named it (made safe). */
+  name: string;
+  path: string;
+  /** When this copy was saved, epoch ms. */
+  savedAt: number;
+}
 
 /** Largest copy kept, a little over the 10 MB a share may hold sealed. */
 export const SHARED_FILE_MAX_BYTES = 11 * 1024 * 1024;

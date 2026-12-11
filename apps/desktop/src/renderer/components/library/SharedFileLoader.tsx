@@ -26,6 +26,9 @@ export async function openSharedLink(link: { id: string; key: string }, pace?: n
   try {
     const path = await openShared(link, appDeps((stage, name, own) => { state = { ...state, stage, name: name ?? state.name, own: own ?? state.own }; set(state); }, pace));
     if (run !== current) return;
+    // Library lists the kept copy as Shared with you before it opens (#4728).
+    if (!state.own) await store.getState().loadSharedCopies();
+    if (run !== current) return;
     store.getState().openInLibrary(path);
     set({ ...state, closing: true });
     setTimeout(() => set(null), 150);

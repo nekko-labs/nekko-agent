@@ -10,6 +10,7 @@
  */
 import { openSealed, type SharedFile } from './shareCrypto.js';
 import { pathForShare } from './shareService.js';
+import type { SharedCopy, SharedCopyMeta } from '@nekko-agent/shared';
 
 export type SharedStage = 'download' | 'unlock' | 'open';
 /** Why a shared file did not open, in the loader's words. */
@@ -42,14 +43,17 @@ export function problemOf(message: string): SharedProblem {
   return 'unavailable';
 }
 
+/** What Nekko Cloud answers for `GET /v1/s/<id>`: the sealed bytes and which version they are. */
+export interface Sealed { blob: string; revision?: number }
+
 export interface OpenSharedDeps {
   /** This computer's own file, when it is the one that shared it. */
   owned(id: string): string | null;
   /** The sealed file from Nekko Cloud. */
-  fetchSealed(id: string): Promise<{ blob: string }>;
+  fetchSealed(id: string): Promise<Sealed>;
   unlock(blob: string, key: string): Promise<SharedFile>;
   /** Keeps the unlocked copy and answers its path; missing outside the desktop app. */
-  keep?: (id: string, name: string, bytes: Uint8Array) => Promise<string>;
+  keep?: (id: string, name: string, bytes: Uint8Array, meta: SharedCopyMeta) => Promise<string>;
   step(stage: SharedStage, name?: string, own?: boolean): Promise<void> | void;
 }
 
@@ -62,7 +66,7 @@ export async function openShared(link: { id: string; key: string }, deps: OpenSh
   }
   if (!deps.keep) throw new SharedLinkError('desktop-only');
   await deps.step('download');
-  let sealed: { blob: string };
+  let sealed: Sealed;
   try {
     sealed = await deps.fetchSealed(link.id);
   } catch (e) {
@@ -74,7 +78,7 @@ export async function openShared(link: { id: string; key: string }, deps: OpenSh
   // AES-GCM refuses a changed byte or the wrong key, so a file that opens is the one that was shared.
   try { file = await deps.unlock(sealed.blob, link.key); } catch { throw new SharedLinkError('damaged'); }
   await deps.step('open', file.name);
-  return deps.keep(link.id, file.name, file.bytes);
+  return deps.keep(link.id, file.name, file.bytes, { key: link.key, revision: sealed.revision ?? 0 });
 }
 
 /** Each stage shows at least this long, so the card reads instead of flashing. */
@@ -85,9 +89,38 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export function appDeps(onStep: (stage: SharedStage, name?: string, own?: boolean) => void, pace = STAGE_MS): OpenSharedDeps {
   return {
     owned: pathForShare,
-    fetchSealed: (id) => window.nekko.cloudApi('GET', `/v1/s/${id}`) as Promise<{ blob: string }>,
+    fetchSealed: (id) => window.nekko.cloudApi('GET', `/v1/s/${id}`) as Promise<Sealed>,
     unlock: openSealed,
-    keep: window.nekko.saveSharedCopy ? (id, name, bytes) => window.nekko.saveSharedCopy!(id, name, bytes) : undefined,
+    keep: window.nekko.saveSharedCopy ? (id, name, bytes, meta) => window.nekko.saveSharedCopy!(id, name, bytes, meta) : undefined,
     step: async (stage, name, own) => { onStep(stage, name, own); await wait(pace); },
   };
+}
+
+/**
+ * What checking a kept copy against Nekko Cloud found (#4728): it is the newest, a newer version
+ * replaced it, the share was stopped (the copy stays), or Nekko Cloud could not be asked.
+ */
+export type CopyCheck =
+  | { state: 'current' }
+  | { state: 'updated'; path: string; revision: number }
+  | { state: 'gone' }
+  | { state: 'unchecked'; problem: SharedProblem };
+
+/** Fetches the share again and keeps the newer version when there is one. Never throws. */
+export async function refreshSharedCopy(copy: Pick<SharedCopy, 'id' | 'key' | 'revision'>, deps: Pick<OpenSharedDeps, 'fetchSealed' | 'unlock' | 'keep'>): Promise<CopyCheck> {
+  let sealed: Sealed;
+  try {
+    sealed = await deps.fetchSealed(copy.id);
+  } catch (e) {
+    const problem = problemOf(e instanceof Error ? e.message : String(e));
+    return problem === 'gone' ? { state: 'gone' } : { state: 'unchecked', problem };
+  }
+  const revision = sealed.revision ?? 0;
+  if (revision <= copy.revision || !deps.keep) return { state: 'current' };
+  try {
+    const file = await deps.unlock(sealed.blob, copy.key);
+    return { state: 'updated', path: await deps.keep(copy.id, file.name, file.bytes, { key: copy.key, revision }), revision };
+  } catch {
+    return { state: 'unchecked', problem: 'damaged' };
+  }
 }

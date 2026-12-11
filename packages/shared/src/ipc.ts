@@ -21,6 +21,7 @@ import type {
 } from './files.js';
 import type { LogInfo, LogRead, LogReadOptions } from './logs.js';
 import type { DesignBoard, DesignPage, GenerateDesignInput } from './design.js';
+import type { SharedCopy, SharedCopyMeta } from './shared-files.js';
 import type { AutomationTask, NewTask } from './tasks.js';
 import type { TrainingRun, NewTrainingRun } from './training.js';
 import type { NewWorkflow, Workflow, WorkflowEvent, WorkflowRun, WorkflowsSnapshot } from './workflows.js';
@@ -1428,7 +1429,11 @@ export interface NekkoApi {
    * Keep an unlocked shared file as the copy for that share (main/sharedFiles.ts, #4720) and
    * answer its path, so Library opens it like any other file. The desktop app only.
    */
-  saveSharedCopy?(id: string, name: string, bytes: Uint8Array): Promise<string>;
+  saveSharedCopy?(id: string, name: string, bytes: Uint8Array, meta?: SharedCopyMeta): Promise<string>;
+  /** Every shared copy kept, for Library's Shared with you files (#4728). The desktop app only. */
+  listSharedCopies?(): Promise<SharedCopy[]>;
+  /** Forget one share's kept copy. The desktop app only. */
+  removeSharedCopy?(id: string): Promise<void>;
   /** Write a Library thumbnail to the on-disk cache. `data` is a data URL. */
   libraryThumbPut?(path: string, revision: string | number, data: string): Promise<void>;
   /**

@@ -362,7 +362,9 @@ const api: NekkoApi = {
   libraryThumbPut: (path, revision, data) => ipcRenderer.invoke(LIBRARY_THUMBNAIL_CHANNELS.put, path, revision, data),
   libraryThumbCapture: (url) => ipcRenderer.invoke(LIBRARY_THUMBNAIL_CHANNELS.capture, url),
   // A file someone shared with you, kept once it is unlocked (main/sharedFiles.ts, #4720).
-  saveSharedCopy: (id, name, bytes) => ipcRenderer.invoke(SHARED_FILE_CHANNELS.save, id, name, bytes),
+  saveSharedCopy: (id, name, bytes, meta) => ipcRenderer.invoke(SHARED_FILE_CHANNELS.save, id, name, bytes, meta),
+  listSharedCopies: () => ipcRenderer.invoke(SHARED_FILE_CHANNELS.list),
+  removeSharedCopy: (id) => ipcRenderer.invoke(SHARED_FILE_CHANNELS.remove, id),
   writeFile: (path, content) => inv(IpcChannels.fileWrite, path, content),
   listDir: (path) => inv(IpcChannels.dirList, path),
   listScopedFiles: (root, relPath) => inv(IpcChannels.filesList, root, relPath),
