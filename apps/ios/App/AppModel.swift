@@ -71,8 +71,9 @@ final class AppModel {
     /// its own "Always allow" once, for that call only.
     var alwaysAllowIn: AlwaysAllowRequest?
     struct AlwaysAllowRequest: Equatable { var chatId: String; var callId: String }
-    /// The first message typed on New chat (and its photos), sent by that chat's screen once it opens.
-    var firstMessages: [String: UnsentPrompt] = [:]
+    /// The first message typed on New chat, scoped to the computer and chat that will send it.
+    struct FirstMessageKey: Hashable { var computerId: String; var sessionId: String }
+    var firstMessages: [FirstMessageKey: UnsentPrompt] = [:]
     /// Text shared from another app (the share extension), waiting for New chat to take it.
     var sharedText: String?
     /// `nekko-agent://library/shared?id=&k=` (a share page's Open in Nekko Agent): show Library once, where the

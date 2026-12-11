@@ -103,6 +103,8 @@ import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Monitor
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Edit
+import com.nekko.android.ui.chat.PanelDims
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
@@ -196,7 +198,9 @@ import com.nekko.android.ui.chat.RenameChatDialog
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.painterResource
+import com.nekko.android.ui.components.ChatRowSwipe
 import com.nekko.android.ui.components.SidePanelHost
+import com.nekko.android.ui.components.panelPull
 import com.nekko.android.ui.components.SidePanelState
 import com.nekko.android.ui.components.SidePanelContent
 import com.nekko.android.ui.components.PanelRow
@@ -233,6 +237,8 @@ fun ChatsScreen(
     /** Opens one of [com.nekko.android.ui.Routes] from the side panel (#4274): Library, Connectors, Logs and the rest. */
     onRoute: (String) -> Unit = {},
     onAttachNewChat: () -> Unit = onNewChat,
+    /** The composer is open over this list (ComposerMorph): its own slim bar gives way to the one panel. */
+    barHidden: Boolean = false,
 ) {
     val s by repo.state.collectAsStateWithLifecycle()
     val drafts by repo.drafts.drafts.collectAsStateWithLifecycle()
@@ -394,6 +400,10 @@ fun ChatsScreen(
             }
         }
     }
+    val hapticView = androidx.compose.ui.platform.LocalView.current
+    val sidePanel = remember(hapticView) { SidePanelState { hapticView.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK) } }
+    val reduceMotion = com.nekko.android.ui.simple.rememberReduceMotion()
+    val pin: (SessionSummary) -> Unit = { chat -> onOwner(chat) { change(res.getString(R.string.chats_change_failed)) { repo.setPinned(chat.id, !chat.pinned) } } }
     // A chat's running sub-agents, under it (#2509), unless Card details hides them.
     val subagentsOf: (SessionSummary) -> List<SessionSummary> = { c ->
         if (!view.showSubagents || c.archived || ChatPlace.isPhoneChat(c.id)) emptyList() else all.subagents[c.id].orEmpty()
@@ -402,10 +412,15 @@ fun ChatsScreen(
     val activeRow: @Composable (SessionSummary) -> Unit = { summary ->
         val kids = subagentsOf(summary)
         Column {
-            ChatRow(summary, all.activity[summary.id], onLongClick = { press(summary) }, onClick = { openChat(summary) },
-                waiting = outbox.waitingFor(summary.id).size, details = view,
-                prs = rowPrMap[summary.id].orEmpty(), providerKind = providerKindOf(summary), place = placeOfRow(summary), placeIcons = view.showComputerIcons,
-                hasSubagents = kids.isNotEmpty())
+            val row = @Composable {
+                ChatRow(summary, all.activity[summary.id], onLongClick = { press(summary) }, onClick = { openChat(summary) },
+                    waiting = outbox.waitingFor(summary.id).size, details = view,
+                    prs = rowPrMap[summary.id].orEmpty(), providerKind = providerKindOf(summary), place = placeOfRow(summary), placeIcons = view.showComputerIcons,
+                    hasSubagents = kids.isNotEmpty())
+            }
+            // This phone's own chats have no pin on Android: on them the swipe is the list's, and only opens the panel.
+            if (ChatPlace.isPhoneChat(summary.id)) row()
+            else ChatRowSwipe(summary.pinned, onMenu = { scope.launch { sidePanel.settle(true, reduceMotion) } }, onPin = { pin(summary) }, content = row)
             kids.forEachIndexed { i, kid ->
                 SubagentRow(kid, all.activity[kid.id] ?: (if (kid.running) Activity.RUNNING else null), last = i == kids.lastIndex,
                     providerKind = providerKindOf(kid), showModel = view.showModel) { openChat(kid) }
@@ -426,7 +441,7 @@ fun ChatsScreen(
             },
             onPin = {
                 pressed = null
-                onOwner(chat) { change(res.getString(R.string.chats_change_failed)) { repo.setPinned(chat.id, !chat.pinned) } }
+                pin(chat)
             },
             onRename = { pressed = null; renaming = chat },
         )
@@ -495,9 +510,6 @@ fun ChatsScreen(
     active?.let { SafetyExitDialogs(exits, it.name) }
 
     // The glass side panel (#4274), as the iPhone's (#4273): every destination, Show chats from, Chats and the account.
-    val hapticView = androidx.compose.ui.platform.LocalView.current
-    val sidePanel = remember(hapticView) { SidePanelState { hapticView.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK) } }
-    val reduceMotion = com.nekko.android.ui.simple.rememberReduceMotion()
     var sendingFeedback by remember { mutableStateOf(false) }
     val localMore = remember { MutableStateFlow(false) }
     val moreOpen by (phonePrefs?.flow(SIDE_PANEL_MORE) ?: localMore).collectAsStateWithLifecycle()
@@ -600,6 +612,10 @@ fun ChatsScreen(
                         },
                         actions = {
                             if (active != null) ChatListViewMenu(view, setView, onReorder = { reordering = true }, places = all.places.size, onCustomize = onCustomize)
+                            // The iPhone's pencil: a new chat from the top bar too, offline included (it starts when the computer is back).
+                            if (active != null) IconButton(onClick = onNewChat, modifier = Modifier.testTag("agents.newChat")) {
+                                Icon(Icons.Outlined.Edit, contentDescription = stringResource(R.string.chats_new_chat), tint = p.inkSoft)
+                            }
                             IconButton(onClick = onSettings) {
                                 Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.chats_settings), tint = p.inkSoft)
                             }
@@ -610,11 +626,13 @@ fun ChatsScreen(
                 }
             },
             bottomBar = {
-                if (active != null && !searching) {
+                if (active != null && !searching && !barHidden) {
                     val onPhone = all.shown.singleOrNull()?.isPhone == true
+                    // The slim bar is the closed composer: the same panel the open one grows from (ComposerMorph).
                     Row(
                         Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 4.dp)
-                            .alpha(1f - panelProgress).composerPanel(clean = true).padding(horizontal = 4.dp),
+                            .alpha(1f - panelProgress).composerPanel(clean = true, radius = PanelDims.RADIUS_SLIM.dp)
+                            .height(PanelDims.SLIM.dp).padding(start = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (!onPhone && s.conn == RelayState.ONLINE) {
@@ -625,11 +643,11 @@ fun ChatsScreen(
                         }
                         Box(Modifier.weight(1f).heightIn(min = 48.dp).clickable(role = Role.Button) {
                             if (onPhone) onOpenPhone(null) else onNewChat()
-                        }.testTag("agents.compose").padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {
+                        }.testTag("agents.compose").padding(start = 6.dp, end = 8.dp), contentAlignment = Alignment.CenterStart) {
                             // An unsent message waits here after the composer is minimized.
                             val unsent = drafts[DraftStore.NEW_CHAT]?.text?.takeIf { it.isNotBlank() }
                             Text(unsent ?: stringResource(R.string.agents_ask_anything), color = if (unsent != null) p.ink else p.inkSoft,
-                                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -653,7 +671,7 @@ fun ChatsScreen(
                         modifier = Modifier.fillMaxSize().padding(padding),
                     ) {
                         LazyColumn(
-                            Modifier.fillMaxSize().nestedScroll(pill.scroll).testTag("chats.list"),
+                            Modifier.fillMaxSize().panelPull(sidePanel).nestedScroll(pill.scroll).testTag("chats.list"),
                             state = list,
                             contentPadding = PaddingValues(top = if (searching) 0.dp else pill.topInset(simple.pill), bottom = 20.dp),
                         ) {
@@ -697,7 +715,9 @@ fun ChatsScreen(
                             // One place shown: say which. Every place: the rows (or the groups) say it.
                             all.shown.singleOrNull()?.let { only -> item(key = "header") { SectionHeader(stringResource(R.string.chats_on_computer, only.name)) } }
                             actionError?.let { msg -> item(key = "action-error") { Notice(msg, Tone.DANGER, Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) } }
+                            // On the phone the slim bar holds the unsent message; the row only shows in a search.
                             val newDraft = drafts[DraftStore.NEW_CHAT]?.takeIf {
+                                searching &&
                                 all.shown.any { place -> place.id == s.activeId } &&
                                     (query.isBlank() || it.text.contains(query.trim(), ignoreCase = true))
                             }
@@ -807,7 +827,7 @@ fun ChatsScreen(
     if (sendingFeedback) com.nekko.android.ui.settings.FeedbackSheet { sendingFeedback = false }
 }
 
-/** The side panel's More, open or closed, kept on this phone (the iPhone's `sidePanel.more`). */
+/** The side panel's Extras, open or closed, kept on this phone (the iPhone's `sidePanel.more`). */
 private val SIDE_PANEL_MORE = PhonePrefs.boolean("side_panel_more", false)
 
 /** Code, open or closed, kept on this phone (the iPhone's `sidePanel.code`). */
@@ -1379,8 +1399,7 @@ private fun ChatListViewMenu(
                     HorizontalDivider(color = p.line)
                     opens(stringResource(R.string.chats_group_by), stringResource(groupName(view.groupBy)), "chats.view.groupBy", ViewPage.GROUP_BY)
                     opens(stringResource(R.string.chats_sort_by), stringResource(sortName(view.sortBy)), "chats.view.sortBy", ViewPage.SORT_BY)
-                    // Manual order has no direction: it is whatever was dragged on the computer.
-                    if (view.sortBy != ChatListView.SortBy.MANUAL) opens(stringResource(R.string.chats_order), orderName, "chats.view.order", ViewPage.ORDER)
+                    opens(stringResource(R.string.chats_order), orderName, "chats.view.order", ViewPage.ORDER)
                     HorizontalDivider(color = p.line)
                     opens(stringResource(R.string.chats_card_details), null, "chats.view.cardDetails", ViewPage.CARD_DETAILS)
                     opens(stringResource(R.string.chats_show), null, "chats.view.show", ViewPage.SHOW)
@@ -1455,7 +1474,6 @@ private fun groupName(g: ChatListView.GroupBy): Int = when (g) {
 
 @StringRes
 private fun sortName(s: ChatListView.SortBy): Int = when (s) {
-    ChatListView.SortBy.MANUAL -> R.string.chats_sort_manual
     ChatListView.SortBy.UPDATED -> R.string.chats_sort_updated
     ChatListView.SortBy.NAME -> R.string.chats_sort_name
 }

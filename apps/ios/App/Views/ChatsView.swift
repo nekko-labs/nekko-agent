@@ -69,6 +69,7 @@ struct ChatsView: View {
         // Room for the floating pill under the large title, while it sits there.
         .contentMargins(.top, searching ? 0 : AgentPillLayer.room(prefs.pillPlacement, gauges: gauges), for: .scrollContent)
         .hidesPillOnScroll($pillHidden)
+        .modifier(PanelPull())
         .pawRefreshable(pull) {
             await store.refresh()
             await store.refreshFleet()
@@ -429,18 +430,15 @@ struct ChatsView: View {
                     Text(Self.sortName(view.sortBy))
                 }
                 .accessibilityIdentifier("chats.view.sortBy")
-                // Manual order has no direction: it is whatever was dragged on the computer.
-                if view.sortBy != .manual {
-                    Menu {
-                        Picker("Order", selection: bind(\.ascending)) {
-                            Text(orderName(ascending: true)).tag(true)
-                            Text(orderName(ascending: false)).tag(false)
-                        }
-                        .pickerStyle(.inline).labelsHidden()
-                    } label: {
-                        Text("Order")
-                        Text(orderName(ascending: view.ascending))
+                Menu {
+                    Picker("Order", selection: bind(\.ascending)) {
+                        Text(orderName(ascending: true)).tag(true)
+                        Text(orderName(ascending: false)).tag(false)
                     }
+                    .pickerStyle(.inline).labelsHidden()
+                } label: {
+                    Text("Order")
+                    Text(orderName(ascending: view.ascending))
                 }
             }
             Section {
@@ -512,7 +510,6 @@ struct ChatsView: View {
 
     static func sortName(_ s: ChatListView.SortBy) -> String {
         switch s {
-        case .manual: String(localized: "Manual")
         case .updated: String(localized: "Last updated")
         case .name: String(localized: "Name")
         }
@@ -763,6 +760,7 @@ struct ChatsView: View {
                 }
             }
         }
+        .modifier(ChatRowSwipe(pinned: s.pinned) { pin(s) })
         // Straight on the ground like the rest of the list, with the attention bar on a chat that needs you.
         // A chat with sub-agents meets their rows, so its tree line runs on into them.
         .listRowSeparator(.hidden)
@@ -780,11 +778,6 @@ struct ChatsView: View {
                 Button { archive(s) } label: { Label("Archive", systemImage: "archivebox") }
                     .tint(palette.success)
             }
-        }
-        .swipeActions(edge: .leading) {
-            Button { pin(s) } label: {
-                Label(s.pinned ? "Unpin" : "Pin", systemImage: s.pinned ? "pin.slash" : "pin")
-            }.tint(palette.warning)
         }
         .contextMenu {
             Button { renameText = s.title; renaming = s } label: { Label("Rename", systemImage: "pencil") }

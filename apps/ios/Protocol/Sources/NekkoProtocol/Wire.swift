@@ -515,7 +515,7 @@ public struct SessionSummary: Equatable, Sendable, Identifiable {
     public let workspaceId: String?
     /// When the chat was archived; nil while active.
     public var archivedAt: Int64?
-    /// Manual position from the desktop sidebar's drag order.
+    /// Position from the desktop's old drag order. Carried through saves, never sorted by (#4557).
     public let order: Double?
     public var pinned: Bool
     public let activeWatchCount: Int64
@@ -583,7 +583,7 @@ public struct ChatGroup: Equatable, Sendable, Identifiable {
     public static let general = "__none"
     public let key: String
     public let name: String
-    /// Active chats: dragged ones in manual order first, then most recent.
+    /// Active chats, most recently updated first.
     public let active: [SessionSummary]
     /// Archived chats, most recently archived first.
     public let archived: [SessionSummary]
@@ -594,14 +594,7 @@ public struct ChatGroup: Equatable, Sendable, Identifiable {
         let byGroup = Dictionary(grouping: chats) { s in s.workspaceId.flatMap { known.contains($0) ? $0 : nil } ?? general }
         func group(_ key: String, _ name: String) -> ChatGroup {
             let all = byGroup[key] ?? []
-            let active = all.filter { !$0.archived }.sorted { a, b in
-                switch (a.order, b.order) {
-                case let (x?, y?) where x != y: return x < y
-                case (.some, .none): return true
-                case (.none, .some): return false
-                default: return a.updatedAt > b.updatedAt
-                }
-            }
+            let active = all.filter { !$0.archived }.sorted { $0.updatedAt > $1.updatedAt }
             let archivedChats = all.filter(\.archived).sorted { ($0.archivedAt ?? 0) > ($1.archivedAt ?? 0) }
             return ChatGroup(key: key, name: name, active: active, archived: archivedChats)
         }

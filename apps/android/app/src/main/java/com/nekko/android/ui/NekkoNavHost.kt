@@ -676,9 +676,10 @@ private fun PhoneComputerHome(
     val morph = com.nekko.android.ui.chat.rememberComposerMorph()
     com.nekko.android.ui.chat.ComposerMorphHost(
         morph = morph,
-        agents = {
+        agents = { barHidden ->
             ChatsScreen(
                 repo = repo,
+                barHidden = barHidden,
                 onOpenChat = { nav.navigate(Routes.chat(it)) },
                 onNewChat = { morph.open() },
                 onPair = { nav.navigate(Routes.pair()) },
@@ -738,8 +739,21 @@ private fun NewChatDestination(
     val shared by shareInbox.shared.collectAsStateWithLifecycle()
     val newChatApp = LocalContext.current.applicationContext as com.nekko.android.NekkoApp
     val newChatPhone by newChatApp.phoneChats.state.collectAsStateWithLifecycle()
+    val cloudView by newChatApp.cloud.view.collectAsStateWithLifecycle()
+    val accountId = cloudView.account?.id.takeIf { cloudView.signedIn }
+    var firstName by remember(accountId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(accountId) {
+        if (accountId != null) try {
+            firstName = newChatApp.cloud.greetingFirstName()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // The bundled greeting is just as usable without a profile name.
+        }
+    }
     NewChatScreen(
         repo = repo,
+        greetingFirstName = firstName,
         openAttach = attach,
         startKind = kind,
         minimize = minimize,

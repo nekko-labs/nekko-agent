@@ -4,13 +4,9 @@ import android.os.Build
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Spring
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.animation.core.VisibilityThreshold
-import kotlinx.coroutines.delay
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -44,7 +40,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material.ripple.RippleAlpha
+import androidx.compose.material3.LocalRippleConfiguration
+import androidx.compose.material3.RippleConfiguration
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -88,6 +89,8 @@ import kotlinx.coroutines.launch
 class SidePanelState(private val onOpen: () -> Unit = {}) {
     private var settledOpen = false
     val progress = Animatable(0f)
+    /** The panel's width on this screen, set by its host. */
+    internal var widthPx = 1f
     /** Counts each settle open, so the content can reset (Show more) per opening. */
     var opens by mutableIntStateOf(0)
         private set
@@ -105,6 +108,21 @@ class SidePanelState(private val onOpen: () -> Unit = {}) {
     }
 }
 
+/** The panel follows a horizontal drag, then settles by where it was flung. */
+@Composable
+fun Modifier.panelPull(state: SidePanelState): Modifier {
+    val scope = rememberCoroutineScope()
+    val reduce = rememberReduceMotion()
+    return draggable(
+        orientation = Orientation.Horizontal,
+        state = rememberDraggableState { delta -> scope.launch { state.progress.snapTo((state.progress.value + delta / state.widthPx).coerceIn(0f, 1f)) } },
+        onDragStopped = { velocity ->
+            val flung = state.progress.value + velocity / state.widthPx * 0.25f
+            state.settle(flung > 0.5f, reduce)
+        },
+    )
+}
+
 /** One destination in the panel. */
 data class PanelRow(
     val title: String,
@@ -112,7 +130,7 @@ data class PanelRow(
     val tag: String,
     val detail: String? = null,
     val go: () -> Unit,
-    /** A group (Code, More): its rows open in place under this one, and [go] toggles [open]. */
+    /** A group (Code, Extras): its rows open in place under this one, and [go] toggles [open]. */
     val children: List<PanelRow> = emptyList(),
     val open: Boolean = false,
 )
@@ -126,7 +144,8 @@ data class PanelAccount(val title: String, val detail: String)
 /**
  * The glass side panel over the chat list (the iPhone's #4273, decision 0150): the screen behind
  * slides aside and, on Android 12+, blurs into soft colour; the panel fades out to the right with
- * no edge. Opened by the top-left pill, never from the left edge (that is system Back); Back closes
+ * no edge. Opened by the top-left pill or a swipe right on the chat list ([panelPull], [ChatRowSwipe]),
+ * never from the left edge (that is system Back); Back closes
  * it with the predictive gesture, and so do a drag left and a tap beside it.
  */
 @Composable
@@ -147,6 +166,7 @@ fun SidePanelHost(
     BoxWithConstraints(modifier.fillMaxSize().background(p.paper)) {
         val width = minOf(maxWidth * 0.82f, 340.dp)
         val widthPx = with(LocalDensity.current) { width.toPx() }
+        SideEffect { state.widthPx = widthPx }
         Box(
             Modifier
                 .fillMaxSize()
@@ -183,14 +203,7 @@ fun SidePanelHost(
                         alpha = (progress * 1.4f).coerceAtMost(1f)
                         translationX = if (reduce) 0f else -40.dp.toPx() * (1f - progress)
                     }
-                    .draggable(
-                        orientation = Orientation.Horizontal,
-                        state = rememberDraggableState { delta -> scope.launch { state.progress.snapTo((state.progress.value + delta / widthPx).coerceIn(0f, 1f)) } },
-                        onDragStopped = { velocity ->
-                            val flung = state.progress.value + velocity / widthPx * 0.25f
-                            state.settle(flung > 0.5f, reduce)
-                        },
-                    )
+                    .panelPull(state)
                     .semantics { paneTitle = menuTitle },
             ) { panel(close) }
         }
@@ -207,7 +220,7 @@ fun SidePanelHost(
     }
 }
 
-/** What the panel holds: Search and New, the big rows, More, Show chats from, Chats, and the account with Settings. */
+/** What the panel holds: Search and New, the big rows, Extras, Show chats from, Chats, and the account with Settings. */
 @Composable
 fun SidePanelContent(
     progress: Float,
@@ -231,7 +244,8 @@ fun SidePanelContent(
     val collapsed = stringResource(R.string.panel_collapsed)
     // 10 chats, and 10 more for each Show more; back to 10 each time the panel opens.
     var chatCount by remember(opens) { mutableIntStateOf(10) }
-    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(start = 20.dp, top = 8.dp)) {
+    // A press paints nothing behind a row: what it opens is the answer. Keyboard focus and hover still show.
+    CompositionLocalProvider(LocalRippleConfiguration provides PanelRipple) { Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(start = 20.dp, top = 8.dp)) {
         Row(Modifier.padding(end = 20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 Modifier
@@ -365,37 +379,25 @@ fun SidePanelContent(
                 Image(painterResource(R.drawable.panel_nav_settings), contentDescription = stringResource(R.string.chats_settings), modifier = Modifier.size(24.dp))
             }
         }
-    }
+    } }
 }
 
+private val PanelRipple = RippleConfiguration(rippleAlpha = RippleAlpha(draggedAlpha = 0f, focusedAlpha = 0.1f, hoveredAlpha = 0.08f, pressedAlpha = 0f))
+
 /**
- * A group's rows (Code, More). The group grows open in place and its rows arrive one after another
- * (30 ms apart, a short fade and an 8dp slide); closing folds it back. One spring with no overshoot,
- * the group clipped while it grows. With animations removed only the fades stay (#4387).
+ * A group's rows (Code, Extras), indented to the head's title. The whole section unrolls from under
+ * its head and rolls back up, on one spring with no overshoot. With animations removed it only fades.
  */
 @Composable
 private fun GroupRows(rows: List<PanelRow>, open: Boolean, reduce: Boolean) {
     val size = spring<IntSize>(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntSize.VisibilityThreshold)
     AnimatedVisibility(
         open,
-        enter = fadeIn() + if (reduce) EnterTransition.None else expandVertically(size),
-        exit = fadeOut() + if (reduce) ExitTransition.None else shrinkVertically(size),
+        enter = if (reduce) fadeIn() else expandVertically(size, expandFrom = Alignment.Top),
+        exit = if (reduce) fadeOut() else shrinkVertically(size, shrinkTowards = Alignment.Top),
     ) {
-        Column { rows.forEachIndexed { i, row -> Arriving(i, reduce) { SmallRow(row) } } }
+        Column(Modifier.padding(start = 38.dp)) { rows.forEach { SmallRow(it) } }
     }
-}
-
-/** One row of a group arriving: [index] x 30 ms after the group starts to open. */
-@Composable
-private fun Arriving(index: Int, reduce: Boolean, content: @Composable () -> Unit) {
-    val t = remember { Animatable(if (reduce) 1f else 0f) }
-    LaunchedEffect(Unit) {
-        if (!reduce) {
-            delay(index * 30L)
-            t.animateTo(1f, spring(dampingRatio = 1f, stiffness = Spring.StiffnessMedium))
-        }
-    }
-    Box(Modifier.graphicsLayer { alpha = t.value; translationY = 8.dp.toPx() * (1f - t.value) }) { content() }
 }
 
 @Composable

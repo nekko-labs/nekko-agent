@@ -204,6 +204,12 @@ pub struct ToolContext {
     /// approved: other profiles' content (`spec/platform/profiles.md`). Checked
     /// before the jail and never offered for approval. Empty by default.
     pub deny: Arc<crate::deny::DenySet>,
+    /// The chat's profile's harness folder (`profiles/<id>/harness`) when
+    /// that profile is not the first: `bash` and `start_process` then get
+    /// `CLAUDE_CONFIG_DIR` and `CODEX_HOME` inside it
+    /// ([`crate::procenv::harness_env`]). `None` keeps `~/.claude` and
+    /// `~/.codex`.
+    pub harness_dir: Option<String>,
     /// Commands start with only a plain environment (PATH, HOME, locale and
     /// the like), never the engine's own variables, which can hold API keys.
     /// Set for runs a plugin asks for (decision 0033).
@@ -275,8 +281,18 @@ impl ToolContext {
             tool_call_id: None,
             chat_access: Arc::default(),
             deny: Arc::default(),
+            harness_dir: None,
             plain_env: false,
         }
+    }
+
+    /// The environment changes a command this chat starts gets on top of the
+    /// scrubbed inherited environment: the profile's harness folders, then
+    /// the chat's secrets (which win over anything before them).
+    pub fn process_env(&self) -> Vec<crate::gitguard::EnvChange> {
+        let mut env = crate::procenv::harness_env(self.harness_dir.as_deref());
+        env.extend(self.secrets.as_ref().map(|s| s.env()).unwrap_or_default());
+        env
     }
 
     /// The outside paths the user approved for this chat.

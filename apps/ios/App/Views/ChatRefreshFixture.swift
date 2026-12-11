@@ -105,6 +105,25 @@ private final class RefreshFixtureConnection: RemoteConnection, @unchecked Senda
             return ["id": "refresh-fixture", "title": "Ledger audit", "modelId": "claude-opus-5-5",
                     "updatedAt": 1793800000000, "messages": .array(messages)]
         }
+        if ProcessInfo.processInfo.arguments.contains("-refreshAsk") {
+            // A Claude Code chat's question (`AskUserQuestion`, its own wording) and a skipped one of Nekko's own.
+            let ask: (String, String, JSONValue) -> JSONValue = { id, q, tool in
+                ["id": .string("a-\(id)"), "role": "assistant", "content": "", "toolCalls": [["id": .string(id), "name": tool,
+                 "input": ["questions": [["id": "q1", "question": .string(q), "options": [["label": "Staging"], ["label": "Production"]]]]]]]]
+            }
+            let messages: [JSONValue] = [
+                ["id": "u1", "role": "user", "content": "Ship the release."],
+                ask("ask1", "Where should the release go first?", "AskUserQuestion"),
+                ["id": "r1", "role": "tool", "content": "", "toolResult": ["toolCallId": "ask1", "output":
+                    "The user answered: \"Where should the release go first?\"=\"Staging\". Read the answers carefully and follow what they actually say."]],
+                ask("ask2", "Should I post in the team channel?", "ask_user"),
+                ["id": "r2", "role": "tool", "content": "", "toolResult": ["toolCallId": "ask2", "output":
+                    "The user did not answer. Do not ask again: pick the most reasonable option, say which one you picked and why, and carry on."]],
+                ["id": "a3", "role": "assistant", "content": "Staging has the release. I didn’t post in the team channel."],
+            ]
+            return ["id": "refresh-fixture", "title": "Ship the release", "modelId": "claude-opus-5-5",
+                    "updatedAt": 1793800000000, "messages": .array(messages)]
+        }
         let count = ProcessInfo.processInfo.arguments.contains("-refreshLongChat") ? 30 : 2
         let messages: [JSONValue] = (1...count).map { i in
             ["id": .string("m-\(i)"), "role": .string(i % 2 == 0 ? "assistant" : "user"),
