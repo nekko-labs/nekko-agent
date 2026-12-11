@@ -17,7 +17,6 @@ struct ChatView: View {
     @State private var showAudit = false
     @State private var changedFiles = 0
     /// The chat's folder is in a git repository (`workspace:gitStatus`).
-    @State private var repoChat = false
     @State private var renaming = false
     @State private var renameText = ""
     @State private var actionError: String?
@@ -103,13 +102,15 @@ struct ChatView: View {
     /// The room the transcript leaves at its top for the pill in its standard place.
     private var pillRoom: CGFloat { AgentPillLayer.room(prefs.pillPlacement, gauges: gauges) }
 
-    /// The readings the floating pill shows, while the hardware shows; no pill otherwise.
-    /// Work on a project, not a conversation: a repository, changed files or a pull request.
-    private var projectChat: Bool {
-        let prs = store.chats(on: nil).first { $0.id == sessionId }?.prUrls.count ?? 0
-        return WorkingSteps.isProject(repo: repoChat, changedFiles: changedFiles, prs: prs)
+    private func isCodingChat(_ chat: ChatModel) -> Bool {
+        let opening = store.chats(on: nil).first { $0.id == sessionId }?.firstUserText
+        let local = chat.session.flatMap { session in
+            session.omittedMessages == 0 ? session.messages.first { $0.role == "user" }?.content : nil
+        }
+        return WorkingSteps.isCodingRequest(opening ?? local)
     }
 
+    /// The readings the floating pill shows, while the hardware shows; no pill otherwise.
     private var gauges: HardwareMonitorModel? {
         prefs.shows("hardware", localModelLoaded: monitor?.localModelLoaded ?? false) ? monitor : nil
     }
@@ -141,9 +142,9 @@ struct ChatView: View {
                     let rows = rowCache.rows(chat)
                     let footers = chat.turnDetails
                     let strategies = chat.turnStrategies
-                    // Working steps (spec chat/smart-working-steps): Smart folds a conversation and shows a project's steps.
+                    // Working steps: Smart shows coding steps and folds other conversations.
                     let reasoning = prefs.shows("thinking")
-                    let items = prefs.workingSteps.folded(project: projectChat)
+                    let items = prefs.workingSteps.folded(coding: isCodingChat(chat))
                         ? TranscriptRow.folded(rows, open: openSteps, running: chat.turn.running, footers: footers, strategies: strategies,
                                                voices: rowCache.voices, reasoning: reasoning)
                         : TranscriptRow.detailed(rows, footers: footers, strategies: strategies, reasoning: reasoning)
@@ -429,11 +430,6 @@ struct ChatView: View {
         }
         // Read with the chat and after each turn: Changes shows only with something in it.
         .task(id: chat.session?.updatedAt) {
-            // A folder in a git repository is project work for Smart working steps; asked once per chat.
-            if !repoChat, chat.session?.workspaceId != nil {
-                let r = GitRequest.status(sessionId)
-                if let v = try? await store.call(read: r.channel, r.args) { repoChat = GitStatus.from(v)?.repo ?? false }
-            }
             guard store.pcSettings.phoneChanges, let c = try? await chat.changes() else { return }
             changedFiles = c.files.count + c.omittedFiles
         }
