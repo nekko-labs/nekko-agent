@@ -6,6 +6,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasSetTextAction
@@ -18,6 +19,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nekko.android.chat.ChatViewModel
 import com.nekko.android.data.*
@@ -136,6 +138,12 @@ class ComposerEvidenceTest {
         val vm = ChatViewModel("composer-session", repo, AndroidMic(compose.activity), prefs)
         stores.put("context", vm)
         val newChat = androidx.compose.runtime.mutableStateOf(false)
+        // As MainActivity hosts it: edge to edge and resized for the keyboard, so the box sits on the keyboard.
+        compose.runOnUiThread {
+            compose.activity.enableEdgeToEdge()
+            @Suppress("DEPRECATION")
+            compose.activity.window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        }
         compose.setContent {
             NekkoTheme(dark = true) {
                 CompositionLocalProvider(LocalAppLock provides appLock, LocalSimple provides rememberSimpleView(prefs)) {
@@ -250,8 +258,8 @@ class ComposerEvidenceTest {
                     val morph = com.nekko.android.ui.chat.rememberComposerMorph()
                     com.nekko.android.ui.chat.ComposerMorphHost(
                         morph = morph,
-                        agents = {
-                            com.nekko.android.ui.screens.ChatsScreen(repo, onOpenChat = {}, onNewChat = { morph.open() },
+                        agents = { barHidden ->
+                            com.nekko.android.ui.screens.ChatsScreen(repo, barHidden = barHidden, onOpenChat = {}, onNewChat = { morph.open() },
                                 onAttachNewChat = { morph.open(withAttach = true) }, onComputers = {}, onPair = {}, onSettings = {})
                         },
                         composer = {
@@ -327,10 +335,13 @@ class ComposerEvidenceTest {
         fun tag(id: String) = compose.onNodeWithTag(id).getBoundsInRoot()
         fun button(label: String) = compose.onNode(hasContentDescription(label)).getBoundsInRoot()
         val input = compose.onNode(hasSetTextAction()).assertIsFocused().getBoundsInRoot()
-        val actions = listOf(button("Add"), input, button("Dictate"), button("Send"))
+        val actions = listOf(button("Add"), button("Dictate"), button("Send"))
         val card = tag("composer.card")
-        assertTrue("Prompt and actions stay inside the panel", actions.all { it.right > it.left && it.left >= card.left && it.right <= card.right })
-        assertTrue("Add, input, dictation and send share the first row", actions.zipWithNext().all { (a, b) -> a.right <= b.left && a.top < b.bottom && b.top < a.bottom })
+        assertTrue("Prompt and actions stay inside the panel", (actions + input).all { it.right > it.left && it.left >= card.left && it.right <= card.right })
+        assertTrue("The message sits above its action row, as on the iPhone", actions.all { input.bottom <= it.top + 1.dp })
+        assertTrue("Add, dictation and send share the action row", actions.zipWithNext().all { (a, b) -> a.right <= b.left && a.top < b.bottom && b.top < a.bottom })
+        assertTrue("The model leads the action row and the settings row follows its separator", tag("newChat.model").let { it.left >= actions[0].right && it.right <= actions[1].left } &&
+            tag("composer.rowSeparator").bottom <= tag("newChat.device").top)
         // Options stay reachable on narrow screens, rather than shrinking touch targets.
         for (id in listOf("newChat.device", "newChat.effort", "newChat.model", "chat.asksFirst", "newChat.folder", com.nekko.android.ui.chat.ModeTags.CONTEXT)) {
             val option = compose.onNodeWithTag(id).performScrollTo().getBoundsInRoot()
@@ -351,6 +362,85 @@ class ComposerEvidenceTest {
         // Made in the folder, then the prompt goes (through the outbox) to that chat.
         compose.waitUntil(10_000) { remote.calls.any { it == Channels.CHAT_SEND || it == Channels.CHAT_QUEUE } }
         assertTrue(remote.calls.indexOf(Channels.SESSION_CREATE) < remote.calls.indexOfFirst { it == Channels.CHAT_SEND || it == Channels.CHAT_QUEUE })
+    }
+
+    @Test fun parityNewChatLight() = parityNewChat(false)
+    @Test fun parityNewChatDark() = parityNewChat(true)
+    @Test fun parityChatLight() = parityChat(false)
+    @Test fun parityChatDark() = parityChat(true)
+
+    /** The iPhone parity pass: Agents with the slim bar, the open New chat, three typed lines and the model menu. */
+    private fun parityNewChat(dark: Boolean) {
+        if (before) return
+        val t = if (dark) "dark" else "light"
+        prefs.set(Dictation.ENABLED, true)
+        val repo = repo()
+        compose.runOnUiThread {
+            compose.activity.enableEdgeToEdge()
+            @Suppress("DEPRECATION")
+            compose.activity.window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        }
+        compose.setContent {
+            NekkoTheme(dark = dark) {
+                CompositionLocalProvider(LocalAppLock provides appLock, LocalSimple provides rememberSimpleView(prefs), com.nekko.android.ui.security.LocalPhonePrefs provides prefs) {
+                    val morph = com.nekko.android.ui.chat.rememberComposerMorph()
+                    com.nekko.android.ui.chat.ComposerMorphHost(
+                        morph = morph,
+                        agents = { barHidden ->
+                            com.nekko.android.ui.screens.ChatsScreen(repo, barHidden = barHidden, onOpenChat = {}, onNewChat = { morph.open() },
+                                onAttachNewChat = { morph.open(withAttach = true) }, onComputers = {}, onPair = {}, onSettings = {})
+                        },
+                        composer = {
+                            NewChatScreen(repo, minimize = true, onBack = { morph.minimize() }, onPair = {}, onCreated = {})
+                        },
+                    )
+                }
+            }
+        }
+        compose.onNodeWithTag("chats.list").assertExists()
+        shot("$t-1-agents-slim")
+        compose.onNodeWithTag("agents.compose").performClick()
+        compose.onNode(hasSetTextAction()).assertIsFocused()
+        // The emulator's keyboard reports its final height late: a keystroke and its undo make the layout read it.
+        Thread.sleep(1500)
+        compose.onNode(hasSetTextAction()).performTextInput(" ")
+        compose.onNode(hasSetTextAction()).performTextReplacement("")
+        Thread.sleep(1500)
+        shot("$t-2-new-chat-open")
+        compose.onNode(hasSetTextAction()).performTextInput("Tidy up the settings page\nand fix the spacing between rows\nthen run the tests")
+        shot("$t-3-new-chat-three-lines")
+        compose.onNodeWithTag("newChat.model").performClick()
+        shot("$t-4-model-menu")
+    }
+
+    /** The iPhone parity pass: a chat's composer with one typed line. */
+    private fun parityChat(dark: Boolean) {
+        if (before) return
+        val t = if (dark) "dark" else "light"
+        val repo = repo()
+        val vm = ChatViewModel("composer-session", repo, AndroidMic(compose.activity), prefs)
+        stores.put("parity", vm)
+        compose.runOnUiThread {
+            compose.activity.enableEdgeToEdge()
+            @Suppress("DEPRECATION")
+            compose.activity.window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        }
+        compose.setContent {
+            NekkoTheme(dark = dark) {
+                CompositionLocalProvider(LocalAppLock provides appLock, LocalSimple provides rememberSimpleView(prefs)) {
+                    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.safeDrawingPadding()) {
+                        ChatScreen(vm, onBack = {}, onSettings = {}, onNewChat = {}, dictationOn = true)
+                    }
+                }
+            }
+        }
+        compose.waitUntil(10_000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) { repo.state.value.workspaces.isNotEmpty() }
+        compose.onAllNodes(hasSetTextAction()).onFirst().performTextInput("Tidy up the settings page")
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("composer.folder").fetchSemanticsNodes().isNotEmpty() }
+        android.util.Log.i("parity", "card=" + compose.onNodeWithTag("composer.card").getBoundsInRoot() + " folder=" + compose.onNodeWithTag("composer.folder").getBoundsInRoot() +
+            " asks=" + compose.onNodeWithTag("chat.asksFirst").getBoundsInRoot() + " sep=" + compose.onNodeWithTag("composer.rowSeparator").getBoundsInRoot())
+        shot("$t-5-chat-composer")
     }
 
     private fun shot(name: String) {

@@ -87,7 +87,20 @@ Agents offers a slim bar at the bottom (**+** and **Ask anything**). The bar is 
 - Reduce Motion: a 160 ms crossfade with Nekko already in place.
 - Offline and limit notes sit in the empty space at the top, so the composer never jumps.
 
-iPhone does all of the above. Android opens New chat as an overlay on Agents with the same springs, swipe, Back, arrow and haptics, but the panel does not morph and Nekko has no paws or edge clip ([#4641](https://github.com/nekko-labs/nekko-agent/issues/4641)). New chat reached from a share, a chat's + menu or iPad still uses the pushed page.
+Both phones do all of the above. On Android the one panel is the slim bar and grows in place: its edges, corners and shadow, the **+**, the text and the rows all follow the same progress, Agents' own bar hides while it is up, Nekko's paws and head come up from behind the panel's edge, which clips them, and the greeting rises beside him. Android has the pencil in Agents' top bar too, and an unsent message shows only in the slim bar, never as a "Draft" row (a search can still find it). New chat reached from a share, a chat's + menu or iPad still uses the pushed page.
+
+## Android's composer matches the iPhone's (2026-12-10)
+
+Philip: "the android's composer needs to match the ios one. I noticed the width, layout, esthetics aren't quite the same." The iPhone is the reference, in the slim bar, the open New chat and a chat. Both phones now share:
+
+- **Width:** the New chat panel is 16 from each screen edge (it was 28 on Android); a chat's panel is 12.
+- **Rows:** the message on top (one line is 24 tall, 8 above it), then the action row (**+**, the model, then the mic and Send at the right), a one-pixel separator, and the settings row (the computer, what it may do, the folder; the context ring pinned at the right). The model leads the action row; it used to share the first row with the message.
+- **Chips:** 13 medium type for the model, computer, folder and asks-first chips; the settings row starts at the left edge of the panel (on Android it was floating at the centre in a chat).
+- **Mic:** a plain glyph at rest, no disc behind it.
+- **Corners and glow:** 26 round as the slim bar, 20 open, the accent glow on New chat and the quiet shadow in a chat.
+- **Nekko:** an 80 x 62.5 head and paws drawn from the theme's surface and ink, the greeting in 20 semibold; the open screen sits on the new-chat frost (the accent's wash and the four prism tints).
+
+Kept on purpose: Android rows are 48 dp tall for touch (the iPhone's are 44 pt); the panel is a solid surface (no backdrop blur on Android, see the panel rules above); the model picker is a Material bottom sheet, and Android's Agents screen keeps its own top bar (no mascot, and a gear instead of the iPhone's filter menu).
 
 ## Live feedback (#4551)
 

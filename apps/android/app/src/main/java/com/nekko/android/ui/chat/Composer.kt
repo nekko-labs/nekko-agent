@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -129,7 +130,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun Composer(
+internal fun Composer(
     running: Boolean,
     blocked: String?,
     queued: List<String>,
@@ -192,6 +193,10 @@ fun Composer(
     onDraftPause: (suspend (String) -> Unit)? = null,
     /** New-chat action row: dictation beside the upward Send arrow, not in +. */
     directDictation: Boolean = false,
+    /** The phone's New chat over Agents: the panel is the slim bar at 0 and the open composer at 1 (null: always open). */
+    morph: ComposerMorph? = null,
+    /** The greeting beside Nekko behind the panel's edge (only with [morph]). */
+    perch: (@Composable () -> Unit)? = null,
 ) {
     val p = Nekko.palette
     val scope = rememberCoroutineScope()
@@ -280,9 +285,10 @@ fun Composer(
         }
     }
 
-    Column(modifier.fillMaxWidth().background(p.paper)) {
+    // A clean start's panel sits 16 dp in from the edges, as on the iPhone; a chat's, 12.
+    Column(modifier.fillMaxWidth().then(if (morph == null) Modifier.background(p.paper) else Modifier)) {
         if (topLine) HorizontalDivider(color = p.line)
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(if (clean) Modifier else Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (queued.isNotEmpty()) {
                 QueueList(queued, queuedPrompts, onEditQueued, if (running) onInterrupt else null) { error = it }
             }
@@ -325,164 +331,193 @@ fun Composer(
             } else if (sendsLater != null) {
                 Text(sendsLater, style = MaterialTheme.typography.bodySmall, color = p.inkSoft, modifier = Modifier.padding(horizontal = 4.dp).testTag("composer.sendsLater"))
             }
-            // The desktop composer's panel (#4025): photos at its top, the message, one action row, one details row.
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .composerPanel(clean)
-                    .padding(horizontal = 6.dp, vertical = 4.dp)
-                    .testTag("composer.card"),
-            ) {
-                // Photos going with the message sit in the box with its text, as on the iPhone (#2043).
-                if (attach != null && (photos.isNotEmpty() || attach.state.busy)) {
-                    Box(Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp)) { PhotoStrip(photos, attach.state.adding, attach.onRemove) }
+            // The slots of the panel: the + and what leads the action row, the message with its photos, and what trails it.
+            val plusSlot: @Composable () -> Unit = {
+                val recording = mic?.state is MicState.Recording
+                val transcribing = mic?.state is MicState.Transcribing
+                if (!directDictation && mic != null && (recording || transcribing)) {
+                    // Dictating: + becomes the way to finish (■), as the mic button was.
+                    MicButton(mic, onText = dictated)
+                } else {
+                    Box {
+                        PlusButton(open = plusOpen) { plusOpen = true }
+                        PlusMenu(
+                            open = plusOpen,
+                            onDismiss = { plusOpen = false },
+                            create = create?.closing { plusOpen = false },
+                            onAddRepository = onAddRepository?.let { go -> { plusOpen = false; go() } },
+                            onDictate = mic?.takeUnless { directDictation }?.let { m -> { plusOpen = false; m.onTap(dictated) } },
+                            attach = attach,
+                            onPicked = { plusOpen = false; attach?.clearError?.invoke() },
+                            formatting = toolbarOn,
+                            onFormatting = {
+                                plusOpen = false
+                                toolbarOn = !toolbarOn
+                                ToolbarPref.set(context, toolbarOn)
+                            },
+                            prompts = prompts,
+                            onPrompt = { picked ->
+                                plusOpen = false
+                                // Armed like a skill: it sends its text, then what is typed.
+                                promptId = picked.id
+                                skillName = null
+                                error = null
+                            },
+                        )
+                    }
                 }
-                if (attach != null && clips.isNotEmpty()) {
-                    Box(Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp)) { ClipStrip(clips, attach.onRemoveClip) }
-                }
-                PastedChip(draft, text, setText)
-                val fieldValue = draft.valueFor(text)
-                val messageLabel = stringResource(R.string.chat_message)
-                // The computer's suggested next message, while the box is empty (#4027, the desktop's ghost text).
-                val ghost = suggestion?.takeIf { text.isEmpty() && skill == null && prompt == null }
-                val input: @Composable RowScope.() -> Unit = {
-                    BasicTextField(
-                        value = fieldValue,
-                        // Against the current value, not this composition's: a paste or a toolbar edit may have just replaced it.
-                        onValueChange = { draft.changed(draft.valueFor(text), it, setText) },
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = p.ink),
-                        cursorBrush = SolidColor(p.accent),
-                        maxLines = 6,
-                        // The source with light styling; what is sent is exactly what was typed.
-                        visualTransformation = remember(p, privacyMarks) { MarkdownStyling(p.inkFaint, p.accent, p.code, privacyMarks, p.infoSoft) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .padding(horizontal = 8.dp, vertical = 12.dp)
-                            .then(if (entryFocus != null) Modifier.focusRequester(entryFocus) else Modifier)
-                            .onFocusChanged { focused = it.hasFocus }
-                            .markdownKeys(draft, { text }, setText)
-                            .markdownPaste(context, draft, { text }, setText, attach?.onPasteImages)
-                            .semantics { contentDescription = messageLabel },
-                        decorationBox = { inner ->
-                            if (text.isEmpty()) {
-                                Text(
-                                    ghost ?: when {
-                                        skill != null -> stringResource(R.string.chat_add_details_for, skill.name)
-                                        running -> stringResource(R.string.chat_queue_follow_up)
-                                        placeholder != null -> placeholder
-                                        skills.isNotEmpty() -> stringResource(R.string.chat_message_slash_skills)
-                                        else -> stringResource(R.string.chat_message_your_computer)
-                                    },
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = if (ghost != null) p.inkSoft else p.inkFaint,
-                                    // One line, so the empty box is as tall as one with a line typed.
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            inner()
-                        },
-                    )
-                    if (ghost != null) {
-                        IconButton(onClick = { setText(ghost) }, modifier = Modifier.size(48.dp).testTag("composer.useSuggestion")) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = stringResource(R.string.chat_use_suggestion), tint = p.accent, modifier = Modifier.size(18.dp))
+            }
+            val leadingSlot: @Composable RowScope.() -> Unit = {
+                // Shorten the model label before shrinking the mic or Send target.
+                run {
+                    val narrow = 200.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+                    BoxWithConstraints(Modifier.weight(1f)) {
+                        val compact = maxWidth < narrow
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            leading?.invoke(this, compact)
                         }
                     }
                 }
-                if (!clean) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, content = input)
-                if (onDraftPause != null) {
-                    // Privacy Shield's marks, asked of the computer once typing pauses (decision 0141).
-                    LaunchedEffect(text) {
-                        delay(500)
-                        onDraftPause(text)
+            }
+            val trailingSlot: @Composable RowScope.() -> Unit = {
+                // The desktop composer's mic beside Send (#2448): the voice conversation, not in the + menu any more.
+                onVoiceConversation?.let { go ->
+                    IconButton(onClick = go, modifier = Modifier.size(48.dp).testTag("composer.voiceConversation")) {
+                        Icon(painterResource(R.drawable.composer_mic), contentDescription = stringResource(R.string.voice_conversation), tint = p.inkSoft, modifier = Modifier.size(20.dp))
                     }
-                }
-                val shownMarks = remember(text, privacyMarks) { PrivacyPreview.ranges(text, privacyMarks).map { it.mark }.distinct() }
-                if (shownMarks.isNotEmpty()) PrivacyMarksLine(shownMarks, Modifier.padding(horizontal = 8.dp))
-                // Message actions stay above the workspace controls.
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    val recording = mic?.state is MicState.Recording
-                    val transcribing = mic?.state is MicState.Transcribing
-                    if (!directDictation && mic != null && (recording || transcribing)) {
-                        // Dictating: + becomes the way to finish (■), as the mic button was.
-                        MicButton(mic, onText = dictated)
-                    } else {
-                        Box {
-                            PlusButton(open = plusOpen) { plusOpen = true }
-                            PlusMenu(
-                                open = plusOpen,
-                                onDismiss = { plusOpen = false },
-                                create = create?.closing { plusOpen = false },
-                                onAddRepository = onAddRepository?.let { go -> { plusOpen = false; go() } },
-                                onDictate = mic?.takeUnless { directDictation }?.let { m -> { plusOpen = false; m.onTap(dictated) } },
-                                attach = attach,
-                                onPicked = { plusOpen = false; attach?.clearError?.invoke() },
-                                formatting = toolbarOn,
-                                onFormatting = {
-                                    plusOpen = false
-                                    toolbarOn = !toolbarOn
-                                    ToolbarPref.set(context, toolbarOn)
+            }
+                if (directDictation && mic != null) MicButton(mic, onText = dictated, desktopIcon = true)
+                // A 48 dp target around a smaller disc.
+            val sendOn = showStop || canSend
+                IconButton(
+                    onClick = { if (showStop) onStop() else send() },
+                    enabled = sendOn,
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Box(
+                        Modifier.size(36.dp).background(if (!sendOn) p.surface2 else if (showStop) p.danger else p.accent, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        val tint = if (sendOn) p.accentInk else p.inkFaint
+                        if (showStop) {
+                            Icon(Icons.Filled.Stop, contentDescription = stringResource(R.string.chat_stop), tint = tint, modifier = Modifier.size(20.dp))
+                        } else {
+                            Icon(Icons.Filled.ArrowUpward, contentDescription = when {
+                                sendsLater != null -> stringResource(R.string.chat_send_when_online)
+                                running -> stringResource(R.string.chat_queue)
+                                else -> stringResource(R.string.chat_send)
+                            }, tint = tint, modifier = Modifier.size(20.dp))
+                        }
+                    }
+            }
+            }
+            val promptSlot: @Composable ColumnScope.() -> Unit = {
+            // Photos going with the message sit in the box with its text, as on the iPhone (#2043).
+            if (attach != null && (photos.isNotEmpty() || attach.state.busy)) {
+                Box(Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp)) { PhotoStrip(photos, attach.state.adding, attach.onRemove) }
+            }
+            if (attach != null && clips.isNotEmpty()) {
+                Box(Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp)) { ClipStrip(clips, attach.onRemoveClip) }
+            }
+            PastedChip(draft, text, setText)
+            val fieldValue = draft.valueFor(text)
+            val messageLabel = stringResource(R.string.chat_message)
+            // The computer's suggested next message, while the box is empty (#4027, the desktop's ghost text).
+            val ghost = suggestion?.takeIf { text.isEmpty() && skill == null && prompt == null }
+            val input: @Composable RowScope.() -> Unit = {
+                BasicTextField(
+                    value = fieldValue,
+                    // Against the current value, not this composition's: a paste or a toolbar edit may have just replaced it.
+                    onValueChange = { draft.changed(draft.valueFor(text), it, setText) },
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = p.ink),
+                    cursorBrush = SolidColor(p.accent),
+                    maxLines = 6,
+                    // The source with light styling; what is sent is exactly what was typed.
+                    visualTransformation = remember(p, privacyMarks) { MarkdownStyling(p.inkFaint, p.accent, p.code, privacyMarks, p.infoSoft) },
+                    modifier = Modifier
+                        .weight(1f)
+                        // As on the iPhone: one line is 24 tall, with 8 above it and 4 before the action row (the morph's layout gives the 8).
+                        .heightIn(min = 24.dp)
+                        .padding(start = 8.dp, end = 8.dp, top = if (morph != null) 0.dp else 8.dp, bottom = if (morph != null) 0.dp else 4.dp)
+                        .then(if (entryFocus != null) Modifier.focusRequester(entryFocus) else Modifier)
+                        .onFocusChanged { focused = it.hasFocus }
+                        .markdownKeys(draft, { text }, setText)
+                        .markdownPaste(context, draft, { text }, setText, attach?.onPasteImages)
+                        .semantics { contentDescription = messageLabel },
+                    decorationBox = { inner ->
+                        if (text.isEmpty()) {
+                            Text(
+                                ghost ?: when {
+                                    skill != null -> stringResource(R.string.chat_add_details_for, skill.name)
+                                    running -> stringResource(R.string.chat_queue_follow_up)
+                                    placeholder != null -> placeholder
+                                    skills.isNotEmpty() -> stringResource(R.string.chat_message_slash_skills)
+                                    else -> stringResource(R.string.chat_message_your_computer)
                                 },
-                                prompts = prompts,
-                                onPrompt = { picked ->
-                                    plusOpen = false
-                                    // Armed like a skill: it sends its text, then what is typed.
-                                    promptId = picked.id
-                                    skillName = null
-                                    error = null
-                                },
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = if (ghost != null) p.inkSoft else p.inkFaint,
+                                // One line, so the empty box is as tall as one with a line typed.
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
-                    }
-                    // Shorten the model label before shrinking the mic or Send target.
-                    if (clean) input() else {
-                        val narrow = 200.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
-                        BoxWithConstraints(Modifier.weight(1f)) {
-                            val compact = maxWidth < narrow
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                leading?.invoke(this, compact)
-                            }
-                        }
-                    }
-                    // The desktop composer's mic beside Send (#2448): the voice conversation, not in the + menu any more.
-                    onVoiceConversation?.let { go ->
-                        IconButton(onClick = go, modifier = Modifier.size(48.dp).testTag("composer.voiceConversation")) {
-                            Icon(painterResource(R.drawable.composer_mic), contentDescription = stringResource(R.string.voice_conversation), tint = p.inkSoft, modifier = Modifier.size(20.dp))
-                        }
-                    }
-                    if (directDictation && mic != null) MicButton(mic, onText = dictated, desktopIcon = true)
-                    // A 48 dp target around a smaller disc.
-                    val sendOn = showStop || canSend
-                    IconButton(
-                        onClick = { if (showStop) onStop() else send() },
-                        enabled = sendOn,
-                        modifier = Modifier.size(48.dp),
-                    ) {
-                        Box(
-                            Modifier.size(36.dp).background(if (!sendOn) p.surface2 else if (showStop) p.danger else p.accent, CircleShape),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            val tint = if (sendOn) p.accentInk else p.inkFaint
-                            if (showStop) {
-                                Icon(Icons.Filled.Stop, contentDescription = stringResource(R.string.chat_stop), tint = tint, modifier = Modifier.size(20.dp))
-                            } else {
-                                Icon(Icons.Filled.ArrowUpward, contentDescription = when {
-                                    sendsLater != null -> stringResource(R.string.chat_send_when_online)
-                                    running -> stringResource(R.string.chat_queue)
-                                    else -> stringResource(R.string.chat_send)
-                                }, tint = tint, modifier = Modifier.size(20.dp))
-                            }
-                        }
-                    }
-                }
-                voiceControls?.invoke(com.nekko.android.voice.VoiceComposer(
-                    read = { com.nekko.android.voice.VoiceTurn.Draft(text, skillName != null || promptId != null, photos.isNotEmpty(), sending || addingPhotos) },
-                    replace = { expected, replacement ->
-                        if (text != expected || sending) false else { setText(replacement); true }
+                        inner()
                     },
-                ))
-                footer?.invoke()
+                )
+                if (ghost != null) {
+                    IconButton(onClick = { setText(ghost) }, modifier = Modifier.size(48.dp).testTag("composer.useSuggestion")) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = stringResource(R.string.chat_use_suggestion), tint = p.accent, modifier = Modifier.size(18.dp))
+                    }
+            }
+            }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, content = input)
+            if (onDraftPause != null) {
+                // Privacy Shield's marks, asked of the computer once typing pauses (decision 0141).
+                LaunchedEffect(text) {
+                    delay(500)
+                    onDraftPause(text)
+            }
+            }
+            val shownMarks = remember(text, privacyMarks) { PrivacyPreview.ranges(text, privacyMarks).map { it.mark }.distinct() }
+            if (shownMarks.isNotEmpty()) PrivacyMarksLine(shownMarks, Modifier.padding(horizontal = 8.dp))
+            }
+            val detailsSlot: @Composable ColumnScope.() -> Unit = {
+            voiceControls?.invoke(com.nekko.android.voice.VoiceComposer(
+                read = { com.nekko.android.voice.VoiceTurn.Draft(text, skillName != null || promptId != null, photos.isNotEmpty(), sending || addingPhotos) },
+                replace = { expected, replacement ->
+                    if (text != expected || sending) false else { setText(replacement); true }
+                },
+            ))
+            footer?.invoke()
+            }
+            if (morph == null) {
+                // The desktop composer's panel (#4025): photos at its top, the message, one action row, one details row.
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .composerPanel(clean)
+                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                        .testTag("composer.card"),
+                ) {
+                    promptSlot()
+                    // Message actions stay above the workspace controls.
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        plusSlot()
+                        leadingSlot()
+                        trailingSlot()
+                    }
+                    detailsSlot()
+                }
+            } else {
+                // The phone's one panel (ComposerMorph): the slim bar grows into it as p runs 0 to 1.
+                MorphPanel(morph, Modifier.testTag("composer.card"), clean,
+                    eyeShift = if (text.isEmpty()) 0f else minOf(2f, -1f + text.length * .12f),
+                    greeting = { perch?.invoke() },
+                    plus = { plusSlot() },
+                    prompt = { Column { promptSlot() } },
+                    row2 = { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) { leadingSlot(); trailingSlot() } },
+                    row3 = { Column { detailsSlot() } },
+                )
             }
         }
         // On the keyboard (#2450): the composer's last row, so the chat's IME padding puts it on the
@@ -913,9 +948,10 @@ private fun MicButton(mic: MicUi, onText: (String) -> Unit, desktopIcon: Boolean
         enabled = !busy,
         shape = CircleShape,
         colors = IconButtonDefaults.filledIconButtonColors(
-            containerColor = if (recording) p.danger else p.surface2,
+            // At rest the mic stands on the panel by itself, as on the iPhone; only recording gets a disc.
+            containerColor = if (recording) p.danger else androidx.compose.ui.graphics.Color.Transparent,
             contentColor = if (recording) p.accentInk else p.inkSoft,
-            disabledContainerColor = p.surface2,
+            disabledContainerColor = androidx.compose.ui.graphics.Color.Transparent,
             disabledContentColor = p.inkFaint,
         ),
         modifier = Modifier.size(48.dp),
