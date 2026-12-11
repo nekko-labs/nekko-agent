@@ -411,6 +411,38 @@ async fn a_plugin_runs_tools_only_where_and_when_the_person_allows() {
     assert_eq!(out["isError"], false, "{out}");
     assert!(out["output"].as_str().unwrap().contains("ran-by-plugin"), "{out}");
 
+    // On macOS the command runs in the OS sandbox: Nekko's data folder can't
+    // be read, and nothing outside the picked folders written (#4337).
+    if std::path::Path::new("/usr/bin/sandbox-exec").exists() {
+        let outside = std::env::current_dir().unwrap().join(format!("plugin-sbx-{}", std::process::id()));
+        // Paths the jail's reading of the words can't see: the sandbox must catch them.
+        let hidden = |p: String| {
+            use base64::Engine as _;
+            format!("\"$(echo {} | base64 -d)\"", base64::engine::general_purpose::STANDARD.encode(p))
+        };
+        let state = format!("{}/plugins/state.json", std::fs::canonicalize(&root).unwrap().display());
+        let line = format!(
+            "cat {} || echo read-refused; echo x > {} || echo write-refused; echo x > in.txt && echo in-ok",
+            hidden(state),
+            hidden(outside.display().to_string())
+        );
+        let bash = json!([id, { "tool": "bash", "input": { "command": line } }]);
+        let run = tokio::spawn(async move { post(port, "plugins:runTool", bash, Some(TOKEN)).await });
+        let ask = loop {
+            let (_, asks) = post(d.port, "plugins:toolAsks", json!([]), Some(TOKEN)).await;
+            if let Some(a) = asks.as_array().and_then(|a| a.first()).cloned() {
+                break a;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        };
+        post(d.port, "plugins:answerToolAsk", json!([ask["id"], true]), Some(TOKEN)).await;
+        let (_, out) = run.await.unwrap();
+        let text = out["output"].as_str().unwrap_or_default();
+        assert!(text.contains("read-refused") && !text.contains("com.example.runner"), "{out}");
+        assert!(text.contains("write-refused") && !outside.exists(), "{out}");
+        assert!(text.contains("in-ok") && work.join("in.txt").exists(), "{out}");
+    }
+
     // Ask: the run waits for the person; no means it never runs.
     post(
         d.port,
@@ -588,4 +620,106 @@ async fn a_new_plugin_starts_from_a_template_is_validated_and_installs_from_its_
         post(d.port, "plugins:template", json!(["widget", { "id": "com.example.x", "name": "X" }]), Some(TOKEN)).await;
     assert_ne!(code, 200);
     assert!(err.to_string().contains("no \\\"widget\\\" template"), "{err}");
+}
+
+/// A stand-in for GitHub's raw file server: Nekko's catalog and safety list at
+/// `main`, and one plugin's files at a pinned commit (#4338).
+async fn raw_server(
+    files: std::collections::BTreeMap<String, Vec<u8>>,
+) -> (String, std::sync::Arc<std::sync::Mutex<String>>) {
+    use sha2::{Digest, Sha256};
+    let hex = |b: &[u8]| Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect::<String>();
+    let commit = "c".repeat(40);
+    let listed: Vec<Value> =
+        files.iter().map(|(p, b)| json!({ "path": p, "sha256": hex(b), "size": b.len() })).collect();
+    let mut listing = String::from("nekko-signatures 1\n");
+    for (p, b) in &files {
+        listing.push_str(&format!("{}  {p}\n", hex(b)));
+    }
+    let index = json!({ "catalogVersion": 1, "name": "Nekko plugins", "owner": "nekko-labs", "plugins": [{
+        "id": "nekko.calm", "source": { "repo": "nekko-labs/nekko-agent", "path": "plugins/calm" },
+        "description": "A calm theme", "categories": ["themes"],
+        "releases": [{ "version": "1.0.0", "commit": commit, "contentHash": hex(listing.as_bytes()),
+            "level": "style", "permissions": [], "files": listed }] }] });
+    let kill = std::sync::Arc::new(std::sync::Mutex::new(
+        json!({ "version": 1, "generatedAt": "2026-12-01T00:00:00Z", "plugins": [] }).to_string(),
+    ));
+    let (k, files) = (kill.clone(), std::sync::Arc::new(files));
+    let app = axum::Router::new().fallback(move |uri: axum::http::Uri| {
+        let (k, files, index, commit) = (k.clone(), files.clone(), index.clone(), commit.clone());
+        async move {
+            let path = uri.path();
+            let main = "/nekko-labs/nekko-agent/main/plugins/";
+            let pinned = format!("/nekko-labs/nekko-agent/{commit}/plugins/calm/");
+            let body = if path == format!("{main}index.json") {
+                Some(index.to_string().into_bytes())
+            } else if path == format!("{main}kill-list.json") {
+                Some(k.lock().unwrap().clone().into_bytes())
+            } else {
+                path.strip_prefix(&pinned).and_then(|f| files.get(f).cloned())
+            };
+            match body {
+                Some(b) => (axum::http::StatusCode::OK, b),
+                None => (axum::http::StatusCode::NOT_FOUND, Vec::new()),
+            }
+        }
+    });
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://127.0.0.1:{}", l.local_addr().unwrap().port());
+    tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+    (url, kill)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_plugin_installs_from_nekkos_catalog_and_the_safety_list_stops_it() {
+    let root = std::env::temp_dir().join(format!("nekkod-plugin-catalog-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let manifest = json!({ "format": 2, "kind": "plugin", "id": "nekko.calm", "name": "Calm", "version": "1.0.0",
+        "contributes": { "themes": [{ "id": "calm", "label": "Calm", "mode": "light", "accent": "#5a2352", "accent2": "#8a4a7f" }] } });
+    let files = [("nekko.json".to_string(), manifest.to_string().into_bytes())].into();
+    let (raw, kill) = raw_server(files).await;
+    let d = start_with_config(&root, json!({ "pluginRawUrl": raw, "appVersion": "0.10.1004" }));
+
+    let (code, out) = post(d.port, "plugins:catalog", json!([]), Some(TOKEN)).await;
+    assert_eq!(code, 200, "{out}");
+    let listed = &out["catalog"]["plugins"][0];
+    assert_eq!(listed["id"], "nekko.calm");
+    assert_eq!(listed["available"]["version"], "1.0.0");
+    assert!(listed.get("installed").is_none());
+
+    let (code, inspection) = post(d.port, "plugins:catalogInspect", json!(["nekko.calm"]), Some(TOKEN)).await;
+    assert_eq!(code, 200, "{inspection}");
+    assert_eq!(inspection["release"]["commit"], "c".repeat(40));
+    let (_, out) = post(d.port, "plugins:catalogInstall", json!(["nekko.calm"]), Some(TOKEN)).await;
+    assert_eq!(out["status"], "needsApproval", "nothing installs unseen");
+    let (_, out) =
+        post(d.port, "plugins:catalogInstall", json!(["nekko.calm", inspection["fingerprint"]]), Some(TOKEN)).await;
+    assert_eq!(out["status"], "installed", "{out}");
+    let (_, out) = post(d.port, "plugins:catalog", json!([]), Some(TOKEN)).await;
+    assert_eq!(out["catalog"]["plugins"][0]["installed"], "1.0.0");
+    let (_, contributions) = post(d.port, "plugins:contributions", json!([]), Some(TOKEN)).await;
+    assert_eq!(contributions["items"].as_array().unwrap().len(), 1);
+
+    // Nekko takes it down: it stays installed, adds nothing, and says why.
+    *kill.lock().unwrap() = json!({ "version": 1, "generatedAt": "2026-12-02T00:00:00Z",
+        "plugins": [{ "id": "nekko.calm", "reason": "Broken colours" }] })
+    .to_string();
+    let (code, out) = post(d.port, "plugins:refreshKillList", json!([]), Some(TOKEN)).await;
+    assert_eq!(code, 200, "{out}");
+    let (_, contributions) = post(d.port, "plugins:contributions", json!([]), Some(TOKEN)).await;
+    assert!(contributions["items"].as_array().unwrap().is_empty());
+    let (_, list) = post(d.port, "plugins:list", json!([]), Some(TOKEN)).await;
+    assert_eq!(list[0]["blocked"]["reason"], "Broken colours");
+    let (code, _) = post(d.port, "plugins:catalogInspect", json!(["nekko.calm"]), Some(TOKEN)).await;
+    assert_ne!(code, 200, "a plugin on the list can't be installed again");
+
+    // An older list can't undo it.
+    *kill.lock().unwrap() = json!({ "version": 1, "generatedAt": "2026-12-01T00:00:00Z", "plugins": [] }).to_string();
+    let (code, _) = post(d.port, "plugins:refreshKillList", json!([]), Some(TOKEN)).await;
+    assert_ne!(code, 200);
+    let (_, list) = post(d.port, "plugins:list", json!([]), Some(TOKEN)).await;
+    assert_eq!(list[0]["blocked"]["reason"], "Broken colours");
+    drop(d);
+    let _ = std::fs::remove_dir_all(&root);
 }

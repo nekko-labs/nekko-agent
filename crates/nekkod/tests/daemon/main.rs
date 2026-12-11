@@ -25,6 +25,7 @@ mod lifecycle;
 mod native;
 mod orchestrate_fusion;
 mod plugins;
+mod profiles;
 mod project_icon_publish;
 mod remote;
 mod runner;

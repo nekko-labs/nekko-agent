@@ -42,7 +42,7 @@ import { SettingsSearch } from '../components/SettingsSearch.js';
 import { AgentsBreadcrumb } from '../components/AgentsBreadcrumb.js';
 import { ProjectManagementToggles, PullRequestToggles } from '../components/WorkTrackingToggles.js';
 import { WallLayoutSettings } from './WallLayoutSettings.js';
-import { AnimationsSection, DesktopBehaviorSection, FunSection } from './DesktopBehaviorSections.js';
+import { AccessibilitySection, AnimationsSection, DesktopBehaviorSection, FunSection } from './DesktopBehaviorSections.js';
 import { SidebarSettings } from './SidebarSettings.js';
 import { StorageSettings, formatBytes } from '../components/StorageSettings.js';
 import { PluginsSettings } from '../components/PluginsSettings.js';
@@ -255,7 +255,7 @@ export function SettingsView() {
     <div className="settings-panel" onWheel={(e) => forwardWheelToContent(e, scrollRef.current)}>
       <aside className="settings-rail">
         {!hasAppChrome && <h1 className="view-title">{tr('settings.title')}</h1>}
-        {/* Skills and Connectors moved to the rail's More group (2026-12-09). */}
+        {/* Skills and Connectors moved to the rail's Extras group (2026-12-09). */}
         <div aria-label="Shortcuts" className="settings-shortcuts">
           <button className="settings-nav-item" onClick={openCustomize}>Customize</button>
           <button type="button" className="settings-nav-item" aria-current={active === SERVER_GROUP.id ? 'page' : undefined} onClick={() => goTo(SERVER_GROUP.id)}>
@@ -391,6 +391,9 @@ export function SettingsView() {
                 />
               </SettingsSection>
               {/* Keep existing subsection anchors while the rail groups them under Customize. */}
+              <div id="settings-accessibility">
+                <AccessibilitySection settings={settings} update={update} />
+              </div>
               <div id="settings-style">
                 <ErrorBoundary label="Style"><StyleSection settings={settings} update={update} /></ErrorBoundary>
               </div>

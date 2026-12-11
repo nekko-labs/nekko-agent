@@ -48,7 +48,7 @@ export interface ExperimentalFlags {
   design?: boolean;
   /** The Memory tab (global + per-project memory). */
   memory?: boolean;
-  /** The Fleet page under More: every connected machine and what it runs (a placeholder until the design lands). */
+  /** The Fleet page under Extras: every connected machine and what it runs (a placeholder until the design lands). */
   fleet?: boolean;
   /** Listen on 127.0.0.1 for inbound workflow webhooks. */
   workflowLoopbackListener?: boolean;
@@ -329,7 +329,7 @@ export interface AppSettings {
    * Rail items the person hid (right-click > Hide, or Settings > Appearance >
    * Sidebar), by destination or group id (`skills`, `code`, `more`). Only `false`
    * hides; anything else shows. Before 2026-12-09 Skills and Connectors were
-   * hidden unless `true`; they now sit under More and show by default.
+   * hidden unless `true`; they now sit under Extras and show by default.
    */
   sidebarViews?: Record<string, boolean | undefined>;
   accent: string;
@@ -366,6 +366,12 @@ export interface AppSettings {
   backgroundAnimation?: boolean;
   /** Move Nekko beside the Agent panel's live groups. On unless set to false; this setting decides, not the system's reduced-motion preference. */
   agentActivityAnimation?: boolean;
+  /**
+   * Settings > Accessibility > Reduce motion. `system` (the default, also when
+   * unset) follows the OS; `always` reduces motion even when the OS does not.
+   * There is no "never": the app does not override an OS request for less motion.
+   */
+  reduceMotion?: 'system' | 'always';
   /** Desktop close button defaults to keeping work alive in the tray. */
   desktopCloseBehavior?: 'tray' | 'shutdown';
   trayCloseHintSeen?: boolean;

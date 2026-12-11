@@ -683,6 +683,7 @@ function makeWebClient(): NekkoApi {
     removeRunnerImage: (name) => call(IpcChannels.storageRemoveRunnerImage, name),
 
     readFile: (path) => call(IpcChannels.fileRead, path),
+    readImageThumbnail: (path) => call(IpcChannels.fileImageThumbnail, path),
     // The Local Web UI server serves pages on a port of its own, over plain
     // http. A relayed browser can't reach it, and a page behind an https proxy
     // can't frame it, so both keep the scriptless preview.
@@ -761,6 +762,9 @@ function makeWebClient(): NekkoApi {
     pluginContributions: () => call(IpcChannels.pluginsContributions),
     pluginLog: (limit) => call(IpcChannels.pluginsLog, limit),
     claudeCodePlugins: () => call(IpcChannels.pluginsClaudeCode),
+    pluginCatalog: (refresh?: boolean) => call(IpcChannels.pluginsCatalog, refresh ?? false),
+    inspectCatalogPlugin: (id: string) => call(IpcChannels.pluginsCatalogInspect, id),
+    installCatalogPlugin: (id: string, approve?: string) => call(IpcChannels.pluginsCatalogInstall, id, approve),
     pluginSurfaces: () => call(IpcChannels.pluginsSurfaces),
     pluginRunTool: (id, req) => call(IpcChannels.pluginsRunTool, id, req),
     pluginToolAccess: (id) => call(IpcChannels.pluginsToolAccess, id),

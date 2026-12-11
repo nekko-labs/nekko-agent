@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('electron', () => ({ protocol: {} }));
-import { guardModFrames, modResponse } from './modProtocol';
+import { guardModFrames, guardModPermissions, modResponse } from './modProtocol';
 
 describe('nekko-mod protocol', () => {
   it("serves what the engine returns, under the engine's policy", async () => {
@@ -52,6 +52,19 @@ describe('guardModFrames (#4337)', () => {
     c.handlers.get('will-frame-navigate')!(load);
     expect(main.preventDefault).not.toHaveBeenCalled();
     expect(load.preventDefault).not.toHaveBeenCalled();
+  });
+});
+
+describe('guardModPermissions (#4337)', () => {
+  it('refuses every permission to a plugin frame and keeps the app pages as they were', () => {
+    let request: ((wc: unknown, p: string, cb: (ok: boolean) => void, d: unknown) => void) | undefined;
+    let check: ((wc: unknown, p: string, origin: string, d: unknown) => boolean) | undefined;
+    guardModPermissions({ setPermissionRequestHandler: (fn: never) => { request = fn; }, setPermissionCheckHandler: (fn: never) => { check = fn; } } as never);
+    const answer = (url: string) => { let got: boolean | undefined; request!(null, 'media', (ok) => { got = ok; }, { requestingUrl: url }); return got; };
+    expect(answer('nekko-mod://com.example.gpu/ui/panel.html')).toBe(false);
+    expect(answer('file:///app/renderer/index.html')).toBe(true);
+    expect(check!(null, 'clipboard-read', 'null', { requestingUrl: 'nekko-mod://com.example.gpu/ui/panel.html' })).toBe(false);
+    expect(check!(null, 'notifications', 'file://', { requestingUrl: 'file:///app/renderer/index.html' })).toBe(true);
   });
 });
 

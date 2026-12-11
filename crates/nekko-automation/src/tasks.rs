@@ -225,6 +225,11 @@ impl Tasks {
         let provider = nullish_or(input.get("providerId"), settings.get("defaultProviderId")).cloned();
         let model = nullish_or(input.get("modelId"), settings.get("defaultModelId")).cloned();
         let mut fields: Vec<(&'static str, Value)> = vec![("title", json!(title)), ("taskId", json!(id))];
+        // The task runs in its creator's profile, whichever is active when it fires.
+        let profile = crate::json::creator_profile(input, &settings);
+        if let Some(p) = &profile {
+            fields.push(("profileId", p.clone()));
+        }
         if let Some(p) = provider.filter(|p| nekko_js::truthy(Some(p))) {
             fields.push(("providerId", p));
         }
@@ -251,6 +256,7 @@ impl Tasks {
         put("keepAlive", field("keepAlive"));
         put("condition", field("condition"));
         put("runPolicy", field("runPolicy"));
+        put("profileId", profile);
         put("status", Some(json!("active")));
         put("createdAt", Some(num(now)));
         put("runCount", Some(json!(0)));
@@ -441,12 +447,15 @@ impl Tasks {
         let sid = match existing {
             Some(sid) => sid,
             None => {
-                let fields = vec![
+                let mut fields = vec![
                     ("title", task.get("title").cloned().unwrap_or(Value::Null)),
                     ("taskId", task.get("id").cloned().unwrap_or(Value::Null)),
                     ("providerId", provider.clone()),
                     ("modelId", model.clone()),
                 ];
+                if let Some(p) = task.get("profileId").filter(|p| p.is_string()) {
+                    fields.push(("profileId", p.clone()));
+                }
                 self.host.create_session(task.get("workspaceId").cloned(), fields).await?
             }
         };

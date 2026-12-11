@@ -32,6 +32,7 @@ import { usePanelPresence } from '../usePanelPresence.js';
 import { dockMinimizeTransition } from './dockMinimize.js';
 import { useWasDetailed } from '../simpleMode.js';
 import { EASE_OUT } from '../easing.js';
+import { reducedMotionQuery } from '../motion.js';
 
 const MONITOR_ICONS: Record<MonitorKey, (p: { className?: string }) => React.ReactElement> = { running: GfBoltIcon, utilization: GfBarChartHorizontalIcon, budget: MoneyIcon, hardware: ServerIcon, git: BranchIcon };
 
@@ -148,7 +149,7 @@ export function MonitorsDock(props: MonitorsDockProps) {
     if (!flight || lift) return;
     landed.current = null;
     const node = monitorsRef.current?.querySelector<HTMLElement>(`[data-monitor="${flight.key}"]`);
-    if (!node || typeof node.animate !== 'function' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (!node || typeof node.animate !== 'function' || reducedMotionQuery().matches) return;
     const r = node.getBoundingClientRect();
     const dx = flight.x - grab.current.x - r.left;
     const dy = flight.y - grab.current.y - r.top;
@@ -246,7 +247,7 @@ export function MonitorsDock(props: MonitorsDockProps) {
       setState((s) => ({ ...s, dock: { ...s.dock, minimized: { ...s.dock.minimized, [key]: value } } }));
       setCollapsing(null);
     };
-    minimizeTransition.current.start(!value || window.matchMedia('(prefers-reduced-motion: reduce)').matches, () => setCollapsing(key), commit);
+    minimizeTransition.current.start(!value || reducedMotionQuery().matches, () => setCollapsing(key), commit);
   };
 
   const setShow = (show: boolean) => setState((s) => ({ ...s, dock: { ...s.dock, show, simpleShow: show } }));

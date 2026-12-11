@@ -1023,6 +1023,7 @@
   "workflows:updated",
   "limits:updated",
   "appearance:updated",
+  "plugins:changed",
   "runners:fleetAlert"
  ]
 }

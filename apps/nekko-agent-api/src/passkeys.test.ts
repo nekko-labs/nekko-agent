@@ -2,6 +2,7 @@ import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto"
 import { PGlite } from "@electric-sql/pglite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { issueToken } from "./auth.js";
+import { androidOrigin } from "./passkeys.js";
 import type { Db } from "./db.js";
 import { migrate } from "./migrate.js";
 import { buildServer } from "./server.js";
@@ -333,5 +334,43 @@ describe("the offer and the reminder", () => {
     expect((await on.inject({ url: "/v1/auth/config" })).json().passkeys).toBe(true);
     expect((await off.inject({ url: "/v1/auth/config" })).json().passkeys).toBe(false);
     expect((await off.inject({ method: "POST", url: "/v1/auth/passkey/options" })).statusCode).toBe(404);
+  });
+});
+
+describe("the Android app's origin", () => {
+  // A made-up certificate fingerprint: 32 bytes, as assetlinks.json writes them.
+  const FINGERPRINT = Array.from({ length: 32 }, (_, i) => (i * 7 + 3).toString(16).padStart(2, "0").toUpperCase()).join(":");
+  const ANDROID = androidOrigin(FINGERPRINT)!;
+
+  it("is android:apk-key-hash: and the unpadded base64url of the certificate's SHA-256", () => {
+    expect(ANDROID).toBe(`android:apk-key-hash:${Buffer.from(FINGERPRINT.replace(/:/g, ""), "hex").toString("base64url")}`);
+    expect(ANDROID).not.toMatch(/[=+/]/);
+    expect(androidOrigin(FINGERPRINT.replace(/:/g, "").toLowerCase())).toBe(ANDROID);
+  });
+
+  it("is refused for anything that is not a SHA-256 fingerprint, so the placeholder never becomes an origin", () => {
+    expect(androidOrigin("REPLACE_WITH_ANDROID_RELEASE_SIGNING_CERT_SHA256")).toBeNull();
+    expect(androidOrigin("AA:BB")).toBeNull();
+    expect(androidOrigin("")).toBeNull();
+  });
+
+  it("lets the app register and sign in when its origin is configured, and not when it is not", async () => {
+    const withAndroid = buildServer({ db, allowedOrigins: [ORIGIN], cloudSignupMode: "open", passkeys: { rpId: RP_ID, origins: [ORIGIN, ANDROID] }, authRateLimit: { max: 1000, windowMs: 60_000 } });
+    const u = await newUser();
+    const phone = new Device();
+    const opt = (await withAndroid.inject({ method: "POST", url: "/v1/account/passkeys/options", headers: auth(u.token) })).json();
+    const added = await withAndroid.inject({ method: "POST", url: "/v1/account/passkeys", headers: auth(u.token), payload: { challengeId: opt.challengeId, response: phone.register(opt.options, { origin: ANDROID }), name: "Pixel" } });
+    expect(added.statusCode).toBe(201);
+    const signIn = await signInOptions(withAndroid);
+    const ok = await withAndroid.inject({ method: "POST", url: "/v1/auth/passkey/verify", payload: { challengeId: signIn.challengeId, response: phone.assert(signIn.options, { origin: ANDROID }) } });
+    expect(ok.statusCode).toBe(201);
+
+    // Without the origin in the list, the same app is refused, and so is an app with another certificate.
+    const webOnly = server();
+    const o2 = (await webOnly.inject({ method: "POST", url: "/v1/account/passkeys/options", headers: auth(u.token) })).json();
+    expect((await webOnly.inject({ method: "POST", url: "/v1/account/passkeys", headers: auth(u.token), payload: { challengeId: o2.challengeId, response: new Device().register(o2.options, { origin: ANDROID }) } })).statusCode).toBe(400);
+    const s2 = await signInOptions(withAndroid);
+    const other = androidOrigin("11:".repeat(31) + "11")!;
+    expect((await withAndroid.inject({ method: "POST", url: "/v1/auth/passkey/verify", payload: { challengeId: s2.challengeId, response: phone.assert(s2.options, { origin: other }) } })).statusCode).toBe(401);
   });
 });

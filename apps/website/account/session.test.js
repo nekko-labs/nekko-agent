@@ -79,7 +79,7 @@ describe('OAuth return with a token in the fragment', () => {
 
 describe('sign in with a passkey', () => {
   const config = passkeys => ({supabaseUrl: 'https://p.supabase.co', supabaseAnonKey: 'anon', providers: [], passkeys});
-  const open = async (cfg, conditional = false) => {
+  const open = async (cfg, conditional = false, page) => {
     fetchMock.mockImplementation(async u => String(u).includes('/v1/auth/config')
       ? {ok: true, status: 200, json: async () => cfg}
       : {ok: true, status: 201, json: async () => ({challengeId: 'c', options: {challenge: 'AQ'}, ...fakeSession})});
@@ -88,7 +88,7 @@ describe('sign in with a passkey', () => {
     vi.stubGlobal('navigator', {...navigator, credentials: {get}});
     const root = document.createElement('div');
     document.body.replaceChildren(root);
-    signIn(root, vi.fn(), null, null);
+    signIn(root, vi.fn(), null, null, page);
     return {root, get};
   };
 
@@ -100,6 +100,14 @@ describe('sign in with a passkey', () => {
     expect(root.querySelector('input[type=email]').autocomplete).toBe('username webauthn');
     await vi.waitFor(() => expect(get).toHaveBeenCalled());
     expect(get.mock.calls[0][0].mediation).toBe('conditional');
+  });
+
+  test('keeps restricted sharing email-only even when account sign-in offers providers and passkeys', async () => {
+    const {root, get} = await open({...config(true), providers: [{name: 'Google'}]}, true, {emailOnly: true});
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(root.querySelector('input[type=email]').autocomplete).not.toContain('webauthn');
+    expect(root.querySelector('.provider-btn')).toBeNull();
+    expect(get).not.toHaveBeenCalled();
   });
 
   test('draws nothing where the server has passkeys off, and no message', async () => {

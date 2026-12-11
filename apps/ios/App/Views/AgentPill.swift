@@ -75,7 +75,7 @@ struct AgentPillLayer: ViewModifier {
     @Binding var expanded: Bool
     @Environment(Prefs.self) private var prefs
     @Environment(\.palette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     @Namespace private var space
     @State private var size: CGSize = .zero
     /// While lifted: the finger, and where it took the pill from its centre.

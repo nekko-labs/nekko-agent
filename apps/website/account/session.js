@@ -67,16 +67,21 @@ export async function api(path, method = 'GET', body) {
 }
 
 export function getToken() { return token; }
+/** Signs this page in with a token another route handed out (a share invite's open, decision 0177). */
+export function useToken(t) { token = t; }
 export function getBase() { return base; }
 
 /** Sign in with email code (and OAuth providers if configured). Calls done(account) on success.
  *  When onError is provided it is called with the thrown error; callers can redirect to Coming soon
- *  when the error code is "account-not-available". */
-export function signIn(root, done, offerCallout, onError) {
+ *  when the error code is "account-not-available". A page other than /account names itself with
+ *  `title` and `detail`; `emailOnly` leaves out the providers, whose round trip ends on /account.
+ *  `newAddress` sends a code to an address with no account yet, and `verified(accessToken)` then
+ *  takes the verified session instead of the account sign-in (a share invite, decision 0177). */
+export function signIn(root, done, offerCallout, onError, page = {}) {
   // OAuth implicit-flow callback: Supabase returns #access_token=... after a provider redirect.
   // Complete the sign-in here instead of showing the email form again.
   const hashParams = new URLSearchParams(location.hash.slice(1));
-  const oauthAccessToken = hashParams.get('access_token');
+  const oauthAccessToken = page.emailOnly ? null : hashParams.get('access_token');
   if (oauthAccessToken) {
     // Remove the fragment so it is not re-processed if the user navigates back.
     history.replaceState(null, '', location.pathname + location.search);
@@ -94,9 +99,9 @@ export function signIn(root, done, offerCallout, onError) {
 
   root.replaceChildren();
   if (offerCallout) root.append(offerCallout);
-  const h1 = el('h1', 'Sign in to your Nekko account', root);
+  const h1 = el('h1', page.title ?? 'Sign in to your Nekko account', root);
   h1.className = 'sign-in-heading';
-  el('p', 'Manage billing, invoices and account settings.', root);
+  el('p', page.detail ?? 'Manage billing, invoices and account settings.', root);
 
   // Load auth config to know which providers are available
   let cfg = null;
@@ -129,12 +134,13 @@ export function signIn(root, done, offerCallout, onError) {
       return r;
     };
 
-    await auth('otp', {email, create_user: false});
+    await auth('otp', {email, create_user: page.newAddress === true});
     root.replaceChildren();
     el('h1', 'Check your email', root).className = 'sign-in-heading';
     el('p', 'Enter the code sent to ' + email + '.', root);
     form(root, 'Verify code', [['code', 'One-time code', 'text']], async ({code}) => {
       const verified = await (await auth('verify', {email, token: code, type: 'email'})).json();
+      if (page.verified) return page.verified(verified.access_token);
       let session;
       try {
         session = await api('/v1/auth/session', 'POST', {accessToken: verified.access_token, label: 'Nekko account web'});
@@ -146,15 +152,15 @@ export function signIn(root, done, offerCallout, onError) {
       token = session.token;
       await done(session.account);
     });
-    action(root, 'Use another email', () => signIn(root, done, offerCallout, onError));
+    action(root, 'Use another email', () => signIn(root, done, offerCallout, onError, page));
   });
-  signInForm.querySelector('input[name=email]').autocomplete = 'username webauthn';
+  if (!page.emailOnly) signInForm.querySelector('input[name=email]').autocomplete = 'username webauthn';
 
   // Show OAuth provider buttons once config is loaded
   loadConfig.then(() => {
     if (!cfg || !root.isConnected) return;
-    const providers = cfg.providers ?? [];
-    const passkeys = cfg.passkeys === true && passkeysSupported();
+    const providers = page.emailOnly ? [] : cfg.providers ?? [];
+    const passkeys = !page.emailOnly && cfg.passkeys === true && passkeysSupported();
     if (passkeys) {
       // Autofill: the browser lists this device's passkeys under the email field; one tap signs in.
       void conditionalSupported().then(ok => {
