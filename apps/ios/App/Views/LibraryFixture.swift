@@ -90,8 +90,12 @@ struct LibraryFixture: View {
               let link = SharedLink(id: Self.shareId, key: Self.vectorKey) else { return }
         let files = LibraryFileStore(folder: "SharedWithYou-fixture")
         files.removeAll()
-        // Each step stays up long enough for the UI test to see and photograph it.
-        let made = SharedWithYou(files: files, index: nil, pace: { try? await Task.sleep(nanoseconds: 2_000_000_000) })
+        // Each step stays up long enough for the UI test to see and photograph it; the last one (the file's name
+        // on the card) longest, since a query on the simulator can take seconds.
+        let steps = StepCount()
+        let made = SharedWithYou(files: files, index: nil, pace: {
+            try? await Task.sleep(nanoseconds: steps.next() >= 3 ? 10_000_000_000 : 2_000_000_000)
+        })
         shared = made
         try? await Task.sleep(nanoseconds: 500_000_000)
         await made.open(link) { _ in
@@ -104,6 +108,18 @@ struct LibraryFixture: View {
                 blob = String(chars)
             }
             return SharedFetch(blob: blob, revision: 1)
+        }
+    }
+
+    /// Counts the card's steps from the pace callback, which may run off the main actor.
+    private final class StepCount: @unchecked Sendable {
+        private let lock = NSLock()
+        private var n = 0
+        func next() -> Int {
+            lock.lock()
+            defer { lock.unlock() }
+            n += 1
+            return n
         }
     }
 

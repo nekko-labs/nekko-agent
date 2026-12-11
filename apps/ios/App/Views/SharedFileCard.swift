@@ -59,6 +59,7 @@ struct SharedFileCard: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.headline).foregroundStyle(palette.ink).lineLimit(2)
                     .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("library.shared.title")
                 Text("Shared with you · from Nekko Cloud").font(.subheadline).foregroundStyle(palette.inkSoft)
             }
             ProgressView(value: fill).tint(palette.accent)

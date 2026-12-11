@@ -132,7 +132,9 @@ final class LibraryTests: XCTestCase {
             XCTAssertTrue(any(app, "library.shared.step.\(step)").exists, "the \(step) step")
         }
         attach(app, "shared-link-loading")
-        XCTAssertTrue(app.staticTexts["Opening “checkout-design.html”"].waitForExistence(timeout: 10), "named once it is unlocked")
+        // The card names the file once it is unlocked (its last step is held for 10 s in the fixture).
+        let named = app.staticTexts.matching(NSPredicate(format: "identifier == 'library.shared.title' AND label CONTAINS 'checkout-design.html'")).firstMatch
+        XCTAssertTrue(named.waitForExistence(timeout: 20), "named once it is unlocked")
         attach(app, "shared-link-opening")
 
         XCTAssertTrue(any(app, "library.item.web").waitForExistence(timeout: 15), "the page opens")
