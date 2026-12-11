@@ -67,12 +67,16 @@ export async function api(path, method = 'GET', body) {
 }
 
 export function getToken() { return token; }
+/** Signs this page in with a token another route handed out (a share invite's open, decision 0177). */
+export function useToken(t) { token = t; }
 export function getBase() { return base; }
 
 /** Sign in with email code (and OAuth providers if configured). Calls done(account) on success.
  *  When onError is provided it is called with the thrown error; callers can redirect to Coming soon
  *  when the error code is "account-not-available". A page other than /account names itself with
- *  `title` and `detail`; `emailOnly` leaves out the providers, whose round trip ends on /account. */
+ *  `title` and `detail`; `emailOnly` leaves out the providers, whose round trip ends on /account.
+ *  `newAddress` sends a code to an address with no account yet, and `verified(accessToken)` then
+ *  takes the verified session instead of the account sign-in (a share invite, decision 0177). */
 export function signIn(root, done, offerCallout, onError, page = {}) {
   // OAuth implicit-flow callback: Supabase returns #access_token=... after a provider redirect.
   // Complete the sign-in here instead of showing the email form again.
@@ -130,12 +134,13 @@ export function signIn(root, done, offerCallout, onError, page = {}) {
       return r;
     };
 
-    await auth('otp', {email, create_user: false});
+    await auth('otp', {email, create_user: page.newAddress === true});
     root.replaceChildren();
     el('h1', 'Check your email', root).className = 'sign-in-heading';
     el('p', 'Enter the code sent to ' + email + '.', root);
     form(root, 'Verify code', [['code', 'One-time code', 'text']], async ({code}) => {
       const verified = await (await auth('verify', {email, token: code, type: 'email'})).json();
+      if (page.verified) return page.verified(verified.access_token);
       let session;
       try {
         session = await api('/v1/auth/session', 'POST', {accessToken: verified.access_token, label: 'Nekko account web'});

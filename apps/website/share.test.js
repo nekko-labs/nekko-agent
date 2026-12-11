@@ -2,7 +2,8 @@
 /** nekkoagent.com/s/<id>#k=<key>: what the page opens, and what it says when it can't. */
 import {readFileSync} from 'node:fs';
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
-import {linkParts, openSealed, run} from './share.js';
+import {TERMS_SHOWN, linkParts, openSealed, run} from './share.js';
+import {useToken} from './account/session.js';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const vector = JSON.parse(read('../../scripts/fixtures/share-v1-vector.json'));
@@ -12,6 +13,7 @@ const answer = (status, body) => vi.fn(async () => new Response(JSON.stringify(b
 const state = () => document.querySelector('[data-share-state]')?.dataset.shareState;
 
 beforeEach(() => {
+  useToken('');
   document.body.innerHTML = '<span data-share-name></span><button data-share-download hidden></button><main data-share></main>';
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -66,6 +68,79 @@ describe('opening', () => {
     vi.stubGlobal('fetch', answer(200, {blob: vector.blob}));
     await run(document, {...at, hash: '#k=' + 'A'.repeat(43)});
     expect(state()).toBe('damaged');
+  });
+});
+
+describe('an invite opened without an account (decision 0177)', () => {
+  /** Supabase, the share and its open route, as the page sees them. `open` answers per `as`. */
+  function service(open) {
+    const calls = [];
+    const fetched = vi.fn(async (url, init = {}) => {
+      const u = String(url);
+      const body = init.body ? JSON.parse(init.body) : null;
+      calls.push({u, body});
+      if (u.includes('/auth/config')) return new Response(JSON.stringify({supabaseUrl: 'https://x.supabase.co', supabaseAnonKey: 'anon'}));
+      if (u.endsWith('/auth/v1/otp')) return new Response('{}');
+      if (u.endsWith('/auth/v1/verify')) return new Response(JSON.stringify({access_token: 'jwt'}));
+      if (u.endsWith('/open')) { const [status, answer] = open(body); return new Response(JSON.stringify(answer), {status}); }
+      return init.headers?.Authorization ? new Response(JSON.stringify({blob: vector.blob})) : new Response(JSON.stringify({error: 'sign-in'}), {status: 401});
+    });
+    vi.stubGlobal('fetch', fetched);
+    return calls;
+  }
+  const tick = () => new Promise((r) => setTimeout(r));
+  async function prove() {
+    await run(document, at);
+    await tick();
+    const submit = async (name, value) => {
+      const input = document.querySelector(`input[name=${name}]`);
+      input.value = value;
+      input.form.requestSubmit();
+      for (let i = 0; i < 5; i++) await tick();
+    };
+    await submit('email', 'dan@client.com');
+    await submit('code', '123456');
+  }
+
+  test('sends a code to a new address, then offers Create account first with the Terms, and Just open', async () => {
+    const calls = service(() => [200, {choose: true, email: 'dan@client.com'}]);
+    await prove();
+    expect(calls.find((c) => c.u.endsWith('/otp')).body.create_user).toBe(true);
+    expect(state()).toBe('choose');
+    const buttons = [...document.querySelectorAll('main button')].map((b) => b.textContent);
+    expect(buttons).toEqual(['Create account and open', 'Just open the file']);
+    const legal = document.querySelector('.share-choice .sign-in-legal');
+    expect(legal.textContent).toMatch(/agree to the Terms and Privacy policy/);
+    expect([...legal.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(['/terms', '/privacy']);
+  });
+
+  test('Create account and open sends the Terms shown, signs in, and opens the file', async () => {
+    const calls = service((b) => b.as === 'account' ? [201, {token: 'nk_x', account: {email: 'dan@client.com'}}] : [200, {choose: true, email: 'dan@client.com'}]);
+    await prove();
+    document.querySelector('main button').click();
+    for (let i = 0; i < 6; i++) await tick();
+    expect(calls.find((c) => c.body?.as === 'account').body.terms).toBe(TERMS_SHOWN);
+    expect(document.querySelector('iframe')).not.toBeNull();
+  });
+
+  test('Just open the file opens it without an account', async () => {
+    const calls = service((b) => b.as === 'guest' ? [200, {blob: vector.blob}] : [200, {choose: true, email: 'dan@client.com'}]);
+    await prove();
+    document.querySelectorAll('main button')[1].click();
+    for (let i = 0; i < 6; i++) await tick();
+    expect(calls.find((c) => c.body?.as === 'guest').body.terms).toBeUndefined();
+    expect(document.querySelector('iframe')).not.toBeNull();
+  });
+
+  test('an address the file was not shared with is told so', async () => {
+    service(() => [403, {error: 'no-access'}]);
+    await prove();
+    expect(state()).toBe('denied');
+  });
+
+  test('the Terms and Privacy versions shown are the ones published', () => {
+    const version = (page) => /Version (\d{4}-\d{2}-\d{2})/.exec(read(page))[1];
+    expect(TERMS_SHOWN).toBe(version('./terms.html') + '_' + version('./privacy.html'));
   });
 });
 
