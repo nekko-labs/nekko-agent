@@ -31,6 +31,8 @@ enum Route: Hashable {
     case simpleMode
     /// Settings → Models on this iPhone: the providers chats here run on (decision 0050).
     case phoneModels
+    /// Settings → Plugins: the computer's plugins, switched from here (decision 0179).
+    case plugins
     /// One of this iPhone's providers: its page (on or off, test, new key, remove).
     case phoneProvider(String)
     /// Connectors: a git provider and project tools, connected on this iPhone itself (decision 0058).
@@ -301,6 +303,7 @@ struct RouteView: View {
         case .customize: CustomizeView()
         case .simpleMode: SimpleModeSettingsView()
         case .phoneModels: PhoneModelsView()
+        case .plugins: PluginsView()
         case .phoneProvider(let id): PhoneProviderDetailView(providerId: id)
         case .connectors: ConnectorsView()
         case .pullRequests: PullRequestsView(path: $path)
