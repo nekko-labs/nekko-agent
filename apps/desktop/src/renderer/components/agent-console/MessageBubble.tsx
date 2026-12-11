@@ -35,8 +35,11 @@ export const MessageBubble = memo(function MessageBubble({
   chronological,
   cards,
   streaming,
+  stamp,
 }: {
   message: ChatMessage;
+  /** Its time, shown when the reader swipes the transcript left. Only text outside a transcript row (the live turn) needs it: a row carries its own. */
+  stamp?: string;
   /** How this text reads in its turn: a note, something left for the reader, or the reply. */
   voice?: Voice;
   basePath?: string;
@@ -119,7 +122,7 @@ export const MessageBubble = memo(function MessageBubble({
     }
     if (displayText) {
       parts.push(
-        <div key="text" className={`group ${entering ? 'fade-in ' : ''}flex justify-start`}>
+        <div key="text" className={`group ${entering ? 'fade-in ' : ''}flex justify-start`} data-vt-stamp={stamp || undefined}>
           <div className="msg-ai" data-voice={voice} data-streaming={waving || undefined}>
             {!entering && claudeCode && <ClaudeCodeSpeaker />}
             {voice === 'working' && <ThoughtIcon className="msg-voice-icon" />}

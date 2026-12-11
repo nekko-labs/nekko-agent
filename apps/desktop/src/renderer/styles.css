@@ -3274,15 +3274,15 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
 .phone-tab > span:first-child { transition: transform 100ms var(--ease-out); }
 .phone-tab:active > span:first-child { transform: scale(.92); }
 .vt-swiping { user-select: none; }
-/* timestampSwipe.ts writes the list's transform directly while it moves. */
-.vt-list {
+/* timestampSwipe.ts writes the column's transform directly while it moves. */
+[data-vt-shift] {
   transition: transform 220ms var(--ease-out);
 }
-.vt-swiping .vt-list {
+.vt-swiping [data-vt-shift] {
   transition: none;
 }
 @media (prefers-reduced-motion: reduce) {
-  .vt-list,
+  [data-vt-shift],
   [data-vt-stamp]::after {
     transition: none;
   }
