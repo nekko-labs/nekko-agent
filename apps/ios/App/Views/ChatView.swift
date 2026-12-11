@@ -114,6 +114,21 @@ struct ChatView: View {
         prefs.shows("hardware", localModelLoaded: monitor?.localModelLoaded ?? false) ? monitor : nil
     }
 
+    /// Up to this many blocks the transcript is a plain stack, not a lazy one.
+    private static let eagerBlocks = 80
+
+    /// The transcript's column. A short chat draws every row, because on iOS 27.2 a
+    /// `LazyVStack` leaves some rows (a prompt bubble and its strategy line) out of the
+    /// accessibility tree while they are drawn, so VoiceOver and XCTest can't reach them
+    /// (#2547, #2993). A long chat keeps the lazy stack: drawing hundreds of rows costs more.
+    @ViewBuilder private func transcriptStack<C: View>(blocks: Int, @ViewBuilder content: () -> C) -> some View {
+        if blocks <= Self.eagerBlocks {
+            VStack(alignment: .leading, spacing: 12, content: content)
+        } else {
+            LazyVStack(alignment: .leading, spacing: 12, content: content)
+        }
+    }
+
     @ViewBuilder private func content(_ chat: ChatModel) -> some View {
         let flex = self.flex
         ScrollViewReader { proxy in
@@ -130,7 +145,7 @@ struct ChatView: View {
             let left = ceil((bounds.minX + 16) * displayScale) / displayScale
             let right = floor((bounds.maxX - 16) * displayScale) / displayScale
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 12) {
+                transcriptStack(blocks: chat.blocks.count) {
                     if let n = chat.session?.omittedMessages, n > 0 {
                         Text("\(n) earlier messages are on \(store.active?.name ?? "your computer").")
                             .font(.footnote).foregroundStyle(palette.inkFaint).frame(maxWidth: .infinity)
