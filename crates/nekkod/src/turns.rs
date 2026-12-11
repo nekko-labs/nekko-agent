@@ -5294,7 +5294,9 @@ impl TurnTools {
             return error(id, "Session not found; the archive was not saved.");
         };
         if let Some(obj) = lock(&self.session).as_object_mut() {
-            obj.insert("archivedAt".into(), saved.get("archivedAt").cloned().unwrap_or(Value::Null));
+            for field in ["archivedAt", "archiveChangedAt"] {
+                obj.insert(field.into(), saved.get(field).cloned().unwrap_or(Value::Null));
+            }
         }
         self.meta();
         result(
