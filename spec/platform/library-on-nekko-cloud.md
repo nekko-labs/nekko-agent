@@ -58,7 +58,21 @@ Implemented in Nekko Cloud, on the website ([the link's page](#the-links-page-44
 - **A restricted file** asks the visitor for the email address it was shared with and sends a code, by email only: a Google, GitHub or Apple round trip would come back without the key. A Nekko Cloud account behind that address is simply signed in.
 - **Invited, no account yet** (decision 0177, requested 2026-12-11): after the code, the page asks "You're invited" and offers **Create account and open** first (a free account for that address, past the waitlist, with "By creating an account you agree to the Terms and Privacy policy, and confirm you are 16 or older" under the button and the versions recorded) or **Just open the file** (no account is made and the sign-in the code made is deleted; next time needs a new code). An address the file wasn't shared with gets neither. `[implemented 2026-12-11; API tests, page tests and a headless Chromium run against a stand-in for the API and Supabase; not yet tried against the live service or with a real invite email]` Design: frames 11 and 12 of [artifact-sharing-design-v2.html](../../nekko-designs/artifact-sharing-design-v2.html).
 - It says plainly when a link is cut short, the key doesn't fit, the account isn't admitted, the file is no longer shared, or Nekko Cloud can't be reached.
-- Planned: **Open in Nekko Agent** (and with it saving a new version as someone with Can edit), and the sharer's name on the page.
+- Planned: saving a new version from the app as someone with Can edit, and the sharer's name on the page.
+
+### Open in Nekko Agent or View on the web (#4719)
+
+`[implemented 2026-12-11; page unit tests and a headless Chromium run (light, dark, 390px) under the site's real headers against a stand-in for the API, with recordings of the motion; not yet opened against the live service or with the app installed]` Design: [share-link-open-or-view-design.html](../../nekko-designs/share-link-open-or-view-design.html).
+
+User intent (Philip, 2026-12-11): "add in a new ability to be able to view the files on the web version as well. there should be another button to view on the web instead", with animations for checking the link, the security check and opening the app, a smooth move into Library and a loader while the file loads.
+
+- **The page shows its checks.** On arrival a short checklist: *Checking the link* (the id and key are read from the address), *Security check* (the sealed file is fetched and opened in the browser; AES-GCM refuses a changed byte or the wrong key, so a tick means it is the file that was shared, untouched), then *Verified*. Each step shows for at least 350ms, so a fast link still reads as checked.
+- **Then the visitor chooses, every time.** A card names the file, its kind and size, says "Verified and encrypted end to end", and offers **Open in Nekko Agent** first, **View on the web** under it, and a quiet **Download**. The page never picks for them.
+- **Open in Nekko Agent** hands the app `nekko-agent://library/shared?id=<id>&k=<key>`: the key goes from this browser to the app on this computer, and to no server. The page shows "Opening Nekko Agent…" with waves leaving the mark. When the tab loses focus within 4 seconds it says **Sent to Nekko Agent** (never "Opened": a browser does not say whether the app took the link); otherwise **Didn't open?** offers View on the web, Download Nekko Agent and Try again. View on the web stays one click away in each state.
+- **View on the web** fades the card out and the viewer in, with a skeleton and a progress line until the file has drawn (the sandboxed frame says when it has; a picture when it has decoded), then the file fades in. The bar then carries **Download** and **Open in app**.
+- **A free link** (`nekkoagent.com/open#path=`) gets the same motion: a moment of checking, then the handoff, Sent or Didn't open. The file is only on the computer that made it, so there is nothing to view on the web; the page says to share it from Nekko Agent for that.
+- Reduced motion keeps only the fades: no turning ring, waves or shimmer.
+- What the app does with the link is [Opening a shared link in the app](#opening-a-shared-link-in-the-app-4720).
 
 ## Versions and 30-day recovery (#2750)
 
@@ -143,6 +157,10 @@ Built so far: only the sealed-file format in `crates/nekko-sync`, pinned by vect
 ## Sharing from the app (#4739)
 
 The app's Share panel (artifacts, designs and Library files; Copy share link until 2026-12-08) checks the account: signed out is asked to sign in, Free is pointed at the plans, and a Pro or Team account with the `library-cloud` switch on is told the app cannot send a share yet. The explanation also points to running your own artifact server. The sealed upload to `POST /v1/shares` from the app, and the link page, are what is missing.
+
+### Opening a shared link in the app (#4720)
+
+`[planned 2026-12-11]` Design: frames 9-11 of [share-link-open-or-view-design.html](../../nekko-designs/share-link-open-or-view-design.html). The app takes `nekko-agent://library/shared?id=<id>&k=<key>` from the link's page, comes forward, moves to Library with a loader card over it, and opens the file full screen: the owner's own file when this computer shared it, otherwise a read-only copy it fetched as the signed-in account and unlocked on this computer.
 
 ## Status
 
