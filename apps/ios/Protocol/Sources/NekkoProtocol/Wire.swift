@@ -13,6 +13,10 @@ public enum Channels {
     public static let providersSaveSealed = "providers:saveSealed"
     public static let providersSetEnabled = "providers:setEnabled"
     public static let modelsList = "models:list"
+    /// The computer's plugins, the themes of the Style ones that are on, and one's switch (decision 0179).
+    public static let pluginsList = "plugins:list"
+    public static let pluginsContributions = "plugins:contributions"
+    public static let pluginsSetEnabled = "plugins:setEnabled"
     public static let sessionsSummaries = "sessions:summaries"
     /// What chats said, for the chat list's search (#3448, `PHONE_FINDER_VIEW`): a few chats at a time.
     public static let sessionsFinderText = "sessions:finderText"
@@ -145,7 +149,7 @@ public enum Channels {
     /// A provider added or switched from the phone (`PHONE_PROVIDER_CHANGE_CHANNELS`): change class, with a proof.
     public static let providersChange: Set<String> = [providersSaveSealed, providersSetEnabled]
     /// Every change-class channel the phone calls (`PHONE_CHANGE_CHANNELS`): signed, so Face ID or the passcode is asked.
-    public static let change: Set<String> = gitChange.union(filesChange).union(terminalChange).union(providersChange).union(serviceChange).union([workspaceAddByPath, workspaceRemove, reposClone, sessionSetSupportingWorkspaces, chatGenerateImage])
+    public static let change: Set<String> = gitChange.union(filesChange).union(terminalChange).union(providersChange).union(serviceChange).union([pluginsSetEnabled]).union([workspaceAddByPath, workspaceRemove, reposClone, sessionSetSupportingWorkspaces, chatGenerateImage])
 
     public static let all = [
         chatGenerateImage, engineModels,
@@ -155,6 +159,7 @@ public enum Channels {
         chatEditQueued, sessionFork, tasksList, taskRunNow, workflowsList, workflowRun, prSessionList, fleetRunners,
         usageSummary, limitsGet, sessionWatches, sessionCancelWatch, machineSummary, monitorSummary, securityChallenge, appQuit, deviceSignOut, remoteStop,
         providersSealKey, providersSaveSealed, providersSetEnabled,
+        pluginsList, pluginsContributions, pluginsSetEnabled,
         serviceStatus, serviceUpdateState, serviceRestart, serviceUpdateCheck, serviceUpdateDownload, serviceUpdateInstall,
         workspaceGitStatus, gitDiff, gitLog, gitShow, gitBranches, gitCompare, prChecks, prDiff,
         gitStage, gitUnstage, gitCommit, gitCommitMessage, gitPush, gitSwitch, gitMergeAbort, prCreate, prAction,
@@ -181,6 +186,8 @@ public enum Events {
     public static let agentEvent = "agent:event"
     /// The desktop's theme changed; payload is an `Appearance`.
     public static let appearanceUpdated = "appearance:updated"
+    /// A plugin was installed, removed or switched on the computer; payload `{ id }`.
+    public static let pluginsChanged = "plugins:changed"
     /// A fleet CI runner went offline mid-job or into Error; payload `{ id, title, body }`.
     public static let runnerAlert = "runners:fleetAlert"
 }
@@ -889,9 +896,20 @@ public struct Appearance: Equatable, Sendable {
         guard let v else { return Appearance() }
         let theme: Theme = v.str("theme") == "light" ? .light : v.str("theme") == "dark" ? .dark : .system
         let preset = v.str("themePreset").flatMap { p in
-            (1...32).contains(p.count) && p.allSatisfy { ($0.isLetter && $0.isLowercase && $0.isASCII) || ($0.isNumber && $0.isASCII) || $0 == "-" } ? p : nil
+            (1...32).contains(p.count) && p.allSatisfy { ($0.isLetter && $0.isLowercase && $0.isASCII) || ($0.isNumber && $0.isASCII) || $0 == "-" } || isPluginThemeId(p) ? p : nil
         }
         return Appearance(theme: theme, preset: preset, accent: hex(v.str("accent")), accent2: hex(v.str("accent2")))
+    }
+
+    /// `<plugin id>:<theme id>` (decision 0179): the plugin id is lowercase dotted segments, the theme id
+    /// lowercase letters, digits, `.` and `-`, at most 64.
+    public static func isPluginThemeId(_ s: String) -> Bool {
+        let parts = s.split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.count == 2, s.count <= 128, (1...64).contains(parts[1].count) else { return false }
+        func low(_ c: Character) -> Bool { c.isASCII && (c.isLowercase && c.isLetter || c.isNumber) }
+        let segments = parts[0].split(separator: ".", omittingEmptySubsequences: false)
+        return !segments.isEmpty && segments.allSatisfy { !$0.isEmpty && $0.allSatisfy { low($0) || $0 == "-" } }
+            && parts[1].allSatisfy { low($0) || $0 == "." || $0 == "-" }
     }
 
     public static func hex(_ s: String?) -> UInt32? {

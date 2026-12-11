@@ -36,4 +36,29 @@
     <string name="library_unreadable">Couldn\'t open this file.</string>
     <string name="library_from">From %1$s</string>
     <string name="library_image">Library image</string>
+    <!-- A Nekko Cloud share link opened on this phone (#4729). -->
+    <string name="library_shared_with_you">Shared with you</string>
+    <string name="library_shared_row_description">%1$s, %2$s, shared with you, %3$s</string>
+    <string name="library_shared_opening">Opening “%1$s”</string>
+    <string name="library_shared_opening_unnamed">Opening a shared file</string>
+    <string name="library_shared_from_cloud">Shared with you · from Nekko Cloud</string>
+    <string name="library_shared_progress">Opening the shared file</string>
+    <string name="library_shared_step_download">Downloading from Nekko Cloud</string>
+    <string name="library_shared_step_downloaded">Downloaded</string>
+    <string name="library_shared_step_unlock">Unlocking on this phone</string>
+    <string name="library_shared_step_unlocked">Unlocked</string>
+    <string name="library_shared_step_open">Opening in Library</string>
+    <string name="library_shared_problem_sign_in">Sign in to open this file</string>
+    <string name="library_shared_problem_sign_in_body">Only certain people can open this one. Sign in as someone it was shared with, or view it on the web.</string>
+    <string name="library_shared_problem_denied">This account can’t open the file</string>
+    <string name="library_shared_problem_denied_body">Ask the person who sent it to add you, or sign in as the address it was shared with.</string>
+    <string name="library_shared_problem_gone">This file is no longer shared</string>
+    <string name="library_shared_problem_gone_body">Ask the person who sent it to share it again.</string>
+    <string name="library_shared_problem_damaged">This file can’t be opened</string>
+    <string name="library_shared_problem_damaged_body">The link doesn’t match the file. Ask the person who sent it for a new link.</string>
+    <string name="library_shared_problem_unavailable">Couldn’t open the shared file</string>
+    <string name="library_shared_sign_in">Sign in</string>
+    <string name="library_shared_web">View on the web</string>
+    <string name="library_shared_close">Close</string>
+    <string name="library_shared_remove">Remove from Library</string>
 </resources>
