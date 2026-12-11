@@ -133,9 +133,9 @@ class LiveRelayTest {
             shot("1a-first-run-notifications")
             tap(hasTestTag("permissions.continue"))
 
-            waitFor(hasText("New chat"), 30_000)
+            waitFor(hasTestTag("agents.compose"), 30_000)
             shot("2-chats")
-            tap(hasText("New chat"))
+            tap(hasTestTag("agents.compose"))
 
             // New chat is a message box (#2459): the first prompt goes from there once a model is picked.
             waitFor(hasTestTag("newChat.composer"), 20_000)
