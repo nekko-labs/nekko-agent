@@ -407,7 +407,7 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
     if crate::plugin_catalog::CHANNELS.contains(&channel) {
         let out = crate::plugin_catalog::route(ctx, channel, args).await?;
         if let Some(id) = changed(channel, &out) {
-            ctx.mcp.stop_plugin(&id);
+            crate::routes::active_mcp(ctx).stop_plugin(&id);
             ctx.hub.publish(CHANGED, serde_json::json!({ "id": id }), false);
         }
         return Ok(out);
@@ -418,10 +418,35 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
         tokio::task::spawn_blocking(move || route_blocking(&dir, &name, &args)).await.map_err(|e| e.to_string())??;
     if let Some(id) = changed(channel, &out) {
         // Its connectors stop now; the next turn starts them on its new files if it is still on (#4337).
-        ctx.mcp.stop_plugin(&id);
+        crate::routes::active_mcp(ctx).stop_plugin(&id);
         ctx.hub.publish(CHANGED, serde_json::json!({ "id": id }), false);
     }
     Ok(out)
+}
+
+/// A phone (or a paired computer) may turn any plugin off, and only Style and
+/// Mod plugins on: a Full access plugin runs code on this computer, so it is
+/// turned on here (decision 0179). Called by the phone dispatcher before routing.
+pub fn check_phone_call(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<(), String> {
+    phone_may(channel, args, || {
+        let store = Store::new(ctx.profiles.active_stores().1.scope.dir());
+        Ok(store.list()?.into_iter().map(|p| (p.id, p.level)).collect())
+    })
+}
+
+fn phone_may(
+    channel: &str,
+    args: &[Value],
+    levels: impl FnOnce() -> Result<Vec<(String, nekko_plugins::Level)>, String>,
+) -> Result<(), String> {
+    if channel != "plugins:setEnabled" || args.get(1).and_then(Value::as_bool) != Some(true) {
+        return Ok(());
+    }
+    let id = args.first().and_then(Value::as_str).unwrap_or_default();
+    if levels()?.iter().any(|(p, level)| p == id && *level == nekko_plugins::Level::Full) {
+        return Err("A Full access plugin can only be turned on from the computer it runs on.".into());
+    }
+    Ok(())
 }
 
 /// The event every app follows when a plugin was installed, updated, turned on
@@ -446,6 +471,24 @@ fn changed(channel: &str, out: &Value) -> Option<String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_phone_turns_any_plugin_off_and_only_style_and_mod_ones_on() {
+        use nekko_plugins::Level;
+        let levels = || {
+            Ok(vec![
+                ("a.style".to_string(), Level::Style),
+                ("a.mod".into(), Level::Mod),
+                ("a.full".into(), Level::Full),
+            ])
+        };
+        let call = |id: &str, on: bool| phone_may("plugins:setEnabled", &[json!(id), json!(on)], levels);
+        assert!(call("a.style", true).is_ok());
+        assert!(call("a.mod", true).is_ok());
+        assert!(call("a.full", true).unwrap_err().contains("from the computer"));
+        assert!(call("a.full", false).is_ok());
+        assert!(phone_may("plugins:list", &[], || Err("not read".into())).is_ok());
+    }
 
     #[test]
     fn a_connector_id_is_safe_in_a_tool_name() {

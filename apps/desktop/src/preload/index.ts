@@ -24,7 +24,7 @@ import type {
   OAuthStatus,
   SubscriptionLimits,
 } from '@nekko-agent/shared';
-import { AGENT_REPLAY, contextBundleOf, ENGINE_LAGGED, HTML_PREVIEW_CHANNELS, IpcChannels, IpcEvents, sessionGetArgs, LIBRARY_THUMBNAIL_CHANNELS } from '@nekko-agent/shared';
+import { AGENT_REPLAY, contextBundleOf, ENGINE_LAGGED, HTML_PREVIEW_CHANNELS, IpcChannels, IpcEvents, sessionGetArgs, LIBRARY_THUMBNAIL_CHANNELS, SHARED_FILE_CHANNELS } from '@nekko-agent/shared';
 import { ENGINE_ENDPOINT_CHANNEL, PICK_FOLDER_CHANNEL, SERVICE_CONTROL_CHANNEL } from '../engineChannels.js';
 import { createEngineSocket, type Listener } from './engine-socket.js';
 import { heldWhileHidden, pageHidden } from './hiddenReads.js';
@@ -352,6 +352,7 @@ const api: NekkoApi = {
   clearAppCaches: () => ipcRenderer.invoke(STORAGE_CLEAR_CACHES_CHANNEL),
 
   readFile: (path) => inv(IpcChannels.fileRead, path),
+  readImageThumbnail: (path) => inv(IpcChannels.fileImageThumbnail, path),
   // The main process serves these on loopback, not the engine (main/htmlPreview.ts).
   serveHtmlPreview: (path, options) => ipcRenderer.invoke(HTML_PREVIEW_CHANNELS.serve, path, options),
   releaseHtmlPreview: (id) => ipcRenderer.invoke(HTML_PREVIEW_CHANNELS.release, id),
@@ -361,6 +362,10 @@ const api: NekkoApi = {
   libraryThumbGet: (path, revision) => ipcRenderer.invoke(LIBRARY_THUMBNAIL_CHANNELS.get, path, revision),
   libraryThumbPut: (path, revision, data) => ipcRenderer.invoke(LIBRARY_THUMBNAIL_CHANNELS.put, path, revision, data),
   libraryThumbCapture: (url) => ipcRenderer.invoke(LIBRARY_THUMBNAIL_CHANNELS.capture, url),
+  // A file someone shared with you, kept once it is unlocked (main/sharedFiles.ts, #4720).
+  saveSharedCopy: (id, name, bytes, meta) => ipcRenderer.invoke(SHARED_FILE_CHANNELS.save, id, name, bytes, meta),
+  listSharedCopies: () => ipcRenderer.invoke(SHARED_FILE_CHANNELS.list),
+  removeSharedCopy: (id) => ipcRenderer.invoke(SHARED_FILE_CHANNELS.remove, id),
   writeFile: (path, content) => inv(IpcChannels.fileWrite, path, content),
   listDir: (path) => inv(IpcChannels.dirList, path),
   listScopedFiles: (root, relPath) => inv(IpcChannels.filesList, root, relPath),

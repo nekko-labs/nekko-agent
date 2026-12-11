@@ -139,7 +139,7 @@ final class Prefs {
         reduceMotion = defaults.string(forKey: "reduceMotion").flatMap(ReduceMotionChoice.init(rawValue:)) ?? .system
         // bool(forKey:) also reads `-key YES|NO` launch arguments (UI tests).
         func flag(_ k: String, _ fallback: Bool) -> Bool { defaults.object(forKey: k) == nil ? fallback : defaults.bool(forKey: k) }
-        theme = d.string(forKey: "theme").flatMap { $0 == Self.matchComputer || ThemePreset.find($0) != nil ? $0 : nil } ?? Self.matchComputer
+        theme = d.string(forKey: "theme").flatMap { $0 == Self.matchComputer || ThemePreset.find($0) != nil || Appearance.isPluginThemeId($0) ? $0 : nil } ?? Self.matchComputer
         appLock = flag("appLock", true)
         hapticNeedsYou = flag("hapticNeedsYou", true)
         hapticDone = flag("hapticDone", false)

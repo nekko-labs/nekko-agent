@@ -37,20 +37,22 @@ Library lists every artifact the account's computers have synced through Nekko C
 
 ### When Library has nothing to read from
 
-The page says what Library needs, in the words the desktop's Share panel uses (#4739): **Nekko Cloud, or a server of your own.** One short explanation, then the two ways, each with one action:
+The page says what Library needs, in the words the desktop's Share panel uses (#4739): **Nekko Cloud, or a server of your own.** `[Changed 2026-12-09, iPhone. Android still shows the earlier page, the two ways as equal cards.]` Nekko Cloud leads and your own server follows as a quiet row (design: `nekko-designs/library-cloud-welcome-design.html`):
 
-1. **Nekko Cloud.** "Your computers keep Library backed up to Nekko Cloud, sealed with keys only your devices hold, and it shows up here."
+1. **What Library does, drawn.** An illustration: what agents make (a document, a page, a diagram, an image) leaves a computer, passes over Nekko Cloud, sealed with a small lock, with Nekko peeking over the cloud, and settles on the phone. It plays once on arrival (about 1.8 s, one ease-out curve, Nekko blinks once at the end) and then rests; it never loops. Tapping Nekko makes it smile for a moment. With Reduce Motion everything is in its rested place and only fades in.
+2. **Why, in three short points.** "Everything your agents make, on your iPhone", "Documents, pages, designs, diagrams, data and images from every computer.", then: from each computer, as it is made; sealed with keys only your devices hold; kept on this iPhone, to open anywhere.
+3. **The one action this account needs**, a full-width button, with at most one faint line under it saying what the state is waiting on:
    - Signed out: **Sign in to Nekko Cloud** opens the app's sign-in (which shows Coming soon and the waitlist to anyone who is not yet invited, [invite-only](../platform/nekko-cloud-invite-only.md)).
-   - Signed in, this phone not yet added to sync, waiting for approval, or sync not turned on at a computer: the action opens the app's Nekko Cloud sync page, which already says what to do.
+   - Signed in, this phone not yet added to sync, waiting for approval, or sync not turned on at a computer: **Open Nekko Cloud sync** opens the app's Nekko Cloud sync page, which already says what to do; the line under names which of the three it is.
    - Signed in on a plan that does not sync, or an account Library sync is not switched on for: see Store rules below.
-2. **Your own server.** "Free and open source: run the Nekko Artifacts server yourself." **How to run it** opens the server's readme in the browser. `[The phone cannot list artifacts from your own server yet: planned, see Unfinished]`
+4. **Run your own server**, "Free and open source", a row under a hairline that opens the Nekko Artifacts server's readme in the browser. `[The phone cannot list artifacts from your own server yet: planned, see Unfinished]`
 
 ### Store rules for anything that leads to a paid plan
 
 The phone apps sell nothing and show no price, ever. What they may say about getting a plan depends on the store, and follows the rule each app's Account screen already uses:
 
-- **iPhone, United States storefront:** the page may offer the plan: when the Cloud API answers a free trial (`GET /v1/billing/plans`, `trialDays` above zero) it says "Try Nekko Cloud free for N days" with **Start at nekkoagent.com**, which opens `https://nekkoagent.com/account` in the browser. With no trial answered it reads **See plans at nekkoagent.com**. N is always the API's number, never one written in the app.
-- **iPhone, every other storefront, or the storefront unknown:** no offer and no call to buy. The line reads "Library sync is part of a Nekko Cloud plan." with the Account screen's neutral **Manage your account at nekkoagent.com**.
+- **iPhone, United States storefront:** the page may offer the plan: when the Cloud API answers a free trial (`GET /v1/billing/plans`, `trialDays` above zero) the button reads **Try Nekko Cloud free for N days**, with "Continues at nekkoagent.com" under it, and opens `https://nekkoagent.com/account` in the browser. With no trial answered it reads **See plans at nekkoagent.com**. N is always the API's number, never one written in the app.
+- **iPhone, every other storefront, or the storefront unknown:** no offer and no call to buy. The line reads "Library sync is part of a Nekko Cloud plan." with the Account screen's neutral **Manage your account at nekkoagent.com**, drawn as a secondary (wash) button rather than the plum primary.
 - **Android:** the same neutral line and **Manage billing** link as its Account screen, with no offer, until Google Play's rules for linking out are settled for the app (the reason is recorded in `AccountScreen.kt`).
 - Where the trial itself is taken (email, monthly or yearly, a wallet or a card) is the website's account page, not the phone app. See [plans and billing](../platform/plans-and-billing.md).
 
@@ -84,6 +86,24 @@ The phone apps sell nothing and show no price, ever. What they may say about get
 - A page or design is untrusted HTML that an agent wrote. It opens only in the sandboxed preview: no network, no cookies or storage shared with the app, no access to other Library files, no navigation away, and links open only after the app's usual confirmation.
 - Files live in app-private storage excluded from device backups, and leave with the account.
 - The system share sheet is the only way a file leaves the app, and only when the person chooses it.
+
+## Opening a shared link (#4729)
+
+A Nekko Cloud share link opens in the phone's Library, as it does on the desktop ([Opening a shared link in the app](../platform/library-on-nekko-cloud.md#opening-a-shared-link-in-the-app-4720)).
+
+- **The link.** `nekko-agent://library/shared?id=<id>&k=<key>`, from Open in Nekko Agent on the link's page. It is checked as the page checks it (a 22-character id, a 43-character key, both URL-safe base64); anything else is not understood and opens nothing.
+- **The move.** The app goes to Library, where a card rises over the page: "Opening “<name>”" (a shared file's name is known once it is unlocked), *Shared with you · from Nekko Cloud*, a bar that fills, and three steps, *Downloading from Nekko Cloud*, *Unlocking on this phone*, *Opening in Library*, each ticked as it finishes and shown for at least 300 ms. The card then fades as the file opens full screen.
+- **The fetch.** `GET /v1/s/<id>` as the account signed in to Nekko Cloud on the phone, so a share for certain people opens for someone it admits. Signed out, the request carries no Authorization header: a share anyone with the link may open opens, and only a restricted one asks to sign in. The phone waits for its saved sign-in to be read (after the app lock) before it asks.
+- **Unlocking.** On the phone, with the key from the link (format v1, `scripts/fixtures/share-v1-vector.json`). A wrong key or a changed byte is refused. Nekko Labs never sees the key or the contents.
+- **Kept.** One copy per share in the app's private storage, in a folder the system does not back up, named only by the share's id; the newest replacing the last. Beside it the app keeps what a row shows and the link's key, which opens only that one share. A copy stays when the phone signs out (it is not the account's file) and goes with **Remove from Library**; opening the link again brings it back.
+- **Listed.** A kept copy is one of Library's files, under its kind, newest first by when it was kept, with *Shared with you* where a chat's name would be. Without sync (signed out, or Library not on for the account) the kept copies list under a *Shared with you* heading above what Library needs.
+- **Read-only.** It opens in the viewer Library already uses for its kind. In place of Share the viewer offers **View on the web** (the link's page) and **Remove from Library**.
+- **When it can't open,** the card stays with one way forward: *Sign in to open this file* (**Sign in**, **View on the web**), *This account can't open the file* (**View on the web**), *This file is no longer shared*, *This file can't be opened* (the link doesn't match the file), or *Couldn't open the shared file* with Nekko Cloud's own words (**View on the web**). Each has **Close**.
+- **Only the newest link counts:** a second link replaces the first one's card. A refusal from the fetch is only that share's answer: it never signs the phone out or drops its other Nekko Cloud connections.
+- **Nothing paired yet** (iPhone): Library opens full screen over the welcome screen, with **Done**.
+- Not yet on either phone: checking a kept copy for a newer version (the desktop's #4728), and a share link arriving as an https Universal Link / App Link instead of through the page's button.
+- Android: `[implemented 2026-12-11 (PR for #4729); JVM tests for the link, format v1 against the pinned vector and tampered blobs, the fetch with and without a sign-in, each refusal, the flow and the kept-copy index; Compose UI tests on an emulator for the card in each stage and problem, the whole flow against a stand-in Nekko Cloud answering the vector, and the Shared with you list; not yet tried with a real share, a link arriving from a browser, or on a physical phone]` Not built: checking a kept copy for a newer version (the desktop's #4728), and an image shared with you still opens in the chat's image viewer, whose menu can save or share it.
+- iPhone: `[implemented 2026-12-11 (PR #4734); NekkoKit unit tests on Linux (the link, the vector both ways, a changed byte, a wrong key, keeping and listing, every refusal, signed in and signed out requests) and the Library UI tests on the CI simulator against a stand-in Nekko Cloud (the card, the opened page, the Shared with you row, the sign-in and damaged cards); not yet tried with a real share, on a device, or with the link arriving from Safari]` A shared copy opens with no Share; its menu has **View on the web** and **Remove from Library**.
 
 ## Unfinished
 

@@ -525,11 +525,13 @@ impl StackHost for DaemonStacks<'_> {
     }
 
     fn request<'b>(&'b self, path: &'b str, body: Option<&'b [Value]>) -> BoxFuture<'b, Result<Value, String>> {
-        Box::pin(async move { self.ctx.workspace.prs().stack_request(path, body, self.token.as_deref()).await })
+        Box::pin(async move {
+            crate::workspace::active(self.ctx).prs().stack_request(path, body, self.token.as_deref()).await
+        })
     }
 
     fn refresh<'b>(&'b self, url: &'b str) -> BoxFuture<'b, Value> {
-        Box::pin(async move { self.ctx.workspace.prs().refresh_info(url, self.token.as_deref()).await })
+        Box::pin(async move { crate::workspace::active(self.ctx).prs().refresh_info(url, self.token.as_deref()).await })
     }
 
     fn create<'b>(&'b self, workspace_id: &'b str) -> BoxFuture<'b, Result<Value, String>> {
@@ -681,7 +683,7 @@ impl UpdateHost for DaemonSide<'_> {
     }
 
     fn skills_catalog<'a>(&'a self) -> BoxFuture<'a, Option<Value>> {
-        Box::pin(async move { Some(self.ctx.workspace.vaizer_catalog(true).await) })
+        Box::pin(async move { Some(crate::workspace::active(self.ctx).vaizer_catalog(true).await) })
     }
 
     fn emit(&self, channel: &str, payload: Value) {

@@ -2,6 +2,7 @@ import NekkoKit
 import NekkoProtocol
 import PhotosUI
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// One chat on the computer: the transcript as it streams, tool steps, the
 /// computer's approvals and questions, and the composer.
@@ -85,10 +86,12 @@ struct ChatView: View {
             }
             chat?.start()
             app.notifier.clear(sessionId: sessionId)
-            if let first = app.firstMessages.removeValue(forKey: sessionId), let chat {
+            if let chat, let computer = store.activeId, chat.isOnActiveComputer,
+               let first = app.firstMessages.removeValue(forKey: .init(computerId: computer, sessionId: sessionId)) {
                 await chat.reload()
                 do {
-                    try await chat.send(first.text, images: first.images)
+                    try await chat.send(first.text, skill: first.skill, images: first.images)
+                    Haptics.tap()
                     if chat.isImageChat && store.drafts.draft(sessionId).text == first.text { store.drafts.clear(sessionId) }
                 } catch {
                     chat.handBack(first)
@@ -114,6 +117,21 @@ struct ChatView: View {
         prefs.shows("hardware", localModelLoaded: monitor?.localModelLoaded ?? false) ? monitor : nil
     }
 
+    /// Up to this many blocks the transcript is a plain stack, not a lazy one.
+    private static let eagerBlocks = 80
+
+    /// The transcript's column. A short chat draws every row, because on iOS 27.2 a
+    /// `LazyVStack` leaves some rows (a prompt bubble and its strategy line) out of the
+    /// accessibility tree while they are drawn, so VoiceOver and XCTest can't reach them
+    /// (#2547, #2993). A long chat keeps the lazy stack: drawing hundreds of rows costs more.
+    @ViewBuilder private func transcriptStack<C: View>(blocks: Int, @ViewBuilder content: () -> C) -> some View {
+        if blocks <= Self.eagerBlocks {
+            VStack(alignment: .leading, spacing: 12, content: content)
+        } else {
+            LazyVStack(alignment: .leading, spacing: 12, content: content)
+        }
+    }
+
     @ViewBuilder private func content(_ chat: ChatModel) -> some View {
         let flex = self.flex
         ScrollViewReader { proxy in
@@ -130,7 +148,7 @@ struct ChatView: View {
             let left = ceil((bounds.minX + 16) * displayScale) / displayScale
             let right = floor((bounds.maxX - 16) * displayScale) / displayScale
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 12) {
+                transcriptStack(blocks: chat.blocks.count) {
                     if let n = chat.session?.omittedMessages, n > 0 {
                         Text("\(n) earlier messages are on \(store.active?.name ?? "your computer").")
                             .font(.footnote).foregroundStyle(palette.inkFaint).frame(maxWidth: .infinity)
@@ -207,7 +225,7 @@ struct ChatView: View {
                         let working = chat.turn.compacting ? String(localized: "Compacting context") : String(localized: "Working…")
                         HStack(spacing: 8) {
                             ProgressView().controlSize(.small)
-                            Text(working).font(.footnote).foregroundStyle(palette.inkSoft)
+                            Text(working).font(.footnote).modifier(ActivityInk(active: true))
                         }
                         // A status line a full row tall: the audit measures it as a target.
                         .frame(minHeight: 44)
@@ -706,6 +724,11 @@ enum TranscriptRow: Identifiable {
                 if first[t] == nil { first[t] = i }
             }
         }
+        // A turn's approach line opens with its steps; a turn with none to fold keeps it under the prompt.
+        var approach = Array(repeating: FoldItem?.none, count: turnIds.count)
+        for (i, row) in rows.enumerated() where first[turnOf[i]] != nil {
+            if let section = row.strategyItem(strategies) { approach[turnOf[i]] = section }
+        }
         var out: [FoldItem] = []
         for (i, row) in rows.enumerated() {
             let t = turnOf[i]
@@ -713,10 +736,11 @@ enum TranscriptRow: Identifiable {
             if first[t] == i {
                 let live = running && t == turnIds.count - 1
                 out.append(.summary(turn: turnIds[t], steps: steps[t], thought: thought[t], running: live, note: live ? latest[t] : nil))
+                if isOpen, let section = approach[t] { out.append(section) }
             }
             if !(row.isStep || note(row) != nil) || isOpen {
                 out.append(.row(row, reasoning: isOpen && reasoning))
-                if let section = row.strategyItem(strategies) { out.append(section) }
+                if first[t] == nil, let section = row.strategyItem(strategies) { out.append(section) }
             }
             // End-of-turn details stay visible even when Simple folds the tool-only turn.
             out += row.footerItems(footers)
@@ -888,7 +912,7 @@ struct BlockView: View {
                         .foregroundStyle(palette.userInk)
                         .padding(10)
                         .frame(maxWidth: .infinity, alignment: .trailing)
-                        .background(palette.userBubble, in: RoundedRectangle(cornerRadius: 18))
+                        .userBubble(palette)
                 }
             } else {
                 HStack {
@@ -908,7 +932,7 @@ struct BlockView: View {
                         }
                     }
                     .padding(.horizontal, 14).padding(.vertical, 10)
-                    .background(palette.userBubble, in: RoundedRectangle(cornerRadius: 18))
+                    .userBubble(palette)
                 }
                 // A text-only prompt is one leaf element that says everything it shows. A merged
                 // element can come out of the lazy transcript missing from the accessibility tree
@@ -968,7 +992,7 @@ struct BlockView: View {
             AssistantReply(text: text, streaming: streaming, sessionId: chat.sessionId, voice: voice)
                 .modifier(StreamingReply(active: streaming, text: text))
         } else {
-            MarkdownText(text: text, topics: true, askTail: voice == .reply || voice == .attention)
+            MarkdownText(text: text, topics: true, askTail: voice == .reply || voice == .attention, streaming: streaming)
                 .foregroundStyle(voice == .working ? palette.inkSoft : palette.ink)
                 .modifier(StreamingReply(active: streaming, text: text))
         }
@@ -1325,10 +1349,11 @@ struct Composer: View {
     @Environment(\.palette) private var palette
     @State private var text = ""
     @State private var skill: SkillSummary?
-    /// A saved prompt from the computer, run with what's typed after it.
-    @State private var prompt: SavedPrompt?
     @State private var photos: [PhotosPickerItem] = []
     @State private var pickingPhotos = false
+    @State private var pickingFiles = false
+    /// Files picked from + → Files: they go to the computer at once and attach to this chat.
+    @State private var fileTray = FileTray()
     /// The repository list is open, and the last repository added (shown briefly).
     @State private var pickingRepo = false
     @State private var repoAdded: String?
@@ -1381,35 +1406,20 @@ struct Composer: View {
                 }
                 .padding(.horizontal, 10).padding(.vertical, 4).background(palette.accent.opacity(0.15), in: Capsule()).foregroundStyle(palette.accent)
             }
-            if let prompt {
-                HStack(spacing: 6) {
-                    Label("/\(prompt.name)", systemImage: "text.badge.star").font(.caption.weight(.semibold))
-                    Button { self.prompt = nil } label: { Image(systemName: "xmark.circle.fill") }.accessibilityLabel("Remove saved prompt")
-                }
-                .padding(.horizontal, 10).padding(.vertical, 4).background(palette.accent.opacity(0.15), in: Capsule()).foregroundStyle(palette.accent)
-                .accessibilityIdentifier("chat.savedPrompt")
-            }
             if !skillMatches.isEmpty || !promptMatches.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack {
                         ForEach(promptMatches) { p in
                             Button {
-                                // After existing text the prompt's text replaces the `/query`; alone it becomes the chip.
-                                if SlashMenu.trigger(text)?.atStart == false {
-                                    text = SlashMenu.textAfterPrompt(text, promptText: p.text(input: ""))
-                                } else {
-                                    prompt = p
-                                    skill = nil
-                                    text = ""
-                                }
+                                insertSavedPrompt(p, replacingSlash: true)
                             } label: {
                                 slashChip("/\(p.name)", p.body, saved: true)
                             }.buttonStyle(.plain)
                         }
                         ForEach(skillMatches) { s in
                             Button {
+                                guard availableSkills.contains(s) else { return }
                                 skill = s
-                                prompt = nil
                                 text = SlashMenu.textAfterSkill(text)
                             } label: {
                                 slashChip("/\(s.name)", s.description, saved: false)
@@ -1451,6 +1461,13 @@ struct Composer: View {
                     }
                     .padding(.horizontal, 12).padding(.top, 10)
                 }
+                if let why = fileTray.error {
+                    Text(why).font(.caption).foregroundStyle(palette.danger).padding(.horizontal, 12).padding(.top, 10)
+                }
+                if !fileTray.files.isEmpty {
+                    ComposerFiles(tray: fileTray, retry: { fileTray.retry($0); uploadFiles() })
+                        .padding(.horizontal, 12).padding(.top, 10)
+                }
                 // Markdown source with a formatting toolbar in the card (MD-3); VoiceOver's
                 // "Hide keyboard" action is on the text view itself.
                 MarkdownComposerField(text: $text, focused: $focused,
@@ -1487,6 +1504,12 @@ struct Composer: View {
             .composerPanel(.solid)
         }
         .photosPicker(isPresented: $pickingPhotos, selection: $photos, maxSelectionCount: 4, matching: .images)
+        .fileImporter(isPresented: $pickingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            guard case .success(let urls) = result else { return }
+            guard store.conn == .online else { fileTray.error = String(localized: "Files go only while your computer is connected."); return }
+            fileTray.add(urls)
+            uploadFiles()
+        }
         .sheet(isPresented: $pickingRepo) {
             RepositoryPicker { repo in
                 _ = try await chat.addRepository(repo)
@@ -1562,48 +1585,55 @@ struct Composer: View {
     }
 
     private var addMenu: some View {
-        Menu {
-            // As on the desktop's create menu: another agent, a photo or a video chat, or a terminal beside this one.
-            Button { app.requestNewChat(.agent) } label: { Label(NewChatKind.agent.title, systemImage: NewChatKind.agent.symbol) }
-                .accessibilityIdentifier("composer.newAgent")
-            Button { app.requestNewChat(.photo) } label: { Label(NewChatKind.photo.title, systemImage: NewChatKind.photo.symbol) }
-                .accessibilityIdentifier("composer.newPhoto")
-            Button { app.requestNewChat(.video) } label: { Label(NewChatKind.video.title, systemImage: NewChatKind.video.symbol) }
-                .accessibilityIdentifier("composer.newVideo")
-            if prefs.shows("terminal") {
-                Button(action: openTerminals) { Label("Terminal", systemImage: "terminal") }
-                    .disabled(chat.savedAt != nil)
-                    .accessibilityIdentifier("composer.terminal")
-            }
-            if !chat.isImageChat {
-                Button { pickingRepo = true } label: { Label("Add repository", systemImage: "arrow.down.to.line") }
-                    .disabled(chat.savedAt != nil || store.conn != .online)
-                    .accessibilityIdentifier("composer.addRepository")
-            }
-            Divider()
-            if !store.pcSettings.prompts.isEmpty {
-                Menu {
-                    ForEach(store.pcSettings.prompts) { p in Button("/\(p.name)") { prompt = p; skill = nil } }
-                } label: { Label("Saved prompts", systemImage: "text.badge.star") }
-            }
-            if !chat.isImageChat && !chat.skills.isEmpty {
-                Menu {
-                    ForEach(chat.skills) { s in Button("/\(s.name)") { skill = s; prompt = nil } }
-                } label: { Label("Skills on \(store.active?.name ?? "computer")", systemImage: "wand.and.stars") }
-            }
-            // A PhotosPicker inside a Menu never opens its sheet: the menu closing dismisses it.
-            Button { pickingPhotos = true } label: {
-                Label(chat.isImageChat ? "Photos to edit" : "Photos", systemImage: "photo.on.rectangle")
+        ComposerAddMenu(identifier: "composer.add") {
+            // What to attach first, then this chat's tools; a new chat of each kind last (composer-add-menu-design.html).
+            AddMenuRow(title: chat.isImageChat ? "Photos to edit" : "Photos", detail: "From your library", symbol: "photo.on.rectangle", identifier: "composer.pickPhotos") { pickingPhotos = true }
+            if !chat.isImageChat && chat.savedAt == nil {
+                AddMenuRow(title: "Files", detail: "Any file up to 50 MB", symbol: "doc", identifier: "composer.files") { pickingFiles = true }
             }
             // Asked for by the user, so iOS shows its paste prompt only then.
-            Button { pasteImages() } label: { Label("Paste image", systemImage: "doc.on.clipboard") }
-                .disabled(!UIPasteboard.general.hasImages)
-        } label: {
-            ComposerGlyph(name: "plus").foregroundStyle(palette.inkSoft)
-                .frame(width: 44, height: 44).contentShape(Rectangle())
+            if UIPasteboard.general.hasImages {
+                AddMenuRow(title: "Paste image", detail: "From the clipboard", symbol: "doc.on.clipboard", identifier: "composer.paste") { pasteImages() }
+            }
+            let terminal = prefs.shows("terminal") && chat.savedAt == nil
+            let repository = !chat.isImageChat && chat.savedAt == nil && store.conn == .online
+            let prompts = availablePrompts
+            let skills = availableSkills
+            if terminal || repository || !prompts.isEmpty || !skills.isEmpty { AddMenuRule() }
+            if repository {
+                AddMenuRow(title: "Add repository", detail: "Work on it in this chat", symbol: "arrow.down.to.line", identifier: "composer.addRepository") { pickingRepo = true }
+            }
+            if terminal {
+                AddMenuRow(title: "Terminal", detail: "Beside this chat", symbol: "terminal", identifier: "composer.terminal", action: openTerminals)
+            }
+            if !prompts.isEmpty {
+                AddMenuSubmenu(title: "Saved prompts", detail: "\(prompts.count) on \(store.active?.name ?? String(localized: "your computer"))", symbol: "text.badge.star", identifier: "composer.savedPrompts") {
+                    ForEach(prompts) { p in
+                        AddMenuRow(title: "/\(p.name)", symbol: "text.badge.star", identifier: "composer.prompt.\(p.name)") { insertSavedPrompt(p, replacingSlash: false) }
+                    }
+                }
+            }
+            if !skills.isEmpty {
+                AddMenuSubmenu(title: "Skills", detail: "\(skills.count) on \(store.active?.name ?? String(localized: "your computer"))", symbol: "wand.and.stars", identifier: "composer.skills") {
+                    ForEach(skills) { s in
+                        AddMenuRow(title: "/\(s.name)", detail: s.description.isEmpty ? nil : "\(s.description)", symbol: "wand.and.stars", identifier: "composer.skill.\(s.name)") { if availableSkills.contains(s) { skill = s } }
+                    }
+                }
+            }
+            AddMenuRule()
+            // As on the desktop's create menu: another agent, a photo or a video chat.
+            AddMenuSubmenu(title: "New chat", detail: "Agent, Photo or Video", symbol: "plus.bubble", identifier: "composer.newChat") {
+                AddMenuRow(title: NewChatKind.agent.title, detail: NewChatKind.agent.detail, symbol: NewChatKind.agent.symbol, identifier: "composer.newAgent") { app.requestNewChat(.agent) }
+                AddMenuRow(title: NewChatKind.photo.title, detail: NewChatKind.photo.detail, symbol: NewChatKind.photo.symbol, identifier: "composer.newPhoto") { app.requestNewChat(.photo) }
+                AddMenuRow(title: NewChatKind.video.title, detail: NewChatKind.video.detail, symbol: NewChatKind.video.symbol, identifier: "composer.newVideo") { app.requestNewChat(.video) }
+            }
         }
-        .accessibilityLabel("Add")
-        .accessibilityIdentifier("composer.add")
+    }
+
+    /// Sends the picked files to this chat on the computer, one after another.
+    private func uploadFiles() {
+        guard let remote = try? store.remote() else { fileTray.error = String(localized: "Files go only while your computer is connected."); return }
+        Task { await fileTray.upload(to: chat.sessionId, via: remote) }
     }
 
     private func workspaceLine(namedMode: Bool) -> some View {
@@ -1676,12 +1706,12 @@ struct Composer: View {
 
     /// The desktop's ghost suggestion: the box's placeholder while it is empty and the chat has a next message to offer.
     private var ghost: String? {
-        guard text.isEmpty, error == nil, skill == nil, prompt == nil, chat.savedAt == nil, !chat.isImageChat else { return nil }
+        guard text.isEmpty, error == nil, skill == nil, chat.savedAt == nil, !chat.isImageChat else { return nil }
         return chat.suggestedNext
     }
 
     private var hasContent: Bool {
-        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || skill != nil || prompt != nil || !images.isEmpty
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || skill != nil || !images.isEmpty || !fileTray.arrived.isEmpty
     }
 
     private func slashChip(_ name: String, _ detail: String, saved: Bool) -> some View {
@@ -1695,10 +1725,24 @@ struct Composer: View {
         .accessibilityHint(saved ? "A saved prompt from your computer" : "A skill on your computer")
     }
 
+    private var availablePrompts: [SavedPrompt] {
+        chat.isOnActiveComputer && !chat.isImageChat ? store.pcSettings.prompts : []
+    }
+
+    private var availableSkills: [SkillSummary] {
+        chat.isOnActiveComputer && !chat.isImageChat ? chat.skills : []
+    }
+
+    private func insertSavedPrompt(_ prompt: SavedPrompt, replacingSlash: Bool) {
+        guard availablePrompts.contains(prompt) else { return }
+        skill = nil
+        text = SlashMenu.inserting(prompt, into: text, replacingSlash: replacingSlash)
+    }
+
     /// `/fi` → the computer's saved prompts starting with "fi", at the start or after what's typed.
     private var promptMatches: [SavedPrompt] {
-        guard skill == nil, prompt == nil, let q = SlashMenu.trigger(text)?.query.lowercased() else { return [] }
-        return store.pcSettings.prompts.filter { q.isEmpty || $0.name.lowercased().hasPrefix(q) }.prefix(6).map { $0 }
+        guard skill == nil, let q = SlashMenu.trigger(text)?.query.lowercased() else { return [] }
+        return availablePrompts.filter { q.isEmpty || $0.name.lowercased().hasPrefix(q) }.prefix(6).map { $0 }
     }
 
     /// Images on the clipboard, scaled like picked photos (at most four in the message).
@@ -1715,7 +1759,7 @@ struct Composer: View {
         images += added
     }
 
-    private var canSend: Bool { chat.blocked == nil && !loadingPhotos && hasContent && (!chat.isImageChat || (!chat.running && !chat.sending && skill == nil)) }
+    private var canSend: Bool { chat.blocked == nil && !loadingPhotos && !fileTray.sending && hasContent && (!chat.isImageChat || (!chat.running && !chat.sending && skill == nil)) }
 
     private var current: Draft { Draft(text: text, skill: skill, images: images, refusal: refusal) }
 
@@ -1756,8 +1800,8 @@ struct Composer: View {
 
     /// `/re` → the computer's skills starting with "re", at the start or after what's typed.
     private var skillMatches: [SkillSummary] {
-        guard skill == nil, prompt == nil, let q = SlashMenu.trigger(text)?.query.lowercased() else { return [] }
-        return chat.isImageChat ? [] : chat.skills.filter { q.isEmpty || $0.name.lowercased().hasPrefix(q) }.prefix(8).map { $0 }
+        guard skill == nil, let q = SlashMenu.trigger(text)?.query.lowercased() else { return [] }
+        return availableSkills.filter { q.isEmpty || $0.name.lowercased().hasPrefix(q) }.prefix(8).map { $0 }
     }
 
     /// A confirm or a choice from a voice command: answered by voice or a tap.
@@ -1889,16 +1933,16 @@ struct Composer: View {
         // "/name rest" typed out in full runs that skill.
         if !chat.isImageChat, s == nil, body.hasPrefix("/"), let space = body.firstIndex(of: " ") ?? Optional(body.endIndex) {
             let name = String(body[body.index(after: body.startIndex)..<space])
-            if let match = chat.skills.first(where: { $0.name == name }) {
+            if let match = availableSkills.first(where: { $0.name == name }) {
                 s = match
                 body = String(body[space...]).trimmingCharacters(in: .whitespaces)
-            } else if prompt == nil, let saved = store.pcSettings.prompts.first(where: { $0.name == name }) {
+            } else if let saved = availablePrompts.first(where: { $0.name == name }) {
                 body = saved.text(input: String(body[space...]))
             }
         }
-        // A saved prompt sends its text, then what was typed: an ordinary prompt the computer runs.
-        if s == nil, let prompt { body = prompt.text(input: body) }
-        let sentPrompt = prompt
+        // Files alone: the chat shows what went. They're already attached on the computer.
+        if body.isEmpty && s == nil && images.isEmpty { body = fileTray.onlyFilesText }
+        fileTray.sent()
         let sentImages = images
         let sentBody = body
         let sentSkill = s
@@ -1911,7 +1955,7 @@ struct Composer: View {
                 do {
                     try await chat.send(sentBody, skill: sentSkill, images: sentImages)
                     if text == saved {
-                        text = ""; prompt = nil
+                        text = ""
                         // The photos were edited: they leave the box with the prompt.
                         if images == sentImages { images = []; photos = [] }
                         saveDraft()
@@ -1923,7 +1967,6 @@ struct Composer: View {
         }
         text = ""
         skill = nil
-        prompt = nil
         images = []
         photos = []
         error = nil
@@ -1941,7 +1984,6 @@ struct Composer: View {
                 // Words dictated since stay after the refused message.
                 text = text.isEmpty ? saved : saved + " " + text
                 skill = sentSkill
-                prompt = sentPrompt
                 images = sentImages
                 return false
             }
@@ -2081,25 +2123,37 @@ struct StepsSummaryRow: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        HStack(spacing: 8) {
-            Group {
-                if running {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Image(systemName: "list.bullet").font(.caption).foregroundStyle(palette.inkFaint)
+        // The status gets the whole width; Show steps sits on its own line under it.
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                Group {
+                    if running {
+                        ProgressView().controlSize(.regular)
+                    } else {
+                        Image(systemName: "list.bullet").font(.body).foregroundStyle(palette.inkFaint)
+                    }
                 }
+                .frame(width: 24)
+                .accessibilityHidden(true)
+                Text(text).font(.subheadline).lineLimit(2).modifier(ActivityInk(active: running))
             }
-            .frame(width: 18)
-            .accessibilityHidden(true)
-            Text(text).font(.footnote).foregroundStyle(palette.inkSoft).lineLimit(1)
-            Spacer(minLength: 8)
             Button(action: toggle) {
                 Text(open ? LocalizedStringKey("Hide steps") : "Show steps").font(.footnote.weight(.semibold)).foregroundStyle(palette.accent)
-                    .padding(.horizontal, 4).frame(minHeight: 44).contentShape(Rectangle())
+                    .padding(.trailing, 8).frame(minHeight: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .padding(.leading, 34)
             .accessibilityIdentifier("chat.steps")
         }
         .accessibilityElement(children: .contain)
+    }
+}
+
+extension View {
+    /// A prompt's bubble: the user colour, a touch lighter at the top, lifted off the page.
+    func userBubble(_ palette: Palette, radius: CGFloat = 18) -> some View {
+        background(LinearGradient(colors: [palette.userBubble.opacity(0.8), palette.userBubble], startPoint: .top, endPoint: .bottom),
+                   in: RoundedRectangle(cornerRadius: radius))
+            .shadow(color: palette.userBubble.opacity(0.3), radius: 10, y: 5)
     }
 }
