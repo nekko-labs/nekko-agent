@@ -4,7 +4,9 @@ import { basename, dirname, join, resolve } from "node:path";
 import {
   PLUGIN_LEVELS,
   pluginConnectorsFrom,
+  type CatalogInspection,
   type ClaudeCodePlugin,
+  type PluginCatalog,
   type InstalledPlugin,
   type McpServerConfig,
   type PluginConnectorSummary,
@@ -52,6 +54,9 @@ export interface PluginClient {
   pluginsContributions(): Promise<PluginContributions>;
   pluginsLog(limit?: number): Promise<PluginLogEvent[]>;
   pluginsClaudeCode(): Promise<ClaudeCodePlugin[]>;
+  pluginsCatalog(refresh?: boolean): Promise<PluginCatalog>;
+  pluginsCatalogInspect(id: string): Promise<CatalogInspection>;
+  pluginsCatalogInstall(id: string, approve?: string): Promise<PluginInstallOutcome>;
   pluginsSurfaces(): Promise<PluginSurfaces>;
   pluginsToolAccess(id: string): Promise<PluginToolAccess>;
   pluginsSetToolAccess(id: string, access: PluginToolAccess): Promise<PluginToolAccess>;
@@ -67,8 +72,9 @@ export interface PluginClient {
 
 export const PLUGINS_USAGE = `Usage:
   nekko-agent plugins list
-  nekko-agent plugins inspect <file.nekko|plugin.zip|folder>
-  nekko-agent plugins install <file.nekko|plugin.zip|folder> [--approve <fingerprint>]
+  nekko-agent plugins catalog
+  nekko-agent plugins inspect <file.nekko|plugin.zip|folder|catalog id>
+  nekko-agent plugins install <file.nekko|plugin.zip|folder|catalog id> [--approve <fingerprint>]
   nekko-agent plugins claude-code
   nekko-agent plugins enable|disable|remove <id>
   nekko-agent plugins contributions [<id>]
@@ -93,6 +99,11 @@ export type PackageRef =
  * A file goes as data, so it works against a remote --url. A folder (a Claude
  * Code plugin) goes as its path, which only a local engine can read.
  */
+/** A plugin id from Nekko's catalog rather than a file: `nekko.<name>`, when no such file or folder is here. */
+export function isCatalogId(target: string): boolean {
+  return /^nekko\.[a-z0-9-]+$/.test(target) && !existsSync(resolve(target));
+}
+
 export function readPackage(file: string): PackageRef {
   const path = resolve(file);
   if (statSync(path).isDirectory()) return { path };
@@ -289,6 +300,27 @@ export async function pluginsCommand(
     for (const p of reg.problems) lines.push(`Left out: ${p}`);
     return { output: lines.join("\n") };
   }
+  // Nekko's catalog (#4338, #4339): what it lists, and what this computer has.
+  if (sub === "catalog") {
+    const c = await client.pluginsCatalog(true);
+    if (json) return { output: c };
+    const lines = c.catalog.plugins.map((p) => {
+      const r = p.available ?? p.releases[0];
+      const state = p.blocked
+        ? `stopped by Nekko: ${p.blocked.reason}`
+        : !p.available
+          ? `needs a newer Nekko Agent (${p.releases[p.releases.length - 1]?.minimumNekko ?? "?"})`
+          : !p.installed
+            ? `install: nekko-agent plugins install ${p.id}`
+            : p.installed === p.available.version
+              ? "installed"
+              : `installed ${p.installed}, update: nekko-agent plugins install ${p.id}`;
+      return `${p.id} ${r?.version ?? ""}  ${r ? badge(r.level) : ""}  ${state}`;
+    });
+    if (!lines.length) lines.push("Nekko's catalog lists no plugins yet.");
+    if (c.error) lines.unshift(`Showing the list from ${new Date(c.fetchedAt).toISOString()}: ${c.error}`);
+    return { output: lines.join("\n") };
+  }
   if (sub === "claude-code") {
     const found = await client.pluginsClaudeCode();
     if (json) return { output: found };
@@ -411,11 +443,15 @@ export async function pluginsCommand(
     };
   }
   if (sub === "inspect") {
-    const i = await client.pluginsInspect(readPackage(target));
+    const i = isCatalogId(target)
+      ? await client.pluginsCatalogInspect(target)
+      : await client.pluginsInspect(readPackage(target));
     return { output: json ? i : describeInspection(i, target) };
   }
   if (sub === "install") {
-    const out = await client.pluginsInstall(readPackage(target), approve);
+    const out = isCatalogId(target)
+      ? await client.pluginsCatalogInstall(target, approve)
+      : await client.pluginsInstall(readPackage(target), approve);
     if (out.status === "needsApproval")
       return {
         output: json ? out : describeInspection(out.inspection, target),

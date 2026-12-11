@@ -3,7 +3,7 @@ status: accepted
 date: 2026-12-11
 ---
 
-# 0177. Rail groups slide out as sub-panels, More is Extras, and a chat swipes right in two stages
+# 0180. Rail groups slide out as sub-panels, More is Extras, and a chat swipes right in two stages
 
 ## Context
 

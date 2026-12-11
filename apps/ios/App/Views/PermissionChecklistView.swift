@@ -9,7 +9,7 @@ struct PermissionChecklistView: View {
     @Environment(\.palette) private var palette
     @Environment(\.colorScheme) private var scheme
     @Environment(\.scenePhase) private var phase
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     @State private var permissions = PermissionChecklist()
     @State private var request: Task<Void, Never>?
     @State private var focus: PermissionChecklist.Item?

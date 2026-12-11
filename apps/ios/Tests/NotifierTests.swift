@@ -14,7 +14,11 @@ final class NotifierTests: XCTestCase {
         var inFlight = 0
         var maximumInFlight = 0
         func permission() async -> NotificationPermission { status }
-        func add(_ request: UNNotificationRequest) async throws { requests.append(request) }
+        var refuses = false
+        func add(_ request: UNNotificationRequest) async throws {
+            if refuses { throw UNError(.notificationsNotAllowed) }
+            requests.append(request)
+        }
         func setBadge(_ count: Int) async throws {
             inFlight += 1
             maximumInFlight = max(maximumInFlight, inFlight)
@@ -98,6 +102,18 @@ final class NotifierTests: XCTestCase {
         notifier.post(.done(sessionId: "quiet", messageId: nil), chatTitle: "Quiet", computer: "Mac", hideContent: false)
         await notifier.finishPosts()
         XCTAssertNil(delivery.requests.last?.content.sound)
+    }
+
+    /// iOS refused a timed request just after install, and the app still said it was shown (#4581).
+    func testTheTestNotificationGoesOutAtOnceAndSaysWhenIOSRefusesIt() async throws {
+        let delivery = Delivery()
+        let notifier = Notifier(delivery: delivery)
+        let shown = await notifier.postTest(computer: "Work Mac")
+        XCTAssertTrue(shown)
+        XCTAssertNil(try XCTUnwrap(delivery.requests.last).trigger)
+        delivery.refuses = true
+        let refused = await notifier.postTest(computer: "Work Mac")
+        XCTAssertFalse(refused)
     }
 
     /// Only an MCP tool's approval offers "Always allow this tool", and that action

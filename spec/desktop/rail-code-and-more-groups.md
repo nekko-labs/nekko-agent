@@ -37,7 +37,7 @@ The Skills and Connectors shortcuts at the top of the Settings rail, and the "Ba
 
 ## Boundaries
 
-No new permissions, credentials, network calls or stored data beyond the `sidebarViews` and `navOrder` settings and the remembered rail in local storage. Decisions: [0170](../../docs/decisions/0170-the-desktop-rail-groups-pages-under-code-and-more.md), and [0177](../../docs/decisions/0177-rail-groups-slide-out-and-a-chat-swipes-in-two-stages.md) for the sub-panel.
+No new permissions, credentials, network calls or stored data beyond the `sidebarViews` and `navOrder` settings and the remembered rail in local storage. Decisions: [0170](../../docs/decisions/0170-the-desktop-rail-groups-pages-under-code-and-more.md), and [0180](../../docs/decisions/0180-rail-groups-slide-out-and-a-chat-swipes-in-two-stages.md) for the sub-panel.
 
 ## Plugins under Extras (2026-12-10, #4666)
 

@@ -86,7 +86,8 @@ import kotlinx.coroutines.launch
 
 /** How far the side panel is open (0 closed, 1 open), driven by the button, a drag and Back (#4274). */
 @Stable
-class SidePanelState {
+class SidePanelState(private val onOpen: () -> Unit = {}) {
+    private var settledOpen = false
     val progress = Animatable(0f)
     /** The panel's width on this screen, set by its host. */
     internal var widthPx = 1f
@@ -95,7 +96,11 @@ class SidePanelState {
         private set
 
     suspend fun settle(open: Boolean, reduceMotion: Boolean) {
-        if (open) opens++
+        if (open && !settledOpen) {
+            opens++
+            onOpen()
+        }
+        settledOpen = open
         // Critically damped, as on the iPhone: it follows through from the finger and never overshoots.
         val spec = if (reduceMotion) spring<Float>(dampingRatio = 1f, stiffness = 1500f)
         else spring(dampingRatio = 1f, stiffness = if (open) 220f else 380f)

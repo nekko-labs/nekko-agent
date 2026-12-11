@@ -2638,6 +2638,7 @@ name = "nekko-plugins"
 version = "0.10.1004"
 dependencies = [
  "base64 0.22.1",
+ "chrono",
  "flate2",
  "p256",
  "regress",

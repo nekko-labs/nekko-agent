@@ -1,4 +1,5 @@
 import { EASE_OUT } from '../easing.js';
+import { reducedMotionQuery } from '../motion.js';
 
 const MOVE_MS = 260;
 const FADE_MS = 120;
@@ -16,7 +17,7 @@ export function captureFirstSend(pane: HTMLElement | null, editor: HTMLElement |
 export function playFirstSend(pane: HTMLElement, origin: Origin) {
   const dock = composer(pane);
   if (!dock || typeof dock.animate !== 'function') return;
-  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const reduced = reducedMotionQuery().matches;
   const prompt = firstPrompt(pane);
   // Read final geometry before starting any effects. The real layout is already docked.
   const to = dock.getBoundingClientRect();

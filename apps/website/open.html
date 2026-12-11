@@ -23,7 +23,15 @@
       :root[data-theme='dark'] .open-actions a { background: rgba(255, 255, 255, 0.08); }
       :root[data-theme='dark'] .open-actions a.open-primary { background: var(--accent); color: var(--bg); }
       .open-small { font-size: 13px !important; }
+      .open-page { padding-top: 120px; }
+      .open-page h1, .open-page p { transition: opacity .2s cubic-bezier(.22, 1, .36, 1); }
+      .open-hint { margin-top: 20px !important; font-size: 13px !important; }
+      .open-page[data-open-state='checking'] .link-wave { animation-play-state: paused; opacity: 0; }
+      .open-page[data-open-state='checking'] .link-tile { animation: open-breathe 1.2s cubic-bezier(.22, 1, .36, 1) infinite alternate; }
+      .open-page[data-open-state='not-opened'] .link-wave, .open-page[data-open-state='incomplete'] .link-wave { display: none; }
+      @keyframes open-breathe { from { opacity: .7; } to { opacity: 1; } }
     </style>
+    <link rel="stylesheet" href="/link-motion.css?v=1" />
     <link rel="stylesheet" href="/website-language.css">
     <script src="/website-language.js"></script>
   </head>
@@ -33,14 +41,16 @@
     </header>
 
     <main>
-      <div class="open-page">
+      <div class="open-page link-stage link-enter" data-open-page aria-live="polite">
+        <div class="link-launch" data-open-launch aria-hidden="true"><span class="link-wave"></span><span class="link-wave"></span><span class="link-wave"></span><span class="link-tile"><img src="/logo.svg?v=plum-white-2" alt="" /></span></div>
         <h1 data-open-title>Opening in Nekko Agent…</h1>
         <p data-open-text>This link opens a file on the computer that made it.</p>
-        <div class="open-actions"><a class="open-primary" data-open-app href="/#download">Open Nekko Agent</a><a href="/#download">Don't have it? Download</a></div>
+        <div class="open-actions"><a class="open-primary" data-open-app href="/#download">Open Nekko Agent</a><a href="/download">Don't have it? Download</a></div>
+        <p class="open-hint" data-open-hint>To view it in a browser too, share it from Nekko Agent.</p>
       </div>
     </main>
 
     <!-- No analytics here: the page's URL names a file on someone's computer. -->
-    <script src="/open.js?v=1"></script>
+    <script src="/open.js?v=2"></script>
   </body>
 </html>
