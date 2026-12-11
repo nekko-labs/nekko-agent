@@ -271,7 +271,8 @@ fn e(err: HttpError) -> String {
 /// Rejected: non-ASCII, `..` segments, `//`, any `://` scheme, backslashes,
 /// paths over 200 characters.
 pub fn validate_api_path(path: &str) -> bool {
-    const ALLOWED_PREFIXES: &[&str] = &["/v1/account/", "/v1/billing/", "/v1/referrals/", "/v1/offers/", "/v1/shares/", "/v1/s/"];
+    const ALLOWED_PREFIXES: &[&str] =
+        &["/v1/account/", "/v1/billing/", "/v1/referrals/", "/v1/offers/", "/v1/shares/", "/v1/s/"];
     if path.len() > 200 {
         return false;
     }
