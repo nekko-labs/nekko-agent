@@ -4,7 +4,7 @@ import SwiftUI
 struct ReconnectingNotice: View {
     let name: String
     @Environment(\.palette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
