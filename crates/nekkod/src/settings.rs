@@ -83,7 +83,8 @@ fn is_preset_id(p: &str) -> bool {
 /// A plugin's theme, `<plugin id>:<theme id>` (#4327), so a phone matching
 /// this computer can use it too (decision 0179).
 fn is_plugin_theme_id(p: &str) -> bool {
-    p.split_once(':').is_some_and(|(plugin, theme)| nekko_plugins::is_plugin_id(plugin) && nekko_plugins::is_part_id(theme))
+    p.split_once(':')
+        .is_some_and(|(plugin, theme)| nekko_plugins::is_plugin_id(plugin) && nekko_plugins::is_part_id(theme))
 }
 
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
