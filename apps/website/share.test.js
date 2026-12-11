@@ -2,7 +2,7 @@
 /** nekkoagent.com/s/<id>#k=<key>: what the page opens, and what it says when it can't. */
 import {readFileSync} from 'node:fs';
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
-import {TERMS_SHOWN, linkParts, openSealed, run} from './share.js';
+import {TERMS_SHOWN, appLink, handOff, linkParts, openSealed, pace, run} from './share.js';
 import {useToken} from './account/session.js';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -14,8 +14,11 @@ const state = () => document.querySelector('[data-share-state]')?.dataset.shareS
 
 beforeEach(() => {
   useToken('');
-  document.body.innerHTML = '<span data-share-name></span><button data-share-download hidden></button><main data-share></main>';
+  Object.assign(pace, {step: 0, leave: 0, appWait: 0, frameWait: 0});
+  document.body.innerHTML = '<span data-share-name></span><button data-share-download hidden></button><button data-share-app hidden></button><main data-share></main>';
 });
+const button = (name) => [...document.querySelectorAll('main button')].find((b) => b.textContent === name);
+const settle = async () => { for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r)); };
 afterEach(() => vi.unstubAllGlobals());
 
 describe('the link', () => {
@@ -37,17 +40,49 @@ describe('opening', () => {
     await expect(openSealed(vector.blob, 'A'.repeat(43))).rejects.toThrow();
     await expect(openSealed(vector.blob.slice(0, 40) + (vector.blob[40] === 'A' ? 'B' : 'A') + vector.blob.slice(41), vector.key)).rejects.toThrow();
   });
+  test('checks the link, then offers Open in Nekko Agent and View on the web', async () => {
+    vi.stubGlobal('fetch', answer(200, {blob: vector.blob}));
+    const seen = [];
+    const watch = new MutationObserver(() => { const s = state(); if (s && seen.at(-1) !== s) seen.push(s); });
+    watch.observe(document.querySelector('main'), {childList: true, subtree: true, attributes: true});
+    await run(document, at);
+    await settle();
+    watch.disconnect();
+    expect(seen).toEqual(['checking', 'ready']);
+    expect(document.querySelector('.share-card h1').textContent).toBe('checkout-design.html');
+    expect([...document.querySelectorAll('main button')].map((b) => b.textContent)).toEqual(['Open in Nekko Agent', 'View on the web', 'Download']);
+    expect(document.querySelector('[data-share-download]').hidden).toBe(true);
+  });
   test('shows a page only in the sandboxed frame, and never sends the key', async () => {
     const fetched = answer(200, {blob: vector.blob});
     vi.stubGlobal('fetch', fetched);
     await run(document, at);
+    button('View on the web').click();
+    await settle();
+    expect(state()).toBe('viewing');
     const frame = document.querySelector('iframe');
     expect(frame.getAttribute('sandbox')).toBe('allow-scripts');
     expect(frame.getAttribute('src')).toBe('/share-frame');
     expect(document.querySelector('main h1')).toBeNull();
     expect(document.querySelector('[data-share-name]').textContent).toBe('checkout-design.html');
     expect(document.querySelector('[data-share-download]').hidden).toBe(false);
+    expect(document.querySelector('[data-share-app]').hidden).toBe(false);
     expect(JSON.stringify(fetched.mock.calls)).not.toContain(vector.key);
+  });
+  test('the web view keeps its skeleton until the frame says it drew', async () => {
+    Object.assign(pace, {frameWait: 60_000});
+    vi.stubGlobal('fetch', answer(200, {blob: vector.blob}));
+    await run(document, at);
+    button('View on the web').click();
+    await settle();
+    const view = document.querySelector('.share-view');
+    expect(view.getAttribute('aria-busy')).toBe('true');
+    const frame = document.querySelector('iframe');
+    window.dispatchEvent(new MessageEvent('message', {data: 'nekko-share-frame-shown', source: window}));
+    expect(view.dataset.loaded).toBeUndefined();
+    window.dispatchEvent(new MessageEvent('message', {data: 'nekko-share-frame-shown', source: frame.contentWindow}));
+    expect(view.dataset.loaded).toBe('');
+    expect(view.getAttribute('aria-busy')).toBeNull();
   });
   test('asks a visitor to sign in, by email code only, when the file is for some people', async () => {
     vi.stubGlobal('fetch', vi.fn(async (url) => String(url).includes('/auth/config')
@@ -68,6 +103,35 @@ describe('opening', () => {
     vi.stubGlobal('fetch', answer(200, {blob: vector.blob}));
     await run(document, {...at, hash: '#k=' + 'A'.repeat(43)});
     expect(state()).toBe('damaged');
+  });
+});
+
+describe('handing the link to Nekko Agent', () => {
+  const file = {name: 'a.html', type: 'text/html', bytes: new Uint8Array(3)};
+  const link = {id: ID, key: vector.key};
+  test('is the app link with the id and key, and nothing else', () => {
+    expect(appLink(link)).toBe('nekko-agent://library/shared?id=' + ID + '&k=' + vector.key);
+  });
+  test('says it was sent when the tab loses focus to the app', () => {
+    Object.assign(pace, {appWait: 60_000});
+    const go = vi.fn();
+    handOff(document, document.querySelector('main'), link, file, go);
+    expect(go).toHaveBeenCalledWith(appLink(link));
+    expect(state()).toBe('opening');
+    window.dispatchEvent(new Event('blur'));
+    expect(state()).toBe('opened');
+    expect(document.querySelector('h1').textContent).toBe('Sent to Nekko Agent');
+  });
+  test('offers the web and the download when no app answers', async () => {
+    handOff(document, document.querySelector('main'), link, file, () => {});
+    await settle();
+    expect(state()).toBe('not-opened');
+    expect(document.querySelector('main a').getAttribute('href')).toBe('/download');
+    window.dispatchEvent(new Event('blur'));
+    expect(state()).toBe('not-opened');
+    button('View on the web').click();
+    await settle();
+    expect(state()).toBe('viewing');
   });
 });
 
@@ -120,6 +184,9 @@ describe('an invite opened without an account (decision 0177)', () => {
     document.querySelector('main button').click();
     for (let i = 0; i < 6; i++) await tick();
     expect(calls.find((c) => c.body?.as === 'account').body.terms).toBe(TERMS_SHOWN);
+    expect(state()).toBe('ready');
+    button('View on the web').click();
+    await settle();
     expect(document.querySelector('iframe')).not.toBeNull();
   });
 
@@ -129,6 +196,9 @@ describe('an invite opened without an account (decision 0177)', () => {
     document.querySelectorAll('main button')[1].click();
     for (let i = 0; i < 6; i++) await tick();
     expect(calls.find((c) => c.body?.as === 'guest').body.terms).toBeUndefined();
+    expect(state()).toBe('ready');
+    button('View on the web').click();
+    await settle();
     expect(document.querySelector('iframe')).not.toBeNull();
   });
 
