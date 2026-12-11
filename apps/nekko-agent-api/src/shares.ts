@@ -1,6 +1,9 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { authenticate, type Caller, type Plan, SYNC_PLANS } from "./auth.js";
+import { account, AccountConflict, retryAuthDeletions, userForIdentity } from "./account.js";
+import { accountAllowed, authenticate, type Caller, issueToken, type Plan, SYNC_PLANS } from "./auth.js";
+import { type LifecycleSink, noLifecycleSink } from "./lifecycle-events.js";
+import { type DeleteAuthUser, InvalidSession, type SupabaseIdentity, type VerifyAccessToken } from "./supabase.js";
 import { escape, type Mailer } from "./confirmations.js";
 import type { Db } from "./db.js";
 import { featuresFor, type Features } from "./features.js";
@@ -66,7 +69,19 @@ const summary = (r: Omit<ShareRow, "blob"> & { size: number }) => ({
 export interface SharesOptions {
   /** Sends the "shared with you" email; without it people are added and nobody is emailed. */
   mailer?: Mailer;
+  /** Opening an invite with an emailed code (decision 0177); without it `POST /v1/s/:id/open` answers 503. */
+  invites?: {
+    verify: VerifyAccessToken;
+    /** Removes the sign-in a guest's code made; without it the removal waits in `pending_auth_deletions`. */
+    deleteAuthUser?: DeleteAuthUser;
+    lifecycleSink?: LifecycleSink;
+  };
 }
+
+/** The Terms and Privacy policy versions the invite page shows: `<terms>_<privacy>`, each a date. */
+const TERMS_VERSION = /^\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2}$/;
+const OPEN_AS = ["guest", "account"] as const;
+const clean = (v: unknown) => (typeof v === "string" ? v.trim().replace(/\s+/g, " ").slice(0, 60) : "");
 
 const better = (a: Role | null, b: Role | null): Role | null => (a === "editor" || b === "editor" ? "editor" : a ?? b);
 
@@ -283,12 +298,96 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features, opts: 
       await db.query("update library_share_people set opened_at = coalesce(opened_at, now()) where share_id = $1 and email = $2",
         [share.id, caller.email.toLowerCase()]);
     }
-    // Up to 10 MB, to anyone: it waits for memory like a sync page does, and the blob is read only once it has room.
+    return sealedBytes(req, reply, share, role);
+  });
+
+  /** The share's sealed bytes. Up to 10 MB, to anyone: it waits for memory like a sync page does, and the blob is read only once it has room. */
+  async function sealedBytes(req: FastifyRequest, reply: FastifyReply, share: ShareHead, role: Role) {
     await holdMemory(app, req, pageWeight(share.size));
     const { rows } = await db.query<{ blob: Buffer; revision: number }>("select blob, revision from library_shares where id = $1 and deleted_at is null", [share.id]);
     ensureClient(req);
     if (!rows[0]) return reply.code(410).send({ error: "no-longer-shared" });
     return { id: share.id, revision: rows[0].revision, blob: b64url(rows[0].blob), access: share.access, role };
+  }
+
+  /** Forgets the sign-in an emailed code made for someone who has no account here, so no Supabase user outlives the visit. */
+  async function forgetSignIn(identity: SupabaseIdentity) {
+    const { rows } = await db.query("select 1 from users where auth_subject = $1", [identity.subject]);
+    if (rows.length) return;
+    await db.query("insert into pending_auth_deletions (auth_subject) values ($1) on conflict do nothing", [identity.subject]);
+    void retryAuthDeletions(db, opts.invites?.deleteAuthUser, identity.subject).catch(() => {});
+  }
+
+  /*
+   * An invite opened by someone signed out (decision 0177). The page sends the access token from
+   * the emailed code it just verified. Someone with an account is signed in. Someone without one
+   * who is on the share's people list chooses: `as: "account"` makes the account (past the
+   * waitlist: being invited is the invitation) once they accept the Terms and Privacy policy shown
+   * (`terms`), `as: "guest"` hands over the file once and keeps nothing of them but the opened-at
+   * time. Without `as` the answer is `{ choose: true }`, and nothing is made yet.
+   */
+  app.post("/v1/s/:id/open", { config: { rateLimit: { max: 30, timeWindow: 60 * 1000 } } }, async (req, reply) => {
+    reply.header("cache-control", "no-store");
+    const invites = opts.invites;
+    if (!invites) return reply.code(503).send({ error: "sign-in-not-configured" });
+    const b = body(req);
+    const accessToken = typeof b.accessToken === "string" ? b.accessToken : "";
+    if (!accessToken || accessToken.length > 8192) return reply.code(400).send({ error: "accessToken is required" });
+    const as = b.as;
+    if (as !== undefined && !OPEN_AS.includes(as as never)) return reply.code(400).send({ error: "bad as" });
+    const share = await load((req.params as { id: string }).id);
+    if (!share) return reply.code(404).send({ error: "not-found" });
+    if (share.deleted_at) return reply.code(410).send({ error: "no-longer-shared" });
+    let identity: SupabaseIdentity;
+    try {
+      identity = await invites.verify(accessToken);
+    } catch (e) {
+      if (e instanceof InvalidSession) return reply.code(401).send({ error: "invalid-session", message: e.message });
+      throw e;
+    }
+    if (!identity.emailVerified) return reply.code(401).send({ error: "invalid-session", message: "Confirm your email address, then try again." });
+    const email = identity.email.toLowerCase();
+
+    // Already has an account: this is an ordinary sign-in, and the page reads the share with the token.
+    const existing = await db.query("select 1 from users where auth_subject = $1 or lower(email) = $2 limit 1", [identity.subject, email]);
+    if (existing.rows.length) {
+      try {
+        const user = await userForIdentity(db, identity);
+        return reply.code(201).send({ token: await issueToken(db, user.id, clean(b.label) || null), account: account(user) });
+      } catch (e) {
+        if (e instanceof AccountConflict) return reply.code(409).send({ error: "account-conflict", message: e.message });
+        throw e;
+      }
+    }
+
+    // No account: only an address the share was sent to gets anything. An org needs an account to be a member of.
+    const listed = await db.query<{ role: Role }>("select role from library_share_people where share_id = $1 and email = $2", [share.id, email]);
+    const role = listed.rows[0]?.role;
+    if (!role) {
+      await forgetSignIn(identity);
+      return reply.code(403).send({ error: "no-access", access: share.access });
+    }
+    if (as === undefined) return { choose: true, email };
+
+    if (as === "guest") {
+      await db.query("update library_share_people set opened_at = coalesce(opened_at, now()) where share_id = $1 and email = $2", [share.id, email]);
+      await forgetSignIn(identity);
+      return sealedBytes(req, reply, share, role);
+    }
+
+    const terms = typeof b.terms === "string" ? b.terms : "";
+    if (!TERMS_VERSION.test(terms)) return reply.code(400).send({ error: "terms-not-accepted" });
+    // An account outside the operator's allow-list could sign in and then be refused on every call.
+    if (!accountAllowed(req.server.accountGate, email)) return reply.code(403).send({ error: "account-not-available" });
+    try {
+      const user = await userForIdentity(db, identity);
+      await db.query("insert into consent_history (user_id, kind, value, policy_version) values ($1, 'terms', true, $2)", [user.id, terms]);
+      if (user.isNew) void (invites.lifecycleSink ?? noLifecycleSink)({ kind: "account_created", userId: user.id, email: user.email, key: user.id });
+      return reply.code(201).send({ token: await issueToken(db, user.id, clean(b.label) || null), account: account(user) });
+    } catch (e) {
+      if (e instanceof AccountConflict) return reply.code(409).send({ error: "account-conflict", message: e.message });
+      throw e;
+    }
   });
 
   // Names and emails to offer while the owner types: people in the owner's orgs and people they shared with before.

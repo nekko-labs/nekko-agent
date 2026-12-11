@@ -34,7 +34,8 @@ import { askReply, type Activity } from './components/agent-console/transcript.j
 import { accumulateDecodeMs, describeLiveActivity, emptyLiveActivity, isPrInteractionCall, isSourceTool, mergeSources, reduceLiveActivity, sourcesOf, type LiveActivity } from '@nekko-agent/shared';
 import { reportAgentWorking } from './workingAgents.js';
 
-export type LiveBlock = { kind: 'text'; text: string } | { kind: 'activity'; items: Activity[] } | { kind: 'pr'; toolCallId: string }
+/** A text block's `startedAt` is when its first words came in, for the swipe-left times. */
+export type LiveBlock = { kind: 'text'; text: string; startedAt?: number } | { kind: 'activity'; items: Activity[] } | { kind: 'pr'; toolCallId: string }
   | { kind: 'ask-reply'; toolCallId: string; message: ChatMessage };
 
 /** One session's in-flight turn, as much of it as a pane needs to redraw. */
@@ -351,7 +352,7 @@ export function applyEvent(event: AgentEvent, now = Date.now()): void {
   else if (['text', 'reasoning', 'tool_call', 'tool_result'].includes(event.type)) next.phase = undefined;
   const last = prev.blocks[prev.blocks.length - 1];
   if (event.type === 'text') {
-    const block: LiveBlock = { kind: 'text', text: clampLive((last?.kind === 'text' ? last.text : '') + event.delta) };
+    const block: LiveBlock = { kind: 'text', text: clampLive((last?.kind === 'text' ? last.text : '') + event.delta), startedAt: last?.kind === 'text' ? last.startedAt : now };
     next.blocks = last?.kind === 'text' ? [...prev.blocks.slice(0, -1), block] : [...prev.blocks, block];
   } else if (event.type === 'reasoning' || event.type === 'tool_call') {
     const items = last?.kind === 'activity' ? last.items : [];
