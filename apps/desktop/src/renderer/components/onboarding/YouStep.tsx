@@ -20,6 +20,8 @@ export function YouStep({ commitRef, onSubmit }: { commitRef: CommitRef; onSubmi
   const [name, setName] = useState(initial?.userName ?? '');
   const [uses, setUses] = useState<WorkUse[]>(() => initial?.uses ?? []);
   const [first, setFirst] = useState<boolean | undefined>(initial?.firstTimeAI);
+  // The uses already saved: a replay that keeps them keeps the What shows choices made since.
+  const [savedUses] = useState<readonly WorkUse[]>(() => initial?.uses ?? []);
   const trimmed = name.trim();
 
   useEffect(() => {
@@ -27,10 +29,10 @@ export function YouStep({ commitRef, onSubmit }: { commitRef: CommitRef; onSubmi
       const patch: Partial<AppSettings> = { userName: trimmed.slice(0, 60), uses: uses, firstTimeAI: first };
       if (uses.length) patch.workProfile = workProfileForUse(uses[0]);
       useStore.setState({ settings: await window.nekko.updateSettings(patch) });
-      await seedDetailFromUses(uses);
+      if (!sameUses(uses, savedUses)) await seedDetailFromUses(uses);
     };
     return () => { commitRef.current = null; };
-  }, [commitRef, trimmed, uses, first]);
+  }, [commitRef, trimmed, uses, first, savedUses]);
 
   const toggle = (use: WorkUse) => setUses((list) => (list.includes(use) ? list.filter((u) => u !== use) : [...list, use]));
 
@@ -83,4 +85,9 @@ export function YouStep({ commitRef, onSubmit }: { commitRef: CommitRef; onSubmi
       </div>
     </div>
   );
+}
+
+/** The same uses, in any order. */
+export function sameUses(a: readonly WorkUse[], b: readonly WorkUse[]): boolean {
+  return a.length === b.length && a.every((u) => b.includes(u));
 }

@@ -99,11 +99,14 @@ export function ContextWarning({
   const openBlankChat = async () => {
     const created = await window.nekko.createSession(session?.workspaceId ?? undefined);
     if (session?.providerId || session?.modelId) {
-      const opts: { providerId?: string; modelId?: string; autoModel?: boolean } = {};
+      const opts: { providerId?: string; modelId?: string; autoModel?: boolean; autoProviderSwitch?: boolean } = {};
       if (session.providerId) opts.providerId = session.providerId;
-      if (session.autoModel) opts.autoModel = true;
-      else if (session.modelId) opts.modelId = session.modelId;
-      await window.nekko.setSessionOptions(created.id, opts).catch(() => {});
+      // Copy the chat's routing exactly: new chats start on Fusion, so a pinned model must say so (#4527).
+      opts.autoModel = !!session.autoModel;
+      opts.autoProviderSwitch = !!session.autoModel && !!session.autoProviderSwitch;
+      if (!session.autoModel && session.modelId) opts.modelId = session.modelId;
+      // A copy of this chat's setup, not a new choice: leave the saved defaults alone.
+      await window.nekko.setSessionOptions(created.id, opts, { chatOnly: true }).catch(() => {});
     }
     if (session?.supportingWorkspaceIds?.length) {
       await window.nekko.setSessionSupportingWorkspaces(created.id, session.supportingWorkspaceIds).catch(() => {});

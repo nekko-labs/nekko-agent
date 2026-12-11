@@ -38,7 +38,7 @@ export function StorageAuditButton({ reminder = false, onStarted }: { reminder?:
       const [usage, images] = await Promise.all([window.nekko.getStorageUsage(), window.nekko.listRunnerImages().catch(() => null)]);
       const text = auditPrompt(usage, images, reminder);
       const session = await window.nekko.createSession(); // Deliberately no current or supporting folder.
-      if (!await window.nekko.setSessionOptions(session.id, { title: 'Storage audit', mode: 'ask', memory: 'off', guidance: 'off', orchestrate: false, autoProviderSwitch: false, toolApproach: 'list' }, { chatOnly: true })) throw Error('Could not configure the audit chat.');
+      if (!await window.nekko.setSessionOptions(session.id, { title: 'Storage audit', mode: 'ask', memory: 'off', guidance: 'off', orchestrate: false, autoModel: false, autoProviderSwitch: false, toolApproach: 'list' }, { chatOnly: true })) throw Error('Could not configure the audit chat.');
       await state.refreshSessions();
       state.showNewChat(session.id);
       await window.nekko.sendChat({ sessionId: session.id, providerId: brain.providerId, modelId, text, noTools: true });

@@ -49,6 +49,19 @@ describe('shouldShowFirstPromptIntro (the coach line)', () => {
   });
 });
 
+describe('Settings > Developer\'s First chat', () => {
+  const chatted = [{ exchangeCount: 3 }];
+  it('shows the first chat and its coach for someone who has chatted and dismissed it', () => {
+    expect(shouldShowFirstChat({ cleanStart: true, settings: ready, sessions: chatted, forced: true })).toBe(true);
+    expect(shouldShowFirstPromptIntro({ cleanStart: true, settings: { firstPromptIntroSeen: true }, sessions: chatted, forced: true })).toBe(true);
+  });
+
+  it('still waits for the new-chat screen and for setup to close', () => {
+    expect(shouldShowFirstChat({ cleanStart: false, settings: ready, sessions: chatted, forced: true })).toBe(false);
+    expect(shouldShowFirstChat({ cleanStart: true, settings: ready, sessions: chatted, setupOpen: true, forced: true })).toBe(false);
+  });
+});
+
 describe('startersFor', () => {
   it('follows the first use picked', () => {
     expect(startersFor({ uses: ['design', 'code'] })).toBe(STARTERS.design);

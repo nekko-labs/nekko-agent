@@ -205,7 +205,7 @@ saying so, and that run decides `gate` (re-run it with
 `gh workflow run ios-native.yml --ref <branch>`). A red batch
 marks every PR in it red: run `gh workflow run ios-native.yml --ref <branch>` on your
 branch to see whether the failure is yours (a green run on the PR beats a red batch).
-A head with a green batch is left out of later ones, so main moving can't turn it
+A head with a green batch, or a red one from a batch run, is left out of later ones (push a new head, or dispatch Native iOS on its branch, to try again; a batch that never reported runs again, #4673), so main moving can't turn it
 pending and hold its `gate`; a new push gets a new batch. Main moving
 re-runs the same heads only when it changes a file Native iOS tests (a desktop-only
 merge leaves the last result standing), and that new batch cancels the older run.

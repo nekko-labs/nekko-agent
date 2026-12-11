@@ -36,6 +36,7 @@ pub mod nekko_app;
 mod org_records;
 mod orgs;
 mod pace;
+pub mod prefs;
 mod project_icons;
 pub mod reach;
 pub mod records;
@@ -180,6 +181,8 @@ struct Live {
     reach_kicked: Option<(String, std::time::Instant)>,
     syncing: bool,
     reusable_version: u64,
+    /// Counts the person's look taken from the cloud (#4335), so clients know to re-read it.
+    prefs_version: u64,
     progress: Option<(usize, usize)>,
     /// The last `/v1/sync/state`.
     remote: Option<Value>,
@@ -215,6 +218,7 @@ pub struct Cloud {
     api: Api,
     sessions: Arc<SessionStore>,
     reusable: std::sync::OnceLock<Arc<dyn reusable::Store>>,
+    prefs: std::sync::OnceLock<Arc<dyn prefs::Store>>,
     vault: Box<dyn Vault>,
     publish: Arc<dyn Fn(Value) + Send + Sync>,
     busy: Arc<dyn Fn(&str) -> bool + Send + Sync>,
@@ -261,12 +265,14 @@ fn e(err: HttpError) -> String {
 /// Validates a path for the `cloud:api` generic proxy channel.
 ///
 /// Allowed prefixes: `/v1/account/`, `/v1/billing/`, `/v1/referrals/`, `/v1/offers/`,
-/// or the exact path `/v1/account` (no trailing slash).
+/// `/v1/shares/` and `/v1/s/` (shared Library files, #4485), or the exact paths
+/// `/v1/account` and `/v1/shares` (no trailing slash).
 ///
 /// Rejected: non-ASCII, `..` segments, `//`, any `://` scheme, backslashes,
 /// paths over 200 characters.
 pub fn validate_api_path(path: &str) -> bool {
-    const ALLOWED_PREFIXES: &[&str] = &["/v1/account/", "/v1/billing/", "/v1/referrals/", "/v1/offers/"];
+    const ALLOWED_PREFIXES: &[&str] =
+        &["/v1/account/", "/v1/billing/", "/v1/referrals/", "/v1/offers/", "/v1/shares/", "/v1/s/"];
     if path.len() > 200 {
         return false;
     }
@@ -285,11 +291,21 @@ pub fn validate_api_path(path: &str) -> bool {
     if path.contains('\\') {
         return false;
     }
-    if path == "/v1/account" {
+    if path == "/v1/account" || path == "/v1/shares" {
         return true;
     }
     // The suffix after the prefix must be non-empty (no bare trailing slash).
     ALLOWED_PREFIXES.iter().any(|prefix| path.starts_with(prefix) && path.len() > prefix.len())
+}
+
+/// Whether a `cloud:api` call may go out without a sign-in (#4727): reading one
+/// shared file's sealed bytes, `GET /v1/s/<id>`. A share anyone with the link can
+/// open needs no account; a restricted one still answers 401 to a signed-out caller.
+pub fn anonymous_read(method: &str, path: &str) -> bool {
+    method == "GET"
+        && path
+            .strip_prefix("/v1/s/")
+            .is_some_and(|id| id.len() == 22 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'))
 }
 
 impl Cloud {
@@ -302,6 +318,7 @@ impl Cloud {
             dir: o.dir,
             sessions: o.sessions,
             reusable: Default::default(),
+            prefs: Default::default(),
             vault: o.vault,
             publish: o.publish,
             busy: o.busy,
@@ -455,7 +472,14 @@ impl Cloud {
                         Err(_) => return Err("cloud:api: body is not valid JSON".into()),
                     }
                 };
-                self.api.send(&self.token()?, method, &path, body).await.map_err(e)
+                // A shared file is read signed in when this computer is (a restricted share
+                // needs it), and without an account otherwise (#4727).
+                let token = match self.vault.get("token") {
+                    Some(t) => Some(t),
+                    None if anonymous_read(&method_str, &path) => None,
+                    None => Some(self.token()?),
+                };
+                self.api.send_as(token.as_deref(), method, &path, body).await.map_err(e)
             }
             // Team accounts only (decision 0092); the API answers 404 to everyone else.
             "cloud:teamFeatures" => self.api.get(&self.token()?, "/v1/staff/features").await.map_err(e),
@@ -501,6 +525,9 @@ impl Cloud {
                 let _one = self.run.lock().await;
                 if kind == reusable::COLLECTION && self.reusable.get().is_none() {
                     return Err("Saved prompts and skills sync is unavailable on this computer.".into());
+                }
+                if kind == prefs::COLLECTION && !self.has_prefs() {
+                    return Err("Your look can't sync on this computer.".into());
                 }
                 let mut known = false;
                 self.edit(|s| known = s.set_kind(&kind, on))?;
@@ -887,6 +914,14 @@ impl Cloud {
         } else {
             Value::Null
         };
+        // What syncs on this computer, kind by kind (#3089).
+        let mut kinds = json!({ "chats": s.kind_on("chats"), "library": s.kind_on("library") });
+        if self.reusable.get().is_some() {
+            kinds["reusable"] = json!(s.reusable_on);
+        }
+        if self.has_prefs() {
+            kinds["prefs"] = json!(s.kind_on(prefs::COLLECTION));
+        }
         json!({
             "signedIn": signed_in,
             "projectIcons": if signed_in {
@@ -906,12 +941,9 @@ impl Cloud {
                 "phase": phase,
                 "enabled": s.enabled,
                 // What syncs on this computer, kind by kind (#3089).
-                "kinds": if self.reusable.get().is_some() {
-                    json!({ "chats": s.kind_on("chats"), "library": s.kind_on("library"), "reusable": s.reusable_on })
-                } else {
-                    json!({ "chats": s.kind_on("chats"), "library": s.kind_on("library") })
-                },
+                "kinds": kinds,
                 "reusableVersion": live.reusable_version,
+                "prefsVersion": live.prefs_version,
                 "recoveryConfirmed": s.recovery_confirmed,
                 "keyEpoch": s.key_id,
                 "lastSyncAt": s.last_sync_at,
@@ -1904,13 +1936,22 @@ impl Cloud {
             let groups_again = self.push_chat_groups(token).await?;
             let library_again = self.push_library(token).await?;
             let reusable_again = self.push_reusable(token).await?;
+            // The person's look; a failure waits for the next pass.
+            let prefs_again = self.push_prefs(token).await.unwrap_or(false);
             // This device's pins record; a failure waits for the next pass.
             let pins_again = self.push_pins(token).await.unwrap_or(false);
             // How this computer is reached (decision 0128); a failure waits for the next pass.
             if let Err(err) = self.push_reach(token).await {
                 eprintln!("nekkod: {err}");
             }
-            if !chats_again && !groups_again && !library_again && !reusable_again && !pins_again && !icons_again {
+            if !chats_again
+                && !groups_again
+                && !library_again
+                && !reusable_again
+                && !prefs_again
+                && !pins_again
+                && !icons_again
+            {
                 return Ok(());
             }
         }
@@ -2053,6 +2094,12 @@ impl Cloud {
                     return Ok(());
                 };
                 self.apply_reusable(&keyring, oid, rev, kid, &plain)?;
+            }
+            prefs::COLLECTION => {
+                let Ok(plain) = open_record(&keyring, account_id, kid, collection, oid, rev, blob) else {
+                    return Ok(());
+                };
+                self.apply_prefs(&keyring, oid, rev, kid, &plain)?;
             }
             records::CHAT => {
                 let Ok(plain) = open_record(&keyring, account_id, kid, collection, oid, rev, blob) else {

@@ -9,6 +9,7 @@ import { saveSettings } from '../settingsIndex.js';
 import { runningSessionIds } from '../liveRuns.js';
 import { localAgentStarts, onLocalAgentWorking } from '../workingAgents.js';
 import { autoOpen, highlightsFor, lineOf, markShown, newerLine, prUrl, seenLine, shownLine, splitHighlights, whatsNewUrl, type Highlight } from '../whatsNew.js';
+import { reducedMotionQuery } from '../motion.js';
 
 /** How often a launch that is waiting for quiet looks again, besides when a run ends. */
 const RECHECK_MS = 15_000;
@@ -82,7 +83,7 @@ function Sheet({ version, data, onClose }: { version: string; data?: unknown; on
 
     // The button that had focus is gone: hand it to the first row it revealed, and bring that row into view.
     const row = firstMore.current?.querySelector('button');
-    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const still = reducedMotionQuery().matches;
     row?.focus({ preventScroll: true });
     row?.scrollIntoView({ block: 'nearest', behavior: still ? 'auto' : 'smooth' });
   }, [expanded]);

@@ -2,13 +2,16 @@ import { PROMPT_SAVE_ACTIONS, recordPromptRun, type PromptSaveKind } from '../pr
 import { SavePromptDialog } from './SavePromptDialog.js';
 import { PromptReuseTip } from './PromptReuseTip.js';
 import { TurnStrategyRow } from './agent-console/TurnStrategyRow';
-import { fusionEnabled, fusionStrategy, isChatModel } from '@nekko-agent/shared';
+import { fusionEnabled, fusionLead, fusionMode, fusionStrategy, getStrategy, isChatModel, OFFICIAL_SURFACES } from '@nekko-agent/shared';
+import { usePlaceOf } from '../placements.js';
+import { PluginSlot } from '../mods/PluginSlot.js';
 import { useChatEngine, useDropCodeModeOnClaudeAgent } from './codeModeLock.js';
 import { ContextChangeNotice, showContextChangeNotice } from './ContextChangeNotice.js';
 import { useClaudePlan } from '../providerAccounts.js';
 import { FollowUpChoices, followUpOptions } from './FollowUpChoices.js';
 import { ActiveWatchChips } from './ActiveWatchChips.js';
 import { computerBlock, useComputerOf } from './ComputerChip.js';
+import { RunOnPicker } from './RunOnPicker.js';
 import { liveChatOf, syncedBlock } from '../syncedComputers.js';
 import { importedBlock, transcriptReadOnly } from '../importedChats.js';
 import { ConnectivityNotices, mergeConnectivityNotices, rememberedConnectivityNotices } from './ConnectivityNotices.js';
@@ -18,10 +21,12 @@ import { captureFirstSend, playFirstSend } from './firstSendMotion.js';
 import { firstChatGreeting, shouldShowFirstChat, shouldShowFirstPromptIntro, startersFor, usesOf } from '../firstPromptIntroGate.js';
 import { PrWatchContinuation } from './PrWatchContinuation.js';
 import { canOfferPrWatch } from '../prWatchContinuation.js';
-import { chatArtifacts } from '../chatArtifacts.js';
+import { chatArtifacts, type ChatArtifact } from '../chatArtifacts.js';
 import { toolPaths } from '../artifactPaths.js';
 import { ChatArtifacts } from './ChatArtifacts.js';
 import { MarkdownSession } from './Markdown.js';
+import type { ReplyCards } from '../replyCards.js';
+import { SourcesRow } from './agent-console/SourcesRow.js';
 import { MarkdownRefs } from './ReplyRefChips.js';
 import { onlyRepo, projectRepo, touchedFiles, type ReplyRefs } from '../replyRefs.js';
 import { ChatCodeRun, type ChatCodeRunTarget } from './ChatCodeRun.js';
@@ -66,12 +71,12 @@ import { clearDraft, loadDraft, restoredDraftImages, saveDraft } from '../compos
 import { indentListSelection } from '../composerLists.js';
 import { atTrigger, fileSelectionEdit, promptSelectionEdit, skillSelectionEdit, slashTrigger, type ComposerEdit } from '../composerSkills.js';
 import {
-  ActivityGroup, ApprovalBar, AutoQualityMenu, FoldThoughtsContext, MessageBubble, ModelPicker,
+  ActivityGroup, ApprovalBar, FoldThoughtsContext, MessageBubble, ModelPicker,
   ReplyStatus, useElementWidth,
 } from './agent-console/index.js';
 import type { PendingApproval } from './agent-console/index.js';
-import { SubagentModelControl } from './SubagentModelControl.js';
-import { FusionRow } from './agent-console/FusionRow.js';
+import { subagentModelPatch } from './SubagentModelControl.js';
+import { FusionColumn, type FusionCatalog } from './agent-console/FusionColumn.js';
 import { replyIconState } from './agent-console/ReplyStatus.js';
 import { LiveTurn, producedTokens, useProducedTokens } from './agent-console/LiveTurn.js';
 import { quietFor, turnActivityLabel } from './agent-console/TurnActivityStatus.js';
@@ -491,6 +496,11 @@ const TranscriptRowView = memo(function TranscriptRowView({
   /** Photo chats: attach a generated picture to the composer to change it. */
   onEditImage?: (src: string) => void;
 }) {
+  // A reply's file cards sit right after the paragraph that names each file, not in a pile after the reply.
+  const cards = React.useMemo<ReplyCards<ChatArtifact>>(() => ({
+    find: (src) => chatArtifacts(src, basePath, knownPaths),
+    render: (artifacts) => <ChatArtifacts artifacts={artifacts} sessionId={sessionId} knownPaths={knownPaths} working={streaming} basePath={basePath} />,
+  }), [basePath, knownPaths, sessionId, streaming]);
   if (row.kind === 'strategy') return <TurnStrategyRow strategy={row.strategy} />;
   if (row.kind === 'activity') return <ActivityGroup items={row.items} />;
   if (row.kind === 'compaction') return <CompactionSummary message={row.message} latest={row.latest} />;
@@ -518,9 +528,11 @@ const TranscriptRowView = memo(function TranscriptRowView({
         onImageContextMenu={onImageContextMenu}
         onEditImage={!readOnly && !streaming && row.message.role === 'assistant' ? onEditImage : undefined}
         chronological
+        cards={row.message.role === 'assistant' ? cards : null}
       />
       </MarkdownSession.Provider>
-      {row.message.role === 'assistant' && <ChatArtifacts artifacts={chatArtifacts(row.message.content, basePath, knownPaths).filter(artifact => !artifact.inlineImage)} sessionId={sessionId} knownPaths={knownPaths} working={streaming} basePath={basePath} />}
+      {/* The pages the turn read, under its reply (#4677). */}
+      {row.sources && <div className="msg-ai"><SourcesRow sources={row.sources} /></div>}
       {/* A PR card right after the message that first names it. */}
       {row.prUrls.map((u) => <PrCard key={u} url={u} info={prByUrl.get(u)} event="created" sessionId={sessionId} />)}
     </>
@@ -627,6 +639,9 @@ const LiveReplyStatus = memo(function LiveReplyStatus({
   const iconState = !streaming ? 'idle' : label === 'Thinking' ? 'thinking' : replyIconState(run?.activity);
   return <ReplyStatus {...status} streaming={streaming} tps={liveRate?.rate ?? status.tps} estimatedRate={!!liveRate} status={label} iconState={iconState} quiet={quiet} elapsed={streaming ? elapsed : 0} nextWakeAt={nextWakeAt} now={now} />;
 });
+
+/** Effort, the one app piece a person can move (to the title bar). */
+const EFFORT_SURFACE = OFFICIAL_SURFACES.find((s) => s.id === 'control.effort') ?? null;
 
 function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCenter = false, surface = 'full', status, selected, header, cleanStart: cleanStartWanted = false }: {
   sessionId: string;
@@ -942,7 +957,17 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // has scrolled up.
   const [showJump, setShowJump] = useState(false);
   const showModel = useShown('model');
-  const showEffort = useShown('effort');
+  const effortShown = useShown('effort');
+  // Effort can move to the title bar (#4336): then only the active chat's
+  // composer hands it there, and the composer leaves it out.
+  const effortInTitleBar = usePlaceOf(EFFORT_SURFACE) === 'titlebar.end';
+  const showEffort = effortShown && !effortInTitleBar;
+  const chatIsActive = useStore((s) => s.activeSessionId === sessionId);
+  const [titleBarEffortSlot, setTitleBarEffortSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!effortShown || !effortInTitleBar || !chatIsActive) { setTitleBarEffortSlot(null); return; }
+    setTitleBarEffortSlot(document.getElementById('titlebar-effort-slot'));
+  }, [effortShown, effortInTitleBar, chatIsActive]);
   const showContext = useShown('context');
   const showContextCount = useShown('context-count');
   const showCost = useShown('cost');
@@ -1788,24 +1813,34 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // equivalent model elsewhere. Never in offline chats, which must stay local.
   const autoSwitch = fusionEnabled(session);
 
-  /** Resolve Auto mode against a prompt, with the reasoning for the chip. */
+  /**
+   * Resolve Fusion against a prompt, with the reasoning for the chip. Across
+   * every provider when the chat may switch; otherwise the same Approach and
+   * model list on this chat's provider alone (#4527).
+   */
   const autoPickFor = (text: string, cross = crossModels): AutoProviderPick | null => {
     const favSet = new Set(settings?.favoriteModels ?? []);
-    if (!autoSwitch || !providerId) {
+    const legacy = () => {
       const favs = new Set(models.filter((m) => favSet.has(`${providerId}::${m.id}`)).map((m) => m.id));
-      // Auto never reaches for a model the plan can't serve right now: picking a
+      // Never reach for a model the plan can't serve right now: picking a
       // capped model is a turn that fails on send rather than a smarter choice.
       const pick = pickAutoModel(runnableModels, text, { quality: autoQuality, preferred: favs, tierOverrides: settings?.fusion?.modelTiers });
       return pick ? { ...pick, providerId: providerId ?? '', providerLabel: activeProvider?.label ?? providerId ?? '', switched: false } : null;
-    }
-    return pickAcrossProviders(buildPools(cross), text, {
+    };
+    if (!providerId) return legacy();
+    const excluded = new Set(settings?.fusion?.excluded?.lead ?? []);
+    const fused = pickAcrossProviders(autoSwitch ? buildPools(cross) : homePool ? [homePool] : [], text, {
       quality: autoQuality,
       preferred: favSet,
       homeProviderId: providerId,
       switchOnCapacity: true,
       strategy: fusionStrategy(settings?.fusion),
       tierOverrides: settings?.fusion?.modelTiers,
+      lead: autoSwitch ? fusionLead(settings?.fusion) : undefined,
+      excluded,
     });
+    // A provider whose models have no tier yet (a custom server) still answers on its own provider.
+    return fused ?? (autoSwitch ? null : legacy());
   };
 
   // The provider + concrete model this turn will run on: the picked ones, or,
@@ -2997,10 +3032,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const cleanStart = cleanStartWanted && surface === 'full' && !readOnly && welcomeState.welcome && (imageMode || !welcomeState.modelChoice) && !!session && !question && !approval;
   // Someone's first ever new chat greets them by name, offers three starters picked in setup, and
   // shows a coach line under them until they dismiss it or send (firstPromptIntroGate.ts).
-  const firstChat = useStore((s) => shouldShowFirstChat({ cleanStart: cleanStart && !imageMode, settings: s.settings, sessions: s.sessions, setupOpen: s.onboardingOpen }));
+  const firstChat = useStore((s) => shouldShowFirstChat({ cleanStart: cleanStart && !imageMode, settings: s.settings, sessions: s.sessions, setupOpen: s.onboardingOpen, forced: s.devState === 'firstChat' }));
   const firstChatStarters = useStore((s) => startersFor({ uses: usesOf(s.settings), workProfile: s.settings?.workProfile }));
   const [firstChatCoachClosed, setFirstChatCoachClosed] = useState(false);
-  const firstChatCoach = useStore((s) => !firstChatCoachClosed && shouldShowFirstPromptIntro({ cleanStart: cleanStart && !imageMode, settings: s.settings, sessions: s.sessions, setupOpen: s.onboardingOpen }));
+  const firstChatCoach = useStore((s) => !firstChatCoachClosed && shouldShowFirstPromptIntro({ cleanStart: cleanStart && !imageMode, settings: s.settings, sessions: s.sessions, setupOpen: s.onboardingOpen, forced: s.devState === 'firstChat' }));
   const closeFirstChatCoach = useCallback(() => {
     setFirstChatCoachClosed(true);
     // If saving fails it simply shows again next time.
@@ -3072,18 +3107,6 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     session, onSessionChange: setSession, modelId: autoPick?.modelId ?? (modelId === AUTO_MODEL_ID ? undefined : modelId ?? undefined),
     onChanged: () => { if (session?.messages.length && contextChangeNoticeEnabled) { contextNoticeTrigger.current = document.activeElement as HTMLElement; setContextChangeNotice('effort'); } },
   };
-  // Only a chat still on Auto · this provider has a profile; Fusion's strategy ignores it (#4478).
-  const autoQualityControl = modelId === AUTO_MODEL_ID && !autoSwitch ? (
-    <AutoQualityMenu
-      quality={autoQuality}
-      onPick={(q) => {
-        window.nekko
-          .setSessionOptions(sessionId, { autoQuality: q })
-          .then((s) => { if (s) setSession(s); })
-          .catch(() => {});
-      }}
-    />
-  ) : null;
   const toastError = (e: unknown) => useStore.getState().pushToast('error', String(e));
   const fusionOn = () => {
     setModelId(AUTO_MODEL_ID);
@@ -3103,14 +3126,29 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       .then((s) => { if (s) { setSession(s); useStore.getState().rememberModel(providerId, next.id); } })
       .catch(toastError);
   };
-  const fusionRow = (
-    <FusionRow
-      active={autoSwitch}
+  const mode = fusionMode(session);
+  const saveSettings = (patch: Parameters<typeof window.nekko.updateSettings>[0]) => {
+    void window.nekko.updateSettings(patch).then(() => useStore.getState().refreshSettings()).catch(toastError);
+  };
+  // Prefer Local is the auto-local choice; Prefer Cloud stays on the chat's provider. Either clears a saved exact model.
+  const subagentSide = subagentModelChoice(settings?.orchestration) === 'auto-same-provider' || subagentModelChoice(settings?.orchestration) === 'inherit' ? 'cloud' : 'local';
+  const subagentRoute = settings?.orchestration?.delegationRoute;
+  const fusionColumn = (catalog: FusionCatalog) => (
+    <FusionColumn
+      mode={mode}
+      homeLabel={activeProvider?.label ?? 'this provider'}
       unavailable={session?.offline ? 'Offline chats stay on this computer' : session?.incognito ? 'Incognito chats stay on one model' : undefined}
       onToggle={(on) => (on ? fusionOn() : fusionOff())}
-      strategy={fusionStrategy(settings?.fusion)}
-      onStrategy={(strategy) => { void window.nekko.updateSettings({ fusion: { ...settings?.fusion, strategy } }).then(() => useStore.getState().refreshSettings()).catch(toastError); }}
-      subagents={!session?.parentSessionId && <SubagentModelControl fusionAllowed={autoSwitch} chatProviderKind={providerKind} />}
+      onAllowAll={fusionOn}
+      fusion={settings?.fusion}
+      onFusion={(fusion) => saveSettings({ fusion })}
+      subagents={subagentSide}
+      onSubagents={(side) => saveSettings({ orchestration: subagentModelPatch(settings?.orchestration, side === 'local' ? 'auto-local' : 'auto-same-provider') })}
+      showSubagents={!session?.parentSessionId && getStrategy(settings?.orchestration?.strategy).allowsSpawn}
+      subagentNote={providerKind === CLAUDE_CODE_PROVIDER_KIND ? 'Claude Code runs its own subagents, on Claude models.'
+        : subagentRoute ? `Subagents run on ${subagentRoute.modelId}, set in Settings › Agents.` : undefined}
+      catalog={catalog}
+      onOpenModels={() => { setModelMenuOpen(false); useStore.getState().setView('models'); }}
     />
   );
   const movePromptToNewChat = async () => {
@@ -3171,12 +3209,12 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       needsChoice={needsModel}
       unavailableModel={needsModel ? unavailableModel : null}
       fusionActive={autoSwitch}
-      fusion={fusionRow}
+      fusionOnly={mode === 'provider' ? activeProvider?.label : undefined}
+      fusion={fusionColumn}
       leading={showEffort && <EffortChipGauge {...effortProps} />}
       footer={<>
         {/* Effort rides the model menu, as the phone's Model and effort panel has it. */}
         {showEffort && <div className="mt-1 shrink-0 border-t border-line px-1"><EffortSection {...effortProps} /></div>}
-        {autoQualityControl && <div className="mt-1 shrink-0 border-t border-line px-1 pt-1">{autoQualityControl}</div>}
       </>}
       onProvider={setProviderId}
       onModel={(pid, v) => {
@@ -3567,7 +3605,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                   aria-expanded={controlsOpen}
                   title={controlsOpen ? 'Hide the model, mode and tool controls' : 'Show the model, mode and tool controls for this chat'}
                 >
-                  <span className="composer-summary-model">{imageMode ? 'Image' : modelId === AUTO_MODEL_ID ? 'Auto' : selectedModelInfo?.name ?? modelId ?? 'Pick a model'}</span>
+                  <span className="composer-summary-model">{imageMode ? 'Image' : modelId === AUTO_MODEL_ID ? 'Fusion' : selectedModelInfo?.name ?? modelId ?? 'Pick a model'}</span>
                   <span className="composer-summary-meta">
                     {!imageMode && ` \u00b7 ${CHAT_MODE_LABEL[session?.mode ?? settings?.defaultChatMode ?? 'guardrails']}`}
                     {session?.offline && ' \u00b7 Offline'}
@@ -3602,11 +3640,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
               />
               </div>
               {!imageMode && (<>
-              {autoQualityControl}
               {autoPick && (
                 <span
                   className="min-w-0 shrink truncate text-2xs text-ink-faint"
-                  title={`Auto will run this message on ${autoPick.name}. ${autoPick.reason}`}
+                  title={`Fusion will run this message on ${autoPick.name}. ${autoPick.reason}`}
                 >
                   → {autoPick.name}{autoPick.switched ? ` · ${autoPick.providerLabel}` : ''}
                 </span>
@@ -3633,7 +3670,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
             {/* Queued follow-ups expand inside the same surface as the input. */}
             <div className={`collapse-wrap ${queued.length > 0 ? '' : 'collapsed'}`} aria-hidden={queued.length === 0}>
               <div className="min-h-0 overflow-hidden">
-                <div className="border-b border-line bg-surface-2 px-3 py-2">
+                <div className="composer-queue border-b border-line bg-surface-2 px-3 py-2" data-composer-queue>
                   <div className="mb-1 flex items-center gap-2 text-xs text-ink-soft">
                     <ListIcon className="h-3 w-3" /> Queued · {queued.length} {streaming ? 'waiting for the agent' : 'waiting to run'}
                   </div>
@@ -4126,9 +4163,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
               </div>
                 {/* The box's bottom row: folder and Mode on the left, the prompt-reuse tip and wall context on the right. */}
                 {!imageMode && <div className="composer-foot-row flex min-w-0 items-center gap-2 border-t border-line px-2 py-1 empty:hidden" data-composer-mode-row>
-                  <div className="composer-folders min-w-0">
+                  <RunOnPicker session={session} disabled={hasLive} />
+                  {/* Another computer's chat takes its folder when it is made there: Run on lists those folders. */}
+                  {!computer && <div className="composer-folders min-w-0">
                     <FolderPicker sessionId={sessionId} session={session} disabled={hasLive} onChange={setSession} selectedSummary />
-                  </div>
+                  </div>}
                   {showMode && <ChatControls session={session} isCloudModel={isCloudModel} modelId={modelId ?? undefined} providerId={providerId} onChange={setSession} toolsInWindow only="mode" />}
                   {wallWindow ? <div className="ml-auto flex min-w-0 items-center gap-2 empty:hidden">
                     {promptSuggestions}
@@ -4195,6 +4234,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
           </div>
         </div>
         )}
+        {/* Plugin panels placed under the chat (#4336). */}
+        {surface !== 'transcript' && !cleanStart && <PluginSlot slot="chat.footer" height={160} className="shrink-0 px-4 pb-2" />}
+        {surface !== 'transcript' && titleBarEffortSlot && createPortal(<span data-titlebar-effort><EffortSlider {...effortProps} /></span>, titleBarEffortSlot)}
         {/* Open PRs show their status and actions on their own PR card in the
             transcript, and on the plan sheet's PR chip. */}
       </section>

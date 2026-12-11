@@ -298,11 +298,6 @@ body.wall-resizing .command-wall-content[data-focus-chat] .command-wall-primary,
   .hover-tip { --tip-dx: 0px; --tip-dy: 0px; }
   @keyframes hover-tip-in { from { opacity: 0; } }
 }
-/* The window-type switcher under the panel's header: one segment per kind of
-   window (Agents, Terminals, Photos and videos, Browsers, Files), sharing the
-   panel's width. */
-.agent-panel-shows { display: flex; width: 100%; }
-.agent-panel-shows.slide-toggle-icons button { flex: 1 1 0; width: auto; min-width: 0; }
 /* A closed group hides its cards completely: no card stays clickable under the header. */
 [data-agent-panel] .collapse-wrap.collapsed { visibility: hidden; pointer-events: none; }
 [data-agent-panel] .collapse-wrap.collapsed > div { padding-block: 0; }

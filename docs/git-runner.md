@@ -166,7 +166,7 @@ content type `application/json`; GitLab: project → Settings → Webhooks).
   the git trigger below, if you want to restrict which deliveries start a run.
 
 **Desktop opt-in:** the desktop app can expose the same route on loopback ,
-Settings → Experimental → scheduled task loopback listener binds `127.0.0.1:1441` only. Useful for
+Settings → Developer → Experimental → scheduled task loopback listener binds `127.0.0.1:1441` only. Useful for
 local relays and tunnels, off by default.
 
 ### Dispatching git events directly - `workflow:event`

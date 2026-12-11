@@ -627,11 +627,11 @@ impl Decisions {
 /// Serve a `decisions:*` call for the daemon: its decide service, its settings.
 pub async fn route(
     ctx: &crate::routes::Ctx,
-    data_dir: &std::path::Path,
+    machine_dir: &std::path::Path,
     channel: &str,
     args: &[Value],
 ) -> Result<Value, String> {
-    let default_models = path::join(&[&data_dir.to_string_lossy(), "models"]);
+    let default_models = path::join(&[&machine_dir.to_string_lossy(), "models"]);
     let mut d = Decisions::new(
         Arc::new(ctx.engine.decide.clone()),
         Arc::new(CtxPrefs(ctx.clone())),

@@ -9,6 +9,8 @@ publish.workspace = true
 
 [dev-dependencies]
 tempfile = "3"
+# Builds the .nekko packages the plugin-skill tests install.
+zip = { version = "9.8", default-features = false, features = ["deflate-flate2"] }
 
 [dependencies]
 futures-util.workspace = true
@@ -18,6 +20,8 @@ nekko-context = { path = "../nekko-context" }
 nekko-js = { path = "../nekko-js" }
 nekko-store = { path = "../nekko-store" }
 nekko-net = { path = "../nekko-net" }
+# Skills from the plugins that are on (#4328).
+nekko-plugins = { path = "../nekko-plugins" }
 nekko-tools = { path = "../nekko-tools" }
 regress.workspace = true
 reqwest = { workspace = true, features = ["native-tls"] }

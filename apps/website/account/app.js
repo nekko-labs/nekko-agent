@@ -4,6 +4,7 @@
  * No framework. Tokens from /ds/tokens.css. No external resources.
  */
 import { renderNotices } from './notices.js';
+import {passkeyState, showOffer, renderReminder, renderSignIn} from './passkey-pages.js';
 import {api, signIn, signOut, getToken, getBase} from './session.js';
 import {el, action, row, feedback, clearFeedback, successMsg} from './ui.js';
 import {renderTrialStart} from './trial-start.js';
@@ -27,12 +28,13 @@ const fromApp = params.get('from') === 'app';
 // Nav
 // -------------------------------------------------------------------------
 const NAV_SECTIONS = [
-  {label: null, keys: ['overview']},
+  {label: null, keys: ['overview', 'signin']},
   {label: 'Billing', keys: ['plan', 'invoices', 'details']},
   {label: 'Privacy', keys: ['data', 'close']},
 ];
 const NAV_TITLES = {
   overview: 'Overview',
+  signin: 'Sign-in',
   plan: 'Plan and billing',
   invoices: 'Invoices',
   details: 'Billing details',
@@ -87,6 +89,7 @@ async function show(key) {
   const active = () => section.isConnected;
   try {
     if (key === 'overview') await showOverview(section, active);
+    else if (key === 'signin') await renderSignIn(section, active, account?.email ?? '');
     else if (key === 'plan') await showPlan(section, active);
     else if (key === 'invoices') await showInvoices(section, active);
     else if (key === 'details') await showDetails(section, active);
@@ -108,6 +111,10 @@ async function showOverview(root, active) {
     api('/v1/billing/account'),
     api('/v1/account/sessions'),
   ]);
+  if (!active()) return;
+
+  // The passkey reminder (design A1): a quiet line, never a modal.
+  renderReminder(root, await passkeyState(), () => show('signin'));
   if (!active()) return;
 
   const billing = billingData.status === 'fulfilled' ? billingData.value : null;
@@ -1122,7 +1129,7 @@ function showComingSoon(prefillEmail) {
       const res = await fetch('https://nekko-agent-api.fly.dev/v1/signups', {
         method: 'POST',
         headers: {'content-type': 'application/json'},
-        body: JSON.stringify({email, list: 'cloud', source: 'account', marketing: mktCheck.checked, policyVersion: '2026-12-07'}),
+        body: JSON.stringify({email, list: 'cloud', source: 'account', marketing: mktCheck.checked, policyVersion: '2026-12-10'}),
       });
       if (!res.ok) throw new Error('Join failed');
       done = true;
@@ -1176,6 +1183,9 @@ function login(skipAvailabilityCheck) {
   function doSignIn() {
     signIn(main, async a => {
       account = a;
+      // A new account, or a first sign-in with a provider, is offered a passkey once (never blocks sign-in).
+      const state = await passkeyState();
+      if (state?.offer) await showOffer(main);
       const to = params2.get('to');
       if (to === 'close') { await show('close'); return; }
       // ?start=trial opens the trial step for an account with no subscription; for any other it does nothing.
