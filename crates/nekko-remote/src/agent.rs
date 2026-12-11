@@ -75,6 +75,8 @@ pub const RELAYED_EVENTS: &[&str] = &[
     "limits:updated",
     // The desktop's public look (theme, preset, accents) for a phone that mirrors it.
     "appearance:updated",
+    // A plugin installed, switched or removed (`{ id }`), so a phone's Plugins screen and themes follow (decision 0179).
+    "plugins:changed",
     // A fleet runner went offline mid-job or into Error (decision 0064): a connected
     // phone posts it itself, and the relay pushes the rest (`runner_notify`).
     RUNNER_ALERT,

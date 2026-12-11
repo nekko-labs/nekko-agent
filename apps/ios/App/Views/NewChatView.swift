@@ -666,22 +666,26 @@ struct NewChatView: View {
     private func modelButton(provider: Bool) -> some View {
         let parts = chosenModel
         return Button { if onPhone { pickingPhoneModel = true } else { showModels = true } } label: {
-            Label {
-                if let parts, provider {
-                    Text(verbatim: parts.name) + Text(verbatim: " · \(parts.provider)").foregroundStyle(palette.inkSoft)
-                } else if let parts {
-                    Text(verbatim: parts.name)
-                } else {
-                    Text("Choose a model")
+            HStack(spacing: 6) {
+                Label {
+                    if let parts, provider {
+                        Text(verbatim: parts.name) + Text(verbatim: " · \(parts.provider)").foregroundStyle(palette.inkSoft)
+                    } else if let parts {
+                        Text(verbatim: parts.name)
+                    } else {
+                        Text("Choose a model")
+                    }
+                } icon: {
+                    // Effort's dial stands before the model when it shows, as the desktop's EffortChipGauge.
+                    if onPhone || model == nil || !app.prefs.shows("effort") { Image(systemName: "cpu") }
                 }
-            } icon: {
-                // Effort's dial stands before the model when it shows, as the desktop's EffortChipGauge.
-                if onPhone || model == nil || !app.prefs.shows("effort") { Image(systemName: "cpu") }
+                .font(.footnote.weight(.medium)).lineLimit(1).truncationMode(.middle)
+                .foregroundStyle(parts == nil ? palette.inkSoft : palette.ink)
+                ChipCaret()
             }
-            .font(.footnote.weight(.medium)).lineLimit(1).truncationMode(.middle)
-            .foregroundStyle(parts == nil ? palette.inkSoft : palette.ink)
             // Squeezed, the computer's name has priority: the model shortens but stays a 44 pt-wide target.
-            .padding(.horizontal, 4).frame(minWidth: 64, minHeight: 44).contentShape(Rectangle())
+            .frame(minWidth: 44)
+            .liftedChip(open: showModels || pickingPhoneModel)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(parts.map { "\($0.name) · \($0.provider)" } ?? String(localized: "Choose a model"))
@@ -788,8 +792,9 @@ struct NewChatView: View {
             HStack(spacing: 6) {
                 ComposerGlyph(name: "folder", size: 16).foregroundStyle(palette.inkSoft)
                 Text(folderName).font(.footnote.weight(.medium)).foregroundStyle(palette.ink).lineLimit(1).truncationMode(.middle)
+                ChipCaret()
             }
-            .padding(.horizontal, 4).frame(minHeight: 44).contentShape(Rectangle())
+            .liftedChip()
         }
         .accessibilityLabel("Folder")
         .accessibilityValue(folderName)
@@ -1506,7 +1511,7 @@ struct NewChatGreeting: View {
     /// False beside the phone's open composer, which draws Nekko himself, rising from behind its edge.
     var showsCat = true
     @Environment(\.palette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     @State private var index = 0
 
     static let questions: [LocalizedStringResource] = [
@@ -1549,7 +1554,7 @@ struct NewChatGreeting: View {
 /// The desktop's new-chat frost: the theme's coloured ground under a slow drift through four
 /// prism tints (its `new-chat-colors`, 120 s around). Still with Reduce Motion.
 struct NewChatBackdrop: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     @State private var step = 0
     private static let prisms: [(Int, Int, Int)] = [
         (0x073B40, 0x154E50, 0xB38B3B), (0x362B7D, 0x623982, 0xAD4F77),

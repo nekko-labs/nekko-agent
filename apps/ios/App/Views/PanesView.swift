@@ -197,7 +197,7 @@ struct PanesView: View {
     @Environment(\.palette) private var palette
     @Environment(\.horizontalSizeClass) private var hClass
     @Environment(\.verticalSizeClass) private var vClass
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     /// The whole window, safe areas and keyboard included: what the posture is read from.
     @State private var window: CGSize = .zero
     /// The split when a divider drag began.
@@ -707,7 +707,7 @@ struct PaneStatusDot: View {
     let focused: Bool
     @Environment(ComputersStore.self) private var store
     @Environment(\.palette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
 
     var body: some View {
         let activity = content.chatId.flatMap { store.activity[$0] }

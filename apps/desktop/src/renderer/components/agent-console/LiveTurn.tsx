@@ -1,4 +1,4 @@
-import { Fragment, memo, useLayoutEffect, useMemo, useRef } from 'react';
+import { Fragment, memo, useMemo } from 'react';
 import { collectSessionPrInteractions, estimateTokens } from '@nekko-agent/shared';
 import type { PrInfo } from '@nekko-agent/shared';
 import { PrCard } from '../PrCard.js';
@@ -6,8 +6,10 @@ import { useLiveRun, type LiveRun } from '../../liveRuns.js';
 import { usePaneVisible } from '../../paneVisibility.js';
 import { ActivityGroup } from './ActivityGroup.js';
 import { MessageBubble } from './MessageBubble.js';
-import { midTurnVoice } from './transcript.js';
+import { fmtTime, midTurnVoice } from './transcript.js';
 import { NEKKO_WORKER, useWorkingVerb } from './workingVerbs.js';
+import { wholeWords } from './streamText.js';
+import { SourcesRow } from './SourcesRow.js';
 
 /**
  * The reply being written right now: its working steps and its text, read
@@ -41,18 +43,7 @@ export const LiveTurn = memo(function LiveTurn({
   priorPrUrls?: string[];
 }) {
   // A hidden pane stops repainting the reply until it is shown again.
-  const visible = usePaneVisible();
-  const live = useLiveRun(sessionId, !visible);
-  const previous = useRef<{ sessionId: string; run?: LiveRun; visible: boolean } | null>(null);
-  const prior = previous.current;
-  useLayoutEffect(() => { previous.current = { sessionId, run: live, visible }; });
-  // Mounting or returning to a pane paints its existing draft without replay.
-  function appendFrom(i: number, text: string) {
-    if (!visible || !live || !prior?.visible || prior.sessionId !== sessionId) return undefined;
-    const block = prior.run?.startedAt === live.startedAt ? prior.run?.blocks[i] : undefined;
-    const old = block?.kind === 'text' ? block.text : '';
-    return text.startsWith(old) ? old.length : undefined;
-  }
+  const live = useLiveRun(sessionId, !usePaneVisible());
   const run = live ?? held ?? undefined;
   const verb = useWorkingVerb(run?.startedAt, !!live);
   const who = useMemo(() => ({ worker, verb }), [worker, verb]);
@@ -76,12 +67,19 @@ export const LiveTurn = memo(function LiveTurn({
       })() : (
         <Fragment key={i}>
           {block.kind === 'ask-reply'
-            ? <MessageBubble message={block.message} chronological />
+            ? <MessageBubble message={block.message} chronological stamp={fmtTime(block.message.createdAt)} />
             : block.kind === 'activity'
-            ? <ActivityGroup items={block.items} streaming={!!live && i === run.blocks.length - 1} turnRunning={!!live} toolActivity={live?.activity} pendingCallId={pendingCallId} who={who} />
-            : <MessageBubble appendFrom={i === last ? appendFrom(i, block.text) : undefined} message={{ id: `live_${i}`, role: 'assistant', content: block.text, createdAt: 0 }} voice={i < last ? midTurnVoice(block.text) : !live && run.tools.length ? 'reply' : undefined} onImageClick={onImageClick} chronological />}
+            ? <ActivityGroup items={block.items} streaming={!!live && i === run.blocks.length - 1} turnRunning={!!live} toolActivity={live?.activity} pendingCallId={pendingCallId} who={who} stamped />
+            : (() => {
+              // Only the text still being written streams by whole words and waves (#4676).
+              const writing = !!live && i === last;
+              const content = writing ? wholeWords(block.text) : block.text;
+              return content ? <MessageBubble message={{ id: `live_${i}`, role: 'assistant', content, createdAt: 0 }} voice={i < last ? midTurnVoice(block.text) : !live && run.tools.length ? 'reply' : undefined} onImageClick={onImageClick} chronological streaming={writing} stamp={block.startedAt ? fmtTime(block.startedAt) : undefined} /> : null;
+            })()}
         </Fragment>
       ))}
+      {/* The pages this turn has read so far, filling in as it searches (#4677). */}
+      {run.sources?.length ? <div className="msg-ai"><SourcesRow sources={run.sources} /></div> : null}
     </>
   );
 });

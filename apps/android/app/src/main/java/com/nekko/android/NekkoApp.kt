@@ -54,6 +54,14 @@ class NekkoApp : Application() {
     /** The Library files synced through Nekko Cloud (#4388), in the no-backup folder. */
     lateinit var libraryFiles: com.nekko.android.data.LibraryFileStore
         private set
+    /** Files opened from a Nekko Cloud share link (#4729), one copy per share, listed in Library as Shared with you. */
+    lateinit var sharedCopies: com.nekko.android.data.SharedCopyStore
+        private set
+    /** A share link on its way into Library: the loader card's state. */
+    lateinit var sharedLinks: com.nekko.android.data.SharedLinkOpener
+        private set
+    /** Nekko Cloud's saved sign-in is read (after the first unlock): a share link waits for it, so it is fetched as the account. */
+    private val cloudReady = kotlinx.coroutines.flow.MutableStateFlow(false)
     /** Every Nekko Cloud call runs here, on the main thread: [com.nekko.protocol.CloudSync] takes one caller at a time. */
     val cloudScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     /** The browser sign-in on its way back to `nekko-agent://cloud-callback`. */
@@ -141,6 +149,12 @@ class NekkoApp : Application() {
             library = libraryFiles,
             key = com.nekko.android.data.CloudDeviceKey(AndroidSecureStore(this))::get,
         )
+        sharedCopies = com.nekko.android.data.SharedCopyStore(this)
+        sharedLinks = com.nekko.android.data.SharedLinkOpener(cloudScope, fetch = { id ->
+            cloudReady.first { it }
+            cloud.fetchShare(id)
+        }, keep = { link, revision, file -> sharedCopies.keep(link, revision, file) })
+        appScope.launch { runCatching { sharedCopies.load() } }
         // Launch (after unlock), each foreground, and every 3 minutes while open.
         cloudLoop = com.nekko.protocol.AccountSyncLoop(cloudScope, cloud)
         computers = ComputersRepository(
@@ -180,6 +194,7 @@ class NekkoApp : Application() {
             withContext(Dispatchers.Main) {
                 cloud.load()
                 cloudLoaded = true
+                cloudReady.value = true
                 cloudLoop.start()
             }
             computers.load(preferredId = newChatDefaults.computerId())

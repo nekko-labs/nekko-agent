@@ -28,6 +28,10 @@
 //!   why, without installing anything. `plugins:template(kind, { id, name })` →
 //!   `{ files }`, a starting folder (`nekko_plugins::authoring`).
 //!
+//! - The catalog (#4338): `plugins:catalog`, `plugins:catalogInspect`,
+//!   `plugins:catalogInstall`, `plugins:refreshKillList` (see `plugin_catalog`).
+//!   `plugins:list` marks a plugin on the safety list with `blocked`.
+//!
 //! - Event `plugins:changed` `{ id }` after an install, update, switch or
 //!   removal, so every window reloads what the plugins add (#4342).
 //!
@@ -68,10 +72,14 @@ pub const CHANNELS: &[&str] = &[
     "plugins:answerToolAsk",
     "plugins:validate",
     "plugins:template",
+    "plugins:catalog",
+    "plugins:catalogInspect",
+    "plugins:catalogInstall",
+    "plugins:refreshKillList",
 ];
 
 /// One store change at a time, from any client.
-static LOCK: Mutex<()> = Mutex::new(());
+pub(crate) static LOCK: Mutex<()> = Mutex::new(());
 
 /// Packages are small (20 MB at most); base64 adds a third.
 const MAX_DATA_CHARS: usize = 28 * 1024 * 1024;
@@ -205,7 +213,17 @@ fn route_blocking(data_dir: &Path, channel: &str, args: &[Value]) -> Result<Valu
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let id = || args.first().and_then(Value::as_str).map(str::to_string).ok_or("give the plugin's id");
     match channel {
-        "plugins:list" => to_value(store.list()?),
+        "plugins:list" => {
+            // A plugin on Nekko's safety list (#4338) says why it does nothing.
+            let kill = store.kill_list();
+            let mut list = to_value(store.list()?)?;
+            for p in list.as_array_mut().into_iter().flatten() {
+                if let Some(b) = kill.as_ref().and_then(|k| k.blocked(p["id"].as_str().unwrap_or_default())) {
+                    p["blocked"] = to_value(b)?;
+                }
+            }
+            Ok(list)
+        }
         "plugins:inspect" => {
             let loaded = package(args.first())?;
             Ok(with_notes(to_value(store.inspect(&loaded.package)?)?, loaded.notes))
@@ -386,7 +404,16 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
     if crate::plugin_tools::CHANNELS.contains(&channel) {
         return crate::plugin_tools::route(ctx, channel, args).await;
     }
-    let (dir, name, args) = (ctx.profiles.active_stores().1.scope.dir().to_path_buf(), channel.to_string(), args.to_vec());
+    if crate::plugin_catalog::CHANNELS.contains(&channel) {
+        let out = crate::plugin_catalog::route(ctx, channel, args).await?;
+        if let Some(id) = changed(channel, &out) {
+            ctx.mcp.stop_plugin(&id);
+            ctx.hub.publish(CHANGED, serde_json::json!({ "id": id }), false);
+        }
+        return Ok(out);
+    }
+    let (dir, name, args) =
+        (ctx.profiles.active_stores().1.scope.dir().to_path_buf(), channel.to_string(), args.to_vec());
     let out =
         tokio::task::spawn_blocking(move || route_blocking(&dir, &name, &args)).await.map_err(|e| e.to_string())??;
     if let Some(id) = changed(channel, &out) {
@@ -395,6 +422,31 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
         ctx.hub.publish(CHANGED, serde_json::json!({ "id": id }), false);
     }
     Ok(out)
+}
+
+/// A phone (or a paired computer) may turn any plugin off, and only Style and
+/// Mod plugins on: a Full access plugin runs code on this computer, so it is
+/// turned on here (decision 0179). Called by the phone dispatcher before routing.
+pub fn check_phone_call(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<(), String> {
+    phone_may(channel, args, || {
+        let store = Store::new(ctx.profiles.active_stores().1.scope.dir());
+        Ok(store.list()?.into_iter().map(|p| (p.id, p.level)).collect())
+    })
+}
+
+fn phone_may(
+    channel: &str,
+    args: &[Value],
+    levels: impl FnOnce() -> Result<Vec<(String, nekko_plugins::Level)>, String>,
+) -> Result<(), String> {
+    if channel != "plugins:setEnabled" || args.get(1).and_then(Value::as_bool) != Some(true) {
+        return Ok(());
+    }
+    let id = args.first().and_then(Value::as_str).unwrap_or_default();
+    if levels()?.iter().any(|(p, level)| p == id && *level == nekko_plugins::Level::Full) {
+        return Err("A Full access plugin can only be turned on from the computer it runs on.".into());
+    }
+    Ok(())
 }
 
 /// The event every app follows when a plugin was installed, updated, turned on
@@ -406,7 +458,7 @@ pub const CHANGED: &str = "plugins:changed";
 fn changed(channel: &str, out: &Value) -> Option<String> {
     let id = |v: &Value| v.get("id").and_then(Value::as_str).map(str::to_string);
     match channel {
-        "plugins:install" => match out.get("status").and_then(Value::as_str) {
+        "plugins:install" | "plugins:catalogInstall" => match out.get("status").and_then(Value::as_str) {
             Some("installed" | "updated") => out.get("plugin").and_then(id),
             _ => None,
         },
@@ -419,6 +471,18 @@ fn changed(channel: &str, out: &Value) -> Option<String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_phone_turns_any_plugin_off_and_only_style_and_mod_ones_on() {
+        use nekko_plugins::Level;
+        let levels = || Ok(vec![("a.style".to_string(), Level::Style), ("a.mod".into(), Level::Mod), ("a.full".into(), Level::Full)]);
+        let call = |id: &str, on: bool| phone_may("plugins:setEnabled", &[json!(id), json!(on)], levels);
+        assert!(call("a.style", true).is_ok());
+        assert!(call("a.mod", true).is_ok());
+        assert!(call("a.full", true).unwrap_err().contains("from the computer"));
+        assert!(call("a.full", false).is_ok());
+        assert!(phone_may("plugins:list", &[], || Err("not read".into())).is_ok());
+    }
 
     #[test]
     fn a_connector_id_is_safe_in_a_tool_name() {

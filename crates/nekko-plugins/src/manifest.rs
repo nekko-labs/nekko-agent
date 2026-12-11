@@ -420,6 +420,19 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, Vec<String>> {
 
 /// Reads an already-parsed `nekko.json`.
 pub fn parse_manifest_value(v: &Value) -> Result<Manifest, Vec<String>> {
+    read_manifest(v, false)
+}
+
+/// Reads the `nekko.json` of a plugin from Nekko's official catalog, or of one
+/// installed from it: the only place a `nekko.` id is accepted (#4338).
+pub(crate) fn parse_official_manifest(text: &str) -> Result<Manifest, Vec<String>> {
+    match serde_json::from_str::<Value>(text) {
+        Ok(v) => read_manifest(&v, true),
+        Err(_) => Err(vec![format!("{MANIFEST_FILE} is not valid JSON")]),
+    }
+}
+
+fn read_manifest(v: &Value, official: bool) -> Result<Manifest, Vec<String>> {
     let Some(v) = v.as_object() else {
         return Err(vec![format!("{MANIFEST_FILE} must be a JSON object")]);
     };
@@ -444,7 +457,7 @@ pub fn parse_manifest_value(v: &Value) -> Result<Manifest, Vec<String>> {
     if let Some(id) = &id {
         if !is_plugin_id(id) {
             r.err("\"id\" must be reverse-DNS, like com.example.my-plugin");
-        } else if id.starts_with("nekko.") {
+        } else if id.starts_with("nekko.") && !official {
             r.err("\"id\" may not start with \"nekko.\", which is reserved for Nekko Labs");
         }
     }

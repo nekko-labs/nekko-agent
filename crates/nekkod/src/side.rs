@@ -58,7 +58,7 @@ async fn complete(
     content: String,
     max_output_tokens: u32,
 ) -> Option<String> {
-    let settings = crate::settings::current(ctx).await;
+    let settings = crate::settings::of_chat(ctx, session_id).await;
     let provider_id = or_default(session, "providerId", &settings, "defaultProviderId");
     let model_id = or_default(session, "modelId", &settings, "defaultModelId").cloned();
     let provider = provider_id.filter(|id| nekko_js::truthy(Some(id))).and_then(|id| {

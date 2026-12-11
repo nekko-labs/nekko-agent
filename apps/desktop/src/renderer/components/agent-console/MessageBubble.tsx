@@ -1,5 +1,5 @@
 import { CheckIcon, CopyIcon, ThoughtIcon } from '../../icons.js';
-import React, { memo, useState } from 'react';
+import React, { memo, useRef, useState } from 'react';
 import type { ChatMessage } from '@nekko-agent/shared';
 import { Markdown } from '../Markdown.js';
 import { ReplyArtifactCards, type ReplyCards } from '../../replyCards.js';
@@ -13,6 +13,7 @@ import { WatchWakeRow } from './WatchRow.js';
 import { DoneRow } from './TurnStatsLine.js';
 import { ClaudeCodeSpeaker, useClaudeCodeReply } from './ClaudeCodeResponse.js';
 import { missingPicture, PictureNotHere } from './PictureNotHere.js';
+import { useMotionAllowed, useWordFade } from './streamText.js';
 
 /**
  * One message. Memoized: a transcript row re-renders only when its message (or
@@ -32,10 +33,13 @@ export const MessageBubble = memo(function MessageBubble({
   onImageContextMenu,
   onEditImage,
   chronological,
-  appendFrom,
   cards,
+  streaming,
+  stamp,
 }: {
   message: ChatMessage;
+  /** Its time, shown when the reader swipes the transcript left. Only text outside a transcript row (the live turn) needs it: a row carries its own. */
+  stamp?: string;
   /** How this text reads in its turn: a note, something left for the reader, or the reply. */
   voice?: Voice;
   basePath?: string;
@@ -55,11 +59,15 @@ export const MessageBubble = memo(function MessageBubble({
   /** Photo chats: an Edit button under each generated picture. */
   onEditImage?: (src: string) => void;
   chronological?: boolean;
-  appendFrom?: number;
   /** A reply's file cards, drawn after the paragraph that names each file. Only the reply's own text gets them. */
   cards?: ReplyCards | null;
+  /** The live reply being written right now: its words fade in and the accent wave drifts through it (#4676). */
+  streaming?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
+  const textRef = useRef<HTMLDivElement>(null);
+  const waving = useMotionAllowed(!!streaming);
+  useWordFade(textRef, waving);
   // Kept per transcript row, so an edit in progress survives the row scrolling
   // out of the window and back.
   const [editing, setEditing] = useRowState('editing', false);
@@ -114,11 +122,11 @@ export const MessageBubble = memo(function MessageBubble({
     }
     if (displayText) {
       parts.push(
-        <div key="text" className="group flex justify-start">
-          <div className="msg-ai" data-voice={voice}>
+        <div key="text" className={`group ${entering ? 'fade-in ' : ''}flex justify-start`} data-vt-stamp={stamp || undefined}>
+          <div className="msg-ai" data-voice={voice} data-streaming={waving || undefined}>
             {!entering && claudeCode && <ClaudeCodeSpeaker />}
             {voice === 'working' && <ThoughtIcon className="msg-voice-icon" />}
-            <div data-chat-search-text><ReplyArtifactCards.Provider value={cards ?? null}><Markdown appendFrom={appendFrom} basePath={basePath} text={message.content} topics askTail={voice === 'reply' || voice === 'attention'} runnable /></ReplyArtifactCards.Provider></div>
+            <div data-chat-search-text ref={textRef}><ReplyArtifactCards.Provider value={cards ?? null}><Markdown basePath={basePath} text={message.content} topics askTail={voice === 'reply' || voice === 'attention'} runnable /></ReplyArtifactCards.Provider></div>
             {/* A note between steps is not the end of anything. */}
             {!entering && <DoneRow done={!message.interrupted && !message.toolCalls?.length && voice !== 'working' && voice !== 'attention'} stats={message.turnStats} />}
             {displayText && message.content && (

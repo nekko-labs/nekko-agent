@@ -79,6 +79,7 @@ mod native;
 mod nekko_app_offers;
 mod oauth;
 mod pair_lobby;
+mod plugin_catalog;
 mod plugin_tools;
 mod plugins;
 mod prefs_sync;
@@ -343,8 +344,9 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
         sessions: sessions.clone(),
         changes: changes.clone(),
         settings: settings.clone(),
-        agent_logs: agent_logs.clone(),
+        agent_logs,
         watches: agent_watches.clone(),
+        accounts: accounts.clone(),
     }));
     {
         // `session_meta` events carry the chat's changed fields (title, plan,
@@ -477,15 +479,9 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
         engine: engine.clone(),
         turns: Arc::new(
             turns::Turns::new(
-                sessions.clone(),
-                scope.clone(),
-                changes,
-                accounts.clone(),
+                profiles.clone(),
                 mcp.clone(),
                 engine.decide.clone(),
-                settings.store.clone(),
-                agent_logs,
-                agent_watches.clone(),
                 sandboxes.clone(),
                 automation.training.clone(),
             )
@@ -495,7 +491,6 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
         ),
         mcp: mcp.clone(),
         accounts: accounts.clone(),
-        settings: settings.clone(),
         admission,
         oauth,
         machine: machine.clone(),
@@ -549,7 +544,7 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     ctx.turns.set_background(background::Background::new(
         ctx.machine.clone(),
         Some(ctx.admission.clone()),
-        Some(ctx.settings.store.clone()),
+        Some(settings::machine(&ctx).store.clone()),
         ctx.hub.clone(),
     ));
     {
@@ -604,6 +599,7 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
                 let serde_json::Value::Array(args) = args else {
                     return Err(format!("{channel}: args is not a list"));
                 };
+                plugins::check_phone_call(&ctx, &channel, &args)?;
                 routes::route(&ctx, &channel, args).await
             })
         }));
@@ -629,6 +625,12 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     telemetry::start(ctx.clone());
     // A setup email that didn't reach Nekko Cloud is sent again later.
     feedback::start_retry(ctx.clone());
+    // Nekko's plugin safety list, at start and every 6 hours (#4338).
+    plugin_catalog::configure(
+        cfg.plugin_raw_url.clone(),
+        cfg.app_version.clone().unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string()),
+    );
+    plugin_catalog::start(ctx.clone());
     // Claude Agent chats' idle Claude Code children are ended after 5 minutes.
     ctx.turns.harness.start_reaper();
     // Agent-app chats' idle app processes likewise, and the terminals they run commands in.
