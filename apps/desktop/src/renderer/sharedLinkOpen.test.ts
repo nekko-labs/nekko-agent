@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { parseSharedLink } from './artifactLinks.js';
 import { openSealed } from './shareCrypto.js';
-import { openShared, problemOf, SharedLinkError, type OpenSharedDeps } from './sharedLinkOpen.js';
+import { openShared, problemOf, refreshSharedCopy, SharedLinkError, type OpenSharedDeps } from './sharedLinkOpen.js';
 
 const vector = JSON.parse(readFileSync(new URL('../../../../scripts/fixtures/share-v1-vector.json', import.meta.url), 'utf8'));
 const ID = 'AAAAAAAAAAAAAAAAAAAAAA';
@@ -12,7 +12,7 @@ function deps(over: Partial<OpenSharedDeps> = {}) {
   const steps: Array<[string, string | undefined, boolean | undefined]> = [];
   const d: OpenSharedDeps = {
     owned: () => null,
-    fetchSealed: vi.fn(async () => ({ blob: vector.blob as string })),
+    fetchSealed: vi.fn(async () => ({ blob: vector.blob as string, revision: 4 })),
     unlock: openSealed,
     keep: vi.fn(async (id: string, name: string) => `/data/shared-with-you/${id}/${name}`),
     step: (stage, name, own) => { steps.push([stage, name, own]); },
@@ -43,6 +43,8 @@ describe('opening it', () => {
     expect(steps).toEqual([['download', undefined, undefined], ['unlock', undefined, undefined], ['open', vector.name, undefined]]);
     expect(d.fetchSealed).toHaveBeenCalledWith(ID);
     expect(new TextDecoder().decode((d.keep as ReturnType<typeof vi.fn>).mock.calls[0][2])).toBe(vector.text);
+    // The key and the version are kept beside the copy, for Library's Shared with you (#4728).
+    expect((d.keep as ReturnType<typeof vi.fn>).mock.calls[0][3]).toEqual({ key: link.key, revision: 4 });
   });
 
   it('opens your own file when this computer shared it, fetching nothing', async () => {
@@ -73,5 +75,35 @@ describe('opening it', () => {
     const { d } = deps({ keep: undefined });
     expect(await problem(openShared(link, d))).toBe('desktop-only');
     expect(d.fetchSealed).not.toHaveBeenCalled();
+  });
+});
+
+describe('a kept copy follows newer versions (#4728)', () => {
+  const copy = { id: ID, key: link.key, revision: 4 };
+
+  it('keeps a newer version and says so', async () => {
+    const { d } = deps({ fetchSealed: vi.fn(async () => ({ blob: vector.blob as string, revision: 5 })) });
+    expect(await refreshSharedCopy(copy, d)).toEqual({ state: 'updated', path: `/data/shared-with-you/${ID}/${vector.name}`, revision: 5 });
+    expect((d.keep as ReturnType<typeof vi.fn>).mock.calls[0][3]).toEqual({ key: link.key, revision: 5 });
+  });
+
+  it('leaves the copy alone when it is the newest', async () => {
+    const { d } = deps();
+    expect(await refreshSharedCopy(copy, d)).toEqual({ state: 'current' });
+    expect(d.keep).not.toHaveBeenCalled();
+  });
+
+  it('keeps the last copy when sharing stopped or Nekko Cloud could not be asked', async () => {
+    const fails = (message: string) => deps({ fetchSealed: async () => { throw new Error(message); } }).d;
+    expect(await refreshSharedCopy(copy, fails('no-longer-shared'))).toEqual({ state: 'gone' });
+    expect(await refreshSharedCopy(copy, fails('not-found'))).toEqual({ state: 'gone' });
+    expect(await refreshSharedCopy(copy, fails('You’re signed out of Nekko Cloud. Sign in again.'))).toEqual({ state: 'unchecked', problem: 'sign-in' });
+    expect(await refreshSharedCopy(copy, fails('Nekko Cloud is busy right now. Try again in a moment.'))).toEqual({ state: 'unchecked', problem: 'unavailable' });
+  });
+
+  it('refuses a newer version the key does not open', async () => {
+    const { d } = deps({ fetchSealed: vi.fn(async () => ({ blob: (vector.blob as string).slice(0, -4) + 'AAAA', revision: 9 })) });
+    expect(await refreshSharedCopy(copy, d)).toEqual({ state: 'unchecked', problem: 'damaged' });
+    expect(d.keep).not.toHaveBeenCalled();
   });
 });
