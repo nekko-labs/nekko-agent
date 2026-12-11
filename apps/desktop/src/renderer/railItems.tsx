@@ -5,7 +5,7 @@ import type { RailGroupId } from './nav-order.js';
 import { NekkoAvatar } from './components/Mascot.js';
 import {
   ArtifactsColorIcon, AutomationsColorIcon, CodeColorIcon, ConnectorsColorIcon, DesignColorIcon, FleetColorIcon,
-  GitColorIcon, MemoryColorIcon, ModelsColorIcon, MoreColorIcon, SettingsColorIcon, SkillsColorIcon, TrainingColorIcon,
+  GitColorIcon, MemoryColorIcon, ModelsColorIcon, MoreColorIcon, PluginsColorIcon, SettingsColorIcon, SkillsColorIcon, TrainingColorIcon,
 } from './navIcons.js';
 
 /** The Agent destination wears Aphelion herself, so the cat is the way in. */
@@ -17,7 +17,7 @@ export interface RailItem { key: RailKey; labelKey: MessageKey; Icon: (p: { clas
 
 /**
  * Every rail item in its default order (2026-12-09): Agents, Library, Code
- * (Git, Automations), Models, More (Skills, Connectors, Fleet and the
+ * (Git, Automations), Models, More (Skills, Connectors, Plugins, Fleet and the
  * experimental pages), Settings. Group membership is `RAIL_GROUPS` in nav-order.ts.
  */
 export const RAIL_ITEMS: RailItem[] = [
@@ -30,6 +30,7 @@ export const RAIL_ITEMS: RailItem[] = [
   { key: 'more', labelKey: 'nav.more', Icon: MoreColorIcon },
   { key: 'skills', labelKey: 'nav.skills', Icon: SkillsColorIcon },
   { key: 'connectors', labelKey: 'nav.connectors', Icon: ConnectorsColorIcon },
+  { key: 'plugins', labelKey: 'nav.plugins', Icon: PluginsColorIcon },
   { key: 'fleet', labelKey: 'nav.fleet', Icon: FleetColorIcon },
   { key: 'training', labelKey: 'nav.training', Icon: TrainingColorIcon },
   { key: 'design', labelKey: 'nav.design', Icon: DesignColorIcon },

@@ -12,7 +12,7 @@ const railItems = (html: string) => {
 };
 
 describe('rail groups (Code and More)', () => {
-  it('draws Code and More as closed heads, with Skills and Connectors inside More', async () => {
+  it('draws Code and More as closed heads, with Skills, Connectors and Plugins inside More', async () => {
     localStorage.removeItem('nekko.railGroups');
     const html = await renderApp({});
     expect(railItems(html)).toEqual(['command', 'artifacts', 'code', 'models', 'more', 'settings']);
@@ -23,7 +23,7 @@ describe('rail groups (Code and More)', () => {
   it('opens a group in place, its members right under its head', async () => {
     localStorage.setItem('nekko.railGroups', JSON.stringify({ code: true, more: true }));
     const html = await renderApp({});
-    expect(railItems(html)).toEqual(['command', 'artifacts', 'code', 'git', 'workflows', 'models', 'more', 'skills', 'connectors', 'settings']);
+    expect(railItems(html)).toEqual(['command', 'artifacts', 'code', 'git', 'workflows', 'models', 'more', 'skills', 'connectors', 'plugins', 'settings']);
     localStorage.removeItem('nekko.railGroups');
   });
 
@@ -36,7 +36,7 @@ describe('rail groups (Code and More)', () => {
 
   it('leaves out hidden items and a group with nothing left, but never Agents or Settings', async () => {
     localStorage.setItem('nekko.railGroups', JSON.stringify({ code: true, more: true }));
-    const html = await renderApp({ sidebarViews: { git: false, workflows: false, connectors: false, command: false, settings: false } });
+    const html = await renderApp({ sidebarViews: { git: false, workflows: false, connectors: false, plugins: false, command: false, settings: false } });
     expect(railItems(html)).toEqual(['command', 'artifacts', 'models', 'more', 'skills', 'settings']);
     localStorage.removeItem('nekko.railGroups');
   });
@@ -45,7 +45,7 @@ describe('rail groups (Code and More)', () => {
     localStorage.setItem('nekko.railGroups', JSON.stringify({ more: true }));
     expect(railItems(await renderApp({}))).not.toContain('fleet');
     const on = railItems(await renderApp({ experimental: { fleet: true } }));
-    expect(on.slice(on.indexOf('more'))).toEqual(['more', 'skills', 'connectors', 'fleet', 'settings']);
+    expect(on.slice(on.indexOf('more'))).toEqual(['more', 'skills', 'connectors', 'plugins', 'fleet', 'settings']);
     localStorage.removeItem('nekko.railGroups');
   });
 });
