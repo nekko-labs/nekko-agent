@@ -2,6 +2,7 @@ import NekkoKit
 import NekkoProtocol
 import PhotosUI
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// One chat on the computer: the transcript as it streams, tool steps, the
 /// computer's approvals and questions, and the composer.
@@ -723,6 +724,11 @@ enum TranscriptRow: Identifiable {
                 if first[t] == nil { first[t] = i }
             }
         }
+        // A turn's approach line opens with its steps; a turn with none to fold keeps it under the prompt.
+        var approach = Array(repeating: FoldItem?.none, count: turnIds.count)
+        for (i, row) in rows.enumerated() where first[turnOf[i]] != nil {
+            if let section = row.strategyItem(strategies) { approach[turnOf[i]] = section }
+        }
         var out: [FoldItem] = []
         for (i, row) in rows.enumerated() {
             let t = turnOf[i]
@@ -730,10 +736,11 @@ enum TranscriptRow: Identifiable {
             if first[t] == i {
                 let live = running && t == turnIds.count - 1
                 out.append(.summary(turn: turnIds[t], steps: steps[t], thought: thought[t], running: live, note: live ? latest[t] : nil))
+                if isOpen, let section = approach[t] { out.append(section) }
             }
             if !(row.isStep || note(row) != nil) || isOpen {
                 out.append(.row(row, reasoning: isOpen && reasoning))
-                if let section = row.strategyItem(strategies) { out.append(section) }
+                if first[t] == nil, let section = row.strategyItem(strategies) { out.append(section) }
             }
             // End-of-turn details stay visible even when Simple folds the tool-only turn.
             out += row.footerItems(footers)
@@ -905,7 +912,7 @@ struct BlockView: View {
                         .foregroundStyle(palette.userInk)
                         .padding(10)
                         .frame(maxWidth: .infinity, alignment: .trailing)
-                        .background(palette.userBubble, in: RoundedRectangle(cornerRadius: 18))
+                        .userBubble(palette)
                 }
             } else {
                 HStack {
@@ -925,7 +932,7 @@ struct BlockView: View {
                         }
                     }
                     .padding(.horizontal, 14).padding(.vertical, 10)
-                    .background(palette.userBubble, in: RoundedRectangle(cornerRadius: 18))
+                    .userBubble(palette)
                 }
                 // A text-only prompt is one leaf element that says everything it shows. A merged
                 // element can come out of the lazy transcript missing from the accessibility tree
@@ -1344,6 +1351,9 @@ struct Composer: View {
     @State private var skill: SkillSummary?
     @State private var photos: [PhotosPickerItem] = []
     @State private var pickingPhotos = false
+    @State private var pickingFiles = false
+    /// Files picked from + → Files: they go to the computer at once and attach to this chat.
+    @State private var fileTray = FileTray()
     /// The repository list is open, and the last repository added (shown briefly).
     @State private var pickingRepo = false
     @State private var repoAdded: String?
@@ -1451,6 +1461,13 @@ struct Composer: View {
                     }
                     .padding(.horizontal, 12).padding(.top, 10)
                 }
+                if let why = fileTray.error {
+                    Text(why).font(.caption).foregroundStyle(palette.danger).padding(.horizontal, 12).padding(.top, 10)
+                }
+                if !fileTray.files.isEmpty {
+                    ComposerFiles(tray: fileTray, retry: { fileTray.retry($0); uploadFiles() })
+                        .padding(.horizontal, 12).padding(.top, 10)
+                }
                 // Markdown source with a formatting toolbar in the card (MD-3); VoiceOver's
                 // "Hide keyboard" action is on the text view itself.
                 MarkdownComposerField(text: $text, focused: $focused,
@@ -1487,6 +1504,12 @@ struct Composer: View {
             .composerPanel(.solid)
         }
         .photosPicker(isPresented: $pickingPhotos, selection: $photos, maxSelectionCount: 4, matching: .images)
+        .fileImporter(isPresented: $pickingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            guard case .success(let urls) = result else { return }
+            guard store.conn == .online else { fileTray.error = String(localized: "Files go only while your computer is connected."); return }
+            fileTray.add(urls)
+            uploadFiles()
+        }
         .sheet(isPresented: $pickingRepo) {
             RepositoryPicker { repo in
                 _ = try await chat.addRepository(repo)
@@ -1562,50 +1585,55 @@ struct Composer: View {
     }
 
     private var addMenu: some View {
-        Menu {
-            // As on the desktop's create menu: another agent, a photo or a video chat, or a terminal beside this one.
-            Button { app.requestNewChat(.agent) } label: { Label(NewChatKind.agent.title, systemImage: NewChatKind.agent.symbol) }
-                .accessibilityIdentifier("composer.newAgent")
-            Button { app.requestNewChat(.photo) } label: { Label(NewChatKind.photo.title, systemImage: NewChatKind.photo.symbol) }
-                .accessibilityIdentifier("composer.newPhoto")
-            Button { app.requestNewChat(.video) } label: { Label(NewChatKind.video.title, systemImage: NewChatKind.video.symbol) }
-                .accessibilityIdentifier("composer.newVideo")
-            if prefs.shows("terminal") {
-                Button(action: openTerminals) { Label("Terminal", systemImage: "terminal") }
-                    .disabled(chat.savedAt != nil)
-                    .accessibilityIdentifier("composer.terminal")
-            }
-            if !chat.isImageChat {
-                Button { pickingRepo = true } label: { Label("Add repository", systemImage: "arrow.down.to.line") }
-                    .disabled(chat.savedAt != nil || store.conn != .online)
-                    .accessibilityIdentifier("composer.addRepository")
-            }
-            Divider()
-            if !availablePrompts.isEmpty {
-                Menu {
-                    ForEach(availablePrompts) { p in Button("/\(p.name)") { insertSavedPrompt(p, replacingSlash: false) } }
-                } label: { Label("Saved prompts", systemImage: "text.badge.star") }
-            }
-            if !availableSkills.isEmpty {
-                Menu {
-                    ForEach(availableSkills) { s in
-                        Button("/\(s.name)") { if availableSkills.contains(s) { skill = s } }
-                    }
-                } label: { Label("Skills on \(store.active?.name ?? "computer")", systemImage: "wand.and.stars") }
-            }
-            // A PhotosPicker inside a Menu never opens its sheet: the menu closing dismisses it.
-            Button { pickingPhotos = true } label: {
-                Label(chat.isImageChat ? "Photos to edit" : "Photos", systemImage: "photo.on.rectangle")
+        ComposerAddMenu(identifier: "composer.add") {
+            // What to attach first, then this chat's tools; a new chat of each kind last (composer-add-menu-design.html).
+            AddMenuRow(title: chat.isImageChat ? "Photos to edit" : "Photos", detail: "From your library", symbol: "photo.on.rectangle", identifier: "composer.pickPhotos") { pickingPhotos = true }
+            if !chat.isImageChat && chat.savedAt == nil {
+                AddMenuRow(title: "Files", detail: "Any file up to 50 MB", symbol: "doc", identifier: "composer.files") { pickingFiles = true }
             }
             // Asked for by the user, so iOS shows its paste prompt only then.
-            Button { pasteImages() } label: { Label("Paste image", systemImage: "doc.on.clipboard") }
-                .disabled(!UIPasteboard.general.hasImages)
-        } label: {
-            ComposerGlyph(name: "plus").foregroundStyle(palette.inkSoft)
-                .frame(width: 44, height: 44).contentShape(Rectangle())
+            if UIPasteboard.general.hasImages {
+                AddMenuRow(title: "Paste image", detail: "From the clipboard", symbol: "doc.on.clipboard", identifier: "composer.paste") { pasteImages() }
+            }
+            let terminal = prefs.shows("terminal") && chat.savedAt == nil
+            let repository = !chat.isImageChat && chat.savedAt == nil && store.conn == .online
+            let prompts = availablePrompts
+            let skills = availableSkills
+            if terminal || repository || !prompts.isEmpty || !skills.isEmpty { AddMenuRule() }
+            if repository {
+                AddMenuRow(title: "Add repository", detail: "Work on it in this chat", symbol: "arrow.down.to.line", identifier: "composer.addRepository") { pickingRepo = true }
+            }
+            if terminal {
+                AddMenuRow(title: "Terminal", detail: "Beside this chat", symbol: "terminal", identifier: "composer.terminal", action: openTerminals)
+            }
+            if !prompts.isEmpty {
+                AddMenuSubmenu(title: "Saved prompts", detail: "\(prompts.count) on \(store.active?.name ?? String(localized: "your computer"))", symbol: "text.badge.star", identifier: "composer.savedPrompts") {
+                    ForEach(prompts) { p in
+                        AddMenuRow(title: "/\(p.name)", symbol: "text.badge.star", identifier: "composer.prompt.\(p.name)") { insertSavedPrompt(p, replacingSlash: false) }
+                    }
+                }
+            }
+            if !skills.isEmpty {
+                AddMenuSubmenu(title: "Skills", detail: "\(skills.count) on \(store.active?.name ?? String(localized: "your computer"))", symbol: "wand.and.stars", identifier: "composer.skills") {
+                    ForEach(skills) { s in
+                        AddMenuRow(title: "/\(s.name)", detail: s.description.isEmpty ? nil : "\(s.description)", symbol: "wand.and.stars", identifier: "composer.skill.\(s.name)") { if availableSkills.contains(s) { skill = s } }
+                    }
+                }
+            }
+            AddMenuRule()
+            // As on the desktop's create menu: another agent, a photo or a video chat.
+            AddMenuSubmenu(title: "New chat", detail: "Agent, Photo or Video", symbol: "plus.bubble", identifier: "composer.newChat") {
+                AddMenuRow(title: NewChatKind.agent.title, detail: NewChatKind.agent.detail, symbol: NewChatKind.agent.symbol, identifier: "composer.newAgent") { app.requestNewChat(.agent) }
+                AddMenuRow(title: NewChatKind.photo.title, detail: NewChatKind.photo.detail, symbol: NewChatKind.photo.symbol, identifier: "composer.newPhoto") { app.requestNewChat(.photo) }
+                AddMenuRow(title: NewChatKind.video.title, detail: NewChatKind.video.detail, symbol: NewChatKind.video.symbol, identifier: "composer.newVideo") { app.requestNewChat(.video) }
+            }
         }
-        .accessibilityLabel("Add")
-        .accessibilityIdentifier("composer.add")
+    }
+
+    /// Sends the picked files to this chat on the computer, one after another.
+    private func uploadFiles() {
+        guard let remote = try? store.remote() else { fileTray.error = String(localized: "Files go only while your computer is connected."); return }
+        Task { await fileTray.upload(to: chat.sessionId, via: remote) }
     }
 
     private func workspaceLine(namedMode: Bool) -> some View {
@@ -1683,7 +1711,7 @@ struct Composer: View {
     }
 
     private var hasContent: Bool {
-        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || skill != nil || !images.isEmpty
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || skill != nil || !images.isEmpty || !fileTray.arrived.isEmpty
     }
 
     private func slashChip(_ name: String, _ detail: String, saved: Bool) -> some View {
@@ -1731,7 +1759,7 @@ struct Composer: View {
         images += added
     }
 
-    private var canSend: Bool { chat.blocked == nil && !loadingPhotos && hasContent && (!chat.isImageChat || (!chat.running && !chat.sending && skill == nil)) }
+    private var canSend: Bool { chat.blocked == nil && !loadingPhotos && !fileTray.sending && hasContent && (!chat.isImageChat || (!chat.running && !chat.sending && skill == nil)) }
 
     private var current: Draft { Draft(text: text, skill: skill, images: images, refusal: refusal) }
 
@@ -1912,6 +1940,9 @@ struct Composer: View {
                 body = saved.text(input: String(body[space...]))
             }
         }
+        // Files alone: the chat shows what went. They're already attached on the computer.
+        if body.isEmpty && s == nil && images.isEmpty { body = fileTray.onlyFilesText }
+        fileTray.sent()
         let sentImages = images
         let sentBody = body
         let sentSkill = s
@@ -2092,25 +2123,37 @@ struct StepsSummaryRow: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        HStack(spacing: 8) {
-            Group {
-                if running {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Image(systemName: "list.bullet").font(.caption).foregroundStyle(palette.inkFaint)
+        // The status gets the whole width; Show steps sits on its own line under it.
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                Group {
+                    if running {
+                        ProgressView().controlSize(.regular)
+                    } else {
+                        Image(systemName: "list.bullet").font(.body).foregroundStyle(palette.inkFaint)
+                    }
                 }
+                .frame(width: 24)
+                .accessibilityHidden(true)
+                Text(text).font(.subheadline).lineLimit(2).modifier(ActivityInk(active: running))
             }
-            .frame(width: 18)
-            .accessibilityHidden(true)
-            Text(text).font(.footnote).lineLimit(1).modifier(ActivityInk(active: running))
-            Spacer(minLength: 8)
             Button(action: toggle) {
                 Text(open ? LocalizedStringKey("Hide steps") : "Show steps").font(.footnote.weight(.semibold)).foregroundStyle(palette.accent)
-                    .padding(.horizontal, 4).frame(minHeight: 44).contentShape(Rectangle())
+                    .padding(.trailing, 8).frame(minHeight: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .padding(.leading, 34)
             .accessibilityIdentifier("chat.steps")
         }
         .accessibilityElement(children: .contain)
+    }
+}
+
+extension View {
+    /// A prompt's bubble: the user colour, a touch lighter at the top, lifted off the page.
+    func userBubble(_ palette: Palette, radius: CGFloat = 18) -> some View {
+        background(LinearGradient(colors: [palette.userBubble.opacity(0.8), palette.userBubble], startPoint: .top, endPoint: .bottom),
+                   in: RoundedRectangle(cornerRadius: radius))
+            .shadow(color: palette.userBubble.opacity(0.3), radius: 10, y: 5)
     }
 }

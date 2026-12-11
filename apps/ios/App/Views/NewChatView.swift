@@ -2,6 +2,7 @@ import NekkoKit
 import NekkoProtocol
 import PhotosUI
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Start a chat on the computer: model (every enabled provider's, starred
 /// first), effort, the computer a local model runs on, project folder, tool
@@ -36,6 +37,9 @@ struct NewChatView: View {
     @State private var greetingProfile: (account: String, name: String)?
     @State private var photos: [PhotosPickerItem] = []
     @State private var pickingPhotos = false
+    @State private var pickingFiles = false
+    /// Files for the first message: they go to the computer once the chat exists.
+    @State private var fileTray = FileTray()
     /// Set on the phone: this is the Agents bar's open composer (ComposerMorph), not a pushed page.
     var morph: ComposerMorph?
     private var anchored: Bool { morph != nil }
@@ -241,6 +245,9 @@ struct NewChatView: View {
             }
         }
         .photosPicker(isPresented: $pickingPhotos, selection: $photos, maxSelectionCount: 4, matching: .images)
+        .fileImporter(isPresented: $pickingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            if case .success(let urls) = result { fileTray.add(urls) }
+        }
         .task(id: photos) {
             guard !photos.isEmpty else { return }
             loadingPhotos = true
@@ -447,6 +454,10 @@ struct NewChatView: View {
                 .accessibilityIdentifier("newChat.skill")
             }
             reusableSuggestions
+            if !filesOff {
+                if let why = fileTray.error { Text(why).font(.caption).foregroundStyle(palette.danger) }
+                if !fileTray.files.isEmpty { ComposerFiles(tray: fileTray) }
+            }
             prompt
             actionRow
             ComposerRowSeparator()
@@ -463,42 +474,41 @@ struct NewChatView: View {
     }
 
     private var addMenu: some View {
-        let owner = onlineReusableComputer
-        return Menu {
-            // The desktop's create rows (CreateMenu.tsx), then what to attach. The current kind has the check.
-            ForEach([NewChatKind.agent, .photo, .video], id: \.self) { k in
-                Button { choose(k) } label: {
-                    Label(k.title, systemImage: kind == k ? "checkmark" : k.symbol)
-                }
-                .accessibilityAddTraits(kind == k ? .isSelected : [])
-                .accessibilityIdentifier("newChat.kind.\(k.rawValue)")
+        ComposerAddMenu(identifier: "newChat.add", arrowEdge: .top) {
+            // What to attach first; the kind of chat last, opening in place (composer-add-menu-design.html).
+            if !attachmentsOff {
+                AddMenuRow(title: "Photos", detail: "From your library", symbol: "photo.on.rectangle", identifier: "newChat.photos") { pickingPhotos = true }
             }
-            Divider()
+            if !filesOff {
+                AddMenuRow(title: "Files", detail: "Any file up to 50 MB", symbol: "doc", identifier: "newChat.files") { pickingFiles = true }
+            }
+            // Asked for by the user, so iOS shows its paste prompt only then.
+            if !attachmentsOff && UIPasteboard.general.hasImages {
+                AddMenuRow(title: "Paste image", detail: "From the clipboard", symbol: "doc.on.clipboard", identifier: "newChat.paste") { pasteImages() }
+            }
+            let owner = onlineReusableComputer
+            if !reusablePrompts.isEmpty || !reusableSkills.isEmpty { AddMenuRule() }
             if !reusablePrompts.isEmpty {
-                Menu {
+                AddMenuSubmenu(title: "Saved prompts", detail: "\(reusablePrompts.count) on \(store.active?.name ?? String(localized: "your computer"))", symbol: "text.badge.star", identifier: "newChat.savedPrompts") {
                     ForEach(reusablePrompts) { prompt in
-                        Button("/\(prompt.name)") { insert(prompt, from: owner, slash: false) }
+                        AddMenuRow(title: "/\(prompt.name)", symbol: "text.badge.star", identifier: "newChat.prompt.\(prompt.name)") { insert(prompt, from: owner, slash: false) }
                     }
-                } label: { Label("Saved prompts", systemImage: "text.badge.star") }
+                }
             }
             if !reusableSkills.isEmpty {
-                Menu {
+                AddMenuSubmenu(title: "Skills", detail: "\(reusableSkills.count) on \(store.active?.name ?? String(localized: "your computer"))", symbol: "wand.and.stars", identifier: "newChat.skills") {
                     ForEach(reusableSkills) { skill in
-                        Button("/\(skill.name)") { select(skill, from: owner, slash: false) }
+                        AddMenuRow(title: "/\(skill.name)", detail: skill.description.isEmpty ? nil : "\(skill.description)", symbol: "wand.and.stars", identifier: "newChat.skill.\(skill.name)") { select(skill, from: owner, slash: false) }
                     }
-                } label: { Label("Skills", systemImage: "wand.and.stars") }
+                }
             }
-            Button { pickingPhotos = true } label: { Label("Photos", systemImage: "photo.on.rectangle") }
-                .disabled(attachmentsOff)
-            // Asked for by the user, so iOS shows its paste prompt only then.
-            Button { pasteImages() } label: { Label("Paste image", systemImage: "doc.on.clipboard") }
-                .disabled(!UIPasteboard.general.hasImages || attachmentsOff)
-        } label: {
-            ComposerGlyph(name: "plus").foregroundStyle(palette.inkSoft)
-                .frame(width: 44, height: 44).contentShape(Rectangle())
+            if !attachmentsOff || !filesOff { AddMenuRule() }
+            AddMenuSubmenu(title: "Mode", detail: kind.title, symbol: kind.symbol, identifier: "newChat.mode") {
+                ForEach([NewChatKind.agent, .photo, .video], id: \.self) { k in
+                    AddMenuRow(title: k.title, detail: k.detail, symbol: k.symbol, selected: kind == k, identifier: "newChat.kind.\(k.rawValue)") { choose(k) }
+                }
+            }
         }
-        .accessibilityLabel("Add")
-        .accessibilityIdentifier("newChat.add")
     }
 
     private var reusableComputer: String? { onPhone || imageChat || videoChat ? nil : store.activeId }
@@ -599,6 +609,9 @@ struct NewChatView: View {
         app.newChatKind = nil
         choose(asked)
     }
+
+    /// Files go to a computer's chat: not to an image chat, nor a chat on this iPhone.
+    private var filesOff: Bool { imageChat || onPhone }
 
     /// Photos cannot go in an image chat, or to a phone model that does not read them.
     private var attachmentsOff: Bool {
@@ -962,8 +975,8 @@ struct NewChatView: View {
                 && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
         if onPhone { return !busy && !loadingPhotos && phoneModel != nil && !(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && images.isEmpty) }
-        let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && images.isEmpty && selectedSkill == nil
-        return !busy && !autoFinding && !loadingPhotos && model != nil && !(offline && (empty || !supportingFolders.isEmpty))
+        let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && images.isEmpty && fileTray.files.isEmpty && selectedSkill == nil
+        return !busy && !autoFinding && !loadingPhotos && model != nil && !(offline && (empty || !supportingFolders.isEmpty || !fileTray.files.isEmpty))
     }
 
     /// Images on the clipboard, scaled like picked photos (at most four in the message).
@@ -1251,37 +1264,56 @@ struct NewChatView: View {
         guard let model else { return }
         let (p, m) = model
         rememberChoices()
-        let first = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let skill = selectedSkill
         let photos = images
         let supporting = supportingFolders
+        let files = fileTray
         guard let sourceComputer = store.activeId else { return }
         if offline {
             guard supporting.isEmpty else {
                 error = "Reconnect to start with your starred supporting folders. Your draft has not been sent."
                 return
             }
-            startLater(p, m, first, skill: skill)
+            startLater(p, m, typed, skill: skill)
             return
         }
         busy = true
         error = nil
         Task {
+            var first = typed
             do {
                 guard store.activeId == sourceComputer else { throw RelayError("The selected computer changed. Try again on the intended computer.", fromComputer: true) }
                 let id = try await store.createChat(providerId: p, modelId: m, workspaceId: folder, mode: selectedTools, effort: selectedEffort, supportingWorkspaceIds: supporting,
                                                     chatType: videoChat ? "video" : nil)
                 guard store.activeId == sourceComputer else { throw RelayError("The selected computer changed. Open the new chat on its original computer.", fromComputer: true) }
                 store.drafts.clear(DraftStore.newChat)
+                // Files go before the first message, so it reads them. One that failed holds the
+                // message back in the chat's box, with why, rather than send it without the file.
+                if !files.files.isEmpty, let remote = try? store.remote() {
+                    await files.upload(to: id, via: remote)
+                    let failed = files.files.compactMap { f -> String? in if case .failed(let why) = f.status { "\(f.name): \(why)" } else { nil } }
+                    if first.isEmpty { first = files.onlyFilesText }
+                    files.sent()
+                    if !failed.isEmpty {
+                        store.drafts.set(id, Draft(text: first, images: photos, refusal: String(localized: "Couldn’t send \(failed.joined(separator: "; ")). Attach it again, then send.")))
+                        fileTray = FileTray()
+                        opened(id)
+                        busy = false
+                        return
+                    }
+                    fileTray = FileTray()
+                }
                 // The chat's own model sends the first message, so a failure shows
                 // there and the text comes back in its composer.
                 if !first.isEmpty || skill != nil || !photos.isEmpty { app.firstMessages[.init(computerId: sourceComputer, sessionId: id)] = UnsentPrompt(text: first, skill: skill, images: photos) }
                 opened(id)
-            } catch let e as RelayError where !e.fromComputer && !(first.isEmpty && skill == nil && photos.isEmpty) {
-                // Multi-folder starts need foreground authorization; never drop that context.
+            } catch let e as RelayError where !e.fromComputer && !(first.isEmpty && skill == nil && photos.isEmpty && files.files.isEmpty) {
+                // Multi-folder starts need foreground authorization; never drop that context. Files never wait offline.
                 if store.activeId == sourceComputer {
-                    if supporting.isEmpty { startLater(p, m, first, skill: skill) }
-                    else { error = "Reconnect to start with your starred supporting folders. Your draft has not been sent." }
+                    if !supporting.isEmpty { error = "Reconnect to start with your starred supporting folders. Your draft has not been sent." }
+                    else if !files.files.isEmpty { error = String(localized: "Reconnect to send your files. Your draft has not been sent.") }
+                    else { startLater(p, m, typed, skill: skill) }
                 }
             } catch {
                 self.error = error.localizedDescription

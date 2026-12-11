@@ -448,9 +448,9 @@ Hover the edge between the agent list and chat wall, or the edge beside Monitors
 
 Open **Settings > Customize** for appearance, what the sidebar shows, desktop behavior, mascot options, agent-wall layout, personal instructions, fonts, accessibility, and What shows (a switch for each piece of a chat, beside a sample chat). Existing preferences are kept when controls move. Search in the settings rail finds controls across every section. Computer connections, phone pairing, safety policies, and service management stay in their own sections.
 
-### The sidebar: Code and More
+### The sidebar: Code and Extras
 
-The desktop sidebar, like the phone's side panel, gathers related pages under two groups. **Code** holds **Git** and **Automations**. **More** holds **Skills**, **Connectors** and, once you switch them on under **Settings > Developer > Experimental**, **Fleet**, **Training**, **Design** and **Memory**. **Agents**, **Library**, **Models** and **Settings** stay on the sidebar itself. Click **Code** or **More** to open it in place; the sidebar remembers which groups you left open. While a group is closed, its head lights up when you are on one of its pages. Drag an item, or press Alt+Up / Alt+Down, to move it among its neighbours.
+The desktop sidebar, like the phone's side panel, gathers related pages under two groups. **Code** holds **Git** and **Automations**. **Extras** holds **Skills**, **Connectors**, **Plugins** and, once you switch them on under **Settings > Developer > Experimental**, **Fleet**, **Training**, **Design** and **Memory**. **Agents**, **Library**, **Models** and **Settings** stay on the sidebar itself. Click **Code** or **Extras** to slide its pages out beside the sidebar; pick one, press Escape or move away to close it. The group lights up when you are on one of its pages. Drag an item, or press Alt+Up / Alt+Down, to move it among its neighbours.
 
 Right-click any item (or a group) and choose **Hide** to take it off the sidebar. **Undo** on the notice brings it straight back; later, turn it on again under **Settings > Appearance > Sidebar**, which lists every item in sidebar order. Agents and Settings are always shown. Hiding an item never turns the feature off: the command palette (Cmd/Ctrl+K) still goes there.
 
