@@ -16,7 +16,8 @@ export type TileSync = LibraryFileSync | 'remote';
 export function syncFilesOf(entries: readonly ArtifactEntry[]): LibrarySyncFile[] {
   const out: LibrarySyncFile[] = [];
   for (const e of entries) {
-    if (e.source === 'cloud') continue;
+    // Another computer's file, and someone else's shared file, are not this computer's to back up.
+    if (e.source === 'cloud' || e.source === 'shared') continue;
     const chat = e.sessionId ? e.sessionTitle : e.sessionTitle ? `${e.sessionTitle} designs folder` : '';
     const paths = e.versions?.length ? e.versions.map((v) => v.path) : [e.path];
     for (const path of paths) out.push({ path, title: e.title, kind: e.kind, chat });
@@ -85,7 +86,7 @@ const ORDER: readonly TileSync[] = ['syncing', 'pending', 'noRoom', 'unreadable'
 
 /** One entry's cloud: null when Library sync isn't open to this account. A design stands for all its versions. */
 export function fileSync(library: LibrarySyncStatus | null | undefined, e: ArtifactEntry): TileSync | null {
-  if (!library) return null;
+  if (!library || e.source === 'shared') return null;
   if (e.source === 'cloud') return 'remote';
   if (!library.on) return 'off';
   const paths = e.versions?.length ? e.versions.map((v) => v.path) : [e.path];
@@ -111,7 +112,7 @@ export function syncLabel(state: TileSync, device?: string): string {
 /** The header's dot and word for Library's sync as a whole, or null when there is nothing to say. */
 export function syncSummary(library: LibrarySyncStatus | null | undefined, entries: readonly ArtifactEntry[]): { tone: StatusTone; word: string; detail: string } | null {
   if (!library) return null;
-  const local = entries.filter((e) => e.source !== 'cloud');
+  const local = entries.filter((e) => e.source !== 'cloud' && e.source !== 'shared');
   if (!library.on) return { tone: 'neutral', word: 'Not backed up', detail: 'Turn on sync in Settings, Nekko Cloud, to back up Library files and see them on your other computers.' };
   if (!local.length) return null;
   const count = (s: TileSync) => local.filter((e) => fileSync(library, e) === s).length;

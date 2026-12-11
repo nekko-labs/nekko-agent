@@ -4,6 +4,7 @@ import { AbsoluteFill, Easing, Sequence, interpolate, spring, useCurrentFrame, u
 import { Modal } from './primitives/Modal.js';
 import { CloseIcon } from '../icons.js';
 import { useStore } from '../store.js';
+import { reducedMotionQuery } from '../motion.js';
 
 /*
  * The first-open video for always-on dictation, drawn with Remotion: a
@@ -385,7 +386,7 @@ async function rememberSeen(): Promise<void> {
  */
 export function VoiceIntro({ onClose, onTurnOn }: { onClose: () => void; onTurnOn?: () => void }) {
   const titleId = useId();
-  const reduced = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const reduced = typeof window !== 'undefined' && !!reducedMotionQuery().matches;
   const close = (turnOn = false) => { void rememberSeen(); onClose(); if (turnOn) onTurnOn?.(); };
   return (
     <Modal title="Always-on dictation" labelledBy={titleId} onClose={() => close()} overlayClassName="p-4" className="card w-full max-w-[720px] p-5">

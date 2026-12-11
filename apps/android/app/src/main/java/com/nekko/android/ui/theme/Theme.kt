@@ -56,6 +56,10 @@ data class Palette(
     /** The desktop's context-source colours (`--cat-*`) that have no other token. */
     val catGuideline: Color,
     val catIndex: Color,
+    /** The composer's lifted chip (docs/design-system.md): contact shadow, ambient shadow and a faint top highlight. */
+    val chipContact: Color,
+    val chipAmbient: Color,
+    val chipHighlight: Color,
 )
 
 val LightPalette = Palette(
@@ -85,6 +89,9 @@ val LightPalette = Palette(
     code = Color(0xFFF2F2F7),
     catGuideline = Color(0xFFA06FBF),
     catIndex = Color(0xFF3F9E97),
+    chipContact = Color(0x2E1B1A22),
+    chipAmbient = Color(0x241B1A22),
+    chipHighlight = Color(0xFFFFFFFF),
 )
 
 val DarkPalette = Palette(
@@ -114,6 +121,9 @@ val DarkPalette = Palette(
     code = Color(0xFF101016),
     catGuideline = Color(0xFFC08ADB),
     catIndex = Color(0xFF5BC8C0),
+    chipContact = Color(0xCC000000),
+    chipAmbient = Color(0x99000000),
+    chipHighlight = Color(0x33FFFFFF),
 )
 
 /**
@@ -171,6 +181,23 @@ object Nekko {
         @Composable @ReadOnlyComposable get() = LocalPalette.current
 
     val mono = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 18.sp)
+
+    /** The composer's chips (model, computer, folder, asks first): the iPhone's footnote (13 pt medium). */
+    val chip = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium)
+
+    /**
+     * The new-chat frost's four prism tints (the desktop's `new-chat-colors`, the iPhone's `NewChatBackdrop`), as top, middle and
+     * bottom stops of a gradient laid over the page.
+     */
+    val prisms = listOf(
+        listOf(Color(0xFF073B40), Color(0xFF154E50), Color(0xFFB38B3B)),
+        listOf(Color(0xFF362B7D), Color(0xFF623982), Color(0xFFAD4F77)),
+        listOf(Color(0xFF1E457E), Color(0xFF23697B), Color(0xFF4B9176)),
+        listOf(Color(0xFF743958), Color(0xFF975844), Color(0xFFA4894C)),
+    )
+
+    /** The question beside Nekko over the open composer, the iPhone's title3 (20 pt semibold). */
+    val greeting = TextStyle(fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold)
 }
 
 private val typography = Typography().let { t ->

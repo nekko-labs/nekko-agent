@@ -61,4 +61,7 @@
     <string name="newchat_q_start">どこから始めましょうか?</string>
     <string name="newchat_q_hand">何をお手伝いしましょうか?</string>
     <string name="context_new_chat_folder">フォルダーのガイドラインはチャット開始後に数えられます。</string>
+    <string name="agents_ask_anything">何でも聞いてください</string>
+    <string name="agents_minimize">エージェントに最小化</string>
+    <string name="agents_add_photos">写真を追加</string>
 </resources>
