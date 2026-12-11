@@ -44,7 +44,7 @@ pub fn start(machine: &crate::profiles::MachineDir, settings: &Arc<Settings>) {
 /// Apply each saved change to `settings.connections`, then bring the listeners
 /// in line at once rather than at their next watch tick.
 pub fn follow(ctx: crate::routes::Ctx) {
-    let s = ctx.settings.clone();
+    let s = crate::settings::machine(&ctx);
     let mut changes = s.store.subscribe();
     tokio::spawn(async move {
         let mut last = changes.borrow().get("connections").cloned();

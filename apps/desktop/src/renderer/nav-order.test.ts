@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NAV_ORDER_VERSION, moveNav, navOrder, placeGitUnderLibrary, placeRailGroups, railGroupOf, railItemVisible, railTree, rememberOpenGroups, rememberRail, rememberedOpenGroups, rememberedRail, upgradeNavOrder } from './nav-order.js';
+import { NAV_ORDER_VERSION, moveNav, navOrder, placeAfter, placeGitUnderLibrary, placeRailGroups, railGroupOf, railItemVisible, railTree, rememberOpenGroups, rememberRail, rememberedOpenGroups, rememberedRail, upgradeNavOrder } from './nav-order.js';
 describe('navigation ordering', () => {
   it('drops unknown ids, removes duplicates and retains newly added views', () => {
     expect(navOrder(['chat','models','settings'], ['settings','bad','settings'])).toEqual(['settings','chat','models']);
@@ -79,12 +79,19 @@ describe('Code and More groups', () => {
     const saved = ['command', 'models', 'artifacts', 'git', 'skills', 'workflows', 'connectors', 'settings'];
     expect(placeRailGroups(saved)).toEqual(['command', 'models', 'artifacts', 'code', 'git', 'skills', 'workflows', 'connectors', 'more', 'settings']);
     expect(placeRailGroups(['more', 'command', 'code'])).toEqual(['command', 'code', 'more']);
-    expect(NAV_ORDER_VERSION).toBe(3);
+    expect(NAV_ORDER_VERSION).toBe(4);
   });
   it('upgrades an order by every placement it missed, and only those', () => {
     const v1 = ['command', 'skills', 'artifacts', 'git', 'settings'];
     expect(upgradeNavOrder(v1, 1)).toEqual(placeRailGroups(placeGitUnderLibrary(v1)));
     expect(upgradeNavOrder(['git', 'artifacts', 'settings'], 2)).toEqual(['git', 'artifacts', 'code', 'more', 'settings']);
+  });
+  it('puts Plugins right after Connectors in an order saved before it (navOrderVersion 4)', () => {
+    const saved = navOrder(['more', 'skills', 'connectors', 'fleet', 'memory', 'plugins', 'settings'], ['more', 'skills', 'connectors', 'fleet', 'memory', 'settings']);
+    expect(saved).toEqual(['more', 'skills', 'connectors', 'fleet', 'memory', 'settings', 'plugins']);
+    expect(upgradeNavOrder(saved, 3)).toEqual(['more', 'skills', 'connectors', 'plugins', 'fleet', 'memory', 'settings']);
+    expect(upgradeNavOrder(['fleet', 'plugins', 'connectors'], 4)).toEqual(['fleet', 'plugins', 'connectors']);
+    expect(placeAfter(['plugins', 'settings'], 'plugins', 'connectors')).toEqual(['plugins', 'settings']);
   });
   it('remembers which groups were open, closed by default', () => {
     const m = new Map<string, string>();

@@ -55,7 +55,7 @@ fn running(ctx: &Ctx, id: &str) -> bool {
 async fn fire(ctx: &Ctx, id: &str) {
     let (store, sid) = (ctx.sessions_of(id), id.to_string());
     let Some(session) = tokio::task::spawn_blocking(move || store.get(&sid)).await.ok().flatten() else { return };
-    let on = ctx.turns.auto_resume_on().await;
+    let on = ctx.turns.auto_resume_on(id).await;
     if !due(&session, on) || running(ctx, id) {
         return;
     }

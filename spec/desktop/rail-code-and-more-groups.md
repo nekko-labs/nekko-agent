@@ -36,3 +36,7 @@ The Skills and Connectors shortcuts at the top of the Settings rail, and the "Ba
 ## Boundaries
 
 No new permissions, credentials, network calls or stored data beyond the `sidebarViews` and `navOrder` settings and one local-storage key. Decision: [0170](../../docs/decisions/0170-the-desktop-rail-groups-pages-under-code-and-more.md).
+
+## Plugins under More (2026-12-10, #4666)
+
+**User intent (Davide, 2026-12-10):** the plugin manager gets its own rail entry under More, right after Connectors, like Skills and Connectors. It opens the same manager as Settings › Plugins, which stays where it is. Plugin pages (the icons plugins add to the rail) are not moved. A rail order saved before this change gets Plugins placed after Connectors once (`navOrderVersion` 4); after that the person's order is kept.
