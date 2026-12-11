@@ -70,7 +70,23 @@ private final class RefreshFixtureConnection: RemoteConnection, @unchecked Senda
     func registerPush(token: String) async throws {}
     func registerCard(token: String?, startToken: String?, level: LiveLevel, computerId: String, computerName: String) async throws {}
     func call(_ channel: String, _ args: [JSONValue], timeout: TimeInterval?) async throws -> JSONValue {
+        let launch = ProcessInfo.processInfo.arguments
+        let smartCoding = launch.contains("-refreshSmartCoding")
+        let smartGeneral = launch.contains("-refreshSmartGeneral")
+        if channel == "workspace:gitStatus", smartGeneral { return ["repo": true] }
         guard channel == Channels.sessionGet else { return .null }
+        if smartCoding || smartGeneral {
+            let messages: [JSONValue] = [
+                ["id": "u1", "role": "user", "content": .string(smartCoding ? "Explain this Python stack trace." : "Compare flights to Osaka.")],
+                ["id": "a1", "role": "assistant", "toolCalls": [["id": "check", "name": "read_file", "input": ["path": "notes.txt"]]]],
+                ["id": "t1", "role": "tool", "toolResult": ["toolCallId": "check", "output": "ok"]],
+                ["id": "a2", "role": "assistant", "content": "Here is what I found."],
+            ]
+            var sample: [String: JSONValue] = ["id": "refresh-fixture", "title": "Smart working steps", "modelId": "claude-opus-5-5",
+                                                "updatedAt": 1793800000000, "messages": .array(messages)]
+            if smartGeneral { sample["workspaceId"] = "code" }
+            return .object(sample)
+        }
         let read = lock.withLock { reads += 1; return reads }
         if read > 1 {
             await MainActor.run { RefreshFixtureReloads.shared.count = read - 1 }
