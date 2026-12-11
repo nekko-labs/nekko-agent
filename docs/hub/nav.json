@@ -58,6 +58,12 @@
           "description": "Bring your chat history and Claude's saved memory in from a Grok, ChatGPT or Claude data export, as read-only chats kept on this computer, with undo."
         },
         {
+          "slug": "replies",
+          "title": "Replies",
+          "source": "docs/replies.md",
+          "description": "How a reply looks while Nekko writes it."
+        },
+        {
           "slug": "chat-progress",
           "title": "Verification and PR progress",
           "source": "docs/chat-progress.md",

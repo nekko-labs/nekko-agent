@@ -227,6 +227,7 @@ Tracked privately with the Nekko Cloud launch tasks. Spec: [Billing pushes to ph
 | Feature | iPhone | Android | Follow-up |
 | --- | --- | --- | --- |
 | [Reduce motion](../platform/accessibility-reduce-motion.md) in a new Accessibility page (Match iPhone / Always) that every animation reads | Implemented (#4675), compiled; not yet on a device | Not built | https://github.com/nekko-labs/nekko-agent/issues/4680 |
+| [Streaming reply text](../chat/streaming-reply-text.md): ink text with a wide accent band drifting through it, whole words fading in, no trailing dot | Implemented (#4676), simulator-captured in dark and light | Not built | https://github.com/nekko-labs/nekko-agent/issues/4680 |
 
 ## Unfinished
 

@@ -28,7 +28,7 @@ Reduced means: the OS asks, or the setting is Always. Under it:
 - Every CSS animation and transition on the desktop collapses the way the OS rule already did (animations end on their first frame, transitions are instant, smooth scrolling is off).
 - Every place that checked the OS preference in code (panel exits, the pixel-dot background, the agent card glide, the wall, the plan sheet, the splash, icons that play on hover, and the rest) now asks one shared helper instead, and hears a change to the setting live.
 - On the iPhone every view that read the system's Reduce Motion reads one app value instead, so the setting reaches the same places.
-- Animation added later reads the same answer (the streaming reply text in #4676 does).
+- The [streaming reply text](../chat/streaming-reply-text.md) wave and word fade are off.
 
 Settings that already decide for themselves keep doing so: **Agent activity animation** still decides on its own, as its description says.
 
