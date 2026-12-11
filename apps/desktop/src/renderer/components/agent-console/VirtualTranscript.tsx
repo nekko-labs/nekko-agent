@@ -328,7 +328,7 @@ function VirtualTranscriptImpl<R extends VirtualRow>({
       className="mr-1 w-full min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-8 py-5"
       style={{ overflowAnchor: 'none' }}
     >
-      <div ref={contentRef} className={className}>
+      <div ref={contentRef} className={className} data-vt-shift>
         {header}
         {rows.length > 0 && (
           <RowMemoryContext.Provider value={memory}>
