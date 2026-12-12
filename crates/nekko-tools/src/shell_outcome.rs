@@ -88,23 +88,26 @@ pub fn is_no_match(command: &str, d: Dialect, exit_code: Option<i32>, stderr: &s
 /// cmd's words for a program it cannot find.
 const NOT_RECOGNIZED: &str = "is not recognized as an internal or external command";
 
-/// The programs cmd did not know, in the order it said so.
-fn unrecognized(output: &str) -> Vec<String> {
-    output
+/// The programs cmd did not know, in the order it said so: lines exactly in
+/// cmd's form, `'<name>' is not recognized as ...`, so a search hit that
+/// merely contains the words is not read as one.
+fn unrecognized(stderr: &str) -> Vec<String> {
+    stderr
         .lines()
         .filter_map(|line| {
-            let at = line.find(NOT_RECOGNIZED)?;
-            let name = line[..at].trim().trim_matches(|c| c == '\'' || c == '"');
-            (!name.is_empty()).then(|| name.to_string())
+            let rest = line.strip_prefix('\'')?;
+            let (name, after) = rest.split_once("' ")?;
+            (after.starts_with(NOT_RECOGNIZED) && !name.trim().is_empty()).then(|| name.trim().to_string())
         })
         .collect()
 }
 
 /// One line saying what to use instead of a program cmd did not recognize,
-/// or `None` when cmd recognized everything. `helpers` are the POSIX tools
-/// this computer has on the tool's PATH ([`crate::bash::posix_helpers`]).
-pub fn not_recognized_hint(output: &str, helpers: &[&str]) -> Option<String> {
-    let name = unrecognized(output).into_iter().next()?;
+/// or `None` when cmd recognized everything. `stderr` is the command's (cmd
+/// writes the message there); `helpers` are the POSIX tools this computer
+/// has on the tool's PATH ([`crate::bash::posix_helpers`]).
+pub fn not_recognized_hint(stderr: &str, helpers: &[&str]) -> Option<String> {
+    let name = unrecognized(stderr).into_iter().next()?;
     let lower = command_name(&name);
     let instead = match lower.as_str() {
         "head" => Some(r#"powershell -NoProfile -Command "Get-Content FILE -TotalCount 20", or findstr /n "^" FILE"#),
@@ -215,5 +218,8 @@ mod tests {
             Some("Hint: this shell is cmd.exe and frobnicate is not on PATH (check the name, or where frobnicate).")
         );
         assert_eq!(not_recognized_hint("all good\n", &["head"]), None);
+        // A line that only quotes the words (a search hit in source code) is not cmd's message.
+        let hit = "src/x.rs:9:    // 'head' is not recognized as an internal or external command\n";
+        assert_eq!(not_recognized_hint(hit, &[]), None);
     }
 }

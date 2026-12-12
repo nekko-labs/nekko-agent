@@ -619,12 +619,9 @@ async fn bash(call: &ToolCall, ctx: &ToolContext) -> Outcome {
     // cmd did not know a program (`| head` on Windows): one line on what to
     // use instead, after the output (#4761).
     let hint = if Dialect::host() == Dialect::Cmd {
-        crate::shell_outcome::not_recognized_hint(
-            &format!("{}\n{}", outcome.stdout, outcome.stderr),
-            &crate::bash::posix_helpers(),
-        )
-        .map(|h| format!("\n{h}"))
-        .unwrap_or_default()
+        crate::shell_outcome::not_recognized_hint(&outcome.stderr, &crate::bash::posix_helpers())
+            .map(|h| format!("\n{h}"))
+            .unwrap_or_default()
     } else {
         String::new()
     };
