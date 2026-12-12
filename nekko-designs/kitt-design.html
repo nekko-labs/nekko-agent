@@ -1,0 +1,988 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kitt: one chat that never stops</title>
+<style>
+  :root, [data-theme='light'] {
+    --paper:#fbfbfd; --surface:#ffffff; --surface-2:#f2f2f7; --line:#e8e8ef;
+    --ink:#17171d; --ink-soft:#52525e; --ink-faint:#6c6c77;
+    --accent:#5a2352; --accent-soft:color-mix(in srgb, var(--accent) 14%, transparent);
+    --info:#1f6680; --success:#3aa870; --success-text:#226f49;
+    --attention:#e8701a; --attention-text:#a84c0a; --attention-soft:color-mix(in srgb, var(--attention) 14%, transparent);
+    --warning:#c9871f; --warning-text:#8a5a0c; --danger:#d24738; --neutral:#8a8f98;
+    --q-wash:color-mix(in srgb, var(--ink) 6%, transparent); --q-wash-strong:color-mix(in srgb, var(--ink) 9%, transparent);
+    --shadow-md:0 1px 2px rgba(20,16,30,.06), 0 4px 14px rgba(20,16,30,.07);
+    --shadow-float:0 2px 6px rgba(20,16,30,.08), 0 12px 32px rgba(20,16,30,.12);
+    --canvas:#ecebf1; --rail:#f4f3f8;
+    --kitt-line:#2a201b;
+    --z1:#5a2352; --z2:#1f6680; --z3:#2f7d55; --z4:#a8661a; --z5:#4a55b8; --z6:#a03d6a;
+  }
+  [data-theme='dark'] {
+    --paper:#0b0c14; --surface:#14151f; --surface-2:#1d1f2c; --line:#252735;
+    --ink:#eaeaf4; --ink-soft:#a3a4b6; --ink-faint:#87899b;
+    --accent:#c084b5; --accent-soft:color-mix(in srgb, #5a2352 55%, var(--surface));
+    --info:#6bb8d4; --success:#4ec98a; --success-text:#4ec98a;
+    --attention:#f58a3a; --attention-text:#f58a3a; --attention-soft:color-mix(in srgb, var(--attention) 18%, transparent);
+    --warning:#e0a44a; --warning-text:#e0a44a; --danger:#e0574a; --neutral:#7d8190;
+    --shadow-md:0 1px 2px rgba(0,0,0,.4), 0 4px 14px rgba(0,0,0,.35);
+    --shadow-float:0 2px 6px rgba(0,0,0,.45), 0 12px 32px rgba(0,0,0,.5);
+    --canvas:#05060b; --rail:#090a11;
+    --kitt-line:#f3e8ee;
+    --z1:#c084b5; --z2:#6bb8d4; --z3:#4ec98a; --z4:#e0a44a; --z5:#9aa2ff; --z6:#e58bb0;
+  }
+  /* Kitt's fixed colours (character art, not theme tokens, like Nekko's) */
+  :root { --kitt-base:#f6eee3; --kitt-ginger:#d9843a; --kitt-black:#1a1a20; --kitt-eyes:#1a1a20; --kitt-mouth:#d27a8c;
+          --ease-out:cubic-bezier(0.22,1,0.36,1); --dur-fast:.12s; --dur-med:.2s; --dur-slow:.26s; }
+
+  * { box-sizing:border-box; }
+  body { margin:0; padding:32px 32px 96px; background:var(--canvas); color:var(--ink); font:14px/1.45 Geist, -apple-system, "Segoe UI", system-ui, sans-serif; transition:background .26s; }
+  header.top { display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:16px; margin-bottom:8px; max-width:1720px; }
+  header.top h1 { font-size:20px; font-weight:600; margin:0 0 4px; letter-spacing:-.01em; display:flex; align-items:center; gap:10px; }
+  header.top p { margin:0; color:var(--ink-soft); font-size:13px; max-width:880px; }
+  .themes { display:inline-flex; gap:4px; padding:3px; border-radius:10px; background:var(--q-wash); }
+  .themes button { border:0; background:none; color:var(--ink-soft); font:inherit; font-size:12px; padding:4px 12px; border-radius:8px; cursor:pointer; }
+  .themes button[aria-pressed='true'] { background:var(--surface); color:var(--ink); box-shadow:0 1px 2px rgba(0,0,0,.08); }
+  nav.toc { display:flex; flex-wrap:wrap; gap:4px 14px; font-size:12px; margin:12px 0 0; }
+  nav.toc a { color:var(--ink-soft); text-decoration:none; } nav.toc a:hover { color:var(--ink); }
+
+  h2.band { font-size:16px; font-weight:600; margin:56px 0 4px; display:flex; align-items:baseline; gap:10px; }
+  h2.band .num { font-size:12px; color:var(--accent); font-weight:600; }
+  p.band { color:var(--ink-soft); font-size:13px; margin:0 0 18px; max-width:900px; }
+  .canvas { display:flex; flex-wrap:wrap; gap:28px; align-items:flex-start; }
+  figure { margin:0; display:flex; flex-direction:column; }
+  figcaption { font-size:12px; font-weight:500; color:var(--ink-soft); margin:0 0 8px; white-space:nowrap; }
+  figcaption b { color:var(--ink); font-weight:600; margin-right:6px; }
+  .cap { font-size:12px; color:var(--ink-faint); margin-top:8px; max-width:440px; }
+  .win { background:var(--paper); border-radius:12px; box-shadow:0 1px 3px rgba(0,0,0,.08), 0 0 0 1px color-mix(in srgb, var(--ink) 6%, transparent); overflow:hidden; color:var(--ink); position:relative; }
+  .sheet { background:var(--paper); border-radius:12px; padding:20px; box-shadow:0 0 0 1px color-mix(in srgb, var(--ink) 6%, transparent); }
+
+  /* ---------- Kitt art ---------- */
+  svg.kitt, svg.nekko { display:block; overflow:visible; }
+  .kitt .k-happy, .kitt .k-closed { opacity:0; }
+  .kitt .k-extra { opacity:0; }
+  .pose-idle .k-open { animation:kblinkA 5.2s infinite; } .pose-idle .k-closed { animation:kblinkB 5.2s infinite; }
+  @keyframes kblinkA { 0%,91%,97%,100% { opacity:1; } 93%,95% { opacity:0; } }
+  @keyframes kblinkB { 0%,91%,97%,100% { opacity:0; } 93%,95% { opacity:1; } }
+  .pose-happy .k-open, .pose-dispatch .k-open { opacity:0; } .pose-happy .k-happy, .pose-dispatch .k-happy { opacity:1; }
+  .pose-rest .k-open { opacity:0; } .pose-rest .k-closed { opacity:1; }
+  .pose-think .k-eyes { transform:translate(1px,-1px); }
+  .pose-listen .k-head { transform-box:view-box; transform-origin:16px 26px; animation:ktilt 3.4s var(--ease-out) infinite; }
+  @keyframes ktilt { 0%,100% { transform:rotate(0); } 25%,65% { transform:rotate(-7deg); } }
+  .pose-think .k-dots { opacity:1; } .k-dots rect { animation:kdot 1.4s infinite; } .k-dots rect:nth-child(2) { animation-delay:.2s; } .k-dots rect:nth-child(3) { animation-delay:.4s; }
+  @keyframes kdot { 0%,100% { opacity:.25; } 40% { opacity:1; } }
+  .pose-rest .k-zz { opacity:1; } .k-zz path { animation:kzz 3s ease-in-out infinite; }
+  @keyframes kzz { 0%,100% { transform:translate(0,0); opacity:.4; } 50% { transform:translate(1px,-2px); opacity:1; } }
+  .pose-dispatch .k-spark { opacity:1; } .k-spark rect { animation:kspark 1.6s var(--ease-out) infinite; transform-box:view-box; }
+  .k-spark rect:nth-child(2) { animation-delay:.25s; } .k-spark rect:nth-child(3) { animation-delay:.5s; }
+  @keyframes kspark { 0% { transform:translate(0,0); opacity:0; } 15% { opacity:1; } 100% { transform:translate(7px,-3px); opacity:0; } }
+  .pose-busy .k-head { animation:khop 1.2s var(--ease-out) infinite; }
+  @keyframes khop { 0%,60%,100% { transform:translateY(0); } 30% { transform:translateY(-1.5px); } }
+
+  .kitt-hero { display:flex; gap:40px; align-items:flex-end; }
+  .kitt-hero .who { text-align:center; font-size:12px; color:var(--ink-soft); }
+  .kitt-hero .who b { display:block; color:var(--ink); font-size:14px; font-weight:600; margin-top:10px; }
+  .swatches { display:grid; grid-template-columns:repeat(2, auto); gap:8px 24px; font-size:12px; margin-top:4px; }
+  .sw { display:flex; align-items:center; gap:8px; color:var(--ink-soft); }
+  .sw i { width:18px; height:18px; border-radius:5px; box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--ink) 18%, transparent); }
+  .sw code { font:11px/1 "Geist Mono", ui-monospace, monospace; color:var(--ink-faint); }
+  .poses { display:flex; gap:26px; }
+  .pose { display:flex; flex-direction:column; align-items:center; gap:10px; width:96px; font-size:12px; color:var(--ink-soft); text-align:center; }
+  .pose b { color:var(--ink); font-weight:500; display:block; }
+  .sizes { display:flex; gap:22px; align-items:flex-end; font-size:11px; color:var(--ink-faint); }
+  .sizes div { display:flex; flex-direction:column; align-items:center; gap:6px; }
+
+  /* ---------- glyphs ---------- */
+  .g { width:14px; height:14px; flex:none; display:inline-block; vertical-align:-2px; }
+  .g svg { width:100%; height:100%; display:block; fill:none; stroke:currentColor; stroke-width:1.4; stroke-linecap:round; stroke-linejoin:round; }
+  .g-work { color:var(--success); } .g-work svg { animation:rk 1.4s ease-in-out infinite; }
+  @keyframes rk { 0%,100% { transform:translate(0,0); } 50% { transform:translate(.6px,-.6px); } }
+  .g-need { color:var(--attention); } .g-done { color:var(--ink-faint); } .g-review { color:var(--warning); } .g-auto { color:var(--info); } .g-err { color:var(--danger); }
+  .av { width:14px; height:14px; border-radius:4px; flex:none; display:inline-grid; place-items:center; font-size:9px; font-weight:700; line-height:1; color:var(--paper); }
+  .av.big { width:16px; height:16px; font-size:10px; }
+
+  /* ---------- the Kitt page ---------- */
+  .app { width:1280px; height:800px; display:grid; grid-template-columns:60px minmax(0,1fr) 272px 340px; position:relative; }
+  .app.narrow { width:1024px; grid-template-columns:60px minmax(0,1fr) 316px; }
+  .rail { background:var(--rail); display:flex; flex-direction:column; align-items:center; gap:4px; padding:14px 0; }
+  .rail .ri { width:44px; height:44px; border-radius:10px; display:grid; place-items:center; color:var(--ink-soft); position:relative; }
+  .rail .ri svg.ic { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
+  .rail .ri.on { background:var(--accent-soft); color:var(--accent); }
+  .rail .ri .bdg { position:absolute; top:7px; right:6px; min-width:14px; height:14px; padding:0 3px; border-radius:7px; background:var(--attention); color:var(--paper); font-size:9px; font-weight:700; display:grid; place-items:center; }
+  .rail .sp { flex:1; }
+  .rail .brand { margin-bottom:10px; }
+
+  .chat { display:flex; flex-direction:column; min-width:0; }
+  .chat-head { display:flex; align-items:center; gap:10px; padding:14px 24px 6px; }
+  .chat-head .nm { font-size:16px; font-weight:600; }
+  .chat-head .sub { font-size:12px; color:var(--ink-faint); }
+  .chat-head .tools { margin-left:auto; display:flex; gap:4px; color:var(--ink-soft); }
+  .icbtn { width:28px; height:28px; border-radius:8px; display:grid; place-items:center; color:var(--ink-soft); }
+  .icbtn svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; }
+  .scroll { flex:1; overflow:hidden; padding:4px 24px 12px; position:relative; }
+  .scroll::before { content:''; position:absolute; inset:0 0 auto; height:56px; background:linear-gradient(var(--paper), transparent); z-index:1; pointer-events:none; }
+  .col { max-width:600px; margin:0 auto; display:flex; flex-direction:column; gap:14px; }
+  .fold { display:flex; align-items:center; gap:10px; color:var(--ink-faint); font-size:12px; margin:6px 0 4px; }
+  .fold::before, .fold::after { content:''; flex:1; height:1px; background:var(--line); }
+  .fold a { color:var(--ink-soft); text-decoration:none; }
+  .fold.sheen { position:relative; overflow:hidden; }
+  .day { text-align:center; font-size:11px; color:var(--ink-faint); margin:6px 0 -4px; }
+  .msg-u { align-self:flex-end; max-width:78%; background:var(--surface-2); padding:8px 12px; border-radius:14px 14px 4px 14px; font-size:14px; }
+  .msg-k { display:grid; grid-template-columns:22px 1fr; gap:10px; font-size:14px; }
+  .msg-k p { margin:0 0 6px; } .msg-k p:last-child { margin-bottom:0; }
+  .msg-k .old { color:var(--ink-soft); }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0; }
+  .dchip { display:inline-flex; align-items:center; gap:6px; height:26px; padding:0 10px 0 8px; border-radius:8px; background:var(--q-wash); font-size:12px; color:var(--ink); }
+  .dchip .av { width:12px; height:12px; font-size:8px; }
+  .dchip.hot { background:var(--q-wash-strong); box-shadow:0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
+  .mention { display:inline-flex; align-items:center; gap:5px; color:var(--attention-text); font-size:13px; }
+  .thinking { display:flex; align-items:center; gap:8px; color:var(--ink-faint); font-size:13px; }
+  .shimmer { background:linear-gradient(90deg, var(--ink-faint) 0 30%, var(--ink) 45%, var(--ink-faint) 60% 100%); background-size:240% 100%; -webkit-background-clip:text; background-clip:text; color:transparent; animation:shim 2.2s linear infinite; }
+  @keyframes shim { from { background-position:120% 0; } to { background-position:-120% 0; } }
+  .composer { margin:0 24px 18px; }
+  .composer .box { max-width:640px; margin:0 auto; background:var(--surface); border-radius:16px; box-shadow:var(--shadow-md); padding:12px 12px 8px 16px; }
+  .composer .ph { color:var(--ink-faint); font-size:14px; padding:2px 0 12px; }
+  .composer .bar { display:flex; align-items:center; gap:4px; font-size:12px; color:var(--ink-soft); }
+  .composer .bi { display:inline-flex; align-items:center; gap:5px; height:26px; padding:0 8px; border-radius:7px; }
+  .composer .bi svg { width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; }
+  .composer .send { margin-left:auto; display:grid; place-items:center; width:34px; height:30px; }
+
+  .lane { background:var(--paper); box-shadow:inset 1px 0 0 var(--line); padding:16px 0 0; display:flex; flex-direction:column; position:relative; }
+  .ph-head { display:flex; align-items:baseline; gap:8px; padding:0 16px 4px; }
+  .ph-head h3 { margin:0; font-size:14px; font-weight:600; }
+  .ph-head .ct { font-size:12px; color:var(--ink-faint); }
+  .ph-head .r { margin-left:auto; font-size:12px; color:var(--ink-faint); }
+  .glabel { font-size:12px; font-weight:500; color:var(--ink-soft); padding:14px 16px 4px; display:flex; align-items:center; gap:6px; }
+  .glabel .ct { color:var(--ink-faint); font-weight:400; }
+  .row { display:grid; grid-template-columns:14px 1fr auto; gap:0 10px; align-items:start; padding:7px 16px; position:relative; }
+  .row .t { font-size:13px; font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:flex; align-items:center; gap:6px; min-width:0; }
+  .row .t span.tx { overflow:hidden; text-overflow:ellipsis; }
+  .row .d { grid-column:2 / 4; font-size:11.5px; color:var(--ink-faint); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .row .m { font-size:11px; color:var(--ink-faint); white-space:nowrap; padding-top:1px; }
+  .row .g { margin-top:2px; }
+  .row.hot { background:var(--q-wash); }
+  .row.needs .d { color:var(--attention-text); }
+  .row.sub { padding-left:40px; padding-top:3px; padding-bottom:3px; } .row.sub .t { font-weight:400; font-size:12px; color:var(--ink-soft); }
+  .track { grid-column:2 / 4; height:2px; border-radius:1px; background:var(--line); margin-top:6px; position:relative; overflow:hidden; }
+  .track i { position:absolute; inset:0 auto 0 0; background:var(--success); border-radius:1px; transition:width .26s var(--ease-out); }
+  .track.flow i { width:100%; background:repeating-linear-gradient(90deg, var(--success) 0 6px, transparent 6px 14px); animation:flow 1.2s linear infinite; opacity:.8; }
+  .track.auto i { background:var(--info); }
+  @keyframes flow { from { background-position:0 0; } to { background-position:28px 0; } }
+  .lane .foot { margin-top:auto; padding:12px 16px 16px; font-size:12px; color:var(--ink-faint); }
+  .link-svg { position:absolute; inset:0; pointer-events:none; overflow:visible; z-index:3; }
+
+  .todo { background:var(--surface); box-shadow:inset 1px 0 0 var(--line); padding:16px 0 0; display:flex; flex-direction:column; }
+  .filters { display:flex; flex-wrap:wrap; gap:4px; padding:8px 16px 2px; }
+  .fchip { display:inline-flex; align-items:center; gap:6px; height:24px; padding:0 8px; border-radius:7px; font-size:12px; color:var(--ink-soft); }
+  .fchip.on { color:var(--ink); background:var(--q-wash-strong); }
+  .fchip .av { width:12px; height:12px; font-size:8px; }
+  .need { margin:6px 10px 2px; padding:10px 12px; border-radius:10px; background:var(--attention-soft); }
+  .need + .need { margin-top:8px; }
+  .need .h { display:flex; align-items:center; gap:8px; font-size:13px; font-weight:500; }
+  .need .h .m { margin-left:auto; font-size:11px; color:var(--ink-faint); font-weight:400; }
+  .need .q { font-size:12.5px; color:var(--ink); margin:6px 0 8px 22px; }
+  .need .src { font-size:11px; color:var(--ink-faint); margin:-4px 0 8px 22px; }
+  .need .acts { display:flex; gap:6px; margin-left:22px; flex-wrap:wrap; }
+  .btn { display:inline-flex; align-items:center; height:26px; padding:0 10px; border-radius:8px; background:var(--q-wash-strong); font-size:12px; font-weight:500; color:var(--ink); border:0; font-family:inherit; cursor:pointer; }
+  .btn.pri { background:#190019; color:#f3e6f0; box-shadow:inset 0 0 0 1px #854f6c; }
+  [data-theme='light'] .btn.pri { background:var(--accent); color:#fff; box-shadow:none; }
+  .btn.ghost { background:transparent; color:var(--ink-soft); }
+  .tgroup { display:flex; align-items:center; gap:8px; padding:16px 16px 4px; font-size:13px; font-weight:600; }
+  .tgroup .ct { font-weight:400; font-size:12px; color:var(--ink-faint); }
+  .trow { display:grid; grid-template-columns:14px 1fr auto; gap:0 10px; padding:7px 16px; align-items:start; }
+  .trow .t { font-size:13px; font-weight:500; }
+  .trow .t.bold { font-weight:600; }
+  .trow .s { grid-column:2 / 4; font-size:12px; color:var(--ink-soft); line-height:1.4; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .trow .m { font-size:11px; color:var(--ink-faint); white-space:nowrap; padding-top:2px; }
+  .trow.hov { background:var(--q-wash); }
+  .trow .acts { grid-column:2 / 4; display:flex; gap:6px; margin-top:6px; }
+  .toast { position:absolute; left:50%; bottom:22px; transform:translateX(-50%); background:var(--surface); box-shadow:var(--shadow-float); border-radius:10px; padding:8px 8px 8px 14px; font-size:13px; display:flex; align-items:center; gap:12px; z-index:4; }
+  .toast a { color:var(--accent); font-weight:500; text-decoration:none; padding:3px 6px; }
+  .empty { padding:20px 16px; font-size:13px; color:var(--ink-faint); }
+
+  /* strip used by the narrow layout */
+  .strip { display:flex; gap:6px; padding:4px 24px 8px; overflow:hidden; }
+  .spill { display:inline-flex; align-items:center; gap:6px; height:26px; padding:0 10px 0 8px; border-radius:13px; background:var(--q-wash); font-size:12px; white-space:nowrap; }
+  .spill.need { background:var(--attention-soft); margin:0; padding:0 10px 0 8px; border-radius:13px; }
+
+  /* callouts */
+  .co { position:absolute; width:20px; height:20px; border-radius:10px; background:var(--accent); color:var(--paper); font-size:11px; font-weight:700; display:grid; place-items:center; z-index:5; box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); }
+  [data-theme='dark'] .co { color:#14151f; }
+  .notes { width:300px; font-size:13px; color:var(--ink-soft); }
+  .notes ol { margin:28px 0 0; padding-left:20px; } .notes li { margin:0 0 10px; } .notes li b { color:var(--ink); font-weight:600; }
+
+  /* rail comparison */
+  .railcmp { display:flex; gap:28px; }
+  .rail.labels { width:200px; align-items:stretch; padding:14px 10px; border-radius:12px; }
+  .rail.labels .ri { width:auto; height:36px; display:flex; justify-content:flex-start; gap:10px; padding:0 10px; font-size:13px; }
+  .rail.labels .ri .bdg { position:static; margin-left:auto; }
+  .rail.labels .ri .new { margin-left:auto; font-size:11px; color:var(--info); }
+  .rail.labels .grp::after { content:'\203A'; margin-left:auto; color:var(--ink-faint); }
+  .rail.labels hr { border:0; height:1px; background:var(--line); margin:8px 4px; }
+
+  /* storyboard */
+  .sbwrap { display:grid; grid-template-columns:repeat(3, 460px); gap:28px 28px; }
+  .sbf .sb { width:460px; height:276px; display:grid; grid-template-columns:22px 1fr 116px 136px; font-size:10.5px; line-height:1.35; }
+  .sb .r { background:var(--rail); display:flex; flex-direction:column; align-items:center; gap:7px; padding:10px 0; }
+  .sb .r i { width:12px; height:3px; border-radius:2px; background:var(--line); display:block; }
+  .sb .c { padding:10px 12px; display:flex; flex-direction:column; gap:7px; position:relative; }
+  .sb .c .mu { align-self:flex-end; background:var(--surface-2); border-radius:9px 9px 3px 9px; padding:5px 8px; max-width:84%; }
+  .sb .c .mk { display:grid; grid-template-columns:14px 1fr; gap:6px; }
+  .sb .c .mk .chips { margin:4px 0 0; gap:4px; }
+  .sb .c .mk .dchip { height:18px; font-size:9.5px; padding:0 6px 0 5px; gap:4px; border-radius:6px; }
+  .sb .c .fold { font-size:9.5px; margin:0; gap:6px; }
+  .sb .c .cmp { margin-top:auto; height:26px; border-radius:9px; background:var(--surface); box-shadow:var(--shadow-md); display:flex; align-items:center; padding:0 8px; color:var(--ink-faint); justify-content:space-between; }
+  .sb .l { box-shadow:inset 1px 0 0 var(--line); padding:10px 0; position:relative; }
+  .sb .t { background:var(--surface); box-shadow:inset 1px 0 0 var(--line); padding:10px 0; position:relative; }
+  .sb h6 { margin:0 8px 4px; font-size:10.5px; font-weight:600; }
+  .sb .gl { margin:8px 8px 2px; font-size:9.5px; color:var(--ink-soft); }
+  .sb .sr { display:flex; align-items:center; gap:5px; padding:3px 8px; white-space:nowrap; overflow:hidden; }
+  .sb .sr .g { width:11px; height:11px; }
+  .sb .sr .av { width:11px; height:11px; font-size:7px; border-radius:3px; }
+  .sb .sr span { overflow:hidden; text-overflow:ellipsis; }
+  .sb .sn { margin:4px 6px; padding:5px 6px; border-radius:7px; background:var(--attention-soft); }
+  .sb .sn .sr { padding:0; }
+  .sb .sn .bt { display:flex; gap:4px; margin:4px 0 0 16px; } .sb .sn .bt b { font-weight:500; font-size:9px; padding:2px 6px; border-radius:5px; background:var(--q-wash-strong); }
+  .sb .sn .bt b.sel { background:var(--accent); color:var(--paper); }
+  .sb .hl { outline:1.5px solid var(--accent); outline-offset:1px; border-radius:6px; }
+  .sb .ghost { opacity:.4; }
+  .sb .toast { font-size:10px; padding:4px 6px 4px 9px; bottom:10px; gap:6px; }
+  .sb .toast a { padding:0 2px; }
+  .sb .arrow { position:absolute; z-index:4; pointer-events:none; }
+  .sbf .step { display:flex; align-items:baseline; gap:8px; font-size:13px; font-weight:600; margin:0 0 6px; }
+  .sbf .step .num { font-size:12px; color:var(--accent); }
+  .sbf .cap { max-width:460px; }
+
+  /* animation stages */
+  .stage { position:relative; overflow:hidden; }
+  .demo .ctl { display:flex; align-items:center; gap:10px; margin-top:8px; }
+  .demo .ctl .cap { margin:0; }
+  .demo .btn { height:24px; font-size:11.5px; }
+  .spec { border-collapse:collapse; font-size:12.5px; }
+  .spec th, .spec td { text-align:left; padding:7px 18px 7px 0; vertical-align:top; }
+  .spec th { font-weight:600; color:var(--ink-soft); font-size:12px; }
+  .spec td { color:var(--ink-soft); } .spec td:first-child { color:var(--ink); font-weight:500; white-space:nowrap; }
+  .spec tr + tr td { box-shadow:inset 0 1px 0 var(--line); }
+  .spec code, .qs code { font:11.5px "Geist Mono", ui-monospace, monospace; }
+
+  .opt { display:flex; align-items:center; gap:8px; font-size:13px; font-weight:600; margin-bottom:8px; }
+  .opt .tag { font-size:11px; font-weight:500; color:var(--info); }
+  .qs { max-width:900px; font-size:13px; color:var(--ink-soft); }
+  .qs ol { padding-left:20px; margin:0; } .qs li { margin:0 0 10px; } .qs b { color:var(--ink); }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation:none !important; transition:none !important; }
+  }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div>
+    <h1><span data-kitt="28" data-pose="idle"></span>Kitt: one chat that never stops</h1>
+    <p>Project Kitt for Nekko Agent desktop. A new rail page above Agents: one always-on chat with Kitt, the agents and automations it starts running visibly alongside, and a single To do panel where finished work lands and anything stuck rises to the top. Requirements: <code>spec/agents/kitt.md</code>.</p>
+    <nav class="toc">
+      <a href="#character">1 Kitt</a><a href="#rail">2 In the rail</a><a href="#page">3 The Kitt page</a><a href="#panels">4 Agents and To do</a><a href="#never">5 The chat never stops</a><a href="#story">6 Storyboard</a><a href="#motion">7 Animations</a><a href="#questions">8 Open questions</a>
+    </nav>
+  </div>
+  <div class="themes" role="group" aria-label="Theme">
+    <button type="button" data-theme-btn="dark" aria-pressed="true">Dusk</button>
+    <button type="button" data-theme-btn="light" aria-pressed="false">Light Nekko</button>
+  </div>
+</header>
+
+<!-- ======================= 1. CHARACTER ======================= -->
+<h2 class="band" id="character"><span class="num">1</span>Meet Kitt</h2>
+<p class="band">Nekko's head on the same 32px grid, same outline and proportions, so they read as family. Kitt is a calico: a cream face with a ginger patch over the left ear and brow, a black right ear, and a ginger cheek. Dark eyes on the cream, a pink mouth. Like Nekko, Kitt's colours are fixed character art, not theme tokens; only the outline follows the ground (pale on dark, as Nekko's, so the black ear never disappears).</p>
+<div class="canvas">
+  <figure>
+    <figcaption><b>A</b>Nekko and Kitt</figcaption>
+    <div class="sheet kitt-hero">
+      <div class="who"><span data-nekko="128"></span><b>Nekko</b>the agent cat</div>
+      <div class="who"><span data-kitt="128" data-pose="idle"></span><b>Kitt</b>the one you talk to</div>
+    </div>
+  </figure>
+  <figure>
+    <figcaption><b>B</b>Colours</figcaption>
+    <div class="sheet" style="width:330px">
+      <div class="swatches">
+        <div class="sw"><i style="background:#f6eee3"></i>Face <code>#F6EEE3</code></div>
+        <div class="sw"><i style="background:#d9843a"></i>Ginger <code>#D9843A</code></div>
+        <div class="sw"><i style="background:#1a1a20"></i>Black patch, eyes <code>#1A1A20</code></div>
+        <div class="sw"><i style="background:#d27a8c"></i>Mouth <code>#D27A8C</code></div>
+        <div class="sw"><i style="background:#f3e8ee"></i>Outline, dark <code>#F3E8EE</code></div>
+        <div class="sw"><i style="background:#2a201b"></i>Outline, light <code>#2A201B</code></div>
+      </div>
+      <p class="cap" style="margin-top:14px">Ginger is warmer and browner than <code>--attention</code> (<code>#F58A3A</code>) so the patch never reads as "needs you".</p>
+    </div>
+  </figure>
+  <figure>
+    <figcaption><b>C</b>Sizes</figcaption>
+    <div class="sheet sizes">
+      <div><span data-kitt="14" data-pose="idle"></span>14 row</div>
+      <div><span data-kitt="20" data-pose="idle"></span>20 rail</div>
+      <div><span data-kitt="22" data-pose="idle"></span>22 message</div>
+      <div><span data-kitt="34" data-pose="idle"></span>34 send</div>
+      <div><span data-kitt="64" data-pose="idle"></span>64 greeting</div>
+    </div>
+  </figure>
+  <figure>
+    <figcaption><b>D</b>Six states (live)</figcaption>
+    <div class="sheet poses">
+      <div class="pose"><span data-kitt="56" data-pose="idle"></span><div><b>Idle</b>blinks every ~5s</div></div>
+      <div class="pose"><span data-kitt="56" data-pose="listen"></span><div><b>Listening</b>you are typing: a 7° head tilt</div></div>
+      <div class="pose"><span data-kitt="56" data-pose="think"></span><div><b>Thinking</b>eyes up, three dots</div></div>
+      <div class="pose"><span data-kitt="56" data-pose="dispatch"></span><div><b>Starting work</b>happy eyes, sparks go out</div></div>
+      <div class="pose"><span data-kitt="56" data-pose="busy"></span><div><b>Busy</b>Kitt itself is running a step</div></div>
+      <div class="pose"><span data-kitt="56" data-pose="rest"></span><div><b>Resting</b>nothing running, you are away</div></div>
+    </div>
+  </figure>
+</div>
+
+<!-- ======================= 2. RAIL ======================= -->
+<h2 class="band" id="rail"><span class="num">2</span>Kitt in the rail</h2>
+<p class="band">Kitt is a new top-level page, first in the rail, above Agents. It wears Kitt's head instead of a line icon. Its badge counts To do items that need you, in the attention colour. Kitt never hides (like Agents and Settings) and opens on launch.</p>
+<div class="canvas railcmp">
+  <figure>
+    <figcaption><b>A</b>Today</figcaption>
+    <div class="win"><div class="rail labels" id="railBefore"></div></div>
+  </figure>
+  <figure>
+    <figcaption><b>B</b>With Kitt</figcaption>
+    <div class="win"><div class="rail labels" id="railAfter"></div></div>
+    <p class="cap">Collapsed rail: Kitt's head at 20px with the count badge (see the Kitt page below).</p>
+  </figure>
+</div>
+
+<!-- ======================= 3. PAGE ======================= -->
+<h2 class="band" id="page"><span class="num">3</span>The Kitt page</h2>
+<p class="band">Three parts, left to right: the conversation with Kitt, the Agents panel (everything running in parallel right now), and To do (where results land). The chat is the only place you type; the other two are things Kitt and its agents hand you.</p>
+<div class="canvas">
+  <figure>
+    <figcaption><b>A</b>Desktop, 1280 wide, mid-morning</figcaption>
+    <div class="win app" id="hero">
+      <div class="rail" data-rail="collapsed"></div>
+
+      <div class="chat">
+        <div class="chat-head">
+          <span data-kitt="28" data-pose="idle"></span>
+          <span class="nm">Kitt</span>
+          <div class="tools">
+            <span class="icbtn" title="Find in Kitt"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg></span>
+            <span class="icbtn" title="What Kitt remembers"><svg viewBox="0 0 16 16"><path d="M3 3.5h10v9H3z"/><path d="M5.5 6.5h5M5.5 9h3"/></svg></span>
+          </div>
+        </div>
+        <div class="scroll">
+          <div class="col">
+            <div class="fold"><span>Earlier, kept in memory</span><a href="#never">Show</a></div>
+            <div class="day">Yesterday</div>
+            <div class="msg-k"><span data-kitt="22" data-pose="happy"></span><div class="old"><p>Done for today. The release checklist agent will keep going overnight; I will tell you what it finds.</p></div></div>
+            <div class="day">Today</div>
+            <div class="msg-k"><span data-kitt="22" data-pose="happy"></span><div><p>Morning. Two agents finished overnight and their notes are in To do. One needs a decision from you about the Getsu widget.</p></div></div>
+            <div class="msg-u">Fix the flaky Native iOS UI test, and draft release notes for 0.9.</div>
+            <div class="msg-k"><span data-kitt="22" data-pose="dispatch"></span><div>
+              <p>On it. Two agents are on these now:</p>
+              <div class="chips">
+                <span class="dchip hot" data-link="a"><span class="g g-work" data-g="rocket"></span>Flaky iOS UI test<span class="av" style="background:var(--z1)">N</span></span>
+                <span class="dchip" data-link="b"><span class="g g-work" data-g="rocket"></span>0.9 release notes<span class="av" style="background:var(--z1)">N</span></span>
+              </div>
+              <p>Keep talking to me meanwhile. Their results will go to To do.</p>
+            </div></div>
+            <div class="msg-u">What's on after lunch?</div>
+            <div class="msg-k"><span data-kitt="22" data-pose="idle"></span><div><p>Design review at 14:00 and a call with Travis at 15:30. I put the release-notes draft first so you can bring it to the review.</p></div></div>
+            <div class="msg-u">Great. Also remind me what we decided about Hypergate lockdown.</div>
+            <div class="msg-k"><span data-kitt="22" data-pose="think"></span><div class="thinking"><span class="shimmer">Looking through what I remember</span></div></div>
+          </div>
+        </div>
+        <div class="composer"><div class="box">
+          <div class="ph">Talk to Kitt</div>
+          <div class="bar">
+            <span class="bi"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></span>
+            <span class="bi"><svg viewBox="0 0 16 16"><path d="M2.5 4.5h4l1.5 1.5h5.5v6h-11z"/></svg>Any project</span>
+            <span class="bi">Kitt picks the model</span>
+            <span class="send"><span data-kitt="30" data-pose="listen"></span></span>
+          </div>
+        </div></div>
+      </div>
+
+      <div class="lane" id="heroLane">
+        <div class="ph-head"><h3>Agents</h3><span class="ct">5 running</span></div>
+        <div class="glabel">From Kitt</div>
+        <div class="row hot" data-link="a"><span class="g g-work" data-g="rocket"></span><span class="t"><span class="tx">Flaky iOS UI test</span></span><span class="m">4 mins</span><span class="d">Running Native iOS shard 2 of 3</span><div class="track"><i style="width:62%"></i></div></div>
+        <div class="row sub"><span></span><span class="t">Reading the failure evidence</span><span></span></div>
+        <div class="row" data-link="b"><span class="g g-work" data-g="rocket"></span><span class="t"><span class="tx">0.9 release notes</span></span><span class="m">4 mins</span><span class="d">Reading 41 merged PRs</span><div class="track flow"><i></i></div></div>
+        <div class="row needs"><span class="g g-need" data-g="question"></span><span class="t"><span class="tx">Getsu widget copy</span></span><span class="m">1 hr</span><span class="d">Needs you · in To do</span></div>
+        <div class="glabel">Automations</div>
+        <div class="row"><span class="g g-auto g-work" data-g="auto" style="color:var(--info)"></span><span class="t"><span class="tx">Nightly model bench</span></span><span class="m">38 mins</span><span class="d">12 of 30 models</span><div class="track auto"><i style="width:40%"></i></div></div>
+        <div class="glabel">Your other chats</div>
+        <div class="row"><span class="g g-work" data-g="rocket"></span><span class="t"><span class="tx">Lightwrite sync bug</span><span class="av" style="background:var(--z3)">L</span></span><span class="m">12 mins</span><span class="d">Editing sync/queue.ts</span></div>
+        <div class="foot">Finished work moves to To do.</div>
+      </div>
+
+      <div class="todo">
+        <div class="ph-head"><h3>To do</h3><span class="ct">7</span></div>
+        <div class="filters">
+          <span class="fchip on">All</span>
+          <span class="fchip"><span class="av" style="background:var(--z1)">N</span>nekko-agent</span>
+          <span class="fchip"><span class="av" style="background:var(--z2)">G</span>getsu</span>
+          <span class="fchip"><span class="av" style="background:var(--z3)">L</span>lightwrite</span>
+        </div>
+        <div class="glabel" style="padding-top:12px">Needs you <span class="ct">2</span></div>
+        <div class="need">
+          <div class="h"><span class="g g-need" data-g="question"></span>Widget phase name<span class="av" style="background:var(--z2)">G</span><span class="m">1 hr</span></div>
+          <div class="q">"Waxing gibbous" or "Almost full" on the small widget?</div>
+          <div class="acts"><span class="btn">Waxing gibbous</span><span class="btn">Almost full</span><span class="btn ghost">Open chat</span></div>
+        </div>
+        <div class="need">
+          <div class="h"><span class="g g-need" data-g="question"></span>Approve a Groq key<span class="av" style="background:var(--z3)">L</span><span class="m">3 hrs</span></div>
+          <div class="src">Hypergate request from the Lightwrite deploy agent</div>
+          <div class="acts"><span class="btn">Open Hypergate</span><span class="btn ghost">Later</span></div>
+        </div>
+        <div class="tgroup"><span class="av big" style="background:var(--z1)">N</span>nekko-agent <span class="ct">3</span></div>
+        <div class="trow hov"><span class="g g-review" data-g="dcheck"></span><span class="t bold">Composer keeps the draft on a refused send</span><span class="m">7 hrs</span><span class="s">PR #4812 merged. The draft now survives a 429 and a dropped relay; two new tests.</span><div class="acts"><span class="btn">Done</span><span class="btn ghost">Open chat</span></div></div>
+        <div class="trow"><span class="g g-review" data-g="dcheck"></span><span class="t bold">Bench: two speed regressions</span><span class="m">8 hrs</span><span class="s">Qwen 32B decode is 11% slower since b12969. Probably the CUDA graph change.</span></div>
+        <div class="trow"><span class="g g-done" data-g="check"></span><span class="t">Release checklist</span><span class="m">9 hrs</span><span class="s">All 14 items green except notarization, which waits on the Mac.</span></div>
+        <div class="tgroup"><span class="av big" style="background:var(--z2)">G</span>getsu <span class="ct">1</span></div>
+        <div class="trow"><span class="g g-review" data-g="dcheck"></span><span class="t bold">December moon calendar</span><span class="m">Yesterday</span><span class="s">Generated and checked against NASA tables; ready to publish.</span></div>
+      </div>
+      <svg class="link-svg" id="heroLink"></svg>
+      <span class="co" style="left:70px;top:58px">1</span>
+      <span class="co" style="left:70px;top:346px">2</span>
+      <span class="co" style="left:70px;top:712px">3</span>
+      <span class="co" style="left:910px;top:16px">4</span>
+      <span class="co" style="left:910px;top:276px">5</span>
+      <span class="co" style="left:1252px;top:16px">6</span>
+      <span class="co" style="left:1252px;top:86px">7</span>
+      <span class="co" style="left:1252px;top:374px">8</span>
+    </div>
+  </figure>
+  <div class="notes">
+    <ol>
+      <li><b>No context gauge, no compaction banner.</b> Kitt's header has only find and memory. Older talk folds behind one quiet line (section 5).</li>
+      <li><b>Dispatch chips.</b> When Kitt starts an agent, the reply carries a chip for it. Hovering a chip lights its row in Agents and draws a thin line across (shown here). Click opens that agent's chat.</li>
+      <li><b>Kitt is the send button</b>, tilting its head while you type, as Nekko is in other chats. The model is Kitt's choice unless you change it.</li>
+      <li><b>Agents</b> lists everything running now, in three groups: what Kitt started, running automations, and your other chats. Rows use our status glyphs and a slim progress line.</li>
+      <li><b>Automations show here while they run</b> and leave when they finish; their result goes to To do like any agent's.</li>
+      <li><b>One To do for every project.</b> The project filter narrows it; groups and avatars tell projects apart.</li>
+      <li><b>Needs you is always first</b>, across projects, on the attention wash, with the answer right in the item when it is a choice.</li>
+      <li><b>Conclusions, grouped by project.</b> Bold with a dashed check while unread; Done clears it with Undo.</li>
+    </ol>
+  </div>
+
+  <figure>
+    <figcaption><b>B</b>Narrower window (1024): Agents becomes a strip</figcaption>
+    <div class="win app narrow" id="heroNarrow">
+      <div class="rail" data-rail="collapsed"></div>
+      <div class="chat">
+        <div class="chat-head"><span data-kitt="28" data-pose="idle"></span><span class="nm">Kitt</span></div>
+        <div class="strip">
+          <span class="spill"><span class="g g-work" data-g="rocket"></span>Flaky iOS UI test</span>
+          <span class="spill"><span class="g g-work" data-g="rocket"></span>0.9 release notes</span>
+          <span class="spill need"><span class="g g-need" data-g="question"></span>Getsu widget copy</span>
+          <span class="spill"><span class="g" data-g="auto" style="color:var(--info)"></span>Bench</span>
+          <span class="spill">+1</span>
+        </div>
+        <div class="scroll"><div class="col">
+          <div class="fold"><span>Earlier, kept in memory</span><a href="#never">Show</a></div>
+          <div class="msg-u">Fix the flaky Native iOS UI test, and draft release notes for 0.9.</div>
+          <div class="msg-k"><span data-kitt="22" data-pose="dispatch"></span><div><p>On it. Two agents are on these now:</p>
+            <div class="chips"><span class="dchip"><span class="g g-work" data-g="rocket"></span>Flaky iOS UI test</span><span class="dchip"><span class="g g-work" data-g="rocket"></span>0.9 release notes</span></div></div></div>
+          <div class="msg-u">What's on after lunch?</div>
+          <div class="msg-k"><span data-kitt="22" data-pose="idle"></span><div><p>Design review at 14:00 and a call with Travis at 15:30.</p></div></div>
+        </div></div>
+        <div class="composer"><div class="box"><div class="ph">Talk to Kitt</div><div class="bar"><span class="bi">Any project</span><span class="send"><span data-kitt="30" data-pose="idle"></span></span></div></div></div>
+      </div>
+      <div class="todo">
+        <div class="ph-head"><h3>To do</h3><span class="ct">7</span></div>
+        <div class="glabel" style="padding-top:12px">Needs you <span class="ct">2</span></div>
+        <div class="need"><div class="h"><span class="g g-need" data-g="question"></span>Widget phase name<span class="av" style="background:var(--z2)">G</span><span class="m">1 hr</span></div><div class="q">"Waxing gibbous" or "Almost full"?</div><div class="acts"><span class="btn">Waxing gibbous</span><span class="btn">Almost full</span></div></div>
+        <div class="tgroup"><span class="av big" style="background:var(--z1)">N</span>nekko-agent <span class="ct">3</span></div>
+        <div class="trow"><span class="g g-review" data-g="dcheck"></span><span class="t bold">Composer keeps the draft</span><span class="m">7 hrs</span><span class="s">PR #4812 merged.</span></div>
+        <div class="trow"><span class="g g-review" data-g="dcheck"></span><span class="t bold">Bench: two regressions</span><span class="m">8 hrs</span></div>
+      </div>
+    </div>
+    <p class="cap">Below about 1180px the Agents panel folds into a strip of pills over the chat (same glyphs, same order, needs-you pill on the attention wash; a pill opens a popover with the row's detail). Below about 860px To do becomes a slide-over opened from the rail badge.</p>
+  </figure>
+</div>
+
+<!-- ======================= 4. PANELS ======================= -->
+<h2 class="band" id="panels"><span class="num">4</span>Agents and To do, up close</h2>
+<p class="band">Both panels follow the quiet design system: rows, not cards; group labels; our status glyphs. The one tinted thing is a Needs you item, because you must act on it.</p>
+<div class="canvas">
+  <figure>
+    <figcaption><b>A</b>Agents: row anatomy and every state</figcaption>
+    <div class="win" style="width:300px;padding:14px 0 10px">
+      <div class="glabel" style="padding-top:0">From Kitt</div>
+      <div class="row"><span class="g g-work" data-g="rocket"></span><span class="t"><span class="tx">Working</span></span><span class="m">age</span><span class="d">What it is doing now, in a few words</span><div class="track"><i style="width:45%"></i></div></div>
+      <div class="row"><span class="g g-work" data-g="rocket"></span><span class="t"><span class="tx">Working, no known end</span></span><span class="m">age</span><span class="d">The line flows instead of filling</span><div class="track flow"><i></i></div></div>
+      <div class="row sub"><span></span><span class="t">A subagent, one line, indented</span><span></span></div>
+      <div class="row needs"><span class="g g-need" data-g="question"></span><span class="t"><span class="tx">Needs you</span></span><span class="m">age</span><span class="d">Needs you · in To do</span></div>
+      <div class="row"><span class="g g-err" data-g="warn"></span><span class="t"><span class="tx">Stopped on an error</span></span><span class="m">age</span><span class="d" style="color:var(--danger)">Native iOS build failed · in To do</span></div>
+      <div class="glabel">Automations</div>
+      <div class="row"><span class="g" data-g="auto" style="color:var(--info)"></span><span class="t"><span class="tx">An automation, running</span></span><span class="m">age</span><span class="d">Shown only while it runs</span><div class="track auto"><i style="width:30%"></i></div></div>
+      <div class="glabel">Your other chats</div>
+      <div class="row"><span class="g g-work" data-g="rocket"></span><span class="t"><span class="tx">A chat you started</span><span class="av" style="background:var(--z3)">L</span></span><span class="m">age</span><span class="d">Project avatar after the title</span></div>
+    </div>
+    <p class="cap">A finished row does not stay here: it leaves as its result enters To do (section 7). Empty panel: one faint line, "Nothing running. Ask Kitt to start something."</p>
+  </figure>
+
+  <figure>
+    <figcaption><b>B</b>To do, all projects</figcaption>
+    <div class="win todo" style="width:340px;padding-bottom:10px">
+      <div class="ph-head"><h3>To do</h3><span class="ct">5</span></div>
+      <div class="filters"><span class="fchip on">All</span><span class="fchip"><span class="av" style="background:var(--z1)">N</span>nekko-agent</span><span class="fchip"><span class="av" style="background:var(--z2)">G</span>getsu</span><span class="fchip">+2</span></div>
+      <div class="glabel" style="padding-top:12px">Needs you <span class="ct">2</span></div>
+      <div class="need"><div class="h"><span class="g g-need" data-g="question"></span>Widget phase name<span class="av" style="background:var(--z2)">G</span><span class="m">1 hr</span></div><div class="q">"Waxing gibbous" or "Almost full"?</div><div class="acts"><span class="btn">Waxing gibbous</span><span class="btn">Almost full</span><span class="btn ghost">Open chat</span></div></div>
+      <div class="need" style="background:color-mix(in srgb, var(--danger) 12%, transparent)"><div class="h"><span class="g g-err" data-g="warn"></span>iOS build failed<span class="av" style="background:var(--z1)">N</span><span class="m">5 mins</span></div><div class="q">Xcode 26.2 is missing on the runner.</div><div class="acts"><span class="btn">Ask Kitt to fix</span><span class="btn ghost">Open chat</span></div></div>
+      <div class="tgroup"><span class="av big" style="background:var(--z1)">N</span>nekko-agent <span class="ct">2</span></div>
+      <div class="trow"><span class="g g-review" data-g="dcheck"></span><span class="t bold">Composer keeps the draft</span><span class="m">7 hrs</span><span class="s">PR #4812 merged. Two new tests.</span></div>
+      <div class="trow"><span class="g g-done" data-g="check"></span><span class="t">Release checklist</span><span class="m">9 hrs</span><span class="s">All green except notarization.</span></div>
+      <div class="tgroup"><span class="av big" style="background:var(--z5)">H</span>hypergate <span class="ct">1</span></div>
+      <div class="trow"><span class="g g-review" data-g="dcheck"></span><span class="t bold">Lockdown audit</span><span class="m">Yesterday</span><span class="s">No key left the vault in 30 days.</span></div>
+    </div>
+    <p class="cap">Order: Needs you (questions, approvals, errors; newest first, across projects), then a group per project, the most recently active project first, then "No project". An error is a Needs you item on the danger wash.</p>
+  </figure>
+
+  <figure>
+    <figcaption><b>C</b>Filtered to one project</figcaption>
+    <div class="win todo" style="width:340px;padding-bottom:10px">
+      <div class="ph-head"><h3>To do</h3><span class="ct">2 of 5</span></div>
+      <div class="filters"><span class="fchip">All</span><span class="fchip on"><span class="av" style="background:var(--z1)">N</span>nekko-agent</span><span class="fchip"><span class="av" style="background:var(--z2)">G</span>getsu</span><span class="fchip">+2</span></div>
+      <div class="glabel" style="padding-top:12px">Needs you <span class="ct">1</span></div>
+      <div class="need" style="background:color-mix(in srgb, var(--danger) 12%, transparent)"><div class="h"><span class="g g-err" data-g="warn"></span>iOS build failed<span class="m">5 mins</span></div><div class="q">Xcode 26.2 is missing on the runner.</div><div class="acts"><span class="btn">Ask Kitt to fix</span></div></div>
+      <div class="trow" style="margin-top:12px"><span class="g g-review" data-g="dcheck"></span><span class="t bold">Composer keeps the draft</span><span class="m">7 hrs</span><span class="s">PR #4812 merged.</span></div>
+      <div class="trow"><span class="g g-done" data-g="check"></span><span class="t">Release checklist</span><span class="m">9 hrs</span></div>
+      <p class="empty" style="padding-top:6px">Other projects: 1 needs you.</p>
+    </div>
+    <p class="cap">Filtered, the group headings go (they would repeat the filter). A needs-you item in another project is never fully hidden: one faint line counts them.</p>
+  </figure>
+
+  <figure>
+    <figcaption><b>D</b>Item opened, and empty</figcaption>
+    <div style="display:flex;flex-direction:column;gap:20px">
+      <div class="win" style="width:340px;padding:14px 0 12px;background:var(--surface)">
+        <div class="trow" style="padding-bottom:0"><span class="g g-review" data-g="dcheck"></span><span class="t bold">Composer keeps the draft on a refused send</span><span class="m">7 hrs</span></div>
+        <div style="padding:6px 16px 0 40px;font-size:12.5px;color:var(--ink-soft)">
+          <p style="margin:0 0 6px">The draft was cleared before the engine accepted the send. It now clears only after the accept, and a refused send restores it with the reason under the composer.</p>
+          <p style="margin:0 0 10px;color:var(--ink-faint)">PR #4812 merged · 3 files · 2 tests · 41 mins of agent time</p>
+          <div style="display:flex;gap:6px"><span class="btn">Done</span><span class="btn ghost">Ask Kitt about it</span><span class="btn ghost">Open chat</span></div>
+        </div>
+      </div>
+      <div class="win" style="width:340px;background:var(--surface)">
+        <div class="ph-head" style="padding-top:14px"><h3>To do</h3></div>
+        <p class="empty">All clear. Kitt puts finished work here.</p>
+      </div>
+    </div>
+    <p class="cap">Clicking an item expands it in place (height opens, 200ms): the agent's whole conclusion, its facts line, and actions. "Ask Kitt about it" puts a reference chip in Kitt's composer.</p>
+  </figure>
+</div>
+
+<!-- ======================= 5. NEVER STOPS ======================= -->
+<h2 class="band" id="never"><span class="num">5</span>The chat never stops</h2>
+<p class="band">Kitt is one conversation for good. You never see a context size, a percentage or a compaction banner. When the window fills, Kitt quietly summarizes the oldest stretch into its memory, and that stretch folds behind one line at the top. Nothing is deleted; Show brings it back.</p>
+<div class="canvas">
+  <figure>
+    <figcaption><b>A</b>At rest: one line</figcaption>
+    <div class="win" style="width:420px;padding:16px 20px"><div class="col" style="gap:12px">
+      <div class="fold"><span>Earlier, kept in memory</span><a href="#">Show</a></div>
+      <div class="day">Today</div>
+      <div class="msg-k"><span data-kitt="22" data-pose="idle"></span><div><p>Morning. Two agents finished overnight.</p></div></div>
+      <div class="msg-u">Thanks. What's next on Getsu?</div>
+    </div></div>
+  </figure>
+  <figure>
+    <figcaption><b>B</b>While Kitt tidies</figcaption>
+    <div class="win" style="width:420px;padding:16px 20px"><div class="col" style="gap:12px">
+      <div class="fold sheen" id="sheenStatic"><span>Earlier, kept in memory</span><a href="#">Show</a></div>
+      <div class="msg-k"><span data-kitt="22" data-pose="idle"></span><div class="old"><p style="opacity:.55">Design review moved to Thursday.</p></div></div>
+      <div class="msg-u">Thanks. What's next on Getsu?</div>
+      <div class="msg-k"><span data-kitt="22" data-pose="think"></span><div class="thinking"><span class="shimmer">Thinking</span></div></div>
+    </div></div>
+    <p class="cap">The only signs: the next-oldest messages fade toward the fold and a light passes once along the line. Kitt keeps answering; compaction runs between turns and never blocks the composer.</p>
+  </figure>
+  <figure>
+    <figcaption><b>C</b>Show: what Kitt kept</figcaption>
+    <div class="win" style="width:420px;padding:16px 20px"><div class="col" style="gap:12px">
+      <div class="fold"><span>Earlier, kept in memory</span><a href="#">Hide</a></div>
+      <div style="font-size:12.5px;color:var(--ink-soft)">
+        <div style="color:var(--ink);font-weight:500;margin-bottom:4px">Oct 2 to Dec 10 · 1,204 messages</div>
+        <ul style="margin:0;padding-left:16px">
+          <li>Getsu launch is getsu.app; landing at /, app at /app/.</li>
+          <li>Hypergate lockdown stays on; requests go through approvals.</li>
+          <li>You prefer PRs that auto-merge when green.</li>
+        </ul>
+        <p style="margin:8px 0 0"><a href="#" style="color:var(--accent);text-decoration:none">Read the whole conversation</a> · <a href="#" style="color:var(--accent);text-decoration:none">Edit memory</a></p>
+      </div>
+      <div class="day">Today</div>
+      <div class="msg-k"><span data-kitt="22" data-pose="idle"></span><div><p>Morning. Two agents finished overnight.</p></div></div>
+    </div></div>
+    <p class="cap">"Read the whole conversation" opens the full transcript, read-only, with find. Memory edits change what Kitt carries forward.</p>
+  </figure>
+</div>
+
+<!-- ======================= 6. STORYBOARD ======================= -->
+<h2 class="band" id="story"><span class="num">6</span>Storyboard: a morning with Kitt</h2>
+<p class="band">Nine moments, left to right. The outline marks what changed in each frame.</p>
+<div class="sbwrap" id="storyboard"></div>
+
+<!-- ======================= 7. MOTION ======================= -->
+<h2 class="band" id="motion"><span class="num">7</span>Animations</h2>
+<p class="band">Live and looping. Every motion uses <code>--ease-out</code>, fades plus small moves, nothing bounces, and under Reduce Motion each becomes a plain fade. The handoff (C) is the one place Kitt travels further than the design system's 8px rule; option D is the rule-following fallback.</p>
+<div class="canvas" id="demos"></div>
+
+<h3 style="font-size:14px;margin:36px 0 10px">Motion spec</h3>
+<table class="spec">
+  <tr><th>Moment</th><th>What moves</th><th>Time</th><th>Reduce Motion</th></tr>
+  <tr><td>Kitt starts an agent</td><td>Chip's wash flashes; a 4px spark travels from the chip to the Agents panel; the row slides 8px left and fades in; its progress line draws from 0</td><td>120 + 260 + 200ms</td><td>Row fades in</td></tr>
+  <tr><td>Agent needs you</td><td>Row glyph crossfades rocket to question ring; a Needs you item opens at the top of To do (height, then fade and 4px drop); its wash fades in; the rail badge count crossfades</td><td>200 + 200ms</td><td>Fades</td></tr>
+  <tr><td>Answered</td><td>The Needs you item fades, its gap closes; the row's glyph crossfades back to the rocket</td><td>160ms</td><td>Fade</td></tr>
+  <tr><td>Done, handoff (C)</td><td>Row glyph becomes the check; a copy of the row lifts (shadow-lift), travels to its project group in To do and settles as the new item while the gap there opens; the Agents row's gap closes</td><td>200 + 320 + 160ms</td><td>Row fades out, item fades in</td></tr>
+  <tr><td>Done, quiet (D)</td><td>Row fades out and its gap closes; the item fades in with an 8px rise</td><td>160 + 200ms</td><td>Fades</td></tr>
+  <tr><td>Automation joins</td><td>Its row opens under Automations, slides 8px and fades in; the line fills to its progress</td><td>200 + 260ms</td><td>Fade</td></tr>
+  <tr><td>Quiet compaction</td><td>The oldest visible messages fade to 0 and their height closes into the fold line; a light sweeps once along the line</td><td>260 + 700ms</td><td>Fade only, no sweep</td></tr>
+  <tr><td>Kitt's states</td><td>Blink (every ~5s), listening tilt (7°), thinking dots, start sparks, busy hop (1.5px). Paused while the window is hidden</td><td>loops</td><td>Still, eyes only change</td></tr>
+</table>
+
+<!-- ======================= 8. QUESTIONS ======================= -->
+<h2 class="band" id="questions"><span class="num">8</span>Open questions for Philip</h2>
+<div class="qs"><ol>
+  <li><b>Kitt's pronoun.</b> Nekko is "he". The copy here avoids pronouns for Kitt ("Kitt picks the model"); pick one if Kitt should have one.</li>
+  <li><b>Whose agents show.</b> The Agents panel shows everything running (Kitt's, automations, your other chats), grouped. The alternative is Kitt's agents plus automations only.</li>
+  <li><b>Handoff motion.</b> C (the result travels to To do, breaks the 8px rule on purpose) or D (quiet fade).</li>
+  <li><b>The name.</b> The fleet concepts call GitHub App bots "Kitts". If Kitt is now the character, those need a new name (proposal: "bots").</li>
+  <li><b>Phones.</b> Kitt as the first phone tab, with To do as its second screen, in a follow-up?</li>
+</ol></div>
+
+<script>
+/* ---------------- art ---------------- */
+const HEAD = 'M4 5H6V7H8V9H11V10H21V9H24V7H26V5H28V19H27V22H25V24H22V26H10V24H7V22H5V19H4Z';
+const GINGER = 'M3 4H7V7H9V9H12V11H14V13H12V14H9V15H7V14H3Z';
+const BLACK = 'M20 8H25V6H29V13H27V14H24V12H22V11H20Z';
+const CHEEK = 'M22 19H26V22H24V23H21V21H22Z';
+const SPOT = 'M7 18H9V20H7Z';
+const EYES_OPEN = 'M11 15H13V18H11Z M20 15H22V18H20Z';
+const EYES_HAPPY = 'M9 17H10V15H11V14H12V15H13V17H12V16H10V17Z M19 17H20V15H21V14H22V15H23V17H22V16H20V17Z';
+const EYES_CLOSED = 'M10 17H14V18H10Z M19 17H23V18H19Z';
+let kid = 0;
+function kittSVG(size, pose = 'idle') {
+  const id = 'kc' + (kid++);
+  return `<svg class="kitt pose-${pose}" viewBox="0 0 32 32" width="${size}" height="${size}" shape-rendering="crispEdges" aria-hidden="true">
+    <defs><clipPath id="${id}"><path d="${HEAD}"/></clipPath></defs>
+    <g class="k-head">
+      <path d="${HEAD}" fill="var(--kitt-base)"/>
+      <g clip-path="url(#${id})"><path d="${GINGER}" fill="var(--kitt-ginger)"/><path d="${BLACK}" fill="var(--kitt-black)"/><path d="${CHEEK}" fill="var(--kitt-ginger)"/><path d="${SPOT}" fill="var(--kitt-black)"/></g>
+      <path d="${HEAD}" fill="none" stroke="var(--kitt-line)" stroke-width="2" stroke-linejoin="miter"/>
+      <g class="k-eyes" fill="var(--kitt-eyes)"><path class="k-open" d="${EYES_OPEN}"/><path class="k-happy" d="${EYES_HAPPY}"/><path class="k-closed" d="${EYES_CLOSED}"/></g>
+      <path d="M15 20H17V21H15Z" fill="var(--kitt-mouth)"/>
+    </g>
+    <g class="k-extra k-dots" fill="var(--ink-soft)"><rect x="29" y="3" width="2" height="2"/><rect x="32" y="3" width="2" height="2"/><rect x="35" y="3" width="2" height="2"/></g>
+    <g class="k-extra k-zz" fill="var(--ink-faint)"><path d="M29 1H33V2H31V3H30V4H33V5H29V4H30V3H31V2H29Z"/></g>
+    <g class="k-extra k-spark" fill="var(--kitt-ginger)"><rect x="29" y="8" width="2" height="2"/><rect x="29" y="12" width="2" height="2"/><rect x="28" y="4" width="2" height="2"/></g>
+  </svg>`;
+}
+function nekkoSVG(size) {
+  return `<svg class="nekko" viewBox="0 0 32 32" width="${size}" height="${size}" shape-rendering="crispEdges" aria-hidden="true">
+    <path d="${HEAD}" fill="#16161c" stroke="#f3e8ee" stroke-width="2"/><path d="${EYES_OPEN}" fill="#fff"/><path d="M15 20H17V21H15Z" fill="#854f6c"/></svg>`;
+}
+const GLYPHS = {
+  rocket: '<svg viewBox="0 0 16 16"><path d="M10 2.6c1.7-.4 3-.4 3.4 0s.4 1.7 0 3.4L9.2 10.2 5.8 6.8z"/><circle cx="10.4" cy="5.6" r="1"/><path d="M5.8 6.8 3.4 7.2 2.2 9l2.4.4M9.2 10.2l-.4 2.4L7 13.8l-.4-2.4M4.6 11.4l-2 2"/></svg>',
+  question: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.2"/><path d="M6.3 6.4a1.8 1.8 0 1 1 2.5 1.7c-.5.2-.8.6-.8 1.2"/><path d="M8 11.4v.1"/></svg>',
+  check: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.2"/><path d="m5.4 8.2 1.8 1.8 3.5-3.7"/></svg>',
+  dcheck: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.2" stroke-dasharray="2.2 1.8"/><path d="m5.4 8.2 1.8 1.8 3.5-3.7"/></svg>',
+  auto: '<svg viewBox="0 0 16 16"><path d="M3 8a5 5 0 0 1 8.6-3.5L13 6"/><path d="M13 2.6V6H9.6"/><path d="M13 8a5 5 0 0 1-8.6 3.5L3 10"/><path d="M3 13.4V10h3.4"/></svg>',
+  warn: '<svg viewBox="0 0 16 16"><path d="M8 2.4 14.2 13H1.8z"/><path d="M8 6.6v3M8 11.4v.1"/></svg>',
+};
+const ICONS = {
+  agents: '<svg class="ic" viewBox="0 0 20 20"><rect x="3" y="3" width="6" height="6" rx="1.5"/><rect x="11" y="3" width="6" height="6" rx="1.5"/><rect x="3" y="11" width="6" height="6" rx="1.5"/><rect x="11" y="11" width="6" height="6" rx="1.5"/></svg>',
+  library: '<svg class="ic" viewBox="0 0 20 20"><path d="M4 3.5h4v13H4zM9.5 3.5h4v13h-4zM14.5 4.2l2.6.7-2.6 11.8-2.6-.7"/></svg>',
+  models: '<svg class="ic" viewBox="0 0 20 20"><rect x="5" y="5" width="10" height="10" rx="2"/><path d="M8 2.5v2.5M12 2.5v2.5M8 15v2.5M12 15v2.5M2.5 8H5M2.5 12H5M15 8h2.5M15 12h2.5"/></svg>',
+  code: '<svg class="ic" viewBox="0 0 20 20"><path d="m7 6-4 4 4 4M13 6l4 4-4 4"/></svg>',
+  extras: '<svg class="ic" viewBox="0 0 20 20"><circle cx="5" cy="10" r="1.2"/><circle cx="10" cy="10" r="1.2"/><circle cx="15" cy="10" r="1.2"/></svg>',
+  settings: '<svg class="ic" viewBox="0 0 20 20"><circle cx="10" cy="10" r="2.6"/><path d="M10 2.5v2.2M10 15.3v2.2M2.5 10h2.2M15.3 10h2.2M4.7 4.7l1.6 1.6M13.7 13.7l1.6 1.6M4.7 15.3l1.6-1.6M13.7 6.3l1.6-1.6"/></svg>',
+};
+function hydrate(root = document) {
+  root.querySelectorAll('[data-kitt]').forEach(el => { el.innerHTML = kittSVG(+el.dataset.kitt, el.dataset.pose || 'idle'); el.style.display = 'inline-block'; el.style.lineHeight = 0; el.removeAttribute('data-kitt'); });
+  root.querySelectorAll('[data-nekko]').forEach(el => { el.innerHTML = nekkoSVG(+el.dataset.nekko); el.style.display = 'inline-block'; el.removeAttribute('data-nekko'); });
+  root.querySelectorAll('[data-g]').forEach(el => { el.innerHTML = GLYPHS[el.dataset.g]; el.removeAttribute('data-g'); });
+}
+
+/* ---------------- rails ---------------- */
+function railItems(withKitt, labels) {
+  const items = [];
+  if (withKitt) items.push(['kitt', 'Kitt', true]);
+  items.push(['agents', 'Agents', !withKitt], ['library', 'Library'], ['models', 'Models'], ['code', 'Code', false, true], ['extras', 'Extras', false, true]);
+  return items.map(([k, label, on, grp]) => {
+    const icon = k === 'kitt' ? kittSVG(20, 'idle') : ICONS[k];
+    const badge = k === 'kitt' ? '<span class="bdg">2</span>' : '';
+    return `<div class="ri${on ? ' on' : ''}${grp && labels ? ' grp' : ''}" title="${label}">${icon}${labels ? `<span>${label}</span>` : ''}${badge}</div>`;
+  }).join('') + (labels ? '<hr>' : '<span class="sp"></span>') + `<div class="ri" title="Settings">${ICONS.settings}${labels ? '<span>Settings</span>' : ''}</div>`;
+}
+document.getElementById('railBefore').innerHTML = railItems(false, true);
+document.getElementById('railAfter').innerHTML = railItems(true, true);
+document.querySelectorAll('[data-rail="collapsed"]').forEach(r => { r.innerHTML = railItems(true, false); });
+
+/* ---------------- storyboard ---------------- */
+const P = { N: 'var(--z1)', G: 'var(--z2)', L: 'var(--z3)', H: 'var(--z5)' };
+const av = (p) => `<span class="av" style="background:${P[p]}">${p}</span>`;
+const sr = (g, text, p, cls = '') => `<div class="sr ${cls}"><span class="g ${g === 'rocket' ? 'g-work' : g === 'question' ? 'g-need' : g === 'dcheck' ? 'g-review' : g === 'auto' ? 'g-auto' : 'g-done'}" data-g="${g}"></span><span>${text}</span>${p ? av(p) : ''}</div>`;
+function sbFrame(f) {
+  const hl = (k) => (f.hl || []).includes(k) ? ' hl' : '';
+  const chat = f.chat.map((m, i) => {
+    if (m[0] === 'fold') return `<div class="fold${hl('fold')}"><span>Earlier, kept in memory</span></div>`;
+    if (m[0] === 'u') return `<div class="mu${hl('c' + i)}">${m[1]}</div>`;
+    return `<div class="mk${hl('c' + i)}"><span data-kitt="14" data-pose="${m[2] || 'idle'}"></span><div>${m[1]}${m[3] ? `<div class="chips">${m[3].map(c => `<span class="dchip"><span class="g g-work" data-g="rocket"></span>${c}</span>`).join('')}</div>` : ''}</div></div>`;
+  }).join('');
+  const lane = (f.lane || []).map(g => `<div class="gl">${g[0]}</div>` + g[1].map(r => sr(r[0], r[1], r[2], (r[3] || '') + hl('l:' + r[1]))).join('')).join('') || '<div class="gl" style="color:var(--ink-faint)">Nothing running</div>';
+  const need = (f.need || []).map(n => `<div class="sn${hl('need')}">${sr('question', n[0], n[1])}${n[2] ? `<div class="bt">${n[2].map((b, i) => `<b class="${n[3] === i ? 'sel' : ''}">${b}</b>`).join('')}</div>` : ''}</div>`).join('');
+  const groups = (f.todo || []).map(g => `<div class="gl" style="display:flex;gap:4px;align-items:center;color:var(--ink);font-weight:600">${av(g[0])}${g[1]}</div>` + g[2].map(r => sr(r[0], r[1], null, (r[2] || '') + hl('t:' + r[1]))).join('')).join('');
+  return `<div class="sbf"><div class="step"><span class="num">${f.n}</span>${f.title}</div>
+    <div class="win sb">
+      <div class="r"><span data-kitt="12" data-pose="${f.railPose || 'idle'}"></span><i></i><i></i><i></i><i></i></div>
+      <div class="c">${chat}<div class="cmp${hl('composer')}"><span>${f.typing || 'Talk to Kitt'}</span><span data-kitt="14" data-pose="${f.typing ? 'listen' : 'idle'}"></span></div></div>
+      <div class="l"><h6>Agents</h6>${lane}</div>
+      <div class="t"><h6>To do</h6>${need ? '<div class="gl">Needs you</div>' + need : ''}${groups}${f.toast ? `<div class="toast${hl('toast')}" style="left:auto;right:6px;transform:none">${f.toast}<a href="#">Undo</a></div>` : ''}</div>
+      ${f.arrow ? `<svg class="arrow" style="left:${f.arrow[0]}px;top:${f.arrow[1]}px" width="${f.arrow[2]}" height="40" viewBox="0 0 ${f.arrow[2]} 40"><path d="M2 8 C ${f.arrow[2] / 2} 0, ${f.arrow[2] / 2} 36, ${f.arrow[2] - 6} 30" fill="none" stroke="var(--accent)" stroke-width="1.5" stroke-dasharray="3 3"/><path d="M${f.arrow[2] - 11} 26 L${f.arrow[2] - 5} 30 L${f.arrow[2] - 11} 34" fill="none" stroke="var(--accent)" stroke-width="1.5"/></svg>` : ''}
+    </div><p class="cap">${f.cap}</p></div>`;
+}
+const doneN = ['N', 'nekko-agent', [['dcheck', 'Composer draft fix'], ['dcheck', 'Bench: 2 regressions']]];
+const frames = [
+  { n: 1, title: 'Open the app: Kitt is first', hl: ['c0', 'need', 't:Composer draft fix', 't:Bench: 2 regressions'],
+    chat: [['k', 'Morning. Two agents finished overnight; one thing needs you.', 'happy']],
+    lane: [['Automations', [['auto', 'Nightly bench']]]], need: [['Widget phase name', 'G']], todo: [doneN],
+    cap: 'Kitt opens on launch with a two-line catch-up. The overnight results are already waiting in To do, the open question first.' },
+  { n: 2, title: 'Ask for two things at once', hl: ['c1', 'c2', 'l:Flaky iOS test', 'l:Release notes'], typing: '',
+    chat: [['fold'], ['u', 'Fix the flaky iOS test and draft 0.9 notes.'], ['k', 'On it:', 'dispatch', ['Flaky iOS test', 'Release notes']]],
+    lane: [['From Kitt', [['rocket', 'Flaky iOS test', 'N'], ['rocket', 'Release notes', 'N']]], ['Automations', [['auto', 'Nightly bench']]]], need: [['Widget phase name', 'G']], todo: [doneN],
+    cap: 'Kitt answers with a chip per agent it started. Each chip sends a spark to the Agents panel, where the row slides in.' },
+  { n: 3, title: 'Keep talking while they work', hl: ['c3', 'c4'],
+    chat: [['fold'], ['k', 'On it:', 'idle', ['Flaky iOS test', 'Release notes']], ['u', "What's on after lunch?"], ['k', 'Design review at 14:00, Travis at 15:30.', 'idle']].map((m, i) => m).slice(0),
+    lane: [['From Kitt', [['rocket', 'Flaky iOS test', 'N'], ['rocket', 'Release notes', 'N']]], ['Automations', [['auto', 'Nightly bench']]]], need: [['Widget phase name', 'G']], todo: [doneN],
+    cap: 'Kitt is never busy: the conversation carries on about anything while the agents run beside it. Hovering a chip lights its row.' },
+  { n: 4, title: 'An automation starts on its schedule', hl: ['l:PR babysitter'],
+    chat: [['fold'], ['u', "What's on after lunch?"], ['k', 'Design review at 14:00, Travis at 15:30.', 'idle']],
+    lane: [['From Kitt', [['rocket', 'Flaky iOS test', 'N'], ['rocket', 'Release notes', 'N']]], ['Automations', [['auto', 'Nightly bench'], ['auto', 'PR babysitter']]]], need: [['Widget phase name', 'G']], todo: [doneN],
+    cap: 'Running automations appear under Automations for as long as they run, with the same row and progress line. Kitt says nothing about it.' },
+  { n: 5, title: 'An agent needs you', hl: ['l:Release notes', 'need'], arrow: [318, 46, 40],
+    chat: [['fold'], ['u', "What's on after lunch?"], ['k', 'Design review at 14:00, Travis at 15:30.', 'idle']],
+    lane: [['From Kitt', [['rocket', 'Flaky iOS test', 'N'], ['question', 'Release notes', 'N']]], ['Automations', [['auto', 'Nightly bench'], ['auto', 'PR babysitter']]]],
+    need: [['Lead with Fusion?', 'N', ['Yes', 'No']], ['Widget phase name', 'G']], todo: [doneN], railPose: 'idle',
+    cap: "The row's rocket turns into the question ring and the question opens at the very top of To do, above older ones. The rail badge goes to 2." },
+  { n: 6, title: 'Answer it right there', hl: ['need', 'l:Release notes'],
+    chat: [['fold'], ['u', "What's on after lunch?"], ['k', 'Design review at 14:00, Travis at 15:30.', 'idle']],
+    lane: [['From Kitt', [['rocket', 'Flaky iOS test', 'N'], ['rocket', 'Release notes', 'N']]], ['Automations', [['auto', 'Nightly bench'], ['auto', 'PR babysitter']]]],
+    need: [['Lead with Fusion?', 'N', ['Yes', 'No'], 0]], todo: [doneN],
+    cap: 'One click answers; the item fades out and the agent picks up where it stopped. No need to open its chat (but you can).' },
+  { n: 7, title: 'Done: the conclusion moves to To do', hl: ['t:Flaky iOS test fixed'], arrow: [300, 40, 56],
+    chat: [['fold'], ['u', "What's on after lunch?"], ['k', 'Design review at 14:00, Travis at 15:30.', 'idle']],
+    lane: [['From Kitt', [['check', 'Flaky iOS test', 'N', 'ghost'], ['rocket', 'Release notes', 'N']]], ['Automations', [['auto', 'Nightly bench']]]],
+    todo: [['N', 'nekko-agent', [['dcheck', 'Flaky iOS test fixed'], ['dcheck', 'Composer draft fix'], ['dcheck', 'Bench: 2 regressions']]]],
+    cap: "The finished row lifts out of Agents and settles at the top of its project's group in To do, carrying the agent's summary." },
+  { n: 8, title: 'Weeks later: the chat folds quietly', hl: ['fold'],
+    chat: [['fold'], ['k', 'Morning. The release went out at 06:10.', 'happy'], ['u', 'Nice. Remind me what we decided on lockdown?'], ['k', 'Keep it on; requests go through approvals.', 'idle']],
+    lane: [], todo: [['G', 'getsu', [['dcheck', 'December calendar']]]],
+    cap: 'No banner, no gauge. The oldest stretch slid behind "Earlier, kept in memory" between two turns, and Kitt still knows it.' },
+  { n: 9, title: 'Clear the list', hl: ['toast'],
+    chat: [['fold'], ['k', 'Morning. The release went out at 06:10.', 'happy'], ['u', 'Nice.']],
+    lane: [], todo: [['G', 'getsu', [['check', 'December calendar', 'ghost']]]], toast: 'Marked done', railPose: 'rest',
+    cap: 'Done clears an item with an Undo toast. With nothing running and nothing to do, Kitt rests in the rail.' },
+];
+document.getElementById('storyboard').innerHTML = frames.map(sbFrame).join('');
+
+/* ---------------- demos ---------------- */
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const E = 'cubic-bezier(0.22,1,0.36,1)';
+const wait = (ms) => new Promise(r => setTimeout(r, ms));
+const anim = (el, kf, ms, extra = {}) => el.animate(kf, { duration: reduce ? Math.min(ms, 150) : ms, easing: E, fill: 'forwards', ...extra }).finished;
+function demo(id, title, opt, w, h, html, run) {
+  const fig = document.createElement('figure');
+  fig.className = 'demo';
+  fig.innerHTML = `<figcaption><b>${id}</b>${title}${opt ? ` <span class="tag" style="color:var(--info);font-weight:500;margin-left:6px">${opt}</span>` : ''}</figcaption><div class="win stage" style="width:${w}px;height:${h}px">${html}</div><div class="ctl"><button class="btn" type="button">Replay</button></div>`;
+  document.getElementById('demos').appendChild(fig);
+  const stage = fig.querySelector('.stage');
+  const tpl = html;
+  let token = 0;
+  async function loop() {
+    const my = ++token;
+    while (my === token) {
+      // A fresh root per run: a superseded run keeps writing into its own detached root.
+      const root = document.createElement('div');
+      root.style.cssText = 'position:relative;width:100%;height:100%';
+      root.innerHTML = tpl; stage.replaceChildren(root); hydrate(root);
+      await wait(500);
+      try { await run(root, () => my !== token); } catch (e) { console.error(e); }
+      await wait(1600);
+    }
+  }
+  fig.querySelector('button').onclick = loop;
+  loop();
+}
+const rowHTML = (g, t, d, extra = '', attrs = '') => `<div class="row" ${attrs}><span class="g ${g === 'rocket' ? 'g-work' : g === 'question' ? 'g-need' : g === 'auto' ? '' : 'g-done'}" data-g="${g}" ${g === 'auto' ? 'style="color:var(--info)"' : ''}></span><span class="t"><span class="tx">${t}</span></span><span class="m">now</span><span class="d">${d}</span>${extra}</div>`;
+async function openRow(el, ms = 200) {
+  const h = el.scrollHeight; el.style.overflow = 'hidden';
+  await anim(el, [{ height: '0px', opacity: 0 }, { height: h + 'px', opacity: 0 }], ms);
+  el.getAnimations().forEach(a => a.cancel()); el.style.height = ''; el.style.overflow = '';
+}
+async function closeRow(el, ms = 160) {
+  const h = el.offsetHeight; el.style.overflow = 'hidden';
+  await anim(el, [{ height: h + 'px' }, { height: '0px', paddingTop: '0px', paddingBottom: '0px', marginTop: '0px', marginBottom: '0px' }], ms);
+  el.remove();
+}
+function rel(el, stage) { const a = el.getBoundingClientRect(), b = stage.getBoundingClientRect(); return { x: a.left - b.left, y: a.top - b.top, w: a.width, h: a.height }; }
+
+/* A: dispatch */
+demo('A', 'Kitt starts two agents', '', 600, 210,
+  `<div style="display:grid;grid-template-columns:1fr 250px;height:100%">
+    <div style="padding:22px 20px"><div class="msg-k"><span data-kitt="22" data-pose="dispatch"></span><div><p>On it. Two agents are on these now:</p><div class="chips"><span class="dchip" id="c1"><span class="g g-work" data-g="rocket"></span>Flaky iOS UI test</span><span class="dchip" id="c2"><span class="g g-work" data-g="rocket"></span>0.9 release notes</span></div></div></div></div>
+    <div class="lane" style="padding-top:16px"><div class="ph-head"><h3>Agents</h3></div><div class="glabel">From Kitt</div><div id="lst"></div></div>
+  </div><span id="spark" style="position:absolute;width:5px;height:5px;background:var(--kitt-ginger);opacity:0;left:0;top:0"></span>`,
+  async (s, stop) => {
+    for (const [cid, t, d] of [['c1', 'Flaky iOS UI test', 'Starting'], ['c2', '0.9 release notes', 'Starting']]) {
+      if (stop()) return;
+      const chip = s.querySelector('#' + cid), spark = s.querySelector('#spark'), list = s.querySelector('#lst');
+      chip.animate([{ background: 'var(--q-wash)' }, { background: 'var(--accent-soft)' }, { background: 'var(--q-wash)' }], { duration: 420, easing: E });
+      const r = document.createElement('div'); r.innerHTML = rowHTML('rocket', t, d, '<div class="track"><i style="width:0"></i></div>'); const row = r.firstElementChild; row.style.opacity = 0; list.appendChild(row); hydrate(row);
+      const a = rel(chip, s), b = rel(row, s);
+      if (!reduce) await anim(spark, [{ opacity: 1, transform: `translate(${a.x + a.w - 8}px,${a.y + a.h / 2}px)` }, { opacity: 1, transform: `translate(${b.x + 20}px,${b.y + 12}px)` }], 260);
+      spark.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 120, fill: 'forwards' });
+      await anim(row, [{ opacity: 0, transform: 'translateX(8px)' }, { opacity: 1, transform: 'none' }], 200);
+      const bar = row.querySelector('.track i'); bar.style.width = cid === 'c1' ? '30%' : '12%';
+      await wait(150);
+    }
+  });
+
+/* B: needs you */
+demo('B', 'An agent needs you', '', 600, 250,
+  `<div style="display:grid;grid-template-columns:250px 1fr;height:100%">
+    <div class="lane" style="padding-top:16px;box-shadow:none"><div class="ph-head"><h3>Agents</h3></div><div class="glabel">From Kitt</div>
+      ${rowHTML('rocket', '0.9 release notes', 'Reading 41 merged PRs', '', 'id="r1"')}${rowHTML('rocket', 'Flaky iOS UI test', 'Running shard 2 of 3')}</div>
+    <div class="todo" style="padding-top:16px"><div class="ph-head"><h3>To do</h3></div><div class="glabel" id="nl" style="padding-top:10px">Needs you</div><div id="nlist"><div class="need"><div class="h"><span class="g g-need" data-g="question"></span>Widget phase name<span class="av" style="background:var(--z2)">G</span><span class="m">1 hr</span></div></div></div></div>
+  </div>`,
+  async (s, stop) => {
+    const r1 = s.querySelector('#r1'); const g = r1.querySelector('.g');
+    await anim(g, [{ opacity: 1 }, { opacity: 0 }], 100);
+    g.className = 'g g-need'; g.innerHTML = GLYPHS.question; r1.classList.add('needs'); r1.querySelector('.d').textContent = 'Needs you · in To do';
+    await anim(g, [{ opacity: 0 }, { opacity: 1 }], 100);
+    if (stop()) return;
+    const n = document.createElement('div'); n.className = 'need'; n.innerHTML = `<div class="h"><span class="g g-need" data-g="question"></span>Lead the notes with Fusion?<span class="av" style="background:var(--z1)">N</span><span class="m">now</span></div><div class="acts" style="margin-top:8px"><span class="btn">Yes</span><span class="btn">No</span><span class="btn ghost">Open chat</span></div>`;
+    hydrate(n); s.querySelector('#nlist').prepend(n);
+    await openRow(n, 200);
+    await anim(n, [{ opacity: 0, transform: 'translateY(-4px)', background: 'transparent' }, { opacity: 1, transform: 'none', background: 'var(--attention-soft)' }], 200);
+    await wait(900); if (stop()) return;
+    const yes = n.querySelector('.btn'); yes.classList.add('pri');
+    await wait(300);
+    await anim(n, [{ opacity: 1 }, { opacity: 0 }], 120); await closeRow(n, 160);
+    g.innerHTML = GLYPHS.rocket; g.className = 'g g-work'; r1.classList.remove('needs'); r1.querySelector('.d').textContent = 'Writing the Fusion section';
+    await anim(g, [{ opacity: 0 }, { opacity: 1 }], 200);
+  });
+
+/* C + D: handoff */
+function handoffHTML() {
+  return `<div style="display:grid;grid-template-columns:250px 1fr;height:100%">
+    <div class="lane" style="padding-top:16px;box-shadow:none"><div class="ph-head"><h3>Agents</h3></div><div class="glabel">From Kitt</div>
+      ${rowHTML('rocket', 'Flaky iOS UI test', 'Pushing the fix', '<div class="track"><i style="width:92%"></i></div>', 'id="src"')}${rowHTML('rocket', '0.9 release notes', 'Writing the Fusion section')}</div>
+    <div class="todo" style="padding-top:16px"><div class="ph-head"><h3>To do</h3></div>
+      <div class="tgroup"><span class="av big" style="background:var(--z1)">N</span>nekko-agent</div><div id="dst"></div>
+      <div class="trow"><span class="g g-review" data-g="dcheck"></span><span class="t bold">Composer keeps the draft</span><span class="m">7 hrs</span></div>
+      <div class="tgroup"><span class="av big" style="background:var(--z2)">G</span>getsu</div>
+      <div class="trow"><span class="g g-review" data-g="dcheck"></span><span class="t bold">December calendar</span><span class="m">1 day</span></div></div>
+  </div>`;
+}
+const newItem = () => { const d = document.createElement('div'); d.className = 'trow'; d.innerHTML = `<span class="g g-review" data-g="dcheck"></span><span class="t bold">Flaky iOS UI test fixed</span><span class="m">now</span><span class="s">A race in the sheet's dismiss. PR #4851 is green.</span>`; hydrate(d); return d; };
+async function finishGlyph(src) {
+  const g = src.querySelector('.g'); src.querySelector('.track i').style.width = '100%';
+  await wait(260); await anim(g, [{ opacity: 1 }, { opacity: 0 }], 100);
+  g.className = 'g g-done'; g.innerHTML = GLYPHS.check; src.querySelector('.d').textContent = 'Done';
+  await anim(g, [{ opacity: 0 }, { opacity: 1 }], 100);
+}
+demo('C', 'Done: the result travels to To do', 'Recommended for Kitt', 600, 260, handoffHTML(),
+  async (s, stop) => {
+    const src = s.querySelector('#src'); await finishGlyph(src); await wait(250); if (stop()) return;
+    const item = newItem(); item.style.opacity = 0; s.querySelector('#dst').appendChild(item);
+    await openRow(item, 200); item.style.opacity = 0;
+    const a = rel(src, s), b = rel(item, s);
+    const ghost = item.cloneNode(true); Object.assign(ghost.style, { position: 'absolute', left: 0, top: 0, width: b.w + 'px', opacity: 1, background: 'var(--surface)', borderRadius: '10px', boxShadow: 'var(--shadow-float)', zIndex: 5 });
+    s.appendChild(ghost);
+    src.style.opacity = .0;
+    if (!reduce) await anim(ghost, [{ transform: `translate(${a.x}px,${a.y}px) scale(.98)`, opacity: .6 }, { transform: `translate(${b.x}px,${b.y}px) scale(1)`, opacity: 1 }], 320);
+    item.style.opacity = 1; await anim(ghost, [{ boxShadow: 'var(--shadow-float)', opacity: 1 }, { boxShadow: '0 0 0 transparent', opacity: 0 }], 160); ghost.remove();
+    await closeRow(src, 160);
+    item.animate([{ background: 'var(--q-wash-strong)' }, { background: 'transparent' }], { duration: 900, easing: E });
+  });
+demo('D', 'Done: quiet fallback', 'Follows the 8px rule', 600, 260, handoffHTML(),
+  async (s, stop) => {
+    const src = s.querySelector('#src'); await finishGlyph(src); await wait(250); if (stop()) return;
+    await anim(src, [{ opacity: 1 }, { opacity: 0 }], 160); await closeRow(src, 160);
+    const item = newItem(); item.style.opacity = 0; s.querySelector('#dst').appendChild(item);
+    await openRow(item, 200);
+    await anim(item, [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], 200);
+  });
+
+/* E: automation joins */
+demo('E', 'An automation joins while it runs', '', 290, 250,
+  `<div class="lane" style="padding-top:16px;height:100%;box-shadow:none"><div class="ph-head"><h3>Agents</h3></div><div class="glabel">From Kitt</div>${rowHTML('rocket', '0.9 release notes', 'Writing the Fusion section')}<div class="glabel" id="al" style="opacity:0">Automations</div><div id="alist"></div></div>`,
+  async (s, stop) => {
+    const al = s.querySelector('#al'); await anim(al, [{ opacity: 0 }, { opacity: 1 }], 200);
+    const w = document.createElement('div'); w.innerHTML = rowHTML('auto', 'PR babysitter', 'Watching 3 PRs', '<div class="track auto"><i style="width:0"></i></div>'); const row = w.firstElementChild; hydrate(row); row.style.opacity = 0; s.querySelector('#alist').appendChild(row);
+    await openRow(row, 200);
+    await anim(row, [{ opacity: 0, transform: 'translateX(8px)' }, { opacity: 1, transform: 'none' }], 200);
+    row.querySelector('.track i').style.width = '35%';
+  });
+
+/* F: quiet compaction */
+demo('F', 'Quiet compaction', '', 420, 300,
+  `<div style="padding:16px 20px"><div class="col" style="gap:10px">
+    <div class="fold" id="fold" style="opacity:0;position:relative;overflow:hidden"><span>Earlier, kept in memory</span><a href="#">Show</a><span id="sw" style="position:absolute;inset:0;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--accent) 35%,transparent),transparent);transform:translateX(-100%)"></span></div>
+    <div id="old" style="display:flex;flex-direction:column;gap:10px">
+      <div class="msg-u" style="font-size:13px">Can you check the Getsu build?</div>
+      <div class="msg-k"><span data-kitt="22" data-pose="idle"></span><div class="old" style="font-size:13px">Green on both phones.</div></div>
+      <div class="msg-u" style="font-size:13px">And the moon tables?</div>
+    </div>
+    <div class="msg-k"><span data-kitt="22" data-pose="idle"></span><div style="font-size:13px">Checked against NASA; all 31 days match.</div></div>
+    <div class="msg-u" style="font-size:13px">Great, ship it.</div>
+  </div></div>`,
+  async (s) => {
+    const old = s.querySelector('#old'), fold = s.querySelector('#fold');
+    await anim(old, [{ opacity: 1 }, { opacity: 0 }], 260);
+    const h = old.offsetHeight;
+    fold.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, fill: 'forwards' });
+    await anim(old, [{ height: h + 'px', marginTop: '0px' }, { height: '0px', marginTop: '-10px' }], 260);
+    if (!reduce) await anim(s.querySelector('#sw'), [{ transform: 'translateX(-100%)' }, { transform: 'translateX(100%)' }], 700, { easing: 'linear' });
+  });
+
+/* G: Kitt states, cycling in place */
+demo('G', 'Kitt across a reply', '', 290, 250,
+  `<div style="display:grid;place-items:center;height:100%"><div style="text-align:center"><span id="kh"></span><div id="kl" style="font-size:12px;color:var(--ink-soft);margin-top:12px">Idle</div></div></div>`,
+  async (s, stop) => {
+    const seq = [['idle', 'Idle'], ['listen', 'You are typing'], ['think', 'Thinking'], ['dispatch', 'Starting agents'], ['busy', 'Running a step'], ['happy', 'Replied'], ['rest', 'Nothing to do']];
+    for (const [p, l] of seq) {
+      if (stop()) return;
+      s.querySelector('#kh').innerHTML = kittSVG(72, p); s.querySelector('#kl').textContent = l;
+      await wait(1500);
+    }
+  });
+
+/* ---------------- hero link line ---------------- */
+function drawLink() {
+  const app = document.getElementById('hero'), svg = document.getElementById('heroLink');
+  const chip = app.querySelector('.dchip[data-link="a"]'), row = app.querySelector('.row[data-link="a"]');
+  if (!chip || !row) return;
+  const A = rel(chip, app), B = rel(row, app);
+  const x1 = A.x + A.w, y1 = A.y + A.h / 2, x2 = B.x + 4, y2 = B.y + 14;
+  svg.setAttribute('width', app.clientWidth); svg.setAttribute('height', app.clientHeight);
+  svg.innerHTML = `<path d="M${x1} ${y1} C ${x1 + 90} ${y1}, ${x2 - 90} ${y2}, ${x2} ${y2}" fill="none" stroke="var(--accent)" stroke-width="1.25" stroke-dasharray="2 4" opacity=".8"/><circle cx="${x2}" cy="${y2}" r="2.5" fill="var(--accent)"/>`;
+}
+
+/* ---------------- theme ---------------- */
+document.querySelectorAll('[data-theme-btn]').forEach(b => b.onclick = () => {
+  document.documentElement.dataset.theme = b.dataset.themeBtn;
+  document.querySelectorAll('[data-theme-btn]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+});
+document.addEventListener('visibilitychange', () => document.body.classList.toggle('paused', document.hidden));
+
+hydrate();
+requestAnimationFrame(() => requestAnimationFrame(drawLink));
+addEventListener('resize', drawLink);
+</script>
+</body>
+</html>
