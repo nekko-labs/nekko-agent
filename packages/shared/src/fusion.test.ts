@@ -172,6 +172,18 @@ describe('Fusion subscription pressure', () => {
     expect(pick([{ ...home, limits: usage(90, 'terra') }, other])?.providerId).toBe('other');
   });
 
+  it('honors an available explicit primary, then uses pressure among fallback models', () => {
+    const primary = { providerId: home.providerId, modelId: 'gpt-6-terra' };
+    const fallback = subscription('fallback');
+    const choose = (used: number) => pickAcrossProviders([
+      { ...home, limits: usage(used), activeSubscriptionChats: 4 },
+      { ...other, limits: usage(90), activeSubscriptionChats: 4 },
+      fallback,
+    ], 'hello', { strategy: 'balanced', switchOnCapacity: true, homeProviderId: home.providerId, primary });
+    expect(choose(94)?.providerId).toBe('home');
+    expect(choose(95)?.providerId).toBe('fallback');
+  });
+
   it('does not block the only eligible model or bypass an actual cap', () => {
     expect(pick([{ ...home, limits: usage(94), activeSubscriptionChats: 4 }])?.providerId).toBe('home');
     expect(pick([{ ...home, limits: usage(95) }])).toBeNull();

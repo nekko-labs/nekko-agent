@@ -555,6 +555,8 @@ export interface Session {
    * downgrades capability, and the reason is shown on the turn.
    */
   autoProviderSwitch?: boolean;
+  /** Explicit first choice for Fusion, separate from the last model that ran. */
+  fusionPrimary?: { providerId: string; modelId: string } | null;
   /** Tool-execution policy for this chat. */
   mode?: ChatMode;
   /**

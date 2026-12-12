@@ -167,7 +167,7 @@ impl ModelDownloads {
         // them now, wherever the download was started from, rather than at
         // the first prompt. Files already on disk are skipped.
         if model.get("modality").and_then(Value::as_str) == Some("image")
-            && acquire::image_companion_set_for(&model).is_some()
+            && acquire::image_companion_set_for(&model).is_some_and(|set| set["manualSetup"] != true)
         {
             let id = model.get("id").map(nekko_js::display).unwrap_or_default();
             self.download_image_companions(&id).await?;
@@ -545,7 +545,12 @@ impl ModelDownloads {
                 Ok(self.download_model(&text(0), &text(1), args.get(2).unwrap_or(&Value::Null)).await)
             }
             "engine:downloadCompanions" => self.download_companions(&text(0)).await,
-            "engine:imageCompanions" => self.image_companions(&text(0)).await,
+            "engine:imageCompanions" => {
+                let status = self.image_companions(&text(0)).await?;
+                // The existing UI treats a null package as custom setup. Keep
+                // manual packages out of the automatic download controls.
+                Ok(if status["manualSetup"] == true { Value::Null } else { status })
+            }
             "engine:downloadImageCompanions" => self.download_image_companions(&text(0)).await,
             // The host's jobs arrive pushed (`engine:hostDownloads`); with the
             // runtimes here, its queue is empty.

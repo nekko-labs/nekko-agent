@@ -253,11 +253,12 @@ When upgrading from `~/.nekko-agent` or an older data folder, close other Nekko 
 
 ### Let Nekko pick the model: Fusion
 
-Not sure which model to use? Open the model picker and choose **Use Fusion** in the
+Not sure which model to use? Open the model picker and turn on the switch in the
 **Fusion** column (first in the list on a narrow window). Nekko reads each prompt and
 sends it to the best agents and models for the job, with lighter work going to
-subagents. New chats start on Fusion unless you have picked a model before; picking a
-model again turns it off for that chat.
+subagents. Picking a model while Fusion is on sets it as your primary; Fusion
+stays on and can fall back to other models if the primary is unavailable.
+Clear the primary to let Nekko choose every turn.
 
 - **Approach**: Balanced (fit the model to the task, then value), Economical, Quality
   first, or Capacity fallback (stay on your provider while it has room to work).
@@ -269,7 +270,8 @@ model again turns it off for that chat.
   subagents. The line under each says what that means on your computer right now,
   for example that your local model is too small to lead, so cloud leads.
 - **Models Fusion can use**: tick which models may lead and which may run subagents.
-  Each column's top box ticks or clears the whole column. New models are included.
+  Each column's top box ticks or clears the whole column. The first time you enable
+  Fusion, unset roles start with capable recent releases, favorites and recent choices.
 
 A chat that was on **Auto** before now reads **Fusion · ChatGPT only** (or its own
 provider): it keeps routing on that provider until you choose **Use every provider**.
@@ -278,7 +280,9 @@ provider): it keeps routing on that provider until you choose **Use every provid
 
 Type in the search field at the top of the model picker to find a model. While you
 search, **All**, **Cloud** and **Local** appear inside the field to narrow the matches.
-Filtering does not select a model or change the chat's mode.
+Filtering does not select a model or change the chat's mode. Older versions and less
+common models are under **Show more** and are always searchable. Star a model to
+keep it handy.
 The iPhone and Android apps' model lists have **All**, **Cloud** and **Local** at
 the top too.
 

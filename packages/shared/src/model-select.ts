@@ -267,6 +267,7 @@ export function pickAcrossProviders(
     tierOverrides,
     lead,
     excluded,
+    primary,
   }: {
     quality?: AutoQuality;
     /** Favorites as `${providerId}::${modelId}` so a star survives the move. */
@@ -279,6 +280,8 @@ export function pickAcrossProviders(
     lead?: FusionSide;
     /** Fusion: models left out of the lead, as providerId::modelId. */
     excluded?: Set<string>;
+    /** An explicit chat choice, tried before automatic Fusion ranking. */
+    primary?: { providerId: string; modelId: string } | null;
   } = {},
 ): AutoProviderPick | null {
   const home = pools.find((p) => p.providerId === homeProviderId) ?? pools[0];
@@ -300,7 +303,7 @@ export function pickAcrossProviders(
     providerLabel: p.providerLabel,
     switched,
   });
-  if (strategy && switchOnCapacity) return pickFusion(pools, prompt, home, strategy, preferred, tierOverrides, lead, excluded);
+  if (strategy && switchOnCapacity) return pickFusion(pools, prompt, home, strategy, preferred, tierOverrides, lead, excluded, primary);
   if (!homePick) return null;
   if (!switchOnCapacity) return toPick(home, homePick, false);
 
@@ -397,12 +400,21 @@ function subscriptionPressure(pool: ProviderPool, modelId: string, now: number):
 function pickFusion(
   pools: ProviderPool[], prompt: string, home: ProviderPool, strategy: FusionStrategy,
   preferred: Set<string>, tierOverrides?: ModelTierOverrides, lead?: FusionSide, excluded?: Set<string>,
+  primary?: { providerId: string; modelId: string } | null,
 ): AutoProviderPick | null {
   const complex = isComplexPrompt(prompt);
   // A local model leads only from Medium up: a small one on this computer can run a subagent, not drive a chat (#4527).
   const leadFloor = CAPABILITY_RANK[LEAD_MIN_CAPABILITY];
-  const ready = (pool: ProviderPool) => runnableModels(pool).filter((m) => !(pool.limits?.windows ?? []).some((w) =>
-    windowCoversModel(w, m.id) && (w.status === 'rate_limited' || w.usedPercent >= PROVIDER_SPENT_THRESHOLD)))
+  const serving = (pool: ProviderPool) => runnableModels(pool).filter((m) => !(pool.limits?.windows ?? []).some((w) =>
+    windowCoversModel(w, m.id) && (w.status === 'rate_limited' || w.usedPercent >= PROVIDER_SPENT_THRESHOLD)));
+  const primaryPool = primary && pools.find((p) => p.providerId === primary.providerId);
+  const primaryModel = primaryPool && serving(primaryPool).find((m) => m.id === primary.modelId);
+  if (primaryPool && primaryModel) {
+    return { providerId: primaryPool.providerId, providerLabel: primaryPool.providerLabel, modelId: primaryModel.id,
+      name: primaryModel.name || primaryModel.id, tier: modelTier(primaryModel, tierOverrides), complex,
+      switched: primaryPool !== home, reason: 'Fusion: your primary model is available.' };
+  }
+  const ready = (pool: ProviderPool) => serving(pool)
     .filter((m) => !excluded?.has(`${pool.providerId}::${m.id}`))
     .filter((m) => !pool.local || (CAPABILITY_RANK[modelCapability(m, tierOverrides).tier!] ?? 0) >= leadFloor);
   const homeReady = ready(home);

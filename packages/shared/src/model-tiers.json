@@ -1,6 +1,6 @@
 [
   {
-    "pattern": "haiku|mini|nano|flash|lite|\\bsmall\\b",
+    "pattern": "haiku|gemini[- .0-9]*-hydrogen|mini|nano|flash|lite|\\bsmall\\b",
     "tier": "small"
   },
   {
@@ -24,11 +24,11 @@
     "tier": "frontier"
   },
   {
-    "pattern": "opus|gpt-5|o1-pro",
+    "pattern": "opus|gemini[- .0-9]*-carbon|gpt-5|o1-pro",
     "tier": "large"
   },
   {
-    "pattern": "sonnet|gpt-4[.o]|\\bo[13]\\b|mixtral",
+    "pattern": "sonnet|gemini[- .0-9]*-neon|gpt-4[.o]|\\bo[13]\\b|mixtral",
     "tier": "medium"
   },
   {
