@@ -2,6 +2,8 @@
 const {app,BrowserWindow,session,screen}=require('electron');const fs=require('node:fs'),path=require('node:path');
 const dir=process.env.NEKKO_EVIDENCE_DIR,kind=process.env.NEKKO_EVIDENCE_KIND,profile=fs.mkdtempSync(path.join(dir,'profile-'));app.setPath('userData',profile);app.setPath('sessionData',profile);
 const report={kind,revision:process.env.NEKKO_EVIDENCE_REVISION,checks:[],errors:[],captures:[]};const sleep=ms=>new Promise(r=>setTimeout(r,ms));const H=760;
+const charMap={'<':'\\u003C','>':'\\u003E','/':'\\u002F','\\':'\\\\','\b':'\\b','\f':'\\f','\n':'\\n','\r':'\\r','\t':'\\t','\0':'\\0','\u2028':'\\u2028','\u2029':'\\u2029'};
+const escapeUnsafeChars=str=>str.replace(/[<>\/\\\b\f\n\r\t\0\u2028\u2029]/g,x=>charMap[x]);
 app.whenReady().then(async()=>{session.defaultSession.webRequest.onBeforeRequest((r,done)=>done({cancel:!/^(file:|data:|blob:)/.test(r.url)}));session.defaultSession.setPermissionRequestHandler((w,p,d)=>d(false));session.defaultSession.setPermissionCheckHandler(()=>false);
 const left=Math.min(...screen.getAllDisplays().map(d=>d.bounds.x));const win=new BrowserWindow({width:1280,height:H,useContentSize:true,show:false,focusable:false,skipTaskbar:true,x:left-5000,y:-3000,title:'Isolated plugins settings evidence',webPreferences:{contextIsolation:true,sandbox:true,backgroundThrottling:false}});win.on('focus',()=>report.errors.push('OS focus taken'));win.webContents.setWindowOpenHandler(()=>({action:'deny'}));win.webContents.on('console-message',e=>{if(e.level==='error')report.errors.push(e.message)});
 const run=s=>win.webContents.executeJavaScript(s,true);
@@ -15,7 +17,7 @@ const after=kind==='after';
 const fresh=async(mode='ok')=>{await run(`window.__mode('${mode}')`);await sleep(500);await stable()};
 const click=sel=>run(`document.querySelector(${JSON.stringify(sel)}).click()`);
 const tab=name=>run(`[...document.querySelectorAll('[role=tab]')].find(b=>b.textContent.startsWith(${JSON.stringify(name)})).click()`);
-const type=text=>run(`(()=>{const i=document.querySelector('[data-plugins-search]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,${JSON.stringify(text)});i.dispatchEvent(new Event('input',{bubbles:true}))})()`);
+const type=text=>run(`(()=>{const i=document.querySelector('[data-plugins-search]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,${escapeUnsafeChars(JSON.stringify(text))});i.dispatchEvent(new Event('input',{bubbles:true}))})()`);
 for(const width of [1280,480])for(const theme of ['light','dark']){await resize(width);await run(`window.__theme('${theme}')`);await run("window.__sheet(null)");await fresh();const label=`${width}-${theme}`;
 if(after){
 await check(label+' featured and newly added',`[...document.querySelectorAll('h3')].map(h=>h.textContent).join()==='Featured,Newly added'`);
