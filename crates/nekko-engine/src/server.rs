@@ -8,8 +8,8 @@
 
 use crate::capacity::{self, FitRequest, Hardware, LaunchShape, PlanOptions, compute_fit};
 use crate::launch::{
-    Companions, build_args, diffusion_args, effective_kv_for, explain_load_error, explicit_whole_on_gpu, flyx_args,
-    is_missing_dll_exit, lora_args, missing_dll_message, mlx_args, mlx_dflash2_args, output_ceiling,
+    Companions, bloomery_args, build_args, diffusion_args, effective_kv_for, explain_load_error, explicit_whole_on_gpu,
+    flyx_args, is_missing_dll_exit, lora_args, missing_dll_message, mlx_args, mlx_dflash2_args, output_ceiling,
     resolve_companions, unsupported_load_reason,
 };
 use crate::library::{
@@ -103,10 +103,15 @@ pub trait Env: Send + Sync {
     fn basalt_paths(&self) -> Option<(String, String, String)> {
         None
     }
-    /// The user-preferred GGUF runtime when it overrides llama.cpp: `Some("flyx")` when
-    /// the setting names flyx and flyx is installed; `None` otherwise (use llama.cpp).
+    /// The user-preferred GGUF runtime when it overrides llama.cpp: `Some("flyx")` or
+    /// `Some("bloomery")` when the engine in use is that one and it is installed;
+    /// `None` otherwise (use llama.cpp).
     fn preferred_gguf_runtime(&self) -> BoxFuture<Option<String>> {
         Box::pin(async { None })
+    }
+    /// The folder Bloomery keeps its caches in (`BLOOMERY_CACHE`), inside its own install.
+    fn bloomery_cache_dir(&self) -> Option<String> {
+        None
     }
     /// Free bytes on the disk that holds `dir`.
     fn disk_free(&self, dir: &str) -> Option<f64> {
@@ -268,6 +273,14 @@ pub fn overloaded(reserve: f64, before: Option<f64>, now: Option<f64>) -> bool {
     }
 }
 
+/// Whether overload protection watches the card's memory while `runtime`
+/// loads. Bloomery fills the card on purpose: it measures the free memory
+/// itself, places experts to fit it with its own reserve, and refuses (exit
+/// 80 or 81) when the card cannot take them. System memory is still watched.
+pub fn guards_graphics_memory(runtime: &str) -> bool {
+    runtime != "bloomery"
+}
+
 /// Which memory ran short, for the sentence that says so.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Overload {
@@ -386,6 +399,10 @@ struct State {
     /// Each model's last few successful loads, oldest first. They outlive the
     /// unload: how long a model takes to come back is what a preload needs.
     load_times: Vec<(String, Vec<LoadTime>)>,
+    /// Model files Bloomery refused as unsupported (no server of its own reads
+    /// their architecture). They load on llama.cpp from then on, without
+    /// asking Bloomery again, until the daemon restarts.
+    bloomery_refused: HashSet<String>,
 }
 
 /// How many loads per model `load_times` keeps.
@@ -683,9 +700,9 @@ impl ModelServer {
             self.env.on_serving(format!("http://127.0.0.1:{}/v1", text(self.env.settings().get("port")))).await;
             return reply(true, "The engine is already running.");
         }
-        // Any managed engine is enough to listen: flyx or Basalt alone need no llama.cpp.
+        // Any managed engine is enough to listen: flyx, Bloomery or Basalt alone need no llama.cpp.
         let mut bin = None;
-        for runtime in ["llama", "diffusion", "flyx", "basalt"] {
+        for runtime in ["llama", "diffusion", "flyx", "bloomery", "basalt"] {
             if bin.is_none() {
                 bin = self.env.bin(runtime).await;
             }
@@ -988,12 +1005,14 @@ impl ModelServer {
         // load's run option names it, and only for the architectures it reads.
         let run_option = run_option_combo(&params);
         // The model's own engine choice (its saved setup) wins over the run option and the global one.
-        let wants_flyx = match params.get("engine").and_then(Value::as_str) {
+        let own_engine = params.get("engine").and_then(Value::as_str);
+        let preferred = match own_engine {
+            Some(_) => None,
+            None => self.env.preferred_gguf_runtime().await,
+        };
+        let wants_flyx = match own_engine {
             Some(engine) => engine == "flyx",
-            None => {
-                run_option.is_some_and(|c| c.engine == "flyx")
-                    || self.env.preferred_gguf_runtime().await.as_deref() == Some("flyx")
-            }
+            None => run_option.is_some_and(|c| c.engine == "flyx") || preferred.as_deref() == Some("flyx"),
         };
         let flyx_reads =
             model.get("architecture").and_then(Value::as_str).is_some_and(|a| FLYX_GGUF_ARCHES.contains(&a));
@@ -1001,6 +1020,24 @@ impl ModelServer {
             self.say(format!("{id}: flyx does not read this GGUF architecture; loading on llama.cpp."));
         }
         let prefer_flyx = !image && !mlx && !airllm && !basalt && dflash2.is_none() && wants_flyx && flyx_reads;
+        // Bloomery runs a GGUF when it is the engine in use or this model's own
+        // engine. It decides for itself which files it serves: a file it
+        // refused as unsupported loads on llama.cpp (see the spawn below).
+        let gguf = !image && !mlx && !airllm && !basalt && dflash2.is_none();
+        let wants_bloomery = gguf
+            && !prefer_flyx
+            && match own_engine {
+                Some(engine) => engine == "bloomery",
+                // A run option names its own engine.
+                None => run_option.is_none() && preferred.as_deref() == Some("bloomery"),
+            };
+        let bloomery_refused = wants_bloomery && self.state.lock().unwrap().bloomery_refused.contains(&target_path);
+        if bloomery_refused {
+            self.say(format!("{id}: Bloomery does not serve this file; loading on llama.cpp."));
+        } else if wants_bloomery && adapter_path.is_some() {
+            self.say(format!("{id}: Bloomery takes no LoRA adapter; loading on llama.cpp."));
+        }
+        let prefer_bloomery = wants_bloomery && !bloomery_refused && adapter_path.is_none();
         // A drafter goes on flyx only when the load asks for it: the run
         // option's combo or an explicit draft model. Otherwise flyx runs its
         // own default (the GGUF's MTP layer plus prompt lookup).
@@ -1025,6 +1062,8 @@ impl ModelServer {
             "basalt"
         } else if prefer_flyx {
             "flyx"
+        } else if prefer_bloomery {
+            "bloomery"
         } else {
             "llama"
         };
@@ -1048,6 +1087,8 @@ impl ModelServer {
                 "Basalt runs this pack and is not installed. Install it from Engines (it needs an NVIDIA RTX 50 series card).".to_string()
             } else if prefer_flyx {
                 "Install flyx from Model Server to run this GGUF model.".to_string()
+            } else if prefer_bloomery {
+                "Install Bloomery from Engines to run this GGUF model on it.".to_string()
             } else {
                 "No engine is installed.".to_string()
             };
@@ -1059,9 +1100,11 @@ impl ModelServer {
             return reply(false, reason);
         }
         // What this engine makes of the file: the verdict the library rows carry too.
+        // Bloomery reads the file itself and refuses what it cannot serve.
         if !image
             && !mlx
             && !basalt
+            && !prefer_bloomery
             && let Some(check) = load_check(&model, &in_use)
         {
             if check.level == Level::Blocked {
@@ -1164,7 +1207,15 @@ impl ModelServer {
         // when the load names no draft and the head fits beside it (twice its
         // size: its weights and its own context).
         let mut default_head = None;
-        if !image && !mlx && !airllm && !basalt && !prefer_flyx && adapter_path.is_none() && draft_id.is_none() {
+        if !image
+            && !mlx
+            && !airllm
+            && !basalt
+            && !prefer_flyx
+            && !prefer_bloomery
+            && adapter_path.is_none()
+            && draft_id.is_none()
+        {
             let library = self.env.list_models().await;
             if let Some(head) = crate::drafters::default_draft(&model, &params, in_use.backend.as_deref(), &library) {
                 let room = match (need, free) {
@@ -1183,7 +1234,8 @@ impl ModelServer {
             }
         }
 
-        let mut companions = if image || mlx || basalt {
+        // Bloomery finds a vision projector or MTP draft beside the model by itself.
+        let mut companions = if image || mlx || basalt || prefer_bloomery {
             Companions::default()
         } else {
             match resolve_companions(&model, self.env.work_dir().as_deref(), self.env.companions_dir(id).as_deref()) {
@@ -1194,7 +1246,12 @@ impl ModelServer {
 
         // A draft model must be the same kind of file as its target.
         let mut draft_path = default_head.as_ref().map(|h| text(h.get("path")));
-        if let Some(draft_id) = draft_id.filter(|_| !prefer_flyx) {
+        if let Some(draft_id) = draft_id.as_ref().filter(|_| prefer_bloomery) {
+            self.say(format!(
+                "{id}: Bloomery drafts with the model's own MTP layer or prompt lookup; {draft_id} is not attached."
+            ));
+        }
+        if let Some(draft_id) = draft_id.filter(|_| !prefer_flyx && !prefer_bloomery) {
             match &draft {
                 Some(d) if !is_dspine(d) && (d.get("format").and_then(Value::as_str) == Some("mlx")) == mlx => {
                     draft_path = Some(text(d.get("path")));
@@ -1284,6 +1341,9 @@ impl ModelServer {
         } else if prefer_flyx {
             let drafter = flyx_drafter.as_ref().map(|(kind, path)| (*kind, path.as_str()));
             Ok(flyx_args(&model, DAEMON_PORT, &params, drafter))
+        } else if prefer_bloomery {
+            let context = context.as_ref().and_then(Value::as_f64).unwrap_or(crate::library::ENGINE_DEFAULT_CONTEXT);
+            Ok(bloomery_args(&model, DAEMON_PORT, context))
         } else {
             let flags = self.env.flags(bin.clone()).await;
             companions.draft_model = draft_path.clone();
@@ -1438,6 +1498,14 @@ impl ModelServer {
             if airllm {
                 spec.insert("env".into(), json!({ "HF_HUB_OFFLINE": "1", "PYTHONUNBUFFERED": "1" }));
             }
+            if prefer_bloomery {
+                // A local file never reaches the hub, and Bloomery's caches stay in its own folder.
+                let mut env = json!({ "HF_HUB_OFFLINE": "1" });
+                if let Some(cache) = self.env.bloomery_cache_dir() {
+                    env["BLOOMERY_CACHE"] = json!(cache);
+                }
+                spec.insert("env".into(), env);
+            }
             spec.insert("healthExpect".into(), json!("\"ok\""));
         }
         // Splitting a large model into layers the first time takes far longer than any other load.
@@ -1449,7 +1517,7 @@ impl ModelServer {
         let watch = self.watch_load(
             id.to_string(),
             measured_load.map(|(free, _)| (free, size * gpu_share)),
-            reserve.map(|r| (r, before, ram_before)),
+            reserve.map(|r| (r, before.filter(|_| guards_graphics_memory(runtime)), ram_before)),
         );
         let outcome = tokio::select! {
             outcome = self.daemon.spawn(Value::Object(spec)) => outcome,
@@ -1471,6 +1539,20 @@ impl ModelServer {
                 .unwrap_or_default();
             self.push(&log[log.len().saturating_sub(4)..]);
             let exit = outcome.get("message").and_then(Value::as_str);
+            if prefer_bloomery {
+                // No Bloomery server reads this architecture: the file is
+                // llama.cpp's, now and for the rest of this run.
+                if crate::bloomery::refused_as_unsupported(&log) {
+                    self.state.lock().unwrap().bloomery_refused.insert(target_path.clone());
+                    return Box::pin(self.do_load(id, params)).await;
+                }
+                let message = match crate::bloomery::error_message(&log) {
+                    Some(why) => format!("Bloomery could not start {}: {why}", text(model.get("name"))),
+                    None => exit.unwrap_or("Bloomery did not start.").to_string(),
+                };
+                self.set_error(id, &message);
+                return reply(false, message);
+            }
             let explained = explain_load_error(&log);
             // A quantized cache that will not start (a llama.cpp build that
             // breaks it, a backend without the kernel) must not leave the
@@ -1962,6 +2044,8 @@ pub fn drafter_of(
         "mlx" if has("--draft-model") => "draft",
         "flyx" if off => "none",
         "flyx" => flyx.unwrap_or("default"),
+        // Bloomery attaches the file's MTP layer or prompt lookup itself.
+        "bloomery" => "default",
         "llama" if dflash2_head && has("--spec-draft-model") => "dflash2",
         "llama" if spec_type.is_some_and(|t| t.contains("draft-mtp")) => {
             if has("--spec-draft-model") {
@@ -2065,6 +2149,17 @@ mod tests {
         // A reading that is not there never stops a load.
         assert!(!overloaded(reserve, None, Some(0.0)));
         assert!(!overloaded(reserve, Some(8192.0 * MIB), None));
+    }
+
+    #[test]
+    fn bloomery_filling_the_card_is_its_plan_not_an_overload() {
+        assert!(!guards_graphics_memory("bloomery"));
+        for runtime in ["llama", "flyx", "mlx", "airllm", "basalt", "diffusion"] {
+            assert!(guards_graphics_memory(runtime), "{runtime}");
+        }
+        // The load's graphics reading goes, so the guard cannot trip on the card.
+        let before = Some(8192.0 * MIB).filter(|_| guards_graphics_memory("bloomery"));
+        assert!(!overloaded(500.0 * MIB, before, Some(200.0 * MIB)));
     }
 
     #[test]

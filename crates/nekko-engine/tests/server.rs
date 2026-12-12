@@ -268,6 +268,7 @@ impl Env for Fake {
             "airllm" => "python",
             "basalt" => "basalt.exe",
             "flyx" => "flyx.exe",
+            "bloomery" => "bloomery-serve.exe",
             _ => "llama-server.exe",
         };
         let on = self.case.get("bins").and_then(|b| b.get(runtime)) == Some(&Value::Bool(true));
@@ -318,7 +319,12 @@ impl Env for Fake {
     }
     fn preferred_gguf_runtime(&self) -> BoxFuture<Option<String>> {
         let flyx = self.case["preferFlyx"] == true && self.case["bins"]["flyx"] == true;
-        Box::pin(async move { flyx.then(|| "flyx".to_string()) })
+        let bloomery = self.case["preferBloomery"] == true && self.case["bins"]["bloomery"] == true;
+        let preferred = if flyx { Some("flyx".to_string()) } else { bloomery.then(|| "bloomery".to_string()) };
+        Box::pin(async move { preferred })
+    }
+    fn bloomery_cache_dir(&self) -> Option<String> {
+        Some(join(&[&self.root, "engine", "bloomery", "cache"]))
     }
     fn disk_free(&self, _: &str) -> Option<f64> {
         self.case.get("diskFree").and_then(Value::as_f64)
@@ -1372,6 +1378,110 @@ fn flyx_rig(name: &str, prefer: bool) -> (Arc<Fake>, Arc<ModelServer>) {
     f.case["preferFlyx"] = json!(prefer);
     let server = ModelServer::new(fake.clone(), fake.clone(), false);
     (fake, server)
+}
+
+/// A library with a Qwen3.6 MoE GGUF and a Gemma GGUF (an architecture no
+/// Bloomery server reads), llama.cpp and Bloomery installed.
+fn bloomery_rig(name: &str, prefer: bool) -> (Arc<Fake>, Arc<ModelServer>) {
+    let (mut fake, server) = engine_rig(
+        name,
+        json!({ "source": "managed" }),
+        json!([
+            { "id": "qwen", "name": "Qwen3.6-35B-A3B", "path": "<root>/qwen.gguf", "architecture": "qwen35moe",
+              "layers": 40, "modality": "chat", "readable": true, "maxContext": 262144 },
+            { "id": "gemma", "name": "Gemma 4 12B", "path": "<root>/gemma.gguf", "architecture": "gemma4",
+              "layers": 48, "modality": "chat", "readable": true },
+            { "id": "draft", "name": "Qwen3 0.6B", "path": "<root>/draft.gguf", "architecture": "qwen3",
+              "layers": 28, "modality": "chat", "readable": true },
+        ]),
+    );
+    drop(server);
+    let f = Arc::get_mut(&mut fake).unwrap();
+    f.case["bins"] = json!({ "llama": true, "bloomery": true });
+    f.case["preferBloomery"] = json!(prefer);
+    let server = ModelServer::new(fake.clone(), fake.clone(), false);
+    (fake, server)
+}
+
+fn bin_of(spec: &Value) -> String {
+    spec["bin"].as_str().unwrap().replace('\\', "/").rsplit('/').next().unwrap().to_string()
+}
+
+#[tokio::test]
+async fn a_gguf_loads_on_bloomery_when_it_is_the_engine_in_use_with_a_named_context_and_its_own_cache() {
+    let (fake, server) = bloomery_rig("bloomery-not-chosen", false);
+    assert_eq!(server.load("qwen", json!({})).await["ok"], true);
+    assert_eq!(bin_of(&last_spawn(&fake)), "llama-server.exe");
+
+    let (fake, server) = bloomery_rig("bloomery-chosen", true);
+    let r = server.load("qwen", json!({})).await;
+    assert_eq!(r["ok"], true, "{r}");
+    let spec = last_spawn(&fake);
+    assert_eq!(bin_of(&spec), "bloomery-serve.exe", "{spec}");
+    assert_eq!(
+        spec["args"],
+        json!(["-m", "<root>/qwen.gguf", "--host", "127.0.0.1", "--port", "{port}", "--ctx-size", "65536"]),
+        "the context is always named, capped as llama.cpp's is"
+    );
+    assert_eq!(spec["healthPath"], "/health");
+    assert_eq!(spec["env"]["HF_HUB_OFFLINE"], "1");
+    assert_eq!(spec["env"]["BLOOMERY_CACHE"], "<root>/engine/bloomery/cache");
+    // A context the person chose is passed as it is.
+    assert_eq!(server.load("qwen", json!({ "contextTokens": 16384 })).await["ok"], true);
+    let args = last_spawn(&fake)["args"].clone();
+    assert_eq!(args[7], "16384");
+    // This model's own engine wins over the engine in use, either way.
+    assert_eq!(server.load("qwen", json!({ "engine": "llama" })).await["ok"], true);
+    assert_eq!(bin_of(&last_spawn(&fake)), "llama-server.exe");
+    let (fake, server) = bloomery_rig("bloomery-own-engine", false);
+    assert_eq!(server.load("qwen", json!({ "engine": "bloomery" })).await["ok"], true);
+    assert_eq!(bin_of(&last_spawn(&fake)), "bloomery-serve.exe");
+}
+
+#[tokio::test]
+async fn a_file_bloomery_refuses_as_unsupported_loads_on_llama_cpp_and_is_not_offered_to_it_again() {
+    let (fake, server) = bloomery_rig("bloomery-refused", true);
+    let refusal = r#"{"schema":"bloomery.event/1","event":"error","exit":65,"code":"unsupported","message":"gemma.gguf is a gemma4 file, which no seat serves"}"#;
+    fake.spawns
+        .lock()
+        .unwrap()
+        .insert("gemma".into(), json!([{ "message": "The model server exited (exit code: 65).", "log": [refusal] }]));
+    let r = server.load("gemma", json!({})).await;
+    assert_eq!(r["ok"], true, "{r}");
+    let bins: Vec<String> = fake.calls.lock().unwrap().iter().filter_map(|c| c.get("spawn")).map(bin_of).collect();
+    assert_eq!(bins, ["bloomery-serve.exe", "llama-server.exe"]);
+    let log = server.status()["log"].to_string();
+    assert!(log.contains("Bloomery does not serve this file; loading on llama.cpp."), "{log}");
+    // The next load goes straight to llama.cpp.
+    server.unload("gemma").await;
+    assert_eq!(server.load("gemma", json!({})).await["ok"], true);
+    assert_eq!(bin_of(&last_spawn(&fake)), "llama-server.exe");
+    assert_eq!(spawned(&fake), 3);
+}
+
+#[tokio::test]
+async fn any_other_bloomery_failure_is_reported_in_its_own_words_and_not_retried() {
+    let (fake, server) = bloomery_rig("bloomery-failed", true);
+    let crash = r#"{"schema":"bloomery.event/1","event":"error","exit":1,"code":"refused","message":"DriverError(208, \"resource already mapped\")"}"#;
+    fake.spawns
+        .lock()
+        .unwrap()
+        .insert("qwen".into(), json!([{ "message": "The model server exited (exit code: 1).", "log": [crash] }]));
+    let r = server.load("qwen", json!({})).await;
+    assert_eq!(r["ok"], false);
+    assert_eq!(r["message"], "Bloomery could not start Qwen3.6-35B-A3B: DriverError(208, \"resource already mapped\")");
+    assert_eq!(spawned(&fake), 1, "no f16 retry and no llama.cpp fallback for a real failure");
+}
+
+#[tokio::test]
+async fn a_lora_or_a_draft_model_is_not_handed_to_bloomery() {
+    let (fake, server) = bloomery_rig("bloomery-draft", true);
+    let r = server.load("qwen", json!({ "draftModelId": "draft" })).await;
+    assert_eq!(r["ok"], true, "{r}");
+    let spec = last_spawn(&fake);
+    assert_eq!(bin_of(&spec), "bloomery-serve.exe");
+    assert!(!spec["args"].to_string().contains("draft.gguf"), "{spec}");
+    assert!(server.status()["log"].to_string().contains("Bloomery drafts with the model's own MTP layer"));
 }
 
 fn last_spawn(fake: &Fake) -> Value {
