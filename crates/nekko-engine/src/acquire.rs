@@ -111,9 +111,16 @@ pub fn model_download_plan(
             "file": extra,
         }));
     }
+    let mut message = format!("Downloading {name} ({label}).");
+    if kind == "image"
+        && let Some(set) = image_companion_set_for(&json!({ "name": name, "path": main["dest"] }))
+        && set["manualSetup"] == true
+    {
+        message = format!("Downloading {name} ({label}) weights only. Supporting files must be set up separately.");
+    }
     json!({
         "ok": true,
-        "message": format!("Downloading {name} ({label})."),
+        "message": message,
         "main": main,
         "extras": extras,
         "verifyGguf": !mlx,
@@ -308,6 +315,16 @@ pub fn image_companion_sets() -> &'static Vec<Value> {
     })
 }
 
+/// A split model can declare required files without authorizing an automatic
+/// download. Manual packages deliberately have no remote source or shared cache key.
+fn manual_image_set(id: &str, label: &str, encoder: &str, vae: &str, steps: u32, cfg: f64) -> Value {
+    json!({
+        "id": id, "label": label, "manualSetup": true,
+        "files": [{ "role": "llm", "name": encoder }, { "role": "vae", "name": vae }],
+        "defaults": { "steps": steps, "cfgScale": cfg }, "capabilities": ["create"],
+    })
+}
+
 /// Which set a model belongs to, from its architecture, name and path (`imageCompanionSetFor`).
 pub fn image_companion_set_for(model: &Value) -> Option<Value> {
     let arch = model.get("architecture").filter(|a| !a.is_null());
@@ -326,6 +343,18 @@ pub fn image_companion_set_for(model: &Value) -> Option<Value> {
     }
     static QWEN: OnceLock<Regex> = OnceLock::new();
     if test(QWEN.get_or_init(|| re(r"qwen[-_ ]?image", "")), &text) {
+        // 2.1 does not use the original Qwen Image components, even if they are already cached.
+        static TWO_ONE: OnceLock<Regex> = OnceLock::new();
+        if test(TWO_ONE.get_or_init(|| re(r"qwen[-_ ]?image[-_ .]?2[._-]1(?!\d)", "")), &text) {
+            return Some(manual_image_set(
+                "qwen-image-2.1",
+                "Qwen Image 2.1",
+                "Qwen3-VL 8B text encoder",
+                "Qwen Image 2.1 VAE",
+                20,
+                4.5,
+            ));
+        }
         static EDIT: OnceLock<Regex> = OnceLock::new();
         if test(EDIT.get_or_init(|| re(r"qwen[-_ ]?image[-_ ]?edit", "")), &text) {
             let mut edit = by_id("qwen-image-edit")?;
@@ -335,11 +364,6 @@ pub fn image_companion_set_for(model: &Value) -> Option<Value> {
                 args.extend([json!("--model-args"), json!("qwen_image_zero_cond_t=true")]);
             }
             return Some(edit);
-        }
-        // 2.1 pairs with a Qwen3-VL 8B encoder and its own VAE; no set (research license).
-        static TWO_ONE: OnceLock<Regex> = OnceLock::new();
-        if test(TWO_ONE.get_or_init(|| re(r"qwen[-_ ]?image[-_ ]?2[._-]1(?!\d)", "")), &text) {
-            return None;
         }
         return by_id("qwen-image");
     }
@@ -359,7 +383,18 @@ pub fn image_companion_set_for(model: &Value) -> Option<Value> {
         let four = FOUR.get_or_init(|| re(r"\b4b\b|[-_]4b[-_.]", ""));
         return by_id(if test(four, &text) { "flux2-klein-4b" } else { "flux2-klein-9b" });
     }
-    // FLUX.2 dev pairs with a 24B Mistral encoder; no set until a small quant exists.
+    // Do not guess the encoder for unrecognized FLUX.2 variants.
+    static FLUX2_DEV: OnceLock<Regex> = OnceLock::new();
+    if test(FLUX2_DEV.get_or_init(|| re(r"flux[._ -]?2[._ -]+dev\b", "")), &text) {
+        return Some(manual_image_set(
+            "flux2-dev",
+            "FLUX.2 dev",
+            "Mistral Small 3.2 24B text encoder",
+            "FLUX.2 VAE",
+            20,
+            1.0,
+        ));
+    }
     if test(flux2, &text) {
         return None;
     }
@@ -401,6 +436,20 @@ pub fn image_companion_status(model: &Value, dir: &str, beside: &Map<String, Val
     let mut files = Vec::new();
     for f in set["files"].as_array().into_iter().flatten() {
         let role = text(f.get("role"));
+        if set["manualSetup"] == true {
+            let found = preset
+                .get(&role)
+                .and_then(Value::as_str)
+                .filter(|p| !p.is_empty())
+                .or_else(|| beside.get(&role).and_then(Value::as_str))
+                .filter(|p| present(p));
+            let mut line = json!({ "role": role, "name": f["name"] });
+            if let Some(p) = found {
+                line["path"] = json!(p);
+            }
+            files.push(line);
+            continue;
+        }
         let own = preset.get(&role).filter(|v| !v.is_null()).or_else(|| beside.get(&role)).filter(|v| !v.is_null());
         let shared = path::join(&[dir, &text(f.get("saveAs"))]);
         let fallback = f.get("fallback").map(|fb| path::join(&[dir, &text(fb.get("saveAs"))]));
@@ -446,9 +495,30 @@ pub fn image_companion_status(model: &Value, dir: &str, beside: &Map<String, Val
         for k in ["setId", "label", "files", "ready", "missingBytes", "defaults", "capabilities"] {
             out.insert(k.into(), o[k].clone());
         }
+        if set["manualSetup"] == true {
+            out.insert("manualSetup".into(), json!(true));
+        }
         Value::Object(out)
     })
     .unwrap_or(Value::Null)
+}
+
+pub fn missing_manual_image_files(status: &Value) -> Vec<String> {
+    status["files"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|f| f.get("path").is_none())
+        .map(|f| text(f.get("name")))
+        .collect()
+}
+
+pub fn manual_image_setup_message(set: &Value, missing: &[String]) -> String {
+    format!(
+        "{} needs manual setup: add {} and set their paths in image settings.",
+        text(set.get("label")),
+        missing.join(" and ")
+    )
 }
 
 /// Beside-the-weights files, found as sd.cpp users lay them out (`companionsBeside`).
@@ -493,6 +563,10 @@ pub fn image_companions_plan(model: &Value, status: &Value, token: Option<&str>,
             "requests": [],
         });
     };
+    if set["manualSetup"] == true && status["ready"] != true {
+        let missing = missing_manual_image_files(status);
+        return json!({ "ok": false, "message": manual_image_setup_message(&set, &missing), "requests": [] });
+    }
     let dir = image_companions_dir(models_dir);
     let label = text(set.get("label"));
     let id = text(model.get("id"));
