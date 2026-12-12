@@ -324,6 +324,9 @@ enum Admit {
 }
 
 async fn ended(ctx: &Ctx, session_id: &str, message: &str) -> Result<Admit, String> {
+    // A refusal here leaves nothing in the chat or its audit (the turn never
+    // began), so the log is the only trace of why a prompt was not taken.
+    eprintln!("nekkod: chat {session_id} refused a turn before it began: {message}");
     fail(ctx, session_id, message).await?;
     Ok(Admit::Ended)
 }
