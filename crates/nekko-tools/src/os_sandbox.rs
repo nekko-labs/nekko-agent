@@ -195,17 +195,15 @@ impl crate::bash::CommandRunner for SandboxRunner {
 mod tests {
     use super::*;
 
+    // The Seatbelt profile is text for macOS, with `/` paths; Windows joins and escapes them differently.
+    #[cfg(unix)]
     #[test]
     fn the_profile_closes_credentials_and_opens_only_what_the_policy_names() {
         let policy = Policy { read: vec!["/data/plugins/x/1.0.0".into()], write: vec!["/work/my \"proj\"".into()] };
         let p = profile(&policy, Some(Path::new("/Users/someone")));
         assert!(p.starts_with("(version 1)\n(allow default)\n(deny file-write*)\n"), "{p}");
-        // The home is joined with the platform's separator.
-        let home = Path::new("/Users/someone");
-        let ssh = home.join(".ssh");
-        let keychains = home.join("Library/Keychains");
-        assert!(p.contains(&format!("(subpath \"{}\")", ssh.display())), "{p}");
-        assert!(p.contains(&format!("(subpath \"{}\")", keychains.display())), "{p}");
+        assert!(p.contains("(subpath \"/Users/someone/.ssh\")"), "{p}");
+        assert!(p.contains("(subpath \"/Users/someone/Library/Keychains\")"), "{p}");
         assert!(p.contains("(allow file-read* (subpath \"/data/plugins/x/1.0.0\"))"), "{p}");
         assert!(p.contains("(allow file-write* (subpath \"/work/my \\\"proj\\\"\"))"), "{p}");
         // The openings come after the closings: later rules win.
