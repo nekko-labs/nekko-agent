@@ -14,8 +14,8 @@ final class ReusableNewChatEvidenceTests: XCTestCase {
         _ = try require(app.staticTexts[generic])
         attach(app, "iphone-new-chat-generic")
         add.tap()
-        let skills = labeled("Skills", in: app)
-        let prompts = labeled("Saved prompts", in: app)
+        let skills = app.buttons["newChat.skills"]
+        let prompts = app.buttons["newChat.savedPrompts"]
         if before {
             _ = try require(labeled("Photos", in: app))
             XCTAssertFalse(skills.exists)
@@ -86,7 +86,7 @@ final class ReusableNewChatEvidenceTests: XCTestCase {
         let app = launch()
         let add = try require(app.buttons["newChat.add"])
         add.tap()
-        try require(labeled("Skills", in: app)).tap()
+        try require(app.buttons["newChat.skills"]).tap()
         try require(labeled("/review", in: app)).tap()
         _ = try require(element("newChat.skill", in: app))
         try require(app.buttons["newChat.computer"]).tap()
@@ -121,7 +121,7 @@ final class ReusableNewChatEvidenceTests: XCTestCase {
         try require(app.buttons["newChat.start"]).tap()
         let add = try require(app.buttons["composer.add"])
         add.tap()
-        try require(labeled("Saved prompts", in: app)).tap()
+        try require(app.buttons["composer.savedPrompts"]).tap()
         let saved = try require(labeled("/outline", in: app))
         attach(app, "iphone-existing-chat-add")
         saved.tap()
@@ -155,7 +155,10 @@ final class ReusableNewChatEvidenceTests: XCTestCase {
     }
 
     private func labeled(_ label: String, alternative: String? = nil, in app: XCUIApplication) -> XCUIElement {
-        app.buttons.matching(NSPredicate(format: "label IN %@", [label, alternative].compactMap { $0 })).firstMatch
+        // A row with a detail line reads "title, detail" (its label is combined).
+        let titles = [label, alternative].compactMap { $0 }
+        let predicates = titles.map { NSPredicate(format: "label == %@ OR label BEGINSWITH %@", $0, $0 + ",") }
+        return app.buttons.matching(NSCompoundPredicate(orPredicateWithSubpredicates: predicates)).firstMatch
     }
 
     private func attach(_ app: XCUIApplication, _ name: String) {

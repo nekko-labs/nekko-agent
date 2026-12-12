@@ -1,6 +1,6 @@
 /** IPC channel contracts between renderer and main. */
 
-import type { AppSettings, UsageSummary } from './settings.js';
+import type { AppSettings, SettingsScope, UsageSummary } from './settings.js';
 import type { ProviderConfig, ModelInfo } from './models.js';
 import type { Session, SendOptions, AgentEvent, PendingInput, ReplySuggestions, ImportBatch, ImportPreview, ImportReceipt, ImportRequest, ImportUndoResult } from './chat.js';
 import type { TerminalInfo, TerminalSnapshot, ShellOption, SshHost } from './terminal.js';
@@ -903,8 +903,13 @@ export interface NekkoApi {
   voiceUninstall(engine?: import('./voice.js').VoiceEngine): Promise<void>;
   voiceTranscribe(wav: number[]): Promise<string>;
   voicePermission(action?: 'status' | 'request' | 'settings'): Promise<import('./voice.js').VoicePermission>;
-  getSettings(): Promise<AppSettings>;
-  updateSettings(patch: Partial<AppSettings>, expectedPrompts?: NonNullable<AppSettings['prompts']>): Promise<AppSettings>;
+  /** The active profile's settings, or `profileId`'s (spec/platform/profiles.md); an unknown profile is refused. */
+  getSettings(scope?: SettingsScope): Promise<AppSettings>;
+  updateSettings(
+    patch: Partial<AppSettings>,
+    expectedPrompts?: NonNullable<AppSettings['prompts']>,
+    scope?: SettingsScope,
+  ): Promise<AppSettings>;
 
   listProviders(): Promise<ProviderConfig[]>;
   saveProvider(p: ProviderConfig): Promise<ProviderConfig[]>;
@@ -1398,7 +1403,7 @@ export interface NekkoApi {
   getDiskSpace(): Promise<import('./storage.js').DiskSpace | null>;
   hasOldMergedWorktrees(): Promise<boolean>;
   /** What "Remove idle worktrees" would remove (clean, quiet 3 days, fully pushed or merged), and what it keeps. */
-  previewIdleWorktrees(): Promise<import('./storage.js').IdlePreview>;
+  scanIdleWorktrees(request: import('./storage.js').IdleScanRequest): Promise<import('./storage.js').IdleScanProgress | null>;
   /** Remove these worktrees, each checked again first; branches are always kept. */
   removeWorktrees(roots: string[]): Promise<import('./storage.js').RemoveWorktreesResult>;
   /** The CI runner image folders and which are in use. */

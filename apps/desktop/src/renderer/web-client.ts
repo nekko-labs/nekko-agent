@@ -677,7 +677,7 @@ function makeWebClient(): NekkoApi {
     getStorageUsage: (refresh) => call(IpcChannels.storageUsage, { refresh: !!refresh }),
     getDiskSpace: () => call(IpcChannels.storageDisk),
     hasOldMergedWorktrees: () => call(IpcChannels.storageMergedReminder),
-    previewIdleWorktrees: () => call(IpcChannels.storageIdleWorktrees),
+    scanIdleWorktrees: (request) => call(IpcChannels.storageIdleWorktrees, request),
     removeWorktrees: (roots) => call(IpcChannels.storageRemoveWorktrees, roots),
     listRunnerImages: () => call(IpcChannels.storageRunnerImages),
     removeRunnerImage: (name) => call(IpcChannels.storageRemoveRunnerImage, name),

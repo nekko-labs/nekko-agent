@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import type { CloudStatus, IdlePreview, KeptReason, RunnerImage, StorageCategory, StorageCategoryId, StorageUsage } from '@nekko-agent/shared';
+import type { CloudStatus, IdlePreview, IdleScanProgress, KeptReason, RunnerImage, StorageCategory, StorageCategoryId, StorageUsage } from '@nekko-agent/shared';
 import { StorageAuditButton } from './StorageAudit.js';
 import { SettingsSection } from './SettingsSection.js';
 import { HistorySettings } from './HistorySettings.js';
@@ -92,11 +92,14 @@ function StorageRow({ id, title, detail, bytes, children }: { id: StorageCategor
   );
 }
 
-/** A thin determinate bar for a cleanup in progress. */
-function Progress({ value, max, label }: { value: number; max: number; label: string }) {
+/** Determinate once the daemon knows the total; discovery never invents a percentage. */
+function Progress({ value, max, label }: { value: number; max: number | null; label: string }) {
+  const known = max !== null && max > 0;
   return (
-    <div role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={max} aria-valuenow={value} className="mt-(--q-inline) h-1.5 overflow-hidden rounded-full" style={{ background: 'var(--surface-2)' }}>
-      <span className="block h-full transition-[width] duration-(--dur-med) ease-(--ease-out)" style={{ width: `${max > 0 ? (value / max) * 100 : 0}%`, background: 'var(--accent)' }} />
+    <div role="progressbar" aria-label={label} aria-valuemin={known ? 0 : undefined} aria-valuemax={known ? max : undefined}
+      aria-valuenow={known ? value : undefined} className="mt-(--q-inline) h-1.5 overflow-hidden rounded-full" style={{ background: 'var(--surface-2)' }}>
+      <span className={`block h-full ${known ? 'transition-[width] duration-(--dur-med) ease-(--ease-out) motion-reduce:transition-none' : 'animate-pulse motion-reduce:animate-none'}`}
+        style={{ width: known ? `${(value / max) * 100}%` : '100%', background: known ? 'var(--accent)' : 'var(--accent-soft)' }} />
     </div>
   );
 }
@@ -110,8 +113,9 @@ type Phase = 'pick' | 'removing' | 'done';
  * at a time so the page can say how far it has got (each takes seconds: the
  * daemon re-checks it, then Git deletes the folder and its build output).
  */
-function IdleWorktrees({ count, onRemoved, onBusy, onClose }: { count: number; onRemoved: () => void; onBusy: (busy: boolean) => void; onClose: () => void }) {
+function IdleWorktrees({ onRemoved, onBusy, onClose }: { onRemoved: () => void; onBusy: (busy: boolean) => void; onClose: () => void }) {
   const [preview, setPreview] = useState<IdlePreview | null>(null);
+  const [scan, setScan] = useState<IdleScanProgress | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [phase, setPhase] = useState<Phase>('pick');
   const [states, setStates] = useState<Record<string, RowState>>({});
@@ -121,9 +125,33 @@ function IdleWorktrees({ count, onRemoved, onBusy, onClose }: { count: number; o
   const stop = useRef(false);
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    window.nekko.previewIdleWorktrees()
-      .then((p) => { setPreview(p); setPicked(new Set(p.idle.map((w) => w.root))); })
-      .catch((e) => setError(errorText(e)));
+    let closed = false;
+    let id: number | undefined;
+    let timer: number | undefined;
+    const release = () => {
+      if (id === undefined) return;
+      void window.nekko.scanIdleWorktrees({ action: 'cancel', id }).catch(() => {});
+      id = undefined;
+    };
+    const fail = (e: unknown) => { if (!closed) setError(errorText(e)); release(); };
+    const accept = (p: IdleScanProgress | null) => {
+      if (typeof p?.id !== 'number') throw new Error('No progress returned. Restart Nekko Agent and try again.');
+      id = p.id;
+      if (closed) { release(); return; }
+      if (p.preview) {
+        setPreview(p.preview);
+        setPicked(new Set(p.preview.idle.map((w) => w.root)));
+        release();
+      } else {
+        setScan(p);
+        const scanId = p.id;
+        timer = window.setTimeout(() => {
+          void window.nekko.scanIdleWorktrees({ action: 'status', id: scanId }).then(accept).catch(fail);
+        }, 350);
+      }
+    };
+    void window.nekko.scanIdleWorktrees({ action: 'start' }).then(accept).catch(fail);
+    return () => { closed = true; window.clearTimeout(timer); release(); };
   }, []);
   // Keep the worktree being removed in view in the scrolling list.
   const current = Object.entries(states).find(([, s]) => s.kind === 'removing')?.[0];
@@ -141,15 +169,15 @@ function IdleWorktrees({ count, onRemoved, onBusy, onClose }: { count: number; o
   }
   if (!preview) {
     return (
-      <Panel>
-        <p role="status" className="text-sm">Checking which of your {plural(count, 'worktree')} are idle…</p>
-        <p className="mt-(--q-tight) text-xs text-ink-faint">Each one's Git status is read, so this can take a minute.</p>
-        <Progress value={0} max={1} label="Checking worktrees" />
+      <Panel data-idle-worktrees="checking">
+        <p role="status" className="text-sm">{scan?.total == null ? 'Finding worktrees…' : 'Checking for idle worktrees…'}</p>
+        {scan?.total != null && <p className="mt-(--q-tight) text-xs text-ink-faint tabular-nums">{scan.checked} of {scan.total} checked</p>}
+        <Progress value={scan?.checked ?? 0} max={scan?.total ?? null} label="Checking worktrees" />
         <div className="mt-3"><button type="button" className="btn btn-ghost py-1 text-xs" onClick={onClose}>Cancel</button></div>
       </Panel>
     );
   }
-  const size = (roots: Iterable<string>) => [...roots].reduce((n, r) => n + (preview.idle.find((w) => w.root === r)?.bytes ?? 0), 0);
+  const size = (rows: typeof preview.idle) => rows.reduce((n, w) => n + (w.bytes ?? 0), 0);
   const kept = Object.entries(preview.kept).filter(([, n]) => n) as [KeptReason, number][];
   const keptTotal = kept.reduce((n, [, k]) => n + k, 0);
   const keptLine = kept.map(([k, n]) => `${n} ${KEPT_TEXT[k]}`).join(' · ');
@@ -240,7 +268,7 @@ function IdleWorktrees({ count, onRemoved, onBusy, onClose }: { count: number; o
 
   return (
     <Confirm
-      title={`Remove ${plural(preview.idle.length, 'idle worktree')}? Frees about ${formatBytes(size(preview.idle.map((w) => w.root)))}.`}
+      title={`Remove ${plural(preview.idle.length, 'idle worktree')}? Frees about ${formatBytes(size(preview.idle))}.`}
       hint="Each is clean, unused for 3 days and fully pushed. Branches are kept, so you can check any of them out again."
       actions={<>
         <button type="button" className="btn btn-ghost py-1 text-xs" autoFocus onClick={onClose}>Cancel</button>
@@ -248,7 +276,7 @@ function IdleWorktrees({ count, onRemoved, onBusy, onClose }: { count: number; o
       </>}
     >
       <div className="mt-(--q-inline) flex flex-wrap items-center gap-2">
-        <span className="text-xs text-ink-faint">{picked.size} of {preview.idle.length} selected · {formatBytes(size(picked))}</span>
+        <span className="text-xs text-ink-faint">{picked.size} of {preview.idle.length} selected · {formatBytes(size(queue))}</span>
         <span className="ml-auto flex gap-1">
           <button type="button" className="btn btn-ghost py-1 text-xs" onClick={() => setPicked(new Set(preview.idle.map((w) => w.root)))}>Select all</button>
           <button type="button" className="btn btn-ghost py-1 text-xs" onClick={() => setPicked(new Set())}>Deselect all</button>
@@ -355,14 +383,15 @@ export function StorageSettings({ goTo, openView, refreshSessions }: { goTo: (gr
   const [removing, setRemoving] = useState(false);
   const load = useCallback(async (refresh = false) => {
     try { setUsage(await window.nekko.getStorageUsage(refresh)); setError(''); } catch (e) { setError(`Could not measure storage: ${errorText(e)}`); }
-    window.nekko.listRunnerImages().then(setImages).catch(() => setImages([]));
   }, []);
+  const loadImages = useCallback(() => { window.nekko.listRunnerImages().then(setImages).catch(() => setImages([])); }, []);
   const loadCloud = useCallback(() => { window.nekko.cloudStatus().then(setCloud).catch(() => setCloud(null)); }, []);
   useEffect(() => {
     void load();
+    loadImages();
     loadCloud();
-  }, [load, loadCloud]);
-  const refreshAll = () => { void load(true); loadCloud(); };
+  }, [load, loadImages, loadCloud]);
+  const refreshAll = () => { void load(true); loadImages(); loadCloud(); };
   // While measuring, read the last result every 2 s until it settles.
   useEffect(() => {
     if (!usage?.measuring) return;
@@ -370,6 +399,7 @@ export function StorageSettings({ goTo, openView, refreshSessions }: { goTo: (gr
     return () => window.clearTimeout(t);
   }, [usage, load]);
   const done = () => { setOpen(null); void load(true); };
+  const runnerRemoved = () => { done(); loadImages(); };
   const toggle = (o: Open) => setOpen((cur) => (cur === o ? null : o));
   const clearCaches = async () => {
     try { await window.nekko.clearAppCaches!(); toast('success', 'Caches cleared.'); done(); } catch (e) { toast('error', errorText(e)); }
@@ -398,7 +428,7 @@ export function StorageSettings({ goTo, openView, refreshSessions }: { goTo: (gr
             <button type="button" className="btn py-1 text-xs" disabled={b === null || removing} aria-expanded={open === 'worktrees'} onClick={() => toggle('worktrees')}>{open === 'worktrees' ? 'Hide' : 'Remove idle worktrees…'}</button>
             <button type="button" className="btn btn-ghost py-1 text-xs" onClick={() => goTo('tools')}>See all</button>
           </StorageRow>
-          {open === 'worktrees' && <IdleWorktrees count={c.detail?.count ?? 0} onBusy={setRemoving} onRemoved={() => void load(true)} onClose={() => setOpen(null)} />}
+          {open === 'worktrees' && <IdleWorktrees onBusy={setRemoving} onRemoved={() => void load(true)} onClose={() => setOpen(null)} />}
         </React.Fragment>
       );
       case 'runners': return (
@@ -406,7 +436,7 @@ export function StorageSettings({ goTo, openView, refreshSessions }: { goTo: (gr
           <StorageRow id="runners" title="CI runner images" bytes={b} detail={leftovers.length ? `${leftovers.length} unused old image runner${leftovers.length === 1 ? '' : 's'} · ${formatBytes(leftoverBytes)}` : 'Images your CI runners use'}>
             {images.length > 0 && <button type="button" className="btn py-1 text-xs" onClick={() => toggle('runners')}>{open === 'runners' ? 'Hide images' : 'Review images…'}</button>}
           </StorageRow>
-          {open === 'runners' && <RunnerImages images={images} onRemoved={done} />}
+          {open === 'runners' && <RunnerImages images={images} onRemoved={runnerRemoved} />}
         </React.Fragment>
       );
       case 'models': return (

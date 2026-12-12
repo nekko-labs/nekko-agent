@@ -69,8 +69,13 @@ const bus = {
 };
 
 const api: NekkoApi = {
-  getSettings: () => inv(IpcChannels.settingsGet),
-  updateSettings: (patch, expectedPrompts) => inv(IpcChannels.settingsUpdate, settingsPatchWithModeReset(patch), ...(expectedPrompts ? [expectedPrompts] : [])),
+  getSettings: (scope) => inv(IpcChannels.settingsGet, ...(scope ? [scope] : [])),
+  updateSettings: (patch, expectedPrompts, scope) =>
+    inv(
+      IpcChannels.settingsUpdate,
+      settingsPatchWithModeReset(patch),
+      ...(scope ? [expectedPrompts ?? null, scope] : expectedPrompts ? [expectedPrompts] : []),
+    ),
 
   listProviders: () => inv(IpcChannels.providersList),
   saveProvider: (p: ProviderConfig) => inv(IpcChannels.providersSave, p),
@@ -346,7 +351,7 @@ const api: NekkoApi = {
   getStorageUsage: (refresh) => inv(IpcChannels.storageUsage, { refresh: !!refresh }),
   getDiskSpace: () => inv(IpcChannels.storageDisk),
   hasOldMergedWorktrees: () => inv(IpcChannels.storageMergedReminder),
-  previewIdleWorktrees: () => inv(IpcChannels.storageIdleWorktrees),
+  scanIdleWorktrees: (request) => inv(IpcChannels.storageIdleWorktrees, request),
   removeWorktrees: (roots) => inv(IpcChannels.storageRemoveWorktrees, roots),
   listRunnerImages: () => inv(IpcChannels.storageRunnerImages),
   removeRunnerImage: (name) => inv(IpcChannels.storageRemoveRunnerImage, name),
