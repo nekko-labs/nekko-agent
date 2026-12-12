@@ -225,6 +225,54 @@ async fn a_search_that_finds_nothing_reads_as_no_matches() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// #4799: a pipeline ending in a search, after a git command that succeeded,
+/// is an answer too; a git that failed, or a leading search, still fails.
+#[tokio::test]
+async fn a_pipeline_ending_in_a_search_reads_as_no_matches() {
+    let (ctx, dir) = folder_chat("pipe-nomatch");
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"])
+            .args(args)
+            .current_dir(&dir)
+            .output()
+            .expect("git runs");
+        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    };
+    git(&["init", "-q", "-b", "main"]);
+    std::fs::write(dir.join("notes.txt"), "alpha\n").unwrap();
+    git(&["add", "notes.txt"]);
+    git(&["commit", "-q", "-m", "first"]);
+    #[cfg(windows)]
+    let search = "findstr";
+    #[cfg(not(windows))]
+    let search = "grep";
+    for command in [
+        format!("git branch --contains HEAD | {search} zzz-not-there"),
+        format!("git ls-tree -r main --name-only | {search} zzz-not-there"),
+    ] {
+        let res = bash(&ctx, &command).await;
+        assert_eq!((res.output.as_str(), res.is_error), ("(no matches)", false), "{command}");
+    }
+    // The leading git's output stays, then the no-match line.
+    let res = bash(&ctx, &format!("git log --oneline -1 && git branch --contains HEAD | {search} zzz-not-there")).await;
+    assert!(!res.is_error && res.output.ends_with(" first\n(no matches)"), "{}", res.output);
+    let res = bash(&ctx, &format!("git log --oneline -1 && git branch --contains HEAD | {search} main")).await;
+    assert!(!res.is_error && res.output.contains("first") && res.output.contains("main"), "{}", res.output);
+    // git failed before the pipeline (exit 128, on stderr), or the leading
+    // command is itself a search that found nothing (exit 1, quietly).
+    let failures = [
+        format!("git log --oneline -1 --no-such-option && git branch | {search} main"),
+        format!("git branch --contains no-such-rev | {search} main"),
+        format!("{search} zzz-not-there notes.txt && git branch | {search} main"),
+    ];
+    for command in &failures {
+        let res = bash(&ctx, command).await;
+        assert!(res.is_error && res.output.starts_with("Command failed"), "{command}: {}", res.output);
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// #4761: cmd names a program it does not know; the result says what to use.
 #[cfg(windows)]
 #[tokio::test]

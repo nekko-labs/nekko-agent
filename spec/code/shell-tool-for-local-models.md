@@ -28,12 +28,32 @@ nothing on stderr and the command is a search, the result is a normal result,
 is exactly its "Could not find files" line.
 
 Only when the exit status is clearly the search's: the last pipeline must end
-in the search (a pipeline's status is its last command's), and everything
-before that pipeline must only change directory (the common leading
-`cd /d <repo> &&`). `npm test && rg x`, `rg x || echo none`, `rg x | head`,
-a subshell, or a command the guardrails' lexer cannot read (an expansion, a
-redirection to a file) keep the plain `Command failed (exit code 1)` result.
-The Agent commands terminal shows `(no matches)` for it.
+in the search (a pipeline's status is its last command's, so
+`git branch --contains X | findstr "main"` and
+`git ls-tree -r main --name-only docs | findstr /i composer` count), and
+everything before that pipeline must be either a directory change (the common
+leading `cd /d <repo> &&`) or, joined by `&&`, a command that cannot exit 1
+without a word on stderr (#4799). cmd and sh run `a && b | c` as
+`a && (b | c)`, so when the whole exits 1 with stderr empty, such an `a`
+succeeded and the search returned the 1:
+`git log ... && git branch --contains X | findstr "main"` reads as
+`(no matches)` after git log's output. Those commands are `echo` and git's
+`log`, `show`, `branch`, `tag`, `status`, `ls-tree`, `ls-files`, `rev-parse`,
+`rev-list`, `describe`, `remote`, `shortlog` and `blame` (git reports its own
+errors as `fatal:`/`error:` with status 128 or 129), unless an option makes
+them answer through their exit status (`-q`, `--quiet`, `--exit-code`,
+`--check`, `--is-ancestor`) or a global option other than `-C`/`--no-pager`
+comes first. Not `git diff` (outside a repository it compares files and exits
+1 when they differ) and not `git config --get`.
+
+Still a failure: `npm test && rg x`, `findstr a f && git branch | findstr x`
+(the first search could be the 1), `rg x || echo none`, anything after `||`,
+a leading command other than `cd` joined by `;` or `&`, a leading pipeline,
+`rg x | head`, a `2>nul` or `2>&1` before the last pipeline (it could hide a
+leading command's error), something on stderr, a subshell, or a command the
+guardrails' lexer cannot read (an expansion, a redirection to a file): these
+keep the plain `Command failed (exit code 1)` result. The Agent commands
+terminal shows `(no matches)` for it.
 
 ### POSIX helpers in cmd.exe, and a hint when cmd does not know a program (#4761)
 
