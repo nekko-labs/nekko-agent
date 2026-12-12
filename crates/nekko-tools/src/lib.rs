@@ -64,5 +64,9 @@ pub use sandbox::{
     assert_readable, assert_writable, command_paths, command_paths_in, drive_path, grant_folders, real_location,
     resolve_path, strip_doubled_workspace_prefix,
 };
+pub use search::{
+    DEFAULT_HEAD_LIMIT, GLOB_LIMIT, GrepRequest, MAX_FILE_BYTES, SEARCH_BUDGET, SKIP as SEARCH_SKIP, SNIFF_BYTES, Stop,
+    TreeFile, glob_tree, grep_tree, parse_grep,
+};
 pub use secrets::Secrets;
 pub use spec::{NOT_PORTED, PORTED_TOOLS, ToolSpec, builtin_tools, is_ported};

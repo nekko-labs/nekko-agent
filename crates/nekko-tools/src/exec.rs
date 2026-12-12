@@ -17,7 +17,7 @@ use crate::sandbox::{
     Access, Blocked, asks_everything, assert_command_not_denied, assert_command_paths, assert_readable,
     assert_writable, first_workspace, grant_folders, process_cwd, resolve_path, strip_doubled_workspace_prefix,
 };
-use crate::search::{self, SEARCH_BUDGET, Stop, glob_files, parse_grep};
+use crate::search::{self, GLOB_LIMIT, SEARCH_BUDGET, Stop, glob_files, parse_grep};
 use crate::secrets::{Secrets, StreamRedactor};
 use serde_json::Value;
 
@@ -31,7 +31,6 @@ const READ_WHOLE_MAX: u64 = 16 * 1024 * 1024;
 const BINARY_SNIFF_BYTES: u64 = 8 * 1024;
 /// Above this, `edit_file` refuses: an edit needs the file whole, twice.
 const EDIT_MAX: u64 = 64 * 1024 * 1024;
-const GLOB_LIMIT: usize = 200;
 
 type Outcome = Result<ToolResult, Blocked>;
 

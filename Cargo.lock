@@ -2782,6 +2782,7 @@ dependencies = [
  "libc",
  "nekko-js",
  "nekko-settings",
+ "nekko-tools",
  "serde_json",
  "sha2",
  "tokio",
