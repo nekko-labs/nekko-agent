@@ -59,6 +59,16 @@ Conditions: Windows 11, RTX 5090 (32,607 MiB), Ryzen 9 9950X3D (32 threads), 51 
 Why: a chat with no `toolApproach` now runs code mode when its model is local, the tool list is sorted so tools every chat shares come first (MCP tools by name, per-chat tools last), and the system prompt puts project guidance and memory ahead of the chat's own worktree notice. Before, an incognito chat parted from an ordinary one at tool index 11 (`delegation_targets`), and two ordinary chats parted at the worktree notice, which came before the guidance. In code mode an incognito chat still parts at 3,720 tokens, inside `run_code`'s description, whose tool index lists the per-chat tools it drops.
 
 For comparison, the reported chat's own usage records (Qwen4-35B-A3B on the bundled engine, `--cache-reuse 256`, `--parallel 1`; different prompts, so not a controlled comparison): a list-mode first request at 2026-12-12T04:22:59Z had 27,031 input tokens plus 10,240 cache reads (37,271 in all), and a code-mode request on the same model at 2026-12-12T05:05:21Z had 11,663 input tokens and 0 cache reads. Where the 10,240 cached tokens came from was not established. Prefill time and cache hits on a live engine were not measured.
+### #4778 Skip redundant Git checks in the idle-worktree preview (2026-12-12)
+Area: engine daemon | Result: improvement (local Git phase microbenchmark)
+Conditions: Windows 11, Git 2.51.0, 200 temporary linked worktrees with 100 tracked files each; 100 recent, 100 idle at a remote tip. Eight workers. Three warm runs per variant, alternating order. The harness reproduced both command sequences, including the old serial HEAD reads. Timing excludes UI, daemon overhead, process enumeration, GitHub and storage walks.
+
+| Metric | Before | After |
+|---|---|---|
+| Local Git phase, median | 15.238 s | 2.290 s |
+| Individual runs | 15.238 s, 14.928 s, 16.585 s | 2.381 s, 2.269 s, 2.290 s |
+
+Why: the preview skips status for recent worktrees, reads HEAD from the inventory, and checks shared remote ref tips once. An older checkout whose head is not a remote tip still needs an ancestry check. Source: [#4778](https://github.com/nekko-labs/nekko-agent/issues/4778).
 ### #4762 The grep and glob tools on ripgrep's crates (2026-12-12)
 Area: engine daemon | Result: improvement
 Conditions: Windows 11, 32 logical processors, release build of `crates/nekko-tools/examples/grep_tree_bench.rs`, each call through `nekko_tools::execute`, other agents building on the same machine. Old = origin/main `ed06d5a40`, run once on the main checkout (one run each: it took 17 minutes) and 3 times on a clean worktree; new = this branch, 3 runs each, after the old runs had warmed the file cache. The main checkout holds 21 `target-*` folders, 7 worktrees under `.claude/worktrees` and 201 entries under `.worktrees` (mostly worktrees), none of which the old walk skipped. Old searches were case-insensitive and printed lines; new times are for `output_mode: "content"` (lines, case-sensitive) unless noted.

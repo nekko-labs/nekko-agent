@@ -39,6 +39,44 @@ async fn measures_each_category_in_the_background() {
     std::fs::remove_dir_all(data).ok();
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn idle_scan_reports_its_inventory_and_can_be_cancelled() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = start_with(dir.path());
+    let start_scan = || post(d.port, "storage:idleWorktrees", json!([{ "action": "start" }]), Some(TOKEN));
+    let (status, first) = start_scan().await;
+    assert_eq!(status, 200, "{first}");
+    let id = first["id"].as_u64().unwrap();
+    assert!(first["total"].is_null());
+    let args = json!([{ "action": "status", "id": id }]);
+    let mut finished = false;
+    for _ in 0..100 {
+        let (status, progress) = post(d.port, "storage:idleWorktrees", args.clone(), Some(TOKEN)).await;
+        assert_eq!(status, 200, "{progress}");
+        if !progress["preview"].is_null() {
+            assert_eq!(progress["preview"], json!({ "idle": [], "kept": {} }));
+            assert_eq!(progress["total"], 0);
+            assert_eq!(progress["checked"], 0);
+            finished = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(finished);
+    let (_, second) = start_scan().await;
+    let second_id = second["id"].as_u64().unwrap();
+    assert_ne!(id, second_id);
+    assert_eq!(
+        post(d.port, "storage:idleWorktrees", json!([{ "action": "cancel", "id": second_id }]), Some(TOKEN)).await,
+        (200, Value::Null)
+    );
+    let (_, gone) =
+        post(d.port, "storage:idleWorktrees", json!([{ "action": "status", "id": second_id }]), Some(TOKEN)).await;
+    assert!(gone.to_string().contains("no longer available"), "{gone}");
+    let (status, _) = post(d.port, "storage:idleWorktrees", args, Some(TOKEN)).await;
+    assert_eq!(status, 200, "cancelling one scan must not cancel another");
+}
+
 #[cfg(unix)]
 fn git(dir: &std::path::Path, args: &[&str]) -> String {
     let out = std::process::Command::new("git").args(args).current_dir(dir).output().unwrap();
