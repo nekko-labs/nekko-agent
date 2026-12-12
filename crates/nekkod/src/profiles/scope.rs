@@ -4,7 +4,6 @@ use super::manifest::{Level, level_of};
 use std::path::{Path, PathBuf};
 
 /// The folder under the data folder that holds one folder per profile.
-#[cfg_attr(not(test), allow(dead_code))] // Opened by the migration's per-profile layout; tests use it now.
 pub const PROFILES_DIR: &str = "profiles";
 
 /// One profile's folder. A per-profile store (chats, settings, sign-ins,
@@ -31,7 +30,6 @@ impl ProfileScope {
     /// Profile `id`'s own folder, `profiles/<id>/` (after the migration).
     /// `legacy` for the one profile that inherited the data from before
     /// profiles, fixed by the migration (never "whichever is first now").
-    #[cfg_attr(not(test), allow(dead_code))] // Opened by the migration's per-profile layout; tests use it now.
     pub fn of(machine: &MachineDir, id: &str, legacy: bool) -> Self {
         Self { id: Some(id.to_string()), dir: machine.profile_dir(id), legacy }
     }
@@ -81,7 +79,6 @@ impl MachineDir {
     }
 
     /// Profile `id`'s folder, `profiles/<id>/`.
-    #[cfg_attr(not(test), allow(dead_code))] // Opened by the migration's per-profile layout; tests use it now.
     pub fn profile_dir(&self, id: &str) -> PathBuf {
         self.0.join(PROFILES_DIR).join(id)
     }

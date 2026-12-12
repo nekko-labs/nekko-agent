@@ -419,7 +419,9 @@ async fn wipe(ctx: &Ctx, opts: &Value) -> Result<Value, String> {
         stores.changes.clear_memory();
     }
     nekko_net::clear();
-    ctx.accounts.clear(None);
+    for stores in &sets {
+        stores.accounts.clear(None);
+    }
     // Each profile's settings, then the machine's file every profile shares
     // (`settings:reset` alone leaves it, so one profile's reset is not every one's).
     for stores in &sets {

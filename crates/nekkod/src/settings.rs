@@ -252,6 +252,55 @@ pub async fn serve(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
     route(&settings, channel, args).await
 }
 
+/// The folders chats of more than one profile used before the move into
+/// profile folders, asked about once (spec/platform/profiles.md, "Migration").
+pub const SHARED_FOLDER_CHANNELS: &[&str] = &["profiles:sharedFolders", "profiles:resolveSharedFolder"];
+
+/// `profiles:sharedFolders()`: the pending ones (`[]` in the flat layout).
+/// `profiles:resolveSharedFolder(workspaceId, share)`: `share` adds the
+/// folder to every other profile whose chats used it; either way it stays
+/// with the profile that kept it and is no longer pending. Answers whether it
+/// was pending.
+pub async fn shared_folders(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, String> {
+    use crate::profiles::migrate;
+    let machine = ctx.machine_dir.clone();
+    match channel {
+        "profiles:sharedFolders" => {
+            let list = blocking(move || migrate::shared_folders(&machine)).await?;
+            serde_json::to_value(list).map_err(|e| e.to_string())
+        }
+        "profiles:resolveSharedFolder" => {
+            let id =
+                args.first().and_then(Value::as_str).ok_or("profiles:resolveSharedFolder: a folder id")?.to_string();
+            let share = args.get(1).and_then(Value::as_bool).ok_or("profiles:resolveSharedFolder: share or not")?;
+            // Read, act, then take it off the list: a save that fails leaves it pending.
+            let (m, wanted) = (machine.clone(), id.clone());
+            let pending = blocking(move || migrate::shared_folders(&m)).await?;
+            let Some(entry) = pending.into_iter().find(|p| p.workspace_id == wanted) else {
+                return Ok(json!(false));
+            };
+            if share {
+                let owner = entry.profiles.first().cloned().unwrap_or_default();
+                let folder = ctx.profiles.stores(&owner).settings.store.get()["workspaces"]
+                    .as_array()
+                    .and_then(|list| list.iter().find(|w| w["id"] == json!(entry.workspace_id)).cloned())
+                    .unwrap_or_else(|| json!({ "id": entry.workspace_id, "name": entry.name, "path": entry.path, "addedAt": nekko_oauth::now_ms() }));
+                for profile in entry.profiles.iter().skip(1).filter(|p| ctx.profiles.ids().contains(p)) {
+                    let settings = ctx.profiles.stores(profile).settings.clone();
+                    let mut list = settings.store.get()["workspaces"].as_array().cloned().unwrap_or_default();
+                    if !list.iter().any(|w| w["id"] == folder["id"]) {
+                        list.push(folder.clone());
+                        route(&settings, "settings:update", &[json!({ "workspaces": list })]).await?;
+                    }
+                }
+            }
+            blocking(move || migrate::take_shared_folder(&machine, &id)).await??;
+            Ok(json!(true))
+        }
+        _ => Err(format!("unknown channel {channel}")),
+    }
+}
+
 /// Where this computer's own settings are read (the network switch, crash
 /// reports, the engine, keep-awake), by a service that follows them for the
 /// whole run: the first profile's store. Its machine keys are

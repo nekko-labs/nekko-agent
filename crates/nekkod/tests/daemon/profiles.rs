@@ -1,6 +1,8 @@
 //! The real `nekkod` binary end to end with two profiles configured, in the
-//! flat layout (one store set until the migration): what is made for a chat or
-//! an automation lands in that one's profile, never in whichever is active.
+//! flat layout (one store set until the migration) and after it (a folder per
+//! profile): what is made for a chat or an automation lands in that one's
+//! profile, and what a chat's work reads is its profile's, never whichever is
+//! active.
 
 use crate::common::*;
 
@@ -152,4 +154,282 @@ async fn settings_calls_name_a_profile_or_act_on_the_active_one() {
     assert_eq!(now["theme"], "light");
     drop(d);
     let _ = std::fs::remove_dir_all(&data);
+}
+
+/// Experimental > Profiles on: the first start moves the flat folder into a
+/// folder per profile (profiles/migrate.rs) and opens a store set for each.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_flat_folder_with_profiles_on_moves_into_profile_folders_and_each_reads_its_own() {
+    let data = std::env::temp_dir().join(format!("nekkod-profile-migrate-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(data.join("sessions")).unwrap();
+    let settings = with(
+        json!({
+            "experimental": { "profiles": true }, "theme": "dark", "machineName": "Desk",
+            "workspaces": [{ "id": "w_both", "name": "both", "path": "/both", "addedAt": 1 }],
+        }),
+        two_profiles("p_home"),
+    );
+    std::fs::write(data.join("settings.json"), settings.to_string()).unwrap();
+    for (id, profile) in [("s_home", "p_home"), ("s_work", "p_work")] {
+        let chat = json!({
+            "id": id, "title": id, "profileId": profile, "workspaceId": "w_both", "messages": [], "createdAt": 1, "updatedAt": 1,
+        });
+        std::fs::write(data.join(format!("sessions/{id}.json")), chat.to_string()).unwrap();
+    }
+    let d = start_with(&data);
+    let layout: Value = serde_json::from_str(&std::fs::read_to_string(data.join("layout.json")).unwrap()).unwrap();
+    assert_eq!(layout["version"], 2);
+    assert!(data.join("profiles/p_work/sessions/s_work.json").exists());
+    assert!(data.join("profiles/p_home/sessions/s_home.json").exists());
+    assert!(!data.join("sessions").exists());
+
+    // Every profile's chats are still on the wall, each from its own folder.
+    let (_, list) = post(d.port, "sessions:summaries", json!([]), Some(TOKEN)).await;
+    let listed = list.to_string();
+    assert!(listed.contains("s_home") && listed.contains("s_work"), "{list}");
+    let (status, work_chat) = post(d.port, "session:get", json!(["s_work"]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{work_chat}");
+    assert_eq!(work_chat["profileId"], "p_work");
+
+    // Settings: Home kept everything; Work starts with its own, sharing this computer's.
+    let get = |profile: &'static str| async move {
+        post(d.port, "settings:get", json!([{ "profileId": profile }]), Some(TOKEN)).await.1
+    };
+    assert_eq!(get("p_home").await["theme"], "dark");
+    assert_ne!(get("p_work").await["theme"], "dark");
+    assert_eq!(get("p_work").await["machineName"], "Desk");
+    let (status, body) =
+        post(d.port, "settings:update", json!([{ "theme": "light" }, null, { "profileId": "p_work" }]), Some(TOKEN))
+            .await;
+    assert_eq!(status, 200, "{body}");
+    let work_file: Value =
+        serde_json::from_str(&std::fs::read_to_string(data.join("profiles/p_work/settings.json")).unwrap()).unwrap();
+    assert_eq!(work_file["theme"], "light");
+    assert_eq!(get("p_home").await["theme"], "dark");
+    // A machine key saved through Work is Home's too.
+    post(d.port, "settings:update", json!([{ "machineName": "Box" }, null, { "profileId": "p_work" }]), Some(TOKEN))
+        .await;
+    until("Home hears the machine name", Duration::from_secs(10), || async {
+        (get("p_home").await["machineName"] == "Box").then_some(())
+    })
+    .await;
+
+    // A profile made now gets a folder of its own, not another's settings.
+    let mut list = get("p_home").await["profiles"].clone();
+    list.as_array_mut().unwrap().push(
+        json!({ "id": "p_new", "name": "New", "color": 2, "icon": { "kind": "cat", "id": "c3" }, "createdAt": 3 }),
+    );
+    post(d.port, "settings:update", json!([{ "profiles": list }]), Some(TOKEN)).await;
+    let fresh = get("p_new").await;
+    assert_ne!(fresh["theme"], "dark", "{fresh}");
+    assert!(data.join("profiles/p_new").is_dir());
+    // The folder both profiles' chats used is asked about once: shared, Work lists it too.
+    let (_, pending) = post(d.port, "profiles:sharedFolders", json!([]), Some(TOKEN)).await;
+    assert_eq!(pending[0]["workspaceId"], "w_both", "{pending}");
+    let (status, answer) = post(d.port, "profiles:resolveSharedFolder", json!(["w_both", true]), Some(TOKEN)).await;
+    assert_eq!((status, answer), (200, json!(true)));
+    assert_eq!(get("p_work").await["workspaces"][0]["id"], "w_both");
+    let (_, pending) = post(d.port, "profiles:sharedFolders", json!([]), Some(TOKEN)).await;
+    assert_eq!(pending, json!([]));
+    drop(d);
+
+    // The next start opens the folders as they are.
+    let d = start_with(&data);
+    let (status, again) = post(d.port, "session:get", json!(["s_work"]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{again}");
+    drop(d);
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+/// A folder per profile, Home active, for the channels a chat and a screen
+/// both call: work done for a Work chat must read Work's providers, keys and
+/// sign-ins, never the active profile's. Home's settings are the flat folder's (the migration gives them to Home);
+/// `work` is saved into Work afterwards, once the launch's own provider write
+/// (the engine entry) has landed there, so it cannot be lost to that write.
+struct Split {
+    d: Daemon,
+    data: std::path::PathBuf,
+}
+
+impl Drop for Split {
+    fn drop(&mut self) {
+        let _ = self.d.child.kill();
+        let _ = self.d.child.wait();
+        let _ = std::fs::remove_dir_all(&self.data);
+    }
+}
+
+async fn split(name: &str, home: Value, work: Value, config: Value, env: &[(&str, Option<&str>)]) -> Split {
+    let data = std::env::temp_dir().join(format!("nekkod-profile-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(data.join("sessions")).unwrap();
+    let settings = with(with(json!({ "experimental": { "profiles": true } }), home), two_profiles("p_home"));
+    std::fs::write(data.join("settings.json"), settings.to_string()).unwrap();
+    for (id, profile) in [("s_home", "p_home"), ("s_work", "p_work")] {
+        let chat = json!({
+            "id": id, "title": id, "profileId": profile, "workspaceId": "w1", "providerId": "p1", "modelId": "synthetic",
+            "messages": [{ "id": "u", "role": "user", "content": "Make a todo app", "createdAt": 1 }],
+            "createdAt": 1, "updatedAt": 1,
+        });
+        std::fs::write(data.join(format!("sessions/{id}.json")), chat.to_string()).unwrap();
+    }
+    let d = start_with_env(&data, config, env);
+    let port = d.port;
+    let get = || async move { post(port, "settings:get", json!([{ "profileId": "p_work" }]), Some(TOKEN)).await.1 };
+    let mut providers = until("the engine entry in Work", Duration::from_secs(10), || async {
+        let now = get().await;
+        now["providers"].to_string().contains("\"llamacpp\"").then(|| now["providers"].as_array().cloned().unwrap())
+    })
+    .await;
+    let mut patch = work;
+    providers.extend(patch["providers"].as_array().cloned().unwrap_or_default());
+    patch["providers"] = json!(providers);
+    let (status, body) =
+        post(port, "settings:update", json!([patch, null, { "profileId": "p_work" }]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(post(port, "settings:get", json!([]), Some(TOKEN)).await.1["activeProfileId"], "p_home");
+    Split { d, data }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn claude_capability_for_a_work_chat_reads_work_s_provider_while_home_is_active() {
+    // One provider id, two profiles: Home's Claude Code on a plan, Work's on an API key.
+    let claude = |source: &str| json!({ "id": "cc", "kind": "claude-code", "label": "Claude Agent", "enabled": true, "claudeCode": { "authSource": source } });
+    let s = split(
+        "capability",
+        json!({ "providers": [claude("cli")] }),
+        json!({ "providers": [claude("nekko-anthropic-key")] }),
+        json!({}),
+        &[],
+    )
+    .await;
+    let row = |args: Value| async move { post(s.d.port, "claude:capability", args, Some(TOKEN)).await };
+    let (status, home) = row(json!(["cc", "unattended_runs"])).await;
+    assert_eq!(status, 200, "{home}");
+    assert_eq!(
+        (home["state"].clone(), home["reason"].clone()),
+        (json!("awaiting_approval"), json!("unattended_needs_api_key"))
+    );
+    let (status, work) = row(json!(["cc", "unattended_runs", "s_work"])).await;
+    assert_eq!(status, 200, "{work}");
+    assert_eq!(work["state"], "enabled", "the Work chat's provider is Work's: {work}");
+    let (_, again) = row(json!(["cc", "unattended_runs", "s_home"])).await;
+    assert_eq!(again["state"], "awaiting_approval", "{again}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cloud_picture_for_a_work_chat_is_paid_with_work_s_openrouter_key_while_home_is_active() {
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let or_port = crate::engine::fake_openrouter(seen.clone()).await;
+    let openrouter = |key: &str| {
+        json!({ "id": "p_or", "kind": "openrouter", "label": "OpenRouter", "enabled": true,
+            "baseUrl": format!("http://127.0.0.1:{or_port}/api/v1"), "apiKey": key })
+    };
+    let s = split(
+        "cloud-media",
+        json!({ "providers": [openrouter("sk-or-home")] }),
+        json!({ "providers": [openrouter("sk-or-work")] }),
+        json!({}),
+        &[],
+    )
+    .await;
+    let picture = |chat: Option<&str>| {
+        let mut req = json!({ "id": "openrouter:p_or:acme/pic", "prompt": "a kite" });
+        if let Some(chat) = chat {
+            req["sessionId"] = json!(chat);
+        }
+        async move { post(s.d.port, "media:cloudImage", json!([req]), Some(TOKEN)).await }
+    };
+    let (status, made) = picture(Some("s_work")).await;
+    assert_eq!(status, 200, "{made}");
+    assert_eq!(made["b64"], "UElD", "{made}");
+    let (status, made) = picture(None).await;
+    assert_eq!(status, 200, "{made}");
+    let keys: Vec<String> =
+        seen.lock().unwrap().iter().map(|r| r["auth"].as_str().unwrap_or_default().to_string()).collect();
+    assert_eq!(
+        keys,
+        vec!["Bearer sk-or-work", "Bearer sk-or-home"],
+        "the Work chat pays with Work's key, the screen with Home's"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn watch_pr_info_for_a_work_chat_reads_github_with_work_s_token_while_home_is_active() {
+    use axum::http::{HeaderMap, Uri};
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<(String, String)>::new()));
+    let log = seen.clone();
+    let pr = json!({ "number": 7, "state": "open", "title": "PR 7", "html_url": "https://github.com/o/r/pull/7",
+        "head": { "ref": "b", "sha": "a".repeat(40), "repo": { "full_name": "o/r" } },
+        "base": { "ref": "main", "repo": { "full_name": "o/r" } } });
+    let app = axum::Router::new().fallback(move |uri: Uri, headers: HeaderMap| {
+        let (log, pr) = (log.clone(), pr.clone());
+        async move {
+            let auth = headers.get("authorization").and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
+            log.lock().unwrap().push((uri.path().to_string(), auth));
+            match uri.path() {
+                "/repos/o/r/pulls/7" => (axum::http::StatusCode::OK, axum::Json(pr)),
+                _ => (axum::http::StatusCode::NOT_FOUND, axum::Json(json!({ "message": "Not Found" }))),
+            }
+        }
+    });
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let gh = l.local_addr().unwrap().port();
+    let server = tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+    let github =
+        |token: &str| json!({ "connectors": [{ "id": "c_gh", "kind": "github", "connected": true, "token": token }] });
+    let s = split(
+        "pr-info",
+        github("ghp-home"),
+        github("ghp-work"),
+        json!({ "githubApiUrl": format!("http://127.0.0.1:{gh}") }),
+        &[("NEKKO_GH_PATH", Some("nekko-no-such-gh")), ("GH_TOKEN", None), ("GITHUB_TOKEN", None)],
+    )
+    .await;
+    let url = "https://github.com/o/r/pull/7";
+    let token_of_read = |args: Value| {
+        let seen = seen.clone();
+        async move {
+            seen.lock().unwrap().clear();
+            let (status, info) = post(s.d.port, "watch:prInfo", args, Some(TOKEN)).await;
+            assert_eq!(status, 200, "{info}");
+            assert_eq!(info["number"], 7, "{info}");
+            let seen = seen.lock().unwrap();
+            let read = seen.iter().find(|(path, _)| path == "/repos/o/r/pulls/7").expect("the PR is read");
+            read.1.clone()
+        }
+    };
+    let work = token_of_read(json!([url, "s_work"])).await;
+    assert!(work.contains("ghp-work"), "the Work chat's watch reads with Work's token: {work:?}");
+    let home = token_of_read(json!([url])).await;
+    assert!(home.contains("ghp-home"), "no chat: the active profile's token: {home:?}");
+    server.abort();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_build_for_a_work_chat_uses_work_s_provider_while_home_is_active() {
+    let home_model = scripted_model(vec![say_text("```markdown\n# Home spec\n```")]).await;
+    let work_model = scripted_model(vec![say_text("```markdown\n# Work spec\n```")]).await;
+    let p1 = |model: &ScriptedModel| json!({ "id": "p1", "kind": "openai-compat", "label": "Scripted", "enabled": true, "baseUrl": format!("http://127.0.0.1:{}/v1", model.port) });
+    let project = std::env::temp_dir().join(format!("nekkod-profile-spec-project-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&project);
+    std::fs::create_dir_all(&project).unwrap();
+    let folder = json!([{ "id": "w1", "name": "project", "path": project.to_string_lossy(), "addedAt": 1 }]);
+    let s = split(
+        "spec",
+        json!({ "providers": [p1(&home_model)], "workspaces": folder }),
+        json!({ "providers": [p1(&work_model)], "workspaces": folder }),
+        json!({}),
+        &[],
+    )
+    .await;
+    let (status, built) = post(s.d.port, "spec:build", json!(["s_work"]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{built}");
+    assert_eq!(built["ok"], json!(true), "{built}");
+    assert_eq!(work_model.requests.lock().unwrap().len(), 1, "the Work chat's spec is built on Work's p1");
+    assert!(home_model.requests.lock().unwrap().is_empty(), "never on Home's p1");
+    assert_eq!(std::fs::read_to_string(project.join("spec.md")).unwrap(), "# Work spec\n");
+    drop(s);
+    let _ = std::fs::remove_dir_all(&project);
 }

@@ -15,7 +15,7 @@ use super::ProfileScope;
 use nekko_store::SessionStore;
 use serde_json::Value;
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 /// The implicit profile when settings list none (`DEFAULT_PROFILE` in
 /// apps/desktop/src/renderer/profiles.ts): everything a user had before profiles.
@@ -38,6 +38,8 @@ pub struct ProfileStores {
     pub watches: Arc<crate::watches::Watches>,
     /// Usage and reply accounting and the limit state (`usage.jsonl`, `replies.jsonl`).
     pub accounts: Arc<crate::accounts::Accounts>,
+    /// The profile's sign-ins (`oauth:*`, a subscription provider's token).
+    pub oauth: Arc<crate::oauth::OAuth>,
     /// The profile's MCP servers: started with its settings and tokens, called
     /// by its chats' turns, never shared with another profile.
     pub mcp: Arc<crate::mcp::Mcp>,
@@ -53,17 +55,27 @@ pub struct ProfileStores {
 enum Layout {
     /// Before the migration: one store set, every profile's.
     Flat(Arc<ProfileStores>),
-    /// After it: a store set per profile id. A profile with none (just made,
-    /// not yet opened) falls back to the first profile's.
-    #[cfg_attr(not(test), allow(dead_code))] // Built by the migration; tests build it now.
-    PerProfile(HashMap<String, Arc<ProfileStores>>),
+    /// After it (layout 2): a store set per profile id, each opened from its
+    /// own folder. A listed profile with none yet (made since the start) is
+    /// opened when first asked for.
+    PerProfile(RwLock<HashMap<String, Arc<ProfileStores>>>),
 }
+
+/// Opens a listed profile's stores from its own folder (main.rs).
+pub type Opener = Arc<dyn Fn(&str) -> Arc<ProfileStores> + Send + Sync>;
 
 /// The profiles and their stores (spec/platform/profiles.md, "Enforcement" 1).
 pub struct Profiles {
     layout: Layout,
-    /// Where the list is read: settings.json in the flat layout.
+    /// Where the list is read: settings.json in the flat layout, its machine
+    /// keys (`profiles`, `activeProfileId`) in layout 2.
     registry: Arc<nekko_settings::SettingsStore>,
+    /// How a profile made after the start gets its stores (layout 2).
+    opener: std::sync::OnceLock<Opener>,
+    /// A profile being opened by [`Profiles::opener`]: one cell each, so it
+    /// opens once, outside the stores' lock (its files, its schedulers), and
+    /// a second caller for it waits for that one alone.
+    opening: std::sync::Mutex<HashMap<String, Arc<std::sync::OnceLock<Arc<ProfileStores>>>>>,
     /// Files no chat's tools may reach with a store set per profile
     /// ([`Profiles::deny_always`]).
     always_denied: std::sync::Mutex<Vec<String>>,
@@ -73,17 +85,41 @@ impl Profiles {
     /// The flat layout: every profile's stores are `stores`.
     pub fn flat(stores: Arc<ProfileStores>) -> Arc<Self> {
         let registry = stores.settings.store.clone();
-        Arc::new(Self { layout: Layout::Flat(stores), registry, always_denied: Default::default() })
+        Arc::new(Self {
+            layout: Layout::Flat(stores),
+            registry,
+            opener: Default::default(),
+            opening: Default::default(),
+            always_denied: Default::default(),
+        })
     }
 
-    /// A store set per profile id, the list read from `registry`. Used by
-    /// tests until the migration opens one per profile.
-    #[cfg(test)]
+    /// Layout 2: a store set per profile id, the list read from `registry`.
     pub fn per_profile(
         registry: Arc<nekko_settings::SettingsStore>,
         sets: HashMap<String, Arc<ProfileStores>>,
     ) -> Arc<Self> {
-        Arc::new(Self { layout: Layout::PerProfile(sets), registry, always_denied: Default::default() })
+        Arc::new(Self {
+            layout: Layout::PerProfile(RwLock::new(sets)),
+            registry,
+            opener: Default::default(),
+            opening: Default::default(),
+            always_denied: Default::default(),
+        })
+    }
+
+    /// How a profile made after the start is opened (layout 2): its folder,
+    /// its stores, and whatever the daemon starts for each profile. Until it
+    /// is set, such a profile reads as the first one.
+    pub fn set_opener(&self, opener: Opener) {
+        let _ = self.opener.set(opener);
+    }
+
+    fn sets(&self) -> Option<std::sync::RwLockReadGuard<'_, HashMap<String, Arc<ProfileStores>>>> {
+        match &self.layout {
+            Layout::Flat(_) => None,
+            Layout::PerProfile(sets) => Some(sets.read().unwrap_or_else(|e| e.into_inner())),
+        }
     }
 
     /// The profile ids, in the user's order; never empty.
@@ -106,15 +142,30 @@ impl Profiles {
     /// `profile`'s stores. An unlisted id gets the first profile's, as its
     /// chats would.
     pub fn stores(&self, profile: &str) -> Arc<ProfileStores> {
-        match &self.layout {
-            Layout::Flat(set) => set.clone(),
-            Layout::PerProfile(sets) => sets
-                .get(profile)
-                .or_else(|| self.ids().iter().find_map(|id| sets.get(id)))
-                .or_else(|| sets.values().next())
-                .cloned()
-                .expect("at least one profile's stores"),
+        let sets = match &self.layout {
+            Layout::Flat(set) => return set.clone(),
+            Layout::PerProfile(sets) => sets,
+        };
+        if let Some(set) = self.sets().and_then(|s| s.get(profile).cloned()) {
+            return set;
         }
+        let ids = self.ids();
+        if ids.iter().any(|id| id == profile)
+            && let Some(open) = self.opener.get()
+        {
+            // A profile made since the start: its own folder, never another's.
+            let cell =
+                self.opening.lock().unwrap_or_else(|e| e.into_inner()).entry(profile.to_string()).or_default().clone();
+            let set = cell.get_or_init(|| open(profile)).clone();
+            let mut sets = sets.write().unwrap_or_else(|e| e.into_inner());
+            return sets.entry(profile.to_string()).or_insert(set).clone();
+        }
+        let sets = self.sets().expect("layout 2");
+        ids.iter()
+            .find_map(|id| sets.get(id))
+            .or_else(|| sets.values().next())
+            .cloned()
+            .expect("at least one profile's stores")
     }
 
     /// The active profile and its stores: for what the user asks of the app
@@ -149,13 +200,17 @@ impl Profiles {
                 };
                 (profile, set.clone())
             }
-            Layout::PerProfile(sets) => {
-                for (id, set) in sets {
-                    if set.sessions.meta(chat_id).is_some() {
-                        return (id.clone(), set.clone());
-                    }
-                }
-                self.active_stores()
+            Layout::PerProfile(_) => {
+                // Only listed profiles: a deleted one's chats answer as no chat.
+                let ids = self.ids();
+                let found = self.sets().and_then(|sets| {
+                    ids.iter().find_map(|id| {
+                        sets.get(id)
+                            .filter(|set| set.sessions.meta(chat_id).is_some())
+                            .map(|set| (id.clone(), set.clone()))
+                    })
+                });
+                found.unwrap_or_else(|| self.active_stores())
             }
         }
     }
@@ -213,14 +268,18 @@ impl Profiles {
         deny
     }
 
-    /// Every store set once: for what has to see every profile (the mixed
-    /// wall's chat list, a restart's recovery, the wipe). One in the flat layout.
+    /// Every listed profile's store set once, in the user's order: for what
+    /// has to see every profile (the mixed wall's chat list, a restart's
+    /// recovery, the wipe). One in the flat layout. Settings' list is the
+    /// authority: a profile deleted there is left out.
     pub fn each(&self) -> Vec<Arc<ProfileStores>> {
         match &self.layout {
             Layout::Flat(set) => vec![set.clone()],
-            Layout::PerProfile(sets) => {
+            Layout::PerProfile(_) => {
+                let ids = self.ids();
+                let sets = self.sets().expect("layout 2");
                 let mut out: Vec<Arc<ProfileStores>> = Vec::new();
-                for set in sets.values() {
+                for set in ids.iter().filter_map(|id| sets.get(id)) {
                     if !out.iter().any(|o| Arc::ptr_eq(o, set)) {
                         out.push(set.clone());
                     }
@@ -306,6 +365,7 @@ mod tests {
         }
         let settings = crate::settings::Settings::new(dir.to_path_buf(), hub.clone());
         let read: crate::agent_logs::ReadSettings = Arc::new(|| Value::Null);
+        let accounts = Arc::new(crate::accounts::Accounts::new(dir.to_path_buf(), hub.clone(), settings.store.clone()));
         Arc::new(ProfileStores {
             changes: Arc::new(nekko_tools::ChangeTracker::persistent(sessions.clone())),
             agent_logs: crate::agent_logs::AgentLogs::new(&scope, sessions.clone(), read, hub.clone()),
@@ -317,7 +377,15 @@ mod tests {
                 Some("http://127.0.0.1:9"),
             )),
             automation: Arc::new(crate::automation::Automation::new(sessions.clone(), settings.clone(), hub.clone())),
-            accounts: Arc::new(crate::accounts::Accounts::new(dir.to_path_buf(), hub, settings.store.clone())),
+            oauth: crate::oauth::OAuth::new(
+                dir.to_path_buf(),
+                settings.store.clone(),
+                accounts.clone(),
+                hub,
+                true,
+                crate::oauth::Endpoints::default(),
+            ),
+            accounts,
             settings,
             sessions,
             scope,
@@ -431,6 +499,35 @@ mod tests {
         let mode = |chat: &str| profiles.stores_of(chat).settings.store.get()["defaultChatMode"].clone();
         assert_eq!(mode("s_work"), json!("yolo"));
         assert_ne!(mode("s_home"), json!("yolo"));
+    }
+
+    #[test]
+    fn a_deleted_profile_s_stores_are_left_out_and_a_new_one_opens_once() {
+        let (a, b, c) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let home = stores_at(a.path(), &[("s_home", Some("p_home"))]);
+        let gone = stores_at(b.path(), &[("s_gone", Some("p_gone"))]);
+        home.settings
+            .store
+            .update(&json!({ "profiles": [{ "id": "p_home" }, { "id": "p_new" }], "activeProfileId": "p_home" }))
+            .unwrap();
+        // p_gone has stores (deleted since they opened) but settings no longer list it.
+        let sets = HashMap::from([("p_home".to_string(), home.clone()), ("p_gone".to_string(), gone.clone())]);
+        let profiles = Profiles::per_profile(home.settings.store.clone(), sets);
+        assert!(profiles.each().iter().all(|s| !Arc::ptr_eq(s, &gone)), "a deleted profile is not in each()");
+        assert_eq!(profiles.locate("s_gone").0, "p_home", "a deleted profile's chat routes nowhere");
+        // A listed profile with no stores yet opens through the opener, once, outside the lock.
+        let opened = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let (n, dir, weak) = (opened.clone(), c.path().to_path_buf(), Arc::downgrade(&profiles));
+        profiles.set_opener(Arc::new(move |_id: &str| {
+            n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            // The stores' lock is free meanwhile: reading another profile does not deadlock.
+            let _ = weak.upgrade().map(|p| p.stores("p_home"));
+            stores_at(&dir, &[])
+        }));
+        let first = profiles.stores("p_new");
+        assert!(Arc::ptr_eq(&first, &profiles.stores("p_new")));
+        assert_eq!(opened.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(profiles.each().len(), 2);
     }
 
     /// Two profiles in the flat layout (one store set), each with a chat.
