@@ -38,6 +38,8 @@ export interface ThemePreset {
   familyLabel?: string;
   /** Draws the website's pixel-dot wave behind the app, dots blending `from` to `to` left to right. */
   wave?: { from: string; to: string; peak: number };
+  /** The plugin that brought it (#4327); its id is then `<plugin id>:<theme id>`. */
+  plugin?: { id: string; name: string };
 }
 
 /** v1 theme preset catalog. Names and palettes are intentionally adjustable. */
@@ -1123,9 +1125,42 @@ export function themePresetOf(settings: { theme?: string; themePreset?: string }
   return !settings?.theme || settings.theme === 'system' ? 'system' : undefined;
 }
 
-/** Look up a preset by id. */
+/** Themes from the Style plugins that are on, as the engine lists them (#4327). */
+let pluginPresets: ThemePreset[] = [];
+
+/** Replaces the plugin themes; the engine's `plugins:contributions` is the only source. */
+export function setPluginThemePresets(presets: ThemePreset[]): void {
+  pluginPresets = presets;
+}
+
+export function pluginThemePresets(): readonly ThemePreset[] {
+  return pluginPresets;
+}
+
+/** Whether a preset id names a plugin's theme (`<plugin id>:<theme id>`), on or not. */
+export function isPluginThemeId(id: string | undefined): boolean {
+  return !!id && id.includes(':');
+}
+
+/** A plugin contribution of kind `theme` as a preset. Colours were checked by the engine. */
+export function themePresetFromPlugin(c: { kind: string; id: string; detail: unknown; from: { plugin: string; name: string } }): ThemePreset | undefined {
+  if (c.kind !== 'theme' || !c.detail || typeof c.detail !== 'object') return undefined;
+  const t = c.detail as Record<string, unknown>;
+  const hex = (v: unknown) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v : undefined);
+  const accent = hex(t.accent), accent2 = hex(t.accent2);
+  if ((t.mode !== 'light' && t.mode !== 'dark') || !accent || !accent2 || typeof t.label !== 'string') return undefined;
+  const swatch = Array.isArray(t.swatch) ? t.swatch.map(hex).filter((x): x is string => !!x) : [];
+  const preset: ThemePreset = { id: c.id, mode: t.mode, accent, accent2, swatch: swatch.length ? swatch : [accent, accent2], label: t.label, plugin: { id: c.from.plugin, name: c.from.name } };
+  for (const k of ['paper', 'surface', 'surface2', 'ink', 'inkSoft', 'inkFaint', 'line'] as const) {
+    const v = hex(t[k]);
+    if (v) preset[k] = v;
+  }
+  return preset;
+}
+
+/** Look up a preset by id: the built-in ones, then the plugins' themes. */
 export function findThemePreset(id: string | undefined): ThemePreset | undefined {
-  return THEME_PRESETS.find((p) => p.id === id);
+  return THEME_PRESETS.find((p) => p.id === id) ?? pluginPresets.find((p) => p.id === id);
 }
 
 /** The settings a paired phone mirrors to look like the desktop. Nothing secret. */

@@ -13,6 +13,7 @@ import { SlideToggle } from './library/SlideToggle.js';
 import { fileListed, locateFile } from '../locateFile.js';
 import { LinesSkeleton } from './Skeleton.js';
 import { CopyLinkButton, useArtifactMenu } from './ArtifactLinkMenu.js';
+import { refreshSharesSoon } from '../shareService.js';
 import { downloadTextFile } from './downloadTextFile.js';
 
 /** Fixed editor line height (px) so the comment gutter aligns row-for-row. */
@@ -259,6 +260,8 @@ function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = fals
     setSaving(kind);
     try {
       await window.nekko.writeFile(path, text);
+      // Auto-save writes at every pause in typing; a shared copy waits for a longer one.
+      refreshSharesSoon(kind === 'auto' ? 10_000 : undefined);
       // Typing during the write keeps the file dirty for the next save.
       if (latest.current.content === text) setDirty(false);
       setSaved({ at: Date.now(), kind });
@@ -290,7 +293,7 @@ function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = fals
   useEffect(() => {
     const flush = () => {
       const { dirty: isDirty, truncated: isTruncated, content: text } = latest.current;
-      if (readAutoSavePref() && isDirty && !isTruncated) void window.nekko.writeFile(path, text).catch(() => {});
+      if (readAutoSavePref() && isDirty && !isTruncated) void window.nekko.writeFile(path, text).then(() => refreshSharesSoon()).catch(() => {});
     };
     window.addEventListener('beforeunload', flush);
     return () => { window.removeEventListener('beforeunload', flush); flush(); };

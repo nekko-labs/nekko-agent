@@ -30,7 +30,8 @@ const BLOB_MIN_AGE: Duration = Duration::from_secs(60 * 60);
 
 /// `auto_start_engine` off (a one-shot CLI command): the model server is left as it is.
 pub fn start(ctx: &Ctx, auto_start_engine: bool) {
-    let marked = reconcile_interrupted(&ctx.sessions);
+    // Every profile's chats.
+    let marked: usize = ctx.profiles.each().iter().map(|stores| reconcile_interrupted(&stores.sessions)).sum();
     if marked > 0 {
         eprintln!("nekkod: {marked} chat(s) were mid-reply when the app last closed");
     }
@@ -43,9 +44,12 @@ pub fn start(ctx: &Ctx, auto_start_engine: bool) {
     crate::hypergate::start_migration(ctx);
     {
         // Sub-agents an older archive left live under their archived parent go with it.
-        let store = ctx.sessions.clone();
+        let sets = ctx.profiles.each();
         tokio::spawn(async move {
-            let swept = tokio::task::spawn_blocking(move || crate::routes::archive_orphaned_subagents(&store)).await;
+            let swept = tokio::task::spawn_blocking(move || {
+                sets.iter().map(|stores| crate::routes::archive_orphaned_subagents(&stores.sessions)).sum::<usize>()
+            })
+            .await;
             if let Ok(n @ 1..) = swept {
                 eprintln!("[sessions] archived {n} sub-agent chat(s) with their archived parent");
             }
@@ -53,9 +57,12 @@ pub fn start(ctx: &Ctx, auto_start_engine: bool) {
     }
     {
         // Sub-agent chats that stopped recording early, from Claude Code's own copy (#2645).
-        let store = ctx.sessions.clone();
+        let sets = ctx.profiles.each();
         tokio::spawn(async move {
-            let filled = tokio::task::spawn_blocking(move || crate::subagents::fill_short_chats(&store)).await;
+            let filled = tokio::task::spawn_blocking(move || {
+                sets.iter().map(|stores| crate::subagents::fill_short_chats(&stores.sessions)).sum::<usize>()
+            })
+            .await;
             if let Ok(n @ 1..) = filled {
                 eprintln!("[sessions] filled {n} sub-agent chat(s) from Claude Code's saved transcripts");
             }
@@ -75,8 +82,12 @@ pub fn start(ctx: &Ctx, auto_start_engine: bool) {
                     eprintln!("[worktrees] removed {root} ({branch}): its PR merged");
                 }
                 // Pictures no chat refers to any more (deleted or cleared chats).
-                let store = ctx.sessions.clone();
-                let removed = tokio::task::spawn_blocking(move || store.gc_blobs(BLOB_MIN_AGE)).await.unwrap_or(0);
+                let sets = ctx.profiles.each();
+                let removed = tokio::task::spawn_blocking(move || {
+                    sets.iter().map(|stores| stores.sessions.gc_blobs(BLOB_MIN_AGE)).sum::<usize>()
+                })
+                .await
+                .unwrap_or(0);
                 if removed > 0 {
                     eprintln!("[sessions] removed {removed} unused picture file(s)");
                 }
@@ -158,7 +169,10 @@ async fn start_engine(ctx: &Ctx, auto_start: bool) {
     let settings = crate::settings::current(ctx).await;
     let engine = crate::library::engine_settings(&settings);
     let base_url = format!("http://127.0.0.1:{}/v1", nekko_js::display(engine.get("port").unwrap_or(&json!(11500))));
-    crate::model_server::ensure_engine_provider(&ctx.settings, &base_url).await;
+    // Every profile's provider list gets the Model Server.
+    for stores in ctx.profiles.each() {
+        crate::model_server::ensure_engine_provider(&stores.settings, &base_url).await;
+    }
     // Opt-in only, and never fatal: a port taken by something else leaves a
     // line in the engine's log for the Models tab, not a failed launch.
     if auto_start && nekko_js::truthy(engine.get("autoStart")) {

@@ -44,6 +44,10 @@ export const LEGACY_PROFILE_ENTRIES: ReadonlySet<string> = new Set([
   'replies.jsonl', 'run', 'runners', 'vaizer.json', 'benchmarks.json', 'window-state.json',
   'claude-policy.json', 'dojo.json', 'measured-speeds.json', 'messaging-state.json',
   'provider-seal.key',
+  // Profiles (spec/platform/profiles.md): the registry, each profile's folder,
+  // and the layout version nekkod checks (crates/nekkod/src/layout.rs). Not
+  // `migration.json`: the loop below skips it by name, as this move's own journal.
+  'profiles', 'profiles.json', 'layout.json',
 ]);
 
 // The running Electron instance may already own these at the destination.

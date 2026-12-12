@@ -49,11 +49,16 @@ pub struct RunRequest<'a> {
     pub cancel: &'a Cancel,
     /// Every decoded chunk of stdout and stderr, as it arrives.
     pub on_output: &'a (dyn Fn(&str) + Send + Sync),
-    /// Environment changes on top of the daemon's own (and [`platform_env`]).
+    /// Environment changes on top of the daemon's own, less the app's own
+    /// variables ([`crate::procenv`]), and [`platform_env`].
     pub env: &'a [EnvChange],
     /// The chat this command runs for, so the Running monitor can name it
     /// beside the programs the command starts ([`crate::owners`]).
     pub owner: Option<&'a str>,
+    /// What the command's process tree must not see (another profile's
+    /// folders), hidden by the OS where it can ([`crate::sandbox::os`]).
+    /// `None` or empty runs the shell as before.
+    pub confine: Option<&'a crate::sandbox::os::Confinement>,
 }
 
 /// Strip stray double-quote characters from Windows PATH entries.
@@ -90,9 +95,12 @@ pub fn platform_env(windows: bool) -> Vec<EnvChange> {
     }
 }
 
-/// Apply [`platform_env`] and then `env` to a command about to spawn.
+/// Apply the scrub of the app's own variables ([`crate::procenv::scrubbed`]),
+/// [`platform_env`] and then `env` to a command about to spawn. What the
+/// caller sets after this (the chat id) is set on purpose and stays.
 pub(crate) fn apply_env(cmd: &mut tokio::process::Command, env: &[EnvChange]) {
-    for (key, value) in platform_env(cfg!(windows)).iter().chain(env) {
+    let scrub = crate::procenv::scrubbed();
+    for (key, value) in scrub.iter().chain(&platform_env(cfg!(windows))).chain(env) {
         match value {
             Some(v) => cmd.env(key, v),
             None => cmd.env_remove(key),
@@ -231,7 +239,7 @@ enum Kill {
 const KILL_GRACE: Duration = Duration::from_secs(5);
 
 fn command(req: &RunRequest<'_>, shell: &str) -> tokio::process::Command {
-    let mut cmd = tokio::process::Command::new(shell);
+    let mut cmd = crate::sandbox::os::shell_command(shell, req.confine);
     #[cfg(windows)]
     {
         // Node passes `/d /s /c "<command>"` verbatim (windowsVerbatimArguments).
@@ -530,6 +538,7 @@ mod tests {
             on_output: &|_| {},
             env: &[],
             owner: None,
+            confine: None,
         })
         .await;
         assert_eq!(out.stdout.trim(), "1");

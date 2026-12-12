@@ -1,0 +1,196 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Share link: open in the app or view on the web</title>
+<style>
+*{box-sizing:border-box}
+:root{--ease:cubic-bezier(.22,1,.36,1);
+ --w-bg:#fbf6f8;--w-ink:#16161c;--w-muted:#5d5970;--w-line:rgba(22,22,28,.1);--w-accent:#a9659c;--w-wash:rgba(22,22,28,.06);--w-ok:#15803d;
+ --a-paper:#0b0c14;--a-surface:#14151f;--a-surface-2:#1d1f2c;--a-line:#252735;--a-ink:#eaeaf4;--a-soft:#a3a4b6;--a-faint:#87899b;--a-accent:#c084b5;--a-ok:#4ec98a;--a-danger:#e0707a}
+body{margin:0;padding:40px;background:#efe9ec;color:#16161c;font:14px/1.45 'Inter Tight',system-ui,sans-serif}
+h1{font-size:20px;margin:0 0 4px}h1+p{color:#5d5970;margin:0 0 12px;max-width:900px}
+.replay{font:inherit;font-size:12px;border:0;border-radius:8px;padding:6px 12px;background:#16161c;color:#fff;cursor:pointer;margin-bottom:28px}
+main{display:flex;flex-wrap:wrap;gap:40px;align-items:flex-start}
+.frame{display:flex;flex-direction:column;gap:8px}
+.label{font-size:12px;font-weight:600;color:#3b3848}.label small{font-weight:400;color:#6d697c;display:block;max-width:400px}
+/* web frames */
+.web{width:400px;height:440px;background:var(--w-bg);border-radius:14px;overflow:hidden;box-shadow:0 0 0 1px var(--w-line),0 10px 28px rgba(169,101,156,.08);display:flex;flex-direction:column;color:var(--w-ink)}
+.web .nav{display:flex;align-items:center;gap:8px;padding:10px 16px;font-size:11px;font-weight:800;letter-spacing:.06em}
+.web .nav i{width:16px;height:12px;border-radius:3px;background:var(--w-accent);display:inline-block}
+.web .nav .nm{flex:1;font-weight:400;letter-spacing:0;color:var(--w-muted);font-size:12px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.stage{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 36px;text-align:center}
+.stage h3{margin:0 0 6px;font-size:20px;letter-spacing:-.02em}.stage p{margin:0;color:var(--w-muted);font-size:13px}
+/* the checklist */
+.checks{list-style:none;margin:20px 0 0;padding:0;display:grid;gap:12px;text-align:left;width:250px}
+.checks li{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--w-muted);opacity:.45;transition:opacity .2s var(--ease)}
+.checks li.on,.checks li.done{opacity:1;color:var(--w-ink)}
+.checks li small{display:block;color:var(--w-muted);font-size:11px}
+.mark{width:20px;height:20px;flex:none;position:relative}
+.mark .ring{position:absolute;inset:0;border-radius:50%;border:2px solid var(--w-line)}
+li.on .mark .ring{border-color:var(--w-accent) transparent var(--w-accent) var(--w-accent);animation:spin .8s linear infinite}
+li.done .mark .ring{border-color:var(--w-ok);background:var(--w-ok);animation:pop .2s var(--ease)}
+.mark svg{position:absolute;inset:0;stroke:#fff;stroke-width:2.4;fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:14;stroke-dashoffset:14}
+li.done .mark svg{animation:draw .24s .06s var(--ease) forwards}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes pop{from{transform:scale(.8);opacity:.4}to{transform:none;opacity:1}}
+@keyframes draw{to{stroke-dashoffset:0}}
+/* the file card */
+.card{width:300px;border-radius:14px;background:#fff;box-shadow:0 1px 2px rgba(22,22,28,.04),0 10px 28px rgba(169,101,156,.1);padding:20px;text-align:left;animation:rise .26s var(--ease) both}
+.file{display:flex;gap:12px;align-items:center}
+.glyph{width:40px;height:48px;border-radius:8px;background:#f3e8ee;display:grid;place-items:center;color:var(--w-accent);font-size:10px;font-weight:700;flex:none}
+.file b{display:block;font-size:15px}.file span{font-size:12px;color:var(--w-muted)}
+.sealed{display:flex;gap:6px;align-items:center;margin:14px 0 16px;font-size:12px;color:var(--w-ok)}
+.btns{display:grid;gap:8px}
+.b{height:40px;border-radius:10px;border:0;font:inherit;font-size:14px;font-weight:500;display:flex;align-items:center;justify-content:center;gap:8px;background:var(--w-wash);color:var(--w-ink)}
+.b.p{background:var(--w-accent);color:#fff}.b.q{background:none;color:var(--w-muted);height:28px;font-size:13px}
+.hint{font-size:11px;color:var(--w-muted);text-align:center;margin-top:10px}
+@keyframes rise{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:none}}
+/* opening the app */
+.launch{position:relative;width:72px;height:72px;margin-bottom:20px}
+.launch .logo{position:absolute;inset:14px;border-radius:12px;background:var(--w-accent);display:grid;place-items:center;color:#fff;font-weight:800;font-size:15px}
+.launch .wave{position:absolute;inset:14px;border-radius:14px;border:2px solid var(--w-accent);opacity:0;animation:wave 1.6s var(--ease) infinite}
+.launch .wave:nth-child(2){animation-delay:.53s}.launch .wave:nth-child(3){animation-delay:1.06s}
+@keyframes wave{0%{opacity:.5;transform:scale(1)}100%{opacity:0;transform:scale(1.9)}}
+.launch.ok .logo{background:var(--w-ok)}
+/* web viewer transition */
+.viewer{flex:1;margin:0 12px 12px;border-radius:10px;background:#fff;position:relative;overflow:hidden}
+.skel{position:absolute;inset:16px;display:grid;gap:10px;align-content:start}
+.skel i{height:12px;border-radius:6px;background:linear-gradient(90deg,#f1ecef 0%,#f8f4f6 40%,#f1ecef 80%) 0 0/300% 100%;animation:shimmer 1.2s linear infinite}
+.skel i:first-child{height:26px;width:60%}.skel i:nth-child(3){width:85%}.skel i:nth-child(5){width:70%}.skel i.blk{height:90px}
+@keyframes shimmer{from{background-position:100% 0}to{background-position:0 0}}
+.loadbar{position:absolute;left:0;top:0;height:2px;background:var(--w-accent);animation:bar 1.4s var(--ease) infinite}
+@keyframes bar{0%{width:0;opacity:1}80%{width:85%;opacity:1}100%{width:100%;opacity:0}}
+.page{position:absolute;inset:0;padding:18px;font-size:12px;color:#222;animation:fadein .26s var(--ease) both}
+.page h4{margin:0 0 8px;font-size:18px}
+@keyframes fadein{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.morph{animation:morph .22s var(--ease) forwards}
+@keyframes morph{to{opacity:0;transform:translateY(-8px) scale(.98)}}
+/* app frames */
+.app{width:560px;height:360px;background:var(--a-paper);color:var(--a-ink);border-radius:14px;overflow:hidden;box-shadow:0 0 0 1px var(--a-line);display:flex;position:relative}
+.side{width:150px;background:var(--a-surface);padding:14px 10px;display:grid;gap:4px;align-content:start;font-size:12px;color:var(--a-soft)}
+.side span{padding:6px 8px;border-radius:8px}.side span.on{background:var(--a-surface-2);color:var(--a-ink)}
+.body{flex:1;position:relative;padding:16px}
+.lib-head{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:14px}
+.tiles i{height:70px;border-radius:10px;background:var(--a-surface)}
+.veil{position:absolute;inset:0;background:color-mix(in srgb,var(--a-paper) 70%,transparent);display:grid;place-items:center;animation:fadein .2s var(--ease) both}
+.loader{width:300px;background:var(--a-surface);border-radius:12px;padding:18px;box-shadow:0 12px 40px #0008,0 0 0 1px #ffffff0d;animation:rise .2s var(--ease) both}
+.loader b{font-size:14px;display:block}.loader .sub{font-size:11px;color:var(--a-faint);margin-top:2px}
+.meter{height:4px;border-radius:2px;background:var(--a-surface-2);margin:14px 0;overflow:hidden}
+.meter i{display:block;height:100%;width:62%;background:var(--a-accent);transition:width .26s var(--ease)}
+.meter.ind i{width:35%;animation:slide 1.1s var(--ease) infinite}
+@keyframes slide{from{transform:translateX(-100%)}to{transform:translateX(300%)}}
+.asteps{display:grid;gap:6px;font-size:12px;color:var(--a-faint)}.asteps .on{color:var(--a-ink)}.asteps .done{color:var(--a-ok)}
+.asteps span::before{content:'○ ';}.asteps .on::before{content:'◐ '}.asteps .done::before{content:'✓ '}
+.a-btn{height:28px;padding:0 12px;border-radius:8px;font-size:12px;display:inline-flex;align-items:center;background:var(--a-surface-2);color:var(--a-ink);border:0}
+.a-btn.p{background:#190019;box-shadow:inset 0 0 0 1px #854f6c}
+.opened{position:absolute;inset:0;padding:14px;animation:fadein .26s var(--ease) both}
+.opened .bar{display:flex;gap:8px;align-items:center;font-size:12px}.opened .bar b{flex:1;font-size:13px}
+.opened .canvas{margin-top:12px;height:280px;border-radius:10px;background:radial-gradient(var(--a-line) 1px,transparent 1px) 0 0/18px 18px;display:grid;place-items:center;color:var(--a-faint);font-size:12px}
+.pill{font-size:10px;padding:2px 8px;border-radius:999px;background:color-mix(in srgb,var(--a-accent) 18%,transparent);color:var(--a-accent)}
+.err{width:300px;text-align:center}.err h4{margin:0 0 6px;font-size:15px}.err p{margin:0 0 14px;font-size:12px;color:var(--a-soft)}
+/* specs */
+.spec{width:560px;font-size:12px;color:#3b3848;line-height:1.6}
+.spec table{border-collapse:collapse;width:100%}.spec td,.spec th{text-align:left;padding:5px 8px;border-bottom:1px solid rgba(22,22,28,.08);vertical-align:top}
+.spec th{font-weight:600}.spec code{font:11px ui-monospace,monospace;background:rgba(22,22,28,.06);padding:1px 4px;border-radius:4px}
+.flow{width:560px;font-size:12px;line-height:1.7;color:#3b3848}.flow b{color:#16161c}
+@media (prefers-reduced-motion:reduce){*{animation-duration:1ms!important;animation-iteration-count:1!important}}
+</style>
+<h1>Share link: open in Nekko Agent or view on the web</h1>
+<p>A shared link (<code>nekkoagent.com/s/&lt;id&gt;#k=&lt;key&gt;</code>) checks itself in the browser, then offers two ways in: <b>Open in Nekko Agent</b> or <b>View on the web</b>. Opening the app hands it the link; the app moves to Library and shows a loader until the file is open. Builds on frames 7 and 9 of <a href="artifact-sharing-design-v2.html">artifact-sharing-design-v2</a>.</p>
+<button class="replay" onclick="document.querySelectorAll('main').forEach(m=>{const c=m.cloneNode(true);m.replaceWith(c)})">Replay the motion</button>
+<main>
+
+<div class="frame"><div class="label">1 · Checking the link<small>On arrival. The id and key are read from the address; nothing has gone anywhere yet.</small></div>
+<div class="web"><div class="nav"><i></i>NEKKO AGENT<span class="nm"></span></div>
+<div class="stage"><h3>Checking the link</h3><p>One moment.</p>
+<ul class="checks"><li class="on"><span class="mark"><span class="ring"></span></span><div>Checking the link</div></li>
+<li><span class="mark"><span class="ring"></span></span><div>Security check</div></li>
+<li><span class="mark"><span class="ring"></span></span><div>Ready to open</div></li></ul></div></div></div>
+
+<div class="frame"><div class="label">2 · Security check<small>The sealed file is fetched and opened here with the key. AES-GCM refuses a changed byte or the wrong key, so a tick means it is the file that was shared, untouched.</small></div>
+<div class="web"><div class="nav"><i></i>NEKKO AGENT<span class="nm"></span></div>
+<div class="stage"><h3>Security check</h3><p>Unlocking it in this browser. The key never leaves it.</p>
+<ul class="checks"><li class="done"><span class="mark"><span class="ring"></span><svg viewBox="0 0 20 20"><path d="M6 10.5l2.6 2.6L14 7.5"/></svg></span><div>Link checked</div></li>
+<li class="on"><span class="mark"><span class="ring"></span></span><div>Security check<small>Sealed end to end</small></div></li>
+<li><span class="mark"><span class="ring"></span></span><div>Ready to open</div></li></ul></div></div></div>
+
+<div class="frame"><div class="label">3 · Ready: choose how to open it<small>The checklist folds away (fade, 8px up) and the file card rises in its place. Open in Nekko Agent is first; View on the web is right under it. Download is quiet.</small></div>
+<div class="web"><div class="nav"><i></i>NEKKO AGENT<span class="nm"></span></div>
+<div class="stage"><div class="card">
+ <div class="file"><span class="glyph">HTML</span><div><b>Checkout design</b><span>Page · 24 KB</span></div></div>
+ <div class="sealed">✓ Verified and encrypted end to end</div>
+ <div class="btns"><button class="b p">Open in Nekko Agent</button><button class="b">View on the web</button><button class="b q">Download</button></div>
+</div><p class="hint" style="margin-top:12px">Opening in Nekko Agent keeps a read-only copy in your Library.</p></div></div></div>
+
+<div class="frame"><div class="label">4 · Opening Nekko Agent<small>Waves leave the mark while the browser hands over the link. The browser may ask "Open Nekko Agent?" first; the page says so.</small></div>
+<div class="web"><div class="nav"><i></i>NEKKO AGENT<span class="nm">Checkout design</span></div>
+<div class="stage"><div class="launch"><span class="wave"></span><span class="wave"></span><span class="wave"></span><span class="logo">N</span></div>
+<h3>Opening Nekko Agent…</h3><p>If your browser asks, choose Open.</p>
+<div class="btns" style="width:220px;margin-top:20px"><button class="b q">View on the web instead</button></div></div></div></div>
+
+<div class="frame"><div class="label">5a · Handed over<small>The tab lost focus to the app (blur or hidden within 4s). Waves stop; the mark turns green. It says Sent, not Opened: the browser never says whether the app took it.</small></div>
+<div class="web"><div class="nav"><i></i>NEKKO AGENT<span class="nm">Checkout design</span></div>
+<div class="stage"><div class="launch ok"><span class="logo">✓</span></div>
+<h3>Sent to Nekko Agent</h3><p>It opens in your Library there. You can close this tab.</p>
+<div class="btns" style="width:220px;margin-top:20px"><button class="b q">View on the web instead</button></div></div></div></div>
+
+<div class="frame"><div class="label">5b · Didn't open (after 4s, still focused)<small>No app answered. Offer the download and the web, never a dead end.</small></div>
+<div class="web"><div class="nav"><i></i>NEKKO AGENT<span class="nm">Checkout design</span></div>
+<div class="stage"><h3>Didn't open?</h3><p>Nekko Agent may not be installed on this computer.</p>
+<div class="btns" style="width:240px;margin-top:20px"><button class="b p">View on the web</button><button class="b">Download Nekko Agent</button><button class="b q">Try again</button></div></div></div></div>
+
+<div class="frame"><div class="label">6 · View on the web: the transition<small>The card fades up and out (150ms), the bar takes the file's name, the viewer rises in with a skeleton and a thin progress line at its top.</small></div>
+<div class="web"><div class="nav"><i></i>NEKKO AGENT<span class="nm">Checkout design</span><span class="b" style="height:28px;font-size:12px;padding:0 10px">Download</span><span class="b p" style="height:28px;font-size:12px;padding:0 10px">Open in app</span></div>
+<div class="viewer" style="animation:rise .26s var(--ease) both"><span class="loadbar"></span><div class="skel"><i></i><i></i><i></i><i class="blk"></i><i></i><i></i></div></div></div></div>
+
+<div class="frame"><div class="label">7 · View on the web: loaded<small>When the sandboxed frame says it has drawn (or the picture has decoded) the skeleton fades out under it and the page fades in, 4px up.</small></div>
+<div class="web"><div class="nav"><i></i>NEKKO AGENT<span class="nm">Checkout design</span><span class="b" style="height:28px;font-size:12px;padding:0 10px">Download</span><span class="b p" style="height:28px;font-size:12px;padding:0 10px">Open in app</span></div>
+<div class="viewer"><div class="page"><h4>Checkout</h4>the shared page, full width, sandboxed</div></div></div></div>
+
+<div class="frame"><div class="label">8 · Free link (nekkoagent.com/open#path=…)<small>Same checklist, two steps. The file is on the computer that made it, so there is nothing to view on the web; the page says how to get a web link.</small></div>
+<div class="web"><div class="nav"><i></i>NEKKO AGENT<span class="nm"></span></div>
+<div class="stage"><div class="launch"><span class="wave"></span><span class="wave"></span><span class="wave"></span><span class="logo">N</span></div>
+<h3>Opening in Nekko Agent…</h3><p>This link opens a file on the computer that made it.</p>
+<div class="btns" style="width:240px;margin-top:20px"><button class="b p">Open Nekko Agent</button><button class="b q">Don't have it? Download</button></div>
+<p class="hint">To view it in a browser too, share it from Nekko Agent.</p></div></div></div>
+
+<div class="frame"><div class="label">9 · In the app: the link arrives<small>The window comes forward and Library slides in (fade, 8px). A loader card sits over Library while the file is fetched and unlocked on this computer.</small></div>
+<div class="app"><div class="side"><span>Chats</span><span class="on">Library</span><span>Agents</span><span>Models</span></div>
+<div class="body"><div class="lib-head">Library</div><div class="tiles"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+<div class="veil"><div class="loader"><b>Opening “Checkout design”</b><div class="sub">Shared with you · from Nekko Cloud</div>
+<div class="meter"><i></i></div>
+<div class="asteps"><span class="done">Downloaded</span><span class="on">Unlocking on this computer</span><span>Opening in Library</span></div></div></div></div></div></div>
+
+<div class="frame"><div class="label">10 · In the app: open<small>The loader fades out (150ms) as the file opens full screen, read-only, marked Shared with you.</small></div>
+<div class="app"><div class="side"><span>Chats</span><span class="on">Library</span><span>Agents</span><span>Models</span></div>
+<div class="body"><div class="opened"><div class="bar"><span class="a-btn">‹ Library</span><b>Checkout design</b><span class="pill">Shared with you</span><span class="a-btn">Download</span></div><div class="canvas">the shared design</div></div></div></div></div>
+
+<div class="frame"><div class="label">11 · In the app: what can go wrong<small>Each in the loader card, with one way forward.</small></div>
+<div style="display:grid;gap:12px">
+<div class="app" style="height:150px"><div class="body" style="display:grid;place-items:center"><div class="err"><h4>Sign in to open this file</h4><p>It is shared with certain people. Sign in to Nekko Cloud as one of them.</p><span class="a-btn p">Sign in</span> <span class="a-btn">View on the web</span></div></div></div>
+<div class="app" style="height:130px"><div class="body" style="display:grid;place-items:center"><div class="err"><h4>This file is no longer shared</h4><p>Ask the person who sent it to share it again.</p><span class="a-btn">Close</span></div></div></div>
+<div class="app" style="height:130px"><div class="body" style="display:grid;place-items:center"><div class="err"><h4>This account can't open the file</h4><p>Signed in as aiko@acme.co. Ask the person who sent it to add you.</p><span class="a-btn">Close</span></div></div></div>
+</div></div>
+
+<div class="frame"><div class="label">How the browser opens the app</div>
+<div class="flow">
+<b>1.</b> View on the web or Open in Nekko Agent both start from the same checked page; the choice is the visitor's, every time.<br>
+<b>2.</b> Open in Nekko Agent navigates to <code>nekko-agent://library/shared?id=&lt;id&gt;&amp;k=&lt;key&gt;</code>. The key goes from this browser to the app on this computer; no server sees it.<br>
+<b>3.</b> Each step shows for at least 350ms. The page then waits up to 4s. A <code>blur</code> or a hidden tab means the app took it (5a); otherwise it offers Download and the web (5b).<br>
+<b>4.</b> The app checks the link the way the page did. If this computer shared the file, it opens the owner's own file. Otherwise it fetches the sealed bytes from Nekko Cloud as the signed-in account (so restricted shares work), unlocks them, keeps a copy in its Shared with you folder and opens it in Library.<br>
+<b>5.</b> A free link (<code>/open#path=</code>) keeps going straight to <code>nekko-agent://library/open?path=</code>.
+</div></div>
+
+<div class="frame"><div class="label">Motion</div>
+<div class="spec"><table>
+<tr><th>Moment</th><th>Motion</th><th>Time</th></tr>
+<tr><td>Active step</td><td>Accent ring turns</td><td>800ms a turn, while working</td></tr>
+<tr><td>Step done</td><td>Ring fills green and scales from 0.8; the tick draws</td><td>200ms + 240ms</td></tr>
+<tr><td>Each step</td><td>Shown at least this long, so a fast link still reads</td><td>350ms</td></tr>
+<tr><td>Checklist to card</td><td>Checklist fades 8px up; card rises 8px from 0.98</td><td>150ms out, 260ms in</td></tr>
+<tr><td>Opening the app</td><td>Three waves leave the mark, staggered</td><td>1.6s each, until handed over</td></tr>
+<tr><td>Card to viewer</td><td>Card fades up; viewer rises 8px; skeleton shimmers; a progress line runs</td><td>150ms out, 260ms in</td></tr>
+<tr><td>Loaded</td><td>Skeleton fades; content fades in 4px up</td><td>260ms</td></tr>
+<tr><td>App: Library in</td><td>View crossfades; loader card rises 8px from 0.98</td><td>200ms</td></tr>
+<tr><td>App: file open</td><td>Loader fades; the file opens full screen</td><td>150ms</td></tr>
+</table><p>Reduced motion: no turning ring, waves or shimmer; steps and screens crossfade only.</p></div></div>
+
+</main></html>

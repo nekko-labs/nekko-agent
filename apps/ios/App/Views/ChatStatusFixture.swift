@@ -49,7 +49,7 @@ struct ChatStatusFixture: View {
                         .allowsHitTesting(false)
                 }
             }
-            .navigationTitle("Chats")
+            .navigationTitle("Agents")
             .toolbar {
                 RootMascot(working: true, pull: pull)
                 ToolbarItem(placement: .topBarLeading) { ComputerMenu(path: $path, feedback: $feedback) }

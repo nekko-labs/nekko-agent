@@ -366,7 +366,7 @@ pub async fn send(ctx: &Ctx, adm: &Arc<Admission>, args: Vec<Value>) -> Result<V
         None => None,
     };
     if let Some(cid) = &client_id {
-        let store = ctx.sessions.clone();
+        let store = ctx.sessions_of(s(&opts, "sessionId"));
         let id = s(&opts, "sessionId").to_string();
         let session = tokio::task::spawn_blocking(move || store.get(&id)).await.map_err(|e| e.to_string())?;
         let ids = session.as_ref().and_then(|v| v.get("clientMessageIds"));
@@ -383,7 +383,7 @@ pub async fn send(ctx: &Ctx, adm: &Arc<Admission>, args: Vec<Value>) -> Result<V
 /// The computer a chat synced from another computer belongs to, or `None` for this computer's
 /// own chats (their files name no home: nekko-cloud strips it from this computer's records).
 async fn synced_home(ctx: &Ctx, session_id: &str) -> Option<String> {
-    let store = ctx.sessions.clone();
+    let store = ctx.sessions_of(session_id);
     let id = session_id.to_string();
     let meta = tokio::task::spawn_blocking(move || store.meta(&id)).await.ok()??;
     let home = meta.get("home")?;
@@ -394,7 +394,7 @@ async fn synced_home(ctx: &Ctx, session_id: &str) -> Option<String> {
 
 /// Whether a chat was imported from another provider's export (#2259): read-only history.
 async fn imported(ctx: &Ctx, session_id: &str) -> bool {
-    let store = ctx.sessions.clone();
+    let store = ctx.sessions_of(session_id);
     let id = session_id.to_string();
     tokio::task::spawn_blocking(move || store.is_imported(&id)).await.unwrap_or(false)
 }
@@ -417,7 +417,7 @@ async fn send_with(ctx: &Ctx, adm: &Arc<Admission>, opts: Value, queued: Option<
     let attended = !crate::claude_policy::is_unattended(&opts);
     let _attended = attended.then(|| adm.begin_attended());
     let _attended_local = if attended {
-        let settings = crate::settings::current(ctx).await;
+        let settings = crate::settings::of_chat(ctx, &session_id).await;
         let provider = settings
             .get("providers")
             .and_then(Value::as_array)
@@ -452,11 +452,13 @@ const INTERRUPT_SETTLE: Duration = Duration::from_secs(30);
 /// prompt at `index` at once, on the model picked for it, claiming it from
 /// the queue in the same write as its user message (host.ts
 /// `interruptQueuedPrompt`).
-pub async fn interrupt_queued(ctx: &Ctx, adm: &Arc<Admission>, args: Vec<Value>) -> Result<Value, String> {
+/// `chat:sendQueued` starts the same saved item but must never stop another reply.
+/// A separate route makes a Send now click safe even against an older engine.
+pub async fn start_queued(ctx: &Ctx, adm: &Arc<Admission>, args: Vec<Value>, interrupt: bool) -> Result<Value, String> {
     let session_id = args.first().and_then(Value::as_str).unwrap_or_default().to_string();
     let index = args.get(1).cloned().unwrap_or(Value::Null);
     let brain = args.get(2).cloned().unwrap_or(Value::Null);
-    let (st, id) = (ctx.sessions.clone(), session_id.clone());
+    let (st, id) = (ctx.sessions_of(&session_id), session_id.clone());
     let session = tokio::task::spawn_blocking(move || st.get(&id)).await.map_err(|e| e.to_string())?;
     let session = session.ok_or("Session not found.")?;
     let index = nekko_turn::variants::queued_index_valid(&session, &index).ok_or("Queued prompt not found.")?;
@@ -466,7 +468,7 @@ pub async fn interrupt_queued(ctx: &Ctx, adm: &Arc<Admission>, args: Vec<Value>)
     if adm.is_compacting(&session_id) {
         return Err("This chat is being compacted.".into());
     }
-    let settings = crate::settings::current(ctx).await;
+    let settings = crate::settings::of_chat(ctx, &session_id).await;
     let (opts, item) = nekko_turn::variants::interrupt_queued_plan(&session, index, &brain, &settings)?;
     let _interrupting = adm.begin_interrupt(&session_id);
 
@@ -479,6 +481,9 @@ pub async fn interrupt_queued(ctx: &Ctx, adm: &Arc<Admission>, args: Vec<Value>)
         }
     };
     if busy(ctx, adm, session_id.clone()).await {
+        if !interrupt {
+            return Err("This chat is already running. The message is still queued.".into());
+        }
         // The UI's Stop, then wait for the reply to let go of the chat.
         crate::routes::stop_chat(ctx, &session_id).await?;
         let until = tokio::time::Instant::now() + INTERRUPT_SETTLE;
@@ -488,7 +493,7 @@ pub async fn interrupt_queued(ctx: &Ctx, adm: &Arc<Admission>, args: Vec<Value>)
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
-    } else if ctx.image_turns.abort(&session_id) {
+    } else if interrupt && ctx.image_turns.abort(&session_id) {
         return Err("Image turn is still stopping. Try again when it finishes.".into());
     }
     if adm.is_compacting(&session_id) {
@@ -519,7 +524,7 @@ async fn admit(
     child_route: Option<(&Value, Option<&str>)>,
 ) -> Result<Admit, String> {
     let session_id = s(&opts, "sessionId").to_string();
-    let store = ctx.sessions.clone();
+    let store = ctx.sessions_of(&session_id);
     let session = {
         let (st, id) = (store.clone(), session_id.clone());
         tokio::task::spawn_blocking(move || st.get(&id)).await.map_err(|e| e.to_string())?
@@ -529,7 +534,7 @@ async fn admit(
     if !chained && adm.is_compacting(&session_id) {
         return ended(ctx, &session_id, "This chat is being compacted. Wait or move to a new chat.").await;
     }
-    let settings = crate::settings::current(ctx).await;
+    let settings = crate::settings::of_chat(ctx, &session_id).await;
     let provider = settings
         .get("providers")
         .and_then(Value::as_array)
@@ -658,6 +663,9 @@ async fn admit(
     };
     let kind = s(&provider, "kind");
 
+    // The chat's own profile holds its plugins, servers and hooks.
+    let profile_stores = ctx.profiles.stores_of(&session_id);
+    let profile_dir = profile_stores.scope.dir();
     let mut facts = Map::new();
     facts.insert(
         "workspaces".into(),
@@ -668,14 +676,16 @@ async fn admit(
         if offline || sandbox {
             json!([])
         } else {
-            settings.get("mcpServers").filter(|v| !v.is_null()).cloned().unwrap_or(json!([]))
+            // The person's servers and the connectors plugins that are on bring (#4329).
+            crate::plugins::mcp_servers(profile_dir, &settings)
         },
     );
     facts.insert("decide".into(), json!(!decide_with.is_null()));
     facts.insert("decideWith".into(), decide_with.clone());
     // Tool hooks run here (turns.rs, nekko-tools `hooks`); a sandbox chat runs none.
     if !sandbox {
-        facts.insert("hookRules".into(), settings.get("hooks").filter(|h| h.is_array()).cloned().unwrap_or(json!([])));
+        // The person's hooks and the ones plugins that are on bring (#4330).
+        facts.insert("hookRules".into(), crate::plugins::hook_rules(profile_dir, &settings));
     }
     // Opt-in usage reports: the provider's kind (never its name), the model id,
     // modes and counts. Never the prompt, folders or connector accounts.

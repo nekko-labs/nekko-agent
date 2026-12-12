@@ -378,8 +378,7 @@ pub const DOWNLOADS: &[&str] = &["models", "engine", "voice"];
 /// Settings go back to their defaults.
 async fn wipe(ctx: &Ctx, opts: &Value) -> Result<Value, String> {
     let models = opts.get("models").and_then(Value::as_bool) == Some(true);
-    let store = ctx.sessions.clone();
-    let data_dir = ctx.workspace.data_dir().to_path_buf();
+    let machine = ctx.machine_dir.clone();
     // Stop what could write a chat back: turns, their admission, compactions,
     // image turns, and the processes the agent started.
     for id in crate::routes::running_chats(ctx) {
@@ -397,30 +396,50 @@ async fn wipe(ctx: &Ctx, opts: &Value) -> Result<Value, String> {
     // sign-ins (the settings' own go with the reset below).
     ctx.computers.forget_all().await?;
     ctx.cloud.sign_out_and_forget().await?;
-    let tokens = data_dir.clone();
-    tokio::task::spawn_blocking(move || crate::keys::tokens(&tokens).clear()).await.map_err(|e| e.to_string())??;
-    // Chats, each command log first (a failure there keeps that chat).
-    let logs = ctx.turns.agent_logs.clone();
-    let cleared = tokio::task::spawn_blocking(move || store.clear_with("all", |id| logs.delete_blocking(id)))
-        .await
-        .map_err(|e| e.to_string())?;
-    let files = data_dir.clone();
-    tokio::task::spawn_blocking(move || wipe_files(&files, models)).await.map_err(|e| e.to_string())??;
-    ctx.changes.clear_memory();
+    // Every profile's sign-ins, chats, files and settings.
+    let mut cleared = Ok(0);
+    let sets = ctx.profiles.each();
+    for stores in &sets {
+        let tokens = stores.scope.dir().to_path_buf();
+        tokio::task::spawn_blocking(move || crate::keys::tokens(&tokens).clear())
+            .await
+            .map_err(|e| e.to_string())??;
+        // Chats, each command log first (a failure there keeps that chat).
+        let (store, logs) = (stores.sessions.clone(), stores.agent_logs.clone());
+        let done = tokio::task::spawn_blocking(move || store.clear_with("all", |id| logs.delete_blocking(id)))
+            .await
+            .map_err(|e| e.to_string())?;
+        if cleared.is_ok() {
+            cleared = done;
+        }
+        let (scope, machine) = (stores.scope.clone(), machine.clone());
+        tokio::task::spawn_blocking(move || wipe_files(&scope, &machine, models))
+            .await
+            .map_err(|e| e.to_string())??;
+        stores.changes.clear_memory();
+    }
     nekko_net::clear();
     ctx.accounts.clear(None);
-    let next = crate::settings::route(&ctx.settings, "settings:reset", &[]).await?;
+    let mut next = Value::Null;
+    for stores in &sets {
+        next = crate::settings::route(&stores.settings, "settings:reset", &[]).await?;
+    }
     cleared?;
     Ok(next)
 }
 
-/// The files a wipe removes under `data_dir` (see [`wipe`]): everything in
-/// `memory/` (the folder itself stays) and whatever chat files the store left
-/// in `sessions/` (command logs of deleted chats), every log (the live ones
-/// emptied in place, as their writers hold them open; rotated ones deleted),
-/// the agent browser's files, [`WIPE_OWNED`] and, with `models`, the
-/// [`DOWNLOADS`]. Nothing else in the data folder is touched.
-pub fn wipe_files(data_dir: &std::path::Path, models: bool) -> Result<(), String> {
+/// The files a wipe removes from the profile and the machine level (see
+/// [`wipe`]): everything in `memory/` (the folder itself stays) and whatever
+/// chat files the store left in `sessions/` (command logs of deleted chats),
+/// every log (the live ones emptied in place, as their writers hold them open;
+/// rotated ones deleted), the agent browser's files, [`WIPE_OWNED`] and, with
+/// `models`, the [`DOWNLOADS`], each where profiles/manifest.rs puts it.
+/// Nothing else in the data folder is touched.
+pub fn wipe_files(
+    scope: &crate::profiles::ProfileScope,
+    machine: &crate::profiles::MachineDir,
+    models: bool,
+) -> Result<(), String> {
     let gone = |r: std::io::Result<()>| match r {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
         _ => Ok(()),
@@ -435,17 +454,18 @@ pub fn wipe_files(data_dir: &std::path::Path, models: bool) -> Result<(), String
     let entries = |dir: &std::path::Path| -> Vec<std::path::PathBuf> {
         std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect()
     };
-    let mem = data_dir.join("memory");
+    let mem = scope.join("memory");
     std::fs::create_dir_all(&mem).map_err(|e| e.to_string())?;
-    for path in entries(&mem).into_iter().chain(entries(&data_dir.join("sessions"))) {
+    for path in entries(&mem).into_iter().chain(entries(&scope.join("sessions"))) {
         remove(&path)?;
     }
-    crate::logs::clear_dir(&data_dir.join("logs")).map_err(|e| e.to_string())?;
-    remove(&data_dir.join("desktop").join("agent-browser"))?;
-    remove(&data_dir.join("changes"))?;
+    crate::logs::clear_dir(&machine.join("logs")).map_err(|e| e.to_string())?;
+    remove(&machine.join("desktop").join("agent-browser"))?;
+    remove(&scope.join("changes"))?;
     let downloads: &[&str] = if models { DOWNLOADS } else { &[] };
     for name in WIPE_OWNED.iter().chain(downloads) {
-        remove(&data_dir.join(name))?;
+        let path = machine.locate(scope, name).ok_or_else(|| format!("{name} is not in profiles/manifest.rs"))?;
+        remove(&path)?;
     }
     Ok(())
 }
@@ -482,7 +502,7 @@ fn git_error(args: &[String], stderr: &str) -> String {
 
 impl StackHost for DaemonStacks<'_> {
     fn session(&self, id: &str) -> Option<Value> {
-        self.ctx.sessions.get(id)
+        self.ctx.sessions_of(id).get(id)
     }
 
     fn workspaces(&self) -> Vec<Value> {
@@ -505,11 +525,13 @@ impl StackHost for DaemonStacks<'_> {
     }
 
     fn request<'b>(&'b self, path: &'b str, body: Option<&'b [Value]>) -> BoxFuture<'b, Result<Value, String>> {
-        Box::pin(async move { self.ctx.workspace.prs().stack_request(path, body, self.token.as_deref()).await })
+        Box::pin(async move {
+            crate::workspace::active(self.ctx).prs().stack_request(path, body, self.token.as_deref()).await
+        })
     }
 
     fn refresh<'b>(&'b self, url: &'b str) -> BoxFuture<'b, Value> {
-        Box::pin(async move { self.ctx.workspace.prs().refresh_info(url, self.token.as_deref()).await })
+        Box::pin(async move { crate::workspace::active(self.ctx).prs().refresh_info(url, self.token.as_deref()).await })
     }
 
     fn create<'b>(&'b self, workspace_id: &'b str) -> BoxFuture<'b, Result<Value, String>> {
@@ -519,7 +541,7 @@ impl StackHost for DaemonStacks<'_> {
 
     fn save<'b>(&'b self, session: &'b mut Value) -> BoxFuture<'b, Result<(), String>> {
         Box::pin(async move {
-            let store = self.ctx.sessions.clone();
+            let store = self.ctx.sessions_of(session.get("id").and_then(Value::as_str).unwrap_or_default());
             let mut s = session.clone();
             let saved = tokio::task::spawn_blocking(move || store.save_whole(&mut s).map(|()| s))
                 .await
@@ -661,7 +683,7 @@ impl UpdateHost for DaemonSide<'_> {
     }
 
     fn skills_catalog<'a>(&'a self) -> BoxFuture<'a, Option<Value>> {
-        Box::pin(async move { Some(self.ctx.workspace.vaizer_catalog(true).await) })
+        Box::pin(async move { Some(crate::workspace::active(self.ctx).vaizer_catalog(true).await) })
     }
 
     fn emit(&self, channel: &str, payload: Value) {
@@ -672,6 +694,7 @@ impl UpdateHost for DaemonSide<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::profiles::{MachineDir, ProfileScope};
     use std::path::Path;
 
     fn golden() -> Value {
@@ -722,7 +745,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(tmp.path().join("changes")).unwrap();
         std::fs::write(tmp.path().join("changes/orphan.json"), "private original").unwrap();
-        wipe_files(tmp.path(), false).unwrap();
+        wipe_files(&ProfileScope::flat(tmp.path()), &MachineDir::new(tmp.path()), false).unwrap();
         assert!(!tmp.path().join("changes").exists());
     }
 
@@ -746,7 +769,8 @@ mod tests {
                 })
                 .unwrap();
             std::fs::create_dir_all(dir.join("sessions")).unwrap();
-            wipe_files(&dir, case["models"].as_bool() == Some(true)).unwrap();
+            wipe_files(&ProfileScope::flat(&dir), &MachineDir::new(&dir), case["models"].as_bool() == Some(true))
+                .unwrap();
             let next = nekko_settings::SettingsStore::new(&dir).reset().unwrap();
             assert_eq!(next, Value::Object(nekko_settings::defaults()));
             assert_eq!(tree(&dir), case["after"], "{}", case["name"]);

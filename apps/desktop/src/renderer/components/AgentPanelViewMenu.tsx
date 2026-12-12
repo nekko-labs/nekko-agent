@@ -2,6 +2,7 @@ import './agentPanelViewMenu.css';
 import { useStore } from '../store.js';
 import { useShown } from '../simpleMode.js';
 import { syncedHomes } from '../syncedComputers.js';
+import { profilesEnabled, profilesOf } from '../profiles.js';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { BranchIcon, CheckIcon, ChevronIcon, RobotIcon } from '../icons.js';
@@ -10,8 +11,8 @@ import { PrStatusIcon } from './SessionPrChip.js';
 import { ProviderMark } from './providers/ProviderMark.js';
 import { fillTone } from './contextTone.js';
 import {
-  DEFAULT_AGENT_PANEL_VIEW, GROUP_BY_LABELS, SORT_BY_LABELS, isDefaultView, withSort,
-  type AgentGroupBy, type AgentPanelView, type AgentSortBy,
+  DEFAULT_AGENT_PANEL_VIEW, GROUP_BY_LABELS, SORTS, SORT_BY_LABELS, isDefaultView, withSort,
+  type AgentGroupBy, type AgentPanelView,
 } from '../views/agentPanelView.js';
 
 type Sub = 'group' | 'sort' | 'show';
@@ -36,6 +37,8 @@ export function AgentPanelViewMenu({ x, y, view, onChange, onClose }: {
 }) {
   // A connected computer, or a chat here that is another computer's through Nekko Cloud (#3143).
   const hasComputers = useShown('computers', { computers: useStore((s) => s.computers.length > 0 || syncedHomes(s.sessions).length > 0) });
+  // Profiles, slice 2: group the cards by profile once there is more than one.
+  const hasProfiles = useStore((s) => profilesEnabled(s.settings) && profilesOf(s.settings).length > 1);
   const ref = useRef<HTMLDivElement>(null);
   const subRef = useRef<HTMLDivElement>(null);
   const rowRefs = useRef<Partial<Record<Sub, HTMLButtonElement | null>>>({});
@@ -168,23 +171,21 @@ export function AgentPanelViewMenu({ x, y, view, onChange, onClose }: {
           }}
         >
           {sub === 'group' && <>
-            {(hasComputers ? ['status', 'project', 'date', 'computer'] as AgentGroupBy[] : ['status', 'project', 'date'] as AgentGroupBy[]).map((g) => (
+            {(['status', 'project', 'date', ...(hasComputers ? ['computer'] : []), ...(hasProfiles ? ['profile'] : [])] as AgentGroupBy[]).map((g) => (
               <Choice key={g} checked={view.groupBy === g} onClick={() => set({ groupBy: g })}>{GROUP_BY_LABELS[g]}</Choice>
             ))}
             <Divider />
             <Choice checked={view.groupBy === 'none'} onClick={() => set({ groupBy: 'none' })}>None</Choice>
           </>}
           {sub === 'sort' && <>
-            {(['manual', 'updated', 'created', 'name'] as AgentSortBy[]).map((s) => (
-              <Choice key={s} checked={view.sortBy === s} onClick={() => onChange(withSort(view, s))}
-                title={s === 'manual' ? 'The order you dragged cards into, newest first for the rest' : undefined}>
+            {SORTS.map((s) => (
+              <Choice key={s} checked={view.sortBy === s} onClick={() => onChange(withSort(view, s))}>
                 {SORT_BY_LABELS[s]}
               </Choice>
             ))}
             <Divider />
-            {/* Manual order has no direction: it is whatever you dragged. */}
-            <Choice checked={view.sortBy !== 'manual' && view.direction === 'desc'} disabled={view.sortBy === 'manual'} onClick={() => set({ direction: 'desc' })}>Descending</Choice>
-            <Choice checked={view.sortBy !== 'manual' && view.direction === 'asc'} disabled={view.sortBy === 'manual'} onClick={() => set({ direction: 'asc' })}>Ascending</Choice>
+            <Choice checked={view.direction === 'desc'} onClick={() => set({ direction: 'desc' })}>Descending</Choice>
+            <Choice checked={view.direction === 'asc'} onClick={() => set({ direction: 'asc' })}>Ascending</Choice>
           </>}
           {sub === 'show' && <div className="agent-show-columns"><section aria-label="Show in the panel"><h3 className="agent-show-heading">Show</h3>
             <Choice toggle checked={view.showMetadata} onClick={() => set({ showMetadata: !view.showMetadata })}

@@ -19,7 +19,9 @@ describe('contextual follow-up choices', () => {
     expect(html).toContain('Suggested follow-ups');
     expect(html).toContain('Inspect saved PNGs</button>');
     expect(html).toContain('Try another viewer</button>');
-    expect(html).toContain('Start in a subagent</summary>');
+    expect(html).toMatch(/<summary[^>]+class="lifted-chip [^"]+">Start in a subagent .*lifted-chip-caret/);
+    expect(html.match(/<button[^>]+class="lifted-chip /g)).toHaveLength(4);
+    expect(html).not.toContain('btn-outline');
     expect(html).toContain('Choose a suggestion to delegate');
     expect(html).not.toContain('role="radiogroup"');
     expect(html).not.toContain('<select');

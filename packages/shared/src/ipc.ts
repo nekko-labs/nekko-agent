@@ -21,6 +21,7 @@ import type {
 } from './files.js';
 import type { LogInfo, LogRead, LogReadOptions } from './logs.js';
 import type { DesignBoard, DesignPage, GenerateDesignInput } from './design.js';
+import type { SharedCopy, SharedCopyMeta } from './shared-files.js';
 import type { AutomationTask, NewTask } from './tasks.js';
 import type { TrainingRun, NewTrainingRun } from './training.js';
 import type { NewWorkflow, Workflow, WorkflowEvent, WorkflowRun, WorkflowsSnapshot } from './workflows.js';
@@ -208,6 +209,7 @@ export const IpcChannels = {
   /** Change or remove a queued prompt, checked against the text the editor showed (a phone's queue). */
   chatEditQueued: 'chat:editQueued',
   chatInterruptQueued: 'chat:interruptQueued',
+  chatSendQueued: 'chat:sendQueued',
   chatSteer: 'chat:steer',
   chatSuggest: 'chat:suggest',
   resourceQueue: 'resource:queue',
@@ -308,6 +310,7 @@ export const IpcChannels = {
   storageRemoveRunnerImage: 'storage:removeRunnerImage',
 
   fileRead: 'file:read',
+  fileImageThumbnail: 'file:imageThumbnail',
   fileWrite: 'file:write',
   dirList: 'dir:list',
   /** Files in a chat's or saved folder, relative to it, secrets hidden (IO-33 FA-1). */
@@ -386,6 +389,31 @@ export const IpcChannels = {
   skillsRunnable: 'skills:runnable',
   skillInstall: 'skill:install',
   skillUninstall: 'skill:uninstall',
+
+  /** Plugins (#4324 to #4326): the engine owns them. */
+  pluginsList: 'plugins:list',
+  pluginsInspect: 'plugins:inspect',
+  pluginsInstall: 'plugins:install',
+  pluginsSetEnabled: 'plugins:setEnabled',
+  pluginsRemove: 'plugins:remove',
+  pluginsContributions: 'plugins:contributions',
+  pluginsLog: 'plugins:log',
+  pluginsClaudeCode: 'plugins:claudeCode',
+  pluginsCatalog: 'plugins:catalog',
+  pluginsCatalogInspect: 'plugins:catalogInspect',
+  pluginsCatalogInstall: 'plugins:catalogInstall',
+  pluginsRefreshKillList: 'plugins:refreshKillList',
+  pluginsSurfaces: 'plugins:surfaces',
+  /** tools:run (#4334): a plugin's tool run, its folders and policy, and the questions waiting. */
+  pluginsRunTool: 'plugins:runTool',
+  pluginsToolAccess: 'plugins:toolAccess',
+  pluginsSetToolAccess: 'plugins:setToolAccess',
+  pluginsToolAsks: 'plugins:toolAsks',
+  pluginsAnswerToolAsk: 'plugins:answerToolAsk',
+  /** One customizations document (#4335): what shows, theme, rail, placements; and its export as a Style plugin. */
+  customizationsGet: 'customizations:get',
+  customizationsUpdate: 'customizations:update',
+  pluginsExportStyle: 'plugins:exportStyle',
 
   vaizerCatalog: 'vaizer:catalog',
   vaizerSkillMd: 'vaizer:skillMd',
@@ -700,6 +728,14 @@ export const IpcEvents = {
   remoteSafetyExit: 'remote:safetyExit',
   /** Decision 0064: another Mac in an organization went offline mid-job, or a runner went into Error. */
   runnersFleetAlert: 'runners:fleetAlert',
+  /** A plugin's tool run is waiting for the person (`PluginToolAsk`). */
+  pluginToolAsk: 'plugins:toolAsk',
+  /** A plugin's question was answered, timed out or dropped: `{ id, approved }`. */
+  pluginToolAskDone: 'plugins:toolAskDone',
+  /** The customizations document changed, from any window, app or sync: the whole `Customizations`. */
+  customizationsChanged: 'customizations:changed',
+  /** A plugin was installed, updated, switched or removed: `{ id }` (#4342). Reload what plugins add. */
+  pluginsChanged: 'plugins:changed',
 } as const;
 
 /**
@@ -1160,6 +1196,7 @@ export interface NekkoApi {
   steerChat(sessionId: string, text: string): Promise<Session | null>;
   /** Stop active work, then start the selected queued prompt on the chosen model. Resolves when its turn ends. */
   interruptQueuedPrompt(sessionId: string, index: number, brain?: { providerId: string; modelId: string }): Promise<void>;
+  sendQueuedPrompt(sessionId: string, index: number, brain?: { providerId: string; modelId: string }): Promise<void>;
   /**
    * Model-written next-step ideas for a chat that just answered: a few short
    * follow-ups for one-click chips plus the single most likely next message
@@ -1373,6 +1410,8 @@ export interface NekkoApi {
 
   /** Read a file as text (for the in-app viewer/editor). */
   readFile(path: string): Promise<FileContent>;
+  /** A bounded local raster preview; never returns the original bytes. */
+  readImageThumbnail?(path: string): Promise<FileContent>;
   /**
    * Serve a local .html page with its folder so it renders with its own
    * stylesheets, scripts and images (answered by the host, not the engine).
@@ -1391,6 +1430,15 @@ export interface NekkoApi {
    * Returns a data URL (`data:image/webp;base64,...`) or null when not cached.
    */
   libraryThumbGet?(path: string, revision: string | number): Promise<string | null>;
+  /**
+   * Keep an unlocked shared file as the copy for that share (main/sharedFiles.ts, #4720) and
+   * answer its path, so Library opens it like any other file. The desktop app only.
+   */
+  saveSharedCopy?(id: string, name: string, bytes: Uint8Array, meta?: SharedCopyMeta): Promise<string>;
+  /** Every shared copy kept, for Library's Shared with you files (#4728). The desktop app only. */
+  listSharedCopies?(): Promise<SharedCopy[]>;
+  /** Forget one share's kept copy. The desktop app only. */
+  removeSharedCopy?(id: string): Promise<void>;
   /** Write a Library thumbnail to the on-disk cache. `data` is a data URL. */
   libraryThumbPut?(path: string, revision: string | number, data: string): Promise<void>;
   /**
@@ -1514,6 +1562,42 @@ export interface NekkoApi {
   listInstalledSkills(): Promise<import('./skills-market.js').InstalledSkillRecord[]>;
   listExternalSkills(): Promise<import('./skills.js').SkillDef[]>;
   skillTargets(): Promise<import('./skills-market.js').InstallTargetInfo[]>;
+  /** Plugins: the engine reads, checks and installs them; Settings › Plugins only shows what it answers. */
+  listPlugins(): Promise<import('./plugins.js').InstalledPlugin[]>;
+  inspectPlugin(pkg: import('./plugins.js').PluginPackageRef): Promise<import('./plugins.js').PluginInspection>;
+  /** `approve` is the fingerprint the person was shown; without it a new plugin comes back as `needsApproval`. */
+  installPlugin(pkg: import('./plugins.js').PluginPackageRef, approve?: string): Promise<import('./plugins.js').PluginInstallOutcome>;
+  setPluginEnabled(id: string, enabled: boolean): Promise<import('./plugins.js').InstalledPlugin>;
+  removePlugin(id: string): Promise<import('./plugins.js').InstalledPlugin>;
+  pluginContributions(): Promise<import('./plugins.js').PluginContributions>;
+  pluginLog(limit?: number): Promise<import('./plugins.js').PluginLogEvent[]>;
+  /** The Claude Code plugins installed on the engine's computer, to add as Nekko plugins (#4331). */
+  claudeCodePlugins(): Promise<import('./plugins.js').ClaudeCodePlugin[]>;
+  /** Nekko's plugin catalog (#4338, #4339); `refresh` fetches it now instead of using a copy up to 6 hours old. */
+  pluginCatalog?(refresh?: boolean): Promise<import('./plugins.js').PluginCatalog>;
+  /** What installing a catalog plugin would do; its files are fetched and checked first. */
+  inspectCatalogPlugin?(id: string): Promise<import('./plugins.js').CatalogInspection>;
+  /** Installs or updates a catalog plugin; `approve` is the fingerprint the person was shown. */
+  installCatalogPlugin?(id: string, approve?: string): Promise<import('./plugins.js').PluginInstallOutcome>;
+  /** The surface registry: official surfaces, then plugins' panels, monitors and commands (#4332). */
+  pluginSurfaces(): Promise<import('./plugins.js').PluginSurfaces>;
+  /** Runs an agent tool for a plugin with `tools:run`, as the plugin, in its folders only (#4334). */
+  pluginRunTool(id: string, call: { tool: string; input: Record<string, unknown> }): Promise<import('./plugins.js').PluginToolResult>;
+  pluginToolAccess(id: string): Promise<import('./plugins.js').PluginToolAccess>;
+  /** Only from Settings or the CLI: never reachable from a plugin's frame. */
+  setPluginToolAccess(id: string, access: import('./plugins.js').PluginToolAccess): Promise<import('./plugins.js').PluginToolAccess>;
+  pluginToolAsks(): Promise<import('./plugins.js').PluginToolAsk[]>;
+  answerPluginToolAsk(id: string, approved: boolean): Promise<void>;
+  /** A plugin's question arrived or went away: re-read `pluginToolAsks()`. */
+  onPluginToolAsks?(cb: () => void): () => void;
+  /** A plugin was installed, updated, switched or removed, from any app (`plugin dev` too). */
+  onPluginsChanged?(cb: (e: { id: string }) => void): () => void;
+  /** The person's customizations, as one document the engine keeps (#4335). */
+  getCustomizations(): Promise<import('./customizations.js').Customizations>;
+  updateCustomizations(patch: import('./customizations.js').CustomizationsPatch): Promise<import('./customizations.js').Customizations>;
+  onCustomizationsChanged?(cb: (doc: import('./customizations.js').Customizations) => void): () => void;
+  /** Writes what shows and a theme as a Style plugin package. */
+  exportStylePlugin(opts: { name: string; theme?: import('./customizations.js').StyleTheme | null; author?: string }): Promise<import('./customizations.js').StyleExport>;
   /** An app's config file and what Nekko has changed in it (OpenClaw first, #3774). */
   appConfigStatus(app: string): Promise<import('./app-config.js').AppConfigStatus>;
   appConfigPlan(app: string, action: import('./app-config.js').AppConfigAction, options?: import('./app-config.js').UseNekkoOptions): Promise<import('./app-config.js').AppConfigPlan>;

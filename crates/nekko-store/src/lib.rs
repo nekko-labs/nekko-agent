@@ -131,12 +131,19 @@ pub struct SessionStore {
     /// every write of a chat here writes its pending save first, so nothing
     /// ever reads a chat older than the turn has made it.
     deferred: Mutex<HashMap<String, Deferred>>,
+    /// Incognito chats' transcripts, which are never written (#4767): the
+    /// chat of each one's latest turn, kept after the turn ends until the
+    /// engine stops, the chat is deleted or Incognito is turned off. Reads of
+    /// the chat take their `messages` from here.
+    incognito: Mutex<HashMap<String, Arc<Mutex<Value>>>>,
     holds: std::sync::atomic::AtomicU64,
     /// Each chat's finder view, valid while its file stands as it did ([`finder`]).
     finder: Mutex<finder::ViewCache>,
     /// The small fields a `session_meta` event carries, as of each chat's last
     /// write here ([`meta_event`]).
     meta_fields: Mutex<HashMap<String, Value>>,
+    /// A local archive/restore was saved (including its descendants). Remote merges do not notify.
+    archive_notifier: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
 }
 
 /// Session ids are `s_<time>_<random>` (base36 and base64url). Anything else
@@ -265,11 +272,18 @@ impl SessionStore {
             rescan: RESCAN_EVERY,
             holds: std::sync::atomic::AtomicU64::new(0),
             meta_fields: Mutex::new(HashMap::new()),
+            archive_notifier: Mutex::new(None),
             all: RwLock::new(()),
             chats: Mutex::new(HashMap::new()),
             deferred: Mutex::new(HashMap::new()),
+            incognito: Mutex::new(HashMap::new()),
             finder: Mutex::new(finder::ViewCache::default()),
         }
+    }
+
+    /// Called once after a local archive/restore and its cascade, so the host can sync it promptly.
+    pub fn set_archive_notifier(&self, notify: impl Fn() + Send + Sync + 'static) {
+        *self.archive_notifier.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(notify));
     }
 
     /// Look at every chat file again after `every` instead of [`RESCAN_EVERY`].
@@ -468,10 +482,51 @@ impl SessionStore {
         self.deferred.lock().unwrap_or_else(|e| e.into_inner()).contains_key(id)
     }
 
+    /// Hold an incognito chat's transcript in memory, never written: from now
+    /// on every read of the chat takes its `messages` from `session` (a
+    /// running turn's chat, so each checkpoint shows at once). #4767: before,
+    /// nothing kept it, so a window reloading the chat and the next turn both
+    /// found only the file, which never had it.
+    pub fn hold_incognito(&self, session: &Arc<Mutex<Value>>) {
+        let id = session
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        if valid_id(&id) {
+            self.incognito.lock().unwrap_or_else(|e| e.into_inner()).insert(id, session.clone());
+        }
+    }
+
+    /// The transcript held for incognito chat `id`, if there is one.
+    pub fn held_transcript(&self, id: &str) -> Option<Value> {
+        let held = self.incognito.lock().unwrap_or_else(|e| e.into_inner()).get(id).cloned()?;
+        held.lock().unwrap_or_else(|e| e.into_inner()).get("messages").cloned()
+    }
+
+    /// Stop holding chat `id`'s transcript, returning it.
+    pub(crate) fn release_incognito(&self, id: &str) -> Option<Value> {
+        let held = self.incognito.lock().unwrap_or_else(|e| e.into_inner()).remove(id)?;
+        held.lock().unwrap_or_else(|e| e.into_inner()).get("messages").cloned()
+    }
+
+    /// A chat read from its file, with the transcript held for it in place of the file's.
+    fn with_held(&self, id: &str, mut chat: Value) -> Value {
+        if let Some(messages) = self.held_transcript(id)
+            && let Some(obj) = chat.as_object_mut()
+        {
+            obj.insert("messages".into(), messages);
+        }
+        chat
+    }
+
     /// `getSession`: the whole chat, or `None` when there is no such (readable) chat.
+    /// An incognito chat's transcript is the one held in memory ([`hold_incognito`](Self::hold_incognito)).
     pub fn get(&self, id: &str) -> Option<Value> {
         let _ = self.flush(id);
-        self.get_raw(id)
+        self.get_raw(id).map(|chat| self.with_held(id, chat))
     }
 
     /// [`get`](Self::get) with the chat's pictures left as the `nekko-blob:<name>`
@@ -485,7 +540,22 @@ impl SessionStore {
         if !valid_id(id) {
             return None;
         }
-        Self::read_as(&self.dir.join(format!("{id}.json")), false)
+        Self::read_as(&self.dir.join(format!("{id}.json")), false).map(|chat| self.with_held(id, chat))
+    }
+
+    /// The transcript chat `id`'s file holds now, pictures left as references:
+    /// what a save of an incognito chat writes back unchanged.
+    pub(crate) fn file_transcript(&self, id: &str) -> Vec<Value> {
+        if !valid_id(id) {
+            return Vec::new();
+        }
+        match Self::read_as(&self.dir.join(format!("{id}.json")), false) {
+            Some(Value::Object(mut chat)) => match chat.remove("messages") {
+                Some(Value::Array(messages)) => messages,
+                _ => Vec::new(),
+            },
+            _ => Vec::new(),
+        }
     }
 
     /// [`get`](Self::get) as the file stands, for a caller already inside the chat's lock.

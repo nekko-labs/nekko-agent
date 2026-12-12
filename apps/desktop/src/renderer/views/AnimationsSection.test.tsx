@@ -4,7 +4,8 @@ import type { AppSettings } from '@nekko-agent/shared';
 import { describe, expect, it, vi } from 'vitest';
 import { matchSettingsPages } from '../settingsIndex.js';
 import { stepTextScale, TEXT_SCALES } from '../textScale.js';
-import { AnimationsSection } from './DesktopBehaviorSections.js';
+import { AccessibilitySection, AnimationsSection } from './DesktopBehaviorSections.js';
+import { matchSettings } from '../settingsIndex.js';
 import { StyleSection } from './StyleSection.js';
 import { SETTINGS_GROUPS } from './SettingsView.js';
 
@@ -57,5 +58,27 @@ describe('stepTextScale', () => {
   it('moves a saved size between two steps onto a step', () => {
     expect(stepTextScale(95, 1)).toBe(100);
     expect(stepTextScale(95, -1)).toBe(90);
+  });
+});
+
+describe('Settings > Look and layout > Accessibility', () => {
+  const renderA = (settings: Partial<AppSettings>) => renderToStaticMarkup(<AccessibilitySection settings={settings as AppSettings} update={() => {}} />);
+
+  it('has its own anchor, so the Customize page link lands on it', () => {
+    expect(renderA({})).toContain('id="accessibility"');
+  });
+
+  it('offers Match system (the default) and Always, and no way to undo the OS', () => {
+    const html = renderA({});
+    expect(html).toContain('>Reduce motion<');
+    expect(html).toMatch(/<option value="system" selected="">Match system<\/option>/);
+    expect(html).toContain('>Always<');
+    expect(html).not.toMatch(/Never|value="off"/);
+    expect(renderA({ reduceMotion: 'always' })).toMatch(/<option value="always" selected="">Always<\/option>/);
+  });
+
+  it('is found by searching motion or accessibility', () => {
+    expect(matchSettings('reduce motion').map((e) => e.id)).toContain('reduce-motion');
+    expect(matchSettings('accessibility').map((e) => e.id)).toContain('reduce-motion');
   });
 });
