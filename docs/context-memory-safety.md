@@ -32,6 +32,8 @@ The agent's `bash` tool runs each command in `/bin/sh` on macOS and Linux and in
 
 A search that finds nothing (`rg`, `grep`, `findstr`, `git grep`, a `dir` that says `File Not Found`) reads as `(no matches)`, not as a failed command, when the search is what ended the command.
 
+Each command is a new shell, but a `cd` carries over: when a command changes directory (`cd`, `cd /d`, `pushd`, or a leading `cd <folder> && ...`), the chat's next command starts in that folder and the result says so. Only folders inside the chat's folders are followed, and restarting the app starts again in the chat project.
+
 ## Does Nekko Agent have persistent memory?
 
 **Yes.** Nekko stores global and workspace memory notes as Markdown and provides a manager for reviewing, editing and deleting them. A chat can use all memory, only its project folders' memory, or no memory. An incognito chat reads no memory. The first time you open the Memory page, a short guide explains it; **Memory guide** on the page opens it again.

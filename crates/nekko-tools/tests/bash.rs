@@ -254,6 +254,44 @@ async fn git_helpers_run_in_cmd_when_git_is_installed() {
     assert_eq!((lines, res.is_error), (vec!["one", "two"], false), "{}", res.output);
 }
 
+/// #4763: a `cd` carries over to the chat's next command, inside its folders.
+#[tokio::test]
+async fn a_cd_carries_over_to_the_next_command() {
+    let (mut ctx, dir) = folder_chat("sticky");
+    let repo = dir.join("repo");
+    std::fs::create_dir_all(repo.join("src")).unwrap();
+    std::fs::write(repo.join("src").join("marker.txt"), "here\n").unwrap();
+    let repo_s = repo.to_string_lossy().into_owned();
+    #[cfg(windows)]
+    let (go, show, read) = (format!("cd /d \"{repo_s}\" && echo moved"), "cd", "type src\\marker.txt");
+    #[cfg(not(windows))]
+    let (go, show, read) = (format!("cd '{repo_s}' && echo moved"), "pwd", "cat src/marker.txt");
+    let res = bash(&ctx, &go).await;
+    assert!(!res.is_error, "{}", res.output);
+    assert!(
+        res.output.ends_with(&format!("\n(Working directory is now {repo_s}; the next command starts there.)")),
+        "{}",
+        res.output
+    );
+    // The next calls start there, and say nothing more about it.
+    let res = bash(&ctx, show).await;
+    assert_eq!(res.output.trim(), repo_s);
+    assert_eq!(bash(&ctx, read).await.output.trim(), "here");
+    // A failure there names the folder it ran in.
+    let res = bash(&ctx, "exit 3").await;
+    assert!(res.output.starts_with(&format!("(Ran in {repo_s}.)\nCommand failed (exit code 3)")), "{}", res.output);
+    // Back to the chat project: nothing is remembered any more.
+    let res = bash(&ctx, "cd ..").await;
+    assert!(res.output.contains(&format!("(Working directory is now {}", dir.to_string_lossy())), "{}", res.output);
+    assert_eq!(bash(&ctx, show).await.output.trim(), dir.to_string_lossy());
+    // Outside the chat's folders (a jail with no prompt), the next command stays put.
+    ctx.sandbox_mode = SandboxMode::WorkspaceJail;
+    let res = bash(&ctx, "cd ..").await;
+    assert!(res.output.contains("outside this chat's folders"), "{}", res.output);
+    assert_eq!(bash(&ctx, show).await.output.trim(), dir.to_string_lossy());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// A chat whose folder is a Nekko chat worktree, with an approver that fails
 /// the test if it is asked (#2780).
 #[cfg(not(windows))]

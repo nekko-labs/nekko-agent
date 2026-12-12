@@ -924,6 +924,10 @@ pub struct ChatAccess {
     pub granted: Vec<String>,
     /// Set by "Allow all this session": outside paths run without asking.
     pub open: bool,
+    /// Where the chat's shell commands start when the call names no `cwd`:
+    /// the folder an earlier command `cd`-ed to, inside the chat's folders
+    /// (#4763). `None` starts them in the chat project.
+    pub shell_cwd: Option<String>,
 }
 
 impl ChatAccess {
