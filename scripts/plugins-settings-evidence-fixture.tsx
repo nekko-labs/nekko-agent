@@ -22,7 +22,7 @@ const entry = (id: string, name: string, level: CatalogPlugin['releases'][0]['le
   available: { version, level, commit: 'a'.repeat(40) }, ...over,
 });
 const CATALOG: CatalogPlugin[] = [
-  entry('nekko.ide', 'IDE', 'style', ['themes'], 'Dark and light themes in the style of a code editor, with matching code colours.', { featured: true, added: day(40), preview: 'preview.png' }),
+  entry('nekko.ide', 'IDE', 'style', ['themes'], 'Dark and light themes in the style of a code editor, with matching code colours.', { featured: true, added: day(40), preview: 'preview.png', screenshots: ['shots/light.png'], license: 'MIT', homepage: 'https://nekko.example/ide', releases: [{ version: '1.0.0', commit: 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678', level: 'style', name: 'IDE', minimumNekko: '0.42.0', permissions: [], files: [{ path: 'nekko.json', sha256: 'a', size: 1 }, { path: 'README.md', sha256: 'b', size: 1 }] }], available: { version: '1.0.0', level: 'style', commit: 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678' } }),
   entry('nekko.italiano', 'Italiano', 'style', ['languages'], "Nekko Agent in Italian. Words it doesn't have yet stay in English.", { featured: true, added: day(30), preview: 'preview.png' }),
   entry('nekko.getsu', 'Getsu', 'mod', ['panels'], 'A Getsu panel beside your chats, and a command to send it what you are working on.', { featured: true, added: day(20), preview: 'preview.png' }),
   entry('nekko.review-kit', 'Review kit', 'mod', ['skills'], 'Skills for reviewing a pull request: read the diff, list the risks, write the review.', { featured: true, added: day(25), installed: '0.4.1' }, '0.5.0'),
@@ -40,8 +40,8 @@ const THEMES: Record<string, [string, string, string, string, string, string]> =
   'nekko.retro': ['#282828', '#1d2021', '#ebdbb2', '#fabd2f', '#fb4934', '#b8bb26'],
 };
 // A mini app window in the theme's colours, or a few words for a language, as a picture would show it.
-const picture = (id: string) => {
-  const t = THEMES[id];
+const picture = (id: string, path = 'preview.png') => {
+  const t = THEMES[path === 'preview.png' ? id : 'nekko.paper'];
   const svg = t
     ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200"><rect width="320" height="200" fill="#8a8f98" fill-opacity=".18"/><rect x="26" y="22" width="268" height="178" rx="8" fill="${t[0]}"/><rect x="26" y="22" width="60" height="178" rx="8" fill="${t[1]}"/><g fill="${t[2]}" fill-opacity=".4"><rect x="36" y="56" width="38" height="6" rx="3"/><rect x="36" y="72" width="30" height="6" rx="3"/><rect x="104" y="70" width="170" height="6" rx="3"/><rect x="104" y="104" width="120" height="6" rx="3"/></g><rect x="36" y="38" width="42" height="6" rx="3" fill="${t[3]}"/><rect x="104" y="48" width="80" height="6" rx="3" fill="${t[4]}"/><rect x="104" y="88" width="110" height="6" rx="3" fill="${t[5]}"/><rect x="100" y="160" width="190" height="24" rx="6" fill="${t[1]}"/></svg>`
     : id === 'nekko.italiano'
@@ -59,10 +59,11 @@ Object.assign(window, {
     get: (_t, k: string) => {
       if (k === 'listPlugins') return () => Promise.resolve(installed);
       if (k === 'pluginCatalog') return () => catalogAnswer();
-      if (k === 'pluginContributions') return () => Promise.resolve({ items: [], problems: [], safeMode: false });
+      if (k === 'pluginContributions') return () => Promise.resolve({ items: [{ kind: 'panel', id: 'com.example.status-bar:bar', part: 'bar', label: 'Status bar', detail: {}, from: { plugin: 'com.example.status-bar', name: 'My status bar', version: '0.1.0', level: 'full', verified: false } }], problems: [], safeMode: false });
       if (k === 'pluginSurfaces') return () => Promise.resolve({ items: [], slots: [], problems: [], safeMode: false });
       if (k === 'listInstalledSkills' || k === 'listExternalSkills') return () => Promise.resolve([]);
-      if (k === 'pluginCatalogImage') return (id: string) => Promise.resolve({ mime: 'image/png', dataUrl: picture(id) });
+      if (k === 'pluginCatalogImage') return (id: string, path: string) => Promise.resolve({ mime: 'image/png', dataUrl: picture(id, path) });
+      if (k === 'inspectCatalogPlugin') return (id: string) => Promise.resolve({ consent: id === 'nekko.review-kit' ? { adds: ['A skill the agent can follow: review', 'A panel: Review queue'], asks: ['See your list of chats'], runs: [] } : { adds: ['2 themes: IDE Dark, IDE Light'], asks: [], runs: [] } });
       return k.startsWith('on') ? () => () => {} : () => Promise.resolve(null);
     },
   }),

@@ -5,6 +5,7 @@ import { Modal } from './primitives/Modal.js';
 import { Row } from './primitives/Quiet.js';
 import { ConnectorWords, LevelWord } from './PluginWords.js';
 import { newer, PluginsBrowse } from './PluginsBrowse.js';
+import { PluginPage } from './PluginPage.js';
 import { SettingsSection } from './SettingsSection.js';
 import { useStore } from '../store.js';
 import { canRunTools, PluginToolFolders } from './PluginToolAccess.js';
@@ -44,6 +45,8 @@ export function PluginsSettings() {
   const [busy, setBusy] = useState(false);
   const [claude, setClaude] = useState<ClaudeCodePlugin[]>([]);
   const [catalog, setCatalog] = useState<PluginCatalog | 'unavailable' | null>(null);
+  // The plugin whose page is open (#4827); none shows the browse page.
+  const [openId, setOpenId] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const loadCatalog = useCallback(async (refresh: boolean) => {
@@ -143,7 +146,7 @@ export function PluginsSettings() {
 
   return (<>
     <section id="plugins-browse" aria-label="Plugins" className="settings-section min-w-0" data-plugin-catalog>
-      <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+      <div className={`flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1 ${openId ? 'hidden' : ''}`}>
         <p className="min-w-0 flex-1 text-xs text-ink-faint">Themes, languages, panels, skills and connectors. Each one shows how much it can do.</p>
         <div className="ml-auto flex shrink-0 flex-wrap items-center gap-2">
 <button type="button" className="btn btn-primary" disabled={busy} onClick={() => fileInput.current?.click()}>Install from file…</button>
@@ -151,15 +154,18 @@ export function PluginsSettings() {
       </div>
       <input ref={fileInput} type="file" accept=".nekko,.zip" className="hidden" aria-hidden tabIndex={-1} onChange={(e) => void picked(e.target.files?.[0])} data-plugin-file />
       {loadError && <p className="mt-(--q-group) text-xs text-danger-text">Plugins could not be listed: {loadError}</p>}
-      <PluginsBrowse
-        plugins={plugins}
-        catalog={catalog}
-        busy={busy}
-        onAdd={(c) => void addFromCatalog(c)}
-        onRefresh={() => void loadCatalog(true)}
-        onToggle={(p, enabled) => void setEnabled(p, enabled)}
-        onRemove={(p) => setSheet({ kind: 'remove', plugin: p })}
-      />
+      {openId
+        ? <PluginPage id={openId} catalog={catalog} plugins={plugins} busy={busy} onBack={() => setOpenId(null)} onAdd={(c) => void addFromCatalog(c)} onRemove={(p) => setSheet({ kind: 'remove', plugin: p })} />
+        : <PluginsBrowse
+            plugins={plugins}
+            catalog={catalog}
+            busy={busy}
+            onAdd={(c) => void addFromCatalog(c)}
+            onRefresh={() => void loadCatalog(true)}
+            onToggle={(p, enabled) => void setEnabled(p, enabled)}
+            onRemove={(p) => setSheet({ kind: 'remove', plugin: p })}
+            onOpen={setOpenId}
+          />}
       {sheet?.kind === 'consent' && <ConsentSheet inspection={sheet.inspection} busy={busy} onCancel={() => setSheet(null)} onInstall={() => void install(sheet.source, sheet.inspection.fingerprint)} />}
       {sheet?.kind === 'failed' && <FailedSheet reasons={sheet.reasons} onClose={() => setSheet(null)} />}
       {sheet?.kind === 'remove' && <RemoveSheet plugin={sheet.plugin} busy={busy} onCancel={() => setSheet(null)} onRemove={() => void remove(sheet.plugin)} />}

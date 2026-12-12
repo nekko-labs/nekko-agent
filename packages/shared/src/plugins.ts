@@ -58,7 +58,7 @@ export interface CatalogPlugin {
   license?: string;
   homepage?: string;
   /** Newest first. */
-  releases: { version: string; commit: string; level: PluginLevel; name?: string; minimumNekko?: string; permissions: string[] }[];
+  releases: { version: string; commit: string; level: PluginLevel; name?: string; minimumNekko?: string; permissions: string[]; files?: { path: string; sha256: string; size: number }[] }[];
   /** The release this Nekko Agent installs; absent when every release needs a newer one. */
   available?: { version: string; level: PluginLevel; commit: string };
   /** The version installed here, if any. */
