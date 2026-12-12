@@ -292,6 +292,37 @@ async fn a_cd_carries_over_to_the_next_command() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// #4765: a local model's long result is cut to the small cap, and the whole
+/// output is saved in the chat's scratch folder, where the result says.
+#[tokio::test]
+async fn a_small_context_gets_a_short_result_and_the_whole_output_in_a_file() {
+    let (mut ctx, dir) = folder_chat("spill");
+    let app = dir.join("app");
+    ctx.app_data_root = Some(app.to_string_lossy().into_owned());
+    ctx.session_id = Some("chat:1".into());
+    ctx.limits = BashLimits::for_small_context(true, None);
+    #[cfg(windows)]
+    let cmd = "for /L %i in (1,1,20000) do @echo line-%i";
+    #[cfg(not(windows))]
+    let cmd = "i=1; while [ $i -le 20000 ]; do echo line-$i; i=$((i+1)); done";
+    let call = ToolCall { id: "call/7".into(), name: "bash".into(), input: json!({ "command": cmd }) };
+    let res = execute(&call, &ctx).await;
+    assert!(!res.is_error, "{}", &res.output[..res.output.len().min(300)]);
+    let units = res.output.encode_utf16().count();
+    assert!((8_000..8_400).contains(&units), "{units} units");
+    assert!(res.output.starts_with("line-1\n") || res.output.starts_with("line-1\r\n"));
+    assert!(res.output.trim_end().ends_with("line-20000"), "{}", &res.output[res.output.len() - 200..]);
+    let saved = app.join("scratch").join("tool-output").join("chat_1").join("call_7.txt");
+    assert!(res.output.contains(&saved.to_string_lossy().into_owned()), "{}", res.output);
+    let whole = std::fs::read_to_string(&saved).unwrap();
+    assert_eq!(whole.lines().count(), 20_000);
+    // A short result is untouched, and a cloud model's cap is the old one.
+    assert_eq!(bash(&ctx, "echo short").await.output.trim(), "short");
+    assert_eq!(BashLimits::for_small_context(false, Some(200_000.0)), BashLimits::default());
+    assert_eq!(BashLimits::for_small_context(false, Some(32_768.0)).output_cap, 8_000);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// A chat whose folder is a Nekko chat worktree, with an approver that fails
 /// the test if it is asked (#2780).
 #[cfg(not(windows))]

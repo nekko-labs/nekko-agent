@@ -537,6 +537,79 @@ fn follow_cd(command: &str, start: &str, succeeded: bool, ctx: &ToolContext) -> 
     format!("\n(Working directory is now {dir}; the next command starts there.)")
 }
 
+/// Where full outputs go, under the app folder's `scratch` (open to the chat).
+const TOOL_OUTPUT_DIR: &str = "tool-output";
+/// How many saved outputs a chat keeps; older ones are removed as new ones come.
+const TOOL_OUTPUTS_KEPT: usize = 20;
+
+/// The last `n` UTF-16 code units of `s`, never cutting a character.
+fn tail16(s: &str, n: usize) -> &str {
+    let mut units = 0;
+    for (i, c) in s.char_indices().rev() {
+        units += c.len_utf16();
+        if units > n {
+            return &s[i + c.len_utf8()..];
+        }
+    }
+    s
+}
+
+/// A name safe as one path segment.
+fn file_part(s: &str) -> String {
+    let cleaned: String =
+        s.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).take(80).collect();
+    if cleaned.is_empty() { "call".into() } else { cleaned }
+}
+
+/// Save `text` whole as `<app>/scratch/tool-output/<chat>/<call>.txt`, keeping
+/// the chat's newest [`TOOL_OUTPUTS_KEPT`]. The path, or `None` when there is
+/// no app folder or the write fails.
+fn save_full_output(call: &ToolCall, ctx: &ToolContext, text: &str) -> Option<String> {
+    let app = ctx.app_data_root.as_deref().filter(|a| !a.is_empty())?;
+    let chat = file_part(session(ctx).unwrap_or("chat"));
+    let dir = native::resolve(&[app, crate::delete_guard::SCRATCH, TOOL_OUTPUT_DIR, &chat]);
+    std::fs::create_dir_all(&dir).ok()?;
+    let path = native::join(&[&dir, &format!("{}.txt", file_part(&call.id))]);
+    std::fs::write(&path, text).ok()?;
+    if let Ok(entries) = std::fs::read_dir(&dir) {
+        let mut files: Vec<(std::time::SystemTime, std::path::PathBuf)> = entries
+            .flatten()
+            .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+            .filter(|(_, p)| p.extension().is_some_and(|x| x == "txt"))
+            .collect();
+        if files.len() > TOOL_OUTPUTS_KEPT {
+            files.sort();
+            for (_, old) in &files[..files.len() - TOOL_OUTPUTS_KEPT] {
+                if old.to_string_lossy() != path {
+                    let _ = std::fs::remove_file(old);
+                }
+            }
+        }
+    }
+    Some(path)
+}
+
+/// A `bash` result's text within the cap. With `save_full_output` (a local
+/// or small-context model, #4765), a longer text is saved whole to the chat's
+/// scratch folder, and the result keeps its head and its tail (where a build
+/// or test run says how it ended) with a line saying where the rest is.
+fn fit(call: &ToolCall, ctx: &ToolContext, text: &str) -> String {
+    let cap = ctx.limits.output_cap;
+    let len = js::len16(text);
+    if len <= cap || !ctx.limits.save_full_output {
+        return js::slice16(text, cap).to_string();
+    }
+    let head = js::slice16(text, cap * 3 / 4);
+    let tail = tail16(text, cap - js::len16(head));
+    match save_full_output(call, ctx, text) {
+        Some(path) => format!(
+            "{head}\n\u{2026}({} of {len} characters left out; the whole output is in {path}. Search it with rg or findstr, or read part of it with read_file start_line and end_line.)\n{tail}",
+            len - js::len16(head) - js::len16(tail)
+        ),
+        None => format!("{}\n\u{2026}(cut at {cap} of {len} characters)", js::slice16(text, cap)),
+    }
+}
+
 /// What the command-log terminal is sent: control characters other than tab
 /// and newline dropped, newlines as `\r\n`.
 pub fn sanitize_for_terminal(text: &str) -> String {
@@ -691,7 +764,6 @@ async fn bash(call: &ToolCall, ctx: &ToolContext) -> Outcome {
         },
         _ => outcome,
     };
-    let cap = ctx.limits.output_cap;
     // cmd did not know a program (`| head` on Windows): one line on what to
     // use instead, after the output (#4761).
     let hint = if Dialect::host() == Dialect::Cmd {
@@ -717,7 +789,7 @@ async fn bash(call: &ToolCall, ctx: &ToolContext) -> Outcome {
             } else {
                 format!("{}\n(no matches)", outcome.stdout.trim_end())
             };
-            ToolResult::ok(call, format!("{cwd_note}{}", js::slice16(&output, cap)))
+            ToolResult::ok(call, format!("{cwd_note}{}", fit(call, ctx, &output)))
         }
         None => {
             let mut output = outcome.stdout.clone();
@@ -725,11 +797,11 @@ async fn bash(call: &ToolCall, ctx: &ToolContext) -> Outcome {
                 output.push_str("\n[stderr]\n");
                 output.push_str(&outcome.stderr);
             }
-            let output = js::slice16(&output, cap);
+            let output = fit(call, ctx, &output);
             if outcome.stdout.is_empty() && outcome.stderr.is_empty() {
                 log_text("(no output)\n");
             }
-            let output = if output.is_empty() { "(no output)" } else { output };
+            let output = if output.is_empty() { "(no output)" } else { output.as_str() };
             ToolResult::ok(call, format!("{cwd_note}{output}{hint}"))
         }
         // A missing cwd makes the spawn itself fail as "spawn <shell> ENOENT",
@@ -741,24 +813,24 @@ async fn bash(call: &ToolCall, ctx: &ToolContext) -> Outcome {
         Some(Failure::Error(message)) => {
             let output = format!("{cwd_note}Command failed: {message}\n{}{}", outcome.stdout, outcome.stderr);
             log_text("[command failed]\n");
-            ToolResult::err(call, js::slice16(&output, cap))
+            ToolResult::err(call, fit(call, ctx, &output))
         }
         Some(Failure::NonZeroExit) => {
             let code = outcome.exit_code.map_or_else(|| "?".to_string(), |c| c.to_string());
             let output =
                 format!("{cwd_note}Command failed (exit code {code}): {command}\n{}{}", outcome.stdout, outcome.stderr);
             log_text("[command failed]\n");
-            ToolResult::err(call, format!("{}{hint}", js::slice16(&output, cap)))
+            ToolResult::err(call, format!("{}{hint}", fit(call, ctx, &output)))
         }
         Some(Failure::TimedOut) => {
             let output = format!("{cwd_note}Command timed out: {command}\n{}{}", outcome.stdout, outcome.stderr);
             log_text("[command timed out]\n");
-            ToolResult::err(call, js::slice16(&output, cap))
+            ToolResult::err(call, fit(call, ctx, &output))
         }
         Some(Failure::Cancelled) => {
             let output = format!("Command cancelled.\n{}{}", outcome.stdout, outcome.stderr);
             log_text("[command cancelled]\n");
-            ToolResult::err(call, js::slice16(&output, cap))
+            ToolResult::err(call, fit(call, ctx, &output))
         }
     };
     if moved.is_empty() && remembered && result.is_error {
@@ -772,6 +844,17 @@ async fn bash(call: &ToolCall, ctx: &ToolContext) -> Outcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tail16_keeps_whole_characters() {
+        assert_eq!(tail16("abcdef", 2), "ef");
+        assert_eq!(tail16("ab", 5), "ab");
+        // A surrogate pair is two units: it is kept whole or left out.
+        assert_eq!(tail16("a😀b", 2), "b");
+        assert_eq!(tail16("a😀b", 3), "😀b");
+        assert_eq!(file_part("chat:1/x"), "chat_1_x");
+        assert_eq!(file_part(""), "call");
+    }
 
     #[test]
     fn sanitizes_like_the_ts_mirror() {

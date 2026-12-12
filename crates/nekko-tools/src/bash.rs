@@ -33,11 +33,43 @@ pub struct BashLimits {
     pub max_buffer: usize,
     /// The tool result's length cap, in UTF-16 code units: 60 000.
     pub output_cap: usize,
+    /// A result over the cap is saved whole to the chat's scratch folder, and
+    /// the result keeps its head and tail and says where the rest is (#4765).
+    /// Set with [`BashLimits::for_small_context`]; off by default.
+    pub save_full_output: bool,
 }
 
 impl Default for BashLimits {
     fn default() -> Self {
-        Self { timeout: Duration::from_secs(120), max_buffer: 10 * 1024 * 1024, output_cap: 60_000 }
+        Self {
+            timeout: Duration::from_secs(120),
+            max_buffer: 10 * 1024 * 1024,
+            output_cap: 60_000,
+            save_full_output: false,
+        }
+    }
+}
+
+/// The result cap for a model on this computer or with a small context
+/// window, in UTF-16 code units (#4765). A 60 000-unit result is a large
+/// share of such a window, and a slow read for a local model.
+pub const SMALL_CONTEXT_OUTPUT_CAP: usize = 8_000;
+
+/// A context window, in tokens, below which a model counts as small here.
+pub const SMALL_CONTEXT_WINDOW: f64 = 65_536.0;
+
+impl BashLimits {
+    /// The limits for a turn: [`SMALL_CONTEXT_OUTPUT_CAP`], with the whole
+    /// output saved to a file, when the model runs on this computer (`local`)
+    /// or its context window is under [`SMALL_CONTEXT_WINDOW`] tokens; the
+    /// defaults otherwise.
+    pub fn for_small_context(local: bool, context_window: Option<f64>) -> Self {
+        let small = local || context_window.is_some_and(|w| w > 0.0 && w < SMALL_CONTEXT_WINDOW);
+        if small {
+            Self { output_cap: SMALL_CONTEXT_OUTPUT_CAP, save_full_output: true, ..Self::default() }
+        } else {
+            Self::default()
+        }
     }
 }
 
@@ -236,7 +268,12 @@ impl Capture {
     fn new(limits: &BashLimits) -> Self {
         // A UTF-16 code unit takes at most three bytes of UTF-8 (a lone
         // invalid byte decodes to one unit), so this always fills the cap.
-        let keep = limits.output_cap.saturating_mul(4).max(16).min(limits.max_buffer);
+        // An output saved whole is kept whole, up to `maxBuffer`.
+        let keep = if limits.save_full_output {
+            limits.max_buffer
+        } else {
+            limits.output_cap.saturating_mul(4).max(16).min(limits.max_buffer)
+        };
         Self { kept: Vec::new(), total: 0, keep }
     }
 
