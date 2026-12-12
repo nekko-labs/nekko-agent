@@ -20,6 +20,8 @@ app.dock?.hide();
 app.disableHardwareAcceleration();
 app.commandLine.appendSwitch('force-device-scale-factor', '2');
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// A value spliced into executeJavaScript, escaped so it can never close the script.
+const js = (v) => JSON.stringify(v).replace(/[<>/\u2028\u2029]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 const report = { phase, revision, captures: [], errors: [] };
 
 app.whenReady().then(async () => {
@@ -41,7 +43,7 @@ app.whenReady().then(async () => {
     assert(displays.every(d => bounds.x + bounds.width <= d.x || bounds.x >= d.x + d.width || bounds.y + bounds.height <= d.y || bounds.y >= d.y + d.height), JSON.stringify(state));
     return state;
   };
-  const rect = selector => run(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: Math.floor(r.left), y: Math.floor(r.top), width: Math.ceil(r.width), height: Math.ceil(r.height) }; })()`);
+  const rect = selector => run(`(() => { const r = document.querySelector(${js(selector)}).getBoundingClientRect(); return { x: Math.floor(r.left), y: Math.floor(r.top), width: Math.ceil(r.width), height: Math.ceil(r.height) }; })()`);
   const pad = (r, p) => ({ x: Math.max(0, r.x - p), y: Math.max(0, r.y - p), width: r.width + 2 * p, height: r.height + 2 * p });
   const capture = async area => {
     background();
