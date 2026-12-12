@@ -20,7 +20,7 @@
  *      cannot fix main from a PR branch. It says so once, waits, and retries the
  *      PR against newer main, or re-runs it once the signal clears when main is
  *      already included (at most RETRY_BUDGET re-runs per head);
- *   3. otherwise hands the PR to Nekko Agent: a comment with the brief, posted
+ *   3. otherwise hands the PR to Nekko Agent: a status notice, posted
  *      as the App, and the `needs-agent` label. A machine running Nekko picks it
  *      up (scripts/nekko-fix-pr.mjs, decision 0130) and pushes its fix to the
  *      branch. Once per head commit and kind, at most AGENT_BUDGET times per PR;
@@ -157,30 +157,11 @@ export function agentOrHuman(pr, kind, why) {
   return { action: 'agent', kind, why };
 }
 
-/** The request handed to Nekko for one kind of failure. */
-export function agentPrompt(kind, { branch, head, files = [], jobs = [] }) {
-  const rules = [
-    'Never weaken a test, a budget or a check to get past it.',
-    'Write commit messages as the author would: no AI attribution, no Co-Authored-By trailer, no generated-by footer.',
-    `Push to this PR's branch (\`${branch}\`); do not open a new PR.`,
-  ];
-  const jobList = jobs.map((j) => `- [${j.name}](${j.url})`).join('\n');
-  if (kind === 'conflict') {
-    return [
-      `Nekko: merge \`main\` into this branch and resolve the merge conflicts in:`,
-      files.map((f) => `- \`${f}\``).join('\n'),
-      '',
-      'Keep the intent of both sides: main has already landed, so keep its changes, and re-apply this PR on top of them. If a conflict needs a product decision, stop and say which one instead of guessing. Then run the checks that cover the files you touched.',
-      ...rules,
-    ].join('\n');
-  }
-  return [
-    `Nekko: \`gate\` is red at ${head.slice(0, 8)} after a re-run; these jobs failed:`,
-    jobList || '- (no failed job found; read the latest run)',
-    '',
-    'Find the cause in the logs and fix it on this branch. If `main` fails the same way, do not work around it here: reply saying so.',
-    ...rules,
-  ].join('\n');
+/** Public status only. The worker owns the repair instructions. */
+export function agentNotice(kind, head) {
+  const reason = { ci: 'Checks are still failing after a rerun.', conflict: 'This PR has merge conflicts.' };
+  if (!Object.hasOwn(reason, kind) || !/^[0-9a-f]{40}$/.test(head)) throw new Error('Invalid repair hand-off');
+  return `Nekko: ${reason[kind]} Repair requested at ${head.slice(0, 8)}.\n\n${marker(`agent-${kind}`, head)}`;
 }
 
 /* ---------------------------------------------------------------- git side */
@@ -440,7 +421,7 @@ function recoverBaseline(pr, kind, stillFailing, { dryRun, retries = 0 }) {
     comment(pr, `Queue repair: the recent shared failure signal cleared and this branch already contains main; retrying its failed jobs. ${marker('retried', pr.head)}`, { dryRun });
   } else if (action === 'exhausted') {
     const next = agentOrHuman(pr, kind, `checks failed after ${retries} retries on a branch containing main`);
-    if (next.action === 'agent') askAgent(pr, kind, { jobs: jobsFor(pr), why: next.why }, { dryRun });
+    if (next.action === 'agent') askAgent(pr, kind, next.why, { dryRun });
     else needsHuman(pr, next.why, { dryRun });
   } else {
     console.log(`#${pr.number}: shared failures persist and main is already included; waiting.`);
@@ -461,11 +442,11 @@ function needsHuman(pr, why, { dryRun }) {
   comment(pr, `${who}Queue repair could not get this PR to merge: ${why}. Push a fix (or merge \`main\` in) and it is picked up again; the \`${NEEDS_HUMAN}\` label comes off on the next push. ${marker(NEEDS_HUMAN, pr.head)}`, { dryRun });
 }
 
-/** Hands the PR to Nekko Agent: the brief as a comment from the App, and the `needs-agent` label. */
-function askAgent(pr, kind, info, { dryRun }) {
-  console.log(`#${pr.number}: handing to Nekko (${kind}): ${info.why}`);
-  const body = `${agentPrompt(kind, { branch: pr.branch, head: pr.head, ...info })}\n\n${marker(`agent-${kind}`, pr.head)}`;
-  comment(pr, body, { token: env.PUSH_TOKEN || env.GH_TOKEN, dryRun });
+/** Hands off via an App-authored status notice and the `needs-agent` label. */
+function askAgent(pr, kind, why, { dryRun }) {
+  console.log(`#${pr.number}: handing to Nekko (${kind}): ${why}`);
+  if (!dryRun && !env.PUSH_TOKEN) throw new Error('An App token is required for repair hand-offs');
+  comment(pr, agentNotice(kind, pr.head), { token: env.PUSH_TOKEN, dryRun });
   if (dryRun) return;
   gh(['label', 'create', NEEDS_AGENT, '--color', '5319E7', '--description', 'Queue repair handed this to Nekko Agent to fix'], { allowFail: true });
   gh(['pr', 'edit', String(pr.number), '--add-label', NEEDS_AGENT], { allowFail: true });
@@ -489,7 +470,7 @@ function repairConflicts(pr, { dryRun, repo }) {
     if (r.status === 'up-to-date' || (r.status === 'clean' && pr.mergeable !== 'CONFLICTING')) return false;
     if (r.status === 'unresolved') {
       const next = agentOrHuman(pr, 'conflict', `conflicts with main in ${r.unresolved.join(', ')}`);
-      if (next.action === 'agent') askAgent(pr, 'conflict', { files: r.unresolved, why: next.why }, { dryRun });
+      if (next.action === 'agent') askAgent(pr, 'conflict', next.why, { dryRun });
       else needsHuman(pr, next.why, { dryRun });
       return true;
     }
@@ -566,7 +547,7 @@ export function main(argv = process.argv.slice(2)) {
           console.log(`#${pr.number}: ${names} also failing in other PRs' CI runs; waiting for main.`);
           comment(pr, `Queue repair: ${d.why}, but ${names} also failed in the CI runs of at least ${BASELINE_MIN_PRS} other PRs in the last ${BASELINE_WINDOW_MS / 3600000} hours, so this may be a shared baseline failure (job names alone are not proof). On the next pass, newer main is merged in for fresh checks; if main is already included, repair waits for the shared signal to clear. ${marker(`baseline-${kind}`, pr.head)}`, { dryRun });
         } else {
-          askAgent(pr, kind, { jobs, why: d.why }, { dryRun });
+          askAgent(pr, kind, d.why, { dryRun });
         }
       }
     } catch (e) {
