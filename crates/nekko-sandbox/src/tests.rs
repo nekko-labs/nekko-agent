@@ -62,6 +62,10 @@ struct State {
     os: Option<String>,
     offline: bool,
     no_image: bool,
+    /// What the helper's `tree` answers, instead of the files.
+    tree: Option<Value>,
+    /// Run the real helper over this folder, as the container's /workspace.
+    helper_root: Option<PathBuf>,
 }
 
 #[derive(Default)]
@@ -133,6 +137,18 @@ impl Runner for Fake {
                 }
                 ("volume", "inspect") => out = json!([{ "Labels": { "dev.nekko.sandbox": s.token } }]),
                 ("exec", _) if args.iter().any(|a| a == "-c") && args.last().is_some_and(|l| l.starts_with('{')) => {
+                    if let Some(root) = &s.helper_root {
+                        let helper = helper().replace("root='/workspace'", &format!("root={}", json!(root)));
+                        let o = std::process::Command::new("python3")
+                            .args(["-I", "-c", &helper, args.last().unwrap()])
+                            .output()
+                            .map_err(|e| e.to_string())?;
+                        let (stdout, stderr) = (
+                            String::from_utf8_lossy(&o.stdout).into_owned(),
+                            String::from_utf8_lossy(&o.stderr).into_owned(),
+                        );
+                        return if o.status.success() { Ok(RunResult { stdout, stderr }) } else { Err(stderr) };
+                    }
                     let q: Value = serde_json::from_str(args.last().unwrap()).unwrap();
                     let p = q["path"].as_str().unwrap_or_default().to_string();
                     match q["op"].as_str().unwrap() {
@@ -147,6 +163,24 @@ impl Runner for Fake {
                             out = json!({ "base64": s.files.iter().find(|(k, _)| k == &p).map(|(_, v)| v["base64"].clone()) })
                         }
                         "list" => out = json!(s.files.iter().map(|(k, _)| k.clone()).collect::<Vec<_>>()),
+                        "tree" => {
+                            let entry = |(k, v): &(String, Value)| {
+                                let size = B64.decode(v["base64"].as_str().unwrap()).unwrap().len();
+                                json!({ "path": k, "size": size, "base64": v["base64"] })
+                            };
+                            let under: Vec<Value> = s
+                                .files
+                                .iter()
+                                .filter(|(k, _)| p.is_empty() || k.starts_with(&format!("{p}/")))
+                                .map(entry)
+                                .collect();
+                            out = match (&s.tree, s.files.iter().find(|(k, _)| *k == p)) {
+                                (Some(t), _) => t.clone(),
+                                (None, Some(f)) => json!({ "kind": "file", "files": [entry(f)] }),
+                                (None, None) if under.is_empty() && !p.is_empty() => json!({ "kind": "missing" }),
+                                (None, None) => json!({ "kind": "dir", "files": under }),
+                            };
+                        }
                         _ => {}
                     }
                 }
@@ -451,6 +485,201 @@ fn checks_paths_like_relative_file() {
     assert!(!is_pinned_image("x@sha256:ABCDEF"));
 }
 
+/// `grep` and `glob` take the host tools' options and answer in their format
+/// (#4783): the copy's files come out through the helper's `tree`, and the
+/// host's search runs over them.
+#[tokio::test]
+async fn grep_and_glob_search_the_copy_with_the_host_tools_options() {
+    let f = fixture("search");
+    std::fs::create_dir_all(f.source.join("src")).unwrap();
+    std::fs::write(f.source.join("b.rs"), "fn needle() {}\nfn other() {}\n").unwrap();
+    std::fs::write(f.source.join("src/c.ts"), "const Needle = 1;\n").unwrap();
+    std::fs::write(f.source.join(".gitignore"), "skip.txt\n").unwrap();
+    std::fs::write(f.source.join("skip.txt"), "needle\n").unwrap();
+    f.sandbox.initialize().await.unwrap();
+    let run = |tool: &'static str, input: Value| {
+        let sandbox = &f.sandbox;
+        async move { sandbox.execute(tool, &input).await }
+    };
+    let grep = |input: Value| run("grep", input);
+
+    // Files with matches by default; the copy's .gitignore counts; case-sensitive.
+    assert_eq!(grep(json!({ "pattern": "needle" })).await.unwrap(), json!("folder-0/b.rs"));
+    let q: Value = serde_json::from_str(f.calls().last().unwrap().last().unwrap()).unwrap();
+    assert_eq!((q["op"].as_str(), q["path"].as_str()), (Some("tree"), Some("")));
+    assert!(q["skip"].as_array().unwrap().contains(&json!("node_modules")));
+    assert_eq!((q["maxFile"].as_u64(), q["sniff"].as_u64()), (Some(1_000_000), Some(8192)));
+    assert_eq!(
+        grep(json!({ "pattern": "needle", "-i": true })).await.unwrap(),
+        json!("folder-0/b.rs\nfolder-0/src/c.ts")
+    );
+    assert_eq!(
+        grep(json!({ "pattern": "needle", "-i": "true", "output_mode": "count" })).await.unwrap(),
+        json!("folder-0/b.rs:1\nfolder-0/src/c.ts:1\n\n[2 matching lines in 2 files]")
+    );
+    assert_eq!(
+        grep(json!({ "pattern": "needle", "output_mode": "content", "path": "folder-0", "-A": 1 })).await.unwrap(),
+        json!("b.rs:1:fn needle() {}\nb.rs-2-fn other() {}")
+    );
+    assert_eq!(
+        grep(json!({ "pattern": "other", "output_mode": "content", "-n": false, "-B": 1 })).await.unwrap(),
+        json!("folder-0/b.rs-fn needle() {}\nfolder-0/b.rs:fn other() {}")
+    );
+    assert_eq!(
+        grep(json!({ "pattern": "needle", "-i": true, "type": "ts" })).await.unwrap(),
+        json!("folder-0/src/c.ts")
+    );
+    assert_eq!(grep(json!({ "pattern": "needle", "-i": true, "glob": "*.rs" })).await.unwrap(), json!("folder-0/b.rs"));
+    assert_eq!(
+        grep(json!({ "pattern": "needle", "-i": true, "head_limit": 1, "offset": 1 })).await.unwrap(),
+        json!("folder-0/src/c.ts\n\n[Showing files 2-2 of 2.]")
+    );
+    assert_eq!(
+        grep(json!({ "pattern": "needle\\(\\) \\{\\}\\nfn", "multiline": true, "output_mode": "content" }))
+            .await
+            .unwrap(),
+        json!("folder-0/b.rs:1:fn needle() {}\nfolder-0/b.rs:2:fn other() {}")
+    );
+    assert_eq!(
+        grep(json!({ "pattern": "fn", "output_mode": "content", "path": "folder-0/b.rs" })).await.unwrap(),
+        json!("b.rs:1:fn needle() {}\nb.rs:2:fn other() {}")
+    );
+    assert_eq!(grep(json!({ "pattern": "absent" })).await.unwrap(), json!("(no matches)"));
+    assert!(grep(json!({ "pattern": "(" })).await.unwrap_err().contains("Invalid regex"));
+    assert!(grep(json!({ "pattern": "x", "type": "nope" })).await.unwrap_err().contains("Unknown file type"));
+    assert_eq!(
+        grep(json!({ "pattern": "x", "path": "folder-0/nope" })).await.unwrap_err(),
+        "Path not found: folder-0/nope"
+    );
+    assert!(grep(json!({ "pattern": "x", "path": "../x" })).await.unwrap_err().contains("Unsafe"));
+    for whole in [json!("."), json!("./"), json!(""), Value::Null] {
+        assert_eq!(grep(json!({ "pattern": "needle", "path": whole })).await.unwrap(), json!("folder-0/b.rs"));
+    }
+    assert_eq!(grep(json!({ "pattern": "needle", "path": "./folder-0/" })).await.unwrap(), json!("b.rs"));
+
+    // glob: the host's pattern language, its walk and its sorting.
+    assert_eq!(run("glob", json!({ "pattern": "**/*.rs" })).await.unwrap(), json!("folder-0/b.rs"));
+    assert_eq!(
+        run("glob", json!({ "pattern": "*", "path": "folder-0" })).await.unwrap(),
+        json!(".gitignore\na.txt\nb.rs")
+    );
+    assert_eq!(
+        run("glob", json!({ "pattern": "*", "path": "folder-0/gone" })).await.unwrap_err(),
+        "Directory not found: folder-0/gone"
+    );
+
+    // The helper's own refusal, and a path it should never send.
+    f.with(|s| s.tree = Some(json!({ "error": "Too much to search" })));
+    assert_eq!(grep(json!({ "pattern": "x" })).await.unwrap_err(), "Too much to search");
+    f.with(|s| s.tree = Some(json!({ "kind": "dir", "files": [{ "path": "../x", "size": 1, "base64": "eA==" }] })));
+    assert_eq!(grep(json!({ "pattern": "x" })).await.unwrap_err(), "Invalid sandbox search result");
+}
+
+/// The real helper's `tree`, over a folder standing in for /workspace, gives
+/// the same answer as the host tools searching that folder directly: every
+/// option, the ignore files, and what an agent's shell can leave in the copy
+/// (dependencies, another repository, a build cache, a link, a big file).
+#[cfg(unix)]
+#[tokio::test]
+async fn real_helper_search_matches_the_host_tools_on_the_same_folder() {
+    use nekko_tools::{ChatMode, SandboxMode, Severity, ToolCall, ToolContext, Workspace, approver_fn};
+    let f = fixture("real-search");
+    let workspace = f.dir.join("workspace");
+    std::fs::create_dir_all(&workspace).unwrap();
+    f.with(|s| s.helper_root = Some(workspace.clone()));
+    let src = |rel: &str, body: &[u8]| {
+        let p = f.source.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, body).unwrap();
+    };
+    src(".gitignore", b"ignored/\n*.log\n!keep.log\n");
+    src("src/.ignore", b"gen/\n");
+    src("src/gen/made.rs", b"fn needle() {}\n");
+    src("src/lib.rs", b"fn needle() {}\nfn other() {}\n// NEEDLE\n");
+    src("src/app.ts", b"const needle = 1;\n");
+    src("docs/notes.md", b"one\ntwo needle\nthree\nfour\nfive needle\n");
+    src("ignored/x.rs", b"needle\n");
+    src("run.log", b"needle\n");
+    src("keep.log", b"needle\n");
+    src("crlf.txt", b"needle\r\nnext\r\n");
+    src("small.bin", b"needle\0");
+    f.sandbox.initialize().await.unwrap();
+    let copy = workspace.join("folder-0");
+    assert_eq!(std::fs::read_to_string(copy.join("src/lib.rs")).unwrap(), "fn needle() {}\nfn other() {}\n// NEEDLE\n");
+    let put = |rel: &str, body: &[u8]| {
+        let p = copy.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, body).unwrap();
+    };
+    put("node_modules/pkg/index.js", b"needle\n");
+    put("vendor/repo/.git/HEAD", b"ref: refs/heads/main\n");
+    put("vendor/repo/a.rs", b"needle\n");
+    put("target-x/CACHEDIR.TAG", b"Signature: 8a477f597d28d172789f06886806bc55\n");
+    put("target-x/a.rs", b"needle\n");
+    let mut big = b"needle\n".to_vec();
+    big.resize(1_000_100, b'x');
+    put("big.txt", &big);
+    std::os::unix::fs::symlink(copy.join("src/lib.rs"), copy.join("alias")).unwrap();
+
+    let mut ctx = ToolContext::new(approver_fn(|_: ToolCall, _: String, _: Severity| async { true }));
+    ctx.mode = ChatMode::Guardrails;
+    ctx.sandbox_mode = SandboxMode::WorkspaceJail;
+    let host_root = copy.to_string_lossy().into_owned();
+    ctx.workspaces = vec![Workspace { id: "w".into(), path: host_root.clone() }];
+    ctx.default_cwd = Some(host_root);
+    let host = |tool: &str, input: &Value| {
+        let call = ToolCall { id: "t".into(), name: tool.into(), input: input.clone() };
+        let ctx = &ctx;
+        async move {
+            let r = nekko_tools::execute(&call, ctx).await;
+            if r.is_error { Err(r.output) } else { Ok(json!(r.output)) }
+        }
+    };
+    let in_sandbox = |tool: &'static str, input: &Value, path: &str| {
+        let mut input = input.clone();
+        input["path"] = json!(path);
+        let sandbox = &f.sandbox;
+        async move { sandbox.execute(tool, &input).await }
+    };
+    for input in [
+        json!({ "pattern": "needle" }),
+        json!({ "pattern": "needle", "-i": true, "output_mode": "content" }),
+        json!({ "pattern": "needle", "output_mode": "count" }),
+        json!({ "pattern": "needle", "output_mode": "content", "-C": 1, "-n": false }),
+        json!({ "pattern": "needle", "glob": "!**/*.ts" }),
+        json!({ "pattern": "needle", "type": "rust" }),
+        json!({ "pattern": "needle\\(\\) \\{\\}\\nfn", "multiline": true, "output_mode": "content" }),
+        json!({ "pattern": "needle", "head_limit": 2, "offset": 1 }),
+        json!({ "pattern": "(" }),
+    ] {
+        let expected = host("grep", &input).await;
+        assert!(!expected.as_ref().is_ok_and(|v| *v == json!("(no matches)")), "{input}");
+        assert_eq!(in_sandbox("grep", &input, "folder-0").await, expected, "{input}");
+    }
+    let all = in_sandbox("grep", &json!({ "pattern": "needle" }), "folder-0").await.unwrap();
+    assert_eq!(
+        all,
+        json!(
+            "crlf.txt\ndocs/notes.md\nkeep.log\nsrc/app.ts\nsrc/lib.rs\n\n[Not searched, over 1 MB: big.txt. Give one as the path to search it.]"
+        )
+    );
+    for pattern in [json!("**"), json!("**/*.rs"), json!("*")] {
+        let input = json!({ "pattern": pattern });
+        assert_eq!(in_sandbox("glob", &input, "folder-0").await, host("glob", &input).await, "{input}");
+    }
+    // A file given as the path is searched whatever its size.
+    let input = json!({ "pattern": "needle", "output_mode": "content", "path": "big.txt" });
+    let mut sandbox_input = input.clone();
+    sandbox_input["path"] = json!("folder-0/big.txt");
+    assert_eq!(f.sandbox.execute("grep", &sandbox_input).await, host("grep", &input).await);
+    assert_eq!(f.sandbox.execute("grep", &sandbox_input).await.unwrap(), json!("big.txt:1:needle"));
+    // A subfolder still honors the ignore file above it.
+    assert_eq!(
+        in_sandbox("grep", &json!({ "pattern": "needle" }), "folder-0/src").await.unwrap(),
+        json!("app.ts\nlib.rs")
+    );
+}
+
 /// The lifecycle against a real Docker engine and image (opt-in).
 #[tokio::test]
 async fn real_preinstalled_docker_image_lifecycle() {
@@ -473,17 +702,12 @@ async fn real_preinstalled_docker_image_lifecycle() {
             .await?;
         assert_eq!(sandbox.execute("read_file", &json!({ "path": "folder-0/b.txt" })).await?, json!("world"));
         assert!(sandbox.execute("list_dir", &json!({})).await?.as_array().unwrap().contains(&json!("folder-0/a.txt")));
-        assert!(
-            sandbox
-                .execute("glob", &json!({ "pattern": "*.txt" }))
-                .await?
-                .as_array()
-                .unwrap()
-                .contains(&json!("folder-0/b.txt"))
-        );
+        let globbed = sandbox.execute("glob", &json!({ "pattern": "**/*.txt" })).await?;
+        assert!(globbed.as_str().unwrap().lines().any(|l| l == "folder-0/b.txt"), "{globbed}");
+        assert_eq!(sandbox.execute("grep", &json!({ "pattern": "world" })).await?, json!("folder-0/b.txt"));
         assert_eq!(
-            sandbox.execute("grep", &json!({ "pattern": "world" })).await?,
-            json!([{ "path": "folder-0/b.txt", "line": 1, "text": "world" }])
+            sandbox.execute("grep", &json!({ "pattern": "WORLD", "-i": true, "output_mode": "content" })).await?,
+            json!("folder-0/b.txt:1:world")
         );
         let shell = sandbox.execute("bash", &json!({ "command": "id -u; printf shell > folder-0/a.txt" })).await?;
         assert_eq!(shell["stdout"].as_str().unwrap().trim(), "1000");

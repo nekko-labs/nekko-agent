@@ -1,5 +1,5 @@
 
-import os,sys,json,base64,hashlib,stat,fnmatch,re
+import os,sys,json,base64,hashlib,stat
 q=json.loads(sys.argv[1]); root='/workspace'; limit=q['limits']; op=q['op']
 def safe(p):
  if not isinstance(p,str) or not p or p.startswith('/') or '\\' in p or ':' in p or any(x in ('','.', '..','.git','node_modules') or x=='.env' or x.startswith('.env.') for x in p.split('/')): raise Exception('unsafe path')
@@ -26,6 +26,56 @@ def snapshot():
    if size>limit['bytes'] or len(out)>=limit['files']: raise Exception('workspace limit exceeded')
    out.append({'path':p,'base64':base64.b64encode(b).decode(),'hash':hashlib.sha256(b).hexdigest()})
  return out
+class Full(Exception): pass
+def tree():
+ # grep/glob: the files under path, searched by the host's own code. Pruned
+ # here only where that walk always prunes; a file over maxFile as its head.
+ base=q.get('path') or ''; skip=set(q['skip']); cap=q['maxFile']; out=[]; used=[0]
+ def add(entry,n):
+  used[0]+=n
+  if used[0]>limit['bytes'] or len(out)>=limit['files']: raise Full()
+  out.append(entry)
+ def take(p,whole):
+  try: f=os.open(root+'/'+p,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+  except OSError: return
+  try:
+   s=os.fstat(f)
+   if not stat.S_ISREG(s.st_mode): return
+   n=s.st_size if whole or s.st_size<=cap else q['sniff']
+   if used[0]+n>limit['bytes']: raise Full()
+   with os.fdopen(f,'rb',closefd=False) as h: b=h.read(n)
+  finally: os.close(f)
+  add({'path':p,'size':s.st_size,'base64':base64.b64encode(b).decode()},len(b))
+ def named(p):
+  try: p.encode('utf-8')
+  except UnicodeEncodeError: return False
+  return '\\' not in p
+ def link(p): add({'path':p,'size':0,'base64':'','link':True},0)
+ full=safe(base) if base else root
+ if not os.path.lexists(full): return {'kind':'missing'}
+ mode=os.lstat(full).st_mode
+ try:
+  if stat.S_ISREG(mode):
+   take(base,True); return {'kind':'file','files':out}
+  if not stat.S_ISDIR(mode): return {'kind':'missing'}
+  parts=base.split('/') if base else []
+  for i in range(len(parts)):
+   for n in ('.gitignore','.ignore'): take('/'.join(parts[:i]+[n]),True)
+  for directory,dirs,files in os.walk(full,followlinks=False):
+   rel=directory[len(root)+1:]; kept=[]
+   for d in sorted(dirs):
+    p=rel+'/'+d if rel else d; at=root+'/'+p
+    if not named(p): continue
+    if os.path.islink(at): link(p)
+    elif d not in skip and not os.path.lexists(at+'/.git') and not os.path.lexists(at+'/CACHEDIR.TAG'): kept.append(d)
+   dirs[:]=kept
+   for n in sorted(files):
+    p=rel+'/'+n if rel else n
+    if not named(p): continue
+    if os.path.islink(root+'/'+p): link(p)
+    else: take(p,n in ('.gitignore','.ignore'))
+ except Full: return {'error':'Too much to search under this path in the sandbox (over %d files or %d MB). Give a narrower path.'%(limit['files'],limit['bytes']//(1024*1024))}
+ return {'kind':'dir','files':out}
 if op=='snapshot': result=snapshot()
 elif op in ('write','append'):
  p=q['path']; b=base64.b64decode(q['base64'],validate=True)
@@ -61,15 +111,9 @@ elif op=='edit':
  try: os.write(f,b)
  finally: os.close(f)
  result={'edited':p}
-elif op in ('list','glob','grep'):
- entries=snapshot(); prefix=q.get('path',''); result=[]
- for e in entries:
-  p=e['path']
-  if prefix and not (p==prefix or p.startswith(prefix+'/')): continue
-  if op=='list': result.append(p)
-  elif op=='glob' and fnmatch.fnmatchcase(p,q['pattern']): result.append(p)
-  elif op=='grep':
-   for i,line in enumerate(base64.b64decode(e['base64']).decode('utf8',errors='replace').splitlines(),1):
-    if re.search(q['pattern'],line): result.append({'path':p,'line':i,'text':line})
+elif op=='list':
+ prefix=q.get('path','')
+ result=[e['path'] for e in snapshot() if not prefix or e['path']==prefix or e['path'].startswith(prefix+'/')]
+elif op=='tree': result=tree()
 else: raise Exception('unsupported operation')
 print(json.dumps(result,separators=(',',':')))

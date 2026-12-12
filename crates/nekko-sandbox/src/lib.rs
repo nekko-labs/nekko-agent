@@ -294,6 +294,24 @@ fn num_eq(v: Option<&Value>, n: f64) -> bool {
     v.and_then(Value::as_f64) == Some(n)
 }
 
+/// The helper's `tree` files, each a plain relative path with its bytes.
+fn tree_files(list: &Value) -> Result<Vec<nekko_tools::TreeFile>, String> {
+    let bad = || "Invalid sandbox search result".to_string();
+    let mut out = Vec::new();
+    for f in list.as_array().ok_or_else(bad)? {
+        let path = f.get("path").and_then(Value::as_str).ok_or_else(bad)?;
+        let parts_ok = path.split('/').all(|p| !p.is_empty() && p != "." && p != "..");
+        if !parts_ok || path.contains('\\') || path.contains('\0') {
+            return Err(bad());
+        }
+        let bytes = B64.decode(f.get("base64").and_then(Value::as_str).ok_or_else(bad)?).map_err(|_| bad())?;
+        let size = f.get("size").and_then(Value::as_u64).ok_or_else(bad)?;
+        let link = f.get("link") == Some(&Value::Bool(true));
+        out.push(nekko_tools::TreeFile { path: path.to_string(), size, bytes, link });
+    }
+    Ok(out)
+}
+
 /// One change between the copy as made and the copy now.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Change {
@@ -688,7 +706,8 @@ impl ContainerSandbox {
     }
 
     /// `execute(tool, args)`: one tool inside the container. A string for
-    /// `read_file`, the helper's JSON otherwise, `{ stdout, stderr }` for bash.
+    /// `read_file`, `grep` and `glob` (the host tools' text), the helper's
+    /// JSON otherwise, `{ stdout, stderr }` for bash.
     pub async fn execute(&self, tool: &str, args: &Value) -> Result<Value, String> {
         let op = match tool {
             "read_file" => "read",
@@ -718,6 +737,9 @@ impl ContainerSandbox {
                 .await?;
             return Ok(json!({ "stdout": r.stdout, "stderr": r.stderr }));
         }
+        if tool == "grep" || tool == "glob" {
+            return self.search(tool, args).await;
+        }
         let mut input = args.as_object().cloned().unwrap_or_default();
         if let Some(p) = args.get("path") {
             input.insert("path".into(), json!(relative_file(&show(Some(p)))?));
@@ -733,6 +755,44 @@ impl ContainerSandbox {
             return Ok(json!(String::from_utf8_lossy(&b)));
         }
         Ok(result)
+    }
+
+    /// `grep` and `glob` (#4783). The helper sends out the files under `path`
+    /// (a file over 1 MB as its first 8 KB, and the ignore files above it),
+    /// and the host tools' own search runs over them here: the same options,
+    /// skips, ignore rules, output and paging as a chat on the host, and the
+    /// same regex engine, which no image can be relied on to ship.
+    async fn search(&self, tool: &str, args: &Value) -> Result<Value, String> {
+        // As the host resolves it: no path, "" or "." is the whole copy, and a
+        // folder may end in "/".
+        let raw = args.get("path").filter(|p| js::truthy(Some(p))).map(js::display).unwrap_or_default();
+        let raw = raw.strip_prefix("./").unwrap_or(&raw).trim_end_matches('/');
+        let root = if raw.is_empty() || raw == "." { String::new() } else { relative_file(raw)? };
+        let mut q = Map::new();
+        q.insert("path".into(), json!(root));
+        q.insert("skip".into(), json!(nekko_tools::SEARCH_SKIP));
+        q.insert("maxFile".into(), json!(nekko_tools::MAX_FILE_BYTES));
+        q.insert("sniff".into(), json!(nekko_tools::SNIFF_BYTES));
+        let found = self.python("tree", q).await?;
+        if let Some(e) = found.get("error").and_then(Value::as_str) {
+            return Err(e.to_string());
+        }
+        let files = match found.get("kind").and_then(Value::as_str) {
+            Some("file" | "dir") => tree_files(&found["files"])?,
+            _ => return Err(format!("{} not found: {root}", if tool == "grep" { "Path" } else { "Directory" })),
+        };
+        let (input, glob) = (args.clone(), tool == "glob");
+        let stop = nekko_tools::Stop::new(nekko_tools::Cancel::new(), nekko_tools::SEARCH_BUDGET);
+        let out = tokio::task::spawn_blocking(move || {
+            if glob {
+                return nekko_tools::glob_tree(&files, &root, input.get("pattern"), nekko_tools::GLOB_LIMIT, &stop);
+            }
+            let req = nekko_tools::parse_grep(&input)?;
+            nekko_tools::grep_tree(&files, &root, &req, &stop)
+        })
+        .await
+        .map_err(|e| e.to_string())??;
+        Ok(json!(out))
     }
 
     fn validate_snapshot(&self, raw: &Value) -> Result<Vec<Value>, String> {
