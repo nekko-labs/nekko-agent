@@ -9,7 +9,7 @@ Tool list                                   Code mode
 ─────────                                   ─────────
 Every request: 40 tool definitions          Every request: search_tools + run_code
 model → grep            → 30 KB result      model → run_code:
-model → read_file(a.ts) → 8 KB result         const hits = await tools.grep({ pattern: 'TODO' });
+model → read_file(a.ts) → 8 KB result         const hits = await tools.grep({ pattern: 'TODO', output_mode: 'content' });
 model → read_file(b.ts) → 9 KB result         const files = [...new Set(hits.split('\n').map(l => l.split(':')[0]))];
 model → (reads all of it, then answers)       return files.length;
                                             ← "12"
@@ -30,11 +30,17 @@ Sandbox chats always use the tool list. Their few tools already run in the conta
 - **`search_tools`** returns the tools that match a query as TypeScript signatures, for example:
 
   ```ts
-  /** Search file contents. */
+  /** Search file contents with ripgrep. ... */
   tools.grep(input: {
-    /** A regular expression. */
+    /** A Rust regular expression (ripgrep syntax), case-sensitive unless -i is set. ... */
     pattern: string;
+    /** Optional file or directory to search. Defaults to the chat project. */
     path?: string;
+    /** Only files matching this glob, e.g. "*.ts", "*.{ts,tsx}", "src/**\/*.rs"; ... */
+    glob?: string;
+    output_mode?: "files_with_matches" | "content" | "count";
+    "-i"?: boolean;
+    /* ... type, -n, -A, -B, -C, multiline, head_limit, offset */
   }): Promise<string>;
   ```
 

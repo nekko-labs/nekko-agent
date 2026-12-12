@@ -1422,6 +1422,69 @@ async fn send_now_claims_an_idle_queued_item() {
     assert_eq!(saved["messages"][1]["content"], "queued answer");
 }
 
+/// #4767: an incognito chat lost its first prompt and every reply, because a
+/// turn never kept its transcript anywhere a window or the next turn reads.
+/// It is held in memory now, and still never written to the sessions folder.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_incognito_chat_keeps_its_prompts_and_replies_in_memory_only() {
+    let session = json!({
+        "id": "s_incog", "title": "Private", "titleAuto": false, "workspaceId": "w1", "incognito": true,
+        "providerId": "p1", "modelId": "synthetic", "messages": [], "createdAt": 1, "updatedAt": 1
+    });
+    let rig = turn_rig("incognito-held", session);
+    // The first reply hangs, as it does while a local model is still loading.
+    let model = scripted_model(vec![HANG.into(), say_text("the held answer"), say_text("the last answer")]).await;
+    write_settings(&rig, scripted_settings(&rig, &model)).await;
+    let port = rig.d.port;
+    let users = |chat: &Value| -> Vec<String> {
+        chat["messages"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|m| m["role"] == "user")
+            .filter_map(|m| m["content"].as_str().map(str::to_string))
+            .collect()
+    };
+
+    let opts =
+        json!({ "sessionId": "s_incog", "providerId": "p1", "modelId": "synthetic", "text": "the first prompt" });
+    let first = tokio::spawn(async move { post(port, "chat:send", json!([opts]), Some(TOKEN)).await });
+    until_model_asked(&model, 1, "the first reply to start", Duration::from_secs(10)).await;
+    // A window that reloads the chat while the model loads still finds the prompt.
+    let (_, live) = post(port, "session:get", json!(["s_incog"]), Some(TOKEN)).await;
+    assert_eq!(users(&live), ["the first prompt"], "{live}");
+
+    // A retry, queued and sent at once (Send now), as the chat in #4767 did.
+    let (status, _) = post(port, "chat:queue", json!(["s_incog", "retry please"]), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    let (status, body) = post(port, "chat:interruptQueued", json!(["s_incog", 0]), Some(TOKEN)).await;
+    assert_eq!((status, body.clone()), (200, Value::Null), "{body}");
+    let (status, _) = first.await.unwrap();
+    assert_eq!(status, 200);
+    let (_, held) = post(port, "session:get", json!(["s_incog"]), Some(TOKEN)).await;
+    assert_eq!(users(&held), ["the first prompt", "retry please"], "{held}");
+    assert_eq!(held["messages"].as_array().unwrap().last().unwrap()["content"], "the held answer", "{held}");
+
+    // The next turn's model call carries the whole conversation.
+    let opts = json!({ "sessionId": "s_incog", "providerId": "p1", "modelId": "synthetic", "text": "one more thing" });
+    let (status, _) = post(port, "chat:send", json!([opts]), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    let asked = turn_requests(&model).last().unwrap().to_string();
+    for text in ["the first prompt", "retry please", "the held answer", "one more thing"] {
+        assert!(asked.contains(text), "{text} missing from {asked}");
+    }
+    let (_, held) = post(port, "session:get", json!(["s_incog"]), Some(TOKEN)).await;
+    assert_eq!(users(&held), ["the first prompt", "retry please", "one more thing"], "{held}");
+    assert_eq!(held["messages"].as_array().unwrap().last().unwrap()["content"], "the last answer", "{held}");
+
+    // None of it reached the sessions folder: the queue claim wrote no transcript.
+    let file = std::fs::read_to_string(rig.data.join("sessions/s_incog.json")).unwrap();
+    for text in ["the first prompt", "retry please", "the held answer", "one more thing", "the last answer"] {
+        assert!(!file.contains(text), "{text} was written: {file}");
+    }
+    assert_eq!(saved_session(&rig, "s_incog")["queue"], json!([]));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_message_sent_mid_turn_reaches_the_next_model_call() {
     let session = json!({ "id": "s_mid", "title": "Named", "titleAuto": false, "workspaceId": "w1", "messages": [], "createdAt": 1, "updatedAt": 1 });

@@ -87,6 +87,13 @@ override is intentional.
 rules remain a hard floor in every mode. `--approve ask` prompts on the TTY;
 it is an error when stdin is not a TTY.
 
+The session's own mode comes back after the turn, and only once the turn has
+ended. When the command stops early (`--timeout`, a lost connection) it stops
+the turn first and restores the mode when the turn reports its end; until then
+the session stays under the policy the command asked for. A turn may run for
+hours on a local model: the CLI puts no time limit of its own on it beyond
+`--timeout`.
+
 These policies govern the agent tool loop, not every process the host can
 launch. In particular, `bash` is not confined by `workspace-jail`; use the
 host's deployment and workspace controls when granting an external harness
@@ -209,9 +216,19 @@ Cursor and generic `mcpServers` configuration:
 ```
 
 `nekko-agent_chat` accepts the same `approve` policy as the CLI and defaults to
-`guardrails`. `nekko-agent_train_start` also accepts an explicit `approve` argument;
-unattended training that intentionally permits ask-rules must pass
-`"approve": "yolo"`. The server negotiates MCP protocol versions, echoing a
+`guardrails`; unlike the CLI, `NEKKO_APPROVE` in the MCP server's environment
+does not change that default. A chat the call creates (no `sessionId`) keeps the
+policy as its mode, whatever new chats default to in the app. An existing chat
+runs the turn under the policy and gets its own mode back only once the turn has
+ended, never while it may still be running. `nekko-agent_train_start` also
+accepts an explicit `approve` argument (default `guardrails` too); unattended
+training that intentionally permits ask-rules must pass `"approve": "yolo"`.
+
+`nekko-agent_chat` waits for the whole turn, however long a local model takes,
+up to `timeoutSeconds` (default 3600, at most 86400). Past that, or when the
+client cancels the call (`notifications/cancelled`), the turn is stopped and the
+error names the session, so the caller can read what happened with
+`nekko-agent_get_session`. The server negotiates MCP protocol versions, echoing a
 supported client version and otherwise selecting its newest supported version.
 `nekko-agent_task_create` exposes `title`, `prompt`, `kind`, `runAt`, `intervalMs`,
 `workspaceId`, `providerId`, `modelId`, `condition`, and `keepAlive` directly;

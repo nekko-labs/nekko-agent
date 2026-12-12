@@ -554,13 +554,13 @@ mod tests {
         assert_eq!(local["command"], "node");
         assert_eq!(local["args"], json!(["server.js"]));
         assert_eq!(local["enabled"], true);
-        let data_of = data.join("plugins/com.example.notes/data").to_string_lossy().into_owned();
+        let data_of = data.join("plugins").join("com.example.notes").join("data").to_string_lossy().into_owned();
         assert_eq!(local["sandbox"]["write"], json!([data_of]));
         assert_eq!(local["plugin"]["data"], json!(data_of));
         assert!(list[2].get("sandbox").is_none(), "a remote connector runs nothing here");
         assert_eq!(
             local["cwd"].as_str().map(std::path::PathBuf::from),
-            Some(data.join("plugins/com.example.notes/1.0.0"))
+            Some(data.join("plugins").join("com.example.notes").join("1.0.0"))
         );
         assert_eq!(
             local["plugin"],
@@ -599,13 +599,16 @@ mod tests {
         assert_eq!(h["event"], "PostToolUse");
         assert_eq!(h["matcher"], "write_file");
         assert_eq!(h["command"], "./fmt.sh");
-        let data_of = data.join("plugins/com.example.fmt/data").to_string_lossy().into_owned();
+        let data_of = data.join("plugins").join("com.example.fmt").join("data").to_string_lossy().into_owned();
         assert_eq!(h["plugin"], json!({ "id": "com.example.fmt", "name": "Formatter", "data": data_of }));
         // Under the OS sandbox it reads its own files and writes only its data folder (#4337).
-        let files = data.join("plugins/com.example.fmt/1.0.0").to_string_lossy().into_owned();
+        let files = data.join("plugins").join("com.example.fmt").join("1.0.0").to_string_lossy().into_owned();
         assert_eq!(h["sandbox"], json!({ "read": [files], "write": [data_of] }));
-        assert!(data.join("plugins/com.example.fmt/data").is_dir());
-        assert_eq!(h["cwd"].as_str().map(std::path::PathBuf::from), Some(data.join("plugins/com.example.fmt/1.0.0")));
+        assert!(data.join("plugins").join("com.example.fmt").join("data").is_dir());
+        assert_eq!(
+            h["cwd"].as_str().map(std::path::PathBuf::from),
+            Some(data.join("plugins").join("com.example.fmt").join("1.0.0"))
+        );
         let parsed = nekko_tools::hooks::rules(&rules);
         assert!(!nekko_tools::hooks::is_plugin(&parsed[0]) && nekko_tools::hooks::is_plugin(&parsed[1]));
 

@@ -219,6 +219,17 @@ describe('settings from a phone', () => {
     expect(calls[1]).toEqual(['settings:update', [{ voice: { ...SETTINGS.voice, language: 'it' } }]]);
   });
 
+  it('reads and writes only the active profile\'s settings, whatever profile the phone names', async () => {
+    const calls: unknown[][] = [];
+    const dispatch = (channel: string, args: unknown[]) => {
+      calls.push([channel, args]);
+      return SETTINGS;
+    };
+    await callFromPhone(dispatch, 'settings:get', [{ profileId: 'p_work' }]);
+    await callFromPhone(dispatch, 'settings:update', [{ chatPaneAction: 'delete' }, null, { profileId: 'p_work' }]);
+    expect(calls).toEqual([['settings:get', []], ['settings:update', [{ chatPaneAction: 'delete' }]]]);
+  });
+
   it('never writes a key that is not phone-settable, even when handed one', () => {
     const patch = phoneSettingsUpdate([['__proto__.polluted', true], ['sandboxMode', 'off'], ['chatPaneAction', 'delete']], {});
     expect(patch).toEqual({ chatPaneAction: 'delete' });
