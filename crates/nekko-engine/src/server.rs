@@ -264,6 +264,14 @@ pub fn overloaded(reserve: f64, before: Option<f64>, now: Option<f64>) -> bool {
     }
 }
 
+/// Whether overload protection watches the card's memory while `runtime`
+/// loads. Bloomery fills the card on purpose: it measures the free memory
+/// itself, places experts to fit it with its own reserve, and refuses (exit
+/// 80 or 81) when the card cannot take them. System memory is still watched.
+pub fn guards_graphics_memory(runtime: &str) -> bool {
+    runtime != "bloomery"
+}
+
 /// Which memory ran short, for the sentence that says so.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Overload {
@@ -1377,7 +1385,7 @@ impl ModelServer {
         let watch = self.watch_load(
             id.to_string(),
             measured_load.map(|(free, _)| (free, size * gpu_share)),
-            reserve.map(|r| (r, before, ram_before)),
+            reserve.map(|r| (r, before.filter(|_| guards_graphics_memory(runtime)), ram_before)),
         );
         let outcome = tokio::select! {
             outcome = self.daemon.spawn(Value::Object(spec)) => outcome,
@@ -1973,6 +1981,17 @@ mod tests {
         // A reading that is not there never stops a load.
         assert!(!overloaded(reserve, None, Some(0.0)));
         assert!(!overloaded(reserve, Some(8192.0 * MIB), None));
+    }
+
+    #[test]
+    fn bloomery_filling_the_card_is_its_plan_not_an_overload() {
+        assert!(!guards_graphics_memory("bloomery"));
+        for runtime in ["llama", "flyx", "mlx", "airllm", "basalt", "diffusion"] {
+            assert!(guards_graphics_memory(runtime), "{runtime}");
+        }
+        // The load's graphics reading goes, so the guard cannot trip on the card.
+        let before = Some(8192.0 * MIB).filter(|_| guards_graphics_memory("bloomery"));
+        assert!(!overloaded(500.0 * MIB, before, Some(200.0 * MIB)));
     }
 
     #[test]

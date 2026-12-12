@@ -17,6 +17,7 @@ Left without a context, Bloomery sizes one up to 262,144 tokens. On that machine
 
 - **Bloomery is the authority on what it serves.** Nekko keeps no architecture list for it. A GGUF bound for Bloomery is started on it; if Bloomery refuses the file as `unsupported`, Nekko loads it on llama.cpp, says so in the log, and remembers the file so later loads go straight to llama.cpp until the daemon restarts. Every other failure is Bloomery's to explain and is not retried elsewhere: falling back on a memory or driver failure would hide it.
 - **Nekko always names the context** (`--ctx-size`), with the same rule as llama.cpp: the one chosen, else the model's own capped at 65,536 tokens. It passes nothing else beyond the file, host and port, since the other flags differ between Bloomery's servers.
+- **Bloomery plans the card, so overload protection leaves the card to it.** Bloomery measures the card's free memory when it starts, places the experts to fill it with a 256 MB reserve of its own, and exits 80 or 81 when the card cannot take them. Nekko's guard stops a load that leaves under 500 MB of graphics memory free, which a model bigger than the card would do by design. While Bloomery loads, Nekko watches system memory only.
 
 ## Consequences
 
