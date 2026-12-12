@@ -187,7 +187,9 @@ const api: NekkoApi = {
   engineDownloadModel: (modelId, quantLabel, choice) => inv(IpcChannels.engineDownloadModel, modelId, quantLabel, choice),
   engineDownloadCompanions: (modelId) => inv(IpcChannels.engineDownloadCompanions, modelId),
   engineImageCompanions: (modelId) => inv(IpcChannels.engineImageCompanions, modelId),
-  engineDownloadImageCompanions: (modelId) => inv(IpcChannels.engineDownloadImageCompanions, modelId),
+  engineDownloadImageCompanions: (modelId, options) => options === undefined
+    ? inv(IpcChannels.engineDownloadImageCompanions, modelId)
+    : inv(IpcChannels.engineDownloadImageCompanions, modelId, options),
   decisionsCatalog: () => inv(IpcChannels.decisionsCatalog),
   decisionsModels: () => inv(IpcChannels.decisionsModels),
   decisionsDownload: (catalogId, precision) => inv(IpcChannels.decisionsDownload, catalogId, precision),

@@ -505,7 +505,9 @@ function makeWebClient(): NekkoApi {
     engineDownloadModel: (modelId, quantLabel, choice) => call(IpcChannels.engineDownloadModel, modelId, quantLabel, choice),
     engineDownloadCompanions: (modelId) => call(IpcChannels.engineDownloadCompanions, modelId),
     engineImageCompanions: (modelId) => call(IpcChannels.engineImageCompanions, modelId),
-    engineDownloadImageCompanions: (modelId) => call(IpcChannels.engineDownloadImageCompanions, modelId),
+    engineDownloadImageCompanions: (modelId, options) => options === undefined
+      ? call(IpcChannels.engineDownloadImageCompanions, modelId)
+      : call(IpcChannels.engineDownloadImageCompanions, modelId, options),
     decisionsCatalog: () => call(IpcChannels.decisionsCatalog),
     decisionsModels: () => call(IpcChannels.decisionsModels),
     decisionsDownload: (catalogId, precision) => call(IpcChannels.decisionsDownload, catalogId, precision),

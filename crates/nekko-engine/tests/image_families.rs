@@ -171,14 +171,7 @@ fn qwen_image_edit_2511_starts_with_its_vision_encoder_and_switches() {
 fn manual_packages_refuse_incomplete_installs_and_accept_local_companions() {
     let root = tmp("manual");
     let shared = acquire::image_companions_dir(root.0.to_str().unwrap());
-    // An existing automatic download for the prior family cannot satisfy 2.1.
-    for file in set_of("qwen-image-Q8_0.gguf")["files"].as_array().unwrap() {
-        touch(&PathBuf::from(&shared).join(file["saveAs"].as_str().unwrap()));
-    }
-    for (name, encoder, vae) in [
-        ("qwen-image-2.1-Q8_0.gguf", "Qwen3-VL 8B text encoder", "Qwen Image 2.1 VAE"),
-        ("flux2-dev-Q4_K_S.gguf", "Mistral Small 3.2 24B text encoder", "FLUX.2 VAE"),
-    ] {
+    for (name, encoder, vae) in [("flux2-dev-Q4_K_S.gguf", "Mistral Small 3.2 24B text encoder", "FLUX.2 VAE")] {
         let catalog =
             json!({ "name": name, "pipelineTag": "text-to-image", "quants": [{ "label": "Q8_0", "file": name }] });
         let download =
@@ -220,6 +213,53 @@ fn manual_packages_refuse_incomplete_installs_and_accept_local_companions() {
         assert_eq!(plan["ok"], true);
         assert_eq!(plan["requests"], json!([]));
     }
+}
+
+#[test]
+fn qwen_21_setup_repairs_weights_and_requires_explicit_consent_for_full_vae() {
+    let root = tmp("qwen21-package");
+    let models = root.0.to_str().unwrap();
+    let shared = acquire::image_companions_dir(models);
+    let filename = "qwen-image-2.1-Q8_0.gguf";
+    let catalog =
+        json!({"name":"Qwen Image 2.1", "pipelineTag":"text-to-image", "quants":[{"label":"Q8_0", "file":filename}]});
+    let fresh = acquire::model_download_plan(&catalog, "unsloth/Qwen-Image-2.1-GGUF", "Q8_0", models, &|_| false);
+    assert!(fresh["message"].as_str().unwrap().contains("with its text encoder and compact decoder"));
+    let weights = PathBuf::from(fresh["main"]["dest"].as_str().unwrap());
+    touch(&weights);
+    let m = model("qwen21", weights.to_str().unwrap());
+    for old in set_of("qwen-image-Q8_0.gguf")["files"].as_array().unwrap() {
+        touch(&PathBuf::from(&shared).join(old["saveAs"].as_str().unwrap()));
+    }
+    let status = || acquire::image_companion_status(&m, &shared, &Map::new(), true);
+    let plan = |accept| acquire::image_companions_plan_with_consent(&m, &status(), Some("token"), models, accept);
+    assert_eq!(status()["ready"], false);
+    assert!(launch::diffusion_args(&m, "1234", None, Some(&shared)).is_err());
+    let repair = plan(false);
+    let jobs = repair["requests"].as_array().unwrap();
+    assert_eq!(jobs.iter().map(|j| j["role"].as_str().unwrap()).collect::<Vec<_>>(), ["llm", "taesd"]);
+    assert!(jobs.iter().all(|j| j["dest"] != fresh["main"]["dest"]
+        && !j["url"].as_str().unwrap().contains("/resolve/main/")
+        && j["headers"].is_null()
+        && j["sha256"].as_str().unwrap().len() == 64));
+    assert_eq!(plan(true)["requests"][1]["role"], "vae");
+    touch(&PathBuf::from(jobs[0]["dest"].as_str().unwrap()));
+    assert_eq!(plan(false)["requests"].as_array().unwrap().len(), 1);
+    touch(&PathBuf::from(jobs[1]["dest"].as_str().unwrap()));
+    assert_eq!(status()["ready"], true);
+    assert_eq!(plan(false)["requests"], json!([]));
+    let args = launch::diffusion_args(&m, "1234", None, Some(&shared)).unwrap();
+    assert!(args.contains(&"--taesd".into()) && !args.contains(&"--vae".into()));
+    let upgrade = plan(true);
+    let jobs = upgrade["requests"].as_array().unwrap();
+    assert_eq!(jobs.len(), 1);
+    assert_eq!(jobs[0]["role"], "vae");
+    touch(&PathBuf::from(jobs[0]["dest"].as_str().unwrap()));
+    assert!(status()["officialDecoder"].is_null());
+    assert_eq!(plan(true)["requests"], json!([]));
+    let args = launch::diffusion_args(&m, "1234", None, Some(&shared)).unwrap();
+    assert!(args.contains(&"--vae".into()) && !args.contains(&"--taesd".into()));
+    assert_eq!(std::fs::read(&weights).unwrap(), b"x");
 }
 
 #[test]
