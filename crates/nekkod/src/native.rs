@@ -180,22 +180,51 @@ impl Native {
 
     /// Find the latest release's feed and the file this machine would download,
     /// and the feed file's URL (the release's other files sit beside it).
-    async fn latest(&self) -> Result<(update::UpdateInfo, update::Resolved, url::Url), String> {
+    /// The nightly channel's tag: the highest published version tag in the
+    /// releases list, prerelease or not. `None` when the list cannot be read
+    /// (the unauthenticated API allows 60 calls an hour per address), and the
+    /// check falls back to the stable release.
+    async fn nightly_tag(&self, owner: &str, repo: &str, host: &str) -> Option<String> {
+        let api = update::github_api_base(host);
+        let url = url::Url::parse(&format!("{api}/repos/{owner}/{repo}/releases?per_page=30")).ok()?;
+        match self.fetch_text(&url, "application/vnd.github+json").await {
+            Ok(body) => update::pick_release_tag(&serde_json::from_str::<Value>(&body).ok()?),
+            Err(e) => {
+                eprintln!("nekkod: nightly releases not readable ({e}); checking the stable release instead");
+                None
+            }
+        }
+    }
+
+    async fn latest(&self, ctx: &Ctx) -> Result<(update::UpdateInfo, update::Resolved, url::Url), String> {
         let (feed, _, _) = self.feed()?;
         let arch = update::current_arch();
         let channel = update::channel_file(self.platform, arch);
+        let release_channel = {
+            let s = crate::settings::current(ctx).await;
+            update::Channel::from_setting(s.pointer("/updates/channel").and_then(Value::as_str))
+        };
         let (tag, feed_url) = match &feed {
             Feed::GitHub { owner, repo, host } => {
-                // GitHub answers /releases/latest with the tag as JSON (no API rate limit).
-                let latest =
-                    url::Url::parse(&format!("{host}/{owner}/{repo}/releases/latest")).map_err(|e| e.to_string())?;
-                let body = self.fetch_text(&latest, "application/json").await.map_err(|e| {
-                    format!("Unable to find latest version on GitHub ({latest}), please ensure a production release exists: {e}")
-                })?;
-                let tag = serde_json::from_str::<Value>(&body)
-                    .ok()
-                    .and_then(|v| v.get("tag_name").and_then(Value::as_str).map(str::to_string))
-                    .ok_or("No published versions on GitHub")?;
+                let nightly = match release_channel {
+                    update::Channel::Nightly => self.nightly_tag(owner, repo, host).await,
+                    update::Channel::Stable => None,
+                };
+                let tag = match nightly {
+                    Some(tag) => tag,
+                    None => {
+                        // GitHub answers /releases/latest with the tag as JSON (no API rate limit).
+                        let latest = url::Url::parse(&format!("{host}/{owner}/{repo}/releases/latest"))
+                            .map_err(|e| e.to_string())?;
+                        let body = self.fetch_text(&latest, "application/json").await.map_err(|e| {
+                            format!("Unable to find latest version on GitHub ({latest}), please ensure a production release exists: {e}")
+                        })?;
+                        serde_json::from_str::<Value>(&body)
+                            .ok()
+                            .and_then(|v| v.get("tag_name").and_then(Value::as_str).map(str::to_string))
+                            .ok_or("No published versions on GitHub")?
+                    }
+                };
                 let url = url::Url::parse(&format!("{host}/{owner}/{repo}/releases/download/{tag}/{channel}"))
                     .map_err(|e| e.to_string())?;
                 (tag, url)
@@ -238,7 +267,7 @@ impl Native {
         let result = async {
             let current = semver::parse(&self.version)
                 .ok_or_else(|| format!("App version is not a valid semver version: \"{}\"", self.version))?;
-            let (info, file, feed_url) = self.latest().await?;
+            let (info, file, feed_url) = self.latest(ctx).await?;
             self.fetch_claude_policy(ctx, &feed_url).await;
             self.fetch_model_feed(ctx, &feed_url).await;
             let available = semver::is_update_available(&current, &info.version)?;

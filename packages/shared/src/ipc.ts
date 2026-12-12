@@ -21,6 +21,7 @@ import type {
 } from './files.js';
 import type { LogInfo, LogRead, LogReadOptions } from './logs.js';
 import type { DesignBoard, DesignPage, GenerateDesignInput } from './design.js';
+import type { SharedCopy, SharedCopyMeta } from './shared-files.js';
 import type { AutomationTask, NewTask } from './tasks.js';
 import type { TrainingRun, NewTrainingRun } from './training.js';
 import type { NewWorkflow, Workflow, WorkflowEvent, WorkflowRun, WorkflowsSnapshot } from './workflows.js';
@@ -208,6 +209,7 @@ export const IpcChannels = {
   /** Change or remove a queued prompt, checked against the text the editor showed (a phone's queue). */
   chatEditQueued: 'chat:editQueued',
   chatInterruptQueued: 'chat:interruptQueued',
+  chatSendQueued: 'chat:sendQueued',
   chatSteer: 'chat:steer',
   chatSuggest: 'chat:suggest',
   resourceQueue: 'resource:queue',
@@ -308,6 +310,7 @@ export const IpcChannels = {
   storageRemoveRunnerImage: 'storage:removeRunnerImage',
 
   fileRead: 'file:read',
+  fileImageThumbnail: 'file:imageThumbnail',
   fileWrite: 'file:write',
   dirList: 'dir:list',
   /** Files in a chat's or saved folder, relative to it, secrets hidden (IO-33 FA-1). */
@@ -1193,6 +1196,7 @@ export interface NekkoApi {
   steerChat(sessionId: string, text: string): Promise<Session | null>;
   /** Stop active work, then start the selected queued prompt on the chosen model. Resolves when its turn ends. */
   interruptQueuedPrompt(sessionId: string, index: number, brain?: { providerId: string; modelId: string }): Promise<void>;
+  sendQueuedPrompt(sessionId: string, index: number, brain?: { providerId: string; modelId: string }): Promise<void>;
   /**
    * Model-written next-step ideas for a chat that just answered: a few short
    * follow-ups for one-click chips plus the single most likely next message
@@ -1406,6 +1410,8 @@ export interface NekkoApi {
 
   /** Read a file as text (for the in-app viewer/editor). */
   readFile(path: string): Promise<FileContent>;
+  /** A bounded local raster preview; never returns the original bytes. */
+  readImageThumbnail?(path: string): Promise<FileContent>;
   /**
    * Serve a local .html page with its folder so it renders with its own
    * stylesheets, scripts and images (answered by the host, not the engine).
@@ -1424,6 +1430,15 @@ export interface NekkoApi {
    * Returns a data URL (`data:image/webp;base64,...`) or null when not cached.
    */
   libraryThumbGet?(path: string, revision: string | number): Promise<string | null>;
+  /**
+   * Keep an unlocked shared file as the copy for that share (main/sharedFiles.ts, #4720) and
+   * answer its path, so Library opens it like any other file. The desktop app only.
+   */
+  saveSharedCopy?(id: string, name: string, bytes: Uint8Array, meta?: SharedCopyMeta): Promise<string>;
+  /** Every shared copy kept, for Library's Shared with you files (#4728). The desktop app only. */
+  listSharedCopies?(): Promise<SharedCopy[]>;
+  /** Forget one share's kept copy. The desktop app only. */
+  removeSharedCopy?(id: string): Promise<void>;
   /** Write a Library thumbnail to the on-disk cache. `data` is a data URL. */
   libraryThumbPut?(path: string, revision: string | number, data: string): Promise<void>;
   /**

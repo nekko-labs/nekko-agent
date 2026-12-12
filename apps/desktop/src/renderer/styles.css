@@ -34,7 +34,6 @@ html[data-app-inactive] .hairline-skeleton { animation: none; }
 /* The inactive-app pause (below) would hold a skeleton at opacity 0 for good: a launch behind another window, or a click away while loading, showed nothing. The fade runs once and is cheap. */
 html[data-app-inactive] .skeleton-group { animation-play-state: running !important; }
 /* A one-shot entrance, not a loop: held at its first frame, a group's rows would stay invisible in an unfocused window. */
-html[data-app-inactive] .rail .rail-child { animation-play-state: running !important; }
 
 /* Context menus remain neutral even when a preset gives the page a vivid tint. */
 .context-menu, .create-menu, .permissions-menu { background: #ffffff; color: #17191f; }
@@ -1166,16 +1165,60 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
   &.active::before { content: none; }
 }
 
-/* Code and More (components/NavRail): the head turns its chevron down when open,
-   and the rows inside arrive one after another, 30 ms apart. They sit on the
-   same 40px rows as the rest, so the sliding tile still lands square on them;
-   a smaller mark in softer ink says they belong to the head above. */
+/* Code and Extras (components/NavRail) slide a sub-panel out from under the
+   rail's edge. Only transform and opacity move, so nothing is laid out again on
+   the way. The wrapper clips the edge it comes from and leaves room for the shadow. */
 .rail-chevron { width: 14px; height: 14px; flex: none; color: var(--ink-faint); transition: transform var(--dur-med) var(--ease-out); }
-.rail-group-head[aria-expanded='true'] .rail-chevron { transform: rotate(90deg); }
-.rail .rail-child { color: var(--ink-soft); animation: rail-child-in 180ms var(--ease-out) calc(var(--k, 0) * 30ms) both; }
-.rail .rail-child > span:first-child > * { transform: scale(0.82); }
-.rail .rail-child.active { color: var(--ink); }
-@keyframes rail-child-in { from { opacity: 0; translate: 0 -8px; } }
+.rail-group-head[aria-expanded='true'] { color: var(--ink); }
+.rail-group-head[aria-expanded='true'] .rail-chevron { transform: rotate(180deg); }
+.rail-sub {
+  position: absolute;
+  /* The straight run of the backdrop beside the rows (RAIL_ROW_CLEARANCE). */
+  inset-block: -10px;
+  left: calc(var(--rail-w-open) - 6px);
+  width: 188px;
+  clip-path: inset(-32px -32px -32px 0);
+  pointer-events: none;
+}
+.rail-sub-panel {
+  position: absolute;
+  inset: 0;
+  border-radius: 0 12px 12px 0;
+  /* Halfway from the rail's own fill to a raised surface: one step up from the rail, in both themes. */
+  background: color-mix(in srgb, var(--surface), color-mix(in srgb, var(--paper) 92%, black));
+  box-shadow: var(--shadow-float);
+  transform: translateX(-100%);
+  visibility: hidden;
+  transition: transform 180ms var(--ease-out), visibility 0s 180ms;
+}
+.rail-sub[data-open] .rail-sub-panel {
+  transform: none;
+  visibility: visible;
+  pointer-events: auto;
+  transition: transform 240ms var(--ease-out), visibility 0s;
+}
+/* Both groups share the panel and crossfade when one takes over from the other. */
+.rail-sub-list {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--rail-gap);
+  padding: 10px 8px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-out);
+  &[data-shown] { opacity: 1; }
+  /* Rows start level with their head, and move up when they need the room. */
+  &::before {
+    content: '';
+    flex: 0 1 calc(var(--rail-head, 0px) + var(--at) * (var(--rail-row) + var(--rail-gap)));
+    margin-bottom: calc(-1 * var(--rail-gap));
+  }
+  & > .nav-item { flex-shrink: 0; }
+  & > .nav-item.active { background: color-mix(in srgb, var(--ink) 9%, transparent); }
+}
 
 .rail-label {
   white-space: nowrap;
@@ -1185,6 +1228,9 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
   filter: none;
   transition: opacity 100ms ease var(--rail-close-delay);
 }
+
+/* The sub-panel's labels travel with it instead of waiting for the rail to widen. */
+.rail .rail-sub .rail-label { opacity: 1; transition: none; }
 
 /* Open: hover, keyboard focus inside, or pinned with data-open. */
 .rail:is(:hover, :has(:focus-visible), [data-open]) {
@@ -1214,7 +1260,9 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
   }
   .rail-label { filter: none; transform: none; }
   .rail-chevron { transition: none; }
-  .rail .rail-child { animation-name: inline-terminal-fade; animation-delay: 0s; }
+  /* A fade in place of the slide. */
+  .rail-sub-panel { transform: none; opacity: 0; transition: opacity 150ms var(--ease-out), visibility 0s 150ms; }
+  .rail-sub[data-open] .rail-sub-panel { opacity: 1; transition: opacity 150ms var(--ease-out), visibility 0s; }
 }
 
 @utility titlebar {
@@ -2999,35 +3047,6 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
   background: var(--surface-2);
   color: var(--ink);
 }
-/* The reply being written (#4676, streamText.tsx): a wide accent band drifts
-   left to right through the ink text. The band is one composited layer moved by
-   transform; the blend mode tints only the text it passes (multiply turns light
-   ink into the accent on dark themes, screen turns dark ink into it on light
-   ones) and leaves the paper all but unchanged, so nothing repaints for it.
-   Under reduced motion the band is never rendered. */
-.msg-ai[data-streaming] { position: relative; }
-.stream-wave {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-  container-type: inline-size;
-  mix-blend-mode: screen;
-}
-[data-theme='dark'] .stream-wave { mix-blend-mode: multiply; }
-.stream-wave-band {
-  position: absolute;
-  inset-block: 0;
-  left: 0;
-  width: 12em;
-  background: linear-gradient(90deg, transparent, var(--accent), transparent);
-  animation: stream-wave 4.5s cubic-bezier(0.45, 0, 0.55, 1) infinite;
-  will-change: transform;
-}
-@keyframes stream-wave {
-  from { transform: translateX(-12em); }
-  to { transform: translateX(100cqw); }
-}
 /* The pages a reply drew on (#4677, SourcesRow.tsx): numbered pills under the
    reply. A wash, not a border; the initial stands in for a favicon so nothing
    is fetched from the sites. */
@@ -3066,11 +3085,14 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
 .reply-source-n { color: var(--ink-faint); font-variant-numeric: tabular-nums; }
 .reply-source-host { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* New words fade in through these steps, newest first (useWordFade). */
-::highlight(stream-fade-0) { color: color-mix(in srgb, var(--ink) 12%, transparent); }
-::highlight(stream-fade-1) { color: color-mix(in srgb, var(--ink) 38%, transparent); }
-::highlight(stream-fade-2) { color: color-mix(in srgb, var(--ink) 64%, transparent); }
-::highlight(stream-fade-3) { color: color-mix(in srgb, var(--ink) 86%, transparent); }
+/* New words fade in through these steps, newest first (useWordFade): opaque
+   paper-to-ink mixes, so a word reads the same over prose and over code. The
+   accent wave that drifted through the letters was dropped (#4747): its
+   text-clipped fill repainted the whole reply for every word. */
+::highlight(stream-fade-0) { color: color-mix(in srgb, var(--ink) 12%, var(--paper)); }
+::highlight(stream-fade-1) { color: color-mix(in srgb, var(--ink) 38%, var(--paper)); }
+::highlight(stream-fade-2) { color: color-mix(in srgb, var(--ink) 64%, var(--paper)); }
+::highlight(stream-fade-3) { color: color-mix(in srgb, var(--ink) 86%, var(--paper)); }
 
 .msg-ai {
   overflow-wrap: anywhere;
@@ -3274,15 +3296,15 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
 .phone-tab > span:first-child { transition: transform 100ms var(--ease-out); }
 .phone-tab:active > span:first-child { transform: scale(.92); }
 .vt-swiping { user-select: none; }
-/* timestampSwipe.ts writes the list's transform directly while it moves. */
-.vt-list {
+/* timestampSwipe.ts writes the column's transform directly while it moves. */
+[data-vt-shift] {
   transition: transform 220ms var(--ease-out);
 }
-.vt-swiping .vt-list {
+.vt-swiping [data-vt-shift] {
   transition: none;
 }
 @media (prefers-reduced-motion: reduce) {
-  .vt-list,
+  [data-vt-shift],
   [data-vt-stamp]::after {
     transition: none;
   }
@@ -5805,4 +5827,23 @@ details[open] > .lifted-chip .lifted-chip-caret { transform: rotate(180deg); }
 @media (prefers-reduced-motion: reduce) {
   .trial-open { animation-name: trial-fade; }
   .trial-spinner { animation: none; border-top-color: currentColor; opacity: 0.5; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .live-text-append { animation: live-text-arrive 160ms ease-out; }
+  /* Fade the glyphs, not a new opacity layer for each arriving inline batch. */
+  @keyframes live-text-arrive {
+    from { color: color-mix(in srgb, currentColor 12%, transparent); }
+    to { color: currentColor; }
+  }
+  @media (forced-colors: none) {
+    .live-activity-label {
+      background: linear-gradient(100deg, var(--ink-soft) 25%, var(--ink) 50%, var(--ink-soft) 75%);
+      background-size: 220% 100%;
+      background-clip: text;
+      color: transparent;
+      animation: live-label-flow 1.6s linear infinite;
+    }
+    @keyframes live-label-flow { from { background-position: 100% 0; } to { background-position: -83.333% 0; } }
+  }
 }

@@ -1,0 +1,88 @@
+name: Nightly release
+
+# The nightly channel (docs/decisions/0178). Each night with new commits on
+# main, the desktop build is released for real: signed and notarized like a
+# stable release, with its signed update feed, as a GitHub *prerelease*
+# tagged with the night's version (v0.11.1008). Installs on the nightly
+# channel update to it; /releases/latest, which the stable channel reads,
+# never points at a prerelease. promote-stable.yml turns one of these into
+# the week's stable release without rebuilding it.
+#
+# The version is the desktop nightly counter (scripts/nightly-version.mjs,
+# decision 0055), shared with installers.yml's unsigned nightly an hour
+# earlier: --reuse-same-commit gives this commit the number it already has.
+#
+# Why this tags *and* dispatches: a tag pushed with GITHUB_TOKEN starts no
+# workflow (as in version-release.yml), so release.yml is dispatched at it.
+# No npm packages and no Docker image for a nightly: those follow the stable
+# release.
+
+on:
+  schedule:
+    # 04:47 JST, an hour after installers.yml's nightly.
+    - cron: '47 19 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: nightly-release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  tag-and-release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Skip a night with nothing new
+        id: check
+        shell: bash
+        run: |
+          set -euo pipefail
+          # A commit that already carries a release tag (last night's nightly,
+          # or a hand-made release) has nothing new to ship.
+          existing=$(git tag --points-at HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)
+          if [ -n "$existing" ]; then
+            echo "main ($(git rev-parse --short HEAD)) is already released as $existing; nothing to do."
+            echo "fresh=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "fresh=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Reserve the night's version
+        id: version
+        if: steps.check.outputs.fresh == 'true'
+        run: node scripts/nightly-version.mjs --platform desktop --reserve --reuse-same-commit
+
+      - name: Tag it
+        if: steps.check.outputs.fresh == 'true'
+        shell: bash
+        env:
+          TAG: v${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            echo "$TAG already exists on $(git rev-parse --short "$TAG^{commit}"); refusing to move it." >&2
+            exit 1
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          git tag -a "$TAG" -m "$TAG (nightly)" HEAD
+          git push origin "refs/tags/$TAG"
+          echo "### Nightly $TAG" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build, sign and publish the prerelease
+        if: steps.check.outputs.fresh == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: v${{ steps.version.outputs.version }}
+        run: |
+          gh workflow run release.yml --ref "$TAG" -f channel=nightly
+          echo "Dispatched release.yml at $TAG on the nightly channel."

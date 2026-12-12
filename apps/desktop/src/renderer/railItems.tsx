@@ -16,17 +16,17 @@ export type RailKey = View | RailGroupId;
 export interface RailItem { key: RailKey; labelKey: MessageKey; Icon: (p: { className?: string }) => React.JSX.Element }
 
 /**
- * Every rail item in its default order (2026-12-09): Agents, Library, Code
- * (Git, Automations), Models, More (Skills, Connectors, Plugins, Fleet and the
+ * Every rail item in its default order (2026-12-11): Agents, Library, Models,
+ * Code (Git, Automations), Extras (Skills, Connectors, Plugins, Fleet and the
  * experimental pages), Settings. Group membership is `RAIL_GROUPS` in nav-order.ts.
  */
 export const RAIL_ITEMS: RailItem[] = [
   { key: 'command', labelKey: 'nav.command', Icon: AgentCatIcon },
   { key: 'artifacts', labelKey: 'nav.artifacts', Icon: ArtifactsColorIcon },
+  { key: 'models', labelKey: 'nav.models', Icon: ModelsColorIcon },
   { key: 'code', labelKey: 'nav.code', Icon: CodeColorIcon },
   { key: 'git', labelKey: 'nav.git', Icon: GitColorIcon },
   { key: 'workflows', labelKey: 'nav.workflows', Icon: AutomationsColorIcon },
-  { key: 'models', labelKey: 'nav.models', Icon: ModelsColorIcon },
   { key: 'more', labelKey: 'nav.more', Icon: MoreColorIcon },
   { key: 'skills', labelKey: 'nav.skills', Icon: SkillsColorIcon },
   { key: 'connectors', labelKey: 'nav.connectors', Icon: ConnectorsColorIcon },

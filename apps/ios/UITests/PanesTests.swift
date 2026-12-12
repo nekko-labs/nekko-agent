@@ -239,7 +239,7 @@ final class PanesTests: XCTestCase {
 
     private func startChat(_ app: XCUIApplication, _ text: String, tapNewChat: Bool = true) {
         if tapNewChat { app.navigationBars.buttons["New chat"].firstMatch.tap() }
-        let prompt = app.input("What should your computer do?")
+        let prompt = app.newChatPrompt
         XCTAssertTrue(prompt.waitForExistence(timeout: 10))
         prompt.tap()
         prompt.typeText(text)
