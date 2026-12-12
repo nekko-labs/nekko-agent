@@ -118,6 +118,10 @@ fn kind(name: &str, d: Dialect) -> Option<Kind> {
         (Dialect::Posix, "unlink") => Some(Kind::Unlink),
         (Dialect::Posix, "find") => Some(Kind::Find),
         (Dialect::Cmd, "del" | "erase" | "rd" | "rmdir") => Some(Kind::CmdDel),
+        // Git for Windows' `rm` and `unlink`, which the `bash` tool's PATH
+        // reaches on Windows (#4761); cmd's own `rmdir` still comes first.
+        (Dialect::Cmd, "rm") => Some(Kind::Rm),
+        (Dialect::Cmd, "unlink") => Some(Kind::Unlink),
         (Dialect::PowerShell, "remove-item" | "rm" | "del" | "erase" | "rd" | "rmdir" | "ri") => Some(Kind::RemoveItem),
         _ => None,
     }
@@ -1021,6 +1025,10 @@ mod tests {
             assert_eq!(r.action(cmd, None, Dialect::PowerShell), Action::Deny, "{cmd:?}");
         }
         for cmd in [r"rd /s /q C:\", r"rmdir /s/q c:", r"del /s /q \*", "rd /s %USERPROFILE%", "del", "rd /s /q"] {
+            assert_eq!(r.action(cmd, None, Dialect::Cmd), Action::Deny, "{cmd:?}");
+        }
+        // Git for Windows' rm, reached from cmd through the tool's PATH (#4761).
+        for cmd in [r"rm -rf C:\", "rm -rf /", r"rm -rf \", "rm -fr c:", "rm", "rm -rf --no-preserve-root x"] {
             assert_eq!(r.action(cmd, None, Dialect::Cmd), Action::Deny, "{cmd:?}");
         }
     }

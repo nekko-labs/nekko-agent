@@ -189,6 +189,71 @@ async fn invalid_utf8_output_decodes_like_node() {
     assert_eq!(res.output, "\u{FFFD}ok\u{FFFD}");
 }
 
+/// A folder of its own under the temp folder, made empty, as the chat's folder.
+fn folder_chat(tag: &str) -> (ToolContext, std::path::PathBuf) {
+    let dir = std::env::temp_dir().join(format!("nekko-bash-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut ctx = context(BashLimits::default());
+    let path = dir.to_string_lossy().into_owned();
+    ctx.workspaces = vec![Workspace { id: "w".into(), path: path.clone() }];
+    ctx.default_cwd = Some(path);
+    (ctx, dir)
+}
+
+/// #4760: a search that finds nothing is an answer, not a failed command.
+#[tokio::test]
+async fn a_search_that_finds_nothing_reads_as_no_matches() {
+    let (ctx, dir) = folder_chat("nomatch");
+    std::fs::write(dir.join("notes.txt"), "alpha\nbeta\n").unwrap();
+    #[cfg(windows)]
+    let (search, hit) = ("findstr zzz-not-there notes.txt", "findstr beta notes.txt");
+    #[cfg(not(windows))]
+    let (search, hit) = ("grep zzz-not-there notes.txt", "grep beta notes.txt");
+    let res = bash(&ctx, search).await;
+    assert_eq!((res.output.as_str(), res.is_error), ("(no matches)", false));
+    let res = bash(&ctx, hit).await;
+    assert_eq!((res.output.trim(), res.is_error), ("beta", false));
+    // A search that could not read its file is still a failure, as is any other exit 1.
+    #[cfg(windows)]
+    let missing = "findstr beta missing.txt";
+    #[cfg(not(windows))]
+    let missing = "grep beta missing.txt";
+    assert!(bash(&ctx, missing).await.is_error);
+    let res = bash(&ctx, "exit 1").await;
+    assert!(res.is_error && res.output.starts_with("Command failed (exit code 1)"), "{}", res.output);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// #4761: cmd names a program it does not know; the result says what to use.
+#[cfg(windows)]
+#[tokio::test]
+async fn an_unknown_program_gets_a_hint_on_windows() {
+    let ctx = context(BashLimits::default());
+    let res = bash(&ctx, "nekko-no-such-program-4761").await;
+    assert!(res.is_error);
+    let last = res.output.trim_end().lines().last().unwrap_or_default();
+    assert!(
+        last.starts_with("Hint: this shell is cmd.exe and nekko-no-such-program-4761 is not on PATH"),
+        "{}",
+        res.output
+    );
+}
+
+/// #4761: with Git for Windows installed, `| head` works in cmd.exe.
+#[cfg(windows)]
+#[tokio::test]
+async fn git_helpers_run_in_cmd_when_git_is_installed() {
+    if nekko_tools::posix_helpers().is_empty() {
+        eprintln!("no Git for Windows usr\\bin here; skipped");
+        return;
+    }
+    let ctx = context(BashLimits::default());
+    let res = bash(&ctx, "(echo one& echo two& echo three) | head -n 2").await;
+    let lines: Vec<&str> = res.output.lines().map(str::trim).collect();
+    assert_eq!((lines, res.is_error), (vec!["one", "two"], false), "{}", res.output);
+}
+
 /// A chat whose folder is a Nekko chat worktree, with an approver that fails
 /// the test if it is asked (#2780).
 #[cfg(not(windows))]

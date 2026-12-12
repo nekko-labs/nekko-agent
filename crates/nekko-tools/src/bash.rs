@@ -74,6 +74,70 @@ pub fn clean_path_entries(path: &str) -> String {
     path.split(';').map(|e| e.replace('"', "")).filter(|e| !e.is_empty()).collect::<Vec<_>>().join(";")
 }
 
+/// The POSIX tools worth naming to a model, in the order the tool
+/// description lists them. Git for Windows ships each as `<name>.exe` in its
+/// `usr\bin`. `find` and `sort` are left out: Windows' own come first on PATH.
+pub const POSIX_HELPERS: &[&str] =
+    &["head", "tail", "wc", "sed", "awk", "grep", "cut", "tr", "uniq", "xargs", "diff", "ls", "cat"];
+
+/// Git for Windows' `usr\bin` (head, tail, wc, sed, awk, grep...), found
+/// from the `git.exe` on `path`: `<git>\cmd\git.exe`, `<git>\bin\git.exe` or
+/// `<git>\mingw64\bin\git.exe` all mean `<git>\usr\bin`, when it holds
+/// `head.exe`. Pure over `is_file`, so it is testable anywhere.
+pub fn git_usr_bin(path: &str, is_file: impl Fn(&std::path::Path) -> bool) -> Option<std::path::PathBuf> {
+    use std::path::Path;
+    path.split(';').map(|e| e.replace('"', "")).filter(|e| !e.trim().is_empty()).find_map(|entry| {
+        let dir = Path::new(entry.trim());
+        if !is_file(&dir.join("git.exe")) {
+            return None;
+        }
+        // `cmd` or `bin` sit in the root; `mingw64\bin` one level deeper.
+        dir.ancestors().skip(1).take(2).map(|root| root.join("usr").join("bin")).find(|b| is_file(&b.join("head.exe")))
+    })
+}
+
+/// `path` with `dir` added at the end, unless an entry already names it
+/// (case-insensitively, as Windows compares paths).
+pub fn append_path_entry(path: &str, dir: &str) -> String {
+    let norm = |s: &str| s.trim().trim_end_matches(['\\', '/']).to_ascii_lowercase();
+    if path.split(';').any(|e| norm(e) == norm(dir)) {
+        return path.to_string();
+    }
+    if path.is_empty() { dir.to_string() } else { format!("{path};{dir}") }
+}
+
+/// This computer's Git `usr\bin`, looked up once from the daemon's PATH.
+/// Always `None` off Windows.
+pub fn posix_helpers_dir() -> Option<&'static std::path::Path> {
+    static DIR: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| {
+        if !cfg!(windows) {
+            return None;
+        }
+        git_usr_bin(&std::env::var("PATH").ok()?, |p| p.is_file())
+    })
+    .as_deref()
+}
+
+/// The [`POSIX_HELPERS`] a `bash` command can run on this computer through
+/// [`posix_helpers_dir`]; empty off Windows or without Git for Windows.
+pub fn posix_helpers() -> Vec<&'static str> {
+    static HELPERS: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
+    HELPERS
+        .get_or_init(|| match posix_helpers_dir() {
+            Some(dir) => POSIX_HELPERS.iter().copied().filter(|n| dir.join(format!("{n}.exe")).is_file()).collect(),
+            None => Vec::new(),
+        })
+        .clone()
+}
+
+/// The sentence the `bash` tool's description gains on a Windows computer
+/// with Git for Windows: which POSIX helpers cmd.exe can run here (#4761).
+pub fn host_shell_note() -> Option<String> {
+    let helpers = posix_helpers();
+    (!helpers.is_empty()).then(|| format!(" Git's {} also work in cmd.exe here.", helpers.join(", ")))
+}
+
 /// What every command the agent runs gets in its environment on this
 /// platform. On Windows:
 /// - `NoDefaultCurrentDirectoryInExePath` stops cmd.exe from looking in the
@@ -81,13 +145,19 @@ pub fn clean_path_entries(path: &str) -> String {
 ///   run in place of git. (PowerShell never runs a program from the current
 ///   folder without `.\`.)
 /// - PATH is cleaned with [`clean_path_entries`] to remove stray quote
-///   characters. Any caller in `env` that explicitly overrides PATH will
-///   overwrite this value via [`apply_env`]'s ordering.
+///   characters, and Git for Windows' `usr\bin` ([`posix_helpers_dir`]) is
+///   added at its end, so head, tail, wc, sed and the rest exist without
+///   shadowing Windows' own find and sort (#4761). Any caller in `env` that
+///   explicitly overrides PATH will overwrite this value via [`apply_env`]'s ordering.
 pub fn platform_env(windows: bool) -> Vec<EnvChange> {
     if windows {
         let mut changes = vec![("NoDefaultCurrentDirectoryInExePath".into(), Some("1".into()))];
         if let Ok(path) = std::env::var("PATH") {
-            changes.push(("PATH".into(), Some(clean_path_entries(&path))));
+            let mut path = clean_path_entries(&path);
+            if let Some(dir) = posix_helpers_dir() {
+                path = append_path_entry(&path, &dir.to_string_lossy());
+            }
+            changes.push(("PATH".into(), Some(path)));
         }
         changes
     } else {
@@ -523,6 +593,37 @@ mod tests {
         assert_eq!(clean_path_entries(r"C:\foo;C:\bar;"), r"C:\foo;C:\bar");
         // Empty string gives empty string.
         assert_eq!(clean_path_entries(""), "");
+    }
+
+    #[test]
+    fn git_usr_bin_is_found_from_the_git_on_path() {
+        let root = std::path::PathBuf::from("G");
+        let usr_bin = root.join("usr").join("bin");
+        let files = [
+            root.join("cmd").join("git.exe"),
+            root.join("mingw64").join("bin").join("git.exe"),
+            usr_bin.join("head.exe"),
+        ];
+        let is_file = |p: &std::path::Path| files.iter().any(|f| f == p);
+        let entry = |p: std::path::PathBuf| p.to_string_lossy().into_owned();
+        // `<git>\cmd`, `<git>\mingw64\bin`, and a quoted entry after an unrelated one.
+        assert_eq!(git_usr_bin(&entry(root.join("cmd")), is_file), Some(usr_bin.clone()));
+        assert_eq!(git_usr_bin(&entry(root.join("mingw64").join("bin")), is_file), Some(usr_bin.clone()));
+        let path = format!("elsewhere;\"{}\"", entry(root.join("cmd")));
+        assert_eq!(git_usr_bin(&path, is_file), Some(usr_bin));
+        // No git on PATH, or a git without usr\bin (MinGit).
+        assert_eq!(git_usr_bin("elsewhere;other", is_file), None);
+        assert_eq!(git_usr_bin(&entry(root.join("cmd")), |p| p.ends_with("git.exe")), None);
+    }
+
+    #[test]
+    fn the_helpers_go_at_the_end_of_path_once() {
+        assert_eq!(
+            append_path_entry(r"C:\Windows\system32;C:\x", r"C:\Git\usr\bin"),
+            r"C:\Windows\system32;C:\x;C:\Git\usr\bin"
+        );
+        assert_eq!(append_path_entry(r"C:\git\USR\bin\;C:\x", r"C:\Git\usr\bin"), r"C:\git\USR\bin\;C:\x");
+        assert_eq!(append_path_entry("", r"C:\Git\usr\bin"), r"C:\Git\usr\bin");
     }
 
     #[cfg(windows)]

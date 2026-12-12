@@ -1666,6 +1666,16 @@ impl Turns {
             "noTools": js::truthy(opts.get("noTools")),
         });
         let mut tools = turn::turn_tools(&tool_input);
+        // On Windows with Git for Windows, the shell tool says which POSIX
+        // helpers its cmd.exe can run here (#4761). Fixed for the daemon's
+        // life, so the cached prompt prefix stays the same.
+        if !sandbox
+            && let Some(note) = nekko_tools::host_shell_note()
+            && let Some(bash) = tools.iter_mut().find(|t| turn::catalog::name(t) == "bash")
+            && let Some(described) = bash.get("description").and_then(Value::as_str).map(|d| format!("{d}{note}"))
+        {
+            bash["description"] = Value::String(described);
+        }
         let opted_in = loaded.get("orchestrate") == Some(&Value::Bool(true));
         let worker = shared.admitted && facts.get(orchestrate_state::WORKER_FACT) == Some(&Value::Bool(true));
         let coordination =
