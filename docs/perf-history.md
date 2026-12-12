@@ -54,6 +54,16 @@ Conditions: Windows 11, RTX 5090 (32 GB), llama.cpp b12969, Qwen4-35B-A3B UD-IQ2
 
 Why: with every layer on the GPU and `--fit off`, llama.cpp does not check that the load fits, and the NVIDIA driver's sysmem fallback put the overflow in shared system memory. The engine now sizes such a launch first and caps its context to what fits (or hands placement to llama.cpp's fit), and after the load reads the process's shared GPU memory to report a spill. Sizing check against `llama-fit-params` (b12969, ubatch 2048, f16 KV, no MTP context): compute buffer 2,295 MiB at 262,144 tokens and 4,013 MiB at 542,720 by llama.cpp's estimate, against 2,120 and 3,764 MiB from the new sizing; the 262,144-token load with MTP measured 23.79 GiB dedicated against 22.9 GiB from the new sizing. Load speed with the cap applied by the guard, rather than set by hand, was not measured. Source: issue #4759.
 
+### #4778 Skip redundant Git checks in the idle-worktree preview (2026-12-12)
+Area: engine daemon | Result: improvement (local Git phase microbenchmark)
+Conditions: Windows 11, Git 2.51.0, 200 temporary linked worktrees with 100 tracked files each; 100 recent, 100 idle at a remote tip. Eight workers. Three warm runs per variant, alternating order. The harness reproduced both command sequences, including the old serial HEAD reads. Timing excludes UI, daemon overhead, process enumeration, GitHub and storage walks.
+
+| Metric | Before | After |
+|---|---|---|
+| Local Git phase, median | 15.238 s | 2.290 s |
+| Individual runs | 15.238 s, 14.928 s, 16.585 s | 2.381 s, 2.269 s, 2.290 s |
+
+Why: the preview skips status for recent worktrees, reads HEAD from the inventory, and checks shared remote ref tips once. An older checkout whose head is not a remote tip still needs an ancestry check. Source: [#4778](https://github.com/nekko-labs/nekko-agent/issues/4778).
 ### #4762 The grep and glob tools on ripgrep's crates (2026-12-12)
 Area: engine daemon | Result: improvement
 Conditions: Windows 11, 32 logical processors, release build of `crates/nekko-tools/examples/grep_tree_bench.rs`, each call through `nekko_tools::execute`, other agents building on the same machine. Old = origin/main `ed06d5a40`, run once on the main checkout (one run each: it took 17 minutes) and 3 times on a clean worktree; new = this branch, 3 runs each, after the old runs had warmed the file cache. The main checkout holds 21 `target-*` folders, 7 worktrees under `.claude/worktrees` and 201 entries under `.worktrees` (mostly worktrees), none of which the old walk skipped. Old searches were case-insensitive and printed lines; new times are for `output_mode: "content"` (lines, case-sensitive) unless noted.

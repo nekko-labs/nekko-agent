@@ -1398,7 +1398,7 @@ export interface NekkoApi {
   getDiskSpace(): Promise<import('./storage.js').DiskSpace | null>;
   hasOldMergedWorktrees(): Promise<boolean>;
   /** What "Remove idle worktrees" would remove (clean, quiet 3 days, fully pushed or merged), and what it keeps. */
-  previewIdleWorktrees(): Promise<import('./storage.js').IdlePreview>;
+  scanIdleWorktrees(request: import('./storage.js').IdleScanRequest): Promise<import('./storage.js').IdleScanProgress | null>;
   /** Remove these worktrees, each checked again first; branches are always kept. */
   removeWorktrees(roots: string[]): Promise<import('./storage.js').RemoveWorktreesResult>;
   /** The CI runner image folders and which are in use. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatMessage } from '@nekko-agent/shared';
-import { unsavedPrompt, withUnsavedPrompt } from './unsavedPrompt.js';
+import { refusedDraft, unsavedPrompt, withUnsavedPrompt } from './unsavedPrompt.js';
 
 const msg = (id: string, role: ChatMessage['role'], content: string, createdAt: number): ChatMessage => ({ id, role, content, createdAt });
 
@@ -42,5 +42,33 @@ describe('withUnsavedPrompt', () => {
     const shown = [reply, sent];
     expect(withUnsavedPrompt(shown, sent)).toBe(shown);
     expect(withUnsavedPrompt([reply], null)).toEqual([reply]);
+  });
+});
+
+describe('refusedDraft', () => {
+  const sent = msg('tmp', 'user', 'build the docs hub', 10_000_000);
+  const earlier = msg('u0', 'user', 'hello', 9_000_000);
+  const kept = { text: 'build the docs hub', images: ['data:image/png;base64,AA'], videos: [], paths: ['/tmp/a.md'] };
+  const empty = { text: '', images: [], videos: [], paths: [] };
+
+  it('gives the draft back when the engine refused it before saving', () => {
+    // An admission refusal: an error event, and the chat still ends at the earlier prompt.
+    expect(refusedDraft([earlier], sent, kept, empty)).toBe(kept);
+    expect(refusedDraft([], sent, kept, null)).toBe(kept);
+  });
+
+  it('gives nothing back once the turn saved the prompt', () => {
+    expect(refusedDraft([earlier, msg('u1', 'user', 'build the docs hub', sent.createdAt + 3)], sent, kept, empty)).toBeNull();
+  });
+
+  it('never overwrites something typed since', () => {
+    expect(refusedDraft([earlier], sent, kept, { ...empty, text: 'a new thought' })).toBeNull();
+    expect(refusedDraft([earlier], sent, kept, { ...empty, images: ['data:image/png;base64,BB'] })).toBeNull();
+    // Whitespace alone is not a new draft.
+    expect(refusedDraft([earlier], sent, kept, { ...empty, text: '  \n' })).toBe(kept);
+  });
+
+  it('has nothing to give back for an empty send', () => {
+    expect(refusedDraft([earlier], sent, empty, empty)).toBeNull();
   });
 });
