@@ -1,5 +1,5 @@
 import React from 'react';
-import { PLUGIN_LEVELS, type PluginConnectorSummary, type PluginLevel } from '@nekko-agent/shared';
+import { PLUGIN_LEVELS, type PluginConnectorSummary, type PluginGitSource, type PluginLevel } from '@nekko-agent/shared';
 import { StatusDot } from './primitives/Badge.js';
 
 /** Style neutral, Mod Petrol, Full access danger: a dot and a word. */
@@ -45,3 +45,7 @@ export function ConnectorWords({ connectors, badge = false }: { connectors?: Plu
     </>
   );
 }
+
+/** A Git source in words: the address (and branch or tag) and the short commit read. */
+export const gitSourceWords = (s: PluginGitSource): string =>
+  `${s.url.replace(/^https:\/\//, '')}${s.ref ? ` @ ${s.ref}` : ''} · ${s.commit.slice(0, 7)}`;

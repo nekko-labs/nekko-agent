@@ -15,6 +15,7 @@ const after=kind==='after';
 const fresh=async(mode='ok')=>{await run(`window.__mode('${mode}')`);await sleep(500);await stable()};
 const click=sel=>run(`document.querySelector(${JSON.stringify(sel)}).click()`);
 const tab=name=>run(`[...document.querySelectorAll('[role=tab]')].find(b=>b.textContent.startsWith(${JSON.stringify(name)})).click()`);
+const type2=(sel,text)=>run(`(()=>{const i=document.querySelector(${JSON.stringify(sel)});Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,${JSON.stringify(text)});i.dispatchEvent(new Event('input',{bubbles:true}))})()`);
 const type=text=>run(`(()=>{const i=document.querySelector('[data-plugins-search]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,${JSON.stringify(text)});i.dispatchEvent(new Event('input',{bubbles:true}))})()`);
 for(const width of [1280,480])for(const theme of ['light','dark']){await resize(width);await run(`window.__theme('${theme}')`);await run("window.__sheet(null)");await fresh();const label=`${width}-${theme}`;
 if(after){
@@ -32,7 +33,8 @@ await click('[data-plugin-category=themes]');await type('dark');await sleep(300)
 await check(label+' a category and a search make one list of three',`document.querySelector('[data-plugin-grid]').children.length===3&&!/Featured|Newly added/.test(document.body.innerText)`);
 await capture(`plugins-themes-search-${label}`);
 await fresh();await tab('Installed');await sleep(400);await stable();
-await check(label+' three installed rows',`document.querySelectorAll('[data-plugins-list] [data-plugin]').length===3`);
+await check(label+' four installed rows',`document.querySelectorAll('[data-plugins-list] [data-plugin]').length===4`);
+await check(label+' a Git plugin shows its address, branch and short commit',`document.querySelector('[data-plugin="com.example.git-bar"] [data-plugin-source]').textContent==='github.com/davide/git-bar @ main · a1b2c3d'`);
 await check(label+' an update is offered',`/0\\.5\\.0 available/.test(document.querySelector('[data-plugin="nekko.review-kit"]').innerText)&&document.querySelector('[data-plugin="nekko.review-kit"]').closest('[data-quiet-row]').querySelector('[data-catalog-add]').textContent==='Update'`);
 await check(label+' Full access word in danger',`getComputedStyle(document.querySelector('[data-level=full] span:last-child')).color!==getComputedStyle(document.querySelector('[data-level=mod] span:last-child')).color`);
 await capture(`plugins-installed-${label}`);
@@ -50,6 +52,24 @@ await capture(`plugins-page-review-kit-${label}`);
 await click('[data-plugin-back]');await sleep(300);await tab('Installed');await sleep(300);await click('[data-plugin="com.example.status-bar"]');await sleep(500);await stable();
 await check(label+' a plugin from a file has a page too',`/Added from a file or folder/.test(document.body.innerText)&&/panel: Status bar/.test(document.body.innerText)`);
 await capture(`plugins-page-file-${label}`);
+}
+if(after){
+// Add plugin (#4828): the menu, the Git sheet, its error in plain words, then the consent sheet that names the source.
+await fresh();await click('[data-add-plugin]');await sleep(500);await stable();
+await check(label+' Add plugin is the one primary and opens three ways in',`document.querySelector('[data-add-plugin]').classList.contains('btn-primary')&&[...document.querySelectorAll('[data-add-plugin-menu] [role=menuitem]')].map(e=>e.dataset.addKind).join()==='folder,git,file'&&!/Install from file/.test(document.body.innerText)`);
+await check(label+' the first item has focus and the menu has no card or border',`document.activeElement.dataset.addKind==='folder'&&getComputedStyle(document.querySelector('[data-add-plugin-menu]')).borderTopWidth==='0px'`);
+await capture(`plugins-add-menu-${label}`);
+await click('[data-add-kind=git]');await sleep(500);await stable();
+await check(label+' the Git sheet has the address, branch or tag, the catalog line and Cancel and Continue',`(()=>{const f=document.querySelector('[data-plugin-git]');return !!f.querySelector('[data-plugin-git-url]')&&!!f.querySelector('[data-plugin-git-ref]')&&/Not from Nekko's catalog/.test(f.innerText)&&f.querySelector('[data-plugin-git-continue]').disabled===true&&/Cancel/.test(f.innerText)})()`);
+await type2('[data-plugin-git-url]','https://github.com/davide/status-bar');await type2('[data-plugin-git-ref]','main');await stable();
+await capture(`plugins-git-sheet-${label}`);
+await run('window.__gitFail(true)');await click('[data-plugin-git-continue]');await sleep(500);await stable();
+await check(label+' an engine error shows in plain words in the sheet',`/^that repository has no nekko\\.json/.test(document.querySelector('[data-plugin-git-error]').textContent)`);
+await capture(`plugins-git-sheet-error-${label}`);
+await run('window.__gitFail(false)');await click('[data-plugin-git-continue]');await sleep(500);await stable();
+await check(label+' the consent sheet names the Git source and says not from the catalog',`/Not from Nekko's catalog/.test(document.querySelector('[data-from-git]').innerText)&&/github\\.com\\/davide\\/status-bar @ main · a1b2c3d/.test(document.querySelector('[data-from-git]').innerText)`);
+await capture(`plugins-git-consent-${label}`);
+await click('[data-plugin-consent] button');await sleep(300);await stable();
 }
 for(const s of ['style','mod','full','update']){await run(`window.__sheet('${s}')`);await stable();
 if(s==='full'){if(after){await check(label+' install waits for trust',`document.querySelector('[data-plugin-install]').disabled===true`);}await capture(`plugins-consent-full-${label}`);await run(`document.querySelector('[data-plugin-trust]').click()`);await stable();if(after)await check(label+' trust enables install',`document.querySelector('[data-plugin-install]').disabled===false`);await capture(`plugins-consent-full-trusted-${label}`);}

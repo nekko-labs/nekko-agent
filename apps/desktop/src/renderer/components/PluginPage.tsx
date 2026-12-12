@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import type { CatalogPlugin, InstalledPlugin, PluginCatalog } from '@nekko-agent/shared';
 import { CubeIcon } from '../icons.js';
-import { LevelWord } from './PluginWords.js';
+import { gitSourceWords, LevelWord } from './PluginWords.js';
 import { CATEGORY, categoryOf, levelOf, nameOf, newer, PluginPreview, publisherOf } from './PluginsBrowse.js';
 
 /*
@@ -54,7 +54,8 @@ export function PluginPageView({ plugin: c, installed, adds, busy, onBack, onAdd
   const action = !c || c.blocked || !c.available ? null : !installed ? (level === 'style' ? 'Install' : 'Review & install') : update ? 'Update' : null;
   const links = c && release ? githubLinks(c, release.commit, (release.files ?? []).map((f) => f.path)) : undefined;
   const Icon = cat ? CATEGORY[cat].Icon : CubeIcon;
-  const source = c ? "Nekko's catalog" : 'Added from a file or folder';
+  const git = installed?.source;
+  const source = c ? "Nekko's catalog" : git ? 'From Git' : 'Added from a file or folder';
 
   return (
     <div data-plugin-page={c?.id ?? installed?.id}>
@@ -100,7 +101,7 @@ export function PluginPageView({ plugin: c, installed, adds, busy, onBack, onAdd
           {c?.license && <Kv label="Licence" value={c.license} />}
           {cat && <Kv label="Category" value={CATEGORY[cat].label} />}
           <Kv label="Plugin ID" value={c?.id ?? installed?.id} mono />
-          <Kv label="Source" value={c && release ? <>Nekko's catalog, <span className="font-mono">{release.commit.slice(0, 7)}</span></> : source} />
+          <Kv label="Source" value={c && release ? <>Nekko's catalog, <span className="font-mono">{release.commit.slice(0, 7)}</span></> : git ? <span className="font-mono break-all" data-plugin-source>{gitSourceWords(git)}</span> : source} />
           {(links || c?.homepage) && (
             <div className="mt-5">
               {links && <Link url={links.files} label="Files on GitHub" />}
