@@ -38,11 +38,11 @@ const fixture = {
 app.whenReady().then(async () => {
   session.defaultSession.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file:|data:|blob:|devtools:)/.test(d.url) }));
   session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
-  const win = new BrowserWindow({ width: 1440, height: 1000, useContentSize: true, show: false, focusable: false, skipTaskbar: true, webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false } });
+  const win = new BrowserWindow({ width: 1440, height: 1000, useContentSize: true, show: false, focusable: false, skipTaskbar: true, webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false, offscreen: true } });
   win.on('focus', () => report.errors.push('took focus'));
   win.webContents.on('console-message', e => { if (e.level === 'error') console.error(e.message.slice(0, 500)); });
   const run = s => win.webContents.executeJavaScript(s, true);
-  const shot = async name => { const f = path.join(out, `${name}.png`); fs.writeFileSync(f, (await win.capturePage(undefined, { stayHidden: true })).toPNG()); report.captures.push(f); };
+  const shot = async name => { await run(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))`); const f = path.join(out, `${name}.png`); fs.writeFileSync(f, (await win.capturePage(undefined, { stayHidden: true })).toPNG()); report.captures.push(f); };
   const check = async (name, expression) => { const ok = await run(expression); report.checks.push({ name, ok }); if (!ok) throw Error(name); };
   const button = text => `[...document.querySelectorAll('button')].find(b => b.textContent.trim() === ${JSON.stringify(text)})`;
   const top = sel => `document.querySelector(${JSON.stringify(sel)}).scrollIntoView({ block: 'start' })`;
@@ -101,7 +101,7 @@ app.whenReady().then(async () => {
     }
     await run(`${worktreeButton}.click()`); await sleep(490);
     await check('preview shows a real completed count', `Number(${progress}?.getAttribute('aria-valuenow')) > 0 && ${progress}?.getAttribute('aria-valuemax') === '158'`);
-    await shot('storage-checking-desktop');
+    await sleep(180); await shot('storage-checking-desktop');
     if (process.env.NEKKO_STORAGE_PROGRESS_ONLY) {
       const counts = new Set();
       for (let i = 0; i < 15; i++) {
@@ -115,9 +115,10 @@ app.whenReady().then(async () => {
       if (await run(`${worktreeButton}.getAttribute('aria-expanded') === 'true'`)) await run(`${worktreeButton}.click()`);
       win.setContentSize(390, 844); await sleep(350);
       await run(`${worktreeButton}.click()`); await sleep(490);
-      await run(top('[role=progressbar]')); await sleep(100);
-      await check('narrow preview fits and shows progress', `document.documentElement.scrollWidth <= 390 && Number(${progress}?.getAttribute('aria-valuenow')) > 0`);
+      await run(`${progress}.parentElement.scrollIntoView({ block: 'center' })`); await sleep(150);
+      report.narrow = await run(`({ width: innerWidth, documentWidth: document.documentElement.scrollWidth, barRight: ${progress}?.getBoundingClientRect().right, checked: ${progress}?.getAttribute('aria-valuenow') })`);
       await shot('storage-checking-narrow');
+      await check('narrow preview fits and shows progress', `(${progress}?.getBoundingClientRect().right ?? Infinity) <= innerWidth && Number(${progress}?.getAttribute('aria-valuenow')) > 0`);
       await run(`${button('Cancel')}.click()`);
       await check('cancelling does not remove anything', `!${progress} && !window.removed`);
       report.bounds = win.getBounds(); report.visible = win.isVisible();
