@@ -129,6 +129,13 @@ export interface ResidentModel {
   loadedOn?: 'gpu' | 'gpu+cpu' | 'cpu';
   /** The settings it was loaded with. Nekko's own Model Server only. */
   params?: LoadParams;
+  /**
+   * What the load changed from those settings, or what went wrong with it,
+   * in a sentence: the context it was capped to so it fits in graphics
+   * memory, or that Windows spilled it into shared system memory. Nekko's
+   * own Model Server only.
+   */
+  warning?: string;
   /** When it last served a request: the field LRU eviction reads. */
   lastUsedAt?: number;
   /** When it was loaded. */

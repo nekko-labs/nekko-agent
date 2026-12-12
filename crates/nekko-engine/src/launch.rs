@@ -175,6 +175,25 @@ pub fn effective_kv_for(params: &Value, backend: Option<&str>) -> String {
     }
 }
 
+/// The load places its own layers (`gpuLayers`, the CPU splits, the KV cache
+/// in RAM), so [`build_args`] turns llama.cpp's `--fit` off.
+pub fn explicit_placement(params: &Value) -> bool {
+    defined(params, "gpuLayers").is_some()
+        || ["cpuMoeLayers", "cpuFfnLayers"].iter().any(|k| defined(params, k).is_some())
+        || params.get("kvOnGpu") == Some(&Value::Bool(false))
+}
+
+/// An explicit placement that puts every layer and the KV cache on the GPU:
+/// with `--fit off`, nothing in llama.cpp lowers anything when it does not fit,
+/// and on Windows the driver spills the rest to system memory (#4759).
+pub fn explicit_whole_on_gpu(model: &Value, params: &Value) -> bool {
+    let layers = nekko_js::to_number(model.get("layers"));
+    explicit_placement(params)
+        && defined(params, "gpuLayers").is_none_or(|g| layers > 0.0 && nekko_js::to_number(Some(g)) >= layers)
+        && ["cpuMoeLayers", "cpuFfnLayers"].iter().all(|k| defined(params, k).is_none())
+        && params.get("kvOnGpu") != Some(&Value::Bool(false))
+}
+
 /// The `llama-server` command line for one load (`buildArgs`), on an engine
 /// of `backend` (`None` when not known: the backend-neutral defaults).
 pub fn build_args(
@@ -266,9 +285,7 @@ pub fn build_args(
     }
     // Placement we solved ourselves is passed as is: llama.cpp's `--fit`
     // (on by default) would otherwise re-place tensors behind the meter.
-    let explicit = defined(p, "gpuLayers").is_some()
-        || ["cpuMoeLayers", "cpuFfnLayers"].iter().any(|k| defined(p, k).is_some())
-        || p.get("kvOnGpu") == Some(&Value::Bool(false));
+    let explicit = explicit_placement(p);
     if explicit && supports("--fit") {
         push(&mut args, "--fit", "off".into());
     }
@@ -309,10 +326,7 @@ pub fn build_args(
     if defined(p, "flashAttention").is_some() {
         push(&mut args, "--flash-attn", if truthy(p, "flashAttention") { "on".into() } else { "off".into() });
     }
-    let whole_on_gpu = !explicit
-        || (defined(p, "gpuLayers").is_none_or(|g| layers > 0.0 && nekko_js::to_number(Some(g)) >= layers)
-            && ["cpuMoeLayers", "cpuFfnLayers"].iter().all(|k| defined(p, k).is_none())
-            && p.get("kvOnGpu") != Some(&Value::Bool(false)));
+    let whole_on_gpu = !explicit || explicit_whole_on_gpu(model, p);
     let mmap_off = p.get("mmap") == Some(&Value::Bool(false));
     // A model wholly on an NVIDIA GPU is read once, into the GPU. The default load
     // maps the file and keeps it resident anyway; direct I/O does not: Qwen3.8-27B

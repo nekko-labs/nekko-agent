@@ -254,6 +254,15 @@ impl Env for Surroundings {
         let settings = self.settings.clone();
         Box::pin(async move { ensure_engine_provider(&settings, &base_url).await })
     }
+    fn gpu_process_memory(&self, pid: u32) -> BoxFuture<Option<(f64, f64)>> {
+        Box::pin(async move {
+            tokio::task::spawn_blocking(move || nekko_machine::procstats::gpu_process_memory(pid))
+                .await
+                .ok()
+                .flatten()
+                .map(|m| (m.dedicated as f64, m.shared as f64))
+        })
+    }
 }
 
 /// Keep one provider entry pointing at the engine (`ensureEngineProvider`).

@@ -40,6 +40,20 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #4759 Whole-GPU loads that would spill into system memory are capped (2026-12-12)
+Area: local inference | GPU/memory
+Result: improvement (the slow case is no longer launched; the guard itself was not re-measured on hardware)
+Conditions: Windows 11, RTX 5090 (32 GB), llama.cpp b12969, Qwen4-35B-A3B UD-IQ2_XXS with MTP and its projector, f16 KV cache, one session, every layer on the GPU. Numbers from the issue and the run that reported it; one load at each context, not repeated.
+
+| Metric | Spilled (542,720 ctx, `--fit off`) | Fitted (262,144 ctx) |
+|---|---|---|
+| Prefill | ~275 tok/s | 5,507 tok/s |
+| Decode | 25-55 tok/s | 154 tok/s at 14k ctx, 424 tok/s short |
+| GPU Process Memory, dedicated | 30.2 GB | 25.7 GB |
+| GPU Process Memory, shared | 7.5 GB | ~1 GB (1.14 GiB read from PDH on the running server) |
+
+Why: with every layer on the GPU and `--fit off`, llama.cpp does not check that the load fits, and the NVIDIA driver's sysmem fallback put the overflow in shared system memory. The engine now sizes such a launch first and caps its context to what fits (or hands placement to llama.cpp's fit), and after the load reads the process's shared GPU memory to report a spill. Sizing check against `llama-fit-params` (b12969, ubatch 2048, f16 KV, no MTP context): compute buffer 2,295 MiB at 262,144 tokens and 4,013 MiB at 542,720 by llama.cpp's estimate, against 2,120 and 3,764 MiB from the new sizing; the 262,144-token load with MTP measured 23.79 GiB dedicated against 22.9 GiB from the new sizing. Load speed with the cap applied by the guard, rather than set by hand, was not measured. Source: issue #4759.
+
 ### #4657 Defer original chat images (2026-12-10)
 Area: renderer | Result: less image data needed for initial chat display
 Conditions: Mac, Electron 45, hidden isolated fixture with two local raster files, matched at 1440px and 480px viewport widths. One separate working-copy test used the 1440px viewport screenshot captured at 2×.

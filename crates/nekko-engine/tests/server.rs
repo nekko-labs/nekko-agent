@@ -342,6 +342,11 @@ impl Env for Fake {
     fn on_serving(&self, _: String) -> BoxFuture<()> {
         Box::pin(async {})
     }
+    /// `gpuProcess: [dedicated, shared]` in the case, in bytes.
+    fn gpu_process_memory(&self, _: u32) -> BoxFuture<Option<(f64, f64)>> {
+        let m = self.case.get("gpuProcess").and_then(|g| Some((g[0].as_f64()?, g[1].as_f64()?)));
+        Box::pin(async move { m })
+    }
 }
 
 fn unclock(v: Value) -> Value {
@@ -907,6 +912,123 @@ fn spawn_args(fake: &Fake) -> Vec<Vec<String>> {
         .filter_map(|c| c["spawn"]["args"].as_array())
         .map(|a| a.iter().map(|x| x.as_str().unwrap_or_default().to_string()).collect())
         .collect()
+}
+
+/* --------------------------------------- #4759: whole-GPU loads that do not fit */
+
+/// llama.cpp with `--fit`, a GPU reading `before` MiB free when the load starts
+/// and `after` once it runs, and the engine process's `(dedicated, shared)`.
+fn fit_rig(
+    name: &str,
+    models: Value,
+    before: f64,
+    after: f64,
+    process: Option<[f64; 2]>,
+) -> (Arc<Fake>, Arc<ModelServer>) {
+    let g = golden();
+    let root = scratch(name);
+    write_files(&root, &g["files"]);
+    let fake = Arc::new(Fake {
+        case: json!({ "bins": { "llama": true }, "gpu": { "before": before, "after": after }, "gpuProcess": process }),
+        root: root.clone(),
+        clock: Mutex::new(1_700_000_000_000.0),
+        landed: Mutex::new(false),
+        settings: Mutex::new(
+            json!({ "port": 11500, "bind": "local", "autoStart": false, "jitLoad": true, "idleTtlSeconds": 900, "maxLoaded": 2 }),
+        ),
+        models: denorm(&root, &models).as_array().unwrap().clone(),
+        flags: Arc::new(["--fit".to_string()].into_iter().collect()),
+        serving: Mutex::new(true),
+        children: Mutex::default(),
+        calls: Mutex::default(),
+        spawns: Mutex::default(),
+        n: Mutex::new(0),
+    });
+    let server = ModelServer::new(fake.clone(), fake.clone(), false);
+    (fake, server)
+}
+
+/// Qwen4-35B-A3B UD-IQ2_XXS as the library lists it.
+fn qwen4() -> Value {
+    json!([{ "id": "q4", "name": "Qwen4-35B-A3B", "path": "<root>/models/chat/qwen/qwen.gguf", "sizeBytes": 11_876_524_128u64,
+        "layers": 41, "kvHeads": 2, "headDim": 256, "maxContext": 1_048_576, "architecture": "qwen4exp",
+        "kvLayout": { "fullPerToken": 11264, "indexerPerToken": 2816, "indexerPool": 4 }, "addedAt": 1_600_000_000_123u64 }])
+}
+
+/// The issue's saved preset: 542,720 tokens, f16, every layer on the GPU.
+fn the_preset() -> Value {
+    json!({ "contextTokens": 542_720, "kvCacheDtype": "f16", "parallelSlots": 1, "gpuLayers": 41, "mmap": false })
+}
+
+fn arg(args: &[String], flag: &str) -> Option<String> {
+    args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1).cloned())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_whole_gpu_load_that_does_not_fit_is_capped_to_the_context_that_does() {
+    let (fake, server) = fit_rig("fit-cap", qwen4(), 20_000.0, 1_000.0, None);
+    let r = server.load("q4", the_preset()).await;
+    assert_eq!(r["ok"], true, "{r}");
+    let args = spawn_args(&fake);
+    assert_eq!(args.len(), 1);
+    let ctx: f64 = arg(&args[0], "--ctx-size").unwrap().parse().unwrap();
+    assert!((4096.0..542_720.0).contains(&ctx) && ctx % 256.0 == 0.0, "{ctx}");
+    // Still our placement, at a context the planner says fits.
+    assert_eq!(arg(&args[0], "--fit").as_deref(), Some("off"));
+    assert_eq!(arg(&args[0], "--n-gpu-layers").as_deref(), Some("999"));
+    // The person hears what changed, in the reply and on the running model.
+    assert_eq!(r["contextTokens"].as_f64(), Some(ctx), "{r}");
+    let message = r["message"].as_str().unwrap();
+    assert!(message.contains("not the 542,720 its settings ask for"), "{message}");
+    assert!(message.contains("q8_0 KV cache"), "an f16 cache gets the other fix: {message}");
+    let resident = &server.resident()[0];
+    assert_eq!(resident["contextLength"].as_f64(), Some(ctx), "{resident}");
+    assert_eq!(resident["params"]["contextTokens"], 542_720, "the saved settings stay as they were");
+    assert!(resident["warning"].as_str().unwrap().contains("542,720"), "{resident}");
+    assert!(server.status()["log"].to_string().contains("loading at"), "{}", server.status()["log"]);
+
+    // The same settings with room for them load as asked, with nothing to say.
+    let (fake, server) = fit_rig("fit-room", qwen4(), 40_000.0, 10_000.0, None);
+    let r = server.load("q4", the_preset()).await;
+    assert_eq!(r["message"], "Loaded q4.", "{r}");
+    assert_eq!(arg(&spawn_args(&fake)[0], "--ctx-size").as_deref(), Some("542720"));
+    assert!(server.resident()[0].get("warning").is_none());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_whole_gpu_load_that_fits_at_no_context_hands_placement_to_llama_cpp() {
+    // 8,000 MiB free: the weights alone do not fit.
+    let (fake, server) = fit_rig("fit-fallback", qwen4(), 8_000.0, 500.0, None);
+    let r = server.load("q4", the_preset()).await;
+    assert_eq!(r["ok"], true, "{r}");
+    let args = &spawn_args(&fake)[0];
+    assert!(!args.iter().any(|a| a == "--fit" || a == "--n-gpu-layers"), "llama.cpp's own fit places it: {args:?}");
+    assert_eq!(arg(args, "--ctx-size").as_deref(), Some("542720"));
+    assert!(r["message"].as_str().unwrap().contains("llama.cpp chose how many layers"), "{r}");
+    let resident = &server.resident()[0];
+    assert!(resident.get("loadedOn").is_none() && resident.get("gpuLayers").is_none(), "{resident}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_load_the_driver_spilled_into_system_memory_says_so_with_the_fix() {
+    let models = json!([sized("m", 2.0)]);
+    // 7.5 GB in shared memory with the card full: spilled.
+    let (_, server) = fit_rig("spill", models.clone(), 20_000.0, 300.0, Some([8e9, 7.5e9]));
+    let r = server.load("m", json!({ "gpuLayers": 36, "kvCacheDtype": "f16" })).await;
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(r["spilled"], true, "{r}");
+    let message = r["message"].as_str().unwrap();
+    assert!(message.contains("7.0 GB of it in shared system memory"), "{message}");
+    assert!(message.contains("Lower its context or use a q8_0 KV cache"), "{message}");
+    assert!(server.resident()[0]["warning"].as_str().unwrap().contains("shared system memory"));
+
+    // Pinned host buffers alone (1.14 GiB on the healthy Qwen4 load), or shared
+    // memory with the card's own to spare: not a spill.
+    for (after, shared, name) in [(300.0, 1.2e9, "spill-pinned"), (6_000.0, 7.5e9, "spill-room")] {
+        let (_, server) = fit_rig(name, models.clone(), 20_000.0, after, Some([8e9, shared]));
+        let r = server.load("m", json!({ "gpuLayers": 36 })).await;
+        assert_eq!(r["message"], "Loaded m.", "{name}: {r}");
+    }
 }
 
 /// #3325: a load that names no KV type runs with q8_0; when that cache will
