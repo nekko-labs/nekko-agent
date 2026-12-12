@@ -54,8 +54,14 @@ app.whenReady().then(async () => {
     const queueRow = [...document.querySelectorAll('.collapse-wrap:not(.collapsed)')].find(el => el.textContent.includes(recoveryFixture.queued));
     return { busy: !!row?.querySelector('[aria-label="Working"]'), row: row?.innerText, draft: field?.value ?? field?.textContent, controls, queue: queueRow?.innerText, queueBox: queueRow && { ...queueRow.getBoundingClientRect().toJSON(), opacity: getComputedStyle(queueRow).opacity, gridRows: getComputedStyle(queueRow).gridTemplateRows }, theme: document.documentElement.dataset.theme, viewport: [innerWidth, innerHeight, devicePixelRatio], dialogs: [...document.querySelectorAll('[role="dialog"]')].map(e => e.textContent), ...recoveryFixture.state() };
   })()`);
-  const select = name => `Array.from(document.querySelectorAll('button')).find(e => (e.getAttribute('aria-label') || e.textContent.trim()) === ${JSON.stringify(name)} && !e.disabled && e.getBoundingClientRect().width && e.getBoundingClientRect().height && !e.closest('[inert],[aria-hidden="true"]'))`;
-  const click = name => run(`(() => { const b = ${select(name)}; if (!b) return false; b.click(); return true; })()`);
+  // One fixed script per button, so no script is built from a value.
+  const CLICK = {
+    'Stop': `(() => { const b = Array.from(document.querySelectorAll('button')).find(e => (e.getAttribute('aria-label') || e.textContent.trim()) === 'Stop' && !e.disabled && e.getBoundingClientRect().width && e.getBoundingClientRect().height && !e.closest('[inert],[aria-hidden="true"]')); if (!b) return false; b.click(); return true; })()`,
+    'Send now': `(() => { const b = Array.from(document.querySelectorAll('button')).find(e => (e.getAttribute('aria-label') || e.textContent.trim()) === 'Send now' && !e.disabled && e.getBoundingClientRect().width && e.getBoundingClientRect().height && !e.closest('[inert],[aria-hidden="true"]')); if (!b) return false; b.click(); return true; })()`,
+    'Send': `(() => { const b = Array.from(document.querySelectorAll('button')).find(e => (e.getAttribute('aria-label') || e.textContent.trim()) === 'Send' && !e.disabled && e.getBoundingClientRect().width && e.getBoundingClientRect().height && !e.closest('[inert],[aria-hidden="true"]')); if (!b) return false; b.click(); return true; })()`,
+    'Add to queue': `(() => { const b = Array.from(document.querySelectorAll('button')).find(e => (e.getAttribute('aria-label') || e.textContent.trim()) === 'Add to queue' && !e.disabled && e.getBoundingClientRect().width && e.getBoundingClientRect().height && !e.closest('[inert],[aria-hidden="true"]')); if (!b) return false; b.click(); return true; })()`,
+  };
+  const click = name => run(CLICK[name]);
   function assertHidden(point) {
     const bounds = win.getBounds();
     const overlap = displays.some(d => bounds.x < d.x + d.width && bounds.x + bounds.width > d.x && bounds.y < d.y + d.height && bounds.y + bounds.height > d.y);
