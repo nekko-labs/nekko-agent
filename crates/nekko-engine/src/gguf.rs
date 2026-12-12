@@ -482,6 +482,7 @@ fn tensor_table(r: &mut Reader, count: f64, out: &mut Vec<AttnTensor>, bytes: &m
             "attn_k.weight" => "k",
             "attn_v.weight" => "v",
             "attn_qkv.weight" => "qkv",
+            "indexer.k_proj.weight" => "idx",
             t if t.starts_with("ssm_") => "ssm",
             _ => continue,
         };
@@ -539,6 +540,12 @@ fn kv_layout(
     });
     let value_len = num_of(kv, "attention.value_length").or(key_len);
     let width = |i: usize, kind: &str| attn.iter().find(|t| t.layer == i && t.kind == kind).map(|t| t.width);
+    // A sparse-attention indexer caches a key per cell on each attention layer
+    // that has one, in the KV cache's type. A pooled one (Qwen4's QSA, its
+    // `compress_ratios`) keeps the raw key and the pooled key side by side
+    // (`indexer_kpool_row = 2` in llama.cpp's qwen4exp.cpp, b12969).
+    let pool = array("attention.compress_ratios").and_then(|r| r.iter().copied().find(|x| *x > 0.0)).unwrap_or(0.0);
+    let indexer_row = num_of(kv, "attention.indexer.key_length").map(|k| if pool > 0.0 { 2.0 * k } else { k });
 
     let mut layout = KvLayout { sliding_window: window, ..KvLayout::default() };
     for i in 0..layers.saturating_sub(shared) {
@@ -553,6 +560,11 @@ fn kv_layout(
             },
             (None, None) => continue,
         };
+        if let Some(row) = indexer_row
+            && width(i, "idx").is_some()
+        {
+            layout.indexer_per_token += row;
+        }
         let sliding = window > 0.0
             && match (pattern, period) {
                 (Some(p), _) => p.get(i).is_some_and(|x| *x != 0.0),
@@ -567,6 +579,9 @@ fn kv_layout(
     }
     if layout.sliding_per_token == 0.0 {
         layout.sliding_window = 0.0;
+    }
+    if layout.indexer_per_token > 0.0 {
+        layout.indexer_pool = pool;
     }
     Some(layout)
 }
