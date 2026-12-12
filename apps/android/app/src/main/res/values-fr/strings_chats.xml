@@ -86,6 +86,7 @@
     <string name="chats_archive">Archiver</string>
     <string name="chats_chat_actions">Actions de la discussion</string>
     <string name="chats_pinned">Épinglée</string>
+    <string name="chats_incognito">Discussion privée</string>
     <string name="chats_working">En cours</string>
     <string name="chats_prompts_waiting_one">1 prompt en attente d’envoi</string>
     <string name="chats_prompts_waiting_other">%1$d prompts en attente d’envoi</string>

@@ -1037,6 +1037,7 @@ internal fun ChatRow(
         Column(Modifier.weight(1f).padding(bottom = if (hasSubagents) 4.dp else 0.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(Modifier.heightIn(min = 22.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (s.pinned) Icon(Icons.Filled.PushPin, contentDescription = stringResource(R.string.chats_pinned), tint = p.inkSoft, modifier = Modifier.size(14.dp))
+                if (s.incognito) Icon(painterResource(R.drawable.chat_incognito), contentDescription = stringResource(R.string.chats_incognito), tint = p.inkSoft, modifier = Modifier.size(14.dp).testTag("chats.row.incognito"))
                 Text(
                     plainText(s.title).ifEmpty { stringResource(R.string.chats_new_chat) },
                     style = MaterialTheme.typography.titleMedium,

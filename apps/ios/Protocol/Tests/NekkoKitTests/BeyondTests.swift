@@ -301,6 +301,11 @@ final class BeyondTests: XCTestCase {
         XCTAssertNil(none)
     }
 
+    func testAnIncognitoChatSaysSoInTheList() throws {
+        XCTAssertTrue(try XCTUnwrap(SessionSummary.from(["id": "s1", "incognito": true])).incognito)
+        XCTAssertFalse(try XCTUnwrap(SessionSummary.from(["id": "s2"])).incognito)
+    }
+
     func testRowsLookUpTheirPullRequestsOnce() async throws {
         let (s, c) = try await makeStore()
         let named = try XCTUnwrap(SessionSummary.from(["id": "s1", "title": "A", "updatedAt": 5, "prUrls": ["https://github.com/o/r/pull/12"]]))

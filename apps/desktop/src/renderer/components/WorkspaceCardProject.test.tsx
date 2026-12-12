@@ -47,6 +47,12 @@ describe('the project avatar on an agent row', () => {
       expect(html).toContain('data-chat-intent="coding"');
     }
   });
+  it('wears the incognito hat in place of the project or chat icon', () => {
+    const html = render({ incognito: true });
+    expect(html).toContain('aria-label="Incognito chat"');
+    expect(html).not.toContain('data-project-avatar');
+    expect(html).not.toContain('data-chat-intent="coding"');
+  });
   it('shows the conversation glyph even with a repo attached or a project cached from a previous version', () => {
     const html = render({ firstUserText: 'Compare flights to Osaka', chatProject: { name: 'getsu', workspaceId: 'w1', nested: false, icon: null, repo: project.repo } });
     expect(html).toContain('data-chat-intent="conversation"');

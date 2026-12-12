@@ -86,6 +86,7 @@
     <string name="chats_archive">Arquivar</string>
     <string name="chats_chat_actions">Ações do chat</string>
     <string name="chats_pinned">Fixado</string>
+    <string name="chats_incognito">Chat anônimo</string>
     <string name="chats_working">Em andamento</string>
     <string name="chats_prompts_waiting_one">1 prompt aguardando envio</string>
     <string name="chats_prompts_waiting_other">%1$d prompts aguardando envio</string>

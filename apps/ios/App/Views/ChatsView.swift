@@ -845,6 +845,10 @@ struct ChatRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     if summary.pinned { Image(systemName: "pin.fill").font(.caption2).foregroundStyle(palette.inkSoft).accessibilityLabel("Pinned") }
+                    if summary.incognito {
+                        Image("chat-incognito").resizable().frame(width: 14, height: 14).foregroundStyle(palette.inkSoft)
+                            .accessibilityLabel("Incognito chat").accessibilityIdentifier("chats.row.incognito")
+                    }
                     Text(title).font(.body.weight(.medium)).foregroundStyle(summary.archived ? palette.inkSoft : palette.ink)
                         .lineLimit(2).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 }
