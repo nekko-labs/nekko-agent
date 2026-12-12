@@ -12,6 +12,11 @@
 //! Before any of that, in every sandbox mode, the chat's deny set (another
 //! profile's content, see `crate::deny`) is checked: a hit is
 //! [`Blocked::Denied`], which nothing turns into a prompt.
+//!
+//! What the shell starts is outside all of this; [`os`] hides the deny set
+//! from its process tree where the OS can.
+
+pub mod os;
 
 use crate::allowlist::Dialect;
 use crate::context::{ChatMode, SandboxMode, ToolContext};

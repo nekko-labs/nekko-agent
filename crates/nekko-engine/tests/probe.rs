@@ -61,7 +61,7 @@ async fn probe_returns_none_when_tokenize_binary_is_absent() {
     std::fs::write(&shard, b"fake").unwrap();
 
     let result =
-        probe_tokenizer(&server.to_string_lossy(), &shard.to_string_lossy(), "b12992", FakeIo::ok().as_ref()).await;
+        probe_tokenizer(&server.to_string_lossy(), &shard.to_string_lossy(), "b13002", FakeIo::ok().as_ref()).await;
 
     assert!(result.is_none(), "should return None when llama-tokenize is absent");
 }
@@ -81,11 +81,11 @@ async fn probe_ok_when_exit_code_zero() {
     std::fs::write(&shard, b"fake").unwrap();
 
     let result =
-        probe_tokenizer(&server.to_string_lossy(), &shard.to_string_lossy(), "b12992", FakeIo::ok().as_ref()).await;
+        probe_tokenizer(&server.to_string_lossy(), &shard.to_string_lossy(), "b13002", FakeIo::ok().as_ref()).await;
 
     let v = result.expect("should return Some when binary is present");
     assert!(v.ok);
-    assert_eq!(v.version, "b12992");
+    assert_eq!(v.version, "b13002");
     assert!(v.reason.is_empty());
 }
 
@@ -122,7 +122,7 @@ async fn probe_not_ok_when_exit_code_nonzero() {
 
 #[test]
 fn engine_reads_round_trips_json() {
-    let reads = EngineReads { version: "b12992".into(), ok: true, reason: String::new() };
+    let reads = EngineReads { version: "b13002".into(), ok: true, reason: String::new() };
     let v = reads.to_value();
     let back = EngineReads::from_value(&v).unwrap();
     assert_eq!(reads, back);
@@ -140,7 +140,7 @@ fn engine_reads_round_trips_json() {
 #[test]
 fn engine_reads_from_value_rejects_incomplete() {
     assert!(EngineReads::from_value(&json!({})).is_none());
-    assert!(EngineReads::from_value(&json!({ "version": "b12992" })).is_none());
+    assert!(EngineReads::from_value(&json!({ "version": "b13002" })).is_none());
     assert!(EngineReads::from_value(&json!({ "ok": true })).is_none());
 }
 
@@ -169,8 +169,8 @@ fn load_check_ignores_verdict_for_different_engine_version() {
         "name": "Qwen4 35B",
         "engineReads": { "version": "b12658", "ok": false, "reason": "some reason" }
     });
-    // Now running b12992 — verdict is stale.
-    let engine = EngineInUse { source: Source::Managed, version: Some("b12992".into()), backend: None };
+    // Now running b13002 — verdict is stale.
+    let engine = EngineInUse { source: Source::Managed, version: Some("b13002".into()), backend: None };
     // No other rule fires on a plain model, so None.
     assert!(load_check(&model, &engine).is_none());
 }
@@ -181,9 +181,9 @@ fn load_check_passes_on_ok_verdict() {
 
     let model = json!({
         "name": "Qwen4 35B",
-        "engineReads": { "version": "b12992", "ok": true, "reason": "" }
+        "engineReads": { "version": "b13002", "ok": true, "reason": "" }
     });
-    let engine = EngineInUse { source: Source::Managed, version: Some("b12992".into()), backend: None };
+    let engine = EngineInUse { source: Source::Managed, version: Some("b13002".into()), backend: None };
     assert!(load_check(&model, &engine).is_none());
 }
 
@@ -216,7 +216,7 @@ async fn probe_returns_none_on_spawn_or_timeout_error() {
 
     // FakeIo::spawn_error simulates "process could not be started" (None from run_with_status).
     let result =
-        probe_tokenizer(&server.to_string_lossy(), &shard.to_string_lossy(), "b12992", FakeIo::spawn_error().as_ref())
+        probe_tokenizer(&server.to_string_lossy(), &shard.to_string_lossy(), "b13002", FakeIo::spawn_error().as_ref())
             .await;
 
     assert!(result.is_none(), "a spawn/timeout failure must give no verdict, got: {result:?}");
@@ -228,7 +228,7 @@ async fn probe_returns_none_on_spawn_or_timeout_error() {
 fn load_check_blocked_reason_names_update_when_behind_pin() {
     use nekko_engine::load_check::{Cause, EngineInUse, Level, Source, load_check};
 
-    // b12658 is older than the pin (b12992).
+    // b12658 is older than the pin (b13002).
     let model = json!({
         "name": "Qwen4 35B",
         "engineReads": { "version": "b12658", "ok": false, "reason": "This engine build doesn't know this model's tokenizer." }
@@ -250,18 +250,18 @@ fn load_check_blocked_reason_names_update_when_behind_pin() {
 fn load_check_blocked_reason_names_newest_release_when_at_pin() {
     use nekko_engine::load_check::{Cause, EngineInUse, Level, Source, load_check};
 
-    // b12992 is the pin — no update available through the normal path.
+    // b13002 is the pin — no update available through the normal path.
     let model = json!({
         "name": "Qwen5 35B",
-        "engineReads": { "version": "b12992", "ok": false, "reason": "unknown pre-tokenizer type: 'qwen5'" }
+        "engineReads": { "version": "b13002", "ok": false, "reason": "unknown pre-tokenizer type: 'qwen5'" }
     });
-    let engine = EngineInUse { source: Source::Managed, version: Some("b12992".into()), backend: None };
+    let engine = EngineInUse { source: Source::Managed, version: Some("b13002".into()), backend: None };
     let check = load_check(&model, &engine).unwrap();
     assert_eq!(check.level, Level::Blocked);
     assert_eq!(check.cause, Cause::EngineAge);
     // Must reference the pin and the newest-release offer; must NOT say "Update the engine" alone.
     assert!(
-        check.reason.contains("b12992") || check.reason.contains("newer"),
+        check.reason.contains("b13002") || check.reason.contains("newer"),
         "expected pin tag or 'newer' in at-pin reason: {}",
         check.reason
     );
@@ -270,7 +270,7 @@ fn load_check_blocked_reason_names_newest_release_when_at_pin() {
 
 /* --------------------------------------- real hardware probe (ignored by default) */
 
-/// Real probe against b12658 (expected to fail on Qwen4) and b12992 (expected
+/// Real probe against b12658 (expected to fail on Qwen4) and b13002 (expected
 /// to succeed). Requires the specific paths on Philip's machine.
 ///
 /// Run with: `cargo test -p nekko-engine --test probe -- real_hardware --ignored`
@@ -278,7 +278,7 @@ fn load_check_blocked_reason_names_newest_release_when_at_pin() {
 #[ignore]
 async fn real_hardware_probe() {
     let b12658_dir = r"C:\Users\phili\.nekko\nekko-agent-engine-backup-b12658";
-    let b12992_dir = r"C:\Users\phili\.nekko\nekko-agent\engine\win-x64-cuda";
+    let b13002_dir = r"C:\Users\phili\.nekko\nekko-agent\engine\win-x64-cuda";
     let first_shard = r"C:\Users\phili\.nekko\nekko-agent\models\vision\unsloth_Qwen4-35B-A3B-GGUF\Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf";
     let second_shard = r"C:\Users\phili\.nekko\nekko-agent\models\vision\unsloth_Qwen4-35B-A3B-GGUF\Qwen4-35B-A3B-UD-IQ2_XXS-00002-of-00002.gguf";
 
@@ -302,15 +302,15 @@ async fn real_hardware_probe() {
         }
     }
 
-    // --- b12992: should pass ---
-    let b12992_server = format!(r"{b12992_dir}\{server_name}");
-    eprintln!("b12992 server: {b12992_server}");
-    let result_ok = probe_tokenizer(&b12992_server, first_shard, "b12992", &io).await;
+    // --- b13002: should pass ---
+    let b13002_server = format!(r"{b13002_dir}\{server_name}");
+    eprintln!("b13002 server: {b13002_server}");
+    let result_ok = probe_tokenizer(&b13002_server, first_shard, "b13002", &io).await;
     match result_ok {
-        None => eprintln!("b12992: llama-tokenize binary not found — no verdict"),
+        None => eprintln!("b13002: llama-tokenize binary not found — no verdict"),
         Some(r) => {
-            eprintln!("b12992: ok={}, reason={}", r.ok, r.reason);
-            assert!(r.ok, "b12992 should pass on Qwen4: {:?}", r.reason);
+            eprintln!("b13002: ok={}, reason={}", r.ok, r.reason);
+            assert!(r.ok, "b13002 should pass on Qwen4: {:?}", r.reason);
         }
     }
 }
