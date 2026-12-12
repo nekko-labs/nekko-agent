@@ -6,7 +6,7 @@
 //! ([`crate::allowlist::split`]): a command it cannot read keeps the plain
 //! "Command failed" result.
 
-use crate::allowlist::{Dialect, Segment, split};
+use crate::allowlist::{Dialect, Segment, git_subcommand, has_long, has_short, split};
 
 /// A command word as the shell finds it: the file name, lower-cased, without `.exe`.
 fn command_name(word: &str) -> String {
@@ -55,10 +55,54 @@ fn search_kind(words: &[String], d: Dialect) -> Option<Search> {
     }
 }
 
+/// A command that cannot fail without saying so on stderr, nor exit 1
+/// quietly: in `a && b | rg x`, a run that exited 1 with nothing on stderr
+/// got past it (#4799). `echo`, and git's listing and reading commands
+/// without an option that makes them answer through their exit status
+/// (`--quiet`, `--exit-code`, `--is-ancestor`...); git reports its own
+/// errors as `fatal:` or `error:` with status 128 or 129. Not `git diff`,
+/// which outside a repository compares files and exits 1 when they differ.
+fn speaks_on_failure(words: &[String]) -> bool {
+    let Some((first, args)) = words.split_first() else { return false };
+    match command_name(first).as_str() {
+        "echo" => true,
+        "git" => {
+            let Some(i) = git_subcommand(args) else { return false };
+            let rest = &args[i + 1..];
+            let quiet = has_short(rest, 'q')
+                || has_long(rest, "--quiet", 4)
+                || has_long(rest, "--exit-code", 3)
+                || has_long(rest, "--check", 4)
+                || has_long(rest, "--is-ancestor", 4);
+            !quiet
+                && matches!(
+                    args[i].as_str(),
+                    "log"
+                        | "show"
+                        | "branch"
+                        | "tag"
+                        | "status"
+                        | "ls-tree"
+                        | "ls-files"
+                        | "rev-parse"
+                        | "rev-list"
+                        | "describe"
+                        | "remote"
+                        | "shortlog"
+                        | "blame"
+                )
+        }
+        _ => false,
+    }
+}
+
 /// The exit status is the search's own "found nothing": the command exited
 /// 1, the last pipeline ends in a search (its status is the pipeline's), and
-/// everything before that pipeline only changed directory (a leading
-/// `cd /d <repo> &&`). Any other chain could have exited 1 somewhere else.
+/// everything before that pipeline is a leading `cd /d <repo> &&` or a
+/// command joined by `&&` that cannot have exited 1 quietly
+/// ([`speaks_on_failure`]), with no redirection that could hide its stderr.
+/// cmd and sh both run `a && b | c` as `a && (b | c)`. Any other chain could
+/// have exited 1 somewhere else.
 pub fn is_no_match(command: &str, d: Dialect, exit_code: Option<i32>, stderr: &str) -> bool {
     if exit_code != Some(1) {
         return false;
@@ -67,15 +111,19 @@ pub fn is_no_match(command: &str, d: Dialect, exit_code: Option<i32>, stderr: &s
     let Some(last) = segments.last() else { return false };
     // The last pipeline starts after the last separator that is not a pipe.
     let start = segments[..segments.len() - 1].iter().rposition(|s| s.sep != "|").map_or(0, |i| i + 1);
-    let leading_ok = segments[..start].iter().all(|s: &Segment| {
-        is_cd(&s.words)
-            && match s.sep {
-                "&&" | ";" | "\n" => true,
-                "&" => d == Dialect::Cmd,
-                _ => false,
-            }
+    let leading_ok = segments[..start].iter().all(|s: &Segment| match s.sep {
+        "&&" => is_cd(&s.words) || speaks_on_failure(&s.words),
+        ";" | "\n" => is_cd(&s.words),
+        "&" => d == Dialect::Cmd && is_cd(&s.words),
+        _ => false,
     });
     if !leading_ok {
+        return false;
+    }
+    // `2>nul` or `2>&1` before the last pipeline could hide the message of a
+    // command that failed there (the lexer drops these redirections from the
+    // words, so look at the text up to the last pipeline's first word).
+    if start > 0 && command.chars().take(segments[start].ends[0]).any(|c| c == '>') {
         return false;
     }
     match search_kind(&last.words, d) {
@@ -195,6 +243,67 @@ mod tests {
         assert!(!is_no_match("find . -name x", SH, Some(1), ""));
         assert!(!is_no_match("cd x & rg foo", SH, Some(1), ""));
         assert!(!is_no_match("dir x", SH, Some(1), "File Not Found"));
+    }
+
+    /// #4799: a pipeline ending in a search, after commands that would have
+    /// said so on stderr had they failed.
+    #[test]
+    fn a_pipeline_ending_in_a_search_after_a_proven_chain_is_an_answer() {
+        for command in [
+            "git branch --contains abc123 | findstr \"main\"",
+            "git ls-tree -r main --name-only docs | findstr /i composer",
+            "git ls-tree -r main --name-only docs | find /i \"composer\"",
+            "git log --oneline -5 abc123 && git branch --contains abc123 | findstr \"main\"",
+            "cd /d C:\\repo && git log -1 abc123 && git branch -a --contains abc123 | findstr main",
+            "git --no-pager log -1 && git -C sub status --short | rg foo",
+            "echo checking && git branch -r | grep -i release",
+            "git rev-parse HEAD && git tag --contains HEAD | findstr v1",
+            "git show --stat HEAD | ag foo | ack bar",
+            "git ls-files | findstr \"x.rs\" 2>nul",
+        ] {
+            assert!(is_no_match(command, CMD, Some(1), ""), "{command}");
+        }
+        assert!(is_no_match("git log -1 && git branch --contains abc | grep main", SH, Some(1), ""));
+        assert!(is_no_match("git ls-files | Select-String foo", Dialect::PowerShell, Some(1), ""));
+    }
+
+    #[test]
+    fn a_chain_that_could_have_exited_1_itself_is_still_a_failure() {
+        for command in [
+            // `||` runs the right side only after a failure.
+            "git log -1 || git branch | findstr main",
+            "git branch | findstr main || echo none",
+            // Leading commands that exit 1 quietly, or that nothing is known about.
+            "findstr foo a.txt && git branch | findstr main",
+            "rg foo && git branch | findstr main",
+            "npm test && git branch | findstr main",
+            "git diff a.txt b.txt && git branch | findstr main",
+            "git diff --exit-code && git branch | findstr main",
+            "git rev-parse -q --verify abc && git branch | findstr main",
+            "git merge-base --is-ancestor a b && git branch | findstr main",
+            "git config --get x.y && git branch | findstr main",
+            "git -c core.pager=cat log && git branch | findstr main",
+            // A leading pipeline's own search, or a leading command after `&`/`;`.
+            "git branch | findstr main && git log | findstr fix",
+            "git log -1 & git branch | findstr main",
+            "git log -1 ; git branch | findstr main",
+            // A redirection that could hide a leading command's error.
+            "git log -1 abc 2>nul && git branch | findstr main",
+            "git log -1 abc 2>&1 && git branch | findstr main",
+            "cd /d C:\\nope 2>nul && rg foo",
+            // The last stage is not a search.
+            "git log -1 && git branch | sort",
+            // Unreadable: a subshell, an expansion.
+            "git log -1 && (git branch | findstr main)",
+            "git log -1 && git branch | findstr %BR%",
+        ] {
+            assert!(!is_no_match(command, CMD, Some(1), ""), "{command}");
+        }
+        // Something on stderr is a failure even when the rest would pass.
+        let failed = "error: malformed object name abc123\n";
+        assert!(!is_no_match("git log -1 && git branch --contains abc123 | findstr main", CMD, Some(1), failed));
+        assert!(!is_no_match("git branch --contains abc123 | findstr main", CMD, Some(1), failed));
+        assert!(!is_no_match("git log -1 && git branch | findstr main", CMD, Some(128), ""));
     }
 
     #[test]
