@@ -73,7 +73,7 @@ struct SimpleModeSettingsView: View {
 
     static func detail(_ s: WorkingSteps) -> String {
         switch s {
-        case .smart: String(localized: "Show the steps when the agent works on a project: a repository, changed files or a pull request. Fold them in conversations, research and questions.")
+        case .smart: String(localized: "Show steps for coding requests. Fold them for other conversations.")
         case .show: String(localized: "Every chat shows its steps.")
         case .fold: String(localized: "Every chat folds its steps behind one summary line. Open it to see them.")
         }

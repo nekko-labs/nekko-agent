@@ -1,5 +1,6 @@
 import React from 'react';
 import { inSubagent } from '@nekko-agent/shared';
+import { ChevronDownIcon } from '../icons.js';
 
 /** Older engines may only return next. Never replace missing choices with generic answers. */
 export function followUpOptions(options: unknown, next: string | null): string[] {
@@ -15,7 +16,7 @@ export function followUpOptions(options: unknown, next: string | null): string[]
   return choices.length ? choices : next?.trim() ? [next.trim()] : [];
 }
 
-const choiceClass = 'btn btn-outline max-w-full whitespace-normal py-1 text-left text-xs [overflow-wrap:anywhere]';
+const choiceClass = 'lifted-chip max-w-full whitespace-normal text-left text-xs [overflow-wrap:anywhere]';
 
 /** These are suggested user messages, not an agent question or an approval request. */
 export function FollowUpChoices({ options, canDelegate, onSend }: {
@@ -30,7 +31,9 @@ export function FollowUpChoices({ options, canDelegate, onSend }: {
       <div className="flex flex-wrap gap-2">
         {options.map(text => <button key={text} type="button" className={choiceClass} onClick={() => onSend(text)}>{text}</button>)}
         {canDelegate && <details className="max-w-full" data-follow-up-delegate>
-          <summary className={`${choiceClass} list-none cursor-pointer [&::-webkit-details-marker]:hidden`}>Start in a subagent</summary>
+          <summary className={`${choiceClass} list-none [&::-webkit-details-marker]:hidden`}>
+            Start in a subagent <ChevronDownIcon className="lifted-chip-caret h-3 w-3 shrink-0" />
+          </summary>
           <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Choose a suggestion to delegate">
             {options.map(text => <button key={text} type="button" className={choiceClass} onClick={() => onSend(inSubagent(text))}>{text}</button>)}
           </div>
