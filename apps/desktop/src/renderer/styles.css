@@ -3108,6 +3108,14 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
    they scroll on their own. Chat replies (.msg-ai) are not capped: with only
    their prose stopped at 68ch, a wide pane showed text ending halfway across
    under a table or code block that ran the whole width. */
+/* Use a readable minimum even when the chat allows long tokens to break. */
+.md-table :is(th, td) {
+  min-inline-size: calc(8ch + 2 * var(--q-inline));
+  overflow-wrap: anywhere;
+}
+.md-table a { overflow-wrap: inherit; }
+.md-table tbody { font-variant-numeric: tabular-nums; }
+
 .md-link-card {
   @apply inline-flex max-w-full items-center rounded-md bg-surface-2 ps-2 pe-1 align-middle text-xs;
   max-inline-size: min(100%, 18rem);
