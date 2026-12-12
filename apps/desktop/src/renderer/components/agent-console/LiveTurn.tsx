@@ -71,7 +71,7 @@ export const LiveTurn = memo(function LiveTurn({
             : block.kind === 'activity'
             ? <ActivityGroup items={block.items} streaming={!!live && i === run.blocks.length - 1} turnRunning={!!live} toolActivity={live?.activity} pendingCallId={pendingCallId} who={who} stamped />
             : (() => {
-              // Only the text still being written streams by whole words and waves (#4676).
+              // Only the text still being written streams by whole words and fades in (#4676).
               const writing = !!live && i === last;
               const content = writing ? wholeWords(block.text) : block.text;
               return content ? <MessageBubble message={{ id: `live_${i}`, role: 'assistant', content, createdAt: 0 }} voice={i < last ? midTurnVoice(block.text) : !live && run.tools.length ? 'reply' : undefined} onImageClick={onImageClick} chronological streaming={writing} stamp={block.startedAt ? fmtTime(block.startedAt) : undefined} /> : null;

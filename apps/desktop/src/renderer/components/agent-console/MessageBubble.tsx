@@ -61,13 +61,13 @@ export const MessageBubble = memo(function MessageBubble({
   chronological?: boolean;
   /** A reply's file cards, drawn after the paragraph that names each file. Only the reply's own text gets them. */
   cards?: ReplyCards | null;
-  /** The live reply being written right now: its words fade in and the accent wave drifts through it (#4676). */
+  /** The live reply being written right now: its words fade in (#4676). */
   streaming?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
   const textRef = useRef<HTMLDivElement>(null);
-  const waving = useMotionAllowed(!!streaming);
-  useWordFade(textRef, waving);
+  const fading = useMotionAllowed(!!streaming);
+  useWordFade(textRef, fading);
   // Kept per transcript row, so an edit in progress survives the row scrolling
   // out of the window and back.
   const [editing, setEditing] = useRowState('editing', false);
@@ -123,7 +123,7 @@ export const MessageBubble = memo(function MessageBubble({
     if (displayText) {
       parts.push(
         <div key="text" className={`group ${entering ? 'fade-in ' : ''}flex justify-start`} data-vt-stamp={stamp || undefined}>
-          <div className="msg-ai" data-voice={voice} data-streaming={waving || undefined}>
+          <div className="msg-ai" data-voice={voice}>
             {!entering && claudeCode && <ClaudeCodeSpeaker />}
             {voice === 'working' && <ThoughtIcon className="msg-voice-icon" />}
             <div data-chat-search-text ref={textRef}><ReplyArtifactCards.Provider value={cards ?? null}><Markdown basePath={basePath} text={message.content} topics askTail={voice === 'reply' || voice === 'attention'} runnable /></ReplyArtifactCards.Provider></div>
