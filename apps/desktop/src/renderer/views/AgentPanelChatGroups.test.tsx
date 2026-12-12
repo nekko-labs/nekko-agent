@@ -69,13 +69,13 @@ describe('Agents panel, chat groups', () => {
     expect(html).toMatch(/data-chat-group-empty="Empty"[^>]*style="border-left:2.25px solid color-mix\(in srgb, var\(--zone-tint-3\) 55%, transparent\)"/);
   });
 
-  it('does not show a status glyph for reviewed or historical Done chats in any grouping', () => {
+  it('puts the Done check-circle before the chat icon in every grouping', () => {
     const done = agentSummary('a');
-    expect(renderSidebar({ sessions: [done] })).not.toContain('aria-label="Done"');
-    localStorage.setItem(AGENT_PANEL_VIEW_KEY, JSON.stringify({ ...DEFAULT_AGENT_PANEL_VIEW, groupBy: 'project' }));
-    expect(renderSidebar({ sessions: [done] })).not.toContain('aria-label="Done"');
-    localStorage.setItem(AGENT_PANEL_VIEW_KEY, JSON.stringify({ ...DEFAULT_AGENT_PANEL_VIEW, groupBy: 'date' }));
-    expect(renderSidebar({ sessions: [done] })).not.toContain('aria-label="Done"');
+    for (const groupBy of ['status', 'project', 'date', 'none']) {
+      localStorage.setItem(AGENT_PANEL_VIEW_KEY, JSON.stringify({ ...DEFAULT_AGENT_PANEL_VIEW, groupBy }));
+      const html = renderSidebar({ sessions: [done] });
+      expect(html).toMatch(/aria-label="Done"[^>]*><svg[^>]*data-status-icon="check-circle"[^]*<span[^>]*data-chat-intent=/);
+    }
   });
 
   it('keeps the other glyphs in the other status groups', () => {

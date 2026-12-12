@@ -65,13 +65,13 @@ describe('agent window indicators', () => {
     expect(panel(['Follow up'])).toContain('data-agent-group="status:building"');
     expect(panel([])).toContain('data-agent-group="status:done"');
   });
-  it('shows a watching glyph only while a watch is active, and no glyph for historical Done chats', () => {
+  it('shows a watching glyph while a watch is active and the check-circle when it stops', () => {
     localStorage.setItem('nekko.agentPanelView', JSON.stringify({ groupBy: 'project' }));
     const html = renderSidebar({ sessions: [agentSummary('done', { activeWatchCount: 0 }), agentSummary('watched', { activeWatchCount: 1 })] });
-    expect(html).not.toContain('aria-label="Done"');
+    expect(html).toContain('data-status-icon="check-circle"');
     expect(html).toContain('aria-label="Idle, watching"');
     const afterCancel = renderSidebar({ sessions: [agentSummary('watched', { activeWatchCount: 0 })] });
-    expect(afterCancel).not.toContain('aria-label="Done"');
+    expect(afterCancel).toContain('data-status-icon="check-circle"');
     expect(afterCancel).not.toContain('aria-label="Idle, watching"');
   });
 

@@ -42,7 +42,12 @@ const run = async () => {
       await f.store.getState().refreshSessions();
     })()`);
     const card = "document.querySelector('.agent-chip[title=\"Diagnose failed build\"]')";
-    const eye = card + `?.querySelector('[aria-label="Needs review"]')`;
+    const review = card + `?.querySelector('[aria-label="Needs review"]')`;
+    const heading = card + '?.querySelector(".agent-chip-heading")';
+    const lead = heading + '?.firstElementChild';
+    const chatSecond = lead + '?.nextElementSibling?.hasAttribute("data-chat-intent")';
+    const dashed = lead + `?.querySelector('[data-status-icon="check-circle-dashed"]')`;
+    const solid = lead + `?.querySelector('[data-status-icon="check-circle"]')`;
     const weight = 'getComputedStyle(' + card + '.querySelector(".agent-chip-heading .truncate")).fontWeight';
     await check('!!' + card, 'Background Done card mounted');
     const cdp = win.webContents.debugger;
@@ -55,7 +60,7 @@ const run = async () => {
         await pause(250);
         if (width === 360) await exec("document.querySelector('button[aria-label=\"Open agent list\"][aria-expanded=false]')?.click()");
         await check(card + '?.getBoundingClientRect().width > 0', 'Visible card at ' + theme + '/' + width);
-        await check(before ? '!' + eye + ' && ' + weight + ' === "600"' : '!!' + eye + ' && ' + weight + ' === "700"', 'Expected icon and weight at ' + theme + '/' + width);
+        await check(before ? '!' + review + ' && ' + weight + ' === "600"' : '!!' + dashed + ' && ' + chatSecond + ' && ' + lead + '.style.color === "var(--warning)" && ' + weight + ' === "700"', 'Expected icon and weight at ' + theme + '/' + width);
         await pause(300);
         await shot('review-' + theme + '-' + width);
       }
@@ -72,7 +77,7 @@ const run = async () => {
         await pause(55);
       }
       await check(`document.querySelector('[data-vt-key="m_review-first"]') !== null`, 'Exact latest reply opens');
-      await check('!' + eye + ' && ' + weight + ' === "400"', 'Viewed reply clears icon and returns to regular weight');
+      await check('!!' + solid + ' && ' + chatSecond + ' && !' + review + ' && ' + weight + ' === "400"', 'Viewing swaps the leading status to the Done check-circle and restores regular weight');
       await shot('review-cleared');
     }
     hidden();

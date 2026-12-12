@@ -81,16 +81,17 @@ export function agentStatusOfLane(lane: SessionLane, blocked?: BlockedReason, ac
  * it is waiting on you, a warning when it stopped on an error, a gray check when it
  * has finished, and "Zz" when an armed watch keeps it idle. `undefined` is done.
  */
-export function StatusIcon({ status, className = '' }: { status: AgentStatus | 'review' | undefined; className?: string }) {
+export function StatusIcon({ status, className = '', circleDone = false }: { status: AgentStatus | 'review' | undefined; className?: string; circleDone?: boolean }) {
   const cls = `h-3 w-3 shrink-0 ${className}`;
-  if (status === 'review') {
-    // Informative, not a control: keep this label out of click reporting.
-    const label = 'Needs review';
+  if (status === 'review' || (circleDone && status === 'done')) {
+    const review = status === 'review';
+    // Informative, not a control: keep these labels out of click reporting.
+    const label = review ? 'Needs review' : 'Done';
     return (
-      <span className={`fade-in inline-grid place-items-center ${cls}`} style={{ color: 'var(--info)' }} title={label} role="img" aria-label={label}>
-        <svg className="h-3.5 w-3.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M1.5 8s2.4-4 6.5-4 6.5 4 6.5 4-2.4 4-6.5 4-6.5-4-6.5-4Z" />
-          <circle cx="8" cy="8" r="1.5" />
+      <span className={`inline-grid place-items-center ${cls}`} style={{ color: review ? 'var(--warning)' : 'var(--ink-faint)' }} title={label} role="img" aria-label={label}>
+        <svg className="h-3.5 w-3.5" data-status-icon={review ? 'check-circle-dashed' : 'check-circle'} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <circle cx="8" cy="8" r="6.2" pathLength="32" strokeDasharray={review ? '2 2' : undefined} />
+          <path d="m5.2 8 1.8 1.8 3.8-3.8" />
         </svg>
       </span>
     );
@@ -415,7 +416,7 @@ function WorkspaceCardImpl({
     >
       {zoneTint !== undefined && <span className="agent-chip-zone" style={{ background: `var(--zone-tint-${zoneTint})` }} aria-hidden />}
       <div className="agent-chip-heading flex items-center gap-2">
-        {terminal ? <TerminalIcon className="h-3.5 w-3.5 shrink-0" /> : needsReview ? <StatusIcon status="review" /> : !done && <StatusIcon status={status ?? (session ? agentStatusOfLane('idle', undefined, wakeSourcesOf(session)) : 'idle')} />}
+        {terminal ? <TerminalIcon className="h-3.5 w-3.5 shrink-0" /> : <StatusIcon circleDone status={needsReview ? 'review' : done ? 'done' : status ?? (session ? agentStatusOfLane('idle', undefined, wakeSourcesOf(session)) : 'idle')} />}
         {session && !projectMatch && <span className="shrink-0 text-ink-faint" role="img" aria-label={codingChat ? 'Coding chat' : 'Conversation'} data-chat-intent={codingChat ? 'coding' : 'conversation'}>
           {codingChat ? <CodeIcon className="h-3.5 w-3.5" /> : <ChatIcon className="h-3.5 w-3.5" />}
         </span>}
