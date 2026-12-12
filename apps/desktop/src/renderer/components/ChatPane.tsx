@@ -57,6 +57,7 @@ import { getCachedSession, loadSession, putCachedSession, withSummaryFields } fr
 import { TranscriptSkeleton } from './Skeleton.js';
 import { retryUntilAnswered } from '../retryUntilAnswered.js';
 import { usePaneVisible } from '../paneVisibility.js';
+import { latestReviewReply, markReplyViewed, useReplyNeedsReview } from '../replyReview.js';
 import { useParkedAnimations } from '../parkedAnimations.js';
 import { useVisibleInterval } from '../visibleInterval.js';
 import { watchEventFilter } from '../agentWatches.js';
@@ -2992,6 +2993,18 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     () => (settled ? toTranscriptRows(settled, extractPrUrls, collectSessionPrUrls, prs) : []),
     [settled, prs],
   );
+  const reviewReply = useStore(s => latestReviewReply(s.sessions.find(chat => chat.id === sessionId)));
+  const needsReview = useReplyNeedsReview(sessionId, reviewReply);
+  const reviewRowKey = useMemo(() => {
+    if (!needsReview || !reviewReply || !paneShown || selected === false || surface === 'composer'
+      || liveTurn || session?.activeRun || session?.incognito || readOnly) return;
+    return rows.find(row => row.kind === 'msg' && row.message.role === 'assistant'
+      && row.message.createdAt === reviewReply.at
+      && (row.message.id === reviewReply.id || row.message.id.startsWith(reviewReply.id + '_said_')))?.key;
+  }, [needsReview, reviewReply, paneShown, selected, surface, liveTurn, session?.activeRun, session?.incognito, readOnly, rows]);
+  const onReviewRowVisible = useCallback(() => {
+    if (reviewReply) markReplyViewed(sessionId, reviewReply);
+  }, [sessionId, reviewReply]);
   // Every PR the transcript mentions, scanned once per transcript: the scan is
   // a regular expression over every message, and it used to run on every
   // render of the pane, including each streaming frame.
@@ -3395,6 +3408,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
             onPinnedChange={onPinnedChange}
             onGrowWhileUnpinned={onGrowWhileUnpinned}
             stampOf={transcriptRowStamp}
+            reviewRowKey={reviewRowKey}
+            onReviewRowVisible={onReviewRowVisible}
             header={welcomeState.welcome ? (
 
               // On the wall the window's own reveal is the entrance; a second

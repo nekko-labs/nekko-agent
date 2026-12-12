@@ -41,6 +41,19 @@ describe('agent status glyphs', () => {
     expect(idle).not.toContain('rounded-full');
   });
 
+  it('draws matching warning dashed and neutral check-circles for review and Done cards', () => {
+    const review = renderToStaticMarkup(<StatusIcon status="review" circleDone />);
+    const done = renderToStaticMarkup(<StatusIcon status="done" circleDone />);
+    expect(review).toContain('aria-label="Needs review"');
+    expect(review).toContain('data-status-icon="check-circle-dashed"');
+    expect(review).toContain('stroke-dasharray="2 2"');
+    expect(review).toContain('color:var(--warning)');
+    expect(done).toContain('aria-label="Done"');
+    expect(done).toContain('data-status-icon="check-circle"');
+    expect(done).toContain('color:var(--ink-faint)');
+    expect(done).not.toContain('stroke-dasharray');
+  });
+
   it('puts the window number, then Nekko with its status badge, as the agent icon in wall window strips', async () => {
     const wall = (await loadWall()).render(
       { root: { id: 'r', dir: 'row', sizes: [0.5, 0.5], children: [{ id: 'a', kind: 'chat', refId: 'a' }, { id: 'b', kind: 'chat', refId: 'b' }] } as never, layout: { mode: 'grid', cols: 2, rows: 1 } },
