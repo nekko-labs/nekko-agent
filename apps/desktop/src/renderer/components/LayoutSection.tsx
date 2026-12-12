@@ -1,0 +1,62 @@
+import React from 'react';
+import { SettingRow, SettingsSection } from './SettingsSection.js';
+import { retryLayout, setLayout, useLayoutChoice, useLayouts } from '../layouts.js';
+
+/*
+ * Settings › Look and layout › Layout (#4336): which layout draws the Agents
+ * page on this computer, Nekko's own or one a plugin brings. The choice stays
+ * here: it doesn't follow your other computers and isn't in an export.
+ */
+
+export function LayoutSection() {
+  const layouts = useLayouts();
+  const { chosen, failed } = useLayoutChoice();
+  const known = !!chosen && layouts.some((l) => l.id === chosen);
+  const current = known ? chosen : null;
+  const option = (id: string | null, title: React.ReactNode, detail: React.ReactNode) => (
+    <SettingRow
+      key={id ?? 'nekko'}
+      data-layout-option={id ?? 'nekko'}
+      htmlFor={`layout-${id ?? 'nekko'}`}
+      title={title}
+      detail={detail}
+      control={
+        <input
+          id={`layout-${id ?? 'nekko'}`}
+          type="radio"
+          name="agents-layout"
+          checked={current === id}
+          onChange={() => void setLayout(id)}
+        />
+      }
+    />
+  );
+  return (
+    <SettingsSection id="look-layout-custom" title="Layout" help="What draws the Agents page. A plugin's layout fills the page; the side bar and title bar stay Nekko's. Kept on this computer.">
+      <div className="mt-(--q-group)" data-layout-choices>
+        {option(null, 'Nekko’s layout', 'Your chats and the Agents wall.')}
+        {layouts.map((l) => option(
+          l.id,
+          l.label,
+          <>
+            From {l.from?.name ?? l.from?.plugin}.
+            {l.id === chosen && failed && (
+              <>
+                {' '}It didn’t draw, so Nekko’s is showing.{' '}
+                <button type="button" className="underline hover:text-ink" onClick={retryLayout} data-layout-retry>Try again</button>
+              </>
+            )}
+          </>,
+        ))}
+        {chosen && !known && (
+          <p className="text-xs text-ink-faint" data-layout-missing>
+            The layout you chose is off or removed with its plugin, so the Agents page shows Nekko’s. It comes back when the plugin is on again.
+          </p>
+        )}
+        {layouts.length === 0 && !chosen && (
+          <p className="text-xs text-ink-faint" data-layout-none>Layouts from plugins show here once their plugin is on.</p>
+        )}
+      </div>
+    </SettingsSection>
+  );
+}

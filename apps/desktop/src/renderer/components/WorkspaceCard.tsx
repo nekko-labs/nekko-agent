@@ -188,6 +188,7 @@ function WorkspaceCardImpl({
   showWindows = true,
   showUpdated = true,
   showComputer = true,
+  showProfile = true,
   showComputerIcons = true,
   showProjectAvatar = true,
   zoneTint,
@@ -227,6 +228,8 @@ function WorkspaceCardImpl({
   showUpdated?: boolean;
   /** The computer a remote agent runs on, on a line under the model. */
   showComputer?: boolean;
+  /** The chat's profile mark; off when the panel's group heading already names the profile. */
+  showProfile?: boolean;
   /** That computer's icon, when it has one. */
   showComputerIcons?: boolean;
   /** The project's avatar before the title; off where the group heading already names the project. */
@@ -290,8 +293,8 @@ function WorkspaceCardImpl({
   // The chat's profile, before the computer, once profiles are on.
   const appSettings = useStore((s) => s.settings);
   const chatProfile = useMemo(
-    () => (session && profilesEnabled(appSettings) ? profileOfChat(profilesOf(appSettings), session.profileId) : null),
-    [session, appSettings],
+    () => (showProfile && session && profilesEnabled(appSettings) ? profileOfChat(profilesOf(appSettings), session.profileId) : null),
+    [showProfile, session, appSettings],
   );
 
   const folders = (session ? getSessionWorkspaceIds(session) : terminal?.workspaceId ? [terminal.workspaceId] : [])

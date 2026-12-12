@@ -20,4 +20,6 @@
     <string name="plan_display_hidden">Ocultar por completo</string>
     <string name="plan_completed_group">Completados (%1$d)</string>
     <string name="effort_recommended">%1$s (recomendado)</string>
+    <string name="chat_open_markdown_image">Abrir vista previa de la imagen</string>
+    <string name="chat_open_markdown_preview">Abrir vista previa</string>
 </resources>

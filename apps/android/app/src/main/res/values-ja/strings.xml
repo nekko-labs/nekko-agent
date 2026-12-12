@@ -20,4 +20,6 @@
     <string name="plan_display_hidden">完全に非表示</string>
     <string name="plan_completed_group">完了（%1$d）</string>
     <string name="effort_recommended">%1$s（推奨）</string>
+    <string name="chat_open_markdown_image">画像のプレビューを開く</string>
+    <string name="chat_open_markdown_preview">プレビューを開く</string>
 </resources>

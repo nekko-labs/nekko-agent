@@ -20,7 +20,7 @@ struct PlanSheet: View {
     @Environment(Prefs.self) private var prefs
     @Environment(\.palette) private var palette
     @Environment(\.openURL) private var openURL
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     @State private var openOverride: Bool?
     @State private var completedOpen = false
     @State private var selectedStep: String?
@@ -453,15 +453,17 @@ private struct FlowChips<Content: View>: View {
     }
 }
 
-private struct WrapLayout: Layout {
+/// Views in a row that wrap onto further lines (plan chips, a reply's sources).
+struct WrapLayout: Layout {
     var spacing: CGFloat
+    var lineSpacing: CGFloat = 2
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width ?? .infinity
         var x: CGFloat = 0, y: CGFloat = 0, line: CGFloat = 0, widest: CGFloat = 0
         for v in subviews {
             let s = v.sizeThatFits(.unspecified)
-            if x > 0, x + s.width > width { y += line + 2; x = 0; line = 0 }
+            if x > 0, x + s.width > width { y += line + lineSpacing; x = 0; line = 0 }
             x += s.width + spacing
             line = max(line, s.height)
             widest = max(widest, x - spacing)
@@ -473,7 +475,7 @@ private struct WrapLayout: Layout {
         var x = bounds.minX, y = bounds.minY, line: CGFloat = 0
         for v in subviews {
             let s = v.sizeThatFits(.unspecified)
-            if x > bounds.minX, x + s.width > bounds.maxX { y += line + 2; x = bounds.minX; line = 0 }
+            if x > bounds.minX, x + s.width > bounds.maxX { y += line + lineSpacing; x = bounds.minX; line = 0 }
             v.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(width: min(s.width, bounds.width), height: s.height))
             x += s.width + spacing
             line = max(line, s.height)

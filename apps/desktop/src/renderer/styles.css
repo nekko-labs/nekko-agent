@@ -33,6 +33,7 @@ html[data-app-inactive] .hairline-skeleton { animation: none; }
 @keyframes skeleton-wait { from { opacity: 0; } to { opacity: 1; } }
 /* The inactive-app pause (below) would hold a skeleton at opacity 0 for good: a launch behind another window, or a click away while loading, showed nothing. The fade runs once and is cheap. */
 html[data-app-inactive] .skeleton-group { animation-play-state: running !important; }
+/* A one-shot entrance, not a loop: held at its first frame, a group's rows would stay invisible in an unfocused window. */
 
 /* Context menus remain neutral even when a preset gives the page a vivid tint. */
 .context-menu, .create-menu, .permissions-menu { background: #ffffff; color: #17191f; }
@@ -722,22 +723,11 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
 .models-inline-select:focus-visible { box-shadow: 0 0 0 2px var(--ring); }
 .models-search .models-inline-select { margin-right: 4px; }
 
-/* A card dragged into order in the Agents panel: a space with a line opens where
-   it will land and the cards below glide down for it, following the pointer. The
-   carried card stays, faded, where it came from. Every row has a closed space
-   above it while a card is carried, so a space closing in one place and opening
-   in the next glide together. The space adds no gap of its own when closed (it
-   cancels the list's `space-y` margin). With OS animations off it just moves. */
+/* A card carried to another project in the Agents panel stays, faded, where it
+   came from until it is dropped. With OS animations off it just fades. */
 .card-drag-flow { transition: opacity var(--dur-fast) var(--ease-out); }
 .card-drag-carried { opacity: 0.4; }
-.card-drop-space {
-  display: flex; align-items: center; height: 0; overflow: hidden; margin-block: 0; padding-inline: 4px;
-  transition: height var(--dur-med) var(--ease-out);
-}
-.card-drop-space[data-open] { height: 12px; }
-.card-drop-line { flex: 1; height: 2px; border-radius: 999px; background: var(--accent); opacity: 0; transition: opacity var(--dur-fast) var(--ease-out); }
-.card-drop-space[data-open] .card-drop-line { opacity: 1; }
-@media (prefers-reduced-motion: reduce) { .card-drag-flow, .card-drop-space, .card-drop-line { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .card-drag-flow { transition: none; } }
 
 /* A group label is never smaller than the rows it names: on a page it matches a
    row title in size and leads it in weight; in a popover it steps down with the
@@ -849,6 +839,13 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
   from { opacity: 0; transform: translateY(8px) scaleY(0.93); }
   to { opacity: 1; transform: none; }
 }
+/* With nothing above it (an agent window's composer has no header row), the
+   queue's fill is the composer's top edge, so its corners follow the
+   composer's inside its 1px border. Square, they painted over the rounded
+   border. Under a header or controls row it stays square. The resize grip
+   and the cat are positioned, not rows, so they do not count. */
+.composer-queue { border-radius: calc(var(--radius-2xl) - 1px) calc(var(--radius-2xl) - 1px) 0 0; }
+.composer > :not(.absolute, .chat-mascot) ~ .collapse-wrap .composer-queue { border-radius: 0; }
 
 /* The send control is Aphelion herself, not a filled button: no background,
    just the avatar that lifts and brightens a touch on hover / press. */
@@ -1168,6 +1165,61 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
   &.active::before { content: none; }
 }
 
+/* Code and Extras (components/NavRail) slide a sub-panel out from under the
+   rail's edge. Only transform and opacity move, so nothing is laid out again on
+   the way. The wrapper clips the edge it comes from and leaves room for the shadow. */
+.rail-chevron { width: 14px; height: 14px; flex: none; color: var(--ink-faint); transition: transform var(--dur-med) var(--ease-out); }
+.rail-group-head[aria-expanded='true'] { color: var(--ink); }
+.rail-group-head[aria-expanded='true'] .rail-chevron { transform: rotate(180deg); }
+.rail-sub {
+  position: absolute;
+  /* The straight run of the backdrop beside the rows (RAIL_ROW_CLEARANCE). */
+  inset-block: -10px;
+  left: calc(var(--rail-w-open) - 6px);
+  width: 188px;
+  clip-path: inset(-32px -32px -32px 0);
+  pointer-events: none;
+}
+.rail-sub-panel {
+  position: absolute;
+  inset: 0;
+  border-radius: 0 12px 12px 0;
+  /* Halfway from the rail's own fill to a raised surface: one step up from the rail, in both themes. */
+  background: color-mix(in srgb, var(--surface), color-mix(in srgb, var(--paper) 92%, black));
+  box-shadow: var(--shadow-float);
+  transform: translateX(-100%);
+  visibility: hidden;
+  transition: transform 180ms var(--ease-out), visibility 0s 180ms;
+}
+.rail-sub[data-open] .rail-sub-panel {
+  transform: none;
+  visibility: visible;
+  pointer-events: auto;
+  transition: transform 240ms var(--ease-out), visibility 0s;
+}
+/* Both groups share the panel and crossfade when one takes over from the other. */
+.rail-sub-list {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--rail-gap);
+  padding: 10px 8px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-out);
+  &[data-shown] { opacity: 1; }
+  /* Rows start level with their head, and move up when they need the room. */
+  &::before {
+    content: '';
+    flex: 0 1 calc(var(--rail-head, 0px) + var(--at) * (var(--rail-row) + var(--rail-gap)));
+    margin-bottom: calc(-1 * var(--rail-gap));
+  }
+  & > .nav-item { flex-shrink: 0; }
+  & > .nav-item.active { background: color-mix(in srgb, var(--ink) 9%, transparent); }
+}
+
 .rail-label {
   white-space: nowrap;
   pointer-events: none;
@@ -1176,6 +1228,9 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
   filter: none;
   transition: opacity 100ms ease var(--rail-close-delay);
 }
+
+/* The sub-panel's labels travel with it instead of waiting for the rail to widen. */
+.rail .rail-sub .rail-label { opacity: 1; transition: none; }
 
 /* Open: hover, keyboard focus inside, or pinned with data-open. */
 .rail:is(:hover, :has(:focus-visible), [data-open]) {
@@ -1204,6 +1259,10 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
     transition-delay: 0s;
   }
   .rail-label { filter: none; transform: none; }
+  .rail-chevron { transition: none; }
+  /* A fade in place of the slide. */
+  .rail-sub-panel { transform: none; opacity: 0; transition: opacity 150ms var(--ease-out), visibility 0s 150ms; }
+  .rail-sub[data-open] .rail-sub-panel { opacity: 1; transition: opacity 150ms var(--ease-out), visibility 0s; }
 }
 
 @utility titlebar {
@@ -1276,14 +1335,15 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
   padding-right: 12px;
   white-space: nowrap;
 }
-.titlebar-trailing:empty { display: none; }
+/* Empty means no children but the effort slot, and that one empty too (#4336). */
+.titlebar-trailing:not(:has(> :not(#titlebar-effort-slot:empty))) { display: none; }
 .titlebar-mac .titlebar-trailing { margin-right: 12px; }
 /* The Agents controls share the title bar row. Keep them clear of the
    Windows/Linux caption buttons unless the trailing controls already do:
    their width, read from the Window Controls Overlay (138px when it reports
    none), then an 8px gap between the View button and Minimise. */
-.titlebar:not(.titlebar-mac):not(:has(.titlebar-trailing:not(:empty))) #command-titlebar-slot { margin-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 138px)) + 8px); }
-.titlebar-mac:not(:has(.titlebar-trailing:not(:empty))) #command-titlebar-slot { margin-right: 12px; }
+.titlebar:not(.titlebar-mac):not(:has(.titlebar-trailing > :not(#titlebar-effort-slot:empty))) #command-titlebar-slot { margin-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 138px)) + 8px); }
+.titlebar-mac:not(:has(.titlebar-trailing > :not(#titlebar-effort-slot:empty))) #command-titlebar-slot { margin-right: 12px; }
 /* The strip is 46px with 12px top padding (mark and heading centred at 29px),
    but the native caption buttons keep their 38px band (`TITLEBAR_HEIGHT`).
    Hold the trailing controls in that band, pulling them back over the padding. */
@@ -2962,6 +3022,16 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
     scroll-behavior: auto !important;
   }
 }
+/* Settings > Accessibility > Reduce motion: Always. The same collapse as the
+   OS rule above, for someone who wants less motion in Nekko only. */
+:root[data-reduce-motion='always'] *,
+:root[data-reduce-motion='always'] *::before,
+:root[data-reduce-motion='always'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0s !important;
+  scroll-behavior: auto !important;
+}
 
 /* Clean, conversational thread (no bubbles). The user's turn sits in a soft
    rounded block on the right; the assistant's reply is plain full-width prose on
@@ -2977,6 +3047,53 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
   background: var(--surface-2);
   color: var(--ink);
 }
+/* The pages a reply drew on (#4677, SourcesRow.tsx): numbered pills under the
+   reply. A wash, not a border; the initial stands in for a favicon so nothing
+   is fetched from the sites. */
+.reply-sources { margin-top: var(--q-inline); }
+.reply-sources-label { font-size: 0.75rem; color: var(--ink-faint); margin-bottom: var(--q-tight); }
+.reply-sources-list { display: flex; flex-wrap: wrap; gap: var(--q-inline); margin: 0; padding: 0; list-style: none; }
+.reply-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  max-width: 260px;
+  padding: 0 10px 0 4px;
+  border-radius: 14px;
+  background: var(--q-wash);
+  color: var(--ink-soft);
+  font-size: 0.75rem;
+  text-decoration: none;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+  &:hover { background: var(--q-wash-strong); color: var(--ink); }
+  &:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ring); }
+}
+.reply-source-more { padding: 0 10px; border: 0; cursor: pointer; font: inherit; font-size: 0.75rem; }
+.reply-source-initial {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.6875rem;
+  font-weight: 600;
+}
+.reply-source-n { color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.reply-source-host { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* New words fade in through these steps, newest first (useWordFade): opaque
+   paper-to-ink mixes, so a word reads the same over prose and over code. The
+   accent wave that drifted through the letters was dropped (#4747): its
+   text-clipped fill repainted the whole reply for every word. */
+::highlight(stream-fade-0) { color: color-mix(in srgb, var(--ink) 12%, var(--paper)); }
+::highlight(stream-fade-1) { color: color-mix(in srgb, var(--ink) 38%, var(--paper)); }
+::highlight(stream-fade-2) { color: color-mix(in srgb, var(--ink) 64%, var(--paper)); }
+::highlight(stream-fade-3) { color: color-mix(in srgb, var(--ink) 86%, var(--paper)); }
+
 .msg-ai {
   overflow-wrap: anywhere;
   width: 100%;
@@ -3179,15 +3296,15 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
 .phone-tab > span:first-child { transition: transform 100ms var(--ease-out); }
 .phone-tab:active > span:first-child { transform: scale(.92); }
 .vt-swiping { user-select: none; }
-/* timestampSwipe.ts writes the list's transform directly while it moves. */
-.vt-list {
+/* timestampSwipe.ts writes the column's transform directly while it moves. */
+[data-vt-shift] {
   transition: transform 220ms var(--ease-out);
 }
-.vt-swiping .vt-list {
+.vt-swiping [data-vt-shift] {
   transition: none;
 }
 @media (prefers-reduced-motion: reduce) {
-  .vt-list,
+  [data-vt-shift],
   [data-vt-stamp]::after {
     transition: none;
   }
@@ -3716,57 +3833,52 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
 @media (prefers-reduced-motion: reduce) { .pane-flash { animation: none; } }
 
 
-/* Response artifact cards (ChatArtifacts). A quieter cousin of the merged-PR
-   banner: the same left-to-right wash, but tinted from --accent so it follows
-   the theme, preset and any custom accent, and kept faint so a list of files
-   never reads as a celebration. Text stays --ink on a wash of at most ~12%. */
+/* Response artifact cards (ChatArtifacts, LocalImageCard, RemoteImageCard).
+   A file is a thing, not a grouping, so it is a raised object: one --surface
+   with --shadow-md, 16px corners and no border, like a fold panel. It lifts to
+   --shadow-float on hover. Inside, nothing gets a border: the type chip and
+   the actions are neutral washes, and plum is kept for focus. */
 .artifact-card {
-  border-color: color-mix(in srgb, var(--accent) 22%, var(--line));
-  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 8%, var(--surface)), var(--surface) 75%);
-  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+  transition: box-shadow var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
 }
 @media (hover: hover) {
-  .artifact-card:hover:not(:disabled) {
-    border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
-    background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 12%, var(--surface)), color-mix(in srgb, var(--accent) 3%, var(--surface)) 75%);
-    box-shadow: var(--shadow-sm);
-  }
+  .artifact-card:hover:not(:disabled) { box-shadow: var(--shadow-float); }
 }
-.artifact-card:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
-/* The cards under a reply sit in columns up to 320 px wide, left aligned, so
-   one file never stretches across the transcript; a narrow chat gets one column. */
-.chat-artifact-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 320px)); align-items: start; }
+.artifact-card:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+/* The cards sit in columns up to 320 px wide, left aligned, so one file never
+   stretches across the transcript; a narrow chat gets one column. The gap
+   leaves room for the shadows. */
+.chat-artifact-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 320px)); align-items: start; gap: 12px; }
 .chat-artifact-grid > * { margin-block: 0; max-width: 100%; }
 .artifact-card-chip {
-  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
-  color: color-mix(in srgb, var(--accent) 55%, var(--ink));
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--ink-soft);
 }
-.artifact-card-open { color: color-mix(in srgb, var(--accent) 40%, var(--ink-faint)); }
+.artifact-card-open { color: var(--ink-faint); transition: color var(--dur-fast) var(--ease-out); }
 @media (hover: hover) {
-  .artifact-card:hover:not(:disabled) .artifact-card-open { color: var(--accent); }
+  .artifact-card:hover:not(:disabled) .artifact-card-open { color: var(--ink); }
 }
-/* An HTML page drawn small above its card row, and a localhost preview server.
-   The thumbnail well is the card's tint until the page arrives; the page itself
-   sits on white, as a browser would draw it. */
-.artifact-render-thumb {
-  background: color-mix(in srgb, var(--accent) 5%, var(--surface-2));
-  border-bottom: 1px solid color-mix(in srgb, var(--accent) 18%, var(--line));
-}
+/* An HTML page drawn small above its card row. The well is a neutral wash
+   until the page arrives; the page itself sits on white, as a browser draws it. */
+.artifact-render-thumb { background: var(--surface-2); }
 .artifact-card-action {
-  border-color: color-mix(in srgb, var(--accent) 30%, var(--line));
-  background: var(--surface);
+  border: 0;
+  border-radius: 8px;
+  background: var(--surface-2);
   color: var(--ink);
-  transition: border-color 140ms ease, background-color 140ms ease;
+  transition: background-color var(--dur-fast) var(--ease-out), transform 160ms var(--ease-out);
 }
 @media (hover: hover) {
-  .artifact-card-action:hover:not(:disabled) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
+  .artifact-card-action:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 10%, var(--surface-2)); }
 }
+.artifact-card-action:active:not(:disabled) { transform: scale(0.97); }
 .artifact-card-action:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
-.artifact-live-label { color: color-mix(in srgb, var(--accent) 55%, var(--ink)); }
-@media (hover: hover) {
-  a.artifact-card:hover .artifact-card-open { color: var(--accent); }
-}
-@media (prefers-reduced-motion: reduce) { .artifact-card, .artifact-card-action { transition: none; } }
+.artifact-live-label { color: var(--ink-soft); }
+@media (prefers-reduced-motion: reduce) { .artifact-card, .artifact-card-action, .artifact-card-open { transition: none; } }
 
 /* The wall's one composer and the agent it speaks for. */
 .wall-num {
@@ -5061,12 +5173,8 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
   font-size: 14px;
 }
 .agents-breadcrumb .btn { flex-shrink: 0; }
-.settings-destination { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 /* Bars above the page's scroller reserve its scrollbar, so both centre on the same line. */
 .settings-bar { flex-shrink: 0; overflow: hidden; scrollbar-gutter: stable; }
-.settings-back-bar { max-width: 64rem; margin-inline: auto; padding: 8px 16px 0; }
-.settings-back-bar .btn { margin-left: -16px; }
-.settings-destination-content { flex: 1; min-height: 0; overflow-y: auto; }
 @media (max-width: 767px) {
   .settings-panel { flex-direction: column; gap: 0; padding-inline: 16px; }
   .settings-rail { width: auto; max-height: 40%; padding: 12px 0; border-bottom: 1px solid var(--line); }
@@ -5385,6 +5493,21 @@ html[data-library-transition="list"]::view-transition-new(library-list) { animat
 .wall-view-snap > span > span { font-size: var(--text-2xs); color: var(--ink-soft); }
 .wall-view-snap[aria-disabled='true'] { cursor: default; }
 .wall-view-snap[aria-disabled='true'] strong { color: var(--ink-soft); }
+/* Profiles: the wall's profile view, a row of choices under Snap to grid. */
+.wall-view-profiles { border: 0; padding: 0 0 2px; margin: 14px 0 0; min-width: 0; }
+.wall-view-profiles__legend { display: grid; gap: 3px; padding: 0; }
+.wall-view-profiles__legend strong { font-size: var(--text-xs); font-weight: 500; color: var(--ink); }
+.wall-view-profiles__legend span { font-size: var(--text-2xs); color: var(--ink-soft); }
+.wall-view-profile-choices { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.wall-view-profile-choice {
+  display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; padding: 3px 10px;
+  border-radius: 999px; background: var(--surface-2); color: var(--ink-soft); font-size: var(--text-xs); cursor: pointer;
+  transition: background-color var(--dur-fast, .12s) ease, color var(--dur-fast, .12s) ease;
+}
+.wall-view-profile-choice > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wall-view-profile-choice:hover { color: var(--ink); }
+.wall-view-profile-choice:has(input:checked) { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--ink); }
+.wall-view-profile-choice:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
 .wall-view-snap input { appearance: none; position: relative; flex-shrink: 0; width: 28px; height: 16px; margin: 0; border: 1px solid var(--line); border-radius: 20px; background: var(--surface-2); cursor: inherit; }
 .wall-view-snap input::before { content: ''; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 50%; background: var(--ink-soft); }
 .wall-view-snap input:checked { background: var(--accent-soft); border-color: var(--accent); }
@@ -5683,4 +5806,23 @@ html[data-library-transition="list"]::view-transition-new(library-list) { animat
 @media (prefers-reduced-motion: reduce) {
   .trial-open { animation-name: trial-fade; }
   .trial-spinner { animation: none; border-top-color: currentColor; opacity: 0.5; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .live-text-append { animation: live-text-arrive 160ms ease-out; }
+  /* Fade the glyphs, not a new opacity layer for each arriving inline batch. */
+  @keyframes live-text-arrive {
+    from { color: color-mix(in srgb, currentColor 12%, transparent); }
+    to { color: currentColor; }
+  }
+  @media (forced-colors: none) {
+    .live-activity-label {
+      background: linear-gradient(100deg, var(--ink-soft) 25%, var(--ink) 50%, var(--ink-soft) 75%);
+      background-size: 220% 100%;
+      background-clip: text;
+      color: transparent;
+      animation: live-label-flow 1.6s linear infinite;
+    }
+    @keyframes live-label-flow { from { background-position: 100% 0; } to { background-position: -83.333% 0; } }
+  }
 }

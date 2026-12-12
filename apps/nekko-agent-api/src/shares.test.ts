@@ -69,7 +69,7 @@ describe("shared Library files", () => {
     const { id } = made.json();
     expect(id).toMatch(/^[A-Za-z0-9_-]{22}$/);
     const open = await call(null, "GET", `/v1/s/${id}`);
-    expect(open.json()).toEqual({ id, revision: 1, blob });
+    expect(open.json()).toEqual({ id, revision: 1, blob, access: "link", role: "viewer" });
     expect(open.headers["access-control-allow-origin"]).toBe("*");
     expect((await call(null, "GET", `/v1/s/${b64(16)}`)).statusCode).toBe(404);
     expect((await call(null, "GET", "/v1/s/..%2F..%2Fetc")).statusCode).toBe(404);

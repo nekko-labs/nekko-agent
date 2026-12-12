@@ -8,7 +8,7 @@ import SwiftUI
 struct SimpleModeSettingsView: View {
     @Environment(Prefs.self) private var prefs
     @Environment(\.palette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     @State private var previewExpert = false
     /// The control just touched, outlined in the preview for a moment.
     @State private var flash: String?

@@ -19,7 +19,10 @@ use crate::bash::{Utf8Carry, shell, spawn_code, tree::Tree};
 use crate::context::{ChatMode, ToolCall, ToolContext, ToolResult};
 use crate::gitguard::{harden_git_command, hardened_git_env};
 use crate::guardrails::{Action, NOT_READ_ONLY, classify_command_scoped, default_guardrails};
-use crate::sandbox::{Blocked, asks_everything, assert_command_paths, first_workspace, process_cwd, resolve_path};
+use crate::sandbox::{
+    Blocked, asks_everything, assert_command_not_denied, assert_command_paths, first_workspace, process_cwd,
+    resolve_path,
+};
 use nekko_js as js;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -122,7 +125,8 @@ pub struct StartRequest<'a> {
     pub command: &'a str,
     pub cwd: &'a str,
     pub name: Option<String>,
-    /// Environment changes on top of the daemon's own (and the platform's).
+    /// Environment changes on top of the daemon's own, less the app's own
+    /// variables ([`crate::procenv`]), and the platform's.
     pub env: &'a [crate::gitguard::EnvChange],
 }
 
@@ -496,7 +500,9 @@ pub async fn run_tool(call: &ToolCall, ctx: &ToolContext, procs: &Arc<Processes>
                     .unwrap_or_else(process_cwd))
             };
             // The process can reach anything its command names: those must be in the chat's folders too.
+            // The deny set first: refused in every mode, before any prompt.
             if let Ok(dir) = &cwd {
+                assert_command_not_denied(&command, dir, Dialect::host(), ctx)?;
                 assert_command_paths(&command, dir, ctx)?;
             }
             let scope = crate::delete_guard::scope_for(ctx, cwd.clone().ok());
@@ -515,7 +521,7 @@ pub async fn run_tool(call: &ToolCall, ctx: &ToolContext, procs: &Arc<Processes>
             let needs_approval = ctx.mode != ChatMode::Yolo && (asks_everything(ctx) || decision.action == Action::Ask);
             // An auto-run git gets an environment, and options, that keep repo config from running anything.
             let auto_git = !needs_approval && ctx.mode == ChatMode::Guardrails && runs_git(&command, Dialect::host());
-            let mut env = ctx.secrets.as_ref().map(|s| s.env()).unwrap_or_default();
+            let mut env = ctx.process_env();
             if auto_git {
                 env.extend(hardened_git_env());
             }

@@ -14,8 +14,21 @@ export function moveNav<T extends string>(order: readonly T[], from: T, to: T): 
 /**
  * Bumped when a default placement must reach rail orders people already saved
  * (`settings.navOrderVersion`). 2: Git moved under Library (2026-12-06).
+ * 3: the Code and Extras groups (2026-12-09). 4: Plugins after Connectors (2026-12-10).
+ * 5: Models above Code (2026-12-11).
  */
-export const NAV_ORDER_VERSION = 2;
+export const NAV_ORDER_VERSION = 5;
+
+/** A saved order brought up to `NAV_ORDER_VERSION`, one placement per version it missed. */
+export function upgradeNavOrder<T extends string>(order: readonly T[], savedVersion = 1): T[] {
+  let next = [...order];
+  if (savedVersion < 2) next = placeGitUnderLibrary(next);
+  if (savedVersion < 3) next = placeRailGroups(next);
+  if (savedVersion < 4) next = placeAfter(next, 'plugins' as T, 'connectors' as T);
+  // moveNav lands Models in Code's spot; an order that already has it above is left alone.
+  if (savedVersion < 5 && next.indexOf('models' as T) > next.indexOf('code' as T)) next = moveNav(next, 'models' as T, 'code' as T);
+  return next;
+}
 
 /** Git right under Library, everything else where it was. An order without either is returned as is. */
 export function placeGitUnderLibrary<T extends string>(order: readonly T[]): T[] {
@@ -44,7 +57,70 @@ export function rememberedRail<T extends string>(all: readonly T[], storage: Pic
   }
 }
 
-/** Hiding a shortcut never disables the destination itself. */
-export function sidebarViewVisible(view: string, preferences?: { skills?: boolean; connectors?: boolean }): boolean {
-  return view === 'skills' || view === 'connectors' ? preferences?.[view] === true : true;
+export type RailGroupId = 'code' | 'more';
+
+/**
+ * The rail's two groups, as the phone's side panel has them (2026-12-09): Code
+ * for the work around code, Extras for everything else. Each slides out a sub-panel.
+ * Extras was called More until 2026-12-11; saved settings still hold its id, `more`.
+ */
+export const RAIL_GROUPS: Record<RailGroupId, readonly string[]> = {
+  code: ['git', 'workflows'],
+  more: ['skills', 'connectors', 'plugins', 'fleet', 'training', 'design', 'memory'],
+};
+
+export const isRailGroup = (key: string): key is RailGroupId => key === 'code' || key === 'more';
+
+/** The group a destination sits in, or null for one on the rail itself. */
+export function railGroupOf(key: string): RailGroupId | null {
+  return (Object.keys(RAIL_GROUPS) as RailGroupId[]).find((g) => RAIL_GROUPS[g].includes(key)) ?? null;
+}
+
+/** Always on the rail: Agents is home, and Settings is where hidden items come back. */
+export const LOCKED_RAIL: readonly string[] = ['command', 'settings'];
+
+/**
+ * Whether the person keeps `key` (a destination or a group) on the rail. Every
+ * item shows until it is hidden (right-click > Hide, or Settings > Appearance >
+ * Sidebar). Hiding never disables the destination itself: the palette still goes there.
+ */
+export function railItemVisible(key: string, preferences?: Readonly<Record<string, boolean | undefined>>): boolean {
+  return LOCKED_RAIL.includes(key) || preferences?.[key] !== false;
+}
+
+export interface RailNode<T extends string> { key: T; children?: T[] }
+
+/**
+ * The rail as drawn: top-level items in `order`, each group holding its shown
+ * members in `order`. A group with nothing shown in it is left out.
+ */
+export function railTree<T extends string>(order: readonly T[], shown: (key: T) => boolean): RailNode<T>[] {
+  const nodes: RailNode<T>[] = [];
+  for (const key of order) {
+    if (railGroupOf(key)) continue;
+    if (!shown(key)) continue;
+    if (isRailGroup(key)) {
+      const children = order.filter((k) => RAIL_GROUPS[key].includes(k) && shown(k));
+      if (children.length) nodes.push({ key, children });
+    } else nodes.push({ key });
+  }
+  return nodes;
+}
+
+/** `key` moved to right after `anchor`, when both are there. */
+export function placeAfter<T extends string>(order: readonly T[], key: T, anchor: T): T[] {
+  if (!order.includes(key) || !order.includes(anchor)) return [...order];
+  const next = order.filter((k) => k !== key);
+  next.splice(next.indexOf(anchor) + 1, 0, key);
+  return next;
+}
+
+/** Code right after Library and Extras right before Settings, everything else where it was. */
+export function placeRailGroups<T extends string>(order: readonly T[]): T[] {
+  const next = order.filter((v) => !isRailGroup(v));
+  const library = next.indexOf('artifacts' as T);
+  next.splice(library < 0 ? Math.min(1, next.length) : library + 1, 0, 'code' as T);
+  const settings = next.indexOf('settings' as T);
+  next.splice(settings < 0 ? next.length : settings, 0, 'more' as T);
+  return next;
 }

@@ -48,11 +48,12 @@ describe('reply measurements', () => {
   it('keeps active and blocked states ahead of sleeping', () => {
     const base = { status: 'Working', elapsed: 0, tps: 0, out: 0, last: null, nextWakeAt: 200000, now: 100000 };
     const active = renderToStaticMarkup(<ReplyStatus {...base} streaming />);
-    expect(active).toContain('Working');
+    expect(active).toContain('<span class="live-activity-label">Working</span>');
     expect(active).not.toContain('Sleeping');
     const blocked = renderToStaticMarkup(<ReplyStatus {...base} streaming={false} blocked="Waiting for approval" done="Finished" />);
     expect(blocked).toContain('Waiting for approval');
     expect(blocked).not.toContain('Sleeping');
+    expect(blocked).not.toContain('live-activity-label');
   });
   it('says a running reply is waiting for approval instead of naming the paused step (#3288)', () => {
     const html = renderToStaticMarkup(<ReplyStatus streaming status="Running cd" elapsed={11844} tps={48} out={3800} last={null} blocked="Waiting for approval" />);

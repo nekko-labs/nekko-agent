@@ -2,10 +2,14 @@ package com.nekko.android
 
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeRight
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.Espresso
 import androidx.test.platform.app.InstrumentationRegistry
@@ -39,13 +43,14 @@ import org.junit.Test
 
 /**
  * The glass side panel (#4274) over a fake computer's chat list: the pill opens it with every
- * destination, More and the account open in place, Back and a tap beside it close it, and Chats
+ * destination, Extras and the account open in place, Back and a tap beside it close it, and Chats
  * lists 10 then Show more. Screenshots in `evidence/side-panel-*.png`.
  */
 class SidePanelDeviceTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val routes = CopyOnWriteArrayList<String>()
+    private val pins = CopyOnWriteArrayList<String>()
     private val store = HashMap<String, String>()
     private val prefs = PhonePrefs(object : PrefStore {
         override fun getString(name: String) = store[name]
@@ -70,7 +75,10 @@ class SidePanelDeviceTest {
             Channels.SETTINGS_GET -> WireJson.parseToJsonElement("""{"chatPaneAction":"complete"}""")
             else -> JsonNull
         }
-        override suspend fun call(channel: String, vararg args: JsonElement) = answer(channel)
+        override suspend fun call(channel: String, vararg args: JsonElement): JsonElement {
+            if (channel == Channels.SESSION_SET_OPTIONS) pins += args.last().toString()
+            return answer(channel)
+        }
         override suspend fun callWithTimeout(timeoutMs: Long, channel: String, vararg args: JsonElement) = answer(channel)
     }
 
@@ -123,7 +131,7 @@ class SidePanelDeviceTest {
         settle()
         for (tag in listOf("chats.menu.pullRequests", "panel.automations", "computer.logs", "computer.files")) assertTrue("$tag in Code", has(tag))
         assertEquals("Code is remembered", "true", store["side_panel_code"])
-        assertTrue("More stays closed on its own", !has("panel.connectors"))
+        assertTrue("Extras stays closed on its own", !has("panel.connectors"))
         compose.onAllNodesWithTag("computer.files").onFirst().performClick()
         settle()
         assertEquals("Files opens the file browser", listOf("settings/files"), routes.toList())
@@ -136,8 +144,8 @@ class SidePanelDeviceTest {
 
         compose.onAllNodesWithTag("panel.more").onFirst().performClick()
         settle()
-        assertTrue("More opens in place", has("panel.connectors"))
-        assertEquals("More is remembered", "true", store["side_panel_more"])
+        assertTrue("Extras opens in place", has("panel.connectors"))
+        assertEquals("Extras is remembered", "true", store["side_panel_more"])
         compose.onAllNodesWithTag("chats.menu.account").onFirst().performClick()
         settle()
         assertTrue("the account's rows", has("chats.menu.account.usage"))
@@ -146,7 +154,7 @@ class SidePanelDeviceTest {
         compose.onAllNodesWithTag("panel.connectors").onFirst().performClick()
         settle()
         assertEquals("Connectors opens its route", listOf("settings/connectors"), routes.toList())
-        assertTrue("Automations and Logs are not in More", !has("panel.automations") && !has("computer.logs"))
+        assertTrue("Automations and Logs are not in Extras", !has("panel.automations") && !has("computer.logs"))
         assertTrue("the panel closed", !has("panel.chats"))
 
         open()
@@ -168,6 +176,45 @@ class SidePanelDeviceTest {
         compose.onAllNodesWithTag("panel.close").onFirst().performClick()
         settle()
         assertTrue("a tap beside it closes it", !has("panel.chats"))
+    }
+
+    /** Swiping a chat right (#4684): a short swipe opens the panel and pins nothing, a long one pins; beside the chats it opens too. */
+    @Test fun swipingAChatRightOpensThePanelThenPins() {
+        show(chats = 14, dark = true)
+        if (compose.onAllNodes(hasText("Chat number 2")).fetchSemanticsNodes().isEmpty()) {
+            // Every chat is done, and Done starts folded; Show more lists the older ones.
+            compose.onAllNodesWithTag("chats.group").onFirst().performClick()
+            settle()
+            if (compose.onAllNodes(hasText("Chat number 2")).fetchSemanticsNodes().isEmpty()) compose.onAllNodes(hasText("Show", substring = true)).onFirst().performClick()
+            settle()
+        }
+        val row = compose.onAllNodes(hasText("Chat number 2")).onFirst()
+        fun hold(dp: Float) = row.performTouchInput {
+            down(Offset(width * 0.2f, centerY))
+            repeat(20) { moveBy(Offset(dp * density / 20, 0f)); advanceEventTime(16) }
+            advanceEventTime(200)
+        }
+        // The touch slop takes the first few dp.
+        hold(100f)
+        shot("swipe-menu")
+        row.performTouchInput { moveBy(Offset.Zero); up() }
+        settle()
+        assertTrue("the first stage opens the panel", has("panel.chats"))
+        assertEquals("and pins nothing", 0, pins.size)
+        Espresso.pressBack()
+        settle()
+
+        hold(190f)
+        shot("swipe-pin")
+        row.performTouchInput { moveBy(Offset.Zero); up() }
+        compose.waitUntil(5_000) { pins.isNotEmpty() }
+        settle()
+        assertTrue("the second stage leaves the panel closed", !has("panel.chats"))
+        assertEquals(1, pins.size)
+
+        compose.onAllNodesWithTag("chats.group").onFirst().performTouchInput { swipeRight(startX = width * 0.2f, endX = width * 0.9f) }
+        settle()
+        assertTrue("a swipe beside the chats opens it", has("panel.chats"))
     }
 
     private fun settle() {

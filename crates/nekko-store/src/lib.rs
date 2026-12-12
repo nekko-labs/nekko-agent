@@ -137,6 +137,8 @@ pub struct SessionStore {
     /// The small fields a `session_meta` event carries, as of each chat's last
     /// write here ([`meta_event`]).
     meta_fields: Mutex<HashMap<String, Value>>,
+    /// A local archive/restore was saved (including its descendants). Remote merges do not notify.
+    archive_notifier: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
 }
 
 /// Session ids are `s_<time>_<random>` (base36 and base64url). Anything else
@@ -265,11 +267,17 @@ impl SessionStore {
             rescan: RESCAN_EVERY,
             holds: std::sync::atomic::AtomicU64::new(0),
             meta_fields: Mutex::new(HashMap::new()),
+            archive_notifier: Mutex::new(None),
             all: RwLock::new(()),
             chats: Mutex::new(HashMap::new()),
             deferred: Mutex::new(HashMap::new()),
             finder: Mutex::new(finder::ViewCache::default()),
         }
+    }
+
+    /// Called once after a local archive/restore and its cascade, so the host can sync it promptly.
+    pub fn set_archive_notifier(&self, notify: impl Fn() + Send + Sync + 'static) {
+        *self.archive_notifier.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(notify));
     }
 
     /// Look at every chat file again after `every` instead of [`RESCAN_EVERY`].
