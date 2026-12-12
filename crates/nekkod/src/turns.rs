@@ -1901,6 +1901,10 @@ impl Turns {
             if let Err(e) = saved {
                 return early(&e);
             }
+            // The claim wrote the queue, never an incognito transcript: that is held.
+            if incognito {
+                store.hold_incognito(&session);
+            }
         } else {
             persist(&store, &session, incognito).await;
         }
@@ -2775,8 +2779,10 @@ impl Turns {
         persist(store, session, incognito).await;
 
         // Steering that arrived during the final model call runs next, queued.
+        // An incognito chat's too: its queue is saved as any chat's, and the
+        // message would otherwise be lost (#4767).
         let left: Vec<Value> = std::mem::take(&mut *lock(&shared.steering));
-        if !incognito && !left.is_empty() {
+        if !left.is_empty() {
             let (st, id) = (store.clone(), session_id.clone());
             let _ = tokio::task::spawn_blocking(move || {
                 for m in left {
@@ -3440,9 +3446,12 @@ fn without_messages(session: &Value) -> Value {
 }
 
 /// `persist()`: save the turn's chat over whatever the user changed on disk
-/// meanwhile (`saveTurnSession`); never an incognito chat.
+/// meanwhile (`saveTurnSession`). An incognito chat is never written: the
+/// store holds its transcript in memory instead, where every read of the
+/// chat and the next turn find it (#4767).
 async fn persist(store: &Arc<SessionStore>, session: &Arc<Mutex<Value>>, incognito: bool) {
     if incognito {
+        store.hold_incognito(session);
         return;
     }
     let (st, sess) = (store.clone(), session.clone());
@@ -3453,12 +3462,14 @@ async fn persist(store: &Arc<SessionStore>, session: &Arc<Mutex<Value>>, incogni
 }
 
 /// A checkpoint: [`persist`] with the transcript at that point, which is
-/// written first and then becomes the chat's (an incognito chat's at once).
+/// written first and then becomes the chat's (an incognito chat's at once,
+/// held in memory and never written).
 async fn checkpoint(store: Arc<SessionStore>, session: Arc<Mutex<Value>>, messages: Vec<Value>, incognito: bool) {
     if incognito {
         if let Some(obj) = lock(&session).as_object_mut() {
             obj.insert("messages".into(), Value::Array(messages));
         }
+        store.hold_incognito(&session);
         return;
     }
     let saved = tokio::task::spawn_blocking(move || store.save_turn_shared(&session, Some(messages))).await;
