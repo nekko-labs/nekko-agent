@@ -225,6 +225,37 @@ describe('Code mode on a Claude Agent chat', () => {
     expect(out).toContain('role="switch" aria-checked="false" aria-label="Code mode" class="quiet-switch mt-px" disabled');
     expect(out).toContain('data-tool-approach-lock="unknown"');
   });
+  it('shows code mode on for a local model the chat left to the default, and keeps an explicit tool list off (#4764)', () => {
+    const providers = [
+      { id: 'nekko-engine', kind: 'llamacpp', name: 'Local Model Server' },
+      { id: 'computer:gomi', kind: 'openai-compat', name: 'Gomi Model Server', computerId: 'gomi' },
+      { id: 'proxy', kind: 'openai-compat', name: 'Proxy' },
+      { id: 'oa', kind: 'openai', name: 'OpenAI' },
+    ];
+    expect(chatEngine(providers as never, true, 'nekko-engine')).toBe('local');
+    expect(chatEngine(providers as never, true, 'computer:gomi')).toBe('local');
+    expect(chatEngine(providers as never, true, 'proxy')).toBe('other');
+    expect(chatEngine(providers as never, true, 'oa')).toBe('other');
+    expect(toolApproachLock(false, 'local')).toBeNull();
+    store.providers = providers;
+    const on = 'role="switch" aria-checked="true" aria-label="Code mode"';
+    session = { ...base } as Session;
+    expect(panel({ providerId: 'nekko-engine' })).toContain(on);
+    expect(panel({ providerId: 'oa' })).not.toContain(on);
+    session = { ...base, toolApproach: 'list' } as Session;
+    expect(panel({ providerId: 'nekko-engine' })).not.toContain(on);
+    session = { ...base, toolApproach: 'code' } as Session;
+    expect(panel({ providerId: 'oa' })).toContain(on);
+  });
+  it('turns default code mode off on a local model by recording the tool list', async () => {
+    store.providers = [{ id: 'nekko-engine', kind: 'llamacpp', name: 'Local Model Server' }];
+    session = { ...base } as Session;
+    const out = panel({ providerId: 'nekko-engine' });
+    expect(out).toContain('role="switch" aria-checked="true" aria-label="Code mode"');
+    // The switch reads on, so a click turns it off: the chat's first explicit choice.
+    await modePanelActions(deps()).setToolApproach('list');
+    expect(window.nekko.setSessionOptions).toHaveBeenCalledWith('chat', { toolApproach: 'list' });
+  });
   it('puts a chat that is on Claude Code back to the tool list on the chat alone', async () => {
     const api = { setSessionOptions: vi.fn(async (_id: string, patch: object) => ({ ...base, ...patch }) as Session) };
     await expect(dropCodeModeOnClaudeAgent(api, { id: 'chat', toolApproach: 'code' })).resolves.toMatchObject({ toolApproach: 'list' });

@@ -40,6 +40,25 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #4764 Local models start in code mode, and new chats share the cached prompt prefix (2026-12-12)
+Area: local inference | Result: improvement in prompt size and shared prefix (counted, not timed)
+Conditions: Windows 11, RTX 5090 (32,607 MiB), Ryzen 9 9950X3D (32 threads), 51 GB RAM. No engine was run. The first request of six new chats was captured from the daemon's own turn code against a scripted model (`cargo test -p nekkod --test daemon measure_local_chat_requests -- --ignored`): provider kind `llamacpp`, a worktree chat, this repository's AGENTS.md as project guidance, and 128 real MCP tool definitions (a Hypergate `tools/list`), which with the built-in tools gives 150 tools on the list, the same count as the reported chat. Each request was rendered the way the Qwen3.8 chat template lays it out (tools first with Python-style `tojson`, then the system prompt, then the user turn) and counted with the Qwen3.8-27B `tokenizer.json`. Qwen4's tokenizer was not available here, so these are Qwen3.8 token counts. Shared prefix is the number of leading tokens two requests have in common, which is what llama.cpp's prompt cache can reuse between them. Re-measured after merging #4780 (main `80dad4041`, longer grep and glob schemas); "before" is that main's turn code. Against the earlier main (`ed06d5a40`) the list-mode request was 37,487 tokens, and the after numbers in code mode were the same.
+
+| Metric | Before | After |
+|---|---|---|
+| First request, chat on the tool list (150 tools) | 38,108 tokens | 38,108 tokens (unchanged: an explicit list is kept) |
+| First request, chat that never chose (local default) | 38,108 tokens (ran the list) | 12,886 tokens (code mode, 10 tools) |
+| Tools section of that request, template included | 29,956 tokens | 4,734 tokens |
+| Tool definitions as compact JSON | 105,459 chars | 16,732 chars |
+| System prompt | 36,985 chars | 36,987 chars (same parts, guidance moved ahead of the checkout) |
+| Shared prefix, two ordinary list chats | 34,827 of 38,108 tokens | 38,038 of 38,108 tokens |
+| Shared prefix, ordinary vs incognito list chat | 2,115 tokens | 28,413 tokens |
+| Shared prefix, two code-mode chats | not applicable | 12,816 of 12,886 tokens |
+| Shared prefix, ordinary vs incognito code-mode chat | not applicable | 3,720 tokens |
+
+Why: a chat with no `toolApproach` now runs code mode when its model is local, the tool list is sorted so tools every chat shares come first (MCP tools by name, per-chat tools last), and the system prompt puts project guidance and memory ahead of the chat's own worktree notice. Before, an incognito chat parted from an ordinary one at tool index 11 (`delegation_targets`), and two ordinary chats parted at the worktree notice, which came before the guidance. In code mode an incognito chat still parts at 3,720 tokens, inside `run_code`'s description, whose tool index lists the per-chat tools it drops.
+
+For comparison, the reported chat's own usage records (Qwen4-35B-A3B on the bundled engine, `--cache-reuse 256`, `--parallel 1`; different prompts, so not a controlled comparison): a list-mode first request at 2026-12-12T04:22:59Z had 27,031 input tokens plus 10,240 cache reads (37,271 in all), and a code-mode request on the same model at 2026-12-12T05:05:21Z had 11,663 input tokens and 0 cache reads. Where the 10,240 cached tokens came from was not established. Prefill time and cache hits on a live engine were not measured.
 ### #4778 Skip redundant Git checks in the idle-worktree preview (2026-12-12)
 Area: engine daemon | Result: improvement (local Git phase microbenchmark)
 Conditions: Windows 11, Git 2.51.0, 200 temporary linked worktrees with 100 tracked files each; 100 recent, 100 idle at a remote tip. Eight workers. Three warm runs per variant, alternating order. The harness reproduced both command sequences, including the old serial HEAD reads. Timing excludes UI, daemon overhead, process enumeration, GitHub and storage walks.

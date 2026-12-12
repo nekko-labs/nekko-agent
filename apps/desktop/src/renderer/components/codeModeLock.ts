@@ -1,13 +1,14 @@
 import { useEffect } from 'react';
-import { CLAUDE_CODE_PROVIDER_KIND } from '@nekko-agent/shared';
-import type { NekkoApi, ProviderConfig, Session } from '@nekko-agent/shared';
+import { CLAUDE_CODE_PROVIDER_KIND, isLocalModelProvider } from '@nekko-agent/shared';
+import type { NekkoApi, ProviderConfig, Session, ToolApproach } from '@nekko-agent/shared';
 import { useStore } from '../store.js';
 
 /**
  * What runs a chat's turns, as far as code mode cares: Claude Code or another
- * agent app (their own tools run, so it never applies), anything else, or not known yet.
+ * agent app (their own tools run, so it never applies), a local model (code
+ * mode unless the chat chose the tool list, #4764), anything else, or not known yet.
  */
-export type ChatEngine = 'claude-agent' | 'agent-app' | 'other' | 'unknown';
+export type ChatEngine = 'claude-agent' | 'agent-app' | 'local' | 'other' | 'unknown';
 
 /** Whether an agent app, not Nekko, runs the chat's tools. */
 export function isExternalEngine(engine: ChatEngine): boolean {
@@ -20,11 +21,20 @@ export function isExternalEngine(engine: ChatEngine): boolean {
  * connected one), not just `session.providerId`, which is empty for a chat that
  * never picked. An id the provider list cannot place yet is `unknown`.
  */
-export function chatEngine(providers: Pick<ProviderConfig, 'id' | 'kind'>[] | undefined, providersLoaded: boolean, providerId: string | null | undefined): ChatEngine {
+export function chatEngine(providers: Pick<ProviderConfig, 'id' | 'kind' | 'computerId'>[] | undefined, providersLoaded: boolean, providerId: string | null | undefined): ChatEngine {
   if (!providerId) return 'other';
   const found = providers?.find((p) => p.id === providerId);
-  if (found) return found.kind === CLAUDE_CODE_PROVIDER_KIND ? 'claude-agent' : found.kind === 'acp-agent' ? 'agent-app' : 'other';
+  if (found) {
+    if (found.kind === CLAUDE_CODE_PROVIDER_KIND) return 'claude-agent';
+    if (found.kind === 'acp-agent') return 'agent-app';
+    return isLocalModelProvider(found) ? 'local' : 'other';
+  }
   return providersLoaded ? 'other' : 'unknown';
+}
+
+/** How the chat's turns reach their tools: its own choice, else code mode on a local model (#4764). */
+export function effectiveToolApproach(session: Pick<Session, 'toolApproach'>, engine: ChatEngine): ToolApproach {
+  return session.toolApproach ?? (engine === 'local' ? 'code' : 'list');
 }
 
 /** The chat's engine, read from the store. */

@@ -197,6 +197,17 @@ export function offlineProviderAllowed(provider: Pick<ProviderConfig, 'kind' | '
 }
 
 /**
+ * Whether a provider runs a local model: a local kind wherever it listens, or
+ * a connected computer's Model Server (`computerId`). A chat that never chose
+ * a tool approach runs code mode on one (#4764). A generic OpenAI-compatible
+ * server is not counted, even on loopback: it may be a proxy to a hosted model.
+ * The daemon's twin is `runs_a_local_model` (crates/nekko-turn/src/providers.rs).
+ */
+export function isLocalModelProvider(provider: Pick<ProviderConfig, 'kind' | 'computerId'>): boolean {
+  return isLocalProvider(provider.kind) || !!provider.computerId;
+}
+
+/**
  * Whether a cloud-only chat may run on a provider: anything that is not a
  * model server on this machine. A local kind is refused wherever it listens;
  * openai-compat is refused only on a loopback address.
