@@ -17,7 +17,7 @@ use crate::sandbox::{
     Access, Blocked, asks_everything, assert_command_not_denied, assert_command_paths, assert_readable,
     assert_writable, first_workspace, grant_folders, process_cwd, resolve_path, strip_doubled_workspace_prefix,
 };
-use crate::search::{glob_files, grep_files};
+use crate::search::{self, SEARCH_BUDGET, Stop, glob_files, parse_grep};
 use crate::secrets::{Secrets, StreamRedactor};
 use serde_json::Value;
 
@@ -32,7 +32,6 @@ const BINARY_SNIFF_BYTES: u64 = 8 * 1024;
 /// Above this, `edit_file` refuses: an edit needs the file whole, twice.
 const EDIT_MAX: u64 = 64 * 1024 * 1024;
 const GLOB_LIMIT: usize = 200;
-const GREP_LIMIT: usize = 100;
 
 type Outcome = Result<ToolResult, Blocked>;
 
@@ -114,8 +113,8 @@ async fn run(call: &ToolCall, ctx: &ToolContext) -> Outcome {
         "write_file" => write_file(call, ctx).await,
         "edit_file" => edit_file(call, ctx).await,
         "list_dir" => list_dir(call, ctx),
-        "glob" => glob(call, ctx),
-        "grep" => grep(call, ctx),
+        "glob" => glob(call, ctx).await,
+        "grep" => grep(call, ctx).await,
         "bash" => bash(call, ctx).await,
         "start_process" | "read_process" | "kill_process" if ctx.processes.is_some() => {
             crate::process::run_tool(call, ctx, ctx.processes.as_ref().expect("checked")).await
@@ -437,32 +436,57 @@ fn list_dir(call: &ToolCall, ctx: &ToolContext) -> Outcome {
     Ok(ToolResult::ok(call, format!("{path_note}{listing}")))
 }
 
-fn glob(call: &ToolCall, ctx: &ToolContext) -> Outcome {
+/// Where `glob` and `grep` search: `path`, or the chat project, checked like
+/// any read, with a doubled workspace name taken off (and the note saying so).
+fn search_root(call: &ToolCall, ctx: &ToolContext) -> Result<(String, String), Blocked> {
+    let raw_path = arg(call, "path").and_then(Value::as_str).unwrap_or_default();
     let root = if js::truthy(arg(call, "path")) {
         resolve_path(arg(call, "path"), ctx)?
     } else {
         ctx.default_cwd.clone().or_else(|| first_workspace(ctx).map(str::to_string)).unwrap_or_else(process_cwd)
     };
     assert_readable(&root, ctx)?;
-    if !nodefs::exists(&root) {
-        return Ok(ToolResult::err(call, format!("Directory not found: {root}")));
+    match strip_doubled_workspace_prefix(&root, raw_path, ctx, false) {
+        Some((stripped, note)) if !raw_path.is_empty() => {
+            assert_readable(&stripped, ctx)?;
+            Ok((stripped, note))
+        }
+        _ => Ok((root, String::new())),
     }
-    let matches = glob_files(&root, arg(call, "pattern"), GLOB_LIMIT, &ctx.deny)?;
-    Ok(ToolResult::ok(call, if matches.is_empty() { "(no matches)".to_string() } else { matches.join("\n") }))
 }
 
-fn grep(call: &ToolCall, ctx: &ToolContext) -> Outcome {
-    let root = if js::truthy(arg(call, "path")) {
-        resolve_path(arg(call, "path"), ctx)?
-    } else {
-        ctx.default_cwd.clone().or_else(|| first_workspace(ctx).map(str::to_string)).unwrap_or_else(process_cwd)
-    };
-    assert_readable(&root, ctx)?;
+/// The walk runs on a blocking thread, so a big tree never holds up the
+/// daemon's other work; it stops at the turn's cancel or [`SEARCH_BUDGET`].
+async fn glob(call: &ToolCall, ctx: &ToolContext) -> Outcome {
+    let (root, note) = search_root(call, ctx)?;
     if !nodefs::exists(&root) {
-        return Ok(ToolResult::err(call, format!("Path not found: {root}")));
+        return Ok(ToolResult::err(call, format!("{note}Directory not found: {root}")));
     }
-    let lines = grep_files(&root, arg(call, "pattern"), GREP_LIMIT, &ctx.deny);
-    Ok(ToolResult::ok(call, if lines.is_empty() { "(no matches)".to_string() } else { lines.join("\n") }))
+    let (pattern, deny, stop) =
+        (arg(call, "pattern").cloned(), ctx.deny.clone(), Stop::new(ctx.cancel.clone(), SEARCH_BUDGET));
+    let out = tokio::task::spawn_blocking(move || glob_files(&root, pattern.as_ref(), GLOB_LIMIT, &deny, &stop))
+        .await
+        .map_err(|e| e.to_string())??;
+    Ok(ToolResult::ok(call, format!("{note}{out}")))
+}
+
+async fn grep(call: &ToolCall, ctx: &ToolContext) -> Outcome {
+    let (root, note) = search_root(call, ctx)?;
+    if !nodefs::exists(&root) {
+        return Ok(ToolResult::err(call, format!("{note}Path not found: {root}")));
+    }
+    let req = match parse_grep(&call.input) {
+        Ok(req) => req,
+        Err(message) => return Ok(ToolResult::err(call, message)),
+    };
+    let (deny, stop) = (ctx.deny.clone(), Stop::new(ctx.cancel.clone(), SEARCH_BUDGET));
+    let out = tokio::task::spawn_blocking(move || search::grep(&root, &req, &deny, &stop))
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(match out {
+        Ok(text) => ToolResult::ok(call, format!("{note}{text}")),
+        Err(message) => ToolResult::err(call, format!("{note}{message}")),
+    })
 }
 
 /// What the command-log terminal is sent: control characters other than tab
