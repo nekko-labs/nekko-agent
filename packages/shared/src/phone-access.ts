@@ -193,6 +193,9 @@ export const PHONE_CHANNELS = [
   'monitor:summary',
   'pr:action',
   'pr:checks',
+  'plugins:contributions',
+  'plugins:list',
+  'plugins:setEnabled',
   'pr:create',
   'pr:diff',
   'pr:sessionList',
@@ -365,7 +368,7 @@ export const COMPUTER_ACCESS = {
    * ID; a computer signs with no presence check, so what a phone reaches behind
    * that prompt, a shell above all, is not the computer's by inheritance.
    */
-  refused: ['providers:saveSealed', 'providers:setEnabled', 'ssh:open', 'terminal:close', 'terminal:create', 'terminal:open', 'terminal:signal', 'workspace:addByPath', 'repos:clone'],
+  refused: ['providers:saveSealed', 'providers:setEnabled', 'ssh:open', 'terminal:close', 'terminal:create', 'terminal:open', 'terminal:signal', 'workspace:addByPath', 'repos:clone', 'plugins:setEnabled'],
   // `model:next` and `model:cancel` carry a reply `model:open` already started: not logged per piece.
   // `gitPanel:worktreesByRepo`: read-only repo+worktree summary for cross-computer hygiene (#4259).
   read: ['agent:replay', 'chat:running', 'gitPanel:worktreesByRepo', 'model:cancel', 'model:next', 'session:images', 'session:page'],
@@ -403,6 +406,9 @@ export const PHONE_CHAT_READ_CHANNELS: readonly string[] = [
   'machine:summary',
   'models:list',
   'monitor:summary',
+  // The computer's plugins and the themes the ones that are on bring (decision 0179).
+  'plugins:contributions',
+  'plugins:list',
   'pr:sessionList',
   'privacy:preview',
   'providers:list',
@@ -522,6 +528,8 @@ export const PHONE_CHANGE_CHANNELS: readonly string[] = [
   // Clone (or reuse) a repository on the computer and save it as a folder (decision 0136).
   'repos:clone',
   ...PHONE_PROVIDER_CHANGE_CHANNELS,
+  // Turn a plugin on or off (decision 0179); the computer refuses turning a Full plugin on.
+  'plugins:setEnabled',
   ...PHONE_GIT_CHANGE_CHANNELS,
   ...PHONE_FILES_CHANGE_CHANNELS,
   ...PHONE_TERMINAL_CHANGE_CHANNELS,
@@ -756,6 +764,20 @@ export function phoneProviderResultView(result: unknown): Obj {
  */
 export const PHONE_SUMMARY_OMIT = ['agentPlan', 'recentTurns'] as const;
 
+/**
+ * Profiles on a phone (spec/platform/profiles.md, slice 4; #3680, #3681). With
+ * Experimental profiles on and more than one profile, `settings:get` adds
+ * `profiles` (these fields of each) and `activeProfileId`; otherwise neither.
+ * An uploaded picture icon longer than `iconChars` is left out. A phone's
+ * `session:create` may name a profile as `[workspaceId, { profileId }]`.
+ */
+export const PHONE_PROFILES = {
+  view: ['color', 'icon', 'id', 'name'],
+  createKeys: ['profileId'],
+  idChars: 64,
+  iconChars: 131072,
+} as const;
+
 export const PHONE_PROVIDER_VIEW = ['account.email', 'account.name', 'account.plan', 'account.scope', 'account.signedIn', 'enabled', 'id', 'kind', 'label'] as const;
 
 /**
@@ -864,6 +886,17 @@ export const PHONE_SKILL_VIEW = ['category', 'description', 'name', 'source'] as
 
 /** What a phone receives of each tool (`tools:list`): the name a chat's `disabledTools` holds, and what it does. */
 export const PHONE_TOOL_VIEW = ['description', 'name'] as const;
+/**
+ * `plugins:list` and `plugins:setEnabled` from a phone (decision 0179): what the
+ * Plugins screen shows. Never the hashes, permissions or connectors.
+ */
+export const PHONE_PLUGIN_VIEW = ['blocked.reason', 'enabled', 'id', 'level', 'name', 'showsLevel', 'verified', 'version'] as const;
+/**
+ * `plugins:contributions` from a phone (decision 0179): only the themes, each
+ * flattened to its id, its plugin and these fields of the theme. Never paths or
+ * any other kind of contribution.
+ */
+export const PHONE_PLUGIN_THEME_VIEW = ['accent', 'accent2', 'ink', 'inkFaint', 'inkSoft', 'label', 'line', 'mode', 'paper', 'surface', 'surface2', 'swatch'] as const;
 
 /** What a phone receives of a fleet computer that runs CI runners (`fleet:runners`, decision 0064), and of each runner. */
 export const PHONE_FLEET_COMPUTER_VIEW = ['deviceId', 'name', 'online', 'os', 'seenAt', 'you'] as const;
@@ -1191,6 +1224,11 @@ export function screenPhoneCall(
       if (typeof args[0] !== 'string' || args[0] === '') throw new PhoneAccessError('value-invalid', 'provider id');
       if (typeof args[1] !== 'boolean') throw new PhoneAccessError('value-invalid', 'enabled');
       return {};
+    case 'plugins:setEnabled':
+      if (typeof args[0] !== 'string' || args[0] === '') throw new PhoneAccessError('value-invalid', 'plugin id');
+      if (typeof args[1] !== 'boolean') throw new PhoneAccessError('value-invalid', 'enabled');
+      if (args.length > 2) throw new PhoneAccessError('option-denied', 'extra argument');
+      return {};
     case 'changes:list':
     case 'pr:sessionList':
     case 'session:watches':
@@ -1441,6 +1479,15 @@ function phoneFleetRunnersView(result: unknown): { orgs: { orgName: string; comp
   };
 }
 
+/** The themes among a computer's plugin contributions, flattened (`PHONE_PLUGIN_THEME_VIEW`). */
+function phonePluginThemesView(result: unknown): unknown[] {
+  const items = isObj(result) && Array.isArray(result.items) ? result.items : [];
+  return items.flatMap((c) => {
+    if (!isObj(c) || c.kind !== 'theme' || typeof c.id !== 'string' || !isObj(c.from) || !isObj(c.detail)) return [];
+    return [{ id: c.id, plugin: c.from.plugin, pluginName: c.from.name, ...pick(c.detail, PHONE_PLUGIN_THEME_VIEW) }];
+  });
+}
+
 export function redactPhoneResult(channel: string, result: unknown): unknown {
   switch (channel) {
     case 'sessions:finderText':
@@ -1465,6 +1512,12 @@ export function redactPhoneResult(channel: string, result: unknown): unknown {
       return Array.isArray(result) ? result.map((s) => pick(s, PHONE_SKILL_VIEW)) : [];
     case 'tools:list':
       return Array.isArray(result) ? result.map((t) => pick(t, PHONE_TOOL_VIEW)) : [];
+    case 'plugins:list':
+      return Array.isArray(result) ? result.map((p) => pick(p, PHONE_PLUGIN_VIEW)) : [];
+    case 'plugins:setEnabled':
+      return pick(result, PHONE_PLUGIN_VIEW);
+    case 'plugins:contributions':
+      return phonePluginThemesView(result);
     case 'fleet:runners':
       return phoneFleetRunnersView(result);
     case 'session:get':
@@ -1814,6 +1867,7 @@ export function phoneAccessPolicy() {
     settingsView: [...PHONE_SETTINGS_VIEW],
     providerView: [...PHONE_PROVIDER_VIEW],
     summaryOmit: [...PHONE_SUMMARY_OMIT],
+    profiles: { view: [...PHONE_PROFILES.view], createKeys: [...PHONE_PROFILES.createKeys], idChars: PHONE_PROFILES.idChars, iconChars: PHONE_PROFILES.iconChars },
     providerKinds: [...PHONE_PROVIDER_KINDS],
     providerCloudKinds: [...PHONE_PROVIDER_CLOUD_KINDS],
     providerSaveKeys: [...PHONE_PROVIDER_SAVE_KEYS],
@@ -1823,6 +1877,8 @@ export function phoneAccessPolicy() {
     machineResidentView: [...PHONE_MACHINE_RESIDENT_VIEW],
     skillView: [...PHONE_SKILL_VIEW],
     toolView: [...PHONE_TOOL_VIEW],
+    pluginView: [...PHONE_PLUGIN_VIEW],
+    pluginThemeView: [...PHONE_PLUGIN_THEME_VIEW],
     fleetComputerView: [...PHONE_FLEET_COMPUTER_VIEW],
     fleetRunnerView: [...PHONE_FLEET_RUNNER_VIEW],
     queueKeys: [...PHONE_QUEUE_KEYS],

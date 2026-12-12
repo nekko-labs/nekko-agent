@@ -24,8 +24,29 @@ pub const MAX_FOLDERS: usize = 20;
 const FILE: &str = "tool-access.json";
 
 /// Folders under the home folder that hold credentials or other apps' secrets.
-const SECRET_DIRS: &[&str] =
-    &[".ssh", ".aws", ".gnupg", ".config", ".kube", ".docker", ".nekko", ".claude", "Library/Keychains"];
+/// Also where a written file starts itself (LaunchAgents, Startup under
+/// AppData, PATH folders like ~/bin and ~/.local/bin) and where other apps keep
+/// logins and cookies (#4337).
+const SECRET_DIRS: &[&str] = &[
+    ".ssh",
+    ".aws",
+    ".gnupg",
+    ".config",
+    ".kube",
+    ".docker",
+    ".nekko",
+    ".claude",
+    ".local",
+    ".mozilla",
+    "bin",
+    "Library/Keychains",
+    "Library/LaunchAgents",
+    "Library/Application Support",
+    "Library/Cookies",
+    "Library/Mail",
+    "Library/Messages",
+    "AppData",
+];
 
 /// Whether each run asks first (`ask`, where every plugin starts) or only
 /// the runs the guardrails flag (`guardrails`).
@@ -189,5 +210,26 @@ mod tests {
         assert!(refused_folder(Path::new("/home/someone/.ssh"), Some(home), data).is_some());
         assert!(refused_folder(Path::new("/home/someone/.config/app"), Some(home), data).is_some());
         assert!(refused_folder(Path::new("/home/someone/code/project"), Some(home), data).is_none());
+    }
+
+    #[test]
+    fn folders_where_files_start_themselves_are_refused() {
+        let home = Path::new("/home/someone");
+        let data = Path::new("/home/someone/data/nekko");
+        for p in [
+            "/home/someone/Library/LaunchAgents",
+            "/home/someone/Library/Application Support/Google/Chrome",
+            "/home/someone/Library",
+            "/home/someone/bin",
+            "/home/someone/.local/bin",
+            "/home/someone/.local/share/keyrings",
+            "/home/someone/.mozilla/firefox",
+            "/home/someone/AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup",
+        ] {
+            assert!(refused_folder(Path::new(p), Some(home), data).is_some(), "{p}");
+        }
+        for p in ["/home/someone/binder", "/home/someone/Documents/bin", "/home/someone/code/local"] {
+            assert!(refused_folder(Path::new(p), Some(home), data).is_none(), "{p}");
+        }
     }
 }

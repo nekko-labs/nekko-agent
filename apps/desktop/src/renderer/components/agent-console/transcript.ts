@@ -1,6 +1,6 @@
-import { ASK_CANCELLED, ASK_UNATTENDED, collectSessionPrInteractions, groupByPurpose, parseAskRequest } from '@nekko-agent/shared';
+import { ASK_CANCELLED, ASK_UNATTENDED, collectSessionPrInteractions, groupByPurpose, parseAskRequest, sourcesByReply } from '@nekko-agent/shared';
 import type { PurposeCall, ToolPurpose } from '@nekko-agent/shared';
-import type { ChatMessage, ToolCall, ToolResult, PrEvent, PrInfo, TurnStrategy } from '@nekko-agent/shared';
+import type { ChatMessage, ReplySource, ToolCall, ToolResult, PrEvent, PrInfo, TurnStrategy } from '@nekko-agent/shared';
 import { speaksToUser } from '../../replyTopics.js';
 
 /** Display-only projection of the persisted tool reply, never model history.
@@ -182,7 +182,7 @@ export const ACTIVITY_GAP = 6;
  * PR lifecycle milestone. PR cards never live at a moving transcript tail.
  */
 export type TranscriptRow =
-  | { key: string; kind: 'msg'; message: ChatMessage; voice?: Voice; prUrls: string[]; displayOnly?: boolean; gapAfter?: number }
+  | { key: string; kind: 'msg'; message: ChatMessage; voice?: Voice; prUrls: string[]; displayOnly?: boolean; gapAfter?: number; sources?: ReplySource[] }
   | { key: string; kind: 'strategy'; strategy: TurnStrategy; gapAfter?: number }
   | { key: string; kind: 'activity'; items: Activity[]; gapAfter?: number }
   | { key: string; kind: 'prs'; urls: string[]; event: PrEvent; live?: boolean; gapAfter?: number }
@@ -302,6 +302,9 @@ export function toTranscriptRows(
     }
     rows.splice(insert, 0, { key: unique('s_' + m.id), kind: 'stats', stats: m.turnStats });
   }
+  // The pages each turn read, under the turn's reply (#4677).
+  const sources = sourcesByReply(messages);
+  if (sources.size) for (const r of rows) if (r.kind === 'msg' && sources.has(r.message.id)) r.sources = sources.get(r.message.id);
   // Inside a turn, a working-steps line sits close to its neighbours; a prompt keeps the full gap.
   const isPrompt = (r: TranscriptRow | undefined) => r?.kind === 'msg' && r.message.role === 'user';
   rows.forEach((r, i) => {
@@ -343,7 +346,7 @@ export function estimateRowHeight(row: TranscriptRow, width: number): number {
   // A generated picture renders up to 512 px wide at its own aspect; an attachment is a 104 px thumb.
   if (m.generated) h += Math.round((Math.min(512, width) * m.generated.height) / m.generated.width) + 28;
   else if (m.images?.length) h += 112;
-  return h + row.prUrls.length * 90 + gap;
+  return h + row.prUrls.length * 90 + (row.sources?.length ? 56 : 0) + gap;
 }
 
 /** A stable-ish key per step (tool calls have ids; thoughts and notes don't). */

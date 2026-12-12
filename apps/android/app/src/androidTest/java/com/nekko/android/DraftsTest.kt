@@ -110,15 +110,17 @@ class DraftsTest {
         val box = compose.onAllNodes(hasSetTextAction()).onFirst()
         box.performTextReplacement(prompt)
         compose.runOnIdle { composing = false }
-        val row = compose.onNodeWithTag("chats.newDraft")
-        row.assertExists()
+        // The slim bar holds the unsent message; the list gets no row for it outside a search.
+        compose.onNodeWithTag("chats.newDraft").assertDoesNotExist()
+        val bar = compose.onNodeWithTag("agents.compose")
+        bar.assert(hasText(prompt))
         shot("new-draft-list")
-        row.performClick()
+        bar.performClick()
         box.assert(hasText(prompt))
         shot("new-draft-reopened")
         box.performTextReplacement("")
         compose.runOnIdle { composing = false }
-        row.assertDoesNotExist()
+        compose.onNodeWithTag("agents.compose").assert(hasText("Ask anything"))
         assertEquals(sessionDraft, repo.drafts.draft("s1"))
         assertEquals(false, computer.calls.contains(Channels.SESSION_CREATE))
     }

@@ -3,7 +3,7 @@
 //! Nothing here panics on bad input: a bad manifest is a list of
 //! plain-language errors, all of them at once, so an author can fix the lot.
 
-use crate::checks::{is_host, is_part_id, is_plugin_id, is_semver, safe_package_path};
+use crate::checks::{hidden_char, is_host, is_part_id, is_plugin_id, is_semver, safe_package_path};
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
@@ -288,8 +288,17 @@ pub fn connector_summary(contributes: &Contributes) -> Vec<ConnectorSummary> {
 /// Whether the level badge shows. A plugin that brings only connectors shows
 /// its connector badge and no level, so "Safe, styling only" is never said of
 /// a plugin that runs a program (decision 0157).
+///
+/// Nor beside a local connector: a theme with one would read "Style, safe"
+/// next to a program it runs (#4337). Mod and Full access still show.
 pub fn shows_level(contributes: &Contributes, permissions: &[String]) -> bool {
-    contributes.connectors.is_empty() || !level_reasons(contributes, permissions).is_empty()
+    if contributes.connectors.is_empty() {
+        return true;
+    }
+    if contributes.connectors.iter().any(Connector::is_local) {
+        return compute_level(contributes, permissions) > Level::Style;
+    }
+    !level_reasons(contributes, permissions).is_empty()
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -411,10 +420,24 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, Vec<String>> {
 
 /// Reads an already-parsed `nekko.json`.
 pub fn parse_manifest_value(v: &Value) -> Result<Manifest, Vec<String>> {
+    read_manifest(v, false)
+}
+
+/// Reads the `nekko.json` of a plugin from Nekko's official catalog, or of one
+/// installed from it: the only place a `nekko.` id is accepted (#4338).
+pub(crate) fn parse_official_manifest(text: &str) -> Result<Manifest, Vec<String>> {
+    match serde_json::from_str::<Value>(text) {
+        Ok(v) => read_manifest(&v, true),
+        Err(_) => Err(vec![format!("{MANIFEST_FILE} is not valid JSON")]),
+    }
+}
+
+fn read_manifest(v: &Value, official: bool) -> Result<Manifest, Vec<String>> {
     let Some(v) = v.as_object() else {
         return Err(vec![format!("{MANIFEST_FILE} must be a JSON object")]);
     };
     let mut r = Reader { errors: Vec::new() };
+    hidden_chars(&Value::Object(v.clone()), "", &mut r.errors);
     r.known_keys(v, TOP_LEVEL_KEYS, "");
 
     match v.get("format") {
@@ -434,7 +457,7 @@ pub fn parse_manifest_value(v: &Value) -> Result<Manifest, Vec<String>> {
     if let Some(id) = &id {
         if !is_plugin_id(id) {
             r.err("\"id\" must be reverse-DNS, like com.example.my-plugin");
-        } else if id.starts_with("nekko.") {
+        } else if id.starts_with("nekko.") && !official {
             r.err("\"id\" may not start with \"nekko.\", which is reserved for Nekko Labs");
         }
     }
@@ -598,6 +621,32 @@ fn dedup<'a>(items: impl Iterator<Item = &'a str>) -> Vec<String> {
         }
     }
     out
+}
+
+/// Every key and text in the manifest that holds a [`hidden_char`], by where it is.
+fn hidden_chars(v: &Value, at: &str, errors: &mut Vec<String>) {
+    let shown = |at: &str| if at.is_empty() { MANIFEST_FILE.to_string() } else { format!("\"{at}\"") };
+    match v {
+        Value::String(s) if s.chars().any(hidden_char) => {
+            errors.push(format!("{} holds a control or direction character", shown(at)))
+        }
+        Value::Array(a) => {
+            for (i, x) in a.iter().enumerate() {
+                hidden_chars(x, &format!("{at}[{i}]"), errors);
+            }
+        }
+        Value::Object(o) => {
+            for (k, x) in o {
+                let here = if at.is_empty() { k.clone() } else { format!("{at}.{k}") };
+                if k.chars().any(hidden_char) {
+                    errors.push(format!("a key in {} holds a control or direction character", shown(at)));
+                    continue;
+                }
+                hidden_chars(x, &here, errors);
+            }
+        }
+        _ => {}
+    }
 }
 
 struct Reader {

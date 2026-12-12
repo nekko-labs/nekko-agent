@@ -6,6 +6,7 @@
 import React, { useId, useLayoutEffect, useRef } from 'react';
 import type { ChatMode } from '@nekko-agent/shared';
 import { GENTLEFACE_MOTION } from './gentleface-motion-assets.js';
+import { reducedMotionQuery } from './motion.js';
 
 export type GfIconName =
   | 'arrow-up-right'
@@ -282,7 +283,7 @@ export const GfIcon = ({ name, className, title, still }: P & { name: GfIconName
     const el = wrapper.current!;
     const svg = el.querySelector<SVGSVGElement>('.gf-icon-motion')!;
     const control = el.closest<HTMLElement>('button, a, [role="button"], summary, label, [data-icon-hover]');
-    const media = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const media = reducedMotionQuery();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const stop = () => {
       clearTimeout(timer);

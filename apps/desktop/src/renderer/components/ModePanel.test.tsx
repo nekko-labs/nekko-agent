@@ -10,6 +10,7 @@ const store = vi.hoisted(() => ({
   providers: undefined as undefined | { id: string; kind: string; name: string }[],
   providersLoaded: true,
   settings: { defaultChatMode: 'guardrails', gitManagement: { mode: 'worktree' }, effort: 'normal', workspaces: [{ id: 'w1', name: 'agent-nekko', path: '/code/agent-nekko', addedAt: 1 }], mcpServers: [] } as Record<string, any>,
+  computers: [] as { id: string; name: string; state: string; change: boolean }[],
   refreshSettings: vi.fn(async () => {}),
   pushToast: vi.fn(),
 }));
@@ -35,6 +36,19 @@ afterEach(() => { vi.clearAllMocks(); vi.unstubAllGlobals(); });
 
 describe('Mode panel markup', () => {
   const html = () => renderToStaticMarkup(<ModePanel {...deps()} />);
+  it('offers a connected computer under Run on until the chat has started', () => {
+    store.computers = [{ id: 'desk', name: 'Desktop', state: 'online', change: true }];
+    try {
+      expect(html()).toContain('data-run-on-choice="desk"');
+      session = { ...base, messages: [{ id: 'm1' }] } as unknown as Session;
+      expect(html()).not.toContain('data-run-on-choice="desk"');
+      // A chat already on that computer shows it chosen, and Sandbox is not offered there.
+      session = { ...base, id: '@desk:chat' } as unknown as Session;
+      const out = html();
+      expect(out).toMatch(/aria-checked="true"[^>]*data-run-on-choice="desk"/);
+      expect(out).not.toContain('data-execution="sandbox"');
+    } finally { store.computers = []; }
+  });
   it('shows the rail, environment, privacy and approach settings without duplicate model controls', () => {
     const out = html();
     for (const name of STARTER_MODES.map((m) => m.name)) expect(out).toContain(name);

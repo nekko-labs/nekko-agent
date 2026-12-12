@@ -191,6 +191,7 @@ pub(crate) const USER_FIELDS: &[&str] = &[
     "specLinked",
     "queue",
     "archivedAt",
+    "archiveChangedAt",
     "privacy",
     "connectivityNotices",
     "allowedMcpTools",
@@ -1255,6 +1256,17 @@ impl SessionStore {
         if patch.get("archivedAt").is_none() {
             return self.set_own_options(id, patch);
         }
+        let result = self.set_archive_options(id, patch);
+        if matches!(&result, Ok(Some(_))) {
+            let notify = self.archive_notifier.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            if let Some(notify) = notify {
+                notify();
+            }
+        }
+        result
+    }
+
+    fn set_archive_options(&self, id: &str, patch: &Value) -> Result<Option<Value>, String> {
         let archived = |v: Option<&Value>| v.filter(|v| js::truthy(Some(v))).cloned();
         let before = self.meta(id).and_then(|m| archived(m.get("archivedAt")));
         let Some(saved) = self.set_own_options(id, patch)? else { return Ok(None) };
@@ -1350,6 +1362,13 @@ impl SessionStore {
             // timestamp for LWW merge across devices (decision 0139).
             if patch.contains_key("pinned") {
                 s.insert("pinChangedAt".into(), json!(nekko_js::now_ms()));
+            }
+            // Archive and restore are independent decisions, not the age of the transcript.
+            // Keep a clock even for null (restore), and advance it on same-millisecond changes.
+            if patch.contains_key("archivedAt") {
+                let previous = s.get("archiveChangedAt").and_then(Value::as_f64).unwrap_or(0.0);
+                let at = (nekko_js::now_ms() as f64).max(previous + 1.0);
+                s.insert("archiveChangedAt".into(), json!(at));
             }
             Ok(true)
         })

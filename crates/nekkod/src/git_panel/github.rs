@@ -61,7 +61,8 @@ query {
 /// Fetch all open PRs authored by the signed-in GitHub account.
 /// Returns `(prs, provider_status)` or an error string.
 pub async fn fetch_prs(ctx: &crate::routes::Ctx, token: Option<&str>) -> Result<(Vec<Value>, Value), String> {
-    let prs_ref = ctx.workspace.prs();
+    let workspace = crate::workspace::active(ctx);
+    let prs_ref = workspace.prs();
     let result = prs_ref.graphql_query(GH_SEARCH_QUERY, token).await;
 
     // Build provider status.
@@ -362,7 +363,7 @@ pub async fn merge(ctx: &crate::routes::Ctx, url: &str, method: &str, mode: &str
     // Asked afresh, never from a cache: the PR info cache does not carry this field.
     if mode == "admin" {
         let query = admin_query(&owner, &repo, number);
-        let answer = ctx.workspace.prs().graphql_query(&query, token.as_deref()).await;
+        let answer = crate::workspace::active(ctx).prs().graphql_query(&query, token.as_deref()).await;
         if !can_admin_merge(answer.as_ref()) {
             return Ok(json!({
                 "ok": false,
@@ -372,7 +373,8 @@ pub async fn merge(ctx: &crate::routes::Ctx, url: &str, method: &str, mode: &str
     }
 
     // Check for native stack membership and refuse.
-    let prs_ref = ctx.workspace.prs();
+    let workspace = crate::workspace::active(ctx);
+    let prs_ref = workspace.prs();
     if mode != "auto" {
         // A fresh native_pr check is too costly here; we rely on the existing
         // Prs::action stack check by calling the merge path through it, which

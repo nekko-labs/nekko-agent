@@ -14,15 +14,19 @@ export function moveNav<T extends string>(order: readonly T[], from: T, to: T): 
 /**
  * Bumped when a default placement must reach rail orders people already saved
  * (`settings.navOrderVersion`). 2: Git moved under Library (2026-12-06).
- * 3: the Code and More groups (2026-12-09).
+ * 3: the Code and Extras groups (2026-12-09). 4: Plugins after Connectors (2026-12-10).
+ * 5: Models above Code (2026-12-11).
  */
-export const NAV_ORDER_VERSION = 3;
+export const NAV_ORDER_VERSION = 5;
 
 /** A saved order brought up to `NAV_ORDER_VERSION`, one placement per version it missed. */
 export function upgradeNavOrder<T extends string>(order: readonly T[], savedVersion = 1): T[] {
   let next = [...order];
   if (savedVersion < 2) next = placeGitUnderLibrary(next);
   if (savedVersion < 3) next = placeRailGroups(next);
+  if (savedVersion < 4) next = placeAfter(next, 'plugins' as T, 'connectors' as T);
+  // moveNav lands Models in Code's spot; an order that already has it above is left alone.
+  if (savedVersion < 5 && next.indexOf('models' as T) > next.indexOf('code' as T)) next = moveNav(next, 'models' as T, 'code' as T);
   return next;
 }
 
@@ -57,11 +61,12 @@ export type RailGroupId = 'code' | 'more';
 
 /**
  * The rail's two groups, as the phone's side panel has them (2026-12-09): Code
- * for the work around code, More for everything else. Each opens in place.
+ * for the work around code, Extras for everything else. Each slides out a sub-panel.
+ * Extras was called More until 2026-12-11; saved settings still hold its id, `more`.
  */
 export const RAIL_GROUPS: Record<RailGroupId, readonly string[]> = {
   code: ['git', 'workflows'],
-  more: ['skills', 'connectors', 'fleet', 'training', 'design', 'memory'],
+  more: ['skills', 'connectors', 'plugins', 'fleet', 'training', 'design', 'memory'],
 };
 
 export const isRailGroup = (key: string): key is RailGroupId => key === 'code' || key === 'more';
@@ -102,7 +107,15 @@ export function railTree<T extends string>(order: readonly T[], shown: (key: T) 
   return nodes;
 }
 
-/** Code right after Library and More right before Settings, everything else where it was. */
+/** `key` moved to right after `anchor`, when both are there. */
+export function placeAfter<T extends string>(order: readonly T[], key: T, anchor: T): T[] {
+  if (!order.includes(key) || !order.includes(anchor)) return [...order];
+  const next = order.filter((k) => k !== key);
+  next.splice(next.indexOf(anchor) + 1, 0, key);
+  return next;
+}
+
+/** Code right after Library and Extras right before Settings, everything else where it was. */
 export function placeRailGroups<T extends string>(order: readonly T[]): T[] {
   const next = order.filter((v) => !isRailGroup(v));
   const library = next.indexOf('artifacts' as T);
@@ -110,21 +123,4 @@ export function placeRailGroups<T extends string>(order: readonly T[]): T[] {
   const settings = next.indexOf('settings' as T);
   next.splice(settings < 0 ? next.length : settings, 0, 'more' as T);
   return next;
-}
-
-const GROUPS_KEY = 'nekko.railGroups';
-
-/** Which groups were open, so the rail opens the same way next launch (closed until opened, as on the phone). */
-export function rememberedOpenGroups(storage: Pick<Storage, 'getItem'> | undefined = globalThis.localStorage): Record<RailGroupId, boolean> {
-  try {
-    const saved: unknown = JSON.parse(storage?.getItem(GROUPS_KEY) ?? 'null');
-    const open = (g: RailGroupId) => typeof saved === 'object' && saved !== null && (saved as Record<string, unknown>)[g] === true;
-    return { code: open('code'), more: open('more') };
-  } catch {
-    return { code: false, more: false };
-  }
-}
-
-export function rememberOpenGroups(open: Record<RailGroupId, boolean>, storage: Pick<Storage, 'setItem'> | undefined = globalThis.localStorage): void {
-  try { storage?.setItem(GROUPS_KEY, JSON.stringify(open)); } catch { /* storage blocked: groups start closed */ }
 }

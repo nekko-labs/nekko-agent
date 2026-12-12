@@ -32,6 +32,11 @@ export interface Customizations {
   placements: Record<string, string | { slot: string; layout?: string }>;
   /** Fields this device keeps to itself instead of following sync. */
   deviceOnly: Array<'pieces' | 'theme' | 'nav' | 'placements'>;
+  /**
+   * The plugin layout (`<plugin id>:<layout id>`) the Agents page draws on
+   * this computer (#4336), or null for Nekko's own. It never syncs or exports.
+   */
+  layout?: string | null;
 }
 
 export type CustomizationsPatch = Partial<{
@@ -40,6 +45,7 @@ export type CustomizationsPatch = Partial<{
   nav: Partial<Customizations['nav']>;
   placements: Customizations['placements'];
   deviceOnly: Customizations['deviceOnly'];
+  layout: string | null;
 }>;
 
 /** A theme as a Style plugin carries it: colours only. */

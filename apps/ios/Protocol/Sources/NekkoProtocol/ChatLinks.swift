@@ -248,9 +248,9 @@ public enum ChatLinks {
 
     /// The card a tapped link stands for: the reply's own card when it has one
     /// (it knows the link's label), else one made from the URL alone.
-    public static func preview(for url: URL, in cards: [ChatPreviewLink] = []) -> ChatPreviewLink? {
+    public static func preview(for url: URL, in cards: [ChatPreviewLink] = [], label: String = "") -> ChatPreviewLink? {
         let href = url.absoluteString.isEmpty ? url.relativeString : url.absoluteString
-        guard let made = link(label: "", href: href) else { return nil }
+        guard let made = link(label: label, href: href) else { return nil }
         return cards.first { $0.id == made.id } ?? made
     }
 

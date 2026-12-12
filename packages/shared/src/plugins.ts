@@ -31,7 +31,41 @@ export interface InstalledPlugin {
   verified: boolean;
   keyId?: string;
   installedAt: number;
+  /** On Nekko's plugin safety list (#4338): it stays installed but does nothing. */
+  blocked?: PluginBlocked;
 }
+
+/** Why Nekko stopped a plugin everywhere (the safety list, #4338). */
+export interface PluginBlocked {
+  id: string;
+  reason: string;
+  advisoryUrl?: string;
+}
+
+/** One plugin in Nekko's catalog, as `plugins:catalog` lists it (#4338, #4339). */
+export interface CatalogPlugin {
+  id: string;
+  source: { repo: string; path?: string };
+  description?: string;
+  categories: string[];
+  /** Newest first. */
+  releases: { version: string; commit: string; level: PluginLevel; name?: string; minimumNekko?: string; permissions: string[] }[];
+  /** The release this Nekko Agent installs; absent when every release needs a newer one. */
+  available?: { version: string; level: PluginLevel; commit: string };
+  /** The version installed here, if any. */
+  installed?: string;
+  blocked?: PluginBlocked;
+}
+
+/** `plugins:catalog`: Nekko's catalog, and when it was fetched. `error` says why a kept copy is shown. */
+export interface PluginCatalog {
+  catalog: { name: string; owner: string; official: boolean; plugins: CatalogPlugin[]; skipped?: string[] };
+  fetchedAt: number;
+  error?: string;
+}
+
+/** `plugins:catalogInspect`: as `plugins:inspect`, with the catalog release it would install. */
+export type CatalogInspection = PluginInspection & { release: { version: string; commit: string } };
 
 /** The consent sheet's words, made by the engine so every client says the same. */
 export interface PluginConsent {
@@ -76,7 +110,7 @@ export interface PluginValidation {
 }
 
 /** The starting folders `plugins:template` writes. */
-export const PLUGIN_TEMPLATES = ['theme', 'skills', 'mcp', 'panel'] as const;
+export const PLUGIN_TEMPLATES = ['theme', 'skills', 'mcp', 'panel', 'layout'] as const;
 export type PluginTemplate = (typeof PLUGIN_TEMPLATES)[number];
 
 /** A Claude Code plugin installed on the engine's computer (`~/.claude/plugins/cache`). */

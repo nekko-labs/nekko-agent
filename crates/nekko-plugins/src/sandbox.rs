@@ -69,10 +69,11 @@ pub fn mime(path: &str) -> &'static str {
 
 impl Store {
     /// A file of an active plugin's package for its frame, with the policy to
-    /// serve it under. Refuses a plugin that is off or has no panels or
-    /// monitors, the manifest and signatures, and any path outside the package.
+    /// serve it under. Refuses a plugin that is off or has no panels,
+    /// monitors or layouts, the manifest and signatures, and any path outside
+    /// the package.
     pub fn asset(&self, plugin: &str, path: &str, safe_mode: bool) -> Result<Asset, String> {
-        if !is_plugin_id(plugin) || !safe_package_path(path) || METADATA.contains(&path) {
+        if !is_plugin_id(plugin) || !safe_package_path(path) || METADATA.iter().any(|m| m.eq_ignore_ascii_case(path)) {
             return Err("not a file a plugin's frame can load".into());
         }
         let p: Installed = self
@@ -81,8 +82,8 @@ impl Store {
             .find(|p| p.id == plugin)
             .ok_or_else(|| format!("{plugin} is not on"))?;
         let m = self.manifest(&p)?;
-        if m.contributes.panels.is_empty() && m.contributes.monitors.is_empty() {
-            return Err(format!("{plugin} has no panels or monitors"));
+        if m.contributes.panels.is_empty() && m.contributes.monitors.is_empty() && m.contributes.layouts.is_empty() {
+            return Err(format!("{plugin} has no panels, monitors or layouts"));
         }
         let file = path.split('/').fold(self.plugin_dir(&p), |acc, part| acc.join(part));
         // A package never holds links (read_package refuses them); check again on disk.

@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en" data-theme="white">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Shared file · Nekko Agent</title>
+    <meta name="description" content="A file shared from Nekko Agent." />
+    <!-- A link to one person's file is not a page to find in search, and its URL never goes anywhere as a referrer. -->
+    <meta name="robots" content="noindex" />
+    <meta name="referrer" content="no-referrer" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=plum-white-2" />
+    <link rel="stylesheet" href="/styles.css?v=20" />
+    <link rel="stylesheet" href="/fonts.css?v=1" />
+    <style>
+      body.share { margin: 0; height: 100dvh; display: flex; flex-direction: column; }
+      .share-bar { display: flex; align-items: center; gap: 12px; padding: 10px 20px; }
+      .share-bar .brand { flex: none; }
+      .share-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; color: var(--muted); }
+      .share button { min-height: 40px; padding: 0 18px; border: 0; border-radius: 10px; font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; background: var(--accent); color: #fff; }
+      .share button:disabled { opacity: .6; cursor: default; }
+      :root[data-theme='dark'] .share button { color: var(--bg); }
+      .share main { flex: 1; min-height: 0; display: flex; }
+      .share iframe { flex: 1; width: 100%; border: 0; background: #fff; }
+      .share-text { flex: 1; margin: 0; padding: 24px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink); }
+      .share-picture { flex: 1; min-width: 0; display: grid; place-items: center; overflow: auto; padding: 24px; }
+      .share-picture img { max-width: 100%; }
+      .share-message { width: 100%; max-width: 420px; margin: 0 auto; padding: 96px 24px; text-align: center; }
+      .share-message h1 { font-size: clamp(26px, 4vw, 36px); font-weight: 800; letter-spacing: -.03em; line-height: 1.15; margin: 0 0 12px; color: var(--ink); }
+      .share-message p { font-size: 16px; line-height: 1.5; color: var(--muted); margin: 0 0 20px; }
+      .share-message form { display: grid; gap: 12px; text-align: left; }
+      .share-message label { display: grid; gap: 8px; font-size: 13px; color: var(--muted); }
+      .share-message input { height: 44px; padding: 0 12px; border: 0; border-radius: 10px; font: inherit; font-size: 16px; background: rgba(22, 22, 28, .06); color: var(--ink); }
+      :root[data-theme='dark'] .share-message input { background: rgba(255, 255, 255, .08); }
+      .share-message .sign-in-legal { margin: 20px 0 0; font-size: 13px; }
+      .share-message .sign-in-legal a { color: inherit; }
+      .share-message .feedback { margin: 0; font-size: 14px; color: var(--ink); }
+      .share-message form + button { margin-top: 12px; background: none; color: var(--muted); }
+      :root[data-theme='dark'] .share-message form + button { color: var(--muted); }
+      .share-choice button { width: 100%; }
+      .share-choice .sign-in-legal { margin: 8px 0 20px; }
+      .share .share-quiet, :root[data-theme='dark'] .share .share-quiet { background: none; color: var(--ink); }
+      .share-choice .share-note { margin: 0; font-size: 13px; }
+      .share-bar button { min-height: 32px; padding: 0 12px; font-size: 13px; }
+      .share-bar button.share-second { background: rgba(22, 22, 28, .06); color: var(--ink); }
+      :root[data-theme='dark'] .share-bar button.share-second { background: rgba(255, 255, 255, .08); color: var(--ink); }
+      .share main { position: relative; }
+      .share main > .share-message { align-self: center; max-width: 480px; padding: 48px 24px; }
+      /* Ready: the file, then the two ways in. */
+      .share-card { padding: 20px; border-radius: 16px; background: var(--glass); box-shadow: var(--shadow); text-align: left; }
+      .share-file { display: flex; align-items: center; gap: 12px; }
+      .share-glyph { flex: none; width: 40px; height: 48px; border-radius: 8px; display: grid; place-items: center; font-size: 10px; font-weight: 700; letter-spacing: .04em; background: var(--band-peach); color: var(--accent); }
+      .share-file div { min-width: 0; }
+      .share-message .share-file h1 { font-size: 17px; font-weight: 700; letter-spacing: -.01em; margin: 0 0 2px; overflow-wrap: anywhere; }
+      .share-file span:not(.share-glyph) { font-size: 13px; color: var(--muted); }
+      .share-message .share-sealed { display: flex; align-items: center; gap: 6px; margin: 16px 0 20px; font-size: 13px; color: var(--ok); }
+      :root[data-theme='dark'] .share-message .share-sealed { color: #4ec98a; }
+      .share-sealed svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+      .share-actions { display: grid; gap: 8px; }
+      .share-message .share-actions { max-width: 280px; margin: 20px auto 0; }
+      .share-card .share-actions { max-width: none; margin: 0; }
+      .share-actions button, .share-actions a { width: 100%; min-height: 44px; display: grid; place-items: center; border-radius: 10px; font-size: 15px; font-weight: 500; text-decoration: none; }
+      .share .share-actions .share-second { background: rgba(22, 22, 28, .06); color: var(--ink); }
+      :root[data-theme='dark'] .share .share-actions .share-second { background: rgba(255, 255, 255, .08); color: var(--ink); }
+      .share .share-actions .share-quiet { min-height: 32px; background: none; color: var(--muted); font-size: 14px; }
+      :root[data-theme='dark'] .share .share-actions .share-quiet { color: var(--muted); }
+      :root[data-theme='dark'] .share-glyph { background: rgba(255, 255, 255, .08); }
+      .share-actions button { transition: transform .12s cubic-bezier(.22, 1, .36, 1), opacity .12s; }
+      .share-actions button:active { transform: scale(.97); }
+      .share-ready > .share-note { margin: 16px 0 0; font-size: 13px; }
+      /* The web view: a skeleton and a progress line until the file has drawn, then the file fades in. */
+      .share-view { flex: 1; min-width: 0; position: relative; display: flex; margin: 0 12px 12px; border-radius: 12px; overflow: hidden; background: #fff; }
+      :root[data-theme='dark'] .share-view { background: var(--bg-2, #16161c); }
+      .share-view > :not(.share-skeleton) { opacity: 0; transform: translateY(4px); transition: opacity .26s cubic-bezier(.22, 1, .36, 1), transform .26s cubic-bezier(.22, 1, .36, 1); }
+      .share-view[data-loaded] > :not(.share-skeleton) { opacity: 1; transform: none; }
+      .share-skeleton { position: absolute; inset: 0; padding: 24px; display: grid; gap: 12px; align-content: start; pointer-events: none; transition: opacity .2s cubic-bezier(.22, 1, .36, 1); }
+      .share-view[data-loaded] .share-skeleton { opacity: 0; }
+      .share-skeleton i { height: 14px; border-radius: 7px; background: linear-gradient(90deg, rgba(22, 22, 28, .06) 0%, rgba(22, 22, 28, .02) 40%, rgba(22, 22, 28, .06) 80%) 0 0 / 300% 100%; animation: share-shimmer 1.2s linear infinite; }
+      :root[data-theme='dark'] .share-skeleton i { background-image: linear-gradient(90deg, rgba(255, 255, 255, .07) 0%, rgba(255, 255, 255, .03) 40%, rgba(255, 255, 255, .07) 80%); }
+      .share-skeleton i:nth-child(2) { height: 28px; width: 50%; }
+      .share-skeleton i:nth-child(4) { width: 82%; }
+      .share-skeleton i.share-block { height: 160px; }
+      .share-skeleton i:nth-child(7) { width: 64%; }
+      .share-progress { position: absolute; left: 0; top: 0; height: 2px; width: 100%; background: var(--accent); transform-origin: left; animation: share-progress 1.4s cubic-bezier(.22, 1, .36, 1) infinite; }
+      @keyframes share-shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+      @keyframes share-progress { 0% { transform: scaleX(0); opacity: 1; } 80% { transform: scaleX(.85); opacity: 1; } 100% { transform: scaleX(1); opacity: 0; } }
+      @media (prefers-reduced-motion: reduce) {
+        .share-skeleton i, .share-progress { animation: none; }
+        .share-view > :not(.share-skeleton) { transform: none; }
+      }
+      @media (max-width: 560px) {
+        .share-bar { padding: 10px 12px; gap: 8px; }
+        .share-bar .brand { font-size: 0; gap: 0; }
+        .share-view { margin: 0; border-radius: 0; }
+      }
+    </style>
+    <link rel="stylesheet" href="/link-motion.css?v=1" />
+  </head>
+  <body class="share link-stage">
+    <header class="share-bar">
+      <a class="brand" href="/" aria-label="Nekko Agent home"><img class="brand-mark" src="/logo.svg?v=plum-white-2" alt="" width="30" height="23" /> NEKKO AGENT</a>
+      <span class="share-name" data-share-name></span>
+      <button type="button" class="share-second" data-share-download hidden>Download</button>
+      <button type="button" data-share-app hidden>Open in app</button>
+    </header>
+    <main data-share aria-live="polite"><div class="share-message"><p>Checking the link…</p></div></main>
+    <noscript><p style="padding:24px">This page opens the file in your browser, so it needs JavaScript.</p></noscript>
+    <!-- No analytics here: the page's URL holds the key to someone's file. -->
+    <script type="module" src="/share.js?v=3"></script>
+  </body>
+</html>

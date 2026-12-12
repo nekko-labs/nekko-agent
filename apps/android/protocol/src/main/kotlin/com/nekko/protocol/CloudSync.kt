@@ -5,6 +5,7 @@ import java.net.URI
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.net.UnknownHostException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
@@ -323,6 +324,11 @@ class CloudSync(
     internal suspend fun finishSignIn(accessToken: String) {
         if (accessToken.isEmpty()) throw CloudError("Supabase didn't return a session.")
         val v = request("POST", path("/v1/auth/session"), buildJsonObject { put("accessToken", accessToken); put("label", deviceLabel) })
+        adoptSession(v)
+    }
+
+    /** What a completed sign-in ends in, however it was proved (an emailed code, a provider or a passkey): the token and the account. */
+    private suspend fun adoptSession(v: JsonObject) {
         val token = v.str("token") ?: throw CloudError("Nekko Cloud sent no token.")
         val a = account(v["account"])
         val old = state.keysAccount ?: state.account?.id
@@ -339,6 +345,46 @@ class CloudSync(
         save()
         runCatching { refresh() }
         publish()
+    }
+
+    // ---- Passkeys (#4649, decision 0176) ----
+    // The same routes the web page uses. A passkey sign-in is exactly a completed email code: a device token and the
+    // account, never a sync device or key (the join step after it is unchanged).
+
+    /** GET /v1/account/passkeys: the list, and whether to offer one now or remind on the account page. */
+    suspend fun passkeyState(): PasskeyState = Passkeys.state(request("GET", path("/v1/account/passkeys"), token = token()))
+
+    /** POST /v1/account/passkeys/options: a challenge to add a passkey to the signed-in account. */
+    suspend fun passkeyRegistrationChallenge(): PasskeyChallenge =
+        Passkeys.challenge(request("POST", path("/v1/account/passkeys/options"), JsonObject(emptyMap()), token = token()), Passkeys.Kind.CREATE)
+
+    /** POST /v1/account/passkeys: stores the new passkey's public key. [responseJson] is Credential Manager's registrationResponseJson. */
+    suspend fun passkeyFinishRegistration(challenge: PasskeyChallenge, responseJson: String, name: String): Passkey {
+        val v = request("POST", path("/v1/account/passkeys"), Passkeys.registrationBody(challenge.challengeId, responseJson, name), token = token())
+        return (v["passkey"]?.let(Passkeys::passkey)) ?: throw CloudError("Nekko Cloud sent no passkey.")
+    }
+
+    /** POST /v1/auth/passkey/options (public): a challenge to sign in; the person's device picks the account. */
+    suspend fun passkeySignInChallenge(): PasskeyChallenge =
+        Passkeys.challenge(request("POST", path("/v1/auth/passkey/options"), JsonObject(emptyMap())), Passkeys.Kind.GET)
+
+    /** POST /v1/auth/passkey/verify (public): trades the signed answer for this phone's token, like a completed email code. */
+    suspend fun passkeyFinishSignIn(challenge: PasskeyChallenge, responseJson: String) {
+        adoptSession(request("POST", path("/v1/auth/passkey/verify"), Passkeys.signInBody(challenge.challengeId, responseJson, deviceLabel)))
+    }
+
+    /** DELETE /v1/account/passkeys/:id. The email code still works. */
+    suspend fun removePasskey(id: String) { request("DELETE", path("/v1/account/passkeys/${URLEncoder.encode(id, "UTF-8")}"), token = token()) }
+
+    /** PATCH /v1/account/passkeys/:id. */
+    suspend fun renamePasskey(id: String, name: String) {
+        request("PATCH", path("/v1/account/passkeys/${URLEncoder.encode(id, "UTF-8")}"), buildJsonObject { put("name", name.trim().take(60)) }, token = token())
+    }
+
+    /** POST /v1/account/passkeys/prompt: "offered" (the step was shown, so it never returns) or "later" (the reminder waits 30 days; the second time for good). */
+    suspend fun passkeyPrompt(action: String) {
+        require(action == "offered" || action == "later")
+        request("POST", path("/v1/account/passkeys/prompt"), buildJsonObject { put("action", action) }, token = token())
     }
 
     suspend fun signOut() {
@@ -367,6 +413,17 @@ class CloudSync(
             marketing = v.bool("marketing") ?: false,
             productUpdates = v.bool("productUpdates") ?: false,
         )
+    }
+
+    /** Optional display-only first name; never infer one from the email address. */
+    suspend fun greetingFirstName(): String? {
+        val id = view.value.account?.id ?: return null
+        if (!view.value.signedIn) return null
+        val t = token()
+        val profile = accountProfile()
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        if (view.value.account?.id != id || secrets.get(TOKEN) != t) return null
+        return profile.displayName?.trim()?.takeWhile { !it.isWhitespace() }?.ifEmpty { null }
     }
 
     /** PUT /v1/account/profile -- update display name or consent toggles. Needs #4282. */
@@ -1044,6 +1101,20 @@ class CloudSync(
     private suspend fun save() {
         secrets.set(STATE, json.encodeToString(State.serializer(), state))
         publish()
+    }
+
+    /**
+     * `GET /v1/s/<id>`: a shared file's sealed bytes (#4729). Sent as the signed-in account, so a share for certain
+     * people opens for someone it admits; signed out, with no Authorization header at all, so a share anyone with the
+     * link may open opens and a restricted one answers 401 `sign-in`. It reads nothing else and changes no state.
+     */
+    suspend fun fetchShare(id: String): SharedBlob {
+        if (!SharedLink.validId(id)) throw CloudError("That isn't a share link.", 404, "not-found")
+        val t = if (signedIn) secrets.get(TOKEN) else null
+        val v = request("GET", path("/v1/s/$id"), token = t)
+        val blob = v.str("blob")?.takeIf { it.isNotEmpty() && it.length <= ShareSeal.MAX_BLOB_CHARS }
+            ?: throw CloudError("Nekko Cloud sent no file.")
+        return SharedBlob(id, v.long("revision") ?: 0, blob, v.str("access").orEmpty(), v.str("role").orEmpty())
     }
 
     private suspend fun token(): String = secrets.get(TOKEN) ?: throw CloudError("Sign in to Nekko Cloud first.")

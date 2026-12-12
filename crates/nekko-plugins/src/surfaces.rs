@@ -42,7 +42,7 @@ pub fn is_slot(s: &str) -> bool {
 }
 
 /// What a surface is.
-pub const KINDS: &[&str] = &["view", "pane", "monitor", "panel", "control", "command", "overlay"];
+pub const KINDS: &[&str] = &["view", "pane", "monitor", "panel", "control", "command", "overlay", "layout"];
 
 /// One official surface. Labels are English; the desktop translates views by id.
 pub struct Official {
@@ -83,11 +83,12 @@ pub const OFFICIAL: &[Official] = &[
     // Views: the pages on the rail.
     s("view.command", "view", "Agents", "Chats, terminals and the Agents wall", RAIL, DP),
     s("view.artifacts", "view", "Library", "Files, pictures and other artifacts your chats made", RAIL, D),
+    s("view.models", "view", "Models", "Local and cloud models, providers and downloads", RAIL, D),
     s("view.git", "view", "Git", "Repositories, branches and pull requests", RAIL, D),
     s("view.workflows", "view", "Automations", "Workflows, schedules and CI runners", RAIL, DP),
-    s("view.models", "view", "Models", "Local and cloud models, providers and downloads", RAIL, D),
     s("view.skills", "view", "Skills", "Installed skills and the skill catalog", RAIL, D),
     s("view.connectors", "view", "Connectors", "MCP servers and app integrations", RAIL, D),
+    s("view.plugins", "view", "Plugins", "Installed plugins and their access", RAIL, D),
     s("view.fleet", "view", "Fleet", "Every connected machine and what it is running", RAIL, D),
     s("view.training", "view", "Training", "Fine-tune models on your own data", RAIL, DP),
     s("view.design", "view", "Design", "The design board", RAIL, D),
@@ -173,6 +174,7 @@ pub const OFFICIAL: &[Official] = &[
         D,
     ),
     s("command.go-connectors", "command", "Go to Connectors", "MCP servers and app integrations", PALETTE, D),
+    s("command.go-plugins", "command", "Go to Plugins", "Installed plugins and their access", PALETTE, D),
     s("command.go-memory", "command", "Go to Memory", "Global and per-project memory", PALETTE, D),
     s("command.go-fleet", "command", "Go to Fleet", "Every connected machine and what it is running", PALETTE, D),
     s("command.go-settings", "command", "Go to Settings", "Every preference, in one page", PALETTE, D),
@@ -208,7 +210,7 @@ pub const OFFICIAL: &[Official] = &[
 #[serde(rename_all = "camelCase")]
 pub struct SurfaceEntry {
     pub id: String,
-    /// `view`, `pane`, `monitor`, `panel`, `control`, `command` or `overlay`.
+    /// `view`, `pane`, `monitor`, `panel`, `control`, `command`, `overlay` or `layout`.
     pub kind: &'static str,
     pub label: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -222,7 +224,7 @@ pub struct SurfaceEntry {
     /// A plugin surface's entry file on disk.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<PathBuf>,
-    /// A plugin panel's or monitor's page inside its package, as its frame loads it.
+    /// A plugin panel's, monitor's or layout's page inside its package, as its frame loads it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub entry: Option<String>,
 }
@@ -252,8 +254,8 @@ pub fn official_surfaces() -> Vec<SurfaceEntry> {
     OFFICIAL.iter().map(official_entry).collect()
 }
 
-/// A plugin's panel, monitor or command as a registry entry; other pieces are
-/// not surfaces.
+/// A plugin's panel, monitor, command or layout as a registry entry; other
+/// pieces are not surfaces. A layout draws the Agents page's main area (#4336).
 pub fn plugin_surface(c: &Contribution) -> Option<SurfaceEntry> {
     let (kind, slots) = match c.kind {
         "panel" | "monitor" => {
@@ -262,6 +264,7 @@ pub fn plugin_surface(c: &Contribution) -> Option<SurfaceEntry> {
             (c.kind, slots)
         }
         "command" => ("command", vec!["palette".to_string()]),
+        "layout" => ("layout", vec!["main".to_string()]),
         _ => return None,
     };
     Some(SurfaceEntry {
@@ -315,5 +318,30 @@ mod tests {
         assert!(allowed(&r, "control.effort", "titlebar.end"));
         assert!(!allowed(&r, "control.effort", "rail"));
         assert!(!allowed(&r, "view.nothing", "main"));
+    }
+
+    #[test]
+    fn a_plugin_layout_is_a_surface_for_the_main_area() {
+        let c = Contribution {
+            kind: "layout",
+            id: "com.example.grid:main".into(),
+            part: "main".into(),
+            label: Some("Grid".into()),
+            path: None,
+            detail: serde_json::json!({ "id": "main", "label": "Grid", "entry": "layout/index.html" }),
+            from: Origin {
+                plugin: "com.example.grid".into(),
+                name: "Grid".into(),
+                version: "1.0.0".into(),
+                level: crate::Level::Mod,
+                verified: false,
+            },
+        };
+        let e = plugin_surface(&c).unwrap();
+        assert_eq!(
+            (e.kind, e.slots.clone(), e.entry.as_deref()),
+            ("layout", vec!["main".to_string()], Some("layout/index.html"))
+        );
+        assert!(allowed(&surfaces(&[c]), "com.example.grid:main", "main"));
     }
 }

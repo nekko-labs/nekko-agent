@@ -36,4 +36,29 @@
     <string name="library_unreadable">无法打开此文件。</string>
     <string name="library_from">来自 %1$s</string>
     <string name="library_image">资料库图片</string>
+    <!-- A Nekko Cloud share link opened on this phone (#4729). -->
+    <string name="library_shared_with_you">与你共享</string>
+    <string name="library_shared_row_description">%1$s，%2$s，与你共享，%3$s</string>
+    <string name="library_shared_opening">正在打开“%1$s”</string>
+    <string name="library_shared_opening_unnamed">正在打开共享文件</string>
+    <string name="library_shared_from_cloud">与你共享 · 来自 Nekko Cloud</string>
+    <string name="library_shared_progress">正在打开共享文件</string>
+    <string name="library_shared_step_download">正在从 Nekko Cloud 下载</string>
+    <string name="library_shared_step_downloaded">已下载</string>
+    <string name="library_shared_step_unlock">正在此手机上解锁</string>
+    <string name="library_shared_step_unlocked">已解锁</string>
+    <string name="library_shared_step_open">正在资料库中打开</string>
+    <string name="library_shared_problem_sign_in">登录以打开此文件</string>
+    <string name="library_shared_problem_sign_in_body">只有特定的人可以打开此文件。请以共享对象的身份登录，或在网页上查看。</string>
+    <string name="library_shared_problem_denied">此帐户无法打开该文件</string>
+    <string name="library_shared_problem_denied_body">请发送者添加你，或使用共享时所用的地址登录。</string>
+    <string name="library_shared_problem_gone">此文件已不再共享</string>
+    <string name="library_shared_problem_gone_body">请发送者重新共享。</string>
+    <string name="library_shared_problem_damaged">此文件无法打开</string>
+    <string name="library_shared_problem_damaged_body">链接与文件不匹配。请向发送者索取新链接。</string>
+    <string name="library_shared_problem_unavailable">无法打开共享文件</string>
+    <string name="library_shared_sign_in">登录</string>
+    <string name="library_shared_web">在网页上查看</string>
+    <string name="library_shared_close">关闭</string>
+    <string name="library_shared_remove">从资料库中移除</string>
 </resources>

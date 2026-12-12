@@ -13,11 +13,12 @@ final class DraftSelectionTests: XCTestCase {
         let newChat = app.navigationBars["Agents"].buttons["New chat"]
         let prompt = app.input("newChat.prompt")
         let reply = app.input("chat.message")
-        let draftRow = app.buttons["chats.newDraft"]
+        // The unsent message waits in the slim bar under the list.
+        let draftRow = app.buttons["agents.compose"]
         let text = "Keep this unsent New prompt"
 
         XCTAssertTrue(newChat.waitForExistence(timeout: 10))
-        XCTAssertFalse(draftRow.exists)
+        XCTAssertFalse(draftRow.label.contains(text))
         newChat.tap()
         XCTAssertTrue(prompt.waitForExistence(timeout: 5))
         prompt.tap()
@@ -38,6 +39,7 @@ final class DraftSelectionTests: XCTestCase {
         backToChats(app, newChat)
 
         XCTAssertTrue(draftRow.waitForExistence(timeout: 5))
+        XCTAssertTrue(draftRow.label.contains(text))
         draftRow.tap()
         expectValue(text, in: prompt)
         XCTAssertFalse(reply.exists)
@@ -54,7 +56,9 @@ final class DraftSelectionTests: XCTestCase {
     }
 
     private func backToChats(_ app: XCUIApplication, _ newChat: XCUIElement) {
-        app.navigationBars.firstMatch.buttons.element(boundBy: 0).tap()
+        // The composer minimizes with its down arrow; a chat goes back with the bar's back button.
+        let minimize = app.buttons["newChat.minimize"]
+        if minimize.exists { minimize.tap() } else { app.navigationBars.firstMatch.buttons.element(boundBy: 0).tap() }
         XCTAssertTrue(newChat.waitForExistence(timeout: 5))
     }
 
