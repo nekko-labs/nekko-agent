@@ -299,6 +299,8 @@ By default the panel follows each working agent around its loop: **Draft** (noth
 
 The group heading stays at the top of the list while you scroll its agents, then yields to the next group.
 
+When a chat is only **Watching**, right-click it and choose **Cancel watchers…** to cancel one watch, or **Mark as done** to cancel its active Nekko watches at once without archiving the chat. A chat with Claude background work still running stays in Watching.
+
 Right-click an active chat and choose **Pin chat** to keep it in **Pinned**, above the regular agent groups. Right-click it again and choose **Unpin chat** to return it to its usual group. The Pinned section disappears when there are no pins to show.
 
 ### Project avatars and profile marks
@@ -397,7 +399,7 @@ square before its name and as a thin bar on the cards of the agents it holds. On
 Press a zone's name bar and move the pointer to start dragging it; a click without movement only selects the zone and does not lift it. Hold Shift at a board edge to span the
 whole side, and right-click the name bar to change its colour, rename it or close it. Minimizing or archiving
 an agent leaves its zone in place, dotted, until you fill it.
-The composer's borderless action switches from Send to a Stop icon while the agent runs with an empty draft. Type a follow-up and it becomes Send again, queuing the message without interrupting the agent. Clear the draft to get Stop back. To schedule work, open **+ > Automate**; Automate no longer takes up a separate place on the composer.
+**Stop** stays available while a reply runs, even with a draft in the box. **Add to queue** saves the draft as a follow-up without interrupting. Choose **Interrupt and send now** on a queued message to stop the reply and start that message, or **Send now** to start a saved message in an idle chat. To schedule work, open **+ > Automate**; Automate no longer takes up a separate place on the composer.
 In Dynamic View (including Fixed grid), a window also minimizes automatically
 when its agent finishes a successful reply. Errors and requests for input stay
 visible, and Focused View keeps finished replies open. Select the chat in the
@@ -492,6 +494,8 @@ Automated watch follow-ups report what changed instead of repeating earlier veri
 ### Link cards in chat
 
 Ordinary web links in desktop chat and the Local Web UI appear as compact cards within the message. The card shows where the link goes without contacting the website. Click the label to open the link, or select the globe to load a live preview in chat. If the site blocks embedding, choose **Open in browser pane**. GitHub pull requests and issues still use status chips. A link to a preview server on your own computer (`localhost`) checks that the server is still running: a dev server an agent started stops with its chat, so if it has stopped the card says so and offers **Ask Nekko to start it again**, or shows the page itself when the chat made it as an HTML file.
+
+On iPhone and Android, agent replies show pull requests, issues, websites, images, and designs as compact chips in the text. Tap a computer file or design to open its in-app preview, or tap an external link or image to open it in your browser. Small images already embedded in the reply can display inline. The phone does not load external sites or read files from your computer just to show the chips.
 
 ### Text formatting toolbar
 

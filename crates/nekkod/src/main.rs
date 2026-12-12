@@ -16,6 +16,7 @@ mod agent_apps;
 mod agent_logs;
 mod api_server;
 mod app_config;
+mod archive_sync;
 mod artifacts;
 mod audit;
 mod auto_continue;
@@ -315,6 +316,19 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
         cloud.attach_prefs(prefs_sync::store(settings.store.clone(), scope.dir().to_path_buf(), hub.clone()));
         cloud
     };
+    {
+        // A store-level notifier covers setOptions, cascades and complete_session alike.
+        // Keep only a weak reference: Cloud itself holds the session store.
+        let cloud = Arc::downgrade(&cloud);
+        archive_sync::start(&sessions, move || {
+            let cloud = cloud.upgrade();
+            async move {
+                if let Some(cloud) = cloud {
+                    let _ = cloud.sync_archive_change().await;
+                }
+            }
+        });
+    }
     // Wire the Cloud client into the automation engine so GitHub actions can
     // post as nekko-agent[bot] (decision 0140, phase 3).
     automation.set_cloud(cloud.clone());
@@ -337,6 +351,11 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     };
     // Agent watches (watches.rs).
     let agent_watches = watches::Watches::new(&scope, sessions.clone(), hub.clone());
+    let workspace = {
+        let w = Arc::new(workspace::Workspace::new(scope.clone(), machine_dir.clone(), cfg.github_api_url.as_deref()));
+        w.route_gh_through_hypergate(settings.store.clone());
+        w
+    };
     let agent_logs = agent_logs::AgentLogs::new(&scope, sessions.clone(), Arc::new(read_settings()), hub.clone());
     // One store set, every profile's, until the migration gives each its own (profiles/).
     let profiles = profiles::Profiles::flat(Arc::new(profiles::ProfileStores {
@@ -347,6 +366,9 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
         agent_logs,
         watches: agent_watches.clone(),
         accounts: accounts.clone(),
+        mcp: mcp.clone(),
+        automation: automation.clone(),
+        workspace,
     }));
     {
         // `session_meta` events carry the chat's changed fields (title, plan,
@@ -478,18 +500,11 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
         hub: hub.clone(),
         engine: engine.clone(),
         turns: Arc::new(
-            turns::Turns::new(
-                profiles.clone(),
-                mcp.clone(),
-                engine.decide.clone(),
-                sandboxes.clone(),
-                automation.training.clone(),
-            )
-            .with_claude_policy(claude_policy.clone())
-            .with_bridge(cfg.browser_bridge.clone().map(|b| (b.url, b.token)))
-            .with_media(server.clone()),
+            turns::Turns::new(profiles.clone(), engine.decide.clone(), sandboxes.clone())
+                .with_claude_policy(claude_policy.clone())
+                .with_bridge(cfg.browser_bridge.clone().map(|b| (b.url, b.token)))
+                .with_media(server.clone()),
         ),
-        mcp: mcp.clone(),
         accounts: accounts.clone(),
         admission,
         oauth,
@@ -508,13 +523,6 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
         voice: voice.clone(),
         cloud: cloud.clone(),
         catalog,
-        workspace: {
-            let w =
-                Arc::new(workspace::Workspace::new(scope.clone(), machine_dir.clone(), cfg.github_api_url.as_deref()));
-            w.route_gh_through_hypergate(settings.store.clone());
-            w
-        },
-        automation: automation.clone(),
         remote: remote.clone(),
         tunnel: Arc::default(),
         computers: computers.clone(),
@@ -562,10 +570,10 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
             Box::pin(async move { routes::route(&c, &channel, args).await })
         }));
     }
-    {
+    for stores in profiles.each() {
         // A workflow stops a chat through the router, as the UI would.
         let ctx = ctx.clone();
-        automation.set_dispatcher(Arc::new(move |channel: String, args: Vec<serde_json::Value>| {
+        stores.automation.set_dispatcher(Arc::new(move |channel: String, args: Vec<serde_json::Value>| {
             let ctx = ctx.clone();
             Box::pin(async move { routes::route(&ctx, &channel, args).await })
         }));
@@ -573,7 +581,10 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     // What a host used to do when it started (boot.rs): first, so no turn
     // starts before the last run's leftovers are written off.
     boot::start(&ctx, cfg.auto_start_engine);
-    automation.start();
+    // Every profile's tasks and workflows run, whichever profile is active.
+    for stores in profiles.each() {
+        stores.automation.start();
+    }
     automation.start_nekko_app_offers();
     if let Some(n) = &ctx.native {
         n.start(ctx.clone());
@@ -716,7 +727,9 @@ async fn run(cfg: config::Config) -> anyhow::Result<()> {
     runtimes.kill_all().await;
     voice.stop().await;
     terminals.close_all();
-    mcp.stop_all();
+    for stores in profiles.each() {
+        stores.mcp.stop_all();
+    }
     processes.kill_all();
     // Build daemons agents started (a Gradle daemon leaves the daemon's
     // session on macOS and Linux, so the final sweep would miss it).

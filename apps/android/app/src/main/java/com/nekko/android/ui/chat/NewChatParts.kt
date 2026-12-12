@@ -360,7 +360,7 @@ private val GREETING_QUESTIONS = intArrayOf(
  * ([paused]) or with animations off.
  */
 @Composable
-fun NewChatGreeting(paused: Boolean, modifier: Modifier = Modifier, showsCat: Boolean = true) {
+fun NewChatGreeting(paused: Boolean, modifier: Modifier = Modifier, showsCat: Boolean = true, firstName: String? = null) {
     val p = Nekko.palette
     val still = paused || com.nekko.android.ui.simple.rememberReduceMotion()
     var index by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
@@ -378,8 +378,14 @@ fun NewChatGreeting(paused: Boolean, modifier: Modifier = Modifier, showsCat: Bo
         // Beside the phone's open composer Nekko is drawn by the panel, rising from behind its edge.
         if (showsCat) PixelCat(Modifier.size(56.dp).clearAndSetSemantics {})
         androidx.compose.animation.Crossfade(index, animationSpec = androidx.compose.animation.core.tween(600), label = "greeting") { i ->
+            val namedQuestion = if (firstName == null) null else when (i) {
+                0 -> R.string.newchat_q_next_named
+                3 -> R.string.newchat_q_mind_named
+                8 -> R.string.newchat_q_start_named
+                else -> null
+            }
             Text(
-                stringResource(GREETING_QUESTIONS[i]),
+                if (namedQuestion != null) stringResource(namedQuestion, firstName.orEmpty()) else stringResource(GREETING_QUESTIONS[i]),
                 style = if (showsCat) MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold) else Nekko.greeting,
                 color = p.ink,
                 modifier = Modifier.semantics { heading() },

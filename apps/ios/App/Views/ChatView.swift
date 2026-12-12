@@ -86,10 +86,11 @@ struct ChatView: View {
             }
             chat?.start()
             app.notifier.clear(sessionId: sessionId)
-            if let first = app.firstMessages.removeValue(forKey: sessionId), let chat {
+            if let chat, let computer = store.activeId, chat.isOnActiveComputer,
+               let first = app.firstMessages.removeValue(forKey: .init(computerId: computer, sessionId: sessionId)) {
                 await chat.reload()
                 do {
-                    try await chat.send(first.text, images: first.images)
+                    try await chat.send(first.text, skill: first.skill, images: first.images)
                     Haptics.tap()
                     if chat.isImageChat && store.drafts.draft(sessionId).text == first.text { store.drafts.clear(sessionId) }
                 } catch {
@@ -1348,8 +1349,6 @@ struct Composer: View {
     @Environment(\.palette) private var palette
     @State private var text = ""
     @State private var skill: SkillSummary?
-    /// A saved prompt from the computer, run with what's typed after it.
-    @State private var prompt: SavedPrompt?
     @State private var photos: [PhotosPickerItem] = []
     @State private var pickingPhotos = false
     @State private var pickingFiles = false
@@ -1407,35 +1406,20 @@ struct Composer: View {
                 }
                 .padding(.horizontal, 10).padding(.vertical, 4).background(palette.accent.opacity(0.15), in: Capsule()).foregroundStyle(palette.accent)
             }
-            if let prompt {
-                HStack(spacing: 6) {
-                    Label("/\(prompt.name)", systemImage: "text.badge.star").font(.caption.weight(.semibold))
-                    Button { self.prompt = nil } label: { Image(systemName: "xmark.circle.fill") }.accessibilityLabel("Remove saved prompt")
-                }
-                .padding(.horizontal, 10).padding(.vertical, 4).background(palette.accent.opacity(0.15), in: Capsule()).foregroundStyle(palette.accent)
-                .accessibilityIdentifier("chat.savedPrompt")
-            }
             if !skillMatches.isEmpty || !promptMatches.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack {
                         ForEach(promptMatches) { p in
                             Button {
-                                // After existing text the prompt's text replaces the `/query`; alone it becomes the chip.
-                                if SlashMenu.trigger(text)?.atStart == false {
-                                    text = SlashMenu.textAfterPrompt(text, promptText: p.text(input: ""))
-                                } else {
-                                    prompt = p
-                                    skill = nil
-                                    text = ""
-                                }
+                                insertSavedPrompt(p, replacingSlash: true)
                             } label: {
                                 slashChip("/\(p.name)", p.body, saved: true)
                             }.buttonStyle(.plain)
                         }
                         ForEach(skillMatches) { s in
                             Button {
+                                guard availableSkills.contains(s) else { return }
                                 skill = s
-                                prompt = nil
                                 text = SlashMenu.textAfterSkill(text)
                             } label: {
                                 slashChip("/\(s.name)", s.description, saved: false)
@@ -1613,8 +1597,8 @@ struct Composer: View {
             }
             let terminal = prefs.shows("terminal") && chat.savedAt == nil
             let repository = !chat.isImageChat && chat.savedAt == nil && store.conn == .online
-            let prompts = store.pcSettings.prompts
-            let skills = chat.isImageChat ? [] : chat.skills
+            let prompts = availablePrompts
+            let skills = availableSkills
             if terminal || repository || !prompts.isEmpty || !skills.isEmpty { AddMenuRule() }
             if repository {
                 AddMenuRow(title: "Add repository", detail: "Work on it in this chat", symbol: "arrow.down.to.line", identifier: "composer.addRepository") { pickingRepo = true }
@@ -1625,14 +1609,14 @@ struct Composer: View {
             if !prompts.isEmpty {
                 AddMenuSubmenu(title: "Saved prompts", detail: "\(prompts.count) on \(store.active?.name ?? String(localized: "your computer"))", symbol: "text.badge.star", identifier: "composer.savedPrompts") {
                     ForEach(prompts) { p in
-                        AddMenuRow(title: "/\(p.name)", symbol: "text.badge.star", identifier: "composer.prompt.\(p.name)") { prompt = p; skill = nil }
+                        AddMenuRow(title: "/\(p.name)", symbol: "text.badge.star", identifier: "composer.prompt.\(p.name)") { insertSavedPrompt(p, replacingSlash: false) }
                     }
                 }
             }
             if !skills.isEmpty {
                 AddMenuSubmenu(title: "Skills", detail: "\(skills.count) on \(store.active?.name ?? String(localized: "your computer"))", symbol: "wand.and.stars", identifier: "composer.skills") {
                     ForEach(skills) { s in
-                        AddMenuRow(title: "/\(s.name)", detail: s.description.isEmpty ? nil : "\(s.description)", symbol: "wand.and.stars", identifier: "composer.skill.\(s.name)") { skill = s; prompt = nil }
+                        AddMenuRow(title: "/\(s.name)", detail: s.description.isEmpty ? nil : "\(s.description)", symbol: "wand.and.stars", identifier: "composer.skill.\(s.name)") { if availableSkills.contains(s) { skill = s } }
                     }
                 }
             }
@@ -1722,12 +1706,12 @@ struct Composer: View {
 
     /// The desktop's ghost suggestion: the box's placeholder while it is empty and the chat has a next message to offer.
     private var ghost: String? {
-        guard text.isEmpty, error == nil, skill == nil, prompt == nil, chat.savedAt == nil, !chat.isImageChat else { return nil }
+        guard text.isEmpty, error == nil, skill == nil, chat.savedAt == nil, !chat.isImageChat else { return nil }
         return chat.suggestedNext
     }
 
     private var hasContent: Bool {
-        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || skill != nil || prompt != nil || !images.isEmpty || !fileTray.arrived.isEmpty
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || skill != nil || !images.isEmpty || !fileTray.arrived.isEmpty
     }
 
     private func slashChip(_ name: String, _ detail: String, saved: Bool) -> some View {
@@ -1741,10 +1725,24 @@ struct Composer: View {
         .accessibilityHint(saved ? "A saved prompt from your computer" : "A skill on your computer")
     }
 
+    private var availablePrompts: [SavedPrompt] {
+        chat.isOnActiveComputer && !chat.isImageChat ? store.pcSettings.prompts : []
+    }
+
+    private var availableSkills: [SkillSummary] {
+        chat.isOnActiveComputer && !chat.isImageChat ? chat.skills : []
+    }
+
+    private func insertSavedPrompt(_ prompt: SavedPrompt, replacingSlash: Bool) {
+        guard availablePrompts.contains(prompt) else { return }
+        skill = nil
+        text = SlashMenu.inserting(prompt, into: text, replacingSlash: replacingSlash)
+    }
+
     /// `/fi` → the computer's saved prompts starting with "fi", at the start or after what's typed.
     private var promptMatches: [SavedPrompt] {
-        guard skill == nil, prompt == nil, let q = SlashMenu.trigger(text)?.query.lowercased() else { return [] }
-        return store.pcSettings.prompts.filter { q.isEmpty || $0.name.lowercased().hasPrefix(q) }.prefix(6).map { $0 }
+        guard skill == nil, let q = SlashMenu.trigger(text)?.query.lowercased() else { return [] }
+        return availablePrompts.filter { q.isEmpty || $0.name.lowercased().hasPrefix(q) }.prefix(6).map { $0 }
     }
 
     /// Images on the clipboard, scaled like picked photos (at most four in the message).
@@ -1802,8 +1800,8 @@ struct Composer: View {
 
     /// `/re` → the computer's skills starting with "re", at the start or after what's typed.
     private var skillMatches: [SkillSummary] {
-        guard skill == nil, prompt == nil, let q = SlashMenu.trigger(text)?.query.lowercased() else { return [] }
-        return chat.isImageChat ? [] : chat.skills.filter { q.isEmpty || $0.name.lowercased().hasPrefix(q) }.prefix(8).map { $0 }
+        guard skill == nil, let q = SlashMenu.trigger(text)?.query.lowercased() else { return [] }
+        return availableSkills.filter { q.isEmpty || $0.name.lowercased().hasPrefix(q) }.prefix(8).map { $0 }
     }
 
     /// A confirm or a choice from a voice command: answered by voice or a tap.
@@ -1935,19 +1933,16 @@ struct Composer: View {
         // "/name rest" typed out in full runs that skill.
         if !chat.isImageChat, s == nil, body.hasPrefix("/"), let space = body.firstIndex(of: " ") ?? Optional(body.endIndex) {
             let name = String(body[body.index(after: body.startIndex)..<space])
-            if let match = chat.skills.first(where: { $0.name == name }) {
+            if let match = availableSkills.first(where: { $0.name == name }) {
                 s = match
                 body = String(body[space...]).trimmingCharacters(in: .whitespaces)
-            } else if prompt == nil, let saved = store.pcSettings.prompts.first(where: { $0.name == name }) {
+            } else if let saved = availablePrompts.first(where: { $0.name == name }) {
                 body = saved.text(input: String(body[space...]))
             }
         }
-        // A saved prompt sends its text, then what was typed: an ordinary prompt the computer runs.
-        if s == nil, let prompt { body = prompt.text(input: body) }
         // Files alone: the chat shows what went. They're already attached on the computer.
         if body.isEmpty && s == nil && images.isEmpty { body = fileTray.onlyFilesText }
         fileTray.sent()
-        let sentPrompt = prompt
         let sentImages = images
         let sentBody = body
         let sentSkill = s
@@ -1960,7 +1955,7 @@ struct Composer: View {
                 do {
                     try await chat.send(sentBody, skill: sentSkill, images: sentImages)
                     if text == saved {
-                        text = ""; prompt = nil
+                        text = ""
                         // The photos were edited: they leave the box with the prompt.
                         if images == sentImages { images = []; photos = [] }
                         saveDraft()
@@ -1972,7 +1967,6 @@ struct Composer: View {
         }
         text = ""
         skill = nil
-        prompt = nil
         images = []
         photos = []
         error = nil
@@ -1990,7 +1984,6 @@ struct Composer: View {
                 // Words dictated since stay after the refused message.
                 text = text.isEmpty ? saved : saved + " " + text
                 skill = sentSkill
-                prompt = sentPrompt
                 images = sentImages
                 return false
             }

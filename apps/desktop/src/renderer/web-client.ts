@@ -573,6 +573,7 @@ function makeWebClient(): NekkoApi {
     dequeuePrompt: (sessionId, index) => call(IpcChannels.chatDequeue, sessionId, index),
     steerChat: (sessionId, text) => call(IpcChannels.chatSteer, sessionId, text),
   interruptQueuedPrompt: (sessionId, index, brain) => call(IpcChannels.chatInterruptQueued, sessionId, index, brain),
+  sendQueuedPrompt: (sessionId, index, brain) => call(IpcChannels.chatSendQueued, sessionId, index, brain),
     resourceQueue: (action, input) => call(IpcChannels.resourceQueue, action, input),
   suggestReplies: (sessionId) => call(IpcChannels.chatSuggest, sessionId),
     fillPromptPart: (sessionId, part, draft) => call(IpcChannels.chatFillPrompt, sessionId, part, draft),
@@ -682,6 +683,7 @@ function makeWebClient(): NekkoApi {
     removeRunnerImage: (name) => call(IpcChannels.storageRemoveRunnerImage, name),
 
     readFile: (path) => call(IpcChannels.fileRead, path),
+    readImageThumbnail: (path) => call(IpcChannels.fileImageThumbnail, path),
     // The Local Web UI server serves pages on a port of its own, over plain
     // http. A relayed browser can't reach it, and a page behind an https proxy
     // can't frame it, so both keep the scriptless preview.

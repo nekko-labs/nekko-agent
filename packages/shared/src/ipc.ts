@@ -209,6 +209,7 @@ export const IpcChannels = {
   /** Change or remove a queued prompt, checked against the text the editor showed (a phone's queue). */
   chatEditQueued: 'chat:editQueued',
   chatInterruptQueued: 'chat:interruptQueued',
+  chatSendQueued: 'chat:sendQueued',
   chatSteer: 'chat:steer',
   chatSuggest: 'chat:suggest',
   resourceQueue: 'resource:queue',
@@ -309,6 +310,7 @@ export const IpcChannels = {
   storageRemoveRunnerImage: 'storage:removeRunnerImage',
 
   fileRead: 'file:read',
+  fileImageThumbnail: 'file:imageThumbnail',
   fileWrite: 'file:write',
   dirList: 'dir:list',
   /** Files in a chat's or saved folder, relative to it, secrets hidden (IO-33 FA-1). */
@@ -1194,6 +1196,7 @@ export interface NekkoApi {
   steerChat(sessionId: string, text: string): Promise<Session | null>;
   /** Stop active work, then start the selected queued prompt on the chosen model. Resolves when its turn ends. */
   interruptQueuedPrompt(sessionId: string, index: number, brain?: { providerId: string; modelId: string }): Promise<void>;
+  sendQueuedPrompt(sessionId: string, index: number, brain?: { providerId: string; modelId: string }): Promise<void>;
   /**
    * Model-written next-step ideas for a chat that just answered: a few short
    * follow-ups for one-click chips plus the single most likely next message
@@ -1407,6 +1410,8 @@ export interface NekkoApi {
 
   /** Read a file as text (for the in-app viewer/editor). */
   readFile(path: string): Promise<FileContent>;
+  /** A bounded local raster preview; never returns the original bytes. */
+  readImageThumbnail?(path: string): Promise<FileContent>;
   /**
    * Serve a local .html page with its folder so it renders with its own
    * stylesheets, scripts and images (answered by the host, not the engine).

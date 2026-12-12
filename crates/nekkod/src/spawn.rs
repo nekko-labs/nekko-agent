@@ -596,7 +596,9 @@ pub async fn prepare(ctx: &Ctx, req: &Value) -> Value {
             }
         }
         Some(child_id) => {
-            let saved = ctx.sessions_of(child_id).get(child_id);
+            // Only a child in the parent's own profile: another profile's chat is no chat at all.
+            let profile = ctx.profiles.profile_of(parent.get("profileId"));
+            let saved = ctx.profiles.find_in(&profile, child_id).and_then(|stores| stores.sessions.get(child_id));
             let Some(saved) = saved.filter(|c| {
                 s(c, "parentSessionId").is_some_and(|p| Some(p) == s(&parent, "id"))
                     && s(c, "spawnCallId") == call_id

@@ -452,7 +452,9 @@ const INTERRUPT_SETTLE: Duration = Duration::from_secs(30);
 /// prompt at `index` at once, on the model picked for it, claiming it from
 /// the queue in the same write as its user message (host.ts
 /// `interruptQueuedPrompt`).
-pub async fn interrupt_queued(ctx: &Ctx, adm: &Arc<Admission>, args: Vec<Value>) -> Result<Value, String> {
+/// `chat:sendQueued` starts the same saved item but must never stop another reply.
+/// A separate route makes a Send now click safe even against an older engine.
+pub async fn start_queued(ctx: &Ctx, adm: &Arc<Admission>, args: Vec<Value>, interrupt: bool) -> Result<Value, String> {
     let session_id = args.first().and_then(Value::as_str).unwrap_or_default().to_string();
     let index = args.get(1).cloned().unwrap_or(Value::Null);
     let brain = args.get(2).cloned().unwrap_or(Value::Null);
@@ -479,6 +481,9 @@ pub async fn interrupt_queued(ctx: &Ctx, adm: &Arc<Admission>, args: Vec<Value>)
         }
     };
     if busy(ctx, adm, session_id.clone()).await {
+        if !interrupt {
+            return Err("This chat is already running. The message is still queued.".into());
+        }
         // The UI's Stop, then wait for the reply to let go of the chat.
         crate::routes::stop_chat(ctx, &session_id).await?;
         let until = tokio::time::Instant::now() + INTERRUPT_SETTLE;
@@ -488,7 +493,7 @@ pub async fn interrupt_queued(ctx: &Ctx, adm: &Arc<Admission>, args: Vec<Value>)
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
-    } else if ctx.image_turns.abort(&session_id) {
+    } else if interrupt && ctx.image_turns.abort(&session_id) {
         return Err("Image turn is still stopping. Try again when it finishes.".into());
     }
     if adm.is_compacting(&session_id) {

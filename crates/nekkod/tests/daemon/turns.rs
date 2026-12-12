@@ -1378,6 +1378,12 @@ async fn interrupting_starts_the_chosen_queued_prompt_and_keeps_the_others() {
     .await;
     assert_eq!(refused["error"], "Choose a provider and model before starting the queued prompt.");
 
+    let (status, body) = post(rig.d.port, "chat:sendQueued", json!(["s_jump", 1]), Some(TOKEN)).await;
+    assert_eq!(status, 400, "{body}");
+    assert_eq!(body["error"], "This chat is already running. The message is still queued.");
+    assert!(!old.is_finished(), "Send now must not stop the active reply");
+    assert_eq!(saved_session(&rig, "s_jump")["queue"].as_array().unwrap().len(), 3);
+
     let (status, body) = post(rig.d.port, "chat:interruptQueued", json!(["s_jump", 1]), Some(TOKEN)).await;
     assert_eq!((status, body.clone()), (200, Value::Null), "{body}");
     let (status, _) = old.await.unwrap();
@@ -1393,6 +1399,24 @@ async fn interrupting_starts_the_chosen_queued_prompt_and_keeps_the_others() {
     // The stopped reply, then the selected prompt, then the rest of the queue in order.
     assert_eq!(users, ["old", "selected", "first", "last"], "{saved}");
     assert_eq!(saved["queue"], json!([]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn send_now_claims_an_idle_queued_item() {
+    let rig = turn_rig("send-queued", json!({
+        "id": "s_idle", "title": "Idle queue", "titleAuto": false, "workspaceId": "w1",
+        "providerId": "p1", "modelId": "synthetic", "messages": [], "createdAt": 1, "updatedAt": 1
+    }));
+    let model = scripted_model(vec![say_text("queued answer")]).await;
+    write_settings(&rig, scripted_settings(&rig, &model)).await;
+    let (status, body) = post(rig.d.port, "chat:queue", json!(["s_idle", "saved prompt"]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    let (status, body) = post(rig.d.port, "chat:sendQueued", json!(["s_idle", 0]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    let saved = saved_session(&rig, "s_idle");
+    assert_eq!(saved["queue"], json!([]));
+    assert_eq!(saved["messages"][0]["content"], "saved prompt");
+    assert_eq!(saved["messages"][1]["content"], "queued answer");
 }
 
 #[tokio::test(flavor = "multi_thread")]

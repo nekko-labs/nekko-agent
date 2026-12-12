@@ -821,7 +821,9 @@ private fun ChatScreenContent(
                     // A small button over the transcript's bottom edge, only while the keyboard is open (#4028).
                     com.nekko.android.ui.chat.FloatingKeyboardDismiss()
                     val suggestion by vm.suggestion.collectAsStateWithLifecycle()
+                    val showReusable = online && vm.ownsRoute() && chat.chatType != "image" && chat.chatType != "video"
                     Composer(
+                        draftKey = vm.composerKey,
                         restore = restore,
                         onRestored = vm::restored,
                         sendsLater = chat.sendsLater,
@@ -830,7 +832,7 @@ private fun ChatScreenContent(
                         suggestion = suggestion.takeIf { chat.chatType != "image" },
                         // A fork's prompt, else what was typed here last time (the saved draft).
                         initialText = initialDraft ?: vm.savedDraft.text.ifEmpty { null },
-                        initialSkillName = vm.savedDraft.skill?.name.takeIf { initialDraft == null },
+                        initialSkill = vm.savedDraft.skill.takeIf { initialDraft == null && chat.chatType != "image" && chat.chatType != "video" },
                         onDraftChange = vm::draftChanged,
                         running = chat.running,
                         blocked = chat.blocked,
@@ -840,13 +842,14 @@ private fun ChatScreenContent(
                         // In a pane, text dragged from the other pane lands here (never sent by itself).
                         modifier = if (pane == null) Modifier else Modifier.messageDropTarget(vm.sessionId, vm::quote),
                         mic = mic,
-                        skills = if (chat.chatType == "image") emptyList() else chat.skills,
+                        skills = if (showReusable) chat.skills else emptyList(),
+                        reusableAvailable = vm::canPickReusable,
                         insert = insert,
                         onInserted = vm::inserted,
                         // Keep a restored tray removable, but never offer new image attachments.
                         // Image chats take photos too: attached, they are what the picture is made from (#2230).
                         attach = attach,
-                        prompts = if (chat.chatType == "image") emptyList() else prompts,
+                        prompts = if (showReusable) prompts else emptyList(),
                         queuedPrompts = chat.queuedPrompts,
                         onEditQueued = vm::editQueued,
                         onInterrupt = vm::interruptQueued,

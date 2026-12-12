@@ -25,6 +25,7 @@ pub const ROUTED: &[&str] = &[
     "chat:interruptQueued",
     "chat:queue",
     "chat:send",
+    "chat:sendQueued",
     "chat:steer",
     "context:preview",
     "files:list",
@@ -47,7 +48,7 @@ pub const ROUTED: &[&str] = &[
 ];
 
 /// These answer when the whole turn is over.
-pub const LONG: &[&str] = &["chat:send", "chat:interruptQueued", "chat:compact"];
+pub const LONG: &[&str] = &["chat:send", "chat:sendQueued", "chat:interruptQueued", "chat:compact"];
 
 /// The keys that hold a chat's, a folder's or a provider's id, in replies and events.
 const ID_KEYS: &[&str] = &["sessionId", "parentSessionId", "workspaceId", "newSessionId", "providerId"];

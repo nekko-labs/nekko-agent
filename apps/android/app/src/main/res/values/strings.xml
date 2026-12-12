@@ -21,4 +21,6 @@
     <string name="plan_display_hidden">Hide entirely</string>
     <string name="plan_completed_group">Completed (%1$d)</string>
     <string name="effort_recommended">%1$s (Recommended)</string>
+    <string name="chat_open_markdown_image">Open image preview</string>
+    <string name="chat_open_markdown_preview">Open preview</string>
 </resources>
