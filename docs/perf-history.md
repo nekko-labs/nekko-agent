@@ -59,6 +59,26 @@ Conditions: Windows 11, RTX 5090 (32,607 MiB), Ryzen 9 9950X3D (32 threads), 51 
 Why: a chat with no `toolApproach` now runs code mode when its model is local, the tool list is sorted so tools every chat shares come first (MCP tools by name, per-chat tools last), and the system prompt puts project guidance and memory ahead of the chat's own worktree notice. Before, an incognito chat parted from an ordinary one at tool index 11 (`delegation_targets`), and two ordinary chats parted at the worktree notice, which came before the guidance. In code mode an incognito chat still parts at 3,720 tokens, inside `run_code`'s description, whose tool index lists the per-chat tools it drops.
 
 For comparison, the reported chat's own usage records (Qwen4-35B-A3B on the bundled engine, `--cache-reuse 256`, `--parallel 1`; different prompts, so not a controlled comparison): a list-mode first request at 2026-12-12T04:22:59Z had 27,031 input tokens plus 10,240 cache reads (37,271 in all), and a code-mode request on the same model at 2026-12-12T05:05:21Z had 11,663 input tokens and 0 cache reads. Where the 10,240 cached tokens came from was not established. Prefill time and cache hits on a live engine were not measured.
+### #4762 The grep and glob tools on ripgrep's crates (2026-12-12)
+Area: engine daemon | Result: improvement
+Conditions: Windows 11, 32 logical processors, release build of `crates/nekko-tools/examples/grep_tree_bench.rs`, each call through `nekko_tools::execute`, other agents building on the same machine. Old = origin/main `ed06d5a40`, run once on the main checkout (one run each: it took 17 minutes) and 3 times on a clean worktree; new = this branch, 3 runs each, after the old runs had warmed the file cache. The main checkout holds 21 `target-*` folders, 7 worktrees under `.claude/worktrees` and 201 entries under `.worktrees` (mostly worktrees), none of which the old walk skipped. Old searches were case-insensitive and printed lines; new times are for `output_mode: "content"` (lines, case-sensitive) unless noted.
+
+| Search | Old | New |
+|---|---|---|
+| Main checkout, `fn grep_files` | 209,915 ms (stopped at its 100-line cap, inside `.claude/worktrees`) | 319 / 195 / 240 ms |
+| Main checkout, `DenySet` | 159,127 ms (stopped at the cap, inside `.worktrees`) | 240 / 262 / 231 ms |
+| Main checkout, `impl\s+\w+\s+for` | 1,169 ms (stopped at the cap) | 257 / 307 / 480 ms (whole tree, first page of 100) |
+| Main checkout, a pattern found nowhere | 648,418 ms | 380 / 433 / 307 ms |
+| Main checkout, same four, default `files_with_matches` | - | 302 / 268 / 267, 243 / 232 / 267, 286 / 286 / 324, 272 / 311 / 312 ms |
+| Main checkout, glob `**/Cargo.toml` | 5,517 ms (200 paths, mostly from worktree copies) | 56 / 53 / 53 ms (40 paths) |
+| Clean worktree, `fn grep_files` | 1,021 / 685 / 676 ms | 285 / 257 / 245 ms |
+| Clean worktree, `DenySet` | 674 / 684 / 706 ms | 222 / 291 / 295 ms |
+| Clean worktree, `impl\s+\w+\s+for` | 1,181 / 1,019 / 1,112 ms | 299 / 298 / 276 ms |
+| Clean worktree, a pattern found nowhere | 923 / 871 / 1,000 ms | 313 / 320 / 299 ms |
+| Clean worktree, glob `**/Cargo.toml` | 126 / 110 / 99 ms | 53 / 51 / 53 ms |
+
+Why: the walk is now ripgrep's parallel `ignore` walker, which honors `.gitignore` and skips other repositories and worktrees (a `.git` file or folder below the root) and cargo's tagged build folders (`CACHEDIR.TAG`), so on the main checkout it reads one copy of the repository instead of more than two hundred. On the clean worktree, where the files searched are nearly the same, the parallel walk and ripgrep's matcher alone account for the change. Not measured: memory, a live Qwen4 chat, macOS and Linux. Source: [#4762](https://github.com/nekko-labs/nekko-agent/issues/4762).
+
 ### #4657 Defer original chat images (2026-12-10)
 Area: renderer | Result: less image data needed for initial chat display
 Conditions: Mac, Electron 45, hidden isolated fixture with two local raster files, matched at 1440px and 480px viewport widths. One separate working-copy test used the 1440px viewport screenshot captured at 2×.

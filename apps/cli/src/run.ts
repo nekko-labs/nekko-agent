@@ -48,7 +48,7 @@ export class CliError extends Error {
 export function exitCodeForError(message: string): number {
   if (/No provider|No model|not configured/i.test(message)) return EXIT_CODES.notConfigured;
   if (/timed out/i.test(message)) return EXIT_CODES.timeout;
-  if (/Cannot reach|HTTP 401|HTTP 403|HTTP 404|fetch failed/i.test(message)) return EXIT_CODES.unreachable;
+  if (/Cannot reach|Lost the connection|HTTP 401|HTTP 403|HTTP 404|fetch failed/i.test(message)) return EXIT_CODES.unreachable;
   return EXIT_CODES.providerFailure;
 }
 
