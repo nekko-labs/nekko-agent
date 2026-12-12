@@ -1,5 +1,6 @@
 import AVFoundation
 import NekkoKit
+import NekkoProtocol
 import SwiftUI
 import UIKit
 
@@ -135,7 +136,7 @@ struct VoiceConversationView: View {
                 dictation = capture
                 speaker = playback
                 if case .phone = selected { capture.allowComputer = false }
-                voice.start(capture: { try await capture.captureOnce(store: store) },
+                voice.start(capture: { formatSpokenPunctuation(try await capture.captureOnce(store: store)) },
                             respond: { try await selected.respond($0, store: store, phone: phone) },
                             speak: { try await playback.speak($0) },
                             stopAudio: { capture.discard(); playback.stop() })

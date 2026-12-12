@@ -59,7 +59,7 @@ class VoiceConversation(private val scope: CoroutineScope) {
                 while (true) {
                     current()
                     mutableState.value = mutableState.value.copy(phase = Phase.LISTENING)
-                    val words = withTimeout(CAPTURE_TIMEOUT_MS) { io.capture() }.trim()
+                    val words = VoiceCommands.formatSpokenPunctuation(withTimeout(CAPTURE_TIMEOUT_MS) { io.capture() })
                     current()
                     check(words.isNotEmpty()) { "No speech was heard. Tap Start to try again." }
                     mutableState.value = mutableState.value.copy(heard = words, phase = Phase.WAITING)

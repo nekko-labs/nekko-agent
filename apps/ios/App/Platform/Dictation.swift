@@ -37,7 +37,7 @@ extension SFSpeechRecognizer: SpeechRecognizing {
     @MainActor func text(for request: SFSpeechURLRecognitionRequest) async throws -> String? {
         try await withCheckedThrowingContinuation { c in
             let once = Once()
-            recognitionTask(with: request) { result, err in
+            recognitionTask(with: request) { @Sendable result, err in
                 if let result, result.isFinal {
                     if once.claim() { c.resume(returning: result.bestTranscription.formattedString) }
                 } else if let err {
@@ -112,6 +112,7 @@ final class Dictation {
     /// `start` stopped because a prompt it needed can't show (`promptsAllowed`).
     private var permissionNeeded = false
     /// `captureOnce`: speech started (once per capture), for the card's "Hearing you".
+    var onCaptureState: ((Bool) -> Void)?
     var onSpeech: (() -> Void)?
     private var speechSignalled = false
     /// The microphone is allowed (no prompt needed to open it).
@@ -413,9 +414,15 @@ final class Dictation {
             once = nil
         }
         await open()
+        onCaptureState?(recording)
         if !recording, permissionNeeded { throw DictationError.needsPermission }
         if !recording, let error { throw RelayError(error) }
-        while recording { try? await Task.sleep(nanoseconds: 50_000_000) }
+        let deadline = ContinuousClock.now + .seconds(Self.maxSeconds)
+        while recording, ContinuousClock.now < deadline {
+            if Task.isCancelled { discard(); throw CancellationError() }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        if recording { stopListening() }
         await drain()
         if let refusal { throw refusal }
         if words.isEmpty, let error { throw RelayError(error) }
@@ -491,6 +498,7 @@ final class Dictation {
         stops.forEach(NotificationCenter.default.removeObserver)
         stops = []
         recording = false
+        onCaptureState?(false)
         if Self.current === self { Self.current = nil }
         if let idleTimerBefore { UIApplication.shared.isIdleTimerDisabled = idleTimerBefore }
         idleTimerBefore = nil
@@ -519,7 +527,7 @@ final class Dictation {
         guard from.sampleRate > 0, from.channelCount > 0,
               let to = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: sampleRate, channels: 1, interleaved: false),
               let converter = AVAudioConverter(from: from, to: to) else { throw RelayError("Couldn’t start recording.") }
-        input.installTap(onBus: 0, bufferSize: 4096, format: from) { [weak dictation] buffer, _ in
+        input.installTap(onBus: 0, bufferSize: 4096, format: nil) { [weak dictation] buffer, _ in
             guard let samples = convert(buffer, converter, to) else { return }
             // A constant for the hop (a weak capture is a variable); the main queue keeps the buffers in order.
             let target = dictation
@@ -528,6 +536,7 @@ final class Dictation {
     }
 
     private nonisolated static func convert(_ buffer: AVAudioPCMBuffer, _ converter: AVAudioConverter, _ to: AVAudioFormat) -> [Float]? {
+        guard buffer.frameLength > 0, buffer.format == converter.inputFormat else { return nil }
         let capacity = AVAudioFrameCount(Double(buffer.frameLength) * to.sampleRate / buffer.format.sampleRate) + 1
         guard let out = AVAudioPCMBuffer(pcmFormat: to, frameCapacity: capacity) else { return nil }
         var given = false
