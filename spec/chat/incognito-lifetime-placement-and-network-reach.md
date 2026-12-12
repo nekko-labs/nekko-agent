@@ -5,7 +5,7 @@ area: chat
 
 # Incognito chats: lifetime, where they run, and how far they reach
 
-`[planned 2026-12-12; nothing here is built yet]` Tracking: [#4752](https://github.com/nekko-labs/nekko-agent/issues/4752) (lifetime), [#4753](https://github.com/nekko-labs/nekko-agent/issues/4753) (scenario 3), [#4754](https://github.com/nekko-labs/nekko-agent/issues/4754) (reach slider).
+`[planned 2026-12-12; only the in-memory transcript under "Today" is built (#4767)]` Tracking: [#4752](https://github.com/nekko-labs/nekko-agent/issues/4752) (lifetime), [#4753](https://github.com/nekko-labs/nekko-agent/issues/4753) (scenario 3), [#4754](https://github.com/nekko-labs/nekko-agent/issues/4754) (reach slider).
 
 ## User intent
 
@@ -18,7 +18,24 @@ Philip, 2026-12-12:
 ## Today (for contrast)
 
 - An incognito chat never syncs, reads no memory notes, writes no audit trail, keeps file-recovery originals in memory only, cannot start sub-agents, and never shows in the chat finder.
-- Its transcript is still saved in the sessions folder like any chat, and it stays in the Agents panel after its window closes.
+- Its settings (title, mode, model, queue) are a file in the sessions folder like any chat's, and it stays in the Agents panel after its window closes.
+- Its transcript is held in memory by the engine and never written to that file (see below). A transcript saved before Incognito was turned on stays on disk as it was.
+
+### The transcript is held in memory (#4767, 2026-12-12)
+
+User report: an incognito chat on a local model lost the prompt sent while the model loaded, and none of a 25-minute turn's replies or tool calls were kept. Cause: a turn deliberately skipped every save of an incognito chat, but nothing else kept the transcript either. Every read of the chat (a window reloading it, the phone, the next turn's history) came from the file, which never had it. The pane showed the sent prompt only until that send ended, and the next turn started with no history. A queued prompt was the exception: claiming it wrote the whole transcript to disk, so the chat's file held two later prompts and nothing else.
+
+Now, while the engine runs:
+
+- Each turn's prompt, replies, tool calls and results are held in the engine's memory from the moment the turn saves its prompt (before the model is called or loaded), at every step, and at the end of the turn. Any read of the chat (`session:get`, the window, the Local Web UI, the phone's message pages, MCP `get_session`) returns the held transcript, and the next turn sends it to the model as history.
+- Nothing in that transcript is written to the sessions folder: neither by a turn's saves, nor when a queued prompt is claimed (the claim writes the queue and the chat's settings, keeping whatever transcript the file already had), nor by an image turn, nor by any other save of the chat. A reply that was already running when Incognito was turned on keeps saving until it ends, as before; the next turn is held.
+- A steering message that arrives during a turn's last model call is queued to run next, as in any chat, instead of being dropped.
+- Turning Incognito off writes the held transcript into the chat's file at that moment, and the chat saves like any other from then on. Deleting the chat drops the held copy.
+- A restart, a crash or quitting the engine ends the held transcript: the chat reopens with only what its file had. That is the intended incognito lifetime; the window-close lifetime below is still planned.
+
+`[implemented 2026-12-12; nekko-store unit tests and a daemon test that sends while the model hangs (as a load does), sends a queued retry at once, and checks reads, the next model call and the file. Not yet watched in the desktop app with a real local model.]`
+
+Still true until the planned work below lands: the held transcript is readable by any client of this engine that can read its chats (a paired phone included), and the chat's settings file stays in the sessions folder after the window closes.
 - Internet access is one switch: on, or off (Offline: local model, online tools, connectors and MCP off). A cloud model locks it on.
 - Whether a chat syncs is tied to Incognito and the per-chat Sync switch, not to whether it may use the internet.
 

@@ -664,7 +664,8 @@
             "name": "grep",
             "input": {
               "pattern": "composer",
-              "path": "paged.txt"
+              "path": "paged.txt",
+              "output_mode": "content"
             }
           }
         },
@@ -673,7 +674,8 @@
             "name": "grep",
             "input": {
               "pattern": "main",
-              "path": "src/main.ts"
+              "path": "src/main.ts",
+              "output_mode": "content"
             }
           }
         },
@@ -682,7 +684,8 @@
             "name": "grep",
             "input": {
               "pattern": "main",
-              "path": "missing.txt"
+              "path": "missing.txt",
+              "output_mode": "content"
             }
           }
         },
@@ -772,14 +775,14 @@
         },
         {
           "result": {
-            "output": "paged.txt:2: later composer JSX",
+            "output": "paged.txt:2:later composer JSX",
             "isError": false
           },
           "approvals": []
         },
         {
           "result": {
-            "output": "main.ts:1: export const main = 1;\nmain.ts:3: return main;",
+            "output": "main.ts:1:export const main = 1;\nmain.ts:3:  return main;",
             "isError": false
           },
           "approvals": []
@@ -825,7 +828,8 @@
           "call": {
             "name": "grep",
             "input": {
-              "pattern": "lib"
+              "pattern": "lib",
+              "output_mode": "content"
             }
           }
         },
@@ -848,7 +852,7 @@
         },
         {
           "result": {
-            "output": "index.ts:1: lib main",
+            "output": "index.ts:1:lib main",
             "isError": false
           },
           "approvals": []
@@ -2461,7 +2465,7 @@
         },
         {
           "result": {
-            "output": "big.txt\nbom.txt\ncafé/menu.txt\ncrlf-lines.txt\ndollars.txt\nempty.txt\nexact.txt\nfile(1).txt\nlong-line.txt\nmany/f000.txt\nmany/f001.txt\nmany/f002.txt\nmany/f003.txt\nmany/f004.txt\nmany/f005.txt\nmany/f006.txt\nmany/f007.txt\nmany/f008.txt\nmany/f009.txt\nmany/f010.txt\nmany/f011.txt\nmany/f012.txt\nmany/f013.txt\nmany/f014.txt\nmany/f015.txt\nmany/f016.txt\nmany/f017.txt\nmany/f018.txt\nmany/f019.txt\nmany/f020.txt\nmany/f021.txt\nmany/f022.txt\nmany/f023.txt\nmany/f024.txt\nmany/f025.txt\nmany/f026.txt\nmany/f027.txt\nmany/f028.txt\nmany/f029.txt\nmany/f030.txt\nmany/f031.txt\nmany/f032.txt\nmany/f033.txt\nmany/f034.txt\nmany/f035.txt\nmany/f036.txt\nmany/f037.txt\nmany/f038.txt\nmany/f039.txt\nmany/f040.txt\nmany/f041.txt\nmany/f042.txt\nmany/f043.txt\nmany/f044.txt\nmany/f045.txt\nmany/f046.txt\nmany/f047.txt\nmany/f048.txt\nmany/f049.txt\nmany/f050.txt\nmany/f051.txt\nmany/f052.txt\nmany/f053.txt\nmany/f054.txt\nmany/f055.txt\nmany/f056.txt\nmany/f057.txt\nmany/f058.txt\nmany/f059.txt\nmany/f060.txt\nmany/f061.txt\nmany/f062.txt\nmany/f063.txt\nmany/f064.txt\nmany/f065.txt\nmany/f066.txt\nmany/f067.txt\nmany/f068.txt\nmany/f069.txt\nmany/f070.txt\nmany/f071.txt\nmany/f072.txt\nmany/f073.txt\nmany/f074.txt\nmany/f075.txt\nmany/f076.txt\nmany/f077.txt\nmany/f078.txt\nmany/f079.txt\nmany/f080.txt\nmany/f081.txt\nmany/f082.txt\nmany/f083.txt\nmany/f084.txt\nmany/f085.txt\nmany/f086.txt\nmany/f087.txt\nmany/f088.txt\nmany/f089.txt\nmany/f090.txt\nmany/f091.txt\nmany/f092.txt\nmany/f093.txt\nmany/f094.txt\nmany/f095.txt\nmany/f096.txt\nmany/f097.txt\nmany/f098.txt\nmany/f099.txt\nmany/f100.txt\nmany/f101.txt\nmany/f102.txt\nmany/f103.txt\nmany/f104.txt\nmany/f105.txt\nmany/f106.txt\nmany/f107.txt\nmany/f108.txt\nmany/f109.txt\nmany/f110.txt\nmany/f111.txt\nmany/f112.txt\nmany/f113.txt\nmany/f114.txt\nmany/f115.txt\nmany/f116.txt\nmany/f117.txt\nmany/f118.txt\nmany/f119.txt\nmany/f120.txt\nmany/f121.txt\nmany/f122.txt\nmany/f123.txt\nmany/f124.txt\nmany/f125.txt\nmany/f126.txt\nmany/f127.txt\nmany/f128.txt\nmany/f129.txt\nmany/f130.txt\nmany/f131.txt\nmany/f132.txt\nmany/f133.txt\nmany/f134.txt\nmany/f135.txt\nmany/f136.txt\nmany/f137.txt\nmany/f138.txt\nmany/f139.txt\nmany/f140.txt\nmany/f141.txt\nmany/f142.txt\nmany/f143.txt\nmany/f144.txt\nmany/f145.txt\nmany/f146.txt\nmany/f147.txt\nmany/f148.txt\nmany/f149.txt\nmany/f150.txt\nmany/f151.txt\nmany/f152.txt\nmany/f153.txt\nmany/f154.txt\nmany/f155.txt\nmany/f156.txt\nmany/f157.txt\nmany/f158.txt\nmany/f159.txt\nmany/f160.txt\nmany/f161.txt\nmany/f162.txt\nmany/f163.txt\nmany/f164.txt\nmany/f165.txt\nmany/f166.txt\nmany/f167.txt\nmany/f168.txt\nmany/f169.txt\nmany/f170.txt\nmany/f171.txt\nmany/f172.txt\nmany/f173.txt\nmany/f174.txt\nmany/f175.txt\nmany/f176.txt\nmany/f177.txt\nmany/f178.txt\nmany/f179.txt\nmany/f180.txt\nmany/f181.txt\nmany/f182.txt\nmany/f183.txt\nmany/f184.txt\nmany/f185.txt\nmany/f186.txt\nmany/f187.txt\nmany/f188.txt\nmany/f189.txt\nmany/f190.txt",
+            "output": "big.txt\nbom.txt\ncafé/menu.txt\ncrlf-lines.txt\ndollars.txt\nempty.txt\nexact.txt\nfile(1).txt\nlong-line.txt\nmany/f000.txt\nmany/f001.txt\nmany/f002.txt\nmany/f003.txt\nmany/f004.txt\nmany/f005.txt\nmany/f006.txt\nmany/f007.txt\nmany/f008.txt\nmany/f009.txt\nmany/f010.txt\nmany/f011.txt\nmany/f012.txt\nmany/f013.txt\nmany/f014.txt\nmany/f015.txt\nmany/f016.txt\nmany/f017.txt\nmany/f018.txt\nmany/f019.txt\nmany/f020.txt\nmany/f021.txt\nmany/f022.txt\nmany/f023.txt\nmany/f024.txt\nmany/f025.txt\nmany/f026.txt\nmany/f027.txt\nmany/f028.txt\nmany/f029.txt\nmany/f030.txt\nmany/f031.txt\nmany/f032.txt\nmany/f033.txt\nmany/f034.txt\nmany/f035.txt\nmany/f036.txt\nmany/f037.txt\nmany/f038.txt\nmany/f039.txt\nmany/f040.txt\nmany/f041.txt\nmany/f042.txt\nmany/f043.txt\nmany/f044.txt\nmany/f045.txt\nmany/f046.txt\nmany/f047.txt\nmany/f048.txt\nmany/f049.txt\nmany/f050.txt\nmany/f051.txt\nmany/f052.txt\nmany/f053.txt\nmany/f054.txt\nmany/f055.txt\nmany/f056.txt\nmany/f057.txt\nmany/f058.txt\nmany/f059.txt\nmany/f060.txt\nmany/f061.txt\nmany/f062.txt\nmany/f063.txt\nmany/f064.txt\nmany/f065.txt\nmany/f066.txt\nmany/f067.txt\nmany/f068.txt\nmany/f069.txt\nmany/f070.txt\nmany/f071.txt\nmany/f072.txt\nmany/f073.txt\nmany/f074.txt\nmany/f075.txt\nmany/f076.txt\nmany/f077.txt\nmany/f078.txt\nmany/f079.txt\nmany/f080.txt\nmany/f081.txt\nmany/f082.txt\nmany/f083.txt\nmany/f084.txt\nmany/f085.txt\nmany/f086.txt\nmany/f087.txt\nmany/f088.txt\nmany/f089.txt\nmany/f090.txt\nmany/f091.txt\nmany/f092.txt\nmany/f093.txt\nmany/f094.txt\nmany/f095.txt\nmany/f096.txt\nmany/f097.txt\nmany/f098.txt\nmany/f099.txt\nmany/f100.txt\nmany/f101.txt\nmany/f102.txt\nmany/f103.txt\nmany/f104.txt\nmany/f105.txt\nmany/f106.txt\nmany/f107.txt\nmany/f108.txt\nmany/f109.txt\nmany/f110.txt\nmany/f111.txt\nmany/f112.txt\nmany/f113.txt\nmany/f114.txt\nmany/f115.txt\nmany/f116.txt\nmany/f117.txt\nmany/f118.txt\nmany/f119.txt\nmany/f120.txt\nmany/f121.txt\nmany/f122.txt\nmany/f123.txt\nmany/f124.txt\nmany/f125.txt\nmany/f126.txt\nmany/f127.txt\nmany/f128.txt\nmany/f129.txt\nmany/f130.txt\nmany/f131.txt\nmany/f132.txt\nmany/f133.txt\nmany/f134.txt\nmany/f135.txt\nmany/f136.txt\nmany/f137.txt\nmany/f138.txt\nmany/f139.txt\nmany/f140.txt\nmany/f141.txt\nmany/f142.txt\nmany/f143.txt\nmany/f144.txt\nmany/f145.txt\nmany/f146.txt\nmany/f147.txt\nmany/f148.txt\nmany/f149.txt\nmany/f150.txt\nmany/f151.txt\nmany/f152.txt\nmany/f153.txt\nmany/f154.txt\nmany/f155.txt\nmany/f156.txt\nmany/f157.txt\nmany/f158.txt\nmany/f159.txt\nmany/f160.txt\nmany/f161.txt\nmany/f162.txt\nmany/f163.txt\nmany/f164.txt\nmany/f165.txt\nmany/f166.txt\nmany/f167.txt\nmany/f168.txt\nmany/f169.txt\nmany/f170.txt\nmany/f171.txt\nmany/f172.txt\nmany/f173.txt\nmany/f174.txt\nmany/f175.txt\nmany/f176.txt\nmany/f177.txt\nmany/f178.txt\nmany/f179.txt\nmany/f180.txt\nmany/f181.txt\nmany/f182.txt\nmany/f183.txt\nmany/f184.txt\nmany/f185.txt\nmany/f186.txt\nmany/f187.txt\nmany/f188.txt\nmany/f189.txt\nmany/f190.txt\n\n[Showing the first 200 of 227 files. Narrow the pattern or path to see the rest.]",
             "isError": false
           },
           "approvals": []
@@ -2510,7 +2514,7 @@
         },
         {
           "result": {
-            "output": "a.md\nbig.txt\nbinary.png\nbom.txt\ncafé/menu.txt\ncrlf-lines.txt\ndollars.txt\nempty.txt\nexact.txt\nfile(1).txt\nhuge.log\ninvalid.bin\nlong-line.txt\nmany/f000.txt\nmany/f001.txt\nmany/f002.txt\nmany/f003.txt\nmany/f004.txt\nmany/f005.txt\nmany/f006.txt\nmany/f007.txt\nmany/f008.txt\nmany/f009.txt\nmany/f010.txt\nmany/f011.txt\nmany/f012.txt\nmany/f013.txt\nmany/f014.txt\nmany/f015.txt\nmany/f016.txt\nmany/f017.txt\nmany/f018.txt\nmany/f019.txt\nmany/f020.txt\nmany/f021.txt\nmany/f022.txt\nmany/f023.txt\nmany/f024.txt\nmany/f025.txt\nmany/f026.txt\nmany/f027.txt\nmany/f028.txt\nmany/f029.txt\nmany/f030.txt\nmany/f031.txt\nmany/f032.txt\nmany/f033.txt\nmany/f034.txt\nmany/f035.txt\nmany/f036.txt\nmany/f037.txt\nmany/f038.txt\nmany/f039.txt\nmany/f040.txt\nmany/f041.txt\nmany/f042.txt\nmany/f043.txt\nmany/f044.txt\nmany/f045.txt\nmany/f046.txt\nmany/f047.txt\nmany/f048.txt\nmany/f049.txt\nmany/f050.txt\nmany/f051.txt\nmany/f052.txt\nmany/f053.txt\nmany/f054.txt\nmany/f055.txt\nmany/f056.txt\nmany/f057.txt\nmany/f058.txt\nmany/f059.txt\nmany/f060.txt\nmany/f061.txt\nmany/f062.txt\nmany/f063.txt\nmany/f064.txt\nmany/f065.txt\nmany/f066.txt\nmany/f067.txt\nmany/f068.txt\nmany/f069.txt\nmany/f070.txt\nmany/f071.txt\nmany/f072.txt\nmany/f073.txt\nmany/f074.txt\nmany/f075.txt\nmany/f076.txt\nmany/f077.txt\nmany/f078.txt\nmany/f079.txt\nmany/f080.txt\nmany/f081.txt\nmany/f082.txt\nmany/f083.txt\nmany/f084.txt\nmany/f085.txt\nmany/f086.txt\nmany/f087.txt\nmany/f088.txt\nmany/f089.txt\nmany/f090.txt\nmany/f091.txt\nmany/f092.txt\nmany/f093.txt\nmany/f094.txt\nmany/f095.txt\nmany/f096.txt\nmany/f097.txt\nmany/f098.txt\nmany/f099.txt\nmany/f100.txt\nmany/f101.txt\nmany/f102.txt\nmany/f103.txt\nmany/f104.txt\nmany/f105.txt\nmany/f106.txt\nmany/f107.txt\nmany/f108.txt\nmany/f109.txt\nmany/f110.txt\nmany/f111.txt\nmany/f112.txt\nmany/f113.txt\nmany/f114.txt\nmany/f115.txt\nmany/f116.txt\nmany/f117.txt\nmany/f118.txt\nmany/f119.txt\nmany/f120.txt\nmany/f121.txt\nmany/f122.txt\nmany/f123.txt\nmany/f124.txt\nmany/f125.txt\nmany/f126.txt\nmany/f127.txt\nmany/f128.txt\nmany/f129.txt\nmany/f130.txt\nmany/f131.txt\nmany/f132.txt\nmany/f133.txt\nmany/f134.txt\nmany/f135.txt\nmany/f136.txt\nmany/f137.txt\nmany/f138.txt\nmany/f139.txt\nmany/f140.txt\nmany/f141.txt\nmany/f142.txt\nmany/f143.txt\nmany/f144.txt\nmany/f145.txt\nmany/f146.txt\nmany/f147.txt\nmany/f148.txt\nmany/f149.txt\nmany/f150.txt\nmany/f151.txt\nmany/f152.txt\nmany/f153.txt\nmany/f154.txt\nmany/f155.txt\nmany/f156.txt\nmany/f157.txt\nmany/f158.txt\nmany/f159.txt\nmany/f160.txt\nmany/f161.txt\nmany/f162.txt\nmany/f163.txt\nmany/f164.txt\nmany/f165.txt\nmany/f166.txt\nmany/f167.txt\nmany/f168.txt\nmany/f169.txt\nmany/f170.txt\nmany/f171.txt\nmany/f172.txt\nmany/f173.txt\nmany/f174.txt\nmany/f175.txt\nmany/f176.txt\nmany/f177.txt\nmany/f178.txt\nmany/f179.txt\nmany/f180.txt\nmany/f181.txt\nmany/f182.txt\nmany/f183.txt\nmany/f184.txt\nmany/f185.txt\nmany/f186.txt",
+            "output": "a.md\nbig.txt\nbinary.png\nbom.txt\ncafé/menu.txt\ncrlf-lines.txt\ndollars.txt\nempty.txt\nexact.txt\nfile(1).txt\nhuge.log\ninvalid.bin\nlong-line.txt\nmany/f000.txt\nmany/f001.txt\nmany/f002.txt\nmany/f003.txt\nmany/f004.txt\nmany/f005.txt\nmany/f006.txt\nmany/f007.txt\nmany/f008.txt\nmany/f009.txt\nmany/f010.txt\nmany/f011.txt\nmany/f012.txt\nmany/f013.txt\nmany/f014.txt\nmany/f015.txt\nmany/f016.txt\nmany/f017.txt\nmany/f018.txt\nmany/f019.txt\nmany/f020.txt\nmany/f021.txt\nmany/f022.txt\nmany/f023.txt\nmany/f024.txt\nmany/f025.txt\nmany/f026.txt\nmany/f027.txt\nmany/f028.txt\nmany/f029.txt\nmany/f030.txt\nmany/f031.txt\nmany/f032.txt\nmany/f033.txt\nmany/f034.txt\nmany/f035.txt\nmany/f036.txt\nmany/f037.txt\nmany/f038.txt\nmany/f039.txt\nmany/f040.txt\nmany/f041.txt\nmany/f042.txt\nmany/f043.txt\nmany/f044.txt\nmany/f045.txt\nmany/f046.txt\nmany/f047.txt\nmany/f048.txt\nmany/f049.txt\nmany/f050.txt\nmany/f051.txt\nmany/f052.txt\nmany/f053.txt\nmany/f054.txt\nmany/f055.txt\nmany/f056.txt\nmany/f057.txt\nmany/f058.txt\nmany/f059.txt\nmany/f060.txt\nmany/f061.txt\nmany/f062.txt\nmany/f063.txt\nmany/f064.txt\nmany/f065.txt\nmany/f066.txt\nmany/f067.txt\nmany/f068.txt\nmany/f069.txt\nmany/f070.txt\nmany/f071.txt\nmany/f072.txt\nmany/f073.txt\nmany/f074.txt\nmany/f075.txt\nmany/f076.txt\nmany/f077.txt\nmany/f078.txt\nmany/f079.txt\nmany/f080.txt\nmany/f081.txt\nmany/f082.txt\nmany/f083.txt\nmany/f084.txt\nmany/f085.txt\nmany/f086.txt\nmany/f087.txt\nmany/f088.txt\nmany/f089.txt\nmany/f090.txt\nmany/f091.txt\nmany/f092.txt\nmany/f093.txt\nmany/f094.txt\nmany/f095.txt\nmany/f096.txt\nmany/f097.txt\nmany/f098.txt\nmany/f099.txt\nmany/f100.txt\nmany/f101.txt\nmany/f102.txt\nmany/f103.txt\nmany/f104.txt\nmany/f105.txt\nmany/f106.txt\nmany/f107.txt\nmany/f108.txt\nmany/f109.txt\nmany/f110.txt\nmany/f111.txt\nmany/f112.txt\nmany/f113.txt\nmany/f114.txt\nmany/f115.txt\nmany/f116.txt\nmany/f117.txt\nmany/f118.txt\nmany/f119.txt\nmany/f120.txt\nmany/f121.txt\nmany/f122.txt\nmany/f123.txt\nmany/f124.txt\nmany/f125.txt\nmany/f126.txt\nmany/f127.txt\nmany/f128.txt\nmany/f129.txt\nmany/f130.txt\nmany/f131.txt\nmany/f132.txt\nmany/f133.txt\nmany/f134.txt\nmany/f135.txt\nmany/f136.txt\nmany/f137.txt\nmany/f138.txt\nmany/f139.txt\nmany/f140.txt\nmany/f141.txt\nmany/f142.txt\nmany/f143.txt\nmany/f144.txt\nmany/f145.txt\nmany/f146.txt\nmany/f147.txt\nmany/f148.txt\nmany/f149.txt\nmany/f150.txt\nmany/f151.txt\nmany/f152.txt\nmany/f153.txt\nmany/f154.txt\nmany/f155.txt\nmany/f156.txt\nmany/f157.txt\nmany/f158.txt\nmany/f159.txt\nmany/f160.txt\nmany/f161.txt\nmany/f162.txt\nmany/f163.txt\nmany/f164.txt\nmany/f165.txt\nmany/f166.txt\nmany/f167.txt\nmany/f168.txt\nmany/f169.txt\nmany/f170.txt\nmany/f171.txt\nmany/f172.txt\nmany/f173.txt\nmany/f174.txt\nmany/f175.txt\nmany/f176.txt\nmany/f177.txt\nmany/f178.txt\nmany/f179.txt\nmany/f180.txt\nmany/f181.txt\nmany/f182.txt\nmany/f183.txt\nmany/f184.txt\nmany/f185.txt\nmany/f186.txt\n\n[Showing the first 200 of 235 files. Narrow the pattern or path to see the rest.]",
             "isError": false
           },
           "approvals": []
@@ -2552,7 +2556,7 @@
         },
         {
           "result": {
-            "output": "a.md\nbig.txt\nbinary.png\nbom.txt\ncafé/menu.txt\ncrlf-lines.txt\ndollars.txt\nempty.txt\nexact.txt\nfile(1).txt\nhuge.log\ninvalid.bin\nlong-line.txt\nmany/f000.txt\nmany/f001.txt\nmany/f002.txt\nmany/f003.txt\nmany/f004.txt\nmany/f005.txt\nmany/f006.txt\nmany/f007.txt\nmany/f008.txt\nmany/f009.txt\nmany/f010.txt\nmany/f011.txt\nmany/f012.txt\nmany/f013.txt\nmany/f014.txt\nmany/f015.txt\nmany/f016.txt\nmany/f017.txt\nmany/f018.txt\nmany/f019.txt\nmany/f020.txt\nmany/f021.txt\nmany/f022.txt\nmany/f023.txt\nmany/f024.txt\nmany/f025.txt\nmany/f026.txt\nmany/f027.txt\nmany/f028.txt\nmany/f029.txt\nmany/f030.txt\nmany/f031.txt\nmany/f032.txt\nmany/f033.txt\nmany/f034.txt\nmany/f035.txt\nmany/f036.txt\nmany/f037.txt\nmany/f038.txt\nmany/f039.txt\nmany/f040.txt\nmany/f041.txt\nmany/f042.txt\nmany/f043.txt\nmany/f044.txt\nmany/f045.txt\nmany/f046.txt\nmany/f047.txt\nmany/f048.txt\nmany/f049.txt\nmany/f050.txt\nmany/f051.txt\nmany/f052.txt\nmany/f053.txt\nmany/f054.txt\nmany/f055.txt\nmany/f056.txt\nmany/f057.txt\nmany/f058.txt\nmany/f059.txt\nmany/f060.txt\nmany/f061.txt\nmany/f062.txt\nmany/f063.txt\nmany/f064.txt\nmany/f065.txt\nmany/f066.txt\nmany/f067.txt\nmany/f068.txt\nmany/f069.txt\nmany/f070.txt\nmany/f071.txt\nmany/f072.txt\nmany/f073.txt\nmany/f074.txt\nmany/f075.txt\nmany/f076.txt\nmany/f077.txt\nmany/f078.txt\nmany/f079.txt\nmany/f080.txt\nmany/f081.txt\nmany/f082.txt\nmany/f083.txt\nmany/f084.txt\nmany/f085.txt\nmany/f086.txt\nmany/f087.txt\nmany/f088.txt\nmany/f089.txt\nmany/f090.txt\nmany/f091.txt\nmany/f092.txt\nmany/f093.txt\nmany/f094.txt\nmany/f095.txt\nmany/f096.txt\nmany/f097.txt\nmany/f098.txt\nmany/f099.txt\nmany/f100.txt\nmany/f101.txt\nmany/f102.txt\nmany/f103.txt\nmany/f104.txt\nmany/f105.txt\nmany/f106.txt\nmany/f107.txt\nmany/f108.txt\nmany/f109.txt\nmany/f110.txt\nmany/f111.txt\nmany/f112.txt\nmany/f113.txt\nmany/f114.txt\nmany/f115.txt\nmany/f116.txt\nmany/f117.txt\nmany/f118.txt\nmany/f119.txt\nmany/f120.txt\nmany/f121.txt\nmany/f122.txt\nmany/f123.txt\nmany/f124.txt\nmany/f125.txt\nmany/f126.txt\nmany/f127.txt\nmany/f128.txt\nmany/f129.txt\nmany/f130.txt\nmany/f131.txt\nmany/f132.txt\nmany/f133.txt\nmany/f134.txt\nmany/f135.txt\nmany/f136.txt\nmany/f137.txt\nmany/f138.txt\nmany/f139.txt\nmany/f140.txt\nmany/f141.txt\nmany/f142.txt\nmany/f143.txt\nmany/f144.txt\nmany/f145.txt\nmany/f146.txt\nmany/f147.txt\nmany/f148.txt\nmany/f149.txt\nmany/f150.txt\nmany/f151.txt\nmany/f152.txt\nmany/f153.txt\nmany/f154.txt\nmany/f155.txt\nmany/f156.txt\nmany/f157.txt\nmany/f158.txt\nmany/f159.txt\nmany/f160.txt\nmany/f161.txt\nmany/f162.txt\nmany/f163.txt\nmany/f164.txt\nmany/f165.txt\nmany/f166.txt\nmany/f167.txt\nmany/f168.txt\nmany/f169.txt\nmany/f170.txt\nmany/f171.txt\nmany/f172.txt\nmany/f173.txt\nmany/f174.txt\nmany/f175.txt\nmany/f176.txt\nmany/f177.txt\nmany/f178.txt\nmany/f179.txt\nmany/f180.txt\nmany/f181.txt\nmany/f182.txt\nmany/f183.txt\nmany/f184.txt\nmany/f185.txt\nmany/f186.txt",
+            "output": "a.md\nbig.txt\nbinary.png\nbom.txt\ncafé/menu.txt\ncrlf-lines.txt\ndollars.txt\nempty.txt\nexact.txt\nfile(1).txt\nhuge.log\ninvalid.bin\nlong-line.txt\nmany/f000.txt\nmany/f001.txt\nmany/f002.txt\nmany/f003.txt\nmany/f004.txt\nmany/f005.txt\nmany/f006.txt\nmany/f007.txt\nmany/f008.txt\nmany/f009.txt\nmany/f010.txt\nmany/f011.txt\nmany/f012.txt\nmany/f013.txt\nmany/f014.txt\nmany/f015.txt\nmany/f016.txt\nmany/f017.txt\nmany/f018.txt\nmany/f019.txt\nmany/f020.txt\nmany/f021.txt\nmany/f022.txt\nmany/f023.txt\nmany/f024.txt\nmany/f025.txt\nmany/f026.txt\nmany/f027.txt\nmany/f028.txt\nmany/f029.txt\nmany/f030.txt\nmany/f031.txt\nmany/f032.txt\nmany/f033.txt\nmany/f034.txt\nmany/f035.txt\nmany/f036.txt\nmany/f037.txt\nmany/f038.txt\nmany/f039.txt\nmany/f040.txt\nmany/f041.txt\nmany/f042.txt\nmany/f043.txt\nmany/f044.txt\nmany/f045.txt\nmany/f046.txt\nmany/f047.txt\nmany/f048.txt\nmany/f049.txt\nmany/f050.txt\nmany/f051.txt\nmany/f052.txt\nmany/f053.txt\nmany/f054.txt\nmany/f055.txt\nmany/f056.txt\nmany/f057.txt\nmany/f058.txt\nmany/f059.txt\nmany/f060.txt\nmany/f061.txt\nmany/f062.txt\nmany/f063.txt\nmany/f064.txt\nmany/f065.txt\nmany/f066.txt\nmany/f067.txt\nmany/f068.txt\nmany/f069.txt\nmany/f070.txt\nmany/f071.txt\nmany/f072.txt\nmany/f073.txt\nmany/f074.txt\nmany/f075.txt\nmany/f076.txt\nmany/f077.txt\nmany/f078.txt\nmany/f079.txt\nmany/f080.txt\nmany/f081.txt\nmany/f082.txt\nmany/f083.txt\nmany/f084.txt\nmany/f085.txt\nmany/f086.txt\nmany/f087.txt\nmany/f088.txt\nmany/f089.txt\nmany/f090.txt\nmany/f091.txt\nmany/f092.txt\nmany/f093.txt\nmany/f094.txt\nmany/f095.txt\nmany/f096.txt\nmany/f097.txt\nmany/f098.txt\nmany/f099.txt\nmany/f100.txt\nmany/f101.txt\nmany/f102.txt\nmany/f103.txt\nmany/f104.txt\nmany/f105.txt\nmany/f106.txt\nmany/f107.txt\nmany/f108.txt\nmany/f109.txt\nmany/f110.txt\nmany/f111.txt\nmany/f112.txt\nmany/f113.txt\nmany/f114.txt\nmany/f115.txt\nmany/f116.txt\nmany/f117.txt\nmany/f118.txt\nmany/f119.txt\nmany/f120.txt\nmany/f121.txt\nmany/f122.txt\nmany/f123.txt\nmany/f124.txt\nmany/f125.txt\nmany/f126.txt\nmany/f127.txt\nmany/f128.txt\nmany/f129.txt\nmany/f130.txt\nmany/f131.txt\nmany/f132.txt\nmany/f133.txt\nmany/f134.txt\nmany/f135.txt\nmany/f136.txt\nmany/f137.txt\nmany/f138.txt\nmany/f139.txt\nmany/f140.txt\nmany/f141.txt\nmany/f142.txt\nmany/f143.txt\nmany/f144.txt\nmany/f145.txt\nmany/f146.txt\nmany/f147.txt\nmany/f148.txt\nmany/f149.txt\nmany/f150.txt\nmany/f151.txt\nmany/f152.txt\nmany/f153.txt\nmany/f154.txt\nmany/f155.txt\nmany/f156.txt\nmany/f157.txt\nmany/f158.txt\nmany/f159.txt\nmany/f160.txt\nmany/f161.txt\nmany/f162.txt\nmany/f163.txt\nmany/f164.txt\nmany/f165.txt\nmany/f166.txt\nmany/f167.txt\nmany/f168.txt\nmany/f169.txt\nmany/f170.txt\nmany/f171.txt\nmany/f172.txt\nmany/f173.txt\nmany/f174.txt\nmany/f175.txt\nmany/f176.txt\nmany/f177.txt\nmany/f178.txt\nmany/f179.txt\nmany/f180.txt\nmany/f181.txt\nmany/f182.txt\nmany/f183.txt\nmany/f184.txt\nmany/f185.txt\nmany/f186.txt\n\n[Showing the first 200 of 235 files. Narrow the pattern or path to see the rest.]",
             "isError": false
           },
           "approvals": []
@@ -2634,7 +2638,8 @@
           "call": {
             "name": "grep",
             "input": {
-              "pattern": "main"
+              "pattern": "main",
+              "output_mode": "content"
             }
           }
         },
@@ -2642,7 +2647,9 @@
           "call": {
             "name": "grep",
             "input": {
-              "pattern": "MAIN"
+              "pattern": "MAIN",
+              "output_mode": "content",
+              "-i": true
             }
           }
         },
@@ -2650,7 +2657,8 @@
           "call": {
             "name": "grep",
             "input": {
-              "pattern": "^export"
+              "pattern": "^export",
+              "output_mode": "content"
             }
           }
         },
@@ -2658,7 +2666,8 @@
           "call": {
             "name": "grep",
             "input": {
-              "pattern": "(["
+              "pattern": "([",
+              "output_mode": "content"
             }
           }
         },
@@ -2667,7 +2676,8 @@
             "name": "grep",
             "input": {
               "pattern": "main",
-              "path": "src"
+              "path": "src",
+              "output_mode": "content"
             }
           }
         },
@@ -2676,7 +2686,8 @@
             "name": "grep",
             "input": {
               "pattern": "main",
-              "path": "readme.md"
+              "path": "readme.md",
+              "output_mode": "content"
             }
           }
         },
@@ -2684,7 +2695,8 @@
           "call": {
             "name": "grep",
             "input": {
-              "pattern": "hit"
+              "pattern": "hit",
+              "output_mode": "content"
             }
           }
         },
@@ -2692,7 +2704,8 @@
           "call": {
             "name": "grep",
             "input": {
-              "pattern": "école"
+              "pattern": "école",
+              "output_mode": "content"
             }
           }
         },
@@ -2700,7 +2713,8 @@
           "call": {
             "name": "grep",
             "input": {
-              "pattern": "secret"
+              "pattern": "secret",
+              "output_mode": "content"
             }
           }
         },
@@ -2708,7 +2722,8 @@
           "call": {
             "name": "grep",
             "input": {
-              "pattern": "ſecret"
+              "pattern": "ſecret",
+              "output_mode": "content"
             }
           }
         },
@@ -2716,7 +2731,8 @@
           "call": {
             "name": "grep",
             "input": {
-              "pattern": "\\bdocs\\b"
+              "pattern": "\\bdocs\\b",
+              "output_mode": "content"
             }
           }
         },
@@ -2724,7 +2740,8 @@
           "call": {
             "name": "grep",
             "input": {
-              "path": "src"
+              "path": "src",
+              "output_mode": "content"
             }
           }
         },
@@ -2732,7 +2749,8 @@
           "call": {
             "name": "grep",
             "input": {
-              "pattern": 5
+              "pattern": 5,
+              "output_mode": "content"
             }
           }
         },
@@ -2741,7 +2759,8 @@
             "name": "grep",
             "input": {
               "pattern": "main",
-              "path": ""
+              "path": "",
+              "output_mode": "content"
             }
           }
         },
@@ -2750,7 +2769,8 @@
             "name": "grep",
             "input": {
               "pattern": "lib",
-              "path": "../lib"
+              "path": "../lib",
+              "output_mode": "content"
             }
           }
         },
@@ -2758,7 +2778,8 @@
           "call": {
             "name": "grep",
             "input": {
-              "pattern": "padded"
+              "pattern": "padded",
+              "output_mode": "content"
             }
           }
         },
@@ -2766,7 +2787,8 @@
           "call": {
             "name": "grep",
             "input": {
-              "pattern": "x{250}"
+              "pattern": "x{250}",
+              "output_mode": "content"
             }
           }
         },
@@ -2774,7 +2796,8 @@
           "call": {
             "name": "grep",
             "input": {
-              "pattern": "日本"
+              "pattern": "日本",
+              "output_mode": "content"
             }
           }
         },
@@ -2783,7 +2806,8 @@
             "name": "grep",
             "input": {
               "pattern": "main",
-              "path": "missing-dir"
+              "path": "missing-dir",
+              "output_mode": "content"
             }
           }
         },
@@ -2791,7 +2815,131 @@
           "call": {
             "name": "grep",
             "input": {
-              "pattern": "bom"
+              "pattern": "bom",
+              "output_mode": "content"
+            }
+          }
+        },
+        {
+          "call": {
+            "name": "grep",
+            "input": {
+              "pattern": "main"
+            }
+          }
+        },
+        {
+          "call": {
+            "name": "grep",
+            "input": {
+              "pattern": "main",
+              "output_mode": "count"
+            }
+          }
+        },
+        {
+          "call": {
+            "name": "grep",
+            "input": {
+              "pattern": "main",
+              "glob": "*.ts"
+            }
+          }
+        },
+        {
+          "call": {
+            "name": "grep",
+            "input": {
+              "pattern": "main",
+              "glob": "!src/**",
+              "output_mode": "content"
+            }
+          }
+        },
+        {
+          "call": {
+            "name": "grep",
+            "input": {
+              "pattern": "main",
+              "type": "ts",
+              "output_mode": "content"
+            }
+          }
+        },
+        {
+          "call": {
+            "name": "grep",
+            "input": {
+              "pattern": "nope-type",
+              "type": "not-a-type"
+            }
+          }
+        },
+        {
+          "call": {
+            "name": "grep",
+            "input": {
+              "pattern": "return",
+              "output_mode": "content",
+              "-C": 1
+            }
+          }
+        },
+        {
+          "call": {
+            "name": "grep",
+            "input": {
+              "pattern": "return",
+              "output_mode": "content",
+              "-B": 1,
+              "-n": false
+            }
+          }
+        },
+        {
+          "call": {
+            "name": "grep",
+            "input": {
+              "pattern": "hit",
+              "head_limit": 3
+            }
+          }
+        },
+        {
+          "call": {
+            "name": "grep",
+            "input": {
+              "pattern": "hit",
+              "head_limit": 3,
+              "offset": 208
+            }
+          }
+        },
+        {
+          "call": {
+            "name": "grep",
+            "input": {
+              "pattern": "run\\(\\) \\{\\n\\s+return",
+              "multiline": true,
+              "output_mode": "content"
+            }
+          }
+        },
+        {
+          "call": {
+            "name": "grep",
+            "input": {
+              "pattern": "run\\(\\) \\{\\n"
+            }
+          }
+        },
+        {
+          "call": {
+            "name": "grep",
+            "input": {
+              "pattern": "line",
+              "path": "huge.log",
+              "output_mode": "count"
             }
           }
         }
@@ -2799,126 +2947,126 @@
       "results": [
         {
           "result": {
-            "output": "binary.png:3: \u0000\u0000\u0000\rIHDR\u0000\u0000\u0000\u0000\u0000�\u0000�main\u0000\u0000\ncafé/menu.txt:1: crème main\ncrlf-lines.txt:1: main padded\ncrlf-lines.txt:2: second main\ninvalid.bin:2: main\nlong-line.txt:1: main xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nreadme.md:3: Main docs. main main\nspace dir/file one.txt:1: spaced main\nsrc/main.ts:1: export const main = 1;\nsrc/main.ts:3: return main;\nsrc/util.ts:2: export const other = \"main\";",
+            "output": "café/menu.txt:1:crème main\ncrlf-lines.txt:1:  main padded  \ncrlf-lines.txt:2:second main\ninvalid.bin:2:main\nlong-line.txt:1:main xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\nreadme.md:3:Main docs. main main\nspace dir/file one.txt:1:spaced main\nsrc/main.ts:1:export const main = 1;\nsrc/main.ts:3:  return main;\nsrc/util.ts:2:export const other = \"main\";\n\n[Not searched, over 1 MB: huge.log. Give one as the path to search it.]",
             "isError": false
           },
           "approvals": []
         },
         {
           "result": {
-            "output": "binary.png:3: \u0000\u0000\u0000\rIHDR\u0000\u0000\u0000\u0000\u0000�\u0000�main\u0000\u0000\ncafé/menu.txt:1: crème main\ncrlf-lines.txt:1: main padded\ncrlf-lines.txt:2: second main\ninvalid.bin:2: main\nlong-line.txt:1: main xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nreadme.md:3: Main docs. main main\nspace dir/file one.txt:1: spaced main\nsrc/main.ts:1: export const main = 1;\nsrc/main.ts:3: return main;\nsrc/util.ts:2: export const other = \"main\";",
+            "output": "café/menu.txt:1:crème main\ncrlf-lines.txt:1:  main padded  \ncrlf-lines.txt:2:second main\ninvalid.bin:2:main\nlong-line.txt:1:main xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\nreadme.md:3:Main docs. main main\nspace dir/file one.txt:1:spaced main\nsrc/main.ts:1:export const main = 1;\nsrc/main.ts:3:  return main;\nsrc/util.ts:2:export const other = \"main\";\n\n[Not searched, over 1 MB: huge.log. Give one as the path to search it.]",
             "isError": false
           },
           "approvals": []
         },
         {
           "result": {
-            "output": "src/main.ts:1: export const main = 1;\nsrc/main.ts:2: export function run() {\nsrc/util.ts:1: export const util = true;\nsrc/util.ts:2: export const other = \"main\";",
+            "output": "src/main.ts:1:export const main = 1;\nsrc/main.ts:2:export function run() {\nsrc/util.ts:1:export const util = true;\nsrc/util.ts:2:export const other = \"main\";\n\n[Not searched, over 1 MB: huge.log. Give one as the path to search it.]",
             "isError": false
           },
           "approvals": []
         },
         {
           "result": {
-            "output": "Invalid regex: ([",
+            "output": "Invalid regex \"([\": regex parse error:\n    ([\n     ^\nerror: unclosed character class\nThe pattern is a Rust regular expression (ripgrep syntax): escape the literal characters ( ) [ ] { } . * + ? | ^ $ \\ with a backslash. Look-around and backreferences are not supported.",
+            "isError": true
+          },
+          "approvals": []
+        },
+        {
+          "result": {
+            "output": "main.ts:1:export const main = 1;\nmain.ts:3:  return main;\nutil.ts:2:export const other = \"main\";",
             "isError": false
           },
           "approvals": []
         },
         {
           "result": {
-            "output": "main.ts:1: export const main = 1;\nmain.ts:3: return main;\nutil.ts:2: export const other = \"main\";",
+            "output": "readme.md:3:Main docs. main main",
             "isError": false
           },
           "approvals": []
         },
         {
           "result": {
-            "output": "readme.md:3: Main docs. main main",
+            "output": "many/f000.txt:1:hit\nmany/f001.txt:1:hit\nmany/f002.txt:1:hit\nmany/f003.txt:1:hit\nmany/f004.txt:1:hit\nmany/f005.txt:1:hit\nmany/f006.txt:1:hit\nmany/f007.txt:1:hit\nmany/f008.txt:1:hit\nmany/f009.txt:1:hit\nmany/f010.txt:1:hit\nmany/f011.txt:1:hit\nmany/f012.txt:1:hit\nmany/f013.txt:1:hit\nmany/f014.txt:1:hit\nmany/f015.txt:1:hit\nmany/f016.txt:1:hit\nmany/f017.txt:1:hit\nmany/f018.txt:1:hit\nmany/f019.txt:1:hit\nmany/f020.txt:1:hit\nmany/f021.txt:1:hit\nmany/f022.txt:1:hit\nmany/f023.txt:1:hit\nmany/f024.txt:1:hit\nmany/f025.txt:1:hit\nmany/f026.txt:1:hit\nmany/f027.txt:1:hit\nmany/f028.txt:1:hit\nmany/f029.txt:1:hit\nmany/f030.txt:1:hit\nmany/f031.txt:1:hit\nmany/f032.txt:1:hit\nmany/f033.txt:1:hit\nmany/f034.txt:1:hit\nmany/f035.txt:1:hit\nmany/f036.txt:1:hit\nmany/f037.txt:1:hit\nmany/f038.txt:1:hit\nmany/f039.txt:1:hit\nmany/f040.txt:1:hit\nmany/f041.txt:1:hit\nmany/f042.txt:1:hit\nmany/f043.txt:1:hit\nmany/f044.txt:1:hit\nmany/f045.txt:1:hit\nmany/f046.txt:1:hit\nmany/f047.txt:1:hit\nmany/f048.txt:1:hit\nmany/f049.txt:1:hit\nmany/f050.txt:1:hit\nmany/f051.txt:1:hit\nmany/f052.txt:1:hit\nmany/f053.txt:1:hit\nmany/f054.txt:1:hit\nmany/f055.txt:1:hit\nmany/f056.txt:1:hit\nmany/f057.txt:1:hit\nmany/f058.txt:1:hit\nmany/f059.txt:1:hit\nmany/f060.txt:1:hit\nmany/f061.txt:1:hit\nmany/f062.txt:1:hit\nmany/f063.txt:1:hit\nmany/f064.txt:1:hit\nmany/f065.txt:1:hit\nmany/f066.txt:1:hit\nmany/f067.txt:1:hit\nmany/f068.txt:1:hit\nmany/f069.txt:1:hit\nmany/f070.txt:1:hit\nmany/f071.txt:1:hit\nmany/f072.txt:1:hit\nmany/f073.txt:1:hit\nmany/f074.txt:1:hit\nmany/f075.txt:1:hit\nmany/f076.txt:1:hit\nmany/f077.txt:1:hit\nmany/f078.txt:1:hit\nmany/f079.txt:1:hit\nmany/f080.txt:1:hit\nmany/f081.txt:1:hit\nmany/f082.txt:1:hit\nmany/f083.txt:1:hit\nmany/f084.txt:1:hit\nmany/f085.txt:1:hit\nmany/f086.txt:1:hit\nmany/f087.txt:1:hit\nmany/f088.txt:1:hit\nmany/f089.txt:1:hit\nmany/f090.txt:1:hit\nmany/f091.txt:1:hit\nmany/f092.txt:1:hit\nmany/f093.txt:1:hit\nmany/f094.txt:1:hit\nmany/f095.txt:1:hit\nmany/f096.txt:1:hit\nmany/f097.txt:1:hit\nmany/f098.txt:1:hit\nmany/f099.txt:1:hit\n\n[Showing lines 1-100 of 210. Next page: offset 100. Or narrow the search with glob, type or path.]\n[Not searched, over 1 MB: huge.log. Give one as the path to search it.]",
             "isError": false
           },
           "approvals": []
         },
         {
           "result": {
-            "output": "many/f000.txt:1: hit\nmany/f001.txt:1: hit\nmany/f002.txt:1: hit\nmany/f003.txt:1: hit\nmany/f004.txt:1: hit\nmany/f005.txt:1: hit\nmany/f006.txt:1: hit\nmany/f007.txt:1: hit\nmany/f008.txt:1: hit\nmany/f009.txt:1: hit\nmany/f010.txt:1: hit\nmany/f011.txt:1: hit\nmany/f012.txt:1: hit\nmany/f013.txt:1: hit\nmany/f014.txt:1: hit\nmany/f015.txt:1: hit\nmany/f016.txt:1: hit\nmany/f017.txt:1: hit\nmany/f018.txt:1: hit\nmany/f019.txt:1: hit\nmany/f020.txt:1: hit\nmany/f021.txt:1: hit\nmany/f022.txt:1: hit\nmany/f023.txt:1: hit\nmany/f024.txt:1: hit\nmany/f025.txt:1: hit\nmany/f026.txt:1: hit\nmany/f027.txt:1: hit\nmany/f028.txt:1: hit\nmany/f029.txt:1: hit\nmany/f030.txt:1: hit\nmany/f031.txt:1: hit\nmany/f032.txt:1: hit\nmany/f033.txt:1: hit\nmany/f034.txt:1: hit\nmany/f035.txt:1: hit\nmany/f036.txt:1: hit\nmany/f037.txt:1: hit\nmany/f038.txt:1: hit\nmany/f039.txt:1: hit\nmany/f040.txt:1: hit\nmany/f041.txt:1: hit\nmany/f042.txt:1: hit\nmany/f043.txt:1: hit\nmany/f044.txt:1: hit\nmany/f045.txt:1: hit\nmany/f046.txt:1: hit\nmany/f047.txt:1: hit\nmany/f048.txt:1: hit\nmany/f049.txt:1: hit\nmany/f050.txt:1: hit\nmany/f051.txt:1: hit\nmany/f052.txt:1: hit\nmany/f053.txt:1: hit\nmany/f054.txt:1: hit\nmany/f055.txt:1: hit\nmany/f056.txt:1: hit\nmany/f057.txt:1: hit\nmany/f058.txt:1: hit\nmany/f059.txt:1: hit\nmany/f060.txt:1: hit\nmany/f061.txt:1: hit\nmany/f062.txt:1: hit\nmany/f063.txt:1: hit\nmany/f064.txt:1: hit\nmany/f065.txt:1: hit\nmany/f066.txt:1: hit\nmany/f067.txt:1: hit\nmany/f068.txt:1: hit\nmany/f069.txt:1: hit\nmany/f070.txt:1: hit\nmany/f071.txt:1: hit\nmany/f072.txt:1: hit\nmany/f073.txt:1: hit\nmany/f074.txt:1: hit\nmany/f075.txt:1: hit\nmany/f076.txt:1: hit\nmany/f077.txt:1: hit\nmany/f078.txt:1: hit\nmany/f079.txt:1: hit\nmany/f080.txt:1: hit\nmany/f081.txt:1: hit\nmany/f082.txt:1: hit\nmany/f083.txt:1: hit\nmany/f084.txt:1: hit\nmany/f085.txt:1: hit\nmany/f086.txt:1: hit\nmany/f087.txt:1: hit\nmany/f088.txt:1: hit\nmany/f089.txt:1: hit\nmany/f090.txt:1: hit\nmany/f091.txt:1: hit\nmany/f092.txt:1: hit\nmany/f093.txt:1: hit\nmany/f094.txt:1: hit\nmany/f095.txt:1: hit\nmany/f096.txt:1: hit\nmany/f097.txt:1: hit\nmany/f098.txt:1: hit\nmany/f099.txt:1: hit",
+            "output": "unicode.txt:4:ÉCOLE école\n\n[Not searched, over 1 MB: huge.log. Give one as the path to search it.]",
             "isError": false
           },
           "approvals": []
         },
         {
           "result": {
-            "output": "unicode.txt:4: ÉCOLE école",
+            "output": "(no matches)\n\n[Not searched, over 1 MB: huge.log. Give one as the path to search it.]",
             "isError": false
           },
           "approvals": []
         },
         {
           "result": {
-            "output": "(no matches)",
+            "output": "unicode.txt:5:ſecret\n\n[Not searched, over 1 MB: huge.log. Give one as the path to search it.]",
             "isError": false
           },
           "approvals": []
         },
         {
           "result": {
-            "output": "unicode.txt:5: ſecret",
+            "output": "readme.md:3:Main docs. main main\n\n[Not searched, over 1 MB: huge.log. Give one as the path to search it.]",
             "isError": false
           },
           "approvals": []
         },
         {
           "result": {
-            "output": "readme.md:3: Main docs. main main",
+            "output": "grep needs a pattern: a regular expression to search for.",
+            "isError": true
+          },
+          "approvals": []
+        },
+        {
+          "result": {
+            "output": "(no matches)\n\n[Not searched, over 1 MB: huge.log. Give one as the path to search it.]",
             "isError": false
           },
           "approvals": []
         },
         {
           "result": {
-            "output": "deep/nested/leaf.ts:1: leaf\ndeep/nested/leaf.ts:2: \nmain.ts:1: export const main = 1;\nmain.ts:2: export function run() {\nmain.ts:3: return main;\nmain.ts:4: }\nmain.ts:5: \nutil.ts:1: export const util = true;\nutil.ts:2: export const other = \"main\";\nutil.ts:3: ",
+            "output": "café/menu.txt:1:crème main\ncrlf-lines.txt:1:  main padded  \ncrlf-lines.txt:2:second main\ninvalid.bin:2:main\nlong-line.txt:1:main xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\nreadme.md:3:Main docs. main main\nspace dir/file one.txt:1:spaced main\nsrc/main.ts:1:export const main = 1;\nsrc/main.ts:3:  return main;\nsrc/util.ts:2:export const other = \"main\";\n\n[Not searched, over 1 MB: huge.log. Give one as the path to search it.]",
             "isError": false
           },
           "approvals": []
         },
         {
           "result": {
-            "output": "(no matches)",
+            "output": "index.ts:1:lib main",
             "isError": false
           },
           "approvals": []
         },
         {
           "result": {
-            "output": "binary.png:3: \u0000\u0000\u0000\rIHDR\u0000\u0000\u0000\u0000\u0000�\u0000�main\u0000\u0000\ncafé/menu.txt:1: crème main\ncrlf-lines.txt:1: main padded\ncrlf-lines.txt:2: second main\ninvalid.bin:2: main\nlong-line.txt:1: main xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nreadme.md:3: Main docs. main main\nspace dir/file one.txt:1: spaced main\nsrc/main.ts:1: export const main = 1;\nsrc/main.ts:3: return main;\nsrc/util.ts:2: export const other = \"main\";",
+            "output": "crlf-lines.txt:1:  main padded  \n\n[Not searched, over 1 MB: huge.log. Give one as the path to search it.]",
             "isError": false
           },
           "approvals": []
         },
         {
           "result": {
-            "output": "index.ts:1: lib main",
+            "output": "long-line.txt:1:main xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\npaged.txt:1:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\n\n[Not searched, over 1 MB: huge.log. Give one as the path to search it.]",
             "isError": false
           },
           "approvals": []
         },
         {
           "result": {
-            "output": "crlf-lines.txt:1: main padded",
-            "isError": false
-          },
-          "approvals": []
-        },
-        {
-          "result": {
-            "output": "long-line.txt:1: main xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\npaged.txt:1: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-            "isError": false
-          },
-          "approvals": []
-        },
-        {
-          "result": {
-            "output": "unicode.txt:2: 日本語テキスト",
+            "output": "unicode.txt:2:日本語テキスト\n\n[Not searched, over 1 MB: huge.log. Give one as the path to search it.]",
             "isError": false
           },
           "approvals": []
@@ -2932,7 +3080,98 @@
         },
         {
           "result": {
-            "output": "bom.txt:1: bom first line",
+            "output": "bom.txt:1:bom first line\n\n[Not searched, over 1 MB: huge.log. Give one as the path to search it.]",
+            "isError": false
+          },
+          "approvals": []
+        },
+        {
+          "result": {
+            "output": "café/menu.txt\ncrlf-lines.txt\ninvalid.bin\nlong-line.txt\nreadme.md\nspace dir/file one.txt\nsrc/main.ts\nsrc/util.ts\n\n[Not searched, over 1 MB: huge.log. Give one as the path to search it.]",
+            "isError": false
+          },
+          "approvals": []
+        },
+        {
+          "result": {
+            "output": "café/menu.txt:1\ncrlf-lines.txt:2\ninvalid.bin:1\nlong-line.txt:1\nreadme.md:1\nspace dir/file one.txt:1\nsrc/main.ts:2\nsrc/util.ts:1\n\n[10 matching lines in 8 files]\n[Not searched, over 1 MB: huge.log. Give one as the path to search it.]",
+            "isError": false
+          },
+          "approvals": []
+        },
+        {
+          "result": {
+            "output": "src/main.ts\nsrc/util.ts",
+            "isError": false
+          },
+          "approvals": []
+        },
+        {
+          "result": {
+            "output": "café/menu.txt:1:crème main\ncrlf-lines.txt:1:  main padded  \ncrlf-lines.txt:2:second main\ninvalid.bin:2:main\nlong-line.txt:1:main xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\nreadme.md:3:Main docs. main main\nspace dir/file one.txt:1:spaced main\n\n[Not searched, over 1 MB: huge.log. Give one as the path to search it.]",
+            "isError": false
+          },
+          "approvals": []
+        },
+        {
+          "result": {
+            "output": "src/main.ts:1:export const main = 1;\nsrc/main.ts:3:  return main;\nsrc/util.ts:2:export const other = \"main\";",
+            "isError": false
+          },
+          "approvals": []
+        },
+        {
+          "result": {
+            "output": "Unknown file type in \"not-a-type\". Use ripgrep's type names, such as rust, ts, js, py, go, java, c, cpp, cs, kotlin, swift, md, json, yaml, toml, html, css, sh; or use glob instead.",
+            "isError": true
+          },
+          "approvals": []
+        },
+        {
+          "result": {
+            "output": "src/main.ts-2-export function run() {\nsrc/main.ts:3:  return main;\nsrc/main.ts-4-}\n\n[Not searched, over 1 MB: huge.log. Give one as the path to search it.]",
+            "isError": false
+          },
+          "approvals": []
+        },
+        {
+          "result": {
+            "output": "src/main.ts-export function run() {\nsrc/main.ts:  return main;\n\n[Not searched, over 1 MB: huge.log. Give one as the path to search it.]",
+            "isError": false
+          },
+          "approvals": []
+        },
+        {
+          "result": {
+            "output": "many/f000.txt\nmany/f001.txt\nmany/f002.txt\n\n[Showing files 1-3 of 210. Next page: offset 3. Or narrow the search with glob, type or path.]\n[Not searched, over 1 MB: huge.log. Give one as the path to search it.]",
+            "isError": false
+          },
+          "approvals": []
+        },
+        {
+          "result": {
+            "output": "many/f208.txt\nmany/f209.txt\n\n[Showing files 209-210 of 210.]\n[Not searched, over 1 MB: huge.log. Give one as the path to search it.]",
+            "isError": false
+          },
+          "approvals": []
+        },
+        {
+          "result": {
+            "output": "src/main.ts:2:export function run() {\nsrc/main.ts:3:  return main;\n\n[Not searched, over 1 MB: huge.log. Give one as the path to search it.]",
+            "isError": false
+          },
+          "approvals": []
+        },
+        {
+          "result": {
+            "output": "Invalid regex \"run\\\\(\\\\) \\\\{\\\\n\": the literal \"\\n\" is not allowed in a regex\nTo match across lines, set multiline: true.",
+            "isError": true
+          },
+          "approvals": []
+        },
+        {
+          "result": {
+            "output": "huge.log:110000\n\n[110000 matching lines in 1 file]",
             "isError": false
           },
           "approvals": []
@@ -2957,7 +3196,8 @@
             "name": "grep",
             "input": {
               "pattern": "lib",
-              "path": "../lib"
+              "path": "../lib",
+              "output_mode": "content"
             }
           }
         },
@@ -2966,7 +3206,8 @@
             "name": "grep",
             "input": {
               "pattern": "outside",
-              "path": ".."
+              "path": "..",
+              "output_mode": "content"
             }
           }
         }
@@ -2974,14 +3215,14 @@
       "results": [
         {
           "result": {
-            "output": "index.ts:1: lib main",
+            "output": "index.ts:1:lib main",
             "isError": false
           },
           "approvals": []
         },
         {
           "result": {
-            "output": "outside.txt:1: outside",
+            "output": "outside.txt:1:outside",
             "isError": false
           },
           "approvals": [
@@ -3080,7 +3321,8 @@
           "call": {
             "name": "grep",
             "input": {
-              "pattern": "Docs"
+              "pattern": "Docs",
+              "output_mode": "content"
             }
           }
         },
@@ -3160,7 +3402,7 @@
         },
         {
           "result": {
-            "output": "readme.md:3: Docs. main main",
+            "output": "readme.md:3:Docs. main main\n\n[Not searched, over 1 MB: huge.log. Give one as the path to search it.]",
             "isError": false
           },
           "approvals": []
@@ -3463,7 +3705,8 @@
             "name": "grep",
             "input": {
               "pattern": "main",
-              "path": "escape"
+              "path": "escape",
+              "output_mode": "content"
             }
           }
         },
@@ -3472,7 +3715,8 @@
             "name": "grep",
             "input": {
               "pattern": "main",
-              "path": "escape/secret.txt"
+              "path": "escape/secret.txt",
+              "output_mode": "content"
             }
           }
         },
@@ -3496,7 +3740,9 @@
           "call": {
             "name": "grep",
             "input": {
-              "pattern": "main"
+              "pattern": "main",
+              "output_mode": "content",
+              "-i": true
             }
           }
         },
@@ -3530,7 +3776,8 @@
             "name": "grep",
             "input": {
               "pattern": "lib",
-              "path": "sibling"
+              "path": "sibling",
+              "output_mode": "content"
             }
           }
         },
@@ -3685,7 +3932,7 @@
         },
         {
           "result": {
-            "output": "nested/deep.txt:1: deep main",
+            "output": "nested/deep.txt:1:deep main",
             "isError": false
           },
           "approvals": [
@@ -3723,7 +3970,7 @@
         },
         {
           "result": {
-            "output": "readme.md:3: Main docs.",
+            "output": "readme.md:3:Main docs.",
             "isError": false
           },
           "approvals": []
@@ -3751,7 +3998,7 @@
         },
         {
           "result": {
-            "output": "index.ts:1: lib main",
+            "output": "index.ts:1:lib main",
             "isError": false
           },
           "approvals": []
@@ -3843,7 +4090,8 @@
             "name": "grep",
             "input": {
               "pattern": "main",
-              "path": "escape"
+              "path": "escape",
+              "output_mode": "content"
             }
           }
         }
@@ -3875,7 +4123,7 @@
         },
         {
           "result": {
-            "output": "nested/deep.txt:1: deep main\nsecret.txt:1: outside main",
+            "output": "nested/deep.txt:1:deep main\nsecret.txt:1:outside main",
             "isError": false
           },
           "approvals": [
