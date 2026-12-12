@@ -1703,10 +1703,18 @@ impl Turns {
             tools.retain(|t| turn::variants::SANDBOX_TOOLS.contains(&turn::catalog::name(t)));
         }
         // Code mode (`toolApproach: 'code'`): the model gets `search_tools` and
-        // `run_code` in place of the tools code can call (nekko-codemode).
-        let code_mode = if !sandbox && !external && str_at(&loaded, "toolApproach") == Some("code") {
+        // `run_code` in place of the tools code can call (nekko-codemode). A
+        // chat that never chose runs it on a local model, which reads a long
+        // tool list slowly (#4764); an explicit `list` is kept.
+        let approach = turn::providers::tool_approach(&loaded, facts.get("provider"));
+        // What every chat shares first, so a new chat starts on a warm prompt
+        // cache (#4764). Ordered before the split too: `run_code`'s index
+        // follows the order of the tools it wraps.
+        turn::plan::cache_order(&mut tools);
+        let code_mode = if !sandbox && !external && approach.code() {
             let (direct, wrapped) = nekko_codemode::split(std::mem::take(&mut tools));
             tools = nekko_codemode::offer(direct, &wrapped);
+            turn::plan::cache_order(&mut tools);
             (!wrapped.is_empty()).then(|| {
                 let offered: Vec<Value> = tools
                     .iter()
@@ -1757,6 +1765,10 @@ impl Turns {
             let mut value = json!({"tools":tools, "orchestration":orchestration});
             if let Some(reason) = reason {
                 value["reason"] = json!(reason);
+            }
+            // Code mode the chat did not choose: on because the model is local.
+            if code_mode.is_some() && approach == turn::providers::ToolApproach::LocalDefault {
+                value["toolsDefault"] = json!("local-model");
             }
             value
         };
