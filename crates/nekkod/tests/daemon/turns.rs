@@ -139,8 +139,8 @@ fn event_types(events: &[Value]) -> Vec<String> {
 #[tokio::test(flavor = "multi_thread")]
 async fn admission_switches_provider_effort_without_sending_the_inherited_unsupported_rung() {
     use std::sync::{
-        atomic::{AtomicUsize, Ordering},
         Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
     };
     let rig = turn_rig(
         "switch-effort",
@@ -299,8 +299,8 @@ async fn chatgpt_subscription_sends_the_closed_edit_file_schema() {
 #[tokio::test(flavor = "multi_thread")]
 async fn admission_resolves_inherited_and_saved_effort_from_the_picker_catalog() {
     use std::sync::{
-        atomic::{AtomicUsize, Ordering},
         Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
     };
     let session = json!({
         "id":"s_effort", "title":"Named", "titleAuto":false, "workspaceId":"w1",
