@@ -114,9 +114,12 @@ pub fn model_download_plan(
     let mut message = format!("Downloading {name} ({label}).");
     if kind == "image"
         && let Some(set) = image_companion_set_for(&json!({ "name": name, "path": main["dest"] }))
-        && set["manualSetup"] == true
     {
-        message = format!("Downloading {name} ({label}) weights only. Supporting files must be set up separately.");
+        if set["manualSetup"] == true {
+            message = format!("Downloading {name} ({label}) weights only. Supporting files must be set up separately.");
+        } else if set["files"].as_array().is_some_and(|files| files.iter().any(|f| f.get("licenseUrl").is_some())) {
+            message = format!("Downloading {name} ({label}) with its text encoder and compact decoder.");
+        }
     }
     json!({
         "ok": true,
@@ -346,14 +349,19 @@ pub fn image_companion_set_for(model: &Value) -> Option<Value> {
         // 2.1 does not use the original Qwen Image components, even if they are already cached.
         static TWO_ONE: OnceLock<Regex> = OnceLock::new();
         if test(TWO_ONE.get_or_init(|| re(r"qwen[-_ ]?image[-_ .]?2[._-]1(?!\d)", "")), &text) {
-            return Some(manual_image_set(
-                "qwen-image-2.1",
-                "Qwen Image 2.1",
-                "Qwen3-VL 8B text encoder",
-                "Qwen Image 2.1 VAE",
-                20,
-                4.5,
-            ));
+            let turbo = text.contains("turbo");
+            return Some(json!({
+                "id": "qwen-image-2.1", "label": "Qwen Image 2.1",
+                "defaults": { "steps": if turbo { 8 } else { 20 }, "cfgScale": if turbo { 1.0 } else { 6.0 } },
+                "capabilities": ["create"],
+                "launchArgs": if turbo { json!(["--sampling-method", "euler", "--sigmas", "qwen-image-2.1-turbo"]) } else { json!(["--sampling-method", "euler"]) },
+                "files": [
+                    { "role": "llm", "repo": "Qwen/Qwen3-VL-8B-Instruct-GGUF", "file": "Qwen3VL-8B-Instruct-Q4_K_M.gguf", "saveAs": "llm-qwen3vl-8b-instruct-q4_k_m.gguf", "bytes": 5_027_784_800u64, "revision": "f982a07559d4a2f6c8744d840bf6fccab30eea96", "sha256": "67d1659bfe71b89d50b45a4ad1a9e5b997e5bb16ce5da66a6a6167abd569e9e2" },
+                    { "role": "vae", "repo": "Comfy-Org/Qwen-Image-2.1", "file": "vae/qwen_image_2.1_vae_bf16.safetensors", "saveAs": "vae-qwen-image-2.1.safetensors", "bytes": 675_509_688u64, "revision": "aacf31a6d48e707f352ecba714cee0680da3479b", "sha256": "bb21f7473051e1ac368515dd3f2e15cd44d7a11748ee8823e1ddca3e4876b7c9",
+                      "licenseUrl": "https://huggingface.co/Qwen/Qwen-Image-2.1/blob/main/LICENSE",
+                      "fallback": { "role": "taesd", "repo": "madebyollin/taeqi2_1", "file": "taeqi2_1.safetensors", "saveAs": "taesd-qwen-image-2.1.safetensors", "bytes": 30_591_264u64, "revision": "5d62f11fee0068b4df7bd699ddab685e32174010", "sha256": "6578b31cc5e336233a2c842eba61b56425bbcac97c7088705f7c7db93291887e" } }
+                ],
+            }));
         }
         static EDIT: OnceLock<Regex> = OnceLock::new();
         if test(EDIT.get_or_init(|| re(r"qwen[-_ ]?image[-_ ]?edit", "")), &text) {
@@ -434,6 +442,7 @@ pub fn image_companion_status(model: &Value, dir: &str, beside: &Map<String, Val
         .cloned()
         .unwrap_or_else(|| json!({}));
     let mut files = Vec::new();
+    let mut official_decoder = None;
     for f in set["files"].as_array().into_iter().flatten() {
         let role = text(f.get("role"));
         if set["manualSetup"] == true {
@@ -454,14 +463,29 @@ pub fn image_companion_status(model: &Value, dir: &str, beside: &Map<String, Val
         let shared = path::join(&[dir, &text(f.get("saveAs"))]);
         let fallback = f.get("fallback").map(|fb| path::join(&[dir, &text(fb.get("saveAs"))]));
         let own_path = own.filter(|o| nekko_js::truthy(Some(o))).map(nekko_js::display);
-        let found = match own_path {
+        let mut found = match own_path {
             Some(o) if present(&o) => Some(o),
             _ if present(&shared) => Some(shared.clone()),
             _ => fallback.clone().filter(|fb| present(fb)),
         };
+        let mut local_compact = false;
+        if let Some(license) = f.get("licenseUrl") {
+            if found.is_none() || found == fallback {
+                official_decoder = Some(json!({ "licenseUrl": license, "bytes": f["bytes"] }));
+                let local = preset.get("taesd").filter(|v| !v.is_null()).or_else(|| beside.get("taesd"));
+                if let Some(p) = local.and_then(Value::as_str).filter(|p| present(p)) {
+                    local_compact = true;
+                    found = Some(p.to_string());
+                }
+            }
+        }
         // Without a token a gated file cannot be fetched: report what will be.
         let gated = f.get("gated") == Some(&Value::Bool(true));
-        let fetches = if gated && !has_token && f.get("fallback").is_some() { &f["fallback"] } else { f };
+        let fetches = if (gated && !has_token || f.get("licenseUrl").is_some()) && f.get("fallback").is_some() {
+            &f["fallback"]
+        } else {
+            f
+        };
         let fetches_self = std::ptr::eq(fetches, f);
         let mut o = Map::new();
         o.insert("role".into(), json!(role));
@@ -472,7 +496,7 @@ pub fn image_companion_status(model: &Value, dir: &str, beside: &Map<String, Val
             o.insert("path".into(), json!(p));
         }
         let using = match &found {
-            Some(p) => fallback.as_deref() == Some(p.as_str()),
+            Some(p) => local_compact || fallback.as_deref() == Some(p.as_str()),
             None => !fetches_self,
         };
         o.insert("usingFallback".into(), json!(using));
@@ -497,6 +521,9 @@ pub fn image_companion_status(model: &Value, dir: &str, beside: &Map<String, Val
         }
         if set["manualSetup"] == true {
             out.insert("manualSetup".into(), json!(true));
+        }
+        if let Some(official) = official_decoder {
+            out.insert("officialDecoder".into(), official);
         }
         Value::Object(out)
     })
@@ -555,6 +582,16 @@ pub fn companions_beside(model: &Value, dirs: &[String]) -> Map<String, Value> {
 
 /// The text encoders and VAE to fetch for an image model (`imageCompanionsPlan`).
 pub fn image_companions_plan(model: &Value, status: &Value, token: Option<&str>, models_dir: &str) -> Value {
+    image_companions_plan_with_consent(model, status, token, models_dir, false)
+}
+
+pub fn image_companions_plan_with_consent(
+    model: &Value,
+    status: &Value,
+    token: Option<&str>,
+    models_dir: &str,
+    accept_official: bool,
+) -> Value {
     let name = text(model.get("name"));
     let (Some(set), false) = (image_companion_set_for(model), status.is_null()) else {
         return json!({
@@ -574,14 +611,22 @@ pub fn image_companions_plan(model: &Value, status: &Value, token: Option<&str>,
     let mut bytes = 0.0;
     let mut stood_in = String::new();
     for (i, file) in set["files"].as_array().into_iter().flatten().enumerate() {
-        if status["files"].get(i).and_then(|f| f.get("path")).is_some_and(|p| nekko_js::truthy(Some(p))) {
+        let license_choice = file.get("licenseUrl").is_some();
+        let upgrade = license_choice && accept_official && status["officialDecoder"].is_object();
+        if !upgrade && status["files"].get(i).and_then(|f| f.get("path")).is_some_and(|p| nekko_js::truthy(Some(p))) {
             continue;
         }
         let gated = file.get("gated") == Some(&Value::Bool(true));
         let has_token = token.is_some_and(|t| !t.is_empty());
-        let pick = if gated && !has_token && file.get("fallback").is_some() { &file["fallback"] } else { file };
+        let pick = if (gated && !has_token || license_choice && !upgrade) && file.get("fallback").is_some() {
+            &file["fallback"]
+        } else {
+            file
+        };
         let own = std::ptr::eq(pick, file);
-        if !own {
+        if !own && license_choice {
+            stood_in = " Includes the compact decoder; the official VAE is optional in image settings.".to_string();
+        } else if !own {
             stood_in = format!(
                 " Its VAE needs a Hugging Face token with the {} license accepted, so the small TAESD decoder stands in (slightly softer detail).",
                 text(file.get("repo"))
@@ -593,6 +638,11 @@ pub fn image_companions_plan(model: &Value, status: &Value, token: Option<&str>,
         r.insert("label".into(), json!(format!("{label} · {}", text(pick.get("role")))));
         r.insert("target".into(), json!(id));
         r.insert("url".into(), json!(hf_file_url(&text(pick.get("repo")), &text(pick.get("file")))));
+        if let Some(revision) = pick["revision"].as_str() {
+            r["url"] = json!(text(r.get("url")).replacen("/resolve/main/", &format!("/resolve/{revision}/"), 1));
+            r.insert("sha256".into(), pick["sha256"].clone());
+            r.insert("bytes".into(), pick["bytes"].clone());
+        }
         r.insert("dest".into(), json!(path::join(&[&dir, &text(pick.get("saveAs"))])));
         r.insert("group".into(), json!(format!("image-companions:{id}")));
         r.insert("groupLabel".into(), json!(format!("{label} · text encoders and VAE")));

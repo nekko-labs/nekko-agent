@@ -10,6 +10,9 @@ Thank you to everyone who built and maintains these.
 
 | Name | Used for | Version | License | License file | Source |
 | --- | --- | --- | --- | --- | --- |
+| Qwen3-VL 8B Instruct GGUF | Text encoder for Qwen Image 2.1, downloaded on demand | f982a075 | Apache-2.0 | vendor/model-licenses/qwen3-vl-Apache-2.0.txt | [Qwen](https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct-GGUF) |
+| TAEQI2.1 | Compact decoder for Qwen Image 2.1, downloaded on demand | 5d62f11f | MIT | vendor/model-licenses/taeqi2-1-MIT.txt | [madebyollin](https://huggingface.co/madebyollin/taeqi2_1) |
+| Qwen Image 2.1 official VAE | Optional direct download for noncommercial research or evaluation, after explicit license confirmation | aacf31a6 | Qwen Research License | vendor/model-licenses/qwen-image-2.1-research.txt | [Comfy-Org](https://huggingface.co/Comfy-Org/Qwen-Image-2.1/tree/main/vae) |
 | Electron and Chromium | The desktop app's window and browser engine | see package-lock.json | MIT | - | [electronjs.org](https://www.electronjs.org) |
 | React | The app's interface | see package-lock.json | MIT | - | [react.dev](https://react.dev) |
 | Mermaid | Diagrams in chat, and bundled in the iPhone app | 12.2.0 | MIT | vendor/mermaid/LICENSE | [mermaid-js/mermaid](https://github.com/mermaid-js/mermaid) |

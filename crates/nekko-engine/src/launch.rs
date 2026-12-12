@@ -672,14 +672,22 @@ pub fn diffusion_args(
     let beside = companions_beside(model, &owned.map(|o| vec![o.to_string()]).unwrap_or_default());
     let family = image_companion_set_for(model);
     let manual = family.as_ref().filter(|f| f["manualSetup"] == true);
+    let decoder_choice = family.as_ref().is_some_and(|f| {
+        f["files"].as_array().is_some_and(|files| files.iter().any(|f| f.get("licenseUrl").is_some()))
+    });
     if let Some(set) = manual {
         let status = image_companion_status(model, "", &beside, false);
         let missing = crate::acquire::missing_manual_image_files(&status);
         if !missing.is_empty() {
             return Err(crate::acquire::manual_image_setup_message(set, &missing));
         }
-    } else if let Some(shared) = shared {
-        let status = image_companion_status(model, shared, &Map::new(), false);
+    } else if shared.is_some() || decoder_choice {
+        let status = image_companion_status(
+            model,
+            shared.unwrap_or_default(),
+            &if decoder_choice { beside.clone() } else { Map::new() },
+            false,
+        );
         for f in status.get("files").and_then(Value::as_array).into_iter().flatten() {
             if let Some(p) = f.get("path").filter(|p| nekko_js::truthy(Some(p))) {
                 let role = if f.get("usingFallback") == Some(&Value::Bool(true)) {
@@ -691,10 +699,13 @@ pub fn diffusion_args(
             }
         }
     }
+    let resolved = |r: &str| decoder_choice && matches!(r, "llm" | "vae" | "taesd");
     for (k, v) in beside {
-        paths.insert(k, v);
+        if !resolved(&k) {
+            paths.insert(k, v);
+        }
     }
-    for r in ROLES {
+    for r in ROLES.into_iter().filter(|r| !resolved(r)) {
         if let Some(v) = preset.get(r).filter(|v| v.as_str().is_some_and(|s| !s.is_empty())) {
             paths.insert(r.into(), v.clone());
         }

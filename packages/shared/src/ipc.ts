@@ -1051,7 +1051,7 @@ export interface NekkoApi {
   /** An image model's text encoders and VAE: which it has, which it lacks, and their size. */
   engineImageCompanions(modelId: string): Promise<import('./engine.js').ImageCompanionStatus | null>;
   /** Fetch the text encoders and VAE an image model is missing. */
-  engineDownloadImageCompanions(modelId: string): Promise<{ ok: boolean; message: string }>;
+  engineDownloadImageCompanions(modelId: string, options?: { acceptOfficialDecoderLicense: boolean }): Promise<{ ok: boolean; message: string }>;
   /**
    * The curated run-option combos for a model (or all when no key is given).
    * Each combo names the base download, an optional drafter download, the

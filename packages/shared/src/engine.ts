@@ -179,6 +179,8 @@ export interface ImageCompanionStatus {
   }>;
   ready: boolean;
   missingBytes: number;
+  /** Optional licensed VAE, offered only while the full decoder is absent. */
+  officialDecoder?: { licenseUrl: string; bytes: number };
   /** Steps and CFG scale the family is tuned for. */
   defaults: { steps: number; cfgScale: number };
   /** Whether the family creates from text, edits a given image, or both. */
