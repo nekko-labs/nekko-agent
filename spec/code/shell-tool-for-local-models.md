@@ -99,9 +99,38 @@ use the folder the command really starts in. The folder is kept in memory per
 chat (with the chat's approved paths), so restarting the engine starts the
 next command in the chat project again.
 
+### A local model gets a short result and the whole output in a file (#4765)
+
+`[implemented, unit- and integration-tested; not run against a live local model]`
+The `bash` result cap was 60,000 UTF-16 units for every model. In the Qwen4
+chat two outputs (82 KB and 170 KB) put 32k and 36k tokens into the context,
+and every later call paid for them again.
+
+Now, when the turn's model runs on this computer (a local provider kind, or
+any provider on a loopback address) or its context window is known and under
+65,536 tokens, a `bash` result is capped at 8,000 units. A longer result is
+saved whole (after secret redaction, as the result is) to
+`<app folder>/scratch/tool-output/<chat>/<call>.txt`, and the result keeps
+its first three quarters of the cap and its last quarter (where a build or
+test run says how it ended), with one line between them saying how much was
+left out, where the whole output is, and to search it with rg or findstr or
+read part of it with `read_file`'s line range. The scratch folder is inside
+every local chat's folders, so reading it never prompts. Each chat keeps its
+newest 20 saved outputs; older ones are removed as new ones are saved. With
+no app folder (a context outside the engine), the result is cut with a note
+and nothing is saved. Cloud models with larger windows keep the 60,000 cap
+and the old head-only cut. Applies to every `bash` outcome (success, failure,
+timeout, cancel); `read_file`, `grep` and `start_process` output keep their
+own limits.
+
 ## Not done
 
 - The hint and the helpers are Windows only; macOS and Linux already have them.
 - `Select-String` is recognized only in PowerShell's own dialect; the `bash`
   tool on Windows runs cmd, so a `powershell -Command "... | Select-String"`
   keeps PowerShell's own exit status (0 when nothing matched).
+- The remembered folder lives in the engine's memory, not the chat file.
+- Saved outputs of a deleted chat stay in `scratch/tool-output` until the
+  scratch folder is cleared.
+- `read_file` keeps its 60,000-unit cap for every model.
+- No before/after measurement on a live Qwen4 chat yet.

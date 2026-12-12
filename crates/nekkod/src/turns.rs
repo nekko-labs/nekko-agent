@@ -2144,6 +2144,14 @@ impl Turns {
         } else {
             native_context(self, shared, settings, &workspaces, &mode, &session_id).map(|mut ctx| {
                 ctx.read_only_roots = read_only;
+                // A model on this computer, or one with a small context window,
+                // gets a shorter shell result and the whole output in a file (#4765).
+                let local = facts.get("provider").is_some_and(|p| {
+                    crate::admission::offline_provider_allowed(p)
+                        || p.get("kind").and_then(Value::as_str).is_some_and(nekko_turn::providers::is_local_kind)
+                });
+                let window = facts.get("contextWindow").and_then(Value::as_f64);
+                ctx.limits = nekko_tools::BashLimits::for_small_context(local, window);
                 ctx
             })
         };
