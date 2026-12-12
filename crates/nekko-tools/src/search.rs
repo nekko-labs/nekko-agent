@@ -32,8 +32,12 @@ use std::time::{Duration, Instant};
 /// Folders neither walker enters below the search root, whatever the ignore
 /// files say: version control, dependencies and the usual build output, for
 /// trees with no `.gitignore` to name them. A search rooted inside one works.
-const SKIP: &[&str] =
+pub const SKIP: &[&str] =
     &[".git", ".hg", ".svn", "node_modules", "dist", "out", "build", ".next", "target", ".venv", "coverage"];
+/// The most paths `glob` lists.
+pub const GLOB_LIMIT: usize = 200;
+/// How much of a file over [`MAX_FILE_BYTES`] is read to tell text from binary.
+pub const SNIFF_BYTES: usize = 8192;
 
 /// Files larger than this are not searched by a walk (a note names them): such
 /// files are mostly generated (lockfiles, logs, dumps). A file given as the
@@ -337,14 +341,20 @@ pub fn glob_files(
             true
         },
     );
-    let mut found = found.into_inner().unwrap_or_else(|e| e.into_inner());
+    let found = found.into_inner().unwrap_or_else(|e| e.into_inner());
+    Ok(glob_answer(found, overflow.load(Ordering::Relaxed), halt, limit))
+}
+
+/// The `glob` tool's text for the paths found: sorted, the first `limit`,
+/// and notes for what was left out.
+fn glob_answer(mut found: Vec<String>, overflow: bool, halt: Option<Halt>, limit: usize) -> String {
     sort_paths(&mut found, |s| s.as_str());
     let total = found.len();
     let mut notes = Vec::new();
     if total > limit {
         notes.push(format!(
             "[Showing the first {limit} of {}{total} files. Narrow the pattern or path to see the rest.]",
-            if overflow.load(Ordering::Relaxed) { "at least " } else { "" }
+            if overflow { "at least " } else { "" }
         ));
     }
     if let Some(h) = halt {
@@ -352,7 +362,7 @@ pub fn glob_files(
     }
     found.truncate(limit);
     let body = if found.is_empty() { "(no matches)".to_string() } else { found.join("\n") };
-    Ok(with_notes(body, &notes))
+    with_notes(body, &notes)
 }
 
 fn plural(n: usize, noun: &str) -> String {
@@ -633,30 +643,47 @@ fn search_file(
         // Named in a note only when it is text: a NUL in its first 8 KB marks
         // a picture, a video or an archive, which grep skips anyway.
         use std::io::Read;
-        let mut head = Vec::with_capacity(8192);
-        let binary = (&file).take(8192).read_to_end(&mut head).is_ok() && head.contains(&0);
+        let mut head = Vec::with_capacity(SNIFF_BYTES);
+        let binary = (&file).take(SNIFF_BYTES as u64).read_to_end(&mut head).is_ok() && head.contains(&0);
         return if binary { Ok(None) } else { Err(()) };
     }
     let mut sink = FileSink { req, rel, lines: Vec::new(), matches: 0, binary: false, full: false };
-    if searcher.search_file(matcher, &file, &mut sink).is_err() || sink.binary || sink.matches == 0 {
-        return Ok(None);
+    let failed = searcher.search_file(matcher, &file, &mut sink).is_err();
+    Ok(file_hits(sink, failed))
+}
+
+/// What a finished search of one file found, `None` for nothing to show.
+fn file_hits(sink: FileSink<'_>, failed: bool) -> Option<FileHits> {
+    if failed || sink.binary || sink.matches == 0 {
+        return None;
     }
-    Ok(Some(FileHits { rel: rel.to_string(), lines: sink.lines, matches: sink.matches }))
+    Some(FileHits { rel: sink.rel.to_string(), lines: sink.lines, matches: sink.matches })
+}
+
+/// [`search_file`] over a file held in memory. Searching its bytes as a
+/// reader is the very path `search_file` takes for a file (no memory map),
+/// in line and in multiline mode, so the results are the same.
+fn search_bytes(
+    searcher: &mut Searcher,
+    matcher: &grep_regex::RegexMatcher,
+    req: &GrepRequest,
+    file: &TreeFile,
+    rel: &str,
+    max_bytes: u64,
+) -> Result<Option<FileHits>, ()> {
+    if file.size > max_bytes {
+        let head = &file.bytes[..file.bytes.len().min(SNIFF_BYTES)];
+        return if head.contains(&0) { Ok(None) } else { Err(()) };
+    }
+    let mut sink = FileSink { req, rel, lines: Vec::new(), matches: 0, binary: false, full: false };
+    let failed = searcher.search_reader(matcher, file.bytes.as_slice(), &mut sink).is_err();
+    Ok(file_hits(sink, failed))
 }
 
 /// The `grep` tool's answer for `req` under `root` (a folder or a file).
 /// `Err` is a call the model must fix: a bad pattern, glob or type.
 pub fn grep(root: &str, req: &GrepRequest, deny: &Arc<DenySet>, stop: &Stop) -> Result<String, String> {
-    let mut mb = RegexMatcherBuilder::new();
-    // As ripgrep's --crlf: lines end in `\n` or `\r\n`, and `$` matches before
-    // either. A NUL can never match: binary detection stops at the first one.
-    mb.case_insensitive(req.ignore_case).multi_line(true).crlf(true).ban_byte(Some(0));
-    if req.multiline {
-        // A match may span lines (`crlf` set a line terminator; this lifts it).
-        mb.line_terminator(None).dot_matches_new_line(true);
-    }
-    let matcher = mb.build(&req.pattern).map_err(|e| regex_error(&req.pattern, &e.to_string()))?;
-
+    let matcher = grep_matcher(req)?;
     let root_path = Path::new(root);
     let mut hits: Vec<FileHits> = Vec::new();
     let mut too_big: Vec<String> = Vec::new();
@@ -671,26 +698,11 @@ pub fn grep(root: &str, req: &GrepRequest, deny: &Arc<DenySet>, stop: &Stop) -> 
         }
     } else {
         let mut builder = walker(root, deny);
-        if !req.globs.is_empty() {
-            let mut ob = ignore::overrides::OverrideBuilder::new(root);
-            for g in &req.globs {
-                ob.add(g).map_err(|e| format!("Invalid glob {g:?}: {e}"))?;
-            }
-            builder.overrides(ob.build().map_err(|e| e.to_string())?);
+        if let Some(o) = grep_overrides(root_path, req)? {
+            builder.overrides(o);
         }
-        if !req.types.is_empty() {
-            let mut tb = ignore::types::TypesBuilder::new();
-            tb.add_defaults();
-            for t in &req.types {
-                tb.select(t);
-            }
-            let types = tb.build().map_err(|_| {
-                format!(
-                    "Unknown file type in {:?}. Use ripgrep's type names, such as rust, ts, js, py, go, java, c, cpp, cs, kotlin, swift, md, json, yaml, toml, html, css, sh; or use glob instead.",
-                    req.types.join(",")
-                )
-            })?;
-            builder.types(types);
+        if let Some(t) = grep_types(req)? {
+            builder.types(t);
         }
         let found: Mutex<(Vec<FileHits>, Vec<String>)> = Mutex::new((Vec::new(), Vec::new()));
         let collected = AtomicUsize::new(0);
@@ -724,6 +736,60 @@ pub fn grep(root: &str, req: &GrepRequest, deny: &Arc<DenySet>, stop: &Stop) -> 
         );
         (hits, too_big) = found.into_inner().unwrap_or_else(|e| e.into_inner());
     }
+    Ok(grep_answer(hits, too_big, overflow.load(Ordering::Relaxed), halt, req))
+}
+
+/// The matcher for `req`'s pattern, or what the model must change.
+fn grep_matcher(req: &GrepRequest) -> Result<grep_regex::RegexMatcher, String> {
+    let mut mb = RegexMatcherBuilder::new();
+    // As ripgrep's --crlf: lines end in `\n` or `\r\n`, and `$` matches before
+    // either. A NUL can never match: binary detection stops at the first one.
+    mb.case_insensitive(req.ignore_case).multi_line(true).crlf(true).ban_byte(Some(0));
+    if req.multiline {
+        // A match may span lines (`crlf` set a line terminator; this lifts it).
+        mb.line_terminator(None).dot_matches_new_line(true);
+    }
+    mb.build(&req.pattern).map_err(|e| regex_error(&req.pattern, &e.to_string()))
+}
+
+/// `req`'s globs, relative to the search root.
+fn grep_overrides(root: &Path, req: &GrepRequest) -> Result<Option<ignore::overrides::Override>, String> {
+    if req.globs.is_empty() {
+        return Ok(None);
+    }
+    let mut ob = ignore::overrides::OverrideBuilder::new(root);
+    for g in &req.globs {
+        ob.add(g).map_err(|e| format!("Invalid glob {g:?}: {e}"))?;
+    }
+    ob.build().map(Some).map_err(|e| e.to_string())
+}
+
+/// `req`'s file types, by ripgrep's names.
+fn grep_types(req: &GrepRequest) -> Result<Option<ignore::types::Types>, String> {
+    if req.types.is_empty() {
+        return Ok(None);
+    }
+    let mut tb = ignore::types::TypesBuilder::new();
+    tb.add_defaults();
+    for t in &req.types {
+        tb.select(t);
+    }
+    tb.build().map(Some).map_err(|_| {
+        format!(
+            "Unknown file type in {:?}. Use ripgrep's type names, such as rust, ts, js, py, go, java, c, cpp, cs, kotlin, swift, md, json, yaml, toml, html, css, sh; or use glob instead.",
+            req.types.join(",")
+        )
+    })
+}
+
+/// The `grep` tool's text for what a search found.
+fn grep_answer(
+    mut hits: Vec<FileHits>,
+    mut too_big: Vec<String>,
+    overflow: bool,
+    halt: Option<Halt>,
+    req: &GrepRequest,
+) -> String {
     sort_paths(&mut hits, |h| h.rel.as_str());
     sort_paths(&mut too_big, |s| s.as_str());
 
@@ -747,7 +813,7 @@ pub fn grep(root: &str, req: &GrepRequest, deny: &Arc<DenySet>, stop: &Stop) -> 
         let total: u64 = hits.iter().map(|h| h.matches).sum();
         notes.push(format!("[{} in {}]", plural(total as usize, "matching line"), plural(hits.len(), "file")));
     }
-    if overflow.load(Ordering::Relaxed) || hits.iter().any(|h| h.lines.len() >= MAX_COLLECT) {
+    if overflow || hits.iter().any(|h| h.lines.len() >= MAX_COLLECT) {
         notes.push(format!(
             "[Stopped after {MAX_COLLECT} matching lines, so these results are incomplete. Narrow the pattern, path, glob or type.]"
         ));
@@ -761,7 +827,7 @@ pub fn grep(root: &str, req: &GrepRequest, deny: &Arc<DenySet>, stop: &Stop) -> 
         notes
             .push(format!("[Not searched, over 1 MB: {}{more}. Give one as the path to search it.]", shown.join(", ")));
     }
-    Ok(page(entries, req, noun, notes))
+    page(entries, req, noun, notes)
 }
 
 /// One page of `entries`: `offset` on, at most `head_limit` of them and
@@ -795,6 +861,266 @@ fn page(entries: Vec<String>, req: &GrepRequest, noun: &str, mut notes: Vec<Stri
     }
     with_notes(entries[start..end].join("\n"), &notes)
 }
+
+// ---------------------------------------------------------------------------
+// A tree held in memory: a sandbox chat's copy, sent out of its container
+// (#4783). The walk below keeps and skips exactly what [`walker`] does on a
+// disk, using the `ignore` crate's own matchers in its order: the globs
+// first, then `.ignore` and `.gitignore` from the entry's folder up to the
+// top of the tree, then git's global excludes, then the file types; and
+// [`keep`]'s skips. The search and the answer are the same functions.
+
+/// One file of a tree held in memory.
+#[derive(Clone, Debug, Default)]
+pub struct TreeFile {
+    /// Relative to the top of the tree, with `/`.
+    pub path: String,
+    /// Its size where it lives.
+    pub size: u64,
+    /// All of its bytes, or the first [`SNIFF_BYTES`] when it is over
+    /// [`MAX_FILE_BYTES`] and not the search root.
+    pub bytes: Vec<u8>,
+    /// A symbolic link: listed by `glob`, never searched.
+    pub link: bool,
+}
+
+/// Where the tree's paths are put for the matchers, which only compare paths.
+const TREE_TOP: &str = "/workspace";
+
+fn tree_join(dir: &str, name: &str) -> String {
+    if dir.is_empty() { name.to_string() } else { format!("{dir}/{name}") }
+}
+
+fn tree_parent(path: &str) -> Option<&str> {
+    if path.is_empty() { None } else { Some(path.rfind('/').map_or("", |i| &path[..i])) }
+}
+
+/// The path the matchers see for `path`, built as the walker builds its own.
+fn tree_path(path: &str) -> std::path::PathBuf {
+    let mut p = std::path::PathBuf::from(TREE_TOP);
+    for part in path.split('/').filter(|s| !s.is_empty()) {
+        p.push(part);
+    }
+    p
+}
+
+/// An ignore file's rules, read as `GitignoreBuilder::add` reads a file: line
+/// by line, a BOM off the first, a line that is not UTF-8 left out.
+fn tree_ignore_file(dir: &str, file: Option<&TreeFile>) -> ignore::gitignore::Gitignore {
+    let Some(file) = file.filter(|f| !f.link) else { return ignore::gitignore::Gitignore::empty() };
+    let mut b = ignore::gitignore::GitignoreBuilder::new(tree_path(dir));
+    let from = tree_path(&file.path);
+    let mut lines: Vec<&[u8]> = file.bytes.split(|&c| c == b'\n').collect();
+    if file.bytes.ends_with(b"\n") {
+        lines.pop();
+    }
+    for (i, line) in lines.into_iter().enumerate() {
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        let Ok(line) = std::str::from_utf8(line) else { continue };
+        let line = if i == 0 { line.trim_start_matches('\u{feff}') } else { line };
+        let _ = b.add_line(Some(from.clone()), line);
+    }
+    b.build().unwrap_or_else(|_| ignore::gitignore::Gitignore::empty())
+}
+
+type Rules = (ignore::gitignore::Gitignore, ignore::gitignore::Gitignore);
+
+struct MemTree<'a> {
+    files: std::collections::HashMap<&'a str, &'a TreeFile>,
+    /// Each folder's subfolders (sorted) and files; the top is "".
+    dirs: std::collections::HashMap<&'a str, (std::collections::BTreeSet<&'a str>, Vec<&'a TreeFile>)>,
+    /// Each folder's `.ignore` and `.gitignore` rules, read when first needed.
+    rules: std::collections::HashMap<String, std::rc::Rc<Rules>>,
+    global: ignore::gitignore::Gitignore,
+}
+
+impl<'a> MemTree<'a> {
+    fn new(files: &'a [TreeFile]) -> Self {
+        let mut tree = MemTree {
+            files: std::collections::HashMap::new(),
+            dirs: std::collections::HashMap::new(),
+            rules: std::collections::HashMap::new(),
+            // As `git_global(true)` builds it.
+            global: ignore::gitignore::Gitignore::global().0,
+        };
+        for f in files {
+            let p = f.path.as_str();
+            let mut parent = "";
+            for (i, _) in p.match_indices('/') {
+                let dir = &p[..i];
+                let name = if parent.is_empty() { dir } else { &dir[parent.len() + 1..] };
+                tree.dirs.entry(parent).or_default().0.insert(name);
+                parent = dir;
+            }
+            tree.dirs.entry(parent).or_default().1.push(f);
+            tree.files.insert(p, f);
+        }
+        tree
+    }
+
+    fn exists(&self, path: &str) -> bool {
+        self.files.contains_key(path) || self.dirs.contains_key(path)
+    }
+
+    /// The search root as a file, as `metadata(root).is_file()` sees it.
+    fn file_root(&self, root: &str) -> Option<&'a TreeFile> {
+        self.files.get(root).copied().filter(|f| !f.link)
+    }
+
+    fn rules(&mut self, dir: &str) -> std::rc::Rc<Rules> {
+        if let Some(r) = self.rules.get(dir) {
+            return r.clone();
+        }
+        let read = |name: &str| tree_ignore_file(dir, self.files.get(tree_join(dir, name).as_str()).copied());
+        let r = std::rc::Rc::new((read(".ignore"), read(".gitignore")));
+        self.rules.insert(dir.to_string(), r.clone());
+        r
+    }
+
+    /// `Ignore::matched` for the options [`walker`] sets: whether the walk
+    /// leaves out `path` (in folder `dir`).
+    fn skipped(
+        &mut self,
+        path: &str,
+        dir: &str,
+        is_dir: bool,
+        globs: Option<&ignore::overrides::Override>,
+        types: Option<&ignore::types::Types>,
+    ) -> bool {
+        let p = tree_path(path);
+        if let Some(globs) = globs {
+            let m = globs.matched(&p, is_dir);
+            if !m.is_none() {
+                return m.is_ignore();
+            }
+        }
+        let (mut by_ignore, mut by_git) = (ignore::Match::None, ignore::Match::None);
+        let mut at = Some(dir.to_string());
+        while let Some(d) = at {
+            let rules = self.rules(&d);
+            if by_ignore.is_none() {
+                by_ignore = rules.0.matched(&p, is_dir).map(|_| ());
+            }
+            if by_git.is_none() {
+                by_git = rules.1.matched(&p, is_dir).map(|_| ());
+            }
+            at = tree_parent(&d).map(str::to_string);
+        }
+        if by_ignore.or(by_git).or(self.global.matched(&p, is_dir).map(|_| ())).is_ignore() {
+            return true;
+        }
+        types.is_some_and(|t| t.matched(&p, is_dir).is_ignore())
+    }
+
+    /// Walk from `root` (a folder), giving each file the walk keeps to `visit`
+    /// with its path relative to `root`. `visit` returns false to end the
+    /// walk. The reason, when the cancel or the budget ended it.
+    fn walk(
+        &mut self,
+        root: &str,
+        globs: Option<&ignore::overrides::Override>,
+        types: Option<&ignore::types::Types>,
+        stop: &Stop,
+        mut visit: impl FnMut(&str, &'a TreeFile) -> bool,
+    ) -> Option<Halt> {
+        let rel = |p: &'a str| if root.is_empty() { p } else { &p[root.len() + 1..] };
+        let mut stack = vec![root.to_string()];
+        while let Some(dir) = stack.pop() {
+            let Some((subdirs, files)) = self.dirs.get(dir.as_str()).cloned() else { continue };
+            for name in subdirs {
+                if let Some(h) = stop.halt() {
+                    return Some(h);
+                }
+                let p = tree_join(&dir, name);
+                // `keep`: the skip list, another repository or worktree, a tagged cache.
+                let kept = !SKIP.contains(&name)
+                    && !self.exists(&tree_join(&p, ".git"))
+                    && !self.exists(&tree_join(&p, "CACHEDIR.TAG"));
+                if kept && !self.skipped(&p, &dir, true, globs, types) {
+                    stack.push(p);
+                }
+            }
+            for f in files {
+                if let Some(h) = stop.halt() {
+                    return Some(h);
+                }
+                if !self.skipped(&f.path, &dir, false, globs, types) && !visit(rel(&f.path), f) {
+                    return None;
+                }
+            }
+        }
+        None
+    }
+}
+
+/// [`grep`] over a tree held in memory, from `root` (a path in it, "" for
+/// its top): the same matches, notes and pages a search of the same tree on
+/// a disk gives.
+pub fn grep_tree(files: &[TreeFile], root: &str, req: &GrepRequest, stop: &Stop) -> Result<String, String> {
+    let matcher = grep_matcher(req)?;
+    let mut tree = MemTree::new(files);
+    let (mut hits, mut too_big, mut halt, mut overflow) = (Vec::new(), Vec::new(), None, false);
+    if let Some(f) = tree.file_root(root) {
+        let name = root.rsplit('/').next().unwrap_or(root);
+        match search_bytes(&mut searcher(req), &matcher, req, f, name, u64::MAX) {
+            Ok(Some(h)) => hits.push(h),
+            Ok(None) => {}
+            Err(()) => too_big.push(name.to_string()),
+        }
+    } else {
+        let top = tree_path(root);
+        let (globs, types) = (grep_overrides(&top, req)?, grep_types(req)?);
+        let mut s = searcher(req);
+        let mut collected = 0;
+        halt = tree.walk(root, globs.as_ref(), types.as_ref(), stop, |rel, f| {
+            if f.link {
+                return true;
+            }
+            match search_bytes(&mut s, &matcher, req, f, rel, MAX_FILE_BYTES) {
+                Ok(None) => true,
+                Ok(Some(h)) => {
+                    collected += h.lines.len().max(1);
+                    hits.push(h);
+                    overflow = collected >= MAX_COLLECT;
+                    !overflow
+                }
+                Err(()) => {
+                    too_big.push(rel.to_string());
+                    true
+                }
+            }
+        });
+    }
+    Ok(grep_answer(hits, too_big, overflow, halt, req))
+}
+
+/// [`glob_files`] over a tree held in memory, from `root` ("" for its top).
+pub fn glob_tree(
+    files: &[TreeFile],
+    root: &str,
+    pattern: Option<&Value>,
+    limit: usize,
+    stop: &Stop,
+) -> Result<String, String> {
+    let re = glob_regex(pattern)?;
+    let mut tree = MemTree::new(files);
+    if tree.file_root(root).is_some() {
+        let hit = re.find(&[]).is_some() && limit > 0;
+        return Ok(if hit { String::new() } else { "(no matches)".into() });
+    }
+    let (mut found, mut overflow) = (Vec::new(), false);
+    let halt = tree.walk(root, None, None, stop, |rel, _| {
+        if re.find(&rel.encode_utf16().collect::<Vec<_>>()).is_some() {
+            found.push(rel.to_string());
+            overflow = found.len() >= MAX_COLLECT;
+        }
+        !overflow
+    });
+    Ok(glob_answer(found, overflow, halt, limit))
+}
+
+#[cfg(test)]
+mod tree_tests;
 
 #[cfg(test)]
 mod tests {
