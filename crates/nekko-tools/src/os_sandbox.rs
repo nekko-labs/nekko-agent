@@ -195,6 +195,8 @@ impl crate::bash::CommandRunner for SandboxRunner {
 mod tests {
     use super::*;
 
+    // The Seatbelt profile is text for macOS, with `/` paths; Windows joins and escapes them differently.
+    #[cfg(unix)]
     #[test]
     fn the_profile_closes_credentials_and_opens_only_what_the_policy_names() {
         let policy = Policy { read: vec!["/data/plugins/x/1.0.0".into()], write: vec!["/work/my \"proj\"".into()] };

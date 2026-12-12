@@ -64,13 +64,16 @@ pub struct Profiles {
     layout: Layout,
     /// Where the list is read: settings.json in the flat layout.
     registry: Arc<nekko_settings::SettingsStore>,
+    /// Files no chat's tools may reach with a store set per profile
+    /// ([`Profiles::deny_always`]).
+    always_denied: std::sync::Mutex<Vec<String>>,
 }
 
 impl Profiles {
     /// The flat layout: every profile's stores are `stores`.
     pub fn flat(stores: Arc<ProfileStores>) -> Arc<Self> {
         let registry = stores.settings.store.clone();
-        Arc::new(Self { layout: Layout::Flat(stores), registry })
+        Arc::new(Self { layout: Layout::Flat(stores), registry, always_denied: Default::default() })
     }
 
     /// A store set per profile id, the list read from `registry`. Used by
@@ -80,7 +83,7 @@ impl Profiles {
         registry: Arc<nekko_settings::SettingsStore>,
         sets: HashMap<String, Arc<ProfileStores>>,
     ) -> Arc<Self> {
-        Arc::new(Self { layout: Layout::PerProfile(sets), registry })
+        Arc::new(Self { layout: Layout::PerProfile(sets), registry, always_denied: Default::default() })
     }
 
     /// The profile ids, in the user's order; never empty.
@@ -165,13 +168,22 @@ impl Profiles {
         (owner == profile && stores.sessions.meta(chat_id).is_some()).then_some(stores)
     }
 
+    /// Deny `files` to every chat once each profile has its own folder:
+    /// files at the machine level holding every profile's secrets (a dev
+    /// build's keystore stand-ins, `keys::stand_in_files`), which no chat
+    /// should read raw. The flat layout has no namespaces to keep apart.
+    pub fn deny_always(&self, files: Vec<String>) {
+        *self.always_denied.lock().unwrap_or_else(|e| e.into_inner()) = files;
+    }
+
     /// What the tools of a chat in `profile` may never reach, whatever the
     /// sandbox mode or an approval says (`ToolContext::deny`): every other
     /// profile's own folder and the folders (`workspaces`) only other profiles
     /// list. A root that would also cover this profile's folder or one of its
-    /// folders is left out: what the profile lists stays its own. In the flat
-    /// layout every profile shares the one folder and one settings file, so
-    /// the set is empty.
+    /// folders is left out: what the profile lists stays its own. With a
+    /// folder per profile, also the [`Profiles::deny_always`] files. In the
+    /// flat layout every profile shares the one folder and one settings
+    /// file, so the set is empty.
     pub fn deny_for(&self, profile: &str) -> nekko_tools::DenySet {
         let own = self.stores(profile);
         let mut own_paths: Vec<String> = workspace_paths(&own.settings.store.shared());
@@ -191,6 +203,11 @@ impl Profiles {
                 }
                 deny.add(&root, Some(other.clone()));
                 seen.push(root);
+            }
+        }
+        if matches!(self.layout, Layout::PerProfile(_)) {
+            for file in self.always_denied.lock().unwrap_or_else(|e| e.into_inner()).iter() {
+                deny.add(file, None);
             }
         }
         deny
@@ -370,6 +387,24 @@ mod tests {
             .unwrap();
         let flat = Profiles::flat(one);
         assert!(flat.deny_for("p_work").is_empty(), "the flat layout denies nothing");
+
+        // #4615: the machine-level keystore stand-ins hold every profile's
+        // secrets, so every chat is denied them, its own profile's included.
+        let machine = crate::profiles::MachineDir::new(root.path());
+        let files: Vec<String> =
+            crate::keys::stand_in_files(&machine).iter().map(|p| p.to_string_lossy().into_owned()).collect();
+        assert!(files.iter().any(|f| f.ends_with("settings-keystore.json")));
+        assert!(files.iter().any(|f| f.ends_with("tokens-keystore.json")));
+        profiles.deny_always(files.clone());
+        for profile in ["p_home", "p_work"] {
+            let deny = profiles.deny_for(profile);
+            for file in &files {
+                assert!(deny.denies(file).is_some(), "{profile} may read {file}");
+            }
+            assert!(deny.denies(&home_dir).is_none() || profile == "p_work", "its own folder stays reachable");
+        }
+        flat.deny_always(files);
+        assert!(flat.deny_for("p_work").is_empty(), "the flat layout has no namespaces to keep apart");
     }
 
     #[test]

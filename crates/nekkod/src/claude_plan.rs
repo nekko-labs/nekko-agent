@@ -10,6 +10,7 @@
 
 use nekko_settings::SettingsStore;
 use serde_json::{Value, json};
+#[cfg(test)]
 use std::path::Path;
 
 /// The notice's id; the renderer removes it from `notices` when dismissed.
@@ -55,10 +56,9 @@ pub fn notice(now_ms: f64) -> Value {
 }
 
 /// Delete Claude tokens, turn off Claude plan providers, record the notice.
-pub fn migrate(dir: &Path, settings: &SettingsStore, now_ms: f64) -> Result<Migrated, String> {
+pub fn migrate(tokens: &nekko_oauth::TokenStore, settings: &SettingsStore, now_ms: f64) -> Result<Migrated, String> {
     let mut done = Migrated::default();
 
-    let tokens = crate::keys::tokens(dir);
     if tokens.path().exists()
         && let Value::Object(all) = tokens.load()
     {
@@ -70,11 +70,8 @@ pub fn migrate(dir: &Path, settings: &SettingsStore, now_ms: f64) -> Result<Migr
 
     // Read from disk, not through the store: a store read caches the file, and
     // a startup that finds nothing to change must not pin settings.json in
-    // memory before anything else has looked at it.
-    let current = match std::fs::read(settings.path()) {
-        Ok(bytes) => Value::Object(nekko_settings::from_text(&String::from_utf8_lossy(&bytes))),
-        Err(_) => Value::Object(nekko_settings::defaults()),
-    };
+    // memory before anything else has looked at it. Both files of a split store.
+    let current = Value::Object(settings.read_files());
     let mut providers = current.get("providers").and_then(Value::as_array).cloned().unwrap_or_default();
     done.providers = turn_off_plans(&mut providers);
     if !done.providers.is_empty() {
@@ -137,6 +134,12 @@ mod tests {
         std::fs::write(d.join(name), v.to_string()).unwrap();
     }
 
+    /// The flat layout's sign-in tokens in `d`.
+    fn token_store(d: &Path) -> nekko_oauth::TokenStore {
+        let (machine, scope) = (crate::profiles::MachineDir::new(d), crate::profiles::ProfileScope::flat(d));
+        crate::keys::tokens(&machine, &scope)
+    }
+
     #[test]
     fn deletes_claude_tokens_disables_plan_providers_and_records_the_notice_once() {
         let d = dir("full");
@@ -164,7 +167,7 @@ mod tests {
         );
         let settings = SettingsStore::new(&d);
 
-        let done = migrate(&d, &settings, 1_760_000_000_000.0).unwrap();
+        let done = migrate(&token_store(&d), &settings, 1_760_000_000_000.0).unwrap();
         assert_eq!(done.tokens, ["claude", "claude:acct", "legacy-key"]);
         assert_eq!(done.providers, ["plan"]);
 
@@ -189,7 +192,7 @@ mod tests {
         assert_eq!(notices[0]["actions"][0]["id"], "connect-claude-agent");
 
         // The next start finds nothing to do and adds nothing.
-        assert!(migrate(&d, &settings, 1_760_000_000_001.0).unwrap().is_empty());
+        assert!(migrate(&token_store(&d), &settings, 1_760_000_000_001.0).unwrap().is_empty());
         assert_eq!(settings.get()["notices"].as_array().unwrap().len(), 1);
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -198,7 +201,7 @@ mod tests {
     fn a_dismissed_notice_stays_dismissed_and_a_clean_install_is_untouched() {
         let d = dir("clean");
         let settings = SettingsStore::new(&d);
-        assert!(migrate(&d, &settings, 1.0).unwrap().is_empty());
+        assert!(migrate(&token_store(&d), &settings, 1.0).unwrap().is_empty());
         assert!(!d.join("tokens.json").exists(), "no tokens.json is created");
         assert!(!d.join("settings.json").exists(), "no settings.json is written");
         // Nor is the store's cache filled: a settings.json written afterwards is what it reads.
@@ -212,7 +215,7 @@ mod tests {
             json!({ "providers": [{ "id": "plan", "kind": "anthropic", "auth": "subscription", "enabled": false }], "notices": [] }),
         );
         let settings = SettingsStore::new(&d);
-        assert!(migrate(&d, &settings, 1.0).unwrap().is_empty());
+        assert!(migrate(&token_store(&d), &settings, 1.0).unwrap().is_empty());
         assert_eq!(settings.get()["notices"], json!([]));
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -222,7 +225,7 @@ mod tests {
         let d = dir("token-only");
         write(&d, "tokens.json", json!({ "claude:a": { "provider": "claude", "accessToken": "a" } }));
         let settings = SettingsStore::new(&d);
-        let done = migrate(&d, &settings, 1.0).unwrap();
+        let done = migrate(&token_store(&d), &settings, 1.0).unwrap();
         assert_eq!(done.tokens, ["claude:a"]);
         assert_eq!(settings.get()["notices"][0]["id"], NOTICE_ID);
         let _ = std::fs::remove_dir_all(&d);
