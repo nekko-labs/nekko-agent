@@ -12,6 +12,11 @@ class ChatCardTest {
     private fun chat(json: String) = SessionSummary.from(Json.parseToJsonElement(json))!!
     private fun prs(json: String) = PullRequest.list(Json.parseToJsonElement(json))
 
+    @Test fun `an incognito chat says so in the list`() {
+        assertTrue(chat("""{"id":"a","incognito":true}""").incognito)
+        assertFalse(chat("""{"id":"b"}""").incognito)
+    }
+
     @Test fun `names Claude models as the desktop card does`() {
         assertEquals("Opus 5.5", ChatCard.modelName("claude-opus-5-5"))
         assertEquals("Sonnet 4.5", ChatCard.modelName("claude-sonnet-4-5-20250929"))

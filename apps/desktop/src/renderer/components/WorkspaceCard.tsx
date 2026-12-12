@@ -9,7 +9,7 @@ import { useShown } from '../simpleMode.js';
 import { allPanes } from '../layout.js';
 import { useGitStatus } from '../useGitStatus.js';
 import {
-  ArchiveIcon, BranchIcon, ChatIcon, CheckIcon, CloseIcon, CodeIcon, CompactIcon, PencilIcon, QuestionIcon, RobotIcon, RocketIcon, SleepIcon, TerminalIcon, TrashIcon,
+  ArchiveIcon, BranchIcon, ChatIcon, CheckIcon, CloseIcon, CodeIcon, CompactIcon, IncognitoIcon, PencilIcon, QuestionIcon, RobotIcon, RocketIcon, SleepIcon, TerminalIcon, TrashIcon,
   WarningIcon, WorktreeIcon,
 } from '../icons.js';
 import { ARCHIVE_ROW_ATTR, archiveWithExit } from '../archiveExit.js';
@@ -404,10 +404,14 @@ function WorkspaceCardImpl({
       {zoneTint !== undefined && <span className="agent-chip-zone" style={{ background: `var(--zone-tint-${zoneTint})` }} aria-hidden />}
       <div className="agent-chip-heading flex items-center gap-2">
         {terminal ? <TerminalIcon className="h-3.5 w-3.5 shrink-0" /> : !(hideDoneGlyph && statusGroupOf(session, status) === 'status:done') && <StatusIcon status={status ?? (session ? agentStatusOfLane('idle', undefined, wakeSourcesOf(session)) : 'idle')} />}
-        {session && !projectMatch && <span className="shrink-0 text-ink-faint" role="img" aria-label={codingChat ? 'Coding chat' : 'Conversation'} data-chat-intent={codingChat ? 'coding' : 'conversation'}>
+        {/* An incognito chat wears the incognito hat in place of its chat or project icon. */}
+        {session?.incognito ? <span className="shrink-0 text-ink-faint" role="img" aria-label="Incognito chat" data-chat-intent="incognito">
+          <IncognitoIcon className="h-3.5 w-3.5" />
+        </span>
+        : session && !projectMatch && <span className="shrink-0 text-ink-faint" role="img" aria-label={codingChat ? 'Coding chat' : 'Conversation'} data-chat-intent={codingChat ? 'coding' : 'conversation'}>
           {codingChat ? <CodeIcon className="h-3.5 w-3.5" /> : <ChatIcon className="h-3.5 w-3.5" />}
         </span>}
-        {projectMatch && <ProjectAvatar match={projectMatch} publishTarget={publishTarget} onPublished={() => {
+        {projectMatch && !session?.incognito && <ProjectAvatar match={projectMatch} publishTarget={publishTarget} onPublished={() => {
           if (publishTarget?.kind === 'workspace') refreshProjectIcon(publishTarget.id);
           else if (publishTarget?.kind === 'chat') {
             refreshChatIcon();

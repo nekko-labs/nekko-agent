@@ -31,6 +31,13 @@ A chat answers two questions, and the controls must keep them apart:
 
 An incognito chat may still use the internet, and a chat with internet access may still stay on one machine.
 
+## An incognito chat looks incognito
+
+`[implemented 2026-12-12; renderer unit test and a hidden desktop capture; phone protocol tests on iOS and Android, phone rows not yet captured]` User intent (Philip, 2026-12-12): "an incognito chat should show the incognito icon for the chat's icon."
+
+- In the desktop and Local Web UI Agents panel, an incognito chat's row shows the incognito hat where the chat, coding or project icon would be.
+- On iPhone and Android the chat list shows the hat before the title (their rows lead with the status icon, as before). Both apps draw the desktop's own icon.
+
 ## Incognito lifetime: the chat ends when its last window closes
 
 - An incognito chat exists only while a window shows it: a desktop chat pane, a wall window, a Local Web UI tab, or a phone chat screen on the device that started it.
