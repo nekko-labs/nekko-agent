@@ -7,6 +7,7 @@ import { startTelemetryTermsReminder } from './telemetryTerms.js';
 import { useModelCatalogVersion } from './modelCatalog.js';
 import { startLiveRuns } from './liveRuns.js';
 import { startSessionSummaryRefresh } from './sessionSummaryRefresh.js';
+import { startShareRefresh } from './shareService.js';
 import { startAgentSubscription } from './agentSubscription.js';
 import { startDesktopNotifications } from './notifications.js';
 import { startCompactionStatus } from './compactionStatus.js';
@@ -45,6 +46,7 @@ import { profilesEnabled } from './profiles.js';
 import { DeepLinkListener } from './components/DeepLink.js';
 import { CustomizeExperience } from './components/CustomizeExperience.js';
 import { CommandCenterView } from './views/CommandCenterView.js';
+import { AgentsPage } from './components/CustomLayout.js';
 import { MissingSurface } from './components/MissingSurface.js';
 import { usePluginSlot } from './mods/PluginSlot.js';
 import { ModFrame } from './mods/ModFrame.js';
@@ -52,13 +54,14 @@ import { officialSurface } from '@nekko-agent/shared';
 import { ViewSkeleton } from './components/Skeleton.js';
 import { frameCommitted } from './framePainted.js';
 import {
-  ArtifactsView, ConnectorsView, DesignBoardView, FleetView, GitView, MemoryView, ModelsWorkspace, OnboardingView,
+  ArtifactsView, ConnectorsView, DesignBoardView, FleetView, GitView, MemoryView, ModelsWorkspace, OnboardingView, PluginsView,
   SettingsView, SkillsView, TrainingView, WorkflowsView, prefetchViews,
 } from './lazyViews.js';
 import { ClaudePlanSheet } from './components/claude/ClaudeAgent.js';
 /** Each view's page, by registry id; an id with no page draws a placeholder (#4332). */
 const VIEW_BODIES: Partial<Record<View, () => React.JSX.Element>> = {
-  command: () => <CommandCenterView />,
+  // A plugin's layout can draw the Agents page (#4336).
+  command: () => <AgentsPage nekko={<CommandCenterView />} />,
   artifacts: () => <ArtifactsView />,
   skills: () => <SkillsView />,
   training: () => <TrainingView />,
@@ -66,6 +69,7 @@ const VIEW_BODIES: Partial<Record<View, () => React.JSX.Element>> = {
   design: () => <DesignBoardView />,
   models: () => <ModelsWorkspace />,
   connectors: () => <ConnectorsView />,
+  plugins: () => <PluginsView />,
   git: () => <GitView />,
   memory: () => <MemoryView />,
   fleet: () => <FleetView />,
@@ -145,6 +149,7 @@ export function App() {
     });
   }, []);
   useEffect(() => startSessionSummaryRefresh(refreshSessions), [refreshSessions]);
+  useEffect(() => startShareRefresh(), []);
   // Take only the streams of the chats this window shows (agentSubscription.ts);
   // every chat's start, waits and end still arrive for the sidebar and board.
   useEffect(() => startAgentSubscription({ list: () => useStore.getState().sessions, watch: (fn) => useStore.subscribe(fn) }), []);

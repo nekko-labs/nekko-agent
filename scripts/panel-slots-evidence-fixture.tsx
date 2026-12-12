@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { useStore } from '../apps/desktop/src/renderer/store';
 import { putCachedSession } from '../apps/desktop/src/renderer/sessionCache';
 import { takePlacements } from '../apps/desktop/src/renderer/placements';
+import { takeLayout } from '../apps/desktop/src/renderer/layouts';
 import { openSettingsPage } from '../apps/desktop/src/renderer/settingsPage';
 import { App } from '../apps/desktop/src/renderer/App';
 import { UpdateProvider } from '../apps/desktop/src/renderer/components/UpdateBanner';
@@ -24,12 +25,16 @@ const from = { plugin: 'com.example.gpu', name: 'GPU kit', version: '1.0.0', lev
 const page = { id: 'com.example.gpu:page', kind: 'panel', label: 'GPU', slots: ['main', 'board.pane'], platforms: ['desktop'], entry: 'panel.html', from };
 const temps = { id: 'com.example.gpu:temps', kind: 'panel', label: 'Temperatures', slots: ['chat.footer', 'settings.section', 'board.pane'], platforms: ['desktop'], entry: 'temps.html', from };
 const load = { id: 'com.example.gpu:load', kind: 'monitor', label: 'GPU load', slots: ['dock.monitors'], platforms: ['desktop'], entry: 'temps.html', from };
-const installed = [{ id: 'com.example.gpu', name: 'GPU kit', version: '1.0.0', level: 'mod', enabled: true, verified: false, permissions: ['chats:read', 'hardware:read'], contentHash: 'h', fingerprint: 'f', installedAt: 0 }];
+// Custom layouts (#4336): one that draws the Agents page, one that never says it drew.
+const desk = { id: 'com.example.gpu:desk', kind: 'layout', label: 'GPU desk', slots: ['main'], platforms: ['desktop'], entry: 'layout.html', from };
+const broken = { id: 'com.example.gpu:broken', kind: 'layout', label: 'Broken desk', slots: ['main'], platforms: ['desktop'], entry: 'broken.html', from };
+const surfaces = [page, temps, load, desk, broken];
+const installed = [{ id: 'com.example.gpu', name: 'GPU kit', version: '1.0.0', level: 'mod', enabled: true, verified: false, permissions: ['chats:read', 'chats:content', 'hardware:read'], contentHash: 'h', fingerprint: 'f', installedAt: 0 }];
 const settings: any = { providers: [provider], workspaceFolders: [], workspaces: [], theme: 'light', experimental: {}, agent: {}, ui: {}, commandWall: { ...DEFAULT_WALL_STATE, root: { id: 'pane_1', kind: 'chat', refId: 'parent' }, zones: true, activeZone: 'pane_1', layout: { ...DEFAULT_WALL_STATE.layout, mode: 'grid' }, autoAdd: false, watermark: Date.now(), dock: { ...DEFAULT_WALL_STATE.dock, show: true, simpleShow: true }, agentPanel: { show: false, orientation: 'vertical' } } };
 const bridge: any = {
   getSettings: async () => useStore.getState().settings,
   listProviders: async () => [provider],
-  pluginSurfaces: async () => ({ items: [page, temps, load], slots: [], problems: [], safeMode: false }),
+  pluginSurfaces: async () => ({ items: surfaces, slots: [], problems: [], safeMode: false }),
   listPlugins: async () => installed,
   getSystemStats: async () => ({ cpuPct: 23, cpuCores: 10, memUsedMB: 12288, memTotalMB: 32768 }),
   listSessionSummaries: async () => records.map(summarizeSession),
@@ -47,13 +52,14 @@ const bridge: any = {
 };
 Object.assign(window, { nekko: new Proxy(bridge, { get(t, k: string) { if (k in t) return t[k]; if (k.startsWith('list')) return () => Promise.resolve([]); if (k.startsWith('on')) return () => () => {}; return () => Promise.resolve(null); } }) });
 localStorage.clear();
-useStore.setState({ view: 'command', providers: [provider], providersLoaded: true, models, activeProviderId: 'fixture', sessions: records.map(summarizeSession), terminals: [], workspaces: [], activeSessionId: 'parent', activeWorkspaceId: null, settings, settingsLoaded: true, onboardingOpen: false, pluginSurfaces: [page, temps, load], pluginGrants: { 'com.example.gpu': ['chats:read', 'hardware:read'] }, activeSkillBySession: {}, prsBySession: {}, installedSkillDefs: [], contextPanelOpen: false, pushToast: () => {} } as any);
+useStore.setState({ view: 'command', providers: [provider], providersLoaded: true, models, activeProviderId: 'fixture', sessions: records.map(summarizeSession), terminals: [], workspaces: [], activeSessionId: 'parent', activeWorkspaceId: null, settings, settingsLoaded: true, onboardingOpen: false, pluginSurfaces: surfaces, pluginGrants: { 'com.example.gpu': ['chats:read', 'chats:content', 'hardware:read'] }, activeSkillBySession: {}, prsBySession: {}, installedSkillDefs: [], contextPanelOpen: false, pushToast: (_kind: string, message: string) => { (window as any).toasts = [...((window as any).toasts ?? []), message]; return ''; } } as any);
 records.forEach(putCachedSession);
 
 // The runner drives scenes through these.
 Object.assign(window, {
   evidence: {
     place: (p: Record<string, string>) => takePlacements(p),
+    layout: (id: string | null) => takeLayout(id),
     view: (v: string) => useStore.getState().setView(v as any),
     page: (id: string | null) => useStore.getState().setPluginPage(id),
     settings: (id: string) => openSettingsPage(id),

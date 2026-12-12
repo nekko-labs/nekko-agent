@@ -692,6 +692,8 @@ export interface Session {
    * once restored) means the chat is live.
    */
   archivedAt?: number | null;
+  /** Last archive or restore decision (epoch ms), independent of transcript updates. */
+  archiveChangedAt?: number;
   createdAt: number;
   updatedAt: number;
 }

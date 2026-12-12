@@ -15,6 +15,8 @@ struct AccountView: View {
     @State private var confirmSignOut = false
     @State private var showReopen = false
     @State private var storefrontCountryCode: String? = nil
+    @State private var passkeyState: CloudSync.PasskeyState?
+    @State private var passkeyAuthorizer = SystemPasskeys()
 
     var body: some View {
         Group {
@@ -31,6 +33,8 @@ struct AccountView: View {
         .sheet(isPresented: $showReopen) {
             AccountReopenView()
         }
+        .passkeyOffer()
+        .task(id: cloud.signedIn) { passkeyState = cloud.signedIn ? try? await cloud.passkeys() : nil }
         .task {
             storefrontCountryCode = await Storefront.current?.countryCode
             guard cloud.signedIn else { return }
@@ -62,6 +66,15 @@ struct AccountView: View {
                     .listRowInsets(EdgeInsets())
             }
 
+            // The reminder: an account without a passkey. Later hides it for 30 days, and a second Later ends it.
+            if passkeyState?.reminder == true {
+                Section {
+                    PasskeyReminderView(cloud: cloud, authorizer: passkeyAuthorizer) {
+                        Task { passkeyState = try? await cloud.passkeys() }
+                    }
+                }
+            }
+
             // Plan and billing.
             Section {
                 planRow
@@ -85,6 +98,10 @@ struct AccountView: View {
 
             // Signed-in devices.
             Section {
+                NavigationLink(destination: AccountPasskeysView()) {
+                    Label("Passkeys", systemImage: "key").labelStyle(.quietRow)
+                }
+                .accessibilityIdentifier("account.passkeys")
                 NavigationLink(destination: AccountSessionsView()) {
                     Label("Signed-in devices", systemImage: "iphone").labelStyle(.quietRow)
                 }

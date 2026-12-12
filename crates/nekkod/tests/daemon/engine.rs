@@ -349,13 +349,13 @@ async fn downloads_models_itself_and_merges_the_hosts_jobs() {
 /// system's own tar (bsdtar on Windows and macOS writes zip from the name).
 fn engine_archive(dir: &std::path::Path) -> (String, &'static str, Vec<u8>) {
     let (build, name, exe) = if cfg!(windows) {
-        ("win-x64-cpu", "llama-b12969-bin-win-cpu-x64.zip", "llama-server.exe")
+        ("win-x64-cpu", "llama-b13002-bin-win-cpu-x64.zip", "llama-server.exe")
     } else if cfg!(target_os = "macos") {
-        ("macos-arm64-metal", "llama-b12969-bin-macos-arm64.tar.gz", "llama-server")
+        ("macos-arm64-metal", "llama-b13002-bin-macos-arm64.tar.gz", "llama-server")
     } else if cfg!(target_arch = "aarch64") {
-        ("linux-arm64-cpu", "llama-b12969-bin-ubuntu-arm64.tar.gz", "llama-server")
+        ("linux-arm64-cpu", "llama-b13002-bin-ubuntu-arm64.tar.gz", "llama-server")
     } else {
-        ("linux-x64-cpu", "llama-b12969-bin-ubuntu-x64.tar.gz", "llama-server")
+        ("linux-x64-cpu", "llama-b13002-bin-ubuntu-x64.tar.gz", "llama-server")
     };
     let src = dir.join("archive-src/build/bin");
     std::fs::create_dir_all(&src).unwrap();
@@ -403,11 +403,11 @@ async fn fake_github_inner(name: &'static str, archive: Vec<u8>, download_delay_
     let port = listener.local_addr().unwrap().port();
     let digest: String = sha2::Sha256::digest(&archive).iter().map(|b| format!("{b:02x}")).collect();
     let release = json!({
-        "tag_name": "b12969",
+        "tag_name": "b13002",
         "assets": [{ "name": name, "browser_download_url": format!("http://127.0.0.1:{port}/dl/{name}"), "size": archive.len(), "digest": format!("sha256:{digest}") }],
     });
     let app = axum::Router::new()
-        .route("/repos/ggml-org/llama.cpp/releases/tags/b12969", get(move || async move { axum::Json(release) }))
+        .route("/repos/ggml-org/llama.cpp/releases/tags/b13002", get(move || async move { axum::Json(release) }))
         .route(
             &format!("/dl/{name}"),
             get(move || async move {
@@ -437,12 +437,12 @@ async fn installs_and_removes_the_engine_itself() {
     let (_, preview) = post(d.port, "engine:installPreview", json!(["llama", build]), Some(TOKEN)).await;
     assert_eq!(
         (preview["version"].clone(), preview["files"][0]["name"].clone()),
-        (json!("b12969"), json!(name)),
+        (json!("b13002"), json!(name)),
         "{preview}"
     );
     let (status, started) = post(d.port, "engine:install", json!([build, "llama"]), Some(TOKEN)).await;
     assert_eq!(status, 200, "{started}");
-    assert_eq!(started["message"], "Downloading llama.cpp b12969.", "{started}");
+    assert_eq!(started["message"], "Downloading llama.cpp b13002.", "{started}");
     let job =
         job_until(d.port, started["jobId"].as_str().unwrap(), |j| j["state"] == "done" || j["state"] == "failed").await;
     assert_eq!(job["state"], "done", "{job}");
@@ -452,7 +452,7 @@ async fn installs_and_removes_the_engine_itself() {
     assert!(!data.join("engine").join(&build).join(name).exists(), "the archive is gone once unpacked");
     let record: Value =
         serde_json::from_str(&std::fs::read_to_string(data.join("engine/engine.json")).unwrap()).unwrap();
-    assert_eq!((record["buildId"].clone(), record["version"].clone()), (json!(build), json!("b12969")));
+    assert_eq!((record["buildId"].clone(), record["version"].clone()), (json!(build), json!("b13002")));
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -462,7 +462,7 @@ async fn installs_and_removes_the_engine_itself() {
     let (_, detected) = post(d.port, "engine:detect", json!(["llama"]), Some(TOKEN)).await;
     assert_eq!(
         (detected["source"].clone(), detected["version"].clone()),
-        (json!("managed"), json!("b12969")),
+        (json!("managed"), json!("b13002")),
         "{detected}"
     );
     assert!(
@@ -541,13 +541,13 @@ fn engine_archive_with_tokenize(
     tokenize_bin: &std::path::Path,
 ) -> (String, &'static str, Vec<u8>) {
     let (build, name, server_exe, tokenize_exe) = if cfg!(windows) {
-        ("win-x64-cpu", "llama-b12969-bin-win-cpu-x64.zip", "llama-server.exe", "llama-tokenize.exe")
+        ("win-x64-cpu", "llama-b13002-bin-win-cpu-x64.zip", "llama-server.exe", "llama-tokenize.exe")
     } else if cfg!(target_os = "macos") {
-        ("macos-arm64-metal", "llama-b12969-bin-macos-arm64.tar.gz", "llama-server", "llama-tokenize")
+        ("macos-arm64-metal", "llama-b13002-bin-macos-arm64.tar.gz", "llama-server", "llama-tokenize")
     } else if cfg!(target_arch = "aarch64") {
-        ("linux-arm64-cpu", "llama-b12969-bin-ubuntu-arm64.tar.gz", "llama-server", "llama-tokenize")
+        ("linux-arm64-cpu", "llama-b13002-bin-ubuntu-arm64.tar.gz", "llama-server", "llama-tokenize")
     } else {
-        ("linux-x64-cpu", "llama-b12969-bin-ubuntu-x64.tar.gz", "llama-server", "llama-tokenize")
+        ("linux-x64-cpu", "llama-b13002-bin-ubuntu-x64.tar.gz", "llama-server", "llama-tokenize")
     };
     let src = dir.join("tok-archive-src/build/bin");
     std::fs::create_dir_all(&src).unwrap();
@@ -612,9 +612,9 @@ fn seed_managed_engine(
 ///
 /// Layout:
 /// * Fake HF serves a tiny GGUF (chat modality).
-/// * Pre-seeded managed engine at version `b1` (behind the pin `b12969`).
+/// * Pre-seeded managed engine at version `b1` (behind the pin `b13002`).
 /// * A `<model>.probe_fail` marker makes the fake tokenize exit non-zero initially.
-/// * Fake GitHub serves the b12969 archive for the update.
+/// * Fake GitHub serves the b13002 archive for the update.
 /// * After the engine installs, the marker is removed and the re-probe passes.
 #[tokio::test(flavor = "multi_thread")]
 async fn probe_saves_verdict_queues_update_in_model_group_and_reprobe_clears_block() {
@@ -633,7 +633,7 @@ async fn probe_saves_verdict_queues_update_in_model_group_and_reprobe_clears_blo
     // test 500 ms to remove the .probe_fail marker before the reprobe fires.
     let gh = fake_github_slow_archive(archive_name, archive_bytes, 500).await;
 
-    // Pre-seed the managed engine at version b1 (behind the pin b12969).
+    // Pre-seed the managed engine at version b1 (behind the pin b13002).
     // The probe will fire after the model downloads and find this engine.
     let fake_server = root.join(format!("fake-server{}", std::env::consts::EXE_SUFFIX));
     std::fs::write(&fake_server, b"not really llama-server").unwrap();
@@ -736,7 +736,7 @@ async fn probe_saves_verdict_queues_update_in_model_group_and_reprobe_clears_blo
         let Ok(lib) = serde_json::from_str::<Value>(&raw) else { continue };
         let reads = &lib["models"][lib_model_id]["engineReads"];
         if reads["ok"] == true {
-            // Verdict was updated with the new engine version (b12969).
+            // Verdict was updated with the new engine version (b13002).
             assert_ne!(reads["version"].as_str(), Some("b1"), "re-probe must use new engine version");
             break;
         }
@@ -747,7 +747,7 @@ async fn probe_saves_verdict_queues_update_in_model_group_and_reprobe_clears_blo
     std::fs::remove_dir_all(root).ok();
 }
 
-/// A GitHub that serves the pinned b12969 release (via `/releases/tags/b12969`)
+/// A GitHub that serves the pinned b13002 release (via `/releases/tags/b13002`)
 /// and a release list whose newest usable build is b13100.  Both archives may use the
 /// same bytes; the job id embeds the build_id, so the same directory is reused.
 async fn fake_github_with_latest(
@@ -765,7 +765,7 @@ async fn fake_github_with_latest(
     let latest_digest: String = sha2::Sha256::digest(&latest_bytes).iter().map(|b| format!("{b:02x}")).collect();
 
     let pin_release = json!({
-        "tag_name": "b12969",
+        "tag_name": "b13002",
         "assets": [{
             "name": pin_name,
             "browser_download_url": format!("http://127.0.0.1:{port}/dl/{pin_name}"),
@@ -793,7 +793,7 @@ async fn fake_github_with_latest(
     };
     let list = json!([decoy("v1.1.1", false), decoy("b13200", true), latest_release, pin_release.clone()]);
     let app = axum::Router::new()
-        .route("/repos/ggml-org/llama.cpp/releases/tags/b12969", get(move || async move { axum::Json(pin_release) }))
+        .route("/repos/ggml-org/llama.cpp/releases/tags/b13002", get(move || async move { axum::Json(pin_release) }))
         .route("/repos/ggml-org/llama.cpp/releases", get(move || async move { axum::Json(list) }))
         .route(&format!("/dl/{pin_name}"), get(move || async move { pin_bytes }))
         .route(&format!("/dl/{latest_name}"), get(move || async move { latest_bytes }));
@@ -825,10 +825,10 @@ fn latest_archive_name() -> &'static str {
 ///
 /// Layout:
 /// * Fake HF serves a tiny GGUF (chat modality).
-/// * Pre-seeded managed engine at version `b12969` (at the pin; no auto-update).
-/// * Fake GitHub serves b12969 (pin) + b13100 (latest).
+/// * Pre-seeded managed engine at version `b13002` (at the pin; no auto-update).
+/// * Fake GitHub serves b13002 (pin) + b13100 (latest).
 /// * Initial probe fires after model downloads, finds the .probe_fail marker,
-///   saves `{version:"b12969",ok:false}`.  No engine update job is queued.
+///   saves `{version:"b13002",ok:false}`.  No engine update job is queued.
 /// * `engine:installLatest` is called.  b13100 installs and the reprobe clears.
 #[tokio::test(flavor = "multi_thread")]
 async fn install_tag_latest_clears_at_pin_block() {
@@ -841,17 +841,17 @@ async fn install_tag_latest_clears_at_pin_block() {
     let hf = fake_hugging_face(tiny_gguf("llama", "Tiny")).await;
     let tokenize_bin = fake_llama_tokenize();
 
-    // Build an archive for the pin (b12969) and reuse its bytes for the latest (b13100).
+    // Build an archive for the pin (b13002) and reuse its bytes for the latest (b13100).
     let (build_id, pin_archive_name, pin_archive_bytes) = engine_archive_with_tokenize(&root, &tokenize_bin);
     let latest_name = latest_archive_name();
     let latest_bytes = pin_archive_bytes.clone(); // same fake binary, different release tag
 
     let gh = fake_github_with_latest(pin_archive_name, pin_archive_bytes, latest_name, latest_bytes).await;
 
-    // Pre-seed the managed engine at version b12969 (at the pin).
+    // Pre-seed the managed engine at version b13002 (at the pin).
     let fake_server = root.join(format!("fake-server{}", std::env::consts::EXE_SUFFIX));
     std::fs::write(&fake_server, b"not really llama-server").unwrap();
-    seed_managed_engine(&data, &build_id, "b12969", &fake_server, &tokenize_bin);
+    seed_managed_engine(&data, &build_id, "b13002", &fake_server, &tokenize_bin);
 
     let home = root.join("home");
     let h = home.to_string_lossy().to_string();
@@ -886,7 +886,7 @@ async fn install_tag_latest_clears_at_pin_block() {
         job_until(d.port, &format!("{model_id_job}:{extra}"), |j| j["state"] == "done").await;
     }
 
-    // Poll for the initial verdict: probe ran on b12969 engine and found it failing.
+    // Poll for the initial verdict: probe ran on b13002 engine and found it failing.
     let library_path = data.join("models/library.json");
     let lib_model_id = "chat/acme_tiny-GGUF/tiny-Q4_K_M";
     let deadline = Instant::now() + Duration::from_secs(30);
@@ -896,7 +896,7 @@ async fn install_tag_latest_clears_at_pin_block() {
         let Ok(raw) = std::fs::read_to_string(&library_path) else { continue };
         let Ok(lib) = serde_json::from_str::<Value>(&raw) else { continue };
         if let Some(reads) = lib["models"][lib_model_id].get("engineReads")
-            && reads["version"] == "b12969"
+            && reads["version"] == "b13002"
             && reads["ok"] == false
         {
             break;

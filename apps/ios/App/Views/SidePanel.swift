@@ -6,14 +6,18 @@ import SwiftUI
 /// chat list it opened over offers (search, feedback, New chat).
 @Observable @MainActor
 final class SidePanel {
+    /// How near the left edge a drag must start to be the host's own.
+    static let edge: CGFloat = 24
     /// 0 closed, 1 open; between while a finger drags it.
     var progress: CGFloat = 0
+    /// The panel's width on this screen, set by its host.
+    @ObservationIgnored var width: CGFloat = 320
     /// The chat list's own actions, handed over as the panel opens.
     var search: (() -> Void)?
     var feedback: (() -> Void)?
     var newChat: (() -> Void)?
-    /// Counts each settle open, for the haptic.
-    var opens = 0
+    /// Drag progress can reach either endpoint before the gesture settles.
+    private var settledOpen = false
 
     /// The chat list hands over its actions as it appears, so the edge swipe offers them too.
     func offer(search: (() -> Void)?, feedback: (() -> Void)?, newChat: (() -> Void)?) {
@@ -22,12 +26,13 @@ final class SidePanel {
         self.newChat = newChat
     }
 
-    func settle(open: Bool, reduceMotion: Bool = UIAccessibility.isReduceMotionEnabled) {
+    func settle(open: Bool, reduceMotion: Bool = UIAccessibility.isReduceMotionEnabled, haptic: Bool = true) {
         // Critically damped: it follows through from the finger and never overshoots.
         let curve: Animation = reduceMotion ? .easeOut(duration: open ? 0.2 : 0.15)
             : .spring(response: open ? 0.42 : 0.32, dampingFraction: 1)
         withAnimation(curve) { progress = open ? 1 : 0 }
-        if open { opens += 1 }
+        if open && haptic && !settledOpen { UISelectionFeedbackGenerator().selectionChanged() }
+        settledOpen = open
     }
 }
 
@@ -42,7 +47,7 @@ struct SidePanelHost<Content: View>: View {
     @State private var panel = SidePanel()
     /// Where a drag started from, as progress.
     @State private var dragFrom: CGFloat?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     @Environment(\.palette) private var palette
 
     var body: some View {
@@ -85,8 +90,8 @@ struct SidePanelHost<Content: View>: View {
             // which the accessibility audit reads as an unlabelled element.
             .simultaneousGesture(p > 0 || edgeSwipe ? drag(width: width, fromEdge: p == 0) : nil)
             .environment(panel)
+            .onChange(of: width, initial: true) { _, w in panel.width = w }
         }
-        .sensoryFeedback(.impact(weight: .light), trigger: panel.opens)
     }
 
     /// Opens from the edge or closes from anywhere, with the finger, then settles by where it was flung.
@@ -95,7 +100,7 @@ struct SidePanelHost<Content: View>: View {
             .onChanged { v in
                 let from = dragFrom ?? panel.progress
                 if dragFrom == nil {
-                    if fromEdge && v.startLocation.x > 24 { return }
+                    if fromEdge && v.startLocation.x > SidePanel.edge { return }
                     // A vertical drag is the panel's scroll, not a close.
                     guard abs(v.translation.width) > abs(v.translation.height) else { return }
                     dragFrom = from
@@ -126,7 +131,7 @@ struct SidePanelGlass: View {
     }
 }
 
-/// What the panel holds: search and New, the big destinations, More, where
+/// What the panel holds: search and New, the big destinations, Extras, where
 /// the chats come from, recent chats, and the account with Settings.
 struct SidePanelView: View {
     let panel: SidePanel
@@ -137,7 +142,7 @@ struct SidePanelView: View {
     @Environment(CloudSync.self) private var cloud
     @Environment(ConnectorsModel.self) private var connectors
     @Environment(\.palette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     @AppStorage("sidePanel.more") private var moreOpen = false
     @AppStorage("sidePanel.code") private var codeOpen = false
     @State private var accountOpen = false
@@ -153,19 +158,22 @@ struct SidePanelView: View {
                     big("Agents", mark: PixelCat(happy: false, shocked: false, blink: false), 0, selected: true, id: "panel.chats") { go(nil) }
                     big("Library", mark: Image("nav-library").resizable().scaledToFit(), 1, id: "panel.library") { go(.library) }
                     big("Code", mark: Image("nav-code").resizable().scaledToFit(), 2, id: "panel.code") {
-                        withAnimation(groupCurve) { codeOpen.toggle() }
+                        codeOpen.toggle()
                     }
                     .accessibilityValue(codeOpen ? String(localized: "Expanded") : String(localized: "Collapsed"))
                     group(open: codeOpen) { code }
                     // Kitts (the bots that replace Automations) get a big row here when they ship (design v3).
-                    big("More", mark: Image("nav-more").resizable().scaledToFit(), 3, id: "panel.more") {
-                        withAnimation(groupCurve) { moreOpen.toggle() }
+                    big("Extras", mark: Image("nav-more").resizable().scaledToFit(), 3, id: "panel.more") {
+                        moreOpen.toggle()
                     }
                     .accessibilityValue(moreOpen ? String(localized: "Expanded") : String(localized: "Collapsed"))
                     group(open: moreOpen) { more }
                     // Show chats from is in the agents page's filter menu now (2026-12-07).
                     if !recent.isEmpty { recentGroup }
                 }
+                // On the values: a change to @AppStorage does not carry withAnimation's curve.
+                .animation(groupCurve, value: codeOpen)
+                .animation(groupCurve, value: moreOpen)
                 .padding(.top, 20)
                 .padding(.bottom, 20)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -180,27 +188,23 @@ struct SidePanelView: View {
         .foregroundStyle(palette.ink)
     }
 
-    /// The curve a group opens and closes with: the account row's critically damped spring, or a short fade.
-    private var groupCurve: Animation {
-        reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.34, dampingFraction: 1)
+    /// The curve a group opens and closes with: the account row's critically damped spring. Reduce Motion: none, its rows fade.
+    private var groupCurve: Animation? {
+        reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 1)
     }
 
-    /// A group of rows (Code, More): it grows open in place, clipped so its rows never overlap what is
-    /// below, and its rows arrive one after another (see `stagger`). Closing folds it back.
+    /// A group of rows (Code, Extras), indented to the head's title. The whole section unrolls from under its
+    /// head and rolls back up: its rows are always there, and only the height showing them changes.
     private func group<Rows: View>(open: Bool, @ViewBuilder rows: () -> Rows) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if open { rows() }
-        }
-        .clipped()
-    }
-
-    /// A row of a group: a short fade and an 8pt slide, about 30 ms after the one above. Reduce Motion: a fade only.
-    private func stagger(_ index: Int) -> AnyTransition {
-        if reduceMotion { return .opacity }
-        return .asymmetric(
-            insertion: AnyTransition.opacity.combined(with: .offset(y: -8))
-                .animation(.easeOut(duration: 0.22).delay(0.03 * Double(index))),
-            removal: .opacity)
+        VStack(alignment: .leading, spacing: 0) { rows() }
+            .padding(.leading, 40)
+            .fixedSize(horizontal: false, vertical: true)
+            .opacity(reduceMotion && !open ? 0 : 1)
+            .animation(reduceMotion ? .easeOut(duration: 0.15) : groupCurve, value: open)
+            .frame(height: open ? nil : 0, alignment: .top)
+            .clipped()
+            .allowsHitTesting(open)
+            .accessibilityHidden(!open)
     }
 
     /// Search the chats, and New chat.
@@ -273,28 +277,20 @@ struct SidePanelView: View {
     /// Code: the git provider's pull requests, the automations, the logs, the files.
     @ViewBuilder private var code: some View {
         row("Git", "nav-git", detail: connectors.gitProvider?.label, id: "chats.menu.pullRequests") { go(.pullRequests) }
-            .transition(stagger(0))
         // Kitts take this row's place when they ship (nekko-designs/iphone-glass-side-panel-design-v3.html).
         row("Automations", "nav-automations", id: "panel.automations") { go(.automations) }
-            .transition(stagger(1))
         row("Logs", "nav-logs", id: "computer.logs") { go(.logs) }
-            .transition(stagger(2))
         row("Files", "nav-files", id: "computer.files") { go(.files) }
-            .transition(stagger(3))
     }
 
     @ViewBuilder private var more: some View {
         row("Computers", "nav-computers", detail: computersDetail, id: "panel.computers") { go(.computers) }
-            .transition(stagger(0))
         if phone.available {
             row("Models on this iPhone", "nav-models", id: "panel.phoneModels") { go(.phoneModels) }
-                .transition(stagger(1))
         }
         row("Connectors", "nav-connectors", detail: connectors.gitProvider?.label, id: "panel.connectors") { go(.connectors) }
-            .transition(stagger(2))
         if let feedback = panel.feedback {
             row("Send feedback", "nav-feedback", id: "computer.feedback") { act(feedback) }
-                .transition(stagger(3))
         }
     }
 
@@ -454,7 +450,7 @@ struct SidePanelView: View {
 private struct Arrive: ViewModifier {
     let index: Int
     let progress: CGFloat
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         let t = min(1, max(0, progress * 1.5 - CGFloat(index) * 0.08))
@@ -462,13 +458,10 @@ private struct Arrive: ViewModifier {
     }
 }
 
-/// A row's press: a neutral wash and a slight scale, quickly.
+/// A row's press: a slight scale, quickly. No wash behind it: what the row opens is the answer.
 private struct PanelPress: ButtonStyle {
-    @Environment(\.palette) private var palette
-
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(palette.ink.opacity(configuration.isPressed ? 0.06 : 0), in: RoundedRectangle(cornerRadius: 10).inset(by: -4))
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }

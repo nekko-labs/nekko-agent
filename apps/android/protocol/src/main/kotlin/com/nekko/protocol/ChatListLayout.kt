@@ -16,14 +16,13 @@ import java.util.Locale
  * (`ChatListLayout.swift`), kept as a phone preference rather than a computer
  * setting.
  *
- * The defaults are the list as it was: by project, in the desktop's dragged
- * order (newest first for the rest), with previews and archived chats shown,
- * and empty project folders hidden.
+ * The defaults: by project, most recently updated first, with archived chats
+ * shown and empty project folders hidden. There is no manual order (#4557, as
+ * the desktop dropped it in #4556): chats always sort by the chosen field.
  */
 data class ChatListView(
     val groupBy: GroupBy = GroupBy.PROJECT,
-    val sortBy: SortBy = SortBy.MANUAL,
-    /** Manual order has no direction: it is whatever was dragged on the computer. */
+    val sortBy: SortBy = SortBy.UPDATED,
     val ascending: Boolean = false,
     /** Archived chats, after their group's active ones (in an Archived group when not by project). */
     val showArchived: Boolean = true,
@@ -48,7 +47,7 @@ data class ChatListView(
     enum class GroupBy(val wire: String) { PROJECT("project"), STATUS("status"), DATE("date"), COMPUTER("computer"), NONE("none") }
 
     /** No "Date created" as on the desktop: the phone's summaries carry only the last update. */
-    enum class SortBy(val wire: String) { MANUAL("manual"), UPDATED("updated"), NAME("name") }
+    enum class SortBy(val wire: String) { UPDATED("updated"), NAME("name") }
 
     val isStandard: Boolean get() = this == STANDARD
 
@@ -77,14 +76,17 @@ data class ChatListView(
     companion object {
         val STANDARD = ChatListView()
 
-        /** A saved view keeps every field that is still valid; the rest fall back to the defaults. */
+        /**
+         * A saved view keeps every field that is still valid; the rest fall back to the defaults.
+         * A view saved on the old Manual sort reads as Last updated, newest first.
+         */
         fun parse(raw: String?): ChatListView {
             val o = runCatching { Json.parseToJsonElement(raw ?: return STANDARD) }.getOrNull().obj() ?: return STANDARD
             fun flag(k: String, d: Boolean) = (o[k] as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toBooleanStrictOrNull() ?: d
             return ChatListView(
                 groupBy = GroupBy.entries.firstOrNull { it.wire == o.str("groupBy") } ?: STANDARD.groupBy,
                 sortBy = SortBy.entries.firstOrNull { it.wire == o.str("sortBy") } ?: STANDARD.sortBy,
-                ascending = flag("ascending", STANDARD.ascending),
+                ascending = if (o.str("sortBy") == "manual") STANDARD.ascending else flag("ascending", STANDARD.ascending),
                 showArchived = flag("showCompleted", flag("showArchived", STANDARD.showArchived)), // legacy key wins; the new one is read too
                 showEmptyGroups = flag("showEmptyGroups", STANDARD.showEmptyGroups),
                 showModel = flag("showModel", STANDARD.showModel),
@@ -180,8 +182,7 @@ object ChatSections {
 
         if (view.groupBy == ChatListView.GroupBy.PROJECT) {
             val groups = ChatGroup.of(chats, folders).mapNotNull { g ->
-                val active = if (view.sortBy == ChatListView.SortBy.MANUAL) g.active else g.active.sortedWith(sort)
-                val s = section(g.key, g.name, active, done(g.archived))
+                val s = section(g.key, g.name, g.active.sortedWith(sort), done(g.archived))
                 // General is listed only when it has chats; a folder unless empty ones are hidden.
                 if (s.chats.isEmpty() && (g.key == ChatGroup.GENERAL || !view.showEmptyGroups)) null else s
             }
@@ -252,9 +253,8 @@ object ChatSections {
         }
     }
 
-    /** Active chats in the view's order. Manual: dragged ones first, then most recent. */
+    /** Active chats in the view's order. A chat's saved `order` (an old desktop drag) is not read. */
     fun comparator(view: ChatListView): Comparator<SessionSummary> = when (view.sortBy) {
-        ChatListView.SortBy.MANUAL -> compareBy<SessionSummary> { it.order == null }.thenBy { it.order ?: 0.0 }.thenByDescending { it.updatedAt }
         ChatListView.SortBy.UPDATED -> if (view.ascending) compareBy { it.updatedAt } else compareByDescending { it.updatedAt }
         ChatListView.SortBy.NAME -> {
             val byName = Comparator<SessionSummary> { a, b -> naturalCompare(a.title, b.title) }

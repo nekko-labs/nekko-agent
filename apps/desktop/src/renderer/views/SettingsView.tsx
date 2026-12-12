@@ -42,7 +42,7 @@ import { SettingsSearch } from '../components/SettingsSearch.js';
 import { AgentsBreadcrumb } from '../components/AgentsBreadcrumb.js';
 import { ProjectManagementToggles, PullRequestToggles } from '../components/WorkTrackingToggles.js';
 import { WallLayoutSettings } from './WallLayoutSettings.js';
-import { AnimationsSection, DesktopBehaviorSection, FunSection } from './DesktopBehaviorSections.js';
+import { AccessibilitySection, AnimationsSection, DesktopBehaviorSection, FunSection } from './DesktopBehaviorSections.js';
 import { SidebarSettings } from './SidebarSettings.js';
 import { StorageSettings, formatBytes } from '../components/StorageSettings.js';
 import { PluginsSettings } from '../components/PluginsSettings.js';
@@ -60,6 +60,7 @@ import { forwardWheelToContent } from '../railWheel.js';
 import { AgentServerSection } from '../components/server/AgentServerSection.js';
 import { YourLookSection } from '../components/YourLookSection.js';
 import { EditLayoutSection } from '../components/EditLayoutSection.js';
+import { LayoutSection } from '../components/LayoutSection.js';
 import { ChoiceList, SettingRow, SettingsLabel, SettingsSection } from '../components/SettingsSection.js';
 import { RowsSkeleton } from '../components/Skeleton.js';
 
@@ -254,7 +255,7 @@ export function SettingsView() {
     <div className="settings-panel" onWheel={(e) => forwardWheelToContent(e, scrollRef.current)}>
       <aside className="settings-rail">
         {!hasAppChrome && <h1 className="view-title">{tr('settings.title')}</h1>}
-        {/* Skills and Connectors moved to the rail's More group (2026-12-09). */}
+        {/* Skills and Connectors moved to the rail's Extras group (2026-12-09). */}
         <div aria-label="Shortcuts" className="settings-shortcuts">
           <button className="settings-nav-item" onClick={openCustomize}>Customize</button>
           <button type="button" className="settings-nav-item" aria-current={active === SERVER_GROUP.id ? 'page' : undefined} onClick={() => goTo(SERVER_GROUP.id)}>
@@ -376,6 +377,7 @@ export function SettingsView() {
             </SettingsGroup>
             <SettingsGroup id="customize">
               <ErrorBoundary label="Your look"><YourLookSection /></ErrorBoundary>
+              <ErrorBoundary label="Layout"><LayoutSection /></ErrorBoundary>
               <ErrorBoundary label="Edit layout"><EditLayoutSection /></ErrorBoundary>
               <SettingsSection id="appearance" title="Theme">
                 <ErrorBoundary label="Appearance"><ThemePresetPicker settings={settings} update={update} /></ErrorBoundary>
@@ -389,6 +391,9 @@ export function SettingsView() {
                 />
               </SettingsSection>
               {/* Keep existing subsection anchors while the rail groups them under Customize. */}
+              <div id="settings-accessibility">
+                <AccessibilitySection settings={settings} update={update} />
+              </div>
               <div id="settings-style">
                 <ErrorBoundary label="Style"><StyleSection settings={settings} update={update} /></ErrorBoundary>
               </div>
@@ -1318,7 +1323,7 @@ export function UpdatesSection({ settings, update }: { settings: AppSettings; up
   const [catalogState, setCatalogState] = useState<'idle' | 'checking' | 'done' | 'failed'>('idle');
   // The app toggle also writes the legacy `autoUpdate` field: the main-process
   // startup check and the first-run prompt still read it.
-  const setCheck = (key: keyof UpdateCheckSettings, v: boolean) =>
+  const setCheck = (key: Exclude<keyof UpdateCheckSettings, 'channel'>, v: boolean) =>
     update({ updates: { ...settings.updates, [key]: v }, ...(key === 'app' ? { autoUpdate: v } : {}) });
   const runCatalogChecks = async () => {
     setCatalogState('checking');
@@ -1357,6 +1362,18 @@ export function UpdatesSection({ settings, update }: { settings: AppSettings; up
     >
       {licensesOpen && <OpenSourceLicenses onClose={() => setLicensesOpen(false)} />}
       <SettingRow title="App updates" detail="Connects to the internet to look for new versions." control={<Toggle aria-label="App updates" on={checks.app} onChange={(v) => void setCheck('app', v)} />} />
+      {!isWeb && (
+        <SettingRow
+          title="Update channel"
+          detail={checks.channel === 'nightly'
+            ? 'Every night\'s build, signed like a release. Newest features, and sometimes new bugs.'
+            : 'A tested release once a week. Each one ran as a nightly first.'}
+          control={<select id="update-channel" className="quiet-field w-[180px] py-1" aria-label="Update channel" value={checks.channel} onChange={(e) => update({ updates: { ...settings.updates, channel: e.target.value === 'nightly' ? 'nightly' : 'stable' } })}>
+            <option value="stable">Stable (weekly)</option>
+            <option value="nightly">Nightly</option>
+          </select>}
+        />
+      )}
       <div className="mt-(--q-tight) flex flex-wrap items-center gap-2">
         <button className="btn btn-ghost py-1 text-xs" onClick={() => void updater.check(true)} disabled={stage === 'checking' || stage === 'downloading' || stage === 'installing'}>
           {stage === 'checking' ? 'Checking…' : 'Check now'}

@@ -1,0 +1,452 @@
+//! [`Profiles`]: which profiles there are, and each one's [`ProfileStores`].
+//!
+//! Until the migration gives each profile its own folder, the daemon runs the
+//! flat layout: one store set, opened from the one [`ProfileScope`] (the data
+//! folder), which every profile maps to. Routing already goes through here, so
+//! when the stores split nothing that reads a chat, a setting or a log has to
+//! learn where they are.
+//!
+//! The list comes from settings (`profiles` and `activeProfileId`), as the
+//! renderer reads it (apps/desktop/src/renderer/profiles.ts): with no list the
+//! one profile is the implicit Personal, `p_personal`; a chat with no
+//! `profileId`, or one naming a profile that is gone, belongs to the first.
+
+use super::ProfileScope;
+use nekko_store::SessionStore;
+use serde_json::Value;
+use std::collections::HashMap;
+use std::sync::Arc;
+
+/// The implicit profile when settings list none (`DEFAULT_PROFILE` in
+/// apps/desktop/src/renderer/profiles.ts): everything a user had before profiles.
+pub const DEFAULT_PROFILE_ID: &str = "p_personal";
+
+/// One profile's stores: everything a chat, a turn or a tool of that profile
+/// reads and writes. Opened from [`ProfileStores::scope`] and nothing else.
+pub struct ProfileStores {
+    /// The folder they were opened from.
+    pub scope: ProfileScope,
+    /// The chats (`sessions/`).
+    pub sessions: Arc<SessionStore>,
+    /// Pending changes the agent's file tools recorded (`changes/`).
+    pub changes: Arc<nekko_tools::ChangeTracker>,
+    /// settings.json.
+    pub settings: Arc<crate::settings::Settings>,
+    /// The chats' agent command logs.
+    pub agent_logs: Arc<crate::agent_logs::AgentLogs>,
+    /// `agent_watch` and its scheduler (`agent-watches.json`).
+    pub watches: Arc<crate::watches::Watches>,
+    /// Usage and reply accounting and the limit state (`usage.jsonl`, `replies.jsonl`).
+    pub accounts: Arc<crate::accounts::Accounts>,
+    /// The profile's MCP servers: started with its settings and tokens, called
+    /// by its chats' turns, never shared with another profile.
+    pub mcp: Arc<crate::mcp::Mcp>,
+    /// The profile's scheduled tasks, workflows and training runs, and their
+    /// schedulers: a run's chat is made in this profile.
+    pub automation: Arc<crate::automation::Automation>,
+    /// The profile's saved notes, skills, comments, designs and linked files,
+    /// and the index of its folders.
+    pub workspace: Arc<crate::workspace::Workspace>,
+}
+
+/// Where the profiles' stores are.
+enum Layout {
+    /// Before the migration: one store set, every profile's.
+    Flat(Arc<ProfileStores>),
+    /// After it: a store set per profile id. A profile with none (just made,
+    /// not yet opened) falls back to the first profile's.
+    #[cfg_attr(not(test), allow(dead_code))] // Built by the migration; tests build it now.
+    PerProfile(HashMap<String, Arc<ProfileStores>>),
+}
+
+/// The profiles and their stores (spec/platform/profiles.md, "Enforcement" 1).
+pub struct Profiles {
+    layout: Layout,
+    /// Where the list is read: settings.json in the flat layout.
+    registry: Arc<nekko_settings::SettingsStore>,
+}
+
+impl Profiles {
+    /// The flat layout: every profile's stores are `stores`.
+    pub fn flat(stores: Arc<ProfileStores>) -> Arc<Self> {
+        let registry = stores.settings.store.clone();
+        Arc::new(Self { layout: Layout::Flat(stores), registry })
+    }
+
+    /// A store set per profile id, the list read from `registry`. Used by
+    /// tests until the migration opens one per profile.
+    #[cfg(test)]
+    pub fn per_profile(
+        registry: Arc<nekko_settings::SettingsStore>,
+        sets: HashMap<String, Arc<ProfileStores>>,
+    ) -> Arc<Self> {
+        Arc::new(Self { layout: Layout::PerProfile(sets), registry })
+    }
+
+    /// The profile ids, in the user's order; never empty.
+    pub fn ids(&self) -> Vec<String> {
+        ids_of(&self.registry.shared())
+    }
+
+    /// The active profile: the one new top-level chats are made in and
+    /// Settings shows.
+    pub fn active(&self) -> String {
+        active_of(&self.registry.shared())
+    }
+
+    /// The profile a chat whose `profileId` field is `field` belongs to: that
+    /// one when it is listed, else the first.
+    pub fn profile_of(&self, field: Option<&Value>) -> String {
+        profile_of(&self.ids(), field.and_then(Value::as_str))
+    }
+
+    /// `profile`'s stores. An unlisted id gets the first profile's, as its
+    /// chats would.
+    pub fn stores(&self, profile: &str) -> Arc<ProfileStores> {
+        match &self.layout {
+            Layout::Flat(set) => set.clone(),
+            Layout::PerProfile(sets) => sets
+                .get(profile)
+                .or_else(|| self.ids().iter().find_map(|id| sets.get(id)))
+                .or_else(|| sets.values().next())
+                .cloned()
+                .expect("at least one profile's stores"),
+        }
+    }
+
+    /// The active profile and its stores: for what the user asks of the app
+    /// itself, outside any chat (Settings, a new chat, the usage screen).
+    pub fn active_stores(&self) -> (String, Arc<ProfileStores>) {
+        let id = self.active();
+        let stores = self.stores(&id);
+        (id, stores)
+    }
+
+    /// The stores of the profile that holds chat `chat_id`: those a route
+    /// acting on the chat reads and writes. A chat no profile holds gets the
+    /// active profile's, where it reads as "not found" as before. Reads no
+    /// chat file in the flat layout.
+    pub fn stores_of(&self, chat_id: &str) -> Arc<ProfileStores> {
+        match &self.layout {
+            Layout::Flat(set) => set.clone(),
+            Layout::PerProfile(_) => self.locate(chat_id).1,
+        }
+    }
+
+    /// The profile chat `chat_id` belongs to, and its stores. A chat no
+    /// profile holds gets the active profile.
+    pub fn locate(&self, chat_id: &str) -> (String, Arc<ProfileStores>) {
+        match &self.layout {
+            Layout::Flat(set) => {
+                let field = set.sessions.meta(chat_id).and_then(|m| m.get("profileId").cloned());
+                let profile = match field {
+                    Some(field) => self.profile_of(Some(&field)),
+                    None if set.sessions.meta(chat_id).is_some() => self.profile_of(None),
+                    None => self.active(),
+                };
+                (profile, set.clone())
+            }
+            Layout::PerProfile(sets) => {
+                for (id, set) in sets {
+                    if set.sessions.meta(chat_id).is_some() {
+                        return (id.clone(), set.clone());
+                    }
+                }
+                self.active_stores()
+            }
+        }
+    }
+
+    /// The stores holding chat `chat_id` when it is `profile`'s, else `None`:
+    /// how a tool acting for a chat in `profile` looks up another chat by an
+    /// id a model gave it. Another profile's chat reads as no chat at all.
+    pub fn find_in(&self, profile: &str, chat_id: &str) -> Option<Arc<ProfileStores>> {
+        let (owner, stores) = self.locate(chat_id);
+        (owner == profile && stores.sessions.meta(chat_id).is_some()).then_some(stores)
+    }
+
+    /// What the tools of a chat in `profile` may never reach, whatever the
+    /// sandbox mode or an approval says (`ToolContext::deny`): every other
+    /// profile's own folder and the folders (`workspaces`) only other profiles
+    /// list. A root that would also cover this profile's folder or one of its
+    /// folders is left out: what the profile lists stays its own. In the flat
+    /// layout every profile shares the one folder and one settings file, so
+    /// the set is empty.
+    pub fn deny_for(&self, profile: &str) -> nekko_tools::DenySet {
+        let own = self.stores(profile);
+        let mut own_paths: Vec<String> = workspace_paths(&own.settings.store.shared());
+        own_paths.push(own.scope.dir().to_string_lossy().into_owned());
+        let covers_own = |root: &str| -> bool {
+            own_paths.iter().any(|p| nekko_tools::DenySet::from_roots([(root, None)]).denies(p).is_some())
+        };
+        let mut deny = nekko_tools::DenySet::new();
+        let mut seen: Vec<String> = Vec::new();
+        for other in self.ids().into_iter().filter(|id| id != profile) {
+            let stores = self.stores(&other);
+            let mut roots = vec![stores.scope.dir().to_string_lossy().into_owned()];
+            roots.extend(workspace_paths(&stores.settings.store.shared()));
+            for root in roots {
+                if seen.contains(&root) || own_paths.contains(&root) || covers_own(&root) {
+                    continue;
+                }
+                deny.add(&root, Some(other.clone()));
+                seen.push(root);
+            }
+        }
+        deny
+    }
+
+    /// Every store set once: for what has to see every profile (the mixed
+    /// wall's chat list, a restart's recovery, the wipe). One in the flat layout.
+    pub fn each(&self) -> Vec<Arc<ProfileStores>> {
+        match &self.layout {
+            Layout::Flat(set) => vec![set.clone()],
+            Layout::PerProfile(sets) => {
+                let mut out: Vec<Arc<ProfileStores>> = Vec::new();
+                for set in sets.values() {
+                    if !out.iter().any(|o| Arc::ptr_eq(o, set)) {
+                        out.push(set.clone());
+                    }
+                }
+                out
+            }
+        }
+    }
+}
+
+/// The paths of the folders (`workspaces`) `settings` lists.
+fn workspace_paths(settings: &Value) -> Vec<String> {
+    let list = settings.get("workspaces").and_then(Value::as_array);
+    list.into_iter()
+        .flatten()
+        .filter_map(|w| w.get("path").and_then(Value::as_str))
+        .filter(|p| !p.trim().is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// The listed profile ids in `settings`, or the implicit one (`profilesOf`).
+pub fn ids_of(settings: &Value) -> Vec<String> {
+    let ids: Vec<String> = settings
+        .get("profiles")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|p| p.get("id").and_then(Value::as_str))
+        .filter(|id| !id.is_empty())
+        .map(str::to_string)
+        .collect();
+    if ids.is_empty() { vec![DEFAULT_PROFILE_ID.to_string()] } else { ids }
+}
+
+/// `activeProfile`: `activeProfileId` when it is listed, else the first.
+pub fn active_of(settings: &Value) -> String {
+    profile_of(&ids_of(settings), settings.get("activeProfileId").and_then(Value::as_str))
+}
+
+/// `profileOfChat`: `field` when it is one of `ids`, else the first.
+fn profile_of(ids: &[String], field: Option<&str>) -> String {
+    field
+        .and_then(|f| ids.iter().find(|id| id.as_str() == f))
+        .or_else(|| ids.first())
+        .cloned()
+        .unwrap_or_else(|| DEFAULT_PROFILE_ID.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn the_list_and_the_active_profile_read_as_the_renderer_reads_them() {
+        assert_eq!(ids_of(&json!({})), vec![DEFAULT_PROFILE_ID]);
+        assert_eq!(ids_of(&json!({ "profiles": [] })), vec![DEFAULT_PROFILE_ID]);
+        let two =
+            json!({ "profiles": [{ "id": "p_a" }, { "name": "no id" }, { "id": "p_b" }], "activeProfileId": "p_b" });
+        assert_eq!(ids_of(&two), vec!["p_a", "p_b"]);
+        assert_eq!(active_of(&two), "p_b");
+        assert_eq!(active_of(&json!({ "profiles": [{ "id": "p_a" }], "activeProfileId": "p_gone" })), "p_a");
+        assert_eq!(active_of(&json!({})), DEFAULT_PROFILE_ID);
+        let ids = ids_of(&two);
+        assert_eq!(profile_of(&ids, Some("p_b")), "p_b");
+        assert_eq!(profile_of(&ids, Some("p_gone")), "p_a", "a deleted profile's chat belongs to the first");
+        assert_eq!(profile_of(&ids, None), "p_a");
+    }
+
+    /// A store set opened from `dir`, holding chats `chats` (`(id, profileId)`).
+    pub(crate) fn stores_at(dir: &std::path::Path, chats: &[(&str, Option<&str>)]) -> Arc<ProfileStores> {
+        let hub = crate::hub::Hub::new();
+        let scope = ProfileScope::flat(dir);
+        let sessions = Arc::new(SessionStore::new(scope.dir()));
+        std::fs::create_dir_all(sessions.dir()).unwrap();
+        for (id, profile) in chats {
+            let mut chat = json!({ "id": id, "title": id, "updatedAt": 1, "messages": [] });
+            if let Some(p) = profile {
+                chat["profileId"] = json!(p);
+            }
+            std::fs::write(sessions.dir().join(format!("{id}.json")), chat.to_string()).unwrap();
+        }
+        let settings = crate::settings::Settings::new(dir.to_path_buf(), hub.clone());
+        let read: crate::agent_logs::ReadSettings = Arc::new(|| Value::Null);
+        Arc::new(ProfileStores {
+            changes: Arc::new(nekko_tools::ChangeTracker::persistent(sessions.clone())),
+            agent_logs: crate::agent_logs::AgentLogs::new(&scope, sessions.clone(), read, hub.clone()),
+            watches: crate::watches::Watches::new(&scope, sessions.clone(), hub.clone()),
+            mcp: Arc::default(),
+            workspace: Arc::new(crate::workspace::Workspace::new(
+                scope.clone(),
+                crate::profiles::MachineDir::new(dir),
+                Some("http://127.0.0.1:9"),
+            )),
+            automation: Arc::new(crate::automation::Automation::new(sessions.clone(), settings.clone(), hub.clone())),
+            accounts: Arc::new(crate::accounts::Accounts::new(dir.to_path_buf(), hub, settings.store.clone())),
+            settings,
+            sessions,
+            scope,
+        })
+    }
+
+    #[test]
+    fn the_flat_layout_gives_every_profile_the_one_store_set_and_reads_the_chat_s_profile() {
+        let tmp = tempfile::tempdir().unwrap();
+        let set = stores_at(tmp.path(), &[("s_work", Some("p_work")), ("s_old", None), ("s_gone", Some("p_gone"))]);
+        set.settings
+            .store
+            .update(&json!({ "profiles": [{ "id": "p_home" }, { "id": "p_work" }], "activeProfileId": "p_work" }))
+            .unwrap();
+        let profiles = Profiles::flat(set.clone());
+        assert_eq!(profiles.ids(), vec!["p_home", "p_work"]);
+        assert_eq!(profiles.active(), "p_work");
+        assert_eq!(profiles.locate("s_work").0, "p_work");
+        assert_eq!(profiles.locate("s_old").0, "p_home", "a chat from before profiles is the first profile's");
+        assert_eq!(profiles.locate("s_gone").0, "p_home", "a deleted profile's chat is the first profile's");
+        assert_eq!(profiles.locate("s_never").0, "p_work", "an unknown chat reads in the active profile");
+        for id in ["s_work", "s_old", "s_never"] {
+            assert!(Arc::ptr_eq(&profiles.stores_of(id), &set));
+            assert!(Arc::ptr_eq(&profiles.locate(id).1, &set));
+        }
+        assert!(Arc::ptr_eq(&profiles.stores("p_home"), &profiles.stores("p_work")));
+        assert_eq!(profiles.each().len(), 1);
+    }
+
+    #[test]
+    fn a_chat_s_tools_are_denied_other_profiles_folders_but_never_its_own() {
+        let root = tempfile::tempdir().unwrap();
+        let path = |name: &str| {
+            let p = root.path().join(name);
+            std::fs::create_dir_all(&p).unwrap();
+            p.to_string_lossy().into_owned()
+        };
+        let (home_dir, work_dir) = (path("profiles/p_home"), path("profiles/p_work"));
+        let (shared, theirs, parent, inside) = (path("shared"), path("theirs"), path("code"), path("code/mine"));
+        let home = stores_at(std::path::Path::new(&home_dir), &[]);
+        let work = stores_at(std::path::Path::new(&work_dir), &[]);
+        let list = |paths: &[&str]| json!(paths.iter().map(|p| json!({ "id": p, "path": p })).collect::<Vec<_>>());
+        home.settings
+            .store
+            .update(&json!({
+                "profiles": [{ "id": "p_home" }, { "id": "p_work" }],
+                "activeProfileId": "p_home",
+                "workspaces": list(&[&shared, &inside]),
+            }))
+            .unwrap();
+        work.settings.store.update(&json!({ "workspaces": list(&[&shared, &theirs, &parent]) })).unwrap();
+        let sets = HashMap::from([("p_home".to_string(), home.clone()), ("p_work".to_string(), work.clone())]);
+        let profiles = Profiles::per_profile(home.settings.store.clone(), sets);
+
+        let deny = profiles.deny_for("p_home");
+        assert!(deny.denies(&format!("{work_dir}/sessions/s.json")).is_some(), "the other profile's folder");
+        assert_eq!(deny.denies(&format!("{theirs}/a.txt")).and_then(|h| h.owner), Some("p_work".to_string()));
+        for own in [&home_dir, &shared, &inside] {
+            assert!(deny.denies(own).is_none(), "{own} is this profile's own");
+        }
+        assert!(deny.denies(&parent).is_none(), "a root above one of this profile's folders is left out");
+
+        let one = stores_at(root.path(), &[]);
+        one.settings
+            .store
+            .update(&json!({ "profiles": [{ "id": "p_home" }, { "id": "p_work" }], "workspaces": list(&[&theirs]) }))
+            .unwrap();
+        let flat = Profiles::flat(one);
+        assert!(flat.deny_for("p_work").is_empty(), "the flat layout denies nothing");
+    }
+
+    #[test]
+    fn with_a_store_set_per_profile_a_chat_is_found_only_in_its_own() {
+        let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let home = stores_at(a.path(), &[("s_home", Some("p_home"))]);
+        let work = stores_at(b.path(), &[("s_work", Some("p_work"))]);
+        home.settings
+            .store
+            .update(&json!({ "profiles": [{ "id": "p_home" }, { "id": "p_work" }], "activeProfileId": "p_home" }))
+            .unwrap();
+        let sets = HashMap::from([("p_home".to_string(), home.clone()), ("p_work".to_string(), work.clone())]);
+        let profiles = Profiles::per_profile(home.settings.store.clone(), sets);
+        let (id, stores) = profiles.locate("s_work");
+        assert_eq!(id, "p_work");
+        assert!(Arc::ptr_eq(&stores, &work));
+        assert!(stores.sessions.get("s_home").is_none(), "the other profile's chat is not in this one's store");
+        assert!(Arc::ptr_eq(&profiles.stores_of("s_home"), &home));
+        assert!(Arc::ptr_eq(&profiles.stores_of("s_nowhere"), &home), "the active profile's");
+        assert!(Arc::ptr_eq(&profiles.stores("p_unlisted"), &home), "the first profile's");
+        assert_eq!(profiles.each().len(), 2);
+        // A chat's turn reads its own profile's settings (settings::of_chat), never the active one's.
+        work.settings.store.update(&json!({ "defaultChatMode": "yolo" })).unwrap();
+        let mode = |chat: &str| profiles.stores_of(chat).settings.store.get()["defaultChatMode"].clone();
+        assert_eq!(mode("s_work"), json!("yolo"));
+        assert_ne!(mode("s_home"), json!("yolo"));
+    }
+
+    /// Two profiles in the flat layout (one store set), each with a chat.
+    fn two_profiles_flat(dir: &std::path::Path) -> (Arc<Profiles>, Arc<ProfileStores>) {
+        let set = stores_at(dir, &[("s_home", Some("p_home")), ("s_work", Some("p_work")), ("s_kid", Some("p_work"))]);
+        set.settings
+            .store
+            .update(&json!({ "profiles": [{ "id": "p_home" }, { "id": "p_work" }], "activeProfileId": "p_home" }))
+            .unwrap();
+        (Profiles::flat(set.clone()), set)
+    }
+
+    #[test]
+    fn a_tool_in_one_profile_finds_no_chat_of_another_even_in_the_flat_layout() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (profiles, _) = two_profiles_flat(tmp.path());
+        assert!(profiles.find_in("p_work", "s_kid").is_some(), "its own profile's chat");
+        assert!(profiles.find_in("p_home", "s_kid").is_none(), "another profile's chat is no chat at all");
+        assert!(profiles.find_in("p_work", "s_home").is_none());
+        assert!(profiles.find_in("p_home", "s_never").is_none());
+        // The same with a store set per profile.
+        let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let home = stores_at(a.path(), &[("s_home", Some("p_home"))]);
+        let work = stores_at(b.path(), &[("s_work", Some("p_work"))]);
+        home.settings.store.update(&json!({ "profiles": [{ "id": "p_home" }, { "id": "p_work" }] })).unwrap();
+        let sets = HashMap::from([("p_home".to_string(), home.clone()), ("p_work".to_string(), work)]);
+        let profiles = Profiles::per_profile(home.settings.store.clone(), sets);
+        assert!(profiles.find_in("p_work", "s_work").is_some());
+        assert!(profiles.find_in("p_home", "s_work").is_none());
+    }
+
+    #[tokio::test]
+    async fn each_profile_syncs_and_runs_only_its_own_mcp_servers() {
+        let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let home = stores_at(a.path(), &[("s_home", Some("p_home"))]);
+        let work = stores_at(b.path(), &[("s_work", Some("p_work"))]);
+        home.settings.store.update(&json!({ "profiles": [{ "id": "p_home" }, { "id": "p_work" }] })).unwrap();
+        let sets = HashMap::from([("p_home".to_string(), home.clone()), ("p_work".to_string(), work.clone())]);
+        let profiles = Profiles::per_profile(home.settings.store.clone(), sets);
+        // A Work chat's turn syncs Work's servers (turns.rs: `shared.stores.mcp`).
+        let config = json!([{ "id": "work_only", "name": "W", "command": "definitely-not-a-real-mcp-server-binary", "args": [], "enabled": true }]);
+        let snap = profiles.stores_of("s_work").mcp.sync(&config).await;
+        assert!(snap["servers"].get("work_only").is_some());
+        assert_eq!(
+            profiles.stores_of("s_home").mcp.snapshot()["servers"],
+            json!({}),
+            "Home runs none of Work's servers"
+        );
+        // Home syncing its own (empty) list stops nothing of Work's.
+        profiles.stores_of("s_home").mcp.sync(&json!([])).await;
+        assert!(work.mcp.snapshot()["servers"].get("work_only").is_some());
+        work.mcp.stop_all();
+    }
+}

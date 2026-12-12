@@ -5,22 +5,26 @@
 //! Consent is bound to the package's bytes: a new plugin installs only with
 //! the [`fingerprint`] the person was shown, and an update installs quietly
 //! unless it asks for more ([`access_growth`]), when it needs approval again.
+//! An update to a plugin that runs code on the computer asks again whenever
+//! its files change, unless the same verified key signed both versions (#4337).
 //!
 //! The store is synchronous and holds no lock; the daemon serializes calls.
 
+use crate::kill_list::{Blocked, KillList, parse_kill_list, read_kept};
 use crate::manifest::{
-    Connector, ConnectorSummary, Hook, Level, MANIFEST_FILE, Manifest, connector_summary, level_reasons,
-    parse_manifest, shows_level,
+    Connector, ConnectorSummary, Level, MANIFEST_FILE, Manifest, connector_summary, level_reasons, parse_manifest,
+    shows_level,
 };
 use crate::package::Package;
 use crate::signatures::{Verification, listing};
 use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 const STATE_FILE: &str = "state.json";
+/// Nekko's plugin safety list as last fetched (#4338).
+const KILL_LIST_FILE: &str = "kill-list.json";
 const STATE_FORMAT: u64 = 1;
 
 /// One installed plugin, as the store records it.
@@ -105,16 +109,42 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn connector_line(c: &Connector) -> String {
-    match (&c.command, &c.url) {
-        (Some(cmd), _) => format!("{} local {} {}", c.id, cmd, c.args.join(" ")),
-        (None, Some(url)) => format!("{} remote {url}", c.id),
-        _ => c.id.clone(),
+/// One connector or hook as JSON: every field, with nothing two values could share.
+fn exact<T: Serialize>(v: &T) -> String {
+    serde_json::to_string(v).unwrap_or_default()
+}
+
+/// Whether a plugin runs code on the computer: Full access (hooks,
+/// `tools:run`) or a local connector.
+pub fn runs_code(m: &Manifest) -> bool {
+    m.level == Level::Full || m.contributes.connectors.iter().any(Connector::is_local)
+}
+
+/// Whether semver `a` is older than `b`: major, minor and patch as numbers,
+/// a pre-release before its release; build metadata is ignored.
+pub fn is_older(a: &str, b: &str) -> bool {
+    fn parts(v: &str) -> (Vec<u64>, Option<&str>) {
+        let v = v.split('+').next().unwrap_or(v);
+        let (core, pre) = match v.split_once('-') {
+            Some((c, p)) => (c, Some(p)),
+            None => (v, None),
+        };
+        (core.split('.').map(|n| n.parse().unwrap_or(0)).collect(), pre)
+    }
+    let ((ca, pa), (cb, pb)) = (parts(a), parts(b));
+    if ca != cb {
+        return ca < cb;
+    }
+    match (pa, pb) {
+        (Some(_), None) => true,
+        (Some(x), Some(y)) => x < y,
+        _ => false,
     }
 }
 
-fn hook_line(h: &Hook) -> String {
-    format!("{} {} {} {}", h.id, h.event, h.matcher.as_deref().unwrap_or(""), h.command)
+/// Whether the same verified key signed the installed version and `pkg`.
+fn same_signer(old: &Installed, pkg: &Package) -> bool {
+    old.verified && pkg.signature.verified && old.key_id.is_some() && old.key_id == pkg.signature.key_id
 }
 
 /// What a person approves: the exact bytes, the level, the permissions and hosts,
@@ -128,7 +158,7 @@ pub fn fingerprint(pkg: &Package) -> String {
         v.join(",")
     };
     let mut text = format!(
-        "nekko-plugin-consent 1\nid {}\ncontent {}\nlevel {}\npermissions {}\nhosts {}\n",
+        "nekko-plugin-consent 2\nid {}\ncontent {}\nlevel {}\npermissions {}\nhosts {}\n",
         m.id,
         content_hash(pkg),
         m.level.as_str(),
@@ -136,10 +166,10 @@ pub fn fingerprint(pkg: &Package) -> String {
         sorted(&m.network.hosts)
     );
     for c in &m.contributes.connectors {
-        text.push_str(&format!("connector {}\n", connector_line(c)));
+        text.push_str(&format!("connector {}\n", exact(c)));
     }
     for h in &m.contributes.hooks {
-        text.push_str(&format!("hook {}\n", hook_line(h)));
+        text.push_str(&format!("hook {}\n", exact(h)));
     }
     hex(&Sha256::digest(text.as_bytes()))
 }
@@ -158,12 +188,11 @@ pub fn access_growth(old: &Manifest, new: &Manifest) -> Vec<String> {
     for h in new.network.hosts.iter().filter(|h| !old.network.hosts.contains(h)) {
         out.push(format!("Can reach {h}"));
     }
-    let old_conn: BTreeSet<String> = old.contributes.connectors.iter().map(connector_line).collect();
-    for c in new.contributes.connectors.iter().filter(|c| !old_conn.contains(&connector_line(c))) {
+    // Compared field by field: a changed timeout, name or stdin shape counts too.
+    for c in new.contributes.connectors.iter().filter(|c| !old.contributes.connectors.contains(c)) {
         out.push(format!("Adds or changes the {} connector", c.name));
     }
-    let old_hooks: BTreeSet<String> = old.contributes.hooks.iter().map(hook_line).collect();
-    for h in new.contributes.hooks.iter().filter(|h| !old_hooks.contains(&hook_line(h))) {
+    for h in new.contributes.hooks.iter().filter(|h| !old.contributes.hooks.contains(h)) {
         out.push(format!("Adds or changes what runs {}: {}", crate::consent::event_words(&h.event), h.command));
     }
     out
@@ -197,6 +226,12 @@ impl Store {
     /// The folder holding a version of a plugin's files.
     pub fn plugin_dir_of(&self, id: &str, version: &str) -> PathBuf {
         self.root.join(id).join(version)
+    }
+
+    /// The folder a plugin's code may keep its own data in (#4337): beside
+    /// its versions, so an update keeps it and removal deletes it.
+    pub fn data_dir_of(&self, id: &str) -> PathBuf {
+        self.root.join(id).join("data")
     }
 
     /// The folder holding an installed plugin's files.
@@ -234,26 +269,82 @@ impl Store {
         self.read_state()
     }
 
-    /// The plugins whose contributions apply now. In safe mode, none.
+    /// The plugins whose contributions apply now: those that are on and not on
+    /// Nekko's plugin safety list. In safe mode, none.
     pub fn active(&self, safe_mode: bool) -> Result<Vec<Installed>, String> {
         if safe_mode {
             return Ok(Vec::new());
         }
-        Ok(self.read_state()?.into_iter().filter(|p| p.enabled).collect())
+        let kill = self.kill_list();
+        Ok(self
+            .read_state()?
+            .into_iter()
+            .filter(|p| p.enabled && kill.as_ref().is_none_or(|k| k.blocked(&p.id).is_none()))
+            .collect())
+    }
+
+    /// Nekko's plugin safety list as last kept, if one was ever fetched.
+    pub fn kill_list(&self) -> Option<KillList> {
+        read_kept(&std::fs::read_to_string(self.root.join(KILL_LIST_FILE)).ok()?)
+    }
+
+    /// Why `id` is on the safety list, when it is.
+    pub fn blocked(&self, id: &str) -> Option<Blocked> {
+        self.kill_list()?.blocked(id).cloned()
+    }
+
+    /// Keeps a freshly fetched safety list, unless it is older than the one
+    /// kept or dated in the future. Plugins it names stop at once; ones it no
+    /// longer names come back.
+    pub fn keep_kill_list(&self, text: &str, now_ms: i64) -> Result<KillList, String> {
+        let list = parse_kill_list(text, self.kill_list().as_ref(), now_ms)?;
+        std::fs::create_dir_all(&self.root).map_err(|e| format!("the plugins folder could not be made: {e}"))?;
+        let tmp = self.root.join(format!("{KILL_LIST_FILE}.tmp-{}", std::process::id()));
+        std::fs::write(&tmp, text).map_err(|e| format!("the plugin safety list could not be saved: {e}"))?;
+        std::fs::rename(&tmp, self.root.join(KILL_LIST_FILE))
+            .map_err(|e| format!("the plugin safety list could not be saved: {e}"))?;
+        Ok(list)
     }
 
     /// An installed plugin's manifest, read back from its folder.
     pub fn manifest(&self, p: &Installed) -> Result<Manifest, String> {
         let text = std::fs::read_to_string(self.plugin_dir(p).join(MANIFEST_FILE))
             .map_err(|e| format!("{} could not be read: {e}", p.id))?;
-        parse_manifest(&text).map_err(|e| format!("{}'s manifest no longer reads: {}", p.id, e.join("; ")))
+        // A `nekko.` id got in only from the official catalog (#4338); its manifest reads back as installed.
+        let parsed = if p.id.starts_with("nekko.") {
+            crate::manifest::parse_official_manifest(&text)
+        } else {
+            parse_manifest(&text)
+        };
+        parsed.map_err(|e| format!("{}'s manifest no longer reads: {}", p.id, e.join("; ")))
     }
 
     /// What installing `pkg` would do. Writes nothing.
     pub fn inspect(&self, pkg: &Package) -> Result<Inspection, String> {
+        if let Some(b) = self.blocked(&pkg.manifest.id) {
+            return Err(format!("{} is on Nekko's plugin safety list: {}", pkg.manifest.id, b.reason));
+        }
         let installed = self.read_state()?.into_iter().find(|p| p.id == pkg.manifest.id);
+        let hash = content_hash(pkg);
         let access_grows = match &installed {
-            Some(old) => access_growth(&self.manifest(old)?, &pkg.manifest),
+            Some(old) => {
+                let mut grows = access_growth(&self.manifest(old)?, &pkg.manifest);
+                // New files can change what a hook or connector does without
+                // changing the manifest, so code that runs asks again (#4337).
+                if grows.is_empty() && old.content_hash != hash && runs_code(&pkg.manifest) && !same_signer(old, pkg) {
+                    grows.push("Changes the code it runs on your computer".into());
+                }
+                // An older version can bring back what a newer one fixed (#4337).
+                if is_older(&pkg.manifest.version, &old.version) {
+                    grows.push(format!("Goes back from {} to {}", old.version, pkg.manifest.version));
+                }
+                // `local.` ids have no publisher: any package can take one, so
+                // replacing a local plugin always asks (#4337).
+                if grows.is_empty() && old.content_hash != hash && old.id.starts_with("local.") {
+                    grows.push("Replaces a plugin made on a computer, not by a publisher".into());
+                }
+                grows
+            }
             None => Vec::new(),
         };
         let needs_approval = installed.is_none() || !access_grows.is_empty();
@@ -264,7 +355,7 @@ impl Store {
             connectors: connector_summary(&pkg.manifest.contributes),
             shows_level: shows_level(&pkg.manifest.contributes, &pkg.manifest.permissions),
             signature: pkg.signature.clone(),
-            content_hash: content_hash(pkg),
+            content_hash: hash,
             fingerprint: fingerprint(pkg),
             installed,
             access_grows,
