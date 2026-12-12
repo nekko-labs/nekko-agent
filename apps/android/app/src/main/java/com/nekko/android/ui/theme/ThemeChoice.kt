@@ -31,7 +31,8 @@ data class ThemePreset(
         /** The violet System, Light and Dark shipped before the plum palette; desktops still save them. */
         val RETIRED_BASIC_ACCENTS = setOf(0xFF6D5EFCL, 0xFF8B7DFFL)
 
-        fun find(id: String?): ThemePreset? = THEME_PRESETS.firstOrNull { it.id == id }
+        /** A built-in preset, else a theme from one of the computer's plugins ([PluginThemes]). */
+        fun find(id: String?): ThemePreset? = THEME_PRESETS.firstOrNull { it.id == id } ?: PluginThemes.find(id)
 
         /** The named presets (Nebula, Nord…), in the desktop's order. */
         val named: List<ThemePreset> get() = THEME_PRESETS.filter { it.family == null && !it.isBasic }
