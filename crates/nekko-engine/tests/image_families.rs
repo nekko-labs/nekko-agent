@@ -54,8 +54,10 @@ fn real_file_names_resolve_to_their_family() {
     assert_eq!(set_of("image/Comfy-Org_Wan/wan2.2_ti2v_5B_fp16.gguf")["id"], "wan2.2-ti2v-5b");
     assert_eq!(set_of("image/QuantStack_Wan2.2-T2V-A14B-GGUF/Wan2.2-T2V-A14B-HighNoise-Q4_K_M.gguf"), Value::Null);
     assert_eq!(set_of("image/city96_Wan2.1-T2V-14B-gguf/wan2.1-t2v-14b-Q4_K_M.gguf"), Value::Null);
-    // Qwen Image 2.1 needs a different encoder and VAE, and is research-licensed: no set.
-    assert_eq!(set_of("image/leejet_Qwen-Image-2.1-GGUF/qwen_image_2.1-Q4_K.gguf"), Value::Null);
+    // These families declare what they need without a built-in download source.
+    assert_eq!(set_of("image/leejet_Qwen-Image-2.1-GGUF/qwen_image_2.1-Q4_K.gguf")["id"], "qwen-image-2.1");
+    assert_eq!(set_of("image/city96_FLUX.2-dev-gguf/flux2-dev-Q4_K_S.gguf")["id"], "flux2-dev");
+    assert_eq!(set_of("image/custom/flux2-unknown.gguf"), Value::Null);
 }
 
 #[test]
@@ -163,6 +165,101 @@ fn qwen_image_edit_2511_starts_with_its_vision_encoder_and_switches() {
     assert_eq!(status["ready"], json!(true));
     let plan = acquire::image_companions_plan(&m, &status, None, models.to_str().unwrap());
     assert_eq!(plan["requests"], json!([]));
+}
+
+#[test]
+fn manual_packages_refuse_incomplete_installs_and_accept_local_companions() {
+    let root = tmp("manual");
+    let shared = acquire::image_companions_dir(root.0.to_str().unwrap());
+    for (name, encoder, vae) in [("flux2-dev-Q4_K_S.gguf", "Mistral Small 3.2 24B text encoder", "FLUX.2 VAE")] {
+        let catalog =
+            json!({ "name": name, "pipelineTag": "text-to-image", "quants": [{ "label": "Q8_0", "file": name }] });
+        let download =
+            acquire::model_download_plan(&catalog, "owner/model", "Q8_0", root.0.to_str().unwrap(), &|_| false);
+        assert_eq!(download["ok"], true);
+        assert!(download["message"].as_str().unwrap().contains("weights only"));
+        assert_eq!(download["extras"], json!([]));
+        let dir = root.0.join(name);
+        let weights = dir.join(name);
+        touch(&weights);
+        let mut m = model(name, weights.to_str().unwrap());
+        let status = acquire::image_companion_status(&m, &shared, &Map::new(), false);
+        assert_eq!(status["manualSetup"], true);
+        assert_eq!(status["ready"], false);
+        let plan = acquire::image_companions_plan(&m, &status, Some("token"), root.0.to_str().unwrap());
+        assert_eq!(plan["requests"], json!([]));
+        assert_eq!(plan["ok"], false);
+        assert!(plan["message"].as_str().unwrap().contains(encoder));
+        let error = launch::diffusion_args(&m, "1234", None, Some(&shared)).unwrap_err();
+        assert!(error.contains(encoder) && error.contains(vae), "{error}");
+
+        let llm = dir.join("llm-local.gguf");
+        let vae_file = dir.join("custom-vae.safetensors");
+        touch(&llm);
+        std::fs::write(&vae_file, []).unwrap();
+        m["preset"] = json!({ "diffusion": { "vae": vae_file } });
+        let beside = acquire::companions_beside(&m, &[]);
+        assert_eq!(acquire::image_companion_status(&m, &shared, &beside, false)["ready"], false);
+        let error = launch::diffusion_args(&m, "1234", None, None).unwrap_err();
+        assert!(!error.contains(encoder) && error.contains(vae), "{error}");
+
+        touch(&vae_file);
+        let status = acquire::image_companion_status(&m, &shared, &beside, false);
+        assert_eq!(status["ready"], true);
+        let args = launch::diffusion_args(&m, "1234", None, Some(&shared)).unwrap();
+        assert!(args.windows(2).any(|pair| pair == ["--llm", llm.to_str().unwrap()]));
+        assert!(args.windows(2).any(|pair| pair == ["--vae", vae_file.to_str().unwrap()]));
+        let plan = acquire::image_companions_plan(&m, &status, None, root.0.to_str().unwrap());
+        assert_eq!(plan["ok"], true);
+        assert_eq!(plan["requests"], json!([]));
+    }
+}
+
+#[test]
+fn qwen_21_setup_repairs_weights_and_requires_explicit_consent_for_full_vae() {
+    let root = tmp("qwen21-package");
+    let models = root.0.to_str().unwrap();
+    let shared = acquire::image_companions_dir(models);
+    let filename = "qwen-image-2.1-Q8_0.gguf";
+    let catalog =
+        json!({"name":"Qwen Image 2.1", "pipelineTag":"text-to-image", "quants":[{"label":"Q8_0", "file":filename}]});
+    let fresh = acquire::model_download_plan(&catalog, "unsloth/Qwen-Image-2.1-GGUF", "Q8_0", models, &|_| false);
+    assert!(fresh["message"].as_str().unwrap().contains("with its text encoder and compact decoder"));
+    let weights = PathBuf::from(fresh["main"]["dest"].as_str().unwrap());
+    touch(&weights);
+    let m = model("qwen21", weights.to_str().unwrap());
+    for old in set_of("qwen-image-Q8_0.gguf")["files"].as_array().unwrap() {
+        touch(&PathBuf::from(&shared).join(old["saveAs"].as_str().unwrap()));
+    }
+    let status = || acquire::image_companion_status(&m, &shared, &Map::new(), true);
+    let plan = |accept| acquire::image_companions_plan_with_consent(&m, &status(), Some("token"), models, accept);
+    assert_eq!(status()["ready"], false);
+    assert!(launch::diffusion_args(&m, "1234", None, Some(&shared)).is_err());
+    let repair = plan(false);
+    let jobs = repair["requests"].as_array().unwrap();
+    assert_eq!(jobs.iter().map(|j| j["role"].as_str().unwrap()).collect::<Vec<_>>(), ["llm", "taesd"]);
+    assert!(jobs.iter().all(|j| j["dest"] != fresh["main"]["dest"]
+        && !j["url"].as_str().unwrap().contains("/resolve/main/")
+        && j["headers"].is_null()
+        && j["sha256"].as_str().unwrap().len() == 64));
+    assert_eq!(plan(true)["requests"][1]["role"], "vae");
+    touch(&PathBuf::from(jobs[0]["dest"].as_str().unwrap()));
+    assert_eq!(plan(false)["requests"].as_array().unwrap().len(), 1);
+    touch(&PathBuf::from(jobs[1]["dest"].as_str().unwrap()));
+    assert_eq!(status()["ready"], true);
+    assert_eq!(plan(false)["requests"], json!([]));
+    let args = launch::diffusion_args(&m, "1234", None, Some(&shared)).unwrap();
+    assert!(args.contains(&"--taesd".into()) && !args.contains(&"--vae".into()));
+    let upgrade = plan(true);
+    let jobs = upgrade["requests"].as_array().unwrap();
+    assert_eq!(jobs.len(), 1);
+    assert_eq!(jobs[0]["role"], "vae");
+    touch(&PathBuf::from(jobs[0]["dest"].as_str().unwrap()));
+    assert!(status()["officialDecoder"].is_null());
+    assert_eq!(plan(true)["requests"], json!([]));
+    let args = launch::diffusion_args(&m, "1234", None, Some(&shared)).unwrap();
+    assert!(args.contains(&"--vae".into()) && !args.contains(&"--taesd".into()));
+    assert_eq!(std::fs::read(&weights).unwrap(), b"x");
 }
 
 #[test]

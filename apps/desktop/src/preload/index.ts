@@ -69,8 +69,13 @@ const bus = {
 };
 
 const api: NekkoApi = {
-  getSettings: () => inv(IpcChannels.settingsGet),
-  updateSettings: (patch, expectedPrompts) => inv(IpcChannels.settingsUpdate, settingsPatchWithModeReset(patch), ...(expectedPrompts ? [expectedPrompts] : [])),
+  getSettings: (scope) => inv(IpcChannels.settingsGet, ...(scope ? [scope] : [])),
+  updateSettings: (patch, expectedPrompts, scope) =>
+    inv(
+      IpcChannels.settingsUpdate,
+      settingsPatchWithModeReset(patch),
+      ...(scope ? [expectedPrompts ?? null, scope] : expectedPrompts ? [expectedPrompts] : []),
+    ),
 
   listProviders: () => inv(IpcChannels.providersList),
   saveProvider: (p: ProviderConfig) => inv(IpcChannels.providersSave, p),
@@ -182,7 +187,9 @@ const api: NekkoApi = {
   engineDownloadModel: (modelId, quantLabel, choice) => inv(IpcChannels.engineDownloadModel, modelId, quantLabel, choice),
   engineDownloadCompanions: (modelId) => inv(IpcChannels.engineDownloadCompanions, modelId),
   engineImageCompanions: (modelId) => inv(IpcChannels.engineImageCompanions, modelId),
-  engineDownloadImageCompanions: (modelId) => inv(IpcChannels.engineDownloadImageCompanions, modelId),
+  engineDownloadImageCompanions: (modelId, options) => options === undefined
+    ? inv(IpcChannels.engineDownloadImageCompanions, modelId)
+    : inv(IpcChannels.engineDownloadImageCompanions, modelId, options),
   decisionsCatalog: () => inv(IpcChannels.decisionsCatalog),
   decisionsModels: () => inv(IpcChannels.decisionsModels),
   decisionsDownload: (catalogId, precision) => inv(IpcChannels.decisionsDownload, catalogId, precision),
@@ -254,6 +261,7 @@ const api: NekkoApi = {
   provideSecret: (sessionId, callId, value) => inv(IpcChannels.chatProvideSecret, sessionId, callId, value),
   pendingInput: () => inv(IpcChannels.chatPending),
   runningSessions: () => inv(IpcChannels.chatRunning),
+  subscriptionLoad: (sessionId) => inv(IpcChannels.chatSubscriptionLoad, sessionId),
 
   listTerminals: (filter) => (filter ? inv(IpcChannels.terminalsList, filter) : inv(IpcChannels.terminalsList)),
   listShells: () => inv(IpcChannels.terminalShells),
@@ -346,7 +354,7 @@ const api: NekkoApi = {
   getStorageUsage: (refresh) => inv(IpcChannels.storageUsage, { refresh: !!refresh }),
   getDiskSpace: () => inv(IpcChannels.storageDisk),
   hasOldMergedWorktrees: () => inv(IpcChannels.storageMergedReminder),
-  previewIdleWorktrees: () => inv(IpcChannels.storageIdleWorktrees),
+  scanIdleWorktrees: (request) => inv(IpcChannels.storageIdleWorktrees, request),
   removeWorktrees: (roots) => inv(IpcChannels.storageRemoveWorktrees, roots),
   listRunnerImages: () => inv(IpcChannels.storageRunnerImages),
   removeRunnerImage: (name) => inv(IpcChannels.storageRemoveRunnerImage, name),

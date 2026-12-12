@@ -6,6 +6,7 @@ import type { BlockedReason, SessionLane, SessionSummary, TerminalInfo, Workspac
 import { getSessionWorkspaceIds, guessContextWindow, isCodingRequest, reportedClaudeCodeContext, shortModelName } from '@nekko-agent/shared';
 import { isDraftChat, useStore, type Workspace } from '../store.js';
 import { useShown } from '../simpleMode.js';
+import { latestReviewReply, useReplyNeedsReview } from '../replyReview.js';
 import { allPanes } from '../layout.js';
 import { useGitStatus } from '../useGitStatus.js';
 import {
@@ -80,8 +81,21 @@ export function agentStatusOfLane(lane: SessionLane, blocked?: BlockedReason, ac
  * it is waiting on you, a warning when it stopped on an error, a gray check when it
  * has finished, and "Zz" when an armed watch keeps it idle. `undefined` is done.
  */
-export function StatusIcon({ status, className = '' }: { status: AgentStatus | undefined; className?: string }) {
+export function StatusIcon({ status, className = '', circleDone = false }: { status: AgentStatus | 'review' | undefined; className?: string; circleDone?: boolean }) {
   const cls = `h-3 w-3 shrink-0 ${className}`;
+  if (status === 'review' || (circleDone && status === 'done')) {
+    const review = status === 'review';
+    // Informative, not a control: keep these labels out of click reporting.
+    const label = review ? 'Needs review' : 'Done';
+    return (
+      <span className={`inline-grid place-items-center ${cls}`} style={{ color: review ? 'var(--warning)' : 'var(--ink-faint)' }} title={label} role="img" aria-label={label}>
+        <svg className="h-3.5 w-3.5" data-status-icon={review ? 'check-circle-dashed' : 'check-circle'} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <circle cx="8" cy="8" r="6.2" pathLength="32" strokeDasharray={review ? '2 2' : undefined} />
+          <path d="m5.2 8 1.8 1.8 3.8-3.8" />
+        </svg>
+      </span>
+    );
+  }
   if (status === 'working') {
     return (
       <span className={`status-rocket inline-grid place-items-center ${cls}`} title="Working…" role="img" aria-label="Working">
@@ -194,7 +208,6 @@ function WorkspaceCardImpl({
   zoneTint,
   chatGroupColor,
   chatGroupLabel,
-  hideDoneGlyph = false,
   renaming = false,
   onOpen,
   onClose,
@@ -240,8 +253,6 @@ function WorkspaceCardImpl({
   chatGroupColor?: string;
   /** The dot's accessible name: "Group: name", or "Untitled group (Teal)" for a group with no name. */
   chatGroupLabel?: string;
-  /** No done check: the Done status group says it already. */
-  hideDoneGlyph?: boolean;
   /** The chat's title is a text field, being renamed. */
   renaming?: boolean;
   onOpen: () => void;
@@ -251,6 +262,8 @@ function WorkspaceCardImpl({
   /** The typed title, or null when the rename was cancelled. */
   onRename?: (title: string | null) => void;
 }) {
+  const done = !!session && statusGroupOf(session, status) === 'status:done';
+  const needsReview = useReplyNeedsReview(session?.id, done ? latestReviewReply(session) : undefined);
   const providers = useStore((s) => s.providers);
   const knownModels = useStore((s) => s.models);
   const mentionedPrs = useStore((s) => (session ? s.prsBySession[session.id] : undefined));
@@ -403,7 +416,7 @@ function WorkspaceCardImpl({
     >
       {zoneTint !== undefined && <span className="agent-chip-zone" style={{ background: `var(--zone-tint-${zoneTint})` }} aria-hidden />}
       <div className="agent-chip-heading flex items-center gap-2">
-        {terminal ? <TerminalIcon className="h-3.5 w-3.5 shrink-0" /> : !(hideDoneGlyph && statusGroupOf(session, status) === 'status:done') && <StatusIcon status={status ?? (session ? agentStatusOfLane('idle', undefined, wakeSourcesOf(session)) : 'idle')} />}
+        {terminal ? <TerminalIcon className="h-3.5 w-3.5 shrink-0" /> : <StatusIcon circleDone status={needsReview ? 'review' : done ? 'done' : status ?? (session ? agentStatusOfLane('idle', undefined, wakeSourcesOf(session)) : 'idle')} />}
         {/* An incognito chat wears the incognito hat in place of its chat or project icon. */}
         {session?.incognito ? <span className="shrink-0 text-ink-faint" role="img" aria-label="Incognito chat" data-chat-intent="incognito">
           <IncognitoIcon className="h-3.5 w-3.5" />
@@ -421,7 +434,7 @@ function WorkspaceCardImpl({
         {chatGroupColor && chatGroupLabel && <ChatGroupDot color={chatGroupColor} name={chatGroupLabel} label={chatGroupLabel} />}
         {renaming && onRename
           ? <RenameField title={title} onDone={onRename} />
-          : <span className="min-w-0 flex-1 truncate text-xs leading-[18px] font-semibold text-ink">
+          : <span className={`min-w-0 flex-1 truncate text-xs leading-[18px] text-ink ${needsReview ? 'font-bold' : done ? 'font-normal' : 'font-semibold'}`}>
             {cut?.shown ?? title}
           </span>}
         {/* A title-only card has no room for both: its PR says more than the time. */}

@@ -38,10 +38,15 @@ pub mod process;
 mod sandbox;
 mod search;
 pub mod secrets;
+mod shell_cwd;
+mod shell_outcome;
 mod spec;
 
 pub use allowlist::Dialect;
-pub use bash::{BashLimits, CommandRunner, Failure, RunOutcome, RunRequest, ShellRunner, platform_env, shell};
+pub use bash::{
+    BashLimits, CommandRunner, Failure, POSIX_HELPERS, RunOutcome, RunRequest, ShellRunner, host_shell_note,
+    platform_env, posix_helpers, shell,
+};
 pub use changes::{ChangeTracker, FileChange};
 pub use context::{
     Approver, BoxFuture, Cancel, ChatMode, CommandLog, SandboxMode, ToolCall, ToolContext, ToolResult, Workspace,
@@ -56,10 +61,17 @@ pub use guardrails::{
 };
 pub use nodefs::code_name as node_error_code;
 pub use process::{Processes, describe_process};
+pub use sandbox::os::{
+    Confinement, Support as ConfinementSupport, bwrap_args, seatbelt_profile, support as confinement_support,
+};
 pub use sandbox::{
     Access, Blocked, ChatAccess, SharedChatAccess, assert_command_not_denied, assert_in_jail, assert_not_denied,
     assert_readable, assert_writable, command_paths, command_paths_in, drive_path, grant_folders, real_location,
     resolve_path, strip_doubled_workspace_prefix,
+};
+pub use search::{
+    DEFAULT_HEAD_LIMIT, GLOB_LIMIT, GrepRequest, MAX_FILE_BYTES, SEARCH_BUDGET, SKIP as SEARCH_SKIP, SNIFF_BYTES, Stop,
+    TreeFile, glob_tree, grep_tree, parse_grep,
 };
 pub use secrets::Secrets;
 pub use spec::{NOT_PORTED, PORTED_TOOLS, ToolSpec, builtin_tools, is_ported};

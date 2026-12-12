@@ -121,6 +121,9 @@ impl ImageTurns {
                 .await
                 .map_err(|e| e.to_string())?;
             session = saved?;
+        } else {
+            // Never written: held in memory, where reads of the chat find it (#4767).
+            store.hold_incognito(&Arc::new(Mutex::new(session.clone())));
         }
         // What the reply says it was made at: an edit's own size, else the chat's.
         let mut params = opts.get("params").cloned().unwrap_or(json!({}));
@@ -140,7 +143,9 @@ impl ImageTurns {
             if let Some(Value::Array(list)) = session.get_mut("messages") {
                 list.push(v::image_failure(false, message, nekko_js::now_ms()));
             }
-            if !incognito {
+            if incognito {
+                store.hold_incognito(&Arc::new(Mutex::new(session)));
+            } else {
                 let (st, mut s) = (store.clone(), session);
                 if let Ok(Err(e)) = tokio::task::spawn_blocking(move || st.save_turn(&mut s, None)).await {
                     eprintln!("nekkod: could not save an image turn: {e}");
@@ -197,7 +202,9 @@ impl ImageTurns {
             list.push(reply);
         }
         // As sendChat does: prompts queued meanwhile (written straight to disk) survive this save.
-        if !incognito {
+        if incognito {
+            store.hold_incognito(&Arc::new(Mutex::new(session)));
+        } else {
             let (st, mut s) = (store.clone(), session);
             let saved = tokio::task::spawn_blocking(move || st.save_turn(&mut s, None)).await;
             if let Ok(Err(e)) = saved {

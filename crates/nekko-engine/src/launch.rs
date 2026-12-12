@@ -175,6 +175,25 @@ pub fn effective_kv_for(params: &Value, backend: Option<&str>) -> String {
     }
 }
 
+/// The load places its own layers (`gpuLayers`, the CPU splits, the KV cache
+/// in RAM), so [`build_args`] turns llama.cpp's `--fit` off.
+pub fn explicit_placement(params: &Value) -> bool {
+    defined(params, "gpuLayers").is_some()
+        || ["cpuMoeLayers", "cpuFfnLayers"].iter().any(|k| defined(params, k).is_some())
+        || params.get("kvOnGpu") == Some(&Value::Bool(false))
+}
+
+/// An explicit placement that puts every layer and the KV cache on the GPU:
+/// with `--fit off`, nothing in llama.cpp lowers anything when it does not fit,
+/// and on Windows the driver spills the rest to system memory (#4759).
+pub fn explicit_whole_on_gpu(model: &Value, params: &Value) -> bool {
+    let layers = nekko_js::to_number(model.get("layers"));
+    explicit_placement(params)
+        && defined(params, "gpuLayers").is_none_or(|g| layers > 0.0 && nekko_js::to_number(Some(g)) >= layers)
+        && ["cpuMoeLayers", "cpuFfnLayers"].iter().all(|k| defined(params, k).is_none())
+        && params.get("kvOnGpu") != Some(&Value::Bool(false))
+}
+
 /// The `llama-server` command line for one load (`buildArgs`), on an engine
 /// of `backend` (`None` when not known: the backend-neutral defaults).
 pub fn build_args(
@@ -266,9 +285,7 @@ pub fn build_args(
     }
     // Placement we solved ourselves is passed as is: llama.cpp's `--fit`
     // (on by default) would otherwise re-place tensors behind the meter.
-    let explicit = defined(p, "gpuLayers").is_some()
-        || ["cpuMoeLayers", "cpuFfnLayers"].iter().any(|k| defined(p, k).is_some())
-        || p.get("kvOnGpu") == Some(&Value::Bool(false));
+    let explicit = explicit_placement(p);
     if explicit && supports("--fit") {
         push(&mut args, "--fit", "off".into());
     }
@@ -309,10 +326,7 @@ pub fn build_args(
     if defined(p, "flashAttention").is_some() {
         push(&mut args, "--flash-attn", if truthy(p, "flashAttention") { "on".into() } else { "off".into() });
     }
-    let whole_on_gpu = !explicit
-        || (defined(p, "gpuLayers").is_none_or(|g| layers > 0.0 && nekko_js::to_number(Some(g)) >= layers)
-            && ["cpuMoeLayers", "cpuFfnLayers"].iter().all(|k| defined(p, k).is_none())
-            && p.get("kvOnGpu") != Some(&Value::Bool(false)));
+    let whole_on_gpu = !explicit || explicit_whole_on_gpu(model, p);
     let mmap_off = p.get("mmap") == Some(&Value::Bool(false));
     // A model wholly on an NVIDIA GPU is read once, into the GPU. The default load
     // maps the file and keeps it resident anyway; direct I/O does not: Qwen3.8-27B
@@ -530,6 +544,25 @@ pub(crate) fn flyx_args(model: &Value, port: &str, params: &Value, drafter: Opti
     args
 }
 
+/// Bloomery's command line for one load (`bloomeryArgs`). The file's
+/// architecture picks Bloomery's own server for it; the placement across the
+/// card, RAM and disk is Bloomery's. Only the flags every one of its servers
+/// takes are passed. The context is always named: with none, Bloomery sizes
+/// one up to 262,144 tokens, which its Windows build fails to map (seen on an
+/// RTX 5090, 0.4.6).
+pub(crate) fn bloomery_args(model: &Value, port: &str, context: f64) -> Vec<String> {
+    vec![
+        "-m".into(),
+        text(model.get("path")),
+        "--host".into(),
+        "127.0.0.1".into(),
+        "--port".into(),
+        port.into(),
+        "--ctx-size".into(),
+        (context.max(1.0) as u64).to_string(),
+    ]
+}
+
 /* ------------------------------------------------------------ companions */
 
 fn exists(p: &str) -> bool {
@@ -637,8 +670,24 @@ pub fn diffusion_args(
         .unwrap_or_else(|| json!({}));
     let mut paths: Map<String, Value> = Map::new();
     let beside = companions_beside(model, &owned.map(|o| vec![o.to_string()]).unwrap_or_default());
-    if let Some(shared) = shared {
-        let status = image_companion_status(model, shared, &Map::new(), false);
+    let family = image_companion_set_for(model);
+    let manual = family.as_ref().filter(|f| f["manualSetup"] == true);
+    let decoder_choice = family.as_ref().is_some_and(|f| {
+        f["files"].as_array().is_some_and(|files| files.iter().any(|f| f.get("licenseUrl").is_some()))
+    });
+    if let Some(set) = manual {
+        let status = image_companion_status(model, "", &beside, false);
+        let missing = crate::acquire::missing_manual_image_files(&status);
+        if !missing.is_empty() {
+            return Err(crate::acquire::manual_image_setup_message(set, &missing));
+        }
+    } else if shared.is_some() || decoder_choice {
+        let status = image_companion_status(
+            model,
+            shared.unwrap_or_default(),
+            &if decoder_choice { beside.clone() } else { Map::new() },
+            false,
+        );
         for f in status.get("files").and_then(Value::as_array).into_iter().flatten() {
             if let Some(p) = f.get("path").filter(|p| nekko_js::truthy(Some(p))) {
                 let role = if f.get("usingFallback") == Some(&Value::Bool(true)) {
@@ -650,10 +699,13 @@ pub fn diffusion_args(
             }
         }
     }
+    let resolved = |r: &str| decoder_choice && matches!(r, "llm" | "vae" | "taesd");
     for (k, v) in beside {
-        paths.insert(k, v);
+        if !resolved(&k) {
+            paths.insert(k, v);
+        }
     }
-    for r in ROLES {
+    for r in ROLES.into_iter().filter(|r| !resolved(r)) {
         if let Some(v) = preset.get(r).filter(|v| v.as_str().is_some_and(|s| !s.is_empty())) {
             paths.insert(r.into(), v.clone());
         }
@@ -667,8 +719,7 @@ pub fn diffusion_args(
         "--listen-port".into(),
         port.to_string(),
     ];
-    let family = image_companion_set_for(model);
-    if let Some(family) = &family {
+    if let Some(family) = family.as_ref().filter(|_| manual.is_none()) {
         let has = |r: &str| paths.get(r).is_some_and(|v| nekko_js::truthy(Some(v)));
         let missing: Vec<String> = family["files"]
             .as_array()
@@ -1019,6 +1070,17 @@ mod flyx_launch_tests {
         assert!(args.contains(&"owner/qwen3/q4".into()));
         assert!(args.contains(&"--no-browser".into()));
         assert!(!args.iter().any(|a| a == "--drafter"));
+    }
+
+    #[test]
+    fn bloomery_args_name_the_file_the_loopback_port_and_the_context() {
+        let args = bloomery_args(&model("/models/qwen3.6.gguf", "owner/qwen3.6/q4"), "{port}", 65_536.0);
+        assert_eq!(
+            args,
+            ["-m", "/models/qwen3.6.gguf", "--host", "127.0.0.1", "--port", "{port}", "--ctx-size", "65536"]
+        );
+        // Flags only some of its servers take are never passed.
+        assert!(!args.iter().any(|a| a == "--alias" || a == "--ctx" || a == "--parallel"));
     }
 
     #[test]

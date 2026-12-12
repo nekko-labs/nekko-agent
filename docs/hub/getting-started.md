@@ -50,7 +50,7 @@ macOS builds are signed and notarized, so they open normally. Windows installers
 
 The ChatGPT connection lists models returned by your signed-in account's Codex catalog, not every model announced for the OpenAI API. OpenAI can filter that catalog by your plan, rollout and the client version Nekko reports. Keep Nekko updated; installing a newer Codex CLI separately does not update Nekko's catalog request. After updating and restarting Nekko, reopen the model picker. During normal use, successful catalogs can be cached for up to five minutes.
 
-OpenAI now documents [GPT-6.2 Astra](https://developers.openai.com/api/docs/models/gpt-6.2-astra), model ID `gpt-6.2-astra`. New source builds request the catalog as Codex `0.171.0`, but the model appears only when your account's catalog includes it. The discovery change has synthetic provider-test coverage, not live entitlement verification. Nekko does not automatically switch existing chats to a new model.
+OpenAI now documents [GPT-6.3 Astra](https://developers.openai.com/api/docs/guides/latest-model), model ID `gpt-6.3-astra`. Updated Nekko builds report Codex `0.177.3`, but the model appears only if your account’s catalog includes it. Nekko does not automatically switch existing chats to a new model.
 
 ## Returning to Agents
 
@@ -62,7 +62,7 @@ A new chat greets you with a welcome phrase, such as “What’s next?” or “
 
 In desktop and the Local Web UI, click Nekko above an existing chat’s message box to make him smile. It doesn’t interrupt the agent or change your draft.
 
-To reuse saved prompts and skills you created in Nekko on another computer, sign in to the same Nekko Cloud account and turn on **Saved prompts and personal skills** under **Settings → Nekko Cloud → Sync → What syncs** on both computers. Installed and workspace skills stay local.
+To reuse saved prompts, saved modes and skills you created in Nekko on another computer, sign in to the same Nekko Cloud account and turn on **Saved prompts, modes and skills** under **Settings → Nekko Cloud → Sync → What syncs** on both computers. Installed and workspace skills stay local.
 
 In desktop and Local Web UI, type `/` in the composer to open **Skills** and **Saved prompts**. **Save prompt** sits at the bottom of the Saved prompts column, and **Save as skill** sits at the bottom of Skills. Both stay visible as the lists scroll. Press Right to move from Skills to Saved prompts, Left to return to Skills, and Left again to resume editing at the same caret. Empty columns are skipped. Saving names the current draft for reuse without sending it.
 
@@ -253,20 +253,25 @@ When upgrading from `~/.nekko-agent` or an older data folder, close other Nekko 
 
 ### Let Nekko pick the model: Fusion
 
-Not sure which model to use? Open the model picker and choose **Use Fusion** in the
+Not sure which model to use? Open the model picker and turn on the switch in the
 **Fusion** column (first in the list on a narrow window). Nekko reads each prompt and
 sends it to the best agents and models for the job, with lighter work going to
-subagents. New chats start on Fusion unless you have picked a model before; picking a
-model again turns it off for that chat.
+subagents. Picking a model while Fusion is on sets it as your primary; Fusion
+stays on and can fall back to other models if the primary is unavailable.
+Clear the primary to let Nekko choose every turn.
 
 - **Approach**: Balanced (fit the model to the task, then value), Economical, Quality
-  first, or Capacity fallback (stay on your provider until its limits run out).
+  first, or Capacity fallback (stay on your provider while it has room to work).
+  Fusion considers remaining subscription usage and other chats already running
+  on the same sign-in. It can move a turn before the limit is reached when a
+  suitable alternative is available. A model you pick yourself stays pinned.
 - **Lead** and **Subagents**: prefer **Cloud** or **Local**. Local only applies when a
   local model is strong enough: Medium or above to lead a chat, Small or above for
   subagents. The line under each says what that means on your computer right now,
   for example that your local model is too small to lead, so cloud leads.
 - **Models Fusion can use**: tick which models may lead and which may run subagents.
-  Each column's top box ticks or clears the whole column. New models are included.
+  Each column's top box ticks or clears the whole column. The first time you enable
+  Fusion, unset roles start with capable recent releases, favorites and recent choices.
 
 A chat that was on **Auto** before now reads **Fusion · ChatGPT only** (or its own
 provider): it keeps routing on that provider until you choose **Use every provider**.
@@ -275,7 +280,9 @@ provider): it keeps routing on that provider until you choose **Use every provid
 
 Type in the search field at the top of the model picker to find a model. While you
 search, **All**, **Cloud** and **Local** appear inside the field to narrow the matches.
-Filtering does not select a model or change the chat's mode.
+Filtering does not select a model or change the chat's mode. Older versions and less
+common models are under **Show more** and are always searchable. Star a model to
+keep it handy.
 The iPhone and Android apps' model lists have **All**, **Cloud** and **Local** at
 the top too.
 
@@ -326,6 +333,8 @@ On a chat's card, up to three of its tags sit at the right end of the branch lin
 A group's chats are marked by a bar in its colour down their left edge, in every status and in the archive. A chat's tags show as small grey chips on its card, above the line with its pull request, and "+N" when there are more than three. In the Done group the cards leave out the check mark, since the heading already says it. Right-click a group's heading and choose **Edit group** (change the name, which you can leave empty for an unnamed group, and the colour, then press **Save**) or **Delete**; deleting keeps its chats where they are and asks first when the group has any. A chat still moves through Building, Verifying, Watching and Done as it works, and can still be archived; wherever it ends up, chats of the same group sit together under a small collapsible heading with the group's name (or just its dot) and a count, inside every group of the panel and in the archived lists. To turn the headings off, open the sliders menu, then **Show**, and switch off **Cluster by chat group**. Whenever the headings are off, each grouped card shows a small dot in its group's colour instead. Groups made before groups had colours or names keep working: chats that store a group's name stay in it.
 
 The panel lists the chat that finished most recently first, by the time its card shows. To change that, open the panel's view options (the sliders button) and pick **Sort by** **Last updated**, **Date created** or **Name**, then **Descending** or **Ascending**. Within each section, a chat-group box sits where its first chat ranks under the chosen sort. When sorting newest first, a newer ungrouped chat can sit above an older box. If you group by Profile, the profile sections stay in their settings order and each section uses the chosen sort. Cards and groups are not dragged into an order of their own. Grouped by project, drag a card onto another project to move the chat there.
+
+A **Done** agent with a new reply you haven’t seen has a warning-colored dashed check-circle (**Needs review**) and a bold title on desktop and in the Local Web UI. Open the chat and bring the latest reply into view to switch to the regular Done check-circle and restore regular text. Both status icons sit before the chat icon. A later reply can flag the chat again.
 
 ### Switching what the Agents panel lists
 

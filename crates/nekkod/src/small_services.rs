@@ -400,8 +400,8 @@ async fn wipe(ctx: &Ctx, opts: &Value) -> Result<Value, String> {
     let mut cleared = Ok(0);
     let sets = ctx.profiles.each();
     for stores in &sets {
-        let tokens = stores.scope.dir().to_path_buf();
-        tokio::task::spawn_blocking(move || crate::keys::tokens(&tokens).clear())
+        let (scope, at) = (stores.scope.clone(), machine.clone());
+        tokio::task::spawn_blocking(move || crate::keys::tokens(&at, &scope).clear())
             .await
             .map_err(|e| e.to_string())??;
         // Chats, each command log first (a failure there keeps that chat).
@@ -419,11 +419,16 @@ async fn wipe(ctx: &Ctx, opts: &Value) -> Result<Value, String> {
         stores.changes.clear_memory();
     }
     nekko_net::clear();
-    ctx.accounts.clear(None);
-    let mut next = Value::Null;
     for stores in &sets {
-        next = crate::settings::route(&stores.settings, "settings:reset", &[]).await?;
+        stores.accounts.clear(None);
     }
+    // Each profile's settings, then the machine's file every profile shares
+    // (`settings:reset` alone leaves it, so one profile's reset is not every one's).
+    for stores in &sets {
+        crate::settings::route(&stores.settings, "settings:reset", &[]).await?;
+    }
+    crate::settings::reset_all(&crate::settings::machine(ctx)).await?;
+    let next = crate::settings::current(ctx).await;
     cleared?;
     Ok(next)
 }

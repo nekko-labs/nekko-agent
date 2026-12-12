@@ -260,6 +260,7 @@ type PaintLeaf = (text: string, offset: number) => React.ReactNode;
 export interface Ctx {
   locate?: (line: string) => PaintLeaf | undefined;
   doc: boolean;
+  compactLinks?: boolean;
   basePath?: string;
   topics?: boolean;
   evidence?: EvidencePair[];
@@ -511,16 +512,20 @@ function renderBlocks(src: string, key: string, ctx: Ctx): React.ReactNode[] {
     // Pipe table: a header row, a |---|---| divider, then body rows.
     if (line.trim().startsWith('|') && TABLE_DIVIDER_RE.test(lines[i + 1] ?? '')) {
       const header = tableCells(line);
+      const align = tableCells(lines[i + 1]).map((cell) =>
+        cell.endsWith(':') ? (cell.startsWith(':') ? 'text-center' : 'text-right') : 'text-start',
+      );
+      const cellCtx = { ...ctx, compactLinks: true };
       const body: string[][] = [];
       let j = i + 2;
       while (j < lines.length && lines[j].trim().startsWith('|')) { body.push(tableCells(lines[j])); j += 1; }
       out.push(
-        <div key={`${key}-t${i}`} className="my-3 overflow-x-auto">
-          <table className="w-full border-collapse text-sm">
+        <div key={`${key}-t${i}`} className="my-3 min-w-0 max-w-full overflow-x-auto">
+          <table className="md-table w-full border-collapse text-sm">
             <thead>
               <tr>
                 {header.map((h, k) => (
-                  <th key={k} className="border-b border-line px-3 py-1 text-left font-semibold">{inline(h, ctx)}</th>
+                  <th key={k} scope="col" className={`border-b border-line px-2 py-2 align-top font-semibold ${align[k] ?? 'text-start'}`}>{inline(h, cellCtx)}</th>
                 ))}
               </tr>
             </thead>
@@ -528,7 +533,7 @@ function renderBlocks(src: string, key: string, ctx: Ctx): React.ReactNode[] {
               {body.map((row, r) => (
                 <tr key={r}>
                   {header.map((_, c) => (
-                    <td key={c} className="border-b border-line px-3 py-1 align-top text-ink-soft">{inline(row[c] ?? '', ctx)}</td>
+                    <td key={c} className={`px-2 py-2 align-top text-ink-soft ${align[c] ?? 'text-start'}`}>{inline(row[c] ?? '', cellCtx)}</td>
                   ))}
                 </tr>
               ))}
@@ -674,6 +679,7 @@ const INLINE_RE = new RegExp(
 );
 
 function inline(s: string, ctx: Ctx, paint = ctx.locate?.(s), offset = 0): React.ReactNode {
+  const plainLinks = ctx.doc || ctx.compactLinks;
   const leaf = (value: string, pos: number) => paint ? paint(value, offset + pos) : value;
   const nodes: React.ReactNode[] = [];
   let last = 0;
@@ -708,9 +714,9 @@ function inline(s: string, ctx: Ctx, paint = ctx.locate?.(s), offset = 0): React
       else if (ref) nodes.push(<IssueRefChip key={key++} number={ref[2]} slug={ref[1]} issue={/\bissues?\s*$/i.test(s.slice(0, m.index))} bare={false}>{span}</IssueRefChip>);
       else nodes.push(span);
     } else if (linkText !== undefined) {
-      nodes.push(<Ref key={key++} href={linkHref} basePath={ctx.basePath} doc={ctx.doc}>{leaf(linkText, m.index + 1)}</Ref>);
+      nodes.push(<Ref key={key++} href={linkHref} basePath={ctx.basePath} doc={plainLinks}>{leaf(linkText, m.index + 1)}</Ref>);
     } else if (bareUrl !== undefined) {
-      nodes.push(<Link key={key++} href={bareUrl} doc={ctx.doc}>{bareUrl}</Link>);
+      nodes.push(<Link key={key++} href={bareUrl} doc={plainLinks}>{bareUrl}</Link>);
     } else if (issueRef !== undefined) {
       const ref = ISSUE_REF_EXACT.exec(issueRef)!;
       const before = s.slice(0, m.index);

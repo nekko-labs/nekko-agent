@@ -108,6 +108,12 @@ impl Remote {
         self.svc.pairing()
     }
 
+    /// Where each chat's files are: its profile's folder (`attachment:import`
+    /// writes there, and `session:setAttachments` from a phone must point inside it).
+    pub fn set_chat_dir(&self, dir: nekko_remote::service::ChatDir) {
+        self.svc.set_chat_dir(dir);
+    }
+
     /// Let devices of this computer's account connect through the fleet (fleet.rs).
     pub fn set_fleet_gate(&self, gate: Arc<dyn nekko_remote::fleet::FleetGate>) {
         self.svc.set_fleet_gate(gate);

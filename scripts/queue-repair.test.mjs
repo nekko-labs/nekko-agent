@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { BASELINE_WINDOW_MS, AGENT_BUDGET, AGENT_WAIT_MS, RETRY_BUDGET, baselineJobs, agentPrompt, decide, latestCiRuns, marker, mergeMain, onlyBaseline, readMarkers, retryBaseline, ruleFor } from './queue-repair.mjs';
+import { BASELINE_WINDOW_MS, AGENT_BUDGET, AGENT_WAIT_MS, RETRY_BUDGET, baselineJobs, agentNotice, decide, latestCiRuns, marker, mergeMain, onlyBaseline, readMarkers, retryBaseline, ruleFor } from './queue-repair.mjs';
 
 const HEAD = 'a'.repeat(40);
 const OLD = 'b'.repeat(40);
@@ -76,15 +76,13 @@ test('Nekko is asked at most AGENT_BUDGET times per PR', () => {
   assert.equal(decide(pr({ gate: 'FAILURE', gateAttempt: 2, markers: spent })).action, 'needs-human');
 });
 
-test('the Nekko request names the work and the house rules', () => {
-  const conflict = agentPrompt('conflict', { branch: 'feat/x', head: HEAD, files: ['apps/a.ts'] });
-  assert.match(conflict, /^Nekko: merge `main`/);
-  assert.match(conflict, /- `apps\/a\.ts`/);
-  assert.match(conflict, /no AI attribution/);
-  assert.match(conflict, /`feat\/x`/);
-  const ci = agentPrompt('ci', { branch: 'feat/x', head: HEAD, jobs: [{ name: 'daemon (windows)', url: 'https://x/1' }] });
-  assert.match(ci, /\[daemon \(windows\)\]\(https:\/\/x\/1\)/);
-  assert.match(ci, /Never weaken a test/);
+test('public hand-offs consist only of fixed status text and an exact-head marker', () => {
+  assert.equal(agentNotice('ci', HEAD),
+    `Nekko: Checks are still failing after a rerun. Repair requested at aaaaaaaa.\n\n${marker('agent-ci', HEAD)}`);
+  assert.equal(agentNotice('conflict', OLD),
+    `Nekko: This PR has merge conflicts. Repair requested at bbbbbbbb.\n\n${marker('agent-conflict', OLD)}`);
+  assert.throws(() => agentNotice('PRIVATE_INSTRUCTIONS', HEAD), /Invalid repair hand-off/);
+  assert.throws(() => agentNotice('ci', 'PRIVATE_INSTRUCTIONS'), /Invalid repair hand-off/);
 });
 
 /* A real repository: main and a PR branch that both touched the hot files. */

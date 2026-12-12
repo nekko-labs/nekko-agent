@@ -41,6 +41,7 @@ pub(crate) const OPTION_KEYS: &[&str] = &[
     "autoModel",
     "autoQuality",
     "autoProviderSwitch",
+    "fusionPrimary",
     "workMode",
     "thinking",
     "providerId",
@@ -181,6 +182,7 @@ pub(crate) const USER_FIELDS: &[&str] = &[
     "autoModel",
     "autoQuality",
     "autoProviderSwitch",
+    "fusionPrimary",
     "workMode",
     "thinking",
     "chatType",
@@ -452,11 +454,25 @@ impl SessionStore {
     /// indentation made it about a fifth bigger for nobody to read.
     fn save(&self, s: &mut Map<String, Value>) -> Result<(), String> {
         s.insert("updatedAt".into(), json!(nekko_js::now_ms()));
-        let id = s.get("id").and_then(Value::as_str).filter(|id| valid_id(id)).ok_or("a session without a valid id")?;
+        let id = s
+            .get("id")
+            .and_then(Value::as_str)
+            .filter(|id| valid_id(id))
+            .ok_or("a session without a valid id")?
+            .to_string();
         if nekko_js::truthy(s.get("incognito")) {
-            self.remove_review(id)?;
+            self.remove_review(&id)?;
+            // Its transcript is held in memory, never written (#4767): the
+            // file keeps the one it had, whatever `s` carries.
+            let kept = self.file_transcript(&id);
+            self.write_text(&id, &chat_text(&self.dir, s, Some(&kept))?)?;
+        } else {
+            // Incognito was turned off: the transcript held for it is the chat's now.
+            if let Some(held) = self.release_incognito(&id) {
+                s.insert("messages".into(), held);
+            }
+            self.write_text(&id, &chat_text(&self.dir, s, None)?)?;
         }
-        self.write_text(id, &chat_text(&self.dir, s, None)?)?;
         self.note_meta_fields(s);
         Ok(())
     }
@@ -530,8 +546,14 @@ impl SessionStore {
                     None => target.clone(),
                 }
             };
+            // Only a turn that started outside Incognito saves here (an incognito
+            // turn's chat is held, never written), so it keeps saving its reply
+            // when Incognito is turned on meanwhile; that stops the next turn's.
             if nekko_js::truthy(head.get("incognito")) {
                 self.remove_review(&id)?;
+            } else {
+                // Nothing held for the chat is newer than this turn's transcript.
+                self.release_incognito(&id);
             }
             self.write_text(&id, &chat_text(&self.dir, &head, messages.as_deref())?)?;
             self.note_meta_fields(&head);
@@ -958,6 +980,7 @@ impl SessionStore {
         };
         self.touched(id);
         self.forget_meta_fields(id);
+        self.release_incognito(id);
         removed
     }
 
@@ -1021,8 +1044,20 @@ impl SessionStore {
     /// sidecar, including active chats. The count remains completed chats only.
     /// Symlinks and unrelated files in the sessions folder are not charged.
     pub fn history_usage(&self) -> (u64, usize) {
+        let (bytes, _, count) = self.history_usage_impl(true);
+        (bytes, count)
+    }
+
+    /// Storage settings need bytes (total and pictures), not a completed-chat count.
+    /// That lets a measurement skip opening and parsing every transcript.
+    pub fn history_bytes(&self) -> (u64, u64) {
+        let (bytes, pictures, _) = self.history_usage_impl(false);
+        (bytes, pictures)
+    }
+
+    fn history_usage_impl(&self, count: bool) -> (u64, u64, usize) {
         let _all = self.all.read().unwrap_or_else(|e| e.into_inner());
-        let Ok(entries) = std::fs::read_dir(&self.dir) else { return (0, 0) };
+        let Ok(entries) = std::fs::read_dir(&self.dir) else { return (0, 0, 0) };
         let mut bytes = 0_u64;
         let mut completed_count = 0_usize;
         for entry in entries.flatten() {
@@ -1034,9 +1069,10 @@ impl SessionStore {
             let Some(name) = path.file_name().and_then(|name| name.to_str()) else { continue };
             if let Some(id) = name.strip_suffix(".json").filter(|id| valid_id(id)) {
                 bytes = bytes.saturating_add(meta.len());
-                if Self::read(&path)
-                    .filter(is_archived)
-                    .is_some_and(|session| session.get("id").and_then(Value::as_str) == Some(id))
+                if count
+                    && Self::read(&path)
+                        .filter(is_archived)
+                        .is_some_and(|session| session.get("id").and_then(Value::as_str) == Some(id))
                 {
                     completed_count += 1;
                 }
@@ -1045,15 +1081,16 @@ impl SessionStore {
             }
         }
         // The chats' pictures, kept beside them (blobs.rs).
+        let mut pictures = 0_u64;
         for entry in std::fs::read_dir(crate::blobs::dir(&self.dir)).into_iter().flatten().flatten() {
             if crate::blobs::valid_name(&entry.file_name().to_string_lossy())
                 && let Ok(meta) = std::fs::symlink_metadata(entry.path())
                 && meta.file_type().is_file()
             {
-                bytes = bytes.saturating_add(meta.len());
+                pictures = pictures.saturating_add(meta.len());
             }
         }
-        (bytes, completed_count)
+        (bytes.saturating_add(pictures), pictures, completed_count)
     }
 
     /// Delete archived chats selected by their `updatedAt`, coordinating the
@@ -2088,6 +2125,69 @@ mod tests {
         std::fs::remove_dir_all(dir).ok();
     }
 
+    /// #4767: an incognito chat's transcript is held in memory, read back by
+    /// every read of the chat, and never written by any save, until Incognito
+    /// is turned off.
+    #[test]
+    fn an_incognito_transcript_is_held_in_memory_and_never_written() {
+        let dir = std::env::temp_dir().join(format!("nekko-incognito-held-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sessions")).unwrap();
+        let store = SessionStore::new(&dir);
+        let mut session = store.create(None).unwrap();
+        let id = session["id"].as_str().unwrap().to_string();
+        let file = || std::fs::read_to_string(dir.join("sessions").join(format!("{id}.json"))).unwrap();
+        session["messages"] = json!([{"id":"u0","role":"user","content":"saved before"}]);
+        store.save_turn(&mut session, None).unwrap();
+        store.set_options(&id, &json!({"incognito": true})).unwrap();
+
+        // A running turn's chat, held: every read of the chat sees its transcript.
+        let mut running = store.get(&id).unwrap();
+        running["messages"] = json!([
+            {"id":"u0","role":"user","content":"saved before"},
+            {"id":"u1","role":"user","content":"private prompt"},
+        ]);
+        let running = std::sync::Arc::new(Mutex::new(running));
+        store.hold_incognito(&running);
+        assert_eq!(store.get(&id).unwrap()["messages"][1]["content"], "private prompt");
+        assert_eq!(store.get_refs(&id).unwrap()["messages"][1]["content"], "private prompt");
+
+        // A checkpoint changes the held chat (nekkod's `checkpoint`); a queued
+        // prompt's claim and every other save write no transcript: the file keeps its own.
+        let reply = json!([
+            {"id":"u0","role":"user","content":"saved before"},
+            {"id":"u1","role":"user","content":"private prompt"},
+            {"id":"a1","role":"assistant","content":"private reply"},
+        ]);
+        running.lock().unwrap()["messages"] = reply.clone();
+        assert_eq!(store.get(&id).unwrap()["messages"], reply, "the turn's checkpoint is what reads find");
+        let mut whole = store.get(&id).unwrap();
+        store.save_whole(&mut whole).unwrap();
+        store.queue(&id, &json!("queued prompt")).unwrap();
+        let mut copy = store.get(&id).unwrap();
+        let item = copy["queue"][0].clone();
+        store.save_turn(&mut copy, Some((0, &item))).unwrap();
+        for text in ["private prompt", "private reply"] {
+            assert!(!file().contains(text), "{text} was written: {}", file());
+        }
+        assert!(file().contains("saved before"), "the transcript saved before Incognito stays: {}", file());
+        assert_eq!(store.get(&id).unwrap()["queue"], json!([]), "the claim was written");
+        assert_eq!(store.get(&id).unwrap()["messages"], reply);
+
+        // Incognito off: the held transcript is the chat's, written from then on.
+        store.set_options(&id, &json!({"incognito": false})).unwrap();
+        assert!(file().contains("private reply"), "{}", file());
+        assert_eq!(store.held_transcript(&id), None);
+        assert_eq!(store.get(&id).unwrap()["messages"], reply);
+
+        // Deleting the chat drops what is held for it.
+        store.set_options(&id, &json!({"incognito": true})).unwrap();
+        store.hold_incognito(&running);
+        store.delete(&id).unwrap();
+        assert_eq!(store.held_transcript(&id), None);
+        assert!(store.get(&id).is_none());
+        std::fs::remove_dir_all(dir).ok();
+    }
+
     #[test]
     fn connectivity_notices_survive_checkpoints_without_entering_model_messages() {
         let dir = std::env::temp_dir().join(format!("nekko-connectivity-store-{}", std::process::id()));
@@ -2236,7 +2336,9 @@ mod tests {
         std::fs::write(sessions.join("s_orphan.commands.log"), orphan_log).unwrap();
         std::fs::write(sessions.join("other.txt"), unrelated).unwrap();
         let bytes = archived.len() + live.len() + done_log.len() + live_log.len() + orphan_log.len();
-        assert_eq!(SessionStore::new(&dir).history_usage(), (bytes as u64, 1));
+        let store = SessionStore::new(&dir);
+        assert_eq!(store.history_usage(), (bytes as u64, 1));
+        assert_eq!(store.history_bytes().0, bytes as u64);
         std::fs::remove_dir_all(dir).ok();
     }
 

@@ -268,6 +268,7 @@ impl Env for Fake {
             "airllm" => "python",
             "basalt" => "basalt.exe",
             "flyx" => "flyx.exe",
+            "bloomery" => "bloomery-serve.exe",
             _ => "llama-server.exe",
         };
         let on = self.case.get("bins").and_then(|b| b.get(runtime)) == Some(&Value::Bool(true));
@@ -318,7 +319,12 @@ impl Env for Fake {
     }
     fn preferred_gguf_runtime(&self) -> BoxFuture<Option<String>> {
         let flyx = self.case["preferFlyx"] == true && self.case["bins"]["flyx"] == true;
-        Box::pin(async move { flyx.then(|| "flyx".to_string()) })
+        let bloomery = self.case["preferBloomery"] == true && self.case["bins"]["bloomery"] == true;
+        let preferred = if flyx { Some("flyx".to_string()) } else { bloomery.then(|| "bloomery".to_string()) };
+        Box::pin(async move { preferred })
+    }
+    fn bloomery_cache_dir(&self) -> Option<String> {
+        Some(join(&[&self.root, "engine", "bloomery", "cache"]))
     }
     fn disk_free(&self, _: &str) -> Option<f64> {
         self.case.get("diskFree").and_then(Value::as_f64)
@@ -341,6 +347,11 @@ impl Env for Fake {
     }
     fn on_serving(&self, _: String) -> BoxFuture<()> {
         Box::pin(async {})
+    }
+    /// `gpuProcess: [dedicated, shared]` in the case, in bytes.
+    fn gpu_process_memory(&self, _: u32) -> BoxFuture<Option<(f64, f64)>> {
+        let m = self.case.get("gpuProcess").and_then(|g| Some((g[0].as_f64()?, g[1].as_f64()?)));
+        Box::pin(async move { m })
     }
 }
 
@@ -909,6 +920,123 @@ fn spawn_args(fake: &Fake) -> Vec<Vec<String>> {
         .collect()
 }
 
+/* --------------------------------------- #4759: whole-GPU loads that do not fit */
+
+/// llama.cpp with `--fit`, a GPU reading `before` MiB free when the load starts
+/// and `after` once it runs, and the engine process's `(dedicated, shared)`.
+fn fit_rig(
+    name: &str,
+    models: Value,
+    before: f64,
+    after: f64,
+    process: Option<[f64; 2]>,
+) -> (Arc<Fake>, Arc<ModelServer>) {
+    let g = golden();
+    let root = scratch(name);
+    write_files(&root, &g["files"]);
+    let fake = Arc::new(Fake {
+        case: json!({ "bins": { "llama": true }, "gpu": { "before": before, "after": after }, "gpuProcess": process }),
+        root: root.clone(),
+        clock: Mutex::new(1_700_000_000_000.0),
+        landed: Mutex::new(false),
+        settings: Mutex::new(
+            json!({ "port": 11500, "bind": "local", "autoStart": false, "jitLoad": true, "idleTtlSeconds": 900, "maxLoaded": 2 }),
+        ),
+        models: denorm(&root, &models).as_array().unwrap().clone(),
+        flags: Arc::new(["--fit".to_string()].into_iter().collect()),
+        serving: Mutex::new(true),
+        children: Mutex::default(),
+        calls: Mutex::default(),
+        spawns: Mutex::default(),
+        n: Mutex::new(0),
+    });
+    let server = ModelServer::new(fake.clone(), fake.clone(), false);
+    (fake, server)
+}
+
+/// Qwen4-35B-A3B UD-IQ2_XXS as the library lists it.
+fn qwen4() -> Value {
+    json!([{ "id": "q4", "name": "Qwen4-35B-A3B", "path": "<root>/models/chat/qwen/qwen.gguf", "sizeBytes": 11_876_524_128u64,
+        "layers": 41, "kvHeads": 2, "headDim": 256, "maxContext": 1_048_576, "architecture": "qwen4exp",
+        "kvLayout": { "fullPerToken": 11264, "indexerPerToken": 2816, "indexerPool": 4 }, "addedAt": 1_600_000_000_123u64 }])
+}
+
+/// The issue's saved preset: 542,720 tokens, f16, every layer on the GPU.
+fn the_preset() -> Value {
+    json!({ "contextTokens": 542_720, "kvCacheDtype": "f16", "parallelSlots": 1, "gpuLayers": 41, "mmap": false })
+}
+
+fn arg(args: &[String], flag: &str) -> Option<String> {
+    args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1).cloned())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_whole_gpu_load_that_does_not_fit_is_capped_to_the_context_that_does() {
+    let (fake, server) = fit_rig("fit-cap", qwen4(), 20_000.0, 1_000.0, None);
+    let r = server.load("q4", the_preset()).await;
+    assert_eq!(r["ok"], true, "{r}");
+    let args = spawn_args(&fake);
+    assert_eq!(args.len(), 1);
+    let ctx: f64 = arg(&args[0], "--ctx-size").unwrap().parse().unwrap();
+    assert!((4096.0..542_720.0).contains(&ctx) && ctx % 256.0 == 0.0, "{ctx}");
+    // Still our placement, at a context the planner says fits.
+    assert_eq!(arg(&args[0], "--fit").as_deref(), Some("off"));
+    assert_eq!(arg(&args[0], "--n-gpu-layers").as_deref(), Some("999"));
+    // The person hears what changed, in the reply and on the running model.
+    assert_eq!(r["contextTokens"].as_f64(), Some(ctx), "{r}");
+    let message = r["message"].as_str().unwrap();
+    assert!(message.contains("not the 542,720 its settings ask for"), "{message}");
+    assert!(message.contains("q8_0 KV cache"), "an f16 cache gets the other fix: {message}");
+    let resident = &server.resident()[0];
+    assert_eq!(resident["contextLength"].as_f64(), Some(ctx), "{resident}");
+    assert_eq!(resident["params"]["contextTokens"], 542_720, "the saved settings stay as they were");
+    assert!(resident["warning"].as_str().unwrap().contains("542,720"), "{resident}");
+    assert!(server.status()["log"].to_string().contains("loading at"), "{}", server.status()["log"]);
+
+    // The same settings with room for them load as asked, with nothing to say.
+    let (fake, server) = fit_rig("fit-room", qwen4(), 40_000.0, 10_000.0, None);
+    let r = server.load("q4", the_preset()).await;
+    assert_eq!(r["message"], "Loaded q4.", "{r}");
+    assert_eq!(arg(&spawn_args(&fake)[0], "--ctx-size").as_deref(), Some("542720"));
+    assert!(server.resident()[0].get("warning").is_none());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_whole_gpu_load_that_fits_at_no_context_hands_placement_to_llama_cpp() {
+    // 8,000 MiB free: the weights alone do not fit.
+    let (fake, server) = fit_rig("fit-fallback", qwen4(), 8_000.0, 500.0, None);
+    let r = server.load("q4", the_preset()).await;
+    assert_eq!(r["ok"], true, "{r}");
+    let args = &spawn_args(&fake)[0];
+    assert!(!args.iter().any(|a| a == "--fit" || a == "--n-gpu-layers"), "llama.cpp's own fit places it: {args:?}");
+    assert_eq!(arg(args, "--ctx-size").as_deref(), Some("542720"));
+    assert!(r["message"].as_str().unwrap().contains("llama.cpp chose how many layers"), "{r}");
+    let resident = &server.resident()[0];
+    assert!(resident.get("loadedOn").is_none() && resident.get("gpuLayers").is_none(), "{resident}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_load_the_driver_spilled_into_system_memory_says_so_with_the_fix() {
+    let models = json!([sized("m", 2.0)]);
+    // 7.5 GB in shared memory with the card full: spilled.
+    let (_, server) = fit_rig("spill", models.clone(), 20_000.0, 300.0, Some([8e9, 7.5e9]));
+    let r = server.load("m", json!({ "gpuLayers": 36, "kvCacheDtype": "f16" })).await;
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(r["spilled"], true, "{r}");
+    let message = r["message"].as_str().unwrap();
+    assert!(message.contains("7.0 GB of it in shared system memory"), "{message}");
+    assert!(message.contains("Lower its context or use a q8_0 KV cache"), "{message}");
+    assert!(server.resident()[0]["warning"].as_str().unwrap().contains("shared system memory"));
+
+    // Pinned host buffers alone (1.14 GiB on the healthy Qwen4 load), or shared
+    // memory with the card's own to spare: not a spill.
+    for (after, shared, name) in [(300.0, 1.2e9, "spill-pinned"), (6_000.0, 7.5e9, "spill-room")] {
+        let (_, server) = fit_rig(name, models.clone(), 20_000.0, after, Some([8e9, shared]));
+        let r = server.load("m", json!({ "gpuLayers": 36 })).await;
+        assert_eq!(r["message"], "Loaded m.", "{name}: {r}");
+    }
+}
+
 /// #3325: a load that names no KV type runs with q8_0; when that cache will
 /// not start (here the f8 abort llama.cpp b12470 hits on Metal), the engine
 /// tries once more with f16 and says so, rather than leaving the model
@@ -1250,6 +1378,110 @@ fn flyx_rig(name: &str, prefer: bool) -> (Arc<Fake>, Arc<ModelServer>) {
     f.case["preferFlyx"] = json!(prefer);
     let server = ModelServer::new(fake.clone(), fake.clone(), false);
     (fake, server)
+}
+
+/// A library with a Qwen3.6 MoE GGUF and a Gemma GGUF (an architecture no
+/// Bloomery server reads), llama.cpp and Bloomery installed.
+fn bloomery_rig(name: &str, prefer: bool) -> (Arc<Fake>, Arc<ModelServer>) {
+    let (mut fake, server) = engine_rig(
+        name,
+        json!({ "source": "managed" }),
+        json!([
+            { "id": "qwen", "name": "Qwen3.6-35B-A3B", "path": "<root>/qwen.gguf", "architecture": "qwen35moe",
+              "layers": 40, "modality": "chat", "readable": true, "maxContext": 262144 },
+            { "id": "gemma", "name": "Gemma 4 12B", "path": "<root>/gemma.gguf", "architecture": "gemma4",
+              "layers": 48, "modality": "chat", "readable": true },
+            { "id": "draft", "name": "Qwen3 0.6B", "path": "<root>/draft.gguf", "architecture": "qwen3",
+              "layers": 28, "modality": "chat", "readable": true },
+        ]),
+    );
+    drop(server);
+    let f = Arc::get_mut(&mut fake).unwrap();
+    f.case["bins"] = json!({ "llama": true, "bloomery": true });
+    f.case["preferBloomery"] = json!(prefer);
+    let server = ModelServer::new(fake.clone(), fake.clone(), false);
+    (fake, server)
+}
+
+fn bin_of(spec: &Value) -> String {
+    spec["bin"].as_str().unwrap().replace('\\', "/").rsplit('/').next().unwrap().to_string()
+}
+
+#[tokio::test]
+async fn a_gguf_loads_on_bloomery_when_it_is_the_engine_in_use_with_a_named_context_and_its_own_cache() {
+    let (fake, server) = bloomery_rig("bloomery-not-chosen", false);
+    assert_eq!(server.load("qwen", json!({})).await["ok"], true);
+    assert_eq!(bin_of(&last_spawn(&fake)), "llama-server.exe");
+
+    let (fake, server) = bloomery_rig("bloomery-chosen", true);
+    let r = server.load("qwen", json!({})).await;
+    assert_eq!(r["ok"], true, "{r}");
+    let spec = last_spawn(&fake);
+    assert_eq!(bin_of(&spec), "bloomery-serve.exe", "{spec}");
+    assert_eq!(
+        spec["args"],
+        json!(["-m", "<root>/qwen.gguf", "--host", "127.0.0.1", "--port", "{port}", "--ctx-size", "65536"]),
+        "the context is always named, capped as llama.cpp's is"
+    );
+    assert_eq!(spec["healthPath"], "/health");
+    assert_eq!(spec["env"]["HF_HUB_OFFLINE"], "1");
+    assert_eq!(spec["env"]["BLOOMERY_CACHE"], "<root>/engine/bloomery/cache");
+    // A context the person chose is passed as it is.
+    assert_eq!(server.load("qwen", json!({ "contextTokens": 16384 })).await["ok"], true);
+    let args = last_spawn(&fake)["args"].clone();
+    assert_eq!(args[7], "16384");
+    // This model's own engine wins over the engine in use, either way.
+    assert_eq!(server.load("qwen", json!({ "engine": "llama" })).await["ok"], true);
+    assert_eq!(bin_of(&last_spawn(&fake)), "llama-server.exe");
+    let (fake, server) = bloomery_rig("bloomery-own-engine", false);
+    assert_eq!(server.load("qwen", json!({ "engine": "bloomery" })).await["ok"], true);
+    assert_eq!(bin_of(&last_spawn(&fake)), "bloomery-serve.exe");
+}
+
+#[tokio::test]
+async fn a_file_bloomery_refuses_as_unsupported_loads_on_llama_cpp_and_is_not_offered_to_it_again() {
+    let (fake, server) = bloomery_rig("bloomery-refused", true);
+    let refusal = r#"{"schema":"bloomery.event/1","event":"error","exit":65,"code":"unsupported","message":"gemma.gguf is a gemma4 file, which no seat serves"}"#;
+    fake.spawns
+        .lock()
+        .unwrap()
+        .insert("gemma".into(), json!([{ "message": "The model server exited (exit code: 65).", "log": [refusal] }]));
+    let r = server.load("gemma", json!({})).await;
+    assert_eq!(r["ok"], true, "{r}");
+    let bins: Vec<String> = fake.calls.lock().unwrap().iter().filter_map(|c| c.get("spawn")).map(bin_of).collect();
+    assert_eq!(bins, ["bloomery-serve.exe", "llama-server.exe"]);
+    let log = server.status()["log"].to_string();
+    assert!(log.contains("Bloomery does not serve this file; loading on llama.cpp."), "{log}");
+    // The next load goes straight to llama.cpp.
+    server.unload("gemma").await;
+    assert_eq!(server.load("gemma", json!({})).await["ok"], true);
+    assert_eq!(bin_of(&last_spawn(&fake)), "llama-server.exe");
+    assert_eq!(spawned(&fake), 3);
+}
+
+#[tokio::test]
+async fn any_other_bloomery_failure_is_reported_in_its_own_words_and_not_retried() {
+    let (fake, server) = bloomery_rig("bloomery-failed", true);
+    let crash = r#"{"schema":"bloomery.event/1","event":"error","exit":1,"code":"refused","message":"DriverError(208, \"resource already mapped\")"}"#;
+    fake.spawns
+        .lock()
+        .unwrap()
+        .insert("qwen".into(), json!([{ "message": "The model server exited (exit code: 1).", "log": [crash] }]));
+    let r = server.load("qwen", json!({})).await;
+    assert_eq!(r["ok"], false);
+    assert_eq!(r["message"], "Bloomery could not start Qwen3.6-35B-A3B: DriverError(208, \"resource already mapped\")");
+    assert_eq!(spawned(&fake), 1, "no f16 retry and no llama.cpp fallback for a real failure");
+}
+
+#[tokio::test]
+async fn a_lora_or_a_draft_model_is_not_handed_to_bloomery() {
+    let (fake, server) = bloomery_rig("bloomery-draft", true);
+    let r = server.load("qwen", json!({ "draftModelId": "draft" })).await;
+    assert_eq!(r["ok"], true, "{r}");
+    let spec = last_spawn(&fake);
+    assert_eq!(bin_of(&spec), "bloomery-serve.exe");
+    assert!(!spec["args"].to_string().contains("draft.gguf"), "{spec}");
+    assert!(server.status()["log"].to_string().contains("Bloomery drafts with the model's own MTP layer"));
 }
 
 fn last_spawn(fake: &Fake) -> Value {

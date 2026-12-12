@@ -167,10 +167,10 @@ impl ModelDownloads {
         // them now, wherever the download was started from, rather than at
         // the first prompt. Files already on disk are skipped.
         if model.get("modality").and_then(Value::as_str) == Some("image")
-            && acquire::image_companion_set_for(&model).is_some()
+            && acquire::image_companion_set_for(&model).is_some_and(|set| set["manualSetup"] != true)
         {
             let id = model.get("id").map(nekko_js::display).unwrap_or_default();
-            self.download_image_companions(&id).await?;
+            self.download_image_companions(&id, false).await?;
         }
         if nekko_engine::library::folder_model(&model) || nekko_js::truthy(model.get("preset")) {
             return Ok(());
@@ -368,6 +368,21 @@ impl ModelDownloads {
     fn start(&self, planned: &Value, verify_gguf: bool) -> Value {
         let mut req = Request::from_value(planned);
         req.verify = verify_gguf.then(nekko_engine::download::gguf_verify);
+        if let (Some(sha), Some(bytes)) = (planned["sha256"].as_str(), planned["bytes"].as_u64()) {
+            let sha = sha.to_string();
+            req.verify = Some(Arc::new(move |path: String| {
+                let sha = sha.clone();
+                Box::pin(async move {
+                    let valid = tokio::task::spawn_blocking(move || {
+                        std::fs::metadata(&path).is_ok_and(|m| m.len() == bytes)
+                            && nekko_engine::install::sha256_file(&path).as_deref() == Some(&sha)
+                    })
+                    .await
+                    .unwrap_or(false);
+                    (!valid).then(|| "The supporting file did not match its published size and checksum.".to_string())
+                }) as nekko_engine::BoxFuture<Option<String>>
+            }));
+        }
         self.queue.start(req)
     }
 
@@ -516,13 +531,19 @@ impl ModelDownloads {
     }
 
     /// Fetch what an image model's set lacks (`downloadImageCompanions`).
-    async fn download_image_companions(&self, model_id: &str) -> Result<Value, String> {
+    async fn download_image_companions(&self, model_id: &str, accept_official: bool) -> Result<Value, String> {
         let Some(model) = self.library.find(model_id).await? else {
             return Ok(acquire::refusal("That model is not in the library."));
         };
         let status = self.image_companions(model_id).await?;
         let token = self.hf_token();
-        let plan = acquire::image_companions_plan(&model, &status, token.as_deref(), &self.library.models_dir());
+        let plan = acquire::image_companions_plan_with_consent(
+            &model,
+            &status,
+            token.as_deref(),
+            &self.library.models_dir(),
+            accept_official,
+        );
         for request in plan["requests"].as_array().into_iter().flatten() {
             self.start(request, false);
         }
@@ -545,8 +566,17 @@ impl ModelDownloads {
                 Ok(self.download_model(&text(0), &text(1), args.get(2).unwrap_or(&Value::Null)).await)
             }
             "engine:downloadCompanions" => self.download_companions(&text(0)).await,
-            "engine:imageCompanions" => self.image_companions(&text(0)).await,
-            "engine:downloadImageCompanions" => self.download_image_companions(&text(0)).await,
+            "engine:imageCompanions" => {
+                let status = self.image_companions(&text(0)).await?;
+                // The existing UI treats a null package as custom setup. Keep
+                // manual packages out of the automatic download controls.
+                Ok(if status["manualSetup"] == true { Value::Null } else { status })
+            }
+            "engine:downloadImageCompanions" => {
+                let accepted =
+                    args.get(1).and_then(|v| v.get("acceptOfficialDecoderLicense")) == Some(&Value::Bool(true));
+                self.download_image_companions(&text(0), accepted).await
+            }
             // The host's jobs arrive pushed (`engine:hostDownloads`); with the
             // runtimes here, its queue is empty.
             "engine:downloads" => Ok(Value::Array(self.merged(self.queue.list()))),

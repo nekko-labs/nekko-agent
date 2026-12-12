@@ -324,6 +324,9 @@ enum Admit {
 }
 
 async fn ended(ctx: &Ctx, session_id: &str, message: &str) -> Result<Admit, String> {
+    // A refusal here leaves nothing in the chat or its audit (the turn never
+    // began), so the log is the only trace of why a prompt was not taken.
+    eprintln!("nekkod: chat {session_id} refused a turn before it began: {message}");
     fail(ctx, session_id, message).await?;
     Ok(Admit::Ended)
 }
@@ -635,7 +638,7 @@ async fn admit(
     let turn_id = daemon_turn_id();
     let resolution = tokio::select! {
         _ = cancel.cancelled() => return stopped(ctx, &session_id).await,
-        result = crate::providers::resolve(ctx, &provider) => result,
+        result = crate::providers::resolve_for(ctx, &session_id, &provider) => result,
     };
     let model_id = s(&opts, "modelId");
     // Claude Code's levels need no catalog snapshot, so a first turn resolves like any other.

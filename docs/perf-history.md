@@ -40,6 +40,69 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #4759 Whole-GPU loads that would spill into system memory are capped (2026-12-12)
+Area: local inference | GPU/memory
+Result: improvement (the slow case is no longer launched; the guard itself was not re-measured on hardware)
+Conditions: Windows 11, RTX 5090 (32 GB), llama.cpp b12969, Qwen4-35B-A3B UD-IQ2_XXS with MTP and its projector, f16 KV cache, one session, every layer on the GPU. Numbers from the issue and the run that reported it; one load at each context, not repeated.
+
+| Metric | Spilled (542,720 ctx, `--fit off`) | Fitted (262,144 ctx) |
+|---|---|---|
+| Prefill | ~275 tok/s | 5,507 tok/s |
+| Decode | 25-55 tok/s | 154 tok/s at 14k ctx, 424 tok/s short |
+| GPU Process Memory, dedicated | 30.2 GB | 25.7 GB |
+| GPU Process Memory, shared | 7.5 GB | ~1 GB (1.14 GiB read from PDH on the running server) |
+
+Why: with every layer on the GPU and `--fit off`, llama.cpp does not check that the load fits, and the NVIDIA driver's sysmem fallback put the overflow in shared system memory. The engine now sizes such a launch first and caps its context to what fits (or hands placement to llama.cpp's fit), and after the load reads the process's shared GPU memory to report a spill. Sizing check against `llama-fit-params` (b12969, ubatch 2048, f16 KV, no MTP context): compute buffer 2,295 MiB at 262,144 tokens and 4,013 MiB at 542,720 by llama.cpp's estimate, against 2,120 and 3,764 MiB from the new sizing; the 262,144-token load with MTP measured 23.79 GiB dedicated against 22.9 GiB from the new sizing. Load speed with the cap applied by the guard, rather than set by hand, was not measured. Source: issue #4759.
+
+### #4764 Local models start in code mode, and new chats share the cached prompt prefix (2026-12-12)
+Area: local inference | Result: improvement in prompt size and shared prefix (counted, not timed)
+Conditions: Windows 11, RTX 5090 (32,607 MiB), Ryzen 9 9950X3D (32 threads), 51 GB RAM. No engine was run. The first request of six new chats was captured from the daemon's own turn code against a scripted model (`cargo test -p nekkod --test daemon measure_local_chat_requests -- --ignored`): provider kind `llamacpp`, a worktree chat, this repository's AGENTS.md as project guidance, and 128 real MCP tool definitions (a Hypergate `tools/list`), which with the built-in tools gives 150 tools on the list, the same count as the reported chat. Each request was rendered the way the Qwen3.8 chat template lays it out (tools first with Python-style `tojson`, then the system prompt, then the user turn) and counted with the Qwen3.8-27B `tokenizer.json`. Qwen4's tokenizer was not available here, so these are Qwen3.8 token counts. Shared prefix is the number of leading tokens two requests have in common, which is what llama.cpp's prompt cache can reuse between them. Re-measured after merging #4780 (main `80dad4041`, longer grep and glob schemas); "before" is that main's turn code. Against the earlier main (`ed06d5a40`) the list-mode request was 37,487 tokens, and the after numbers in code mode were the same.
+
+| Metric | Before | After |
+|---|---|---|
+| First request, chat on the tool list (150 tools) | 38,108 tokens | 38,108 tokens (unchanged: an explicit list is kept) |
+| First request, chat that never chose (local default) | 38,108 tokens (ran the list) | 12,886 tokens (code mode, 10 tools) |
+| Tools section of that request, template included | 29,956 tokens | 4,734 tokens |
+| Tool definitions as compact JSON | 105,459 chars | 16,732 chars |
+| System prompt | 36,985 chars | 36,987 chars (same parts, guidance moved ahead of the checkout) |
+| Shared prefix, two ordinary list chats | 34,827 of 38,108 tokens | 38,038 of 38,108 tokens |
+| Shared prefix, ordinary vs incognito list chat | 2,115 tokens | 28,413 tokens |
+| Shared prefix, two code-mode chats | not applicable | 12,816 of 12,886 tokens |
+| Shared prefix, ordinary vs incognito code-mode chat | not applicable | 3,720 tokens |
+
+Why: a chat with no `toolApproach` now runs code mode when its model is local, the tool list is sorted so tools every chat shares come first (MCP tools by name, per-chat tools last), and the system prompt puts project guidance and memory ahead of the chat's own worktree notice. Before, an incognito chat parted from an ordinary one at tool index 11 (`delegation_targets`), and two ordinary chats parted at the worktree notice, which came before the guidance. In code mode an incognito chat still parts at 3,720 tokens, inside `run_code`'s description, whose tool index lists the per-chat tools it drops.
+
+For comparison, the reported chat's own usage records (Qwen4-35B-A3B on the bundled engine, `--cache-reuse 256`, `--parallel 1`; different prompts, so not a controlled comparison): a list-mode first request at 2026-12-12T04:22:59Z had 27,031 input tokens plus 10,240 cache reads (37,271 in all), and a code-mode request on the same model at 2026-12-12T05:05:21Z had 11,663 input tokens and 0 cache reads. Where the 10,240 cached tokens came from was not established. Prefill time and cache hits on a live engine were not measured.
+### #4778 Skip redundant Git checks in the idle-worktree preview (2026-12-12)
+Area: engine daemon | Result: improvement (local Git phase microbenchmark)
+Conditions: Windows 11, Git 2.51.0, 200 temporary linked worktrees with 100 tracked files each; 100 recent, 100 idle at a remote tip. Eight workers. Three warm runs per variant, alternating order. The harness reproduced both command sequences, including the old serial HEAD reads. Timing excludes UI, daemon overhead, process enumeration, GitHub and storage walks.
+
+| Metric | Before | After |
+|---|---|---|
+| Local Git phase, median | 15.238 s | 2.290 s |
+| Individual runs | 15.238 s, 14.928 s, 16.585 s | 2.381 s, 2.269 s, 2.290 s |
+
+Why: the preview skips status for recent worktrees, reads HEAD from the inventory, and checks shared remote ref tips once. An older checkout whose head is not a remote tip still needs an ancestry check. Source: [#4778](https://github.com/nekko-labs/nekko-agent/issues/4778).
+### #4762 The grep and glob tools on ripgrep's crates (2026-12-12)
+Area: engine daemon | Result: improvement
+Conditions: Windows 11, 32 logical processors, release build of `crates/nekko-tools/examples/grep_tree_bench.rs`, each call through `nekko_tools::execute`, other agents building on the same machine. Old = origin/main `ed06d5a40`, run once on the main checkout (one run each: it took 17 minutes) and 3 times on a clean worktree; new = this branch, 3 runs each, after the old runs had warmed the file cache. The main checkout holds 21 `target-*` folders, 7 worktrees under `.claude/worktrees` and 201 entries under `.worktrees` (mostly worktrees), none of which the old walk skipped. Old searches were case-insensitive and printed lines; new times are for `output_mode: "content"` (lines, case-sensitive) unless noted.
+
+| Search | Old | New |
+|---|---|---|
+| Main checkout, `fn grep_files` | 209,915 ms (stopped at its 100-line cap, inside `.claude/worktrees`) | 319 / 195 / 240 ms |
+| Main checkout, `DenySet` | 159,127 ms (stopped at the cap, inside `.worktrees`) | 240 / 262 / 231 ms |
+| Main checkout, `impl\s+\w+\s+for` | 1,169 ms (stopped at the cap) | 257 / 307 / 480 ms (whole tree, first page of 100) |
+| Main checkout, a pattern found nowhere | 648,418 ms | 380 / 433 / 307 ms |
+| Main checkout, same four, default `files_with_matches` | - | 302 / 268 / 267, 243 / 232 / 267, 286 / 286 / 324, 272 / 311 / 312 ms |
+| Main checkout, glob `**/Cargo.toml` | 5,517 ms (200 paths, mostly from worktree copies) | 56 / 53 / 53 ms (40 paths) |
+| Clean worktree, `fn grep_files` | 1,021 / 685 / 676 ms | 285 / 257 / 245 ms |
+| Clean worktree, `DenySet` | 674 / 684 / 706 ms | 222 / 291 / 295 ms |
+| Clean worktree, `impl\s+\w+\s+for` | 1,181 / 1,019 / 1,112 ms | 299 / 298 / 276 ms |
+| Clean worktree, a pattern found nowhere | 923 / 871 / 1,000 ms | 313 / 320 / 299 ms |
+| Clean worktree, glob `**/Cargo.toml` | 126 / 110 / 99 ms | 53 / 51 / 53 ms |
+
+Why: the walk is now ripgrep's parallel `ignore` walker, which honors `.gitignore` and skips other repositories and worktrees (a `.git` file or folder below the root) and cargo's tagged build folders (`CACHEDIR.TAG`), so on the main checkout it reads one copy of the repository instead of more than two hundred. On the clean worktree, where the files searched are nearly the same, the parallel walk and ripgrep's matcher alone account for the change. Not measured: memory, a live Qwen4 chat, macOS and Linux. Source: [#4762](https://github.com/nekko-labs/nekko-agent/issues/4762).
+
 ### #4657 Defer original chat images (2026-12-10)
 Area: renderer | Result: less image data needed for initial chat display
 Conditions: Mac, Electron 45, hidden isolated fixture with two local raster files, matched at 1440px and 480px viewport widths. One separate working-copy test used the 1440px viewport screenshot captured at 2×.
@@ -2123,6 +2186,7 @@ speed. Source: [#152](https://github.com/nekko-labs/nekko-agent/pull/152).
 
 ## Unmeasured
 
+- Shell tool for local models (2026-12-12, #4760, #4761, #4763, #4765): token-efficiency change, nothing re-measured. The case, from one Qwen4 chat on Windows as recorded in the issues: 153 `bash` commands, 61 marked failed (35 searches that found nothing, 18 `| head` in cmd.exe), 131 commands starting with `cd /d <repo> &&`, and two outputs (82 KB and 170 KB) that put 32k and 36k tokens into the context. Searches that find nothing now read `(no matches)`, Git's POSIX helpers are on the Windows PATH, a `cd` carries over, and a local or small-context model's result is capped at 8,000 UTF-16 units with the whole output saved to a file. Checked only by unit and integration tests. Not measured: the same task on Qwen4 before and after (failed-command count, output tokens, context tokens, turn time).
 - Idle build daemons stop by themselves (2026-12-06, #4243): memory freed, not measured end to end with a real build. The case that started it, read on Windows 11 from the Nekko daemon's `processes:list` (private working set) at 13:23, six minutes after the last of 12 Android builds in 21 minutes: a Gradle 9.8.1 daemon held 1711 MB and the Kotlin 2.4.21 compile daemon under it 2336 MB, both `-Xmx3g`, both idle; Gradle's own timeouts would have kept them 3 and 2 hours. Auto stop now ends such daemons after 15 idle minutes (the default), and quitting ends them on every OS. Checked only against a fake Gradle daemon in the Windows daemon integration test (stopped 1 to 2 minutes after a 1 minute setting). Not measured: memory before and after auto stop with a real Gradle build, and the cost the next build pays to start the daemons again (a cold Gradle plus Kotlin start against a warm one on the same project).
 - Agents page frame before settings (2026-12-04, #4133): perceived-latency change, nothing timed. The Agents page no longer waits for `settings:get`, so its agent panel, toolbar and saved wall paint with the rest of the frame instead of a page-wide skeleton; the engine side of the same launch wait is #4132. Seen only in the hidden fixture (settings 3 s late): at 1.2 s the old build showed the generic skeleton, the new one the real wall with its chat window. Not measured: time to the frame on a real launch, or any change in the renderer's first-paint cost from mounting the wall earlier.
 - iPhone Mermaid idle teardown and cache pruning (2026-11-26, #3389): the renderer's WKWebView is now released after 60 s with no diagram drawn (and on a memory warning when idle), the memory cache is bounded to 48 MB of pixels as well as 120 drawings, and the disk cache is pruned to 30 days and 64 MB. The idle timer and the prune plan are unit-tested (`IdleReleaseTests`, `CachePrunerTests`), but the memory a live WebKit process holds, its release on a device, and the cache folder size over weeks of use are not measured. An Instruments Allocations/Activity Monitor reading of the app after drawing one diagram and then idling 70 s, before and after, and the size of `Caches/mermaid` on a heavily used phone, would settle it.

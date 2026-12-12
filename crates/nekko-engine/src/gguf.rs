@@ -150,15 +150,15 @@ pub fn is_stock_quant(label: &str) -> bool {
 
 /// llama.cpp's `GGML_TYPE_COUNT`: it refuses a file with a tensor of any type
 /// at or past it ("invalid ggml type"). 44 in `ggml/include/ggml.h` at b12436
-/// and at b12464, b12470, b12478, b12499, b12556, b12670, b12751, b12757, b12811, b12969 and b12992, the release this app pins (the
-/// `ggml_type` enum and `type_traits` sizes are identical from b12670 to b12992). Recheck it, and the sizes in [`ggml_block`],
+/// and at b12464, b12470, b12478, b12499, b12556, b12670, b12751, b12757, b12811, b12969, b12992 and b13002, the release this app pins (the
+/// `ggml_type` enum and `type_traits` sizes are identical from b12670 to b13002). Recheck it, and the sizes in [`ggml_block`],
 /// whenever the pinned llama.cpp release changes (`builds::release_pin`).
 const GGML_TYPE_COUNT: u32 = 44;
 
 /// The llama.cpp release [`GGML_TYPE_COUNT`] and the sizes in [`ggml_block`] were
 /// last checked against. A test ties it to `builds::release_pin`, so the automated
 /// pin-bump PR fails until someone rechecks both at the new release and updates this.
-pub const GGML_TYPES_CHECKED_AT: &str = "b12992";
+pub const GGML_TYPES_CHECKED_AT: &str = "b13002";
 
 /// From this tensor type up, a type is a fork's own range and the managed engine
 /// refuses the file; between [`GGML_TYPE_COUNT`] and here it may only be a type
@@ -482,6 +482,7 @@ fn tensor_table(r: &mut Reader, count: f64, out: &mut Vec<AttnTensor>, bytes: &m
             "attn_k.weight" => "k",
             "attn_v.weight" => "v",
             "attn_qkv.weight" => "qkv",
+            "indexer.k_proj.weight" => "idx",
             t if t.starts_with("ssm_") => "ssm",
             _ => continue,
         };
@@ -539,6 +540,12 @@ fn kv_layout(
     });
     let value_len = num_of(kv, "attention.value_length").or(key_len);
     let width = |i: usize, kind: &str| attn.iter().find(|t| t.layer == i && t.kind == kind).map(|t| t.width);
+    // A sparse-attention indexer caches a key per cell on each attention layer
+    // that has one, in the KV cache's type. A pooled one (Qwen4's QSA, its
+    // `compress_ratios`) keeps the raw key and the pooled key side by side
+    // (`indexer_kpool_row = 2` in llama.cpp's qwen4exp.cpp, b12969).
+    let pool = array("attention.compress_ratios").and_then(|r| r.iter().copied().find(|x| *x > 0.0)).unwrap_or(0.0);
+    let indexer_row = num_of(kv, "attention.indexer.key_length").map(|k| if pool > 0.0 { 2.0 * k } else { k });
 
     let mut layout = KvLayout { sliding_window: window, ..KvLayout::default() };
     for i in 0..layers.saturating_sub(shared) {
@@ -553,6 +560,11 @@ fn kv_layout(
             },
             (None, None) => continue,
         };
+        if let Some(row) = indexer_row
+            && width(i, "idx").is_some()
+        {
+            layout.indexer_per_token += row;
+        }
         let sliding = window > 0.0
             && match (pattern, period) {
                 (Some(p), _) => p.get(i).is_some_and(|x| *x != 0.0),
@@ -567,6 +579,9 @@ fn kv_layout(
     }
     if layout.sliding_per_token == 0.0 {
         layout.sliding_window = 0.0;
+    }
+    if layout.indexer_per_token > 0.0 {
+        layout.indexer_pool = pool;
     }
     Some(layout)
 }

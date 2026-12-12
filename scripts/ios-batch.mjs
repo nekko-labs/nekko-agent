@@ -79,9 +79,10 @@ export const batchPassed = statuses => statuses.some(s => s.context === BATCH_CO
  * Whether a head already has its batch verdict and should not take a batch slot again:
  * a green batch, or a red one from a batch run (a new push re-enters). A head left out
  * for conflicting with main may join once main moves, so that red does not count (#4673).
+ * An `error` (the run was cancelled or timed out) never tested the head, so it is not settled.
  */
 export const batchSettled = statuses => statuses.some(s => s.context === BATCH_CONTEXT
-  && (s.state === 'success' || (['failure', 'error'].includes(s.state) && !/^Conflicts with main/.test(s.description ?? ''))));
+  && (s.state === 'success' || (s.state === 'failure' && !/^Conflicts with main/.test(s.description ?? ''))));
 
 /** Whether every head has a final batch status. A batch whose run never reported leaves them pending (#4673). */
 export const batchReported = statusesOf => statusesOf.every(statuses => statuses.some(s => s.context === BATCH_CONTEXT && s.state !== 'pending'));

@@ -1403,10 +1403,13 @@ async fn interrupting_starts_the_chosen_queued_prompt_and_keeps_the_others() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn send_now_claims_an_idle_queued_item() {
-    let rig = turn_rig("send-queued", json!({
-        "id": "s_idle", "title": "Idle queue", "titleAuto": false, "workspaceId": "w1",
-        "providerId": "p1", "modelId": "synthetic", "messages": [], "createdAt": 1, "updatedAt": 1
-    }));
+    let rig = turn_rig(
+        "send-queued",
+        json!({
+            "id": "s_idle", "title": "Idle queue", "titleAuto": false, "workspaceId": "w1",
+            "providerId": "p1", "modelId": "synthetic", "messages": [], "createdAt": 1, "updatedAt": 1
+        }),
+    );
     let model = scripted_model(vec![say_text("queued answer")]).await;
     write_settings(&rig, scripted_settings(&rig, &model)).await;
     let (status, body) = post(rig.d.port, "chat:queue", json!(["s_idle", "saved prompt"]), Some(TOKEN)).await;
@@ -1417,6 +1420,69 @@ async fn send_now_claims_an_idle_queued_item() {
     assert_eq!(saved["queue"], json!([]));
     assert_eq!(saved["messages"][0]["content"], "saved prompt");
     assert_eq!(saved["messages"][1]["content"], "queued answer");
+}
+
+/// #4767: an incognito chat lost its first prompt and every reply, because a
+/// turn never kept its transcript anywhere a window or the next turn reads.
+/// It is held in memory now, and still never written to the sessions folder.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_incognito_chat_keeps_its_prompts_and_replies_in_memory_only() {
+    let session = json!({
+        "id": "s_incog", "title": "Private", "titleAuto": false, "workspaceId": "w1", "incognito": true,
+        "providerId": "p1", "modelId": "synthetic", "messages": [], "createdAt": 1, "updatedAt": 1
+    });
+    let rig = turn_rig("incognito-held", session);
+    // The first reply hangs, as it does while a local model is still loading.
+    let model = scripted_model(vec![HANG.into(), say_text("the held answer"), say_text("the last answer")]).await;
+    write_settings(&rig, scripted_settings(&rig, &model)).await;
+    let port = rig.d.port;
+    let users = |chat: &Value| -> Vec<String> {
+        chat["messages"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|m| m["role"] == "user")
+            .filter_map(|m| m["content"].as_str().map(str::to_string))
+            .collect()
+    };
+
+    let opts =
+        json!({ "sessionId": "s_incog", "providerId": "p1", "modelId": "synthetic", "text": "the first prompt" });
+    let first = tokio::spawn(async move { post(port, "chat:send", json!([opts]), Some(TOKEN)).await });
+    until_model_asked(&model, 1, "the first reply to start", Duration::from_secs(10)).await;
+    // A window that reloads the chat while the model loads still finds the prompt.
+    let (_, live) = post(port, "session:get", json!(["s_incog"]), Some(TOKEN)).await;
+    assert_eq!(users(&live), ["the first prompt"], "{live}");
+
+    // A retry, queued and sent at once (Send now), as the chat in #4767 did.
+    let (status, _) = post(port, "chat:queue", json!(["s_incog", "retry please"]), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    let (status, body) = post(port, "chat:interruptQueued", json!(["s_incog", 0]), Some(TOKEN)).await;
+    assert_eq!((status, body.clone()), (200, Value::Null), "{body}");
+    let (status, _) = first.await.unwrap();
+    assert_eq!(status, 200);
+    let (_, held) = post(port, "session:get", json!(["s_incog"]), Some(TOKEN)).await;
+    assert_eq!(users(&held), ["the first prompt", "retry please"], "{held}");
+    assert_eq!(held["messages"].as_array().unwrap().last().unwrap()["content"], "the held answer", "{held}");
+
+    // The next turn's model call carries the whole conversation.
+    let opts = json!({ "sessionId": "s_incog", "providerId": "p1", "modelId": "synthetic", "text": "one more thing" });
+    let (status, _) = post(port, "chat:send", json!([opts]), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    let asked = turn_requests(&model).last().unwrap().to_string();
+    for text in ["the first prompt", "retry please", "the held answer", "one more thing"] {
+        assert!(asked.contains(text), "{text} missing from {asked}");
+    }
+    let (_, held) = post(port, "session:get", json!(["s_incog"]), Some(TOKEN)).await;
+    assert_eq!(users(&held), ["the first prompt", "retry please", "one more thing"], "{held}");
+    assert_eq!(held["messages"].as_array().unwrap().last().unwrap()["content"], "the last answer", "{held}");
+
+    // None of it reached the sessions folder: the queue claim wrote no transcript.
+    let file = std::fs::read_to_string(rig.data.join("sessions/s_incog.json")).unwrap();
+    for text in ["the first prompt", "retry please", "the held answer", "one more thing", "the last answer"] {
+        assert!(!file.contains(text), "{text} was written: {file}");
+    }
+    assert_eq!(saved_session(&rig, "s_incog")["queue"], json!([]));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -2037,4 +2103,223 @@ async fn an_agent_checks_the_plugin_it_writes() {
     let refused = reqs[2]["messages"].as_array().unwrap().last().unwrap()["content"].as_str().unwrap().to_string();
     assert!(!refused.contains("\"ok\""), "a folder outside the chat's is not read: {refused}");
     let _ = std::fs::remove_dir_all(&outside);
+}
+
+/// A loopback MCP server whose `tools/list` is `tools`, in the order given.
+async fn listing_mcp(tools: Value) -> (u16, tokio::task::JoinHandle<()>) {
+    use axum::routing::post as route_post;
+    let app = axum::Router::new().route(
+        "/mcp",
+        route_post(move |axum::Json(msg): axum::Json<Value>| {
+            let tools = tools.clone();
+            async move {
+                let Some(id) = msg.get("id").cloned() else {
+                    return (axum::http::StatusCode::ACCEPTED, axum::Json(Value::Null));
+                };
+                let result = match msg["method"].as_str().unwrap_or_default() {
+                    "initialize" => json!({ "protocolVersion": "2024-11-05" }),
+                    "tools/list" => json!({ "tools": tools }),
+                    _ => json!({ "content": [] }),
+                };
+                (axum::http::StatusCode::OK, axum::Json(json!({ "jsonrpc": "2.0", "id": id, "result": result })))
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    (port, tokio::spawn(async move { axum::serve(listener, app).await.unwrap() }))
+}
+
+/// A new chat in its own worktree of the rig's project, as admission leaves
+/// one: the worktree path and its notice are the chat's own, the project's
+/// guidance (`agents_md`) the same in each.
+fn worktree_chat(rig: &TurnRig, id: &str, extra: Value) -> Value {
+    worktree_chat_with(rig, id, extra, "Always run the tests.\n")
+}
+
+fn worktree_chat_with(rig: &TurnRig, id: &str, extra: Value, agents_md: &str) -> Value {
+    let wt = rig.workspace.join(".worktrees").join(id);
+    std::fs::create_dir_all(&wt).unwrap();
+    std::fs::write(wt.join("AGENTS.md"), agents_md).unwrap();
+    let wt = wt.to_string_lossy().into_owned();
+    let mut chat = json!({
+        "id": id, "title": "New chat", "titleAuto": true, "workspaceId": "w1", "executionMode": "worktree",
+        "gitIsolation": true, "messages": [], "createdAt": 1, "updatedAt": 1,
+        "gitWorktrees": { "w1": { "root": wt, "path": wt, "branch": format!("nekko/{id}"),
+            "notice": format!("This chat works in its own Git worktree at {wt}, on branch nekko/{id}, made from main.") } },
+    });
+    for (k, v) in extra.as_object().unwrap() {
+        chat[k] = v.clone();
+    }
+    std::fs::write(rig.data.join("sessions").join(format!("{id}.json")), chat.to_string()).unwrap();
+    chat
+}
+
+/// The first request of a new chat's first turn on a local model (`llamacpp`),
+/// with the MCP server `mcp_port` connected.
+async fn first_local_request(rig: &TurnRig, model: &ScriptedModel, chat: &Value, mcp_port: u16) -> Value {
+    let id = chat["id"].as_str().unwrap();
+    let turn_id = format!("t_{id}");
+    let mut spec = turn_spec(rig, model, &turn_id, id, json!({ "text": "Fix the bug" }));
+    spec["facts"]["provider"]["kind"] = json!("llamacpp");
+    spec["settings"]["providers"][0]["kind"] = json!("llamacpp");
+    let wt = &chat["gitWorktrees"]["w1"]["path"];
+    spec["facts"]["workspaces"] = json!([{ "id": "w1", "name": "project", "path": wt }]);
+    spec["facts"]["mcpServers"] = json!([{ "id": "hub", "name": "Hub", "enabled": true, "command": "", "args": [],
+        "url": format!("http://127.0.0.1:{mcp_port}/mcp") }]);
+    let before = turn_requests(model).len();
+    let (status, body) = post(rig.d.port, "chat:turn", json!([spec]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    let (_, end) = turn_record(rig, &turn_id, id).await;
+    assert_eq!(end["stop"], "complete", "{end}");
+    let requests = turn_requests(model);
+    assert_eq!(requests.len(), before + 1, "one model call for {id}");
+    requests[before].clone()
+}
+
+/// A request the way a Qwen-style chat template lays it out for the prompt
+/// cache: each tool definition, then the system prompt.
+fn cache_layout(request: &Value) -> String {
+    let mut text: Vec<String> = request["tools"].as_array().unwrap().iter().map(Value::to_string).collect();
+    text.push(request["messages"][0]["content"].as_str().unwrap().to_string());
+    text.join("\n")
+}
+
+fn tool_names(request: &Value) -> Vec<String> {
+    request["tools"].as_array().unwrap().iter().map(|t| t["function"]["name"].as_str().unwrap().to_string()).collect()
+}
+
+fn shared_bytes(a: &str, b: &str) -> usize {
+    a.bytes().zip(b.bytes()).take_while(|(x, y)| x == y).count()
+}
+
+/// #4764: a new chat on a local model starts with the same bytes as the last
+/// one, so the engine's prompt cache serves everything up to where the two
+/// chats really differ. The tools every chat gets come first (MCP tools in
+/// name order, whatever order their server lists them in), the per-chat tools
+/// last; the system prompt keeps the project's guidance ahead of the chat's
+/// own worktree. A chat that never chose an approach runs code mode on a
+/// local model; one that chose the tool list keeps it.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_new_chats_on_a_local_model_share_their_request_prefix() {
+    let rig = turn_rig("cache-prefix", json!({ "id": "s_seed", "title": "Seed", "workspaceId": "w1", "messages": [] }));
+    let tool = |name: &str| {
+        json!({ "name": name, "description": format!("{name} a page"),
+            "inputSchema": { "type": "object", "properties": { "page": { "type": "string" } } } })
+    };
+    let (mcp_port, mcp_server) = listing_mcp(json!([tool("write_page"), tool("list_pages"), tool("read_page")])).await;
+    let model = scripted_model(vec![say_text("one"), say_text("two"), say_text("three"), say_text("four")]).await;
+    let list = json!({ "toolApproach": "list" });
+    let first = worktree_chat(&rig, "s_list_a", list.clone());
+    let second = worktree_chat(&rig, "s_list_b", list.clone());
+    let hidden = worktree_chat(&rig, "s_list_c", json!({ "toolApproach": "list", "incognito": true }));
+    let unset = worktree_chat(&rig, "s_auto_a", json!({}));
+    let a = first_local_request(&rig, &model, &first, mcp_port).await;
+    let b = first_local_request(&rig, &model, &second, mcp_port).await;
+    let c = first_local_request(&rig, &model, &hidden, mcp_port).await;
+    let auto = first_local_request(&rig, &model, &unset, mcp_port).await;
+
+    // An explicit tool list is kept on a local model, MCP tools in name order.
+    let names = tool_names(&a);
+    assert!(names.contains(&"bash".to_string()) && !names.contains(&"run_code".to_string()), "{names:?}");
+    let mcp: Vec<&String> = names.iter().filter(|n| n.starts_with("mcp__")).collect();
+    assert_eq!(mcp, ["mcp__hub__list_pages", "mcp__hub__read_page", "mcp__hub__write_page"]);
+
+    // Two ordinary chats send the same tools, byte for byte, and system
+    // prompts that part only at the chat's own checkout, after the guidance.
+    assert_eq!(a["tools"], b["tools"]);
+    let (la, lb) = (cache_layout(&a), cache_layout(&b));
+    let shared = shared_bytes(&la, &lb);
+    let system_at = la.len() - a["messages"][0]["content"].as_str().unwrap().len();
+    let system = &la[system_at..];
+    let guidance = system.find("Always run the tests.").expect("the project's guidance is in the system prompt");
+    let checkout = system.find("Checkout baseline:").expect("the chat's checkout is in the system prompt");
+    assert!(guidance < checkout, "guidance before the chat's own part");
+    assert!(shared >= system_at + checkout, "shared {shared} of {}, checkout at {}", la.len(), system_at + checkout);
+    assert!(la[shared..].contains("s_list_a") && !la[..shared].contains("s_list_a"));
+
+    // An incognito chat drops tools, but only from the end of the list.
+    let (nb, nc) = (tool_names(&b), tool_names(&c));
+    let own = nb.iter().zip(&nc).position(|(x, y)| x != y).unwrap_or(nc.len());
+    let per_chat = ["remember", "recall_memory", "delegation_targets", "spawn_agent", "agent_watch", "set_chat_title"];
+    assert!(nb[own..].iter().all(|n| per_chat.contains(&n.as_str()) || n == "complete_session"), "{nb:?}\n{nc:?}");
+    assert!(own > nb.iter().rposition(|n| n.starts_with("mcp__")).unwrap(), "the MCP tools are shared");
+    let tools_bytes: usize = a["tools"].as_array().unwrap()[..own].iter().map(|t| t.to_string().len() + 1).sum();
+    assert!(shared_bytes(&la, &cache_layout(&c)) >= tools_bytes, "every shared tool is in the shared prefix");
+
+    // A chat that never chose runs code mode on the local model.
+    let names = tool_names(&auto);
+    assert!(names.contains(&"run_code".to_string()) && !names.contains(&"bash".to_string()), "{names:?}");
+    assert!(saved_session(&rig, "s_auto_a").get("toolApproach").is_none(), "the chat's setting is left unset");
+    mcp_server.abort();
+}
+
+/// #4764: a sent turn on a local model records why it ran code mode when the
+/// chat never chose, and records nothing extra for a chat that chose the list.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_local_turn_records_that_code_mode_was_the_models_default() {
+    let rig = turn_rig(
+        "local-default-strategy",
+        json!({ "id": "s_auto", "title": "Fixture", "titleAuto": false, "workspaceId": "w1", "messages": [],
+            "createdAt": 1, "updatedAt": 1 }),
+    );
+    let listed = json!({ "id": "s_list", "title": "Fixture", "titleAuto": false, "toolApproach": "list",
+        "workspaceId": "w1", "messages": [], "createdAt": 1, "updatedAt": 1 });
+    std::fs::write(rig.data.join("sessions").join("s_list.json"), listed.to_string()).unwrap();
+    let model = scripted_model(vec![say_text("Done."); 2]).await;
+    let mut settings = scripted_settings(&rig, &model);
+    settings["providers"][0]["kind"] = json!("llamacpp");
+    write_settings(&rig, settings).await;
+    for (id, tools, default) in [("s_auto", "code", Some("local-model")), ("s_list", "list", None)] {
+        let (status, body) = post(
+            rig.d.port,
+            "chat:send",
+            json!([{ "sessionId": id, "providerId": "p1", "modelId": "synthetic", "text": "Read the first file" }]),
+            Some(TOKEN),
+        )
+        .await;
+        assert_eq!(status, 200, "{body}");
+        let saved = saved_session(&rig, id);
+        assert!(saved.get("toolApproach").and_then(Value::as_str) == (default.is_none()).then_some("list"), "{saved}");
+        let user = saved["messages"].as_array().unwrap().iter().rfind(|m| m["role"] == "user").unwrap().clone();
+        assert_eq!(user["turnStrategy"]["tools"], tools, "{user}");
+        assert_eq!(user["turnStrategy"].get("toolsDefault").and_then(Value::as_str), default, "{user}");
+    }
+}
+
+/// Writes the first request of six new local chats (three left to the
+/// default approach, three on the tool list; the third of each incognito; this
+/// repository's AGENTS.md as the project's guidance) to
+/// `NEKKO_PREFIX_OUT`, with the MCP tools listed in `NEKKO_PREFIX_MCP` (a
+/// `tools/list` result, or `hypergate tools --json`). How the before and after
+/// numbers in docs/perf-history.md (#4764) were taken:
+/// `cargo test -p nekkod --test daemon measure_local_chat_requests -- --ignored`.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "measurement, not a check: needs NEKKO_PREFIX_MCP and NEKKO_PREFIX_OUT"]
+async fn measure_local_chat_requests() {
+    let out = std::path::PathBuf::from(std::env::var("NEKKO_PREFIX_OUT").expect("NEKKO_PREFIX_OUT"));
+    let listed: Value = serde_json::from_str(
+        &std::fs::read_to_string(std::env::var("NEKKO_PREFIX_MCP").expect("NEKKO_PREFIX_MCP")).unwrap(),
+    )
+    .unwrap();
+    let tools = listed.pointer("/data/tools").or_else(|| listed.get("tools")).cloned().unwrap_or(listed.clone());
+    std::fs::create_dir_all(&out).unwrap();
+    let rig =
+        turn_rig("cache-measure", json!({ "id": "s_seed", "title": "Seed", "workspaceId": "w1", "messages": [] }));
+    let (mcp_port, mcp_server) = listing_mcp(tools).await;
+    let model = scripted_model((0..6).map(|_| say_text("ok")).collect()).await;
+    for (id, extra) in [
+        ("s_auto_a", json!({})),
+        ("s_auto_b", json!({})),
+        ("s_auto_c", json!({ "incognito": true })),
+        ("s_list_a", json!({ "toolApproach": "list" })),
+        ("s_list_b", json!({ "toolApproach": "list" })),
+        ("s_list_c", json!({ "toolApproach": "list", "incognito": true })),
+    ] {
+        // A real project's guidance: this repository's own.
+        let chat = worktree_chat_with(&rig, id, extra, include_str!("../../../../AGENTS.md"));
+        let request = first_local_request(&rig, &model, &chat, mcp_port).await;
+        std::fs::write(out.join(format!("{id}.json")), serde_json::to_string_pretty(&request).unwrap()).unwrap();
+    }
+    mcp_server.abort();
 }
