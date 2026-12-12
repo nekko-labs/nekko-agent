@@ -255,7 +255,8 @@ pub async fn route(ctx: &Ctx, channel: &str, args: Vec<Value>) -> Result<Value, 
     }
     let settings = crate::settings::of_chat(ctx, &sid).await;
     let connector = crate::connectors::chat_defaults(&settings, session.as_ref().unwrap_or(&Value::Null));
-    let data_dir: PathBuf = store.dir().parent().map(PathBuf::from).unwrap_or_default();
+    // The chat's profile's saved notes and skills, never another's.
+    let data_dir: PathBuf = ctx.profiles.stores_of(&sid).scope.dir().to_path_buf();
     tokio::task::spawn_blocking(move || {
         Ok(preview(&data_dir, session.as_ref(), &settings, &attached, &connector, crate::admission::platform()))
     })

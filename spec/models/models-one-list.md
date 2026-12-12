@@ -43,3 +43,12 @@ No new data or permission. A search sends the same query to Hugging Face as befo
 
 - A download is its own row, not merged into its family's row with a progress state.
 - Removing a folder still has no Undo.
+
+## Model source picker
+
+Tracking: [#4814](https://github.com/nekko-labs/nekko-agent/issues/4814). `[implemented in the shared renderer; isolated renderer and component checks passed; packaged-app verification pending]`
+
+- **Source** defaults to **Hugging Face**, with **Docker Hub**, **ModelScope**, and **Kaggle Models** as alternatives. Hugging Face keeps in-app search and downloads.
+- An alternative shows **Browse <source>** and opens that provider’s model catalog in a separate tab or the system browser. No search text, credentials, or private data are sent when changing the selection. The page still filters installed models and download rows by the text in the search field and no longer requests Hugging Face catalog results or details while an alternative is selected in this list.
+- Format filtering belongs to the in-app catalog; it does not appear to apply to the external sites. These are browsing links, not native download integrations. Download from the provider and add compatible files to a configured model folder. The provider controls any login and file access.
+- This picker does not change onboarding or model recommendations. Searching and installing directly from the alternate providers, including the no-Hugging-Face first-install test, is separate work.

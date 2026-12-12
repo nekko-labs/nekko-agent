@@ -173,6 +173,10 @@ export interface ProviderPool {
   /** Passed through to the availability resolver (signed-out check). */
   auth?: 'apikey' | 'subscription';
   tokenKey?: string;
+  /** Other in-flight chats on this same sign-in, including provider aliases. */
+  activeSubscriptionChats?: number;
+  /** Provider-managed sign-ins (Claude Agent) have a separate usage key. */
+  subscriptionKey?: string;
   /** Local on-device providers run free; their models cost nothing to serve. */
   local?: boolean;
 }
@@ -263,6 +267,7 @@ export function pickAcrossProviders(
     tierOverrides,
     lead,
     excluded,
+    primary,
   }: {
     quality?: AutoQuality;
     /** Favorites as `${providerId}::${modelId}` so a star survives the move. */
@@ -275,6 +280,8 @@ export function pickAcrossProviders(
     lead?: FusionSide;
     /** Fusion: models left out of the lead, as providerId::modelId. */
     excluded?: Set<string>;
+    /** An explicit chat choice, tried before automatic Fusion ranking. */
+    primary?: { providerId: string; modelId: string } | null;
   } = {},
 ): AutoProviderPick | null {
   const home = pools.find((p) => p.providerId === homeProviderId) ?? pools[0];
@@ -296,7 +303,7 @@ export function pickAcrossProviders(
     providerLabel: p.providerLabel,
     switched,
   });
-  if (strategy && switchOnCapacity) return pickFusion(pools, prompt, home, strategy, preferred, tierOverrides, lead, excluded);
+  if (strategy && switchOnCapacity) return pickFusion(pools, prompt, home, strategy, preferred, tierOverrides, lead, excluded, primary);
   if (!homePick) return null;
   if (!switchOnCapacity) return toPick(home, homePick, false);
 
@@ -373,51 +380,87 @@ export function pickAcrossProviders(
   }, true);
 }
 
+/** Risk is a routing hint, not a forecast of quota consumption. Bands keep small
+ * changes in usage or load from bouncing otherwise equivalent routes. */
+function subscriptionPressure(pool: ProviderPool, modelId: string, now: number): number {
+  if (pool.auth !== 'subscription' && !pool.subscriptionKey) return 0;
+  let used = 0;
+  const limits = pool.limits;
+  if (limits && now < limits.updatedAt + limits.staleAfterMs) {
+    for (const w of limits.windows) {
+      if ((!w.resetAt || w.resetAt > now) && windowCoversModel(w, modelId)) used = Math.max(used, w.usedPercent);
+    }
+  }
+  const chats = Math.min(4, pool.activeSubscriptionChats ?? 0);
+  const score = Math.max(0, used - 65) + 8 * chats;
+  return score >= 30 ? 2 : score >= 15 ? 1 : 0;
+}
+
 /** Fusion ranks only eligible, classified chat models. It never grants permission. */
 function pickFusion(
   pools: ProviderPool[], prompt: string, home: ProviderPool, strategy: FusionStrategy,
   preferred: Set<string>, tierOverrides?: ModelTierOverrides, lead?: FusionSide, excluded?: Set<string>,
+  primary?: { providerId: string; modelId: string } | null,
 ): AutoProviderPick | null {
   const complex = isComplexPrompt(prompt);
   // A local model leads only from Medium up: a small one on this computer can run a subagent, not drive a chat (#4527).
   const leadFloor = CAPABILITY_RANK[LEAD_MIN_CAPABILITY];
-  const ready = (pool: ProviderPool) => runnableModels(pool).filter((m) => !(pool.limits?.windows ?? []).some((w) =>
-    windowCoversModel(w, m.id) && (w.status === 'rate_limited' || w.usedPercent >= PROVIDER_SPENT_THRESHOLD)))
+  const serving = (pool: ProviderPool) => runnableModels(pool).filter((m) => !(pool.limits?.windows ?? []).some((w) =>
+    windowCoversModel(w, m.id) && (w.status === 'rate_limited' || w.usedPercent >= PROVIDER_SPENT_THRESHOLD)));
+  const primaryPool = primary && pools.find((p) => p.providerId === primary.providerId);
+  const primaryModel = primaryPool && serving(primaryPool).find((m) => m.id === primary.modelId);
+  if (primaryPool && primaryModel) {
+    return { providerId: primaryPool.providerId, providerLabel: primaryPool.providerLabel, modelId: primaryModel.id,
+      name: primaryModel.name || primaryModel.id, tier: modelTier(primaryModel, tierOverrides), complex,
+      switched: primaryPool !== home, reason: 'Fusion: your primary model is available.' };
+  }
+  const ready = (pool: ProviderPool) => serving(pool)
     .filter((m) => !excluded?.has(`${pool.providerId}::${m.id}`))
     .filter((m) => !pool.local || (CAPABILITY_RANK[modelCapability(m, tierOverrides).tier!] ?? 0) >= leadFloor);
   const homeReady = ready(home);
   const homePick = pickAutoModel(homeReady.length ? homeReady : home.models, prompt, { tierOverrides });
-  if (strategy === 'capacity' && homeReady.length && homePick) {
-    return { ...homePick, providerId: home.providerId, providerLabel: home.providerLabel, switched: false,
-      reason: 'Capacity fallback: this provider can still serve the turn.' };
-  }
+  const now = Date.now();
+  const capacityHome = strategy === 'capacity' && homeReady.length ? homePick : null;
+  const homePressure = capacityHome ? subscriptionPressure(home, capacityHome.modelId, now) : 0;
+  const stayHome = (): AutoProviderPick | null => capacityHome && ({
+    ...capacityHome, providerId: home.providerId, providerLabel: home.providerLabel, switched: false,
+    reason: 'Capacity fallback: this provider can still serve the turn.',
+  });
+  if (capacityHome && homePressure === 0) return stayHome();
   const homeModel = home.models.find((m) => m.id === homePick?.modelId);
   const homeCapability = homeModel && modelCapability(homeModel, tierOverrides).tier;
   const minimum = strategy === 'quality' ? 2 : strategy === 'capacity' ? homeCapability ? CAPABILITY_RANK[homeCapability] : 3 : complex ? 3 : 2;
   const candidates = pools.flatMap((pool) =>
     ready(pool).filter((m) => modelCapability(m, tierOverrides).tier).map((m) => ({
       pool, m, tier: CAPABILITY_RANK[modelCapability(m, tierOverrides).tier!], price: turnPrice(pool, m),
+      pressure: subscriptionPressure(pool, m.id, now),
       favorite: preferred.has(`${pool.providerId}::${m.id}`),
     })),
   ).filter((c) => c.tier >= minimum);
-  candidates.sort((a, b) => {
+  const compare = (a: typeof candidates[number], b: typeof candidates[number], usePressure: boolean) => {
     const wantsLocal = lead ? lead === 'local' : strategy === 'local-first';
     const local = lead || strategy === 'local-first'
       ? (wantsLocal ? 1 : -1) * (Number(!!b.pool.local) - Number(!!a.pool.local))
       : 0;
     const tier = strategy === 'quality' ? b.tier - a.tier : a.tier - b.tier;
     const price = (a.price ?? Number.MAX_SAFE_INTEGER) - (b.price ?? Number.MAX_SAFE_INTEGER);
-    return local || (strategy === 'economical' ? price || tier : tier || price) || Number(b.favorite) - Number(a.favorite)
+    const pressure = usePressure ? a.pressure - b.pressure : 0;
+    const ranking = strategy === 'quality' ? tier || pressure || price
+      : strategy === 'economical' ? pressure || price || tier : pressure || tier || price;
+    return (strategy === 'capacity' ? pressure || local : local) || ranking || Number(b.favorite) - Number(a.favorite)
       || Number(!!b.m.loaded) - Number(!!a.m.loaded)
       || Number(b.pool === home) - Number(a.pool === home);
-  });
+  };
+  candidates.sort((a, b) => compare(a, b, true));
   const best = candidates[0];
-  if (!best) return null;
+  if (!best || (capacityHome && best.pressure >= homePressure)) return stayHome();
+  // Find the unpressured winner only when the selected risk band could have changed the decision.
+  const pressureChangedPick = capacityHome || candidates.some((c) => c.pressure > best.pressure && compare(c, best, false) < 0);
   const tier = modelCapability(best.m, tierOverrides).tier!;
   return {
     providerId: best.pool.providerId, providerLabel: best.pool.providerLabel,
     modelId: best.m.id, name: best.m.name || best.m.id, tier: best.tier, complex,
     switched: best.pool !== home,
-    reason: `${strategy}${lead ? ` · prefer ${lead}` : ''}: ${complex ? 'complex task' : 'quick task'} → ${tier} tier → ${best.pool.providerLabel}${best.m.loaded ? ', already loaded' : ''}.`,
+    reason: `${strategy}${lead ? ` · prefer ${lead}` : ''}: ${complex ? 'complex task' : 'quick task'} → ${tier} tier → ${best.pool.providerLabel}${best.m.loaded ? ', already loaded' : ''}${pressureChangedPick ? ', lower subscription pressure' : ''}.`,
   };
 }

@@ -1,3 +1,4 @@
+import { observeReviewReply } from '../../replyReview.js';
 import { attachTimestampSwipe } from './timestampSwipe.js';
 import React, { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -85,6 +86,9 @@ export interface VirtualTranscriptProps<R extends VirtualRow> {
   onGrowWhileUnpinned?: () => void;
   /** A row's time, shown when the reader swipes the transcript left. */
   stampOf?: (row: R) => string | undefined;
+  /** Only this saved reply can be acknowledged by coming into view. */
+  reviewRowKey?: string;
+  onReviewRowVisible?: () => void;
   ref?: React.Ref<VirtualTranscriptHandle>;
 }
 
@@ -97,7 +101,7 @@ function useSwipeToRevealTimes(scrollRef: React.RefObject<HTMLDivElement | null>
 }
 
 function VirtualTranscriptImpl<R extends VirtualRow>({
-  rows, renderRow, estimate, cacheKey, className, header, footer, onPinnedChange, onGrowWhileUnpinned, stampOf, ref,
+  rows, renderRow, estimate, cacheKey, className, header, footer, onPinnedChange, onGrowWhileUnpinned, stampOf, reviewRowKey, onReviewRowVisible, ref,
 }: VirtualTranscriptProps<R>) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -350,6 +354,7 @@ function VirtualTranscriptImpl<R extends VirtualRow>({
                   last={range.start + k === rows.length - 1}
                   stamp={stampOf?.(row)}
                   observe={observe}
+                  onReviewVisible={row.key === reviewRowKey ? onReviewRowVisible : undefined}
                 />
               ))}
             </div>
@@ -367,11 +372,17 @@ interface RowProps<R extends VirtualRow> {
   last: boolean;
   stamp?: string;
   observe: (el: HTMLElement) => () => void;
+  onReviewVisible?: () => void;
 }
 
-function RowImpl<R extends VirtualRow>({ row, renderRow, last, stamp, observe }: RowProps<R>) {
+function RowImpl<R extends VirtualRow>({ row, renderRow, last, stamp, observe, onReviewVisible }: RowProps<R>) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => (ref.current ? observe(ref.current) : undefined), [observe]);
+  useEffect(() => {
+    // Watch the reply bubble itself, not the trailing gap or PR/source cards.
+    const bubble = ref.current?.firstElementChild;
+    if (bubble && onReviewVisible) return observeReviewReply(bubble, onReviewVisible);
+  }, [row, onReviewVisible]);
   return (
     <div ref={ref} data-vt-key={row.key} data-vt-stamp={stamp || undefined} className="vt-row space-y-5" style={last ? undefined : { paddingBottom: row.gapAfter ?? ROW_GAP }}>
       <RowKeyContext.Provider value={row.key}>{renderRow(row)}</RowKeyContext.Provider>

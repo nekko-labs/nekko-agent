@@ -307,6 +307,7 @@
     <string name="plan_title">计划</string>
     <string name="plan_done_of">已完成 %1$d/%2$d</string>
     <string name="plan_folded_label">计划，第 %1$d/%2$d 步：%3$s。显示完整计划</string>
+    <string name="plan_timeline_step">第 %1$d 步，共 %2$d 步：%3$s。%4$s。打开计划中的此步骤</string>
     <string name="plan_position">%1$d/%2$d</string>
     <string name="plan_paused">已暂停</string>
     <string name="plan_working">进行中</string>

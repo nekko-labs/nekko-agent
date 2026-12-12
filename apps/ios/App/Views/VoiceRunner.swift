@@ -221,7 +221,7 @@ final class VoiceRunner {
             host.text.wrappedValue = ""
             done("Cleared")
         case .send:
-            if await send() { done("Sent") }
+            if await send() { show("Sent") }
         case .status:
             done(host.status())
         case .archiveSession:
@@ -247,7 +247,7 @@ final class VoiceRunner {
                 return
             }
             type(Self.goAhead, sentence: true)
-            if await send() { done("Sent") }
+            if await send() { show("Sent") }
         }
         switch Self.shipAction(facts) {
         case .goAhead: try await goAhead()
@@ -291,7 +291,7 @@ final class VoiceRunner {
         if sentence { while current.last?.isWhitespace == true { current.removeLast() } }
         let stop = sentence && !current.isEmpty && !(current.last.map { ".!?".contains($0) } ?? false) ? "." : ""
         let space = !current.isEmpty && current.last?.isWhitespace != true ? " " : ""
-        last = stop + space + text
+        last = stop + space + formatSpokenPunctuation(text)
         host.text.wrappedValue = current + last
     }
 

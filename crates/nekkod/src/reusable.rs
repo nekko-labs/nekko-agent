@@ -1,4 +1,4 @@
-//! Map the two composer saves to sync records. This adapter never follows a
+//! Map the composer's saves (prompts, personal skills, saved modes) to sync records. This adapter never follows a
 //! skill path or changes connector, account, or installation settings.
 
 use nekko_cloud::reusable::{Item, Store};
@@ -23,6 +23,29 @@ fn prompt(v: &Value) -> Option<Item> {
         body: v["body"].as_str()?.into(),
     };
     item.valid().then_some(item)
+}
+
+fn mode(v: &Value) -> Option<Item> {
+    let item = Item::Mode {
+        id: v["id"].as_str()?.into(),
+        name: v["name"].as_str()?.into(),
+        icon: v["icon"].as_str()?.into(),
+        options: v["options"].clone(),
+    };
+    item.valid().then_some(item)
+}
+
+/// The saved modes as the app reads them: the starters until the user changes any.
+fn saved_modes(settings: &Value) -> Result<Vec<Value>, String> {
+    match settings.get("savedModes") {
+        None | Some(Value::Null) => Ok(starter_modes()),
+        Some(Value::Array(list)) => Ok(list.clone()),
+        _ => Err("Could not read saved modes.".into()),
+    }
+}
+
+fn starter_modes() -> Vec<Value> {
+    serde_json::from_str(nekko_store::STARTER_MODES).unwrap_or_default()
 }
 
 fn skill(v: &Value) -> Option<Item> {
@@ -74,9 +97,11 @@ impl Store for Local {
             Some(Value::Array(list)) => list,
             _ => return Err("Could not read saved prompts.".into()),
         };
+        let modes = saved_modes(&settings)?;
         Ok(prompts
             .iter()
             .filter_map(prompt)
+            .chain(modes.iter().filter_map(mode))
             .chain(skills::sync_snapshot(&self.dir)?.iter().filter_map(skill))
             .map(|item| (item.key(), item))
             .collect())
@@ -94,6 +119,17 @@ impl Store for Local {
             return self
                 .settings
                 .edit_prompts(|entries| edit_entry(entries, |v| v["id"] == id, prompt, expected, next));
+        }
+        if let Some(id) = key.strip_prefix("mode:") {
+            let next = match next {
+                Some(Item::Mode { id, name, icon, options }) => {
+                    Some(json!({ "id": id, "name": name, "icon": icon, "options": options }))
+                }
+                _ => None,
+            };
+            return self.settings.edit_list("savedModes", starter_modes(), |entries| {
+                edit_entry(entries, |v| v["id"] == id, mode, expected, next)
+            });
         }
         if let Some(name) = key.strip_prefix("skill:") {
             let id = format!("custom:{name}");
@@ -136,7 +172,9 @@ mod tests {
             assert!(local.compare_set(&item.key(), None, Some(item)).unwrap());
             assert!(!local.compare_set(&item.key(), None, Some(item)).unwrap());
         }
-        assert_eq!(local.snapshot().unwrap().into_values().collect::<Vec<_>>(), vec![p.clone(), s.clone()]);
+        let own =
+            local.snapshot().unwrap().into_values().filter(|v| !matches!(v, Item::Mode { .. })).collect::<Vec<_>>();
+        assert_eq!(own, vec![p.clone(), s.clone()]);
         assert!(settings.update_checked(&json!({"prompts": []}), Some(&Vec::new())).is_err());
         assert_eq!(settings.get()["prompts"][0]["id"], "local-first");
         for item in [&p, &s] {
@@ -146,5 +184,29 @@ mod tests {
         assert_eq!(settings.get()["theme"], "dark");
         std::fs::write(dir.path().join("skills.json"), "broken").unwrap();
         assert!(local.snapshot().is_err());
+    }
+
+    #[test]
+    fn saved_modes_sync_and_an_arriving_mode_keeps_the_starters() {
+        let dir = tempfile::tempdir().unwrap();
+        let settings = Arc::new(SettingsStore::new(dir.path().to_path_buf()));
+        let local = store(settings.clone(), dir.path().into());
+        let starters = local.snapshot().unwrap().into_keys().filter(|k| k.starts_with("mode:")).count();
+        assert_eq!(starters, starter_modes().len());
+        let m = Item::Mode {
+            id: "focus".into(),
+            name: "Focus".into(),
+            icon: "bolt".into(),
+            options: json!({ "offline": true }),
+        };
+        assert!(local.compare_set(&m.key(), None, Some(&m)).unwrap());
+        let modes = settings.get()["savedModes"].as_array().unwrap().clone();
+        assert_eq!(modes.len(), starters + 1);
+        assert_eq!(local.snapshot().unwrap().get("mode:focus"), Some(&m));
+        let starter = local.snapshot().unwrap().remove("mode:cloud").unwrap();
+        assert!(local.compare_set("mode:cloud", Some(&starter), None).unwrap());
+        assert!(!local.snapshot().unwrap().contains_key("mode:cloud"));
+        let bad = Item::Mode { id: "x".into(), name: "X".into(), icon: "Bolt!".into(), options: json!([]) };
+        assert!(!local.compare_set(&bad.key(), None, Some(&bad)).unwrap());
     }
 }

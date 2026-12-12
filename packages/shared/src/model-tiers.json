@@ -1,18 +1,34 @@
 [
   {
-    "pattern": "haiku|mini|nano|flash|lite|\\bsmall\\b",
+    "pattern": "haiku|gemini[- .0-9]*-hydrogen|mini|nano|flash|lite|\\bsmall\\b",
     "tier": "small"
+  },
+  {
+    "pattern": "\\bgpt[- ]6(?:\\.[0-9]+)?[- ]luna\\b",
+    "tier": "small"
+  },
+  {
+    "pattern": "\\bgpt[- ]6(?:\\.[0-9]+)?[- ]terra\\b",
+    "tier": "medium"
+  },
+  {
+    "pattern": "\\bgpt[- ]6(?:\\.[0-9]+)?[- ]sol\\b",
+    "tier": "large"
+  },
+  {
+    "pattern": "\\bgpt[- ]6(?:\\.[0-9]+)?[- ]astra\\b",
+    "tier": "frontier"
   },
   {
     "pattern": "fable",
     "tier": "frontier"
   },
   {
-    "pattern": "opus|gpt-5|o1-pro",
+    "pattern": "opus|gemini[- .0-9]*-carbon|gpt-5|o1-pro",
     "tier": "large"
   },
   {
-    "pattern": "sonnet|gpt-4[.o]|\\bo[13]\\b|mixtral",
+    "pattern": "sonnet|gemini[- .0-9]*-neon|gpt-4[.o]|\\bo[13]\\b|mixtral",
     "tier": "medium"
   },
   {

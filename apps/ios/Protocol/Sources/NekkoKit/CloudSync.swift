@@ -446,6 +446,12 @@ public final class CloudSync {
     func finishSignIn(accessToken: String) async throws {
         guard !accessToken.isEmpty else { throw CloudError(message: "Supabase didn't return a session.") }
         let v = try await request("POST", path("/v1/auth/session"), json: .object(["accessToken": .string(accessToken), "label": .string(deviceLabel)]))
+        try await finishSession(v)
+    }
+
+    /// A session answer ({token, account}): what a completed email code and a passkey sign-in both end in.
+    /// It never grants keyring access; sync still needs the join step.
+    func finishSession(_ v: JSONValue) async throws {
         guard let token = v.str("token") else { throw CloudError(message: "Nekko Cloud sent no token.") }
         let a = Self.account(v["account"])
         resetFleet()
@@ -1367,6 +1373,15 @@ public final class CloudSync {
 
     private func path(_ p: String) -> URL { URL(string: api.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + p)! }
 
+    /// `GET /v1/s/<id>` for a share link (#4729): as the account when signed in, with no Authorization header when
+    /// not. The token goes in `headers`, not `token:`, so a share that refuses this account (403, 401, 410) is only
+    /// that share's answer and never resets the fleet session.
+    func shareRequest(_ id: String) async throws -> JSONValue {
+        var headers: [String: String] = [:]
+        if signedIn, let t = secrets.get("cloud.token") { headers["Authorization"] = "Bearer \(t)" }
+        return try await request("GET", path("/v1/s/\(id)"), headers: headers)
+    }
+
     private func supabaseConfig() async throws -> (url: String, anon: String) {
         if let s = supabase { return s }
         let v: JSONValue
@@ -1440,6 +1455,16 @@ public final class CloudSync {
         return AccountProfile(displayName: v.str("displayName"),
                               marketing: v["marketing"]?.bool ?? false,
                               productUpdates: v["productUpdates"]?.bool ?? false)
+    }
+
+    /// Optional display-only greeting name. Never infer it from an email or accept
+    /// a profile response that arrives after the authenticated session changes.
+    public func fetchGreetingName() async throws -> String? {
+        guard let id = account?.id else { return nil }
+        let t = try token()
+        let profile = try await fetchProfile()
+        guard !Task.isCancelled, account?.id == id, secrets.get("cloud.token") == t else { return nil }
+        return profile.displayName?.split(whereSeparator: \.isWhitespace).first.map(String.init)
     }
 
     /// PUT /v1/account/profile -- update email consent toggles (and optionally display name).
@@ -1520,6 +1545,58 @@ public final class CloudSync {
         _ = try await request("DELETE", path("/v1/account"), token: t)
         await signOut()
     }
+
+    // MARK: Passkeys (#4648, decision 0176)
+
+    /// GET /v1/account/passkeys -- the account's passkeys, and whether to offer or remind.
+    public func passkeys() async throws -> PasskeyState {
+        Self.passkeyState(try await request("GET", path("/v1/account/passkeys"), token: try token()))
+    }
+
+    /// Makes a passkey for the signed-in account through the system, then stores its public key.
+    /// A closed sheet throws `PasskeyCancelled`.
+    @discardableResult
+    public func addPasskey(name: String, using authorizer: PasskeyAuthorizer) async throws -> Passkey {
+        let t = try token()
+        let opt = try await request("POST", path("/v1/account/passkeys/options"), json: .object([:]), token: t)
+        guard let challengeId = opt.str("challengeId"), let options = opt["options"], let req = PasskeyMapping.registrationRequest(options) else {
+            throw CloudError(message: "Nekko Cloud sent no passkey settings. Try again.")
+        }
+        let result = try await authorizer.register(req)
+        let body: JSONValue = .object(["challengeId": .string(challengeId), "response": PasskeyMapping.registrationResponse(result), "name": .string(name)])
+        let v = try await request("POST", path("/v1/account/passkeys"), json: body, token: t)
+        return Self.passkeyState(.object(["passkeys": .array(v["passkey"].map { [$0] } ?? [])])).passkeys.first
+            ?? Passkey(id: "", name: name, createdAt: nil, lastUsedAt: nil, synced: false)
+    }
+
+    /// DELETE /v1/account/passkeys/:id. The email code still works, so nothing else changes.
+    public func removePasskey(id: String) async throws {
+        _ = try await request("DELETE", path("/v1/account/passkeys/\(id)"), token: try token())
+    }
+
+    /// PATCH /v1/account/passkeys/:id
+    public func renamePasskey(id: String, name: String) async throws {
+        _ = try await request("PATCH", path("/v1/account/passkeys/\(id)"), json: .object(["name": .string(name)]), token: try token())
+    }
+
+    public enum PasskeyPrompt: String, Sendable { case offered, later }
+
+    /// POST /v1/account/passkeys/prompt -- "offered": the step was shown; "later": the reminder was put off (30 days, and for good the second time).
+    public func markPasskeyPrompt(_ action: PasskeyPrompt) async throws {
+        _ = try await request("POST", path("/v1/account/passkeys/prompt"), json: .object(["action": .string(action.rawValue)]), token: try token())
+    }
+
+    /// Signs in with a passkey: the person's own device picks the account. `autofill` waits for the email field's suggestion.
+    /// Ends where a completed email code does. A closed sheet throws `PasskeyCancelled`.
+    public func signInWithPasskey(using authorizer: PasskeyAuthorizer, autofill: Bool = false) async throws {
+        let opt = try await request("POST", path("/v1/auth/passkey/options"), json: .object([:]))
+        guard let challengeId = opt.str("challengeId"), let options = opt["options"], let req = PasskeyMapping.assertionRequest(options) else {
+            throw CloudError(message: "Nekko Cloud sent no passkey settings. Try again.")
+        }
+        let result = try await authorizer.assert(req, autofill: autofill)
+        let body: JSONValue = .object(["challengeId": .string(challengeId), "response": PasskeyMapping.assertionResponse(result), "label": .string(deviceLabel)])
+        try await finishSession(try await request("POST", path("/v1/auth/passkey/verify"), json: body))
+    }
 }
 
 public struct CloudError: Error, Equatable, LocalizedError {
@@ -1527,6 +1604,7 @@ public struct CloudError: Error, Equatable, LocalizedError {
     public var code = ""
     public var message: String
     public var errorDescription: String? { message }
+    public init(status: Int = 0, code: String = "", message: String) { self.status = status; self.code = code; self.message = message }
 }
 
 /// HTTP for the cloud model, so tests can answer without a network.

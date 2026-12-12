@@ -11,6 +11,7 @@ import { useClaudePlan } from '../providerAccounts.js';
 import { FollowUpChoices, followUpOptions } from './FollowUpChoices.js';
 import { ActiveWatchChips } from './ActiveWatchChips.js';
 import { computerBlock, useComputerOf } from './ComputerChip.js';
+import { RunOnPicker } from './RunOnPicker.js';
 import { liveChatOf, syncedBlock } from '../syncedComputers.js';
 import { importedBlock, transcriptReadOnly } from '../importedChats.js';
 import { ConnectivityNotices, mergeConnectivityNotices, rememberedConnectivityNotices } from './ConnectivityNotices.js';
@@ -31,7 +32,7 @@ import { onlyRepo, projectRepo, touchedFiles, type ReplyRefs } from '../replyRef
 import { ChatCodeRun, type ChatCodeRunTarget } from './ChatCodeRun.js';
 import { ContextMenu, ContextAction } from './ContextMenu.js';
 import { measuredUsageCost } from './ChatPane.cost.js';
-import { chatPaneSettings, initialChatBrain } from './ChatPane.settings.js';
+import { chatPaneSettings, chatModelChoice, initialChatBrain } from './ChatPane.settings.js';
 import { BranchIcon, CopyIcon, ControlPanelIcon, PhotoIcon, FileIcon, FolderIcon, WandIcon } from '../icons.js';
 import { attachmentName, attachmentOnlyText, pastedFileName, planAttachment, unreadableNote } from '../composerAttachments.js';
 import { needsProviderSetup } from './providers/providerSetup.js';
@@ -43,7 +44,7 @@ import { FirstChatCoach, FirstChatStarters } from './FirstPromptIntro.js';
 import { voiceComposer } from '../voiceActions.js';
 import { decideApproval, type ApprovalScope } from './agent-console/approval-decision.js';
 import type { AgentEvent, ChatMessage, SessionSummary, AskAnswer, AskRequest, SecretRequest, AutoQuality, Session, ContextBundle, IndexedFile, ModelInfo, ProviderConfig, SkillDef, PrInfo, QueuePayload, QueuedPrompt } from '@nekko-agent/shared';
-import { CHAT_MODE_LABEL, chatCodeModeSavings, privacyMode, CLAUDE_CODE_PROVIDER_KIND, canOfferSubagent, subagentModelChoice, reportedClaudeCodeContext, DEFAULT_IMAGE_CHAT_PARAMS, pickAutoModel, AUTO_MODEL_ID, matchSkills, modelMediaSupport, mediaSupportNotice, mediaKindOf, estimateTokens, estimateTranscriptTokens, getSessionWorkspaceIds, extractPrUrls, collectSessionPrUrls, detectSessionWorkspace, decodeRate, accumulateDecodeMs, hasResumableProgress, isLocalProvider, cloudProviderAllowed, resolveModelAvailability, claudePlanUsageNotice, estimateCostUSD, getModelPrice, isProjectChat, pickAcrossProviders, limitsKeyFor, queueItemPayload, queueItemText, planProgress, usageLimitResetAt } from '@nekko-agent/shared';
+import { CHAT_MODE_LABEL, chatCodeModeSavings, privacyMode, CLAUDE_CODE_PROVIDER_KIND, canOfferSubagent, subagentModelChoice, reportedClaudeCodeContext, DEFAULT_IMAGE_CHAT_PARAMS, pickAutoModel, AUTO_MODEL_ID, matchSkills, modelMediaSupport, mediaSupportNotice, mediaKindOf, estimateTokens, estimateTranscriptTokens, getSessionWorkspaceIds, extractPrUrls, collectSessionPrUrls, detectSessionWorkspace, decodeRate, accumulateDecodeMs, hasResumableProgress, isLocalProvider, cloudProviderAllowed, resolveModelAvailability, claudePlanUsageNotice, estimateCostUSD, getModelPrice, isCodingRequest, pickAcrossProviders, limitsKeyFor, queueItemPayload, queueItemText, planProgress, usageLimitResetAt } from '@nekko-agent/shared';
 import type { AutoProviderPick, BootedSimulator, ProviderPool } from '@nekko-agent/shared';
 import { useShallow } from 'zustand/react/shallow';
 import { approvalAfterResult } from './ChatPane.approval.js';
@@ -56,6 +57,7 @@ import { getCachedSession, loadSession, putCachedSession, withSummaryFields } fr
 import { TranscriptSkeleton } from './Skeleton.js';
 import { retryUntilAnswered } from '../retryUntilAnswered.js';
 import { usePaneVisible } from '../paneVisibility.js';
+import { latestReviewReply, markReplyViewed, useReplyNeedsReview } from '../replyReview.js';
 import { useParkedAnimations } from '../parkedAnimations.js';
 import { useVisibleInterval } from '../visibleInterval.js';
 import { watchEventFilter } from '../agentWatches.js';
@@ -75,7 +77,7 @@ import {
 } from './agent-console/index.js';
 import type { PendingApproval } from './agent-console/index.js';
 import { subagentModelPatch } from './SubagentModelControl.js';
-import { FusionColumn, type FusionCatalog } from './agent-console/FusionColumn.js';
+import { FusionColumn, fusionStarterSettings, type FusionCatalog } from './agent-console/FusionColumn.js';
 import { replyIconState } from './agent-console/ReplyStatus.js';
 import { LiveTurn, producedTokens, useProducedTokens } from './agent-console/LiveTurn.js';
 import { quietFor, turnActivityLabel } from './agent-console/TurnActivityStatus.js';
@@ -108,7 +110,7 @@ import { SUBSCRIPTION_KINDS } from './providers/AddProvider.js';
 import { cutPrompt, messageCuts, type MessageCuts } from './agent-console/messageCut.js';
 
 import { estimateRowHeight, toTranscriptRows, transcriptBeforeLiveTurn, transcriptRowStamp, type TranscriptRow } from './agent-console/transcript.js';
-import { unsavedPrompt, withUnsavedPrompt } from './agent-console/unsavedPrompt.js';
+import { refusedDraft, unsavedPrompt, withUnsavedPrompt, type ComposerContents } from './agent-console/unsavedPrompt.js';
 import { ContextGauge, EffortChipGauge, EffortSection, EffortSlider, formatContextTokens } from './ChatMetrics.js';
 import { AsksFirstMenu } from './AsksFirstMenu.js';
 import { useShown } from './ModeViews.js';
@@ -927,8 +929,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const [unavailableModel, setUnavailableModel] = useState<string | null>(null);
   const sessionList = useStore((s) => s.sessions);
   const recentModels = useMemo(() => recentModelKeys(sessionList), [sessionList]);
-  // Work on a project shows its steps; a conversation folds them (Settings > Working steps).
-  const projectChat = isProjectChat({ repo: git?.repo, changedFiles: changeSummary.files, prs: prs.length, sandboxRepos: session?.sandboxRepos?.length });
+  // Match the Agents row. The transcript also covers the first send before the summary refreshes.
+  const openingRequest = sessionList.find(s => s.id === sessionId)?.firstUserText;
+  const codingChat = useMemo(() => isCodingRequest(openingRequest ?? session?.messages.find(m => m.role === 'user')?.content), [openingRequest, session?.messages]);
   // Live telemetry for the subtext under the chat: output tokens, elapsed
   // seconds, and a summary of the last completed reply.
   const [turnOut, setTurnOut] = useState(0);
@@ -1817,7 +1820,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
    * every provider when the chat may switch; otherwise the same Approach and
    * model list on this chat's provider alone (#4527).
    */
-  const autoPickFor = (text: string, cross = crossModels): AutoProviderPick | null => {
+  const autoPickFor = (text: string, cross = crossModels, load?: Record<string, number>): AutoProviderPick | null => {
     const favSet = new Set(settings?.favoriteModels ?? []);
     const legacy = () => {
       const favs = new Set(models.filter((m) => favSet.has(`${providerId}::${m.id}`)).map((m) => m.id));
@@ -1827,8 +1830,13 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       return pick ? { ...pick, providerId: providerId ?? '', providerLabel: activeProvider?.label ?? providerId ?? '', switched: false } : null;
     };
     if (!providerId) return legacy();
+    const pools = autoSwitch ? buildPools(cross) : activeProvider?.enabled && (!session?.cloudOnly || cloudProviderAllowed(activeProvider)) && (!session?.offline || !cloudProviderAllowed(activeProvider)) && homePool ? [{ ...homePool }] : [];
     const excluded = new Set(settings?.fusion?.excluded?.lead ?? []);
-    const fused = pickAcrossProviders(autoSwitch ? buildPools(cross) : homePool ? [homePool] : [], text, {
+    if (load) for (const pool of pools) {
+      const key = pool.subscriptionKey;
+      if (key && Object.hasOwn(load, key)) pool.activeSubscriptionChats = load[key];
+    }
+    const fused = pickAcrossProviders(pools, text, {
       quality: autoQuality,
       preferred: favSet,
       homeProviderId: providerId,
@@ -1837,9 +1845,20 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       tierOverrides: settings?.fusion?.modelTiers,
       lead: autoSwitch ? fusionLead(settings?.fusion) : undefined,
       excluded,
+      primary: session?.fusionPrimary,
     });
     // A provider whose models have no tier yet (a custom server) still answers on its own provider.
-    return fused ?? (autoSwitch ? null : legacy());
+    return fused ?? (autoSwitch || !pools.length || (session?.fusionPrimary && excluded.size) ? null : legacy());
+  };
+
+  // Read account counts only when dispatching a Fusion turn, not on renders or
+  // token events. Quota comes from the existing cached limits hooks.
+  const autoPickForSend = async (text: string): Promise<AutoProviderPick | null> => {
+    const cross = await ensureCrossModels();
+    const hasSubscription = providers.some((p) => p.enabled && subscriptionKeyFor(p) && (autoSwitch || p.id === providerId));
+    const load = hasSubscription && !session?.incognito
+      ? await window.nekko.subscriptionLoad?.(sessionId).catch(() => undefined) : undefined;
+    return autoPickFor(text, cross, load);
   };
 
   // The provider + concrete model this turn will run on: the picked ones, or,
@@ -1958,9 +1977,34 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     loadSession(sessionId).then((s) => { if (s) setSession(s); }).catch(() => {});
   };
   /** The engine has a turn for this chat, heard from here or not. An unanswered check sends as before. */
-  const turnRunningHere = async () => {
-    try { return (await window.nekko.runningSessions()).includes(sessionId); }
-    catch { return false; }
+  const [engineRun, setEngineRun] = useState<{ id: string; running: boolean | null }>();
+  const runProbe = useRef(0);
+  const engineRunning = engineRun?.id === sessionId ? engineRun.running : null;
+  const checkEngineRun = async (live: () => boolean = () => true) => {
+    const generation = ++runProbe.current;
+    let running: boolean | null = null;
+    try { running = (await window.nekko.runningSessions()).includes(sessionId); } catch { /* unknown is not idle */ }
+    if (live() && generation === runProbe.current) {
+      setEngineRun((previous) => previous?.id === sessionId && previous.running === running ? previous : { id: sessionId, running });
+    }
+    return running;
+  };
+  const canControlRun = !!session && !readOnly && !session.archivedAt && !remoteBlock && surface !== 'transcript';
+  const stopAvailable = canControlRun && (streaming || engineRunning === true);
+  const probeWhileWaiting = canControlRun && (engineRunning === true || !!session.activeRun || !!session.queue?.length);
+  // Check on open and when activity changes. Keep checking a visible unresolved
+  // chat, including silent engine runs and saved queues with no live events.
+  useEffect(() => {
+    if (!canControlRun || !paneShown) return;
+    let live = true;
+    void checkEngineRun(() => live);
+    return () => { live = false; };
+  }, [sessionId, canControlRun, paneShown, streaming, session?.activeRun?.afterMessageId, session?.queue?.length]);
+  useVisibleInterval((live) => { void checkEngineRun(live); }, probeWhileWaiting ? 5_000 : null, { deps: [sessionId] });
+  const stopReply = async () => {
+    try { await window.nekko.abortChat(sessionId); }
+    catch { useStore.getState().pushToast('error', 'Could not stop this reply. Try again.'); }
+    finally { void checkEngineRun(() => paneRef.current?.dataset.sessionId === sessionId); }
   };
   const sendDraft = async (override?: string, admitted?: () => void, wrap: (text: string) => string = (t) => t): Promise<boolean | undefined> => {
     if (remoteBlock) {
@@ -1987,7 +2031,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     // A turn this pane has heard nothing from yet counts too: a Claude Code
     // wake-up waiting on a background sub-agent sends no events for minutes,
     // and a prompt sent then would wait unseen behind it instead of queuing.
-    if ((streamingRef.current || await turnRunningHere()) && !imageMode) {
+    if ((streamingRef.current || await checkEngineRun() === true) && !imageMode) {
       if (override === undefined) await queueDraft(wrap);
       else {
         const updated = await window.nekko.queuePrompt(sessionId, queuedPayloadFor(wrap(input), images, skill, videos));
@@ -2001,7 +2045,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     const goalMatch = text.match(/^\/goal\s+([\s\S]+)/i);
     if (goalMatch) {
       const goal = goalMatch[1].trim();
-      const brain = requireBrain(goal);
+      const brain = requireBrain(goal, modelId === AUTO_MODEL_ID ? await autoPickForSend(goal) : null);
       if (!brain) return false;
       await window.nekko.createTask({
         title: `Goal: ${goal.slice(0, 40)}`,
@@ -2021,9 +2065,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
 
     // A capacity-aware Auto pick needs the other providers' model lists; the
     // fetch resolves them fresh rather than trusting state from an old render.
-    const cross = modelId === AUTO_MODEL_ID ? await ensureCrossModels() : crossModels;
-    const pick = modelId === AUTO_MODEL_ID ? autoPickFor(text, cross) : null;
-    const brain = requireBrain(text, pick ?? undefined);
+    const pick = modelId === AUTO_MODEL_ID ? await autoPickForSend(text) : null;
+    const brain = requireBrain(text, pick);
     if (!brain) return false;
     if (pick?.switched) {
       // A switch that never explains itself is a silent downgrade in waiting:
@@ -2031,6 +2074,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       useStore.getState().pushToast('info', pick.reason);
     }
     captureSendOrigin();
+    // What the composer held, for a send refused before its turn saved it (refusedDraft).
+    const kept = override === undefined ? { text: input, images, videos, paths: freshPaths } : null;
     if (override === undefined) { setDraft(''); setPendingImages([]); setPendingVideos([]); setAttachmentNotes({}); setFreshPaths([]); clearDraft(sessionId); }
     setActiveSkill(null);
     setReuseOffer(null);
@@ -2067,6 +2112,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     } finally {
       // The turn is over (or was refused): its prompt is saved or was never taken.
       setSentPrompt((p) => (p === sent ? null : p));
+      if (kept) void putBackRefused(sent, kept, skill);
     }
 
     const currentSettings = useStore.getState().settings;
@@ -2090,6 +2136,27 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         useStore.getState().refreshSessions();
       }
     }
+  };
+  /**
+   * A send the engine refused before its turn saved the prompt (an admission
+   * refusal such as a provider it will not use) puts the draft back, so the
+   * words are never lost. The saved chat decides: the prompt missing from it,
+   * and no turn running, means it was never taken.
+   */
+  const putBackRefused = async (sent: ChatMessage, kept: ComposerContents, skill: SkillDef | null) => {
+    const fresh = await loadSession(sessionId).catch(() => null);
+    if (!fresh || fresh.activeRun) return;
+    const here = paneRef.current?.dataset.sessionId === sessionId;
+    const parked = loadDraft(sessionId);
+    const current = here ? latestDraft.current : parked && { text: parked.text, images: parked.images, videos: parked.videos, paths: parked.paths };
+    const back = refusedDraft(fresh.messages, sent, kept, current);
+    if (!back) return;
+    if (skill && !useStore.getState().activeSkillBySession[sessionId]) setActiveSkill(skill);
+    if (!here) { saveDraft(sessionId, back); return; }
+    setDraft(back.text);
+    setPendingImages(back.images);
+    setPendingVideos(back.videos);
+    setFreshPaths(back.paths);
   };
   // A voice send sends the draft as dictated so far; voiceComposer restores it if a gate refuses.
   voiceSend.current = (text, admitted) => {
@@ -2119,23 +2186,25 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     refreshSessions();
   };
 
-  const sendQueuedNow = async (index: number) => {
+  const sendQueuedNow = async (index: number, interrupt: boolean) => {
     const item = session?.queue?.[index];
     if (!item) return;
     const text = queueItemText(item);
     // Resolve Auto for the queued text, not for the unsent draft. The host
     // receives a concrete provider and model before it stops the current turn.
-    const cross = modelId === AUTO_MODEL_ID ? await ensureCrossModels() : crossModels;
-    const pick = modelId === AUTO_MODEL_ID ? autoPickFor(text, cross) : null;
-    const brain = requireBrain(text, pick ?? undefined);
+    const pick = modelId === AUTO_MODEL_ID ? await autoPickForSend(text) : null;
+    const brain = requireBrain(text, pick);
     if (!brain) return;
     try {
       // IPC resolves after the turn. The host emits session_meta when it
       // consumes the queue entry so the pane updates as soon as the turn starts.
-      await window.nekko.interruptQueuedPrompt(sessionId, index, brain);
-    } catch {
-      useStore.getState().pushToast('error', 'Could not send that queued message. Check the queue before retrying.');
+      if (interrupt) await window.nekko.interruptQueuedPrompt(sessionId, index, brain);
+      else await window.nekko.sendQueuedPrompt(sessionId, index, brain);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message.replace(/^chat:(?:interruptQueued|sendQueued): /, '') : '';
+      useStore.getState().pushToast('error', reason || 'Could not send that queued message. Check the queue before retrying.');
     } finally {
+      void checkEngineRun(() => paneRef.current?.dataset.sessionId === sessionId);
       const fresh = await loadSession(sessionId);
       if (fresh) setSession(fresh);
       void refreshSessions();
@@ -2169,7 +2238,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     const original = session?.messages.find((m) => m.id === messageId);
     const images = original?.role === 'user' ? original.images ?? [] : [];
     if (!newText.trim() && images.length === 0) return;
-    const brain = requireBrain(newText);
+    const brain = requireBrain(newText, modelId === AUTO_MODEL_ID ? await autoPickForSend(newText) : null);
     if (!brain) return;
     await window.nekko.truncateSession(sessionId, messageId);
     beginTurn(true);
@@ -2211,7 +2280,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     // Resolve the model against the prompt this run is still working on, so Auto
     // mode picks the same tier it picked when the run started.
     const lastUser = [...(session?.messages ?? [])].reverse().find((m) => m.role === 'user');
-    const brain = requireBrain(lastUser?.content ?? '');
+    const text = lastUser?.content ?? '';
+    const brain = requireBrain(text, modelId === AUTO_MODEL_ID ? await autoPickForSend(text) : null);
     if (!brain) return;
     setErrorNotice(null);
     beginResumedRun(sessionId, session?.messages.at(-1)?.id);
@@ -2767,6 +2837,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     (m) => resolveModelAvailability({ model: m, provider: activeProvider, limits: providerLimits }).status === 'ready',
   );
 
+  const subscriptionKeyFor = (p: ProviderConfig) => p.auth === 'subscription' || p.kind === CLAUDE_CODE_PROVIDER_KIND
+    ? limitsKeyFor(p) ?? undefined : undefined;
+
   /**
    * This chat's provider as a pool: its models, whatever live limits it
    * publishes, and whether its turns are free (local or plan-included), which
@@ -2780,6 +2853,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         limits: providerLimits,
         auth: activeProvider?.auth,
         tokenKey: activeProvider?.tokenKey,
+        subscriptionKey: activeProvider && subscriptionKeyFor(activeProvider),
         local: activeProvider ? !cloudProviderAllowed(activeProvider) : undefined,
       }
     : null;
@@ -2836,6 +2910,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
           limits: key ? crossLimits[key] : undefined,
           auth: p.auth,
           tokenKey: p.tokenKey,
+          subscriptionKey: subscriptionKeyFor(p),
           local: !cloudProviderAllowed(p),
         };
       }),
@@ -2859,7 +2934,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const shieldPreview = usePrivacyPreviews((s) => s.bySession[sessionId]);
   const shieldMarks = useMemo(() => draftPrivacyMarks(shieldPreview, shieldOn), [shieldPreview, shieldOn]);
   // A cloud-only chat's picker lists cloud providers only (the engine refuses the rest).
-  const cloudOnlyFilter = useMemo(() => (session?.cloudOnly ? cloudProviderAllowed : undefined), [session?.cloudOnly]);
+  const modelProviderFilter = useMemo(() => session?.offline ? (p: ProviderConfig) => !cloudProviderAllowed(p) : session?.cloudOnly ? cloudProviderAllowed : undefined, [session?.offline, session?.cloudOnly]);
   const selectedModelInfo = modelId && modelId !== AUTO_MODEL_ID ? models.find((m) => m.id === modelId) : undefined;
 
   // Auto mode: the model the next message will actually run on. Shown whether or
@@ -2868,7 +2943,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // Fresh files the chat still has: one removed elsewhere meanwhile is gone.
   const sendablePaths = freshPaths.filter((p) => session?.attachedPaths?.includes(p) ?? true);
   const hasComposerPayload = !!draft.trim() || pendingImages.length > 0 || pendingVideos.length > 0 || sendablePaths.length > 0 || !!activeSkill;
-  const composerStops = streaming && !hasComposerPayload;
+  const composerStops = stopAvailable && (!hasComposerPayload || imageMode);
 
   // Read from the deferred draft, like the analyzer and the plan rail below:
   // the characters you type paint first, and what they imply follows a moment
@@ -2938,6 +3013,18 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     () => (settled ? toTranscriptRows(settled, extractPrUrls, collectSessionPrUrls, prs) : []),
     [settled, prs],
   );
+  const reviewReply = useStore(s => latestReviewReply(s.sessions.find(chat => chat.id === sessionId)));
+  const needsReview = useReplyNeedsReview(sessionId, reviewReply);
+  const reviewRowKey = useMemo(() => {
+    if (!needsReview || !reviewReply || !paneShown || selected === false || surface === 'composer'
+      || liveTurn || session?.activeRun || session?.incognito || readOnly) return;
+    return rows.find(row => row.kind === 'msg' && row.message.role === 'assistant'
+      && row.message.createdAt === reviewReply.at
+      && (row.message.id === reviewReply.id || row.message.id.startsWith(reviewReply.id + '_said_')))?.key;
+  }, [needsReview, reviewReply, paneShown, selected, surface, liveTurn, session?.activeRun, session?.incognito, readOnly, rows]);
+  const onReviewRowVisible = useCallback(() => {
+    if (reviewReply) markReplyViewed(sessionId, reviewReply);
+  }, [sessionId, reviewReply]);
   // Every PR the transcript mentions, scanned once per transcript: the scan is
   // a regular expression over every message, and it used to run on every
   // render of the pane, including each streaming frame.
@@ -3107,22 +3194,32 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     onChanged: () => { if (session?.messages.length && contextChangeNoticeEnabled) { contextNoticeTrigger.current = document.activeElement as HTMLElement; setContextChangeNotice('effort'); } },
   };
   const toastError = (e: unknown) => useStore.getState().pushToast('error', String(e));
-  const fusionOn = () => {
-    setModelId(AUTO_MODEL_ID);
-    pickedModel.current = providerId ? { sessionId, providerId, modelId: AUTO_MODEL_ID } : null;
-    void window.nekko.setSessionOptions(sessionId, { autoModel: true, autoProviderSwitch: true }).then((s) => { if (s) setSession(s); }).catch(toastError);
+  const fusionOn = (catalog: FusionCatalog) => {
+    void (async () => {
+      const latest = useStore.getState().settings;
+      const next = fusionStarterSettings(catalog, latest?.fusion, latest?.favoriteModels ?? [], recentModels);
+      if (next.excluded?.lead !== latest?.fusion?.excluded?.lead || next.excluded?.subagents !== latest?.fusion?.excluded?.subagents) {
+        await window.nekko.updateSettings({ fusion: next });
+        useStore.getState().refreshSettings();
+      }
+      const saved = await window.nekko.setSessionOptions(sessionId, { autoModel: true, autoProviderSwitch: true, ...(providerId ? { providerId } : {}) });
+      if (!saved) return;
+      setModelId(AUTO_MODEL_ID);
+      pickedModel.current = providerId ? { sessionId, providerId, modelId: AUTO_MODEL_ID } : null;
+      setSession(saved);
+    })().catch(toastError);
   };
   // Off lands on a real model on this chat's provider, never back on a hidden Auto: the default when
   // it lives here, else the first model that can run now.
   const fusionOff = () => {
     const defaults = useStore.getState().settings;
     const home = defaults?.defaultProviderId === providerId ? runnableModels.find((m) => m.id === defaults?.defaultModelId) : undefined;
-    const next = home ?? runnableModels.find(isChatModel) ?? models.find(isChatModel);
-    if (!providerId || !next) { toastError('No model on this provider to stay on. Pick one above.'); return; }
-    setModelId(next.id);
-    pickedModel.current = { sessionId, providerId, modelId: next.id };
-    void window.nekko.setSessionOptions(sessionId, { autoModel: false, autoProviderSwitch: false, providerId, modelId: next.id })
-      .then((s) => { if (s) { setSession(s); useStore.getState().rememberModel(providerId, next.id); } })
+    const primary = session?.fusionPrimary;
+    const pid = primary?.providerId ?? providerId;
+    const next = primary?.modelId ?? (home ?? runnableModels.find(isChatModel) ?? models.find(isChatModel))?.id;
+    if (!pid || !next) { toastError('No model on this provider to stay on. Pick one above.'); return; }
+    void window.nekko.setSessionOptions(sessionId, { autoModel: false, autoProviderSwitch: false, providerId: pid, modelId: next })
+      .then((s) => { if (s) { setProviderId(pid); setModelId(next); pickedModel.current = { sessionId, providerId: pid, modelId: next }; setSession(s); useStore.getState().rememberModel(pid, next); } })
       .catch(toastError);
   };
   const mode = fusionMode(session);
@@ -3132,13 +3229,17 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // Prefer Local is the auto-local choice; Prefer Cloud stays on the chat's provider. Either clears a saved exact model.
   const subagentSide = subagentModelChoice(settings?.orchestration) === 'auto-same-provider' || subagentModelChoice(settings?.orchestration) === 'inherit' ? 'cloud' : 'local';
   const subagentRoute = settings?.orchestration?.delegationRoute;
-  const fusionColumn = (catalog: FusionCatalog) => (
+  const fusionColumn = (catalog: FusionCatalog, loading: boolean) => (
     <FusionColumn
       mode={mode}
       homeLabel={activeProvider?.label ?? 'this provider'}
       unavailable={session?.offline ? 'Offline chats stay on this computer' : session?.incognito ? 'Incognito chats stay on one model' : undefined}
-      onToggle={(on) => (on ? fusionOn() : fusionOff())}
-      onAllowAll={fusionOn}
+      loading={loading}
+      onClearPrimary={session?.fusionPrimary ? () => {
+        void window.nekko.setSessionOptions(sessionId, { fusionPrimary: null }).then((saved) => { if (saved) setSession(saved); }).catch(toastError);
+      } : undefined}
+      onToggle={(on) => (on ? fusionOn(catalog) : fusionOff())}
+      onAllowAll={() => fusionOn(catalog)}
       fusion={settings?.fusion}
       onFusion={(fusion) => saveSettings({ fusion })}
       subagents={subagentSide}
@@ -3161,6 +3262,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         autoModel: modelId === AUTO_MODEL_ID,
         autoProviderSwitch: modelId === AUTO_MODEL_ID && autoSwitch,
         autoQuality,
+        fusionPrimary: session.fusionPrimary,
         effort: session.effort,
         offline: session.offline ?? false,
         cloudOnly: session.cloudOnly ?? false,
@@ -3194,20 +3296,38 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     setContextChangeNotice(null);
     store.showNewChat(next.id);
   };
+  const chooseChatModel = (pid: string, mid: string) => {
+    if (session?.messages.length && contextChangeNoticeEnabled && (pid !== pickerProviderId || mid !== pickerModelId)) {
+      contextNoticeTrigger.current = paneRef.current?.querySelector('button[aria-haspopup="listbox"]') ?? null;
+      setContextChangeNotice('model');
+    }
+    const patch = chatModelChoice(session, pid, mid);
+    void window.nekko.setSessionOptions(sessionId, patch).then((saved) => {
+      if (!saved) return;
+      pickedModel.current = { sessionId, providerId: pid, modelId: saved.autoModel ? AUTO_MODEL_ID : mid };
+      setUnavailableModel(null);
+      if (!saved.autoModel) useStore.getState().rememberModel(pid, mid);
+      window.dispatchEvent(new CustomEvent('nekko-session-brain', { detail: { id: sessionId, session: saved } }));
+    }).catch(toastError);
+  };
+  const primary = mode !== 'off' ? session?.fusionPrimary : null;
+  const pickerProviderId = primary?.providerId ?? providerId;
+  const pickerModelId = primary?.modelId ?? modelId;
   const modelControls = (
     <div className="flex min-w-0 shrink items-center gap-2 rounded-lg">
     {(showModel || needsModel) && <ModelPicker
       providers={providers}
-      filterProviders={cloudOnlyFilter}
-      providerId={providerId}
-      models={models}
-      modelId={modelId}
+      filterProviders={modelProviderFilter}
+      providerId={pickerProviderId}
+      models={pickerProviderId === providerId ? models : []}
+      modelId={pickerModelId}
+      recent={recentModels}
       resolvedModelId={resolvedClaudeCodeModel}
       open={modelMenuOpen}
       onOpenChange={openModelMenu}
       needsChoice={needsModel}
       unavailableModel={needsModel ? unavailableModel : null}
-      fusionActive={autoSwitch}
+      fusionActive={mode !== 'off'}
       fusionOnly={mode === 'provider' ? activeProvider?.label : undefined}
       fusion={fusionColumn}
       leading={showEffort && <EffortChipGauge {...effortProps} />}
@@ -3215,31 +3335,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         {/* Effort rides the model menu, as the phone's Model and effort panel has it. */}
         {showEffort && <div className="mt-1 shrink-0 border-t border-line px-1"><EffortSection {...effortProps} /></div>}
       </>}
-      onProvider={setProviderId}
-      onModel={(pid, v) => {
-        if (session?.messages.length && contextChangeNoticeEnabled && (pid !== providerId || v !== modelId)) {
-          contextNoticeTrigger.current = paneRef.current?.querySelector('button[aria-haspopup="listbox"]') ?? null;
-          setContextChangeNotice('model');
-        }
-        if (pid) setProviderId(pid);
-        pickedModel.current = pid ? { sessionId, providerId: pid, modelId: v } : null;
-        setModelId(v);
-        setUnavailableModel(null);
-        // Park the pick on the chat itself. Switching tabs unmounts
-        // this pane, so a renderer-only choice was lost on the way
-        // back and the chat fell back to its old provider (which may
-        // have no models at all, leaving it unsendable).
-        const auto = v === AUTO_MODEL_ID;
-        window.nekko
-          .setSessionOptions(sessionId, {
-            autoModel: auto,
-            autoProviderSwitch: false,
-            ...(pid ? { providerId: pid } : {}),
-            ...(auto ? {} : { modelId: v }),
-          })
-          .then((s) => { if (s) { useStore.getState().rememberModel(pid ?? providerId ?? '', v); window.dispatchEvent(new CustomEvent('nekko-session-brain', { detail: { id: sessionId, session: s } })); } })
-          .catch((e) => useStore.getState().pushToast('error', String(e)));
-      }}
+      onProvider={() => {}}
+      onModel={chooseChatModel}
     />}
     {/* The model can be hidden with effort kept: then the gauge stands alone. */}
     {!(showModel || needsModel) && showEffort && <EffortSlider {...effortProps} />}
@@ -3331,7 +3428,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
 
         {surface !== 'composer' && !cleanStart && (
         <div className="relative flex min-h-0 w-full flex-1">
-          <ProjectChatContext.Provider value={projectChat}><FoldThoughtsContext.Provider value={!isCloudModel || !showThinking}><SubagentParentContext.Provider value={subagentChildren}><SubagentInheritedModelContext.Provider value={delegationDefaultModel ?? (subagentsInherit && modelId && modelId !== AUTO_MODEL_ID ? modelId : undefined)}><WatchSessionContext.Provider value={sessionId}><VirtualTranscript
+          <ProjectChatContext.Provider value={codingChat}><FoldThoughtsContext.Provider value={!isCloudModel || !showThinking}><SubagentParentContext.Provider value={subagentChildren}><SubagentInheritedModelContext.Provider value={delegationDefaultModel ?? (subagentsInherit && modelId && modelId !== AUTO_MODEL_ID ? modelId : undefined)}><WatchSessionContext.Provider value={sessionId}><VirtualTranscript
             ref={transcriptRef}
             rows={rows}
             renderRow={renderRow}
@@ -3341,6 +3438,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
             onPinnedChange={onPinnedChange}
             onGrowWhileUnpinned={onGrowWhileUnpinned}
             stampOf={transcriptRowStamp}
+            reviewRowKey={reviewRowKey}
+            onReviewRowVisible={onReviewRowVisible}
             header={welcomeState.welcome ? (
 
               // On the wall the window's own reveal is the entrance; a second
@@ -3366,11 +3465,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
 
                   </div>
                   {imageMode && session ? <ImageModeControls key={imageControlsKey} session={session} onChange={setSession} busy={streaming} /> :
-                    <ModelPicker providers={providers} filterProviders={cloudOnlyFilter} providerId={providerId} models={models} modelId={modelId}
+                    <ModelPicker providers={providers} filterProviders={modelProviderFilter} providerId={providerId} models={models} modelId={modelId}
                       resolvedModelId={resolvedClaudeCodeModel}
                       open={false} onOpenChange={openModelMenu} expanded
                       recent={recentModels}
-                      onProvider={setProviderId} onModel={(pid, mid) => { pickedModel.current = { sessionId, providerId: pid, modelId: mid }; setProviderId(pid); setModelId(mid); setUnavailableModel(null); void window.nekko.setSessionOptions(sessionId, { providerId: pid, modelId: mid, autoModel: mid === AUTO_MODEL_ID }).then((s) => { if (s) { useStore.getState().rememberModel(pid, mid); window.dispatchEvent(new CustomEvent('nekko-session-brain', { detail: { id: sessionId, session: s } })); } }).catch((e) => useStore.getState().pushToast('error', String(e))); }} />}
+                      onProvider={() => {}} onModel={chooseChatModel} />}
                 </div>}
               </div>
             ) : transcriptPending ? <TranscriptSkeleton className="pt-5" /> : undefined}
@@ -3671,7 +3770,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
               <div className="min-h-0 overflow-hidden">
                 <div className="composer-queue border-b border-line bg-surface-2 px-3 py-2" data-composer-queue>
                   <div className="mb-1 flex items-center gap-2 text-xs text-ink-soft">
-                    <ListIcon className="h-3 w-3" /> Queued · {queued.length} {streaming ? 'waiting for the agent' : 'waiting to run'}
+                    <ListIcon className="h-3 w-3" /> Queued · {queued.length} {stopAvailable ? 'waiting for the agent' : 'waiting to run'}
                   </div>
                   <div className="space-y-1">
                     {queued.map((q, i) => {
@@ -3683,7 +3782,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                         <span className="min-w-0 flex-1 truncate text-ink-soft" title={label}>{payload.text || '(no text)'}</span>
                         {payload.skill && <span className="skill-pill shrink-0 text-2xs" title={`Skill: ${payload.skill.name}`}><span className="skill-pill-slash">/</span>{payload.skill.name}</span>}
                         {!!payload.images?.length && <span className="shrink-0 rounded-full border border-line px-2 py-px text-2xs text-ink-faint">{payload.images.length} image{payload.images.length === 1 ? '' : 's'}</span>}
-                        {streaming && <button className="shrink-0 rounded-md px-2 py-0.5 text-accent hover:bg-surface" title="Stops the reply and sends this now" onClick={() => void sendQueuedNow(i)}>Interrupt and send now</button>}
+                        {canControlRun && (stopAvailable || engineRunning === false) && (
+                          <button type="button" className="btn btn-ghost shrink-0 px-2 text-xs" title={stopAvailable ? 'Stops the reply and sends this now' : undefined} onClick={() => void sendQueuedNow(i, stopAvailable)}>
+                            {stopAvailable ? 'Interrupt and send now' : 'Send now'}
+                          </button>
+                        )}
                         <button
                           className="shrink-0 rounded-sm px-1 text-ink-faint hover:text-(--danger)"
                           title="Remove from queue"
@@ -4147,13 +4250,18 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                   <div className="flex-1" />
                   <DictationButton key={sessionId} sessionId={sessionId}
                     onText={(text, sentence) => { voice.onText(text, sentence); composerRef.current?.focus(); }} onErase={voice.onErase} onClear={voice.onClear} onSend={voice.onSend} />
+                    {stopAvailable && !composerStops && (
+                      <button type="button" className="composer-bar-button action-target grid shrink-0 place-items-center" title="Stop" aria-label="Stop" onClick={() => void stopReply()}>
+                        <GfStopIcon className="h-[17px] w-[17px]" />
+                      </button>
+                    )}
                     <button
                       data-composer-action={composerStops ? 'stop' : 'send'}
                       className={`${wallWindow ? 'wall-send' : 'send-avatar'} composer-action action-target composer-bar-button grid shrink-0 place-items-center rounded-xl transition-[color,opacity,transform] duration-150 disabled:opacity-40`}
-                      onClick={() => composerStops ? void window.nekko.abortChat(sessionId) : void send()}
-                      disabled={!composerStops && (imageMode ? streaming || !draft.trim() : !hasComposerPayload || !hasProvider)}
-                      title={composerStops ? 'Stop' : streaming ? 'Add to the queue' : 'Send'}
-                      aria-label={composerStops ? 'Stop' : streaming ? 'Add to queue' : 'Send'}
+                      onClick={() => composerStops ? void stopReply() : void send()}
+                      disabled={!composerStops && (imageMode ? stopAvailable || !draft.trim() : !hasComposerPayload || !hasProvider)}
+                      title={composerStops ? 'Stop' : stopAvailable ? 'Add to the queue' : 'Send'}
+                      aria-label={composerStops ? 'Stop' : stopAvailable ? 'Add to queue' : 'Send'}
                     >
                       {/* On the wall Nekko wears the window's status in its header, so Send is the gentleface paper plane. */}
                       {composerStops ? <GfStopIcon className="h-[17px] w-[17px]" /> : wallWindow ? <GfSendIcon className="h-[17px] w-[17px]" /> : <NekkoAvatar size={24} />}
@@ -4162,9 +4270,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
               </div>
                 {/* The box's bottom row: folder and Mode on the left, the prompt-reuse tip and wall context on the right. */}
                 {!imageMode && <div className="composer-foot-row flex min-w-0 items-center gap-2 border-t border-line px-2 py-1 empty:hidden" data-composer-mode-row>
-                  <div className="composer-folders min-w-0">
+                  <RunOnPicker session={session} disabled={hasLive} />
+                  {/* Another computer's chat takes its folder when it is made there: Run on lists those folders. */}
+                  {!computer && <div className="composer-folders min-w-0">
                     <FolderPicker sessionId={sessionId} session={session} disabled={hasLive} onChange={setSession} selectedSummary />
-                  </div>
+                  </div>}
                   {showMode && <ChatControls session={session} isCloudModel={isCloudModel} modelId={modelId ?? undefined} providerId={providerId} onChange={setSession} toolsInWindow only="mode" />}
                   {wallWindow ? <div className="ml-auto flex min-w-0 items-center gap-2 empty:hidden">
                     {promptSuggestions}

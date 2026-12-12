@@ -118,8 +118,25 @@ pub fn pick(models: &[Value], prompt: &str) -> Option<Value> {
 
 #[cfg(test)]
 mod tests {
-    use super::is_chat_model;
+    use super::{capability, is_chat_model};
     use serde_json::json;
+
+    #[test]
+    fn shared_capabilities_classify_gpt_6_rungs() {
+        for (id, name, expected) in [
+            ("openai/gpt-6.3-astra", "GPT-6.3 Astra", Some("frontier")),
+            ("gpt-6-astra", "GPT-6-Astra", Some("frontier")),
+            ("gpt-6.2-sol", "GPT-6.2 Sol", Some("large")),
+            ("alias", "GPT-6.1 Terra", Some("medium")),
+            ("gpt-6-luna", "GPT-6 Luna", Some("small")),
+            ("gpt-6.3-astra-mini", "GPT-6.3 Astra Mini", Some("small")),
+            ("gpt-6.3-unknown", "GPT-6.3 Unknown", None),
+            ("gpt-60-astra", "GPT-60 Astra", None),
+            ("gpt-6-solar", "GPT-6 Solar", None),
+        ] {
+            assert_eq!(capability(&json!({ "id": id, "name": name }), None).as_deref(), expected, "{id}: {name}");
+        }
+    }
 
     #[test]
     fn picture_and_video_models_are_not_chat_models() {

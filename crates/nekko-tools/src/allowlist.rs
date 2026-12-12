@@ -352,13 +352,13 @@ pub(crate) fn split(command: &str, d: Dialect) -> Result<Vec<Segment>, Unreadabl
 }
 
 /// A short flag cluster (`-abc`, not `--long`) that contains `flag`.
-fn has_short(args: &[String], flag: char) -> bool {
+pub(crate) fn has_short(args: &[String], flag: char) -> bool {
     args.iter().any(|a| a.len() > 1 && a.starts_with('-') && !a.starts_with("--") && a[1..].contains(flag))
 }
 
 /// A long option, or an abbreviation of it at least `min` characters long
 /// (getopt and git both accept unambiguous abbreviations).
-fn has_long(args: &[String], full: &str, min: usize) -> bool {
+pub(crate) fn has_long(args: &[String], full: &str, min: usize) -> bool {
     args.iter().any(|a| {
         let name = a.split('=').next().unwrap_or_default();
         name.starts_with(full) || (name.len() >= min && full.starts_with(name))
@@ -369,7 +369,7 @@ fn has_long(args: &[String], full: &str, min: usize) -> bool {
 /// the global options a read-only command may carry come before it. `-c`,
 /// `--exec-path`, `--git-dir` and the rest can point git at commands or
 /// configuration of the caller's choosing.
-fn git_subcommand(args: &[String]) -> Option<usize> {
+pub(crate) fn git_subcommand(args: &[String]) -> Option<usize> {
     let mut i = 0;
     while let Some(a) = args.get(i).filter(|a| a.starts_with('-')) {
         match a.as_str() {

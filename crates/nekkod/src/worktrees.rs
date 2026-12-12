@@ -786,6 +786,7 @@ pub struct Owner {
 /// A linked worktree found through Git, before its status is read.
 struct Candidate {
     root: String,
+    listed_head: String,
     source_root: String,
     project_name: String,
     branch: Option<String>,
@@ -965,6 +966,7 @@ fn candidates(settings: &Value, lookup: &dyn Fn(&str) -> Option<Owner>) -> Vec<C
             let made_by_chat = norm(&root).starts_with(&format!("{}{sep}", norm(&home))) || chat.is_some();
             out.push(Candidate {
                 root,
+                listed_head: b.get("HEAD").and_then(Value::as_str).unwrap_or_default().to_owned(),
                 source_root: source_root.clone(),
                 project_name: project_name.clone(),
                 branch,
@@ -1046,9 +1048,15 @@ fn check(
         Ok(_) => {}
         Err(_) => return Err(Kept::Unpushed),
     }
-    let head = git_no_locks(&c.root, &["rev-parse", "HEAD"]).unwrap_or_default();
     match merged_head {
-        Some(m) if c.branch.is_some() && !m.is_empty() && head.trim().eq_ignore_ascii_case(m) => Ok("merged"),
+        Some(m)
+            if c.branch.is_some()
+                && !m.is_empty()
+                && git_no_locks(&c.root, &["rev-parse", "HEAD"])
+                    .is_ok_and(|head| head.trim().eq_ignore_ascii_case(m)) =>
+        {
+            Ok("merged")
+        }
         _ => Err(Kept::Unpushed),
     }
 }
@@ -1066,7 +1074,7 @@ fn last_activity(c: &Candidate) -> Result<std::time::SystemTime, Kept> {
         .ok_or(Kept::Recent)
 }
 
-fn clean_and_unused(c: &Candidate, cwds: &[std::path::PathBuf]) -> Result<(), Kept> {
+fn protect_in_use(c: &Candidate, cwds: &[std::path::PathBuf]) -> Result<(), Kept> {
     if c.locked.is_some() {
         return Err(Kept::Locked);
     }
@@ -1077,6 +1085,15 @@ fn clean_and_unused(c: &Candidate, cwds: &[std::path::PathBuf]) -> Result<(), Ke
     if cwds.iter().any(|d| d.starts_with(&real)) {
         return Err(Kept::Open);
     }
+    Ok(())
+}
+
+fn clean_and_unused(c: &Candidate, cwds: &[std::path::PathBuf]) -> Result<(), Kept> {
+    protect_in_use(c, cwds)?;
+    clean(c)
+}
+
+fn clean(c: &Candidate) -> Result<(), Kept> {
     // Untracked and ignored files both: `git worktree remove` deletes ignored files without asking,
     // so only build output a tool recreates may be ignored. Flags override any status config.
     let status = git_no_locks(
@@ -1168,23 +1185,31 @@ async fn merged_reminder(ctx: &crate::routes::Ctx) -> Result<Value, String> {
     Ok(json!(show))
 }
 
-/// Every listed worktree with whether it is idle (merged PRs not yet looked up).
-pub fn idle_states(
-    settings: &Value,
-    lookup: &dyn Fn(&str) -> Option<Owner>,
+/// Preview only: age and active-use checks can rule a checkout out without walking it.
+/// Removal still runs the fresh, independent `check` above.
+fn preview_check<'a>(
+    c: &Candidate,
     now: std::time::SystemTime,
     cwds: &[std::path::PathBuf],
-) -> Vec<(Value, Result<&'static str, Kept>)> {
-    let cs = candidates(settings, lookup);
-    let states = parallel_map(&cs, LIST_THREADS, |c| Some(check(c, now, cwds, None)));
-    cs.iter()
-        .zip(states)
-        .map(|(c, st)| {
-            let head = git_no_locks(&c.root, &["rev-parse", "HEAD"]).unwrap_or_default();
-            let entry = json!({ "root": c.root, "sourceRoot": c.source_root, "projectName": c.project_name, "branch": c.branch, "head": head.trim() });
-            (entry, st.unwrap_or(Err(Kept::Dirty)))
-        })
-        .collect()
+    remote_tips: impl FnOnce() -> &'a std::collections::HashSet<String>,
+) -> Result<&'static str, Kept> {
+    protect_in_use(c, cwds)?;
+    let recent = |t| now.duration_since(t).unwrap_or_default() < IDLE_AFTER;
+    if std::fs::metadata(&c.root).and_then(|m| m.modified()).is_ok_and(recent) || recent(last_activity(c)?) {
+        return Err(Kept::Recent);
+    }
+    clean(c)?;
+    let head = &c.listed_head;
+    if !matches!(head.len(), 40 | 64) || !head.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(Kept::Dirty);
+    }
+    if remote_tips().contains(head)
+        || git_no_locks(&c.root, &["rev-list", "-n1", head, "--not", "--remotes"])
+            .is_ok_and(|out| out.trim().is_empty())
+    {
+        return Ok("pushed");
+    }
+    Err(Kept::Unpushed)
 }
 
 /// Remove one worktree only if it is still idle, keeping its branch.
@@ -1337,7 +1362,9 @@ pub async fn sweep_merged(ctx: &crate::routes::Ctx) -> Vec<(String, String)> {
     let mut removed = Vec::new();
     for w in sweep_candidates(entries) {
         let (root, branch) = (self::s(&w, "root").to_string(), self::s(&w, "branch").to_string());
-        let Some((state, head)) = ctx.workspace.prs().branch_pr_head(&root, &branch).await else { continue };
+        let Some((state, head)) = crate::workspace::active(ctx).prs().branch_pr_head(&root, &branch).await else {
+            continue;
+        };
         if state != "merged" {
             continue;
         }
@@ -1391,40 +1418,188 @@ fn with_sizes(entries: Vec<Value>, sizes: &std::collections::HashMap<String, u64
 
 /// The head of `branch`'s PR when it merged, for a worktree whose commits are on no remote.
 async fn merged_head(ctx: &crate::routes::Ctx, root: &str, branch: &str) -> Option<String> {
-    let (state, head) = ctx.workspace.prs().branch_pr_head(root, branch).await?;
+    let (state, head) = crate::workspace::active(ctx).prs().branch_pr_head(root, branch).await?;
     (state == "merged").then_some(head)
 }
 
-/// `storage:idleWorktrees`: what "Remove idle worktrees" would remove, and how many it keeps and why.
+const SCAN_LIFETIME: Duration = Duration::from_secs(600);
+
+#[derive(Default)]
+struct ScanProgress {
+    total: Option<usize>,
+    checked: usize,
+    result: Option<Result<Value, String>>,
+}
+
+struct IdleScan {
+    profile: String,
+    started: Instant,
+    cancelled: tokio::sync::watch::Sender<bool>,
+    progress: std::sync::Mutex<ScanProgress>,
+}
+
+impl IdleScan {
+    fn new(profile: String) -> Self {
+        Self {
+            profile,
+            started: Instant::now(),
+            cancelled: tokio::sync::watch::channel(false).0,
+            progress: Default::default(),
+        }
+    }
+
+    fn progress(&self) -> std::sync::MutexGuard<'_, ScanProgress> {
+        self.progress.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+/// `storage:idleWorktrees`: run a cancellable preview, or read a small progress snapshot.
+/// The no-argument caller can still read the whole preview in one request.
 pub(crate) async fn idle_preview(ctx: &crate::routes::Ctx) -> Result<Value, String> {
-    let settings = crate::settings::current(ctx).await;
+    let (profile, stores) = ctx.profiles.active_stores();
+    scan_idle(ctx, stores, Arc::new(IdleScan::new(profile))).await
+}
+
+async fn idle_scan_route(ctx: &crate::routes::Ctx, request: Option<&Value>) -> Result<Value, String> {
+    use std::collections::HashMap;
+    use std::sync::{
+        LazyLock, Mutex,
+        atomic::{AtomicU64, Ordering},
+    };
+    static SCANS: LazyLock<Mutex<HashMap<u64, Arc<IdleScan>>>> = LazyLock::new(Default::default);
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let Some(request) = request else { return idle_preview(ctx).await };
+    let (profile, stores) = ctx.profiles.active_stores();
+    match request["action"].as_str() {
+        Some("start") => {
+            let id = NEXT.fetch_add(1, Ordering::Relaxed);
+            let scan = Arc::new(IdleScan::new(profile));
+            {
+                let mut scans = SCANS.lock().unwrap_or_else(|e| e.into_inner());
+                scans.retain(|_, scan| scan.started.elapsed() < SCAN_LIFETIME);
+                if scans.len() >= 4 {
+                    return Err("Too many worktree checks are open. Close another preview and try again.".into());
+                }
+                scans.insert(id, scan.clone());
+            }
+            let ctx = ctx.clone();
+            tokio::spawn(async move {
+                let mut cancel = scan.cancelled.subscribe();
+                let result = tokio::select! {
+                    biased;
+                    _ = cancel.wait_for(|value| *value) => return,
+                    result = tokio::time::timeout(SCAN_LIFETIME, scan_idle(&ctx, stores, scan.clone())) => result,
+                };
+                scan.progress().result =
+                    Some(result.unwrap_or_else(|_| Err("The worktree check timed out. Try again.".into())));
+                scan.cancelled.send_replace(true); // Stop scheduling local checks if the deadline elapsed.
+            });
+            Ok(json!({ "total": null, "checked": 0, "id": id }))
+        }
+        Some("status" | "cancel") => {
+            let id = request["id"].as_u64().ok_or("Expected a worktree check ID.")?;
+            let mut scans = SCANS.lock().unwrap_or_else(|e| e.into_inner());
+            let scan = scans.get(&id).filter(|s| s.profile == profile).cloned();
+            if request["action"] == "cancel" {
+                if let Some(scan) = scan {
+                    scan.cancelled.send_replace(true);
+                    scans.remove(&id);
+                }
+                return Ok(Value::Null);
+            }
+            let scan = scan.ok_or("This worktree check is no longer available. Open the preview again.")?;
+            drop(scans);
+            let progress = scan.progress();
+            let preview = progress.result.as_ref().map(Result::as_ref).transpose().map_err(Clone::clone)?;
+            Ok(json!({ "total": progress.total, "checked": progress.checked, "id": id, "preview": preview }))
+        }
+        _ => Err("Expected a worktree check action.".into()),
+    }
+}
+
+async fn scan_idle(
+    ctx: &crate::routes::Ctx,
+    stores: Arc<crate::profiles::ProfileStores>,
+    scan: Arc<IdleScan>,
+) -> Result<Value, String> {
+    use futures_util::{StreamExt, stream};
+    use std::collections::{HashMap, HashSet};
+    let settings = crate::settings::current_for(ctx, &scan.profile).await;
     let (sets, running) = (ctx.profiles.each(), crate::routes::running_chats(ctx));
-    let states = tokio::task::spawn_blocking(move || {
+    let local = scan.clone();
+    let (cs, mut states) = tokio::task::spawn_blocking(move || {
         let sessions = every_chat_meta(&sets);
         let lookup = |r: &str| owner_in(&sessions, &running, r);
-        idle_states(&settings, &lookup, std::time::SystemTime::now(), &nekko_machine::probe::process_cwds())
+        let cs = candidates(&settings, &lookup);
+        local.progress().total = Some(cs.len());
+        if cs.is_empty() || *local.cancelled.borrow() {
+            return (cs, Vec::new());
+        }
+        let cwds = nekko_machine::probe::process_cwds();
+        let now = std::time::SystemTime::now();
+        // Probe shared refs at most once per repository, and only when an old
+        // clean candidate needs them. A head matching a remote tip is already pushed.
+        let tips: HashMap<_, std::sync::OnceLock<HashSet<String>>> =
+            cs.iter().map(|c| (c.source_root.clone(), Default::default())).collect();
+        let states = parallel_map(&cs, LIST_THREADS, |c| {
+            if *local.cancelled.borrow() {
+                return None;
+            }
+            let remote_tips = || {
+                tips[&c.source_root].get_or_init(|| {
+                    git_no_locks(&c.source_root, &["for-each-ref", "--format=%(objectname)", "refs/remotes"])
+                        .map(|out| out.lines().map(str::to_owned).collect())
+                        .unwrap_or_default()
+                })
+            };
+            let status = preview_check(c, now, &cwds, remote_tips);
+            if status != Err(Kept::Unpushed) || c.branch.is_none() {
+                local.progress().checked += 1;
+            }
+            Some(status)
+        });
+        (cs, states)
     })
     .await
     .map_err(|e| e.to_string())?;
-    let merged = futures_util::future::join_all(states.iter().map(|(w, st)| async move {
-        match (st, w["branch"].as_str()) {
-            (Err(Kept::Unpushed), Some(b)) => {
-                merged_head(ctx, s(w, "root"), b).await.is_some_and(|h| h.eq_ignore_ascii_case(s(w, "head")))
-            }
-            _ => false,
+    let prs = stores.workspace.prs();
+    let pending: Vec<_> = states
+        .iter()
+        .zip(&cs)
+        .enumerate()
+        .filter_map(|(i, (st, c))| {
+            let branch = c.branch.as_ref().filter(|_| *st == Some(Err(Kept::Unpushed)))?;
+            Some((i, c.root.clone(), branch.clone(), c.listed_head.clone()))
+        })
+        .collect();
+    let merged = stream::iter(pending)
+        .map(|(i, root, branch, listed_head)| async move {
+            let merged = prs
+                .branch_pr_head(&root, &branch)
+                .await
+                .is_some_and(|(state, head)| state == "merged" && head.eq_ignore_ascii_case(&listed_head));
+            (i, merged)
+        })
+        .buffer_unordered(4)
+        .map(|result| {
+            scan.progress().checked += 1;
+            result
+        })
+        .collect::<Vec<_>>()
+        .await;
+    for (i, merged) in merged {
+        if merged {
+            states[i] = Some(Ok("merged"));
         }
-    }))
-    .await;
+    }
     let sizes = crate::storage::worktree_bytes();
     let (mut idle, mut kept) = (Vec::new(), Map::new());
-    for ((mut w, st), merged) in states.into_iter().zip(merged) {
-        let reason = if merged { Ok("merged") } else { st };
-        match reason {
-            Ok(reason) => {
-                w["reason"] = json!(reason);
-                w["bytes"] = sizes.get(s(&w, "root")).map_or(Value::Null, |b| json!(b));
-                idle.push(w);
-            }
+    for (c, st) in cs.into_iter().zip(states) {
+        match st.unwrap_or(Err(Kept::Dirty)) {
+            Ok(reason) => idle.push(json!({
+                "root": c.root, "sourceRoot": c.source_root, "projectName": c.project_name,
+                "branch": c.branch, "head": c.listed_head, "reason": reason, "bytes": sizes.get(&c.root),
+            })),
             Err(k) => {
                 let n = kept.get(k.key()).and_then(Value::as_u64).unwrap_or(0);
                 kept.insert(k.key().into(), json!(n + 1));
@@ -1466,7 +1641,7 @@ pub(crate) async fn remove_many(ctx: &crate::routes::Ctx, roots: Vec<String>) ->
 pub async fn route(ctx: &crate::routes::Ctx, channel: &str, args: &[Value]) -> Result<Value, String> {
     match channel {
         "storage:mergedReminder" => return merged_reminder(ctx).await,
-        "storage:idleWorktrees" => return idle_preview(ctx).await,
+        "storage:idleWorktrees" => return idle_scan_route(ctx, args.first()).await,
         "storage:removeWorktrees" => {
             let roots = args.first().and_then(Value::as_array).ok_or("Expected a list of worktree folders.")?;
             let roots = roots.iter().filter_map(Value::as_str).map(str::to_string).collect();
@@ -1499,9 +1674,6 @@ pub async fn route(ctx: &crate::routes::Ctx, channel: &str, args: &[Value]) -> R
 mod tests {
     use super::*;
 
-    /// A timed-out command returns on time even when something it started
-    /// still holds its output, and that something is ended too.
-    #[cfg(unix)]
     fn linked(r: &Repo, name: &str, args: &[&str]) -> String {
         let path = format!("{}/.worktrees/{name}", r.root);
         let mut a = vec!["worktree", "add", "-q"];
@@ -1525,7 +1697,6 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
     fn candidate(r: &Repo, root: &str) -> Candidate {
         candidates(&r.settings(), &|_| None).into_iter().find(|c| norm(&c.root) == norm(root)).expect("listed")
     }
@@ -1552,6 +1723,29 @@ mod tests {
         assert!(old_candidate(&c, later, &[std::fs::canonicalize(&wt).unwrap()]).is_none());
         std::fs::write(Path::new(&wt).join("draft"), "keep").unwrap();
         assert!(old_candidate(&c, later + WEEK, &[]).is_none());
+    }
+
+    #[test]
+    fn preview_skips_recent_git_checks_but_never_shortcuts_cleanliness() {
+        let r = Repo::new("preview-tips");
+        std::fs::write(Path::new(&r.root).join(".git/info/exclude"), "node_modules/\n.shots/\n").unwrap();
+        let wt = linked(&r, "topic", &["-b", "topic"]);
+        let c = candidate(&r, &wt);
+        let now = std::time::SystemTime::now();
+        let later = now + IDLE_AFTER + Duration::from_secs(60);
+        let no_remote = Default::default();
+        let tips = std::collections::HashSet::from([c.listed_head.clone()]);
+        assert_eq!(preview_check(&c, now, &[], || panic!("remote check for recent worktree")), Err(Kept::Recent));
+        assert_eq!(preview_check(&c, later, &[], || &no_remote), Err(Kept::Unpushed));
+        r.git(&["update-ref", "refs/remotes/origin/topic", "topic"]);
+        assert_eq!(preview_check(&c, later, &[], || &no_remote), Ok("pushed"));
+        assert_eq!(preview_check(&c, later, &[], || &tips), Ok("pushed"));
+        std::fs::write(Path::new(&wt).join("draft"), "keep").unwrap();
+        assert_eq!(preview_check(&c, later, &[], || &tips), Err(Kept::Dirty));
+        std::fs::remove_file(Path::new(&wt).join("draft")).unwrap();
+        std::fs::create_dir_all(Path::new(&wt).join(".shots")).unwrap();
+        std::fs::write(Path::new(&wt).join(".shots/proof.png"), "keep").unwrap();
+        assert_eq!(preview_check(&c, later, &[], || &tips), Err(Kept::Ignored));
     }
 
     #[cfg(unix)]

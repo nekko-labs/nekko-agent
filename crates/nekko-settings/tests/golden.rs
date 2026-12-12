@@ -13,7 +13,7 @@
 //!
 //! Compare settings and secrets without dumping them in assertion failures.
 
-use nekko_settings::{SettingsStore, is_machine_key};
+use nekko_settings::{MachineSettings, SettingsStore, is_machine_key};
 use nekko_vault::{FileVault, Vault};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
@@ -35,6 +35,9 @@ fn fresh(name: &str) -> PathBuf {
 fn run(store: &SettingsStore, op: &Value) -> Value {
     let got = match op["op"].as_str().unwrap() {
         "get" => Ok(store.get()),
+        // `resetSettings()` reset the one file: in a split store that is
+        // both files (`reset` alone keeps the machine's).
+        "reset" if store.is_split() => store.reset_all(),
         "reset" => store.reset(),
         _ => store.update(op.get("patch").unwrap_or(&Value::Null)),
     };
@@ -188,8 +191,21 @@ fn a_patch_lands_in_the_files_that_own_its_keys() {
     assert!(!std::fs::read_to_string(m.join("settings.json")).unwrap().contains("theme"));
     assert!(!std::fs::read_to_string(p.join("settings.json")).unwrap().contains("engine"));
 
-    // A reset writes both files back to their defaults.
+    // A reset puts the profile's file back to its defaults and leaves the
+    // machine's alone: every profile shares it.
+    let machine_before = std::fs::read_to_string(m.join("settings.json")).unwrap();
     store.reset().unwrap();
+    assert!(
+        std::fs::read_to_string(m.join("settings.json")).unwrap() == machine_before,
+        "reset wrote the machine file"
+    );
+    let back = SettingsStore::split(&m, None, &p, None).get();
+    assert!(back["engine"]["port"] == json!(6), "reset dropped a machine key");
+    assert!(back["theme"] == nekko_settings::defaults()["theme"], "reset kept a profile key");
+    keys_in(&p.join("settings.json"), false);
+
+    // Resetting everything writes both files back to their defaults.
+    store.reset_all().unwrap();
     assert!(
         SettingsStore::split(&m, None, &p, None).get() == Value::Object(nekko_settings::defaults()),
         "reset did not restore defaults"
@@ -197,6 +213,39 @@ fn a_patch_lands_in_the_files_that_own_its_keys() {
     keys_in(&m.join("settings.json"), true);
     keys_in(&p.join("settings.json"), false);
     for d in [m, p] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
+#[test]
+fn profiles_over_one_machine_file_never_write_back_an_older_machine_key() {
+    let (m, home, work) = (fresh("shared-m"), fresh("shared-home"), fresh("shared-work"));
+    let machine = MachineSettings::new(&m, None);
+    let a = SettingsStore::over(machine.clone(), &home, None);
+    let b = SettingsStore::over(machine.clone(), &work, None);
+    let mut heard = b.subscribe();
+    // Saves alternating between the two profiles, each a machine key and a
+    // profile key: the last machine value wins, each profile keeps its own.
+    for round in 0..20 {
+        let (store, other) = if round % 2 == 0 { (&a, &b) } else { (&b, &a) };
+        store.update(&json!({ "engine": { "port": round }, "theme": format!("t{round}") })).unwrap();
+        other.update(&json!({ "connections": { "allOff": round % 3 == 0 } })).unwrap();
+        for s in [&a, &b] {
+            assert!(s.get()["engine"]["port"] == json!(round), "round {round}: a store read an older machine key");
+        }
+        let disk: Value = serde_json::from_str(&std::fs::read_to_string(m.join("settings.json")).unwrap()).unwrap();
+        assert!(disk["engine"]["port"] == json!(round), "round {round}: the machine file went back");
+        assert!(disk["connections"]["allOff"] == json!(round % 3 == 0), "round {round}: lost a machine key");
+    }
+    assert!(a.get()["theme"] == json!("t18") && b.get()["theme"] == json!("t19"), "profiles shared a profile key");
+    // The other profile's subscribers hear a machine key saved through one.
+    a.update(&json!({ "engine": { "port": 99 } })).unwrap();
+    assert!(heard.borrow_and_update()["engine"]["port"] == json!(99), "a subscriber missed a machine change");
+    // A reset through one profile leaves the machine keys every profile reads.
+    b.reset().unwrap();
+    assert!(a.get()["engine"]["port"] == json!(99) && b.get()["engine"]["port"] == json!(99));
+    assert!(a.get()["theme"] == json!("t18"), "a reset reached another profile");
+    for d in [m, home, work] {
         let _ = std::fs::remove_dir_all(d);
     }
 }
@@ -255,8 +304,15 @@ fn each_file_keeps_its_secrets_in_its_own_keystore() {
     assert!(pv.get("providers.p1.apiKey").is_none(), "the removed provider key is still in the profile keystore");
     assert!(mv.get("hfToken").as_deref() == Some("hf_1"), "removing the provider key changed the machine token");
 
-    // A reset empties both keystores.
+    // A reset empties the profile's keystore and keeps the machine's secrets.
+    open().update(&json!({ "providers": [{ "id": "p1", "kind": "openai", "apiKey": "sk-1" }] })).unwrap();
     open().reset().unwrap();
+    assert!(pv.get("providers.p1.apiKey").is_none(), "reset kept the profile key");
+    assert!(mv.get("hfToken").as_deref() == Some("hf_1"), "reset deleted the machine token");
+    assert!(open().get()["hfToken"] == json!("hf_1"), "reset dropped the machine token from the settings");
+
+    // Resetting everything empties both keystores.
+    open().reset_all().unwrap();
     for (role, dir) in [("machine", &m), ("profile", &p)] {
         assert!(
             std::fs::read_to_string(dir.join("keystore.json")).unwrap().trim() == "{}",

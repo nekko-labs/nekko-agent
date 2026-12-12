@@ -19,6 +19,14 @@ futures-util = { version = "0.3", default-features = false, features = ["sink", 
 getrandom = "0.3"
 # The collator V8's `localeCompare` uses (root collation), so sorted lists match JavaScript's.
 icu_collator = "2"
+# ripgrep's own crates, for the grep and glob tools: `ignore` is its parallel,
+# .gitignore-aware walker; `grep-searcher` and `grep-regex` its line searcher and matcher.
+grep-matcher = "0.1.10"
+grep-regex = "0.1.15"
+grep-searcher = "0.1.18"
+ignore = "0.4.35"
+# The regex parser grep-regex uses, to report a bad pattern as the model wrote it.
+regex-syntax = "0.8"
 libc = "0.2"
 # Substring search for grep's literal fast path.
 memchr = "2"

@@ -1,6 +1,6 @@
 /** IPC channel contracts between renderer and main. */
 
-import type { AppSettings, UsageSummary } from './settings.js';
+import type { AppSettings, SettingsScope, UsageSummary } from './settings.js';
 import type { ProviderConfig, ModelInfo } from './models.js';
 import type { Session, SendOptions, AgentEvent, PendingInput, ReplySuggestions, ImportBatch, ImportPreview, ImportReceipt, ImportRequest, ImportUndoResult } from './chat.js';
 import type { TerminalInfo, TerminalSnapshot, ShellOption, SshHost } from './terminal.js';
@@ -21,6 +21,7 @@ import type {
 } from './files.js';
 import type { LogInfo, LogRead, LogReadOptions } from './logs.js';
 import type { DesignBoard, DesignPage, GenerateDesignInput } from './design.js';
+import type { SharedCopy, SharedCopyMeta } from './shared-files.js';
 import type { AutomationTask, NewTask } from './tasks.js';
 import type { TrainingRun, NewTrainingRun } from './training.js';
 import type { NewWorkflow, Workflow, WorkflowEvent, WorkflowRun, WorkflowsSnapshot } from './workflows.js';
@@ -208,6 +209,7 @@ export const IpcChannels = {
   /** Change or remove a queued prompt, checked against the text the editor showed (a phone's queue). */
   chatEditQueued: 'chat:editQueued',
   chatInterruptQueued: 'chat:interruptQueued',
+  chatSendQueued: 'chat:sendQueued',
   chatSteer: 'chat:steer',
   chatSuggest: 'chat:suggest',
   resourceQueue: 'resource:queue',
@@ -217,6 +219,7 @@ export const IpcChannels = {
   chatProvideSecret: 'chat:provideSecret',
   chatPending: 'chat:pending',
   chatRunning: 'chat:running',
+  chatSubscriptionLoad: 'chat:subscriptionLoad',
   /** Working chats by agent-loop phase, for the `npm run dev` status line. */
   chatActivity: 'chat:activity',
 
@@ -308,6 +311,7 @@ export const IpcChannels = {
   storageRemoveRunnerImage: 'storage:removeRunnerImage',
 
   fileRead: 'file:read',
+  fileImageThumbnail: 'file:imageThumbnail',
   fileWrite: 'file:write',
   dirList: 'dir:list',
   /** Files in a chat's or saved folder, relative to it, secrets hidden (IO-33 FA-1). */
@@ -900,8 +904,13 @@ export interface NekkoApi {
   voiceUninstall(engine?: import('./voice.js').VoiceEngine): Promise<void>;
   voiceTranscribe(wav: number[]): Promise<string>;
   voicePermission(action?: 'status' | 'request' | 'settings'): Promise<import('./voice.js').VoicePermission>;
-  getSettings(): Promise<AppSettings>;
-  updateSettings(patch: Partial<AppSettings>, expectedPrompts?: NonNullable<AppSettings['prompts']>): Promise<AppSettings>;
+  /** The active profile's settings, or `profileId`'s (spec/platform/profiles.md); an unknown profile is refused. */
+  getSettings(scope?: SettingsScope): Promise<AppSettings>;
+  updateSettings(
+    patch: Partial<AppSettings>,
+    expectedPrompts?: NonNullable<AppSettings['prompts']>,
+    scope?: SettingsScope,
+  ): Promise<AppSettings>;
 
   listProviders(): Promise<ProviderConfig[]>;
   saveProvider(p: ProviderConfig): Promise<ProviderConfig[]>;
@@ -1042,7 +1051,7 @@ export interface NekkoApi {
   /** An image model's text encoders and VAE: which it has, which it lacks, and their size. */
   engineImageCompanions(modelId: string): Promise<import('./engine.js').ImageCompanionStatus | null>;
   /** Fetch the text encoders and VAE an image model is missing. */
-  engineDownloadImageCompanions(modelId: string): Promise<{ ok: boolean; message: string }>;
+  engineDownloadImageCompanions(modelId: string, options?: { acceptOfficialDecoderLicense: boolean }): Promise<{ ok: boolean; message: string }>;
   /**
    * The curated run-option combos for a model (or all when no key is given).
    * Each combo names the base download, an optional drafter download, the
@@ -1193,6 +1202,7 @@ export interface NekkoApi {
   steerChat(sessionId: string, text: string): Promise<Session | null>;
   /** Stop active work, then start the selected queued prompt on the chosen model. Resolves when its turn ends. */
   interruptQueuedPrompt(sessionId: string, index: number, brain?: { providerId: string; modelId: string }): Promise<void>;
+  sendQueuedPrompt(sessionId: string, index: number, brain?: { providerId: string; modelId: string }): Promise<void>;
   /**
    * Model-written next-step ideas for a chat that just answered: a few short
    * follow-ups for one-click chips plus the single most likely next message
@@ -1236,6 +1246,8 @@ export interface NekkoApi {
   pendingInput(): Promise<Record<string, PendingInput>>;
   /** The chats whose turn is running right now, so a screen that opens mid-run shows them working at once. */
   runningSessions(): Promise<string[]>;
+  /** Active-profile counts keyed by opaque sign-in reference, excluding this chat. */
+  subscriptionLoad?(sessionId: string): Promise<Record<string, number>>;
 
   /** Live terminal sessions (in-memory; they don't persist across restarts); `sessionId` narrows to one chat's. */
   listTerminals(filter?: { sessionId?: string }): Promise<TerminalInfo[]>;
@@ -1286,7 +1298,7 @@ export interface NekkoApi {
   specPath(sessionId: string): Promise<string | null>;
   setSessionOptions(
     id: string,
-    patch: Partial<Pick<Session, 'title' | 'pinned' | 'tags' | 'chatGroup' | 'order' | 'mode' | 'disabledTools' | 'effort' | 'disabledMcpServers' | 'disabledConnectors' | 'memory' | 'guidance' | 'toolApproach' | 'orchestrate' | 'offline' | 'cloudOnly' | 'incognito' | 'syncOff' | 'executionMode' | 'gitIsolation' | 'autoModel' | 'autoQuality' | 'autoProviderSwitch' | 'workMode' | 'thinking' | 'providerId' | 'modelId' | 'chatType' | 'imageParams' | 'archivedAt' | 'privacy' | 'turnFailure' | 'allowedMcpTools' | 'knownRecipients' | 'profileId'>>,
+    patch: Partial<Pick<Session, 'title' | 'pinned' | 'tags' | 'chatGroup' | 'order' | 'mode' | 'disabledTools' | 'effort' | 'disabledMcpServers' | 'disabledConnectors' | 'memory' | 'guidance' | 'toolApproach' | 'orchestrate' | 'offline' | 'cloudOnly' | 'incognito' | 'syncOff' | 'executionMode' | 'gitIsolation' | 'autoModel' | 'autoQuality' | 'autoProviderSwitch' | 'fusionPrimary' | 'workMode' | 'thinking' | 'providerId' | 'modelId' | 'chatType' | 'imageParams' | 'archivedAt' | 'privacy' | 'turnFailure' | 'allowedMcpTools' | 'knownRecipients' | 'profileId'>>,
     /** `chatOnly` leaves the new-chat defaults alone, for a change the app made rather than the user. */
     opts?: { chatOnly?: boolean },
   ): Promise<Session | null>;
@@ -1394,7 +1406,7 @@ export interface NekkoApi {
   getDiskSpace(): Promise<import('./storage.js').DiskSpace | null>;
   hasOldMergedWorktrees(): Promise<boolean>;
   /** What "Remove idle worktrees" would remove (clean, quiet 3 days, fully pushed or merged), and what it keeps. */
-  previewIdleWorktrees(): Promise<import('./storage.js').IdlePreview>;
+  scanIdleWorktrees(request: import('./storage.js').IdleScanRequest): Promise<import('./storage.js').IdleScanProgress | null>;
   /** Remove these worktrees, each checked again first; branches are always kept. */
   removeWorktrees(roots: string[]): Promise<import('./storage.js').RemoveWorktreesResult>;
   /** The CI runner image folders and which are in use. */
@@ -1406,6 +1418,8 @@ export interface NekkoApi {
 
   /** Read a file as text (for the in-app viewer/editor). */
   readFile(path: string): Promise<FileContent>;
+  /** A bounded local raster preview; never returns the original bytes. */
+  readImageThumbnail?(path: string): Promise<FileContent>;
   /**
    * Serve a local .html page with its folder so it renders with its own
    * stylesheets, scripts and images (answered by the host, not the engine).
@@ -1428,7 +1442,11 @@ export interface NekkoApi {
    * Keep an unlocked shared file as the copy for that share (main/sharedFiles.ts, #4720) and
    * answer its path, so Library opens it like any other file. The desktop app only.
    */
-  saveSharedCopy?(id: string, name: string, bytes: Uint8Array): Promise<string>;
+  saveSharedCopy?(id: string, name: string, bytes: Uint8Array, meta?: SharedCopyMeta): Promise<string>;
+  /** Every shared copy kept, for Library's Shared with you files (#4728). The desktop app only. */
+  listSharedCopies?(): Promise<SharedCopy[]>;
+  /** Forget one share's kept copy. The desktop app only. */
+  removeSharedCopy?(id: string): Promise<void>;
   /** Write a Library thumbnail to the on-disk cache. `data` is a data URL. */
   libraryThumbPut?(path: string, revision: string | number, data: string): Promise<void>;
   /**

@@ -203,7 +203,7 @@ async fn run(
 ) -> Result<Value, String> {
     let session_id = session.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
     let model = session.get("modelId").map(js::display).unwrap_or_default();
-    let resolved = crate::providers::resolve(ctx, &provider).await?;
+    let resolved = crate::providers::resolve_for(ctx, &session_id, &provider).await?;
     let resolved = crate::admission::host_provider_config(ctx, &resolved);
     // The window the model was loaded with when the daemon last asked, else the id's guess.
     let window = crate::providers::known_context_window(&provider, &model) as f64;
@@ -358,11 +358,11 @@ impl SummaryCalls {
                             &item,
                             nekko_js::now_ms() as f64,
                         );
-                        self.ctx.accounts.usage_line(&record);
+                        self.ctx.profiles.stores_of(&self.session_id).accounts.usage_line(&record);
                     }
                     Ok(ProviderChunk::Done) => {
                         if subscription && let Some(key) = token_key.clone() {
-                            let accounts = self.ctx.accounts.clone();
+                            let accounts = self.ctx.profiles.stores_of(&self.session_id).accounts.clone();
                             tokio::spawn(async move {
                                 accounts.poll(&key).await;
                             });

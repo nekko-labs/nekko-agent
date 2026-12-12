@@ -50,7 +50,7 @@ macOS builds are signed and notarized, so they open normally. Windows installers
 
 The ChatGPT connection lists models returned by your signed-in account's Codex catalog, not every model announced for the OpenAI API. OpenAI can filter that catalog by your plan, rollout and the client version Nekko reports. Keep Nekko updated; installing a newer Codex CLI separately does not update Nekko's catalog request. After updating and restarting Nekko, reopen the model picker. During normal use, successful catalogs can be cached for up to five minutes.
 
-OpenAI now documents [GPT-6.2 Astra](https://developers.openai.com/api/docs/models/gpt-6.2-astra), model ID `gpt-6.2-astra`. New source builds request the catalog as Codex `0.171.0`, but the model appears only when your account's catalog includes it. The discovery change has synthetic provider-test coverage, not live entitlement verification. Nekko does not automatically switch existing chats to a new model.
+OpenAI now documents [GPT-6.3 Astra](https://developers.openai.com/api/docs/guides/latest-model), model ID `gpt-6.3-astra`. Updated Nekko builds report Codex `0.177.3`, but the model appears only if your account’s catalog includes it. Nekko does not automatically switch existing chats to a new model.
 
 ## Returning to Agents
 
@@ -58,11 +58,11 @@ On desktop and the Local Web UI, the top of the Settings page shows an **← Age
 
 ## Typing in a new agent window
 
-A new chat greets you with a welcome phrase, such as “What’s next?” or “It’s building time.”, and a small pixel Nekko peeking beside it, looking toward the heading. Each chat keeps its own greeting rather than rotating while you work. Morning and late-night chats can also get a time-appropriate hello. Type your request in the composer below. The very first time, the greeting says “What should we work on, <your name>?” and three starters sit under the box, picked from what you said you would use Nekko for in setup. Clicking one types it into the box without sending. Under them a short line, “Your turn”, says you can type anything, drop files on the box any time, and that Nekko asks before changing anything. Close it with the ✕, or just send your first message; it does not come back. Turning off contextual tips hides that line but keeps the starters until your first message. The iPhone and iPad app shows its own version the first time you start a chat on a computer: the same three steps, shown on the phone's new-chat screen (type or say it, add photos and a folder, tap Start). Tap **Skip**, **Get started**, or swipe the sheet down to close it. The Android app shows the same three steps over your first New chat, drawn on Android's screens: type or say it, pick a folder and add photos, then tap Send. The new-chat surface slowly fades through teal/gold, violet/rose, blue/mint and rose/amber palettes over two minutes. In Nekko and Indigo, the selected window instead keeps a soft plum gradient into the full conversation, with a gentle violet/rose color crossfade; in Dynamic View only the active agent has that gradient, even while other agents are working. Reduced motion holds the colors still. Themes with moving dots show them only here, not behind existing conversations. When you queue a follow-up from your phone, look under **Building** in the desktop Agents panel, even before the first reply token. Agent chat rows in the left panel stay flat, without a tile background or border; the title, status and keyboard focus outline identify the relevant chat. The composer starts with one line and grows as you type. On desktop and in the Local Web UI, the first send from New chat moves the composer to the bottom and your prompt into the conversation as the controls fade in. With reduced motion, the controls fade in without the slide. With **Prompt suggestions** turned on in What shows, open **Suggestions** below the action row to add context, set boundaries, or ask the agent to verify the result. Picking a suggestion adds editable text to your draft without sending it. Context menus use a neutral light or dark background with accent-colored highlighted rows. Switching to a chat also highlights and reveals its row in the Agents panel. To rename a chat, right-click its card and choose **Rename**, or hover the card and click the pencil beside the X; type the new name and press Enter (Escape cancels). A name you type stays: Nekko no longer replaces it with an automatic title.
+A new chat greets you with a welcome phrase, such as “What’s next?” or “It’s building time.”, and a small pixel Nekko peeking beside it, looking toward the heading. Each chat keeps its own greeting rather than rotating while you work. Morning and late-night chats can also get a time-appropriate hello. Type your request in the composer below. The very first time, the greeting says “What should we work on, <your name>?” and three starters sit under the box, picked from what you said you would use Nekko for in setup. Clicking one types it into the box without sending. Under them a short line, “Your turn”, says you can type anything, drop files on the box any time, and that Nekko asks before changing anything. Close it with the ✕, or just send your first message; it does not come back. Turning off contextual tips hides that line but keeps the starters until your first message. On iPhone and Android, Agents ends in a slim bar (**+** and **Ask anything**): tap it and it grows into the composer, with Nekko popping up beside the greeting. The pencil at the top opens it too. Swipe down, tap the arrow at the top left, or press Back to shrink it again; an unsent message waits in the bar and no chat is made until you send. The iPhone and iPad app shows its own version the first time you start a chat on a computer: the same three steps, shown on the phone's new-chat screen (type or say it, add photos and a folder, tap Start). Tap **Skip**, **Get started**, or swipe the sheet down to close it. The Android app shows the same three steps over your first New chat, drawn on Android's screens: type or say it, pick a folder and add photos, then tap Send. The new-chat surface slowly fades through teal/gold, violet/rose, blue/mint and rose/amber palettes over two minutes. In Nekko and Indigo, the selected window instead keeps a soft plum gradient into the full conversation, with a gentle violet/rose color crossfade; in Dynamic View only the active agent has that gradient, even while other agents are working. Reduced motion holds the colors still. Themes with moving dots show them only here, not behind existing conversations. When you queue a follow-up from your phone, look under **Building** in the desktop Agents panel, even before the first reply token. Agent chat rows in the left panel stay flat, without a tile background or border; the title, status and keyboard focus outline identify the relevant chat. The composer starts with one line and grows as you type. On desktop and in the Local Web UI, the first send from New chat moves the composer to the bottom and your prompt into the conversation as the controls fade in. With reduced motion, the controls fade in without the slide. With **Prompt suggestions** turned on in What shows, open **Suggestions** below the action row to add context, set boundaries, or ask the agent to verify the result. Picking a suggestion adds editable text to your draft without sending it. Context menus use a neutral light or dark background with accent-colored highlighted rows. Switching to a chat also highlights and reveals its row in the Agents panel. To rename a chat, right-click its card and choose **Rename**, or hover the card and click the pencil beside the X; type the new name and press Enter (Escape cancels). A name you type stays: Nekko no longer replaces it with an automatic title.
 
 In desktop and the Local Web UI, click Nekko above an existing chat’s message box to make him smile. It doesn’t interrupt the agent or change your draft.
 
-To reuse saved prompts and skills you created in Nekko on another computer, sign in to the same Nekko Cloud account and turn on **Saved prompts and personal skills** under **Settings → Nekko Cloud → Sync → What syncs** on both computers. Installed and workspace skills stay local.
+To reuse saved prompts, saved modes and skills you created in Nekko on another computer, sign in to the same Nekko Cloud account and turn on **Saved prompts, modes and skills** under **Settings → Nekko Cloud → Sync → What syncs** on both computers. Installed and workspace skills stay local.
 
 In desktop and Local Web UI, type `/` in the composer to open **Skills** and **Saved prompts**. **Save prompt** sits at the bottom of the Saved prompts column, and **Save as skill** sits at the bottom of Skills. Both stay visible as the lists scroll. Press Right to move from Skills to Saved prompts, Left to return to Skills, and Left again to resume editing at the same caret. Empty columns are skipped. Saving names the current draft for reuse without sending it.
 
@@ -225,6 +225,8 @@ When a tool needs permission, its approval card appears in that agent's own wind
 
 For an identified subagent, **Open ↗** beside its activity row opens the child chat using the existing workspace navigation. The chevron still expands task details separately. If the app cannot safely associate a delegation with one child (including older activity after a restart), use the sub-agent cards along the bottom of the plan sheet above the composer (or the Agent Monitor in the Agent tab) instead; the row does not guess which chat to open.
 
+**Follow a plan on your phone.** On iPhone and Android, the folded plan above the message box shows one timeline stop per step. Swipe sideways for longer plans. Tap a stop to jump to that step and its details, or tap the plan header to open the whole plan. Use the sliders next to the plan to show just the timeline, keep the current step's title, start with the full plan, or hide it.
+
 Pick what subagents run on in Settings › Agents › **Subagent model**. **Lighter model**, the default, runs them on a lighter model than the chat's (Opus to Sonnet) so fanning out costs less; **Prefer cloud** never leaves the chat's provider; **Prefer local** uses a local model when one is strong enough. You can also search and pick any cloud or local model. It applies to every chat, Claude chats included. In a Fusion chat, the model selector's Fusion column has the same Cloud or Local choice under **Subagents**.
 
 The Agent Monitor and child-chat banner show the child's provider and model when available. The banner's parent-chat name opens the chat that delegated the work; for nested agents this is the immediate parent. Transcript model chips also include the provider when known. Hover the route label to read the full model ID. Missing provider configurations fall back to their saved ID rather than hiding the source.
@@ -251,20 +253,25 @@ When upgrading from `~/.nekko-agent` or an older data folder, close other Nekko 
 
 ### Let Nekko pick the model: Fusion
 
-Not sure which model to use? Open the model picker and choose **Use Fusion** in the
+Not sure which model to use? Open the model picker and turn on the switch in the
 **Fusion** column (first in the list on a narrow window). Nekko reads each prompt and
 sends it to the best agents and models for the job, with lighter work going to
-subagents. New chats start on Fusion unless you have picked a model before; picking a
-model again turns it off for that chat.
+subagents. Picking a model while Fusion is on sets it as your primary; Fusion
+stays on and can fall back to other models if the primary is unavailable.
+Clear the primary to let Nekko choose every turn.
 
 - **Approach**: Balanced (fit the model to the task, then value), Economical, Quality
-  first, or Capacity fallback (stay on your provider until its limits run out).
+  first, or Capacity fallback (stay on your provider while it has room to work).
+  Fusion considers remaining subscription usage and other chats already running
+  on the same sign-in. It can move a turn before the limit is reached when a
+  suitable alternative is available. A model you pick yourself stays pinned.
 - **Lead** and **Subagents**: prefer **Cloud** or **Local**. Local only applies when a
   local model is strong enough: Medium or above to lead a chat, Small or above for
   subagents. The line under each says what that means on your computer right now,
   for example that your local model is too small to lead, so cloud leads.
 - **Models Fusion can use**: tick which models may lead and which may run subagents.
-  Each column's top box ticks or clears the whole column. New models are included.
+  Each column's top box ticks or clears the whole column. The first time you enable
+  Fusion, unset roles start with capable recent releases, favorites and recent choices.
 
 A chat that was on **Auto** before now reads **Fusion · ChatGPT only** (or its own
 provider): it keeps routing on that provider until you choose **Use every provider**.
@@ -273,7 +280,9 @@ provider): it keeps routing on that provider until you choose **Use every provid
 
 Type in the search field at the top of the model picker to find a model. While you
 search, **All**, **Cloud** and **Local** appear inside the field to narrow the matches.
-Filtering does not select a model or change the chat's mode.
+Filtering does not select a model or change the chat's mode. Older versions and less
+common models are under **Show more** and are always searchable. Star a model to
+keep it handy.
 The iPhone and Android apps' model lists have **All**, **Cloud** and **Local** at
 the top too.
 
@@ -299,6 +308,8 @@ By default the panel follows each working agent around its loop: **Draft** (noth
 
 The group heading stays at the top of the list while you scroll its agents, then yields to the next group.
 
+When a chat is only **Watching**, right-click it and choose **Cancel watchers…** to cancel one watch, or **Mark as done** to cancel its active Nekko watches at once without archiving the chat. A chat with Claude background work still running stays in Watching.
+
 Right-click an active chat and choose **Pin chat** to keep it in **Pinned**, above the regular agent groups. Right-click it again and choose **Unpin chat** to return it to its usual group. The Pinned section disappears when there are no pins to show.
 
 ### Project avatars and profile marks
@@ -323,6 +334,8 @@ A group's chats are marked by a bar in its colour down their left edge, in every
 
 The panel lists the chat that finished most recently first, by the time its card shows. To change that, open the panel's view options (the sliders button) and pick **Sort by** **Last updated**, **Date created** or **Name**, then **Descending** or **Ascending**. Within each section, a chat-group box sits where its first chat ranks under the chosen sort. When sorting newest first, a newer ungrouped chat can sit above an older box. If you group by Profile, the profile sections stay in their settings order and each section uses the chosen sort. Cards and groups are not dragged into an order of their own. Grouped by project, drag a card onto another project to move the chat there.
 
+A **Done** agent with a new reply you haven’t seen has a warning-colored dashed check-circle (**Needs review**) and a bold title on desktop and in the Local Web UI. Open the chat and bring the latest reply into view to switch to the regular Done check-circle and restore regular text. Both status icons sit before the chat icon. A later reply can flag the chat again.
+
 ### Switching what the Agents panel lists
 
 A row of icons at the top of the Agents panel picks which kind of window it lists: **Agents**, **Terminals**, **Photos and videos** and **Files**. Click an icon, or use the arrow keys once it has focus; hover an icon for its name. Agents shows the agent cards described above. Terminals and Photos and videos show just those. Files is a file browser: under **Open** are the files already open in your agent windows, and under **Folders** your connected folders and repositories, which unfold in place. Choose **Add folder…** below the list to connect another folder, or click the **×** beside a folder to disconnect it from Nekko and its chats without deleting anything on disk. Pick a file to open it in a window on the wall, where you can edit and save it (Ctrl/Cmd+S). The panel remembers your choice.
@@ -336,6 +349,8 @@ To act on several archived chats at once, Ctrl/Cmd-click them one by one, or cli
 ### Delegated agents in the Agents panel
 
 Delegated subagents appear as compact rows beneath their parent, joined to its card by a tree line, each led by its status (a rocket while it works, a check when done). This works in Claude chats too, where a subagent's chat is a live copy you can read but not write to. The plan above the composer also shows each subagent as a live card along its bottom: a status icon, task title and short model name on one line. Hover for the full title and current activity, or click to open the subagent. A subagent's chat opens under a banner naming the chat that spawned it; click the name to go back to it. In the desktop and Local Web UI Agents panel, Done chats show just the **N sub-agents** count by default unless the parent or one of its subagents is selected. Click the count to show or hide that chat's subagent rows; Nekko remembers your choice for that chat. To show the rows on Done chats by default, turn off **Collapse Done subagents** in the Agents panel's **View options → Show** menu. A chat stays in Building while its subagents work, even after its own reply has finished (a Claude chat ends its turn while background subagents run on), and under that reply it says **Waiting on N sub-agents** with one row per working subagent and what it is doing; click a row to open it. On desktop and Local Web UI, suggested actions below the reply have a **This chat / Subagent** sliding selector. Typed follow-ups use the normal composer Send/Enter path; the old duplicate routing-button row is removed. You can also ask for delegation in your own message. Native phone controls are unchanged. Opening a child transcript does not add a duplicate full agent card. Closing the parent's windows keeps the saved parent and its nested children accessible.
+
+**Smart** working steps show live steps for coding requests and start folded for other conversations. Nekko uses the chat's opening request, not the attached folder. The Agents list also uses that request to show a conversation or coding icon. You can override the working steps in **Settings > Appearance > Working steps**.
 
 A turn's working steps fold into one work group whose header says what the agent did, by purpose: for example *Read guidance, looked through the code, edited 3 files*. Hover or keyboard-focus the header to read the complete summary and each purpose group with its number of calls. Click the header to open the steps. Inside it, adjacent calls with one purpose are one row that states the goal, such as *Read the project's guidance · AGENTS.md, CLAUDE.md* or *Ran the tests · passed*. When a call gave its own description (Claude Code's commands do), that description is the goal. Click a group to see its individual calls. A call waiting for your approval, a question for you, and a lone call stay rows of their own. A group with a failed call says *1 failed* and stays open.
 
@@ -397,7 +412,7 @@ square before its name and as a thin bar on the cards of the agents it holds. On
 Press a zone's name bar and move the pointer to start dragging it; a click without movement only selects the zone and does not lift it. Hold Shift at a board edge to span the
 whole side, and right-click the name bar to change its colour, rename it or close it. Minimizing or archiving
 an agent leaves its zone in place, dotted, until you fill it.
-The composer's borderless action switches from Send to a Stop icon while the agent runs with an empty draft. Type a follow-up and it becomes Send again, queuing the message without interrupting the agent. Clear the draft to get Stop back. To schedule work, open **+ > Automate**; Automate no longer takes up a separate place on the composer.
+**Stop** stays available while a reply runs, even with a draft in the box. **Add to queue** saves the draft as a follow-up without interrupting. Choose **Interrupt and send now** on a queued message to stop the reply and start that message, or **Send now** to start a saved message in an idle chat. To schedule work, open **+ > Automate**; Automate no longer takes up a separate place on the composer.
 In Dynamic View (including Fixed grid), a window also minimizes automatically
 when its agent finishes a successful reply. Errors and requests for input stay
 visible, and Focused View keeps finished replies open. Select the chat in the
@@ -448,9 +463,9 @@ Hover the edge between the agent list and chat wall, or the edge beside Monitors
 
 Open **Settings > Customize** for appearance, what the sidebar shows, desktop behavior, mascot options, agent-wall layout, personal instructions, fonts, accessibility, and What shows (a switch for each piece of a chat, beside a sample chat). Existing preferences are kept when controls move. Search in the settings rail finds controls across every section. Computer connections, phone pairing, safety policies, and service management stay in their own sections.
 
-### The sidebar: Code and More
+### The sidebar: Code and Extras
 
-The desktop sidebar, like the phone's side panel, gathers related pages under two groups. **Code** holds **Git** and **Automations**. **More** holds **Skills**, **Connectors** and, once you switch them on under **Settings > Developer > Experimental**, **Fleet**, **Training**, **Design** and **Memory**. **Agents**, **Library**, **Models** and **Settings** stay on the sidebar itself. Click **Code** or **More** to open it in place; the sidebar remembers which groups you left open. While a group is closed, its head lights up when you are on one of its pages. Drag an item, or press Alt+Up / Alt+Down, to move it among its neighbours.
+The desktop sidebar, like the phone's side panel, gathers related pages under two groups. **Code** holds **Git** and **Automations**. **Extras** holds **Skills**, **Connectors**, **Plugins** and, once you switch them on under **Settings > Developer > Experimental**, **Fleet**, **Training**, **Design** and **Memory**. **Agents**, **Library**, **Models** and **Settings** stay on the sidebar itself. Click **Code** or **Extras** to slide its pages out beside the sidebar; pick one, press Escape or move away to close it. The group lights up when you are on one of its pages. Drag an item, or press Alt+Up / Alt+Down, to move it among its neighbours.
 
 Right-click any item (or a group) and choose **Hide** to take it off the sidebar. **Undo** on the notice brings it straight back; later, turn it on again under **Settings > Appearance > Sidebar**, which lists every item in sidebar order. Agents and Settings are always shown. Hiding an item never turns the feature off: the command palette (Cmd/Ctrl+K) still goes there.
 
@@ -481,7 +496,7 @@ other models and runtimes remain available while one downloads.
 
 ### Suggested follow-ups
 
-After a reply, **Suggested follow-ups** can offer relevant next messages such as **Inspect the saved PNGs directly** or **Try another image viewer**. Each button sends the words it displays; nothing is sent until you choose one. These suggestions are not questions from you or approval requests from the agent.
+After a reply, **Suggested follow-ups** can offer relevant next messages such as **Inspect the saved PNGs directly** or **Try another image viewer**. Each raised button sends the words it displays; nothing is sent until you choose one. These suggestions are not questions from you or approval requests from the agent.
 
 When delegation is available, use the small sliding toggle to choose **This chat** (the default) or **Subagent** before choosing a response. If you type your own message instead, send it with the normal composer controls; there is no duplicate routing-button row. Ask for a subagent in your message when that is what you want. Suggestions are optional and may not appear after every reply.
 
@@ -493,6 +508,8 @@ Automated watch follow-ups report what changed instead of repeating earlier veri
 
 Ordinary web links in desktop chat and the Local Web UI appear as compact cards within the message. The card shows where the link goes without contacting the website. Click the label to open the link, or select the globe to load a live preview in chat. If the site blocks embedding, choose **Open in browser pane**. GitHub pull requests and issues still use status chips. A link to a preview server on your own computer (`localhost`) checks that the server is still running: a dev server an agent started stops with its chat, so if it has stopped the card says so and offers **Ask Nekko to start it again**, or shows the page itself when the chat made it as an HTML file.
 
+On iPhone and Android, agent replies show pull requests, issues, websites, images, and designs as compact chips in the text. Tap a computer file or design to open its in-app preview, or tap an external link or image to open it in your browser. Small images already embedded in the reply can display inline. The phone does not load external sites or read files from your computer just to show the chips.
+
 ### Text formatting toolbar
 
 Selecting text in the desktop or Local Web UI message editor opens a compact, single-row Markdown formatting toolbar beside the selection. Its pointer identifies the text being edited. The toolbar can extend over a neighboring agent pane, but stays inside the app viewport. Right-click still offers the formatting controls and clipboard actions.
@@ -503,4 +520,4 @@ Development builds show the latest reachable release tag plus a `dev` suffix, co
 
 Nekko Agent’s app icon uses a white cat on deep plum across desktop, browser and phone launchers. The desktop tray and notification icon use the same artwork. An already running or installed app keeps its bundled icon until you update and restart it; a development launch rebuilds its branded runtime when the icon changes.
 
-On iPhone, **Settings > Simple mode > Working steps** works as on the desktop: Smart (the default) folds a conversation's steps behind one status line, which reads the agent's latest progress note while it works, and shows the steps of work on a project (a repository, changed files or a pull request). Tap **Show steps** to see every step and note in full. In the chat list, a finished chat's sub-agents fold behind **N sub-agents**; tap it to show them. On Android, progress notes start folded as **Progress note**. On both, compacted context starts folded as **Conversation summary**. Tap to read the full text; tap again to fold it. Closing replies and messages asking for your attention stay visible. A new prompt appended after a context summary stays visible too. This behavior is pending native verification on the development branch (#2452).
+On iPhone, **Settings > Simple mode > Working steps** works as on the desktop: Smart (the default) folds a conversation's steps behind one status line, which reads the agent's latest progress note while it works, and shows the steps when the opening request is about coding, with or without an attached folder. Tap **Show steps** to see every step and note in full. In the chat list, a finished chat's sub-agents fold behind **N sub-agents**; tap it to show them. On Android, progress notes start folded as **Progress note**. On both, compacted context starts folded as **Conversation summary**. Tap to read the full text; tap again to fold it. Closing replies and messages asking for your attention stay visible. A new prompt appended after a context summary stays visible too. This behavior is pending native verification on the development branch (#2452).

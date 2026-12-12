@@ -1,14 +1,16 @@
 import React, { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { allowModeChange } from './YoloWarning.js';
 import { createPortal } from 'react-dom';
-import { CHAT_MODE_LABEL } from '@nekko-agent/shared';
+import { CHAT_MODE_LABEL, computerIdOf } from '@nekko-agent/shared';
+import { ComputerGlyph, computerBlock, thisComputerName } from './ComputerChip.js';
+import { canMoveChat, moveBlankChat, useRunOnShown } from './RunOnPicker.js';
 import type { ChatMode, EffortLevel, SavedModeSummaryPart, ExecutionMode, ModelScope, GuidanceLevel, ChatMemory, SavedMode, SavedModeIcon, Session, ToolApproach, WorkModeId } from '@nekko-agent/shared';
 import {
   CONNECTOR_CATALOG, WORK_MODES, chatModelScope, defaultSavedMode, getExecutionMode, getWorkMode, isStarterMode, matchSavedMode, newSavedModeId,
   modePatchSkips, savedModeSummary, savedModeSummaryParts, savedModes, sessionModeOptions, sessionPatchForMode,
 } from '@nekko-agent/shared';
 import { useStore } from '../store.js';
-import { isExternalEngine, useChatEngine, type ChatEngine } from './codeModeLock.js';
+import { effectiveToolApproach, isExternalEngine, useChatEngine, type ChatEngine } from './codeModeLock.js';
 import { ToolsList, toolCounts, useChatTools } from './ChatControls.js';
 import {
   BoltIcon, CapIcon, CheckIcon, CodeIcon, ChevronIcon, CloseIcon, CloudIcon, CompassIcon, CubeIcon, DialIcon, DocTextIcon,
@@ -23,7 +25,7 @@ const WORKTREE_DOCS = 'https://git-scm.com/docs/git-worktree';
 export const CODE_MODE_DOCS = 'https://nekkoagent.com/docs/code-mode';
 
 /** What the Code mode switch does, behind its info icon. */
-const CODE_MODE_TIP = 'The model writes JavaScript that calls your tools in a sandbox, instead of being handed every tool definition. It looks up a tool only when it needs it, and only what the code returns reaches the model, so long tool lists and big results cost far fewer tokens. Which tools are on, and every approval, stay the same.';
+const CODE_MODE_TIP = 'The model writes JavaScript that calls your tools in a sandbox, instead of being handed every tool definition. It looks up a tool only when it needs it, and only what the code returns reaches the model, so long tool lists and big results cost far fewer tokens. Which tools are on, and every approval, stay the same. On by default for local models until you turn it off.';
 
 export const SAVED_MODE_GLYPH: Record<SavedModeIcon, (p: { className?: string }) => React.ReactElement> = {
   bolt: BoltIcon, dial: DialIcon, incognito: IncognitoIcon, box: CubeIcon, cap: CapIcon, sparkle: SparkleIcon, shield: ShieldIcon, 'globe-off': GlobeOffIcon,
@@ -247,6 +249,10 @@ export function ModePanel({
   const defaultId = defaultSavedMode(settings)?.id;
   const execution = getExecutionMode(session);
   const sandbox = execution === 'sandbox';
+  const runOnComputers = useStore((s) => s.computers);
+  const runOnHere = computerIdOf(session.id);
+  const runOnComputer = runOnComputers.find((c) => c.id === runOnHere) ?? null;
+  const movable = useRunOnShown() && canMoveChat(session);
   const workMode = getWorkMode(session.workMode);
   const orchestrate = session.orchestrate === true;
   const narrow = typeof window !== 'undefined' && window.innerWidth < 720;
@@ -315,8 +321,9 @@ export function ModePanel({
 
   // Code mode wraps Nekko's own tools. A Claude Agent chat runs Claude Code's
   // tools instead, so the engine never applies it there (nekkod turns.rs).
+  // A chat that never chose runs code mode on a local model (#4764).
   const approachLock = toolApproachLock(sandbox, engine);
-  const approach: ToolApproach = approachLock ? 'list' : session.toolApproach ?? 'list';
+  const approach: ToolApproach = approachLock ? 'list' : effectiveToolApproach(session, engine);
   const flyBody = (f: Fly) => f === 'tools'
     ? <>
         <p className="mode-group">{approach === 'code' ? 'Tools code can call' : 'Tools'}</p>
@@ -440,9 +447,18 @@ export function ModePanel({
             <p className="mode-sec"><CubeIcon /> Environment</p>
             <div className="mode-row is-stacked">
               <span className="mode-ic">{sandbox ? <CubeIcon /> : <LaptopIcon />}</span>
-              <span className="min-w-0 flex-1">{title('Run on', sandbox ? 'A local container. Only scoped files and bash; host previews, hooks and MCP are off.' : 'Your machine, with your shell, apps and credentials.')}</span>
-              {tiles<'local' | 'sandbox'>('Run on', sandbox ? 'sandbox' : 'local', [['local', 'Local machine', <LaptopIcon />, { 'data-execution': 'local' }], ['sandbox', 'Sandbox', <CubeIcon />, { 'data-execution': 'sandbox' }]],
-                (v) => void (v === 'sandbox' ? (sandbox ? onSandboxSetup() : actions.setExecution('sandbox')) : sandbox && actions.setExecution(session.gitIsolation === false ? 'unified' : 'worktree')))}
+              <span className="min-w-0 flex-1">{title('Run on', sandbox ? 'A local container. Only scoped files and bash; host previews, hooks and MCP are off.' : runOnComputer ? `${runOnComputer.name}, with its folders, tools and models.` : 'Your machine, with your shell, apps and credentials.')}</span>
+              {tiles<string>('Run on', sandbox ? 'sandbox' : runOnHere ?? 'local', [['local', thisComputerName(), <LaptopIcon />, { 'data-execution': 'local' }],
+                // A chat that has not started can move to a connected computer (a new chat there takes its place).
+                // Only computers that can take a chat now; the composer's Run on menu says why the others can't.
+                ...(movable ? runOnComputers.filter((c) => !computerBlock(c)).map((c): [string, string, ReactNode, Record<string, string>] => [c.id, c.name, <ComputerGlyph icon={c.icon ?? 'desktop'} className="h-4 w-4" />, { 'data-run-on-choice': c.id }]) : []),
+                ...(runOnHere ? [] : [['sandbox', 'Sandbox', <CubeIcon />, { 'data-execution': 'sandbox' }] as [string, string, ReactNode, Record<string, string>]])],
+                (v) => {
+                  if (v === (runOnHere ?? 'local')) return;
+                  if (v !== 'local' && v !== 'sandbox') { void moveBlankChat(session.id, v); return; }
+                  if (runOnHere) { if (v === 'local') void moveBlankChat(session.id, null); return; }
+                  void (v === 'sandbox' ? (sandbox ? onSandboxSetup() : actions.setExecution('sandbox')) : sandbox && actions.setExecution(session.gitIsolation === false ? 'unified' : 'worktree'));
+                })}
             </div>
             <div className={`mode-row ${sandbox ? 'is-disabled' : ''}`}>
               <span className="mode-ic"><WorktreeIcon /></span>

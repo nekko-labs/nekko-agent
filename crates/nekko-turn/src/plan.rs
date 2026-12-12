@@ -143,6 +143,74 @@ pub fn turn_tools(input: &Value) -> Vec<Value> {
     tools
 }
 
+/// Tools whose presence or schema depends on the one chat or turn: incognito
+/// (and the chat's memory setting) drops the memory, watch, completion and
+/// delegation tools, a named chat drops the title tool, Orchestrate reshapes
+/// `spawn_agent`, a sub-agent or a window without browser control drops
+/// `browser` and `capture`.
+const PER_CHAT_TOOLS: &[&str] = &[
+    "remember",
+    "recall_memory",
+    "browser",
+    "capture",
+    "delegation_targets",
+    "spawn_agent",
+    "agent_watch",
+    "set_chat_title",
+    "complete_session",
+    "generate_video",
+    "report_experiment",
+    "report_artifact",
+];
+
+/// Tools that come and go with this computer's state (a decision model or a
+/// picture model loaded), the same for every chat at that moment.
+const MACHINE_TOOLS: &[&str] = &["decide", "generate_image", "edit_image", "media_models"];
+
+/// How likely a tool is to differ between two chats' requests: 0 never (the
+/// built-in tools and the chat tools every chat gets), 1 with the MCP servers
+/// that are connected (and `run_code`, whose index lists them), 2 with this
+/// computer's models, 3 from one chat to the next.
+fn prefix_rank(tool: &Value) -> u8 {
+    let n = name(tool);
+    if PER_CHAT_TOOLS.contains(&n) {
+        3
+    } else if MACHINE_TOOLS.contains(&n) {
+        2
+    } else if n.starts_with("mcp__") || n == "run_code" {
+        1
+    } else {
+        0
+    }
+}
+
+/// Orders a turn's tools so the ones every chat shares come first (#4764).
+///
+/// A local model's prompt cache reuses only the longest prefix a new request
+/// shares with the one before, and most chat templates (Qwen's among them)
+/// render the tool list ahead of the system prompt. Tools that differ between
+/// two chats in the middle of the list would make every new chat read the rest
+/// of it again. So: the static tools in catalog order, then the MCP tools
+/// sorted by name (a server's own order and the order servers connect in are
+/// not ours to rely on), then those this computer's state decides, then the
+/// per-chat ones. Tool order carries no meaning for the model.
+pub fn cache_order(tools: &mut [Value]) {
+    tools.sort_by(|a, b| {
+        let (ra, rb) = (prefix_rank(a), prefix_rank(b));
+        ra.cmp(&rb).then_with(|| {
+            let mcp = |t: &Value| name(t).starts_with("mcp__");
+            if ra == 1 && mcp(a) && mcp(b) {
+                name(a).cmp(name(b))
+            } else if ra == 1 {
+                // `run_code` after the MCP tools it indexes.
+                mcp(b).cmp(&mcp(a))
+            } else {
+                std::cmp::Ordering::Equal
+            }
+        })
+    });
+}
+
 /// The plugin check's name (#4342).
 pub const VALIDATE_PLUGIN: &str = "validate_plugin";
 
@@ -591,6 +659,52 @@ mod tests {
 
     fn names(input: serde_json::Value) -> Vec<String> {
         turn_tools(&input).iter().map(|t| name(t).to_string()).collect()
+    }
+
+    fn ordered(input: serde_json::Value) -> Vec<String> {
+        let mut tools = turn_tools(&input);
+        cache_order(&mut tools);
+        tools.iter().map(|t| name(t).to_string()).collect()
+    }
+
+    #[test]
+    fn tools_every_chat_shares_come_first_and_mcp_tools_in_name_order() {
+        let mcp = |n: &str| serde_json::json!({ "name": format!("mcp__{n}"), "description": n, "parameters": {} });
+        // Unsorted, as servers list them and connect.
+        let servers = serde_json::json!([mcp("zeta__write"), mcp("alpha__read"), mcp("zeta__list")]);
+        let input = |session: serde_json::Value| serde_json::json!({ "session": session, "mcpTools": servers, "allowBrowserControl": true, "decide": true, "media": true, "video": true });
+        let plain = ordered(input(serde_json::json!({ "id": "a", "titleAuto": true })));
+        let hidden = ordered(input(serde_json::json!({ "id": "b", "titleAuto": true, "incognito": true })));
+        let named = ordered(input(serde_json::json!({ "id": "c", "titleAuto": false, "orchestrate": true })));
+        let at = |list: &[String], n: &str| list.iter().position(|t| t == n).unwrap_or_else(|| panic!("{n}: {list:?}"));
+        // The static tools keep the catalog's order, then MCP sorted, then this
+        // computer's, then the per-chat ones.
+        assert_eq!(plain[0], "read_file");
+        let mcp_names: Vec<&String> = plain.iter().filter(|t| t.starts_with("mcp__")).collect();
+        assert_eq!(mcp_names, ["mcp__alpha__read", "mcp__zeta__list", "mcp__zeta__write"]);
+        for (before, after) in [
+            ("bash", "mcp__alpha__read"),
+            ("update_plan", "mcp__alpha__read"),
+            ("ask_user", "mcp__alpha__read"),
+            ("mcp__zeta__write", "decide"),
+            ("generate_image", "browser"),
+            ("decide", "spawn_agent"),
+        ] {
+            assert!(at(&plain, before) < at(&plain, after), "{before} before {after}: {plain:?}");
+        }
+        // Three chats that differ in incognito, title and Orchestrate share
+        // everything up to the per-chat tools.
+        let shared = at(&plain, "browser");
+        assert!(PER_CHAT_TOOLS.contains(&plain[shared].as_str()));
+        assert_eq!(plain[..shared], hidden[..shared], "{plain:?}\n{hidden:?}");
+        assert_eq!(plain[..shared], named[..shared], "{plain:?}\n{named:?}");
+        assert_ne!(plain, hidden, "the chats do differ, at the end");
+        // Ordering twice changes nothing.
+        let mut tools = turn_tools(&input(serde_json::json!({ "id": "a" })));
+        cache_order(&mut tools);
+        let once = tools.clone();
+        cache_order(&mut tools);
+        assert_eq!(tools, once);
     }
 
     #[test]

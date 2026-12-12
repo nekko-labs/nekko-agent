@@ -10,6 +10,7 @@ const store = vi.hoisted(() => ({
   providers: undefined as undefined | { id: string; kind: string; name: string }[],
   providersLoaded: true,
   settings: { defaultChatMode: 'guardrails', gitManagement: { mode: 'worktree' }, effort: 'normal', workspaces: [{ id: 'w1', name: 'agent-nekko', path: '/code/agent-nekko', addedAt: 1 }], mcpServers: [] } as Record<string, any>,
+  computers: [] as { id: string; name: string; state: string; change: boolean }[],
   refreshSettings: vi.fn(async () => {}),
   pushToast: vi.fn(),
 }));
@@ -35,6 +36,19 @@ afterEach(() => { vi.clearAllMocks(); vi.unstubAllGlobals(); });
 
 describe('Mode panel markup', () => {
   const html = () => renderToStaticMarkup(<ModePanel {...deps()} />);
+  it('offers a connected computer under Run on until the chat has started', () => {
+    store.computers = [{ id: 'desk', name: 'Desktop', state: 'online', change: true }];
+    try {
+      expect(html()).toContain('data-run-on-choice="desk"');
+      session = { ...base, messages: [{ id: 'm1' }] } as unknown as Session;
+      expect(html()).not.toContain('data-run-on-choice="desk"');
+      // A chat already on that computer shows it chosen, and Sandbox is not offered there.
+      session = { ...base, id: '@desk:chat' } as unknown as Session;
+      const out = html();
+      expect(out).toMatch(/aria-checked="true"[^>]*data-run-on-choice="desk"/);
+      expect(out).not.toContain('data-execution="sandbox"');
+    } finally { store.computers = []; }
+  });
   it('shows the rail, environment, privacy and approach settings without duplicate model controls', () => {
     const out = html();
     for (const name of STARTER_MODES.map((m) => m.name)) expect(out).toContain(name);
@@ -210,6 +224,37 @@ describe('Code mode on a Claude Agent chat', () => {
     const out = panel({ providerId: 'cc' });
     expect(out).toContain('role="switch" aria-checked="false" aria-label="Code mode" class="quiet-switch mt-px" disabled');
     expect(out).toContain('data-tool-approach-lock="unknown"');
+  });
+  it('shows code mode on for a local model the chat left to the default, and keeps an explicit tool list off (#4764)', () => {
+    const providers = [
+      { id: 'nekko-engine', kind: 'llamacpp', name: 'Local Model Server' },
+      { id: 'computer:gomi', kind: 'openai-compat', name: 'Gomi Model Server', computerId: 'gomi' },
+      { id: 'proxy', kind: 'openai-compat', name: 'Proxy' },
+      { id: 'oa', kind: 'openai', name: 'OpenAI' },
+    ];
+    expect(chatEngine(providers as never, true, 'nekko-engine')).toBe('local');
+    expect(chatEngine(providers as never, true, 'computer:gomi')).toBe('local');
+    expect(chatEngine(providers as never, true, 'proxy')).toBe('other');
+    expect(chatEngine(providers as never, true, 'oa')).toBe('other');
+    expect(toolApproachLock(false, 'local')).toBeNull();
+    store.providers = providers;
+    const on = 'role="switch" aria-checked="true" aria-label="Code mode"';
+    session = { ...base } as Session;
+    expect(panel({ providerId: 'nekko-engine' })).toContain(on);
+    expect(panel({ providerId: 'oa' })).not.toContain(on);
+    session = { ...base, toolApproach: 'list' } as Session;
+    expect(panel({ providerId: 'nekko-engine' })).not.toContain(on);
+    session = { ...base, toolApproach: 'code' } as Session;
+    expect(panel({ providerId: 'oa' })).toContain(on);
+  });
+  it('turns default code mode off on a local model by recording the tool list', async () => {
+    store.providers = [{ id: 'nekko-engine', kind: 'llamacpp', name: 'Local Model Server' }];
+    session = { ...base } as Session;
+    const out = panel({ providerId: 'nekko-engine' });
+    expect(out).toContain('role="switch" aria-checked="true" aria-label="Code mode"');
+    // The switch reads on, so a click turns it off: the chat's first explicit choice.
+    await modePanelActions(deps()).setToolApproach('list');
+    expect(window.nekko.setSessionOptions).toHaveBeenCalledWith('chat', { toolApproach: 'list' });
   });
   it('puts a chat that is on Claude Code back to the tool list on the chat alone', async () => {
     const api = { setSessionOptions: vi.fn(async (_id: string, patch: object) => ({ ...base, ...patch }) as Session) };

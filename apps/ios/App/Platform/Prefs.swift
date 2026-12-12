@@ -9,8 +9,8 @@ enum PlanDisplay: String, CaseIterable, Identifiable {
     var label: String {
         switch self {
         case .full: String(localized: "Show full plan")
-        case .balanced: String(localized: "Balanced · 3 rows (default)")
-        case .one: String(localized: "Show 1 row")
+        case .balanced: String(localized: "Timeline and current step (default)")
+        case .one: String(localized: "Timeline only")
         case .hidden: String(localized: "Hide entirely")
         }
     }
@@ -139,7 +139,7 @@ final class Prefs {
         reduceMotion = defaults.string(forKey: "reduceMotion").flatMap(ReduceMotionChoice.init(rawValue:)) ?? .system
         // bool(forKey:) also reads `-key YES|NO` launch arguments (UI tests).
         func flag(_ k: String, _ fallback: Bool) -> Bool { defaults.object(forKey: k) == nil ? fallback : defaults.bool(forKey: k) }
-        theme = d.string(forKey: "theme").flatMap { $0 == Self.matchComputer || ThemePreset.find($0) != nil ? $0 : nil } ?? Self.matchComputer
+        theme = d.string(forKey: "theme").flatMap { $0 == Self.matchComputer || ThemePreset.find($0) != nil || Appearance.isPluginThemeId($0) ? $0 : nil } ?? Self.matchComputer
         appLock = flag("appLock", true)
         hapticNeedsYou = flag("hapticNeedsYou", true)
         hapticDone = flag("hapticDone", false)

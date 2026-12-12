@@ -64,6 +64,7 @@ A component reads a token, never a hex value, `rgb()`, a Tailwind palette class 
 
 - **Neutrals** build the screen: `--paper`, `--surface`, `--surface-2`, `--line`, and the three ink tiers. Light is Light Nekko; dark is Dusk (`#0B0C14` page, `#1D1F2C` raised, `#252735` line).
 - **Plum** marks intent: the one primary button (`.btn-primary`: the accent fill, deep plum `#190019` with a `#854F6C` edge in dark in the Nekko themes), focus (`--ring`), what is selected (title in `--accent` plus a check, or `--accent-soft` behind a row), links, the on state of a toggle, chart series one. Never headings, icons at rest, decorative borders, badges that only inform, secondary buttons or hover. One exception: the composer's bar items (attach, folders, permissions, model, effort, context) light up in `--accent` on an `--accent-soft` wash with a soft accent glow on hover and while their menu is open.
+- **Phone composer bar items** (the model, the folder, Asks first) are **lifted chips**: a 32pt pill with no outline and no fill, a down caret, and three theme tokens that raise it off the panel, `chipContact` (a 1px contact shadow), `chipAmbient` (a soft 8px ambient shadow, 3px down) and `chipHighlight` (a 1px highlight along the top edge, inside the pill). Light uses ink at 18% and 14% with a white highlight. Dusk uses black at 80% and 60% (the design's values) and a white highlight at 20% where the design has 12%: on the dark panel the shadows are nearly lost, so the top highlight carries the edge, still with no outline or fill. The chip sits in a 44pt (iOS) or 48dp (Android) touch target. While its menu or sheet is open it shows a 1px `--accent` ring on an `--accent-soft` wash instead of the shadows. Both phones read the tokens from their palette (`Palette` in `Theme.swift` and `Theme.kt`), never a raw colour in a view, and share one modifier (`liftedChip` in `ComposerControls.swift` and `ComposerControls.kt`). The design is `nekko-designs/phone-composer-affordance-design-v2.html`, option 7.
 - **Petrol** (`--info`: `#1F6680` light, `#6BB8D4` dark) is information: notices, "New", tips, chart series three. `--accent-2` is chart series two.
 - **State**: `--success`, `--warning`, `--danger`, `--attention` (an agent waiting on you), `--neutral`. Each has a base value for glyphs, dots and meter fills, a `-text` value for words (`--danger-text`; it passes 4.5:1 where the base value does not), and a `-soft` tint used only when the user must act.
 
@@ -77,7 +78,8 @@ Agents show their status with our glyphs, never a generic dot:
 | Needs you | question ring, `--attention` | question badge |
 | Stopped on an error | warning triangle, `--danger` | cross badge |
 | Watching | Zz, `--ink-faint` | Nekko asleep, Zz badge, `--neutral` |
-| Done | check, `--ink-faint` | Nekko smiling, check badge |
+| Done, reply needs review | dashed check-circle, `--warning`, and bold title in the Agents panel | no change |
+| Done | check-circle in the Agents panel, plain check elsewhere, `--ink-faint` | Nekko smiling, check badge |
 
 Everything else (connected, expiring, offline) is a dot and a word: `StatusDot` and the word in `--ink-soft`, or in the state's `-text` colour when it needs attention.
 

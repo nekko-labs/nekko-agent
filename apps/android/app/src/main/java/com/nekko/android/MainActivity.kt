@@ -202,6 +202,8 @@ class MainActivity : FragmentActivity() {
                 if (link is DeepLink.Chat) (application as NekkoApp).alwaysAllow.opened(link.id, link.alwaysAllow)
                 // OpenRouter's sign-in came back: the key is fetched and checked while Phone chats opens.
                 if (link is DeepLink.CloudCallback) (application as NekkoApp).finishCloudSignIn(link.raw)
+                // A share link: Library shows the loader while it downloads and unlocks (#4729).
+                if (link is DeepLink.Shared) (application as NekkoApp).sharedLinks.open(link.link)
                 if (link is DeepLink.OpenRouterKey) (application as NekkoApp).let { app -> app.appScope.launch { app.phoneChats.finishOpenRouterSignIn(link.raw) } }
                 link
             } ?: return

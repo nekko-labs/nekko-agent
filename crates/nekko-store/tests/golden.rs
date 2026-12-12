@@ -164,6 +164,22 @@ fn set_options_accepts_git_isolation() {
 }
 
 #[test]
+fn fusion_primary_survives_a_stale_turn_save_without_changing_permissions() {
+    let data = std::env::temp_dir().join(format!("nekko-fusion-primary-{}", std::process::id()));
+    let store = SessionStore::new(&data);
+    let mut stale = store.create(None).unwrap();
+    let id = stale["id"].as_str().unwrap().to_string();
+    store.set_options(&id, &json!({"autoModel":true,"autoProviderSwitch":false})).unwrap();
+    let primary = json!({"providerId":"my-account","modelId":"my-model"});
+    store.set_options(&id, &json!({"fusionPrimary":primary})).unwrap();
+    store.save_turn(&mut stale, None).unwrap();
+    assert_eq!(stale["fusionPrimary"], primary);
+    assert_eq!(stale["autoModel"], true);
+    assert_eq!(stale["autoProviderSwitch"], false);
+    std::fs::remove_dir_all(&data).ok();
+}
+
+#[test]
 fn orchestrate_is_a_boolean_for_one_chat_and_survives_stale_turn_saves() {
     let data = std::env::temp_dir().join(format!("nekko-orchestrate-{}", std::process::id()));
     let store = SessionStore::new(&data);

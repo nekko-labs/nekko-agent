@@ -36,6 +36,6 @@ pub use gather::{
     Guideline, MemoryScope, collect_attached, collect_guidelines, forget_memory, in_scope, list_memory, memory_notes,
     parse_memory,
 };
-pub use prompt::{DESIGN_RULES, PromptContext, PromptProfile, Workspace, build_system_prompt, intro};
+pub use prompt::{DESIGN_RULES, TECHNICAL_DIAGRAM_RULE, PromptContext, PromptProfile, Workspace, build_system_prompt, intro};
 pub use recall::{MemoryIndex, core_notes, render_recalled};
 pub use rules::{Guidance, ProjectGuidance, collect_rules, project_guidance};

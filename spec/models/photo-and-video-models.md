@@ -27,7 +27,7 @@ area: models
 - **Qwen Image Edit** (original, 2509, 2511): the Qwen Image VAE, the Qwen2.5-VL 7B encoder and its vision half, a new `llm_vision` role passed as `--llm_vision`. 2511 adds the `qwen_image_zero_cond_t` model switch it needs. 20 steps at CFG 2.5.
 - **Qwen Image**: the same VAE and encoder as Qwen Image Edit, so a user who has one needs only the vision file for the other.
 - **Launch arguments per family:** Qwen Image models start with flow shift 3 and the euler sampler, as sd.cpp documents; sd-server takes them as its default generation settings.
-- **No set on purpose:** Qwen Image 2.1 (a different encoder and VAE, research license) and FLUX.2 dev (a 24B encoder).
+- **Repair and fresh package setup (#4810):** Qwen Image 2.1 gets its verified encoder and MIT compact decoder through the same missing-file installer as other known packages. Fresh downloads queue these supporting files after the weights land. Existing installs can finish setup from their model panel, without fetching the weights again. The official VAE is a separate, optional download direct from the source after the user confirms the research license; a Hugging Face token alone does not opt in. FLUX.2 dev and other models without a verified recipe continue to use manual setup. Real model inference with the new download path has not yet been verified.
 - **Guarded by tests:** every set's files name a source and a size, a gated file always has an ungated stand-in, and a file name on disk is never reused for a different source.
 
 ## Picture recommendations per machine `[implemented 2026-11-08 (#2177); unit-tested on the reference machines; memory is an estimate, no speed measured]`

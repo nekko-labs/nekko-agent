@@ -13,9 +13,10 @@ pub const CUDA_FASTER: &str = "Roughly 15-20% faster";
 /// The pinned releases (`RUNTIME_RELEASES`): `(repo, tag)`.
 pub fn release_pin(runtime: &str) -> (&'static str, &'static str) {
     match runtime {
-        "diffusion" => ("leejet/stable-diffusion.cpp", "master-1187-5fdf590"),
+        "diffusion" => ("leejet/stable-diffusion.cpp", "master-1195-f036d77"),
         "flyx" => ("enwove/flyx", "v0.2.3"),
-        _ => ("ggml-org/llama.cpp", "b12974"),
+        "bloomery" => ("midagedev/bloomery", "v0.4.6"),
+        _ => ("ggml-org/llama.cpp", "b13006"),
     }
 }
 
@@ -280,10 +281,32 @@ pub fn basalt_capable_from(stdout: Option<&str>) -> Option<bool> {
     cuda_floor_from(stdout, 12.0, 580.0)
 }
 
+/// Whether every GPU is NVIDIA Ampere (compute capability 8.6, RTX 30 series)
+/// or newer on driver 580 or newer, as Bloomery's CUDA 13 builds need; same
+/// reading and same `None` as [`flyx_capable_from`].
+pub fn bloomery_capable_from(stdout: Option<&str>) -> Option<bool> {
+    cuda_floor_from(stdout, 8.6, 580.0)
+}
+
+/// The lowest compute capability among the GPUs (`nvidia-smi --query-gpu=compute_cap,driver_version`),
+/// or `None` without a reading. Bloomery's build is picked by it.
+pub fn min_compute_cap(stdout: Option<&str>) -> Option<f64> {
+    cuda_rows(stdout).into_iter().map(|(cap, _)| cap).reduce(f64::min)
+}
+
 /// The shared reading of `nvidia-smi --query-gpu=compute_cap,driver_version`:
 /// `Some(true)` when every GPU is at or above both floors.
 fn cuda_floor_from(stdout: Option<&str>, min_cap: f64, min_driver: f64) -> Option<bool> {
-    let rows: Vec<(f64, f64)> = nekko_js::trim(stdout.unwrap_or(""))
+    let rows = cuda_rows(stdout);
+    if rows.is_empty() {
+        return None;
+    }
+    Some(rows.iter().all(|(cap, driver)| *cap >= min_cap && *driver >= min_driver))
+}
+
+/// Each GPU's `(compute capability, driver major version)`, skipping lines that do not parse.
+fn cuda_rows(stdout: Option<&str>) -> Vec<(f64, f64)> {
+    nekko_js::trim(stdout.unwrap_or(""))
         .split('\n')
         .map(|line| line.strip_suffix('\r').unwrap_or(line))
         .map(|line| line.split(',').map(nekko_js::trim).collect::<Vec<_>>())
@@ -294,11 +317,7 @@ fn cuda_floor_from(stdout: Option<&str>, min_cap: f64, min_driver: f64) -> Optio
             (cap, driver)
         })
         .filter(|(cap, driver)| cap.is_finite() && driver.is_finite() && *cap > 0.0 && *driver > 0.0)
-        .collect();
-    if rows.is_empty() {
-        return None;
-    }
-    Some(rows.iter().all(|(cap, driver)| *cap >= min_cap && *driver >= min_driver))
+        .collect()
 }
 
 /// The CUDA build, for an NVIDIA machine on a managed build of something
@@ -471,6 +490,21 @@ mod flyx_tests {
         assert_eq!(flyx_capable_from(None), None);
         assert_eq!(flyx_capable_from(Some("")), None);
         assert_eq!(flyx_capable_from(Some("gibberish")), None);
+    }
+
+    #[test]
+    fn bloomery_needs_an_rtx_30_series_or_newer_on_driver_580_and_its_build_follows_the_oldest_card() {
+        assert_eq!(bloomery_capable_from(Some("12.0, 621.47")), Some(true));
+        assert_eq!(bloomery_capable_from(Some("8.6, 580.17")), Some(true));
+        // A100 (8.0) and Turing (7.5) are below the sm86 build.
+        assert_eq!(bloomery_capable_from(Some("8.0, 621.00")), Some(false));
+        assert_eq!(bloomery_capable_from(Some("7.5, 621.00")), Some(false));
+        assert_eq!(bloomery_capable_from(Some("12.0, 575.51")), Some(false));
+        assert_eq!(bloomery_capable_from(None), None);
+        assert_eq!(min_compute_cap(Some("12.0, 621.47\r\n8.9, 621.47")), Some(8.9));
+        assert_eq!(min_compute_cap(Some("12.0, 621.47")), Some(12.0));
+        assert_eq!(min_compute_cap(Some("gibberish")), None);
+        assert_eq!(min_compute_cap(None), None);
     }
 
     #[test]

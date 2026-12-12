@@ -400,8 +400,8 @@ async fn wipe(ctx: &Ctx, opts: &Value) -> Result<Value, String> {
     let mut cleared = Ok(0);
     let sets = ctx.profiles.each();
     for stores in &sets {
-        let tokens = stores.scope.dir().to_path_buf();
-        tokio::task::spawn_blocking(move || crate::keys::tokens(&tokens).clear())
+        let (scope, at) = (stores.scope.clone(), machine.clone());
+        tokio::task::spawn_blocking(move || crate::keys::tokens(&at, &scope).clear())
             .await
             .map_err(|e| e.to_string())??;
         // Chats, each command log first (a failure there keeps that chat).
@@ -419,11 +419,16 @@ async fn wipe(ctx: &Ctx, opts: &Value) -> Result<Value, String> {
         stores.changes.clear_memory();
     }
     nekko_net::clear();
-    ctx.accounts.clear(None);
-    let mut next = Value::Null;
     for stores in &sets {
-        next = crate::settings::route(&stores.settings, "settings:reset", &[]).await?;
+        stores.accounts.clear(None);
     }
+    // Each profile's settings, then the machine's file every profile shares
+    // (`settings:reset` alone leaves it, so one profile's reset is not every one's).
+    for stores in &sets {
+        crate::settings::route(&stores.settings, "settings:reset", &[]).await?;
+    }
+    crate::settings::reset_all(&crate::settings::machine(ctx)).await?;
+    let next = crate::settings::current(ctx).await;
     cleared?;
     Ok(next)
 }
@@ -525,11 +530,13 @@ impl StackHost for DaemonStacks<'_> {
     }
 
     fn request<'b>(&'b self, path: &'b str, body: Option<&'b [Value]>) -> BoxFuture<'b, Result<Value, String>> {
-        Box::pin(async move { self.ctx.workspace.prs().stack_request(path, body, self.token.as_deref()).await })
+        Box::pin(async move {
+            crate::workspace::active(self.ctx).prs().stack_request(path, body, self.token.as_deref()).await
+        })
     }
 
     fn refresh<'b>(&'b self, url: &'b str) -> BoxFuture<'b, Value> {
-        Box::pin(async move { self.ctx.workspace.prs().refresh_info(url, self.token.as_deref()).await })
+        Box::pin(async move { crate::workspace::active(self.ctx).prs().refresh_info(url, self.token.as_deref()).await })
     }
 
     fn create<'b>(&'b self, workspace_id: &'b str) -> BoxFuture<'b, Result<Value, String>> {
@@ -681,7 +688,7 @@ impl UpdateHost for DaemonSide<'_> {
     }
 
     fn skills_catalog<'a>(&'a self) -> BoxFuture<'a, Option<Value>> {
-        Box::pin(async move { Some(self.ctx.workspace.vaizer_catalog(true).await) })
+        Box::pin(async move { Some(crate::workspace::active(self.ctx).vaizer_catalog(true).await) })
     }
 
     fn emit(&self, channel: &str, payload: Value) {

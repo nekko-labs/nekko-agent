@@ -49,6 +49,16 @@ Any PR that changes what the app looks like ships the proof in its description:
   "no visual change" rather than silently omitting the screenshots. A new screen has no
   "before": say so instead of skipping the table.
 
+## Inspect a smaller copy without changing PR evidence
+
+Start with a crop of the part that changed, or make a smaller inspection copy before handing an image to a model. Do not read a pile of full screenshots into the same long-running turn. Use the original only when the copy cannot resolve the detail you need. On any Rust development machine, this writes a separate image with a long side of at most 1,200 pixels and refuses to overwrite an existing file:
+
+```sh
+cargo run -q -p nekko-workspace --example evidence_preview -- .shots/after.png .shots/after-inspection.webp
+```
+
+Inspect the derivative, not both copies by default. Put the **original** screenshot path in the chat Markdown and the PR media table. Chat renders a thumbnail and reads the original only when opened. The PR upload is still full resolution; do not upload the derivative as the evidence file. If you inspected only a crop or a smaller copy, say that; it does not establish detail you could not see in that copy.
+
 ## iPhone evidence on a Mac
 
 `scripts/ios-evidence-local.mjs` runs the evidence workflows' steps on this Mac: a

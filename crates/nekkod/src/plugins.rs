@@ -407,7 +407,7 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
     if crate::plugin_catalog::CHANNELS.contains(&channel) {
         let out = crate::plugin_catalog::route(ctx, channel, args).await?;
         if let Some(id) = changed(channel, &out) {
-            ctx.mcp.stop_plugin(&id);
+            crate::routes::active_mcp(ctx).stop_plugin(&id);
             ctx.hub.publish(CHANGED, serde_json::json!({ "id": id }), false);
         }
         return Ok(out);
@@ -418,7 +418,7 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
         tokio::task::spawn_blocking(move || route_blocking(&dir, &name, &args)).await.map_err(|e| e.to_string())??;
     if let Some(id) = changed(channel, &out) {
         // Its connectors stop now; the next turn starts them on its new files if it is still on (#4337).
-        ctx.mcp.stop_plugin(&id);
+        crate::routes::active_mcp(ctx).stop_plugin(&id);
         ctx.hub.publish(CHANGED, serde_json::json!({ "id": id }), false);
     }
     Ok(out)
@@ -475,7 +475,13 @@ mod tests {
     #[test]
     fn a_phone_turns_any_plugin_off_and_only_style_and_mod_ones_on() {
         use nekko_plugins::Level;
-        let levels = || Ok(vec![("a.style".to_string(), Level::Style), ("a.mod".into(), Level::Mod), ("a.full".into(), Level::Full)]);
+        let levels = || {
+            Ok(vec![
+                ("a.style".to_string(), Level::Style),
+                ("a.mod".into(), Level::Mod),
+                ("a.full".into(), Level::Full),
+            ])
+        };
         let call = |id: &str, on: bool| phone_may("plugins:setEnabled", &[json!(id), json!(on)], levels);
         assert!(call("a.style", true).is_ok());
         assert!(call("a.mod", true).is_ok());
@@ -548,13 +554,13 @@ mod tests {
         assert_eq!(local["command"], "node");
         assert_eq!(local["args"], json!(["server.js"]));
         assert_eq!(local["enabled"], true);
-        let data_of = data.join("plugins/com.example.notes/data").to_string_lossy().into_owned();
+        let data_of = data.join("plugins").join("com.example.notes").join("data").to_string_lossy().into_owned();
         assert_eq!(local["sandbox"]["write"], json!([data_of]));
         assert_eq!(local["plugin"]["data"], json!(data_of));
         assert!(list[2].get("sandbox").is_none(), "a remote connector runs nothing here");
         assert_eq!(
             local["cwd"].as_str().map(std::path::PathBuf::from),
-            Some(data.join("plugins/com.example.notes/1.0.0"))
+            Some(data.join("plugins").join("com.example.notes").join("1.0.0"))
         );
         assert_eq!(
             local["plugin"],
@@ -593,13 +599,16 @@ mod tests {
         assert_eq!(h["event"], "PostToolUse");
         assert_eq!(h["matcher"], "write_file");
         assert_eq!(h["command"], "./fmt.sh");
-        let data_of = data.join("plugins/com.example.fmt/data").to_string_lossy().into_owned();
+        let data_of = data.join("plugins").join("com.example.fmt").join("data").to_string_lossy().into_owned();
         assert_eq!(h["plugin"], json!({ "id": "com.example.fmt", "name": "Formatter", "data": data_of }));
         // Under the OS sandbox it reads its own files and writes only its data folder (#4337).
-        let files = data.join("plugins/com.example.fmt/1.0.0").to_string_lossy().into_owned();
+        let files = data.join("plugins").join("com.example.fmt").join("1.0.0").to_string_lossy().into_owned();
         assert_eq!(h["sandbox"], json!({ "read": [files], "write": [data_of] }));
-        assert!(data.join("plugins/com.example.fmt/data").is_dir());
-        assert_eq!(h["cwd"].as_str().map(std::path::PathBuf::from), Some(data.join("plugins/com.example.fmt/1.0.0")));
+        assert!(data.join("plugins").join("com.example.fmt").join("data").is_dir());
+        assert_eq!(
+            h["cwd"].as_str().map(std::path::PathBuf::from),
+            Some(data.join("plugins").join("com.example.fmt").join("1.0.0"))
+        );
         let parsed = nekko_tools::hooks::rules(&rules);
         assert!(!nekko_tools::hooks::is_plugin(&parsed[0]) && nekko_tools::hooks::is_plugin(&parsed[1]));
 

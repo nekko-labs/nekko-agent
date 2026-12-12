@@ -30,26 +30,18 @@ pub struct Ctx {
     pub terminals: Arc<Registry>,
     pub hub: Hub,
     pub engine: Arc<crate::engine::Engine>,
-    /// MCP servers, synced and called by turns (and `mcp:sync`, `mcp:call`).
-    pub mcp: Arc<crate::mcp::Mcp>,
     /// Whole chat turns (`chat:turn`) and the input they wait on.
     pub turns: Arc<crate::turns::Turns>,
     /// Usage, reply and limit accounting (`usage:summary`, `limits:*`).
-    pub accounts: Arc<crate::accounts::Accounts>,
     /// Nekko Voice (`voice:*`).
     pub voice: Arc<crate::voice::Voice>,
     /// Nekko Cloud sign-in and end-to-end encrypted sync (`cloud:*`, `sync:*`).
     pub cloud: Arc<nekko_cloud::Cloud>,
     /// Sign-in and tokens.json (`oauth:*`).
-    pub oauth: Arc<crate::oauth::OAuth>,
     /// `chat:send` admitted here.
     pub admission: Arc<crate::admission::Admission>,
     /// The model catalog (with the settings store, for the Hugging Face token).
     pub catalog: Arc<nekko_engine::catalog::Catalog>,
-    /// Files, memory, comments and the workspace index (`workspace:*`, `file:*`).
-    pub workspace: Arc<crate::workspace::Workspace>,
-    /// Automation tasks and their scheduler (`tasks:*`, `task:*`).
-    pub automation: Arc<crate::automation::Automation>,
     /// Phone remote access (`remote:*`) and the relay agent.
     pub remote: Arc<crate::remote::Remote>,
     /// This computer's Model Server, for connected computers (`model:*`).
@@ -119,6 +111,16 @@ impl Ctx {
     pub fn active_sessions(&self) -> Arc<nekko_store::SessionStore> {
         self.profiles.active_stores().1.sessions.clone()
     }
+
+    /// The active profile's accounts: usage and limits read outside any chat.
+    pub fn active_accounts(&self) -> Arc<crate::accounts::Accounts> {
+        self.profiles.active_stores().1.accounts.clone()
+    }
+
+    /// The active profile's sign-ins: what Settings signs in and out of.
+    pub fn active_oauth(&self) -> Arc<crate::oauth::OAuth> {
+        self.profiles.active_stores().1.oauth.clone()
+    }
 }
 
 /// The app around the daemon: its facts and the desktop bridge.
@@ -145,6 +147,11 @@ fn str_arg(args: &[Value], i: usize) -> Option<&str> {
 
 fn is_agent(id: &str) -> bool {
     id.starts_with(AGENT_PREFIX)
+}
+
+/// The active profile's MCP servers: what Settings > MCP servers shows and syncs.
+pub fn active_mcp(ctx: &Ctx) -> Arc<crate::mcp::Mcp> {
+    ctx.profiles.active_stores().1.mcp.clone()
 }
 
 /// The command logs of the profile whose chat an `agent_<chat id>` terminal shows.
@@ -204,7 +211,11 @@ impl Table {
         let mut t = Table { handlers: HashMap::new(), twice: Vec::new() };
         t.add(
             &["session:create"],
-            handler!(|ctx, channel, args| create_session(ctx, arg(&args, 0).as_str(), None, None).await),
+            // `session:create(workspaceId, { profileId })`: in that profile, else the active one.
+            handler!(|ctx, channel, args| {
+                let profile = arg(&args, 1).get("profileId").and_then(Value::as_str);
+                create_session_in(ctx, profile, arg(&args, 0).as_str(), None, None).await
+            }),
         );
         t.add(&["claude:policy"], handler!(|ctx, channel, args| Ok(ctx.claude_policy.status())));
         t.add(
@@ -441,6 +452,14 @@ impl Table {
             handler!(|ctx, channel, args| Ok(merge_pending(json!({}), ctx.turns.pending.snapshot()))),
         );
         t.add(&["chat:running"], handler!(|ctx, channel, args| Ok(json!(running_chats(ctx)))));
+        t.add(
+            &["chat:subscriptionLoad"],
+            handler!(|ctx, channel, args| {
+                let exclude = str_arg(&args, 0).unwrap_or_default();
+                let stores = ctx.profiles.active_stores().1;
+                Ok(json!(ctx.turns.subscription_load(&stores, &exclude)))
+            }),
+        );
         t.add(&["chat:activity"], handler!(|ctx, channel, args| Ok(chat_activity(ctx))));
         t.add(
             crate::model_tunnel::CHANNELS,
@@ -562,7 +581,7 @@ impl Table {
                     ctx.profiles.active_stores().1.scope.dir(),
                     &json!({ "mcpServers": arg(&args, 0) }),
                 );
-                Ok(ctx.mcp.sync(&configs).await)
+                Ok(active_mcp(ctx).sync(&configs).await)
             }),
         );
         t.add(
@@ -616,11 +635,23 @@ impl Table {
                     crate::settings::current(ctx).await.get("mcpServers").and_then(Value::as_array).cloned();
                 let list = crate::hypergate::with_hypergate(&configured.unwrap_or_default(), &info);
                 let saved = crate::settings::update(ctx, json!({ "mcpServers": list })).await?;
-                ctx.mcp.sync(&crate::plugins::mcp_servers(ctx.profiles.active_stores().1.scope.dir(), &saved)).await;
+                active_mcp(ctx)
+                    .sync(&crate::plugins::mcp_servers(ctx.profiles.active_stores().1.scope.dir(), &saved))
+                    .await;
                 Ok(info)
             }),
         );
-        t.add(&["mcp:call"], handler!(|ctx, channel, args| Ok(ctx.mcp.call(arg(&args, 0)).await)));
+        t.add(
+            &["mcp:call"],
+            handler!(|ctx, channel, args| {
+                // A chat's call runs on its own profile's servers; the app's own on the active profile's.
+                let mcp = match str_arg(&args, 1).filter(|id| !id.is_empty()) {
+                    Some(id) => ctx.profiles.stores_of(id).mcp.clone(),
+                    None => active_mcp(ctx),
+                };
+                Ok(mcp.call(arg(&args, 0)).await)
+            }),
+        );
         // Internal: a `spawn_agent` call checked, its child made and its turn admitted (spawn.rs).
         t.add(
             &["turn:spawnPrepare"],
@@ -646,7 +677,7 @@ impl Table {
             handler!(|ctx, channel, args| {
                 let settings = crate::settings::current(ctx).await;
                 let configs = crate::plugins::mcp_servers(ctx.profiles.active_stores().1.scope.dir(), &settings);
-                let snapshot = ctx.mcp.sync(&configs).await;
+                let snapshot = active_mcp(ctx).sync(&configs).await;
                 Ok(crate::mcp::status(&configs, &snapshot))
             }),
         );
@@ -655,7 +686,7 @@ impl Table {
             crate::accounts::CHANNELS,
             handler!(|ctx, channel, args| match crate::claude_policy::limits_key_provider(channel, &args) {
                 Some(id) => crate::claude_policy::plan_usage_limits(ctx, id).await,
-                None => ctx.accounts.route(channel, &args).await,
+                None => ctx.active_accounts().route(channel, &args).await,
             }),
         );
         t.add(
@@ -677,7 +708,11 @@ impl Table {
         t.add(&["chat:send"], handler!(|ctx, channel, args| crate::admission::send(ctx, &ctx.admission, args).await));
         t.add(
             &["chat:interruptQueued"],
-            handler!(|ctx, channel, args| crate::admission::interrupt_queued(ctx, &ctx.admission, args).await),
+            handler!(|ctx, channel, args| crate::admission::start_queued(ctx, &ctx.admission, args, true).await),
+        );
+        t.add(
+            &["chat:sendQueued"],
+            handler!(|ctx, channel, args| crate::admission::start_queued(ctx, &ctx.admission, args, false).await),
         );
         t.add(
             crate::compaction::CHANNELS,
@@ -708,7 +743,7 @@ impl Table {
             crate::providers::CHANNELS,
             handler!(|ctx, channel, args| crate::providers::route(ctx, channel, &args).await),
         );
-        t.add(crate::oauth::CHANNELS, handler!(|ctx, channel, args| ctx.oauth.route(channel, &args).await));
+        t.add(crate::oauth::CHANNELS, handler!(|ctx, channel, args| ctx.active_oauth().route(channel, &args).await));
         t.add(
             crate::model_server::CHANNELS,
             handler!(|ctx, channel, args| ctx.server.clone().route(channel, &args).await),
@@ -865,7 +900,11 @@ impl Table {
         );
         t.add(
             crate::settings::CHANNELS,
-            handler!(|ctx, channel, args| crate::settings::route(&crate::settings::active(ctx), channel, &args).await),
+            handler!(|ctx, channel, args| crate::settings::serve(ctx, channel, &args).await),
+        );
+        t.add(
+            crate::settings::SHARED_FOLDER_CHANNELS,
+            handler!(|ctx, channel, args| crate::settings::shared_folders(ctx, channel, &args).await),
         );
         t.add(nekko_cloud::CHANNELS, handler!(|ctx, channel, args| ctx.cloud.route(channel, &args).await));
         t.add(crate::voice::CHANNELS, handler!(|ctx, channel, args| ctx.voice.route(channel, &args).await));
@@ -881,7 +920,10 @@ impl Table {
         }
         t.add(crate::logs::CHANNELS, handler!(|ctx, channel, args| crate::logs::route(ctx, channel, &args).await));
         {
-            let h = handler!(|ctx, channel, args| ctx.automation.route(channel, &args).await);
+            let h = handler!(|ctx, channel, args| {
+                // The Tasks and Workflows screens show the active profile's.
+                ctx.profiles.active_stores().1.automation.route(channel, &args).await
+            });
             t.add(crate::automation::TASK_CHANNELS, h);
             t.add(crate::automation::WORKFLOW_CHANNELS, h);
             t.add(crate::automation::TRAINING_CHANNELS, h);
@@ -935,7 +977,8 @@ impl Table {
                 // signed in here is read from settings and the stored tokens (#2259, Q8).
                 if matches!(channel, "sessions:previewImport" | "sessions:import") {
                     let settings = crate::settings::current(ctx).await;
-                    let connected = crate::import::connected_chatgpt(&settings, |key| ctx.oauth.stored(key));
+                    let oauth = ctx.active_oauth();
+                    let connected = crate::import::connected_chatgpt(&settings, |key| oauth.stored(key));
                     // Imported chats go to the active profile, as a new chat does.
                     let (store, request, channel) = (ctx.active_sessions(), arg(&args, 0).clone(), channel.to_string());
                     return tokio::task::spawn_blocking(move || match channel.as_str() {
@@ -1543,14 +1586,32 @@ pub async fn create_session(
     parent_id: Option<&str>,
     supporting: Option<Value>,
 ) -> Result<Value, String> {
-    // A sub-agent is made in its parent's profile, a top-level chat in the active one.
-    let store = match parent_id {
-        Some(parent) => ctx.sessions_of(parent),
-        None => ctx.active_sessions(),
-    };
-    let settings = match parent_id {
-        Some(parent) => crate::settings::of_chat(ctx, parent).await,
-        None => crate::settings::current(ctx).await,
+    create_session_in(ctx, None, workspace_id, parent_id, supporting).await
+}
+
+/// [`create_session`] in `profile` when it is one of the profiles: a
+/// scheduled task's or a workflow's run chat, made in its creator's profile
+/// whichever is active. A sub-agent is always made in its parent's profile,
+/// any other chat in the active one.
+pub async fn create_session_in(
+    ctx: &Ctx,
+    profile: Option<&str>,
+    workspace_id: Option<&str>,
+    parent_id: Option<&str>,
+    supporting: Option<Value>,
+) -> Result<Value, String> {
+    let profile = profile.filter(|p| ctx.profiles.ids().iter().any(|id| id == p));
+    let (store, settings) = match (parent_id, profile) {
+        (Some(parent), _) => (ctx.sessions_of(parent), crate::settings::of_chat(ctx, parent).await),
+        (None, Some(p)) => {
+            let mut settings = crate::settings::current_for(ctx, p).await;
+            // The store stamps a top-level chat with `activeProfileId`: this one's.
+            if let Some(s) = settings.as_object_mut() {
+                s.insert("activeProfileId".into(), json!(p));
+            }
+            (ctx.profiles.stores(p).sessions.clone(), settings)
+        }
+        (None, None) => (ctx.active_sessions(), crate::settings::current(ctx).await),
     };
     if let Some(w) = workspace_id.filter(|w| !w.is_empty()) {
         let known = settings

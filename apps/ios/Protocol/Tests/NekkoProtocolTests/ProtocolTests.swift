@@ -244,7 +244,7 @@ final class WireTests: XCTestCase {
         let groups = ChatGroup.of(list, folders: [WorkspaceFolder(id: "w1", name: "App"), WorkspaceFolder(id: "w2", name: "Empty")])
         XCTAssertEqual(groups.map(\.name), ["General", "App", "Empty"])
         XCTAssertEqual(groups[0].active.map(\.id), ["a", "g"])
-        XCTAssertEqual(groups[1].active.map(\.id), ["c", "b", "d"])
+        XCTAssertEqual(groups[1].active.map(\.id), ["b", "d", "c"], "newest first, whatever was dragged on the computer")
         XCTAssertEqual(groups[1].archived.map(\.id), ["e"])
         XCTAssertTrue(groups[2].active.isEmpty)
     }

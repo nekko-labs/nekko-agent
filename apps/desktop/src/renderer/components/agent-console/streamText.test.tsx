@@ -77,12 +77,12 @@ describe('useWordFade', () => {
   });
 });
 
-describe('the wave', () => {
+describe('motion while streaming', () => {
   afterEach(() => applyReduceMotion('system'));
 
-  // The reply sets data-streaming from useMotionAllowed; the wave is CSS on that attribute.
+  // The reply's word fade runs only while useMotionAllowed says so.
   function Probe({ active }: { active: boolean }) {
-    return useMotionAllowed(active) ? <div className="stream-wave" /> : null;
+    return useMotionAllowed(active) ? <div className="motion-on" /> : null;
   }
   const render = async (active: boolean) => {
     const host = document.createElement('div');
@@ -94,27 +94,27 @@ describe('the wave', () => {
   it('draws while streaming with motion allowed', async () => {
     os(false);
     const { host, root } = await render(true);
-    expect(host.querySelector('.stream-wave')).not.toBeNull();
+    expect(host.querySelector('.motion-on')).not.toBeNull();
     await act(async () => root.unmount());
   });
 
   it('stays off once the reply is written', async () => {
     os(false);
     const { host, root } = await render(false);
-    expect(host.querySelector('.stream-wave')).toBeNull();
+    expect(host.querySelector('.motion-on')).toBeNull();
     await act(async () => root.unmount());
   });
 
   it('stays off under the OS preference, and when Settings says Always, live', async () => {
     os(true);
     let r = await render(true);
-    expect(r.host.querySelector('.stream-wave')).toBeNull();
+    expect(r.host.querySelector('.motion-on')).toBeNull();
     await act(async () => r.root.unmount());
     os(false);
     r = await render(true);
-    expect(r.host.querySelector('.stream-wave')).not.toBeNull();
+    expect(r.host.querySelector('.motion-on')).not.toBeNull();
     await act(async () => applyReduceMotion('always'));
-    expect(r.host.querySelector('.stream-wave')).toBeNull();
+    expect(r.host.querySelector('.motion-on')).toBeNull();
     await act(async () => r.root.unmount());
   });
 
