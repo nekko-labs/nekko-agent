@@ -259,6 +259,7 @@ const api: NekkoApi = {
   provideSecret: (sessionId, callId, value) => inv(IpcChannels.chatProvideSecret, sessionId, callId, value),
   pendingInput: () => inv(IpcChannels.chatPending),
   runningSessions: () => inv(IpcChannels.chatRunning),
+  subscriptionLoad: (sessionId) => inv(IpcChannels.chatSubscriptionLoad, sessionId),
 
   listTerminals: (filter) => (filter ? inv(IpcChannels.terminalsList, filter) : inv(IpcChannels.terminalsList)),
   listShells: () => inv(IpcChannels.terminalShells),

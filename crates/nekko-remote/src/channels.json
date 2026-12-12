@@ -22,6 +22,7 @@
  "chat:pending",
  "chat:queue",
  "chat:running",
+ "chat:subscriptionLoad",
  "chat:send",
  "chat:sendQueued",
  "chat:steer",

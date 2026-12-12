@@ -1820,7 +1820,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
    * every provider when the chat may switch; otherwise the same Approach and
    * model list on this chat's provider alone (#4527).
    */
-  const autoPickFor = (text: string, cross = crossModels): AutoProviderPick | null => {
+  const autoPickFor = (text: string, cross = crossModels, load?: Record<string, number>): AutoProviderPick | null => {
     const favSet = new Set(settings?.favoriteModels ?? []);
     const legacy = () => {
       const favs = new Set(models.filter((m) => favSet.has(`${providerId}::${m.id}`)).map((m) => m.id));
@@ -1830,8 +1830,12 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       return pick ? { ...pick, providerId: providerId ?? '', providerLabel: activeProvider?.label ?? providerId ?? '', switched: false } : null;
     };
     if (!providerId) return legacy();
-    const pools = autoSwitch ? buildPools(cross) : activeProvider?.enabled && (!session?.cloudOnly || cloudProviderAllowed(activeProvider)) && (!session?.offline || !cloudProviderAllowed(activeProvider)) && homePool ? [homePool] : [];
+    const pools = autoSwitch ? buildPools(cross) : activeProvider?.enabled && (!session?.cloudOnly || cloudProviderAllowed(activeProvider)) && (!session?.offline || !cloudProviderAllowed(activeProvider)) && homePool ? [{ ...homePool }] : [];
     const excluded = new Set(settings?.fusion?.excluded?.lead ?? []);
+    if (load) for (const pool of pools) {
+      const key = pool.subscriptionKey;
+      if (key && Object.hasOwn(load, key)) pool.activeSubscriptionChats = load[key];
+    }
     const fused = pickAcrossProviders(pools, text, {
       quality: autoQuality,
       preferred: favSet,
@@ -1845,6 +1849,16 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     });
     // A provider whose models have no tier yet (a custom server) still answers on its own provider.
     return fused ?? (autoSwitch || !pools.length || (session?.fusionPrimary && excluded.size) ? null : legacy());
+  };
+
+  // Read account counts only when dispatching a Fusion turn, not on renders or
+  // token events. Quota comes from the existing cached limits hooks.
+  const autoPickForSend = async (text: string): Promise<AutoProviderPick | null> => {
+    const cross = await ensureCrossModels();
+    const hasSubscription = providers.some((p) => p.enabled && subscriptionKeyFor(p) && (autoSwitch || p.id === providerId));
+    const load = hasSubscription && !session?.incognito
+      ? await window.nekko.subscriptionLoad?.(sessionId).catch(() => undefined) : undefined;
+    return autoPickFor(text, cross, load);
   };
 
   // The provider + concrete model this turn will run on: the picked ones, or,
@@ -2031,7 +2045,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     const goalMatch = text.match(/^\/goal\s+([\s\S]+)/i);
     if (goalMatch) {
       const goal = goalMatch[1].trim();
-      const brain = requireBrain(goal);
+      const brain = requireBrain(goal, modelId === AUTO_MODEL_ID ? await autoPickForSend(goal) : null);
       if (!brain) return false;
       await window.nekko.createTask({
         title: `Goal: ${goal.slice(0, 40)}`,
@@ -2051,9 +2065,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
 
     // A capacity-aware Auto pick needs the other providers' model lists; the
     // fetch resolves them fresh rather than trusting state from an old render.
-    const cross = modelId === AUTO_MODEL_ID ? await ensureCrossModels() : crossModels;
-    const pick = modelId === AUTO_MODEL_ID ? autoPickFor(text, cross) : null;
-    const brain = requireBrain(text, pick ?? undefined);
+    const pick = modelId === AUTO_MODEL_ID ? await autoPickForSend(text) : null;
+    const brain = requireBrain(text, pick);
     if (!brain) return false;
     if (pick?.switched) {
       // A switch that never explains itself is a silent downgrade in waiting:
@@ -2179,9 +2192,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     const text = queueItemText(item);
     // Resolve Auto for the queued text, not for the unsent draft. The host
     // receives a concrete provider and model before it stops the current turn.
-    const cross = modelId === AUTO_MODEL_ID ? await ensureCrossModels() : crossModels;
-    const pick = modelId === AUTO_MODEL_ID ? autoPickFor(text, cross) : null;
-    const brain = requireBrain(text, pick ?? undefined);
+    const pick = modelId === AUTO_MODEL_ID ? await autoPickForSend(text) : null;
+    const brain = requireBrain(text, pick);
     if (!brain) return;
     try {
       // IPC resolves after the turn. The host emits session_meta when it
@@ -2226,7 +2238,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     const original = session?.messages.find((m) => m.id === messageId);
     const images = original?.role === 'user' ? original.images ?? [] : [];
     if (!newText.trim() && images.length === 0) return;
-    const brain = requireBrain(newText);
+    const brain = requireBrain(newText, modelId === AUTO_MODEL_ID ? await autoPickForSend(newText) : null);
     if (!brain) return;
     await window.nekko.truncateSession(sessionId, messageId);
     beginTurn(true);
@@ -2268,7 +2280,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     // Resolve the model against the prompt this run is still working on, so Auto
     // mode picks the same tier it picked when the run started.
     const lastUser = [...(session?.messages ?? [])].reverse().find((m) => m.role === 'user');
-    const brain = requireBrain(lastUser?.content ?? '');
+    const text = lastUser?.content ?? '';
+    const brain = requireBrain(text, modelId === AUTO_MODEL_ID ? await autoPickForSend(text) : null);
     if (!brain) return;
     setErrorNotice(null);
     beginResumedRun(sessionId, session?.messages.at(-1)?.id);
@@ -2824,6 +2837,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     (m) => resolveModelAvailability({ model: m, provider: activeProvider, limits: providerLimits }).status === 'ready',
   );
 
+  const subscriptionKeyFor = (p: ProviderConfig) => p.auth === 'subscription' || p.kind === CLAUDE_CODE_PROVIDER_KIND
+    ? limitsKeyFor(p) ?? undefined : undefined;
+
   /**
    * This chat's provider as a pool: its models, whatever live limits it
    * publishes, and whether its turns are free (local or plan-included), which
@@ -2837,6 +2853,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         limits: providerLimits,
         auth: activeProvider?.auth,
         tokenKey: activeProvider?.tokenKey,
+        subscriptionKey: activeProvider && subscriptionKeyFor(activeProvider),
         local: activeProvider ? !cloudProviderAllowed(activeProvider) : undefined,
       }
     : null;
@@ -2893,6 +2910,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
           limits: key ? crossLimits[key] : undefined,
           auth: p.auth,
           tokenKey: p.tokenKey,
+          subscriptionKey: subscriptionKeyFor(p),
           local: !cloudProviderAllowed(p),
         };
       }),
