@@ -29,7 +29,7 @@
 //!   `{ files }`, a starting folder (`nekko_plugins::authoring`).
 //!
 //! - The catalog (#4338): `plugins:catalog`, `plugins:catalogInspect`,
-//!   `plugins:catalogInstall`, `plugins:refreshKillList` (see `plugin_catalog`).
+//!   `plugins:catalogImage`, `plugins:catalogInstall`, `plugins:refreshKillList` (see `plugin_catalog`).
 //!   `plugins:list` marks a plugin on the safety list with `blocked`.
 //!
 //! - Event `plugins:changed` `{ id }` after an install, update, switch or
@@ -74,6 +74,7 @@ pub const CHANNELS: &[&str] = &[
     "plugins:template",
     "plugins:catalog",
     "plugins:catalogInspect",
+    "plugins:catalogImage",
     "plugins:catalogInstall",
     "plugins:refreshKillList",
 ];

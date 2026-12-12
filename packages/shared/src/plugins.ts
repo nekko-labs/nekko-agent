@@ -48,6 +48,15 @@ export interface CatalogPlugin {
   source: { repo: string; path?: string };
   description?: string;
   categories: string[];
+  /** Nekko's pick for the Featured row; only the official catalog can say so. */
+  featured?: boolean;
+  /** The date it was first listed, ISO 8601, for Newly added. */
+  added?: string;
+  /** A picture for lists and a few for the plugin's page: paths inside the plugin's folder, read with `plugins:catalogImage`. */
+  preview?: string;
+  screenshots?: string[];
+  license?: string;
+  homepage?: string;
   /** Newest first. */
   releases: { version: string; commit: string; level: PluginLevel; name?: string; minimumNekko?: string; permissions: string[] }[];
   /** The release this Nekko Agent installs; absent when every release needs a newer one. */
@@ -55,6 +64,16 @@ export interface CatalogPlugin {
   /** The version installed here, if any. */
   installed?: string;
   blocked?: PluginBlocked;
+}
+
+/** The categories the browse page shows as tabs; a catalog may list others, which are not shown as a tab. */
+export const PLUGIN_CATEGORIES = ['themes', 'languages', 'panels', 'skills', 'connectors', 'layouts'] as const;
+export type PluginCategory = (typeof PLUGIN_CATEGORIES)[number];
+
+/** `plugins:catalogImage`: a listed picture, ready for an `<img src>`. */
+export interface CatalogImage {
+  mime: string;
+  dataUrl: string;
 }
 
 /** `plugins:catalog`: Nekko's catalog, and when it was fetched. `error` says why a kept copy is shown. */

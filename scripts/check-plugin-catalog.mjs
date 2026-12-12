@@ -13,8 +13,31 @@ const problems = [];
 const index = JSON.parse(readFileSync('plugins/index.json', 'utf8'));
 if (index.catalogVersion !== 1 || index.owner !== 'nekko-labs') problems.push('plugins/index.json: catalogVersion 1, owner nekko-labs');
 
+// What the browse page reads (#4824). The engine leaves a bad field out; CI says so instead.
+const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+const isDate = (s) => typeof s === 'string' && /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])(T\S+)?$/.test(s);
+function checkBrowseFields(plugin) {
+  const at = (what) => `${plugin.id}: ${what}`;
+  if (plugin.featured !== undefined && typeof plugin.featured !== 'boolean') problems.push(at('"featured" must be true or false'));
+  if (plugin.added !== undefined && !isDate(plugin.added)) problems.push(at('"added" must be an ISO 8601 date, like 2026-12-01'));
+  if (plugin.license !== undefined && (typeof plugin.license !== 'string' || !plugin.license.trim() || plugin.license.length > 64)) problems.push(at('"license" must be a short name, like MIT'));
+  if (plugin.homepage !== undefined && !(typeof plugin.homepage === 'string' && /^https:\/\/\S+$/.test(plugin.homepage) && plugin.homepage.length <= 300)) problems.push(at('"homepage" must be an https link'));
+  const newest = new Map((plugin.releases?.[0]?.files ?? []).map((f) => [f.path, f]));
+  const pictures = [...(plugin.preview === undefined ? [] : [plugin.preview]), ...(plugin.screenshots ?? [])];
+  if (plugin.screenshots !== undefined && !Array.isArray(plugin.screenshots)) problems.push(at('"screenshots" must be a list'));
+  else if ((plugin.screenshots ?? []).length > 8) problems.push(at('at most 8 screenshots'));
+  for (const path of pictures) {
+    const file = newest.get(path);
+    if (!file) problems.push(at(`${path} must be among the newest release's files (so its bytes are pinned)`));
+    else if (!/\.(png|jpe?g|webp)$/i.test(path)) problems.push(at(`${path} must be a png, jpeg or webp`));
+    else if (file.size > MAX_IMAGE_BYTES) problems.push(at(`${path} is larger than 2 MB`));
+  }
+  if (plugin.categories !== undefined && !Array.isArray(plugin.categories)) problems.push(at('"categories" must be a list'));
+}
+
 let checked = 0;
 for (const plugin of index.plugins ?? []) {
+  checkBrowseFields(plugin);
   const folder = plugin.source?.path ?? '';
   for (const release of plugin.releases ?? []) {
     const { commit } = release;

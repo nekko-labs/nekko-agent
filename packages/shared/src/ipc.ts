@@ -402,6 +402,7 @@ export const IpcChannels = {
   pluginsClaudeCode: 'plugins:claudeCode',
   pluginsCatalog: 'plugins:catalog',
   pluginsCatalogInspect: 'plugins:catalogInspect',
+  pluginsCatalogImage: 'plugins:catalogImage',
   pluginsCatalogInstall: 'plugins:catalogInstall',
   pluginsRefreshKillList: 'plugins:refreshKillList',
   pluginsSurfaces: 'plugins:surfaces',
@@ -1585,6 +1586,8 @@ export interface NekkoApi {
   pluginCatalog?(refresh?: boolean): Promise<import('./plugins.js').PluginCatalog>;
   /** What installing a catalog plugin would do; its files are fetched and checked first. */
   inspectCatalogPlugin?(id: string): Promise<import('./plugins.js').CatalogInspection>;
+  /** One of a catalog plugin's listed pictures (its `preview` or a `screenshots` path) as a data URL, checked against the release. */
+  pluginCatalogImage?(id: string, path: string): Promise<import('./plugins.js').CatalogImage>;
   /** Installs or updates a catalog plugin; `approve` is the fingerprint the person was shown. */
   installCatalogPlugin?(id: string, approve?: string): Promise<import('./plugins.js').PluginInstallOutcome>;
   /** The surface registry: official surfaces, then plugins' panels, monitors and commands (#4332). */
