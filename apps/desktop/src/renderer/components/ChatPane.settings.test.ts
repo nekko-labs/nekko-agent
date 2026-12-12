@@ -34,8 +34,8 @@ describe('chatPaneSettings', () => {
   });
 });
 
-import { initialChatBrain } from './ChatPane.settings.js';
-import { AUTO_MODEL_ID } from '@nekko-agent/shared';
+import { chatModelChoice, initialChatBrain } from './ChatPane.settings.js';
+import { AUTO_MODEL_ID, fusionMode } from '@nekko-agent/shared';
 import type { Session } from '@nekko-agent/shared';
 describe('initial chat brain', () => {
   const state = { settings: { defaultProviderId: 'saved', defaultModelId: 'exact' } as AppSettings, activeProviderId: 'first', activeModelId: 'wrong', providers: [{ id: 'first', kind: 'chatgpt' as const, enabled: true }], models: [] };
@@ -82,4 +82,14 @@ describe('initial chat brain with no saved default', () => {
     const settings = { defaultProviderId: 'nekko-engine', defaultModelId: 'gone' } as AppSettings;
     expect(initialChatBrain(null, { ...state, settings })).toEqual({ providerId: 'nekko-engine', modelId: 'gone' });
   });
+});
+
+it('keeps cross-provider or restricted Fusion on when a primary is chosen', () => {
+  for (const flags of [{ autoModel: true, autoProviderSwitch: true }, { autoModel: true, autoProviderSwitch: false }, { autoModel: true, autoProviderSwitch: true, offline: true }]) {
+    const session = { id: 'chat', ...flags } as Session;
+    const picked = { ...session, ...chatModelChoice(session, 'account', 'model') };
+    expect(fusionMode(picked)).toBe(fusionMode(session));
+    expect(picked.fusionPrimary).toEqual({ providerId: 'account', modelId: 'model' });
+  }
+  expect(chatModelChoice(null, 'account', 'model')).toMatchObject({ autoModel: false, autoProviderSwitch: false, fusionPrimary: null });
 });

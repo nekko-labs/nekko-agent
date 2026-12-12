@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { FusionRole, FusionSettings, FusionSide, FusionStrategy, ModelInfo, ProviderConfig } from '@nekko-agent/shared';
-import { FUSION_APPROACHES, fusionApproach, fusionExclusionPatch, fusionIncludes, fusionLead, fusionStrength, isChatModel } from '@nekko-agent/shared';
+import { FUSION_APPROACHES, fusionApproach, fusionExclusionPatch, fusionIncludes, fusionLead, fusionStrength, isChatModel, suggestedFusionExclusions } from '@nekko-agent/shared';
 import { openSettingsGroup } from '../../settingsIndex.js';
 import { CheckIcon, CloudIcon, LaptopIcon } from '../../icons.js';
 import { FusionIcon } from '../../gentleface-icons.js';
@@ -25,6 +25,19 @@ export function fusionEntries(catalog: FusionCatalog, fusion?: FusionSettings): 
       };
     });
   });
+}
+
+/** Seed each unset role independently. A saved empty list is a deliberate “all”. */
+export function fusionStarterSettings(catalog: FusionCatalog, settings: FusionSettings | undefined, favorites: string[], recent: string[]): FusionSettings {
+  const entries = fusionEntries(catalog, settings).filter((e) => e.model.availability?.status !== 'blocked');
+  const excluded = { ...settings?.excluded };
+  for (const role of ['lead', 'subagents'] as const) {
+    if (excluded[role]) continue;
+    const pools = catalog.map(({ provider }) => ({ providerId: provider.id, local: servesLocalModels(provider),
+      models: entries.filter((e) => e.provider === provider && (role === 'lead' ? e.canLead : e.canSubagent)).map((e) => e.model) }));
+    if (pools.some((p) => p.models.length)) excluded[role] = suggestedFusionExclusions(pools, favorites, recent);
+  }
+  return excluded.lead || excluded.subagents ? { ...settings, excluded } : settings ?? {};
 }
 
 const RANK: Record<string, number> = { small: 1, medium: 2, large: 3, frontier: 4 };
@@ -64,19 +77,22 @@ export function fusionStatus(entries: Entry[], fusion: FusionSettings | undefine
 
 /**
  * The model picker's third column (#4527): Fusion, the easy way to run a chat.
- * Off, it offers "Let Nekko decide" and the Approach; on, the Approach, where
- * the lead and the subagents come from first, and which models take part.
+ * The switch keeps the chat’s model choice independent. The Approach, where
+ * the lead and subagents come from first, and which models take part sit below it.
  * A chat on Fusion limited to its own provider (an old Auto chat, an offline
  * or incognito one) says so and offers the rest.
  */
 export function FusionColumn({
-  mode, homeLabel, unavailable, onToggle, onAllowAll, fusion, onFusion, subagents, onSubagents, showSubagents, subagentNote, catalog, onOpenModels,
+  mode, homeLabel, unavailable, loading = false, onClearPrimary, onToggle, onAllowAll, fusion, onFusion, subagents, onSubagents, showSubagents, subagentNote, catalog, onOpenModels,
 }: {
   mode: 'off' | 'provider' | 'all';
   /** The chat's provider, named for a Fusion chat that stays on it. */
   homeLabel: string;
   /** Why Fusion can't route across providers in this chat (offline, incognito), or undefined when it can. */
   unavailable?: string;
+  loading?: boolean;
+  /** Present when the chat has a primary model it can clear without leaving Fusion. */
+  onClearPrimary?: () => void;
   onToggle: (on: boolean) => void;
   onAllowAll: () => void;
   fusion: FusionSettings | undefined;
@@ -111,18 +127,17 @@ export function FusionColumn({
       </h3>
       <div className="flex min-w-0 items-center gap-2 px-3 pb-1">
         <span className="min-w-0 flex-1 text-base font-semibold text-ink">{on ? 'Nekko decides' : 'Let Nekko decide'}</span>
-        {on
-          ? <button type="button" role="switch" aria-checked="true" aria-label="Fusion for this chat" title="Turn Fusion off and stay on one model" className="quiet-switch shrink-0" onClick={() => onToggle(false)} />
-          : <button type="button" className="btn btn-primary shrink-0 gap-1.5 py-1 text-xs" disabled={!!unavailable} title={unavailable ?? 'Let Nekko pick the model for each prompt in this chat'} onClick={() => onToggle(true)} data-fusion-use>
-              <FusionIcon className="h-3.5 w-3.5" />Use Fusion
-            </button>}
+        <button type="button" role="switch" aria-checked={on} aria-label="Fusion for this chat"
+          title={on ? 'Turn Fusion off and stay on one model' : unavailable ?? (loading ? 'Loading available models…' : 'Turn Fusion on for this chat')}
+          className="quiet-switch shrink-0" disabled={!on && (!!unavailable || loading)} onClick={() => onToggle(!on)} />
       </div>
       <p className="px-3 pb-1 text-xs text-ink-soft" data-fusion-pitch>
-        {mode === 'all' ? 'Each prompt goes to the best agents and models for the job.'
+        {mode === 'all' ? 'Choose a primary model, or let Nekko route each prompt.'
           : mode === 'provider' ? unavailable ?? `Stays on ${homeLabel}.`
           : unavailable ?? 'Nekko reads each prompt and sends it to the best agents and models for the job, with lighter work going to subagents. No need to know which model is which.'}
       </p>
-      {mode === 'provider' && !unavailable && <button type="button" className="quiet-row text-2xs text-accent" onClick={onAllowAll} data-fusion-allow-all>Use every provider <span aria-hidden="true">›</span></button>}
+      {on && onClearPrimary && <button type="button" className="quiet-row text-xs text-ink-soft" onClick={onClearPrimary}>Clear primary model</button>}
+      {mode === 'provider' && !unavailable && <button type="button" className="quiet-row text-2xs text-accent" onClick={onAllowAll} disabled={loading} data-fusion-allow-all>Use every provider <span aria-hidden="true">›</span></button>}
 
       <div className="pt-3" role="radiogroup" aria-label="Fusion approach" data-fusion-approach>
         <p className="quiet-group-label-dense px-3 pb-1">Approach</p>
