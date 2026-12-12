@@ -1,7 +1,9 @@
 import React, { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { allowModeChange } from './YoloWarning.js';
 import { createPortal } from 'react-dom';
-import { CHAT_MODE_LABEL } from '@nekko-agent/shared';
+import { CHAT_MODE_LABEL, computerIdOf } from '@nekko-agent/shared';
+import { ComputerGlyph, computerBlock, thisComputerName } from './ComputerChip.js';
+import { canMoveChat, moveBlankChat, useRunOnShown } from './RunOnPicker.js';
 import type { ChatMode, EffortLevel, SavedModeSummaryPart, ExecutionMode, ModelScope, GuidanceLevel, ChatMemory, SavedMode, SavedModeIcon, Session, ToolApproach, WorkModeId } from '@nekko-agent/shared';
 import {
   CONNECTOR_CATALOG, WORK_MODES, chatModelScope, defaultSavedMode, getExecutionMode, getWorkMode, isStarterMode, matchSavedMode, newSavedModeId,
@@ -17,6 +19,7 @@ import {
 } from '../icons.js';
 import { BrainCircuitIcon, CHAT_MODE_ICON, FusionIcon, GfLockIcon, ShieldQuestionIcon } from '../gentleface-icons.js';
 import { HoverTip } from './HoverTip.js';
+import { usePluginConnectors } from './pluginConnectors.js';
 
 const WORKTREE_DOCS = 'https://git-scm.com/docs/git-worktree';
 export const CODE_MODE_DOCS = 'https://nekkoagent.com/docs/code-mode';
@@ -246,6 +249,10 @@ export function ModePanel({
   const defaultId = defaultSavedMode(settings)?.id;
   const execution = getExecutionMode(session);
   const sandbox = execution === 'sandbox';
+  const runOnComputers = useStore((s) => s.computers);
+  const runOnHere = computerIdOf(session.id);
+  const runOnComputer = runOnComputers.find((c) => c.id === runOnHere) ?? null;
+  const movable = useRunOnShown() && canMoveChat(session);
   const workMode = getWorkMode(session.workMode);
   const orchestrate = session.orchestrate === true;
   const narrow = typeof window !== 'undefined' && window.innerWidth < 720;
@@ -295,7 +302,11 @@ export function ModePanel({
   const { enabled: toolsOn, usable: toolsUsable } = toolCounts(session, tools);
   const mcpServers = settings?.mcpServers ?? [];
   const mcpOff = new Set(session.disabledMcpServers ?? []);
-  const mcpOn = mcpServers.filter((s) => s.enabled && !mcpOff.has(s.id)).length;
+  // Connectors a plugin brings are on while the plugin is; a chat can still switch them off.
+  const pluginConnectors = usePluginConnectors();
+  const mcpOn = mcpServers.filter((s) => s.enabled && !mcpOff.has(s.id)).length
+    + pluginConnectors.filter((c) => !mcpOff.has(c.serverId)).length;
+  const mcpCount = mcpServers.length + pluginConnectors.length;
   const connected = (settings?.connectors ?? []).filter((c) => c.connected);
   const connectorsOff = new Set(session.disabledConnectors ?? []);
   const connectorsOn = connected.filter((c) => !connectorsOff.has(c.kind)).length;
@@ -322,9 +333,11 @@ export function ModePanel({
           {sandbox ? <p className="mode-note">MCP is unavailable in Sandbox.</p>
             : session.offline ? <p className="mode-note">Internet is blocked for this chat, so MCP servers are off.</p>
             : <p className="mode-note">Which servers' tools this chat sees. A server switched off here keeps running for other chats.</p>}
-          {mcpServers.length === 0 && <p className="mode-note">No MCP servers yet.</p>}
+          {mcpCount === 0 && <p className="mode-note">No MCP servers yet.</p>}
           {mcpServers.map((m) => flyItem(m.id, m.name, !m.enabled ? 'Off in Settings for every chat' : m.url != null ? 'http' : 'stdio', !mcpOff.has(m.id),
             (on) => void actions.setMcpServer(m.id, on), sandbox || !!session.offline || !m.enabled, { 'data-chat-mcp': m.id }))}
+          {pluginConnectors.map((c) => flyItem(c.serverId, c.name, `From ${c.pluginName}`, !mcpOff.has(c.serverId),
+            (on) => void actions.setMcpServer(c.serverId, on), sandbox || !!session.offline, { 'data-chat-mcp': c.serverId }))}
           <button className="mode-link" onClick={() => goTo('settings')}>Add or turn off servers for every chat in Settings</button>
         </>
       : f === 'connectors'
@@ -433,9 +446,18 @@ export function ModePanel({
             <p className="mode-sec"><CubeIcon /> Environment</p>
             <div className="mode-row is-stacked">
               <span className="mode-ic">{sandbox ? <CubeIcon /> : <LaptopIcon />}</span>
-              <span className="min-w-0 flex-1">{title('Run on', sandbox ? 'A local container. Only scoped files and bash; host previews, hooks and MCP are off.' : 'Your machine, with your shell, apps and credentials.')}</span>
-              {tiles<'local' | 'sandbox'>('Run on', sandbox ? 'sandbox' : 'local', [['local', 'Local machine', <LaptopIcon />, { 'data-execution': 'local' }], ['sandbox', 'Sandbox', <CubeIcon />, { 'data-execution': 'sandbox' }]],
-                (v) => void (v === 'sandbox' ? (sandbox ? onSandboxSetup() : actions.setExecution('sandbox')) : sandbox && actions.setExecution(session.gitIsolation === false ? 'unified' : 'worktree')))}
+              <span className="min-w-0 flex-1">{title('Run on', sandbox ? 'A local container. Only scoped files and bash; host previews, hooks and MCP are off.' : runOnComputer ? `${runOnComputer.name}, with its folders, tools and models.` : 'Your machine, with your shell, apps and credentials.')}</span>
+              {tiles<string>('Run on', sandbox ? 'sandbox' : runOnHere ?? 'local', [['local', thisComputerName(), <LaptopIcon />, { 'data-execution': 'local' }],
+                // A chat that has not started can move to a connected computer (a new chat there takes its place).
+                // Only computers that can take a chat now; the composer's Run on menu says why the others can't.
+                ...(movable ? runOnComputers.filter((c) => !computerBlock(c)).map((c): [string, string, ReactNode, Record<string, string>] => [c.id, c.name, <ComputerGlyph icon={c.icon ?? 'desktop'} className="h-4 w-4" />, { 'data-run-on-choice': c.id }]) : []),
+                ...(runOnHere ? [] : [['sandbox', 'Sandbox', <CubeIcon />, { 'data-execution': 'sandbox' }] as [string, string, ReactNode, Record<string, string>]])],
+                (v) => {
+                  if (v === (runOnHere ?? 'local')) return;
+                  if (v !== 'local' && v !== 'sandbox') { void moveBlankChat(session.id, v); return; }
+                  if (runOnHere) { if (v === 'local') void moveBlankChat(session.id, null); return; }
+                  void (v === 'sandbox' ? (sandbox ? onSandboxSetup() : actions.setExecution('sandbox')) : sandbox && actions.setExecution(session.gitIsolation === false ? 'unified' : 'worktree'));
+                })}
             </div>
             <div className={`mode-row ${sandbox ? 'is-disabled' : ''}`}>
               <span className="mode-ic"><WorktreeIcon /></span>
@@ -466,7 +488,7 @@ export function ModePanel({
                 (v) => void (!sandbox && actions.setApprovals(v)))}
             </div>
             {flyRow('tools', <WrenchIcon />, 'Tools', `${toolsOn} of ${toolsUsable} on`)}
-            {flyRow('mcp', <ServerIcon />, 'MCP servers', sandbox ? 'Off in Sandbox' : session.offline ? 'Off while offline' : `${mcpOn} of ${mcpServers.length} on`)}
+            {flyRow('mcp', <ServerIcon />, 'MCP servers', sandbox ? 'Off in Sandbox' : session.offline ? 'Off while offline' : `${mcpOn} of ${mcpCount} on`)}
             {flyRow('connectors', <PlugIcon />, 'Connectors', sandbox ? 'Off in Sandbox' : session.offline ? 'Off while offline' : `${connectorsOn} of ${connected.length} on`)}
           </section>
 

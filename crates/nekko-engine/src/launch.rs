@@ -530,6 +530,25 @@ pub(crate) fn flyx_args(model: &Value, port: &str, params: &Value, drafter: Opti
     args
 }
 
+/// Bloomery's command line for one load (`bloomeryArgs`). The file's
+/// architecture picks Bloomery's own server for it; the placement across the
+/// card, RAM and disk is Bloomery's. Only the flags every one of its servers
+/// takes are passed. The context is always named: with none, Bloomery sizes
+/// one up to 262,144 tokens, which its Windows build fails to map (seen on an
+/// RTX 5090, 0.4.6).
+pub(crate) fn bloomery_args(model: &Value, port: &str, context: f64) -> Vec<String> {
+    vec![
+        "-m".into(),
+        text(model.get("path")),
+        "--host".into(),
+        "127.0.0.1".into(),
+        "--port".into(),
+        port.into(),
+        "--ctx-size".into(),
+        (context.max(1.0) as u64).to_string(),
+    ]
+}
+
 /* ------------------------------------------------------------ companions */
 
 fn exists(p: &str) -> bool {
@@ -1019,6 +1038,17 @@ mod flyx_launch_tests {
         assert!(args.contains(&"owner/qwen3/q4".into()));
         assert!(args.contains(&"--no-browser".into()));
         assert!(!args.iter().any(|a| a == "--drafter"));
+    }
+
+    #[test]
+    fn bloomery_args_name_the_file_the_loopback_port_and_the_context() {
+        let args = bloomery_args(&model("/models/qwen3.6.gguf", "owner/qwen3.6/q4"), "{port}", 65_536.0);
+        assert_eq!(
+            args,
+            ["-m", "/models/qwen3.6.gguf", "--host", "127.0.0.1", "--port", "{port}", "--ctx-size", "65536"]
+        );
+        // Flags only some of its servers take are never passed.
+        assert!(!args.iter().any(|a| a == "--alias" || a == "--ctx" || a == "--parallel"));
     }
 
     #[test]

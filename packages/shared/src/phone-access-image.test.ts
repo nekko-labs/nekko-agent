@@ -11,7 +11,7 @@ describe('approved phone image boundary #2162', () => {
     expect(phoneChannelClass('chat:generateImage')).toBe('change');
     expect(() => checkPhoneAccess('engine:models', { read: false, change: true })).toThrow('read-off');
     expect(() => checkPhoneAccess('chat:generateImage', { read: true, change: false })).toThrow('change-off');
-    for (const c of ['engine:install', 'engine:removeModel', 'engine:downloadModel', 'engine:generateImage', 'image:fetch', 'file:read']) {
+    for (const c of ['engine:install', 'engine:removeModel', 'engine:downloadModel', 'engine:generateImage', 'image:fetch', 'file:read', 'file:imageThumbnail']) {
       expect(phoneChannelAllowed(c), c).toBe(false);
     }
   });

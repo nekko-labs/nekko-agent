@@ -16,6 +16,7 @@ mod agent_apps;
 mod agent_logs;
 mod api_server;
 mod app_config;
+mod archive_sync;
 mod artifacts;
 mod audit;
 mod auto_continue;
@@ -41,6 +42,7 @@ mod connectivity;
 mod connectivity_resume;
 mod connectors;
 mod context;
+mod customizations;
 mod datalock;
 mod decide;
 mod decisions;
@@ -78,6 +80,10 @@ mod native;
 mod nekko_app_offers;
 mod oauth;
 mod pair_lobby;
+mod plugin_catalog;
+mod plugin_tools;
+mod plugins;
+mod prefs_sync;
 // Prompt integration for Orchestrate is separate from its read-only projection.
 #[allow(dead_code)]
 mod orchestrate_state;
@@ -182,6 +188,8 @@ fn main() -> std::process::ExitCode {
     // `<dataDir>/logs/nekkod.log` (logs.rs): stderr teed to a rotating file,
     // held until main returns so the last lines are copied out.
     let machine_dir = profiles::MachineDir::new(std::path::Path::new(&cfg.data_dir));
+    // Plugin code never reads or writes the data folder or the CLI's link (#4337).
+    nekko_tools::os_sandbox::protect(vec![machine_dir.dir().to_path_buf(), cli_install::cli_link_dir()]);
     let _daemon_log = logs::start_daemon_log(&machine_dir.join("logs"));
     logs::note(&format!("nekkod {} starting, pid {}", env!("CARGO_PKG_VERSION"), std::process::id()));
     // Before the move below: its secrets step reads the keychain, and a
@@ -467,8 +475,22 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
             busy: Arc::new(move |id| busy.get().is_some_and(|t| t.running_sessions().iter().any(|s| s == id))),
         });
         cloud.attach_reusable(reusable::store(settings.store.clone(), scope.dir().to_path_buf()));
+        cloud.attach_prefs(prefs_sync::store(settings.store.clone(), scope.dir().to_path_buf(), hub.clone()));
         cloud
     };
+    {
+        // A store-level notifier covers setOptions, cascades and complete_session alike.
+        // Keep only a weak reference: Cloud itself holds the session store.
+        let cloud = Arc::downgrade(&cloud);
+        archive_sync::start(&sessions, move || {
+            let cloud = cloud.upgrade();
+            async move {
+                if let Some(cloud) = cloud {
+                    let _ = cloud.sync_archive_change().await;
+                }
+            }
+        });
+    }
     // Wire the Cloud client into the automation engine so GitHub actions can
     // post as nekko-agent[bot] (decision 0140, phase 3).
     automation.set_cloud(cloud.clone());
@@ -598,6 +620,11 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
         .clone()
         .filter(|_| cfg.browser_bridge.is_some())
         .map(|n| native::Native::new(n, cfg.app_version.clone()));
+    let claude_policy = Arc::new(claude_policy::ClaudePolicyStore::new(
+        Some(machine_dir.dir().to_path_buf()),
+        cfg.native.as_ref().is_some_and(|n| n.is_packaged),
+        Some(settings.store.clone()),
+    ));
     let ctx = Ctx {
         profiles: profiles.clone(),
         machine_dir: machine_dir.clone(),
@@ -606,6 +633,7 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
         engine: engine.clone(),
         turns: Arc::new(
             turns::Turns::new(profiles.clone(), engine.decide.clone(), sandboxes.clone())
+                .with_claude_policy(claude_policy.clone())
                 .with_bridge(cfg.browser_bridge.clone().map(|b| (b.url, b.token)))
                 .with_media(server.clone()),
         ),
@@ -638,11 +666,7 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
             decision_models_url: cfg.decision_models_url.clone(),
         }),
         update_checks: small_services::UpdateChecks::new(),
-        claude_policy: Arc::new(claude_policy::ClaudePolicyStore::new(
-            Some(machine_dir.dir().to_path_buf()),
-            cfg.native.as_ref().is_some_and(|n| n.is_packaged),
-            Some(settings.store.clone()),
-        )),
+        claude_policy,
         model_feed: Arc::new(model_feed::ModelFeedStore::new(machine.clone(), Some(machine_dir.dir().to_path_buf()))),
         messaging: messaging.clone(),
         native: native.clone(),
@@ -716,6 +740,7 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
                 let serde_json::Value::Array(args) = args else {
                     return Err(format!("{channel}: args is not a list"));
                 };
+                plugins::check_phone_call(&ctx, &channel, &args)?;
                 routes::route(&ctx, &channel, args).await
             })
         }));
@@ -741,6 +766,12 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
     telemetry::start(ctx.clone());
     // A setup email that didn't reach Nekko Cloud is sent again later.
     feedback::start_retry(ctx.clone());
+    // Nekko's plugin safety list, at start and every 6 hours (#4338).
+    plugin_catalog::configure(
+        cfg.plugin_raw_url.clone(),
+        cfg.app_version.clone().unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string()),
+    );
+    plugin_catalog::start(ctx.clone());
     // Claude Agent chats' idle Claude Code children are ended after 5 minutes.
     ctx.turns.harness.start_reaper();
     // Agent-app chats' idle app processes likewise, and the terminals they run commands in.

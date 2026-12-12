@@ -70,7 +70,23 @@ private final class RefreshFixtureConnection: RemoteConnection, @unchecked Senda
     func registerPush(token: String) async throws {}
     func registerCard(token: String?, startToken: String?, level: LiveLevel, computerId: String, computerName: String) async throws {}
     func call(_ channel: String, _ args: [JSONValue], timeout: TimeInterval?) async throws -> JSONValue {
+        let launch = ProcessInfo.processInfo.arguments
+        let smartCoding = launch.contains("-refreshSmartCoding")
+        let smartGeneral = launch.contains("-refreshSmartGeneral")
+        if channel == "workspace:gitStatus", smartGeneral { return ["repo": true] }
         guard channel == Channels.sessionGet else { return .null }
+        if smartCoding || smartGeneral {
+            let messages: [JSONValue] = [
+                ["id": "u1", "role": "user", "content": .string(smartCoding ? "Explain this Python stack trace." : "Compare flights to Osaka.")],
+                ["id": "a1", "role": "assistant", "toolCalls": [["id": "check", "name": "read_file", "input": ["path": "notes.txt"]]]],
+                ["id": "t1", "role": "tool", "toolResult": ["toolCallId": "check", "output": "ok"]],
+                ["id": "a2", "role": "assistant", "content": "Here is what I found."],
+            ]
+            var sample: [String: JSONValue] = ["id": "refresh-fixture", "title": "Smart working steps", "modelId": "claude-opus-5-5",
+                                                "updatedAt": 1793800000000, "messages": .array(messages)]
+            if smartGeneral { sample["workspaceId"] = "code" }
+            return .object(sample)
+        }
         let read = lock.withLock { reads += 1; return reads }
         if read > 1 {
             await MainActor.run { RefreshFixtureReloads.shared.count = read - 1 }
@@ -103,6 +119,25 @@ private final class RefreshFixtureConnection: RemoteConnection, @unchecked Senda
                 ["id": "a3", "role": "assistant", "content": "The ledgers agree with the audit totals."],
             ]
             return ["id": "refresh-fixture", "title": "Ledger audit", "modelId": "claude-opus-5-5",
+                    "updatedAt": 1793800000000, "messages": .array(messages)]
+        }
+        if ProcessInfo.processInfo.arguments.contains("-refreshAsk") {
+            // A Claude Code chat's question (`AskUserQuestion`, its own wording) and a skipped one of Nekko's own.
+            let ask: (String, String, JSONValue) -> JSONValue = { id, q, tool in
+                ["id": .string("a-\(id)"), "role": "assistant", "content": "", "toolCalls": [["id": .string(id), "name": tool,
+                 "input": ["questions": [["id": "q1", "question": .string(q), "options": [["label": "Staging"], ["label": "Production"]]]]]]]]
+            }
+            let messages: [JSONValue] = [
+                ["id": "u1", "role": "user", "content": "Ship the release."],
+                ask("ask1", "Where should the release go first?", "AskUserQuestion"),
+                ["id": "r1", "role": "tool", "content": "", "toolResult": ["toolCallId": "ask1", "output":
+                    "The user answered: \"Where should the release go first?\"=\"Staging\". Read the answers carefully and follow what they actually say."]],
+                ask("ask2", "Should I post in the team channel?", "ask_user"),
+                ["id": "r2", "role": "tool", "content": "", "toolResult": ["toolCallId": "ask2", "output":
+                    "The user did not answer. Do not ask again: pick the most reasonable option, say which one you picked and why, and carry on."]],
+                ["id": "a3", "role": "assistant", "content": "Staging has the release. I didn’t post in the team channel."],
+            ]
+            return ["id": "refresh-fixture", "title": "Ship the release", "modelId": "claude-opus-5-5",
                     "updatedAt": 1793800000000, "messages": .array(messages)]
         }
         let count = ProcessInfo.processInfo.arguments.contains("-refreshLongChat") ? 30 : 2

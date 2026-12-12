@@ -15,9 +15,9 @@ import { UpdateProvider } from '../components/UpdateBanner.js';
 
 describe('Settings Customize section', () => {
   it('replaces the separate presentation groups with team support before General and phone pairing', () => {
-    expect(SETTINGS_GROUPS.map(group => group.id)).toEqual(['profile', 'support', 'account', 'cloud', 'general', 'customize', 'agents', 'tools', 'storage', 'safety', 'connections', 'phone', 'system', 'developer']);
-    // The id stays customize so links into it keep working; the rail says Appearance.
-    expect(SETTINGS_GROUPS.find(group => group.id === 'customize')?.label).toBe('Appearance');
+    expect(SETTINGS_GROUPS.map(group => group.id)).toEqual(['profile', 'support', 'account', 'cloud', 'general', 'customize', 'agents', 'tools', 'plugins', 'storage', 'safety', 'connections', 'phone', 'system', 'developer']);
+    // The id stays customize so links into it keep working; the rail says Look and layout.
+    expect(SETTINGS_GROUPS.find(group => group.id === 'customize')?.label).toBe('Look and layout');
   });
 
   it('groups personalization once, keeps anchors and separates operational settings', () => {
@@ -43,7 +43,7 @@ describe('Settings Customize section', () => {
       expect(customize).toContain(`id="${id}"`);
       expect(html.split(`id="${id}"`)).toHaveLength(2);
     }
-    // The system prompt shapes agents, so it sits with them rather than with Appearance.
+    // The system prompt shapes agents, so it sits with them rather than with Look and layout.
     const agents = groups.find(group => group.startsWith('<div id="settings-agents"'))!;
     expect(agents).toContain('System prompt');
     expect(customize).not.toContain('System prompt');

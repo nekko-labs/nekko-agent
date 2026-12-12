@@ -21,7 +21,7 @@ export const EXPERIMENTAL_FLAGS = [
   { key: 'design', label: 'Design board', desc: 'Show the Design tab: sketch or describe a UI and generate live prototypes.' },
   { key: 'profiles', label: 'Profiles', desc: 'Keep Personal, Work and other profiles, each with its own icon and colour, and switch from the sidebar. Chats are sorted by profile, but not isolated yet: models in one profile can still reach the others.' },
   { key: 'memory', label: 'Memory', desc: 'Show the Memory tab: browse and edit global and per-project memory.' },
-  { key: 'fleet', label: 'Fleet', desc: 'Show Fleet under More: every connected machine and what it is running. A placeholder while the page is designed.' },
+  { key: 'fleet', label: 'Fleet', desc: 'Show Fleet under Extras: every connected machine and what it is running. A placeholder while the page is designed.' },
   { key: 'workflowLoopbackListener', label: 'Scheduled task loopback listener', desc: 'Listen on 127.0.0.1:1441 for inbound scheduled task webhooks (desktop only).' },
 ] as const;
 
@@ -48,7 +48,7 @@ const toggle = (get: (s: AppSettings) => boolean, set: (v: boolean, s: AppSettin
 export const SETTINGS_INDEX: SettingEntry[] = [
   { id: 'telemetry', label: 'Help improve Nekko Agent', group: 'support', keywords: 'usage crash reports telemetry analytics privacy', control: toggle((s) => s.telemetry?.enabled === true, (v) => ({ telemetry: telemetryChoice(v) })) },
   // Every rail item the person can hide (Settings > Appearance > Sidebar), experimental pages aside.
-  ...(['artifacts', 'code', 'git', 'workflows', 'models', 'more', 'skills', 'connectors'] as const).map((key): SettingEntry => ({
+  ...(['artifacts', 'models', 'code', 'git', 'workflows', 'more', 'skills', 'connectors', 'plugins'] as const).map((key): SettingEntry => ({
     id: `sidebar-${key}`, label: `Show ${translate('en', `nav.${key}`)} in sidebar`, group: 'customize', keywords: 'view nav rail hide',
     control: toggle((s) => railItemVisible(key, s.sidebarViews), (v, s) => ({ sidebarViews: { ...s.sidebarViews, [key]: v } })),
   })),
@@ -61,6 +61,7 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   { id: 'confirm-deletions', label: 'Confirm deletions', group: 'general', keywords: 'delete prompt', control: toggle((s) => s.skipDeleteConfirmation !== true, (v) => ({ skipDeleteConfirmation: !v })) },
   { id: 'close-behavior', label: 'When I close the window', group: 'general', keywords: 'tray quit shut down desktop behavior', control: { kind: 'select', options: [{ value: 'tray', label: 'Keep running in tray' }, { value: 'shutdown', label: 'Shut down Nekko' }], get: (s) => s.desktopCloseBehavior ?? 'tray', set: (v) => ({ desktopCloseBehavior: v === 'shutdown' ? 'shutdown' : 'tray' }) } },
   { id: 'low-memory', label: 'When memory runs low', group: 'general', keywords: 'ram memory tray close app free unload shut down local models', control: { kind: 'select', options: [{ value: 'ask', label: 'Ask me' }, { value: 'release', label: 'Shut down local models' }, { value: 'ignore', label: 'Do nothing' }], get: (s) => s.lowMemoryAction ?? 'ask', set: (v) => ({ lowMemoryAction: v === 'release' || v === 'ignore' ? v : undefined }) } },
+  { id: 'reduce-motion', label: 'Reduce motion', group: 'customize', keywords: 'accessibility animation animations motion still calm vestibular', control: { kind: 'select', options: [{ value: 'system', label: 'Match system' }, { value: 'always', label: 'Always' }], get: (s) => (s.reduceMotion === 'always' ? 'always' : 'system'), set: (v) => ({ reduceMotion: v === 'always' ? 'always' : 'system' }) } },
   { id: 'agent-activity-animation', label: 'Agent activity animation', group: 'customize', keywords: 'animations accessibility motion reduce nekko moving panel', control: toggle((s) => s.agentActivityAnimation !== false, (v) => ({ agentActivityAnimation: v })) },
   { id: 'mascot', label: 'Show Nekko mascot', group: 'customize', keywords: 'fun cat', control: toggle((s) => s.mascotEnabled === true, (v) => ({ mascotEnabled: v })) },
   { id: 'tray-farewell', label: 'Tray farewell', group: 'customize', keywords: 'fun goodbye', control: toggle((s) => s.trayFarewellEnabled !== false, (v) => ({ trayFarewellEnabled: v })) },
@@ -85,7 +86,7 @@ export const SETTINGS_PAGES: Array<{ group: string; label: string; keywords: str
   { group: 'support', label: 'Help out the Nekko Team', keywords: 'support star starred github improve usage crash reports telemetry privacy' },
   { group: 'cloud', label: 'Nekko Cloud', keywords: 'account sign in sign out plan billing sync chats library devices recovery key fleet management organization team share computers delete account' },
   { group: 'general', label: 'General', keywords: 'voice dictation notifications chat history chats archive complete idle delete confirm desktop behavior close window tray low memory language tips setup wizard' },
-    { group: 'customize', label: 'Appearance', keywords: 'customize view theme agents wall fun style fonts text size accessibility bigger larger smaller motion animation animations reduce what shows show hide pieces controls simple detailed working steps smart tool calls fold reasoning hide show developer screens desktops monitors new agents placement balanced main screen' },
+    { group: 'customize', label: 'Look and layout', keywords: 'appearance look layout your look export style plugin sync follow other computers this computer only customize view theme agents wall fun style fonts text size accessibility bigger larger smaller motion animation animations reduce what shows show hide pieces controls simple detailed working steps smart tool calls fold reasoning hide show developer screens desktops monitors new agents placement balanced main screen' },
   { group: 'agents', label: 'Agents', keywords: 'agent loop system prompt wrapper customization prompt size profiles hooks spec-driven development orchestration delegation routes automations' },
   { group: 'safety', label: 'Safety', keywords: 'chat modes default mode no restrictions yolo ask security step-up sandbox guardrails permissions' },
   { group: 'connections', label: 'Connections', keywords: 'network activity log all connections off' },

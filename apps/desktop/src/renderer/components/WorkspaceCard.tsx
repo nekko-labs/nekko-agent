@@ -3,13 +3,13 @@ import { ComputerChip, useComputerOf } from './ComputerChip.js';
 import { syncedComputer, syncedHomes } from '../syncedComputers.js';
 import React, { memo, useMemo, useRef, useState } from 'react';
 import type { BlockedReason, SessionLane, SessionSummary, TerminalInfo, WorkspaceFolder } from '@nekko-agent/shared';
-import { getSessionWorkspaceIds, guessContextWindow, reportedClaudeCodeContext, shortModelName } from '@nekko-agent/shared';
+import { getSessionWorkspaceIds, guessContextWindow, isCodingRequest, reportedClaudeCodeContext, shortModelName } from '@nekko-agent/shared';
 import { isDraftChat, useStore, type Workspace } from '../store.js';
 import { useShown } from '../simpleMode.js';
 import { allPanes } from '../layout.js';
 import { useGitStatus } from '../useGitStatus.js';
 import {
-  ArchiveIcon, BranchIcon, CheckIcon, CloseIcon, CompactIcon, PencilIcon, QuestionIcon, RobotIcon, RocketIcon, SleepIcon, TerminalIcon, TrashIcon,
+  ArchiveIcon, BranchIcon, ChatIcon, CheckIcon, CloseIcon, CodeIcon, CompactIcon, PencilIcon, QuestionIcon, RobotIcon, RocketIcon, SleepIcon, TerminalIcon, TrashIcon,
   WarningIcon, WorktreeIcon,
 } from '../icons.js';
 import { ARCHIVE_ROW_ATTR, archiveWithExit } from '../archiveExit.js';
@@ -271,19 +271,23 @@ function WorkspaceCardImpl({
   // The project this row belongs to, worked out from everything the chat records (projectOfChat.ts).
   const parentChat = useStore((s) => (session?.parentSessionId ? s.sessions.find((c) => c.id === session.parentSessionId) : undefined));
   const [projectIconRevision, refreshChatIcon] = React.useReducer((revision: number) => revision + 1, 0);
-  const asked = useChatProject(session && !computer && !home && !session.sandbox && !session.sandboxRepos?.length && session.workspaceId ? session : undefined, projectIconRevision);
+  const codingChat = isCodingRequest(session?.firstUserText);
+  const asked = useChatProject(codingChat && session && !computer && !home && !session.sandbox && !session.sandboxRepos?.length && session.workspaceId ? session : undefined, projectIconRevision);
   // What the chat keeps draws at once, and is all a chat synced from another computer has.
   const checkout = asked ?? session?.chatProject ?? null;
   const projectMatch = useMemo<ProjectMatch | null>(() => {
     // A workspace group still owns the chat for dragging and filtering, but
     // a nested checkout isn't redundant with its parent folder's heading.
-    if (checkout) {
+    if (session && !codingChat) return null;
+    if (checkout && (checkout.nested !== false || checkout.repo)) {
       if (!showProjectAvatar && checkout.nested === false) return null;
       return keptProject(checkout, !computer && !home && projects.some((p) => p.id === checkout.workspaceId));
     }
     if (!showProjectAvatar || computer || home) return null;
-    return session ? projectOfChat(session, projects, parentChat ? [parentChat] : []) : projectOfTerminal(terminal, projects);
-  }, [checkout, showProjectAvatar, session, terminal, projects, parentChat, computer, home]);
+    if (!session) return projectOfTerminal(terminal, projects);
+    // A saved directory (for example `code`) isn't necessarily a repository.
+    return projectOfChat(session, projects.filter(p => p.repo), parentChat ? [parentChat] : []);
+  }, [checkout, showProjectAvatar, session, terminal, projects, parentChat, computer, home, codingChat]);
   // Only a locally resolved nested checkout can use the chat route. Never
   // substitute the parent folder or an identically named local repo for it.
   const publishTarget = !projectMatch || computer || home ? null
@@ -400,7 +404,9 @@ function WorkspaceCardImpl({
       {zoneTint !== undefined && <span className="agent-chip-zone" style={{ background: `var(--zone-tint-${zoneTint})` }} aria-hidden />}
       <div className="agent-chip-heading flex items-center gap-2">
         {terminal ? <TerminalIcon className="h-3.5 w-3.5 shrink-0" /> : !(hideDoneGlyph && statusGroupOf(session, status) === 'status:done') && <StatusIcon status={status ?? (session ? agentStatusOfLane('idle', undefined, wakeSourcesOf(session)) : 'idle')} />}
-        {/* The card has no description line, so the dot leads the title. */}
+        {session && !projectMatch && <span className="shrink-0 text-ink-faint" role="img" aria-label={codingChat ? 'Coding chat' : 'Conversation'} data-chat-intent={codingChat ? 'coding' : 'conversation'}>
+          {codingChat ? <CodeIcon className="h-3.5 w-3.5" /> : <ChatIcon className="h-3.5 w-3.5" />}
+        </span>}
         {projectMatch && <ProjectAvatar match={projectMatch} publishTarget={publishTarget} onPublished={() => {
           if (publishTarget?.kind === 'workspace') refreshProjectIcon(publishTarget.id);
           else if (publishTarget?.kind === 'chat') {

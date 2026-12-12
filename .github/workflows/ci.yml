@@ -61,6 +61,9 @@ jobs:
       # (crates/nekkod/src/profiles/); no new join onto the raw data folder.
       - name: Data folder joins
         run: node scripts/check-data-dir-joins.mjs
+      # Nekko's official plugin catalog (plugins/, #4338): each release is the bytes at its commit.
+      - name: Plugin catalog
+        run: node scripts/check-plugin-catalog.mjs
       - name: Skip a scheduled run when main has not moved
         id: fresh
         env:
@@ -155,6 +158,19 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - if: runner.os == 'Linux'
         run: cargo fmt --all -- --check
+      # Profiles' shell confinement (crates/nekko-tools/tests/confine_linux.rs)
+      # runs under bubblewrap. ubuntu-latest ships it (0.11.1 on 2026-12-10), so
+      # the install is a no-op that keeps the tests running if the image drops
+      # it. They skip where bwrap cannot start; NEKKO_EXPECT_BWRAP makes a skip
+      # a failure once this probe shows it can.
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y --no-install-recommends bubblewrap || { sudo apt-get update -q && sudo apt-get install -y --no-install-recommends bubblewrap; }
+          if bwrap --unshare-pid --dev-bind / / --proc /proc -- /bin/true; then
+            echo "NEKKO_EXPECT_BWRAP=1" >> "$GITHUB_ENV"
+          else
+            echo "::notice::bubblewrap cannot start on this runner; the Linux confinement tests will skip"
+          fi
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       # Every crate, even after one fails: a failure in one crate must not hide the rest.
       - run: cargo test --workspace --locked --no-fail-fast
@@ -422,6 +438,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
           SHA: ${{ github.event.pull_request.head.sha }}
+          # Repository variable: 'off' makes Native iOS advisory (it still runs and reports) while its suite is repaired.
+          NATIVE_IOS_BLOCKING: ${{ vars.NATIVE_IOS_BLOCKING }}
         run: node scripts/ci-label-gate.mjs pr --pr "$PR" --sha "$SHA"
       - name: File the scheduled failure
         if: failure() && github.event_name == 'schedule'

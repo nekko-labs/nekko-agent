@@ -257,6 +257,10 @@ struct SettingsView: View {
                     LabeledContent("Simple mode", value: prefs.expertMode ? String(localized: "Detailed") : String(localized: "Simple"))
                 }
                 .accessibilityIdentifier("settings.simpleMode")
+                NavigationLink(value: Route.accessibility) {
+                    LabeledContent("Accessibility", value: prefs.reduceMotion == .always ? String(localized: "Reduce motion") : String(localized: "Match iPhone"))
+                }
+                .accessibilityIdentifier("settings.accessibility")
                 Button {
                     if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                 } label: {
@@ -403,6 +407,10 @@ struct SettingsView: View {
                         .foregroundStyle(palette.inkSoft)
                 }
                 .disabled(!store.pcSettings.known || store.conn != .online)
+                Section {
+                    NavigationLink(value: Route.plugins) { Label("Plugins", systemImage: "puzzlepiece.extension").labelStyle(.quietRow) }
+                        .accessibilityIdentifier("settings.plugins")
+                }
             }
             if phone.available {
                 Section {
@@ -493,6 +501,7 @@ struct ThemePicker: View {
             LabeledContent {
                 HStack(spacing: 8) {
                     if let icon = Self.icon(selection) { ThemeGlyph(icon: icon, preset: ThemePreset.find(selection)) }
+                    else if let preset = ThemePreset.find(selection) { PluginThemeSwatch(preset: preset) }
                     Text(Self.name(selection))
                 }
             } label: { Text("Theme") }
@@ -513,8 +522,8 @@ struct ThemePicker: View {
         case "light": return String(localized: "Light")
         case "dark": return String(localized: "Dark")
         default:
-            guard let p = ThemePreset.find(id) else { return id }
-            return p.family.map { "\($0) · \(p.label)" } ?? p.label
+            guard let p = ThemePreset.find(id) else { return Appearance.isPluginThemeId(id) ? String(localized: "Unavailable theme") : id }
+            return p.family.map { $0 == p.label ? p.label : "\($0) · \(p.label)" } ?? p.label
         }
     }
 }
@@ -525,6 +534,7 @@ private struct ThemeList: View {
     @Environment(\.dismiss) private var dismiss
 
     private var named: [ThemePreset] { ThemePreset.all.filter { $0.family == nil && !$0.isBasic } }
+    private var plugin: [ThemePreset] { PluginThemes.shared.presets }
     private var families: [String] { ThemePreset.all.compactMap(\.family).reduce(into: []) { if !$0.contains($1) { $0.append($1) } } }
 
     var body: some View {
@@ -536,6 +546,13 @@ private struct ThemeList: View {
                 ForEach(named.map(\.id), id: \.self, content: row)
             } header: { SectionHeader("Desktop themes") } footer: {
                 Text("Spooky also brings a fall app icon in October, and Winter a snowy one from December through February.").foregroundStyle(palette.inkSoft)
+            }
+            if !plugin.isEmpty {
+                Section {
+                    ForEach(plugin.map(\.id), id: \.self, content: row)
+                } header: { SectionHeader("From plugins") } footer: {
+                    Text("Themes from the Style plugins that are on at your computer.").foregroundStyle(palette.inkSoft)
+                }
             }
             Section {
                 ForEach(families, id: \.self) { f in
@@ -556,6 +573,7 @@ private struct ThemeList: View {
             HStack(spacing: 12) {
                 Group {
                     if let icon = ThemePicker.icon(id) { ThemeGlyph(icon: icon, preset: ThemePreset.find(id)) }
+                    else if let preset = ThemePreset.find(id) { PluginThemeSwatch(preset: preset) }
                 }
                 .frame(width: 22, height: 22)
                 Text(ThemePicker.name(id)).foregroundStyle(palette.ink)
@@ -564,5 +582,19 @@ private struct ThemeList: View {
             }
         }
         .accessibilityAddTraits(selection == id ? .isSelected : [])
+    }
+}
+
+/// A plugin theme's stand-in for an icon: its accent on its page colour.
+private struct PluginThemeSwatch: View {
+    let preset: ThemePreset
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        Circle().fill(Color(hex: preset.paper ?? (preset.mode == .dark ? 0x1D1F2C : 0xF2F2F7)))
+            .overlay { Circle().inset(by: 4).fill(Color(hex: preset.accent)) }
+            .overlay { Circle().stroke(palette.line) }
+            .frame(width: 20, height: 20)
+            .accessibilityHidden(true)
     }
 }

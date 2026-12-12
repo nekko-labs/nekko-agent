@@ -13,8 +13,8 @@ const icon: { current: unknown } = { current: null };
 vi.mock('../useProjectIcon.js', () => ({ useProjectIcon: () => icon.current }));
 import { WorkspaceCard } from './WorkspaceCard.js';
 
-const project: WorkspaceFolder = { id: 'w1', name: 'getsu', path: '/code/getsu', addedAt: 0 };
-const base = { id: 's1', title: 'Chat', modelId: 'm', providerId: 'p', transcriptTokens: 0, messageCount: 2, exchangeCount: 1, stalled: false, recentTurns: [], prUrls: [], imageCount: 0, createdAt: 0, workspaceId: 'w1' };
+const project: WorkspaceFolder = { id: 'w1', name: 'getsu', path: '/code/getsu', addedAt: 0, repo: { provider: 'github', fullName: 'nekko-labs/getsu' } };
+const base = { id: 's1', title: 'Chat', firstUserText: 'Refactor the parser', modelId: 'm', providerId: 'p', transcriptTokens: 0, messageCount: 2, exchangeCount: 1, stalled: false, recentTurns: [], prUrls: [], imageCount: 0, createdAt: 0, workspaceId: 'w1' };
 const render = (patch: Partial<SessionSummary> = {}, props: Partial<React.ComponentProps<typeof WorkspaceCard>> = {}) => renderToStaticMarkup(
   <WorkspaceCard workspace={null} session={{ ...base, ...patch } as unknown as SessionSummary} terminal={null} status="done" isActive={false} now={0} projects={[project]} onOpen={() => {}} onClose={() => {}} {...props} />,
 );
@@ -41,9 +41,16 @@ describe('the project avatar on an agent row', () => {
     expect(html).toContain('aria-label="Project: hypergate"');
     expect(html).toContain('data-project-icon="apps/web/public/favicon.svg"');
   });
-  it('is left out where the group heading names the project, and when no project is found', () => {
-    expect(render({}, { showProjectAvatar: false })).not.toContain('data-project-avatar');
-    expect(render({ workspaceId: undefined })).not.toContain('data-project-avatar');
+  it('uses a coding glyph where the group already names the project or no repository is known', () => {
+    for (const html of [render({}, { showProjectAvatar: false }), render({ workspaceId: undefined }), render({}, { projects: [{ ...project, name: 'code', repo: undefined }] })]) {
+      expect(html).not.toContain('data-project-avatar');
+      expect(html).toContain('data-chat-intent="coding"');
+    }
+  });
+  it('shows the conversation glyph even with a repo attached or a project cached from a previous version', () => {
+    const html = render({ firstUserText: 'Compare flights to Osaka', chatProject: { name: 'getsu', workspaceId: 'w1', nested: false, icon: null, repo: project.repo } });
+    expect(html).toContain('data-chat-intent="conversation"');
+    expect(html).not.toContain('data-project-avatar');
   });
 });
 

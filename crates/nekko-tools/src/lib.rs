@@ -30,8 +30,10 @@ pub mod hooks;
 mod js;
 pub mod jsre;
 pub mod nodefs;
+pub mod os_sandbox;
 pub mod owners;
 pub mod path;
+pub mod procenv;
 pub mod process;
 mod sandbox;
 mod search;
@@ -43,7 +45,7 @@ pub use bash::{BashLimits, CommandRunner, Failure, RunOutcome, RunRequest, Shell
 pub use changes::{ChangeTracker, FileChange};
 pub use context::{
     Approver, BoxFuture, Cancel, ChatMode, CommandLog, SandboxMode, ToolCall, ToolContext, ToolResult, Workspace,
-    agent_terminal_id, approver_fn,
+    agent_terminal_id, approver_fn, plain_env_command,
 };
 pub use delete_guard::{DeleteScope, UNSAFE_DELETE, delete_roots};
 pub use deny::{DenyHit, DenySet};
@@ -54,6 +56,9 @@ pub use guardrails::{
 };
 pub use nodefs::code_name as node_error_code;
 pub use process::{Processes, describe_process};
+pub use sandbox::os::{
+    Confinement, Support as ConfinementSupport, bwrap_args, seatbelt_profile, support as confinement_support,
+};
 pub use sandbox::{
     Access, Blocked, ChatAccess, SharedChatAccess, assert_command_not_denied, assert_in_jail, assert_not_denied,
     assert_readable, assert_writable, command_paths, command_paths_in, drive_path, grant_folders, real_location,

@@ -1378,6 +1378,12 @@ async fn interrupting_starts_the_chosen_queued_prompt_and_keeps_the_others() {
     .await;
     assert_eq!(refused["error"], "Choose a provider and model before starting the queued prompt.");
 
+    let (status, body) = post(rig.d.port, "chat:sendQueued", json!(["s_jump", 1]), Some(TOKEN)).await;
+    assert_eq!(status, 400, "{body}");
+    assert_eq!(body["error"], "This chat is already running. The message is still queued.");
+    assert!(!old.is_finished(), "Send now must not stop the active reply");
+    assert_eq!(saved_session(&rig, "s_jump")["queue"].as_array().unwrap().len(), 3);
+
     let (status, body) = post(rig.d.port, "chat:interruptQueued", json!(["s_jump", 1]), Some(TOKEN)).await;
     assert_eq!((status, body.clone()), (200, Value::Null), "{body}");
     let (status, _) = old.await.unwrap();
@@ -1393,6 +1399,90 @@ async fn interrupting_starts_the_chosen_queued_prompt_and_keeps_the_others() {
     // The stopped reply, then the selected prompt, then the rest of the queue in order.
     assert_eq!(users, ["old", "selected", "first", "last"], "{saved}");
     assert_eq!(saved["queue"], json!([]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn send_now_claims_an_idle_queued_item() {
+    let rig = turn_rig(
+        "send-queued",
+        json!({
+            "id": "s_idle", "title": "Idle queue", "titleAuto": false, "workspaceId": "w1",
+            "providerId": "p1", "modelId": "synthetic", "messages": [], "createdAt": 1, "updatedAt": 1
+        }),
+    );
+    let model = scripted_model(vec![say_text("queued answer")]).await;
+    write_settings(&rig, scripted_settings(&rig, &model)).await;
+    let (status, body) = post(rig.d.port, "chat:queue", json!(["s_idle", "saved prompt"]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    let (status, body) = post(rig.d.port, "chat:sendQueued", json!(["s_idle", 0]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    let saved = saved_session(&rig, "s_idle");
+    assert_eq!(saved["queue"], json!([]));
+    assert_eq!(saved["messages"][0]["content"], "saved prompt");
+    assert_eq!(saved["messages"][1]["content"], "queued answer");
+}
+
+/// #4767: an incognito chat lost its first prompt and every reply, because a
+/// turn never kept its transcript anywhere a window or the next turn reads.
+/// It is held in memory now, and still never written to the sessions folder.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_incognito_chat_keeps_its_prompts_and_replies_in_memory_only() {
+    let session = json!({
+        "id": "s_incog", "title": "Private", "titleAuto": false, "workspaceId": "w1", "incognito": true,
+        "providerId": "p1", "modelId": "synthetic", "messages": [], "createdAt": 1, "updatedAt": 1
+    });
+    let rig = turn_rig("incognito-held", session);
+    // The first reply hangs, as it does while a local model is still loading.
+    let model = scripted_model(vec![HANG.into(), say_text("the held answer"), say_text("the last answer")]).await;
+    write_settings(&rig, scripted_settings(&rig, &model)).await;
+    let port = rig.d.port;
+    let users = |chat: &Value| -> Vec<String> {
+        chat["messages"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|m| m["role"] == "user")
+            .filter_map(|m| m["content"].as_str().map(str::to_string))
+            .collect()
+    };
+
+    let opts =
+        json!({ "sessionId": "s_incog", "providerId": "p1", "modelId": "synthetic", "text": "the first prompt" });
+    let first = tokio::spawn(async move { post(port, "chat:send", json!([opts]), Some(TOKEN)).await });
+    until_model_asked(&model, 1, "the first reply to start", Duration::from_secs(10)).await;
+    // A window that reloads the chat while the model loads still finds the prompt.
+    let (_, live) = post(port, "session:get", json!(["s_incog"]), Some(TOKEN)).await;
+    assert_eq!(users(&live), ["the first prompt"], "{live}");
+
+    // A retry, queued and sent at once (Send now), as the chat in #4767 did.
+    let (status, _) = post(port, "chat:queue", json!(["s_incog", "retry please"]), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    let (status, body) = post(port, "chat:interruptQueued", json!(["s_incog", 0]), Some(TOKEN)).await;
+    assert_eq!((status, body.clone()), (200, Value::Null), "{body}");
+    let (status, _) = first.await.unwrap();
+    assert_eq!(status, 200);
+    let (_, held) = post(port, "session:get", json!(["s_incog"]), Some(TOKEN)).await;
+    assert_eq!(users(&held), ["the first prompt", "retry please"], "{held}");
+    assert_eq!(held["messages"].as_array().unwrap().last().unwrap()["content"], "the held answer", "{held}");
+
+    // The next turn's model call carries the whole conversation.
+    let opts = json!({ "sessionId": "s_incog", "providerId": "p1", "modelId": "synthetic", "text": "one more thing" });
+    let (status, _) = post(port, "chat:send", json!([opts]), Some(TOKEN)).await;
+    assert_eq!(status, 200);
+    let asked = turn_requests(&model).last().unwrap().to_string();
+    for text in ["the first prompt", "retry please", "the held answer", "one more thing"] {
+        assert!(asked.contains(text), "{text} missing from {asked}");
+    }
+    let (_, held) = post(port, "session:get", json!(["s_incog"]), Some(TOKEN)).await;
+    assert_eq!(users(&held), ["the first prompt", "retry please", "one more thing"], "{held}");
+    assert_eq!(held["messages"].as_array().unwrap().last().unwrap()["content"], "the last answer", "{held}");
+
+    // None of it reached the sessions folder: the queue claim wrote no transcript.
+    let file = std::fs::read_to_string(rig.data.join("sessions/s_incog.json")).unwrap();
+    for text in ["the first prompt", "retry please", "the held answer", "one more thing", "the last answer"] {
+        assert!(!file.contains(text), "{text} was written: {file}");
+    }
+    assert_eq!(saved_session(&rig, "s_incog")["queue"], json!([]));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1973,4 +2063,44 @@ async fn a_long_imported_note_is_recalled_cut_to_what_matches() {
     let answer = reqs[1]["messages"].as_array().unwrap().last().unwrap().clone();
     let text = answer["content"].as_str().unwrap();
     assert!(text.contains("try other keywords") && !text.contains("There is no saved note"), "{answer}");
+}
+
+/// `validate_plugin` (#4342): an agent writing a plugin checks it the way
+/// installing would, inside the chat's folders only.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_checks_the_plugin_it_writes() {
+    let session = json!({
+        "id": "s_plugin", "title": "Named", "workspaceId": "w1", "messages": [], "createdAt": 1, "updatedAt": 1
+    });
+    let rig = turn_rig("validate-plugin", session);
+    let folder = rig.workspace.join("dusk");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join("nekko.json"),
+        r##"{ "format": 2, "kind": "plugin", "id": "local.dusk", "name": "Dusk", "version": "0.1.0",
+             "contributes": { "themes": [{ "id": "main", "label": "Dusk", "mode": "dark", "accent": "#7c5cff", "accent2": "#2bb3a3" }] } }"##,
+    )
+    .unwrap();
+    std::fs::write(folder.join("extra.js"), "alert(1)").unwrap();
+    let outside = std::env::temp_dir().join(format!("nekkod-outside-plugin-{}", std::process::id()));
+    std::fs::create_dir_all(&outside).unwrap();
+    let model = scripted_model(vec![
+        call_tool("c1", "validate_plugin", json!({ "path": "dusk" })),
+        call_tool("c2", "validate_plugin", json!({ "path": outside.to_string_lossy() })),
+        say_text("It has a script, which a Style plugin may not."),
+    ])
+    .await;
+    let spec = turn_spec(&rig, &model, "t1", "s_plugin", json!({ "text": "Check my plugin" }));
+    let (status, body) = post(rig.d.port, "chat:turn", json!([spec]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{body}");
+    let (_, end) = turn_record(&rig, "t1", "s_plugin").await;
+    assert_eq!(end["stop"], "complete", "{end}");
+    let reqs = turn_requests(&model);
+    let checked = reqs[1]["messages"].as_array().unwrap().last().unwrap()["content"].as_str().unwrap().to_string();
+    let report: Value = serde_json::from_str(&checked).unwrap_or_else(|_| panic!("{checked}"));
+    assert_eq!(report["ok"], false, "{report}");
+    assert_eq!(report["errors"][0], "extra.js is code, which a Style plugin may not contain");
+    let refused = reqs[2]["messages"].as_array().unwrap().last().unwrap()["content"].as_str().unwrap().to_string();
+    assert!(!refused.contains("\"ok\""), "a folder outside the chat's is not read: {refused}");
+    let _ = std::fs::remove_dir_all(&outside);
 }

@@ -1,4 +1,7 @@
+import type { PluginClient } from './plugins.js';
 import { readFileSync } from 'node:fs';
+import { Agent as HttpAgent, request as httpRequest } from 'node:http';
+import { Agent as HttpsAgent, request as httpsRequest } from 'node:https';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { defaultUserDataDir, prepareUserDataRoot } from '@nekko-agent/profile/user-data';
@@ -136,6 +139,25 @@ export interface Client {
   ): Promise<{ ok: boolean; message?: string; installed: InstalledSkillRecord[] }>;
   vaizerCatalog(refresh?: boolean): Promise<VaizerCatalog>;
   vaizerSkillMd(slug: string): Promise<string | null>;
+  pluginsList: PluginClient['pluginsList'];
+  pluginsInspect: PluginClient['pluginsInspect'];
+  pluginsInstall: PluginClient['pluginsInstall'];
+  pluginsSetEnabled: PluginClient['pluginsSetEnabled'];
+  pluginsRemove: PluginClient['pluginsRemove'];
+  pluginsContributions: PluginClient['pluginsContributions'];
+  pluginsLog: PluginClient['pluginsLog'];
+  pluginsToolAccess: PluginClient['pluginsToolAccess'];
+  pluginsSetToolAccess: PluginClient['pluginsSetToolAccess'];
+  customizationsGet: PluginClient['customizationsGet'];
+  customizationsUpdate: PluginClient['customizationsUpdate'];
+  pluginsExportStyle: PluginClient['pluginsExportStyle'];
+  pluginsValidate: PluginClient['pluginsValidate'];
+  pluginsTemplate: PluginClient['pluginsTemplate'];
+  pluginsClaudeCode: PluginClient['pluginsClaudeCode'];
+  pluginsCatalog: PluginClient['pluginsCatalog'];
+  pluginsCatalogInspect: PluginClient['pluginsCatalogInspect'];
+  pluginsCatalogInstall: PluginClient['pluginsCatalogInstall'];
+  pluginsSurfaces: PluginClient['pluginsSurfaces'];
   listTools(): Promise<Array<{ name: string; description: string }>>;
   usageSummary(): Promise<UsageSummary>;
   remoteStatus(): Promise<RemoteStatus>;
@@ -237,13 +259,69 @@ function engineClient(longLived = false): Client {
   });
 }
 
+/**
+ * Channels the server answers only when a chat turn is over: `chat:send`
+ * waits on the turn's whole chain, minutes to hours on a local model.
+ */
+const TURN_LONG_CHANNELS = new Set(['chat:send']);
+
+/** A transport failure: the request got no HTTP answer, so the server's side of it is unknown. */
+export class TransportError extends Error {}
+
+/**
+ * POST with no client-side timeout. Node's `fetch` (undici) drops a request
+ * whose response headers take over 300 s ("fetch failed"), which a long local
+ * turn always does (#4769). How long a turn may run is the caller's choice
+ * (`runChat`'s `timeoutMs`, which stops the turn), never the transport's.
+ */
+export function postWithoutTimeout(
+  url: string,
+  headers: Record<string, string>,
+  body: string,
+): Promise<{ ok: boolean; status: number; text: string }> {
+  return new Promise((resolve, reject) => {
+    const target = new URL(url);
+    const https = target.protocol === 'https:';
+    const send = https ? httpsRequest : httpRequest;
+    // A private agent: the global one gives its sockets a 5 s timeout.
+    const agent = https ? new HttpsAgent({ keepAlive: false }) : new HttpAgent({ keepAlive: false });
+    const req = send(
+      target,
+      { method: 'POST', agent, headers: { ...headers, 'Content-Length': String(Buffer.byteLength(body)) } },
+      (res) => {
+        let text = '';
+        res.setEncoding('utf8');
+        res.on('data', (chunk: string) => (text += chunk));
+        res.on('end', () => {
+          const status = res.statusCode ?? 0;
+          resolve({ ok: status >= 200 && status < 300, status, text });
+        });
+        res.on('error', (e) => reject(new TransportError(e.message)));
+      },
+    );
+    req.setTimeout(0);
+    req.on('error', (e) => reject(new TransportError(`Lost the connection to Nekko Agent at ${target.origin}: ${e.message}`)));
+    req.end(body);
+  });
+}
+
 /** Remote client over a running server's HTTP (`POST /api/:channel`) + WS events. */
 function httpClient(url: string, token?: string): Client {
   const base = url.replace(/\/$/, '');
-  const headers = { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+  const headers: Record<string, string> = { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+  const post = async (channel: string, body: string) => {
+    if (TURN_LONG_CHANNELS.has(channel)) return postWithoutTimeout(`${base}/api/${channel}`, headers, body);
+    let res: Response;
+    try {
+      res = await fetch(`${base}/api/${channel}`, { method: 'POST', headers, body });
+    } catch (e) {
+      throw new TransportError((e as Error).message);
+    }
+    return { ok: res.ok, status: res.status, text: await res.text() };
+  };
   const call = async (channel: string, ...args: unknown[]) => {
-    const res = await fetch(`${base}/api/${channel}`, { method: 'POST', headers, body: JSON.stringify({ args }) });
-    const t = await res.text();
+    const res = await post(channel, JSON.stringify({ args }));
+    const t = res.text;
     if (!res.ok) {
       let error: unknown;
       try {
@@ -308,6 +386,25 @@ function httpClient(url: string, token?: string): Client {
     installSkill: (id, target, payload) => call('skill:install', id, target, payload),
     vaizerCatalog: (refresh) => call('vaizer:catalog', refresh),
     vaizerSkillMd: (slug) => call('vaizer:skillMd', slug),
+    pluginsList: () => call('plugins:list'),
+    pluginsInspect: (pkg) => call('plugins:inspect', pkg),
+    pluginsInstall: (pkg, approve) => call('plugins:install', pkg, approve),
+    pluginsSetEnabled: (id, enabled) => call('plugins:setEnabled', id, enabled),
+    pluginsRemove: (id) => call('plugins:remove', id),
+    pluginsContributions: () => call('plugins:contributions'),
+    pluginsLog: (limit) => call('plugins:log', limit),
+    pluginsToolAccess: (id) => call('plugins:toolAccess', id),
+    pluginsSetToolAccess: (id, access) => call('plugins:setToolAccess', id, access),
+    customizationsGet: () => call('customizations:get'),
+    customizationsUpdate: (patch) => call('customizations:update', patch),
+    pluginsExportStyle: (opts) => call('plugins:exportStyle', opts),
+    pluginsValidate: (pkg) => call('plugins:validate', pkg),
+    pluginsTemplate: (kind, opts) => call('plugins:template', kind, opts),
+    pluginsClaudeCode: () => call('plugins:claudeCode'),
+    pluginsCatalog: (refresh) => call('plugins:catalog', refresh ?? false),
+    pluginsCatalogInspect: (id) => call('plugins:catalogInspect', id),
+    pluginsCatalogInstall: (id, approve) => call('plugins:catalogInstall', id, approve),
+    pluginsSurfaces: () => call('plugins:surfaces'),
     listTools: () => call('tools:list'),
     usageSummary: () => call('usage:summary'),
     remoteStatus: () => call('remote:status'),
@@ -370,7 +467,25 @@ export function resolveModel(
   return { providerId, modelId };
 }
 
-/** Run one chat turn to completion, streaming text and structured events. */
+/**
+ * How long a stopped turn has to report its end before the chat is left in
+ * the policy it ran under rather than handed back its own mode.
+ */
+export const RESTORE_GRACE_MS = 30_000;
+
+/**
+ * Run one chat turn to completion, streaming text and structured events.
+ *
+ * The chat runs under `approve` for the turn. The daemon reads a chat's mode
+ * on every approval, so the chat's own mode comes back (`restoreMode`, the
+ * default) only once the turn is over: a `done` event, or `chat:send`
+ * answering. A call that ends while the turn may still run
+ * (timeout, `signal`, a lost connection, a failed approval prompt) stops the
+ * turn and restores the mode when the turn reports its end; one that never
+ * does is left under `approve`, never widened mid-turn (#4770).
+ * `restoreMode: false` keeps `approve` as the chat's mode: a chat made for
+ * this call is the caller's.
+ */
 export async function runChat(
   client: Client,
   args: {
@@ -380,6 +495,8 @@ export async function runChat(
     text: string;
     approve?: ApprovalPolicy;
     timeoutMs?: number;
+    restoreMode?: boolean;
+    signal?: AbortSignal;
     onText?: (s: string) => void;
     onEvent?: (event: ChatOutputEvent) => void;
   },
@@ -388,11 +505,18 @@ export async function runChat(
   const session = await client.getSession(args.sessionId);
   if (!session) throw new Error(`Session ${args.sessionId} not found`);
   const originalMode = session.mode;
-  await client.setSessionOptions(args.sessionId, { mode: policy === 'ask' ? 'ask' : policy });
+  const restoreMode = args.restoreMode !== false;
+  let restoring: Promise<void> | null = null;
+  const restore = () =>
+    (restoring ??= restoreMode ? client.setSessionOptions(args.sessionId, { mode: originalMode }) : Promise.resolve());
+  args.signal?.throwIfAborted();
+  await client.setSessionOptions(args.sessionId, { mode: policy });
   try {
     await client.ready();
+    args.signal?.throwIfAborted();
   } catch (error) {
-    await client.setSessionOptions(args.sessionId, { mode: originalMode });
+    // Nothing was sent: no turn runs under the policy.
+    await restore();
     throw error;
   }
   return new Promise((resolve, reject) => {
@@ -402,35 +526,71 @@ export async function runChat(
     let usage: { inputTokens: number; outputTokens: number } | undefined;
     const started = Date.now();
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let grace: ReturnType<typeof setTimeout> | undefined;
     let settled = false;
-    const restore = async () => {
-      await client.setSessionOptions(args.sessionId, { mode: originalMode });
+    let turnOver = false;
+    let listening = true;
+    const stopListening = () => {
+      if (!listening) return;
+      listening = false;
+      if (grace) clearTimeout(grace);
+      args.signal?.removeEventListener('abort', onAbort);
+      off();
     };
-    const finish = async (result: ChatRunResult) => {
+    /** The daemon says the turn is over: now the chat's own mode may come back. */
+    const ended = () => {
+      if (turnOver) return;
+      turnOver = true;
+      if (!settled) return;
+      stopListening();
+      void restore().catch(() => {});
+    };
+    const settle = async (outcome: () => void, onFailure: (error: unknown) => void, stop = true) => {
+      if (timer) clearTimeout(timer);
+      if (turnOver) {
+        stopListening();
+        try {
+          await restore();
+        } catch (error) {
+          onFailure(error);
+          return;
+        }
+        outcome();
+        return;
+      }
+      // The turn may still be running: stop it (unless it reported its own
+      // error), answer now, and restore when chat:send or a `done` says it is
+      // over (or never, after the grace).
+      if (stop) {
+        void Promise.resolve()
+          .then(() => client.abortChat(args.sessionId))
+          .catch(() => {});
+      }
+      grace = setTimeout(stopListening, RESTORE_GRACE_MS);
+      grace.unref?.();
+      outcome();
+    };
+    const finish = (result: ChatRunResult) => {
       if (settled) return;
       settled = true;
-      if (timer) clearTimeout(timer);
-      off();
-      try {
-        await restore();
-        resolve(result);
-      } catch (error) {
-        reject(error);
-      }
+      void settle(() => resolve(result), reject);
     };
-    const fail = async (error: unknown) => {
+    const fail = (error: unknown, stop = true) => {
       if (settled) return;
       settled = true;
-      if (timer) clearTimeout(timer);
-      off();
-      try {
-        await restore();
-      } finally {
-        reject(error);
-      }
+      void settle(() => reject(error), () => reject(error), stop);
     };
+    const onAbort = () => fail(args.signal?.reason ?? new Error('Chat cancelled'));
     const off = client.onAgentEvent((e) => {
       if (e.sessionId !== args.sessionId) return;
+      // An `error` can be followed by a retry in the same chain; only `done`
+      // (or chat:send answering) says the turn is over.
+      if (e.type === 'done') ended();
+      if (settled) {
+        // Nobody is waiting on a stopped turn: never let it run what it asks about.
+        if (e.type === 'tool_approval_required' && policy !== 'yolo') void client.approveTool(e.sessionId, e.call.id, false);
+        return;
+      }
       switch (e.type) {
         case 'text':
           out += e.delta;
@@ -482,25 +642,31 @@ export async function runChat(
           break;
         case 'done':
           args.onEvent?.({ type: 'done' });
-          void finish({ text: out, toolCalls, blocked, durationMs: Date.now() - started, usage });
+          finish({ text: out, toolCalls, blocked, durationMs: Date.now() - started, usage });
           break;
         case 'error':
           args.onEvent?.({ type: 'error', message: e.message });
-          void fail(new Error(e.message));
+          // The turn reported its own end: nothing to stop.
+          fail(new Error(e.message), false);
           break;
       }
     });
+    args.signal?.addEventListener('abort', onAbort, { once: true });
     client
       .sendChat({ sessionId: args.sessionId, providerId: args.providerId, modelId: args.modelId, text: args.text })
-      .catch((err) => {
-        void fail(err);
-      });
+      .then(
+        // `chat:send` answers once the turn's chain is done.
+        () => ended(),
+        (err) => {
+          // An HTTP answer (a refusal) means the server is done with it; a
+          // lost connection says nothing about the turn, which may run on.
+          if (!(err instanceof TransportError)) ended();
+          fail(err);
+        },
+      );
     const timeoutMs = args.timeoutMs;
     if (timeoutMs) {
-      timer = setTimeout(() => {
-        void client.abortChat(args.sessionId);
-        void fail(new Error(`Chat timed out after ${timeoutMs / 1000} seconds`));
-      }, timeoutMs);
+      timer = setTimeout(() => fail(new Error(`Chat timed out after ${timeoutMs / 1000} seconds`)), timeoutMs);
     }
   });
 }

@@ -120,7 +120,6 @@
     <string name="chats_group_status">ステータス</string>
     <string name="chats_group_date">日付</string>
     <string name="chats_group_none">なし</string>
-    <string name="chats_sort_manual">手動</string>
     <string name="chats_sort_updated">最終更新</string>
     <string name="chats_sort_name">名前</string>
     <string name="chats_move_up">%1$s を上へ移動</string>
