@@ -62,7 +62,12 @@ app.whenReady().then(async () => {
       f.bridge.getStorageUsage = async () => d.usage;
       f.bridge.getDiskSpace = async () => d.usage.disk;
       f.bridge.listRunnerImages = async () => d.images;
-      f.bridge.previewIdleWorktrees = async () => d.preview;
+      f.bridge.scanIdleWorktrees = async ({ action }) => {
+        if (action === 'start') { window.scanPolls = 0; return { id: 1, total: null, checked: 0 }; }
+        if (action === 'cancel') return null;
+        const checked = [18, 64, 112, 148, 158][Math.min(window.scanPolls++, 4)];
+        return { id: 1, total: 158, checked, preview: checked === 158 ? d.preview : null };
+      };
       // One root per call, slow enough to see the progress, as on a real disk.
       f.bridge.removeWorktrees = async roots => {
         await new Promise(r => setTimeout(r, 600));
@@ -87,7 +92,41 @@ app.whenReady().then(async () => {
     await check('rows largest first', `[...document.querySelectorAll('[data-storage-row]')].map(r => r.dataset.storageRow).join() === 'worktrees,runners,models,caches,history,other'`);
     await run(top('#settings-storage')); await sleep(200);
     await shot('storage-desktop');
-    await run(`${button('Remove idle worktrees…')}.click()`); await sleep(400);
+    const worktreeButton = `document.querySelector('[data-storage-row=worktrees] button')`;
+    const progress = `document.querySelector('[data-idle-worktrees="checking"] [role=progressbar]')`;
+    if (process.env.NEKKO_STORAGE_PROGRESS_ONLY) {
+      await run(`void (layoutFixture.bridge.getStorageUsage = async () => ({ ...JSON.parse(new URLSearchParams(location.search).get('inventory')).usage, measuring: true }))`);
+      await run(`document.querySelector('[data-storage-refresh]').click()`);
+      await sleep(100);
+    }
+    await run(`${worktreeButton}.click()`); await sleep(490);
+    await check('preview shows a real completed count', `Number(${progress}?.getAttribute('aria-valuenow')) > 0 && ${progress}?.getAttribute('aria-valuemax') === '158'`);
+    await shot('storage-checking-desktop');
+    if (process.env.NEKKO_STORAGE_PROGRESS_ONLY) {
+      const counts = new Set();
+      for (let i = 0; i < 15; i++) {
+        counts.add(await run(`Number(${progress}?.getAttribute('aria-valuenow')) || 0`));
+        const img = await win.capturePage({ x: 0, y: 0, width: 1440, height: 780 }, { stayHidden: true });
+        fs.writeFileSync(path.join(out, `storage-motion-${String(i).padStart(2, '0')}.png`), img.toPNG());
+        await sleep(85);
+      }
+      if ([...counts].filter(Boolean).length < 2) throw Error('less than two measured progress values');
+      report.progressValues = [...counts];
+      if (await run(`${worktreeButton}.getAttribute('aria-expanded') === 'true'`)) await run(`${worktreeButton}.click()`);
+      win.setContentSize(390, 844); await sleep(350);
+      await run(`${worktreeButton}.click()`); await sleep(490);
+      await run(top('[role=progressbar]')); await sleep(100);
+      await check('narrow preview fits and shows progress', `document.documentElement.scrollWidth <= 390 && Number(${progress}?.getAttribute('aria-valuenow')) > 0`);
+      await shot('storage-checking-narrow');
+      await run(`${button('Cancel')}.click()`);
+      await check('cancelling does not remove anything', `!${progress} && !window.removed`);
+      report.bounds = win.getBounds(); report.visible = win.isVisible();
+      if (report.visible) throw Error('fixture became visible');
+      fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 2));
+      app.exit(0);
+      return;
+    }
+    for (let i = 0; i < 35 && await run(`!!${progress}`); i++) await sleep(100);
     await check('preview lists 5 selected', `document.body.textContent.includes('5 of 5 selected')`);
     await run(`${button('Deselect all')}.click()`); await sleep(100);
     await check('deselect all disables remove', `${button('Remove 0 worktrees')}.disabled`);

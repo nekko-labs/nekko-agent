@@ -40,6 +40,17 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #4778 Skip redundant Git checks in the idle-worktree preview (2026-12-12)
+Area: engine daemon | Result: improvement (local Git phase microbenchmark)
+Conditions: Windows 11, Git 2.51.0, 200 temporary linked worktrees with 100 tracked files each; 100 recent, 100 idle at a remote tip. Eight workers. Three warm runs per variant, alternating order. The harness reproduced both command sequences, including the old serial HEAD reads. Timing excludes UI, daemon overhead, process enumeration, GitHub and storage walks.
+
+| Metric | Before | After |
+|---|---|---|
+| Local Git phase, median | 15.238 s | 2.290 s |
+| Individual runs | 15.238 s, 14.928 s, 16.585 s | 2.381 s, 2.269 s, 2.290 s |
+
+Why: the preview skips status for recent worktrees, reads HEAD from the inventory, and checks shared remote ref tips once. An older checkout whose head is not a remote tip still needs an ancestry check. Source: [#4778](https://github.com/nekko-labs/nekko-agent/issues/4778).
+
 ### #4657 Defer original chat images (2026-12-10)
 Area: renderer | Result: less image data needed for initial chat display
 Conditions: Mac, Electron 45, hidden isolated fixture with two local raster files, matched at 1440px and 480px viewport widths. One separate working-copy test used the 1440px viewport screenshot captured at 2×.

@@ -1021,8 +1021,20 @@ impl SessionStore {
     /// sidecar, including active chats. The count remains completed chats only.
     /// Symlinks and unrelated files in the sessions folder are not charged.
     pub fn history_usage(&self) -> (u64, usize) {
+        let (bytes, _, count) = self.history_usage_impl(true);
+        (bytes, count)
+    }
+
+    /// Storage settings need bytes (total and pictures), not a completed-chat count.
+    /// That lets a measurement skip opening and parsing every transcript.
+    pub fn history_bytes(&self) -> (u64, u64) {
+        let (bytes, pictures, _) = self.history_usage_impl(false);
+        (bytes, pictures)
+    }
+
+    fn history_usage_impl(&self, count: bool) -> (u64, u64, usize) {
         let _all = self.all.read().unwrap_or_else(|e| e.into_inner());
-        let Ok(entries) = std::fs::read_dir(&self.dir) else { return (0, 0) };
+        let Ok(entries) = std::fs::read_dir(&self.dir) else { return (0, 0, 0) };
         let mut bytes = 0_u64;
         let mut completed_count = 0_usize;
         for entry in entries.flatten() {
@@ -1034,9 +1046,10 @@ impl SessionStore {
             let Some(name) = path.file_name().and_then(|name| name.to_str()) else { continue };
             if let Some(id) = name.strip_suffix(".json").filter(|id| valid_id(id)) {
                 bytes = bytes.saturating_add(meta.len());
-                if Self::read(&path)
-                    .filter(is_archived)
-                    .is_some_and(|session| session.get("id").and_then(Value::as_str) == Some(id))
+                if count
+                    && Self::read(&path)
+                        .filter(is_archived)
+                        .is_some_and(|session| session.get("id").and_then(Value::as_str) == Some(id))
                 {
                     completed_count += 1;
                 }
@@ -1045,15 +1058,16 @@ impl SessionStore {
             }
         }
         // The chats' pictures, kept beside them (blobs.rs).
+        let mut pictures = 0_u64;
         for entry in std::fs::read_dir(crate::blobs::dir(&self.dir)).into_iter().flatten().flatten() {
             if crate::blobs::valid_name(&entry.file_name().to_string_lossy())
                 && let Ok(meta) = std::fs::symlink_metadata(entry.path())
                 && meta.file_type().is_file()
             {
-                bytes = bytes.saturating_add(meta.len());
+                pictures = pictures.saturating_add(meta.len());
             }
         }
-        (bytes, completed_count)
+        (bytes.saturating_add(pictures), pictures, completed_count)
     }
 
     /// Delete archived chats selected by their `updatedAt`, coordinating the
@@ -2236,7 +2250,9 @@ mod tests {
         std::fs::write(sessions.join("s_orphan.commands.log"), orphan_log).unwrap();
         std::fs::write(sessions.join("other.txt"), unrelated).unwrap();
         let bytes = archived.len() + live.len() + done_log.len() + live_log.len() + orphan_log.len();
-        assert_eq!(SessionStore::new(&dir).history_usage(), (bytes as u64, 1));
+        let store = SessionStore::new(&dir);
+        assert_eq!(store.history_usage(), (bytes as u64, 1));
+        assert_eq!(store.history_bytes().0, bytes as u64);
         std::fs::remove_dir_all(dir).ok();
     }
 
