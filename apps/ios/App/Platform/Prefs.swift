@@ -9,8 +9,8 @@ enum PlanDisplay: String, CaseIterable, Identifiable {
     var label: String {
         switch self {
         case .full: String(localized: "Show full plan")
-        case .balanced: String(localized: "Balanced · 3 rows (default)")
-        case .one: String(localized: "Show 1 row")
+        case .balanced: String(localized: "Timeline and current step (default)")
+        case .one: String(localized: "Timeline only")
         case .hidden: String(localized: "Hide entirely")
         }
     }
