@@ -48,11 +48,20 @@ describe('the import receipt (#2259)', () => {
       '36 messages on other branches of a chat were left out.',
       '1 system message was left out.',
       '48 attachments were not brought over.',
-      '45 messages with no text (tool steps) were left out.',
+      '45 messages with no text were left out.',
       '1 empty chat was skipped.',
       '2 chats could not be read.',
       '4 files in the archive were refused.',
     ]);
+  });
+
+  it('says what a message with no text was, as far as each export tells (#4096)', () => {
+    const noText = (provider: string, n: number) => importReceiptLines({ ...receipt, provider, noTextMessages: n })[1];
+
+    expect(noText('chatgpt', 4090)).toBe('4090 messages with no text (reasoning and tool steps) were left out.');
+    expect(noText('chatgpt', 1)).toBe('1 message with no text (reasoning or a tool step) was left out.');
+    expect(noText('grok', 3)).toBe('3 messages with no text were left out.');
+    expect(noText('claude', 1)).toBe('1 message with no text was left out.');
   });
 
   it('says so when the file held nothing new', () => {

@@ -65,8 +65,12 @@ pub fn detect<R: std::io::Read + std::io::Seek>(
         Some("chatgpt") => Ok(Kind::ChatGpt),
         Some("claude") => Ok(Kind::ClaudeChats),
         Some(other) => Err(format!("Importing a {other} export is not supported yet.")),
-        None => Err("This file is not an export Nekko Agent can read: choose a Grok or ChatGPT \
-                     export, or the conversations or memories file of a Claude export."
+        // Another zip of a Claude export is named, so the person knows which one to pick instead.
+        None => Err(claude::not_read(names)
+            .unwrap_or(
+                "This file is not an export Nekko Agent can read: choose a Grok or ChatGPT \
+                 export, or the conversations or memories file of a Claude export.",
+            )
             .into()),
     }
 }
@@ -83,5 +87,44 @@ pub fn read_each<R: std::io::Read + std::io::Seek>(
         Kind::ChatGpt => chatgpt::read_each(archive, sink),
         Kind::ClaudeChats => claude::read_each(archive, sink),
         Kind::ClaudeMemories => claude::read_memories(archive),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::archive::{Archive, Limits};
+    use std::io::{Cursor, Write};
+    use zip::write::SimpleFileOptions;
+
+    fn archive(names: &[&str]) -> Archive<Cursor<Vec<u8>>> {
+        let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        for name in names {
+            w.start_file(*name, SimpleFileOptions::default()).unwrap();
+            w.write_all(b"{}").unwrap();
+        }
+
+        Archive::open(Cursor::new(w.finish().unwrap().into_inner()), Limits::default()).unwrap()
+    }
+
+    #[test]
+    fn a_claude_projects_file_is_named() {
+        let err = detect(&archive(&["projects/a.json", "projects/b.json"]), None).unwrap_err();
+
+        assert_eq!(err, "This is Claude's projects file. Projects aren't imported yet.");
+    }
+
+    #[test]
+    fn a_claude_artifacts_file_is_named() {
+        let err = detect(&archive(&["artifacts/a/versions/1.html", "artifacts/a/meta.json"]), None).unwrap_err();
+
+        assert_eq!(err, "This is Claude's artifacts file. Artifacts aren't imported.");
+    }
+
+    #[test]
+    fn an_unknown_file_keeps_the_general_message() {
+        let err = detect(&archive(&["notes.txt"]), None).unwrap_err();
+
+        assert!(err.starts_with("This file is not an export Nekko Agent can read"), "{err}");
     }
 }

@@ -30,6 +30,20 @@ pub fn looks_like_memories(names: &[String]) -> bool {
     names.iter().any(|n| n.starts_with("memories/") && n.ends_with(".json"))
 }
 
+/// What to say about one of the other zips of a Claude export, which are not read today.
+pub fn not_read(names: &[String]) -> Option<&'static str> {
+    let has = |folder: &str| names.iter().any(|n| n.starts_with(folder));
+
+    if has("projects/") {
+        return Some("This is Claude's projects file. Projects aren't imported yet.");
+    }
+    if has("artifacts/") {
+        return Some("This is Claude's artifacts file. Artifacts aren't imported.");
+    }
+
+    None
+}
+
 /// Read the saved memory out of the `memories` zip of a Claude export, as proposals.
 pub fn read_memories<R: Read + Seek>(archive: &mut Archive<R>) -> Result<Export, String> {
     let names: Vec<String> =
