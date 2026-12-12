@@ -27,6 +27,12 @@ def snapshot():
    out.append({'path':p,'base64':base64.b64encode(b).decode(),'hash':hashlib.sha256(b).hexdigest()})
  return out
 class Full(Exception): pass
+IGNORE=('.gitignore','.ignore')
+def named(p):
+ try: p.encode('utf-8')
+ except UnicodeEncodeError: return False
+ return '\\' not in p
+def pruned(at,d,skip): return d in skip or os.path.islink(at) or os.path.lexists(at+'/.git') or os.path.lexists(at+'/CACHEDIR.TAG')
 def tree():
  # grep/glob: the files under path, searched by the host's own code. Pruned
  # here only where that walk always prunes; a file over maxFile as its head.
@@ -42,14 +48,11 @@ def tree():
    s=os.fstat(f)
    if not stat.S_ISREG(s.st_mode): return
    n=s.st_size if whole or s.st_size<=cap else q['sniff']
+   if q.get('names') and p.rsplit('/',1)[-1] not in IGNORE: n=0
    if used[0]+n>limit['bytes']: raise Full()
    with os.fdopen(f,'rb',closefd=False) as h: b=h.read(n)
   finally: os.close(f)
   add({'path':p,'size':s.st_size,'base64':base64.b64encode(b).decode()},len(b))
- def named(p):
-  try: p.encode('utf-8')
-  except UnicodeEncodeError: return False
-  return '\\' not in p
  def link(p): add({'path':p,'size':0,'base64':'','link':True},0)
  full=safe(base) if base else root
  if not os.path.lexists(full): return {'kind':'missing'}
@@ -60,7 +63,7 @@ def tree():
   if not stat.S_ISDIR(mode): return {'kind':'missing'}
   parts=base.split('/') if base else []
   for i in range(len(parts)):
-   for n in ('.gitignore','.ignore'): take('/'.join(parts[:i]+[n]),True)
+   for n in IGNORE: take('/'.join(parts[:i]+[n]),True)
   for directory,dirs,files in os.walk(full,followlinks=False):
    rel=directory[len(root)+1:]; kept=[]
    for d in sorted(dirs):
@@ -73,9 +76,55 @@ def tree():
     p=rel+'/'+n if rel else n
     if not named(p): continue
     if os.path.islink(root+'/'+p): link(p)
-    else: take(p,n in ('.gitignore','.ignore'))
- except Full: return {'error':'Too much to search under this path in the sandbox (over %d files or %d MB). Give a narrower path.'%(limit['files'],limit['bytes']//(1024*1024))}
+    else: take(p,n in IGNORE)
+ except Full: return {'kind':'full'}
  return {'kind':'dir','files':out}
+def scan():
+ # Past tree's limits: search here, with pattern and path only, at most
+ # q['most'] results and q['budget'] seconds, skipping what the walk skips.
+ import time,re,fnmatch
+ base=q.get('path') or ''; skip=set(q['skip']); until=time.time()+q['budget']; grep=op=='grep'
+ full=safe(base) if base else root
+ if not os.path.lexists(full): return {'kind':'missing'}
+ if grep:
+  try: rx=re.compile(q['pattern'])
+  except Exception as e: return {'error':'Invalid regex %r: %s'%(q['pattern'],e)}
+ found=[]; more=False; big=0; stopped=False
+ def files():
+  if stat.S_ISREG(os.lstat(full).st_mode):
+   yield base,base.rsplit('/',1)[-1]; return
+  for directory,dirs,names in os.walk(full,followlinks=False):
+   dirs[:]=[d for d in sorted(dirs) if not pruned(directory+'/'+d,d,skip)]
+   rel=directory[len(root)+1:]
+   for n in sorted(names):
+    p=rel+'/'+n if rel else n
+    if named(p): yield p,(p[len(base)+1:] if base else p)
+ for p,shown in files():
+  if time.time()>until:
+   stopped=True; break
+  if not grep:
+   if fnmatch.fnmatchcase(shown,q['pattern']):
+    if len(found)>=q['most']:
+     more=True; break
+    found.append(shown)
+   continue
+  try: f=os.open(root+'/'+p,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+  except OSError: continue
+  try:
+   s=os.fstat(f)
+   if not stat.S_ISREG(s.st_mode): continue
+   if s.st_size>q['maxFile'] and p!=base:
+    big+=1; continue
+   with os.fdopen(f,'rb',closefd=False) as h: b=h.read()
+  finally: os.close(f)
+  if b'\0' in b[:q['sniff']]: continue
+  for i,line in enumerate(b.decode('utf8',errors='replace').splitlines(),1):
+   if rx.search(line):
+    if len(found)>=q['most']:
+     more=True; break
+    found.append([shown,i,line])
+  if more: break
+ return {'kind':'scan','found':found,'more':more,'big':big,'stopped':stopped}
 if op=='snapshot': result=snapshot()
 elif op in ('write','append'):
  p=q['path']; b=base64.b64decode(q['base64'],validate=True)
@@ -115,5 +164,6 @@ elif op=='list':
  prefix=q.get('path','')
  result=[e['path'] for e in snapshot() if not prefix or e['path']==prefix or e['path'].startswith(prefix+'/')]
 elif op=='tree': result=tree()
+elif op in ('grep','glob'): result=scan()
 else: raise Exception('unsupported operation')
 print(json.dumps(result,separators=(',',':')))

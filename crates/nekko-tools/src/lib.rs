@@ -65,8 +65,8 @@ pub use sandbox::{
     resolve_path, strip_doubled_workspace_prefix,
 };
 pub use search::{
-    GLOB_LIMIT, GrepRequest, MAX_FILE_BYTES, SEARCH_BUDGET, SKIP as SEARCH_SKIP, SNIFF_BYTES, Stop, TreeFile,
-    glob_tree, grep_tree, parse_grep,
+    DEFAULT_HEAD_LIMIT, GLOB_LIMIT, GrepRequest, MAX_FILE_BYTES, SEARCH_BUDGET, SKIP as SEARCH_SKIP, SNIFF_BYTES, Stop,
+    TreeFile, glob_tree, grep_tree, parse_grep,
 };
 pub use secrets::Secrets;
 pub use spec::{NOT_PORTED, PORTED_TOOLS, ToolSpec, builtin_tools, is_ported};

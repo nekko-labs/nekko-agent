@@ -709,6 +709,12 @@ impl ContainerSandbox {
     /// `read_file`, `grep` and `glob` (the host tools' text), the helper's
     /// JSON otherwise, `{ stdout, stderr }` for bash.
     pub async fn execute(&self, tool: &str, args: &Value) -> Result<Value, String> {
+        self.execute_with(tool, args, &nekko_tools::Cancel::new()).await
+    }
+
+    /// [`Self::execute`], stopped by `cancel` (the turn's Stop): `grep` and
+    /// `glob` stop their search with what they have and a note, as on the host.
+    pub async fn execute_with(&self, tool: &str, args: &Value, cancel: &nekko_tools::Cancel) -> Result<Value, String> {
         let op = match tool {
             "read_file" => "read",
             "write_file" => "write",
@@ -738,7 +744,7 @@ impl ContainerSandbox {
             return Ok(json!({ "stdout": r.stdout, "stderr": r.stderr }));
         }
         if tool == "grep" || tool == "glob" {
-            return self.search(tool, args).await;
+            return self.search(tool, args, cancel).await;
         }
         let mut input = args.as_object().cloned().unwrap_or_default();
         if let Some(p) = args.get("path") {
@@ -761,28 +767,34 @@ impl ContainerSandbox {
     /// (a file over 1 MB as its first 8 KB, and the ignore files above it),
     /// and the host tools' own search runs over them here: the same options,
     /// skips, ignore rules, output and paging as a chat on the host, and the
-    /// same regex engine, which no image can be relied on to ship.
-    async fn search(&self, tool: &str, args: &Value) -> Result<Value, String> {
+    /// same regex engine, which no image can be relied on to ship. `glob`
+    /// needs only the names. Past the sandbox's limits the search runs inside
+    /// the container instead, with `pattern` and `path` only ([`Self::scan`]).
+    async fn search(&self, tool: &str, args: &Value, cancel: &nekko_tools::Cancel) -> Result<Value, String> {
         // As the host resolves it: no path, "" or "." is the whole copy, and a
         // folder may end in "/".
         let raw = args.get("path").filter(|p| js::truthy(Some(p))).map(js::display).unwrap_or_default();
         let raw = raw.strip_prefix("./").unwrap_or(&raw).trim_end_matches('/');
         let root = if raw.is_empty() || raw == "." { String::new() } else { relative_file(raw)? };
+        let glob = tool == "glob";
+        let missing = || format!("{} not found: {root}", if glob { "Directory" } else { "Path" });
         let mut q = Map::new();
         q.insert("path".into(), json!(root));
         q.insert("skip".into(), json!(nekko_tools::SEARCH_SKIP));
         q.insert("maxFile".into(), json!(nekko_tools::MAX_FILE_BYTES));
         q.insert("sniff".into(), json!(nekko_tools::SNIFF_BYTES));
-        let found = self.python("tree", q).await?;
+        q.insert("names".into(), json!(glob));
+        let found = self.python("tree", q.clone()).await?;
         if let Some(e) = found.get("error").and_then(Value::as_str) {
             return Err(e.to_string());
         }
         let files = match found.get("kind").and_then(Value::as_str) {
             Some("file" | "dir") => tree_files(&found["files"])?,
-            _ => return Err(format!("{} not found: {root}", if tool == "grep" { "Path" } else { "Directory" })),
+            Some("full") => return self.scan(tool, args, q).await,
+            _ => return Err(missing()),
         };
-        let (input, glob) = (args.clone(), tool == "glob");
-        let stop = nekko_tools::Stop::new(nekko_tools::Cancel::new(), nekko_tools::SEARCH_BUDGET);
+        let input = args.clone();
+        let stop = nekko_tools::Stop::new(cancel.clone(), nekko_tools::SEARCH_BUDGET);
         let out = tokio::task::spawn_blocking(move || {
             if glob {
                 return nekko_tools::glob_tree(&files, &root, input.get("pattern"), nekko_tools::GLOB_LIMIT, &stop);
@@ -793,6 +805,87 @@ impl ContainerSandbox {
         .await
         .map_err(|e| e.to_string())??;
         Ok(json!(out))
+    }
+
+    /// `grep` and `glob` over a copy too big to send out (#4783): the search
+    /// the helper always did, inside the container, with `pattern` and `path`
+    /// only (Python's regex over every line, or a shell-style match on the
+    /// path), skipping what the walk always skips. The answer says which
+    /// options were left out and how to get them.
+    async fn scan(&self, tool: &str, args: &Value, mut q: Map<String, Value>) -> Result<Value, String> {
+        let glob = tool == "glob";
+        let most = if glob { nekko_tools::GLOB_LIMIT } else { nekko_tools::DEFAULT_HEAD_LIMIT };
+        q.insert("pattern".into(), json!(args.get("pattern").map(js::display).unwrap_or_default()));
+        q.insert("most".into(), json!(most));
+        q.insert("budget".into(), json!(nekko_tools::SEARCH_BUDGET.as_secs()));
+        let root = q["path"].as_str().unwrap_or_default().to_string();
+        let r = self.python(tool, q).await?;
+        if let Some(e) = r.get("error").and_then(Value::as_str) {
+            return Err(e.to_string());
+        }
+        if r.get("kind").and_then(Value::as_str) != Some("scan") {
+            return Err(format!("{} not found: {root}", if glob { "Directory" } else { "Path" }));
+        }
+        let bad = || "Invalid sandbox search result".to_string();
+        let mut lines = Vec::new();
+        for hit in r["found"].as_array().ok_or_else(bad)? {
+            lines.push(match hit {
+                Value::String(p) => p.clone(),
+                Value::Array(h) => {
+                    let text = h.get(2).and_then(Value::as_str).ok_or_else(bad)?;
+                    let text = match text.char_indices().nth(300) {
+                        Some((cut, _)) => format!("{}\u{2026}", &text[..cut]),
+                        None => text.to_string(),
+                    };
+                    let (p, n) = (h.first().and_then(Value::as_str).ok_or_else(bad)?, h.get(1).ok_or_else(bad)?);
+                    format!("{p}:{n}:{text}")
+                }
+                _ => return Err(bad()),
+            });
+        }
+        if glob {
+            // Sorted folder by folder, as the full glob sorts.
+            lines.sort_by(|a, b| a.split('/').cmp(b.split('/')));
+        }
+        let noun = if glob { "files" } else { "lines" };
+        let mut notes = Vec::new();
+        if r["more"] == json!(true) {
+            notes.push(format!("[Stopped after {most} {noun}; there are more.]"));
+        }
+        if let Some(n) = r["big"].as_u64().filter(|n| *n > 0) {
+            let files = if n == 1 { "1 file".to_string() } else { format!("{n} files") };
+            notes.push(format!("[Not searched, over 1 MB: {files}. Give one as the path to search it.]"));
+        }
+        if r["stopped"] == json!(true) {
+            notes.push(format!(
+                "[Stopped after {}s, so these results are incomplete.]",
+                nekko_tools::SEARCH_BUDGET.as_secs()
+            ));
+        }
+        let l = self.config.limits;
+        let unused: Vec<String> = args
+            .as_object()
+            .map(|o| {
+                o.iter()
+                    .filter(|(k, v)| !v.is_null() && *k != "pattern" && *k != "path")
+                    .map(|(k, _)| k.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let how = if glob {
+            "a shell-style match (fnmatch) on each path below it, with no ignore files"
+        } else {
+            "a Python regular expression over every line, listing matching lines, with no ignore files"
+        };
+        let not_applied =
+            if unused.is_empty() { String::new() } else { format!(" Not applied: {}.", unused.join(", ")) };
+        notes.push(format!(
+            "[This path holds more than a sandbox search can send out (over {} files or {} MB), so this search ran inside the container with only pattern and path: {how}.{not_applied} Give a narrower path to search with every option.]",
+            l.files,
+            l.bytes / (1024 * 1024)
+        ));
+        let body = if lines.is_empty() { "(no matches)".to_string() } else { lines.join("\n") };
+        Ok(json!(format!("{body}\n\n{}", notes.join("\n"))))
     }
 
     fn validate_snapshot(&self, raw: &Value) -> Result<Vec<Value>, String> {

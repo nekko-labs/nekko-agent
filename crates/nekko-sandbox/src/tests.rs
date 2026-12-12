@@ -64,6 +64,8 @@ struct State {
     no_image: bool,
     /// What the helper's `tree` answers, instead of the files.
     tree: Option<Value>,
+    /// What the helper's in-container `grep` and `glob` answer.
+    scan: Option<Value>,
     /// Run the real helper over this folder, as the container's /workspace.
     helper_root: Option<PathBuf>,
 }
@@ -163,6 +165,7 @@ impl Runner for Fake {
                             out = json!({ "base64": s.files.iter().find(|(k, _)| k == &p).map(|(_, v)| v["base64"].clone()) })
                         }
                         "list" => out = json!(s.files.iter().map(|(k, _)| k.clone()).collect::<Vec<_>>()),
+                        "grep" | "glob" => out = s.scan.clone().unwrap_or(json!({ "kind": "missing" })),
                         "tree" => {
                             let entry = |(k, v): &(String, Value)| {
                                 let size = B64.decode(v["base64"].as_str().unwrap()).unwrap().len();
@@ -575,6 +578,94 @@ async fn grep_and_glob_search_the_copy_with_the_host_tools_options() {
     assert_eq!(grep(json!({ "pattern": "x" })).await.unwrap_err(), "Invalid sandbox search result");
 }
 
+/// The turn's Stop ends the search with what it found and a note, as on the host.
+#[tokio::test]
+async fn a_cancelled_turn_stops_a_sandbox_search() {
+    let f = fixture("search-cancel");
+    f.sandbox.initialize().await.unwrap();
+    let cancel = nekko_tools::Cancel::new();
+    let live = f.sandbox.execute_with("grep", &json!({ "pattern": "original" }), &cancel).await.unwrap();
+    assert_eq!(live, json!("folder-0/a.txt"));
+    cancel.cancel();
+    for (tool, pattern) in [("grep", "original"), ("glob", "**")] {
+        let out = f.sandbox.execute_with(tool, &json!({ "pattern": pattern }), &cancel).await.unwrap();
+        assert!(
+            out.as_str().unwrap().ends_with("[Stopped: the turn was cancelled, so these results are incomplete.]"),
+            "{out}"
+        );
+    }
+}
+
+/// Past the sandbox's limits the copy is not sent out: the search runs inside
+/// the container with pattern and path only, and says what it left out.
+#[tokio::test]
+async fn past_the_limits_a_search_runs_inside_the_container_and_says_so() {
+    let f = fixture("search-full");
+    f.sandbox.initialize().await.unwrap();
+    f.with(|s| {
+        s.tree = Some(json!({ "kind": "full" }));
+        s.scan = Some(json!({
+            "kind": "scan", "found": [["b.rs", 1, "fn needle() {}"], ["docs/c.md", 3, format!("{} needle", "x".repeat(400))]],
+            "more": true, "big": 1, "stopped": false,
+        }));
+    });
+    let out = f
+        .sandbox
+        .execute("grep", &json!({ "pattern": "needle", "path": "folder-0", "-i": true, "glob": "*.md" }))
+        .await
+        .unwrap();
+    let q: Value = serde_json::from_str(f.calls().last().unwrap().last().unwrap()).unwrap();
+    assert_eq!(
+        (q["op"].as_str(), q["path"].as_str(), q["pattern"].as_str()),
+        (Some("grep"), Some("folder-0"), Some("needle"))
+    );
+    assert_eq!((q["most"].as_u64(), q["budget"].as_u64()), (Some(100), Some(20)));
+    let out = out.as_str().unwrap();
+    let (body, notes) = out.split_once("\n\n").unwrap();
+    assert_eq!(body.lines().next(), Some("b.rs:1:fn needle() {}"));
+    assert!(body.lines().nth(1).unwrap().ends_with('\u{2026}') && body.len() < 360, "{body}");
+    let notes: Vec<&str> = notes.lines().collect();
+    assert_eq!(notes[0], "[Stopped after 100 lines; there are more.]");
+    assert_eq!(notes[1], "[Not searched, over 1 MB: 1 file. Give one as the path to search it.]");
+    assert!(
+        notes[2].starts_with("[This path holds more than a sandbox search can send out (over 5000 files or 32 MB)"),
+        "{}",
+        notes[2]
+    );
+    assert!(notes[2].contains("a Python regular expression over every line"), "{}", notes[2]);
+    assert!(
+        notes[2].contains("Not applied: -i, glob.")
+            && notes[2].ends_with("Give a narrower path to search with every option.]")
+    );
+
+    // glob asks only for names, and its fallback lists paths.
+    f.with(|s| {
+        s.scan = Some(json!({ "kind": "scan", "found": ["docs/c.md"], "more": false, "big": 0, "stopped": true }))
+    });
+    let out = f.sandbox.execute("glob", &json!({ "pattern": "*.md" })).await.unwrap();
+    let calls = f.calls();
+    let tree: Value = serde_json::from_str(calls[calls.len() - 2].last().unwrap()).unwrap();
+    assert_eq!((tree["op"].as_str(), tree["names"].as_bool()), (Some("tree"), Some(true)));
+    let out = out.as_str().unwrap();
+    assert!(
+        out.starts_with("docs/c.md\n\n[Stopped after 20s, so these results are incomplete.]\n[This path holds"),
+        "{out}"
+    );
+    assert!(out.contains("a shell-style match (fnmatch)") && !out.contains("Not applied"), "{out}");
+
+    // Its errors and a missing path, as the full search gives them.
+    f.with(|s| s.scan = Some(json!({ "error": "Invalid regex '(': missing )" })));
+    assert_eq!(
+        f.sandbox.execute("grep", &json!({ "pattern": "(" })).await.unwrap_err(),
+        "Invalid regex '(': missing )"
+    );
+    f.with(|s| s.scan = Some(json!({ "kind": "missing" })));
+    assert_eq!(
+        f.sandbox.execute("grep", &json!({ "pattern": "x", "path": "folder-0/gone" })).await.unwrap_err(),
+        "Path not found: folder-0/gone"
+    );
+}
+
 /// The real helper's `tree`, over a folder standing in for /workspace, gives
 /// the same answer as the host tools searching that folder directly: every
 /// option, the ignore files, and what an agent's shell can leave in the copy
@@ -677,6 +768,58 @@ async fn real_helper_search_matches_the_host_tools_on_the_same_folder() {
     assert_eq!(
         in_sandbox("grep", &json!({ "pattern": "needle" }), "folder-0/src").await.unwrap(),
         json!("app.ts\nlib.rs")
+    );
+}
+
+/// The real helper past the limits: the copy is searched inside the
+/// container with pattern and path only (no ignore files, Python's regex),
+/// still skipping dependencies and files over 1 MB, and the note says so.
+#[cfg(unix)]
+#[tokio::test]
+async fn real_helper_past_the_limits_searches_in_the_container() {
+    let f = fixture("real-full");
+    let workspace = f.dir.join("workspace");
+    std::fs::create_dir_all(&workspace).unwrap();
+    f.with(|s| s.helper_root = Some(workspace.clone()));
+    std::fs::create_dir_all(f.source.join("docs")).unwrap();
+    std::fs::write(f.source.join(".gitignore"), "b.rs\n").unwrap();
+    std::fs::write(f.source.join("b.rs"), "fn needle() {}\n").unwrap();
+    std::fs::write(f.source.join("docs/c.md"), "needle one\nNeedle two\n").unwrap();
+    f.sandbox.initialize().await.unwrap();
+    let copy = workspace.join("folder-0");
+    std::fs::create_dir_all(copy.join("node_modules/pkg")).unwrap();
+    std::fs::write(copy.join("node_modules/pkg/i.js"), "needle\n").unwrap();
+    let mut big = b"needle\n".to_vec();
+    big.resize(1_000_100, b'x');
+    std::fs::write(copy.join("big.txt"), big).unwrap();
+    // The same sandbox, resumed with room for only three files.
+    let mut c = config(&f.dir, &f.source);
+    c.limits.files = 3;
+    let small = ContainerSandbox::new(c, f.fake.clone()).unwrap();
+    small.initialize().await.unwrap();
+    let out = small
+        .execute("grep", &json!({ "pattern": "needle", "-i": true, "glob": "*.md", "path": "folder-0" }))
+        .await
+        .unwrap();
+    let out = out.as_str().unwrap();
+    assert!(
+        out.starts_with(
+            "b.rs:1:fn needle() {}\ndocs/c.md:1:needle one\n\n[Not searched, over 1 MB: 1 file. Give one as the path to search it.]\n[This path holds more than a sandbox search can send out (over 3 files or 32 MB)"
+        ),
+        "{out}"
+    );
+    assert!(out.contains("Not applied: -i, glob."), "{out}");
+    let out = small.execute("glob", &json!({ "pattern": "*.md", "path": "folder-0" })).await.unwrap();
+    assert!(out.as_str().unwrap().starts_with("docs/c.md\n\n[This path holds"), "{out}");
+    assert!(small.execute("grep", &json!({ "pattern": "(" })).await.unwrap_err().starts_with("Invalid regex '('"));
+    assert_eq!(
+        small.execute("grep", &json!({ "pattern": "x", "path": "folder-0/gone" })).await.unwrap_err(),
+        "Path not found: folder-0/gone"
+    );
+    // Under the limits the same sandbox searches with every option.
+    assert_eq!(
+        f.sandbox.execute("grep", &json!({ "pattern": "needle", "-i": true, "glob": "*.md" })).await.unwrap(),
+        json!("folder-0/docs/c.md")
     );
 }
 
