@@ -22,6 +22,14 @@ describe('the Models list', () => {
     expect(html).not.toContain('data-models-mode');
   });
 
+  it('offers alternative model catalogs without changing the default', () => {
+    const html = home([local('Qwen3-8B-Q4_K_M.gguf')]);
+    expect(html).toContain('aria-label="Model source"');
+    expect(html).toContain('<option value="huggingface" selected="">Hugging Face</option>');
+    for (const label of ['Docker Hub', 'ModelScope', 'Kaggle Models']) expect(html).toContain(`>${label}</option>`);
+    expect(html).not.toContain('Browse Docker Hub');
+  });
+
   it('leads with a download in its downloading state, then the models on this machine', () => {
     const html = home(
       [local('Qwen3-8B-Q4_K_M.gguf'), local('gemma-4-E4B-Q4_K_M.gguf')],
