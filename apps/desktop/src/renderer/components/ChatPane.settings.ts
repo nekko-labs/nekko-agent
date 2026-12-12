@@ -58,3 +58,10 @@ export function initialChatBrain(session: Session | null | undefined, state: Bra
     modelId: session?.autoModel ? AUTO_MODEL_ID : session?.modelId ?? (own ? null : saved ? state.settings?.defaultModelId ?? null : fallbackModelId),
   };
 }
+
+/** A pick changes the primary, not the routing permission already granted to this chat. */
+export function chatModelChoice(session: Session | null | undefined, providerId: string, modelId: string): Partial<Session> {
+  if (modelId === AUTO_MODEL_ID) return { providerId, autoModel: true, autoProviderSwitch: false, fusionPrimary: null };
+  if (session?.autoModel === true) return { providerId, modelId, fusionPrimary: { providerId, modelId } };
+  return { providerId, modelId, autoModel: false, autoProviderSwitch: false, fusionPrimary: null };
+}

@@ -62,10 +62,10 @@ app.whenReady().then(async () => {
       ? `document.querySelector('[data-model-layout="three"]') && ${top('[data-fusion-column]')} <= ${top('[data-model-column="cloud"]')} + 1 && document.querySelector('[data-fusion-column]').getBoundingClientRect().left > document.querySelector('[data-model-column="local"]').getBoundingClientRect().left`
       : `document.querySelector('[data-model-layout="stack"]') && ${top('[data-fusion-column]')} < ${top('[data-model-column="cloud"]')}`);
     await check(win, 'No Auto anywhere, and no source filter until a search', "!document.body.innerText.includes('Auto') && !document.querySelector('[aria-label=\"Model source\"]')");
-    await check(win, 'Off: Fusion is recommended with one primary button', "document.querySelector('[data-fusion-recommended]') && document.querySelectorAll('.btn-primary').length === 1 && document.querySelector('[data-fusion-use]')");
+    await check(win, 'Off: Fusion is recommended with the switch off', "document.querySelector('[data-fusion-recommended]') && document.querySelector('[data-fusion-column] [aria-checked=false][role=switch]')");
     await capture(win, `column-off-${theme}-${width}`);
 
-    await run(`document.querySelector('[data-fusion-use]').click()`);
+    await run(`document.querySelector('[data-fusion-column] [aria-checked=false][role=switch]').click()`);
     await wait(win, "window.integration.state().mode === 'all'");
     await check(win, 'Use Fusion routes the chat', "window.integration.state().model === '__auto__' && document.querySelector('[aria-label=\"Fusion for this chat\"]')");
     await check(win, 'Lead and Subagents each offer Cloud or Local', "document.querySelector('[aria-label=\"Lead prefers\"]') && document.querySelector('[aria-label=\"Subagents prefer\"]')");
@@ -108,7 +108,7 @@ app.whenReady().then(async () => {
 
     await run(`document.querySelector('[aria-label="Fusion for this chat"]').click()`);
     await wait(win, "window.integration.state().mode === 'off'");
-    await check(win, 'Fusion off lands on a concrete model', "window.integration.state().model === 'gpt-5' && document.querySelector('[data-fusion-use]')");
+    await check(win, 'Fusion off lands on a concrete model', "window.integration.state().model === 'gpt-5' && document.querySelector('[data-fusion-column] [aria-checked=false][role=switch]')");
     win.destroy();
   }
 

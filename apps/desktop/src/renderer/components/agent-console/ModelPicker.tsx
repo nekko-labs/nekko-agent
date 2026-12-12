@@ -5,7 +5,7 @@ import { MODEL_LIST_TIMEOUT_MS, filteredModelGroups, isModelPickerEscape, modelR
 import type { ModelInfo, ProviderConfig } from '@nekko-agent/shared';
 import { agentAppPlan } from '@nekko-agent/shared';
 import {
-  AUTO_MODEL_ID, blockLabel, claudePlanNote, claudeSpentRunsOnCredits, claudePlanUsageNotice, formatModelPriceLabel,
+  AUTO_MODEL_ID, blockLabel, curateProviderModels, claudePlanNote, claudeSpentRunsOnCredits, claudePlanUsageNotice, formatModelPriceLabel,
   limitsKeyFor, modelPricing, resolveClaudeAlias, resolveModelAvailability, shortModelName,
 } from '@nekko-agent/shared';
 import { useShallow } from 'zustand/react/shallow';
@@ -90,7 +90,7 @@ export function ModelPicker({
   footer?: React.ReactNode;
   /** Drawn at the chip's start, before the name (the composer's effort gauge). */
   leading?: React.ReactNode;
-  /** This chat is in Fusion: the chip reads "Fusion". */
+  /** This chat is in Fusion: the chip names Fusion and any explicit primary. */
   fusionActive?: boolean;
   /** A Fusion chat that stays on its own provider: the chip reads "Fusion · Claude only". */
   fusionOnly?: string;
@@ -98,7 +98,7 @@ export function ModelPicker({
    * The Fusion column (#4527), drawn beside Cloud and Local (first in the stack
    * on a narrow window), given every model the picker has listed.
    */
-  fusion?: (catalog: FusionCatalog) => React.ReactNode;
+  fusion?: (catalog: FusionCatalog, pending: boolean) => React.ReactNode;
 }) {
   // A provider switched off on the Models page is neither listed nor contacted. Agent apps
   // (OpenCode, Hermes, ...) are not models, so the picker never lists them; a chat already
@@ -114,7 +114,9 @@ export function ModelPicker({
   const [scope, setScope] = useState<'all' | 'cloud' | 'local'>('all');
   // Which account each family is showing, when the user picked one to look at.
   const [viewing, setViewing] = useState<Record<string, string>>({});
+  const [showMore, setShowMore] = useState<ReadonlySet<string>>(() => new Set());
   useEffect(() => { if (!open) setViewing({}); }, [open]);
+  useEffect(() => { if (!open && !expanded) setShowMore(new Set()); }, [open, expanded]);
   // Models per provider, fetched when the menu opens so the list covers every
   // provider (the `models` prop only holds the active provider's).
   const [byProvider, setByProvider] = useState<Record<string, ModelInfo[] | null>>({});
@@ -215,16 +217,16 @@ export function ModelPicker({
   const q = query.trim().toLowerCase();
   const visibleProviders = providers.filter((p) => scope === 'all' || servesLocalModels(p) === (scope === 'local'));
   const groups = filteredModelGroups(visibleProviders, modelsOf, query);
-  const starred = groups.flatMap((g) =>
-    g.models
-      .filter((m) => favSet.has(`${g.provider.id}::${m.id}`) && !recent.includes(`${g.provider.id}::${m.id}`))
-      .map((m) => ({ provider: g.provider, model: m })),
-  );
   const recentModels = recent.map((key) => {
     const group = groups.find((g) => key.startsWith(`${g.provider.id}::`));
     const model = group?.models.find((m) => key === `${group.provider.id}::${m.id}`);
     return group && model ? { provider: group.provider, model } : null;
   }).filter((entry): entry is { provider: ProviderConfig; model: ModelInfo } => !!entry).slice(0, 5);
+  const starred = groups.flatMap((g) =>
+    g.models
+      .filter((m) => favSet.has(`${g.provider.id}::${m.id}`) && !recentModels.some(({ provider, model }) => provider.id === g.provider.id && model.id === m.id))
+      .map((m) => ({ provider: g.provider, model: m })),
+  );
   const total = providers.reduce((n, p) => n + modelsOf(p.id).length, 0);
   const defaultProvider = visibleProviders.find(p => p.id === settings?.defaultProviderId);
   const defaultModel = defaultProvider ? modelsOf(defaultProvider.id).find(m => m.id === settings?.defaultModelId) : undefined;
@@ -255,7 +257,7 @@ export function ModelPicker({
     ? shortModelName(resolvedModelId)
     : null;
   const currentName =
-    modelId === AUTO_MODEL_ID ? (fusionActive || !fusionOnly ? 'Fusion' : `Fusion · ${fusionOnly} only`)
+    modelId === AUTO_MODEL_ID ? (fusionOnly ? `Fusion · ${fusionOnly} only` : 'Fusion')
       : claudeCodeResolved
         ? claudeCodeResolved
         : currentModel ? modelRowLabel(currentModel, !!currentProvider && servesLocalModels(currentProvider)).name
@@ -263,7 +265,8 @@ export function ModelPicker({
         : currentProvider?.kind === 'acp-agent' && modelId ? currentProvider.label
         : modelId ?? 'No model';
   // The chip shows the model and version only ("Opus 5.5"): the person knows whose model it is. The tooltip keeps the full name.
-  const chipName = currentModel && modelId !== AUTO_MODEL_ID && !claudeCodeResolved && currentProvider?.kind !== 'acp-agent' ? shortModelName(currentModel.id, currentName) : currentName;
+  const modelName = currentModel && modelId !== AUTO_MODEL_ID && !claudeCodeResolved && currentProvider?.kind !== 'acp-agent' ? shortModelName(currentModel.id, currentName) : currentName;
+  const chipName = modelId && modelId !== AUTO_MODEL_ID && fusionActive ? `Fusion · ${modelName}` : modelName;
   // The account rides along in the chip only when it is ambiguous.
   const chipAccount = currentProvider && modelId !== AUTO_MODEL_ID && multiAccount(currentProvider) ? idOf(currentProvider).name : null;
 
@@ -378,23 +381,51 @@ export function ModelPicker({
 
   /** One provider's rows (a local server's split by folder), with its default even when missing. */
   const providerRows = (p: ProviderConfig, showAccount: false | 'account' = false) => {
-    const g = groups.find((group) => group.provider.id === p.id) ?? { provider: p, models: [] };
-    const remaining = q ? g.models : g.models.filter((m) => (favSet.has(`${p.id}::${m.id}`) || !pinnedKeys.has(`${p.id}::${m.id}`)));
+    const matches = groups.find((group) => group.provider.id === p.id)?.models ?? [];
+    const keepIds = new Set<string>();
+    if (providerId === p.id && modelId) keepIds.add(modelId);
+    if (defaultProvider?.id === p.id && defaultModel) keepIds.add(defaultModel.id);
+    for (const m of matches) if (favSet.has(`${p.id}::${m.id}`)) keepIds.add(m.id);
+    const curated = q ? { featured: matches, more: [] }
+      : curateProviderModels(matches, { local: servesLocalModels(p), keepIds });
+    // Rank against the full catalog, even when its latest model lives under Recent.
+    const inProvider = (m: ModelInfo) => q || favSet.has(`${p.id}::${m.id}`) || !pinnedKeys.has(`${p.id}::${m.id}`);
+    const featured = curated.featured.filter(inProvider);
+    const more = curated.more.filter(inProvider);
+    const openMore = showMore.has(p.id);
     const missingDefault = defaultProvider?.id === p.id && !defaultModel && !q;
-    const locs = [...new Set(remaining.map((m) => m.details?.location ?? ''))];
-    const byLoc = locs.length > 1
-      ? locs.map((loc) => ({ loc, models: remaining.filter((m) => (m.details?.location ?? '') === loc) }))
-      : [{ loc: '', models: remaining }];
+    const renderRows = (list: ModelInfo[]) => {
+      const locations = new Map<string, ModelInfo[]>();
+      for (const m of list) {
+        const loc = m.details?.location ?? '';
+        const group = locations.get(loc);
+        if (group) group.push(m);
+        else locations.set(loc, [m]);
+      }
+      return [...locations].map(([loc, ms]) => (
+        <React.Fragment key={loc}>
+          {locations.size > 1 && loc && <p className="truncate px-3 pb-1 pt-2 text-2xs text-ink-faint" title={loc}>{loc}</p>}
+          {ms.map((m) => row(p, m, showAccount))}
+        </React.Fragment>
+      ));
+    };
     return {
-      count: remaining.length + (missingDefault ? 1 : 0),
+      count: featured.length + more.length + (missingDefault ? 1 : 0),
       node: <>
         {missingDefault && <button type="button" role="option" disabled aria-disabled="true" className="quiet-row text-xs text-ink-faint">{settings?.defaultModelId} <span className="text-2xs">Default · {defaultStatus}</span></button>}
-        {byLoc.map(({ loc, models: ms }) => (
-          <React.Fragment key={loc || '_'}>
-            {loc && <p className="truncate px-3 pb-1 pt-2 text-2xs text-ink-faint" title={loc}>{loc}</p>}
-            {ms.map((m) => row(p, m, showAccount))}
-          </React.Fragment>
-        ))}
+        {renderRows(featured)}
+        {more.length > 0 && (
+          <button type="button" className="quiet-row text-xs" aria-expanded={openMore} data-model-show-more
+            onClick={() => setShowMore((prev) => {
+              const next = new Set(prev);
+              if (next.has(p.id)) next.delete(p.id);
+              else next.add(p.id);
+              return next;
+            })}>
+            <span className="font-medium text-ink-soft">{openMore ? 'Show less' : `Show more (${more.length})`}</span>
+          </button>
+        )}
+        {openMore && more.length > 0 && <div className="motion-safe:animate-[fade_var(--dur-med)_var(--ease-out)]" data-model-more>{renderRows(more)}</div>}
       </>,
     };
   };
@@ -468,7 +499,7 @@ export function ModelPicker({
   // Fusion is a column of its own (#4527): beside Cloud and Local on a wide window, beside the two of
   // them sharing a column at medium width, and first in one scroll on a narrow one. It steps aside
   // while searching for a model.
-  const fusionNode = fusionShown ? fusion!(providers.map((p) => ({ provider: p, models: modelsOf(p.id) }))) : null;
+  const fusionNode = fusionShown ? fusion!(providers.map((p) => ({ provider: p, models: modelsOf(p.id) })), pending) : null;
   const layout: 'stack' | 'three' | 'two' | 'models' = narrow
     ? 'stack'
     : fusionNode ? (columns.length === 2 && viewport >= 1060 ? 'three' : 'two') : 'models';
@@ -493,7 +524,7 @@ export function ModelPicker({
 
   const popup = (
         <div ref={popupRef} style={expanded ? undefined : placement} className={expanded ? 'flex h-full min-h-0 w-full flex-col text-left' : 'quiet-popover fixed z-50 flex flex-col p-2'} data-model-picker data-model-layout={layout}>
-          {(expanded || total > 8) && (
+          {(expanded || searching || total > 1) && (
             // One long field; the All / Cloud / Local filter only appears inside it once there is a search term.
             <div className="relative mb-2 flex shrink-0 items-center px-1">
               <input
@@ -561,10 +592,10 @@ export function ModelPicker({
         onClick={() => setOpen(!open)}
         aria-haspopup="listbox"
         aria-expanded={open}
-        title={unavailableModel ? `${unavailableModel} is not available right now. Pick a model again.` : needsChoice ? 'This chat has no model yet - pick one' : `Model: ${currentName} · ${providerLabel}`}
+        title={unavailableModel ? `${unavailableModel} is not available right now. Pick a model again.` : needsChoice ? 'This chat has no model yet - pick one' : `Model: ${fusionActive && modelId !== AUTO_MODEL_ID ? `Fusion · ${currentName}` : currentName} · ${providerLabel}`}
       >
         {leading}
-        {modelId === AUTO_MODEL_ID && !needsChoice && !unavailableModel && <FusionIcon className="h-3.5 w-3.5 shrink-0 text-accent" />}
+        {(fusionActive || modelId === AUTO_MODEL_ID) && !needsChoice && !unavailableModel && <FusionIcon className="h-3.5 w-3.5 shrink-0 text-accent" />}
         <span className="min-w-0 truncate text-left" data-model-chip-name>{unavailableModel ? <><s className="opacity-80">{unavailableModel}</s> · unavailable</> : needsChoice ? 'Choose a model' : placeholder && !modelId ? placeholder : chipName}</span>
         {chipAccount && !unavailableModel && !needsChoice && <span className="min-w-0 max-w-[96px] shrink truncate text-ink-faint" data-model-chip-account>{chipAccount}</span>}
         <span className="ctl-caret shrink-0">▾</span>

@@ -322,3 +322,25 @@ describe('agent apps', () => {
     expect(out).toMatch(/data-model-chip-name="true">OpenCode</);
   });
 });
+
+describe('provider curation', () => {
+  it('collapses older releases, keeps pinned rows, and gives Fusion the original catalog', () => {
+    const prev = useStore.getState().settings;
+    useStore.setState({ settings: { ...prev, favoriteModels: ['p::claude-sonnet-4-5'], defaultProviderId: 'p', defaultModelId: 'claude-haiku-4-5' } as NonNullable<typeof prev> });
+    const provider: ProviderConfig = { id: 'p', kind: 'anthropic', label: 'Claude API', baseUrl: '', enabled: true };
+    const models = [
+      ['claude-opus-4-5', 'Active Opus'], ['claude-opus-5-5', 'Current Opus'], ['claude-opus-4-6', 'Hidden Opus'],
+      ['claude-haiku-4-5', 'Default Haiku'], ['claude-haiku-5-5', 'Current Haiku'],
+      ['claude-sonnet-4-5', 'Starred Sonnet'], ['claude-sonnet-4-6', 'Recent Sonnet'], ['claude-sonnet-5-5', 'Current Sonnet'],
+    ].map(([id, name]) => ({ providerId: 'p', id, name }));
+    const fusion = vi.fn(() => null);
+    try {
+      const out = renderToStaticMarkup(<ModelPicker expanded open providers={[provider]} providerId="p" modelId="claude-opus-4-5" models={models} recent={['p::claude-sonnet-4-6']} fusion={fusion} onOpenChange={() => {}} onProvider={() => {}} onModel={() => {}} />);
+      expect(out).toContain('aria-expanded="false" data-model-show-more="true"');
+      expect(out).toContain('Show more (1)');
+      expect(out).not.toContain('Hidden Opus');
+      for (const { name } of models.filter((m) => m.name !== 'Hidden Opus')) expect(out).toContain(`>${name}<`);
+      expect(fusion).toHaveBeenCalledWith([{ provider, models }], false);
+    } finally { useStore.setState({ settings: prev }); }
+  });
+});
