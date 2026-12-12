@@ -175,6 +175,7 @@ final class LiveRelayTests: XCTestCase {
         let step = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "nekko-itest-note.txt")).firstMatch
         XCTAssertTrue(step.waitForExistence(timeout: computerWait), "the write step shows in the chat")
         sleep(2)
+        waitForSystemBannersToClear()
         app.buttons["More"].tap()
         // It says how many files changed, and only shows once there are some.
         app.buttons["1 file changed"].tap()
@@ -990,6 +991,16 @@ final class LiveRelayTests: XCTestCase {
             }
             return false
         }
+    }
+
+    /// The attention notifications the run raises show as banners over the app for a few seconds. A tap that lands
+    /// while one is up makes XCTest look the banner up to get past it, and when the banner leaves in between, the
+    /// lookup fails the test ("No matches found for BannerNotification", pairing shard, run 48924538125).
+    private func waitForSystemBannersToClear(timeout: TimeInterval = 15) {
+        let banners = XCUIApplication(bundleIdentifier: "com.apple.springboard").descendants(matching: .any)
+            .matching(identifier: "NotificationShortLookView").firstMatch
+        let deadline = Date().addingTimeInterval(timeout)
+        while banners.exists, Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.5)) }
     }
 
     /// Notification permission is asked right after pairing.
