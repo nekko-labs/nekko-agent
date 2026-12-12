@@ -125,7 +125,8 @@ pub struct StartRequest<'a> {
     pub command: &'a str,
     pub cwd: &'a str,
     pub name: Option<String>,
-    /// Environment changes on top of the daemon's own (and the platform's).
+    /// Environment changes on top of the daemon's own, less the app's own
+    /// variables ([`crate::procenv`]), and the platform's.
     pub env: &'a [crate::gitguard::EnvChange],
 }
 
@@ -520,7 +521,7 @@ pub async fn run_tool(call: &ToolCall, ctx: &ToolContext, procs: &Arc<Processes>
             let needs_approval = ctx.mode != ChatMode::Yolo && (asks_everything(ctx) || decision.action == Action::Ask);
             // An auto-run git gets an environment, and options, that keep repo config from running anything.
             let auto_git = !needs_approval && ctx.mode == ChatMode::Guardrails && runs_git(&command, Dialect::host());
-            let mut env = ctx.secrets.as_ref().map(|s| s.env()).unwrap_or_default();
+            let mut env = ctx.process_env();
             if auto_git {
                 env.extend(hardened_git_env());
             }

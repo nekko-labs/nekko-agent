@@ -15,6 +15,9 @@ import {
 import { TermsLine, WelcomeStep } from '../components/onboarding/WelcomeStep.js';
 import { UpdatesStep, SetupCloudSignIn } from '../components/onboarding/UpdatesStep.js';
 import { YouStep } from '../components/onboarding/YouStep.js';
+import { WelcomeBackStep } from '../components/onboarding/WelcomeBackStep.js';
+import { restoreSetupAnswers, saveSetupAnswers } from '../components/onboarding/setupAnswers.js';
+import { SetupNekko } from '../components/onboarding/AboutYouSteps.js';
 import { ProvidersStep } from '../components/onboarding/ProvidersStep.js';
 import { ImportStep } from '../components/onboarding/ImportStep.js';
 import { MakeItYoursStep } from '../components/onboarding/MakeItYoursStep.js';
@@ -28,13 +31,15 @@ export function OnboardingView() {
   const { settings, setOnboardingOpen } = useStore(useShallow((s) => ({ settings: s.settings, setOnboardingOpen: s.setOnboardingOpen })));
   // A chat export found in Downloads; the Your old chats page only exists while there is one.
   const [exportFile, setExportFile] = useState<string | null>(null);
-  const steps = onboardingSteps(!!exportFile);
+  const restored = !!settings?.onboarding?.restored;
+  const steps = onboardingSteps(!!exportFile, restored);
   // The page is held by id, so it stays put when Your old chats appears or goes.
   const [stepId, setStepId] = useState(() => {
     const saved = useStore.getState().settings?.onboarding?.step;
     return saved && onboardingSteps(true).some((s) => s.id === saved) ? saved : 'welcome';
   });
   const [signIn, setSignIn] = useState<'welcome' | 'account' | null>(null);
+  const [restoring, setRestoring] = useState(false);
   const index = Math.max(0, steps.findIndex((s) => s.id === stepId));
   const stepsRef = useRef<Record<string, 'done' | 'skipped'>>({});
   const runningRef = useRef(false);
@@ -126,10 +131,11 @@ export function OnboardingView() {
         const { state, complete } = wizardTransition(prev, { type }, steps);
         stepsRef.current = state.steps;
         const nextId = steps[state.index].id;
-        await persist(state.steps, complete, nextId);
+        const saved = await persist(state.steps, complete, nextId);
         // Replaced by a replay while saving: the new setup owns the page and the close.
         if (!mountedRef.current) return;
         if (complete) {
+          void saveSetupAnswers(saved);
           // The last page opens the first chat.
           close(() => void useStore.getState().newChat());
         } else {
@@ -155,6 +161,17 @@ export function OnboardingView() {
     await next();
   }, [next]);
 
+  /** Signed in from Updates: the account's answers come first (a few seconds at most), then You says welcome back or asks. */
+  const signedIn = async () => {
+    if (stepId !== 'updates' || runningRef.current) return;
+    runningRef.current = true;
+    setRestoring(true);
+    await restoreSetupAnswers();
+    runningRef.current = false;
+    if (!mountedRef.current) return;
+    try { await next(); } finally { setRestoring(false); }
+  };
+
   if (!settings) return null;
   const step = steps[index];
   const isLast = index === steps.length - 1;
@@ -168,21 +185,28 @@ export function OnboardingView() {
         onNext={step.id === 'welcome' ? () => void agreeAndStart() : () => void next()}
         onSkipStep={() => void skipStep()}
         onGoTo={goTo}
-        nextLabel={t(isLast ? 'doneButton' : step.id === 'welcome' ? 'start' : step.id === 'you' ? 'continue' : 'next')}
+        nextLabel={t(isLast ? 'doneButton' : step.id === 'welcome' ? 'start' : step.id === 'you' ? (restored ? 'setUpComputer' : 'continue') : 'next')}
         showSkipStep={SKIPPABLE_STEP_IDS.has(step.id)}
         skipLabel={step.id === 'import' ? t('skip') : undefined}
         showNext={!OWN_BUTTONS_STEP_IDS.has(step.id)}
         corner={
           step.id === 'welcome' ? <LanguagePicker id="setup-language" />
-            : step.id === 'updates' ? <button type="button" className="btn btn-ghost px-2 py-1 text-xs" onClick={() => setSignIn('account')}>{t('haveAccount')}</button>
+            : step.id === 'updates' && !restoring ? <button type="button" className="btn btn-ghost px-2 py-1 text-xs" onClick={() => setSignIn('account')}>{t('haveAccount')}</button>
               : undefined
         }
         legal={step.id === 'welcome' ? <TermsLine /> : undefined}
         wide={WIDE_STEP_IDS.has(step.id)}
       >
         {step.id === 'welcome' && <WelcomeStep />}
-        {step.id === 'updates' && <UpdatesStep onContinue={() => void next()} onNotNow={() => void skipStep()} onCreateAccount={() => setSignIn('welcome')} />}
-        {step.id === 'you' && <YouStep commitRef={stepCommitRef} onSubmit={() => void next()} />}
+        {step.id === 'updates' && restoring && (
+          <div className="flex w-full flex-col items-center">
+            <SetupNekko size={48} />
+            <p role="status" className="mt-5 text-sm text-ink-soft">{t('gettingAnswers')}</p>
+          </div>
+        )}
+        {step.id === 'updates' && !restoring && <UpdatesStep onContinue={() => void next()} onNotNow={() => void skipStep()} onCreateAccount={() => setSignIn('welcome')} />}
+        {step.id === 'you' && restored && <WelcomeBackStep />}
+        {step.id === 'you' && !restored && <YouStep commitRef={stepCommitRef} onSubmit={() => void next()} />}
         {step.id === 'providers' && <ProvidersStep onExit={close} />}
         {step.id === 'import' && <ImportStep file={exportFile} />}
         {step.id === 'look' && <MakeItYoursStep commitRef={stepCommitRef} />}
@@ -191,7 +215,7 @@ export function OnboardingView() {
         <SetupCloudSignIn
           start={signIn}
           onClose={() => setSignIn(null)}
-          onSignedIn={() => { if (step.id === 'updates') void next(); }}
+          onSignedIn={() => void signedIn()}
         />
       )}
     </>

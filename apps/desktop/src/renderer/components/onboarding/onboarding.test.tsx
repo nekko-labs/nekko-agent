@@ -8,6 +8,7 @@ import { TermsLine, WelcomeStep } from './WelcomeStep.js';
 import { ProvidersStep } from './ProvidersStep.js';
 import { UpdatesStep, cloudPerks } from './UpdatesStep.js';
 import { YouStep, sameUses } from './YouStep.js';
+import { WelcomeBackStep } from './WelcomeBackStep.js';
 import { MakeItYoursStep, makeItYoursPatch } from './MakeItYoursStep.js';
 import { findChatExport } from './chatExport.js';
 import { levelForUses } from './seedDetail.js';
@@ -218,6 +219,19 @@ describe('onboarding step content', () => {
     expect(html).toContain('>Not now<');
     expect(html).not.toContain('extra week');
     mockStoreState.settings = null;
+  });
+
+  it('says what came back with the account, and skips Make it yours', () => {
+    mockStoreState.settings = { userName: 'Sam', uses: ['code', 'design'], theme: 'dark', themePreset: 'x-plum-dark' } as AppSettings;
+    const html = renderToStaticMarkup(<WelcomeBackStep />);
+    for (const words of ['Welcome back, Sam!', 'Sam · Software, Design', '>Nekko<']) expect(html).toContain(words);
+    expect(html).not.toContain('Connect to the internet');
+    mockStoreState.settings = { theme: 'dark', defaultSavedModeId: 'local' } as AppSettings;
+    const bare = renderToStaticMarkup(<WelcomeBackStep />);
+    expect(bare).toContain('Welcome back!');
+    expect(bare).toContain('Connect to the internet');
+    mockStoreState.settings = null;
+    expect(onboardingSteps(true, true).map((s) => s.id)).toEqual(['welcome', 'updates', 'you', 'providers', 'import']);
   });
 
   it('reads the Nekko Cloud perks from the plan catalog', () => {

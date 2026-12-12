@@ -2,13 +2,16 @@ import { PROMPT_SAVE_ACTIONS, recordPromptRun, type PromptSaveKind } from '../pr
 import { SavePromptDialog } from './SavePromptDialog.js';
 import { PromptReuseTip } from './PromptReuseTip.js';
 import { TurnStrategyRow } from './agent-console/TurnStrategyRow';
-import { fusionEnabled, fusionLead, fusionMode, fusionStrategy, getStrategy, isChatModel } from '@nekko-agent/shared';
+import { fusionEnabled, fusionLead, fusionMode, fusionStrategy, getStrategy, isChatModel, OFFICIAL_SURFACES } from '@nekko-agent/shared';
+import { usePlaceOf } from '../placements.js';
+import { PluginSlot } from '../mods/PluginSlot.js';
 import { useChatEngine, useDropCodeModeOnClaudeAgent } from './codeModeLock.js';
 import { ContextChangeNotice, showContextChangeNotice } from './ContextChangeNotice.js';
 import { useClaudePlan } from '../providerAccounts.js';
 import { FollowUpChoices, followUpOptions } from './FollowUpChoices.js';
 import { ActiveWatchChips } from './ActiveWatchChips.js';
 import { computerBlock, useComputerOf } from './ComputerChip.js';
+import { RunOnPicker } from './RunOnPicker.js';
 import { liveChatOf, syncedBlock } from '../syncedComputers.js';
 import { importedBlock, transcriptReadOnly } from '../importedChats.js';
 import { ConnectivityNotices, mergeConnectivityNotices, rememberedConnectivityNotices } from './ConnectivityNotices.js';
@@ -18,10 +21,12 @@ import { captureFirstSend, playFirstSend } from './firstSendMotion.js';
 import { firstChatGreeting, shouldShowFirstChat, shouldShowFirstPromptIntro, startersFor, usesOf } from '../firstPromptIntroGate.js';
 import { PrWatchContinuation } from './PrWatchContinuation.js';
 import { canOfferPrWatch } from '../prWatchContinuation.js';
-import { chatArtifacts } from '../chatArtifacts.js';
+import { chatArtifacts, type ChatArtifact } from '../chatArtifacts.js';
 import { toolPaths } from '../artifactPaths.js';
 import { ChatArtifacts } from './ChatArtifacts.js';
 import { MarkdownSession } from './Markdown.js';
+import type { ReplyCards } from '../replyCards.js';
+import { SourcesRow } from './agent-console/SourcesRow.js';
 import { MarkdownRefs } from './ReplyRefChips.js';
 import { onlyRepo, projectRepo, touchedFiles, type ReplyRefs } from '../replyRefs.js';
 import { ChatCodeRun, type ChatCodeRunTarget } from './ChatCodeRun.js';
@@ -491,6 +496,11 @@ const TranscriptRowView = memo(function TranscriptRowView({
   /** Photo chats: attach a generated picture to the composer to change it. */
   onEditImage?: (src: string) => void;
 }) {
+  // A reply's file cards sit right after the paragraph that names each file, not in a pile after the reply.
+  const cards = React.useMemo<ReplyCards<ChatArtifact>>(() => ({
+    find: (src) => chatArtifacts(src, basePath, knownPaths),
+    render: (artifacts) => <ChatArtifacts artifacts={artifacts} sessionId={sessionId} knownPaths={knownPaths} working={streaming} basePath={basePath} />,
+  }), [basePath, knownPaths, sessionId, streaming]);
   if (row.kind === 'strategy') return <TurnStrategyRow strategy={row.strategy} />;
   if (row.kind === 'activity') return <ActivityGroup items={row.items} />;
   if (row.kind === 'compaction') return <CompactionSummary message={row.message} latest={row.latest} />;
@@ -518,9 +528,11 @@ const TranscriptRowView = memo(function TranscriptRowView({
         onImageContextMenu={onImageContextMenu}
         onEditImage={!readOnly && !streaming && row.message.role === 'assistant' ? onEditImage : undefined}
         chronological
+        cards={row.message.role === 'assistant' ? cards : null}
       />
       </MarkdownSession.Provider>
-      {row.message.role === 'assistant' && <ChatArtifacts artifacts={chatArtifacts(row.message.content, basePath, knownPaths).filter(artifact => !artifact.inlineImage)} sessionId={sessionId} knownPaths={knownPaths} working={streaming} basePath={basePath} />}
+      {/* The pages the turn read, under its reply (#4677). */}
+      {row.sources && <div className="msg-ai"><SourcesRow sources={row.sources} /></div>}
       {/* A PR card right after the message that first names it. */}
       {row.prUrls.map((u) => <PrCard key={u} url={u} info={prByUrl.get(u)} event="created" sessionId={sessionId} />)}
     </>
@@ -627,6 +639,9 @@ const LiveReplyStatus = memo(function LiveReplyStatus({
   const iconState = !streaming ? 'idle' : label === 'Thinking' ? 'thinking' : replyIconState(run?.activity);
   return <ReplyStatus {...status} streaming={streaming} tps={liveRate?.rate ?? status.tps} estimatedRate={!!liveRate} status={label} iconState={iconState} quiet={quiet} elapsed={streaming ? elapsed : 0} nextWakeAt={nextWakeAt} now={now} />;
 });
+
+/** Effort, the one app piece a person can move (to the title bar). */
+const EFFORT_SURFACE = OFFICIAL_SURFACES.find((s) => s.id === 'control.effort') ?? null;
 
 function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCenter = false, surface = 'full', status, selected, header, cleanStart: cleanStartWanted = false }: {
   sessionId: string;
@@ -942,7 +957,17 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // has scrolled up.
   const [showJump, setShowJump] = useState(false);
   const showModel = useShown('model');
-  const showEffort = useShown('effort');
+  const effortShown = useShown('effort');
+  // Effort can move to the title bar (#4336): then only the active chat's
+  // composer hands it there, and the composer leaves it out.
+  const effortInTitleBar = usePlaceOf(EFFORT_SURFACE) === 'titlebar.end';
+  const showEffort = effortShown && !effortInTitleBar;
+  const chatIsActive = useStore((s) => s.activeSessionId === sessionId);
+  const [titleBarEffortSlot, setTitleBarEffortSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!effortShown || !effortInTitleBar || !chatIsActive) { setTitleBarEffortSlot(null); return; }
+    setTitleBarEffortSlot(document.getElementById('titlebar-effort-slot'));
+  }, [effortShown, effortInTitleBar, chatIsActive]);
   const showContext = useShown('context');
   const showContextCount = useShown('context-count');
   const showCost = useShown('cost');
@@ -1934,9 +1959,34 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     loadSession(sessionId).then((s) => { if (s) setSession(s); }).catch(() => {});
   };
   /** The engine has a turn for this chat, heard from here or not. An unanswered check sends as before. */
-  const turnRunningHere = async () => {
-    try { return (await window.nekko.runningSessions()).includes(sessionId); }
-    catch { return false; }
+  const [engineRun, setEngineRun] = useState<{ id: string; running: boolean | null }>();
+  const runProbe = useRef(0);
+  const engineRunning = engineRun?.id === sessionId ? engineRun.running : null;
+  const checkEngineRun = async (live: () => boolean = () => true) => {
+    const generation = ++runProbe.current;
+    let running: boolean | null = null;
+    try { running = (await window.nekko.runningSessions()).includes(sessionId); } catch { /* unknown is not idle */ }
+    if (live() && generation === runProbe.current) {
+      setEngineRun((previous) => previous?.id === sessionId && previous.running === running ? previous : { id: sessionId, running });
+    }
+    return running;
+  };
+  const canControlRun = !!session && !readOnly && !session.archivedAt && !remoteBlock && surface !== 'transcript';
+  const stopAvailable = canControlRun && (streaming || engineRunning === true);
+  const probeWhileWaiting = canControlRun && (engineRunning === true || !!session.activeRun || !!session.queue?.length);
+  // Check on open and when activity changes. Keep checking a visible unresolved
+  // chat, including silent engine runs and saved queues with no live events.
+  useEffect(() => {
+    if (!canControlRun || !paneShown) return;
+    let live = true;
+    void checkEngineRun(() => live);
+    return () => { live = false; };
+  }, [sessionId, canControlRun, paneShown, streaming, session?.activeRun?.afterMessageId, session?.queue?.length]);
+  useVisibleInterval((live) => { void checkEngineRun(live); }, probeWhileWaiting ? 5_000 : null, { deps: [sessionId] });
+  const stopReply = async () => {
+    try { await window.nekko.abortChat(sessionId); }
+    catch { useStore.getState().pushToast('error', 'Could not stop this reply. Try again.'); }
+    finally { void checkEngineRun(() => paneRef.current?.dataset.sessionId === sessionId); }
   };
   const sendDraft = async (override?: string, admitted?: () => void, wrap: (text: string) => string = (t) => t): Promise<boolean | undefined> => {
     if (remoteBlock) {
@@ -1963,7 +2013,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     // A turn this pane has heard nothing from yet counts too: a Claude Code
     // wake-up waiting on a background sub-agent sends no events for minutes,
     // and a prompt sent then would wait unseen behind it instead of queuing.
-    if ((streamingRef.current || await turnRunningHere()) && !imageMode) {
+    if ((streamingRef.current || await checkEngineRun() === true) && !imageMode) {
       if (override === undefined) await queueDraft(wrap);
       else {
         const updated = await window.nekko.queuePrompt(sessionId, queuedPayloadFor(wrap(input), images, skill, videos));
@@ -2095,7 +2145,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     refreshSessions();
   };
 
-  const sendQueuedNow = async (index: number) => {
+  const sendQueuedNow = async (index: number, interrupt: boolean) => {
     const item = session?.queue?.[index];
     if (!item) return;
     const text = queueItemText(item);
@@ -2108,10 +2158,13 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     try {
       // IPC resolves after the turn. The host emits session_meta when it
       // consumes the queue entry so the pane updates as soon as the turn starts.
-      await window.nekko.interruptQueuedPrompt(sessionId, index, brain);
-    } catch {
-      useStore.getState().pushToast('error', 'Could not send that queued message. Check the queue before retrying.');
+      if (interrupt) await window.nekko.interruptQueuedPrompt(sessionId, index, brain);
+      else await window.nekko.sendQueuedPrompt(sessionId, index, brain);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message.replace(/^chat:(?:interruptQueued|sendQueued): /, '') : '';
+      useStore.getState().pushToast('error', reason || 'Could not send that queued message. Check the queue before retrying.');
     } finally {
+      void checkEngineRun(() => paneRef.current?.dataset.sessionId === sessionId);
       const fresh = await loadSession(sessionId);
       if (fresh) setSession(fresh);
       void refreshSessions();
@@ -2844,7 +2897,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // Fresh files the chat still has: one removed elsewhere meanwhile is gone.
   const sendablePaths = freshPaths.filter((p) => session?.attachedPaths?.includes(p) ?? true);
   const hasComposerPayload = !!draft.trim() || pendingImages.length > 0 || pendingVideos.length > 0 || sendablePaths.length > 0 || !!activeSkill;
-  const composerStops = streaming && !hasComposerPayload;
+  const composerStops = stopAvailable && (!hasComposerPayload || imageMode);
 
   // Read from the deferred draft, like the analyzer and the plan rail below:
   // the characters you type paint first, and what they imply follows a moment
@@ -3645,9 +3698,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
             {/* Queued follow-ups expand inside the same surface as the input. */}
             <div className={`collapse-wrap ${queued.length > 0 ? '' : 'collapsed'}`} aria-hidden={queued.length === 0}>
               <div className="min-h-0 overflow-hidden">
-                <div className="border-b border-line bg-surface-2 px-3 py-2">
+                <div className="composer-queue border-b border-line bg-surface-2 px-3 py-2" data-composer-queue>
                   <div className="mb-1 flex items-center gap-2 text-xs text-ink-soft">
-                    <ListIcon className="h-3 w-3" /> Queued · {queued.length} {streaming ? 'waiting for the agent' : 'waiting to run'}
+                    <ListIcon className="h-3 w-3" /> Queued · {queued.length} {stopAvailable ? 'waiting for the agent' : 'waiting to run'}
                   </div>
                   <div className="space-y-1">
                     {queued.map((q, i) => {
@@ -3659,7 +3712,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                         <span className="min-w-0 flex-1 truncate text-ink-soft" title={label}>{payload.text || '(no text)'}</span>
                         {payload.skill && <span className="skill-pill shrink-0 text-2xs" title={`Skill: ${payload.skill.name}`}><span className="skill-pill-slash">/</span>{payload.skill.name}</span>}
                         {!!payload.images?.length && <span className="shrink-0 rounded-full border border-line px-2 py-px text-2xs text-ink-faint">{payload.images.length} image{payload.images.length === 1 ? '' : 's'}</span>}
-                        {streaming && <button className="shrink-0 rounded-md px-2 py-0.5 text-accent hover:bg-surface" title="Stops the reply and sends this now" onClick={() => void sendQueuedNow(i)}>Interrupt and send now</button>}
+                        {canControlRun && (stopAvailable || engineRunning === false) && (
+                          <button type="button" className="btn btn-ghost shrink-0 px-2 text-xs" title={stopAvailable ? 'Stops the reply and sends this now' : undefined} onClick={() => void sendQueuedNow(i, stopAvailable)}>
+                            {stopAvailable ? 'Interrupt and send now' : 'Send now'}
+                          </button>
+                        )}
                         <button
                           className="shrink-0 rounded-sm px-1 text-ink-faint hover:text-(--danger)"
                           title="Remove from queue"
@@ -4123,13 +4180,18 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                   <div className="flex-1" />
                   <DictationButton key={sessionId} sessionId={sessionId}
                     onText={(text, sentence) => { voice.onText(text, sentence); composerRef.current?.focus(); }} onErase={voice.onErase} onClear={voice.onClear} onSend={voice.onSend} />
+                    {stopAvailable && !composerStops && (
+                      <button type="button" className="composer-bar-button action-target grid shrink-0 place-items-center" title="Stop" aria-label="Stop" onClick={() => void stopReply()}>
+                        <GfStopIcon className="h-[17px] w-[17px]" />
+                      </button>
+                    )}
                     <button
                       data-composer-action={composerStops ? 'stop' : 'send'}
                       className={`${wallWindow ? 'wall-send' : 'send-avatar'} composer-action action-target composer-bar-button grid shrink-0 place-items-center rounded-xl transition-[color,opacity,transform] duration-150 disabled:opacity-40`}
-                      onClick={() => composerStops ? void window.nekko.abortChat(sessionId) : void send()}
-                      disabled={!composerStops && (imageMode ? streaming || !draft.trim() : !hasComposerPayload || !hasProvider)}
-                      title={composerStops ? 'Stop' : streaming ? 'Add to the queue' : 'Send'}
-                      aria-label={composerStops ? 'Stop' : streaming ? 'Add to queue' : 'Send'}
+                      onClick={() => composerStops ? void stopReply() : void send()}
+                      disabled={!composerStops && (imageMode ? stopAvailable || !draft.trim() : !hasComposerPayload || !hasProvider)}
+                      title={composerStops ? 'Stop' : stopAvailable ? 'Add to the queue' : 'Send'}
+                      aria-label={composerStops ? 'Stop' : stopAvailable ? 'Add to queue' : 'Send'}
                     >
                       {/* On the wall Nekko wears the window's status in its header, so Send is the gentleface paper plane. */}
                       {composerStops ? <GfStopIcon className="h-[17px] w-[17px]" /> : wallWindow ? <GfSendIcon className="h-[17px] w-[17px]" /> : <NekkoAvatar size={24} />}
@@ -4138,9 +4200,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
               </div>
                 {/* The box's bottom row: folder and Mode on the left, the prompt-reuse tip and wall context on the right. */}
                 {!imageMode && <div className="composer-foot-row flex min-w-0 items-center gap-2 border-t border-line px-2 py-1 empty:hidden" data-composer-mode-row>
-                  <div className="composer-folders min-w-0">
+                  <RunOnPicker session={session} disabled={hasLive} />
+                  {/* Another computer's chat takes its folder when it is made there: Run on lists those folders. */}
+                  {!computer && <div className="composer-folders min-w-0">
                     <FolderPicker sessionId={sessionId} session={session} disabled={hasLive} onChange={setSession} selectedSummary />
-                  </div>
+                  </div>}
                   {showMode && <ChatControls session={session} isCloudModel={isCloudModel} modelId={modelId ?? undefined} providerId={providerId} onChange={setSession} toolsInWindow only="mode" />}
                   {wallWindow ? <div className="ml-auto flex min-w-0 items-center gap-2 empty:hidden">
                     {promptSuggestions}
@@ -4207,6 +4271,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
           </div>
         </div>
         )}
+        {/* Plugin panels placed under the chat (#4336). */}
+        {surface !== 'transcript' && !cleanStart && <PluginSlot slot="chat.footer" height={160} className="shrink-0 px-4 pb-2" />}
+        {surface !== 'transcript' && titleBarEffortSlot && createPortal(<span data-titlebar-effort><EffortSlider {...effortProps} /></span>, titleBarEffortSlot)}
         {/* Open PRs show their status and actions on their own PR card in the
             transcript, and on the plan sheet's PR chip. */}
       </section>

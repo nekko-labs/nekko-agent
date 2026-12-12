@@ -2,6 +2,9 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <!-- Passkeys for the Nekko Cloud account (#4648): the relying party is nekkoagent.com, confirmed by /.well-known/apple-app-site-association. -->
+    <key>com.apple.developer.associated-domains</key>
+    <array><string>webcredentials:nekkoagent.com</string></array>
     <key>aps-environment</key><string>development</string>
     <!-- Shared with the widget extension: the status widget's snapshot. -->
     <key>com.apple.security.application-groups</key>

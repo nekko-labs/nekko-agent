@@ -129,6 +129,46 @@ app.whenReady().then(async () => {
     await wait(500);
     report.metrics.explainer = await run(`(document.querySelector('[data-share-panel]') || {}).textContent || null`);
     await capture('artifact-share-explainer');
+    // A Pro account with the Library switch on, against a stand-in for Nekko Cloud that keeps the people list.
+    await run(`(() => {
+      const b = window.layoutFixture.bridge;
+      const known = [{ email: 'ana@acme.example', name: 'Ana Ito', org: 'Acme' }, { email: 'andre@acme.example', name: 'Andre Silva', org: 'Acme' }];
+      let people = [], access = 'people';
+      window.__cloud = [];
+      b.cloudStatus = async () => ({ signedIn: true, account: { email: 'sam@acme.example', plan: 'pro', canSync: true, features: { libraryCloud: true } } });
+      b.cloudApi = async (method, path, body) => {
+        window.__cloud.push({ method, path: path.replace(/[?].*/, ''), sealed: !!(body && body.blob), leaks: JSON.stringify(body || {}).includes('Simple pricing'), notify: !!(body && body.notify) });
+        if (path.startsWith('/v1/shares/suggest')) { const q = decodeURIComponent(path.split('q=')[1] || '').toLowerCase(); return { people: q ? known.filter(k => k.email.startsWith(q) || k.name.toLowerCase().startsWith(q)) : [], orgs: [{ id: 'org-1', name: 'Acme' }] }; }
+        if (method === 'POST') return { id: 'AAAAAAAAAAAAAAAAAAAAAA', revision: 1 };
+        let emailed = 0;
+        if (path.endsWith('/people')) { emailed = body.people.filter(p => !people.some(o => o.email === p.email)).length; people = body.people.map(p => ({ name: (known.find(k => k.email === p.email) || { name: null }).name, openedAt: null, ...p })); }
+        if (path.endsWith('/access')) access = body.access;
+        return { id: 'AAAAAAAAAAAAAAAAAAAAAA', revision: 1, deletedAt: null, access, linkRole: 'viewer', org: null, people, emailed };
+      };
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    })()`);
+    await wait(400);
+    await openMenu();
+    await wait(400);
+    await press('Share');
+    await wait(600);
+    await capture('share-people-empty');
+    const type = text => run(`(() => { const i = document.querySelector('[data-share-panel] input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, ${js(text)}); i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await type('an');
+    await wait(600);
+    report.metrics.suggested = await run(`[...document.querySelectorAll('[data-share-suggestions] [role="option"]')].map(e => e.textContent)`);
+    await capture('share-people-suggestions');
+    await run(`document.querySelector('[data-share-suggestions] [role="option"]').click()`);
+    await wait(400);
+    await capture('share-people-not-sent');
+    await run(`document.querySelector('[data-share-send]').click()`);
+    await wait(900);
+    report.metrics.sharePanel = await run(`(document.querySelector('[data-share-panel]') || {}).textContent || null`);
+    await capture('share-people-sent');
+    await run(`document.querySelector('[data-share-copy]').click()`);
+    await wait(600);
+    report.metrics.shareLink = (await run('window.__written.at(-1)')).replace(/#k=.*/, '#k=<key>');
+    report.metrics.cloud = await run('window.__cloud');
   } catch (e) { report.errors.push(String(e && e.stack || e)); }
   fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report, null, 2));

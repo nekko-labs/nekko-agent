@@ -209,6 +209,9 @@ fun AccountScreen(
                 }
             }
 
+            // Sign-in: the passkeys (#4649). The email code always works.
+            PasskeySection(cloud)
+
             // Plan: read-only name plus Manage billing link.
             SectionHeader(stringResource(R.string.account_section_plan))
             NCard(modifier = Modifier.padding(horizontal = 16.dp)) {

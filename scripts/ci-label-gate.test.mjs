@@ -141,3 +141,18 @@ test('leaving draft or hold re-runs a red gate, since ci.yml has no trigger for 
   assert.match(yml, /ready_for_review/);
   assert.match(yml, /github\.event\.label\.name == 'hold'/);
 });
+
+test('NATIVE_IOS_BLOCKING=off makes Native iOS advisory: gate neither waits for nor fails on it', async () => {
+  const { gateRuns, iosBlocking } = await import('./ci-label-gate.mjs');
+  assert.equal(iosBlocking(undefined), true);
+  assert.equal(iosBlocking(''), true);
+  assert.equal(iosBlocking('on'), true);
+  assert.equal(iosBlocking('off'), false);
+  assert.equal(iosBlocking(' OFF '), false);
+  const ios = { id: 1, path: '.github/workflows/ios-native.yml@refs/heads/x', status: 'completed', conclusion: 'failure' };
+  const other = { id: 2, path: '.github/workflows/android.yml@refs/heads/x', status: 'completed', conclusion: 'success' };
+  assert.deepEqual(gateRuns([ios, other], false), [ios]);
+  assert.deepEqual(gateRuns([ios, other], false, { iosBlocking: false }), []);
+  assert.deepEqual(gateRuns([ios, other], true, { iosBlocking: false }), [other]);
+  assert.equal(labelRuns(gateRuns([ios], false, { iosBlocking: false }), {}).failed.length, 0);
+});
