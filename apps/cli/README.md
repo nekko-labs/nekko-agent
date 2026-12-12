@@ -81,7 +81,7 @@ installation target are unchanged.
 
 | Tool | What |
 | --- | --- |
-| `nekko-agent_chat` | Run an agent turn (reads/edits/runs in your workspace); returns the reply. Omit `sessionId` to start fresh. |
+| `nekko-agent_chat` | Run an agent turn (reads/edits/runs in your workspace) and wait for it, up to `timeoutSeconds` (default 3600); returns the reply. Omit `sessionId` to start fresh. `approve` defaults to guardrails, and a chat the call creates keeps that policy as its mode. |
 | `nekko-agent_list_sessions` | List sessions. |
 | `nekko-agent_new_session` | Create a session, returns its id. |
 | `nekko-agent_get_session` | Get a transcript. |

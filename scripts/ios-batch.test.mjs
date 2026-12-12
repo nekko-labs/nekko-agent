@@ -100,6 +100,7 @@ test('a head with a batch verdict keeps out of later batches; a conflict with ma
   assert.equal(batchSettled([{ context: BATCH_CONTEXT, state: 'success' }]), true);
   assert.equal(batchSettled([{ context: BATCH_CONTEXT, state: 'failure', description: 'Native iOS failed in this batch.' }]), true);
   assert.equal(batchSettled([{ context: BATCH_CONTEXT, state: 'failure', description: 'Conflicts with main: merge main to join a batch.' }]), false);
+  assert.equal(batchSettled([{ context: BATCH_CONTEXT, state: 'error', description: 'Native iOS cancelled or timed out on the batch #1' }]), false);
   assert.equal(batchSettled([{ context: BATCH_CONTEXT, state: 'pending', description: 'Queued in a batch.' }]), false);
   assert.equal(batchSettled([{ context: 'Vercel', state: 'failure' }]), false);
 });

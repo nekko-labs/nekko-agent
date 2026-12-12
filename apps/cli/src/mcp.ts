@@ -1,5 +1,5 @@
 import { INSTALL_TARGETS, normalizeInstallTarget } from '@nekko-agent/shared';
-import { getClient, resolveModel, runChat, approvalPolicy, type Client } from './lib.js';
+import { getClient, resolveModel, runChat, approvalPolicy, type ApprovalPolicy, type Client } from './lib.js';
 import { resolveInstall } from './skills.js';
 import {
   downloadModel,
@@ -24,11 +24,30 @@ import { VERSION } from './version.js';
 
 const PROTOCOL_VERSIONS = ['2024-11-05', '2025-03-26', '2025-06-18'];
 
+/** A chat turn's cap: local turns run long, but never unbounded (#4769). */
+export const CHAT_TIMEOUT_DEFAULT_S = 3600;
+export const CHAT_TIMEOUT_MAX_S = 24 * 3600;
+
+export function chatTimeoutMs(value: unknown): number {
+  const s = typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : CHAT_TIMEOUT_DEFAULT_S;
+  return Math.min(s, CHAT_TIMEOUT_MAX_S) * 1000;
+}
+
+/**
+ * The approval policy a tool call asked for. Unset is guardrails, as the tool
+ * descriptions say: unlike the CLI, NEKKO_APPROVE in the server's environment
+ * never widens what a caller gets without asking (#4770).
+ */
+export function toolApproval(value: unknown): ApprovalPolicy {
+  if (value === undefined || value === null || value === '') return 'guardrails';
+  return approvalPolicy(String(value));
+}
+
 const TOOLS = [
   {
     name: 'nekko-agent_chat',
     description:
-      "Run an agent turn on this machine's Nekko Agent (reads/edits/searches/runs in the configured workspace, using the local or cloud model). Returns the assistant's reply. Omit sessionId to start a fresh session.",
+      "Run an agent turn on this machine's Nekko Agent (reads/edits/searches/runs in the configured workspace, using the local or cloud model). Waits until the turn ends, however long a local model takes, up to timeoutSeconds, and returns the assistant's reply with the sessionId. If the turn outlasts timeoutSeconds, or the call is cancelled, the turn is stopped and the error names the sessionId; read what it did with nekko-agent_get_session. Omit sessionId to start a fresh session.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -37,7 +56,16 @@ const TOOLS = [
         workspaceId: { type: 'string', description: 'Workspace/project to scope a new chat to (optional).' },
         provider: { type: 'string', description: 'Provider id override (optional). For a local model, the providerId nekko-agent_model_load returned.' },
         model: { type: 'string', description: 'Model id override (optional). For a local model, its id from nekko-agent_local_models.' },
-        approve: { type: 'string', enum: ['guardrails', 'yolo', 'ask'], description: 'Tool approval policy (default guardrails).' },
+        approve: {
+          type: 'string',
+          enum: ['guardrails', 'yolo', 'ask'],
+          description:
+            "Tool approval policy (default guardrails). A new chat keeps it as its mode; an existing chat runs this turn under it and gets its own mode back when the turn ends.",
+        },
+        timeoutSeconds: {
+          type: 'number',
+          description: `Longest the turn may run before it is stopped (default ${CHAT_TIMEOUT_DEFAULT_S}, at most ${CHAT_TIMEOUT_MAX_S}).`,
+        },
       },
       required: ['prompt'],
     },
@@ -269,10 +297,13 @@ const TOOLS = [
   },
 ];
 
-async function callTool(client: Client, name: string, args: Record<string, any>): Promise<string> {
+async function callTool(client: Client, name: string, args: Record<string, any>, signal?: AbortSignal): Promise<string> {
   switch (name) {
     case 'nekko-agent_chat': {
+      const approve = toolApproval(args.approve);
       let sessionId = args.sessionId as string | undefined;
+      // A chat made for this call is the caller's: it keeps the policy as its mode.
+      const created = !sessionId;
       if (!sessionId) sessionId = (await client.createSession(args.workspaceId)).id;
       const session = await client.getSession(sessionId);
       if (!session) throw new Error(`Session ${sessionId} not found`);
@@ -283,14 +314,21 @@ async function callTool(client: Client, name: string, args: Record<string, any>)
         sessionProvider: session.providerId,
         sessionModel: session.modelId,
       });
-      const reply = await runChat(client, {
-        sessionId,
-        providerId,
-        modelId,
-        text: String(args.prompt ?? ''),
-        approve: approvalPolicy(args.approve),
-      });
-      return JSON.stringify({ sessionId, provider: providerId, model: modelId, ...reply });
+      try {
+        const reply = await runChat(client, {
+          sessionId,
+          providerId,
+          modelId,
+          text: String(args.prompt ?? ''),
+          approve,
+          restoreMode: !created,
+          timeoutMs: chatTimeoutMs(args.timeoutSeconds),
+          signal,
+        });
+        return JSON.stringify({ sessionId, provider: providerId, model: modelId, ...reply });
+      } catch (e) {
+        throw new Error(`${(e as Error).message} (session ${sessionId}; read it with nekko-agent_get_session)`);
+      }
     }
     case 'nekko-agent_list_sessions':
       return JSON.stringify(
@@ -380,7 +418,7 @@ async function callTool(client: Client, name: string, args: Record<string, any>)
           extra: args.extra,
         },
       });
-      if (run.sessionId) await client.setSessionOptions(run.sessionId, { mode: approvalPolicy(args.approve) });
+      if (run.sessionId) await client.setSessionOptions(run.sessionId, { mode: toolApproval(args.approve) });
       await client.startTrainingRun(run.id);
       return JSON.stringify({ runId: run.id, sessionId: run.sessionId, status: 'running' }, null, 2);
     }
@@ -519,9 +557,15 @@ export function runMcpServer(opts: { url?: string; token?: string } = {}): void 
     }
   });
 
+  // Calls still running, so a client's cancellation can stop the turn it started.
+  const inflight = new Map<unknown, AbortController>();
+
   async function handle(msg: any) {
     const { id, method, params } = msg;
-    if (method === 'initialize') {
+    if (method === 'notifications/cancelled') {
+      // The client gave up on the call (or timed it out): stop its work, answer nothing.
+      inflight.get(params?.requestId)?.abort(new Error(`Cancelled${params?.reason ? `: ${params.reason}` : ''}`));
+    } else if (method === 'initialize') {
       const requested = typeof params?.protocolVersion === 'string' ? params.protocolVersion : '';
       const protocolVersion = PROTOCOL_VERSIONS.includes(requested) ? requested : PROTOCOL_VERSIONS[PROTOCOL_VERSIONS.length - 1];
       ok(id, { protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'nekko-agent', title: 'Nekko Agent', version: VERSION } });
@@ -532,9 +576,12 @@ export function runMcpServer(opts: { url?: string; token?: string } = {}): void 
     } else if (method === 'tools/list') {
       ok(id, { tools: TOOLS });
     } else if (method === 'tools/call') {
+      const controller = new AbortController();
+      if (id !== undefined) inflight.set(id, controller);
       try {
         const name = params?.name;
-        const text = await callTool(client, name, params?.arguments ?? {});
+        const text = await callTool(client, name, params?.arguments ?? {}, controller.signal);
+        if (controller.signal.aborted) return;
         if (name === 'nekko-agent_chat') {
           const result = JSON.parse(text) as {
             text: string;
@@ -557,7 +604,10 @@ export function runMcpServer(opts: { url?: string; token?: string } = {}): void 
           ok(id, { content: [{ type: 'text', text }] });
         }
       } catch (e) {
+        if (controller.signal.aborted) return;
         ok(id, { content: [{ type: 'text', text: `Error: ${(e as Error).message}` }], isError: true });
+      } finally {
+        inflight.delete(id);
       }
     } else if (id !== undefined) {
       err(id, `Unknown method: ${method}`);
