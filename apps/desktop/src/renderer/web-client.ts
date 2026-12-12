@@ -582,6 +582,7 @@ function makeWebClient(): NekkoApi {
     provideSecret: (sessionId, callId, value) => call(IpcChannels.chatProvideSecret, sessionId, callId, value),
     pendingInput: () => call(IpcChannels.chatPending),
     runningSessions: () => call(IpcChannels.chatRunning),
+    subscriptionLoad: (sessionId) => call(IpcChannels.chatSubscriptionLoad, sessionId),
 
     listTerminals: () => call(IpcChannels.terminalsList),
     openTerminalStream: (id, handlers) => openTerminalStream(id, handlers),

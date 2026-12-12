@@ -50,7 +50,7 @@ macOS builds are signed and notarized, so they open normally. Windows installers
 
 The ChatGPT connection lists models returned by your signed-in account's Codex catalog, not every model announced for the OpenAI API. OpenAI can filter that catalog by your plan, rollout and the client version Nekko reports. Keep Nekko updated; installing a newer Codex CLI separately does not update Nekko's catalog request. After updating and restarting Nekko, reopen the model picker. During normal use, successful catalogs can be cached for up to five minutes.
 
-OpenAI now documents [GPT-6.2 Astra](https://developers.openai.com/api/docs/models/gpt-6.2-astra), model ID `gpt-6.2-astra`. New source builds request the catalog as Codex `0.171.0`, but the model appears only when your account's catalog includes it. The discovery change has synthetic provider-test coverage, not live entitlement verification. Nekko does not automatically switch existing chats to a new model.
+OpenAI now documents [GPT-6.3 Astra](https://developers.openai.com/api/docs/guides/latest-model), model ID `gpt-6.3-astra`. Updated Nekko builds report Codex `0.177.3`, but the model appears only if your account’s catalog includes it. Nekko does not automatically switch existing chats to a new model.
 
 ## Returning to Agents
 
@@ -260,7 +260,10 @@ subagents. New chats start on Fusion unless you have picked a model before; pick
 model again turns it off for that chat.
 
 - **Approach**: Balanced (fit the model to the task, then value), Economical, Quality
-  first, or Capacity fallback (stay on your provider until its limits run out).
+  first, or Capacity fallback (stay on your provider while it has room to work).
+  Fusion considers remaining subscription usage and other chats already running
+  on the same sign-in. It can move a turn before the limit is reached when a
+  suitable alternative is available. A model you pick yourself stays pinned.
 - **Lead** and **Subagents**: prefer **Cloud** or **Local**. Local only applies when a
   local model is strong enough: Medium or above to lead a chat, Small or above for
   subagents. The line under each says what that means on your computer right now,

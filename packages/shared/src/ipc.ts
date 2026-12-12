@@ -219,6 +219,7 @@ export const IpcChannels = {
   chatProvideSecret: 'chat:provideSecret',
   chatPending: 'chat:pending',
   chatRunning: 'chat:running',
+  chatSubscriptionLoad: 'chat:subscriptionLoad',
   /** Working chats by agent-loop phase, for the `npm run dev` status line. */
   chatActivity: 'chat:activity',
 
@@ -1245,6 +1246,8 @@ export interface NekkoApi {
   pendingInput(): Promise<Record<string, PendingInput>>;
   /** The chats whose turn is running right now, so a screen that opens mid-run shows them working at once. */
   runningSessions(): Promise<string[]>;
+  /** Active-profile counts keyed by opaque sign-in reference, excluding this chat. */
+  subscriptionLoad?(sessionId: string): Promise<Record<string, number>>;
 
   /** Live terminal sessions (in-memory; they don't persist across restarts); `sessionId` narrows to one chat's. */
   listTerminals(filter?: { sessionId?: string }): Promise<TerminalInfo[]>;

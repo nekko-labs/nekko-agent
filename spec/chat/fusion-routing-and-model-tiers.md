@@ -64,11 +64,17 @@ Storage, in `AppSettings.fusion`:
 | Economical | Same task suitability floor; prefer the lowest known per-turn cost first, then the closest tier. Unknown prices are not assumed free. |
 | Quality first | Prefer the strongest available classified tier, then known cost. |
 | Local first | No longer offered (#4527): it reads as Balanced with **Lead: Local**. Within the tier the task needs, the chosen lead side ranks first. |
-| Capacity fallback | Keep the current provider while it can serve; when spent/blocked, find a ready alternative at or above the home model's capability. |
+| Capacity fallback | Keep the current provider while healthy; when spent, blocked, or under subscription pressure, look for a ready lower-risk route at or above the home model’s capability. |
 
 Eligibility precedes ranking: enabled and permitted providers, chat-capable model, model availability, provider limits, privacy restrictions, the existing restriction against overflowing onto Claude Code, the Lead list (`fusion.excluded.lead`), and the local lead floor (a local model below Medium never leads). Loaded status, favorites and the home provider break remaining ties deterministically. A route reason names strategy, task complexity, capability, provider and loaded status when applicable. A Fusion pool with no eligible classified model returns no pick, not a fabricated runnable route.
 
 These are deterministic rules. No extra classifier call, telemetry or credential disclosure is introduced. Existing same-provider Auto quality profiles and messaging Auto's legacy ranking remain unchanged unless the user explicitly assigns a model tier.
+
+### Subscription pressure (#4801)
+
+Desktop and Local Web UI’s Fusion lead reads one active-profile aggregate from the daemon at dispatch, scoped to the actual subscription used by each in-flight turn. It excludes the sending chat, incognito turns and idle chats, deduplicates overlapping turns per chat and sign-in, and shares load across provider entries with the same sign-in reference. Work scales with live turns only; there is no history scan, provider request, new polling loop, or token-by-token accounting. It is an advisory snapshot, not a concurrency reservation or a view of activity outside this daemon.
+
+Fusion combines the tightest fresh quota window applicable to the model with the count of other running chats. It uses three risk bands: `max(0, percentUsed − 65) + 8 × min(4, otherChats)` with boundaries at 15 and 30. Missing, stale and reset windows do not contribute to the soft signal, but active chats still do. Pressure does not make a model ineligible and never bypasses existing eligibility or task suitability. Balanced and Economical prefer lower pressure within the chosen lead side before cost or closest tier; Quality first uses it within the strongest tier. Capacity fallback stays home unless a suitable lower-risk route exists. If the daemon cannot supply counts, selection continues with cached usage alone. Manual model selection and headless/native routing are unchanged.
 
 ## Capability scale
 
