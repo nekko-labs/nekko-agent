@@ -33,7 +33,7 @@ object PhoneProviders {
     /** ChatGPT's Codex backend, as the desktop and the Codex CLI reach it. */
     const val CHATGPT_URL = "https://chatgpt.com/backend-api"
     /** The backend filters its model list by the Codex CLI version a client reports (the desktop's value). */
-    const val CODEX_CLIENT_VERSION = "0.171.0"
+    const val CODEX_CLIENT_VERSION = "0.177.3"
     private const val CODEX_ORIGINATOR = "codex_cli_rs"
     val kinds = listOf(
         Kind("chatgpt", "ChatGPT", CHATGPT_URL, hint = "Your ChatGPT Plus, Pro or Business plan. No API key, no per-token bill.", plan = true),

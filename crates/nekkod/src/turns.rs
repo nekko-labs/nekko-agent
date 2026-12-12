@@ -326,10 +326,39 @@ enum Out {
     End,
 }
 
+/// Billing identity captured by admission for the actual route.
+fn turn_subscription_key(spec: &Value) -> Option<String> {
+    let account = spec.pointer("/facts/account")?;
+    if str_at(account, "auth") != Some("subscription") || account["incognito"] == true {
+        return None;
+    }
+    if str_at(account, "kind") == Some("claude-code") {
+        let provider = spec.pointer("/opts/providerId")?.as_str()?;
+        return Some(format!("claude-code:{provider}"));
+    }
+    str_at(account, "tokenKey").filter(|k| !k.is_empty()).map(str::to_owned)
+}
+
+fn subscription_chat_counts<'a>(
+    turns: impl Iterator<Item = (&'a str, &'a str)>,
+    exclude: &str,
+) -> HashMap<String, usize> {
+    let mut seen = HashSet::new();
+    let mut counts = HashMap::new();
+    for (chat, key) in turns {
+        if chat != exclude && seen.insert((chat, key)) {
+            *counts.entry(key.to_owned()).or_default() += 1;
+        }
+    }
+    counts
+}
+
 /// A running turn, as the routes that reach into it see it.
 struct Shared {
     admitted: bool,
     session_id: String,
+    /// Opaque sign-in reference of the actual route, not the chat’s home provider.
+    subscription_key: Option<String>,
     /// The stores of the chat's profile, found once when the turn starts.
     stores: Arc<crate::profiles::ProfileStores>,
     cancel: Cancel,
@@ -684,6 +713,22 @@ impl Turns {
         ids.dedup();
         ids.extend(self.harness.running_subagents());
         ids
+    }
+
+    /// Count distinct other chats per sign-in, from the live registry only.
+    pub fn subscription_load(
+        &self,
+        stores: &Arc<crate::profiles::ProfileStores>,
+        exclude: &str,
+    ) -> HashMap<String, usize> {
+        let running = lock(&self.running);
+        subscription_chat_counts(
+            running
+                .values()
+                .filter(|turn| Arc::ptr_eq(&turn.stores, stores))
+                .filter_map(|turn| Some((turn.session_id.as_str(), turn.subscription_key.as_deref()?))),
+            exclude,
+        )
     }
 
     /// Each running turn's chat and where it is in the agent loop, for
@@ -1345,6 +1390,7 @@ impl Turns {
         let shared = Arc::new(Shared {
             admitted,
             session_id,
+            subscription_key: turn_subscription_key(&spec),
             stores,
             cancel: Cancel::default(),
             steering: Arc::default(),
@@ -6297,5 +6343,27 @@ mod tests {
         assert_eq!(m["content"], "also check the tests");
         let id = m["id"].as_str().unwrap();
         assert!(id.starts_with("msg_") && id.matches('_').count() == 2, "{id}");
+    }
+}
+
+#[cfg(test)]
+mod subscription_pressure_tests {
+    use super::*;
+
+    #[test]
+    fn groups_active_routes_by_sign_in_without_double_counting_chats() {
+        let route = |provider: &str, auth: &str, incognito: bool| {
+            json!({
+                "opts": { "providerId": provider },
+                "facts": { "account": { "kind": "chatgpt", "auth": auth, "incognito": incognito, "tokenKey": "same-sign-in" } },
+            })
+        };
+        let a = turn_subscription_key(&route("first-alias", "subscription", false)).unwrap();
+        let b = turn_subscription_key(&route("second-alias", "subscription", false)).unwrap();
+        assert_eq!(a, b);
+        assert!(turn_subscription_key(&route("first-alias", "apikey", false)).is_none());
+        assert!(turn_subscription_key(&route("first-alias", "subscription", true)).is_none());
+        let turns = [("self", a.as_str()), ("c1", a.as_str()), ("c1", b.as_str()), ("c2", b.as_str()), ("c3", "other")];
+        assert_eq!(subscription_chat_counts(turns.into_iter(), "self"), HashMap::from([(a, 2), ("other".into(), 1)]));
     }
 }

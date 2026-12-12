@@ -4,6 +4,22 @@
     "tier": "small"
   },
   {
+    "pattern": "\\bgpt[- ]6(?:\\.[0-9]+)?[- ]luna\\b",
+    "tier": "small"
+  },
+  {
+    "pattern": "\\bgpt[- ]6(?:\\.[0-9]+)?[- ]terra\\b",
+    "tier": "medium"
+  },
+  {
+    "pattern": "\\bgpt[- ]6(?:\\.[0-9]+)?[- ]sol\\b",
+    "tier": "large"
+  },
+  {
+    "pattern": "\\bgpt[- ]6(?:\\.[0-9]+)?[- ]astra\\b",
+    "tier": "frontier"
+  },
+  {
     "pattern": "fable",
     "tier": "frontier"
   },
