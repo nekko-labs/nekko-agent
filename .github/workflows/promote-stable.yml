@@ -1,0 +1,115 @@
+name: Promote stable
+
+# The weekly stable channel (docs/decisions/0178). Once a week the newest
+# nightly prerelease that has been out for at least a day becomes the stable
+# release: the same signed installers and update feed nightly installs already
+# ran, flipped from prerelease to latest, never rebuilt. Stable installs read
+# /releases/latest and update to it. Then the npm packages (release.yml with
+# npm_only) and the Docker images follow at its tag.
+#
+# By hand: gh workflow run promote-stable.yml               (the same pick)
+#          gh workflow run promote-stable.yml -f tag=v0.11.1012   (a given nightly)
+# A person can still release straight from a tag (docs/runbooks/releasing.md).
+
+on:
+  schedule:
+    # Mondays, 10:00 JST.
+    - cron: '0 1 * * 1'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'The nightly to promote (vMAJOR.MINOR.BUILD). Empty: the newest one at least min_age_hours old.'
+        required: false
+        type: string
+      min_age_hours:
+        description: 'How long a nightly must have been out before it can be picked'
+        required: false
+        type: number
+        default: 24
+
+concurrency:
+  group: promote-stable
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pick the nightly
+        id: pick
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          WANT: ${{ inputs.tag }}
+          MIN_AGE_HOURS: ${{ inputs.min_age_hours || 24 }}
+        run: |
+          set -euo pipefail
+          releases=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100")
+          stable=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.tag_name')
+          if [ -n "$WANT" ]; then
+            pick=$(jq -r --arg t "$WANT" 'map(select(.tag_name == $t and .draft == false and .prerelease == true)) | first | .tag_name // empty' <<<"$releases")
+            [ -n "$pick" ] || { echo "$WANT is not a published nightly prerelease." >&2; exit 1; }
+          else
+            cutoff=$(date -u -d "-${MIN_AGE_HOURS} hours" +%Y-%m-%dT%H:%M:%SZ)
+            # Published nightlies only: a draft is a nightly whose build failed
+            # or has not finished, and pr-media-* evidence releases are not versions.
+            pick=$(jq -r --arg cutoff "$cutoff" '
+              map(select(.draft == false and .prerelease == true
+                and (.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))
+                and .published_at <= $cutoff))
+              | map(.tag_name) | .[]' <<<"$releases" | sort -V | tail -1)
+          fi
+          if [ -z "$pick" ]; then
+            echo "No nightly at least ${MIN_AGE_HOURS}h old to promote; $stable stays stable."
+            echo "promote=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Only forward: a nightly at or below the current stable is old news.
+          if [ "$(printf '%s\n%s\n' "$stable" "$pick" | sort -V | tail -1)" = "$stable" ]; then
+            echo "$pick is not newer than the stable $stable; nothing to promote."
+            echo "promote=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "Promoting $pick (stable was $stable)."
+          {
+            echo "promote=true"
+            echo "tag=$pick"
+            echo "previous=$stable"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Make it the stable release
+        if: steps.pick.outputs.promote == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.pick.outputs.tag }}
+          PREVIOUS: ${{ steps.pick.outputs.previous }}
+        run: |
+          set -euo pipefail
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.id')
+          published=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.published_at[:10]')
+          # The notes cover the whole week, from the last stable release.
+          notes=$(gh api --method POST "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
+            -f "tag_name=$TAG" -f "previous_tag_name=$PREVIOUS" --jq '.body')
+          body=$(printf 'Stable release. The nightly of %s, promoted after running on the nightly channel.\n\n%s' "$published" "$notes")
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$id" \
+            -F prerelease=false \
+            -f make_latest=true \
+            -f name="${TAG#v}" \
+            -f body="$body" >/dev/null
+          echo "### $TAG is the stable release (was $PREVIOUS)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: npm packages and Docker images
+        if: steps.pick.outputs.promote == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.pick.outputs.tag }}
+        run: |
+          gh workflow run release.yml --ref "$TAG" -f npm_only=true
+          gh workflow run docker.yml --ref "$TAG"
+          echo "Dispatched release.yml (npm only) and docker.yml at $TAG."
