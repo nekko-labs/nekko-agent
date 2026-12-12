@@ -38,10 +38,14 @@ pub mod process;
 mod sandbox;
 mod search;
 pub mod secrets;
+mod shell_outcome;
 mod spec;
 
 pub use allowlist::Dialect;
-pub use bash::{BashLimits, CommandRunner, Failure, RunOutcome, RunRequest, ShellRunner, platform_env, shell};
+pub use bash::{
+    BashLimits, CommandRunner, Failure, POSIX_HELPERS, RunOutcome, RunRequest, ShellRunner, host_shell_note,
+    platform_env, posix_helpers, shell,
+};
 pub use changes::{ChangeTracker, FileChange};
 pub use context::{
     Approver, BoxFuture, Cancel, ChatMode, CommandLog, SandboxMode, ToolCall, ToolContext, ToolResult, Workspace,

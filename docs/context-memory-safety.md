@@ -26,6 +26,12 @@ Nekko Agent therefore has three built-in prompt profiles:
 
 Under **Instructions for a model** in the same Settings section, select a model and save guidance for that exact model on that provider. This adds to the built-in and global instructions without changing prompt size or permissions. Clear the text and save to remove it. The matching model receives the text, so don't put secrets in it. Sandbox and Claude Agent chats don't use these additions.
 
+## How does the agent run shell commands?
+
+The agent's `bash` tool runs each command in `/bin/sh` on macOS and Linux and in `cmd.exe` on Windows. On Windows with Git for Windows installed, Git's POSIX helpers (`head`, `tail`, `wc`, `sed`, `awk`, `grep` and others) are added at the end of the command's PATH, so they work while Windows' own `find` and `sort` still come first. When cmd does not know a program, the result ends with a one-line hint on what to use instead.
+
+A search that finds nothing (`rg`, `grep`, `findstr`, `git grep`, a `dir` that says `File Not Found`) reads as `(no matches)`, not as a failed command, when the search is what ended the command.
+
 ## Does Nekko Agent have persistent memory?
 
 **Yes.** Nekko stores global and workspace memory notes as Markdown and provides a manager for reviewing, editing and deleting them. A chat can use all memory, only its project folders' memory, or no memory. An incognito chat reads no memory. The first time you open the Memory page, a short guide explains it; **Memory guide** on the page opens it again.

@@ -616,7 +616,31 @@ async fn bash(call: &ToolCall, ctx: &ToolContext) -> Outcome {
         _ => outcome,
     };
     let cap = ctx.limits.output_cap;
+    // cmd did not know a program (`| head` on Windows): one line on what to
+    // use instead, after the output (#4761).
+    let hint = if Dialect::host() == Dialect::Cmd {
+        crate::shell_outcome::not_recognized_hint(
+            &format!("{}\n{}", outcome.stdout, outcome.stderr),
+            &crate::bash::posix_helpers(),
+        )
+        .map(|h| format!("\n{h}"))
+        .unwrap_or_default()
+    } else {
+        String::new()
+    };
+    // A search that found nothing answered the question; it did not fail (#4760).
+    let no_match = outcome.failure == Some(Failure::NonZeroExit)
+        && crate::shell_outcome::is_no_match(&command, Dialect::host(), outcome.exit_code, &outcome.stderr);
     Ok(match outcome.failure {
+        _ if no_match => {
+            log_text("(no matches)\n");
+            let output = if outcome.stdout.trim().is_empty() {
+                "(no matches)".to_string()
+            } else {
+                format!("{}\n(no matches)", outcome.stdout.trim_end())
+            };
+            ToolResult::ok(call, format!("{cwd_note}{}", js::slice16(&output, cap)))
+        }
         None => {
             let mut output = outcome.stdout.clone();
             if !outcome.stderr.is_empty() {
@@ -628,7 +652,7 @@ async fn bash(call: &ToolCall, ctx: &ToolContext) -> Outcome {
                 log_text("(no output)\n");
             }
             let output = if output.is_empty() { "(no output)" } else { output };
-            ToolResult::ok(call, format!("{cwd_note}{output}"))
+            ToolResult::ok(call, format!("{cwd_note}{output}{hint}"))
         }
         // A missing cwd makes the spawn itself fail as "spawn <shell> ENOENT",
         // which reads as the shell or the program being missing. Say what is.
@@ -646,7 +670,7 @@ async fn bash(call: &ToolCall, ctx: &ToolContext) -> Outcome {
             let output =
                 format!("{cwd_note}Command failed (exit code {code}): {command}\n{}{}", outcome.stdout, outcome.stderr);
             log_text("[command failed]\n");
-            ToolResult::err(call, js::slice16(&output, cap))
+            ToolResult::err(call, format!("{}{hint}", js::slice16(&output, cap)))
         }
         Some(Failure::TimedOut) => {
             let output = format!("{cwd_note}Command timed out: {command}\n{}{}", outcome.stdout, outcome.stderr);
