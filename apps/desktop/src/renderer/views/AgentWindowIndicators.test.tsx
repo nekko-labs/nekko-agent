@@ -65,14 +65,13 @@ describe('agent window indicators', () => {
     expect(panel(['Follow up'])).toContain('data-agent-group="status:building"');
     expect(panel([])).toContain('data-agent-group="status:done"');
   });
-  it('shows a done check without watches and idle only for a watched sidebar chat', () => {
-    // The Done activity group says it already and leaves the check out, so look at the chats by project.
+  it('shows a watching glyph only while a watch is active, and no glyph for historical Done chats', () => {
     localStorage.setItem('nekko.agentPanelView', JSON.stringify({ groupBy: 'project' }));
     const html = renderSidebar({ sessions: [agentSummary('done', { activeWatchCount: 0 }), agentSummary('watched', { activeWatchCount: 1 })] });
-    expect(html).toContain('aria-label="Done"');
+    expect(html).not.toContain('aria-label="Done"');
     expect(html).toContain('aria-label="Idle, watching"');
     const afterCancel = renderSidebar({ sessions: [agentSummary('watched', { activeWatchCount: 0 })] });
-    expect(afterCancel).toContain('aria-label="Done"');
+    expect(afterCancel).not.toContain('aria-label="Done"');
     expect(afterCancel).not.toContain('aria-label="Idle, watching"');
   });
 

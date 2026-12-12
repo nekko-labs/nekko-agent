@@ -84,8 +84,10 @@ export function agentStatusOfLane(lane: SessionLane, blocked?: BlockedReason, ac
 export function StatusIcon({ status, className = '' }: { status: AgentStatus | 'review' | undefined; className?: string }) {
   const cls = `h-3 w-3 shrink-0 ${className}`;
   if (status === 'review') {
+    // Informative, not a control: keep this label out of click reporting.
+    const label = 'Needs review';
     return (
-      <span className={`fade-in inline-grid place-items-center ${cls}`} style={{ color: 'var(--info)' }} title="Needs review" role="img" aria-label="Needs review">
+      <span className={`fade-in inline-grid place-items-center ${cls}`} style={{ color: 'var(--info)' }} title={label} role="img" aria-label={label}>
         <svg className="h-3.5 w-3.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M1.5 8s2.4-4 6.5-4 6.5 4 6.5 4-2.4 4-6.5 4-6.5-4-6.5-4Z" />
           <circle cx="8" cy="8" r="1.5" />
