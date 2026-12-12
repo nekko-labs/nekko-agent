@@ -10,7 +10,11 @@ publish.workspace = true
 [dependencies]
 nekko-js = { path = "../nekko-js" }
 nekko-store = { path = "../nekko-store" }
-memchr.workspace = true
+grep-matcher.workspace = true
+grep-regex.workspace = true
+grep-searcher.workspace = true
+ignore.workspace = true
+regex-syntax.workspace = true
 regress.workspace = true
 serde.workspace = true
 serde_json.workspace = true
