@@ -91,6 +91,7 @@ export const SETTINGS_PAGES: Array<{ group: string; label: string; keywords: str
   { group: 'safety', label: 'Safety', keywords: 'chat modes default mode no restrictions yolo ask security step-up sandbox guardrails permissions' },
   { group: 'connections', label: 'Connections', keywords: 'network activity log all connections off' },
   { group: 'phone', label: 'Phone and computers', keywords: 'phone pairing qr mobile iphone remote access relay tailscale computers fleet devices' },
+  { group: 'plugins', label: 'Plugins', keywords: 'browse install update remove catalog featured newly added languages panels commands skills connectors layouts mod full access nekko labs search from file' },
   { group: 'tools', label: 'Tools', keywords: 'git management project management pull requests terminal shell mcp servers' },
   { group: 'system', label: 'System', keywords: 'updates backup data privacy' },
   { group: 'developer', label: 'Developer', keywords: 'developer experimental feature flags setup replay reset onboarding open a state first chat first local model simulate restore server controls token notice' },

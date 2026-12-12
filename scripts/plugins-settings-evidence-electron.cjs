@@ -10,16 +10,39 @@ const resize=async width=>{win.setContentSize(width,H);for(let i=0;i<6;i++){awai
 const capture=async name=>{await stable();await win.capturePage(undefined,{stayHidden:true,stayAwake:true});await stable();const image=await win.capturePage(undefined,{stayHidden:true,stayAwake:true});if(image.isEmpty())throw Error('empty capture');const file=path.join(dir,name+'.png');fs.writeFileSync(file,image.toPNG());report.captures.push({file,size:image.getSize()})};
 const check=async(name,s)=>{try{report.checks.push({name,passed:!!await run(s)})}catch(e){report.checks.push({name,passed:false,error:String(e)})}};
 try{await win.loadFile(path.join(dir,'index.html'));win.showInactive();await sleep(800);await stable();
-for(const width of [1280,480])for(const theme of ['light','dark']){await resize(width);await run(`document.documentElement.dataset.theme='${theme}'`);await run("window.__sheet(null)");await stable();const label=`${width}-${theme}`;
-await check(label+' three plugins listed',`document.querySelectorAll('[data-plugins-list] [data-plugin]').length===3`);
+const after=kind==='after';
+// A fresh page for each state: the fixture answers as nekkod would, then the page is driven through the DOM like a person.
+const fresh=async(mode='ok')=>{await run(`window.__mode('${mode}')`);await sleep(500);await stable()};
+const click=sel=>run(`document.querySelector(${JSON.stringify(sel)}).click()`);
+const tab=name=>run(`[...document.querySelectorAll('[role=tab]')].find(b=>b.textContent.startsWith(${JSON.stringify(name)})).click()`);
+const type=text=>run(`(()=>{const i=document.querySelector('[data-plugins-search]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,${JSON.stringify(text)});i.dispatchEvent(new Event('input',{bubbles:true}))})()`);
+for(const width of [1280,480])for(const theme of ['light','dark']){await resize(width);await run(`window.__theme('${theme}')`);await run("window.__sheet(null)");await fresh();const label=`${width}-${theme}`;
+if(after){
+await check(label+' featured and newly added',`[...document.querySelectorAll('h3')].map(h=>h.textContent).join()==='Featured,Newly added'`);
+await check(label+' four featured, one per category',`document.querySelectorAll('[data-plugin-grid]')[0].children.length===4`);
+await check(label+' pictures load',`document.querySelectorAll('[data-plugin-preview=picture]').length>=5`);
+await check(label+' Style says Install, Mod says Review & install',`(()=>{const t=id=>document.querySelector('[data-catalog-plugin="'+id+'"] [data-catalog-add]').textContent;return t('nekko.ide')==='Install'&&t('nekko.getsu')==='Review & install'})()`);
+await check(label+' installed shows a check, no button',`!!document.querySelector('[data-catalog-plugin="nekko.deep-sea"] [data-catalog-installed]')`);
+await check(label+' no install counts',`!/installs|downloads/i.test(document.body.innerText)`);
+await check(label+' no cards or borders',`[...document.querySelectorAll('[data-plugins-browse] *')].every(e=>{const s=getComputedStyle(e);return s.borderTopWidth==='0px'||e.tagName==='INPUT'})`);
+await check(label+' no horizontal overflow',`document.documentElement.scrollWidth<=innerWidth+1`);}
+await capture(`plugins-all-${label}`);
+if(after){
+await click('[data-plugin-category=themes]');await type('dark');await sleep(300);await stable();
+await check(label+' a category and a search make one list of three',`document.querySelector('[data-plugin-grid]').children.length===3&&!/Featured|Newly added/.test(document.body.innerText)`);
+await capture(`plugins-themes-search-${label}`);
+await fresh();await tab('Installed');await sleep(400);await stable();
+await check(label+' three installed rows',`document.querySelectorAll('[data-plugins-list] [data-plugin]').length===3`);
+await check(label+' an update is offered',`/0\\.5\\.0 available/.test(document.querySelector('[data-plugin="nekko.review-kit"]').innerText)&&document.querySelector('[data-plugin="nekko.review-kit"]').closest('[data-quiet-row]').querySelector('[data-catalog-add]').textContent==='Update'`);
 await check(label+' Full access word in danger',`getComputedStyle(document.querySelector('[data-level=full] span:last-child')).color!==getComputedStyle(document.querySelector('[data-level=mod] span:last-child')).color`);
-await check(label+' no horizontal overflow',`document.documentElement.scrollWidth<=innerWidth+1`);
-await capture(`plugins-list-${label}`);
+await capture(`plugins-installed-${label}`);}
 for(const s of ['style','mod','full','update']){await run(`window.__sheet('${s}')`);await stable();
-if(s==='full'){await check(label+' install waits for trust',`document.querySelector('[data-plugin-install]').disabled===true`);await capture(`plugins-consent-full-${label}`);await run(`document.querySelector('[data-plugin-trust]').click()`);await stable();await check(label+' trust enables install',`document.querySelector('[data-plugin-install]').disabled===false`);await capture(`plugins-consent-full-trusted-${label}`);}
+if(s==='full'){if(after){await check(label+' install waits for trust',`document.querySelector('[data-plugin-install]').disabled===true`);}await capture(`plugins-consent-full-${label}`);await run(`document.querySelector('[data-plugin-trust]').click()`);await stable();if(after)await check(label+' trust enables install',`document.querySelector('[data-plugin-install]').disabled===false`);await capture(`plugins-consent-full-trusted-${label}`);}
 else await capture(`plugins-consent-${s}-${label}`);
 await run("window.__sheet(null)");await stable();}}
-await resize(1280);await run(`document.documentElement.dataset.theme='light'`);await run('window.__empty()');await stable();
-await check('empty line',`!!document.querySelector('[data-plugins-empty]')`);await capture('plugins-empty-1280-light');
+await resize(1280);for(const theme of ['light','dark']){await run(`window.__theme('${theme}')`);
+await fresh('offline');if(after)await check(theme+' offline line',`!!document.querySelector('[data-catalog-offline]')`);await capture(`plugins-offline-1280-${theme}`);}
+await run(`window.__theme('light')`);await run('window.__empty()');await sleep(500);await stable();
+if(after)await check('empty line',`!!document.querySelector('[data-catalog-empty]')`);await capture('plugins-empty-1280-light');
 report.background={focused:win.isFocused(),bounds:win.getBounds()};
 }catch(e){report.errors.push(String(e));try{await capture('failure-debug')}catch{}}finally{fs.writeFileSync(path.join(dir,'status.json'),JSON.stringify(report,null,2));console.log(kind,JSON.stringify({checks:report.checks.length,failed:report.checks.filter(x=>!x.passed),errors:report.errors,captures:report.captures.length},null,2));win.destroy();app.exit(report.errors.length||report.checks.some(c=>!c.passed)?1:0)}});
