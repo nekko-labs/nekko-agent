@@ -488,6 +488,55 @@ async fn grep(call: &ToolCall, ctx: &ToolContext) -> Outcome {
     })
 }
 
+/// The chat project: where a shell command starts by default.
+fn project_dir(ctx: &ToolContext) -> String {
+    ctx.default_cwd.clone().or_else(|| first_workspace(ctx).map(str::to_string)).unwrap_or_else(process_cwd)
+}
+
+/// `dir` is in the chat's folders (or the boundary is off), with no prompt.
+fn in_chat_folders(dir: &str, ctx: &ToolContext) -> bool {
+    crate::sandbox::assert_in_jail(dir, ctx).is_ok()
+}
+
+/// Where a shell command (`bash`, `start_process`) starts when the call names
+/// no `cwd`, and whether that is a folder an earlier command `cd`-ed to
+/// (#4763). A remembered folder that is gone or no longer in the chat's
+/// folders is forgotten, and the command starts in the chat project.
+pub(crate) fn shell_start(ctx: &ToolContext) -> (String, bool) {
+    let remembered = ctx.chat_access.lock().ok().and_then(|a| a.shell_cwd.clone());
+    match remembered {
+        Some(dir) if std::path::Path::new(&dir).is_dir() && in_chat_folders(&dir, ctx) => (dir, true),
+        Some(_) => {
+            if let Ok(mut access) = ctx.chat_access.lock() {
+                access.shell_cwd = None;
+            }
+            (project_dir(ctx), false)
+        }
+        None => (project_dir(ctx), false),
+    }
+}
+
+/// After a command ran from `start`: remember the folder it `cd`-ed to for
+/// the chat's next command, and the line that tells the model so. Nothing
+/// when it did not move, or when where it went is uncertain.
+fn follow_cd(command: &str, start: &str, succeeded: bool, ctx: &ToolContext) -> String {
+    let home = std::env::var("HOME").ok().filter(|h| !h.is_empty());
+    let is_dir = |p: &str| std::path::Path::new(p).is_dir();
+    let Some(dir) = crate::shell_cwd::after(command, start, Dialect::host(), succeeded, home.as_deref(), &is_dir)
+    else {
+        return String::new();
+    };
+    if !in_chat_folders(&dir, ctx) {
+        return format!("\n(The next command does not start in {dir}: it is outside this chat's folders.)");
+    }
+    let project = project_dir(ctx);
+    let home_again = native::relative(&project, &dir).is_empty();
+    if let Ok(mut access) = ctx.chat_access.lock() {
+        access.shell_cwd = (!home_again).then(|| dir.clone());
+    }
+    format!("\n(Working directory is now {dir}; the next command starts there.)")
+}
+
 /// What the command-log terminal is sent: control characters other than tab
 /// and newline dropped, newlines as `\r\n`.
 pub fn sanitize_for_terminal(text: &str) -> String {
@@ -514,10 +563,14 @@ async fn bash(call: &ToolCall, ctx: &ToolContext) -> Outcome {
             &default_rules
         }
     };
+    // A call that names no cwd starts where the chat's last `cd` left it (#4763).
+    let mut remembered = false;
     let cwd = if js::truthy(arg(call, "cwd")) {
         resolve_path(arg(call, "cwd"), ctx)
     } else {
-        Ok(ctx.default_cwd.clone().or_else(|| first_workspace(ctx).map(str::to_string)).unwrap_or_else(process_cwd))
+        let (dir, from_cd) = shell_start(ctx);
+        remembered = from_cd;
+        Ok(dir)
     };
     // A cwd that repeats the workspace folder's name (`cwd: "my-app"` inside
     // `.../my-app`) means the workspace itself, as for the file tools (#3829).
@@ -651,7 +704,12 @@ async fn bash(call: &ToolCall, ctx: &ToolContext) -> Outcome {
     // A search that found nothing answered the question; it did not fail (#4760).
     let no_match = outcome.failure == Some(Failure::NonZeroExit)
         && crate::shell_outcome::is_no_match(&command, Dialect::host(), outcome.exit_code, &outcome.stderr);
-    Ok(match outcome.failure {
+    // Where the command's `cd` left the shell, for the chat's next command (#4763).
+    let moved = match &outcome.failure {
+        Some(Failure::Error(_)) => String::new(),
+        failure => follow_cd(&command, &cwd, failure.is_none(), ctx),
+    };
+    let mut result = match outcome.failure {
         _ if no_match => {
             log_text("(no matches)\n");
             let output = if outcome.stdout.trim().is_empty() {
@@ -702,7 +760,13 @@ async fn bash(call: &ToolCall, ctx: &ToolContext) -> Outcome {
             log_text("[command cancelled]\n");
             ToolResult::err(call, js::slice16(&output, cap))
         }
-    })
+    };
+    if moved.is_empty() && remembered && result.is_error {
+        // A failure in a folder an earlier `cd` chose: say which, as a path may be relative to it.
+        result.output = format!("(Ran in {cwd}.)\n{}", result.output);
+    }
+    result.output.push_str(&moved);
+    Ok(result)
 }
 
 #[cfg(test)]

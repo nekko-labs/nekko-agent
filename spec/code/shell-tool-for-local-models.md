@@ -64,6 +64,41 @@ guard reads `rm` and `unlink` in cmd commands as it reads them in sh: `rm -rf
 C:\`, `rm -rf /` and the rest are refused in every mode, and other deletes
 ask as before. `bash -c` and `sh -c` scripts were already read as sh.
 
+### A `cd` carries over to the chat's next command (#4763)
+
+`[implemented, unit- and integration-tested]` Each `bash` call is a new
+shell, and every call used to start in the chat project: in the Qwen4 chat,
+131 of 153 commands began with `cd /d <repo> &&`. Now, when a command changes
+directory (`cd`, `cd /d`, `chdir`, `pushd`, cmd's `cd..`, a leading
+`cd X && ...` too), the folder it ended in is remembered for that chat, and
+the next `bash` or `start_process` call that names no `cwd` starts there. The
+result ends with one line: `(Working directory is now <dir>; the next command
+starts there.)`. A failed command in a remembered folder starts with
+`(Ran in <dir>.)`, since a relative path in it is relative to that folder.
+Going back to the chat project forgets it. A call's own `cwd` argument still
+wins and is not remembered.
+
+How the final folder is learned: the command is read, not instrumented
+(appending a `cd` probe would change the exit status cmd.exe reports). The
+command is read as `&&` chains joined by `;`, newlines or cmd's `&`. A
+chain's leading directory commands count when their folder exists (a `cd` to
+a missing folder fails and skips the rest of its chain); a directory command
+after another command counts only in the last chain of a command that exited
+0. Anything uncertain leaves the folder as it was: `||`, sh's `&`, `popd`,
+`cd -`, a `cd` inside a pipeline, a wildcard or variable, a UNC path, or a
+command the guardrails' lexer cannot read. cmd's `cd D:\x` without `/d` from
+drive C does not move.
+
+Boundaries: the remembered folder must pass the same folder check as any
+other path (the chat's folders, the app's scratch and attachments, and paths
+the user approved; anything in No restrictions with the boundary off). A
+`cd` outside them is not followed, and the result says so. A remembered folder
+that is deleted or leaves the chat's folders is forgotten before the next
+command. The guardrails, the delete guard's scope and the folder checks all
+use the folder the command really starts in. The folder is kept in memory per
+chat (with the chat's approved paths), so restarting the engine starts the
+next command in the chat project again.
+
 ## Not done
 
 - The hint and the helpers are Windows only; macOS and Linux already have them.
