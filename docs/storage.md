@@ -19,7 +19,7 @@ Measuring runs in the background and never holds up the app: the page opens with
 
 ### Remove idle worktrees
 
-The preview lists every worktree it would remove, with its size and why it is safe, and you can untick any of them (or use **Select all** and **Deselect all**). A worktree is offered only when all of these hold, checked again right before it is removed:
+The preview shows how many worktrees have been checked. **Cancel** or **Hide** stops the check without removing anything. When it finishes, the preview lists every worktree it would remove, with its size and why it is safe, and you can untick any of them (or use **Select all** and **Deselect all**). A worktree is offered only when all of these hold, checked again right before it is removed:
 
 - it has no uncommitted changes, untracked files included;
 - it isn't locked and no running chat uses it;

@@ -110,7 +110,7 @@ import { SUBSCRIPTION_KINDS } from './providers/AddProvider.js';
 import { cutPrompt, messageCuts, type MessageCuts } from './agent-console/messageCut.js';
 
 import { estimateRowHeight, toTranscriptRows, transcriptBeforeLiveTurn, transcriptRowStamp, type TranscriptRow } from './agent-console/transcript.js';
-import { unsavedPrompt, withUnsavedPrompt } from './agent-console/unsavedPrompt.js';
+import { refusedDraft, unsavedPrompt, withUnsavedPrompt, type ComposerContents } from './agent-console/unsavedPrompt.js';
 import { ContextGauge, EffortChipGauge, EffortSection, EffortSlider, formatContextTokens } from './ChatMetrics.js';
 import { AsksFirstMenu } from './AsksFirstMenu.js';
 import { useShown } from './ModeViews.js';
@@ -2059,6 +2059,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       useStore.getState().pushToast('info', pick.reason);
     }
     captureSendOrigin();
+    // What the composer held, for a send refused before its turn saved it (refusedDraft).
+    const kept = override === undefined ? { text: input, images, videos, paths: freshPaths } : null;
     if (override === undefined) { setDraft(''); setPendingImages([]); setPendingVideos([]); setAttachmentNotes({}); setFreshPaths([]); clearDraft(sessionId); }
     setActiveSkill(null);
     setReuseOffer(null);
@@ -2095,6 +2097,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     } finally {
       // The turn is over (or was refused): its prompt is saved or was never taken.
       setSentPrompt((p) => (p === sent ? null : p));
+      if (kept) void putBackRefused(sent, kept, skill);
     }
 
     const currentSettings = useStore.getState().settings;
@@ -2118,6 +2121,27 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         useStore.getState().refreshSessions();
       }
     }
+  };
+  /**
+   * A send the engine refused before its turn saved the prompt (an admission
+   * refusal such as a provider it will not use) puts the draft back, so the
+   * words are never lost. The saved chat decides: the prompt missing from it,
+   * and no turn running, means it was never taken.
+   */
+  const putBackRefused = async (sent: ChatMessage, kept: ComposerContents, skill: SkillDef | null) => {
+    const fresh = await loadSession(sessionId).catch(() => null);
+    if (!fresh || fresh.activeRun) return;
+    const here = paneRef.current?.dataset.sessionId === sessionId;
+    const parked = loadDraft(sessionId);
+    const current = here ? latestDraft.current : parked && { text: parked.text, images: parked.images, videos: parked.videos, paths: parked.paths };
+    const back = refusedDraft(fresh.messages, sent, kept, current);
+    if (!back) return;
+    if (skill && !useStore.getState().activeSkillBySession[sessionId]) setActiveSkill(skill);
+    if (!here) { saveDraft(sessionId, back); return; }
+    setDraft(back.text);
+    setPendingImages(back.images);
+    setPendingVideos(back.videos);
+    setFreshPaths(back.paths);
   };
   // A voice send sends the draft as dictated so far; voiceComposer restores it if a gate refuses.
   voiceSend.current = (text, admitted) => {
