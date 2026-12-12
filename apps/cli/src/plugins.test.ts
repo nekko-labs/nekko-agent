@@ -1,6 +1,6 @@
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { PluginValidation } from "@nekko-agent/shared";
 import {
@@ -442,9 +442,11 @@ describe("nekko-agent plugins tools", () => {
     const shown = await pluginsCommand(c, ["tools", "com.example.runner"], undefined, false);
     expect((shown as { output: string }).output).toContain("asks before every run");
     expect((shown as { output: string }).output).toContain("No folders yet");
+    // The CLI resolves each folder to a full path: `C:\tmp\work` on Windows.
+    const work = resolve("/tmp/work");
     const set = await pluginsCommand(c, ["tools", "com.example.runner", "guardrails", "/tmp/work"], undefined, false);
-    expect(c.pluginsSetToolAccess).toHaveBeenCalledWith("com.example.runner", { policy: "guardrails", folders: ["/tmp/work"] });
-    expect((set as { output: string }).output).toContain("  /tmp/work");
+    expect(c.pluginsSetToolAccess).toHaveBeenCalledWith("com.example.runner", { policy: "guardrails", folders: [work] });
+    expect((set as { output: string }).output).toContain(`  ${work}`);
     expect(await pluginsCommand(c, ["tools", "com.example.runner", "yolo"], undefined, false)).toHaveProperty("usage");
   });
 });
