@@ -10,6 +10,8 @@
 //!   "plugins": [ { "id": "nekko.dusk-theme",
 //!     "source": { "repo": "nekko-labs/nekko-agent", "path": "plugins/dusk-theme" },
 //!     "description": "…", "categories": ["themes"],
+//!     "featured": true, "added": "2026-12-01", "preview": "preview.png",
+//!     "screenshots": ["shots/one.png"], "license": "MIT", "homepage": "https://example.com",
 //!     "releases": [ { "version": "1.0.0", "commit": "<40 hex>", "contentHash": "<64 hex>",
 //!       "level": "style", "minimumNekko": "0.10.0", "name": "Dusk", "permissions": [],
 //!       "files": [ { "path": "nekko.json", "sha256": "<64 hex>", "size": 312 } ] } ] } ] }
@@ -59,6 +61,12 @@ pub const MAX_PLUGINS: usize = 2_048;
 pub const MAX_RELEASES: usize = 32;
 /// The most categories one plugin lists; later ones are ignored.
 pub const MAX_CATEGORIES: usize = 16;
+/// The categories the browse page shows as tabs. Others are kept on the entry but not shown as a tab.
+pub const KNOWN_CATEGORIES: &[&str] = &["themes", "languages", "panels", "skills", "connectors", "layouts"];
+/// The largest preview or screenshot, in bytes; a larger one is left out.
+pub const MAX_IMAGE_BYTES: u64 = 2 * 1024 * 1024;
+/// The most screenshots one plugin lists; later ones are ignored.
+pub const MAX_SCREENSHOTS: usize = 8;
 
 /// A catalog as read: the plugins that passed, and why the others were left out.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -83,8 +91,65 @@ pub struct CatalogEntry {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     pub categories: Vec<String>,
+    /// Nekko picked it for the Featured row. Only ever true in the official catalog.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub featured: bool,
+    /// The date it was first listed, ISO 8601 (`2026-12-01` or a full timestamp).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub added: Option<String>,
+    /// The picture shown in lists: a png, jpeg or webp inside the plugin's folder, listed in the newest release.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preview: Option<String>,
+    /// Pictures for the plugin's page, in the same way.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub screenshots: Vec<String>,
+    /// A short licence name, such as an SPDX id.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub license: Option<String>,
+    /// An https link to the plugin's own page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub homepage: Option<String>,
     /// Newest first.
     pub releases: Vec<Release>,
+}
+
+/// The image type a catalog picture's file name says, for the types Nekko shows: png, jpeg and webp.
+pub fn image_mime(path: &str) -> Option<&'static str> {
+    match path.rsplit_once('.')?.1.to_ascii_lowercase().as_str() {
+        "png" => Some("image/png"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "webp" => Some("image/webp"),
+        _ => None,
+    }
+}
+
+impl CatalogEntry {
+    /// The file of the newest release that is `path`, if `path` is one of this entry's pictures.
+    pub fn image(&self, path: &str) -> Option<&ReleaseFile> {
+        let listed = self.preview.as_deref() == Some(path) || self.screenshots.iter().any(|s| s == path);
+        listed.then(|| self.releases.first()?.files.iter().find(|f| f.path == path)).flatten()
+    }
+}
+
+/// `2026-12-01`, or with a time (`2026-12-01T09:30:00Z`): the shapes of ISO 8601 a catalog uses.
+fn is_iso_date(s: &str) -> bool {
+    let b = s.as_bytes();
+    let num = |r: std::ops::Range<usize>| {
+        b.get(r)
+            .filter(|d| d.iter().all(u8::is_ascii_digit))
+            .and_then(|d| std::str::from_utf8(d).ok()?.parse::<u32>().ok())
+    };
+    let ok = matches!(
+        (num(0..4), b.get(4), num(5..7), b.get(7), num(8..10)),
+        (Some(_), Some(b'-'), Some(1..=12), Some(b'-'), Some(1..=31))
+    );
+    ok && (b.len() == 10
+        || (b.len() > 11 && b[10] == b'T' && b.len() <= 40 && b[11..].iter().all(u8::is_ascii_graphic)))
+}
+
+/// An `https://` link without spaces or control characters.
+fn is_https_link(s: &str) -> bool {
+    s.len() <= 300 && s.len() > 8 && s.starts_with("https://") && s.bytes().all(|c| c.is_ascii_graphic())
 }
 
 /// Where a plugin's files live: a GitHub repository, and the folder in it.
@@ -257,6 +322,10 @@ fn entry(raw: &Value, official: bool, skipped: &mut Vec<String>) -> Result<Catal
             out
         })
         .unwrap_or_default();
+    let featured = official && v.get("featured").and_then(Value::as_bool).unwrap_or(false);
+    let added = v.get("added").and_then(Value::as_str).filter(|s| is_iso_date(s)).map(str::to_string);
+    let license = short_text(v, "license", 64);
+    let homepage = v.get("homepage").and_then(Value::as_str).filter(|s| is_https_link(s)).map(str::to_string);
     let list = v.get("releases").and_then(Value::as_array).ok_or("no \"releases\" list")?;
     let mut releases = Vec::new();
     for (i, r) in list.iter().enumerate() {
@@ -275,7 +344,38 @@ fn entry(raw: &Value, official: bool, skipped: &mut Vec<String>) -> Result<Catal
     if releases.is_empty() {
         return Err("no release this version of Nekko Agent can read".into());
     }
-    Ok(CatalogEntry { id: id.to_string(), source, description, categories, releases })
+    // Pictures are files of the plugin like any other: only ones the newest release lists
+    // (so their bytes are pinned and checked), of a type Nekko shows, and not too large.
+    let mut image = |path: &str| -> Option<String> {
+        let why = match releases[0].files.iter().find(|f| f.path == path) {
+            None => "is not among the newest release's files",
+            Some(_) if image_mime(path).is_none() => "is not a png, jpeg or webp",
+            Some(f) if f.size > MAX_IMAGE_BYTES => "is larger than 2 MB",
+            Some(_) => return Some(path.to_string()),
+        };
+        skipped.push(format!("{id}: {path} {why}, left out"));
+        None
+    };
+    let preview = v.get("preview").and_then(Value::as_str).and_then(&mut image);
+    let mut screenshots: Vec<String> = Vec::new();
+    for p in v.get("screenshots").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+        if screenshots.len() < MAX_SCREENSHOTS && !screenshots.iter().any(|s| s == p) {
+            screenshots.extend(image(p));
+        }
+    }
+    Ok(CatalogEntry {
+        id: id.to_string(),
+        source,
+        description,
+        categories,
+        featured,
+        added,
+        preview,
+        screenshots,
+        license,
+        homepage,
+        releases,
+    })
 }
 
 fn release(raw: &Value) -> Result<Release, String> {
@@ -649,6 +749,88 @@ mod tests {
         let e = &c.plugins[0];
         assert_eq!(e.release_for("0.10.9").unwrap().version, "1.0.0");
         assert_eq!(e.release_for("0.11.0").unwrap().version, "2.0.0");
+    }
+
+    /// `listed` with more files in the release.
+    fn listed_with(extra: &[(&str, Vec<u8>)]) -> Value {
+        let mut files: BTreeMap<String, Vec<u8>> =
+            [("nekko.json".to_string(), manifest("com.example.dusk", "1.0.0"))].into();
+        for (p, b) in extra {
+            files.insert(p.to_string(), b.clone());
+        }
+        let digests: BTreeMap<&str, String> = files.iter().map(|(p, b)| (p.as_str(), sha(b))).collect();
+        let hash = sha(listing_of(digests.iter().map(|(p, d)| (*p, d.as_str()))).as_bytes());
+        let list: Vec<Value> =
+            files.iter().map(|(p, b)| json!({ "path": p, "sha256": sha(b), "size": b.len() })).collect();
+        json!({ "version": "1.0.0", "commit": "a".repeat(40), "contentHash": hash, "level": "style",
+            "permissions": [], "files": list })
+    }
+
+    #[test]
+    fn browse_fields_are_read_and_checked() {
+        let rel = listed_with(&[
+            ("preview.png", vec![1]),
+            ("shots/one.webp", vec![2]),
+            ("shots/two.JPG", vec![3]),
+            ("shots/huge.png", vec![0; MAX_IMAGE_BYTES as usize + 1]),
+            ("shots/anim.gif", vec![4]),
+        ]);
+        let mut p = plugin("com.example.dusk", "acme/plugins", vec![rel]);
+        p["featured"] = json!(true);
+        p["added"] = json!("2026-12-01");
+        p["license"] = json!("MIT");
+        p["homepage"] = json!("https://example.com/dusk");
+        p["preview"] = json!("preview.png");
+        p["screenshots"] = json!([
+            "shots/one.webp",
+            "shots/one.webp",
+            "shots/two.JPG",
+            "shots/huge.png",
+            "shots/anim.gif",
+            "nope.png"
+        ]);
+        let text = catalog("acme", vec![p.clone()]);
+
+        // Featured is Nekko's pick: only the official catalog honours it.
+        let c = parse_catalog(&text, false).unwrap();
+        let e = &c.plugins[0];
+        assert!(!e.featured);
+        assert_eq!(e.added.as_deref(), Some("2026-12-01"));
+        assert_eq!((e.license.as_deref(), e.homepage.as_deref()), (Some("MIT"), Some("https://example.com/dusk")));
+        assert_eq!(e.preview.as_deref(), Some("preview.png"));
+        assert_eq!(e.screenshots, vec!["shots/one.webp", "shots/two.JPG"]);
+        assert_eq!(c.skipped.len(), 3, "{:?}", c.skipped);
+        assert!(c.skipped.iter().any(|s| s.contains("shots/huge.png") && s.contains("2 MB")));
+        assert!(c.skipped.iter().any(|s| s.contains("anim.gif") && s.contains("png, jpeg or webp")));
+        assert!(c.skipped.iter().any(|s| s.contains("nope.png") && s.contains("newest release")));
+        assert_eq!(e.image("shots/two.JPG").unwrap().size, 1);
+        assert!(e.image("README.md").is_none() && e.image("shots/anim.gif").is_none());
+        let v = serde_json::to_value(e).unwrap();
+        assert!(v.get("featured").is_none() && v["screenshots"].as_array().unwrap().len() == 2);
+
+        // Not an ISO date, not an https link: left out, the plugin is still listed.
+        p["added"] = json!("last week");
+        p["homepage"] = json!("http://example.com");
+        let e = parse_catalog(&catalog("nekko-labs", vec![p.clone()]), false).unwrap().plugins.remove(0);
+        assert!(e.added.is_none() && e.homepage.is_none());
+        for ok in ["2026-12-01T09:30:00Z", "2026-01-31"] {
+            assert!(is_iso_date(ok), "{ok}");
+        }
+        for bad in ["2026-13-01", "2026-12-32", "2026-12-0", "20261201", "2026-12-01 09:00", "2026-12-01T", ""] {
+            assert!(!is_iso_date(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_official_catalog_honours_featured_and_keeps_other_categories() {
+        let (rel, _) = listed("nekko.dusk", "1.0.0");
+        let mut p = plugin("nekko.dusk", "nekko-labs/nekko-agent", vec![rel]);
+        p["featured"] = json!(true);
+        p["categories"] = json!(["themes", "gadgets"]);
+        let c = parse_catalog(&catalog("nekko-labs", vec![p]), true).unwrap();
+        assert!(c.plugins[0].featured);
+        assert_eq!(c.plugins[0].categories, vec!["themes", "gadgets"]);
+        assert!(KNOWN_CATEGORIES.contains(&"themes") && !KNOWN_CATEGORIES.contains(&"gadgets"));
     }
 
     #[test]

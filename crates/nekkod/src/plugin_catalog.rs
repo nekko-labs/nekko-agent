@@ -15,6 +15,10 @@
 //!   do, like `plugins:inspect`, plus `release` (`version`, `commit`). Its
 //!   files are fetched one by one at the pinned commit and checked against the
 //!   catalog before anything is shown.
+//! - `plugins:catalogImage(id, path)` → `{ mime, dataUrl }`: one of the
+//!   plugin's listed pictures (its `preview` or one of its `screenshots`),
+//!   fetched at the pinned commit, checked against the release's size and
+//!   SHA-256 and kept in `plugins/catalog-images/`. Any other path is refused.
 //! - `plugins:catalogInstall(id, approve?)` → like `plugins:install`, from the
 //!   catalog, with the same approval rules.
 //! - `plugins:refreshKillList()` → `{ generatedAt, blocked }`: fetches the
@@ -32,8 +36,13 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
 
-pub const CHANNELS: &[&str] =
-    &["plugins:catalog", "plugins:catalogInspect", "plugins:catalogInstall", "plugins:refreshKillList"];
+pub const CHANNELS: &[&str] = &[
+    "plugins:catalog",
+    "plugins:catalogInspect",
+    "plugins:catalogImage",
+    "plugins:catalogInstall",
+    "plugins:refreshKillList",
+];
 
 /// How old the kept catalog may be before it is fetched again, and how often the safety list is.
 const REFRESH: Duration = Duration::from_secs(6 * 60 * 60);
@@ -182,6 +191,38 @@ async fn fetch_release(dir: &Path, id: &str) -> Result<(Package, Value), String>
     Ok((pkg, json!({ "version": release.version, "commit": release.commit })))
 }
 
+/// One listed picture of `id` as a data URL: from the kept copy when its bytes are still the listed ones,
+/// else fetched at the pinned commit and checked.
+async fn catalog_image(dir: &Path, id: &str, path: &str) -> Result<Value, String> {
+    use base64::Engine as _;
+    use sha2::{Digest, Sha256};
+    let (catalog, _, _) = load(dir, false).await?;
+    let entry = catalog.entry(id).ok_or_else(|| format!("{id} is not in Nekko's plugin catalog"))?;
+    let file = entry.image(path).ok_or_else(|| format!("{path} is not a picture {id} lists"))?;
+    let mime = catalog::image_mime(path).ok_or("not a png, jpeg or webp")?;
+    let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
+    // The file name is the listed digest (64 hex digits from the catalog reader), so it can't leave the folder.
+    let kept = plugins_dir(dir).join("catalog-images").join(&file.sha256);
+    let bytes = match std::fs::read(&kept) {
+        Ok(b) if hex(&Sha256::digest(&b)) == file.sha256 => b,
+        _ => {
+            let release = &entry.releases[0];
+            let url = catalog::file_url_at(&conf().raw, entry, release, path);
+            let b = fetch(&url, file.size as usize).await?;
+            if b.len() as u64 != file.size || hex(&Sha256::digest(&b)) != file.sha256 {
+                return Err(format!("{path} is not the file the catalog lists"));
+            }
+            if let Some(folder) = kept.parent() {
+                let _ = std::fs::create_dir_all(folder);
+                let _ = std::fs::write(&kept, &b);
+            }
+            b
+        }
+    };
+    let data = base64::engine::general_purpose::STANDARD.encode(&bytes);
+    Ok(json!({ "mime": mime, "dataUrl": format!("data:{mime};base64,{data}") }))
+}
+
 pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, String> {
     let dir = data_dir(ctx);
     match channel {
@@ -194,6 +235,10 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
                 out["error"] = json!(e);
             }
             Ok(out)
+        }
+        "plugins:catalogImage" => {
+            let path = args.get(1).and_then(Value::as_str).ok_or("name the picture")?;
+            catalog_image(&dir, &id(args)?, path).await
         }
         "plugins:catalogInspect" => {
             let id = id(args)?;

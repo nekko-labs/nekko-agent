@@ -36,6 +36,27 @@ release takes two pull requests:
    Add `"minimumNekko": "<version>"` to a release that needs a newer Nekko Agent, and keep the
    previous release listed below it for older ones.
 
+## What the browse page reads
+
+Beside `id`, `source`, `description`, `categories` and `releases`, an entry may carry these (all
+optional; a field Nekko Agent can't read is left out, and the plugin is still listed):
+
+| Field | What it does |
+| --- | --- |
+| `featured` | `true` puts it in the Featured row of Settings › Plugins (one per category). Only this catalog is honoured; any other catalog's is ignored. |
+| `added` | The date it was first listed, ISO 8601 (`2026-12-01`). The Newly added row is sorted by it. |
+| `preview` | The picture shown for it in lists: a path inside the plugin's folder. |
+| `screenshots` | Up to 8 pictures for the plugin's page, in the same way. |
+| `license` | A short licence name, like `MIT`. |
+| `homepage` | An `https://` link to the plugin's own page. |
+
+`categories` uses these ids: `themes`, `languages`, `panels`, `skills`, `connectors`, `layouts`.
+Another id is kept but isn't shown as a tab.
+
+Pictures are files of the plugin like any other: a png, jpeg or webp of at most 2 MB, listed in
+the **newest release's** `files` (so the catalog pins their bytes), and read at the pinned commit.
+A picture that isn't listed there is left out. There are no install counts: nothing counts installs.
+
 On every pull request, CI runs `node scripts/check-plugin-catalog.mjs`: each release's files must be
 the bytes at its commit, and the safety list must read. `cargo test -p nekko-plugins --test
 official_catalog` also reads both with the engine's own reader and checks that a listed plugin's

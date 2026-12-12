@@ -767,6 +767,7 @@ function makeWebClient(): NekkoApi {
     claudeCodePlugins: () => call(IpcChannels.pluginsClaudeCode),
     pluginCatalog: (refresh?: boolean) => call(IpcChannels.pluginsCatalog, refresh ?? false),
     inspectCatalogPlugin: (id: string) => call(IpcChannels.pluginsCatalogInspect, id),
+    pluginCatalogImage: (id: string, path: string) => call(IpcChannels.pluginsCatalogImage, id, path),
     installCatalogPlugin: (id: string, approve?: string) => call(IpcChannels.pluginsCatalogInstall, id, approve),
     pluginSurfaces: () => call(IpcChannels.pluginsSurfaces),
     pluginRunTool: (id, req) => call(IpcChannels.pluginsRunTool, id, req),

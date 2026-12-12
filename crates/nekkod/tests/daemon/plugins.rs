@@ -644,6 +644,7 @@ async fn raw_server(
     let index = json!({ "catalogVersion": 1, "name": "Nekko plugins", "owner": "nekko-labs", "plugins": [{
         "id": "nekko.calm", "source": { "repo": "nekko-labs/nekko-agent", "path": "plugins/calm" },
         "description": "A calm theme", "categories": ["themes"],
+        "featured": true, "added": "2026-12-01", "license": "MIT", "preview": "preview.png",
         "releases": [{ "version": "1.0.0", "commit": commit, "contentHash": hex(listing.as_bytes()),
             "level": "style", "permissions": [], "files": listed }] }] });
     let kill = std::sync::Arc::new(std::sync::Mutex::new(
@@ -682,7 +683,10 @@ async fn a_plugin_installs_from_nekkos_catalog_and_the_safety_list_stops_it() {
     std::fs::create_dir_all(&root).unwrap();
     let manifest = json!({ "format": 2, "kind": "plugin", "id": "nekko.calm", "name": "Calm", "version": "1.0.0",
         "contributes": { "themes": [{ "id": "calm", "label": "Calm", "mode": "light", "accent": "#5a2352", "accent2": "#8a4a7f" }] } });
-    let files = [("nekko.json".to_string(), manifest.to_string().into_bytes())].into();
+    let picture = b"\x89PNG fake picture".to_vec();
+    let files =
+        [("nekko.json".to_string(), manifest.to_string().into_bytes()), ("preview.png".to_string(), picture.clone())]
+            .into();
     let (raw, kill) = raw_server(files).await;
     let d = start_with_config(&root, json!({ "pluginRawUrl": raw, "appVersion": "0.10.1004" }));
 
@@ -692,6 +696,19 @@ async fn a_plugin_installs_from_nekkos_catalog_and_the_safety_list_stops_it() {
     assert_eq!(listed["id"], "nekko.calm");
     assert_eq!(listed["available"]["version"], "1.0.0");
     assert!(listed.get("installed").is_none());
+    assert_eq!((listed["featured"].clone(), listed["added"].clone()), (json!(true), json!("2026-12-01")));
+    assert_eq!((listed["license"].clone(), listed["preview"].clone()), (json!("MIT"), json!("preview.png")));
+
+    // The picture reaches clients as a data URL, checked against the release; only listed pictures do.
+    let (code, img) = post(d.port, "plugins:catalogImage", json!(["nekko.calm", "preview.png"]), Some(TOKEN)).await;
+    assert_eq!(code, 200, "{img}");
+    assert_eq!(img["mime"], "image/png");
+    let want = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(&picture));
+    assert_eq!(img["dataUrl"], json!(want));
+    for other in ["nekko.json", "../kill-list.json"] {
+        let (code, _) = post(d.port, "plugins:catalogImage", json!(["nekko.calm", other]), Some(TOKEN)).await;
+        assert_ne!(code, 200, "{other} is not a listed picture");
+    }
 
     let (code, inspection) = post(d.port, "plugins:catalogInspect", json!(["nekko.calm"]), Some(TOKEN)).await;
     assert_eq!(code, 200, "{inspection}");
