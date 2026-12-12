@@ -189,6 +189,140 @@ async fn invalid_utf8_output_decodes_like_node() {
     assert_eq!(res.output, "\u{FFFD}ok\u{FFFD}");
 }
 
+/// A folder of its own under the temp folder, made empty, as the chat's folder.
+fn folder_chat(tag: &str) -> (ToolContext, std::path::PathBuf) {
+    let dir = std::env::temp_dir().join(format!("nekko-bash-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut ctx = context(BashLimits::default());
+    let path = dir.to_string_lossy().into_owned();
+    ctx.workspaces = vec![Workspace { id: "w".into(), path: path.clone() }];
+    ctx.default_cwd = Some(path);
+    (ctx, dir)
+}
+
+/// #4760: a search that finds nothing is an answer, not a failed command.
+#[tokio::test]
+async fn a_search_that_finds_nothing_reads_as_no_matches() {
+    let (ctx, dir) = folder_chat("nomatch");
+    std::fs::write(dir.join("notes.txt"), "alpha\nbeta\n").unwrap();
+    #[cfg(windows)]
+    let (search, hit) = ("findstr zzz-not-there notes.txt", "findstr beta notes.txt");
+    #[cfg(not(windows))]
+    let (search, hit) = ("grep zzz-not-there notes.txt", "grep beta notes.txt");
+    let res = bash(&ctx, search).await;
+    assert_eq!((res.output.as_str(), res.is_error), ("(no matches)", false));
+    let res = bash(&ctx, hit).await;
+    assert_eq!((res.output.trim(), res.is_error), ("beta", false));
+    // A search that could not read its file is still a failure, as is any other exit 1.
+    #[cfg(windows)]
+    let missing = "findstr beta missing.txt";
+    #[cfg(not(windows))]
+    let missing = "grep beta missing.txt";
+    assert!(bash(&ctx, missing).await.is_error);
+    let res = bash(&ctx, "exit 1").await;
+    assert!(res.is_error && res.output.starts_with("Command failed (exit code 1)"), "{}", res.output);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// #4761: cmd names a program it does not know; the result says what to use.
+#[cfg(windows)]
+#[tokio::test]
+async fn an_unknown_program_gets_a_hint_on_windows() {
+    let ctx = context(BashLimits::default());
+    let res = bash(&ctx, "nekko-no-such-program-4761").await;
+    assert!(res.is_error);
+    let last = res.output.trim_end().lines().last().unwrap_or_default();
+    assert!(
+        last.starts_with("Hint: this shell is cmd.exe and nekko-no-such-program-4761 is not on PATH"),
+        "{}",
+        res.output
+    );
+}
+
+/// #4761: with Git for Windows installed, `| head` works in cmd.exe.
+#[cfg(windows)]
+#[tokio::test]
+async fn git_helpers_run_in_cmd_when_git_is_installed() {
+    if nekko_tools::posix_helpers().is_empty() {
+        eprintln!("no Git for Windows usr\\bin here; skipped");
+        return;
+    }
+    let ctx = context(BashLimits::default());
+    let res = bash(&ctx, "(echo one& echo two& echo three) | head -n 2").await;
+    let lines: Vec<&str> = res.output.lines().map(str::trim).collect();
+    assert_eq!((lines, res.is_error), (vec!["one", "two"], false), "{}", res.output);
+}
+
+/// #4763: a `cd` carries over to the chat's next command, inside its folders.
+#[tokio::test]
+async fn a_cd_carries_over_to_the_next_command() {
+    let (mut ctx, dir) = folder_chat("sticky");
+    let repo = dir.join("repo");
+    std::fs::create_dir_all(repo.join("src")).unwrap();
+    std::fs::write(repo.join("src").join("marker.txt"), "here\n").unwrap();
+    let repo_s = repo.to_string_lossy().into_owned();
+    #[cfg(windows)]
+    let (go, show, read) = (format!("cd /d \"{repo_s}\" && echo moved"), "cd", "type src\\marker.txt");
+    #[cfg(not(windows))]
+    let (go, show, read) = (format!("cd '{repo_s}' && echo moved"), "pwd", "cat src/marker.txt");
+    let res = bash(&ctx, &go).await;
+    assert!(!res.is_error, "{}", res.output);
+    assert!(
+        res.output.ends_with(&format!("\n(Working directory is now {repo_s}; the next command starts there.)")),
+        "{}",
+        res.output
+    );
+    // The next calls start there, and say nothing more about it.
+    let res = bash(&ctx, show).await;
+    assert_eq!(res.output.trim(), repo_s);
+    assert_eq!(bash(&ctx, read).await.output.trim(), "here");
+    // A failure there names the folder it ran in.
+    let res = bash(&ctx, "exit 3").await;
+    assert!(res.output.starts_with(&format!("(Ran in {repo_s}.)\nCommand failed (exit code 3)")), "{}", res.output);
+    // Back to the chat project: nothing is remembered any more.
+    let res = bash(&ctx, "cd ..").await;
+    assert!(res.output.contains(&format!("(Working directory is now {}", dir.to_string_lossy())), "{}", res.output);
+    assert_eq!(bash(&ctx, show).await.output.trim(), dir.to_string_lossy());
+    // Outside the chat's folders (a jail with no prompt), the next command stays put.
+    ctx.sandbox_mode = SandboxMode::WorkspaceJail;
+    let res = bash(&ctx, "cd ..").await;
+    assert!(res.output.contains("outside this chat's folders"), "{}", res.output);
+    assert_eq!(bash(&ctx, show).await.output.trim(), dir.to_string_lossy());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// #4765: a local model's long result is cut to the small cap, and the whole
+/// output is saved in the chat's scratch folder, where the result says.
+#[tokio::test]
+async fn a_small_context_gets_a_short_result_and_the_whole_output_in_a_file() {
+    let (mut ctx, dir) = folder_chat("spill");
+    let app = dir.join("app");
+    ctx.app_data_root = Some(app.to_string_lossy().into_owned());
+    ctx.session_id = Some("chat:1".into());
+    ctx.limits = BashLimits::for_small_context(true, None);
+    #[cfg(windows)]
+    let cmd = "for /L %i in (1,1,20000) do @echo line-%i";
+    #[cfg(not(windows))]
+    let cmd = "i=1; while [ $i -le 20000 ]; do echo line-$i; i=$((i+1)); done";
+    let call = ToolCall { id: "call/7".into(), name: "bash".into(), input: json!({ "command": cmd }) };
+    let res = execute(&call, &ctx).await;
+    assert!(!res.is_error, "{}", &res.output[..res.output.len().min(300)]);
+    let units = res.output.encode_utf16().count();
+    assert!((8_000..8_400).contains(&units), "{units} units");
+    assert!(res.output.starts_with("line-1\n") || res.output.starts_with("line-1\r\n"));
+    assert!(res.output.trim_end().ends_with("line-20000"), "{}", &res.output[res.output.len() - 200..]);
+    let saved = app.join("scratch").join("tool-output").join("chat_1").join("call_7.txt");
+    assert!(res.output.contains(&saved.to_string_lossy().into_owned()), "{}", res.output);
+    let whole = std::fs::read_to_string(&saved).unwrap();
+    assert_eq!(whole.lines().count(), 20_000);
+    // A short result is untouched, and a cloud model's cap is the old one.
+    assert_eq!(bash(&ctx, "echo short").await.output.trim(), "short");
+    assert_eq!(BashLimits::for_small_context(false, Some(200_000.0)), BashLimits::default());
+    assert_eq!(BashLimits::for_small_context(false, Some(32_768.0)).output_cap, 8_000);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// A chat whose folder is a Nekko chat worktree, with an approver that fails
 /// the test if it is asked (#2780).
 #[cfg(not(windows))]

@@ -41,6 +41,18 @@ final class NekkoVoiceTests: XCTestCase {
         _ = d.dispatch("send to Login saying Fix it", context: c)
         XCTAssertEqual(d.dispatch("confirm send to Login saying Fix it", context: c), .send(computerId: "pc", sessionId: "a", text: "Fix it"))
     }
+    func testNecoAddressAndPunctuationStillRequireMatchingConfirmation() {
+        let d = NekkoVoiceDispatcher()
+        let c = context(targets: [.init(id: "a", name: "Comma Lab")])
+        XCTAssertTrue(message(d.dispatch("Neco, status.", context: c)).contains("3 Building"))
+        let first = "Neco, send to Comma Lab saying Hi comma can you check this question mark new line Thanks exclamation point"
+        XCTAssertTrue(message(d.dispatch(first, context: c)).contains("Nothing sent yet"))
+        XCTAssertTrue(message(d.dispatch("Neco, confirm send to Comma Lab saying Different", context: c)).contains("changed"))
+        _ = d.dispatch(first, context: c)
+        XCTAssertEqual(d.dispatch(first.replacingOccurrences(of: "send to", with: "confirm send to"), context: c),
+                       .send(computerId: "pc", sessionId: "a", text: "Hi, can you check this?\nThanks!"))
+    }
+
     func testAmbiguousNamesNeverChooseFirstAndNoSubstringMatching() {
         let d = NekkoVoiceDispatcher()
         let c = context(targets: [.init(id: "a", name: "Login"), .init(id: "b", name: "login")])
@@ -138,6 +150,9 @@ final class NekkoVoiceTests: XCTestCase {
         r.show = { _, text in shown.append(text) }
         let task = Task { await r.talk() }
         while release == nil { await Task.yield() }
+        XCTAssertTrue(r.isStarting)
+        XCTAssertTrue(shown.isEmpty, "permission and startup waits are not listening")
+        r.captureOpened()
         r.finishListening()
         await task.value
         XCTAssertEqual(shown, ["", "Processing…", "Queued, not sent yet."])
@@ -158,9 +173,13 @@ final class NekkoVoiceTests: XCTestCase {
         XCTAssertTrue(shown.isEmpty, "no capture, no feedback")
         let task = Task { await r.talk() }
         while release == nil { await Task.yield() }
+        XCTAssertFalse(r.isListening)
+        r.captureOpened()
         XCTAssertTrue(r.isListening)
         r.heardSpeech()
         r.heardSpeech()
+        r.captureClosed()
+        XCTAssertFalse(r.isListening, "transcription never presents the microphone as open")
         release?.resume(returning: "status")
         await task.value
         XCTAssertEqual(shown, [LiveCardVoice.listening, LiveCardVoice.hearing, LiveCardVoice.processing, "Reply"])
@@ -185,6 +204,7 @@ final class NekkoVoiceTests: XCTestCase {
         let task = Task { await r.talk() }
         while release == nil { await Task.yield() }
         r.cancel(message: "Not sent. The microphone didn’t start.")
+        r.captureOpened()
         release?.resume(returning: "late")
         await task.value
         XCTAssertEqual(shown.last, "Not sent. The microphone didn’t start.")

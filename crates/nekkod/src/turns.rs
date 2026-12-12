@@ -1666,6 +1666,16 @@ impl Turns {
             "noTools": js::truthy(opts.get("noTools")),
         });
         let mut tools = turn::turn_tools(&tool_input);
+        // On Windows with Git for Windows, the shell tool says which POSIX
+        // helpers its cmd.exe can run here (#4761). Fixed for the daemon's
+        // life, so the cached prompt prefix stays the same.
+        if !sandbox
+            && let Some(note) = nekko_tools::host_shell_note()
+            && let Some(bash) = tools.iter_mut().find(|t| turn::catalog::name(t) == "bash")
+            && let Some(described) = bash.get("description").and_then(Value::as_str).map(|d| format!("{d}{note}"))
+        {
+            bash["description"] = Value::String(described);
+        }
         let opted_in = loaded.get("orchestrate") == Some(&Value::Bool(true));
         let worker = shared.admitted && facts.get(orchestrate_state::WORKER_FACT) == Some(&Value::Bool(true));
         let coordination =
@@ -1703,10 +1713,18 @@ impl Turns {
             tools.retain(|t| turn::variants::SANDBOX_TOOLS.contains(&turn::catalog::name(t)));
         }
         // Code mode (`toolApproach: 'code'`): the model gets `search_tools` and
-        // `run_code` in place of the tools code can call (nekko-codemode).
-        let code_mode = if !sandbox && !external && str_at(&loaded, "toolApproach") == Some("code") {
+        // `run_code` in place of the tools code can call (nekko-codemode). A
+        // chat that never chose runs it on a local model, which reads a long
+        // tool list slowly (#4764); an explicit `list` is kept.
+        let approach = turn::providers::tool_approach(&loaded, facts.get("provider"));
+        // What every chat shares first, so a new chat starts on a warm prompt
+        // cache (#4764). Ordered before the split too: `run_code`'s index
+        // follows the order of the tools it wraps.
+        turn::plan::cache_order(&mut tools);
+        let code_mode = if !sandbox && !external && approach.code() {
             let (direct, wrapped) = nekko_codemode::split(std::mem::take(&mut tools));
             tools = nekko_codemode::offer(direct, &wrapped);
+            turn::plan::cache_order(&mut tools);
             (!wrapped.is_empty()).then(|| {
                 let offered: Vec<Value> = tools
                     .iter()
@@ -1757,6 +1775,10 @@ impl Turns {
             let mut value = json!({"tools":tools, "orchestration":orchestration});
             if let Some(reason) = reason {
                 value["reason"] = json!(reason);
+            }
+            // Code mode the chat did not choose: on because the model is local.
+            if code_mode.is_some() && approach == turn::providers::ToolApproach::LocalDefault {
+                value["toolsDefault"] = json!("local-model");
             }
             value
         };
@@ -2134,6 +2156,14 @@ impl Turns {
         } else {
             native_context(self, shared, settings, &workspaces, &mode, &session_id).map(|mut ctx| {
                 ctx.read_only_roots = read_only;
+                // A model on this computer, or one with a small context window,
+                // gets a shorter shell result and the whole output in a file (#4765).
+                let local = facts.get("provider").is_some_and(|p| {
+                    crate::admission::offline_provider_allowed(p)
+                        || p.get("kind").and_then(Value::as_str).is_some_and(nekko_turn::providers::is_local_kind)
+                });
+                let window = facts.get("contextWindow").and_then(Value::as_f64);
+                ctx.limits = nekko_tools::BashLimits::for_small_context(local, window);
                 ctx
             })
         };

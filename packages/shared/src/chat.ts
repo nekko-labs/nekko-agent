@@ -65,6 +65,8 @@ export interface AgentWatchView {
 /** The daemon's admitted strategy, not a claim that any tool or worker ran. */
 export interface TurnStrategy {
   tools: 'code' | 'list' | 'none' | 'claude-code' | 'acp-agent';
+  /** Code mode the chat did not choose: on because the turn's model is local (#4764). */
+  toolsDefault?: 'local-model';
   orchestration: 'direct' | 'coordinator' | 'worker' | 'external';
   reason?: 'not-needed' | 'requested' | 'separable' | 'unavailable' | 'off';
   modelId?: string;
@@ -271,7 +273,8 @@ export type GuidanceLevel = 'rules' | 'root' | 'off';
  * every tool to the model as its own definition. `code` offers `search_tools`
  * and `run_code` instead: the model writes JavaScript that calls the tools in
  * a sandbox, so definitions are looked up only when needed and intermediate
- * results stay out of the context. Unset is `list`.
+ * results stay out of the context. Unset (the chat never chose) is `code` on a
+ * local model (a Model Server, `isLocalModelProvider`) and `list` elsewhere (#4764).
  */
 export type ToolApproach = 'list' | 'code';
 
@@ -609,7 +612,7 @@ export interface Session {
    * files only) or `off`. Unset is `rules`.
    */
   guidance?: GuidanceLevel;
-  /** How this chat's turns reach their tools: a tool list, or code mode. Unset is `list`. */
+  /** How this chat's turns reach their tools: a tool list, or code mode. Unset follows the model (`ToolApproach`). */
   toolApproach?: ToolApproach;
   /** Opt this chat into coordinating work across agents. Only true enables it. */
   orchestrate?: boolean;
