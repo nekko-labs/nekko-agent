@@ -29,6 +29,9 @@
 //! against its pinned hashes; [`kill_list`] reads Nekko's plugin safety list,
 //! which turns listed plugins off (#4338).
 //!
+//! [`git`] fetches a plugin from a Git URL into a temp folder, to be read like
+//! any folder (#4825).
+//!
 //! [`authoring`] writes starting folders for new plugins and validates them (#4342).
 //!
 //! The published JSON Schema and the TypeScript types are generated from this
@@ -41,6 +44,7 @@ mod checks;
 pub mod claude_code;
 mod consent;
 mod generated;
+pub mod git;
 pub mod kill_list;
 mod manifest;
 mod package;
@@ -65,4 +69,4 @@ pub use provenance::{
     Contribution, Contributions, LOG_MAX_BYTES, LogEvent, Origin, contributions_of, origin_of, qualified_id, safe_mode,
 };
 pub use signatures::{Verification, is_key_id, listing, sign_listing, verify};
-pub use store::{Inspection, Installed, Outcome, Store, access_growth, content_hash, fingerprint, is_older};
+pub use store::{Inspection, Installed, Outcome, Source, Store, access_growth, content_hash, fingerprint, is_older};
