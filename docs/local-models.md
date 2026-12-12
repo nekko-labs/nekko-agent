@@ -118,6 +118,7 @@ An engine is the program that runs a model. **Models > Local model server > Engi
 | --- | --- | --- |
 | llama.cpp | Every computer | Any GGUF model |
 | flyx | Windows or Linux with an NVIDIA RTX 30 series card or newer (driver 580 or newer) | GGUF models of the Qwen3.5, Qwen3.8, Qwen3, Qwen4Exp and Inkling 2 families; other GGUFs load on llama.cpp |
+| Bloomery | Windows or Linux with an NVIDIA RTX 30 series card or newer (driver 580 or newer), or a DGX Spark | Mixture-of-experts GGUF models bigger than the card (Qwen, DeepSeek, GLM, MiniMax and more); a GGUF it does not serve loads on llama.cpp |
 | MLX | Apple Silicon Macs | MLX models |
 | oMLX | Apple Silicon Macs | MLX models, with batching and a prompt cache kept on disk |
 | Basalt | NVIDIA RTX 50 series cards | Its own model packs |
