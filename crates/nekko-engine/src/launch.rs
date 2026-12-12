@@ -670,7 +670,15 @@ pub fn diffusion_args(
         .unwrap_or_else(|| json!({}));
     let mut paths: Map<String, Value> = Map::new();
     let beside = companions_beside(model, &owned.map(|o| vec![o.to_string()]).unwrap_or_default());
-    if let Some(shared) = shared {
+    let family = image_companion_set_for(model);
+    let manual = family.as_ref().filter(|f| f["manualSetup"] == true);
+    if let Some(set) = manual {
+        let status = image_companion_status(model, "", &beside, false);
+        let missing = crate::acquire::missing_manual_image_files(&status);
+        if !missing.is_empty() {
+            return Err(crate::acquire::manual_image_setup_message(set, &missing));
+        }
+    } else if let Some(shared) = shared {
         let status = image_companion_status(model, shared, &Map::new(), false);
         for f in status.get("files").and_then(Value::as_array).into_iter().flatten() {
             if let Some(p) = f.get("path").filter(|p| nekko_js::truthy(Some(p))) {
@@ -700,8 +708,7 @@ pub fn diffusion_args(
         "--listen-port".into(),
         port.to_string(),
     ];
-    let family = image_companion_set_for(model);
-    if let Some(family) = &family {
+    if let Some(family) = family.as_ref().filter(|_| manual.is_none()) {
         let has = |r: &str| paths.get(r).is_some_and(|v| nekko_js::truthy(Some(v)));
         let missing: Vec<String> = family["files"]
             .as_array()
