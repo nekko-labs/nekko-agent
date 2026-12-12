@@ -69,13 +69,13 @@ describe('Agents panel, chat groups', () => {
     expect(html).toMatch(/data-chat-group-empty="Empty"[^>]*style="border-left:2.25px solid color-mix\(in srgb, var\(--zone-tint-3\) 55%, transparent\)"/);
   });
 
-  it('shows no done check in the Done group, but keeps it under other groupings and in other statuses', () => {
+  it('does not show a status glyph for reviewed or historical Done chats in any grouping', () => {
     const done = agentSummary('a');
     expect(renderSidebar({ sessions: [done] })).not.toContain('aria-label="Done"');
     localStorage.setItem(AGENT_PANEL_VIEW_KEY, JSON.stringify({ ...DEFAULT_AGENT_PANEL_VIEW, groupBy: 'project' }));
-    expect(renderSidebar({ sessions: [done] })).toContain('aria-label="Done"');
+    expect(renderSidebar({ sessions: [done] })).not.toContain('aria-label="Done"');
     localStorage.setItem(AGENT_PANEL_VIEW_KEY, JSON.stringify({ ...DEFAULT_AGENT_PANEL_VIEW, groupBy: 'date' }));
-    expect(renderSidebar({ sessions: [done] })).toContain('aria-label="Done"');
+    expect(renderSidebar({ sessions: [done] })).not.toContain('aria-label="Done"');
   });
 
   it('keeps the other glyphs in the other status groups', () => {

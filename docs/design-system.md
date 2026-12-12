@@ -78,7 +78,8 @@ Agents show their status with our glyphs, never a generic dot:
 | Needs you | question ring, `--attention` | question badge |
 | Stopped on an error | warning triangle, `--danger` | cross badge |
 | Watching | Zz, `--ink-faint` | Nekko asleep, Zz badge, `--neutral` |
-| Done | check, `--ink-faint` | Nekko smiling, check badge |
+| Done, reply needs review | eye, `--info`, and bold title in the Agents panel | no change |
+| Done | no glyph in the Agents panel; check, `--ink-faint`, elsewhere | Nekko smiling, check badge |
 
 Everything else (connected, expiring, offline) is a dot and a word: `StatusDot` and the word in `--ink-soft`, or in the state's `-text` colour when it needs attention.
 

@@ -1326,7 +1326,6 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
                           terminal={entry.t}
                           status={status}
                           {...cardGroupProps(s?.chatGroup)}
-                          hideDoneGlyph={view.groupBy === 'status' && b.key === 'status:done'}
                           isActive={(s?.id ?? entry.t?.id) === selectedId}
                           now={now}
                           projects={settings?.workspaces ?? []}
