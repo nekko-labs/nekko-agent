@@ -64,7 +64,13 @@ const run = async () => {
     await exec("document.documentElement.dataset.theme = 'dark'");
     await pause(250);
     if (!before) {
-      await exec(card + '.click()');
+      const frames = path.join(out, 'frames');
+      fs.mkdirSync(frames, { recursive: true });
+      for (let n = 0; n < 24; n++) {
+        if (n === 7) await exec(card + '.click()');
+        await shot(path.join('frames', String(n).padStart(3, '0')));
+        await pause(55);
+      }
       await check(`document.querySelector('[data-vt-key="m_review-first"]') !== null`, 'Exact latest reply opens');
       await check('!' + eye + ' && ' + weight + ' === "400"', 'Viewed reply clears icon and returns to regular weight');
       await shot('review-cleared');
