@@ -36,7 +36,7 @@ struct ReplyVoicesFixture: View {
     /// `-uiTestRunning`: the first turn still going, its latest progress note last.
     private var running: Bool { ProcessInfo.processInfo.arguments.contains("-uiTestRunning") }
     /// Working steps as the chat reads them; the fixture's chat is a conversation (no repository).
-    private var folded: Bool { WorkingSteps.parse(UserDefaults.standard.string(forKey: "workingSteps")).folded(project: false) }
+    private var folded: Bool { WorkingSteps.parse(UserDefaults.standard.string(forKey: "workingSteps")).folded(coding: false) }
     @State private var open: Set<String> = []
 
     /// `-uiTestStreaming`: a web research reply still being written, growing a few characters at a time (#4676).

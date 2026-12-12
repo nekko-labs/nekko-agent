@@ -9,7 +9,7 @@ import { dflash2DraftName, draftModelCandidates, isStockDflash2Target, namedDraf
 /** The engines that read a file of this format; the load picks between them. */
 export function enginesFor(model: Pick<LocalModel, 'format'>, engines: EngineOption[]): EngineOption[] {
   const format = model.format ?? 'gguf';
-  if (format === 'gguf') return pickableEngines(engines).filter((e) => e.id === 'llama' || e.id === 'flyx');
+  if (format === 'gguf') return pickableEngines(engines).filter((e) => e.id === 'llama' || e.id === 'flyx' || e.id === 'bloomery');
   const only: Partial<Record<string, ChatEngineId>> = { mlx: 'mlx', safetensors: 'airllm', basalt: 'basalt' };
   return engines.filter((e) => e.id === only[format]);
 }
