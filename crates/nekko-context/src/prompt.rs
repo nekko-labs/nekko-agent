@@ -254,6 +254,8 @@ const PRINCIPLES: Section = Section {
     ],
 };
 
+pub const TECHNICAL_DIAGRAM_RULE: &str = "For architecture and technical feature designs or explanations, show a small fenced `mermaid` diagram inline when it clarifies components, data flow, interactions, or states. Label it as current or proposed when relevant. Use short labels and one idea per diagram; skip diagrams for simple replies.";
+
 const RICH: Section = Section {
     heading: "Rich replies in chat:",
     rules: &[
@@ -264,11 +266,7 @@ const RICH: Section = Section {
                 r#"The chat renders Markdown: use a table to compare options and a fenced code block with a language tag for anything the user might copy."#,
             ),
         },
-        Rule {
-            large: "Prefer a Mermaid diagram (flowchart, sequence, state, class, ER, gantt, pie) for any structure, flow, timeline, or relationship you explain; a table for comparisons and option lists; a code block for anything someone might copy (commands, config, snippets). Keep diagrams readable: short labels, under about 25 nodes, one idea per diagram.",
-            medium: V::Same,
-            small: V::Omit,
-        },
+        Rule { large: TECHNICAL_DIAGRAM_RULE, medium: V::Same, small: V::Same },
         Rule {
             large: "Show actual photos and screenshots with Markdown image syntax: a local path, a data URL, or the direct https URL of an image you found in a search result, fetched page, or browser session in this chat (one image per line; several in a row become a gallery). Never describe a picture you could show, and never invent one you do not have or guess an image URL; remote images whose URL did not come from a tool result wait for the user to load them.",
             medium: V::Same,
@@ -528,19 +526,18 @@ mod tests {
     }
 
     #[test]
+    fn every_profile_encourages_inline_technical_diagrams() {
+        for profile in [PromptProfile::Large, PromptProfile::Medium, PromptProfile::Small] {
+            assert_eq!(intro(profile).matches(TECHNICAL_DIAGRAM_RULE).count(), 1, "{profile:?}");
+        }
+    }
+
+    #[test]
     fn small_has_no_pr_ci_design_or_verification_process() {
         let small = intro(PromptProfile::Small);
-        for gone in [
-            "Mermaid",
-            "mermaid",
-            "nekko-designs",
-            "reports/",
-            "Unfinished work",
-            "App verification",
-            "CI ",
-            "screenshot",
-            "agent_watch",
-        ] {
+        for gone in
+            ["nekko-designs", "reports/", "Unfinished work", "App verification", "CI ", "screenshot", "agent_watch"]
+        {
             assert!(!small.contains(gone), "{gone}");
         }
         assert!(small.starts_with("You are Nekko, the assistant inside Nekko Agent"));
