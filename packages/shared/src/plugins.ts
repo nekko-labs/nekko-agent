@@ -33,6 +33,16 @@ export interface InstalledPlugin {
   installedAt: number;
   /** On Nekko's plugin safety list (#4338): it stays installed but does nothing. */
   blocked?: PluginBlocked;
+  /** Set for a plugin installed from a Git URL (#4825); a catalog plugin has none. */
+  source?: PluginGitSource;
+}
+
+/** The Git repository a plugin was read from: the https URL, the branch, tag or commit asked for, and the full commit read. */
+export interface PluginGitSource {
+  kind: 'git';
+  url: string;
+  ref?: string;
+  commit: string;
 }
 
 /** Why Nekko stopped a plugin everywhere (the safety list, #4338). */
@@ -112,7 +122,12 @@ export interface PluginInspection {
   needsApproval: boolean;
   /** Set when a Claude Code plugin was turned into this package (#4331): what did not come over. */
   imported?: { from: 'claude-code'; notes: string[] };
+  /** Set when it was fetched from a Git URL (#4825). */
+  source?: PluginGitSource;
 }
+
+/** What `inspectGitPlugin` returns: an inspection that always names the repository and commit read. */
+export type GitInspection = PluginInspection & { source: PluginGitSource };
 
 /** `plugins:validate` (#4342): what installing would refuse, warnings, and the level and why. Installs nothing. */
 export interface PluginValidation {

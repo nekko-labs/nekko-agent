@@ -355,7 +355,7 @@ describe('settings from a phone', () => {
     expect(phoneChannelClass('plugins:list')).toBe('read');
     expect(phoneChannelClass('plugins:contributions')).toBe('read');
     expect(phoneChannelClass('plugins:setEnabled')).toBe('change');
-    for (const c of ['plugins:install', 'plugins:remove', 'plugins:catalogInstall', 'plugins:runTool', 'plugins:setToolAccess']) expect(phoneChannelAllowed(c), c).toBe(false);
+    for (const c of ['plugins:install', 'plugins:remove', 'plugins:catalogInstall', 'plugins:inspectGit', 'plugins:installGit', 'plugins:runTool', 'plugins:setToolAccess']) expect(phoneChannelAllowed(c), c).toBe(false);
     expect(screenPhoneCall('plugins:setEnabled', ['nekko.dusk', true])).toEqual({});
     expect(() => screenPhoneCall('plugins:setEnabled', ['nekko.dusk', 'yes'])).toThrow(PhoneAccessError);
     expect(() => screenPhoneCall('plugins:setEnabled', ['', false])).toThrow(PhoneAccessError);

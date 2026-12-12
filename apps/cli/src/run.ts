@@ -73,7 +73,7 @@ Usage:
   nekko-agent chat "<prompt>" [--approve guardrails|yolo|ask] [opts]
   nekko-agent workspace list|add|remove|index|search [opts]
   nekko-agent prompts|tasks|skills|tools|models [opts]
-  nekko-agent plugins list|inspect <file>|install <file> [--approve <fingerprint>]|enable|disable|remove <id>|contributions [<id>]|surfaces [<slot>]|log|claude-code
+  nekko-agent plugins list|inspect <file>|install <file> [--approve <fingerprint>]|install --git <https url> [--ref <ref>]|enable|disable|remove <id>|contributions [<id>]|surfaces [<slot>]|log|claude-code
   nekko-agent plugin create <folder> [--template theme|skills|mcp|panel|layout]|validate <folder|file>|dev <folder>
   nekko-agent connectors list [--json]
   nekko-agent scheduled-task list|run <name>|trigger <command>|runs [--json]   (alias: workflow)
@@ -445,6 +445,8 @@ export async function runCli(argv: string[]): Promise<void> {
         template: value(flags, 'template'),
         id: value(flags, 'id'),
         name: value(flags, 'name'),
+        git: flags.git === undefined ? undefined : (value(flags, 'git') ?? ''),
+        ref: value(flags, 'ref'),
       });
       if ('usage' in res) throw new CliError(res.usage, EXIT_CODES.usage);
       if (res.exitCode) process.exitCode = res.exitCode;
