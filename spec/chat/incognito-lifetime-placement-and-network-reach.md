@@ -36,7 +36,8 @@ An incognito chat may still use the internet, and a chat with internet access ma
 - An incognito chat exists only while a window shows it: a desktop chat pane, a wall window, a Local Web UI tab, or a phone chat screen on the device that started it.
 - Its transcript is held in memory by the engine and never written to the sessions folder. Quitting the app, a restart or a crash ends it.
 - When the last window showing it closes, the chat is gone: removed from the Agents panel, its in-memory transcript, file-recovery originals and pictures dropped. Nothing is left to reopen.
-- If a reply is still running, closing the last window asks first: "End this incognito chat? The reply stops and the chat is deleted." Cancel keeps the window open.
+- **Undo, not a confirm** (Philip, 2026-12-12: "short grace period, maybe an undo toast that goes away after a few seconds"). Closing the last window, or switching that window to another chat, hides the chat at once and shows a toast, "Incognito chat closed", with **Undo** for 5 seconds. Undo reopens it where it was, transcript and running reply intact. A running reply keeps going during those seconds; when the toast goes away, the reply stops and the chat is deleted.
+- **A warning the first time.** The first time on a device that someone switches away from (or closes) an incognito chat, a one-time notice says first: "Incognito chats go away when you leave them. Switching to another chat will close this one." with **Switch** and **Stay**. After that, only the undo toast shows. Settings > Privacy can show the notice again.
 - Moving an incognito chat between windows (pane to wall window, for example) is not a close; the chat ends only when no window shows it.
 - Turning Incognito on for a saved chat deletes its saved copy at once (today it only stops new writes); turning it off saves the chat from then on like any other.
 
@@ -48,10 +49,12 @@ In all three, the transcript stays on the **prompting device** (the one whose wi
 | --- | --- | --- | --- | --- |
 | 1 | Cloud model from this desktop | The provider (for example Claude) | This desktop | The request to the provider, under the provider's own retention. Nothing to the fleet, paired devices or Nekko Cloud. |
 | 2 | Everything on this machine | A local model on this machine | This machine | Nothing, unless the reach slider allows the network (below). |
-| 3 | On another fleet computer | Wherever that computer runs it | The other fleet computer | Each turn travels over the existing end-to-end encrypted computer link (LAN, tailnet or Relay, which sees only ciphertext). |
+| 3 | On another fleet computer | Wherever that computer runs it | The other fleet computer | Each turn travels over the existing end-to-end encrypted computer link, on the routes the reach slider allows (below). |
 
 Scenario 3 rules:
 
+- **Any device can be the prompting device**, phones included (Philip, 2026-12-12: "scenario three is from any device including phones"). A desktop, the Local Web UI, an iPhone or an Android phone can start an incognito chat on any computer it reaches; the transcript then lives only in that device's memory. On a phone, the app being closed by the system counts as leaving the chat: the undo toast shows if the app comes back within its 5 seconds, otherwise the chat is gone.
+- **The reach slider picks the route** (Philip: "scenario 3 can use the relay and should be determined by the connectivity selection"). At **Internet** the link may use any route, the Relay included (it sees only ciphertext). At **Local network** it uses LAN or tailnet only, never the Relay; with no such route, sending says the computer is not on the local network. At **This machine** the chat cannot run on another computer, and the computer picker says why.
 - The running computer holds the chat in memory only while it runs it: never saved there, never shown in its own Agents panel or to its other paired devices, never synced.
 - It drops the chat when the prompting device closes the last window or the link has been gone for 5 minutes. A running reply then stops.
 - Files the agent writes in that computer's workspace are ordinary workspace writes and stay there (as today, Incognito does not undo workspace writes).
@@ -84,9 +87,6 @@ Replaces the Internet access switch (desktop, Local Web UI, iPhone, Android) wit
 - Scenario 3 works with the running computer's sessions folder unchanged before and after the chat.
 - At **Local network**, a web tool or MCP call to a public address is refused with a message naming the slider; a call to a LAN Model Server works.
 - An incognito chat at **Internet** can use web tools and still never syncs.
-
-## Open questions for Philip
-
-1. Phone as the prompting device: should an incognito chat started on the phone against a computer (scenario 3 from the phone) be allowed, or desktop-only first?
-2. Should a running reply survive closing the window for a short grace period (so a misclick is recoverable), or stop at once after the confirm?
-3. Should **Local network** also keep the computer link off the Relay (LAN and tailnet only) for scenario 3?
+- Undo within 5 seconds of leaving an incognito chat brings it back with its running reply; after 5 seconds it is gone. The first-time notice shows once per device.
+- An incognito chat started from an iPhone or Android phone on a computer runs there and leaves no trace on that computer or the phone's storage.
+- At **Local network**, scenario 3 never uses the Relay; at **This machine**, another computer cannot be picked.
