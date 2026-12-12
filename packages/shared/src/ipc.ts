@@ -404,6 +404,9 @@ export const IpcChannels = {
   pluginsCatalogInspect: 'plugins:catalogInspect',
   pluginsCatalogInstall: 'plugins:catalogInstall',
   pluginsRefreshKillList: 'plugins:refreshKillList',
+  /** From a Git URL (#4825): `{ url, ref? }`, then `approve?`. Not offered to phones. */
+  pluginsInspectGit: 'plugins:inspectGit',
+  pluginsInstallGit: 'plugins:installGit',
   pluginsSurfaces: 'plugins:surfaces',
   /** tools:run (#4334): a plugin's tool run, its folders and policy, and the questions waiting. */
   pluginsRunTool: 'plugins:runTool',
@@ -1587,6 +1590,10 @@ export interface NekkoApi {
   inspectCatalogPlugin?(id: string): Promise<import('./plugins.js').CatalogInspection>;
   /** Installs or updates a catalog plugin; `approve` is the fingerprint the person was shown. */
   installCatalogPlugin?(id: string, approve?: string): Promise<import('./plugins.js').PluginInstallOutcome>;
+  /** What installing a plugin from a Git repository would do (#4825): https URLs only, `ref` a branch, tag or commit. The repository is fetched and checked first. */
+  inspectGitPlugin?(url: string, ref?: string): Promise<import('./plugins.js').GitInspection>;
+  /** Installs or updates a plugin from a Git repository; `approve` is the fingerprint the person was shown. */
+  installGitPlugin?(url: string, ref?: string, approve?: string): Promise<import('./plugins.js').PluginInstallOutcome>;
   /** The surface registry: official surfaces, then plugins' panels, monitors and commands (#4332). */
   pluginSurfaces(): Promise<import('./plugins.js').PluginSurfaces>;
   /** Runs an agent tool for a plugin with `tools:run`, as the plugin, in its folders only (#4334). */

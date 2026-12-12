@@ -157,6 +157,8 @@ export interface Client {
   pluginsCatalog: PluginClient['pluginsCatalog'];
   pluginsCatalogInspect: PluginClient['pluginsCatalogInspect'];
   pluginsCatalogInstall: PluginClient['pluginsCatalogInstall'];
+  pluginsInspectGit: PluginClient['pluginsInspectGit'];
+  pluginsInstallGit: PluginClient['pluginsInstallGit'];
   pluginsSurfaces: PluginClient['pluginsSurfaces'];
   listTools(): Promise<Array<{ name: string; description: string }>>;
   usageSummary(): Promise<UsageSummary>;
@@ -404,6 +406,8 @@ function httpClient(url: string, token?: string): Client {
     pluginsCatalog: (refresh) => call('plugins:catalog', refresh ?? false),
     pluginsCatalogInspect: (id) => call('plugins:catalogInspect', id),
     pluginsCatalogInstall: (id, approve) => call('plugins:catalogInstall', id, approve),
+    pluginsInspectGit: (url, ref) => call('plugins:inspectGit', { url, ...(ref ? { ref } : {}) }),
+    pluginsInstallGit: (url, ref, approve) => call('plugins:installGit', { url, ...(ref ? { ref } : {}) }, approve),
     pluginsSurfaces: () => call('plugins:surfaces'),
     listTools: () => call('tools:list'),
     usageSummary: () => call('usage:summary'),

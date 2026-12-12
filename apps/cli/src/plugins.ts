@@ -5,6 +5,7 @@ import {
   PLUGIN_LEVELS,
   pluginConnectorsFrom,
   type CatalogInspection,
+  type GitInspection,
   type ClaudeCodePlugin,
   type PluginCatalog,
   type InstalledPlugin,
@@ -57,6 +58,8 @@ export interface PluginClient {
   pluginsCatalog(refresh?: boolean): Promise<PluginCatalog>;
   pluginsCatalogInspect(id: string): Promise<CatalogInspection>;
   pluginsCatalogInstall(id: string, approve?: string): Promise<PluginInstallOutcome>;
+  pluginsInspectGit(url: string, ref?: string): Promise<GitInspection>;
+  pluginsInstallGit(url: string, ref?: string, approve?: string): Promise<PluginInstallOutcome>;
   pluginsSurfaces(): Promise<PluginSurfaces>;
   pluginsToolAccess(id: string): Promise<PluginToolAccess>;
   pluginsSetToolAccess(id: string, access: PluginToolAccess): Promise<PluginToolAccess>;
@@ -74,7 +77,9 @@ export const PLUGINS_USAGE = `Usage:
   nekko-agent plugins list
   nekko-agent plugins catalog
   nekko-agent plugins inspect <file.nekko|plugin.zip|folder|catalog id>
+  nekko-agent plugins inspect --git <https url> [--ref <branch|tag|commit>]
   nekko-agent plugins install <file.nekko|plugin.zip|folder|catalog id> [--approve <fingerprint>]
+  nekko-agent plugins install --git <https url> [--ref <branch|tag|commit>] [--approve <fingerprint>]
   nekko-agent plugins claude-code
   nekko-agent plugins enable|disable|remove <id>
   nekko-agent plugins contributions [<id>]
@@ -154,6 +159,31 @@ const badges = (p: {
     ...connectorBadges(p.connectors),
   ].join(", ");
 
+/** What `install` prints: the consent sheet and exit code 4 while approval is needed, else one line. */
+function installResult(
+  out: PluginInstallOutcome,
+  target: string,
+  json: boolean,
+): { output: unknown; exitCode?: number } {
+  if (out.status === "needsApproval")
+    return {
+      output: json ? out : describeInspection(out.inspection, target),
+      exitCode: 4,
+    };
+  if (json) return { output: out };
+  const p = out.plugin;
+  const verb =
+    out.status === "updated"
+      ? `Updated from ${out.from} to ${p.version}`
+      : out.status === "unchanged"
+        ? "Already installed"
+        : "Installed";
+  const from = p.source ? `, from ${p.source.url}@${p.source.commit.slice(0, 12)}` : "";
+  return {
+    output: `${verb}: ${p.name} (${p.id}), ${badges(p)}, ${p.enabled ? "on" : "off"}${from}`,
+  };
+}
+
 /** The consent sheet, as text: what the plugin is, what it can do, and how to approve it. */
 export function describeInspection(i: PluginInspection, file: string): string {
   const m = i.manifest;
@@ -174,6 +204,11 @@ export function describeInspection(i: PluginInspection, file: string): string {
       ? `Verified by Nekko (${i.signature.keyId})`
       : `Not verified: ${i.signature.reason ?? "unsigned"}`,
   );
+  if (i.source) {
+    lines.push(
+      `From Git: ${i.source.url}${i.source.ref ? ` (${i.source.ref})` : ""}, commit ${i.source.commit.slice(0, 12)}. Not from Nekko's catalog.`,
+    );
+  }
   if (i.installed) {
     lines.push(`Installed now: ${i.installed.version}`);
     for (const g of i.accessGrows) lines.push(`  This update: ${g}`);
@@ -238,6 +273,9 @@ export interface PluginFlags {
   template?: string;
   id?: string;
   name?: string;
+  /** A Git repository to install from instead of a file (#4825), and the branch, tag or commit of it. */
+  git?: string;
+  ref?: string;
 }
 
 /** The usage error, or the command's result (`exitCode` 4 when approval is still needed, 1 when validate finds problems). */
@@ -249,6 +287,19 @@ export async function pluginsCommand(
   flags: PluginFlags = {},
 ): Promise<{ output: unknown; exitCode?: number } | { usage: string }> {
   const [sub, target] = args;
+  // From a Git URL (#4825): the engine fetches it, so nothing is read here.
+  if ((sub === "inspect" || sub === "install") && flags.git !== undefined) {
+    if (target !== undefined || !flags.git) return { usage: PLUGINS_USAGE };
+    const shown = `--git ${flags.git}${flags.ref ? ` --ref ${flags.ref}` : ""}`;
+    if (sub === "inspect") {
+      const i = await client.pluginsInspectGit(flags.git, flags.ref);
+      return { output: json ? i : describeInspection(i, shown) };
+    }
+    const out = await client.pluginsInstallGit(flags.git, flags.ref, approve);
+    return installResult(out, shown, json);
+  }
+  if (flags.ref !== undefined && flags.git === undefined && (sub === "inspect" || sub === "install"))
+    return { usage: PLUGINS_USAGE };
   if (sub === undefined || sub === "list") {
     const list = await client.pluginsList();
     if (json) return { output: list };
@@ -452,22 +503,7 @@ export async function pluginsCommand(
     const out = isCatalogId(target)
       ? await client.pluginsCatalogInstall(target, approve)
       : await client.pluginsInstall(readPackage(target), approve);
-    if (out.status === "needsApproval")
-      return {
-        output: json ? out : describeInspection(out.inspection, target),
-        exitCode: 4,
-      };
-    if (json) return { output: out };
-    const p = out.plugin;
-    const verb =
-      out.status === "updated"
-        ? `Updated from ${out.from} to ${p.version}`
-        : out.status === "unchanged"
-          ? "Already installed"
-          : "Installed";
-    return {
-      output: `${verb}: ${p.name} (${p.id}), ${badges(p)}, ${p.enabled ? "on" : "off"}`,
-    };
+    return installResult(out, target, json);
   }
   if (sub === "enable" || sub === "disable") {
     const p = await client.pluginsSetEnabled(target, sub === "enable");

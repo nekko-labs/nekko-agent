@@ -768,6 +768,9 @@ function makeWebClient(): NekkoApi {
     pluginCatalog: (refresh?: boolean) => call(IpcChannels.pluginsCatalog, refresh ?? false),
     inspectCatalogPlugin: (id: string) => call(IpcChannels.pluginsCatalogInspect, id),
     installCatalogPlugin: (id: string, approve?: string) => call(IpcChannels.pluginsCatalogInstall, id, approve),
+    inspectGitPlugin: (url: string, ref?: string) => call(IpcChannels.pluginsInspectGit, { url, ...(ref ? { ref } : {}) }),
+    installGitPlugin: (url: string, ref?: string, approve?: string) =>
+      call(IpcChannels.pluginsInstallGit, { url, ...(ref ? { ref } : {}) }, approve),
     pluginSurfaces: () => call(IpcChannels.pluginsSurfaces),
     pluginRunTool: (id, req) => call(IpcChannels.pluginsRunTool, id, req),
     pluginToolAccess: (id) => call(IpcChannels.pluginsToolAccess, id),

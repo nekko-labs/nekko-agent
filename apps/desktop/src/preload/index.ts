@@ -447,6 +447,9 @@ const api: NekkoApi = {
   pluginCatalog: (refresh?: boolean) => inv(IpcChannels.pluginsCatalog, refresh ?? false),
   inspectCatalogPlugin: (id: string) => inv(IpcChannels.pluginsCatalogInspect, id),
   installCatalogPlugin: (id: string, approve?: string) => inv(IpcChannels.pluginsCatalogInstall, id, approve),
+  inspectGitPlugin: (url: string, ref?: string) => inv(IpcChannels.pluginsInspectGit, { url, ...(ref ? { ref } : {}) }),
+  installGitPlugin: (url: string, ref?: string, approve?: string) =>
+    inv(IpcChannels.pluginsInstallGit, { url, ...(ref ? { ref } : {}) }, approve),
   pluginSurfaces: () => inv(IpcChannels.pluginsSurfaces),
   pluginRunTool: (id, call) => inv(IpcChannels.pluginsRunTool, id, call),
   pluginToolAccess: (id) => inv(IpcChannels.pluginsToolAccess, id),
