@@ -12,7 +12,7 @@ import { ConnectorWords, LevelWord } from './PluginWords.js';
  * picture is an object, its words sit on the page. No install counts: nothing counts installs.
  */
 
-const CATEGORY: Record<PluginCategory, { label: string; one: string; many: string; Icon: (p: { className?: string }) => React.ReactElement }> = {
+export const CATEGORY: Record<PluginCategory, { label: string; one: string; many: string; Icon: (p: { className?: string }) => React.ReactElement }> = {
   themes: { label: 'Themes', one: 'theme', many: 'themes', Icon: SunIcon },
   languages: { label: 'Languages', one: 'language', many: 'languages', Icon: GlobeIcon },
   panels: { label: 'Panels & commands', one: 'panel or command', many: 'panels and commands', Icon: PanelIcon },
@@ -85,10 +85,10 @@ export function catalogPicture(id: string, path: string): Promise<string | null>
   return known;
 }
 
-/** The plugin's own picture, or a quiet mark for its category while it loads and when it has none. */
-export function PluginPreview({ plugin, thumb = false }: { plugin: CatalogPlugin | undefined; thumb?: boolean }) {
+/** The plugin's own picture (its `preview`, or another listed `path`), or a quiet mark while it loads and when it has none. */
+export function PluginPreview({ plugin, thumb = false, path: picked, wide = false }: { plugin: CatalogPlugin | undefined; thumb?: boolean; path?: string; wide?: boolean }) {
   const [src, setSrc] = useState<string | null>(null);
-  const path = plugin?.preview;
+  const path = picked ?? plugin?.preview;
   const id = plugin?.id;
   useEffect(() => {
     setSrc(null);
@@ -99,7 +99,7 @@ export function PluginPreview({ plugin, thumb = false }: { plugin: CatalogPlugin
   }, [id, path]);
   const Icon = (plugin && categoryOf(plugin) ? CATEGORY[categoryOf(plugin)!].Icon : CubeIcon);
   return (
-    <div className={`relative overflow-hidden bg-surface-2 ${thumb ? 'aspect-[16/10] w-14 rounded-md' : 'aspect-[16/10] w-full rounded-xl'}`} data-plugin-preview={src ? 'picture' : 'mark'}>
+    <div className={`relative overflow-hidden bg-surface-2 ${wide ? 'aspect-video' : 'aspect-[16/10]'} ${thumb ? 'w-14 rounded-md' : 'w-full rounded-xl'}`} data-plugin-preview={src ? 'picture' : 'mark'}>
       {src
         ? <img src={src} alt="" className="fade-in h-full w-full object-cover" draggable={false} />
         : <span className="grid h-full w-full place-items-center text-ink-faint"><Icon className={thumb ? 'size-4' : 'size-8'} /></span>}
@@ -118,11 +118,13 @@ export interface PluginsBrowseProps {
   onRefresh: () => void;
   onToggle: (p: InstalledPlugin, enabled: boolean) => void;
   onRemove: (p: InstalledPlugin) => void;
+  /** Opens a plugin's page (#4827). */
+  onOpen?: (id: string) => void;
   /** Where the page starts (tests; the page opens on All with nothing typed). */
   start?: { tab?: Tab; query?: string; category?: PluginCategory };
 }
 
-export function PluginsBrowse({ plugins, catalog, busy, onAdd, onRefresh, onToggle, onRemove, start }: PluginsBrowseProps) {
+export function PluginsBrowse({ plugins, catalog, busy, onAdd, onRefresh, onToggle, onRemove, onOpen, start }: PluginsBrowseProps) {
   const [tab, setTab] = useState<Tab>(start?.tab ?? 'all');
   const [query, setQuery] = useState(start?.query ?? '');
   const [category, setCategory] = useState<PluginCategory | null>(start?.category ?? null);
@@ -166,6 +168,7 @@ export function PluginsBrowse({ plugins, catalog, busy, onAdd, onRefresh, onTogg
                 key={p.id}
                 stacked
                 data-plugin={p.id}
+                onClick={onOpen ? () => onOpen(p.id) : undefined}
                 leading={<span className="pr-3"><PluginPreview plugin={c} thumb /></span>}
                 title={p.name || p.id}
                 detail={
@@ -205,17 +208,17 @@ export function PluginsBrowse({ plugins, catalog, busy, onAdd, onRefresh, onTogg
       <>
         {rows && featured.length > 0 && (
           <Section title="Featured" meta="Picked by Nekko, one per category">
-            <Grid>{featured.map((c) => <Tile key={c.id} plugin={c} installed={isInstalled(c)} busy={busy} onAdd={onAdd} />)}</Grid>
+            <Grid>{featured.map((c) => <Tile key={c.id} plugin={c} installed={isInstalled(c)} busy={busy} onAdd={onAdd} onOpen={onOpen} />)}</Grid>
           </Section>
         )}
         {rows && fresh.length > 0 && (
           <Section title="Newly added">
-            <Grid>{fresh.map((c) => <Tile key={c.id} plugin={c} installed={isInstalled(c)} busy={busy} onAdd={onAdd} fresh />)}</Grid>
+            <Grid>{fresh.map((c) => <Tile key={c.id} plugin={c} installed={isInstalled(c)} busy={busy} onAdd={onAdd} onOpen={onOpen} fresh />)}</Grid>
           </Section>
         )}
         {!rows && list.length > 0 && (
           <Section title={sentence(list.length)} meta={category === 'themes' ? 'Your own themes are in Look and layout' : undefined}>
-            <Grid>{list.map((c) => <Tile key={c.id} plugin={c} installed={isInstalled(c)} busy={busy} onAdd={onAdd} />)}</Grid>
+            <Grid>{list.map((c) => <Tile key={c.id} plugin={c} installed={isInstalled(c)} busy={busy} onAdd={onAdd} onOpen={onOpen} />)}</Grid>
           </Section>
         )}
         {!rows && list.length === 0 && catalog && catalog !== 'unavailable' && (
@@ -293,7 +296,7 @@ function Grid({ children }: { children: React.ReactNode }) {
 }
 
 /** One plugin in the grid: its picture, then its words on the page, then what to do. */
-export function Tile({ plugin: c, installed, busy, onAdd, fresh = false }: { plugin: CatalogPlugin; installed: boolean; busy: boolean; onAdd: (c: CatalogPlugin) => void; fresh?: boolean }) {
+export function Tile({ plugin: c, installed, busy, onAdd, onOpen, fresh = false }: { plugin: CatalogPlugin; installed: boolean; busy: boolean; onAdd: (c: CatalogPlugin) => void; onOpen?: (id: string) => void; fresh?: boolean }) {
   const level = levelOf(c);
   const cat = categoryOf(c);
   const update = installed && c.available && c.installed != null && newer(c.available.version, c.installed);
@@ -301,8 +304,10 @@ export function Tile({ plugin: c, installed, busy, onAdd, fresh = false }: { plu
   const action = c.blocked || !c.available ? null : label;
   return (
     <div className="min-w-0" data-catalog-plugin={c.id}>
-      <PluginPreview plugin={c} />
-      <div className="mt-3 truncate text-sm font-medium" data-tile-name>{nameOf(c)}</div>
+      {onOpen
+        ? <button type="button" className="block w-full text-left transition-opacity duration-(--dur-fast) hover:opacity-90" aria-label={`Open ${nameOf(c)}`} onClick={() => onOpen(c.id)} data-tile-open><PluginPreview plugin={c} /></button>
+        : <PluginPreview plugin={c} />}
+      <div className="mt-3 truncate text-sm font-medium" data-tile-name>{onOpen ? <button type="button" className="max-w-full truncate hover:underline" onClick={() => onOpen(c.id)}>{nameOf(c)}</button> : nameOf(c)}</div>
       <div className="mt-(--q-tight) flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-ink-faint">
         <span className="truncate">{publisherOf(c)}</span>
         <span>·</span>

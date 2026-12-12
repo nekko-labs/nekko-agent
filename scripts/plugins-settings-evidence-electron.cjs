@@ -35,7 +35,22 @@ await fresh();await tab('Installed');await sleep(400);await stable();
 await check(label+' three installed rows',`document.querySelectorAll('[data-plugins-list] [data-plugin]').length===3`);
 await check(label+' an update is offered',`/0\\.5\\.0 available/.test(document.querySelector('[data-plugin="nekko.review-kit"]').innerText)&&document.querySelector('[data-plugin="nekko.review-kit"]').closest('[data-quiet-row]').querySelector('[data-catalog-add]').textContent==='Update'`);
 await check(label+' Full access word in danger',`getComputedStyle(document.querySelector('[data-level=full] span:last-child')).color!==getComputedStyle(document.querySelector('[data-level=mod] span:last-child')).color`);
-await capture(`plugins-installed-${label}`);}
+await capture(`plugins-installed-${label}`);
+await fresh();await click('[data-tile-open]');await sleep(500);await stable();
+await check(label+' a plugin page opens',`!!document.querySelector('[data-plugin-page="nekko.ide"]')&&!document.querySelector('[data-plugins-browse]')`);
+await check(label+' name, one primary, adds and info',`(()=>{const p=document.querySelector('[data-plugin-page]');return p.querySelectorAll('.btn-primary').length===1&&/Adds to Nekko/.test(p.innerText)&&/IDE Dark/.test(p.innerText)&&/Licence/.test(p.innerText)&&/abcdef|a1b2c3d/.test(p.innerText)})()`);
+await check(label+' pictures to switch between',`document.querySelectorAll('[data-plugin-picture]').length===2&&document.querySelectorAll('[data-plugin-preview=picture]').length>=3`);
+await check(label+' no install counts, no cards',`!/installs|downloads/i.test(document.body.innerText)&&[...document.querySelectorAll('[data-plugin-page] *')].every(e=>getComputedStyle(e).borderTopWidth==='0px')`);
+await capture(`plugins-page-ide-${label}`);
+await click('[data-plugin-picture="1"]');await sleep(300);await stable();await check(label+' the second picture can be picked',`document.querySelector('[data-plugin-picture="1"]').getAttribute('aria-pressed')==='true'`);
+await click('[data-plugin-back]');await sleep(300);await stable();await check(label+' back to the browse page',`!!document.querySelector('[data-plugins-browse]')`);
+await fresh();await tab('Installed');await sleep(300);await click('[data-plugin="nekko.review-kit"]');await sleep(500);await stable();
+await check(label+' installed page offers Update and Remove',`document.querySelector('[data-plugin-page] .btn-primary').textContent==='Update'&&!!document.querySelector('[data-plugin-page-remove]')`);
+await capture(`plugins-page-review-kit-${label}`);
+await click('[data-plugin-back]');await sleep(300);await tab('Installed');await sleep(300);await click('[data-plugin="com.example.status-bar"]');await sleep(500);await stable();
+await check(label+' a plugin from a file has a page too',`/Added from a file or folder/.test(document.body.innerText)&&/panel: Status bar/.test(document.body.innerText)`);
+await capture(`plugins-page-file-${label}`);
+}
 for(const s of ['style','mod','full','update']){await run(`window.__sheet('${s}')`);await stable();
 if(s==='full'){if(after){await check(label+' install waits for trust',`document.querySelector('[data-plugin-install]').disabled===true`);}await capture(`plugins-consent-full-${label}`);await run(`document.querySelector('[data-plugin-trust]').click()`);await stable();if(after)await check(label+' trust enables install',`document.querySelector('[data-plugin-install]').disabled===false`);await capture(`plugins-consent-full-trusted-${label}`);}
 else await capture(`plugins-consent-${s}-${label}`);
