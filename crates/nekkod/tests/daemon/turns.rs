@@ -139,8 +139,8 @@ fn event_types(events: &[Value]) -> Vec<String> {
 #[tokio::test(flavor = "multi_thread")]
 async fn admission_switches_provider_effort_without_sending_the_inherited_unsupported_rung() {
     use std::sync::{
-        Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
+        Arc, Mutex,
     };
     let rig = turn_rig(
         "switch-effort",
@@ -299,8 +299,8 @@ async fn chatgpt_subscription_sends_the_closed_edit_file_schema() {
 #[tokio::test(flavor = "multi_thread")]
 async fn admission_resolves_inherited_and_saved_effort_from_the_picker_catalog() {
     use std::sync::{
-        Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
+        Arc, Mutex,
     };
     let session = json!({
         "id":"s_effort", "title":"Named", "titleAuto":false, "workspaceId":"w1",
@@ -1403,10 +1403,13 @@ async fn interrupting_starts_the_chosen_queued_prompt_and_keeps_the_others() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn send_now_claims_an_idle_queued_item() {
-    let rig = turn_rig("send-queued", json!({
-        "id": "s_idle", "title": "Idle queue", "titleAuto": false, "workspaceId": "w1",
-        "providerId": "p1", "modelId": "synthetic", "messages": [], "createdAt": 1, "updatedAt": 1
-    }));
+    let rig = turn_rig(
+        "send-queued",
+        json!({
+            "id": "s_idle", "title": "Idle queue", "titleAuto": false, "workspaceId": "w1",
+            "providerId": "p1", "modelId": "synthetic", "messages": [], "createdAt": 1, "updatedAt": 1
+        }),
+    );
     let model = scripted_model(vec![say_text("queued answer")]).await;
     write_settings(&rig, scripted_settings(&rig, &model)).await;
     let (status, body) = post(rig.d.port, "chat:queue", json!(["s_idle", "saved prompt"]), Some(TOKEN)).await;
