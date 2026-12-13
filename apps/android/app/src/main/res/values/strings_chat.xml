@@ -313,6 +313,7 @@
     <string name="plan_title">Plan</string>
     <string name="plan_done_of">%1$d of %2$d done</string>
     <string name="plan_folded_label">Plan, step %1$d of %2$d: %3$s. Shows the whole plan</string>
+    <string name="plan_timeline_step">Step %1$d of %2$d: %3$s. %4$s. Opens this step in the plan</string>
     <string name="plan_position">%1$d of %2$d</string>
     <string name="plan_paused">Paused</string>
     <string name="plan_working">Working</string>

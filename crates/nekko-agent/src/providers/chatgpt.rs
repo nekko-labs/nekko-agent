@@ -14,9 +14,9 @@ use crate::types::*;
 use serde_json::{Map, Value, json};
 
 /// The backend filters the catalog by the Codex CLI version a client reports;
-/// unversioned and stale versions get a truncated or empty list. Raise this
-/// when the backend starts gating newer entries behind a higher line.
-const CODEX_CLIENT_VERSION: &str = "0.171.0";
+/// stale versions can get a truncated catalog. Pin a confirmed stable release;
+/// see scripts/codex-catalog-version.test.mjs for the phone parity check.
+const CODEX_CLIENT_VERSION: &str = "0.177.3";
 
 /// Required for Responses-API streaming on the Codex backend.
 const RESPONSES_BETA: &str = "responses=experimental";

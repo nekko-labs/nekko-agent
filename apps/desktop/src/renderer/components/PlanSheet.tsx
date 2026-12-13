@@ -21,6 +21,7 @@ import { StatusIcon, type AgentStatus } from './WorkspaceCard.js';
 import { PrStatusIcon, prStatus, prTone } from './SessionPrChip.js';
 import { issueLook, useIssueInfo } from './PrLinkChip.js';
 import { NO_STATUS, childActivity } from '../subagentActivity.js';
+import { reducedMotionQuery } from '../motion.js';
 
 /**
  * A step's status in words, and the detail behind it. A reported check names
@@ -272,7 +273,7 @@ export function PlanSheet({ sessionId, session, streaming, prs, basePath, onOpen
     // Capture the visible geometry before releasing a height that is still in flight.
     timeline.current?.capture();
     stopFold.current?.();
-    if (!next && scroll?.animate && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (!next && scroll?.animate && !reducedMotionQuery().matches) {
       const from = scroll.getBoundingClientRect().height;
       scroll.style.height = `${from}px`;
       let animation: Animation | undefined;

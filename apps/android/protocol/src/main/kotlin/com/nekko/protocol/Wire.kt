@@ -396,7 +396,7 @@ data class SessionSummary(
     val workspaceId: String? = null,
     /** When the chat was archived; null while it is active. */
     val archivedAt: Long? = null,
-    /** Manual position from the desktop sidebar's drag order; null when never dragged. */
+    /** Position from the desktop's old drag order; null when never dragged. Carried through saves, never sorted by (#4557). */
     val order: Double? = null,
     val activeWatchCount: Long = 0,
     /** Pinned on the computer (the desktop's pin), from here or there. */
@@ -415,6 +415,8 @@ data class SessionSummary(
     val phase: String? = null,
     /** When it was made (ms), when the computer says; orders a chat's sub-agents oldest first. */
     val createdAt: Long? = null,
+    /** The profile it was made in (profiles, slice 4); null or unknown is the first ([PhoneProfiles]). */
+    val profileId: String? = null,
 ) {
     /** Real, top-level chats, active or archived: what the phone's list shows. */
     val isVisible: Boolean get() = parentSessionId == null && taskId == null && trainingRunId == null
@@ -448,6 +450,7 @@ data class SessionSummary(
                 running = o["activeRun"].let { it != null && it !is JsonNull },
                 phase = o.str("phase"),
                 createdAt = o.long("createdAt"),
+                profileId = o.str("profileId"),
                 contextUsed = o["claudeCodeContext"].obj()?.takeIf { o.str("modelId") != null && it.str("modelId") == o.str("modelId") }?.long("used")?.takeIf { it >= 0 },
                 contextWindow = o["claudeCodeContext"].obj()?.takeIf { o.str("modelId") != null && it.str("modelId") == o.str("modelId") }?.long("window")?.takeIf { it > 0 },
             )
@@ -482,7 +485,7 @@ data class ChatGroup(
     /** [GENERAL] or the folder's id. */
     val key: String,
     val name: String,
-    /** Active chats: dragged ones in their manual order first, then most recent. */
+    /** Active chats, most recently updated first. */
     val active: List<SessionSummary>,
     /** Archived chats, most recently archived first. */
     val archived: List<SessionSummary>,
@@ -500,11 +503,7 @@ data class ChatGroup(
             val byGroup = chats.groupBy { s -> s.workspaceId?.takeIf { it in known } ?: GENERAL }
             fun group(key: String, name: String): ChatGroup {
                 val all = byGroup[key].orEmpty()
-                val active = all.filter { !it.archived }.sortedWith(
-                    compareBy<SessionSummary> { it.order == null }
-                        .thenBy { it.order ?: 0.0 }
-                        .thenByDescending { it.updatedAt },
-                )
+                val active = all.filter { !it.archived }.sortedByDescending { it.updatedAt }
                 val archived = all.filter { it.archived }.sortedByDescending { it.archivedAt ?: 0L }
                 return ChatGroup(key, name, active, archived)
             }

@@ -46,6 +46,25 @@ export function AnimationsSection({ settings, update }: Props) {
   </SettingsSection>;
 }
 
+/**
+ * Settings > Look and layout > Accessibility. Reduce motion can add to the
+ * OS preference (Always) but never undo it, so there is no "Never".
+ */
+export function AccessibilitySection({ settings, update }: Props) {
+  // The OS preference on its own, to say why "Match system" is already still.
+  const osReduced = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const choice = settings.reduceMotion === 'always' ? 'always' : 'system';
+  return <SettingsSection id="accessibility" title="Accessibility">
+    <SettingRow className="mt-(--q-inline)" title="Reduce motion" htmlFor="accessibility-reduce-motion"
+      detail={choice === 'system'
+        ? osReduced ? 'Your system asks for less motion, so Nekko keeps still: no animated reply text, fades or moving backgrounds.' : 'Follows your system. Always stops animated reply text, fades, moving backgrounds and other decorative movement in Nekko only.'
+        : 'Nekko keeps still: no animated reply text, fades or moving backgrounds. Text and changes still appear straight away.'}
+      control={<select id="accessibility-reduce-motion" className="quiet-field max-w-[200px] py-1.5" value={choice} onChange={e => update({ reduceMotion: e.target.value === 'always' ? 'always' : 'system' })}>
+        <option value="system">Match system</option><option value="always">Always</option>
+      </select>} />
+  </SettingsSection>;
+}
+
 export function FunSection({ settings, update }: Props) {
   const tr = useT();
   return <SettingsSection id="fun" title="Fun" help="A little more Nekko. All optional.">

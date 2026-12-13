@@ -13,12 +13,30 @@ on:
   # can't trigger the push event above), and usable by hand to re-run a release
   # for an existing tag. Use --ref v1.2.3 for tag-local tooling, or
   # --ref main -f release_tag=v1.2.3 for current tooling and immutable tag source.
+  #
+  # The release channels (docs/decisions/0178): nightly-release.yml dispatches
+  # this at each night's tag with channel=nightly, which publishes a signed
+  # GitHub prerelease (the nightly channel's update feed) and nothing on npm.
+  # promote-stable.yml turns the week's nightly into the stable release
+  # without rebuilding it, then dispatches this with npm_only=true at its tag
+  # so the npm packages follow.
   workflow_dispatch:
     inputs:
       release_tag:
         description: 'Existing immutable tag to rebuild with current tooling (desktop only)'
         required: false
         type: string
+      channel:
+        description: 'stable (a full release) or nightly (a prerelease, no npm)'
+        required: false
+        type: choice
+        options: [stable, nightly]
+        default: stable
+      npm_only:
+        description: 'Publish only the npm packages for this tag (a promoted nightly)'
+        required: false
+        type: boolean
+        default: false
 
 # Recovery runs use current workflow/tooling but check out application code from
 # the existing tag. They do not re-publish npm packages or reserve a new version.
@@ -30,6 +48,7 @@ permissions:
 
 jobs:
   release:
+    if: ${{ !inputs.npm_only }}
     strategy:
       fail-fast: false
       matrix:
@@ -469,12 +488,17 @@ jobs:
       - name: Publish tagged release with generated notes
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CHANNEL: ${{ inputs.channel || 'stable' }}
         shell: bash
         run: |
           set -euo pipefail
           prerelease=false
-          if [[ "$RELEASE_TAG" == *-* ]]; then
+          make_latest=true
+          # A nightly is a prerelease: the nightly channel reads it, and
+          # /releases/latest (the stable channel) never points at one.
+          if [[ "$RELEASE_TAG" == *-* || "$CHANNEL" == nightly ]]; then
             prerelease=true
+            make_latest=false
           fi
           # Look the release up by listing rather than via /releases/tags/{tag}.
           # That endpoint only resolves *published* releases and 404s on a
@@ -500,11 +524,17 @@ jobs:
           gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$release_id" \
             -F draft=false \
             -F prerelease="$prerelease" \
+            -f make_latest="$make_latest" \
             -F body="$body"
 
   publish-cli:
     name: Publish CLI package
-    if: ${{ !inputs.release_tag }}
+    # Not for a nightly (npm gets the weekly stable only) or a recovery run. An
+    # npm_only run skips the desktop build, so that skip is not a failure here.
+    if: >-
+      ${{ !cancelled() && !inputs.release_tag && inputs.channel != 'nightly' &&
+      (needs.release.result == 'success' || (inputs.npm_only && needs.release.result == 'skipped')) &&
+      needs.publish-web.result == 'success' }}
     # After publish-web: it publishes the @nekko-agent/nekkod-* packages this one pins.
     needs: [release, publish-web]
     runs-on: ubuntu-latest
@@ -572,7 +602,7 @@ jobs:
 
   nekkod-npm:
     name: Build nekkod for npm
-    if: ${{ !inputs.release_tag }}
+    if: ${{ !inputs.release_tag && inputs.channel != 'nightly' }}
     uses: ./.github/workflows/nekkod-npm.yml
 
   # The self-hosted Local Web UI (`npx nekko-agent-local-web-ui`) and the per-platform
@@ -582,7 +612,10 @@ jobs:
   # a trusted publisher for nekko-agent-local-web-ui and each @nekko-agent/nekkod-* package.
   publish-web:
     name: Publish Local Web UI package
-    if: ${{ !inputs.release_tag }}
+    if: >-
+      ${{ !cancelled() && !inputs.release_tag && inputs.channel != 'nightly' &&
+      (needs.release.result == 'success' || (inputs.npm_only && needs.release.result == 'skipped')) &&
+      needs.nekkod-npm.result == 'success' }}
     needs: [release, nekkod-npm]
     runs-on: ubuntu-latest
     permissions:

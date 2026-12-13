@@ -132,7 +132,7 @@ enum WinterFlakes {
 struct WinterSnow: View {
     @Environment(\.palette) private var palette
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     @State private var elapsed: Double = 0
     @State private var activeSince: Date?
     @State private var seed = UInt64.random(in: .min ... .max)

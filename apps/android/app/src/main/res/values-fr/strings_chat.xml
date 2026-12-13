@@ -307,6 +307,7 @@
     <string name="plan_title">Plan</string>
     <string name="plan_done_of">%1$d sur %2$d faites</string>
     <string name="plan_folded_label">Plan, étape %1$d sur %2$d : %3$s. Affiche tout le plan</string>
+    <string name="plan_timeline_step">Étape %1$d sur %2$d : %3$s. %4$s. Ouvre cette étape dans le plan</string>
     <string name="plan_position">%1$d sur %2$d</string>
     <string name="plan_paused">En pause</string>
     <string name="plan_working">En cours</string>

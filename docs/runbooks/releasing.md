@@ -26,9 +26,24 @@ The short form `v0.10` also works: `version-release.yml` adds `v0.10.1000` on th
 
 From the next night on, every platform counts from 1001: desktop 0.10.1001, iOS 0.10.1001 (build 101001), Android 0.10.1001 (versionCode 101001).
 
-## Release a desktop nightly
+## The nightly and stable channels
 
-A nightly desktop build that should go to users as it is: tag its commit with its own version. Find both from the counter tag:
+[Decision 0178](../decisions/0178-a-nightly-channel-and-a-weekly-stable-channel.md). Nothing here needs a person week to week:
+
+- `nightly-release.yml` (04:47 JST) tags each night with new commits `v<version>` and dispatches `release.yml -f channel=nightly`, which publishes a signed **prerelease**. Installs on the Nightly channel update to it.
+- `promote-stable.yml` (Mondays 10:00 JST) makes the newest nightly that is at least 24 hours old the latest release, then dispatches `release.yml -f npm_only=true` and `docker.yml` at its tag. Installs on Stable, the default, update to it.
+
+Promote a particular nightly now (a fix that should not wait for Monday):
+
+```sh
+gh workflow run promote-stable.yml -f tag=v0.11.1012
+```
+
+Re-run a night by hand with `gh workflow run nightly-release.yml`. It does nothing if `main`'s head is already released. A nightly whose build failed stays a draft release, and both channels ignore it. Delete the draft (never the tag) if it gets in the way.
+
+## Release a desktop nightly by hand
+
+An older nightly that predates the channels (no `v` tag yet) can still be released by tagging its commit with its own version. Find both from the counter tag:
 
 ```sh
 git fetch origin --tags
@@ -37,7 +52,7 @@ git tag -a v0.10.1004 -m v0.10.1004 nightly/desktop/v0.10.1004^{commit}
 git push origin v0.10.1004
 ```
 
-The next desktop nightly counts on above it (0.10.1005).
+A hand-pushed full tag releases straight to stable. The next desktop nightly counts on above it (0.10.1005).
 
 ## Check what the next nightly will be
 

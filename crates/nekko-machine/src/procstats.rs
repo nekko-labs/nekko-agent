@@ -45,6 +45,43 @@ impl GpuSampler {
     }
 }
 
+/// What one process holds in graphics memory, in bytes, summed over the
+/// adapters: Windows' `\GPU Process Memory(pid_<pid>_*)` counters, as Task
+/// Manager's details view shows them. `shared` is system memory the driver
+/// maps for the GPU: pinned host buffers, and, once dedicated memory runs
+/// out, whatever NVIDIA's sysmem fallback moved there. `None` elsewhere, or
+/// when the process has no instance.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct GpuProcessMemory {
+    pub dedicated: u64,
+    pub shared: u64,
+}
+
+pub fn gpu_process_memory(pid: u32) -> Option<GpuProcessMemory> {
+    platform::gpu_process_memory(pid)
+}
+
+/// The readings of one process among `(instance, counter, bytes)` triples,
+/// where `counter` is `dedicated` or `shared`.
+pub fn sum_process_memory<'a>(
+    pid: u32,
+    readings: impl IntoIterator<Item = (&'a str, &'a str, f64)>,
+) -> Option<GpuProcessMemory> {
+    let mut out: Option<GpuProcessMemory> = None;
+    for (instance, counter, bytes) in readings {
+        if engine_pid(instance) != Some(pid) || !bytes.is_finite() || bytes < 0.0 {
+            continue;
+        }
+        let m = out.get_or_insert_with(GpuProcessMemory::default);
+        match counter {
+            "dedicated" => m.dedicated += bytes as u64,
+            "shared" => m.shared += bytes as u64,
+            _ => {}
+        }
+    }
+    out
+}
+
 /// `pid_1234_luid_0x0_0x1_phys_0_eng_0_engtype_3D` names pid 1234.
 pub fn engine_pid(instance: &str) -> Option<u32> {
     instance.strip_prefix("pid_")?.split('_').next()?.parse().ok()
@@ -118,33 +155,37 @@ mod platform {
         }
 
         pub fn sample(&mut self) -> HashMap<u32, f32> {
-            // SAFETY: handles we own; the buffer is sized by the first
-            // PdhGetFormattedCounterArrayW call, and the names it holds are
-            // read before it is dropped.
-            unsafe {
-                if PdhCollectQueryData(self.query) != 0 {
-                    return HashMap::new();
-                }
-                let (mut size, mut count) = (0u32, 0u32);
-                let status = PdhGetFormattedCounterArrayW(
-                    self.counter,
-                    PDH_FMT_DOUBLE,
-                    &mut size,
-                    &mut count,
-                    std::ptr::null_mut(),
-                );
-                if status != PDH_MORE_DATA || size == 0 {
-                    return HashMap::new();
-                }
-                let items = (size as usize).div_ceil(std::mem::size_of::<PDH_FMT_COUNTERVALUE_ITEM_W>());
-                let mut buf: Vec<PDH_FMT_COUNTERVALUE_ITEM_W> = Vec::with_capacity(items);
-                if PdhGetFormattedCounterArrayW(self.counter, PDH_FMT_DOUBLE, &mut size, &mut count, buf.as_mut_ptr())
-                    != 0
-                {
-                    return HashMap::new();
-                }
-                buf.set_len(count as usize);
-                let readings = buf.iter().filter_map(|i| {
+            // SAFETY: a query and counter we own.
+            if unsafe { PdhCollectQueryData(self.query) } != 0 {
+                return HashMap::new();
+            }
+            let readings =
+                instances(self.counter).into_iter().filter_map(|(name, v)| Some((super::engine_pid(&name)?, v)));
+            super::busiest_engine(readings.collect::<Vec<_>>())
+        }
+    }
+
+    /// Each instance of a wildcard counter, as `(instance name, value)`, from
+    /// the query's last collection.
+    fn instances(counter: *mut core::ffi::c_void) -> Vec<(String, f64)> {
+        // SAFETY: a counter handle the caller owns; the buffer is sized by the
+        // first PdhGetFormattedCounterArrayW call, and the names it holds are
+        // read before it is dropped.
+        unsafe {
+            let (mut size, mut count) = (0u32, 0u32);
+            let status =
+                PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &mut size, &mut count, std::ptr::null_mut());
+            if status != PDH_MORE_DATA || size == 0 {
+                return Vec::new();
+            }
+            let items = (size as usize).div_ceil(std::mem::size_of::<PDH_FMT_COUNTERVALUE_ITEM_W>());
+            let mut buf: Vec<PDH_FMT_COUNTERVALUE_ITEM_W> = Vec::with_capacity(items);
+            if PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &mut size, &mut count, buf.as_mut_ptr()) != 0 {
+                return Vec::new();
+            }
+            buf.set_len(count as usize);
+            buf.iter()
+                .filter_map(|i| {
                     // PDH_CSTATUS_VALID_DATA (0) or PDH_CSTATUS_NEW_DATA (1).
                     if i.FmtValue.CStatus > 1 || i.szName.is_null() {
                         return None;
@@ -154,10 +195,37 @@ mod platform {
                         len += 1;
                     }
                     let name = String::from_utf16_lossy(std::slice::from_raw_parts(i.szName, len));
-                    Some((super::engine_pid(&name)?, i.FmtValue.Anonymous.doubleValue))
-                });
-                super::busiest_engine(readings.collect::<Vec<_>>())
+                    Some((name, i.FmtValue.Anonymous.doubleValue))
+                })
+                .collect()
+        }
+    }
+
+    /// One read of `\GPU Process Memory(pid_<pid>_*)\Dedicated Usage` and
+    /// `Shared Usage`. They are byte counts, not rates: one collection reads them.
+    pub fn gpu_process_memory(pid: u32) -> Option<super::GpuProcessMemory> {
+        let path = |counter: &str| -> Vec<u16> {
+            format!("\\GPU Process Memory(pid_{pid}_*)\\{counter}\0").encode_utf16().collect()
+        };
+        let (dedicated, shared) = (path("Dedicated Usage"), path("Shared Usage"));
+        // SAFETY: PDH calls on a query we open here and close before returning.
+        unsafe {
+            let mut query: *mut core::ffi::c_void = std::ptr::null_mut();
+            if PdhOpenQueryW(std::ptr::null(), 0, &mut query) != 0 {
+                return None;
             }
+            let (mut d, mut s): (*mut core::ffi::c_void, *mut core::ffi::c_void) =
+                (std::ptr::null_mut(), std::ptr::null_mut());
+            let added = PdhAddEnglishCounterW(query, dedicated.as_ptr(), 0, &mut d) == 0
+                && PdhAddEnglishCounterW(query, shared.as_ptr(), 0, &mut s) == 0;
+            let read = (added && PdhCollectQueryData(query) == 0).then(|| (instances(d), instances(s)));
+            PdhCloseQuery(query);
+            let (d, s) = read?;
+            let triples = d
+                .iter()
+                .map(|(n, v)| (n.as_str(), "dedicated", *v))
+                .chain(s.iter().map(|(n, v)| (n.as_str(), "shared", *v)));
+            super::sum_process_memory(pid, triples)
         }
     }
 }
@@ -190,6 +258,10 @@ mod platform {
             HashMap::new()
         }
     }
+
+    pub fn gpu_process_memory(_: u32) -> Option<super::GpuProcessMemory> {
+        None
+    }
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
@@ -214,6 +286,10 @@ mod platform {
         pub fn sample(&mut self) -> HashMap<u32, f32> {
             HashMap::new()
         }
+    }
+
+    pub fn gpu_process_memory(_: u32) -> Option<super::GpuProcessMemory> {
+        None
     }
 }
 
@@ -245,6 +321,20 @@ mod tests {
     }
 
     #[test]
+    fn sums_one_process_graphics_memory_over_its_adapters() {
+        let readings = [
+            ("pid_57324_luid_0x00000000_0x000213c6_phys_0", "dedicated", 25_544_000_000.0),
+            ("pid_57324_luid_0x00000000_0x000213c6_phys_0", "shared", 1_224_000_000.0),
+            ("pid_57324_luid_0x00000000_0x0000d1a5_phys_0", "shared", 1_000.0),
+            ("pid_99_luid_0x00000000_0x000213c6_phys_0", "shared", 8e9),
+            ("pid_57324_luid_0x00000000_0x000213c6_phys_0", "shared", f64::NAN),
+        ];
+        let got = sum_process_memory(57324, readings).unwrap();
+        assert_eq!(got, GpuProcessMemory { dedicated: 25_544_000_000, shared: 1_224_001_000 });
+        assert_eq!(sum_process_memory(5, readings), None, "a process with no instance reads nothing");
+    }
+
+    #[test]
     fn reads_rss_anon() {
         assert_eq!(rss_anon("Name:\tbash\nVmRSS:\t   9000 kB\nRssAnon:\t    2048 kB\n"), Some(2048 * 1024));
         assert_eq!(rss_anon("Name:\tbash\n"), None);
@@ -259,5 +349,7 @@ mod tests {
         let mut gpu = GpuSampler::new();
         gpu.sample();
         gpu.sample();
+        // A process with no graphics memory, or no counter: nothing, never a panic.
+        let _ = gpu_process_memory(me);
     }
 }

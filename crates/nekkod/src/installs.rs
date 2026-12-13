@@ -8,6 +8,7 @@
 
 use nekko_engine::airllm::AirLlmRuntime;
 use nekko_engine::basalt::BasaltRuntime;
+use nekko_engine::bloomery::BloomeryRuntime;
 use nekko_engine::download::Downloads;
 use nekko_engine::flyx::FlyxRuntime;
 use nekko_engine::install::{InstallIo, Installer, SystemIo, VcOptions};
@@ -32,6 +33,7 @@ pub struct Installs {
     airllm: Arc<AirLlmRuntime>,
     pub basalt: Arc<BasaltRuntime>,
     flyx: Arc<FlyxRuntime>,
+    bloomery: Arc<BloomeryRuntime>,
     queue: Downloads,
     engine: Arc<crate::engine::Engine>,
 }
@@ -155,7 +157,13 @@ impl Installs {
         );
         let flyx =
             FlyxRuntime::new(path::join(&[&engine_dir, "flyx"]), platform().into(), arch().into(), queue.clone());
-        Arc::new(Self { llama, diffusion, mlx, airllm, basalt, flyx, queue, engine })
+        let bloomery = BloomeryRuntime::new(
+            path::join(&[&engine_dir, "bloomery"]),
+            platform().into(),
+            arch().into(),
+            queue.clone(),
+        );
+        Arc::new(Self { llama, diffusion, mlx, airllm, basalt, flyx, bloomery, queue, engine })
     }
 
     fn installer(&self, runtime: &str) -> &Arc<Installer> {
@@ -168,6 +176,15 @@ impl Installs {
 
     pub fn flyx_bin_path(&self) -> Option<String> {
         self.flyx.bin_path()
+    }
+
+    pub fn bloomery_bin_path(&self) -> Option<String> {
+        self.bloomery.bin_path()
+    }
+
+    /// Where Bloomery keeps its caches (`BLOOMERY_CACHE`), inside its install.
+    pub fn bloomery_cache_dir(&self) -> String {
+        self.bloomery.cache_dir()
     }
 
     /// AirLLM's server script and its layers folder, once it is installed.
@@ -204,6 +221,16 @@ impl Installs {
         nekko_engine::builds::flyx_capable_from(self.cuda_reading().await.as_deref())
     }
 
+    /// Whether every GPU meets Bloomery's floor (Ampere, compute cap >= 8.6, driver >= 580).
+    pub async fn bloomery_hw_ok(&self) -> Option<bool> {
+        nekko_engine::builds::bloomery_capable_from(self.cuda_reading().await.as_deref())
+    }
+
+    /// The lowest compute capability among the GPUs: which Bloomery build to fetch.
+    async fn min_compute_cap(&self) -> Option<f64> {
+        nekko_engine::builds::min_compute_cap(self.cuda_reading().await.as_deref())
+    }
+
     /// Whether every GPU meets Basalt's floor (Blackwell, compute cap >= 12.0, driver >= 580).
     pub async fn basalt_hw_ok(&self) -> Option<bool> {
         nekko_engine::builds::basalt_capable_from(self.cuda_reading().await.as_deref())
@@ -228,6 +255,7 @@ impl Installs {
             "airllm" => self.airllm.detect(),
             "basalt" => self.basalt.detect(),
             "flyx" => self.flyx.detect(),
+            "bloomery" => self.bloomery.detect(),
             _ => self.installer(runtime).detect().await,
         }
     }
@@ -243,6 +271,7 @@ impl Installs {
                     "airllm" => self.airllm.install().await,
                     "basalt" => self.basalt.install().await,
                     "flyx" => self.flyx.install().await,
+                    "bloomery" => self.bloomery.install(self.min_compute_cap().await).await,
                     _ => self.installer(runtime).install(build, None, None, None).await,
                 }
             }
@@ -265,6 +294,7 @@ impl Installs {
                     "airllm" => self.airllm.preview(),
                     "basalt" => self.basalt.preview(),
                     "flyx" => self.flyx.preview(),
+                    "bloomery" => self.bloomery.preview(self.min_compute_cap().await),
                     _ => self.installer(runtime).preview(build).await,
                 }
             }
@@ -293,6 +323,7 @@ impl Installs {
                     "airllm" => self.airllm.uninstall(),
                     "basalt" => self.basalt.uninstall(),
                     "flyx" => self.flyx.uninstall(),
+                    "bloomery" => self.bloomery.uninstall(),
                     _ => self.installer(runtime).uninstall(),
                 }
             }
@@ -303,6 +334,7 @@ impl Installs {
                 "airllm" => json!(self.airllm.bin_path()),
                 "basalt" => json!(self.basalt.bin_path()),
                 "flyx" => json!(self.flyx.bin_path()),
+                "bloomery" => json!(self.bloomery.bin_path()),
                 runtime => json!(self.installer(runtime).installed_bin().await),
             },
             other => return Err(format!("{other} is not an install channel")),

@@ -42,7 +42,9 @@ describe('voices in the reply being written', () => {
     const markup = renderToStaticMarkup(<LiveTurn sessionId="s" held={null} />);
     expect(markup.indexOf('Draft PR created')).toBeLessThan(markup.indexOf('Checking the change.'));
     expect(markup.indexOf('Checking the change.')).toBeLessThan(markup.indexOf('PR queued'));
-    expect(markup.indexOf('PR queued')).toBeLessThan(markup.indexOf('Waiting for checks.'));
+    // The text still being written streams by whole words (#4676): the unfinished last word waits.
+    expect(markup.indexOf('PR queued')).toBeLessThan(markup.indexOf('Waiting for'));
+    expect(markup).not.toContain('checks.');
     expect(markup).not.toContain('PR merged');
     live.run = undefined;
     expect([...renderToStaticMarkup(<LiveTurn sessionId="s" held={held} />).matchAll(/data-pr-event="([^"]+)"/g)].map((m) => m[1])).toEqual(['created-draft', 'queued']);

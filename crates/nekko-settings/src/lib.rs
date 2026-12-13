@@ -791,17 +791,28 @@ impl SettingsStore {
     /// Update just the saved prompt list under the settings lock. A refusal or
     /// identical list leaves the file alone.
     pub fn edit_prompts(&self, f: impl FnOnce(&mut Vec<Value>) -> bool) -> Result<bool, String> {
+        self.edit_list("prompts", Vec::new(), f)
+    }
+
+    /// Update one list setting under the settings lock; `unset` is what the
+    /// list holds while the key is absent or null (saved modes start as the starters).
+    pub fn edit_list(
+        &self,
+        key: &str,
+        unset: Vec<Value>,
+        f: impl FnOnce(&mut Vec<Value>) -> bool,
+    ) -> Result<bool, String> {
         self.change(|me, cache, st, current| {
-            let mut prompts = match current.get("prompts") {
-                None => Vec::new(),
+            let mut list = match current.get(key) {
+                None | Some(Value::Null) => unset,
                 Some(Value::Array(list)) => list.clone(),
                 Some(_) => return Ok((false, false)),
             };
-            if !f(&mut prompts) {
+            if !f(&mut list) {
                 return Ok((false, false));
             }
             let mut next = current.as_object().cloned().unwrap_or_default();
-            next.insert("prompts".into(), Value::Array(prompts));
+            next.insert(key.into(), Value::Array(list));
             let (_, machine_changed) = me.commit_with(cache, st, next, Write::Changed)?;
             Ok((true, machine_changed))
         })

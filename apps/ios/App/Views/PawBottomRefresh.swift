@@ -23,7 +23,7 @@ private struct PawBottomRefreshProbe: UIViewRepresentable {
     let pull: PawPull
     let action: @MainActor () async -> Void
     @Environment(\.palette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
 
     func makeUIView(context: Context) -> PawBottomProbeView { PawBottomProbeView(pull: pull, action: action) }
     func updateUIView(_ view: PawBottomProbeView, context: Context) {

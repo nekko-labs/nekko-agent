@@ -30,6 +30,9 @@ change the order (#4556).
   grouped by project.
 - The saved orders (`order` on chats and terminals, `nekko.agentPanelOrder`,
   `nekko.chatGroupOrder`) are left where they are and no longer read.
+- The phone chat lists follow (2026-12-11, #4557): Sort by is Last updated (newest first) or Name,
+  a phone view saved on Manual opens as Last updated, and project groups list their chats newest
+  first. The phones' Reorder groups still orders project folders.
 
 This reverses #3974's manual sort and #4032's group order.
 

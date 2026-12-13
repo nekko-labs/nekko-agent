@@ -3,13 +3,14 @@ import { ComputerChip, useComputerOf } from './ComputerChip.js';
 import { syncedComputer, syncedHomes } from '../syncedComputers.js';
 import React, { memo, useMemo, useRef, useState } from 'react';
 import type { BlockedReason, SessionLane, SessionSummary, TerminalInfo, WorkspaceFolder } from '@nekko-agent/shared';
-import { getSessionWorkspaceIds, guessContextWindow, reportedClaudeCodeContext, shortModelName } from '@nekko-agent/shared';
+import { getSessionWorkspaceIds, guessContextWindow, isCodingRequest, reportedClaudeCodeContext, shortModelName } from '@nekko-agent/shared';
 import { isDraftChat, useStore, type Workspace } from '../store.js';
 import { useShown } from '../simpleMode.js';
+import { latestReviewReply, useReplyNeedsReview } from '../replyReview.js';
 import { allPanes } from '../layout.js';
 import { useGitStatus } from '../useGitStatus.js';
 import {
-  ArchiveIcon, BranchIcon, CheckIcon, CloseIcon, CompactIcon, PencilIcon, QuestionIcon, RobotIcon, RocketIcon, SleepIcon, TerminalIcon, TrashIcon,
+  ArchiveIcon, BranchIcon, ChatIcon, CheckIcon, CloseIcon, CodeIcon, CompactIcon, PencilIcon, QuestionIcon, RobotIcon, RocketIcon, SleepIcon, TerminalIcon, TrashIcon,
   WarningIcon, WorktreeIcon,
 } from '../icons.js';
 import { ARCHIVE_ROW_ATTR, archiveWithExit } from '../archiveExit.js';
@@ -80,8 +81,21 @@ export function agentStatusOfLane(lane: SessionLane, blocked?: BlockedReason, ac
  * it is waiting on you, a warning when it stopped on an error, a gray check when it
  * has finished, and "Zz" when an armed watch keeps it idle. `undefined` is done.
  */
-export function StatusIcon({ status, className = '' }: { status: AgentStatus | undefined; className?: string }) {
+export function StatusIcon({ status, className = '', circleDone = false }: { status: AgentStatus | 'review' | undefined; className?: string; circleDone?: boolean }) {
   const cls = `h-3 w-3 shrink-0 ${className}`;
+  if (status === 'review' || (circleDone && status === 'done')) {
+    const review = status === 'review';
+    // Informative, not a control: keep these labels out of click reporting.
+    const label = review ? 'Needs review' : 'Done';
+    return (
+      <span className={`inline-grid place-items-center ${cls}`} style={{ color: review ? 'var(--warning)' : 'var(--ink-faint)' }} title={label} role="img" aria-label={label}>
+        <svg className="h-3.5 w-3.5" data-status-icon={review ? 'check-circle-dashed' : 'check-circle'} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <circle cx="8" cy="8" r="6.2" pathLength="32" strokeDasharray={review ? '2 2' : undefined} />
+          <path d="m5.2 8 1.8 1.8 3.8-3.8" />
+        </svg>
+      </span>
+    );
+  }
   if (status === 'working') {
     return (
       <span className={`status-rocket inline-grid place-items-center ${cls}`} title="Working…" role="img" aria-label="Working">
@@ -194,7 +208,6 @@ function WorkspaceCardImpl({
   zoneTint,
   chatGroupColor,
   chatGroupLabel,
-  hideDoneGlyph = false,
   renaming = false,
   onOpen,
   onClose,
@@ -240,8 +253,6 @@ function WorkspaceCardImpl({
   chatGroupColor?: string;
   /** The dot's accessible name: "Group: name", or "Untitled group (Teal)" for a group with no name. */
   chatGroupLabel?: string;
-  /** No done check: the Done status group says it already. */
-  hideDoneGlyph?: boolean;
   /** The chat's title is a text field, being renamed. */
   renaming?: boolean;
   onOpen: () => void;
@@ -251,6 +262,8 @@ function WorkspaceCardImpl({
   /** The typed title, or null when the rename was cancelled. */
   onRename?: (title: string | null) => void;
 }) {
+  const done = !!session && statusGroupOf(session, status) === 'status:done';
+  const needsReview = useReplyNeedsReview(session?.id, done ? latestReviewReply(session) : undefined);
   const providers = useStore((s) => s.providers);
   const knownModels = useStore((s) => s.models);
   const mentionedPrs = useStore((s) => (session ? s.prsBySession[session.id] : undefined));
@@ -271,19 +284,23 @@ function WorkspaceCardImpl({
   // The project this row belongs to, worked out from everything the chat records (projectOfChat.ts).
   const parentChat = useStore((s) => (session?.parentSessionId ? s.sessions.find((c) => c.id === session.parentSessionId) : undefined));
   const [projectIconRevision, refreshChatIcon] = React.useReducer((revision: number) => revision + 1, 0);
-  const asked = useChatProject(session && !computer && !home && !session.sandbox && !session.sandboxRepos?.length && session.workspaceId ? session : undefined, projectIconRevision);
+  const codingChat = isCodingRequest(session?.firstUserText);
+  const asked = useChatProject(codingChat && session && !computer && !home && !session.sandbox && !session.sandboxRepos?.length && session.workspaceId ? session : undefined, projectIconRevision);
   // What the chat keeps draws at once, and is all a chat synced from another computer has.
   const checkout = asked ?? session?.chatProject ?? null;
   const projectMatch = useMemo<ProjectMatch | null>(() => {
     // A workspace group still owns the chat for dragging and filtering, but
     // a nested checkout isn't redundant with its parent folder's heading.
-    if (checkout) {
+    if (session && !codingChat) return null;
+    if (checkout && (checkout.nested !== false || checkout.repo)) {
       if (!showProjectAvatar && checkout.nested === false) return null;
       return keptProject(checkout, !computer && !home && projects.some((p) => p.id === checkout.workspaceId));
     }
     if (!showProjectAvatar || computer || home) return null;
-    return session ? projectOfChat(session, projects, parentChat ? [parentChat] : []) : projectOfTerminal(terminal, projects);
-  }, [checkout, showProjectAvatar, session, terminal, projects, parentChat, computer, home]);
+    if (!session) return projectOfTerminal(terminal, projects);
+    // A saved directory (for example `code`) isn't necessarily a repository.
+    return projectOfChat(session, projects.filter(p => p.repo), parentChat ? [parentChat] : []);
+  }, [checkout, showProjectAvatar, session, terminal, projects, parentChat, computer, home, codingChat]);
   // Only a locally resolved nested checkout can use the chat route. Never
   // substitute the parent folder or an identically named local repo for it.
   const publishTarget = !projectMatch || computer || home ? null
@@ -399,8 +416,10 @@ function WorkspaceCardImpl({
     >
       {zoneTint !== undefined && <span className="agent-chip-zone" style={{ background: `var(--zone-tint-${zoneTint})` }} aria-hidden />}
       <div className="agent-chip-heading flex items-center gap-2">
-        {terminal ? <TerminalIcon className="h-3.5 w-3.5 shrink-0" /> : !(hideDoneGlyph && statusGroupOf(session, status) === 'status:done') && <StatusIcon status={status ?? (session ? agentStatusOfLane('idle', undefined, wakeSourcesOf(session)) : 'idle')} />}
-        {/* The card has no description line, so the dot leads the title. */}
+        {terminal ? <TerminalIcon className="h-3.5 w-3.5 shrink-0" /> : <StatusIcon circleDone status={needsReview ? 'review' : done ? 'done' : status ?? (session ? agentStatusOfLane('idle', undefined, wakeSourcesOf(session)) : 'idle')} />}
+        {session && !projectMatch && <span className="shrink-0 text-ink-faint" role="img" aria-label={codingChat ? 'Coding chat' : 'Conversation'} data-chat-intent={codingChat ? 'coding' : 'conversation'}>
+          {codingChat ? <CodeIcon className="h-3.5 w-3.5" /> : <ChatIcon className="h-3.5 w-3.5" />}
+        </span>}
         {projectMatch && <ProjectAvatar match={projectMatch} publishTarget={publishTarget} onPublished={() => {
           if (publishTarget?.kind === 'workspace') refreshProjectIcon(publishTarget.id);
           else if (publishTarget?.kind === 'chat') {
@@ -411,7 +430,7 @@ function WorkspaceCardImpl({
         {chatGroupColor && chatGroupLabel && <ChatGroupDot color={chatGroupColor} name={chatGroupLabel} label={chatGroupLabel} />}
         {renaming && onRename
           ? <RenameField title={title} onDone={onRename} />
-          : <span className="min-w-0 flex-1 truncate text-xs leading-[18px] font-semibold text-ink">
+          : <span className={`min-w-0 flex-1 truncate text-xs leading-[18px] text-ink ${needsReview ? 'font-bold' : done ? 'font-normal' : 'font-semibold'}`}>
             {cut?.shown ?? title}
           </span>}
         {/* A title-only card has no room for both: its PR says more than the time. */}

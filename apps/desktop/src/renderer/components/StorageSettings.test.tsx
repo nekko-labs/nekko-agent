@@ -55,7 +55,7 @@ function api(over: Record<string, unknown> = {}) {
   const a = {
     getStorageUsage: vi.fn(async () => usage()),
     listRunnerImages: vi.fn(async () => images),
-    previewIdleWorktrees: vi.fn(async () => preview),
+    scanIdleWorktrees: vi.fn(async () => ({ id: 1, total: 6, checked: 6, preview })),
     removeWorktrees: vi.fn(async (roots: string[]) => ({ removed: roots, freed: 3 * GB, failed: [] })),
     removeRunnerImage: vi.fn(async () => ({ freed: 76 * GB })),
     clearAppCaches: vi.fn(async () => {}),
@@ -137,14 +137,51 @@ describe('Settings → Storage', () => {
     expect(a.getStorageUsage).toHaveBeenLastCalledWith(true);
   });
 
-  it('shows that it is checking, right under the row, while the preview loads', async () => {
-    api({ previewIdleWorktrees: vi.fn(() => new Promise(() => {})) });
+  it('shows daemon progress and cancels without removing anything', async () => {
+    vi.useFakeTimers();
+    try {
+      const scan = vi.fn().mockResolvedValueOnce({ id: 4, checked: 0, total: null })
+        .mockResolvedValueOnce({ id: 4, checked: 37, total: 200 }).mockResolvedValue(null);
+      const a = api({ scanIdleWorktrees: scan });
+      await mount();
+      await click(button('Remove idle worktrees…'));
+      const bar = () => host.querySelector('[role=progressbar]')!;
+      expect(host.textContent).toContain('Finding worktrees…');
+      expect(bar().getAttribute('aria-valuenow')).toBeNull();
+      await act(async () => { await vi.advanceTimersByTimeAsync(350); });
+      expect(host.textContent).toContain('37 of 200 checked');
+      expect(bar().getAttribute('aria-valuenow')).toBe('37');
+      expect(bar().getAttribute('aria-valuemax')).toBe('200');
+      await click(button('Cancel'));
+      await act(async () => { await vi.advanceTimersByTimeAsync(1400); });
+      expect(bar()).toBeNull();
+      expect(scan.mock.calls).toEqual([[{ action: 'start' }], [{ action: 'status', id: 4 }], [{ action: 'cancel', id: 4 }]]);
+      expect(a.removeWorktrees).not.toHaveBeenCalled();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('cancels a scan that starts after its preview was hidden', async () => {
+    let finish!: (status: { id: number; checked: number; total: null }) => void;
+    const scan = vi.fn().mockImplementationOnce(() => new Promise(resolve => { finish = resolve; })).mockResolvedValue(null);
+    api({ scanIdleWorktrees: scan });
     await mount();
     await click(button('Remove idle worktrees…'));
-    expect(host.textContent).toContain('Checking which of your 158 worktrees are idle…');
-    expect(host.querySelector('[role=progressbar]')).not.toBeNull();
-    await click(button('Cancel'));
-    expect(host.textContent).not.toContain('Checking which');
+    await click(button('Hide'));
+    await act(async () => { finish({ id: 4, checked: 0, total: null }); });
+    expect(scan.mock.calls).toEqual([[{ action: 'start' }], [{ action: 'cancel', id: 4 }]]);
+    expect(host.querySelector('[role=progressbar]')).toBeNull();
+  });
+
+  it('polls measurement snapshots without repeatedly sizing runner images', async () => {
+    vi.useFakeTimers();
+    try {
+      const getStorageUsage = vi.fn().mockResolvedValueOnce({ ...usage(), measuring: true }).mockResolvedValue(usage());
+      const a = api({ getStorageUsage });
+      await mount();
+      await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+      expect(getStorageUsage).toHaveBeenCalledTimes(2);
+      expect(a.listRunnerImages).toHaveBeenCalledTimes(1);
+    } finally { vi.useRealTimers(); }
   });
 
   it('removes one at a time with progress, keeps the result on screen, and names any it kept', async () => {
@@ -193,7 +230,7 @@ describe('Settings → Storage', () => {
   });
 
   it('says so when no worktree is idle', async () => {
-    api({ previewIdleWorktrees: vi.fn(async () => ({ idle: [], kept: { recent: 4 } })) });
+    api({ scanIdleWorktrees: vi.fn(async () => ({ id: 1, total: 4, checked: 4, preview: { idle: [], kept: { recent: 4 } } })) });
     await mount();
     await click(button('Remove idle worktrees…'));
     expect(host.textContent).toContain('No idle worktrees right now.');

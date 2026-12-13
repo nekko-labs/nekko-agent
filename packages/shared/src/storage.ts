@@ -39,6 +39,15 @@ export interface IdleWorktree {
 
 export interface IdlePreview { idle: IdleWorktree[]; kept: Partial<Record<KeptReason, number>> }
 
+export type IdleScanRequest = { action: 'start' } | { action: 'status' | 'cancel'; id: number };
+export interface IdleScanProgress {
+  id: number;
+  /** Null while discovering worktrees, not an estimate from the last measurement. */
+  total: number | null;
+  checked: number;
+  preview?: IdlePreview | null;
+}
+
 export interface RemoveWorktreesResult { removed: string[]; freed: number; failed: { root: string; error: string }[] }
 
 /** A folder in `<data>/runners` holding a VM image (`storage:runnerImages`). */

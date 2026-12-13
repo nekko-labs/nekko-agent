@@ -1,8 +1,7 @@
 /**
- * The link an artifact or design copies for this computer: a `nekko-agent://`
- * deep link that opens the file in Library here. It names a path, so it works
- * on the computer that made it and nowhere else; sharing with other people is
- * a different link (see artifactShare.ts).
+ * The link of a file that is not shared: an https page that hands the app a
+ * `nekko-agent://` deep link, which opens the file in Library. It names a path, so
+ * it works on your own computers only; a shared file's link is in shareService.ts.
  *
  * Pure, and unit-tested: the URL is the one part another program controls, so
  * what the route does with it is decided here and nowhere else.
@@ -30,6 +29,25 @@ export function openLink(path: string): string {
 /** The link that opens `path` in Library on this computer. */
 export function artifactLink(path: string): string {
   return `${LIBRARY_OPEN}?path=${encodeURIComponent(path)}`;
+}
+
+/**
+ * The share a `nekko-agent://library/shared?id=<id>&k=<key>` link names (#4720), or null. The
+ * link's page (nekkoagent.com/s/<id>) hands it over when someone picks Open in Nekko Agent; the
+ * key came from that page's #fragment and goes nowhere but here.
+ */
+export function parseSharedLink(url: string): { id: string; key: string } | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'nekko-agent:' || parsed.host !== 'library') return null;
+  if (parsed.pathname.replace(/\/+$/, '') !== '/shared') return null;
+  const id = parsed.searchParams.get('id') ?? '';
+  const key = parsed.searchParams.get('k') ?? '';
+  return /^[A-Za-z0-9_-]{22}$/.test(id) && /^[A-Za-z0-9_-]{43}$/.test(key) ? { id, key } : null;
 }
 
 /** The absolute path a Library link names, or null when the URL is anything else or the path is unsafe to open. */

@@ -4,7 +4,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const repo = path.resolve(__dirname, '../../..');
 const source = process.argv[2] ? path.resolve(process.argv[2]) : repo;
-const label = process.argv[2] ? 'models-one-list-before' : 'models-one-list-after';
+const label = process.env.NEKKO_TEST_LABEL || (process.argv[2] ? 'models-one-list-before' : 'models-one-list-after');
 const out = path.join(repo, '.shots/layout-evidence', label);
 const renderer = path.relative(out, path.join(source, 'apps/desktop/src/renderer')).replaceAll('\\', '/');
 fs.mkdirSync(out, { recursive: true });

@@ -154,8 +154,9 @@ jobs:
           if (Test-Path (Join-Path $dir 'NekkoAgent.exe')) { throw 'Uninstall left NekkoAgent.exe behind.' }
           'Install and uninstall OK.'
 
-      # The drag-to-install window: the background, the Finder layout and the
-      # Applications link all have to make it into the image.
+      # The installer card window (decision 0135): the background, the Finder
+      # layout, "Install Nekko Agent.app" and the app in the install folder all
+      # have to make it into the image. There is no Applications link any more.
       - name: Check the macOS disk image layout
         if: runner.os == 'macOS'
         shell: bash
@@ -168,10 +169,10 @@ jobs:
           [ "$(basename "$mnt")" = 'Nekko Agent' ] || { echo "Volume is named '$(basename "$mnt")', expected 'Nekko Agent'." >&2; exit 1; }
           [ -f "$mnt/.background.tiff" ] || { echo 'No background image in the disk image.' >&2; exit 1; }
           [ -f "$mnt/.DS_Store" ] || { echo 'No Finder layout (.DS_Store) in the disk image.' >&2; exit 1; }
-          [ "$(readlink "$mnt/Applications")" = '/Applications' ] || { echo 'No Applications link.' >&2; exit 1; }
+          [ -d "$mnt/Install Nekko Agent.app" ] || { echo 'No Install Nekko Agent.app in the disk image.' >&2; exit 1; }
+          ls -d "$mnt"/install/*.app || { echo 'No app in the install folder of the disk image.' >&2; exit 1; }
           # HiDPI: the tiff must carry both the 1x and the 2x image.
           tiffutil -info "$mnt/.background.tiff" | tee /dev/stderr | grep -c 'Image Width' | grep -q 2
-          ls -d "$mnt"/*.app
 
       # A nightly's installers stay workflow artifacts, never a GitHub release:
       # they are unsigned, and the desktop updater reads releases

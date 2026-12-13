@@ -23,7 +23,7 @@ struct ChatMascot: View {
     private var pull: PawPull
     private let grabs: Bool
     private let refresh: (() -> Void)?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.seasonalDecoration) private var decoration
     @State private var greeting = false
@@ -80,7 +80,7 @@ struct ChatMascot: View {
 /// The desktop's greeting cat (GreetingNekko.tsx): a face peeking over the new chat's
 /// composer, its paws on the box's top edge. Tapping laughs locally.
 struct GreetingCat: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @State private var laughing = false
     @State private var laughID = 0

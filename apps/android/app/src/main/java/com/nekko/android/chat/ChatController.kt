@@ -766,13 +766,25 @@ class ChatController(
         return block.id in savedIds.second
     }
 
+    /** A fork: the new chat's id, and the prompt and its photos for its message box. */
+    data class Forked(val id: String, val seed: String?, val images: List<String> = emptyList())
+
     /** Fork this chat on the computer from [block]: the new chat's id and the prompt for its message box. */
-    suspend fun fork(block: Block): Pair<String, String?> {
+    suspend fun fork(block: Block): Forked {
         val point = forkPoint(block) ?: throw RelayException("Wait for this reply to finish, then fork.")
         val args = listOfNotNull(JsonPrimitive(sessionId), point.before?.let(::JsonPrimitive))
         val made = caller.call(Channels.SESSION_FORK, *args.toTypedArray()) as? kotlinx.serialization.json.JsonObject
         val id = made?.get("id")?.let { (it as? JsonPrimitive)?.contentOrNull } ?: throw RelayException("Your computer didn’t fork the chat.")
-        return id to point.seed?.takeIf { it.isNotEmpty() }
+        // A prompt's photos come along, full size where the computer sends them, else the copy shown here.
+        val prompt = point.before.takeIf { point.seed != null }
+        val small = _state.value.session?.messages?.firstOrNull { it.id == prompt }?.images.orEmpty()
+        val images = small.mapIndexedNotNull { i, thumb ->
+            val full = try {
+                (caller.call(Channels.SESSION_PHOTO, JsonPrimitive(sessionId), JsonPrimitive(prompt), JsonPrimitive(i)) as? JsonPrimitive)?.takeIf { it.isString }?.content
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+            full ?: thumb.ifEmpty { null }
+        }
+        return Forked(id, point.seed?.takeIf { it.isNotEmpty() }, images)
     }
 
     private fun model(): Pair<String?, String?> = resolveModel(_state.value.session, env().defaults)

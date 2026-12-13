@@ -19,9 +19,11 @@ export interface SignInConfig {
   verify: VerifyAccessToken;
   /** The OAuth providers Supabase has on; absent means email code only. */
   providers?: ProviderLookup;
+  /** Passkeys are on: the apps may show the passkey button (#4646). */
+  passkeys?: boolean;
 }
 
-interface UserRow {
+export interface UserRow {
   id: string;
   email: string;
   plan: Plan;
@@ -29,7 +31,7 @@ interface UserRow {
   delete_at: Date | null;
 }
 
-const account = (u: UserRow) => ({
+export const account = (u: UserRow) => ({
   id: u.id,
   email: u.email,
   plan: u.plan,
@@ -235,7 +237,7 @@ export function registerAccount(
     if (!signIn) return reply.code(503).send({ error: "sign-in-not-configured" });
     // `providers` lists the OAuth buttons the apps may show; an app that finds none shows the emailed code alone.
     const providers = await (signIn.providers?.() ?? Promise.resolve([])).catch(() => []);
-    return { supabaseUrl: signIn.supabaseUrl, supabaseAnonKey: signIn.supabaseAnonKey, providers };
+    return { supabaseUrl: signIn.supabaseUrl, supabaseAnonKey: signIn.supabaseAnonKey, providers, passkeys: signIn.passkeys === true };
   });
 
   // Trade a Supabase access token for this device's Nekko Cloud token. The

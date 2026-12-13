@@ -10,7 +10,7 @@ import NekkoProtocol
 /// The clock a skeleton's pieces share: seconds since it appeared, or nil to
 /// stand still (reduce motion, or the app is not in front).
 private struct SkeletonClock<Content: View>: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
     @State private var start = Date()
     @State private var shown = false

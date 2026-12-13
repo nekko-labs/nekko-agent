@@ -5,13 +5,10 @@ import android.graphics.BitmapFactory
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import android.text.format.Formatter
-import android.util.LruCache
 import android.webkit.WebView
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
@@ -20,29 +17,21 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.OpenInNew
-import androidx.compose.material.icons.outlined.BrokenImage
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Share
@@ -71,11 +60,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
@@ -88,14 +75,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.invisibleToUser
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -105,7 +88,6 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.graphics.createBitmap
 import androidx.core.view.WindowCompat
 import com.nekko.android.R
-import com.nekko.android.previews.LocalChatPreviews
 import com.nekko.android.previews.PreviewLoader
 import com.nekko.android.previews.PreviewSource
 import com.nekko.android.previews.PreviewWeb
@@ -113,13 +95,11 @@ import com.nekko.android.previews.PreviewWebState
 import com.nekko.android.ui.chat.MarkdownText
 import com.nekko.android.ui.theme.Nekko
 import com.nekko.protocol.ArtifactKind
-import com.nekko.protocol.ChatLinks
 import com.nekko.protocol.ChatPreviewLink
 import com.nekko.protocol.PreviewUrls
 import com.nekko.protocol.RelayException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -451,165 +431,3 @@ private fun decode(data: ByteArray, maxPx: Int): ImageBitmap? {
 
 /** A very long text file is cut for display: one Text can't lay out megabytes. */
 private fun shown(text: String): String = if (text.length > 200_000) text.take(200_000) + "\n…" else text
-
-// ---- the cards under a reply ----
-
-/**
- * A reply's preview cards (the iPhone's `AssistantReply` cards): one per file
- * or loopback page it links, a thumbnail for pages and pictures, an
- * extension chip for the rest. Nothing outside a chat (no [LocalChatPreviews]).
- */
-@Composable
-fun PreviewCards(text: String) {
-    val previews = LocalChatPreviews.current ?: return
-    val links = remember(text) { ChatLinks.previews(text) }
-    if (links.isEmpty()) return
-    Column(Modifier.widthIn(max = 440.dp).fillMaxWidth().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (link in links) PreviewCard(link, previews.sessionId, previews.loader) { previews.open(link) }
-    }
-}
-
-@Composable
-private fun PreviewCard(link: ChatPreviewLink, sessionId: String, loader: PreviewLoader, open: () -> Unit) {
-    val p = Nekko.palette
-    val shape = RoundedCornerShape(12.dp)
-    val thumbnail = link.isWeb || link.kind == ArtifactKind.IMAGE
-    val description = stringResource(R.string.tools_preview_card, link.title, link.detail)
-    val fileChip = stringResource(R.string.tools_preview_file)
-    Column(
-        Modifier.fillMaxWidth().clip(shape).background(p.surface).border(1.dp, p.line, shape)
-            .clickable(onClick = open)
-            .semantics(mergeDescendants = true) {
-                contentDescription = description
-                role = Role.Button
-            }
-            .testTag("preview.card"),
-    ) {
-        if (thumbnail) {
-            Thumbnail(link, sessionId, loader)
-            Box(Modifier.fillMaxWidth().height(1.dp).background(p.line))
-        }
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            if (!thumbnail) {
-                Text(
-                    link.detail.substringAfterLast('.', fileChip).uppercase(),
-                    style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = p.inkSoft,
-                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(p.code).padding(horizontal = 6.dp, vertical = 4.dp),
-                )
-            }
-            Column(Modifier.weight(1f)) {
-                Text(link.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = p.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(link.detail, style = MaterialTheme.typography.labelSmall, color = p.inkSoft, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-            }
-            Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, tint = p.accent, modifier = Modifier.size(18.dp))
-        }
-    }
-}
-
-/** Pictures of pages and images already drawn, so scrolling back doesn't load them again. */
-private object Thumbnails {
-    val images = LruCache<String, ImageBitmap>(60)
-}
-
-private val VIEWPORT = 390.dp
-private val THUMB_HEIGHT = 160.dp
-
-/**
- * A card's picture. A page renders in the isolated web view at a phone's
- * width (390 dp), scaled down, without touches, and is then kept as a
- * picture so a long chat holds no live web views. Only a few load at a time.
- */
-@Composable
-private fun Thumbnail(link: ChatPreviewLink, sessionId: String, loader: PreviewLoader) {
-    val p = Nekko.palette
-    val key = "$sessionId|${link.id}"
-    var image by remember(key) { mutableStateOf(Thumbnails.images.get(key)) }
-    var source by remember(key) { mutableStateOf<PreviewSource?>(null) }
-    var failed by remember(key) { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(key) {
-        if (image != null) return@LaunchedEffect
-        try {
-            loader.withThumbnailSlot {
-                when (val t = link.target) {
-                    is ChatPreviewLink.Target.Artifact -> {
-                        val body = loader.artifact(sessionId, t.path)
-                        if (link.kind == ArtifactKind.IMAGE) {
-                            val thumb = withContext(Dispatchers.Default) { decode(body.data, 900) } ?: throw RelayException("not an image")
-                            Thumbnails.images.put(key, thumb)
-                            image = thumb
-                        } else if (!body.truncated) {
-                            source = PreviewSource(sessionId, loader, PreviewUrls.artifactUrl(t.path), null)
-                        } else {
-                            failed = true
-                        }
-                    }
-                    is ChatPreviewLink.Target.Loopback -> {
-                        val local = PreviewUrls.previewUrl(t.url)
-                        val first = local?.let { PreviewUrls.upstream(it.substringBefore('#'), t.url) }
-                        if (local == null || first == null) {
-                            failed = true
-                        } else {
-                            loader.fetch(sessionId, first)
-                            source = PreviewSource(sessionId, loader, local, t.url)
-                        }
-                    }
-                }
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            failed = true
-        }
-    }
-    BoxWithConstraints(
-        Modifier.fillMaxWidth().height(THUMB_HEIGHT).background(p.code).clipToBounds().semantics { invisibleToUser() },
-    ) {
-        val img = image
-        val src = source
-        when {
-            img != null -> Image(img, contentDescription = null, contentScale = ContentScale.FillWidth, alignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize())
-            src != null -> {
-                val scale = maxWidth / VIEWPORT
-                Box(
-                    Modifier.wrapContentSize(Alignment.TopStart, unbounded = true)
-                        .requiredSize(VIEWPORT, THUMB_HEIGHT / scale)
-                        .graphicsLayer {
-                            scaleX = scale
-                            scaleY = scale
-                            transformOrigin = TransformOrigin(0f, 0f)
-                        },
-                ) {
-                    PreviewWebView(src, interactive = false, modifier = Modifier.fillMaxSize(), onState = { state ->
-                        when (state) {
-                            // Let the page's scripts draw for a moment, then keep a picture of it.
-                            is PreviewWebState.Loaded -> scope.launch {
-                                delay(700)
-                                if (source == null) return@launch
-                                PreviewWeb.snapshot(state.web)?.asImageBitmap()?.let {
-                                    Thumbnails.images.put(key, it)
-                                    image = it
-                                }
-                                source = null
-                            }
-                            is PreviewWebState.Failed -> {
-                                failed = true
-                                source = null
-                            }
-                            PreviewWebState.Loading -> {}
-                        }
-                    })
-                }
-            }
-            failed -> Icon(
-                if (link.isWeb) Icons.Outlined.Language else Icons.Outlined.BrokenImage, contentDescription = null, tint = p.inkFaint,
-                modifier = Modifier.align(Alignment.Center).size(32.dp),
-            )
-            else -> CircularProgressIndicator(color = p.accent, strokeWidth = 2.dp, modifier = Modifier.align(Alignment.Center).size(24.dp))
-        }
-    }
-}

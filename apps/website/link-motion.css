@@ -1,0 +1,50 @@
+/*
+ * The motion a file link's page plays while it checks the link and hands it to Nekko Agent:
+ * share.html (nekkoagent.com/s/<id>) and open.html (nekkoagent.com/open). Design:
+ * nekko-designs/share-link-open-or-view-design.html. Short and decelerating, 8px at most;
+ * reduced motion keeps only the fades.
+ */
+.link-stage { --link-ease: cubic-bezier(0.22, 1, 0.36, 1); --link-ok: var(--ok, #15803d); }
+:root[data-theme='dark'] .link-stage { --link-ok: #4ec98a; }
+
+/* A screen arriving, and one leaving. */
+.link-enter { animation: link-rise 0.26s var(--link-ease) both; }
+.link-leaving { animation: link-leave 0.15s var(--link-ease) forwards; pointer-events: none; }
+@keyframes link-rise { from { opacity: 0; transform: translateY(8px) scale(0.98); } to { opacity: 1; transform: none; } }
+@keyframes link-leave { to { opacity: 0; transform: translateY(-8px) scale(0.98); } }
+
+/* The checklist: a turning ring on the step being done, a filled tick on each finished one. */
+.link-checks { list-style: none; margin: 24px auto 0; padding: 0; display: grid; gap: 12px; width: max-content; max-width: 100%; text-align: left; }
+.link-checks li { display: flex; align-items: center; gap: 12px; font-size: 15px; color: var(--muted); opacity: 0.45; transition: opacity 0.2s var(--link-ease); }
+.link-checks li.on, .link-checks li.done { opacity: 1; color: var(--ink); }
+.link-mark { position: relative; flex: none; width: 20px; height: 20px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--line); }
+.on > .link-mark { box-shadow: none; border: 2px solid var(--accent); border-right-color: transparent; animation: link-spin 0.8s linear infinite; }
+.done > .link-mark { box-shadow: none; background: var(--link-ok); animation: link-pop 0.2s var(--link-ease); }
+.link-mark svg { position: absolute; inset: 0; width: 20px; height: 20px; fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 14; stroke-dashoffset: 14; }
+.done > .link-mark svg { animation: link-draw 0.24s 0.06s var(--link-ease) forwards; }
+@keyframes link-spin { to { transform: rotate(360deg); } }
+@keyframes link-pop { from { opacity: 0.4; transform: scale(0.8); } to { opacity: 1; transform: none; } }
+@keyframes link-draw { to { stroke-dashoffset: 0; } }
+
+/* Handing the link to the app: waves leave the mark until the app takes it. */
+.link-launch { position: relative; width: 88px; height: 88px; margin: 0 auto 24px; display: grid; place-items: center; }
+.link-launch .link-tile { position: relative; z-index: 1; width: 56px; height: 56px; border-radius: 16px; display: grid; place-items: center; background: var(--glass); box-shadow: var(--shadow); transition: background 0.26s var(--link-ease); }
+.link-launch .link-tile img { width: 32px; height: auto; }
+.link-launch .link-wave { position: absolute; inset: 16px; border-radius: 18px; border: 2px solid var(--accent); opacity: 0; animation: link-wave 1.6s var(--link-ease) infinite; }
+.link-launch .link-wave:nth-child(2) { animation-delay: 0.53s; }
+.link-launch .link-wave:nth-child(3) { animation-delay: 1.06s; }
+.link-launch.handed .link-wave { display: none; }
+.link-launch.handed .link-tile { background: var(--link-ok); animation: link-pop 0.2s var(--link-ease); }
+.link-launch .link-tile svg { width: 28px; height: 28px; fill: none; stroke: #fff; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 20; stroke-dashoffset: 20; animation: link-draw 0.24s 0.06s var(--link-ease) forwards; }
+@keyframes link-wave { 0% { opacity: 0.5; transform: scale(1); } 100% { opacity: 0; transform: scale(1.7); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .link-enter { animation-name: link-fade; }
+  .link-leaving { animation-name: link-fade-out; }
+  .on > .link-mark { animation: none; border-right-color: var(--accent); opacity: 0.6; }
+  .done > .link-mark, .link-launch.handed .link-tile { animation: none; }
+  .link-mark svg, .link-launch .link-tile svg { animation: none !important; stroke-dashoffset: 0 !important; }
+  .link-launch .link-wave { animation: none; opacity: 0.25; transform: scale(1.3); }
+  @keyframes link-fade { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes link-fade-out { to { opacity: 0; } }
+}

@@ -72,6 +72,39 @@ fn phase(d: &Device) -> String {
 }
 
 #[tokio::test]
+async fn foreign_archive_and_home_restore_sync_without_moving_the_transcript() {
+    let Ok(url) = std::env::var("NEKKO_CLOUD_ITEST_URL") else { return };
+    let email = format!("archive-{}@example.com", std::process::id());
+    let (mac, win) = (device(&url, "Mac"), device(&url, "Windows"));
+    sign_in(&mac, &email).await;
+    let on = call(&mac, "sync:turnOn", json!([])).await.unwrap();
+    let key = on["recoveryKey"].clone();
+    call(&mac, "sync:confirmRecoveryKey", json!([key])).await.unwrap();
+    let id = "s_archive_pair";
+    mac.store.put_synced(&chat(id, "Disposable", "Mac transcript", 10.0)).unwrap();
+    mac.cloud.sync_once().await.unwrap();
+    sign_in(&win, &email).await;
+    call(&win, "sync:restore", json!([key])).await.unwrap();
+    win.cloud.sync_once().await.unwrap();
+    win.store.set_options(id, &json!({"archivedAt": 123})).unwrap().unwrap();
+    win.cloud.sync_quick().await.unwrap();
+    // A metadata-only push must qualify for the same Relay notification as a chat push.
+    assert!(win.cloud.status()["sync"]["pushed"].as_u64().unwrap_or(0) > 0);
+    mac.cloud.sync_quick().await.unwrap();
+    assert_eq!(mac.store.get(id).unwrap()["archivedAt"].as_f64(), Some(123.0));
+    mac.store.set_options(id, &json!({"archivedAt": null})).unwrap().unwrap();
+    mac.cloud.sync_quick().await.unwrap();
+    win.cloud.sync_quick().await.unwrap();
+    for d in [&mac, &win] {
+        let saved = d.store.get(id).unwrap();
+        assert!(saved["archivedAt"].is_null());
+        assert_eq!(saved["messages"][0]["content"], "Mac transcript");
+    }
+    assert_eq!(win.store.get(id).unwrap()["home"]["device"], "Mac");
+    assert!(mac.store.get(id).unwrap().get("home").is_none());
+}
+
+#[tokio::test]
 async fn three_devices_sync_end_to_end() {
     let Ok(url) = std::env::var("NEKKO_CLOUD_ITEST_URL") else {
         eprintln!("NEKKO_CLOUD_ITEST_URL not set; skipping");
@@ -149,8 +182,9 @@ async fn three_devices_sync_end_to_end() {
     let mut tampered = b.store.get("s_1_aaa").unwrap();
     tampered["messages"][0]["content"] = json!("changed on B");
     tampered["updatedAt"] = json!(15.0);
-    tampered["pinned"] = json!(true);
     b.store.put_synced(&tampered).unwrap();
+    // A real pin has its own merge clock; a raw legacy flag makes no decision.
+    b.store.set_options("s_1_aaa", &json!({"pinned": true})).unwrap().unwrap();
     call(&b, "sync:now", json!([])).await.unwrap();
     call(&a, "sync:now", json!([])).await.unwrap();
     assert_eq!(a.store.get("s_1_aaa").unwrap()["messages"][0]["content"], "the hotel code is 4471");

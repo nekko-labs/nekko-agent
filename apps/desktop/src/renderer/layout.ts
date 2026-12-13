@@ -29,7 +29,14 @@ export type DropTarget = Direction | 'swap';
  * wall, where the automations list and the insights box are windows you place
  * like any other.
  */
-export type PaneKind = 'chat' | 'terminal' | 'file' | 'files' | 'browser' | 'diff' | 'pr' | 'hypergate' | 'automations' | 'insights' | 'subscriptions' | 'resources' | 'zone';
+export type PaneKind = 'chat' | 'terminal' | 'file' | 'files' | 'browser' | 'diff' | 'pr' | 'hypergate' | 'automations' | 'insights' | 'subscriptions' | 'resources' | 'zone' | PluginPaneKind;
+
+/**
+ * A plugin's panel on the wall, by its surface id (`<plugin id>:<part>`, #4332).
+ * Until plugin frames land (#4333), and whenever its plugin is off, it draws
+ * the missing-surface placeholder; the wall keeps it so it comes back.
+ */
+export type PluginPaneKind = `${string}:${string}`;
 
 /** A leaf: one window. */
 export interface WbPane {

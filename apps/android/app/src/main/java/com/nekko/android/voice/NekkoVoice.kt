@@ -17,12 +17,13 @@ class NekkoVoice {
     fun cancel() { pending = null }
 
     fun dispatch(speech: String, c: Context, now: Long = System.currentTimeMillis()): Result {
-        val words = speech.trim()
-        if (words.lowercase() in listOf("cancel", "no", "never mind")) {
+        val words = VoiceCommands.droppingNekkoAddress(speech)
+        val simpleCommand = words.lowercase().trimEnd('.', '!', '?')
+        if (simpleCommand in listOf("cancel", "no", "never mind")) {
             cancel()
             return Result.Message("Cancelled. Nothing sent.")
         }
-        if (words.lowercase() in listOf("status", "agent status", "what is happening", "what is happening?")) {
+        if (simpleCommand in listOf("status", "agent status", "what is happening", "what is happening?")) {
             cancel()
             val stale = if (c.online && c.loaded) "" else "Offline or stale. Last known "
             return Result.Message("$stale${c.computerName}: ${StatusDashboard.summary(c.card)}. ${StatusDashboard.detail(c.card)}")
@@ -33,7 +34,7 @@ class NekkoVoice {
             return Result.Message("Not sent. Say status, or send to an exact chat name saying the message. Open app for approvals, stopping work, or other actions.")
         }
         val name = match.groupValues[2].trim()
-        val text = match.groupValues[3].trim()
+        val text = VoiceCommands.formatSpokenPunctuation(match.groupValues[3])
         val targets = c.targets.filter { it.name.isNotBlank() && it.name.equals(name, ignoreCase = true) }
         if (!c.loaded || targets.size != 1 || text.isBlank()) {
             cancel()
