@@ -333,7 +333,9 @@ describe('click-only wall insertion and composer framing', () => {
     const css = stylesheet('styles.css');
     expect(cssRule(css, '.wall-composer')).toMatchObject({ position: 'relative', width: '75%', 'max-width': '100%', 'flex-shrink': '0', background: 'transparent', 'box-shadow': 'none' });
     expect(cssRule(css, '.wall-composer .composer').background).toBe('var(--win)');
-    expect(cssRule(css, '.send-avatar')['margin-right']).toBe('4px');
+    // Send ends on the bar's 8px edge, the same edge as the context meter under it (#4851).
+    expect(cssRule(css, '.send-avatar')['margin-right']).toBeUndefined();
+    expect(cssRule(css, '.wall-send')['margin-right']).toBeUndefined();
   });
 });
 
