@@ -15,6 +15,53 @@ Deletion is irreversible; rebuilding/refetching needs tools, network and time. P
 - Do not blanket-delete `.cache`: model downloads live there.
 - CI capture and performance artifacts have explicit 14-day retention. Published PR evidence has separate durable storage. Changing retention does not retroactively delete old artifacts.
 
+## Opt-in Cargo target pool
+
+On macOS or Linux with Python 3.11+ and Cargo, choose a **new** absolute, canonical
+pool directory on a local filesystem, outside all checkouts and `CARGO_HOME`.
+For example, from the checkout where you want to build:
+
+```sh
+export NEKKO_STORAGE_POOL="$HOME/.nekko-cargo-pool"
+scripts/storage-pool.py init --slots 3 --budget-bytes 21474836480
+scripts/storage-pool.py warm -- build -p nekkod --locked
+scripts/storage-pool.py run -- build -p nekkod --locked
+scripts/storage-pool.py status
+# Optional: consent to idle pool eviction on this invocation only.
+scripts/storage-pool.py run --evict -- check -p nekkod --locked
+```
+
+`warm` runs Cargo now to populate the cache. It uses the same scheduler as
+`run`: an idle compatible slot wins over an empty one. Use exactly the same
+arguments and working directory to reuse it. Slots are shared capacity, not
+shared artifacts across worktrees: the key includes the physical checkout,
+Cargo and Rust versions, Cargo arguments (including profile, target and
+features), config contents and common compiler environment settings. Cargo
+remains responsible for invalidating inputs such as changed source and lockfiles
+within that checkout. No background builds are started.
+
+A kernel lease follows Cargo for the build. If its slot or the scheduler is
+busy, capacity is exhausted, the pool is unavailable, or options are not
+supported, the wrapper logs the reason and runs ordinary Cargo with the original
+arguments and environment. Explicit Cargo output paths always take precedence.
+Pool only `build`, `check` and `test --no-run`; other commands use ordinary Cargo.
+Use the pool for trusted builds only. Do not point ordinary Cargo, another
+cleanup tool, a long-running app, or unpublished evidence at a pool slot: those
+consumers don't participate in the lease protocol.
+
+The 1–16 slot limit is fixed at initialization. The byte budget measures
+logical file sizes at admission, not a disk quota: a running build may grow
+past it, and fallback builds don't count. `status` reports a best-effort
+snapshot. Nothing is deleted by default. `--evict` allows the scheduler to
+remove only verified, idle targets it created, oldest admission first, when
+needed to admit a build. It never adopts existing directories or follows
+symlinks during removal. An interrupted deletion or damaged pool can require
+manual inspection; switch to a fresh path instead of trying to force reuse.
+
+Run `node --test scripts/storage-pool.test.mjs` for disposable fixtures. The
+routine script test inventory also discovers this test. Production builds,
+`package.json`, and the existing cleanup command are unchanged.
+
 ## Current limitations
 
 File sizes are logical bytes, not NTFS allocated sizes. Newest modification is used conservatively instead of access time (reads need not update timestamps). No background scheduler or automatic disk quota is installed. Existing model/runtime/toolchain installations and hosted historical artifacts require separate inventory and consent, not silent deletion.
@@ -79,6 +126,45 @@ Only use the helper and cache with trusted input and tools under the same local
 user. The digest detects corruption, not replacement of both the data and the
 metadata by a same-user writer. APFS was exercised locally; Linux reflink and
 Windows support were not verified (Windows is not supported by the helper).
+
+## Deferred Git checkout experiment (#4882)
+
+Use Node.js and Git 2.43 or newer on macOS/Linux. This developer CLI is opt-in;
+Nekko Agent still opens and creates normal worktrees by default. Start by
+pinning a **local, trusted repository** to a commit:
+
+```sh
+source=/absolute/path/to/repository
+commit=$(node scripts/storage-checkout.mjs pin "$source" HEAD)
+node scripts/storage-checkout.mjs ls "$source" "$commit"
+node scripts/storage-checkout.mjs read "$source" "$commit" README.md
+
+checkout=$(node scripts/storage-checkout.mjs checkout --disposable "$source" "$commit" scripts)
+node scripts/storage-checkout.mjs expand "$checkout" docs
+```
+
+`ls` emits NUL-delimited `git ls-tree` records (mode, type, OID, tab, path).
+`read` emits raw blob bytes, including a symlink's stored target text rather
+than following the link. Neither opens mutable source files, installs Git
+hooks, or fetches missing objects. Commands buffer up to 64 MiB of Git output;
+use plain Git for larger queries. This is not a virtual filesystem mount.
+
+Only `checkout --disposable` writes files, into a newly generated private
+`/tmp/nekko-checkout-*/checkout`. It uses a standalone detached shallow Git
+repository with no remote, hardlinks, or object-store dependency on the source.
+The shallow transfer still copies the pinned tree's objects: sparsity saves
+working files, not the pinned tree's blob transfer. Cone mode includes files at
+the top level and alongside ancestor directories. Omit directories for root
+files only, or use `--full` for all tracked files. `expand` adds directories to
+an existing cone and refuses ordinary worktrees, moved HEADs, and dirty,
+untracked, or ignored files. Do not run other writers during materialization
+or expansion. There is no implicit submodule checkout or smudge/LFS filter;
+projects that depend on those need the standard checkout workflow.
+
+Manually retire only the private parent of the exact path printed by `checkout`,
+after checking that no process uses it and saving anything you intend to keep.
+No source branches, worktrees, or files are deleted. A commit that still needs
+virtual access must remain available in the source object store.
 
 ## Report storage pressure and growth (#4883)
 
