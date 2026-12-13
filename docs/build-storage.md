@@ -82,7 +82,8 @@ Windows support were not verified (Windows is not supported by the helper).
 
 ## Deferred Git checkout experiment (#4882)
 
-Use Node.js and Git 2.43 or newer on macOS/Linux. This developer CLI is opt-in;
+Use Node.js and a Git version that supports `git --no-lazy-fetch` (verified
+with Git 2.55) on macOS/Linux. This developer CLI is opt-in;
 Nekko Agent still opens and creates normal worktrees by default. Start by
 pinning a **local, trusted repository** to a commit:
 
