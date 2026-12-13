@@ -337,6 +337,7 @@ export const IpcChannels = {
   /** What Privacy Shield would hide from a cloud model in a chat and its draft. */
   privacyPreview: 'privacy:preview',
   attachmentImport: 'attachment:import',
+  attachmentNormalizeHeic: 'attachment:normalizeHeic',
   /** A phone's clip, in pieces (#2777); the daemon answers it. */
   attachmentUpload: 'attachment:upload',
   imageFetch: 'image:fetch',
@@ -1363,6 +1364,8 @@ export interface NekkoApi {
    * other file. Returns the saved path. `dataUrl` is a `data:<mime>;base64,` URL.
    */
   importAttachment(sessionId: string, name: string, dataUrl: string): Promise<string>;
+  /** Decode supplied photo bytes on the local Mac, with no arbitrary path reads. */
+  normalizeHeic?(dataUrl: string): Promise<string>;
   /** Reveal/open a path with the OS (desktop) or a URL (web). */
   openPath(path: string): Promise<void>;
 

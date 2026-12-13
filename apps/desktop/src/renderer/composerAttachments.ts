@@ -30,12 +30,29 @@ export function unreadableNote(name: string, type = ''): string | null {
   return null;
 }
 
+const HEIC_NAME = /\.hei[cf]$/i;
+const HEIC_TYPE = /^image\/hei[cf](?:-sequence)?$/i;
+
+export const isHeicPhoto = (file: Pick<File, 'name' | 'type'>): boolean =>
+  HEIC_NAME.test(file.name) || HEIC_TYPE.test(file.type);
+
+// Base64 and the JSON envelope must fit the daemon’s 25 MiB call limit.
+const MAX_HEIC_BYTES = 18 * 1024 * 1024;
+export async function readComposerImage(
+  file: File, read: (file: File) => Promise<string>, normalize?: (dataUrl: string) => Promise<string>,
+): Promise<string> {
+  if (!isHeicPhoto(file)) return read(file);
+  if (!normalize) throw new Error('HEIC photos need macOS desktop. Export this photo as JPEG or PNG and try again.');
+  if (file.size > MAX_HEIC_BYTES) throw new Error('This HEIC photo is over 18 MB. Export it as a smaller JPEG and try again.');
+  return normalize(await read(file));
+}
+
 /**
  * Decide, for one file, how it travels. `path` is where the OS says the file
  * lives ('' when it is a pasted blob with no home).
  */
 export function planAttachment(file: File, path: string, support: ModelMediaSupport): AttachmentPlan {
-  const kind = mediaKindOf(file.type || file.name);
+  const kind = isHeicPhoto(file) ? 'image' : mediaKindOf(file.type || file.name);
   if (kind === 'image' && support.image !== 'no') return { kind: 'image', file };
   if (kind === 'video' && support.video !== 'no') return { kind: 'video', file };
   const note = kind === 'image'

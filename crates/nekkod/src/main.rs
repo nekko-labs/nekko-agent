@@ -57,6 +57,7 @@ mod fleet_alerts;
 mod gcp;
 mod harness;
 mod host_name;
+mod heic;
 mod hub;
 mod hypergate;
 mod image_turns;
