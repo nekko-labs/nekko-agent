@@ -20,6 +20,12 @@ const PRS = [
   pr({ url: 'https://github.com/nekko-labs/nekko-agent/pull/4188', repo: 'nekko-labs/nekko-agent', number: 4188, title: 'Git panel: open PRs across repos', ci: 'running', checks: { passed: 7, failed: 0, running: 5, total: 12 }, review: 'none', mergeable: 'unknown', updatedAt: NOW - 600_000 }),
   pr({ url: 'https://github.com/nekko-labs/vaizer/pull/88', repo: 'nekko-labs/vaizer', number: 88, title: 'Skills catalog: cache upstream READMEs', review: 'required', canAdminMerge: true, mergeable: 'blocked', updatedAt: NOW - 9_000_000 }),
   pr({ url: 'https://github.com/nekko-labs/getsu/pull/57', repo: 'nekko-labs/getsu', number: 57, title: 'Moon phases in the week strip', draft: true, ci: 'none', checks: undefined, review: 'none', updatedAt: NOW - 90_000_000 }),
+  // Several more orgs with work waiting on you, as a busy account has (#4850): the dock
+  // monitor must stay short and lead with PRs, not a switch per org.
+  ...(['studio-kit', 'orbit', 'paperplane', 'lumen', 'fieldnotes'] as const).flatMap((org, i) => [
+    pr({ url: `https://github.com/${org}/app/pull/${40 + i}`, org, repo: `${org}/app`, number: 40 + i, title: ['Profiles: the daemon owns profile switching', 'Security: an incident banner for leaked keys', 'Profiles: callers bound to one profile', 'Search: rank recent chats first', 'Docs: the install page for Linux'][i], ci: 'failing', checks: { passed: 9, failed: i % 2 + 1, running: 0, total: 11 }, review: 'none', updatedAt: NOW - 1_000_000 * (i + 1) }),
+    pr({ url: `https://github.com/${org}/site/pull/${70 + i}`, org, repo: `${org}/site`, number: 70 + i, title: `Landing: refresh the ${['hero', 'pricing', 'footer', 'blog', 'changelog'][i]} copy`, ci: 'running', checks: { passed: 3, failed: 0, running: 4, total: 7 }, review: 'required', updatedAt: NOW - 2_000_000 * (i + 1) }),
+  ]),
 ];
 const remoteWt = (computerId: string, name: string, state: string, total: number, idle: number) => ({ computerId, name, state, total, idle });
 const repo = (name: string, path: string, over: Record<string, unknown>) => ({ repo: name, path, provider: 'github', state: 'done', branches: { local: 0, remote: 0 }, worktrees: { local: 0, remote: [] }, candidates: [], kept: [], ...over });

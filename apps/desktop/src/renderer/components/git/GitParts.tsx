@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import type { GitCheckItem, GitMergeMethod, GitPr, GitRepoHygiene, GitThread } from '@nekko-agent/shared';
 import { gitMergeBlockedReason, gitPrGroup, gitPrRef, gitRepoName } from '@nekko-agent/shared';
 import { Toggle } from '../primitives/index.js';
-import { BranchIcon, CheckIcon, ChevronDownIcon, CloudIcon, ExternalIcon, LaptopIcon, ShieldIcon, WorktreeIcon } from '../../icons.js';
+import { BranchIcon, CheckIcon, ChevronDownIcon, CloudIcon, ExternalIcon, ShieldIcon, SearchIcon } from '../../icons.js';
 import { isChecks, isThreads, sendLabel, sendTarget, useGitPanel } from './gitPanelStore.js';
 import { useStore } from '../../store.js';
 import { agoLabel, cleanupGroups, defaultCleanupSelection, gitOrgs, gitRepos, hygieneTotals, toggleOrg, type GitScope } from './gitScope.js';
@@ -40,7 +40,7 @@ export function PrGlyph({ pr, size = 16 }: { pr: GitPr; size?: number }) {
 // --- Words -----------------------------------------------------------------
 
 const METHOD_LABEL: Record<GitMergeMethod, string> = { squash: 'Squash and merge', merge: 'Merge with a commit', rebase: 'Rebase and merge' };
-const HOST_LABEL: Record<GitPr['provider'], string> = { github: 'GitHub', ghe: 'GitHub Enterprise', gitlab: 'GitLab', gitea: 'Gitea', forgejo: 'Forgejo', bitbucket: 'Bitbucket', azure: 'Azure DevOps' };
+export const HOST_LABEL: Record<GitPr['provider'], string> = { github: 'GitHub', ghe: 'GitHub Enterprise', gitlab: 'GitLab', gitea: 'Gitea', forgejo: 'Forgejo', bitbucket: 'Bitbucket', azure: 'Azure DevOps' };
 
 /** Why a PR sits where it does, in a few words: the one thing to know. */
 export function prReason(pr: GitPr): string {
@@ -104,6 +104,91 @@ function useDismiss(open: boolean, close: () => void, ref: React.RefObject<HTMLE
   }, [open, close, ref, menu]);
 }
 
+/**
+ * Where a body-level menu goes: below its button, or above when there is no
+ * room, right edges aligned and kept inside the window.
+ */
+function placeMenu(anchor: HTMLElement, width = 280): React.CSSProperties {
+  const r = anchor.getBoundingClientRect();
+  const w = Math.min(width, window.innerWidth - 16);
+  const left = Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8));
+  return window.innerHeight - r.bottom < 300 && r.top > 300 ? { left, bottom: window.innerHeight - r.top + 4 } : { left, top: r.bottom + 4 };
+}
+
+/**
+ * The monitor's scope: one quiet button that says what is shown, opening the
+ * org switches and the repositories (git-panel-design.html, C3). Keeps the
+ * dock monitor about PRs instead of a row of switches.
+ */
+export function ScopeMenu({ prs, scope, onChange }: { prs: GitPr[]; scope: GitScope; onChange: (s: GitScope) => void }) {
+  const orgs = gitOrgs(prs, scope);
+  const repos = gitRepos(prs, scope);
+  const [open, setOpen] = useState(false);
+  const [find, setFind] = useState('');
+  const ref = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [at, setAt] = useState<React.CSSProperties>({});
+  const close = React.useCallback(() => { setOpen(false); setFind(''); }, []);
+  useDismiss(open, close, ref, menuRef);
+  useLayoutEffect(() => {
+    if (open && ref.current) setAt(placeMenu(ref.current, 264));
+  }, [open]);
+  const off = orgs.filter((o) => !o.on).length;
+  const label = scope.repo ? gitRepoName(scope.repo) : off ? `${orgs.length - off} of ${orgs.length} orgs` : 'All repos';
+  const q = find.trim().toLowerCase();
+  const shown = q ? repos.filter((r) => r.repo.toLowerCase().includes(q)) : repos;
+  const pick = (repo: string | null) => { onChange({ ...scope, repo }); close(); };
+  // Same-named repos in different orgs (two "app"s) are told apart by their owner.
+  const owners = orgs.filter((o) => o.on).length > 1;
+  const repoRow = (repo: string | null, name: string, count: number, faint = false) => {
+    const on = scope.repo === repo;
+    return (
+      <button key={repo ?? ''} type="button" className="git-scope-menu__repo" aria-pressed={on} title={repo ?? undefined} onClick={() => pick(repo)}>
+        <span className="git-scope-menu__check" aria-hidden>{on && <CheckIcon className="h-3.5 w-3.5" />}</span>
+        <span className="truncate" data-faint={faint || undefined}>{owners && repo && <span className="git-scope-menu__owner">{repo.slice(0, repo.length - name.length)}</span>}{name}</span>
+        <span className="git-scope-menu__count">{count}</span>
+      </button>
+    );
+  };
+  return (
+    <div className="git-anchor" ref={ref}>
+      <button type="button" className="git-scope-btn" aria-haspopup="dialog" aria-expanded={open} title="Which organizations and repositories show" onClick={() => setOpen((v) => !v)}>
+        <span className="truncate">{label}</span>
+        <ChevronDownIcon className="h-3 w-3" data-open={open || undefined} />
+      </button>
+      {open && createPortal(
+        <div ref={menuRef} className="git-menu git-scope-menu quiet-popover" role="dialog" aria-label="What the Git monitor shows" style={at}>
+          {orgs.length > 1 && <>
+            <p className="git-menu__label">Organizations</p>
+            {orgs.map((o) => (
+              <div key={o.key} className="git-scope-menu__org" data-on={o.on || undefined}>
+                <HostMark kind={o.provider} size={14} />
+                <span className="truncate">{o.name}</span>
+                <span className="git-scope-menu__count">{o.open} open</span>
+                <Toggle value={o.on} label={`Show ${o.name}`} onChange={(on) => onChange(toggleOrg(scope, o.key, on))} />
+              </div>
+            ))}
+            <hr className="git-menu__rule" />
+          </>}
+          {repos.length > 6 && (
+            <label className="git-scope-menu__find">
+              <SearchIcon className="h-3.5 w-3.5" />
+              <input placeholder="Find a repo" aria-label="Find a repo" value={find} autoFocus onChange={(e) => setFind(e.target.value)} />
+            </label>
+          )}
+          <div className="git-scope-menu__repos" role="group" aria-label="Repository">
+            {!q && repoRow(null, 'All repos', repos.length)}
+            {shown.map((r) => repoRow(r.repo, gitRepoName(r.repo), r.open))}
+            {!q && scope.repo && !repos.some((r) => r.repo === scope.repo) && repoRow(scope.repo, gitRepoName(scope.repo), 0, true)}
+            {q && shown.length === 0 && <p className="git-menu__detail git-scope-menu__none">No repository matches.</p>}
+          </div>
+        </div>,
+        document.body,
+      )}
+    </div>
+  );
+}
+
 /** Merge is always a disclosure, not an implicit merge or schedule action. */
 export function MergeButton({ pr, size = 'sm' }: { pr: GitPr; size?: 'sm' | 'md' }) {
   const merge = useGitPanel((s) => s.merge);
@@ -118,11 +203,7 @@ export function MergeButton({ pr, size = 'sm' }: { pr: GitPr; size?: 'sm' | 'md'
   // The menu floats in the body, so a scrolling monitor or column never clips it; it opens below
   // the button, or above when there is no room, right edges aligned.
   useLayoutEffect(() => {
-    if (!open || !ref.current) return;
-    const r = ref.current.getBoundingClientRect();
-    const width = Math.min(280, window.innerWidth - 16);
-    const left = Math.max(8, Math.min(r.right - width, window.innerWidth - width - 8));
-    setAt(window.innerHeight - r.bottom < 300 && r.top > 300 ? { left, bottom: window.innerHeight - r.top + 4 } : { left, top: r.bottom + 4 });
+    if (open && ref.current) setAt(placeMenu(ref.current));
   }, [open, confirmAdmin]);
   const blocked = gitMergeBlockedReason(pr);
   const canAuto = pr.canMerge === true && pr.canAutoMerge === true && !pr.autoMerge && !pr.draft && pr.mergeable !== 'conflicts' && pr.methods.includes(pr.defaultMethod);
@@ -354,32 +435,29 @@ export function PrRow({ pr, open, onToggle, dense = false }: { pr: GitPr; open: 
 
 // --- Cleanup ---------------------------------------------------------------
 
-/** Two lines: branches and worktrees, on the host and on this computer, and how many can go. */
-export function CleanupSummary({ repos, running, checkedAt, onReview, onRecheck }: { repos: GitRepoHygiene[]; running: boolean; checkedAt: number; onReview: () => void; onRecheck: () => void }) {
+/** One line: how many branches and worktrees can go, or how far the check is; the totals sit in its tooltip. */
+export function CleanupLine({ repos, running, checkedAt, onReview, onRecheck }: { repos: GitRepoHygiene[]; running: boolean; checkedAt: number; onReview: () => void; onRecheck: () => void }) {
   const t = hygieneTotals(repos);
   const checking = running || t.pending > 0;
+  const canGo = t.branches.canGo + t.worktrees.canGo;
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  const parts = [t.branches.canGo && plural(t.branches.canGo, 'branch', 'branches'), t.worktrees.canGo && plural(t.worktrees.canGo, 'worktree', 'worktrees')].filter(Boolean);
+  const held = `Branches: ${t.branches.remote} on the host, ${t.branches.local} on this computer. Worktrees: ${t.worktrees.local} on this computer${t.worktrees.remoteTotal ? `, ${t.worktrees.remoteTotal} on other computers` : ''}.`;
   return (
     <div className="git-cleanup">
-      <div className="git-cleanup__head">
-        <span className="git-label">Cleanup</span>
-        <span className="git-faint" role="status">{checking ? `Checking ${repos.length - t.pending} of ${repos.length} repos` : checkedAt ? `checked ${agoLabel(checkedAt, Date.now())}` : ''}</span>
-        {!checking && <button type="button" className="git-link" onClick={onRecheck}>Check again</button>}
+      <div className="git-cleanup__line" title={checking ? undefined : held}>
+        <BranchIcon className="h-3.5 w-3.5" />
+        <span className="git-cleanup__text" role="status">
+          {checking ? `Checking ${repos.length - t.pending} of ${repos.length} repos`
+            : canGo ? <><span className="git-go">{canGo} can go</span><span className="git-faint"> · {parts.join(', ')}</span></>
+            : <>Nothing to clean up<span className="git-faint"> · checked {agoLabel(checkedAt, Date.now())}</span></>}
+        </span>
+        {!checking && (canGo
+          ? <button type="button" className="git-link" onClick={onReview}>Review</button>
+          : <button type="button" className="git-link" onClick={onRecheck}>Check again</button>)}
       </div>
       {checking && repos.length > 0 && <div className="git-bar" aria-hidden><i style={{ width: `${Math.round(((repos.length - t.pending) / repos.length) * 100)}%` }} /></div>}
-      <div className="git-count">
-        <BranchIcon className="h-3.5 w-3.5" /><span className="git-count__name">Branches</span>
-        <span className="git-count__nums" title="On the host / on this computer"><CloudIcon className="h-3 w-3" />{t.branches.remote}<LaptopIcon className="h-3 w-3" />{t.branches.local}</span>
-        <span className="git-count__go">{t.branches.canGo} can go</span>
-      </div>
-      <div className="git-count">
-        <WorktreeIcon className="h-3.5 w-3.5" /><span className="git-count__name">Worktrees</span>
-        <span className="git-count__nums" title={t.worktrees.remoteTotal > 0 ? 'Other computers / this computer' : 'On this computer'}>
-          {t.worktrees.remoteTotal > 0 && <><CloudIcon className="h-3 w-3" />{t.worktrees.remoteTotal}</>}<LaptopIcon className="h-3 w-3" />{t.worktrees.local}
-        </span>
-        <span className="git-count__go">{t.worktrees.canGo} can go</span>
-      </div>
       {t.errors > 0 && <p className="git-error">{t.errors} repo{t.errors === 1 ? '' : 's'} could not be checked</p>}
-      {t.branches.canGo + t.worktrees.canGo > 0 && <button type="button" className="btn py-0.5 text-xs git-cleanup__review" onClick={onReview}>Review cleanup</button>}
     </div>
   );
 }
