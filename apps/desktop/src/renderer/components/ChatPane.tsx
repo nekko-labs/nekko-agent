@@ -3109,7 +3109,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const estimate = useCallback((row: TranscriptRow) => estimateRowHeight(row, columnWidth), [columnWidth]);
   const hasLive = !!(held || getLiveRun(sessionId));
   // Not cached and not fetched yet: its messages are on the way, so show their shape rather than an empty pane.
-  const transcriptPending = !session && !fetched && !hasLive;
+  const transcriptMissing = !session && !fetched && !hasLive;
+  // Its computer can't answer (asleep, removed this one, too old), so nothing is on the way: say so instead of a skeleton that never resolves.
+  // The load keeps retrying, so the messages still arrive once it is back.
+  const computerAway = !!computer && computer.state !== 'online' && computer.state !== 'connecting';
+  const transcriptPending = transcriptMissing && !computerAway;
   const welcomeState = chatWelcomeState({ loaded: !!session, messages: session?.messages.length ?? 0, streaming, hasLive, hasProvider, modelId, imageMode });
   const wavePreset = useStore((s) => s.resolvedPreset);
   const emptyWave = showEmptyAgentWave({ loaded: !!session, messages: session?.messages.length ?? 0, running: streaming || hasLive, readOnly: readOnly || !!session?.archivedAt, composer: surface === 'composer', enabled: settings?.backgroundAnimation !== false }) ? pixelWaveFor(wavePreset) : null;
@@ -3472,7 +3476,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                       onProvider={() => {}} onModel={chooseChatModel} />}
                 </div>}
               </div>
-            ) : transcriptPending ? <TranscriptSkeleton className="pt-5" /> : undefined}
+            ) : transcriptPending ? <TranscriptSkeleton className="pt-5" />
+              : transcriptMissing && computer ? <p data-chat-away className="mx-auto max-w-md pt-10 text-center text-sm text-ink-soft">This chat's messages are on {computer.name}. They show here once it's back online.</p>
+              : undefined}
             footer={
               <>
                 {/* The reply being written: repaints once a frame on its own. */}
