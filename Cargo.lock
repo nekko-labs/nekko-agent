@@ -2993,6 +2993,7 @@ dependencies = [
  "iana-time-zone",
  "icu_normalizer",
  "if-addrs",
+ "image 0.25.10",
  "libc",
  "nekko-acp",
  "nekko-agent",

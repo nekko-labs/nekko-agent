@@ -34,7 +34,7 @@ import { ContextMenu, ContextAction } from './ContextMenu.js';
 import { measuredUsageCost } from './ChatPane.cost.js';
 import { chatPaneSettings, chatModelChoice, initialChatBrain } from './ChatPane.settings.js';
 import { BranchIcon, CopyIcon, ControlPanelIcon, PhotoIcon, FileIcon, FolderIcon, WandIcon } from '../icons.js';
-import { attachmentName, attachmentOnlyText, pastedFileName, planAttachment, unreadableNote } from '../composerAttachments.js';
+import { attachmentName, attachmentOnlyText, readComposerImage, pastedFileName, planAttachment, unreadableNote } from '../composerAttachments.js';
 import { needsProviderSetup } from './providers/providerSetup.js';
 import { revealEditorCaret } from './agent-console/editorCaret.js';
 import React, { Suspense, lazy, memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -2743,7 +2743,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     for (const file of files) {
       const plan = planAttachment(file, window.nekko.pathForFile(file), mediaSupport);
       try {
-        if (plan.kind === 'image') { images.push(await readImage(file)); continue; }
+        if (plan.kind === 'image') {
+          images.push(await readComposerImage(file, readImage, window.nekko.normalizeHeic));
+          continue;
+        }
         if (plan.kind === 'video') {
           if (file.size > MAX_VIDEO_BYTES) { toast('error', `${file.name || 'Video'} is over 40 MB. Trim it or attach it as a file.`); continue; }
           videos.push(await readImage(file));
@@ -4229,7 +4232,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                       type="file"
                       // Videos are always offered: one the model can't watch is attached as a file
                       // (planAttachment), so the agent can still work with it.
-                      accept="image/*,video/*"
+                      accept="image/*,video/*,.heic,.heif"
                       multiple
                       onChange={(e) => {
                         const files = Array.from(e.target.files ?? []);

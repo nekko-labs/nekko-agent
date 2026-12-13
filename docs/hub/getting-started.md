@@ -64,6 +64,8 @@ In desktop and the Local Web UI, click Nekko above an existing chat’s message 
 
 To reuse saved prompts, saved modes and skills you created in Nekko on another computer, sign in to the same Nekko Cloud account and turn on **Saved prompts, modes and skills** under **Settings → Nekko Cloud → Sync → What syncs** on both computers. Installed and workspace skills stay local.
 
+On macOS desktop, add an iPhone HEIC photo to an Agent chat via **+ > Photo / Video**, paste, or drop. The thumbnail and model use a JPEG copy; Nekko leaves your original alone. **Retry** in a Mac-hosted Agent chat can also send a saved HEIC photo as JPEG. If Nekko can't open the photo, or you're attaching it from another platform, export it as JPEG or PNG and attach that copy.
+
 In desktop and Local Web UI, type `/` in the composer to open **Skills** and **Saved prompts**. **Save prompt** sits at the bottom of the Saved prompts column, and **Save as skill** sits at the bottom of Skills. Both stay visible as the lists scroll. Press Right to move from Skills to Saved prompts, Left to return to Skills, and Left again to resume editing at the same caret. Empty columns are skipped. Saving names the current draft for reuse without sending it.
 
 Opening an agent composer puts the caret after any restored draft once a usable model provider is available. If you are already typing in another visible text field, that field keeps focus. Normal background agent and provider updates do not pull you back into the composer.
