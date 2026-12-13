@@ -51,6 +51,13 @@ export function sessionGetArgs(id: string, opts?: { pictures?: 'refs' | 'inline'
   return opts?.pictures === 'refs' && !id.startsWith('@') ? [id, { pictures: 'refs' }] : [id];
 }
 
+/** Only portable pending media; never attach a device-local path to a draft. */
+export interface ComposerDraft {
+  text: string;
+  images: string[];
+  videos: string[];
+}
+
 /** Invoke (request/response) channels. */
 export const IpcChannels = {
   settingsGet: 'settings:get',
@@ -192,6 +199,8 @@ export const IpcChannels = {
   /** One picture a chat names as `nekko-blob:<name>`, as a data URL (`session:blob`). */
   sessionBlob: 'session:blob',
   sessionDelete: 'session:delete',
+  sessionGetComposerDraft: 'session:getComposerDraft',
+  sessionSetComposerDraft: 'session:setComposerDraft',
   sessionSetWorkspace: 'session:setWorkspace',
   sessionSetSupportingWorkspaces: 'session:setSupportingWorkspaces',
   chatSend: 'chat:send',
@@ -1179,7 +1188,12 @@ export interface NekkoApi {
    * pictures, reasoning or tool output.
    */
   finderChatText(ids: string[]): Promise<Record<string, import('./session-summary.js').FinderChatText | null>>;
-  deleteSession(id: string): Promise<void>;
+  /** Unsent composer state on the chat host, separate from the transcript. */
+  getComposerDraft(sessionId: string): Promise<{ revision: string; draft: ComposerDraft | null }>;
+  /** Compare-and-swap. Rejects a stale revision with `composer-draft-conflict`. */
+  setComposerDraft(sessionId: string, revision: string, draft: ComposerDraft | null): Promise<{ revision: string }>;
+  /** A sweep should pass `onlyIfNoComposerDraft` to protect drafts newer than its summary. */
+  deleteSession(id: string, opts?: { onlyIfNoComposerDraft: true }): Promise<void>;
   setSessionWorkspace(sessionId: string, workspaceId?: string): Promise<Session | null>;
   setSessionSupportingWorkspaces(sessionId: string, workspaceIds: string[]): Promise<Session | null>;
   setSessionAttachments(sessionId: string, paths: string[]): Promise<Session | null>;

@@ -988,6 +988,30 @@ impl Table {
                     .await
                     .map_err(|e| e.to_string())?;
                 }
+                // A sweep never stops or deletes a chat whose host has a draft, even
+                // if the window's cached summary predates the most recent draft write.
+                if channel == "session:delete" && args.len() > 1 {
+                    let id = str_arg(&args, 0).ok_or("Invalid chat id.")?.to_string();
+                    if args.len() != 2 || args[1] != json!({ "onlyIfNoComposerDraft": true }) {
+                        return Err("Invalid delete options.".into());
+                    }
+                    let stores = ctx.profiles.stores_of(&id);
+                    let deleting = tokio::task::spawn_blocking(move || {
+                        let data = stores.sessions.dir().parent().unwrap_or_else(|| std::path::Path::new(""));
+                        stores.sessions.delete_tree_without_composer_draft(&id, |id| {
+                            crate::audit::delete(data, id);
+                            delete_agent_log(Some(&stores.agent_logs), id)
+                        })
+                    })
+                    .await
+                    .map_err(|e| e.to_string())??;
+                    close_children(ctx, &deleting).await;
+                    for id in &deleting {
+                        ctx.turns.secrets.forget(id);
+                    }
+                    stop_chats(ctx, &deleting).await?;
+                    return Ok(Value::Null);
+                }
                 // A deleted chat's sub-agents go with it (session_op), found
                 // now, while their parent is still there to find them by.
                 let deleting = match args.first().and_then(Value::as_str) {
@@ -1559,6 +1583,8 @@ const SESSION_CHANNELS: &[&str] = &[
     "sessions:undoImport",
     "sessions:importBatches",
     "session:get",
+    "session:getComposerDraft",
+    "session:setComposerDraft",
     "session:blob",
     "session:page",
     "session:photo",
@@ -1764,10 +1790,14 @@ async fn session_op(
                 for session in &mut sessions {
                     let id = session.get("id").and_then(Value::as_str);
                     let count = id.and_then(|id| counts.get(id)).copied().unwrap_or(0);
+                    let has_draft = id.is_some_and(|id| store.has_composer_draft(id));
                     let watching = id.and_then(|id| watchers.get(id)).copied().unwrap_or(0);
                     if let Some(obj) = session.as_object_mut() {
                         obj.insert("activeWatchCount".into(), json!(count));
                         obj.insert("backgroundWatchCount".into(), json!(watching));
+                        if has_draft {
+                            obj.insert("hasComposerDraft".into(), json!(true));
+                        }
                     }
                 }
                 Ok(Value::Array(sessions))
@@ -1800,6 +1830,12 @@ async fn session_op(
                 Ok(store.get_refs(id).unwrap_or(Value::Null))
             }
             "session:get" => Ok(store.get(id).unwrap_or(Value::Null)),
+            "session:getComposerDraft" if args.len() == 1 => store.composer_draft(id),
+            "session:setComposerDraft" if args.len() == 3 => {
+                let revision = str_arg(&args, 1).ok_or("Invalid composer draft revision.")?;
+                store.set_composer_draft(id, revision, &args[2]).map(|revision| json!({ "revision": revision }))
+            }
+            "session:getComposerDraft" | "session:setComposerDraft" => Err("Invalid composer draft arguments.".into()),
             // `session:blob(name)`: one picture a `pictures: 'refs'` chat named (the bare name or the
             // `nekko-blob:` reference), as a data URL, or null when it is not on this computer.
             "session:blob" => {

@@ -12,6 +12,7 @@
 
 pub mod blobs;
 pub mod client_ids;
+mod composer_draft;
 pub mod finder;
 pub mod meta;
 mod meta_event;
