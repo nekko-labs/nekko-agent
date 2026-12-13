@@ -15,6 +15,21 @@ Any PR that measures a performance change adds an entry here in the same PR (see
 AGENTS.md). Newest first, under the month. Keep to this shape:
 
 ```
+### #4880 Opt-in Cargo target slots (2026-12-14)
+Area: dev build
+Result: mixed (Cargo artifact reuse, no demonstrated wall-clock improvement)
+Conditions: Apple M1 Max, macOS 27.2.1, Cargo 1.96.0, one dependency-free offline
+library, alternating fresh targets with one pooled cold run and two warm runs.
+
+| Metric | Before | After |
+|---|---|---|
+| Wall-clock elapsed (ms) | 217, 262, 218 | 391 (cold), 239, 229 (warm) |
+| Cargo result | Compiling, Compiling, Compiling | Compiling, Fresh, Fresh |
+
+Why: the pool reuses compiled output, but process startup, compatibility probes
+and cache accounting matter at this scale. This is a fixture measurement, not a
+Nekko Agent workspace speedup claim. Source: `node --test scripts/storage-pool.test.mjs`.
+
 ### #123 Short title (YYYY-MM-DD)
 Area: dev build | packaging | renderer | GPU/memory | local inference | engine daemon | perf harness
 Result: improvement | regression | mixed | no effect | measurement fix
