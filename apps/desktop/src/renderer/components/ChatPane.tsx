@@ -68,7 +68,8 @@ import { afterPaint } from '../afterPaint.js';
 import { chatWelcomeState } from './agent-console/chatWelcome.js';
 import { reconcileModelAfterList } from './agent-console/modelPickerInteractions.js';
 import { useAllProviderLimits, useProviderLimits } from '../useLimits.js';
-import { clearDraft, loadDraft, restoredDraftImages, saveDraft } from '../composerDrafts.js';
+import { loadDraft, restoredDraftImages } from '../composerDrafts.js';
+import { attachHostDraft, liveDraft, restoreHostDraft, type LiveDraft } from '../hostDraft.js';
 import { indentListSelection } from '../composerLists.js';
 import { atTrigger, fileSelectionEdit, promptSelectionEdit, skillSelectionEdit, slashTrigger, type ComposerEdit } from '../composerSkills.js';
 import {
@@ -752,7 +753,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const setVoiceDraft = (next: string) => { voiceDraft.current = next; setDraft(next); };
   const voiceSend = useRef<(text: string, admitted: () => void) => Promise<unknown>>(async () => false);
   // Attachments go with the voice send, so they are cleared once it really sent.
-  const [voice] = useState(() => voiceComposer({ get: () => voiceDraft.current, set: setVoiceDraft, send: (text, admitted) => voiceSend.current(text, admitted), sent: () => { setPendingImages([]); setPendingVideos([]); setAttachmentNotes({}); setFreshPaths([]); } }));
+  const voiceSent = useRef<() => void>(() => {});
+  const [voice] = useState(() => voiceComposer({ get: () => voiceDraft.current, set: setVoiceDraft, send: (text, admitted) => voiceSend.current(text, admitted), sent: () => voiceSent.current() }));
   // What the draft implies (the analyzer, Auto's pick, the gauge's draft
   // count) renders from this, one step behind the keystroke, so
   // a keypress paints the textarea before any of that work runs.
@@ -1708,23 +1710,73 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   };
 
   // --- Draft persistence ---
-  // The workbench only mounts the pane you're looking at, so a tab switch (or
-  // quitting) tears this composer down. Park what's unsent and restore it.
-  const latestDraft = useRef({ text: draft, images: pendingImages, videos: pendingVideos, paths: freshPaths });
-  latestDraft.current = { text: draft, images: pendingImages, videos: pendingVideos, paths: freshPaths };
+  const latestDraft = useRef<LiveDraft>({ text: draft, images: pendingImages, videos: pendingVideos, paths: freshPaths });
+  const draftSync = useRef<ReturnType<typeof attachHostDraft> | null>(null);
+  const editableComposer = !readOnly && surface !== 'transcript';
+  const hostDraftAllowed = session?.id === sessionId ? !session.incognito && !session.syncOff : undefined;
+  const applyComposerDraft = useCallback((next: LiveDraft) => {
+    latestDraft.current = next;
+    voiceDraft.current = next.text;
+    setDraft(next.text);
+    setPendingImages((current) => restoredDraftImages(current, next.images));
+    setPendingVideos((current) => restoredDraftImages(current, next.videos));
+    setFreshPaths(next.paths);
+  }, []);
+  // This runs before attach, so the incoming layout pass can't save its old
+  // render over the snapshot that attach just restored.
+  useLayoutEffect(() => {
+    const current = draftSync.current;
+    if (!editableComposer || !current) return;
+    const next = { text: draft, images: pendingImages, videos: pendingVideos, paths: freshPaths };
+    latestDraft.current = next;
+    current.update(next);
+  }, [sessionId, draft, pendingImages, pendingVideos, freshPaths, editableComposer]);
 
-  // The pane is keyed by session today, so this only matters if the component is
-  // ever reused for another chat. Without it, the save below would write one
-  // chat's words into the next one.
-  const draftLoadedFor = useRef(sessionId);
+  useLayoutEffect(() => {
+    if (!editableComposer) return;
+    const current = attachHostDraft(sessionId, applyComposerDraft);
+    draftSync.current = current;
+    const flush = () => current.flush();
+    window.addEventListener('beforeunload', flush);
+    return () => {
+      window.removeEventListener('beforeunload', flush);
+      draftSync.current = null;
+      current.detach(applyComposerDraft);
+    };
+  }, [sessionId, editableComposer, applyComposerDraft]);
+
+  useLayoutEffect(() => {
+    if (!editableComposer) return;
+    draftSync.current?.allowedOnHost(hostDraftAllowed);
+    draftSync.current?.refresh();
+  }, [sessionId, editableComposer, hostDraftAllowed]);
+
+  const draftFocused = editableComposer && paneShown && selected !== false;
   useEffect(() => {
-    if (draftLoadedFor.current === sessionId) return;
-    draftLoadedFor.current = sessionId;
-    const parked = loadDraft(sessionId);
-    setDraft(parked?.text ?? '');
-    setPendingImages((current) => restoredDraftImages(current, parked?.images));
-    setPendingVideos((current) => restoredDraftImages(current, parked?.videos));
-  }, [sessionId]);
+    if (!draftFocused) return;
+    const pane = paneRef.current;
+    const refresh = () => draftSync.current?.refresh();
+    const onFocusIn = (event: FocusEvent) => {
+      if (!(event.relatedTarget instanceof Node && pane?.contains(event.relatedTarget))) refresh();
+    };
+    refresh();
+    pane?.addEventListener('focusin', onFocusIn);
+    window.addEventListener('focus', refresh);
+    return () => {
+      pane?.removeEventListener('focusin', onFocusIn);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [sessionId, draftFocused]);
+
+  const clearSentDraft = (sent: LiveDraft, next: LiveDraft = { text: '', images: [], videos: [], paths: [] }) => {
+    const current = latestDraft.current;
+    // A send can wait for queue admission or a model pick. Keep newer edits.
+    if (current.text !== sent.text || current.images !== sent.images || current.videos !== sent.videos || current.paths !== sent.paths) return;
+    applyComposerDraft(next);
+    setAttachmentNotes({});
+    draftSync.current?.update(next, sent);
+    draftSync.current?.flush();
+  };
 
   // Text and images handed over from another chat (Split here) land in this
   // composer once, on top of anything already parked for it.
@@ -1735,12 +1787,6 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     setDraft((d) => (d.trim() ? `${d}\n\n${composerSeed.text}` : composerSeed.text));
     if (composerSeed.images.length) setPendingImages((cur) => [...cur, ...composerSeed.images.filter((i) => !cur.includes(i))]);
   }, [composerSeed, readOnly, surface]);
-
-  useEffect(() => {
-    if (readOnly || surface === 'transcript') return;
-    const t = setTimeout(() => saveDraft(sessionId, latestDraft.current), 400);
-    return () => clearTimeout(t);
-  }, [sessionId, draft, pendingImages, pendingVideos, freshPaths, readOnly, surface]);
 
   // Mirror the draft into the store so the Context Inspector on the right
   // counts what you're typing. Trailing by DRAFT_MIRROR_MS, so a keystroke
@@ -1755,21 +1801,6 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     const t = setTimeout(() => useStore.getState().setSessionDraft(sessionId, draft), DRAFT_MIRROR_MS);
     return () => clearTimeout(t);
   }, [sessionId, draft, surface]);
-
-  // Flush on unmount (tab switch, leaving the Chat view) and on window close, so
-  // the last keystrokes can't be lost inside the debounce window.
-  useLayoutEffect(() => {
-    if (surface === 'transcript' || readOnly) return;
-    // Layout cleanup flushes the outgoing composer before the incoming surface restores.
-    const parked = loadDraft(sessionId);
-    setDraft(parked?.text ?? '');
-    setPendingImages((current) => restoredDraftImages(current, parked?.images));
-    setPendingVideos((current) => restoredDraftImages(current, parked?.videos));
-    setFreshPaths(parked?.paths ?? []);
-    const flush = () => saveDraft(sessionId, latestDraft.current);
-    window.addEventListener('beforeunload', flush);
-    return () => { window.removeEventListener('beforeunload', flush); flush(); };
-  }, [sessionId, surface, readOnly]);
 
   // Focus the composer when a chat opens so you can start typing straight away,
   // caret after any restored draft. Runs once per chat, and never steals focus
@@ -1908,6 +1939,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       return false;
     }
     // Photos in the composer mean edit (decision 0067); a typed prompt alone means create.
+    const sentDraft = { text: draft, images: pendingImages, videos: pendingVideos, paths: freshPaths };
     let images = fromDraft ? pendingImages : [];
     let size: { width: number; height: number } | undefined;
     try {
@@ -1943,7 +1975,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       return false;
     }
     captureSendOrigin();
-    if (fromDraft) { setDraft(''); clearDraft(sessionId); if (images.length) setPendingImages([]); }
+    if (fromDraft) clearSentDraft(sentDraft, { ...sentDraft, text: '', images: [] });
     setEditOffer(false);
     beginTurn(true);
     setSession((prev) => prev ? { ...prev, messages: [...prev.messages, { id: 'tmp', role: 'user', content: prompt, createdAt: Date.now(), ...(images.length ? { images } : {}) }] } : prev);
@@ -2059,7 +2091,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         intervalMs: 5 * 60_000,
       });
       useStore.getState().pushToast('success', 'Goal started as a background task, track it on the Agents wall.');
-      if (override === undefined) { setDraft(''); setFreshPaths([]); clearDraft(sessionId); }
+      if (override === undefined) {
+        const sent = { text: input, images, videos, paths: freshPaths };
+        clearSentDraft(sent, { ...sent, text: '', paths: [] });
+      }
       return;
     }
 
@@ -2076,7 +2111,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     captureSendOrigin();
     // What the composer held, for a send refused before its turn saved it (refusedDraft).
     const kept = override === undefined ? { text: input, images, videos, paths: freshPaths } : null;
-    if (override === undefined) { setDraft(''); setPendingImages([]); setPendingVideos([]); setAttachmentNotes({}); setFreshPaths([]); clearDraft(sessionId); }
+    const origin = draftSync.current;
+    if (kept) clearSentDraft(kept);
     setActiveSkill(null);
     setReuseOffer(null);
     beginTurn(true);
@@ -2112,7 +2148,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     } finally {
       // The turn is over (or was refused): its prompt is saved or was never taken.
       setSentPrompt((p) => (p === sent ? null : p));
-      if (kept) void putBackRefused(sent, kept, skill);
+      if (kept && !origin?.finished) void putBackRefused(sent, kept, skill, origin);
     }
 
     const currentSettings = useStore.getState().settings;
@@ -2143,24 +2179,29 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
    * words are never lost. The saved chat decides: the prompt missing from it,
    * and no turn running, means it was never taken.
    */
-  const putBackRefused = async (sent: ChatMessage, kept: ComposerContents, skill: SkillDef | null) => {
+  const putBackRefused = async (sent: ChatMessage, kept: ComposerContents, skill: SkillDef | null, origin: typeof draftSync.current) => {
     const fresh = await loadSession(sessionId).catch(() => null);
-    if (!fresh || fresh.activeRun) return;
+    if (!fresh || fresh.activeRun || origin?.finished || origin?.paused) return;
     const here = paneRef.current?.dataset.sessionId === sessionId;
     const parked = loadDraft(sessionId);
-    const current = here ? latestDraft.current : parked && { text: parked.text, images: parked.images, videos: parked.videos, paths: parked.paths };
+    const current = liveDraft(sessionId) ?? (here ? latestDraft.current : parked && { text: parked.text, images: parked.images, videos: parked.videos, paths: parked.paths });
     const back = refusedDraft(fresh.messages, sent, kept, current);
     if (!back) return;
     if (skill && !useStore.getState().activeSkillBySession[sessionId]) setActiveSkill(skill);
-    if (!here) { saveDraft(sessionId, back); return; }
-    setDraft(back.text);
-    setPendingImages(back.images);
-    setPendingVideos(back.videos);
-    setFreshPaths(back.paths);
+    restoreHostDraft(sessionId, back);
   };
   // A voice send sends the draft as dictated so far; voiceComposer restores it if a gate refuses.
   voiceSend.current = (text, admitted) => {
-    clearDraft(sessionId);
+    const sent = { text, images: pendingImages, videos: pendingVideos, paths: freshPaths };
+    voiceSent.current = () => {
+      const current = latestDraft.current;
+      if (current.images !== sent.images || current.videos !== sent.videos || current.paths !== sent.paths) return;
+      const next = { text: voiceDraft.current, images: [], videos: [], paths: [] };
+      applyComposerDraft(next);
+      setAttachmentNotes({});
+      draftSync.current?.update(next, sent);
+      draftSync.current?.flush();
+    };
     return send(text, admitted);
   };
 
@@ -2175,13 +2216,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     if (!text && images.length === 0 && videos.length === 0 && !skill) return;
     const updated = await window.nekko.queuePrompt(sessionId, queuedPayloadFor(text, images, skill, videos));
     if (!updated) return;
-    setDraft('');
-    setPendingImages([]);
-    setPendingVideos([]);
-    setAttachmentNotes({});
-    setFreshPaths([]);
+    clearSentDraft({ text: draft, images, videos, paths: freshPaths });
     setActiveSkill(null);
-    clearDraft(sessionId);
     setSession(updated);
     refreshSessions();
   };
@@ -3290,8 +3326,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     addCreatedSession(next);
     if (text.trim()) {
       store.seedComposer(next.id, text, []);
-      latestDraft.current = { ...latestDraft.current, text: '' };
-      setVoiceDraft('');
+      const remaining = { ...latestDraft.current, text: '' };
+      applyComposerDraft(remaining);
+      draftSync.current?.update(remaining);
+      draftSync.current?.flush();
     }
     setContextChangeNotice(null);
     store.showNewChat(next.id);
