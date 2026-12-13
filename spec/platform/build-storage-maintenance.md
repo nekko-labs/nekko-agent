@@ -16,3 +16,53 @@ Implemented maintenance command (Windows cleanup validation in progress): `npm r
 - **Managed connectors** `[planned]`, pre-registered OAuth apps for Gmail/Drive/Slack/Discord.
 - **Relay tiers + free push + fair-share limiter** `[planned]`, see "Hosted relay tiers, free notifications and what the server may know" under phone remote control: free content-free push for all, a limited and fair-queued free traffic tier, Cloud lifts the limits, self-hosting gets everything for free.
 - **PII-free server analytics** `[planned]`, aggregate counters only (platforms, versions, coarse region, content-free event names, tier and limit hits), daily-salted identifiers, 24-hour raw-log rotation, a visible opt-out on both apps.
+
+## Opt-in Cargo target pool
+
+Developers can opt into a fixed number of reusable Cargo target slots without
+changing existing build commands. A warm build prepares a slot for the same
+checkout and build settings; leases prevent concurrent writers and protect
+active slots from cleanup. When a lease cannot be granted, normal Cargo still
+works. Disk accounting is an admission budget, not a hard quota. Reclaiming
+space is per-invocation opt-in and limited to idle, wrapper-owned build output;
+existing targets, checkouts and user data are not eviction candidates.
+
+Implemented for unprivileged macOS and Linux with Python 3.11+. Verified locally
+on macOS with disposable concurrency, ownership and eviction fixtures and an
+offline Cargo build. Linux runtime verification and full-workspace performance
+measurements remain open. See the [usage guide](../../docs/build-storage.md).
+
+## Disposable verification installs (#4879)
+
+Implemented and checked on a macOS APFS fixture: a developer can explicitly opt
+in to a local npm snapshot instead of downloading and expanding the same locked
+install for each disposable verification checkout. An eligible hit produces
+independently writable root and workspace dependency trees, with workspace
+links resolving only to the current checkout. Reuse requires compatible
+manifest, lockfile, install policy and runtime inputs and checks snapshot
+integrity. A miss or unavailable snapshot uses an isolated scripts-disabled
+install for supported inputs. Existing dependency trees are not replaced.
+The local snapshot store is age-, count- and size-bounded and never cleaned in
+the background. No new default install behavior, lifecycle support, shared
+writable dependency directory, or cloud cache. Linux reflink verification is
+pending; Windows is out of scope. See [the workflow](../../docs/build-storage.md#reuse-node-installs-for-disposable-verification-4879).
+
+## Deferred Git checkout experiment (#4882)
+
+Implemented as an opt-in developer CLI, fixture-verified on macOS. Read-only
+work can list and read committed Git objects without allocating another
+checkout. When a tool needs physical files, create a new standalone disposable
+checkout at that exact commit, then add directories without dropping the
+previous selection. Expansion must refuse normal worktrees and preserve dirty
+or unpublished content; the source's checkout, index, refs and configuration
+must not change. No implicit network fetch, no shared writable dependency tree,
+and no default behavior change in Nekko Agent. Virtual reads do not offer a
+filesystem mount, and partial object transfer and product integration are not
+implemented. See [the workflow](../../docs/build-storage.md#deferred-git-checkout-experiment-4882).
+
+A one-shot verifier runs a trusted command in a fresh pinned checkout with
+private home/temp/cache paths and removes it on normal success or failure.
+Its exit status is preserved. This does not restrict OS permissions or network
+access. Verified on disposable macOS fixtures; Linux has not been exercised,
+and Windows is outside this experiment. APFS copy-on-write is measured only
+on a plain-file fixture and is not part of the verification runner.

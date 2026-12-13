@@ -33,6 +33,10 @@ The scan shows its progress. **Cancel** stops it; leaving Storage does not inter
 
 The branch is always kept, so you can check it out again later. Only the folder goes.
 
+### About worktree measurements
+
+Automatic measurements can reuse recent sizes for unchanged-looking worktrees in the current profile. For example, a build that grows an existing file deep inside `target` may not show up straight away. Use **Measure again** to walk every current worktree. Size estimates don't decide what can safely be removed: the daemon checks the checkout again before deleting anything.
+
 ## Nekko Cloud
 
 On Pro (5 GB) and Enterprise (20 GB), a second bar shows your plan's storage split into synced chats, Library files, kept revisions (old versions of Library files, held for 30 days) and shares. Manage them from **Library** and **Sync settings**. Syncing keeps a copy in Nekko Cloud; it doesn't free space on this computer.
@@ -52,3 +56,56 @@ The phone apps don't show this page; freeing space on a computer is done at that
 **Run storage audit** starts a folderless chat with the selected model. Claude Code requires a workspace, so choose another provider for this folderless audit. Its first turn receives category sizes, available disk space and counts of protected and unused Nekko runner images. It has no tools that can act. It does not inspect external VM libraries or treat similarly sized images as duplicates. To clean up, review the items in Settings → Storage and confirm separately.
 
 Once at least 15 clean, unlocked worktrees have been unused for **more than seven days** and their current commits are confirmed merged, Nekko also offers the audit at the top of the window. It checks the recorded remote default branch or the exact head of a merged PR. A pushed feature branch alone does not count; unavailable merge proof is skipped. **Not now** snoozes this reminder for a week. The manual audit remains available.
+
+## Experiment: checkpoint and reopen a checkout (macOS CLI)
+
+This opt-in experiment is **separate from Settings → Storage**. It creates its
+own private bare clone and linked checkout. It cannot adopt an existing checkout,
+and app-owned worktrees are not candidates. Choose a new path with an existing
+parent outside any worktree, and use a trusted local Git source or HTTPS/SSH URL
+with an already published branch:
+
+```sh
+root="$HOME/storage-experiment"
+node scripts/storage-lifecycle.mjs init "$root" https://github.com/ORG/REPO.git topic
+node scripts/storage-lifecycle.mjs use "$root" git status
+node scripts/storage-lifecycle.mjs preview "$root"
+# After checking the displayed path, branch, commit and checkpoint location:
+node scripts/storage-lifecycle.mjs hibernate "$root" --confirm 'PASTE-TICKET'
+node scripts/storage-lifecycle.mjs restore "$root"
+```
+
+Use `use` for foreground work, not detached or persistent processes. Close editors,
+terminals and watchers using the checkout before previewing. Preview does not
+move or delete anything; its single-use ticket expires after ten minutes. A new
+preview or `use` invalidates the previous ticket. `bytes` is the size of tracked
+file contents, not a promise of net disk savings: the bare clone and one full
+bundle remain, and creating the bundle needs temporary disk space. The source is
+checked for the **exact** branch tip, not a cached remote ref or a merged PR. The
+CLI does not push. Git user/system configuration and prompts are disabled in
+lifecycle operations; private sources that need unsupported credentials are refused.
+
+Only clean, unlocked checkouts with supported, byte-identical tracked files can
+hibernate. Ignored data (including build output), empty extra directories,
+submodules, symlinks, files over 64 MiB, foreign file ownership, ACLs and extended
+attributes other than macOS provenance are not included in the checkpoint and
+block removal. The bundle holds committed Git history for the selected branch,
+not local artifacts, chat data, or filesystem metadata. The CLI checks the bundle
+in a fresh empty repository before removal and before offline restore. Restore
+refuses an occupied path or a missing/changed branch rather than replacing it.
+
+If interrupted, inspect the private root before continuing. An `activity.lock`
+directory is never cleared automatically after a crash. After confirming no process
+is active, remove only that empty lock directory. If a `quarantine-*` directory
+remains, inspect its contents and Git's worktree list (`git -C "$root/repo.git"
+worktree list`). If it contains the checkout, move it back with `git worktree move`
+only after confirming the original path is absent; if the quarantine is empty,
+remove only that empty directory after verifying the Git inventory. Never force
+remove, prune or overwrite a checkout to recover. Keep `checkpoint.bundle`:
+if the private repository is lost, it can also be cloned into a new empty path
+with `git clone --branch topic "$root/checkpoint.bundle" NEW-PATH`.
+
+Do not use this on a shared checkout. The foreground lock serializes CLI users,
+macOS `lsof` helps identify outside use, and revalidation after moving to private
+quarantine helps catch races. These are not a filesystem transaction or a guarantee
+against uncooperative or invisible writers. No production hibernation is enabled.

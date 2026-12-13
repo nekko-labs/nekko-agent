@@ -79,6 +79,10 @@ export default defineConfig({
     // link and stayed blank through every reload.
     resolve: { dedupe: ['react', 'react-dom'], conditions: ['source', ...defaultClientConditions] },
     build: {
+      // electron-vite disables minification by default, even for the renderer.
+      // Shrink the JS the desktop and Local Web UI parse without rewriting CSS.
+      minify: true,
+      cssMinify: false,
       rollupOptions: {
         input: { index: resolve(__dirname, 'src/renderer/index.html') },
       },

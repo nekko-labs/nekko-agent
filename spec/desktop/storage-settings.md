@@ -108,6 +108,17 @@ A refresh icon (Gentleface `refresh`) at the top right of the page measures agai
 
 nekkod measures, never the renderer. `storage:usage` returns the last measurement at once, with each category's bytes (or `measuring`) and when it was taken, and starts a fresh one in the background when the last is over 10 minutes old or the caller asks. Folder walks run on blocking threads, one category at a time per volume, never follow symlinks, and skip folders they cannot read. Worktree sizes are measured per worktree, in parallel, and kept so Git management can show them. Free and total disk space are read directly. Progress polling does not remeasure runner images. Chat history sizes use file metadata rather than parsing transcripts; app caches are counted once. Opening the page, cleaning up, or the low-disk notice never waits on a walk.
 
+### Daemon inventory and review contract (#4877)
+
+- The daemon keeps in-memory measurements for up to eight recently used profiles, with up to 2,048 checkout samples per profile. A profile switch does not reuse another profile’s data. A changed project list gets its own snapshot; each new measurement refreshes the Git inventory and drops samples for checkouts no longer listed. All discovered checkouts still count toward the total.
+- An automatic measurement reuses a sample for up to 30 minutes if the checkout identity, branch/head and root/index modification times still match. Deep file changes can escape this inexpensive test. **Measure again** bypasses reuse; size and freed-space figures are estimates, not deletion authority.
+- Overlapping idle previews for the same profile and project configuration join one check. Each caller has its own handle; cancelling one leaves other callers alone. Once the last caller leaves, no further eligibility checks are scheduled, but in-flight work can finish. New previews do not reuse completed eligibility. Polling handles expire within ten minutes, with at most 16 per profile, 64 overall and four active jobs.
+- An idle row may include opaque `reviewKey`. Compare only for equality in the same profile and use it only when present. It binds the Git repository, linked checkout incarnation, branch, HEAD and `pushed`/`merged` reason. Recreating the checkout at the same path and HEAD changes the key. Missing metadata means no durable review identity; do not fall back to path to restore a reviewed choice. Future key versions may invalidate saved choices.
+- `storage:removeWorktrees` accepts `[[{"root":"…","expectedReviewKey":"…"}]]` (the outer array is IPC arguments), or the existing array of path strings. A guarded target needs both a matching key and fresh eligibility on that specific checkout. A missing or malformed key on an object is rejected, not downgraded. Legacy strings are still revalidated but make no claim about which incarnation was reviewed. #4876 owns renderer integration; an older daemon must not be sent the new object form without identity support.
+- Fresh validation reads Git and active use independently of preview and size caches. Merged-PR proof is looked up again and tied to the same checkout/branch and exact current HEAD. The daemon never forces removal or deletes a branch. External programs can still change the filesystem between validation and the Git command; validation is not a filesystem transaction.
+
+The daemon and shared contract are implemented in source. Packaged and cross-platform verification and combined renderer/daemon review are separate from this change.
+
 ## Editions
 
 - **Desktop**: everything above.
@@ -141,3 +152,24 @@ Tracked in [#3504](https://github.com/nekko-labs/nekko-agent/issues/3504).
 **Run storage audit** starts a folderless chat with the selected model. Claude Code requires a workspace, so choose another provider for this folderless audit. Its first turn receives category sizes, available disk space and counts of protected and unused Nekko runner images. It has no tools that can act. It does not inspect external VM libraries or treat similarly sized images as duplicates. To clean up, review the items in Settings → Storage and confirm separately.
 
 Once at least 15 clean, unlocked worktrees have been unused for **more than seven days** and their current commits are confirmed merged, Nekko also offers the audit at the top of the window. It checks the recorded remote default branch or the exact head of a merged PR. A pushed feature branch alone does not count; unavailable merge proof is skipped. **Not now** snoozes this reminder for a week. The manual audit remains available.
+
+## Opt-in checkout checkpoint experiment (#4881)
+
+`[implemented in the macOS CLI; not integrated into app-owned worktree cleanup]`
+
+A developer can set up a separate, private experimental checkout of a published
+branch, preview hibernation, confirm a short-lived review ticket, and restore the
+original branch and exact file contents offline. Hibernation preserves the branch
+and a standalone local Git bundle verified in a fresh repository before removal.
+Restore verifies the bundle and the recreated checkout and refuses to overwrite
+an existing destination or rewind a branch. No app-owned worktree can be enrolled.
+
+Only a clean, unlocked experimental checkout at the exact published branch tip is
+eligible. Active use, dirty or ignored data, unexpected file types or metadata,
+missing publication proof and detected changes after review block removal. A
+foreground activity lock, macOS open-file inspection and a recheck in quarantine
+reduce races; they do not establish safety for uncooperative writers or daemon/app
+worktrees. The CLI uploads no checkpoint data and has no automatic schedule. See
+[Storage](../../docs/storage.md#experiment-checkpoint-and-reopen-a-checkout-macos-cli)
+for usage and recovery. Verify using disposable macOS Git fixtures; other platforms
+and production use are outside this experiment.

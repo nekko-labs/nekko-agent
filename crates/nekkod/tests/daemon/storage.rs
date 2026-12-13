@@ -108,15 +108,18 @@ async fn removes_idle_worktrees_and_keeps_their_branches() {
     git(&repo, &["update-ref", "refs/remotes/origin/idle", "idle"]);
     git(&repo, &["update-ref", "refs/remotes/origin/busy", "busy"]);
     // Only `idle` has been quiet for 73 hours.
-    let then = std::time::SystemTime::now() - std::time::Duration::from_secs(73 * 3600);
-    let gitdir = git(&idle, &["rev-parse", "--absolute-git-dir"]);
-    for p in ["HEAD", "index", "logs/HEAD"]
-        .map(|f| std::path::Path::new(gitdir.trim()).join(f))
-        .into_iter()
-        .chain([idle.clone()])
-    {
-        std::fs::File::open(p).unwrap().set_modified(then).unwrap();
-    }
+    let age_idle = || {
+        let then = std::time::SystemTime::now() - std::time::Duration::from_secs(73 * 3600);
+        let gitdir = git(&idle, &["rev-parse", "--absolute-git-dir"]);
+        for p in ["HEAD", "index", "logs/HEAD"]
+            .map(|f| std::path::Path::new(gitdir.trim()).join(f))
+            .into_iter()
+            .chain([idle.clone()])
+        {
+            std::fs::File::open(p).unwrap().set_modified(then).unwrap();
+        }
+    };
+    age_idle();
     let d = start_with(&data);
     let ws = json!({ "workspaces": [{ "id": "w1", "name": "project", "path": repo.to_string_lossy(), "addedAt": 1 }] });
     assert_eq!(post(d.port, "settings:update", json!([ws]), Some(TOKEN)).await.0, 200);
@@ -129,8 +132,38 @@ async fn removes_idle_worktrees_and_keeps_their_branches() {
     assert_eq!(preview["idle"][0]["reason"], "pushed");
     assert_eq!(preview["kept"]["recent"], 1, "{preview}");
 
+    let root = roots[0];
+    let key = preview["idle"][0]["reviewKey"].as_str().expect("review identity");
+    git(&repo, &["worktree", "remove", root]);
+    git(&repo, &["worktree", "add", "-q", root, "idle"]);
+    age_idle();
+    let (_, replacement) = post(d.port, "storage:idleWorktrees", json!([]), Some(TOKEN)).await;
+    let current = &replacement["idle"][0];
+    assert_eq!(current["head"], preview["idle"][0]["head"]);
+    assert_eq!(current["root"], preview["idle"][0]["root"]);
+    assert_eq!(current["branch"], preview["idle"][0]["branch"]);
+    assert_ne!(current["reviewKey"], key);
+    let remove = |key: &str| json!([[{"root": root, "expectedReviewKey": key}]]);
+    let (_, stale) = post(d.port, "storage:removeWorktrees", remove(key), Some(TOKEN)).await;
+    assert!(stale["failed"][0]["error"].to_string().contains("changed"), "{stale}");
+    assert!(idle.exists());
+
+    let current_key = current["reviewKey"].as_str().unwrap();
+    std::fs::write(idle.join("untracked"), "work not in Git").unwrap();
+    let (_, dirty) = post(d.port, "storage:removeWorktrees", remove(current_key), Some(TOKEN)).await;
+    assert_eq!(dirty["failed"][0]["error"], "It has uncommitted changes.");
+    assert!(idle.join("untracked").exists());
+    std::fs::remove_file(idle.join("untracked")).unwrap();
+    age_idle();
+
     let busy_root = busy.to_string_lossy().into_owned();
-    let (status, done) = post(d.port, "storage:removeWorktrees", json!([[roots[0], busy_root]]), Some(TOKEN)).await;
+    let (status, done) = post(
+        d.port,
+        "storage:removeWorktrees",
+        json!([[{"root": root, "expectedReviewKey": current_key}, busy_root]]),
+        Some(TOKEN),
+    )
+    .await;
     assert_eq!(status, 200, "{done}");
     assert_eq!(done["removed"].as_array().map(Vec::len), Some(1), "{done}");
     assert_eq!(done["failed"][0]["error"], "It was used in the last 3 days.", "{done}");

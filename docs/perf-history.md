@@ -15,6 +15,21 @@ Any PR that measures a performance change adds an entry here in the same PR (see
 AGENTS.md). Newest first, under the month. Keep to this shape:
 
 ```
+### #4880 Opt-in Cargo target slots (2026-12-14)
+Area: dev build
+Result: mixed (Cargo artifact reuse, no demonstrated wall-clock improvement)
+Conditions: Apple M1 Max, macOS 27.2.1, Cargo 1.96.0, one dependency-free offline
+library, alternating fresh targets with one pooled cold run and two warm runs.
+
+| Metric | Before | After |
+|---|---|---|
+| Wall-clock elapsed (ms) | 217, 262, 218 | 391 (cold), 239, 229 (warm) |
+| Cargo result | Compiling, Compiling, Compiling | Compiling, Fresh, Fresh |
+
+Why: the pool reuses compiled output, but process startup, compatibility probes
+and cache accounting matter at this scale. This is a fixture measurement, not a
+Nekko Agent workspace speedup claim. Source: `node --test scripts/storage-pool.test.mjs`.
+
 ### #123 Short title (YYYY-MM-DD)
 Area: dev build | packaging | renderer | GPU/memory | local inference | engine daemon | perf harness
 Result: improvement | regression | mixed | no effect | measurement fix
@@ -39,6 +54,48 @@ profiled diagnostics and full product gates separate. Do not infer causality fro
 single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
+
+### #4891 Minify production renderer JavaScript (2026-12-14)
+Area: renderer | Result: mixed
+Conditions: Windows, Ryzen 9 9950X3D, Chrome 156 headless, Local Web UI on a2f58908d, same daemon and scripted provider. [Report and reproduction](../reports/performance-2026-12-14.md).
+
+Startup sample JS fell from 6,306,169 to 3,524,417 bytes. Median navigation to board marker 343.5 to 301.5 ms (three alternating batches of five fresh profiles per build). This excludes Electron launch. Vite minification reduces source to parse, CSS unchanged. Full latency p95: composer 9.6 to 9.6 ms, warm chat 10.6 to 10.9 ms, cold frame 30.0 to 45.7 ms, cold history 39.3 to 49.2 ms. Reverse-order quick check (optimized first): baseline to optimized p95, warm 9.9 to 13.4 ms (10), cold frame 32.9 to 47.6 ms and history 57.8 to 48.0 ms (11), typing 8.7 to 6.1 ms (40). Cold frame medians improved in both runs (22.7 to 19.7 ms full and 24.3 to 23.4 ms quick), but both tails worsened. Profile slow remounts before attributing the difference to minification.
+### #4879 Disposable Node install snapshots (2026-12-14)
+Area: dev build
+Result: mixed (working CoW reuse; no timing win in this sample)
+Conditions: MacBookPro18,2, arm64 macOS 27.2.1, APFS, Node 26.8.1, npm 11.19.0;
+three disposable Git exports of `6347c054a`, 651 packages, one sequential
+sample per mode, separate empty npm cache for both fresh installs.
+
+| Wall time | Plain isolated npm ci | Snapshot miss + publish | Verified snapshot hit |
+|---|---:|---:|---:|
+| Scripts-disabled install | 7.14 s | 15.01 s | 9.20 s |
+
+The hit avoided npm fetching and extraction, but walked and hashed both trees;
+creating the first snapshot also cost time. The snapshot accounted for
+621,477,899 logical bytes including the metadata allowance, not measured
+physical blocks saved. The APFS clone succeeded and the three trees had distinct
+inodes for the inspected file; changing the restored file did not change the
+original or snapshot. Source: #4879 verification. More samples and a physical
+allocation measurement are needed before generalizing.
+
+### #4882 Deferred Git checkout and APFS fixture experiment (2026-12-14)
+Area: dev build
+Result: mixed
+Conditions: arm64 MacBookPro18,2, macOS 27.2.1 on APFS, Git 2.55.0,
+Node 26.8.1, five rotated warm runs on a 768-file synthetic fixture.
+
+| Metric | Before | After |
+|---|---:|---:|
+| Initial checkout latency (linked eager vs standalone sparse) | 118.68 ms | 279.42 ms |
+| Initial logical working files | 25,165,824 B | 1,572,864 B |
+| Additional Git metadata and objects | 68,509 B | 25,233,413 B |
+| Warm plain-file seed duplication (copy vs APFS `clonefile`) | 126.85 ms | 10.74 ms |
+
+Why: the sparse cone saves working files but copies the pinned Git objects;
+virtual blob access instead reads in place (19.15 ms for 32 KiB, no checkout).
+The APFS clone was a benchmark, not a checkout mode, and no physical savings
+were measured. Source: [fixture report and all samples](../reports/storage-checkout-benchmark.md).
 
 ### #4759 Whole-GPU loads that would spill into system memory are capped (2026-12-12)
 Area: local inference | GPU/memory
@@ -2185,6 +2242,8 @@ first token excluded). The model was never slow; we were reporting half its
 speed. Source: [#152](https://github.com/nekko-labs/nekko-agent/pull/152).
 
 ## Unmeasured
+
+- Storage inventory (#4877): overlapping previews share one scan, and automatic measurements reuse unchanged worktree samples for up to 30 minutes. Fixture tests exercise reuse and invalidation; real-project walk time, GitHub traffic, and memory footprint were not measured.
 
 - Shell tool for local models (2026-12-12, #4760, #4761, #4763, #4765): token-efficiency change, nothing re-measured. The case, from one Qwen4 chat on Windows as recorded in the issues: 153 `bash` commands, 61 marked failed (35 searches that found nothing, 18 `| head` in cmd.exe), 131 commands starting with `cd /d <repo> &&`, and two outputs (82 KB and 170 KB) that put 32k and 36k tokens into the context. Searches that find nothing now read `(no matches)`, Git's POSIX helpers are on the Windows PATH, a `cd` carries over, and a local or small-context model's result is capped at 8,000 UTF-16 units with the whole output saved to a file. Checked only by unit and integration tests. Not measured: the same task on Qwen4 before and after (failed-command count, output tokens, context tokens, turn time).
 - Idle build daemons stop by themselves (2026-12-06, #4243): memory freed, not measured end to end with a real build. The case that started it, read on Windows 11 from the Nekko daemon's `processes:list` (private working set) at 13:23, six minutes after the last of 12 Android builds in 21 minutes: a Gradle 9.8.1 daemon held 1711 MB and the Kotlin 2.4.21 compile daemon under it 2336 MB, both `-Xmx3g`, both idle; Gradle's own timeouts would have kept them 3 and 2 hours. Auto stop now ends such daemons after 15 idle minutes (the default), and quitting ends them on every OS. Checked only against a fake Gradle daemon in the Windows daemon integration test (stopped 1 to 2 minutes after a 1 minute setting). Not measured: memory before and after auto stop with a real Gradle build, and the cost the next build pays to start the daemons again (a cold Gradle plus Kotlin start against a warm one on the same project).
