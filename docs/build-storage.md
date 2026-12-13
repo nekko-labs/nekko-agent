@@ -79,3 +79,42 @@ Only use the helper and cache with trusted input and tools under the same local
 user. The digest detects corruption, not replacement of both the data and the
 metadata by a same-user writer. APFS was exercised locally; Linux reflink and
 Windows support were not verified (Windows is not supported by the helper).
+
+## Deferred Git checkout experiment (#4882)
+
+Use Node.js and Git 2.43 or newer on macOS/Linux. This developer CLI is opt-in;
+Nekko Agent still opens and creates normal worktrees by default. Start by
+pinning a **local, trusted repository** to a commit:
+
+```sh
+source=/absolute/path/to/repository
+commit=$(node scripts/storage-checkout.mjs pin "$source" HEAD)
+node scripts/storage-checkout.mjs ls "$source" "$commit"
+node scripts/storage-checkout.mjs read "$source" "$commit" README.md
+
+checkout=$(node scripts/storage-checkout.mjs checkout --disposable "$source" "$commit" scripts)
+node scripts/storage-checkout.mjs expand "$checkout" docs
+```
+
+`ls` emits NUL-delimited `git ls-tree` records (mode, type, OID, tab, path).
+`read` emits raw blob bytes, including a symlink's stored target text rather
+than following the link. Neither opens mutable source files, installs Git
+hooks, or fetches missing objects. Commands buffer up to 64 MiB of Git output;
+use plain Git for larger queries. This is not a virtual filesystem mount.
+
+Only `checkout --disposable` writes files, into a newly generated private
+`/tmp/nekko-checkout-*/checkout`. It uses a standalone detached shallow Git
+repository with no remote, hardlinks, or object-store dependency on the source.
+The shallow transfer still copies the pinned tree's objects: sparsity saves
+working files, not the pinned tree's blob transfer. Cone mode includes files at
+the top level and alongside ancestor directories. Omit directories for root
+files only, or use `--full` for all tracked files. `expand` adds directories to
+an existing cone and refuses ordinary worktrees, moved HEADs, and dirty,
+untracked, or ignored files. Do not run other writers during materialization
+or expansion. There is no implicit submodule checkout or smudge/LFS filter;
+projects that depend on those need the standard checkout workflow.
+
+Manually retire only the private parent of the exact path printed by `checkout`,
+after checking that no process uses it and saving anything you intend to keep.
+No source branches, worktrees, or files are deleted. A commit that still needs
+virtual access must remain available in the source object store.

@@ -32,3 +32,16 @@ The local snapshot store is age-, count- and size-bounded and never cleaned in
 the background. No new default install behavior, lifecycle support, shared
 writable dependency directory, or cloud cache. Linux reflink verification is
 pending; Windows is out of scope. See [the workflow](../../docs/build-storage.md#reuse-node-installs-for-disposable-verification-4879).
+
+## Deferred Git checkout experiment (#4882)
+
+Implemented as an opt-in developer CLI, fixture-verified on macOS. Read-only
+work can list and read committed Git objects without allocating another
+checkout. When a tool needs physical files, create a new standalone disposable
+checkout at that exact commit, then add directories without dropping the
+previous selection. Expansion must refuse normal worktrees and preserve dirty
+or unpublished content; the source's checkout, index, refs and configuration
+must not change. No implicit network fetch, no shared writable dependency tree,
+and no default behavior change in Nekko Agent. Virtual reads do not offer a
+filesystem mount, and partial object transfer and product integration are not
+implemented. See [the workflow](../../docs/build-storage.md#deferred-git-checkout-experiment-4882).
