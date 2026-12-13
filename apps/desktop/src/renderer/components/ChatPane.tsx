@@ -34,7 +34,7 @@ import { ContextMenu, ContextAction } from './ContextMenu.js';
 import { measuredUsageCost } from './ChatPane.cost.js';
 import { chatPaneSettings, chatModelChoice, initialChatBrain } from './ChatPane.settings.js';
 import { BranchIcon, CopyIcon, ControlPanelIcon, PhotoIcon, FileIcon, FolderIcon, WandIcon } from '../icons.js';
-import { attachmentName, attachmentOnlyText, readComposerImage, pastedFileName, planAttachment, unreadableNote } from '../composerAttachments.js';
+import { attachmentName, attachmentOnlyText, isHeicPhoto, MAX_ATTACHMENT_BYTES, MAX_INLINE_CHARS, readComposerImage, pastedFileName, planAttachment, unreadableNote } from '../composerAttachments.js';
 import { needsProviderSetup } from './providers/providerSetup.js';
 import { revealEditorCaret } from './agent-console/editorCaret.js';
 import React, { Suspense, lazy, memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -192,9 +192,6 @@ function queuedTitle(item: QueuedPrompt): string {
   if (payload.videos?.length) bits.push(`${payload.videos.length} video${payload.videos.length === 1 ? '' : 's'}`);
   return bits.join(' · ');
 }
-
-/** Videos ride in the request as data URLs; past this they stall local servers and blow cloud limits. */
-const MAX_VIDEO_BYTES = 40_000_000;
 
 /**
  * How often a running turn re-reads its context bundle. Each completed step is
@@ -1015,6 +1012,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // A dragged composer height, or null to size to the draft. See COMPOSER_H_KEY.
   const [composerH, setComposerH] = useState<number | null>(readComposerHeight);
   const composerSectionRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const attachMenuRef = useRef<HTMLDivElement>(null);
@@ -2442,7 +2440,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     const toast = useStore.getState().pushToast;
     const read: string[] = [];
     for (const source of sources) {
-      try { read.push(await readPhoto(source)); }
+      try {
+        const photo = typeof source !== 'string' && isHeicPhoto(source)
+          ? await readComposerImage(source, readImage, window.nekko.normalizeHeic) : source;
+        read.push(await readPhoto(photo));
+      }
       catch (e) { toast('error', (e as Error).message); }
     }
     if (!read.length) return;
@@ -2455,7 +2457,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const editPicture = useCallback((src: string) => { void addPhotos([src]); }, [addPhotos]);
   const addPhotoFiles = (files: File[]) => {
     const photos = photoFiles(files);
-    if (photos.length < files.length) useStore.getState().pushToast('info', 'Photo chats edit PNG, JPEG and WebP pictures; other files were left out.');
+    if (photos.length < files.length) useStore.getState().pushToast('info', 'Photo chats edit HEIC, PNG, JPEG and WebP pictures; other files were left out.');
     if (photos.length) void addPhotos(photos);
   };
   const canCompose = imageMode || hasProvider;
@@ -2775,19 +2777,26 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     const videos: string[] = [];
     const paths: Array<{ path: string; note?: string }> = [];
     const toast = useStore.getState().pushToast;
+    let remaining = [...pendingImages, ...pendingVideos].reduce((n, url) => n - url.length, MAX_INLINE_CHARS);
     for (const file of files) {
-      const plan = planAttachment(file, window.nekko.pathForFile(file), mediaSupport);
       try {
-        if (plan.kind === 'image') {
-          images.push(await readComposerImage(file, readImage, window.nekko.normalizeHeic));
-          continue;
-        }
-        if (plan.kind === 'video') {
-          if (file.size > MAX_VIDEO_BYTES) { toast('error', `${file.name || 'Video'} is over 40 MB. Trim it or attach it as a file.`); continue; }
-          videos.push(await readImage(file));
-          continue;
-        }
+        const path = window.nekko.pathForFile(file);
+        const plan = planAttachment(file, path, mediaSupport);
         if (plan.kind === 'path') { paths.push({ path: plan.path, note: plan.note }); continue; }
+        if (file.size > MAX_ATTACHMENT_BYTES) throw new Error('Use a file under 18 MB or attach it from desktop.');
+        if (plan.kind === 'image' || plan.kind === 'video') {
+          // Check before allocating a video data URL. A HEIC may shrink significantly on conversion.
+          const fits = isHeicPhoto(file) || Math.ceil(file.size / 3) * 4 <= remaining;
+          const url = fits ? await readComposerImage(file, readImage, window.nekko.normalizeHeic) : null;
+          if (!url || url.length > remaining) {
+            if (!path) throw new Error('Send fewer photos or videos together.');
+            paths.push({ path, note: 'Preview limit reached: attached as a file' });
+            continue;
+          }
+          remaining -= url.length;
+          (plan.kind === 'image' ? images : videos).push(url);
+          continue;
+        }
         const dataUrl = await readImage(file);
         const saved = await window.nekko.importAttachment(sessionId, pastedFileName(file), dataUrl);
         paths.push({ path: saved, note: plan.note });
@@ -2797,7 +2806,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     }
     if (images.length) setPendingImages((current) => [...current, ...images]);
     if (videos.length) setPendingVideos((current) => [...current, ...videos]);
-    if (paths.length) await attachPaths(paths);
+    if (paths.length) {
+      try { await attachPaths(paths); }
+      catch (e) { toast('error', `Couldn't attach files: ${(e as Error).message}`); }
+    }
     if ((images.length || videos.length) && mediaSupport.image === 'unknown') {
       toast('info', `${modelLabel} hasn't said whether it accepts photos or videos. They'll be sent; the reply will tell.`);
     }
@@ -2833,24 +2845,17 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     addPhotoFiles(unique);
   };
 
+  // Scope drops to the editable chat under the pointer, not every mounted
+  // composer. React portals (modals) and internal pane/text drags stay separate.
+  const acceptsDrop = (e: React.DragEvent) => editableComposer && paneShown && canCompose && session
+    && !e.defaultPrevented && e.currentTarget.contains(e.target as Node) && e.dataTransfer.types.includes('Files');
   const onDropFiles = (e: React.DragEvent) => {
-    const files = Array.from(e.dataTransfer?.files ?? []);
-    if (files.length && imageMode && canCompose) {
-      e.preventDefault();
-      e.stopPropagation();
-      addPhotoFiles(files);
-      return;
-    }
-    if (!files.length || imageMode || !canCompose) return;
+    if (!acceptsDrop(e)) return;
     e.preventDefault();
     e.stopPropagation();
-    void addAttachments(files);
-  };
-
-  const addFiles = async () => {
-    const picked = await window.nekko.openFilesDialog();
-    if (!session || !picked.length) return;
-    await attachPaths(picked.map((path) => ({ path, note: unreadableNote(attachmentName(path)) ?? undefined })));
+    const files = Array.from(e.dataTransfer.files);
+    if (imageMode) addPhotoFiles(files);
+    else void addAttachments(files);
   };
 
   const removeAttachedPath = async (path: string) => {
@@ -3407,7 +3412,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     <ChatCodeRun.Provider value={codeRun}>
     <ChatImages.Provider value={chatImages}>
     {/* Portaled popups (the Mode panel and its lists) bubble here through React but are not part of the chat. */}
-    <div ref={paneRef} onContextMenu={(e) => { if (surface === 'composer' || e.defaultPrevented || !e.currentTarget.contains(e.target as Node) || (e.target as HTMLElement).closest('a, img, textarea, [contenteditable], [data-agent-logs]')) return; e.preventDefault(); const picked = window.getSelection(); setChatMenu({ x: e.clientX, y: e.clientY, selection: picked && e.currentTarget.contains(picked.anchorNode) ? picked.toString() : '' }); }} data-session-id={sessionId} data-pane-hidden={paneShown ? undefined : ''} data-chat-surface={surface} data-clean-start={cleanStart || undefined} className="relative flex h-full min-h-0 min-w-0 overflow-hidden">
+    <div ref={paneRef}
+      onDragOver={(e) => { if (acceptsDrop(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } }}
+      onDrop={onDropFiles}
+      onContextMenu={(e) => { if (surface === 'composer' || e.defaultPrevented || !e.currentTarget.contains(e.target as Node) || (e.target as HTMLElement).closest('a, img, textarea, [contenteditable], [data-agent-logs]')) return; e.preventDefault(); const picked = window.getSelection(); setChatMenu({ x: e.clientX, y: e.clientY, selection: picked && e.currentTarget.contains(picked.anchorNode) ? picked.toString() : '' }); }} data-session-id={sessionId} data-pane-hidden={paneShown ? undefined : ''} data-chat-surface={surface} data-clean-start={cleanStart || undefined} className="relative flex h-full min-h-0 min-w-0 overflow-hidden">
       {savePrompt && canSavePrompt && <SavePromptDialog kind={savePrompt.kind} initialBody={savePrompt.body} onClose={() => setSavePrompt(null)} />}
       {contextChangeNotice && <ContextChangeNotice tokens={ctx ? ctxUsed : undefined} change={contextChangeNotice} hasAttachments={pendingImages.length + pendingVideos.length + freshPaths.length > 0} onClose={closeContextNotice} onMove={movePromptToNewChat} />}
       {chatMenu && <ContextMenu x={chatMenu.x} y={chatMenu.y} onClose={() => setChatMenu(null)}>
@@ -4024,8 +4032,6 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                 )}
                 <div
                   className="composer-editor-wrap relative"
-                  onDragOver={(e) => { if (!imageMode && e.dataTransfer.types.includes('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } }}
-                  onDrop={onDropFiles}
                 >
                   {/* The → badge announces the ghost-accept key, top-right in the
                       editor's padding so it never overlaps the text. */}
@@ -4069,7 +4075,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                       ref={photoInputRef}
                       className="hidden"
                       type="file"
-                      accept="image/png,image/jpeg,image/webp"
+                      accept="image/png,image/jpeg,image/webp,.heic,.heif"
                       multiple
                       onChange={(e) => {
                         const files = Array.from(e.target.files ?? []);
@@ -4130,7 +4136,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                         <button
                           role="menuitem"
                           className="flex w-full items-center gap-2 rounded-lg px-3 py-1 text-left text-xs hover:bg-surface-2"
-                          onClick={() => { closeAttachMenu(); void addFiles(); }}
+                          onClick={() => { closeAttachMenu(); fileInputRef.current?.click(); }}
                           onMouseEnter={dismissAttachFly}
                         >
                           <FileIcon className="h-3.5 w-3.5 shrink-0" />
@@ -4273,6 +4279,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                         })}
                       </div>
                     )}
+                    <input ref={fileInputRef} className="hidden" type="file" multiple onChange={(e) => {
+                      const files = Array.from(e.target.files ?? []);
+                      e.target.value = '';
+                      if (files.length) void addAttachments(files);
+                    }} />
                     <input
                       ref={imageInputRef}
                       className="hidden"

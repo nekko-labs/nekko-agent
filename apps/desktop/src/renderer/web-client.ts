@@ -642,6 +642,7 @@ function makeWebClient(): NekkoApi {
       const p = window.prompt('File path(s) on the server to attach (comma-separated):');
       return p ? p.split(',').map((s) => s.trim()).filter(Boolean) : [];
     },
+    normalizeHeic: (dataUrl) => call(IpcChannels.attachmentNormalizeHeic, dataUrl),
     // A browser never learns where a pasted file lives; everything is imported.
     pathForFile: () => '',
     importAttachment: (sessionId, name, dataUrl) => call(IpcChannels.attachmentImport, sessionId, name, dataUrl),
