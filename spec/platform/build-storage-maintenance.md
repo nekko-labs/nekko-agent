@@ -16,3 +16,19 @@ Implemented maintenance command (Windows cleanup validation in progress): `npm r
 - **Managed connectors** `[planned]`, pre-registered OAuth apps for Gmail/Drive/Slack/Discord.
 - **Relay tiers + free push + fair-share limiter** `[planned]`, see "Hosted relay tiers, free notifications and what the server may know" under phone remote control: free content-free push for all, a limited and fair-queued free traffic tier, Cloud lifts the limits, self-hosting gets everything for free.
 - **PII-free server analytics** `[planned]`, aggregate counters only (platforms, versions, coarse region, content-free event names, tier and limit hits), daily-salted identifiers, 24-hour raw-log rotation, a visible opt-out on both apps.
+
+
+## Disposable verification installs (#4879)
+
+Implemented and checked on a macOS APFS fixture: a developer can explicitly opt
+in to a local npm snapshot instead of downloading and expanding the same locked
+install for each disposable verification checkout. An eligible hit produces
+independently writable root and workspace dependency trees, with workspace
+links resolving only to the current checkout. Reuse requires compatible
+manifest, lockfile, install policy and runtime inputs and checks snapshot
+integrity. A miss or unavailable snapshot uses an isolated scripts-disabled
+install for supported inputs. Existing dependency trees are not replaced.
+The local snapshot store is age-, count- and size-bounded and never cleaned in
+the background. No new default install behavior, lifecycle support, shared
+writable dependency directory, or cloud cache. Linux reflink verification is
+pending; Windows is out of scope. See [the workflow](../../docs/build-storage.md#reuse-node-installs-for-disposable-verification-4879).
