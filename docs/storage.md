@@ -8,7 +8,7 @@ One bar shows the whole disk: what Nekko keeps, what other apps and files use, a
 
 | Row | What it holds | Cleanup |
 | --- | --- | --- |
-| Agent worktrees | Every extra checkout of your projects' repositories, made by chats or by agents running `git worktree add`, and how much of that is build output (`node_modules`, `target` and the like). | **Remove idle worktrees…** and **See all** (Settings → Tools → Git management). |
+| Agent worktrees | Every extra checkout of your projects' repositories, made by chats or by agents running `git worktree add`, and how much of that is build output (`node_modules`, `target` and the like). | **Review idle worktrees…** and **See all** (Settings → Tools → Git management). |
 | CI runner images | The macOS and Linux images your [CI runners](ci-runners.md) use, and any old image they no longer use. | **Review images…**: remove an unused image, one at a time. |
 | Models | Downloaded models and their runtimes. | **Open Models**, to remove a model on its own. Never cleaned in bulk. |
 | App caches | The desktop app's browser caches. | **Clear caches…** Desktop app only. |
@@ -17,9 +17,13 @@ One bar shows the whole disk: what Nekko keeps, what other apps and files use, a
 
 Measuring runs in the background and never holds up the app: the page opens with the last result, a row still being measured says *Measuring…*, and **Measure again** starts a fresh count.
 
-### Remove idle worktrees
+### Review idle worktrees
 
-The preview shows how many worktrees have been checked. **Cancel** or **Hide** stops the check without removing anything. When it finishes, the preview lists every worktree it would remove, with its size and why it is safe, and you can untick any of them (or use **Select all** and **Deselect all**). A worktree is offered only when all of these hold, checked again right before it is removed:
+The scan shows its progress. **Cancel** stops it; leaving Storage does not interrupt an in-flight scan in the same window. Open the review again to resume it, or use **Scan again** to check for changes.
+
+**Keep**, **Pin** (keeps the row at the top), and **Snooze 7 days** exclude that checkout from selection. Clear the decision in the row to make it selectable again. The current app profile remembers these choices, the merge-status filter, the new-or-changed filter and the list scroll position locally. Choose **Mark current scan reviewed** to set the comparison point for **New or changed only**. **PR merged** and **Pushed only** are separate filters: a pushed checkout is not necessarily merged. Select and deselect affect only shown rows, and hidden selections are not included in removal.
+
+**Review removal…** shows the specific folders and estimated size. Confirm **Remove** to run a fresh check. If any selected checkout changed or is no longer eligible, nothing is removed from that batch and the updated list is shown. A selection is remembered only when the daemon supplies a checkout identity; older daemons require a fresh selection when reopened and cannot distinguish otherwise identical checkouts recreated at the same path. Each confirmed checkout with an identity sends that same identity to the daemon. The daemon checks it again before removal and keeps a checkout that changed while earlier rows were being processed. Older daemons still get paths only. This is a recheck, not an atomic filesystem operation. Every removal still gets the daemon's own safety check:
 
 - it has no uncommitted changes, untracked files included;
 - it isn't locked and no running chat uses it;
