@@ -32,6 +32,22 @@ on macOS with disposable concurrency, ownership and eviction fixtures and an
 offline Cargo build. Linux runtime verification and full-workspace performance
 measurements remain open. See the [usage guide](../../docs/build-storage.md).
 
+## Opt-in storage budgets and growth checks (#4883)
+
+Developers can measure explicitly named local roots, set per-root logical byte
+budgets and a free-space floor, and compare two matching snapshots with a
+per-root growth allowance. A breached threshold must be distinguishable from
+an invalid or incomplete scan. Logical sizes, estimated allocated blocks and
+volume free space are separate measures, not interchangeable disk savings.
+
+The CLI reads metadata only, discovers no roots, and never manages or deletes
+real data. A separate deterministic 100-task experiment runs deduplication,
+cold compression and causal one-slot prewarming on fresh disposable fixtures.
+Acceptance includes byte-for-byte restores and comparison with untreated
+baselines. See [usage and limits](../../docs/build-storage.md#report-storage-pressure-and-growth-4883).
+This is developer tooling, not a Settings feature, quota, retention policy, or
+production cache change. Verification is fixture-only; production impact is unknown.
+
 ## Disposable verification installs (#4879)
 
 Implemented and checked on a macOS APFS fixture: a developer can explicitly opt
