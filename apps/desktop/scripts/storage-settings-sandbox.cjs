@@ -6,7 +6,7 @@ const out = process.env.NEKKO_INTEGRATION_OUT;
 if (!out) throw Error('Launch through layout-evidence-integration.cjs');
 app.setPath('userData', path.join(out, 'profile'));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const report = { captures: [], checks: [], errors: [] };
+const report = { captures: [], checks: [], errors: [], rendererErrors: [] };
 const GB = 1e9, GiB = 2 ** 30;
 // This Mac's sizes on 2026-11-26, at the point the disk had 14 GB free.
 const fixture = {
@@ -25,10 +25,10 @@ const fixture = {
     { name: 'old-image-tart-2026-10-29', bytes: 76 * GB, modifiedAt: Date.UTC(2026, 9, 29), inUse: false, kind: 'other' },
   ],
   preview: { idle: [
-    { root: '/Users/me/code/nekko-agent/.worktrees/compact-agents-panel', projectName: 'nekko-agent', branch: 'compact-agents-panel', head: 'a1b2c3d4', bytes: 2.4 * GB, reason: 'pushed' },
-    { root: '/Users/me/code/nekko-agent/.worktrees/p4-fleet', projectName: 'nekko-agent', branch: 'feat/p4-fleet', head: 'b2c3d4e5', bytes: 1.9 * GB, reason: 'merged' },
-    { root: '/Users/me/code/nekko-agent/.worktrees/3467-compact-cloud-models', projectName: 'nekko-agent', branch: '3467-compact-cloud-models', head: 'c3d4e5f6', bytes: 1.8 * GB, reason: 'merged' },
-    { root: '/Users/me/code/nekko-agent/.worktrees/claude-usage-unified-windows', projectName: 'nekko-agent', branch: 'claude-usage-unified-windows', head: 'd4e5f6a7', bytes: 1.6 * GB, reason: 'pushed' },
+    { root: '/Users/me/code/nekko-agent/.worktrees/compact-agents-panel', projectName: 'nekko-agent', branch: 'compact-agents-panel', head: 'a1b2c3d4', reviewKey: 'fixture-agents', bytes: 2.4 * GB, reason: 'pushed' },
+    { root: '/Users/me/code/nekko-agent/.worktrees/p4-fleet', projectName: 'nekko-agent', branch: 'feat/p4-fleet', head: 'b2c3d4e5', reviewKey: 'fixture-fleet', bytes: 1.9 * GB, reason: 'merged' },
+    { root: '/Users/me/code/nekko-agent/.worktrees/3467-compact-cloud-models', projectName: 'nekko-agent', branch: '3467-compact-cloud-models', head: 'c3d4e5f6', reviewKey: 'fixture-cloud', bytes: 1.8 * GB, reason: 'merged' },
+    { root: '/Users/me/code/nekko-agent/.worktrees/claude-usage-unified-windows', projectName: 'nekko-agent', branch: 'claude-usage-unified-windows', head: 'd4e5f6a7', reviewKey: 'fixture-usage', bytes: 1.6 * GB, reason: 'pushed' },
     { root: '/Users/me/code/nekko-agent/.worktrees/merge-sweep-2518', projectName: 'nekko-agent', branch: null, head: '8c1e0a2ff', bytes: 1.2 * GB, reason: 'pushed' },
   ], kept: { recent: 14, dirty: 9, unpushed: 3, running: 1 } },
   cloud: { signedIn: true, oauthPending: false, keysStoredIn: 'macOS Keychain', account: { email: 'you@example.com', plan: 'pro', canSync: true },
@@ -38,9 +38,9 @@ const fixture = {
 app.whenReady().then(async () => {
   session.defaultSession.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file:|data:|blob:|devtools:)/.test(d.url) }));
   session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
-  const win = new BrowserWindow({ width: 1440, height: 1000, useContentSize: true, show: false, focusable: false, skipTaskbar: true, webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false, offscreen: true } });
+  const win = new BrowserWindow({ width: 1440, height: 1000, useContentSize: true, x: -5000, y: -5000, show: false, focusable: false, skipTaskbar: true, webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false, offscreen: true } });
   win.on('focus', () => report.errors.push('took focus'));
-  win.webContents.on('console-message', e => { if (e.level === 'error') console.error(e.message.slice(0, 500)); });
+  win.webContents.on('console-message', e => { if (e.level === 'error') { report.rendererErrors.push(e.message.slice(0, 500)); console.error(e.message.slice(0, 500)); } });
   const run = s => win.webContents.executeJavaScript(s, true);
   const shot = async name => { await run(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))`); const f = path.join(out, `${name}.png`); fs.writeFileSync(f, (await win.capturePage(undefined, { stayHidden: true })).toPNG()); report.captures.push(f); };
   const check = async (name, expression) => { const ok = await run(expression); report.checks.push({ name, ok }); if (!ok) throw Error(name); };
@@ -63,7 +63,7 @@ app.whenReady().then(async () => {
       f.bridge.getDiskSpace = async () => d.usage.disk;
       f.bridge.listRunnerImages = async () => d.images;
       f.bridge.scanIdleWorktrees = async ({ action }) => {
-        if (action === 'start') { window.scanPolls = 0; return { id: 1, total: null, checked: 0 }; }
+        if (action === 'start') { window.scanStarts = (window.scanStarts || 0) + 1; window.scanPolls = 0; return { id: 1, total: null, checked: 0 }; }
         if (action === 'cancel') return null;
         const checked = [18, 64, 112, 148, 158][Math.min(window.scanPolls++, 4)];
         return { id: 1, total: 158, checked, preview: checked === 158 ? d.preview : null };
@@ -99,7 +99,14 @@ app.whenReady().then(async () => {
       await run(`document.querySelector('[data-storage-refresh]').click()`);
       await sleep(100);
     }
+    const modern = await run(`${worktreeButton}.textContent.includes('Review idle')`);
     await run(`${worktreeButton}.click()`); await sleep(490);
+    if (modern && !process.env.NEKKO_STORAGE_PROGRESS_ONLY) {
+      await run(`layoutFixture.store.getState().setView('command')`); await sleep(250);
+      await run(`layoutFixture.store.getState().setView('settings')`); await sleep(150);
+      if (await run(`${worktreeButton}?.getAttribute('aria-expanded') === 'false'`)) await run(`${worktreeButton}.click()`);
+      await check('reopening Storage resumes the same scan', 'window.scanStarts === 1');
+    }
     await check('preview shows a real completed count', `Number(${progress}?.getAttribute('aria-valuenow')) > 0 && ${progress}?.getAttribute('aria-valuemax') === '158'`);
     await sleep(180); await shot('storage-checking-desktop');
     if (process.env.NEKKO_STORAGE_PROGRESS_ONLY) {
@@ -112,7 +119,7 @@ app.whenReady().then(async () => {
       }
       if ([...counts].filter(Boolean).length < 2) throw Error('less than two measured progress values');
       report.progressValues = [...counts];
-      if (await run(`${worktreeButton}.getAttribute('aria-expanded') === 'true'`)) await run(`${worktreeButton}.click()`);
+      if (await run(`${worktreeButton}.getAttribute('aria-expanded') === 'true'`)) await run(`${button('Cancel')}.click()`);
       win.setContentSize(390, 844); await sleep(350);
       await run(`${worktreeButton}.click()`); await sleep(490);
       await run(`${progress}.parentElement.scrollIntoView({ block: 'center' })`); await sleep(150);
@@ -121,22 +128,83 @@ app.whenReady().then(async () => {
       await check('narrow preview fits and shows progress', `(${progress}?.getBoundingClientRect().right ?? Infinity) <= innerWidth && Number(${progress}?.getAttribute('aria-valuenow')) > 0`);
       await run(`${button('Cancel')}.click()`);
       await check('cancelling does not remove anything', `!${progress} && !window.removed`);
-      report.bounds = win.getBounds(); report.visible = win.isVisible();
-      if (report.visible) throw Error('fixture became visible');
+      report.bounds = win.getBounds(); report.visible = win.isVisible(); report.focusable = win.isFocusable();
+      if (report.visible || report.focusable || report.bounds.x >= 0) throw Error('fixture was not hidden, non-focusable and off-screen');
       fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 2));
       app.exit(0);
       return;
     }
     for (let i = 0; i < 35 && await run(`!!${progress}`); i++) await sleep(100);
-    await check('preview lists 5 selected', `document.body.textContent.includes('5 of 5 selected')`);
-    await run(`${button('Deselect all')}.click()`); await sleep(100);
-    await check('deselect all disables remove', `${button('Remove 0 worktrees')}.disabled`);
-    await run(`${button('Select all')}.click()`); await sleep(100);
-    await run(`document.querySelector('input[data-worktree$="claude-usage-unified-windows"]').click()`); await sleep(100);
-    await run(`document.querySelector('[role=alertdialog]').scrollIntoView({ block: 'center' })`); await sleep(150);
-    await shot('storage-remove-idle-worktrees');
+    await check('preview starts without selection in the durable review', modern ? `document.body.textContent.includes('0 of 5 shown selected')` : `document.body.textContent.includes('5 of 5 selected')`);
+    if (!modern) await run(`${button('Deselect all')}.click()`);
+    await check('empty selection cannot open removal', `${button(modern ? 'Review removal…' : 'Remove 0 worktrees')}.disabled`);
+    await run(`${button(modern ? 'Select all shown' : 'Select all')}.click()`);
+    await run(`document.querySelector('input[data-worktree$="claude-usage-unified-windows"]').click()`);
+    const panel = modern ? '[data-idle-worktrees="review"]' : '[role=alertdialog]';
+    const center = sel => `document.querySelector(${JSON.stringify(sel)}).scrollIntoView({ block: 'center' })`;
+    await run(center(panel)); await sleep(180);
+    await shot(modern ? '4876-after-review-desktop' : '4876-before-review-desktop');
+    win.setContentSize(360, 844); await sleep(250);
+    await run(`${center(panel)}; document.querySelector('.settings-content').scrollTop += document.querySelector('${panel}').getBoundingClientRect().top - 285`); await sleep(180);
+    await check('review fits width at 360 in Dusk', `document.querySelector('${panel}').getBoundingClientRect().right <= innerWidth`);
+    await shot(modern ? '4876-after-review-narrow' : '4876-before-review-narrow');
+    await run(`document.documentElement.dataset.theme = 'light'`); await sleep(250);
+    await check('review fits width at 360 in Light Nekko', `document.querySelector('${panel}').getBoundingClientRect().right <= innerWidth`);
+    await shot(modern ? '4876-after-review-narrow-light' : '4876-before-review-narrow-light');
+    win.setContentSize(1440, 1000); await run(`document.documentElement.dataset.theme = 'dark'`); await sleep(250);
+    if (modern) {
+      const { PNG } = require('pngjs');
+      const { GifWriter } = require('omggif');
+      const frames = [];
+      let clip;
+      const frame = async (delay = 9) => {
+        if (!clip) clip = await run(`(() => { const r = document.querySelector('${panel}').getBoundingClientRect(); return { x: Math.floor(r.x), y: Math.floor(r.y), width: Math.ceil(r.width), height: Math.ceil(r.height + 12) }; })()`);
+        const image = await win.capturePage(clip, { stayHidden: true });
+        frames.push({ ...PNG.sync.read(image.toPNG()), delay });
+      };
+      await run(center(panel)); await sleep(180);
+      await frame(45);
+      // Pixel frames record checkbox-to-confirmation and back, not a live delete.
+      await run(`${button('Review removal…')}.click()`);
+      for (let i = 0; i < 6; i++) { await sleep(35); await frame(i === 5 ? 70 : 7); }
+      await check('confirmation shows only the four selected and never starts removal', `document.querySelector('[role=alertdialog]').querySelectorAll('[data-worktree-row]').length === 4 && !window.removed`);
+      await shot('4876-after-confirm-desktop');
+      await run(`${button('Back to review')}.click()`);
+      for (let i = 0; i < 6; i++) { await sleep(35); await frame(i === 5 ? 45 : 7); }
+      const palette = new Map();
+      for (const { data } of frames) for (let i = 0; i < data.length; i += 4) {
+        const rgb = data[i] << 16 | data[i + 1] << 8 | data[i + 2];
+        palette.set(rgb, (palette.get(rgb) || 0) + 1);
+      }
+      const colours = [...palette].sort((a, b) => b[1] - a[1]).slice(0, 256).map(([rgb]) => rgb);
+      while (colours.length < 256) colours.push(0);
+      const { width, height } = frames[0];
+      const bytes = Buffer.alloc(width * height * frames.length * 2 + 1024);
+      const gif = new GifWriter(bytes, width, height, { palette: colours, loop: 0 });
+      const indices = new Map(colours.map((c, i) => [c, i]));
+      for (const { data, delay } of frames) {
+        const pixels = new Uint8Array(width * height);
+        for (let j = 0; j < pixels.length; j++) {
+          const i = j * 4, rgb = data[i] << 16 | data[i + 1] << 8 | data[i + 2];
+          if (!indices.has(rgb)) {
+            const dist = c => ((c >> 16) - data[i]) ** 2 + (((c >> 8) & 255) - data[i + 1]) ** 2 + ((c & 255) - data[i + 2]) ** 2;
+            let nearest = 0;
+            for (let k = 1; k < colours.length; k++) if (dist(colours[k]) < dist(colours[nearest])) nearest = k;
+            indices.set(rgb, nearest);
+          }
+          pixels[j] = indices.get(rgb);
+        }
+        gif.addFrame(0, 0, width, height, pixels, { delay });
+      }
+      const recording = path.join(out, '4876-review-motion.gif');
+      fs.writeFileSync(recording, bytes.subarray(0, gif.end()));
+      report.captures.push(recording);
+      await run(`${button('Review removal…')}.click()`);
+    }
+    await run(center('[role=alertdialog]')); await sleep(150);
     await check('nothing removed before confirming', '!window.removed');
-    await run(`${button('Remove 4 worktrees')}.click()`); await sleep(900);
+    await run(`${button('Remove 4 worktrees')}.click()`);
+    for (let i = 0; i < 50 && !(await run(`document.querySelector('[data-idle-worktrees=removing]')?.textContent.includes('Removing 2 of 4…')`)); i++) await sleep(100);
     await check('shows removal progress', `document.querySelector('[data-idle-worktrees="removing"]')?.textContent.includes('Removing 2 of 4…') && !!document.querySelector('[data-worktree-state="removed"]')`);
     await run(`document.querySelector('[data-idle-worktrees]').scrollIntoView({ block: 'center' })`); await sleep(150);
     await shot('storage-removing-worktrees');
@@ -178,8 +246,8 @@ app.whenReady().then(async () => {
     for (let i = 0; i < 100 && !(await run(`!!document.querySelector('[data-merged-reminder]') && !!window.layoutFixture`)); i++) await sleep(100);
     await run(`(() => { const f = layoutFixture, d = JSON.parse(new URLSearchParams(location.search).get('inventory')); f.bridge.getStorageUsage = async () => d.usage; f.bridge.listRunnerImages = async () => d.images; f.bridge.setSessionOptions = async (id, opts) => Object.assign(f.records.find(s => s.id === id), opts); document.querySelector('[data-merged-reminder] button').click(); })()`); await sleep(800);
     await check('reminder starts audit with merge context and does not remove anything', `layoutFixture.lastSend?.noTools === true && layoutFixture.lastSend.text.includes('at least 15 merged') && !window.removed && !window.removedImage && !window.cachesCleared`);
-    report.bounds = win.getBounds(); report.visible = win.isVisible();
-    if (report.visible) throw Error('fixture became visible');
+    report.bounds = win.getBounds(); report.visible = win.isVisible(); report.focusable = win.isFocusable();
+    if (report.visible || report.focusable || report.bounds.x >= 0) throw Error('fixture was not hidden, non-focusable and off-screen');
   } catch (e) { report.errors.push(String(e.stack || e)); }
   fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 2));
   console.log(JSON.stringify({ checks: report.checks.length, failed: report.checks.filter(c => !c.ok).map(c => c.name), errors: report.errors }, null, 2));
