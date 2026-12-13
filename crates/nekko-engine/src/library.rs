@@ -463,9 +463,10 @@ fn recover_unreadable(root: &Root, p: &str, name: Option<&str>, row: &mut Map<St
 
 /// Which header checks a stored row has been through. Bump it when a check is
 /// added (an unknown tensor type and a minimum engine build are the first, an
-/// MTP head the third):
+/// MTP head the third, a sparse-attention indexer's key cache in the KV layout
+/// the fourth):
 /// rows below it are read once more, and then carry the answer in the index.
-const HEADER_CHECKS: u64 = 3;
+const HEADER_CHECKS: u64 = 4;
 
 /// A row described before the header checks existed (or before the latest one)
 /// gets their answers once, from its header, and is marked so it is not read
@@ -494,6 +495,11 @@ fn refresh_header_checks(stored: &mut Map<String, Value>, p: &str) -> bool {
         return false;
     };
     put_header_checks(stored, &meta);
+    // The KV layout is read again with them: one read before the indexer's
+    // cache was counted leaves it out.
+    if let Some(l) = meta.kv_layout {
+        stored.insert("kvLayout".into(), l.to_value());
+    }
     true
 }
 

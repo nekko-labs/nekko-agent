@@ -9,9 +9,23 @@ enum PlanDisplay: String, CaseIterable, Identifiable {
     var label: String {
         switch self {
         case .full: String(localized: "Show full plan")
-        case .balanced: String(localized: "Balanced · 3 rows (default)")
-        case .one: String(localized: "Show 1 row")
+        case .balanced: String(localized: "Timeline and current step (default)")
+        case .one: String(localized: "Timeline only")
         case .hidden: String(localized: "Hide entirely")
+        }
+    }
+}
+
+/// Settings → Accessibility → Reduce motion. `system` follows the iPhone's own
+/// Reduce Motion; `always` keeps Nekko still even when it is off. There is no
+/// "never": the app does not undo an iPhone that asked for less motion.
+enum ReduceMotionChoice: String, CaseIterable, Identifiable {
+    case system, always
+    var id: Self { self }
+    var label: String {
+        switch self {
+        case .system: String(localized: "Match iPhone")
+        case .always: String(localized: "Always")
         }
     }
 }
@@ -33,6 +47,7 @@ final class Prefs {
 
     /// `matchComputer` or a desktop preset id (`system` follows this iPhone).
     var planDisplay: PlanDisplay { didSet { d.set(planDisplay.rawValue, forKey: "planDisplay") } }
+    var reduceMotion: ReduceMotionChoice { didSet { d.set(reduceMotion.rawValue, forKey: "reduceMotion") } }
     var theme: String { didSet { d.set(theme, forKey: "theme") } }
     /// Face ID / passcode on every open and every return. On by default.
     var appLock: Bool { didSet { d.set(appLock, forKey: "appLock") } }
@@ -121,9 +136,10 @@ final class Prefs {
     init(defaults: UserDefaults = .standard) {
         d = defaults
         planDisplay = defaults.string(forKey: "planDisplay").flatMap(PlanDisplay.init(rawValue:)) ?? .balanced
+        reduceMotion = defaults.string(forKey: "reduceMotion").flatMap(ReduceMotionChoice.init(rawValue:)) ?? .system
         // bool(forKey:) also reads `-key YES|NO` launch arguments (UI tests).
         func flag(_ k: String, _ fallback: Bool) -> Bool { defaults.object(forKey: k) == nil ? fallback : defaults.bool(forKey: k) }
-        theme = d.string(forKey: "theme").flatMap { $0 == Self.matchComputer || ThemePreset.find($0) != nil ? $0 : nil } ?? Self.matchComputer
+        theme = d.string(forKey: "theme").flatMap { $0 == Self.matchComputer || ThemePreset.find($0) != nil || Appearance.isPluginThemeId($0) ? $0 : nil } ?? Self.matchComputer
         appLock = flag("appLock", true)
         hapticNeedsYou = flag("hapticNeedsYou", true)
         hapticDone = flag("hapticDone", false)

@@ -139,8 +139,8 @@ fn measure(
     settings: &Value,
     store: &nekko_store::SessionStore,
 ) {
-    let pictures = dir_size(&profile.join("sessions").join("blobs"));
-    let history = store.history_usage().0 + dir_size(&profile.join("attachments"));
+    let (sessions, pictures) = store.history_bytes();
+    let history = sessions + dir_size(&profile.join("attachments"));
     s.put(json!({ "id": "history", "bytes": history, "detail": { "picturesBytes": pictures } }));
     let models = Some(Path::new(models_dir)).filter(|m| !models_dir.is_empty() && m.is_absolute());
     for c in data_categories(data, models) {
@@ -219,9 +219,7 @@ pub fn data_categories(data: &Path, models_dir: Option<&Path>) -> Vec<Value> {
             elsewhere_bytes = bytes;
         }
     }
-    let desktop = data.join("desktop");
-    let caches: u64 = CACHE_DIRS.iter().map(|n| dir_size(&desktop.join(n))).sum();
-    let mut other = 0u64;
+    let (mut caches, mut other) = (0u64, 0u64);
     for e in std::fs::read_dir(data).into_iter().flatten().flatten() {
         let name = e.file_name();
         let name = name.to_string_lossy();
@@ -229,7 +227,18 @@ pub fn data_categories(data: &Path, models_dir: Option<&Path>) -> Vec<Value> {
             continue;
         }
         let Ok(kind) = e.file_type() else { continue };
-        if kind.is_dir() {
+        if kind.is_dir() && name == "desktop" {
+            for child in std::fs::read_dir(e.path()).into_iter().flatten().flatten() {
+                let Ok(kind) = child.file_type() else { continue };
+                if kind.is_dir() && child.file_name().to_str().is_some_and(|n| CACHE_DIRS.contains(&n)) {
+                    caches += dir_size(&child.path());
+                } else if kind.is_dir() {
+                    other += dir_size(&child.path());
+                } else if kind.is_file() {
+                    other += child.metadata().map(|m| m.len()).unwrap_or(0);
+                }
+            }
+        } else if kind.is_dir() {
             other += dir_size(&e.path());
         } else if kind.is_file() {
             other += e.metadata().map(|m| m.len()).unwrap_or(0);
@@ -238,7 +247,7 @@ pub fn data_categories(data: &Path, models_dir: Option<&Path>) -> Vec<Value> {
     vec![
         json!({ "id": "models", "bytes": models, "detail": { "elsewhere": elsewhere, "elsewhereBytes": elsewhere_bytes } }),
         json!({ "id": "caches", "bytes": caches }),
-        json!({ "id": "other", "bytes": other.saturating_sub(caches) }),
+        json!({ "id": "other", "bytes": other }),
     ]
 }
 

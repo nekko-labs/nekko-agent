@@ -4,6 +4,7 @@ import {
   PLAN_CATALOG, cloudError, guessPaymentCountry, paymentMethodsFor,
 } from '@nekko-agent/shared';
 import { price } from './PlanAndBilling.js';
+import { reducedMotionQuery } from '../../motion.js';
 
 export type PlanChoice = CatalogPlanId;
 
@@ -283,7 +284,7 @@ function MethodPreview({ method, plan, email, country, paying }: { method: Payme
 
 /** The card number types itself in, 28ms a character; at once with reduced motion. */
 function TypedNumber({ text }: { text: string }) {
-  const reduce = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const reduce = typeof window !== 'undefined' && reducedMotionQuery().matches;
   const [n, setN] = useState(reduce ? text.length : 0);
   useEffect(() => {
     if (n >= text.length) return;

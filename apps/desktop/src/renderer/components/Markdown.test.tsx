@@ -242,6 +242,18 @@ describe('Markdown', () => {
     expect(out).toContain('Alpha');
   });
 
+  it('uses compact clickable links in tables without changing rich links in prose', () => {
+    const link = '[Cloudflare R2 Standard](https://developers.cloudflare.com/r2/pricing/)';
+    const out = html(`| Source | Price |\n| :---: | ---: |\n| **${link}** | $18.32 |\n\n${link}`);
+    const [table, prose] = out.split('</table>');
+    expect(table).toContain('scope="col"');
+    expect(table).toContain('text-center');
+    expect(table).toContain('text-right');
+    expect(table).toContain('href="https://developers.cloudflare.com/r2/pricing/"');
+    expect(table).not.toContain('md-link-card');
+    expect(prose).toContain('md-link-card');
+  });
+
   it('renders fenced code without treating its contents as markdown', () => {
     const out = html('```ts\n- not a bullet\n```');
     expect(out).toContain('<pre');

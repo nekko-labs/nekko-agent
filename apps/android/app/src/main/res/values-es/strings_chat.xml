@@ -307,6 +307,7 @@
     <string name="plan_title">Plan</string>
     <string name="plan_done_of">%1$d de %2$d hechos</string>
     <string name="plan_folded_label">Plan, paso %1$d de %2$d: %3$s. Muestra el plan completo</string>
+    <string name="plan_timeline_step">Paso %1$d de %2$d: %3$s. %4$s. Abre este paso en el plan</string>
     <string name="plan_position">%1$d de %2$d</string>
     <string name="plan_paused">En pausa</string>
     <string name="plan_working">En curso</string>

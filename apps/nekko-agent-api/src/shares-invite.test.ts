@@ -1,0 +1,121 @@
+import { randomBytes } from "node:crypto";
+import { PGlite } from "@electric-sql/pglite";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { issueToken } from "./auth.js";
+import type { Db } from "./db.js";
+import { migrate } from "./migrate.js";
+import { buildServer } from "./server.js";
+import { InvalidSession, type SupabaseIdentity } from "./supabase.js";
+import { pgliteDb } from "./test-db.js";
+
+// Opening an invite without a Nekko Cloud account (decision 0177): choose an account or a one-time look.
+
+let db: Db;
+let app: ReturnType<typeof buildServer>;
+let deleted: string[];
+const TERMS = "2026-12-07_2026-12-10";
+
+/** A stand-in for Supabase: "sub|email" is a verified emailed-code session. */
+const verify = async (token: string): Promise<SupabaseIdentity> => {
+  const [subject, email] = token.split("|");
+  if (!subject || !email) throw new InvalidSession("bad");
+  return { subject, email, emailVerified: true };
+};
+
+beforeEach(async () => {
+  db = pgliteDb(new PGlite());
+  await migrate(db, undefined, { lock: false });
+  deleted = [];
+  app = buildServer({
+    db, allowedOrigins: [],
+    signIn: { supabaseUrl: "https://x.supabase.co", supabaseAnonKey: "anon", verify },
+    deleteAuthUser: async (s) => { deleted.push(s); },
+  });
+});
+afterEach(async () => { await app.close(); await db.close(); });
+
+const call = (token: string | null, method: "GET" | "POST" | "PUT", url: string, payload?: object) =>
+  app.inject({ method, url, headers: token ? { authorization: `Bearer ${token}` } : {}, payload });
+
+async function restrictedShare(people: Array<{ email: string; role: "viewer" | "editor" }>, access = "people") {
+  const { rows } = await db.query<{ id: string }>("insert into users (email, plan, email_verified) values ('philip@nekkolabs.com', 'team', true) returning id");
+  const owner = await issueToken(db, rows[0].id);
+  await call(owner, "PUT", "/v1/staff/features/library-cloud", { state: "on" });
+  const id = (await call(owner, "POST", "/v1/shares", { blob: randomBytes(200).toString("base64url"), access })).json().id as string;
+  await call(owner, "PUT", `/v1/shares/${id}/people`, { people });
+  return { id, owner };
+}
+const open = (id: string, body: object) => call(null, "POST", `/v1/s/${id}/open`, body);
+const users = async (email: string) => (await db.query("select id from users where lower(email) = $1", [email])).rows.length;
+
+describe("POST /v1/s/:id/open", () => {
+  it("asks someone without an account to choose, and makes nothing until they do", async () => {
+    const { id } = await restrictedShare([{ email: "dan@client.com", role: "viewer" }]);
+    const res = await open(id, { accessToken: "sub-dan|Dan@Client.com" });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ choose: true, email: "dan@client.com" });
+    expect(await users("dan@client.com")).toBe(0);
+    expect(deleted).toEqual([]);
+  });
+
+  it("makes the account past the waitlist, records the Terms accepted, and the token opens the file", async () => {
+    const { id, owner } = await restrictedShare([{ email: "dan@client.com", role: "editor" }]);
+    expect((await open(id, { accessToken: "sub-dan|dan@client.com", as: "account" })).json()).toEqual({ error: "terms-not-accepted" });
+    const res = await open(id, { accessToken: "sub-dan|dan@client.com", as: "account", terms: TERMS });
+    expect(res.statusCode).toBe(201);
+    const { token, account } = res.json();
+    expect(account).toMatchObject({ email: "dan@client.com", plan: "free" });
+    const consent = await db.query<{ kind: string; policy_version: string }>("select kind, policy_version from consent_history");
+    expect(consent.rows).toEqual([{ kind: "terms", policy_version: TERMS }]);
+    const file = await call(token, "GET", `/v1/s/${id}`);
+    expect(file.statusCode).toBe(200);
+    expect(file.json().role).toBe("editor");
+    expect((await call(owner, "GET", `/v1/shares/${id}`)).json().people[0].openedAt).toEqual(expect.any(String));
+  });
+
+  it("hands a guest the file once, keeps no account, and forgets their sign-in", async () => {
+    const { id, owner } = await restrictedShare([{ email: "dan@client.com", role: "viewer" }]);
+    const res = await open(id, { accessToken: "sub-dan|dan@client.com", as: "guest" });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ id, role: "viewer", blob: expect.any(String) });
+    expect(res.json().token).toBeUndefined();
+    expect(await users("dan@client.com")).toBe(0);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(deleted).toEqual(["sub-dan"]);
+    expect((await call(owner, "GET", `/v1/shares/${id}`)).json().people[0].openedAt).toEqual(expect.any(String));
+  });
+
+  it("refuses an address the file wasn't shared with, whatever it asks for", async () => {
+    const { id } = await restrictedShare([{ email: "dan@client.com", role: "viewer" }]);
+    for (const as of [undefined, "guest", "account"]) {
+      const res = await open(id, { accessToken: "sub-eve|eve@example.com", as, terms: TERMS });
+      expect(res.statusCode).toBe(403);
+    }
+    expect(await users("eve@example.com")).toBe(0);
+  });
+
+  it("signs in someone who already has an account, without asking", async () => {
+    const { id } = await restrictedShare([{ email: "aiko@acme.co", role: "viewer" }]);
+    await db.query("insert into users (email, plan, email_verified, auth_subject) values ('aiko@acme.co', 'pro', true, 'sub-aiko')");
+    const res = await open(id, { accessToken: "sub-aiko|aiko@acme.co" });
+    expect(res.statusCode).toBe(201);
+    expect((await call(res.json().token, "GET", `/v1/s/${id}`)).statusCode).toBe(200);
+    expect(deleted).toEqual([]);
+  });
+
+  it("answers plainly for a bad session, a stopped share and an unknown id", async () => {
+    const { id, owner } = await restrictedShare([{ email: "dan@client.com", role: "viewer" }]);
+    expect((await open(id, { accessToken: "nonsense" })).statusCode).toBe(401);
+    expect((await open(id, { accessToken: "sub-dan|dan@client.com", as: "everything" })).statusCode).toBe(400);
+    expect((await open("AAAAAAAAAAAAAAAAAAAAAA", { accessToken: "sub-dan|dan@client.com" })).statusCode).toBe(404);
+    await call(owner, "DELETE" as "PUT", `/v1/shares/${id}`);
+    expect((await open(id, { accessToken: "sub-dan|dan@client.com" })).statusCode).toBe(410);
+  });
+
+  it("is off without sign-in configured", async () => {
+    const bare = buildServer({ db, allowedOrigins: [] });
+    const res = await bare.inject({ method: "POST", url: "/v1/s/AAAAAAAAAAAAAAAAAAAAAA/open", payload: { accessToken: "a|b@c.co" } });
+    expect(res.statusCode).toBe(503);
+    await bare.close();
+  });
+});

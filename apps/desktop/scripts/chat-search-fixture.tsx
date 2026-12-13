@@ -3,7 +3,7 @@ import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { useStore } from '../src/renderer/store';
 import { putCachedSession } from '../src/renderer/sessionCache';
-import { clearLiveRun } from '../src/renderer/liveRuns';
+import { applyEvent, clearLiveRun } from '../src/renderer/liveRuns';
 import { ChatPane } from '../src/renderer/components/ChatPane';
 import { SHORTCUTS } from '../src/renderer/shortcuts';
 import '../src/renderer/styles.css';
@@ -90,7 +90,18 @@ function Fixture() {
     putCachedSession(record);
     setEpoch(e => e + 1);
   };
-  Object.assign(window, { integration: { reset, highlights, expectedScrollCount, paletteOpen: () => (useStore.getState() as any).paletteOpen } });
+  // A turn still running under the history: a note, two steps, then a note being written.
+  const live = () => {
+    const t = Date.now();
+    applyEvent({ type: 'text', sessionId: 'alpha', delta: 'Eight of nine files resolve cleanly. Finding the commit the layer was built on.' } as any, t - 240_000);
+    applyEvent({ type: 'tool_call', sessionId: 'alpha', call: { id: 'live-1', name: 'bash', input: { command: 'git log --oneline' } } } as any, t - 200_000);
+    applyEvent({ type: 'tool_result', sessionId: 'alpha', result: { toolCallId: 'live-1', output: 'ok' } } as any, t - 190_000);
+    applyEvent({ type: 'text', sessionId: 'alpha', delta: 'The correct base leaves 8 real conflicts. Looking at them.' } as any, t - 120_000);
+    applyEvent({ type: 'tool_call', sessionId: 'alpha', call: { id: 'live-2', name: 'bash', input: { command: 'git diff' } } } as any, t - 60_000);
+    applyEvent({ type: 'tool_result', sessionId: 'alpha', result: { toolCallId: 'live-2', output: 'ok' } } as any, t - 50_000);
+    applyEvent({ type: 'text', sessionId: 'alpha', delta: 'Resolving the conflicts.' } as any, t);
+  };
+  Object.assign(window, { integration: { reset, live, highlights, expectedScrollCount, paletteOpen: () => (useStore.getState() as any).paletteOpen } });
   React.useEffect(() => reset(), []);
   return <div style={{ height: '100vh', display: 'flex', flexDirection: 'column' }} className="bg-paper" key={epoch}>
     <main style={{ flex: 1, minHeight: 0 }}><ChatPane sessionId="alpha" /></main>

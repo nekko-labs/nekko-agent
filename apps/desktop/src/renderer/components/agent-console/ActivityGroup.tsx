@@ -34,7 +34,14 @@ export const LeadDots = () => <span className="dots dots-lead" aria-hidden="true
  * collapses to the old one-liner, so a 40-step turn doesn't take over the
  * transcript.
  */
-type ActivityGroupProps = { items: Activity[]; streaming?: boolean; turnRunning?: boolean; toolActivity?: LiveActivity; pendingCallId?: string; who?: Worker };
+/** `stamped`: each step group carries its first call's time for the swipe-left times. Only steps outside a transcript row (the live turn) need it: a row carries its own. */
+type ActivityGroupProps = { items: Activity[]; streaming?: boolean; turnRunning?: boolean; toolActivity?: LiveActivity; pendingCallId?: string; who?: Worker; stamped?: boolean };
+
+/** When a run of steps began, as its first call's local time. */
+function firstCallTime(items: Activity[]): string | undefined {
+  const at = items.find((it) => it.kind === 'tool')?.startedAt;
+  return at ? fmtTime(at) || undefined : undefined;
+}
 
 /** Thoughts stay visible in conversation order, outside collapsible tool groups. */
 export const ActivityGroup = memo(function ActivityGroup({ items, ...props }: ActivityGroupProps) {
@@ -67,7 +74,7 @@ export const ActivityGroup = memo(function ActivityGroup({ items, ...props }: Ac
   return <>{parts}</>;
 });
 
-const ToolActivityGroup = memo(function ToolActivityGroup({ items, streaming = false, toolActivity, pendingCallId, turnRunning = streaming, stateKey = 'group-open', folded = false }: { stateKey?: string; items: Activity[]; streaming?: boolean; turnRunning?: boolean; toolActivity?: LiveActivity; pendingCallId?: string; who?: Worker; folded?: boolean }) {
+const ToolActivityGroup = memo(function ToolActivityGroup({ items, streaming = false, toolActivity, pendingCallId, turnRunning = streaming, stateKey = 'group-open', folded = false, stamped = false }: { stateKey?: string; items: Activity[]; streaming?: boolean; turnRunning?: boolean; toolActivity?: LiveActivity; pendingCallId?: string; who?: Worker; folded?: boolean; stamped?: boolean }) {
   // Open while the turn runs (watching it work is the point), folded away
   // afterwards so a finished transcript reads as answers. Remembered per row,
   // so scrolling a transcript row out of the window and back keeps it as left.
@@ -107,7 +114,7 @@ const ToolActivityGroup = memo(function ToolActivityGroup({ items, streaming = f
   // The tip lists each group with its count, then lone calls by their purpose.
   const hoverText = [summary, ...rows.flatMap((r) => (r.kind === 'group' ? [`• ${rowHeadline(r, false)} (${r.calls.length})`] : r.step.item.kind === 'tool' ? [`• ${rowHeadline(r, false)}`] : []))].join('\n');
   return (
-    <div className={`${streaming ? 'fade-in ' : ''}font-mono text-xs`} data-activity-group>
+    <div className={`${streaming ? 'fade-in ' : ''}font-mono text-xs`} data-activity-group data-vt-stamp={stamped ? firstCallTime(items) : undefined}>
       <div className="flex min-w-0 items-center gap-1">
         <HoverTip label={ordinary ? hoverText : agents.length ? subagentSummary(agents[agents.length - 1].call) : watchCallHeadline(lastWatch.call, lastWatch.result)} multiline>
         <button

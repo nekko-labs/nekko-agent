@@ -7,7 +7,7 @@ Pick a model when the chat should stay on it. Turn on **Fusion** when replies an
 1. Open the chat's model picker. Under the Cloud and Local models is the **Fusion** row; turn its switch on.
 2. Choose a **Fusion strategy** under the switch: Balanced, Economical, Quality first, Local first, or Capacity fallback. The same setting is in **Settings → Agents → Fusion routing**, which the row links to.
 
-Balanced chooses a suitable capability level, then value. Economical prioritizes known per-turn cost among suitable models. Quality first prefers the strongest tier. Local first prefers a suitable local model, not an undersized one. Capacity fallback stays on the current provider while it can serve. Selection uses deterministic rules, with no extra classifier-model call. The route reason explains the choice.
+Balanced chooses a suitable capability level, then value. Economical prioritizes known per-turn cost among suitable models. Quality first prefers the strongest tier. Local first prefers a suitable local model, not an undersized one. Capacity fallback stays on the current provider while it has headroom. Fusion uses cached subscription limits and other active chats on the same sign-in as a pressure signal, without reading past chats or making another provider request. Selection uses deterministic rules, with no extra classifier-model call. The route reason explains the choice.
 
 Strategy is shared by Fusion chats; permission to switch providers is per-chat. Picking a model, or turning the switch off, turns switching off for that chat; off puts the chat on its provider's default model (or the first one that can run). Cloud-only/offline/incognito restrictions still apply and are not cleared by Fusion.
 

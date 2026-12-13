@@ -1,0 +1,493 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Research answers v4: sources row, a wide plum wave over ink text, word streaming, Reduce motion setting</title>
+<style>
+/* Plum tokens from apps/desktop/src/renderer/styles.css (light #5a2352, dusk dark #c084b5). */
+.light{--paper:#fbfbfd;--surface:#fff;--surface-2:#f2f2f7;--ink:#17171d;--ink-soft:#52525e;--ink-faint:#6c6c77;--line:#e8e8ef;
+  --accent:#5a2352;--accent-2:#8a4a7f;--wave:#260a22;--chip:#17171d0d;--chip-line:#17171d14;--user:#5a2352;--on-user:#fff;--sheet:#fffffff5}
+.dark{--paper:#0b0c14;--surface:#14151f;--surface-2:#1d1f2c;--ink:#eaeaf4;--ink-soft:#a3a4b6;--ink-faint:#87899b;--line:#252735;
+  --accent:#c084b5;--accent-2:#c99bb3;--wave:#7a4170;--chip:#ffffff0a;--chip-line:#ffffff17;--user:#c084b5;--on-user:#14151f;--sheet:#1d1f2cf7}
+*{box-sizing:border-box}
+body{margin:0;background:#101119;color:#fff;font:14px/1.45 -apple-system,"SF Pro Text",system-ui,"Segoe UI",sans-serif}
+header{padding:40px 40px 0;max-width:880px}
+h1{margin:0;font-size:24px;font-weight:600;text-wrap:balance}
+header p,.note{margin:8px 0 0;color:#a3a1b0}
+h2{font-size:16px;font-weight:600;margin:48px 40px 0}
+.canvas{display:flex;gap:32px;padding:16px 40px;align-items:flex-start;flex-wrap:wrap}
+.cap{font-size:13px;color:#a3a1b0;margin-bottom:10px;max-width:560px;min-height:58px}
+.cap b{color:#fff;font-weight:600;display:block}
+.ctl{padding:16px 40px 0;display:flex;gap:8px}
+.ctl button{min-height:36px;border:1px solid #3a3a47;border-radius:18px;background:none;color:#fff;font:inherit;font-size:13px;font-weight:500;padding:0 16px;cursor:pointer}
+.ctl button:hover{background:#ffffff10}
+
+/* ---------- the flowing gradient: the signature of this design ---------- */
+/* v4: text stays regular ink; only the wave is the primary (accent) colour. The band is wide
+   (10em, soft edges) and slow (one pass every 4.5s). --wx is the wave's x position, animated on the
+   paragraph; each word paints its own slice of the band from its offset --x, so words can fade in
+   individually (opacity inside one clipped gradient is ignored by browsers). */
+@property --wx{syntax:'<length>';inherits:true;initial-value:-240px}
+.stream{color:var(--ink);position:relative;animation:flow 4.5s cubic-bezier(.45,0,.55,1) infinite}
+@keyframes flow{from{--wx:-240px}to{--wx:1000px}}
+.stream .ch{--d:calc(var(--wx) - var(--x,0px));
+  background:linear-gradient(90deg,var(--ink) calc(var(--d) - 5em),var(--accent) var(--d),var(--ink) calc(var(--d) + 5em));
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+  /* Word-level arrival: each new word fades in over 240ms. */
+  animation:chin .24s cubic-bezier(.22,1,.36,1) both}
+@keyframes chin{from{opacity:0}}
+.settle .ch{background:none;color:inherit;animation:none}
+.settle{color:var(--ink)}
+.caret{display:none}
+@media (prefers-reduced-motion:reduce){.stream{animation:none}.stream .ch{animation:none;background:none;color:inherit}}
+.rm .stream{animation:none}.rm .stream .ch{animation:none;background:none;color:inherit}
+.big{font-size:34px!important;line-height:1.35!important;letter-spacing:-.01em}
+
+/* ---------- sources ---------- */
+.src-h{font-size:13px;color:var(--ink-faint);margin:16px 0 8px;display:flex;align-items:center;gap:8px}
+.src-h .spin{width:12px;height:12px;border-radius:50%;border:1.5px solid var(--chip-line);border-top-color:var(--accent);animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.srcs{display:flex;flex-wrap:wrap;gap:8px}
+.src{display:inline-flex;align-items:center;gap:8px;height:32px;padding:0 12px 0 5px;border-radius:16px;background:var(--chip);border:1px solid var(--chip-line);
+  color:var(--ink-soft);font-size:13px;white-space:nowrap;cursor:pointer;transition:background .12s,border-color .12s}
+.src:hover{border-color:color-mix(in srgb,var(--accent) 45%,transparent);color:var(--ink)}
+.src.hot{border-color:color-mix(in srgb,var(--accent) 45%,transparent);color:var(--ink);background:color-mix(in srgb,var(--accent) 10%,transparent)}
+.fav{width:22px;height:22px;border-radius:11px;display:grid;place-items:center;font-size:11px;font-weight:700;flex:none}
+.f1{background:#111;color:#fff}.f2{background:#111;color:#fff}.f3{background:#1b2440;color:#5aa9ff}.f4{background:#fff;color:#111;border:1px solid #0002;font-family:Georgia,serif}
+.src .n{color:var(--ink-faint)}
+.src.arrive{animation:arrive .26s cubic-bezier(.22,1,.36,1) both}
+@keyframes arrive{from{opacity:0;transform:translateY(4px) scale(.96)}}
+.src.ghost{opacity:.5;border-style:dashed}
+sup.c{font-size:10px;font-weight:600;color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,transparent);border-radius:6px;padding:0 4px;margin-left:2px;vertical-align:2px;line-height:1}
+.stream .caret{-webkit-text-fill-color:initial}
+.stream sup.c{color:var(--accent);-webkit-text-fill-color:var(--accent)}
+
+/* ---------- desktop window ---------- */
+.win{width:760px;height:560px;border-radius:12px;overflow:hidden;background:var(--paper);color:var(--ink);box-shadow:0 0 0 1px #3a3a47,0 16px 48px #0008;display:flex;flex-direction:column}
+.tb{height:40px;display:flex;align-items:center;gap:8px;padding:0 14px;border-bottom:1px solid var(--line);font-size:13px;color:var(--ink-soft)}
+.tb i{width:12px;height:12px;border-radius:6px;background:var(--line)}
+.tb span{margin-left:12px;font-weight:600;color:var(--ink)}
+.chat{flex:1;padding:24px 56px 0;overflow:hidden}
+.ubub{margin-left:auto;max-width:70%;width:fit-content;background:var(--user);color:var(--on-user);padding:9px 14px;border-radius:16px 16px 4px 16px;font-size:14px}
+.ans{margin-top:20px;font-size:15px;line-height:1.6}
+.ans p{margin:0 0 12px}
+.tool{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--ink-faint);margin-bottom:4px}
+.tool svg{width:14px;height:14px}
+.comp{margin:0 56px 20px;height:52px;border-radius:14px;background:var(--surface);border:1px solid var(--line);display:flex;align-items:center;padding:0 16px;color:var(--ink-faint);font-size:14px}
+.foot{display:flex;gap:16px;margin-top:4px;color:var(--ink-faint);font-size:12px}
+
+/* ---------- iPhone ---------- */
+.phone{position:relative;width:390px;height:844px;border-radius:48px;overflow:hidden;background:var(--paper);color:var(--ink);box-shadow:0 0 0 1px #3a3a47,0 16px 48px #0008;zoom:.72;flex:none}
+.sb{height:54px;display:flex;align-items:center;justify-content:space-between;padding:8px 32px 0 48px;font-weight:600;font-size:16px}
+.nav{height:44px;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:17px;position:relative}
+.nav b{position:absolute;left:16px;color:var(--accent);font-weight:400;font-size:28px;line-height:1}
+.pchat{padding:16px 18px}
+.pchat .ans{font-size:17px;line-height:1.5}
+.pchat .src{height:34px;font-size:14px}
+.pcomp{position:absolute;left:12px;right:12px;bottom:30px;height:52px;border-radius:26px;background:var(--surface-2);display:flex;align-items:center;padding:0 18px;color:var(--ink-faint);font-size:17px}
+.dim{position:absolute;inset:0;background:#0007}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:var(--sheet);border-radius:28px 28px 0 0;padding:10px 20px 40px;backdrop-filter:blur(20px)}
+.grab{width:36px;height:5px;border-radius:3px;background:var(--chip-line);margin:0 auto 14px}
+.sheet h4{margin:0 0 6px;font-size:20px}
+.sheet .sub{color:var(--ink-faint);font-size:14px;margin-bottom:12px}
+.srow{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--line)}
+.srow .fav{width:28px;height:28px;border-radius:14px;font-size:13px;margin-top:2px}
+.srow .t{font-size:16px;font-weight:500;line-height:1.3}
+.srow .u{font-size:13px;color:var(--ink-faint);margin-top:2px}
+.srow .k{margin-left:auto;font-size:13px;color:var(--ink-faint)}
+
+/* ---------- spec strip ---------- */
+.spec{display:grid;grid-template-columns:repeat(3,minmax(240px,1fr));gap:24px;padding:16px 40px 64px;max-width:1200px}
+.spec div{background:#181a25;border:1px solid #252735;border-radius:12px;padding:16px}
+.spec h3{margin:0 0 8px;font-size:14px}
+.spec p,.spec li{color:#a3a1b0;font-size:13px;margin:0}
+.spec ul{margin:0;padding-left:16px}
+.sw{display:flex;height:28px;border-radius:8px;overflow:hidden;margin:10px 0 6px}
+.sw span{flex:1}
+.spec .sw{padding:0;border:0;border-radius:8px;background:none}
+code{font:12px ui-monospace,SFMono-Regular,Menlo,monospace;color:#e9c6df}
+
+/* ---------- v3: Settings > Accessibility ---------- */
+.set{display:flex;height:620px}
+.rail{width:200px;flex:none;border-right:1px solid var(--line);padding:16px 10px;font-size:13px;color:var(--ink-soft)}
+.rail div{padding:7px 10px;border-radius:8px}
+.rail .on{background:var(--accent-soft,color-mix(in srgb,var(--accent) 14%,transparent));color:var(--ink);font-weight:500}
+.rail .grp{font-size:11px;color:var(--ink-faint);padding:14px 10px 4px;text-transform:uppercase;letter-spacing:.04em}
+.pane{flex:1;padding:24px 32px;overflow:hidden}
+.pane h3{margin:0;font-size:20px;font-weight:600}
+.pane h4{margin:28px 0 4px;font-size:15px;font-weight:600}
+.pane .lede{color:var(--ink-faint);font-size:13px;margin:4px 0 0}
+.srow2{display:flex;align-items:center;gap:20px;padding:14px 0;border-bottom:1px solid var(--line)}
+.srow2 .tt{font-size:14px;font-weight:500}
+.srow2 .dd{font-size:12px;color:var(--ink-faint);margin-top:2px;max-width:380px}
+.srow2 .cc{margin-left:auto;flex:none}
+.seg{display:inline-flex;background:var(--surface-2);border-radius:9px;padding:2px}
+.seg span{font-size:12px;padding:5px 12px;border-radius:7px;color:var(--ink-soft);cursor:pointer}
+.seg .on{background:var(--surface);color:var(--ink);font-weight:500;box-shadow:0 1px 2px #0002}
+.sel{font-size:13px;border:1px solid var(--line);border-radius:8px;padding:5px 28px 5px 10px;background:var(--surface);color:var(--ink);position:relative}
+.sel::after{content:"⌄";position:absolute;right:10px;top:2px;color:var(--ink-faint)}
+.sw2{width:38px;height:22px;border-radius:11px;background:var(--line);position:relative;display:inline-block}
+.sw2::after{content:"";position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:9px;background:#fff;box-shadow:0 1px 2px #0003}
+.sw2.on{background:var(--accent)}.sw2.on::after{left:18px}
+.sw2.dis{opacity:.45}
+.prev{margin-top:12px;padding:14px 16px;border-radius:10px;background:var(--surface);border:1px solid var(--line);font-size:14px;line-height:1.55}
+.prev small{display:block;font-size:11px;color:var(--ink-faint);margin-bottom:6px;text-transform:uppercase;letter-spacing:.04em}
+.tag{font-size:11px;color:var(--ink-faint);background:var(--surface-2);border-radius:6px;padding:2px 7px;margin-left:8px;font-weight:400}
+.ios-list{margin:8px 16px;background:var(--surface);border-radius:12px;overflow:hidden}
+.ios-row{display:flex;align-items:center;gap:12px;min-height:48px;padding:8px 16px;border-bottom:1px solid var(--line);font-size:17px}
+.ios-row:last-child{border-bottom:0}
+.ios-row .v{margin-left:auto;color:var(--ink-faint);font-size:17px}
+.ios-row .chk{margin-left:auto;color:var(--accent);font-weight:600}
+.ios-h{font-size:13px;color:var(--ink-faint);text-transform:uppercase;margin:22px 32px 6px;letter-spacing:.02em}
+.ios-f{font-size:13px;color:var(--ink-faint);margin:6px 32px 0;line-height:1.35}
+.prev .stream,.ios-list .stream{display:block}
+.phone .bigt{font-size:34px;font-weight:700;margin:4px 16px 4px}
+.phone.light{background:#f2f2f7}.phone.light .ios-list{background:#fff}
+</style>
+
+<header>
+  <h1>Research answers: show the sources, and let the live answer flow (v4)</h1>
+  <p>Two changes for desktop and iOS. (1) When Nekko searches or reads the web for a simple research or lookup ask, the sites it used appear as a numbered <b>Sources</b> row under the answer, filling in live while it searches. (2) The text Nekko is actively writing fades in a word at a time, and a wide, soft plum wave drifts through the regular ink text. When the turn ends it settles to ordinary ink, so finished history stays calm and readable.</p>
+  <p><b>v2:</b> the wave is now darker than the text (it was a light highlight), about a third as wide and lower contrast. New text arrives with a fast per-letter fade instead of popping in by the word.</p>
+  <p><b>v3:</b> adds an <b>Accessibility</b> section to Settings on desktop and iPhone with a <b>Reduce motion</b> control (Match system, On, Off). It turns off this wave and letter fade along with the app's other movement. See the Settings frames below.</p>
+  <p><b>v4:</b> no leading dot. The text stays the regular ink colour and only the wave is plum. The wave is much wider and slower. New text arrives a word at a time, each word fading in.</p>
+</header>
+
+<div class="ctl"><button id="replay">Replay streaming</button><button id="motion">Toggle reduced motion</button></div>
+
+<h2>Close-up</h2>
+<div class="canvas">
+  <div class="frame"><div class="cap"><b>A · Word fade + plum wave, dark</b>Enlarged to show both motions: each new word fading in, and the wide plum band drifting left to right through ink text.</div>
+    <div class="win dark" style="height:auto;padding:32px 40px"><p class="stream js-loop big" style="margin:0;min-height:184px">Spot prices for an H200 currently land between three and four and a half dollars an hour.</p></div></div>
+  <div class="frame"><div class="cap"><b>B · Same, light</b>Ink text on paper with the same wide plum band passing through. Both effects stop the moment the turn ends.</div>
+    <div class="win light" style="height:auto;padding:32px 40px"><p class="stream js-loop big" style="margin:0;min-height:184px">Spot prices for an H200 currently land between three and four and a half dollars an hour.</p></div></div>
+</div>
+
+<h2>Desktop</h2>
+<div class="canvas">
+  <div class="frame">
+    <div class="cap"><b>1 · Streaming, dark</b>Search runs first; each site drops into the Sources row as it is read (dashed = still loading). Words fade in as they arrive; a wide plum wave passes through the ink text. No trailing dot. Citation chips stay solid plum so they read as tappable.</div>
+    <div class="win dark">
+      <div class="tb"><i></i><i></i><i></i><span>GPU rental research</span></div>
+      <div class="chat">
+        <div class="ubub">Who rents H200s by the hour right now, and roughly what does it cost?</div>
+        <div class="ans">
+          <div class="tool"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg>Searched the web · read 4 pages</div>
+          <div class="src-h"><span class="spin"></span>Sources</div>
+          <div class="srcs">
+            <span class="src arrive"><span class="fav f1">N</span><span class="n">1</span>near.ai</span>
+            <span class="src arrive" style="animation-delay:.15s"><span class="fav f2">N</span><span class="n">2</span>cloud.near.ai</span>
+            <span class="src arrive" style="animation-delay:.3s"><span class="fav f3">▮</span><span class="n">3</span>llm24.net</span>
+            <span class="src ghost"><span class="fav f4">AC</span><span class="n">4</span>www.amcompute.com</span>
+          </div>
+          <p style="margin-top:16px" class="js-stream stream">A few providers list on-demand H200 capacity today. NEAR AI Cloud offers H200 nodes billed per hour with no minimum term<sup class="c">1</sup><sup class="c">2</sup>, and aggregators like LLM24 compare spot prices across several hosts<sup class="c">3</sup>, which currently land in a band of roughly<span class="caret js-caret"></span></p>
+        </div>
+      </div>
+      <div class="comp">Nekko is answering…</div>
+    </div>
+  </div>
+
+  <div class="frame">
+    <div class="cap"><b>2 · Done, dark</b>When the turn ends the wave stops; the text is already ink, so nothing shifts. The spinner leaves the header and the row sits under the answer, matching the reference pills: favicon, index, domain. Hover lifts the chip and shows the page title; click opens it in the browser.</div>
+    <div class="win dark">
+      <div class="tb"><i></i><i></i><i></i><span>GPU rental research</span></div>
+      <div class="chat">
+        <div class="ubub">Who rents H200s by the hour right now, and roughly what does it cost?</div>
+        <div class="ans">
+          <div class="tool"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg>Searched the web · read 4 pages</div>
+          <p>A few providers list on-demand H200 capacity today. NEAR AI Cloud offers H200 nodes billed per hour with no minimum term<sup class="c">1</sup><sup class="c">2</sup>, and aggregators like LLM24 compare spot prices across several hosts<sup class="c">3</sup>, which currently land in a band of roughly $3 to $4.50 per GPU hour.</p>
+          <p>AM Compute sells reserved H200 blocks if you need a fixed monthly rate<sup class="c">4</sup>. For short experiments, on-demand is the better fit.</p>
+          <div class="src-h">Sources</div>
+          <div class="srcs">
+            <span class="src"><span class="fav f1">N</span><span class="n">1</span>near.ai</span>
+            <span class="src hot" title="NEAR AI Cloud: GPU pricing"><span class="fav f2">N</span><span class="n">2</span>cloud.near.ai</span>
+            <span class="src"><span class="fav f3">▮</span><span class="n">3</span>llm24.net</span>
+            <span class="src"><span class="fav f4">AC</span><span class="n">4</span>www.amcompute.com</span>
+          </div>
+          <div class="foot"><span>Copy</span><span>Retry</span><span>Sonnet 5.5 · 6.2s</span></div>
+        </div>
+      </div>
+      <div class="comp">Ask a follow-up</div>
+    </div>
+  </div>
+
+  <div class="frame">
+    <div class="cap"><b>3 · Streaming, light</b>Same on paper: ink text, plum wave.</div>
+    <div class="win light">
+      <div class="tb"><i></i><i></i><i></i><span>GPU rental research</span></div>
+      <div class="chat">
+        <div class="ubub">Who rents H200s by the hour right now, and roughly what does it cost?</div>
+        <div class="ans">
+          <div class="tool"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg>Searched the web · read 4 pages</div>
+          <div class="src-h"><span class="spin"></span>Sources</div>
+          <div class="srcs">
+            <span class="src"><span class="fav f1">N</span><span class="n">1</span>near.ai</span>
+            <span class="src"><span class="fav f2">N</span><span class="n">2</span>cloud.near.ai</span>
+            <span class="src"><span class="fav f3">▮</span><span class="n">3</span>llm24.net</span>
+            <span class="src"><span class="fav f4">AC</span><span class="n">4</span>www.amcompute.com</span>
+          </div>
+          <p style="margin-top:16px" class="stream js-loop">A few providers list on-demand H200 capacity today. NEAR AI Cloud offers H200 nodes billed per hour with no minimum term<sup class="c">1</sup><sup class="c">2</sup>, and aggregators like LLM24 compare spot prices across several hosts<sup class="c">3</sup>, which currently land in a band of roughly<span class="caret"></span></p>
+        </div>
+      </div>
+      <div class="comp">Nekko is answering…</div>
+    </div>
+  </div>
+</div>
+
+<h2>iPhone</h2>
+<div class="canvas">
+  <div class="frame">
+    <div class="cap" style="max-width:290px"><b>4 · Streaming, dark</b>Chips wrap to a second line at phone width. Same word fade and wave.</div>
+    <div class="phone dark">
+      <div class="sb"><span>9:41</span><span>􀙇 􀛨</span></div>
+      <div class="nav"><b>‹</b>GPU rental research</div>
+      <div class="pchat">
+        <div class="ubub" style="font-size:17px;max-width:80%">Who rents H200s by the hour right now?</div>
+        <div class="ans">
+          <div class="tool" style="font-size:14px"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg>Searching the web</div>
+          <div class="src-h" style="font-size:14px"><span class="spin"></span>Sources</div>
+          <div class="srcs">
+            <span class="src"><span class="fav f1">N</span><span class="n">1</span>near.ai</span>
+            <span class="src"><span class="fav f2">N</span><span class="n">2</span>cloud.near.ai</span>
+            <span class="src arrive"><span class="fav f3">▮</span><span class="n">3</span>llm24.net</span>
+          </div>
+          <p style="margin-top:16px" class="stream js-loop">A few providers list on-demand H200 capacity today. NEAR AI Cloud offers H200 nodes billed per hour<sup class="c">1</sup><sup class="c">2</sup>, and aggregators compare spot prices across<span class="caret"></span></p>
+        </div>
+      </div>
+      <div class="pcomp">Nekko is answering…</div>
+    </div>
+  </div>
+
+  <div class="frame">
+    <div class="cap" style="max-width:290px"><b>5 · Done, light</b>Settled to ink. Tap a chip to open the page; tap the <i>Sources</i> label to see them all.</div>
+    <div class="phone light">
+      <div class="sb"><span>9:41</span><span>􀙇 􀛨</span></div>
+      <div class="nav"><b>‹</b>GPU rental research</div>
+      <div class="pchat">
+        <div class="ubub" style="font-size:17px;max-width:80%">Who rents H200s by the hour right now?</div>
+        <div class="ans">
+          <div class="tool" style="font-size:14px"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg>Searched the web · 4 pages</div>
+          <p>A few providers list on-demand H200 capacity today. NEAR AI Cloud offers H200 nodes billed per hour with no minimum term<sup class="c">1</sup><sup class="c">2</sup>; aggregators like LLM24 put spot prices around $3 to $4.50 per GPU hour<sup class="c">3</sup>.</p>
+          <p>AM Compute sells reserved blocks for a fixed monthly rate<sup class="c">4</sup>.</p>
+          <div class="src-h" style="font-size:14px">Sources ›</div>
+          <div class="srcs">
+            <span class="src"><span class="fav f1">N</span><span class="n">1</span>near.ai</span>
+            <span class="src"><span class="fav f2">N</span><span class="n">2</span>cloud.near.ai</span>
+            <span class="src"><span class="fav f3">▮</span><span class="n">3</span>llm24.net</span>
+            <span class="src"><span class="fav f4">AC</span><span class="n">4</span>www.amcompute.com</span>
+          </div>
+        </div>
+      </div>
+      <div class="pcomp">Ask a follow-up</div>
+    </div>
+  </div>
+
+  <div class="frame">
+    <div class="cap" style="max-width:290px"><b>6 · Sources sheet, dark</b>Page title, domain and the citation numbers it backs. Each row opens in Safari.</div>
+    <div class="phone dark">
+      <div class="sb"><span>9:41</span><span>􀙇 􀛨</span></div>
+      <div class="nav"><b>‹</b>GPU rental research</div>
+      <div class="pchat"><div class="ubub" style="font-size:17px;max-width:80%">Who rents H200s by the hour right now?</div></div>
+      <div class="dim"></div>
+      <div class="sheet">
+        <div class="grab"></div>
+        <h4>Sources</h4>
+        <div class="sub">4 pages read for this answer</div>
+        <div class="srow"><span class="fav f1">N</span><div><div class="t">NEAR AI: private, verifiable inference</div><div class="u">near.ai</div></div><span class="k">1</span></div>
+        <div class="srow"><span class="fav f2">N</span><div><div class="t">NEAR AI Cloud: GPU pricing</div><div class="u">cloud.near.ai/pricing</div></div><span class="k">2</span></div>
+        <div class="srow"><span class="fav f3">▮</span><div><div class="t">H200 rental prices compared</div><div class="u">llm24.net/gpu/h200</div></div><span class="k">3</span></div>
+        <div class="srow"><span class="fav f4">AC</span><div><div class="t">Reserved H200 clusters</div><div class="u">www.amcompute.com</div></div><span class="k">4</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<h2>Settings · Accessibility (new in v3)</h2>
+<div class="canvas">
+  <div class="frame">
+    <div class="cap"><b>7 · Desktop, Settings &gt; Look and layout &gt; Accessibility, dark</b>A new section under Look and layout, beside Fonts and text. <i>Reduce motion</i> defaults to <i>Match system</i>, so nothing changes for anyone until they choose. The live preview below it shows exactly what the choice does to a streaming answer. The existing "Text size and accessibility →" link on the Customize page now lands here.</div>
+    <div class="win dark" style="width:860px;height:auto">
+      <div class="tb"><i></i><i></i><i></i><span>Settings</span></div>
+      <div class="set">
+        <div class="rail">
+          <div class="grp">Settings</div>
+          <div>General</div><div>Agents</div><div>Models</div><div>Tools</div>
+          <div class="on">Look and layout</div>
+          <div>Phone and computers</div><div>Safety</div><div>Support</div><div>Developer</div>
+        </div>
+        <div class="pane">
+          <h3>Look and layout</h3>
+          <p class="lede">Theme, Sidebar, Fonts and text, <b style="color:var(--ink)">Accessibility</b>, Fun</p>
+          <h4 id="settings-accessibility">Accessibility</h4>
+          <div class="srow2">
+            <div><div class="tt">Reduce motion</div><div class="dd">Stops the streaming text wave and word fade, background animation, agent activity animation and other decorative movement. Content still appears instantly.</div></div>
+            <div class="cc"><div class="seg" id="rmSeg"><span class="on" data-v="system">Match system</span><span data-v="on">On</span><span data-v="off">Off</span></div></div>
+          </div>
+          <div class="prev" id="rmPrev"><small id="rmLabel">Preview · system setting is off, so motion plays</small><span class="stream js-loop">Spot prices for an H200 land between three and four and a half dollars an hour.</span></div>
+          <div class="srow2">
+            <div><div class="tt">Background animation</div><div class="dd">The pixel wave behind the app. Off while Reduce motion is on.</div></div>
+            <div class="cc"><span class="sw2 on"></span></div>
+          </div>
+          <div class="srow2">
+            <div><div class="tt">Agent activity animation</div><div class="dd">Nekko moving in the panel while an agent works. Off while Reduce motion is on.</div></div>
+            <div class="cc"><span class="sw2 on"></span></div>
+          </div>
+          <div class="srow2" style="border-bottom:0">
+            <div><div class="tt">Text size</div><div class="dd">Scales all text and controls in the app.</div></div>
+            <div class="cc"><span class="sel">100% (default)</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="frame">
+    <div class="cap"><b>8 · Desktop, Reduce motion on, light</b>The rows it overrides show as switched off and dimmed, with a note saying why, instead of silently disagreeing with their own toggles. The preview shows static plum text with no fade.</div>
+    <div class="win light" style="width:860px;height:auto">
+      <div class="tb"><i></i><i></i><i></i><span>Settings</span></div>
+      <div class="set">
+        <div class="rail">
+          <div class="grp">Settings</div>
+          <div>General</div><div>Agents</div><div>Models</div><div>Tools</div>
+          <div class="on">Look and layout</div>
+          <div>Phone and computers</div><div>Safety</div><div>Support</div><div>Developer</div>
+        </div>
+        <div class="pane rm">
+          <h3>Look and layout</h3>
+          <p class="lede">Theme, Sidebar, Fonts and text, <b style="color:var(--ink)">Accessibility</b>, Fun</p>
+          <h4>Accessibility</h4>
+          <div class="srow2">
+            <div><div class="tt">Reduce motion</div><div class="dd">Stops the streaming text wave and word fade, background animation, agent activity animation and other decorative movement. Content still appears instantly.</div></div>
+            <div class="cc"><div class="seg"><span>Match system</span><span class="on">On</span><span>Off</span></div></div>
+          </div>
+          <div class="prev"><small>Preview · reduced</small><span class="stream">Spot prices for an H200 land between three and four and a half dollars an hour.</span></div>
+          <div class="srow2">
+            <div><div class="tt">Background animation<span class="tag">Off: Reduce motion</span></div><div class="dd">The pixel wave behind the app. Off while Reduce motion is on.</div></div>
+            <div class="cc"><span class="sw2 dis"></span></div>
+          </div>
+          <div class="srow2">
+            <div><div class="tt">Agent activity animation<span class="tag">Off: Reduce motion</span></div><div class="dd">Nekko moving in the panel while an agent works. Off while Reduce motion is on.</div></div>
+            <div class="cc"><span class="sw2 dis"></span></div>
+          </div>
+          <div class="srow2" style="border-bottom:0">
+            <div><div class="tt">Text size</div><div class="dd">Scales all text and controls in the app.</div></div>
+            <div class="cc"><span class="sel">100% (default)</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="canvas">
+  <div class="frame">
+    <div class="cap" style="max-width:290px"><b>9 · iPhone, Settings, dark</b>A new Accessibility row in Nekko's own Settings, showing the current choice.</div>
+    <div class="phone dark">
+      <div class="sb"><span>9:41</span><span>􀙇 􀛨</span></div>
+      <div class="nav"><b>‹</b></div>
+      <div class="bigt">Settings</div>
+      <div class="ios-h">App</div>
+      <div class="ios-list">
+        <div class="ios-row">Appearance<span class="v">Dusk ›</span></div>
+        <div class="ios-row">Language<span class="v">English ›</span></div>
+        <div class="ios-row">Accessibility<span class="v">Match iPhone ›</span></div>
+        <div class="ios-row">Notifications<span class="v">›</span></div>
+      </div>
+      <div class="ios-h">Account</div>
+      <div class="ios-list">
+        <div class="ios-row">Computers<span class="v">2 ›</span></div>
+        <div class="ios-row">Plan and billing<span class="v">›</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="frame">
+    <div class="cap" style="max-width:290px"><b>10 · iPhone, Accessibility, light</b>Reduce motion picks between Match iPhone (follows Settings &gt; Accessibility &gt; Motion), On and Off. Footer says what it affects.</div>
+    <div class="phone light">
+      <div class="sb"><span>9:41</span><span>􀙇 􀛨</span></div>
+      <div class="nav"><b>‹</b>Accessibility</div>
+      <div class="ios-h">Reduce motion</div>
+      <div class="ios-list">
+        <div class="ios-row">Match iPhone<span class="chk">✓</span></div>
+        <div class="ios-row">On</div>
+        <div class="ios-row">Off</div>
+      </div>
+      <div class="ios-f">Turns off the streaming text wave and word fade, the opening animation and other decorative movement. Your iPhone's Reduce Motion is currently off.</div>
+      <div class="ios-h">Preview</div>
+      <div class="ios-list" style="padding:14px 16px;font-size:17px;line-height:1.45;background:#fff"><span class="stream js-loop">Spot prices for an H200 land between three and four and a half dollars an hour.</span></div>
+      <div class="ios-h">Text</div>
+      <div class="ios-list">
+        <div class="ios-row">Text size<span class="v">Match iPhone ›</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<h2>Rules</h2>
+<div class="spec">
+  <div>
+    <h3>Gradient</h3>
+    <div class="sw"><span style="background:#5a2352;flex:6"></span><span style="background:linear-gradient(90deg,#5a2352,#3a1435,#5a2352);flex:1.2"></span><span style="background:#5a2352;flex:6"></span></div>
+    <div class="sw"><span style="background:#c084b5;flex:6"></span><span style="background:linear-gradient(90deg,#c084b5,#9a6091,#c084b5);flex:1.2"></span><span style="background:#c084b5;flex:6"></span></div>
+    <ul>
+      <li>Built from <code>--accent</code>, so a recoloured theme recolours it.</li>
+      <li>Text is <code>--ink</code>; the wave is <code>--accent</code> at its centre, fading to ink over 5em each side (a 10em band). One pass every 4.5s, eased, left to right.</li>
+      <li>Arrival: text streams a word at a time; each new word fades in over 240ms. No trailing dot or caret.</li>
+      <li>Only the message being generated. On finish the wave stops.</li>
+      <li>Reduced motion: plain ink text, no wave, words appear without fading. "Reduced" means the in-app <b>Settings &gt; Accessibility &gt; Reduce motion</b> is On, or it is Match system (default) and the OS asks for reduced motion. One <code>reduceMotion</code> setting (<code>'system' | 'on' | 'off'</code>) drives a root <code>data-reduce-motion</code> attribute that every animation checks, alongside the existing <code>prefers-reduced-motion</code> rules.</li>
+      <li>iOS: <code>LinearGradient</code> masked by the text with the phase driven by <code>TimelineView</code>; per-word opacity keyed on arrival time.</li>
+    </ul>
+  </div>
+  <div>
+    <h3>When sources show</h3>
+    <ul>
+      <li>Any turn that used web search or fetched a URL gets the row; no row otherwise.</li>
+      <li>Chips appear as each page is read, in the order the answer cites them.</li>
+      <li>Same component on desktop, iPhone and web. Deduplicated by URL.</li>
+      <li>More than 6 on desktop (4 on phone): show the first ones plus a <code>+3</code> chip that opens the list.</li>
+      <li>Coding turns that only read local files do not show a Sources row.</li>
+    </ul>
+  </div>
+  <div>
+    <h3>Chip</h3>
+    <ul>
+      <li>32px pill (34px on phone): favicon in a 22px circle, index, bare domain.</li>
+      <li>Favicon falls back to the domain's first letter on <code>--surface-2</code>.</li>
+      <li>Hover / long-press: page title. Click / tap: open in the default browser.</li>
+      <li>Inline <code>[n]</code> citations render as small plum tags; hovering one highlights its chip.</li>
+    </ul>
+  </div>
+</div>
+
+<script>
+const full="A few providers list on-demand H200 capacity today. NEAR AI Cloud offers H200 nodes billed per hour with no minimum term<sup class=\"c\">1</sup><sup class=\"c\">2</sup>, and aggregators like LLM24 compare spot prices across several hosts<sup class=\"c\">3</sup>, which currently land in a band of roughly $3 to $4.50 per GPU hour.";
+// Split into words (each with its trailing space) and citation tags, then stream one word at a time.
+const words=(s)=>s.match(/\S+\s*|\s+/g)||[];
+function units(html){const out=[];const re=/<sup class="c">(\d+)<\/sup>/g;let last=0,m;
+  while((m=re.exec(html))){out.push(...words(html.slice(last,m.index)));out.push({c:m[1]});last=re.lastIndex}
+  out.push(...words(html.slice(last)));return out}
+function stream(p,html,{start=0,every=70,done}={}){
+  const u=units(html);let i=0;p.textContent='';const caret=document.createElement('span');caret.className='caret';p.appendChild(caret);
+  const add=()=>{const x=u[i++];let el;
+    if(typeof x==='string'){el=document.createElement('span');el.className='ch';el.textContent=x}
+    else{el=document.createElement('sup');el.className='c';el.textContent=x.c}
+    p.insertBefore(el,caret);
+    // Each word needs its x within the paragraph; recheck recent words in case they wrapped.
+    let n=el,k=0;while(n&&k<24){if(n.classList&&n.classList.contains('ch'))n.style.setProperty('--x',n.offsetLeft+'px');n=n.previousSibling;k++}};
+  while(i<start)add();
+  const t=setInterval(()=>{add();if(i>=u.length){clearInterval(t);caret.style.display='none';done&&done()}},every);return t}
+const p=document.querySelector('.js-stream');let t;
+function play(){clearInterval(t);p.className='js-stream stream';
+  t=stream(p,full,{start:8,done:()=>setTimeout(()=>{p.className='js-stream settle';const g=document.querySelector('.src.ghost');if(g)g.classList.remove('ghost')},500)})}
+document.querySelectorAll('.js-loop').forEach(el=>{const html=el.innerHTML.replace('<span class="caret"></span>','');
+  const go=()=>stream(el,html,{every:80,done:()=>setTimeout(go,1600)});go()});
+document.getElementById('replay').onclick=()=>{document.querySelectorAll('.src.arrive').forEach(e=>{e.style.animation='none';e.offsetWidth;e.style.animation=''});
+  const g=document.querySelectorAll('.win .src')[3];g.classList.add('ghost');play()};
+document.getElementById('motion').onclick=()=>document.body.classList.toggle('rm');
+// Frame 7: the Reduce motion control drives its own preview.
+const seg=document.getElementById('rmSeg'),pane=seg.closest('.pane'),lab=document.getElementById('rmLabel');
+const sysReduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+seg.querySelectorAll('span').forEach(b=>b.onclick=()=>{seg.querySelectorAll('span').forEach(x=>x.classList.toggle('on',x===b));
+  const v=b.dataset.v,reduced=v==='on'||(v==='system'&&sysReduced);pane.classList.toggle('rm',reduced);
+  lab.textContent=v==='system'?`Preview · system setting is ${sysReduced?'on, so motion is reduced':'off, so motion plays'}`:reduced?'Preview · reduced':'Preview · full motion'});
+play();
+</script>
+</html>

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { FusionSettings, ModelInfo, ProviderConfig } from '@nekko-agent/shared';
-import { FusionColumn, fusionEntries, fusionStatus, type FusionCatalog } from './FusionColumn.js';
+import { FusionColumn, fusionEntries, fusionStarterSettings, fusionStatus, type FusionCatalog } from './FusionColumn.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 window.matchMedia ??= ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })) as never;
@@ -48,11 +48,11 @@ describe('what each model is strong enough for (#4527)', () => {
 });
 
 describe('the Fusion column (#4527)', () => {
-  it('off, recommends Fusion with one primary button and the Approach', () => {
+  it('off, recommends Fusion with the same switch and the Approach', () => {
     const out = renderToStaticMarkup(<FusionColumn {...props({ mode: 'off' })} />);
     expect(out).toContain('data-fusion-recommended');
     expect(out).toContain('Let Nekko decide');
-    expect(out).toMatch(/class="btn btn-primary[^"]*"[^>]*data-fusion-use/);
+    expect(out).toContain('role="switch" aria-checked="false"');
     expect(out).toContain('aria-label="Fusion approach"');
     for (const label of ['Balanced', 'Economical', 'Quality first', 'Capacity fallback']) expect(out).toContain(label);
     expect(out).not.toContain('data-fusion-lead');
@@ -136,4 +136,16 @@ describe('Models Fusion can use (#4527)', () => {
     act(() => host.querySelector<HTMLButtonElement>('[data-fusion-models-back]')!.click());
     expect(host.querySelector('[data-fusion-column]')).not.toBeNull();
   });
+});
+
+it('seeds only unset roles with current capable releases plus favorites and recents', () => {
+  const catalog = [{ provider: cloud, models: models('cloud', ['claude-opus-5-5', 'claude-opus-4-6', 'claude-opus-4-5', 'claude-opus-4-1', 'claude-opus-4-0']) },
+    { provider: local, models: models('local', ['qwen4-27b', 'qwen3.8-72b', 'qwen4-8b']) }];
+  const saved = { excluded: { subagents: [] } };
+  const favorites = ['cloud::claude-opus-4-5'];
+  const recent = ['cloud::claude-opus-4-6'];
+  const next = fusionStarterSettings(catalog, saved, favorites, recent);
+  expect(next.excluded?.lead).toEqual(['cloud::claude-opus-4-1', 'cloud::claude-opus-4-0', 'local::qwen3.8-72b']);
+  expect(next.excluded?.subagents).toBe(saved.excluded.subagents);
+  expect(fusionStarterSettings(catalog, next, [], []).excluded).toEqual(next.excluded);
 });

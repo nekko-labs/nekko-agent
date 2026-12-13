@@ -61,9 +61,9 @@ app.whenReady().then(async () => {
       win.webContents.sendInputEvent({type:'mouseDown',...origin,button:'left',clickCount:1});
       win.webContents.sendInputEvent({type:'mouseMove',x:origin.x-112,y:origin.y,button:'left'});
       await sleep(900);
-      const state = await run(`(()=>{const s=document.querySelector('[data-transcript-scroll]');return {reveal:s.style.getPropertyValue('--vt-reveal'),swiping:s.classList.contains('vt-swiping'),scrollLeft:s.scrollLeft}})()`);
+      const state = await run(`(()=>{const s=document.querySelector('[data-transcript-scroll]');const l=s.querySelector('[data-vt-shift]')||s.querySelector('.vt-list');return {reveal:l.style.transform,swiping:s.classList.contains('vt-swiping'),scrollLeft:s.scrollLeft}})()`);
       report.measures['held-'+width] = state;
-      if (!base) check('stationary drag stays revealed at '+width, state.reveal==='112px' && state.swiping);
+      if (!base) check('stationary drag stays revealed at '+width, state.reveal==='translateX(-112px)' && state.swiping);
       await capture('held-'+width);
       if (!base) check('no horizontal scroll at '+width, state.scrollLeft===0);
       // Measure the actual pseudo-element text, not just its opacity.

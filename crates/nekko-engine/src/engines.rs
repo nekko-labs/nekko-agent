@@ -26,6 +26,10 @@ pub struct Machine {
     /// Whether every NVIDIA GPU here is Blackwell (compute cap >= 12.0) on driver >= 580,
     /// which Basalt needs. `None` means nvidia-smi did not answer.
     pub basalt_hw_ok: Option<bool>,
+    /// Whether every NVIDIA GPU here is Ampere (compute cap >= 8.6) or newer on
+    /// driver >= 580, which Bloomery's CUDA 13 builds need. `None` means
+    /// nvidia-smi did not answer.
+    pub bloomery_hw_ok: Option<bool>,
 }
 
 struct Entry {
@@ -41,7 +45,7 @@ struct Entry {
 }
 
 /// Every engine, in the order the ones this machine cannot run are listed.
-const CATALOG: [Entry; 7] = [
+const CATALOG: [Entry; 8] = [
     Entry {
         id: "llama",
         name: "llama.cpp",
@@ -85,6 +89,13 @@ const CATALOG: [Entry; 7] = [
         built: true,
     },
     Entry {
+        id: "bloomery",
+        name: "Bloomery",
+        detail: "Runs mixture-of-experts GGUF models bigger than the card, across graphics memory, RAM and disk. RTX 30 series and newer.",
+        runtime: Some("bloomery"),
+        built: true,
+    },
+    Entry {
         id: "squid5090",
         name: "squid5090",
         detail: "Built for one RTX 5090. Runs Inkling 2 Mini.",
@@ -101,14 +112,18 @@ const CATALOG: [Entry; 7] = [
 /// plain llama.cpp (`docs/benchmarks.md`, Apple M5 Max). The rest is not
 /// measured by us: squid5090 leads on what it is built for and reports on its
 /// one GPU family, flyx is placed ahead of llama.cpp on NVIDIA (it runs GGUF
-/// inference with a streaming CUDA path), and oMLX sits with MLX until it is
-/// benchmarked the same way. Basalt is in neither list: it runs only its own
-/// packs, so it is never chosen for speed or stability.
-pub const SPEED: [&str; 5] = ["squid5090", "flyx", "llama", "omlx", "mlx"];
+/// inference with a streaming CUDA path), Bloomery sits between flyx and
+/// llama.cpp (its own measurements put it 20% ahead of llama.cpp in decode and
+/// 41% in prefill on one RTX 5090, Qwen4-35B-A3B; not measured by us), and
+/// oMLX sits with MLX until it is benchmarked the same way. Basalt is in
+/// neither list: it runs only its own packs, so it is never chosen for speed
+/// or stability.
+pub const SPEED: [&str; 6] = ["squid5090", "flyx", "bloomery", "llama", "omlx", "mlx"];
 
 /// Most stable first: the two that have run the most models for the longest,
-/// then the newer ones in the order they have settled.
-pub const STABILITY: [&str; 5] = ["mlx", "llama", "flyx", "omlx", "squid5090"];
+/// then the newer ones in the order they have settled. Bloomery (0.4, a
+/// release most days, a Windows build its authors call a preview) sits after flyx.
+pub const STABILITY: [&str; 6] = ["mlx", "llama", "flyx", "bloomery", "omlx", "squid5090"];
 
 /// Engines that can be explicitly chosen via "Use" but are never picked
 /// automatically for speed or stability. Basalt is format-driven (only .basalt
@@ -147,9 +162,9 @@ fn is_rtx_5090(name: &str) -> bool {
         .is_some()
 }
 
-/// An NVIDIA RTX 30 series card or newer (flyx requires RTX 30+, driver >= 580).
-/// RTX 20 series and older are not matched.
-fn is_flyx_capable(name: &str) -> bool {
+/// An NVIDIA RTX 30 series card or newer (flyx and Bloomery require RTX 30+,
+/// driver >= 580). RTX 20 series and older are not matched.
+fn is_rtx_30_or_newer(name: &str) -> bool {
     static RTX_3040: OnceLock<Regex> = OnceLock::new();
     is_blackwell(name)
         || RTX_3040
@@ -184,9 +199,24 @@ pub fn unsupported_reason(id: &str, m: &Machine) -> Option<&'static str> {
             }
         }
         "flyx" => {
-            if mac || m.arch != "x64" || !m.gpus.iter().any(|g| is_flyx_capable(g)) {
+            if mac || m.arch != "x64" || !m.gpus.iter().any(|g| is_rtx_30_or_newer(g)) {
                 Some("NVIDIA RTX 30 series or newer")
             } else if m.flyx_hw_ok == Some(false) {
+                Some("Requires NVIDIA driver 580 or newer")
+            } else {
+                None
+            }
+        }
+        // CUDA builds for Windows and Linux x64, and Linux arm64 for the DGX Spark.
+        // Bloomery's own Mac server is not wired into Nekko yet (`built_here`).
+        "bloomery" => {
+            if mac && m.arch == "arm64" {
+                None
+            } else if m.platform == "linux" && m.arch == "arm64" {
+                (!m.gpus.iter().any(|g| g.to_lowercase().contains("gb10"))).then_some("DGX Spark only on Arm")
+            } else if mac || m.arch != "x64" || !m.gpus.iter().any(|g| is_rtx_30_or_newer(g)) {
+                Some("NVIDIA RTX 30 series or newer")
+            } else if m.bloomery_hw_ok == Some(false) {
                 Some("Requires NVIDIA driver 580 or newer")
             } else {
                 None
@@ -210,8 +240,15 @@ fn install_of<'a>(e: &Entry, installs: &'a Value) -> Option<&'a Value> {
     installs.get(e.runtime?).filter(|i| i.get("binPath").is_some_and(|p| nekko_js::truthy(Some(p))))
 }
 
+/// Whether this version of Nekko can start the engine on this machine.
+/// Bloomery runs on Apple Silicon too, through its own Metal server, which
+/// Nekko does not start yet: there it is listed as not in this version.
+fn built_here(e: &Entry, m: &Machine) -> bool {
+    e.built && !(e.id == "bloomery" && m.platform == "darwin")
+}
+
 fn usable(e: &Entry, m: &Machine) -> bool {
-    e.built && unsupported_reason(e.id, m).is_none()
+    built_here(e, m) && unsupported_reason(e.id, m).is_none()
 }
 
 /// The engine in use: the saved choice while this machine can run it and has
@@ -258,7 +295,7 @@ pub fn list(m: &Machine, installs: &Value, chosen: Option<&str>) -> Value {
                 o.insert("state".into(), json!("unsupported"));
                 o.insert("reason".into(), json!(reason));
             }
-            None if !e.built => {
+            None if !built_here(e, m) => {
                 o.insert("state".into(), json!("planned"));
                 o.insert("reason".into(), json!(NOT_BUILT));
             }
@@ -294,7 +331,7 @@ pub fn list(m: &Machine, installs: &Value, chosen: Option<&str>) -> Value {
     let state = |e: &Entry| {
         if unsupported_reason(e.id, m).is_some() {
             2
-        } else if !e.built {
+        } else if !built_here(e, m) {
             1
         } else {
             0
@@ -320,6 +357,7 @@ mod tests {
             gpus: gpus.iter().map(|g| g.to_string()).collect(),
             flyx_hw_ok: None,
             basalt_hw_ok: None,
+            bloomery_hw_ok: None,
         }
     }
 
@@ -342,7 +380,7 @@ mod tests {
     fn an_apple_silicon_mac_runs_mlx_and_llama_and_says_why_not_the_nvidia_engines() {
         let m = machine("darwin", "arm64", &["Apple M1 Max"]);
         let rows = list(&m, &both(), None);
-        assert_eq!(ids(&rows), ["llama", "mlx", "airllm", "omlx", "basalt", "flyx", "squid5090"]);
+        assert_eq!(ids(&rows), ["llama", "mlx", "airllm", "omlx", "bloomery", "basalt", "flyx", "squid5090"]);
         assert!(by_id(&rows, "airllm").get("labels").is_none());
         assert!(by_id(&rows, "airllm").get("inUse").is_none());
         assert_eq!(by_id(&rows, "airllm")["runtime"], "airllm");
@@ -356,6 +394,10 @@ mod tests {
         assert_eq!(by_id(&rows, "basalt")["reason"], "NVIDIA RTX 50 series only");
         assert_eq!(by_id(&rows, "flyx")["reason"], "NVIDIA RTX 30 series or newer");
         assert_eq!(by_id(&rows, "squid5090")["reason"], "NVIDIA RTX 5090 only");
+        // Bloomery has a Mac server, which Nekko does not start yet.
+        assert_eq!(by_id(&rows, "bloomery")["state"], "planned");
+        assert_eq!(by_id(&rows, "bloomery")["reason"], NOT_BUILT);
+        assert!(by_id(&rows, "bloomery").get("runtime").is_none());
     }
 
     #[test]
@@ -389,6 +431,7 @@ mod tests {
             gpus: vec!["NVIDIA GeForce RTX 3080".into()],
             flyx_hw_ok: Some(false),
             basalt_hw_ok: None,
+            bloomery_hw_ok: None,
         };
         assert_eq!(unsupported_reason("flyx", &m), Some("Requires NVIDIA driver 580 or newer"));
         // Same GPU but driver 580 → ok.
@@ -456,12 +499,67 @@ mod tests {
         // RTX 2080 is not flyx capable (pre-30 series), so only llama is usable here.
         let m = machine("win32", "x64", &["NVIDIA GeForce RTX 2080"]);
         let rows = list(&m, &json!({ "llama": { "binPath": "C:/e/llama-server.exe", "version": "b12532" } }), None);
-        assert_eq!(ids(&rows), ["llama", "airllm", "mlx", "omlx", "basalt", "flyx", "squid5090"]);
+        assert_eq!(ids(&rows), ["llama", "airllm", "mlx", "omlx", "basalt", "flyx", "bloomery", "squid5090"]);
         assert!(by_id(&rows, "llama").get("labels").is_none());
         assert_eq!(by_id(&rows, "llama")["inUse"], json!(true));
         assert_eq!(by_id(&rows, "mlx")["reason"], "macOS only");
         assert_eq!(by_id(&rows, "omlx")["reason"], "macOS only");
         assert_eq!(by_id(&rows, "flyx")["reason"], "NVIDIA RTX 30 series or newer");
+        assert_eq!(by_id(&rows, "bloomery")["reason"], "NVIDIA RTX 30 series or newer");
+    }
+
+    #[test]
+    fn bloomery_runs_on_rtx_30_and_newer_and_on_the_dgx_spark() {
+        for (platform, arch, gpus) in [
+            ("win32", "x64", "NVIDIA GeForce RTX 3060"),
+            ("win32", "x64", "NVIDIA GeForce RTX 4090"),
+            ("linux", "x64", "NVIDIA GeForce RTX 5090"),
+            ("linux", "arm64", "NVIDIA GB10"),
+        ] {
+            assert_eq!(unsupported_reason("bloomery", &machine(platform, arch, &[gpus])), None, "{platform} {gpus}");
+        }
+        let cases = [
+            (machine("win32", "x64", &["NVIDIA GeForce RTX 2080"]), "NVIDIA RTX 30 series or newer"),
+            (machine("linux", "x64", &[]), "NVIDIA RTX 30 series or newer"),
+            (machine("win32", "arm64", &["Qualcomm Adreno"]), "NVIDIA RTX 30 series or newer"),
+            (machine("darwin", "x64", &["AMD Radeon Pro 5500M"]), "NVIDIA RTX 30 series or newer"),
+            (machine("linux", "arm64", &["NVIDIA Jetson Orin"]), "DGX Spark only on Arm"),
+            (
+                Machine { bloomery_hw_ok: Some(false), ..machine("win32", "x64", &["NVIDIA GeForce RTX 4090"]) },
+                "Requires NVIDIA driver 580 or newer",
+            ),
+        ];
+        for (m, reason) in cases {
+            assert_eq!(unsupported_reason("bloomery", &m), Some(reason), "{m:?}");
+        }
+    }
+
+    #[test]
+    fn bloomery_is_in_use_once_installed_unless_flyx_is_too_or_another_engine_is_chosen() {
+        let rtx = machine("win32", "x64", &["NVIDIA GeForce RTX 4090"]);
+        let llama = json!({ "binPath": "/e/llama-server", "version": "b13002", "source": "managed" });
+        let bloomery = json!({ "binPath": "/e/bloomery/app/bin/bloomery-serve.exe", "version": "bloomery 0.4.6", "source": "managed" });
+        let flyx = json!({ "binPath": "/e/flyx/flyx.exe", "version": "flyx 0.2.3", "source": "managed" });
+        let rows = list(&rtx, &json!({ "llama": llama }), None);
+        assert_eq!(ids(&rows)[..3], ["flyx", "bloomery", "llama"]);
+        assert_eq!(by_id(&rows, "bloomery")["runtime"], "bloomery");
+        assert!(by_id(&rows, "bloomery").get("labels").is_none(), "flyx is fastest, llama.cpp most stable");
+        assert!(by_id(&rows, "bloomery").get("inUse").is_none());
+        let with = json!({ "llama": llama, "bloomery": bloomery });
+        assert_eq!(in_use(&rtx, &with, None), "bloomery");
+        assert_eq!(by_id(&list(&rtx, &with, None), "bloomery")["inUse"], true);
+        assert_eq!(by_id(&list(&rtx, &with, None), "bloomery")["version"], "bloomery 0.4.6");
+        assert_eq!(in_use(&rtx, &with, Some("llama")), "llama");
+        let all = json!({ "llama": llama, "bloomery": bloomery, "flyx": flyx });
+        assert_eq!(in_use(&rtx, &all, None), "flyx");
+        assert_eq!(in_use(&rtx, &all, Some("bloomery")), "bloomery");
+        // On the DGX Spark flyx has no build, so Bloomery is the fastest there.
+        let spark = machine("linux", "arm64", &["NVIDIA GB10"]);
+        let rows = list(&spark, &json!({ "llama": llama }), None);
+        assert_eq!(by_id(&rows, "bloomery")["labels"], json!(["fastest"]));
+        assert_eq!(by_id(&rows, "llama")["labels"], json!(["stable"]));
+        // On a Mac it is never in use, even chosen and installed.
+        assert_eq!(in_use(&machine("darwin", "arm64", &[]), &with, Some("bloomery")), "llama");
     }
 
     #[test]

@@ -29,12 +29,13 @@ import { rememberConnectivityNotice } from './components/ConnectivityNotices.js'
  */
 
 import { useCallback, useSyncExternalStore } from 'react';
-import type { AgentEvent, AgentReplay, ChatMessage, ToolCall } from '@nekko-agent/shared';
+import type { AgentEvent, AgentReplay, ChatMessage, ReplySource, ToolCall } from '@nekko-agent/shared';
 import { askReply, type Activity } from './components/agent-console/transcript.js';
-import { accumulateDecodeMs, describeLiveActivity, emptyLiveActivity, isPrInteractionCall, reduceLiveActivity, type LiveActivity } from '@nekko-agent/shared';
+import { accumulateDecodeMs, describeLiveActivity, emptyLiveActivity, isPrInteractionCall, isSourceTool, mergeSources, reduceLiveActivity, sourcesOf, type LiveActivity } from '@nekko-agent/shared';
 import { reportAgentWorking } from './workingAgents.js';
 
-export type LiveBlock = { kind: 'text'; text: string } | { kind: 'activity'; items: Activity[] } | { kind: 'pr'; toolCallId: string }
+/** A text block's `startedAt` is when its first words came in, for the swipe-left times. */
+export type LiveBlock = { kind: 'text'; text: string; startedAt?: number } | { kind: 'activity'; items: Activity[] } | { kind: 'pr'; toolCallId: string }
   | { kind: 'ask-reply'; toolCallId: string; message: ChatMessage };
 
 /** One session's in-flight turn, as much of it as a pane needs to redraw. */
@@ -50,6 +51,8 @@ export interface LiveRun {
   reasoning: string;
   /** Tool calls made this turn, in order. */
   tools: ToolCall[];
+  /** The pages this turn fetched or found by searching, for the reply's Sources row (#4677). */
+  sources?: ReplySource[];
   /** Only attributable PR calls/results, stable while text streams. Large outputs wait for saved history. */
   prMessages?: Pick<ChatMessage, 'role' | 'toolCalls' | 'toolResult'>[];
   /** When the turn started, for the elapsed clock. */
@@ -349,7 +352,7 @@ export function applyEvent(event: AgentEvent, now = Date.now()): void {
   else if (['text', 'reasoning', 'tool_call', 'tool_result'].includes(event.type)) next.phase = undefined;
   const last = prev.blocks[prev.blocks.length - 1];
   if (event.type === 'text') {
-    const block: LiveBlock = { kind: 'text', text: clampLive((last?.kind === 'text' ? last.text : '') + event.delta) };
+    const block: LiveBlock = { kind: 'text', text: clampLive((last?.kind === 'text' ? last.text : '') + event.delta), startedAt: last?.kind === 'text' ? last.startedAt : now };
     next.blocks = last?.kind === 'text' ? [...prev.blocks.slice(0, -1), block] : [...prev.blocks, block];
   } else if (event.type === 'reasoning' || event.type === 'tool_call') {
     const items = last?.kind === 'activity' ? last.items : [];
@@ -383,6 +386,7 @@ export function applyEvent(event: AgentEvent, now = Date.now()): void {
         next.reasoningStartedAt = 0;
       }
       next.tools = [...prev.tools, event.call];
+      if (isSourceTool(event.call.name)) next.sources = mergeSources(prev.sources ?? [], sourcesOf(event.call));
       if (isPrInteractionCall(event.call)) next.prMessages = [...(prev.prMessages ?? []), { role: 'assistant', toolCalls: [event.call] }];
       break;
     case 'usage':
@@ -391,7 +395,11 @@ export function applyEvent(event: AgentEvent, now = Date.now()): void {
       next.inputTokens = prev.inputTokens + event.inputTokens;
       next.decodeMs = accumulateDecodeMs(prev.decodeMs, event.outputTokens, event.outputMs);
       break;
-    case 'tool_result':
+    case 'tool_result': {
+      // A search names its pages in its result (#4677).
+      const searched = !event.result.isError && prev.tools.find((c) => c.id === event.result.toolCallId);
+      if (searched && isSourceTool(searched.name)) next.sources = mergeSources(prev.sources ?? [], sourcesOf(searched, event.result.output));
+    }
       next.blocks = next.blocks.map((b) => b.kind !== 'activity' ? b : {
         ...b,
         items: b.items.map((it) => it.kind === 'tool' && it.call.id === event.result.toolCallId && it.endedAt === undefined ? { ...it, endedAt: now, ...(event.result.isError ? { failed: true, result: { ...event.result, images: undefined, output: clampLive(event.result.output) } } : {}) } : it),

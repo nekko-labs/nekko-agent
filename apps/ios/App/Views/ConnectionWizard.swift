@@ -202,7 +202,7 @@ struct WelcomeView: View {
 /// A phone sends data through a golden Nekko Cloud to three computers.
 private struct ConnectionIllustration: View {
     @Environment(\.palette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
 
     private var flows: Bool { !reduceMotion && scenePhase == .active }
@@ -272,7 +272,7 @@ private struct ConnectionIllustration: View {
 /// Discrete idle poses; no animation clock when hidden or reduced.
 private struct WizardMascot: View {
     var happy: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @State private var eyeOffset: CGFloat = 0
     @State private var blink = false

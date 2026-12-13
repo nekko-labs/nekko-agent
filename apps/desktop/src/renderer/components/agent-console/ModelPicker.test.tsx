@@ -143,7 +143,8 @@ describe('account emails in the picker', () => {
       expect(out).toContain('data-account-email="true" title="Anthropic · API · Davide@Example.com">Anthropic · API · Davide@Example.com</span>');
       const chip = renderToStaticMarkup(<ModelPicker open={false} providers={providers} providerId="a" modelId="m" models={[{ id: 'm', providerId: 'a', name: 'Claude Opus' }]} onOpenChange={() => {}} onProvider={() => {}} onModel={() => {}} />);
       expect(chip).toContain('Model: Claude Opus · Claude · Davide@Example.com');
-      expect(chip).not.toContain('data-model-chip-account');
+      expect(chip).toContain('class="ctl-menu lifted-chip max-w-full"');
+       expect(chip).not.toContain('data-model-chip-account');
     } finally { emails.byToken = {}; }
   });
 });
@@ -281,7 +282,21 @@ describe('account-scoped provider usage', () => {
   });
 });
 
- describe('starred provider rows', () => {
+describe('provider membership alongside shortcuts', () => {
+  it.each([true, false])('keeps a non-starred Recent model under OpenAI (selected: %s)', (selected) => {
+    const provider: ProviderConfig = { id: 'fixture-openai', kind: 'openai', label: 'OpenAI', baseUrl: '', enabled: true };
+    const models = ['gpt-6.3', 'gpt-6.4'].map((id) => ({ id, providerId: provider.id, name: id.toUpperCase() }));
+    const html = renderToStaticMarkup(<ModelPicker expanded open providers={[provider]} providerId={provider.id}
+      modelId={models[selected ? 0 : 1].id} models={models} recent={[`${provider.id}::gpt-6.3`]}
+      onOpenChange={() => {}} onProvider={() => {}} onModel={() => {}} />);
+    const providerStart = html.indexOf('data-provider-group="openai"');
+    expect(providerStart).toBeGreaterThan(0);
+    expect(html.slice(0, providerStart)).toContain('data-model-name="true">GPT-6.3<');
+    expect(html.slice(providerStart)).toContain('data-model-name="true">GPT-6.3<');
+  });
+});
+
+describe('starred provider rows', () => {
   it.each(['starred', 'recent', 'default'])('keeps a %s favorite in its provider group too', (pin) => {
     const prev = useStore.getState().settings;
     useStore.setState({ settings: { ...prev, favoriteModels: ['p::m'], defaultProviderId: pin === 'default' ? 'p' : undefined, defaultModelId: pin === 'default' ? 'm' : undefined } as NonNullable<typeof prev> });
@@ -320,5 +335,27 @@ describe('agent apps', () => {
   it('still names the app on the chip of a chat already running on one', () => {
     const out = renderToStaticMarkup(<ModelPicker {...props} expanded={false} open={false} providers={[opencode]} />);
     expect(out).toMatch(/data-model-chip-name="true">OpenCode</);
+  });
+});
+
+describe('provider curation', () => {
+  it('collapses older releases, keeps pinned rows, and gives Fusion the original catalog', () => {
+    const prev = useStore.getState().settings;
+    useStore.setState({ settings: { ...prev, favoriteModels: ['p::claude-sonnet-4-5'], defaultProviderId: 'p', defaultModelId: 'claude-haiku-4-5' } as NonNullable<typeof prev> });
+    const provider: ProviderConfig = { id: 'p', kind: 'anthropic', label: 'Claude API', baseUrl: '', enabled: true };
+    const models = [
+      ['claude-opus-4-5', 'Active Opus'], ['claude-opus-5-5', 'Current Opus'], ['claude-opus-4-6', 'Hidden Opus'],
+      ['claude-haiku-4-5', 'Default Haiku'], ['claude-haiku-5-5', 'Current Haiku'],
+      ['claude-sonnet-4-5', 'Starred Sonnet'], ['claude-sonnet-4-6', 'Recent Sonnet'], ['claude-sonnet-5-5', 'Current Sonnet'],
+    ].map(([id, name]) => ({ providerId: 'p', id, name }));
+    const fusion = vi.fn(() => null);
+    try {
+      const out = renderToStaticMarkup(<ModelPicker expanded open providers={[provider]} providerId="p" modelId="claude-opus-4-5" models={models} recent={['p::claude-sonnet-4-6']} fusion={fusion} onOpenChange={() => {}} onProvider={() => {}} onModel={() => {}} />);
+      expect(out).toContain('aria-expanded="false" data-model-show-more="true"');
+      expect(out).toContain('Show more (1)');
+      expect(out).not.toContain('Hidden Opus');
+      for (const { name } of models.filter((m) => m.name !== 'Hidden Opus')) expect(out).toContain(`>${name}<`);
+      expect(fusion).toHaveBeenCalledWith([{ provider, models }], false);
+    } finally { useStore.setState({ settings: prev }); }
   });
 });

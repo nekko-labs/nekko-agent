@@ -6,6 +6,7 @@ import { BrowserPane } from './BrowserPane.js';
 import { CloseIcon, DiffIcon, ExternalIcon, FolderIcon, GlobeIcon, TerminalIcon } from '../icons.js';
 import { chatFolderPath, useStore } from '../store.js';
 import { useWallLogs, type Rect, type WallDrawerKind } from '../wallLogs.js';
+import { reducedMotionQuery } from '../motion.js';
 
 const HEADS: Record<WallDrawerKind, { label: string; Icon: (p: { className?: string }) => React.JSX.Element }> = {
   logs: { label: 'Agent commands', Icon: TerminalIcon },
@@ -52,7 +53,7 @@ export function AgentLogsDrawer({ sessionId, title, rect, overlay, selected }: {
   // (a hidden window delivers no frames) must not leave the drawer mounted.
   useEffect(() => {
     if (!closing) return;
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { closed(); return; }
+    if (reducedMotionQuery().matches) { closed(); return; }
     const timer = window.setTimeout(closed, 400);
     return () => window.clearTimeout(timer);
   }, [closing, closed]);

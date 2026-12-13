@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Computer and folder picker: where a chat runs</title>
+<style>
+/* Light Nekko and Dusk, from apps/desktop/src/renderer/styles.css */
+.light { --paper:#fbfbfd; --surface:#ffffff; --surface2:#f2f2f7; --ink:#17171d; --soft:#52525e; --faint:#6c6c77; --line:#e8e8ef; --accent:#5a2352; --accentSoft:color-mix(in srgb,#5a2352 10%,transparent); --info:#1f6680; --success:#3aa870; --attention:#c9871f; --warning:#c9871f; --danger:#d0493a; --dangerText:#b23b2e; --wash:color-mix(in srgb,#17171d 5%,transparent); --shadow:0 1px 2px rgba(23,23,29,.05),0 8px 28px rgba(23,23,29,.10); --c2:#2f7d6d; --c3:#8a5bd0; }
+.dusk { --paper:#0b0c14; --surface:#14151f; --surface2:#1d1f2c; --ink:#eaeaf4; --soft:#a3a4b6; --faint:#87899b; --line:#252735; --accent:#c084b5; --accentSoft:color-mix(in srgb,#c084b5 14%,transparent); --info:#6bb8d4; --success:#4ec98a; --attention:#e0a44a; --warning:#e0a44a; --danger:#ef7a6e; --dangerText:#ef7a6e; --wash:color-mix(in srgb,#eaeaf4 6%,transparent); --shadow:0 1px 2px rgba(0,0,0,.4),0 10px 30px rgba(0,0,0,.45); --c2:#5fc4ae; --c3:#b18cf0; }
+:root { --ease:cubic-bezier(.22,1,.36,1); }
+* { box-sizing:border-box; }
+body { margin:0; padding:32px 36px 60px; background:#d9d8df; color:#17171d; font-family:"Geist",-apple-system,"Segoe UI",system-ui,sans-serif; min-width:1900px; }
+header.top { max-width:1040px; margin:0 0 24px; }
+header.top h1 { margin:0 0 6px; font-size:22px; font-weight:650; }
+header.top p { margin:0; font-size:14px; color:#52525e; line-height:1.45; }
+h2.band { margin:40px 0 14px; font-size:15px; font-weight:650; color:#3b3a44; }
+.canvas { display:flex; gap:32px; align-items:flex-start; flex-wrap:wrap; }
+.frame .label { margin:0 0 4px 4px; font-size:13px; font-weight:650; color:#2c2b33; }
+.frame .note { margin:0 0 10px 4px; font-size:12px; color:#5b5a66; line-height:1.4; max-width:340px; min-height:34px; }
+.today .label::before { content:"Today · "; color:#8a5a10; }
+.rec .label::after { content:" · recommended"; color:#5a2352; }
+.stage { background:var(--paper); color:var(--ink); border-radius:14px; padding:20px; font-size:12px; }
+
+/* composer bar */
+.composer { width:620px; background:var(--surface); border-radius:16px; box-shadow:var(--shadow); padding:14px 12px 10px; }
+.composer .text { color:var(--faint); font-size:14px; padding:2px 6px 16px; }
+.bar { display:flex; align-items:center; gap:8px; }
+.chip { display:inline-flex; align-items:center; gap:6px; height:28px; padding:0 10px; border-radius:9px; color:var(--soft); font-size:12px; font-weight:500; white-space:nowrap; }
+.chip.lit { color:var(--accent); background:var(--accentSoft); box-shadow:0 0 0 1px color-mix(in srgb,var(--accent) 30%,transparent); }
+.chip .sep { color:var(--faint); font-weight:400; }
+.chip .caret { width:9px; height:9px; color:var(--faint); }
+.chip.old { border:1px solid var(--line); border-radius:12px; height:36px; font-size:15px; }
+.spacer { flex:1; }
+.send { width:28px; height:28px; border-radius:9px; background:var(--accent); }
+
+/* glyphs and status */
+svg.i { width:14px; height:14px; flex:0 0 14px; stroke:currentColor; fill:none; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
+.dot { width:7px; height:7px; border-radius:50%; flex:0 0 7px; background:var(--success); }
+.dot.busy { background:var(--warning); }
+.dot.off { background:transparent; box-shadow:inset 0 0 0 1.5px var(--faint); }
+.dot.conn { background:var(--info); animation:pulse 1.4s var(--ease) infinite; }
+@keyframes pulse { 50% { opacity:.35; } }
+.meter { width:44px; height:4px; border-radius:2px; background:var(--surface2); overflow:hidden; flex:0 0 44px; }
+.meter > i { display:block; height:100%; border-radius:2px; background:var(--success); }
+.meter.busy > i { background:var(--warning); }
+.meter.full > i { background:var(--danger); }
+
+/* popover */
+.pop { background:var(--surface); border-radius:12px; box-shadow:var(--shadow); padding:8px; font-size:12px; color:var(--ink); }
+.glabel { padding:10px 8px 4px; font-size:12px; font-weight:600; color:var(--soft); display:flex; justify-content:space-between; align-items:baseline; }
+.glabel:first-child { padding-top:4px; }
+.glabel .num { font-weight:400; color:var(--faint); font-size:11px; }
+.row { display:flex; align-items:center; gap:8px; min-height:32px; padding:4px 8px; border-radius:8px; }
+.row:hover { background:var(--wash); }
+.row.sel { background:var(--accentSoft); }
+.row.sel .t { color:var(--accent); }
+.row .m { flex:1; min-width:0; }
+.row .t { font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.row .d { color:var(--faint); font-size:11px; margin-top:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.row .r { color:var(--faint); font-size:11px; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.row .act { color:var(--faint); font-size:11px; opacity:0; }
+.row:hover .act { opacity:1; }
+.row.dim .t { color:var(--faint); }
+.row .check { width:14px; height:14px; color:var(--accent); }
+.row .warn { color:var(--warning); }
+.row.add { color:var(--soft); }
+.row.add svg { color:var(--faint); }
+.mono { font-family:"Geist Mono",ui-monospace,Menlo,monospace; font-size:11px; }
+.rule { height:1px; background:var(--line); margin:6px 8px; }
+.split { display:grid; grid-template-columns:280px 1px 1fr; width:620px; padding:8px 0; }
+.split > .col { padding:0 8px; }
+.split > .vr { background:var(--line); }
+.hint { padding:8px; color:var(--faint); font-size:11px; line-height:1.4; }
+.note-inline { margin:4px 8px 2px; padding:8px; border-radius:8px; background:color-mix(in srgb,var(--warning) 12%,transparent); color:var(--ink); font-size:11px; line-height:1.4; }
+.note-inline b { color:var(--warning); font-weight:600; }
+.tag { font-size:10px; color:var(--faint); padding:1px 6px; border-radius:6px; background:var(--wash); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="mac" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="8" rx="1.5"/><path d="M1 13h14"/></symbol>
+  <symbol id="desk" viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="9" rx="1.5"/><path d="M6 14h4M8 11.5V14"/></symbol>
+  <symbol id="cloud" viewBox="0 0 16 16"><path d="M4.5 12.5h7a3 3 0 0 0 .4-6A4 4 0 0 0 4.2 7a2.75 2.75 0 0 0 .3 5.5z"/></symbol>
+  <symbol id="folder" viewBox="0 0 16 16"><path d="M1.5 4.5a1 1 0 0 1 1-1h3.6l1.5 1.5h5.9a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="repo" viewBox="0 0 16 16"><circle cx="4" cy="4" r="1.6"/><circle cx="4" cy="12" r="1.6"/><circle cx="12" cy="6" r="1.6"/><path d="M4 5.6v4.8M12 7.6c0 2-2 2.4-4 2.4H5.4"/></symbol>
+  <symbol id="star" viewBox="0 0 16 16"><path d="M8 1.8l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.6l-3.8 2 .7-4.3-3.1-3 4.3-.6z"/></symbol>
+  <symbol id="plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></symbol>
+  <symbol id="check" viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></symbol>
+  <symbol id="caret" viewBox="0 0 10 10"><path d="M2.5 4l2.5 2.5L7.5 4"/></symbol>
+  <symbol id="rocket" viewBox="0 0 16 16"><path d="M9.5 2.5c2 0 4 0 4 0s0 2 0 4L8 12 4 8z M4 8l-2 .5L4 11M8 12l-.5 2L5 12"/></symbol>
+  <symbol id="none" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><path d="M4.2 11.8l7.6-7.6"/></symbol>
+</svg>
+
+<header class="top">
+  <h1>Where a chat runs: computer, folder, repository</h1>
+  <p>Philip: "the available computers and folder button afterwards needs some rework. It should be easy to understand which computer is available and selected, the folder options and the connected repository options, and how much is running on that machine to know if it's busy." One chip says where the chat runs; one popover picks the computer and, beside it, that computer's folders and repositories. Every computer shows whether it can take work and how loaded it is.</p>
+</header>
+
+<!-- ============ BAND 1: the chip ============ -->
+<h2 class="band">1 · The composer chip</h2>
+<div class="canvas">
+  <div class="frame today">
+    <p class="label">Two buttons</p>
+    <p class="note">"This Mac" and an unlabeled folder icon. Nothing says the Mac is free, which folder is wired, or that the two belong together.</p>
+    <div class="stage dusk"><div class="composer"><div class="text">Ask Nekko anything</div><div class="bar">
+      <span class="chip old">This Mac <svg class="caret"><use href="#caret"/></svg></span>
+      <span class="chip old"><svg class="i"><use href="#folder"/></svg><svg class="caret"><use href="#caret"/></svg></span>
+      <span class="spacer"></span><span class="send"></span></div></div></div>
+  </div>
+
+  <div class="frame rec">
+    <p class="label">A · One "where" chip, idle</p>
+    <p class="note">Computer glyph, name, a green dot (free), then the folder. Read as a path: this machine, this folder.</p>
+    <div class="stage dusk"><div class="composer"><div class="text">Ask Nekko anything</div><div class="bar">
+      <span class="chip"><svg class="i"><use href="#mac"/></svg>This Mac<span class="dot"></span><span class="sep">/</span><svg class="i"><use href="#folder"/></svg>nekko-agent<svg class="caret"><use href="#caret"/></svg></span>
+      <span class="chip">Fusion<svg class="caret"><use href="#caret"/></svg></span>
+      <span class="spacer"></span><span class="send"></span></div></div></div>
+  </div>
+
+  <div class="frame">
+    <p class="label">A · Busy computer, repository</p>
+    <p class="note">Amber dot and a count when it is loaded. A remote computer wears its own colour; a repository shows its owner/name.</p>
+    <div class="stage dusk"><div class="composer"><div class="text">Ask Nekko anything</div><div class="bar">
+      <span class="chip" style="color:var(--c2)"><svg class="i"><use href="#desk"/></svg>gomi<span class="dot busy"></span><span class="r" style="color:var(--faint);font-weight:400">4 running</span><span class="sep">/</span><svg class="i"><use href="#repo"/></svg><span style="color:var(--soft)">nekko-labs/vaizer</span><svg class="caret"><use href="#caret"/></svg></span>
+      <span class="spacer"></span><span class="send"></span></div></div></div>
+  </div>
+
+  <div class="frame">
+    <p class="label">A · Open, and offline</p>
+    <p class="note">While open the chip lights (the composer exception). A chosen computer that went offline keeps its name with a hollow dot and blocks Send with the reason.</p>
+    <div class="stage light"><div class="composer"><div class="text">Ask Nekko anything</div><div class="bar">
+      <span class="chip lit"><svg class="i"><use href="#mac"/></svg>This Mac<span class="dot"></span><span class="sep">/</span>No folder<svg class="caret"><use href="#caret"/></svg></span>
+      <span class="chip"><svg class="i"><use href="#desk"/></svg>studio<span class="dot off"></span><span style="color:var(--faint);font-weight:400">offline</span></span>
+      <span class="spacer"></span><span class="send" style="opacity:.4"></span></div></div></div>
+  </div>
+</div>
+
+<!-- ============ BAND 2: option A popover ============ -->
+<h2 class="band">2 · Option A: one popover, computers beside their folders</h2>
+<div class="canvas">
+  <div class="frame rec">
+    <p class="label">A · Computers left, where-to-work right</p>
+    <p class="note">Left: every computer, its state and load (agents running, CPU meter). Hover or pick one and the right side lists its folders, then the connected repositories. One click on a folder picks both.</p>
+    <div class="stage dusk"><div class="pop split">
+      <div class="col">
+        <div class="glabel">Computers</div>
+        <div class="row sel"><svg class="i" style="color:var(--accent)"><use href="#mac"/></svg><div class="m"><div class="t">This Mac</div><div class="d">Idle · 1 running</div></div><div class="meter"><i style="width:18%"></i></div><svg class="i check"><use href="#check"/></svg></div>
+        <div class="row"><svg class="i" style="color:var(--c2)"><use href="#desk"/></svg><div class="m"><div class="t">gomi</div><div class="d"><span class="warn">Busy</span> · 4 running · CPU 78%</div></div><div class="meter busy"><i style="width:78%"></i></div></div>
+        <div class="row"><svg class="i" style="color:var(--c3)"><use href="#cloud"/></svg><div class="m"><div class="t">Cloud computer</div><div class="d">Free · starts in ~20 s</div></div><span class="dot"></span></div>
+        <div class="row dim"><svg class="i"><use href="#desk"/></svg><div class="m"><div class="t">studio</div><div class="d">Offline since 09:12</div></div><span class="dot off"></span></div>
+        <div class="row add"><svg class="i"><use href="#plus"/></svg><div class="m"><div class="t" style="font-weight:400">Connect a computer</div></div></div>
+      </div>
+      <div class="vr"></div>
+      <div class="col">
+        <div class="glabel">Folders on This Mac</div>
+        <div class="row sel"><svg class="i" style="color:var(--accent)"><use href="#folder"/></svg><div class="m"><div class="t">nekko-agent</div><div class="d mono">~/code/nekko-agent</div></div><svg class="i" style="color:var(--accent)"><use href="#star"/></svg></div>
+        <div class="row"><svg class="i" style="color:var(--soft)"><use href="#folder"/></svg><div class="m"><div class="t">mynichi</div><div class="d mono">~/code/mynichi</div></div><span class="act">Star</span></div>
+        <div class="row"><svg class="i" style="color:var(--soft)"><use href="#folder"/></svg><div class="m"><div class="t">code</div><div class="d mono">~/code</div></div><span class="act">Star</span></div>
+        <div class="row add"><svg class="i"><use href="#plus"/></svg><div class="m"><div class="t" style="font-weight:400">Add a folder…</div></div></div>
+        <div class="glabel">Repositories <span class="num">GitHub · nekko-labs</span></div>
+        <div class="row"><svg class="i" style="color:var(--soft)"><use href="#repo"/></svg><div class="m"><div class="t">nekko-labs/vaizer</div><div class="d">Cloned in ~/code/vaizer</div></div></div>
+        <div class="row"><svg class="i" style="color:var(--soft)"><use href="#repo"/></svg><div class="m"><div class="t">nekko-labs/floop</div><div class="d">Clones when the chat starts</div></div></div>
+        <div class="row add"><svg class="i"><use href="#plus"/></svg><div class="m"><div class="t" style="font-weight:400">Browse repositories…</div></div></div>
+        <div class="rule"></div>
+        <div class="row"><svg class="i" style="color:var(--faint)"><use href="#none"/></svg><div class="m"><div class="t" style="font-weight:400;color:var(--soft)">No folder</div></div></div>
+      </div>
+    </div></div>
+  </div>
+
+  <div class="frame">
+    <p class="label">A · Hovering a busy computer</p>
+    <p class="note">The right side follows the hover, so you see gomi's folders before choosing it. A loaded machine says what that means in one line; picking it is still allowed.</p>
+    <div class="stage dusk"><div class="pop split">
+      <div class="col">
+        <div class="glabel">Computers</div>
+        <div class="row"><svg class="i" style="color:var(--soft)"><use href="#mac"/></svg><div class="m"><div class="t">This Mac</div><div class="d">Idle · 1 running</div></div><div class="meter"><i style="width:18%"></i></div><svg class="i check"><use href="#check"/></svg></div>
+        <div class="row" style="background:var(--wash)"><svg class="i" style="color:var(--c2)"><use href="#desk"/></svg><div class="m"><div class="t">gomi</div><div class="d"><span class="warn">Busy</span> · 4 running · CPU 78%</div></div><div class="meter busy"><i style="width:78%"></i></div></div>
+        <div class="row"><svg class="i" style="color:var(--c3)"><use href="#cloud"/></svg><div class="m"><div class="t">Cloud computer</div><div class="d">Free · starts in ~20 s</div></div><span class="dot"></span></div>
+        <div class="row dim"><svg class="i"><use href="#desk"/></svg><div class="m"><div class="t">studio</div><div class="d">Offline since 09:12</div></div><span class="dot off"></span></div>
+      </div>
+      <div class="vr"></div>
+      <div class="col">
+        <div class="glabel">Running on gomi <span class="num">4</span></div>
+        <div class="row"><svg class="i" style="color:var(--success)"><use href="#rocket"/></svg><div class="m"><div class="t" style="font-weight:400;color:var(--soft)">Fix the relay reconnect</div></div><span class="r">12 m</span></div>
+        <div class="row"><svg class="i" style="color:var(--success)"><use href="#rocket"/></svg><div class="m"><div class="t" style="font-weight:400;color:var(--soft)">Training run · qwen-lora</div></div><span class="r">1 h</span></div>
+        <div class="row"><span style="width:14px"></span><div class="m"><div class="d" style="margin:0">and 2 more · local model loaded (22 GB)</div></div></div>
+        <div class="glabel">Folders on gomi</div>
+        <div class="row"><svg class="i" style="color:var(--soft)"><use href="#folder"/></svg><div class="m"><div class="t">code</div><div class="d mono">C:\Users\phili\code</div></div></div>
+        <div class="row"><svg class="i" style="color:var(--soft)"><use href="#folder"/></svg><div class="m"><div class="t">mynichi</div><div class="d mono">C:\Users\phili\code\mynichi</div></div></div>
+        <div class="row"><svg class="i" style="color:var(--soft)"><use href="#folder"/></svg><div class="m"><div class="t">agent-nekko</div><div class="d mono">C:\Users\phili\code\agent-nekko</div></div></div>
+        <div class="glabel">Repositories</div>
+        <div class="row"><svg class="i" style="color:var(--soft)"><use href="#repo"/></svg><div class="m"><div class="t">nekko-labs/vaizer</div><div class="d">Clones on gomi when the chat starts</div></div></div>
+      </div>
+    </div></div>
+  </div>
+</div>
+
+<!-- ============ BAND 3: option B ============ -->
+<h2 class="band">3 · Option B: keep two chips, make each one say more</h2>
+<div class="canvas">
+  <div class="frame">
+    <p class="label">B · The bar</p>
+    <p class="note">Smaller change: the computer chip gains its dot and load, the folder chip gains its name.</p>
+    <div class="stage dusk"><div class="composer"><div class="text">Ask Nekko anything</div><div class="bar">
+      <span class="chip"><svg class="i"><use href="#mac"/></svg>This Mac<span class="dot"></span><svg class="caret"><use href="#caret"/></svg></span>
+      <span class="chip"><svg class="i"><use href="#folder"/></svg>nekko-agent<svg class="caret"><use href="#caret"/></svg></span>
+      <span class="spacer"></span><span class="send"></span></div></div></div>
+  </div>
+  <div class="frame">
+    <p class="label">B · Computer menu</p>
+    <p class="note">Computers only, each with state and load. Folders move to their own chip.</p>
+    <div class="stage dusk"><div class="pop" style="width:300px">
+      <div class="glabel">Run on</div>
+      <div class="row sel"><svg class="i" style="color:var(--accent)"><use href="#mac"/></svg><div class="m"><div class="t">This Mac</div><div class="d">Idle · 1 running</div></div><div class="meter"><i style="width:18%"></i></div><svg class="i check"><use href="#check"/></svg></div>
+      <div class="row"><svg class="i" style="color:var(--c2)"><use href="#desk"/></svg><div class="m"><div class="t">gomi</div><div class="d"><span class="warn">Busy</span> · 4 running · CPU 78%</div></div><div class="meter busy"><i style="width:78%"></i></div></div>
+      <div class="row dim"><svg class="i"><use href="#desk"/></svg><div class="m"><div class="t">studio</div><div class="d">Offline since 09:12</div></div><span class="dot off"></span></div>
+      <div class="row add"><svg class="i"><use href="#plus"/></svg><div class="m"><div class="t" style="font-weight:400">Connect a computer</div></div></div>
+    </div></div>
+  </div>
+  <div class="frame">
+    <p class="label">B · Folder menu</p>
+    <p class="note">Headed by the computer it belongs to, so a folder can't be mistaken for another machine's.</p>
+    <div class="stage dusk"><div class="pop" style="width:300px">
+      <div class="glabel">Folders on This Mac</div>
+      <div class="row sel"><svg class="i" style="color:var(--accent)"><use href="#folder"/></svg><div class="m"><div class="t">nekko-agent</div><div class="d mono">~/code/nekko-agent</div></div><svg class="i check"><use href="#check"/></svg></div>
+      <div class="row"><svg class="i" style="color:var(--soft)"><use href="#folder"/></svg><div class="m"><div class="t">mynichi</div><div class="d mono">~/code/mynichi</div></div></div>
+      <div class="row add"><svg class="i"><use href="#plus"/></svg><div class="m"><div class="t" style="font-weight:400">Add a folder…</div></div></div>
+      <div class="glabel">Repositories</div>
+      <div class="row"><svg class="i" style="color:var(--soft)"><use href="#repo"/></svg><div class="m"><div class="t">nekko-labs/vaizer</div><div class="d">Cloned in ~/code/vaizer</div></div></div>
+      <div class="row add"><svg class="i"><use href="#plus"/></svg><div class="m"><div class="t" style="font-weight:400">Browse repositories…</div></div></div>
+      <div class="rule"></div>
+      <div class="row"><svg class="i" style="color:var(--faint)"><use href="#none"/></svg><div class="m"><div class="t" style="font-weight:400;color:var(--soft)">No folder</div></div></div>
+    </div></div>
+  </div>
+</div>
+
+<!-- ============ BAND 4: states ============ -->
+<h2 class="band">4 · States (Option A)</h2>
+<div class="canvas">
+  <div class="frame">
+    <p class="label">Only this computer</p>
+    <p class="note">No other computers: no computer column at all. The chip reads "This Mac / folder", and the menu offers connecting one at the bottom.</p>
+    <div class="stage light"><div class="pop" style="width:300px">
+      <div class="glabel">Folders on This Mac <span class="num">Idle</span></div>
+      <div class="row sel"><svg class="i" style="color:var(--accent)"><use href="#folder"/></svg><div class="m"><div class="t">nekko-agent</div><div class="d mono">~/code/nekko-agent</div></div><svg class="i check"><use href="#check"/></svg></div>
+      <div class="row"><svg class="i" style="color:var(--soft)"><use href="#folder"/></svg><div class="m"><div class="t">mynichi</div><div class="d mono">~/code/mynichi</div></div></div>
+      <div class="glabel">Repositories</div>
+      <div class="row add"><svg class="i"><use href="#repo"/></svg><div class="m"><div class="t" style="font-weight:400">Connect GitHub or GitLab</div></div></div>
+      <div class="rule"></div>
+      <div class="row add"><svg class="i"><use href="#plus"/></svg><div class="m"><div class="t" style="font-weight:400">Run on another computer…</div></div></div>
+    </div></div>
+  </div>
+  <div class="frame">
+    <p class="label">Very busy</p>
+    <p class="note">Over 90% CPU or memory, or a model filling its memory: red meter and one line on the right. Not blocked.</p>
+    <div class="stage dusk"><div class="pop" style="width:300px">
+      <div class="row"><svg class="i" style="color:var(--c2)"><use href="#desk"/></svg><div class="m"><div class="t">gomi</div><div class="d"><span style="color:var(--dangerText)">Very busy</span> · 7 running · memory 94%</div></div><div class="meter full"><i style="width:94%"></i></div></div>
+      <div class="note-inline"><b>gomi is near its limits.</b> A new chat there will be slow. This Mac is idle.</div>
+    </div></div>
+  </div>
+  <div class="frame">
+    <p class="label">Connecting, watch only, needs update</p>
+    <p class="note">Each reason in words. Only a computer that can take a message is pickable.</p>
+    <div class="stage dusk"><div class="pop" style="width:300px">
+      <div class="row"><svg class="i" style="color:var(--info)"><use href="#desk"/></svg><div class="m"><div class="t">laptop</div><div class="d">Connecting…</div></div><span class="dot conn"></span></div>
+      <div class="row dim"><svg class="i"><use href="#desk"/></svg><div class="m"><div class="t">office-pc</div><div class="d">Allows watching only</div></div><span class="tag">Watch</span></div>
+      <div class="row dim"><svg class="i"><use href="#desk"/></svg><div class="m"><div class="t">mini</div><div class="d">Update Nekko Agent on mini</div></div><span class="dot off"></span></div>
+    </div></div>
+  </div>
+  <div class="frame">
+    <p class="label">A sent chat</p>
+    <p class="note">After the first message a chat can't move computers. The computer column collapses to its name; folders can still be added.</p>
+    <div class="stage dusk"><div class="pop" style="width:300px">
+      <div class="glabel">Runs on gomi <span class="num">4 running</span></div>
+      <div class="row sel"><svg class="i" style="color:var(--accent)"><use href="#folder"/></svg><div class="m"><div class="t">mynichi</div><div class="d mono">C:\Users\phili\code\mynichi</div></div><svg class="i check"><use href="#check"/></svg></div>
+      <div class="row"><svg class="i" style="color:var(--soft)"><use href="#folder"/></svg><div class="m"><div class="t">code</div><div class="d">Add as a supporting folder</div></div></div>
+      <div class="hint">To run somewhere else, start a new chat.</div>
+    </div></div>
+  </div>
+</div>
+
+<h2 class="band">Notes for the build</h2>
+<div class="stage light" style="max-width:1040px;font-size:13px;line-height:1.5">
+  <b>Load comes from data we already have:</b> agents running per computer (the Agents panel), CPU and memory from the resource monitor, and loaded local models; a remote computer reports them over its existing connection. "Busy" over 70% CPU or memory or 3+ running, "Very busy" over 90%. These match <span class="mono">loadColor</span> in ResourceMonitor.tsx.<br>
+  <b>Merges:</b> RunOnPicker (computers with their folders as headings) and FolderPickerMenu (folders, repositories, No folder) become one chip and one popover. Starring a folder (default for new chats) stays on hover.<br>
+  <b>Phones:</b> the same order in a sheet: computers with dot and load, then that computer's folders and repositories.
+</div>
+</body>
+</html>

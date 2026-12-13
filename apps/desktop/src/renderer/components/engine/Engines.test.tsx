@@ -73,6 +73,20 @@ describe('the Engines block', () => {
     expect(html).not.toContain('>Install<');
   });
 
+  it('offers Bloomery below flyx on an RTX machine, and lists it as not in this version on a Mac', () => {
+    const llama = option('llama', 'llama.cpp', { labels: ['stable'], runtime: 'llama', installed: true, version: 'b13002', source: 'managed', inUse: true });
+    const flyx = option('flyx', 'flyx', { labels: ['fastest'], runtime: 'flyx' });
+    const missing = chat([flyx, option('bloomery', 'Bloomery', { runtime: 'bloomery' }), llama]);
+    // flyx holds the one primary Install; Bloomery is installable, quietly.
+    expect(missing.map((r) => [r.id, r.action, r.primary])).toEqual([['flyx', 'install', true], ['bloomery', 'install', false], ['llama', null, false]]);
+    const installed = chat([flyx, option('bloomery', 'Bloomery', { runtime: 'bloomery', installed: true, version: 'bloomery 0.4.6', source: 'managed', inUse: true }), { ...llama, inUse: false }]);
+    expect(installed[1]).toMatchObject({ inUse: true, action: null, removable: true, meta: 'bloomery 0.4.6' });
+    expect(installed[2]).toMatchObject({ id: 'llama', action: 'use' });
+    expect(render([option('bloomery', 'Bloomery', { runtime: 'bloomery' }), llama])).toContain('aria-label="Install Bloomery"');
+    const onMac = chat([...mac, off('bloomery', 'Bloomery', 'Not in this version of Nekko yet', 'planned')]);
+    expect(onMac.find((r) => r.id === 'bloomery')).toMatchObject({ disabled: true, action: null, detail: 'Not in this version of Nekko yet' });
+  });
+
   it("never removes an engine that is the person's own install", () => {
     const [llama] = chat([option('llama', 'llama.cpp', { runtime: 'llama', installed: true, version: 'b12000', source: 'external', inUse: true })]);
     expect(llama).toMatchObject({ removable: false, meta: 'b12000 · your own install' });

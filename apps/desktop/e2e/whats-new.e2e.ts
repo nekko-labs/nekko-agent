@@ -61,6 +61,9 @@ test("what's new", async ({ scenario, shot }) => {
   expect(top.length, 'the bundled line has highlights').toBeGreaterThan(0);
   expect((await expected(EMPTY_VERSION)).top, 'the empty version must stay empty').toEqual([]);
   await theme('dark');
+  // The line counts as seen, whatever version the fixture starts on: this launch is an update
+  // within it, which shows the pill. Opening by itself on a newer line is covered below.
+  await page.evaluate((l) => (window as any).integration.seen(l), line);
   await launch(VERSION, `${line}.1000`);
 
   await test.step('the pill can be dismissed without opening the sheet, and stays gone', async () => {

@@ -163,6 +163,7 @@ public final class ChatModel {
     public private(set) var children: [SessionSummary] = []
 
     private let computerId: String?
+    public var isOnActiveComputer: Bool { computerId != nil && store.activeId == computerId }
     private let store: ComputersStore
     private let now: () -> Int64
     private var subscription: UUID?
@@ -470,6 +471,7 @@ public final class ChatModel {
 
     public func loadSkills() async {
         guard let r = try? store.remote(), let raw = try? await r.call(Channels.skillsRunnable) else { return }
+        guard isOnActiveComputer, (try? store.remote()) === r, !Task.isCancelled else { return }
         skills = SkillSummary.list(raw)
         skillsRead = true
     }
@@ -566,6 +568,7 @@ public final class ChatModel {
         promptsSent += 1
         // Load the authoritative chat kind before routing. Never guess text for an unread chat.
         if session == nil { await reload() }
+        guard store.activeId == computerId else { throw RelayError("This chat belongs to another computer.") }
         guard let currentSession = session else { throw RelayError("Read this chat before sending. Your prompt has not been sent.") }
         if currentSession.chatType == "image" { return try await sendImage(text, skill: skill, images: images) }
         let outbox = store.outbox
@@ -1126,7 +1129,17 @@ public final class ChatModel {
         if let before = point.before { args.append(.string(before)) }
         let made = try await store.remote().call(Channels.sessionFork, args)
         guard let id = made.str("id") else { throw RelayError("Your computer didn’t fork the chat.") }
-        if let seed = point.seed, !seed.isEmpty { store.drafts.set(id, Draft(text: seed)) }
+        if let seed = point.seed {
+            // The prompt's photos come along, full size where the computer sends them, else the copy shown here.
+            var images: [String] = []
+            if let messageId = point.before {
+                for (i, small) in photos(messageId).enumerated() {
+                    let photo = (try? await fullPhoto(messageId, i)) ?? nil
+                    if let photo = photo ?? (small.isEmpty ? nil : small) { images.append(photo) }
+                }
+            }
+            if !seed.isEmpty || !images.isEmpty { store.drafts.set(id, Draft(text: seed, images: images)) }
+        }
         store.reloadList()
         return id
     }

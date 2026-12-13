@@ -126,7 +126,9 @@ export function sessionModeOptions(session: ChatSettings, settings?: ModeSetting
     ...(models ? { models } : {}),
     memory: session.memory ?? 'all',
     guidance: session.guidance ?? 'rules',
-    toolApproach: session.toolApproach ?? 'list',
+    // Only a choice the chat made: unset runs code mode on a local model and
+    // the tool list elsewhere (#4764), so a mode saved from it must not pin either.
+    ...(session.toolApproach ? { toolApproach: session.toolApproach } : {}),
   };
 }
 

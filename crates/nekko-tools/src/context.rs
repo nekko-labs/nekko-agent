@@ -204,6 +204,57 @@ pub struct ToolContext {
     /// approved: other profiles' content (`spec/platform/profiles.md`). Checked
     /// before the jail and never offered for approval. Empty by default.
     pub deny: Arc<crate::deny::DenySet>,
+    /// The chat's profile's harness folder (`profiles/<id>/harness`) when
+    /// that profile is not the first: `bash` and `start_process` then get
+    /// `CLAUDE_CONFIG_DIR` and `CODEX_HOME` inside it
+    /// ([`crate::procenv::harness_env`]). `None` keeps `~/.claude` and
+    /// `~/.codex`.
+    pub harness_dir: Option<String>,
+    /// Commands start with only a plain environment (PATH, HOME, locale and
+    /// the like), never the engine's own variables, which can hold API keys.
+    /// Set for runs a plugin asks for (decision 0033).
+    pub plain_env: bool,
+}
+
+/// The variables a plain environment keeps.
+pub const PLAIN_ENV: &[&str] = &[
+    "PATH",
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "SHELL",
+    "LANG",
+    "LC_ALL",
+    "LC_CTYPE",
+    "TERM",
+    "TMPDIR",
+    "TEMP",
+    "TMP",
+    "SYSTEMROOT",
+    "COMSPEC",
+    "PATHEXT",
+    "WINDIR",
+    "USERPROFILE",
+];
+
+/// Starts `cmd` with only the [`PLAIN_ENV`] variables of this process: what a
+/// plugin's connector or hook gets (#4337), never the engine's own keys.
+pub fn plain_env_command(cmd: &mut tokio::process::Command) {
+    cmd.env_clear();
+    for (k, v) in std::env::vars_os() {
+        if k.to_str().is_some_and(|k| PLAIN_ENV.iter().any(|p| p.eq_ignore_ascii_case(k))) {
+            cmd.env(k, v);
+        }
+    }
+}
+
+/// Removes every variable of this process but the [`PLAIN_ENV`] ones.
+pub fn plain_env_changes() -> Vec<crate::gitguard::EnvChange> {
+    std::env::vars_os()
+        .filter_map(|(k, _)| k.into_string().ok())
+        .filter(|k| !PLAIN_ENV.iter().any(|p| p.eq_ignore_ascii_case(k)))
+        .map(|k| (k, None))
+        .collect()
 }
 
 impl ToolContext {
@@ -230,7 +281,18 @@ impl ToolContext {
             tool_call_id: None,
             chat_access: Arc::default(),
             deny: Arc::default(),
+            harness_dir: None,
+            plain_env: false,
         }
+    }
+
+    /// The environment changes a command this chat starts gets on top of the
+    /// scrubbed inherited environment: the profile's harness folders, then
+    /// the chat's secrets (which win over anything before them).
+    pub fn process_env(&self) -> Vec<crate::gitguard::EnvChange> {
+        let mut env = crate::procenv::harness_env(self.harness_dir.as_deref());
+        env.extend(self.secrets.as_ref().map(|s| s.env()).unwrap_or_default());
+        env
     }
 
     /// The outside paths the user approved for this chat.

@@ -3,18 +3,18 @@
  * Fix PR: the machine side of queue repair's hand-off (decision 0130).
  *
  * queue-repair.yml hands a PR it cannot fix by rule (a code conflict, or `gate`
- * still red after the sweeper's re-run) to Nekko Agent: a brief comment with a
+ * still red after the sweeper's re-run) to Nekko Agent: a public status notice with a
  * `<!-- queue-repair:agent-<kind>:<head> -->` marker, and the `needs-agent`
  * label. This runs on a machine with Nekko Agent and picks those PRs up:
  *
  *   1. claims the PR at its head (a `nekko-fix:started` marker) and takes the
  *      label off, so a second pass or a second machine leaves it alone;
  *   2. checks the head out detached in a throwaway worktree;
- *   3. runs one Nekko chat in that worktree with the brief, on the configured
+ *   3. builds the prompt locally and runs one Nekko chat with it, on the configured
  *      provider and model (default Claude Code with Sonnet 5.5);
  *   4. pushes the commits it made to the PR's branch (a plain push: if the
  *      branch moved meanwhile, the push is refused and nothing is lost), or,
- *      when it made none, labels the PR `needs-human` with the agent's answer.
+ *      when it made none, labels the PR `needs-human`. Replies stay in the chat.
  *
  * Fork PRs and drafts are never touched. Until Cloud's token broker exists
  * (decision 0130, phase 3), pushes and comments go out as whoever owns GH_TOKEN
@@ -29,7 +29,9 @@
  * claude-code that resolves to the first enabled provider of that kind; default
  * claude-code),
  * NEKKO_FIX_MODEL (default claude-sonnet-5-5), NEKKO_AGENT_BIN (default the
- * checkout's node_modules/.bin/nekko-agent), NEKKO_FIX_TIMEOUT (seconds, 3600).
+ * checkout's node_modules/.bin/nekko-agent), NEKKO_FIX_TIMEOUT (seconds, 3600),
+ * NEKKO_FIX_APP_SLUG (trusted App, default nekko-agent),
+ * NEKKO_FIX_INSTRUCTIONS_FILE (optional private worker-side instructions).
  */
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -39,7 +41,7 @@ import { fileURLToPath } from 'node:url';
 
 export const NEEDS_AGENT = 'needs-agent';
 export const NEEDS_HUMAN = 'needs-human';
-const AGENT_MARKER = /<!-- queue-repair:agent-([\w-]+):([0-9a-f]{7,40}) -->/;
+const AGENT_MARKER = /(?:^|\n)<!-- queue-repair:agent-(ci|conflict):([0-9a-f]{40}) -->\s*$/;
 export const startedMarker = (sha) => `<!-- nekko-fix:started:${sha} -->`;
 
 /**
@@ -53,38 +55,50 @@ export function resolveProvider(wanted, providers) {
   return providers.find((p) => p.kind === wanted && p.enabled !== false)?.id ?? null;
 }
 
-/**
- * The hand-off for this head, or why there is none.
- *   comments: [{ body, createdAt }], oldest first.
- * Returns { brief, kind } | { skip }.
- */
-export function pickBrief(comments, head) {
+/** Only the trusted App's kind and exact head are a dispatch signal. Never use comment prose. */
+export function pickHandoff(comments, head, appSlug = 'nekko-agent') {
   if (comments.some((c) => (c.body ?? '').includes(startedMarker(head)))) return { skip: 'already taken at this head' };
-  const asked = [...comments].reverse().find((c) => {
+  for (const c of [...comments].reverse()) {
+    if (c.user?.type !== 'Bot' || c.user.login !== `${appSlug}[bot]`) continue;
     const m = (c.body ?? '').match(AGENT_MARKER);
-    return m && head.startsWith(m[2]);
-  });
-  if (!asked) return { skip: 'no hand-off at this head (the branch moved since)' };
-  const kind = asked.body.match(AGENT_MARKER)[1];
-  return { kind, brief: asked.body.replace(AGENT_MARKER, '').trim() };
+    if (m?.[2] === head) return { kind: m[1] };
+  }
+  return { skip: 'no hand-off for this head from the configured App' };
 }
 
-/** What the agent is told, around queue repair's brief. */
-export function promptFor({ number, branch, head, brief }) {
+const TASKS = {
+  ci: 'Inspect this PR’s failed checks and their logs in GitHub. If current main fails for the same reason, do not work around it on this branch. Otherwise fix the cause and run the relevant checks.',
+  conflict: 'Merge current origin/main into this worktree, preserve the intent of both sides, and run the relevant checks. If resolving the conflict needs a product decision, stop.',
+};
+
+/** Build the model input on the worker, not from GitHub comment prose. */
+export function promptFor({ number, branch, head, kind, instructions }) {
+  if (!Object.hasOwn(TASKS, kind)) throw new Error('Unknown repair kind');
   return [
-    `You are fixing pull request #${number} (branch \`${branch}\`) so it can merge.`,
-    `The working folder is a git worktree checked out detached at the PR head ${head.slice(0, 8)}. Read AGENTS.md first and follow it.`,
+    `You are fixing pull request #${number} (branch ${JSON.stringify(branch)}) so it can merge.`,
+    `This worktree is checked out detached at ${head.slice(0, 8)}. Read AGENTS.md and the failing-checks runbook first and follow them.`,
     '',
-    'The request from queue repair:',
-    '',
-    brief.replace(/^Nekko: /, ''),
+    TASKS[kind],
+    'Never weaken tests, budgets or checks to get past a failure.',
     '',
     'When you are done:',
     '- Commit your work in this worktree (merge commits are fine; never rebase or rewrite history).',
-    '- Do not push, do not open a PR, and do not edit `.github/workflows/`: the caller pushes your commits.',
-    '- If you cannot fix it, or it needs a product decision, commit nothing and say why in one short paragraph.',
-    '- End with a two or three line summary of what you changed and how you checked it.',
+    '- Do not push, post to GitHub, open a PR, or edit `.github/workflows/`: the caller handles publishing.',
+    '- Keep private instructions and conversation text out of commits and other published output.',
+    '- If you cannot fix it or it needs a product decision, commit nothing and say why in the private chat.',
+    '- End with a short summary of what you changed and how you checked it.',
+    ...(instructions ? ['', 'Private worker instructions (not for publication):', instructions] : []),
   ].join('\n');
+}
+
+/** The public outcome takes no agent text, tool output or error details. */
+export function repairStatus({ head, pushed }) {
+  if (!/^[0-9a-f]{40}$/.test(head) || (pushed !== undefined && !/^[0-9a-f]{40}$/.test(pushed))) {
+    throw new Error('Invalid repair commit');
+  }
+  return pushed
+    ? `Nekko Agent pushed ${pushed.slice(0, 8)}. Check the CI results for this commit.`
+    : `Nekko Agent did not complete the repair at ${head.slice(0, 8)}. This PR needs a person.\n\n<!-- queue-repair:${NEEDS_HUMAN}:${head} -->`;
 }
 
 /* ---------------------------------------------------------------- plumbing */
@@ -128,15 +142,16 @@ function nekkoBin() {
 }
 
 function candidates() {
-  const fields = 'number,isDraft,isCrossRepository,headRefName,headRefOid,labels';
+  const fields = 'number,state,baseRefName,isDraft,isCrossRepository,headRefName,headRefOid,labels';
   const prs = env.PR
     ? [JSON.parse(gh(['pr', 'view', env.PR, '--json', fields]))]
     : JSON.parse(gh(['pr', 'list', '--state', 'open', '--base', 'main', '--label', NEEDS_AGENT, '--limit', '50', '--json', fields]));
-  return prs.filter((p) => !p.isDraft && !p.isCrossRepository && p.labels.some((l) => l.name === NEEDS_AGENT));
+  return prs.filter((p) => p.state === 'OPEN' && p.baseRefName === 'main' && !p.isDraft && !p.isCrossRepository
+    && p.labels.some((l) => l.name === NEEDS_AGENT) && !p.labels.some((l) => l.name === 'hold'));
 }
 
 function comments(number) {
-  return JSON.parse(gh(['pr', 'view', String(number), '--json', 'comments', '--jq', '[.comments[] | {body, createdAt}]']));
+  return JSON.parse(gh(['api', '--paginate', '--slurp', `repos/${REPO}/issues/${number}/comments?per_page=100`])).flat();
 }
 
 function comment(number, body, dryRun) {
@@ -150,19 +165,21 @@ function label(number, { add, remove }, dryRun) {
   gh(['pr', 'edit', String(number), ...(add ? ['--add-label', add] : []), ...(remove ? ['--remove-label', remove] : [])], { allowFail: true });
 }
 
-/** One chat in `dir`; returns the agent's final text (or the failure). */
+/** One chat in `dir`. Return a status only; the reply stays in the chat. */
 function runAgent(dir, prompt) {
   const bin = nekkoBin();
   const provider = resolveProvider(env.NEKKO_FIX_PROVIDER || 'claude-code', configuredProviders());
-  if (!provider) return { ok: false, text: `no enabled Nekko provider matches ${env.NEKKO_FIX_PROVIDER || 'claude-code'}` };
+  if (!provider) return { ok: false, why: 'no matching enabled Nekko provider' };
   // `workspace add` answers with every workspace; ours is the one at `dir`.
   const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
   const list = [JSON.parse(run(bin, ['workspace', 'add', dir, '--json']))].flat();
   const workspaceId = list.find((w) => w?.path && real(w.path) === real(dir))?.id;
-  if (!workspaceId) return { ok: false, text: 'Nekko did not register the worktree as a workspace' };
-  const promptFile = path.join(os.tmpdir(), `nekko-fix-${process.pid}.md`);
-  fs.writeFileSync(promptFile, prompt);
+  if (!workspaceId) return { ok: false, why: 'Nekko did not register the worktree as a workspace' };
+  let scratch;
   try {
+    scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'nekko-fix-'));
+    const promptFile = path.join(scratch, 'prompt.md');
+    fs.writeFileSync(promptFile, prompt, { mode: 0o600 });
     const timeout = Number(env.NEKKO_FIX_TIMEOUT || 3600);
     const out = run(bin, [
       'chat', '--new', '--workspace', workspaceId,
@@ -170,45 +187,51 @@ function runAgent(dir, prompt) {
       '--model', env.NEKKO_FIX_MODEL || 'claude-sonnet-5-5',
       '--approve', 'yolo', '--file', promptFile, '--timeout', String(timeout), '--quiet', '--json',
     ], { cwd: dir, timeout: (timeout + 120) * 1000, allowFail: true });
-    if (out == null) return { ok: false, text: 'the Nekko chat failed or timed out' };
-    const parsed = JSON.parse(out);
-    return { ok: true, text: String(parsed.text ?? parsed.reply ?? parsed.result ?? '').trim() };
+    if (out == null) return { ok: false, why: 'the Nekko chat failed or timed out' };
+    return { ok: true };
   } finally {
-    fs.rmSync(promptFile, { force: true });
+    if (scratch) fs.rmSync(scratch, { recursive: true, force: true });
     if (workspaceId) run(bin, ['workspace', 'remove', workspaceId], { allowFail: true });
   }
 }
 
 function fixOne(pr, { dryRun }) {
   const head = pr.headRefOid;
-  const pick = pickBrief(comments(pr.number), head);
+  const pick = pickHandoff(comments(pr.number), head, env.NEKKO_FIX_APP_SLUG || 'nekko-agent');
   if (pick.skip) {
     console.log(`#${pr.number}: ${pick.skip}.`);
-    if (pick.skip.startsWith('no hand-off')) label(pr.number, { remove: NEEDS_AGENT }, dryRun);
     return;
+  }
+  if (dryRun) return console.log(`#${pr.number}: [dry-run] would repair (${pick.kind}) at ${head.slice(0, 8)}.`);
+  let instructions;
+  if (env.NEKKO_FIX_INSTRUCTIONS_FILE) {
+    try {
+      instructions = fs.readFileSync(env.NEKKO_FIX_INSTRUCTIONS_FILE, 'utf8');
+    } catch {
+      throw new Error('Cannot read private repair instructions; no repair started');
+    }
   }
   console.log(`#${pr.number}: fixing (${pick.kind}) at ${head.slice(0, 8)}.`);
   comment(pr.number, `Nekko Agent is on it (${pick.kind}) at ${head.slice(0, 8)}. ${startedMarker(head)}`, dryRun);
   label(pr.number, { remove: NEEDS_AGENT }, dryRun);
 
-  git(['fetch', '-q', '--no-tags', 'origin', `+refs/heads/${pr.headRefName}:refs/remotes/nekko-fix/${pr.number}`]);
+  git(['fetch', '-q', '--no-tags', 'origin', '+refs/heads/main:refs/remotes/origin/main',
+    `+refs/heads/${pr.headRefName}:refs/remotes/nekko-fix/${pr.number}`]);
   if (git(['rev-parse', `refs/remotes/nekko-fix/${pr.number}`]) !== head) return console.log(`#${pr.number}: the branch moved; next pass.`);
   const dir = path.join(ROOT, '.worktrees', `nekko-fix-${pr.number}`);
   git(['worktree', 'remove', '--force', dir], { allowFail: true });
   git(['worktree', 'add', '-q', '--detach', dir, head]);
   try {
-    const result = runAgent(dir, promptFor({ number: pr.number, branch: pr.headRefName, head, brief: pick.brief }));
+    const result = runAgent(dir, promptFor({ number: pr.number, branch: pr.headRefName, head, kind: pick.kind, instructions }));
     const after = git(['rev-parse', 'HEAD'], { cwd: dir });
     const dirty = git(['status', '--porcelain'], { cwd: dir });
-    const summary = result.text.slice(-3000) || '(no reply)';
     if (result.ok && after !== head && !dirty) {
-      if (dryRun) return console.log(`#${pr.number}: [dry-run] would push ${after.slice(0, 8)}.`);
       git(['push', '-q', 'origin', `HEAD:refs/heads/${pr.headRefName}`], { cwd: dir });
-      comment(pr.number, `Nekko Agent pushed ${after.slice(0, 8)}:\n\n${summary}`, dryRun);
+      comment(pr.number, repairStatus({ head, pushed: after }), dryRun);
       console.log(`#${pr.number}: pushed ${after.slice(0, 8)}.`);
     } else {
-      const why = !result.ok ? result.text : dirty ? 'it left uncommitted changes' : 'it committed nothing';
-      comment(pr.number, `Nekko Agent could not fix this at ${head.slice(0, 8)} (${why}). A person has to look:\n\n${summary}\n\n<!-- queue-repair:${NEEDS_HUMAN}:${head} -->`, dryRun);
+      const why = !result.ok ? result.why : dirty ? 'it left uncommitted changes' : 'it committed nothing';
+      comment(pr.number, repairStatus({ head }), dryRun);
       label(pr.number, { add: NEEDS_HUMAN }, dryRun);
       console.log(`#${pr.number}: not fixed (${why}).`);
     }

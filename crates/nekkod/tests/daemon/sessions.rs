@@ -1484,3 +1484,32 @@ async fn a_chats_file_cut_off_part_way_leaves_nothing_imported() {
     assert_eq!(batches, json!([]));
     let _ = std::fs::remove_dir_all(&data);
 }
+
+/// Profiles, slice 4: a paired phone names the profile its list shows when it makes a chat,
+/// `session:create [workspaceId, { profileId }]`. One that is not a profile is the active one.
+#[tokio::test(flavor = "multi_thread")]
+async fn session_create_makes_the_chat_in_the_profile_it_names() {
+    let data = std::env::temp_dir().join(format!("nekkod-create-in-profile-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(&data).unwrap();
+    let settings = json!({
+        "experimental": { "profiles": true },
+        "profiles": [
+            { "id": "p_personal", "name": "Personal", "color": 0, "icon": { "kind": "cat", "id": "tabby" }, "createdAt": 0 },
+            { "id": "p_work", "name": "Work", "color": "#3366ff", "icon": { "kind": "cat", "id": "tux" }, "createdAt": 1 },
+        ],
+        "activeProfileId": "p_personal",
+    });
+    std::fs::write(data.join("settings.json"), settings.to_string()).unwrap();
+    let d = start_with(&data);
+
+    let (_, work) = post(d.port, "session:create", json!([null, { "profileId": "p_work" }]), Some(TOKEN)).await;
+    assert_eq!(work["profileId"], "p_work", "{work}");
+    let (_, active) = post(d.port, "session:create", json!([]), Some(TOKEN)).await;
+    assert_eq!(active["profileId"], "p_personal", "{active}");
+    let (_, gone) = post(d.port, "session:create", json!([null, { "profileId": "p_gone" }]), Some(TOKEN)).await;
+    assert_eq!(gone["profileId"], "p_personal", "a profile that is not one is the active one: {gone}");
+    let (_, stored) = post(d.port, "session:get", json!([work["id"]]), Some(TOKEN)).await;
+    assert_eq!(stored["profileId"], "p_work", "written with the chat");
+    let _ = std::fs::remove_dir_all(&data);
+}

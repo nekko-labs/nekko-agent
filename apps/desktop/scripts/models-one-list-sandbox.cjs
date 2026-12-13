@@ -9,7 +9,7 @@ const out = process.env.NEKKO_INTEGRATION_OUT;
 const baseline = process.env.NEKKO_TEST_LABEL === 'models-one-list-before';
 app.setPath('userData', fs.mkdtempSync(path.join(out, 'profile-')));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const js = v => JSON.stringify(v).replace(/[<>\/  ]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+const js = v => JSON.stringify(v).replace(/[<>\/\u2028\u2029]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 app.whenReady().then(async () => {
   const report = { captures: [], checks: [], errors: [] };
   session.defaultSession.webRequest.onBeforeRequest((req, done) => done({ cancel: !/^(file:|data:|blob:)/.test(req.url) }));
@@ -81,6 +81,19 @@ app.whenReady().then(async () => {
       await capture('search-light', 1280, 1000, 'light');
       await capture('search-narrow-dark', 390, 1000, 'dark');
       await check('No page overflow at 390 px', 'document.querySelector(".models-workspace").scrollWidth === document.querySelector(".models-workspace").clientWidth');
+      if (await run(`!!document.querySelector('[aria-label="Model source"]')`)) {
+        const choose = value => run(`(() => { const el = document.querySelector('[aria-label="Model source"]'); el.value = ${js(value)}; el.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        for (const [id, url] of Object.entries({ docker: 'https://hub.docker.com/u/ai', modelscope: 'https://modelscope.cn/models', kaggle: 'https://www.kaggle.com/models' })) {
+          await choose(id);
+          await check(`${id} keeps local results and links to its own catalog`, `!!document.querySelector('a[href="${url}"]') && !!document.querySelector('[data-model-family-row=installed]') && !document.querySelector('[data-model-family-row=new]')`);
+        }
+        await choose('docker');
+        await capture('source-narrow-dark', 390, 1000, 'dark');
+        await check('No page overflow with alternate source at 390 px', 'document.querySelector(".models-workspace").scrollWidth === document.querySelector(".models-workspace").clientWidth');
+        await capture('source-dark', 1280, 1000, 'dark');
+        await choose('huggingface');
+        await check('Switching back restores Hugging Face results', `!!document.querySelector('[data-model-family-row=new]')`);
+      }
       await run(`document.querySelector('[data-model-family-row=new] [data-model-family]').click()`);
       await check('A new model opens in place to its builds', `!!document.querySelector('[data-model-family-open] [data-new-model-builds]')`);
       await sleep(600);
