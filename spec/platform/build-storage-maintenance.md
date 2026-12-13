@@ -16,3 +16,18 @@ Implemented maintenance command (Windows cleanup validation in progress): `npm r
 - **Managed connectors** `[planned]`, pre-registered OAuth apps for Gmail/Drive/Slack/Discord.
 - **Relay tiers + free push + fair-share limiter** `[planned]`, see "Hosted relay tiers, free notifications and what the server may know" under phone remote control: free content-free push for all, a limited and fair-queued free traffic tier, Cloud lifts the limits, self-hosting gets everything for free.
 - **PII-free server analytics** `[planned]`, aggregate counters only (platforms, versions, coarse region, content-free event names, tier and limit hits), daily-salted identifiers, 24-hour raw-log rotation, a visible opt-out on both apps.
+
+## Opt-in Cargo target pool
+
+Developers can opt into a fixed number of reusable Cargo target slots without
+changing existing build commands. A warm build prepares a slot for the same
+checkout and build settings; leases prevent concurrent writers and protect
+active slots from cleanup. When a lease cannot be granted, normal Cargo still
+works. Disk accounting is an admission budget, not a hard quota. Reclaiming
+space is per-invocation opt-in and limited to idle, wrapper-owned build output;
+existing targets, checkouts and user data are not eviction candidates.
+
+Implemented for unprivileged macOS and Linux with Python 3.11+. Verified locally
+on macOS with disposable concurrency, ownership and eviction fixtures and an
+offline Cargo build. Linux runtime verification and full-workspace performance
+measurements remain open. See the [usage guide](../../docs/build-storage.md).
