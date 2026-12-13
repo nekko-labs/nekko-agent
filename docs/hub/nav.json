@@ -58,6 +58,12 @@
           "description": "Bring your chat history and Claude's saved memory in from a Grok, ChatGPT or Claude data export, as read-only chats kept on this computer, with undo."
         },
         {
+          "slug": "replies",
+          "title": "Replies",
+          "source": "docs/replies.md",
+          "description": "How a reply looks while Nekko writes it, and the sources it read."
+        },
+        {
           "slug": "chat-progress",
           "title": "Verification and PR progress",
           "source": "docs/chat-progress.md",
@@ -74,6 +80,12 @@
           "title": "Fonts and text",
           "source": "docs/fonts-and-text.md",
           "description": "Text size, the interface and code fonts, and adding your own fonts."
+        },
+        {
+          "slug": "accessibility",
+          "title": "Accessibility",
+          "source": "docs/accessibility.md",
+          "description": "Reduce motion in Nekko on its own, on the desktop and the iPhone."
         },
         {
           "slug": "browser-automation",

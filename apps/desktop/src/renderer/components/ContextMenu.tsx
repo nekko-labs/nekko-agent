@@ -20,7 +20,8 @@ export function ContextMenu({ x, y, onClose, children, wide = false }: { x: numb
   }, []);
   // A wide one is a popover panel (Share), the design system's 400 wide.
   const width = wide ? 400 : 256;
-  return createPortal(<div ref={ref} role={wide ? 'dialog' : 'menu'} tabIndex={-1} className="context-menu card fixed z-[100] max-h-[80vh] overflow-auto p-2 shadow-(--shadow-float) outline-hidden" style={{ width: Math.min(width, window.innerWidth - 16), left: Math.max(8, Math.min(x, window.innerWidth - width - 16)), top: Math.max(8, Math.min(y, window.innerHeight - 360)) }} onContextMenu={(e) => e.preventDefault()}>{children}</div>, document.body);
+  const top = Math.max(8, Math.min(y, window.innerHeight - (wide ? 480 : 360)));
+  return createPortal(<div ref={ref} role={wide ? 'dialog' : 'menu'} tabIndex={-1} className="context-menu card fixed z-[100] overflow-auto p-2 shadow-(--shadow-float) outline-hidden" style={{ width: Math.min(width, window.innerWidth - 16), left: Math.max(8, Math.min(x, window.innerWidth - width - 16)), top, maxHeight: `min(80vh, calc(100vh - ${top + 8}px))` }} onContextMenu={(e) => e.preventDefault()}>{children}</div>, document.body);
 }
 
 export function ContextAction({ children, onClick, disabled = false }: { children: React.ReactNode; onClick: () => void; disabled?: boolean }) {

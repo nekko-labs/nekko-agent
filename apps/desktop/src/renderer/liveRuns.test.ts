@@ -36,7 +36,7 @@ describe('liveRuns', () => {
     const blocks = getLiveRun('a')!.blocks;
     expect(blocks.map((b) => b.kind)).toEqual(['text', 'activity', 'text', 'activity']);
     expect(blocks[0]).toBe(first);
-    expect(blocks[2]).toEqual({ kind: 'text', text: 'I found the problem. Updating the composer.' });
+    expect(blocks[2]).toMatchObject({ kind: 'text', text: 'I found the problem. Updating the composer.' });
     applyEvent({ type: 'done', sessionId: 'a', messageId: 'reply' });
     expect(takeFinishedRun('a')!.blocks).toEqual(blocks);
   });
@@ -138,6 +138,16 @@ describe('liveRuns', () => {
     applyEvent({ type: 'tool_result', sessionId: 'a', result: { toolCallId: 'c_bash', output: 'ok' } }, 3_500);
     const block = getLiveRun('a')!.blocks[0];
     expect(block.kind === 'activity' && block.items[0]).toMatchObject({ kind: 'tool', startedAt: 1_000, endedAt: 3_500 });
+  });
+
+  it('dates each text block from its first words, for the swipe-left times', () => {
+    applyEvent(text('a', 'Reading the source. '), 1_000);
+    applyEvent(text('a', 'Still reading.'), 2_000);
+    applyEvent(call('a', 'read_file'), 3_000);
+    applyEvent(text('a', 'Found it.'), 4_000);
+    const blocks = getLiveRun('a')!.blocks;
+    expect(blocks[0]).toMatchObject({ kind: 'text', startedAt: 1_000 });
+    expect(blocks[2]).toMatchObject({ kind: 'text', startedAt: 4_000 });
   });
 
   it('retains live connectivity notices without starting or resurrecting a run', () => {

@@ -84,7 +84,7 @@ struct LiveCardView: View {
                 Text(verbatim: state.scope ?? computerName).foregroundStyle(Self.grey).privacySensitive()
             }
             .font(.system(size: 11)).lineLimit(1)
-            if state.listening {
+            if state.listening && !stale {
                 voicePhase
                 if state.heard == LiveCardVoice.processing {
                     HStack(spacing: 8) {
@@ -96,11 +96,11 @@ struct LiveCardView: View {
                 } else {
                     HStack(spacing: 8) {
                         button(CancelTalkIntent()) { action(Text("Cancel"), primary: false) }
-                        button(FinishTalkIntent()) { action(Text("Finish speaking"), primary: true) }
+                        button(FinishTalkIntent()) { action(Text("Stop listening"), primary: true) }
                     }
                 }
             } else {
-                if state.heard.isEmpty {
+                if stale || state.heard.isEmpty {
                     HStack(spacing: 0) {
                         metric(.working, label: "Building")
                         metric(.needsYou, label: "Need input")
@@ -139,8 +139,8 @@ struct LiveCardView: View {
         .environment(\.colorScheme, .dark)
     }
 
-    /// While the mic is up: what it is doing, how long it has listened, and what to say.
-    /// Speech ends at the first pause by itself; Finish speaking ends it sooner.
+    /// While the mic is up: what it is doing and what to say.
+    /// Speech ends at the first pause by itself; Stop listening ends it sooner.
     private var voicePhase: some View {
         let hearing = state.heard == LiveCardVoice.hearing
         let capturing = LiveCardVoice.capturing(state)
@@ -162,12 +162,7 @@ struct LiveCardView: View {
             .font(.system(size: 10)).foregroundStyle(.white)
             .lineLimit(2).minimumScaleFactor(0.85)
             Spacer(minLength: 4)
-            if capturing, let since = state.listeningSince {
-                // Counts on its own: no update per second.
-                Text(timerInterval: since...since.addingTimeInterval(3600), countsDown: false)
-                    .font(.system(size: 11)).monospacedDigit().foregroundStyle(Self.grey)
-                    .frame(width: 40, alignment: .trailing)
-            }
+
         }
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .accessibilityElement(children: .combine)

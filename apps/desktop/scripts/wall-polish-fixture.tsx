@@ -107,11 +107,13 @@ function Fixture() {
   // opts.plan: alpha carries an agent plan; opts.expired: the dock shows Utilization with an expired sign-in.
   // opts.dockAll: a right-side dock with four panels to reorder.
   // opts.folders: three connected folders, one a cloned repository (#2824).
-  const reset = (opts: { empty?: boolean; dock?: boolean; dockAll?: boolean; preset?: string; question?: boolean; many?: boolean; plan?: boolean; planOpen?: boolean; expired?: boolean; focus?: boolean; folders?: boolean } = {}) => {
+  const reset = (opts: { empty?: boolean; dock?: boolean; dockAll?: boolean; preset?: string; question?: boolean; many?: boolean; plan?: boolean; planOpen?: boolean; expired?: boolean; focus?: boolean; folders?: boolean; queued?: boolean } = {}) => {
     expiredFixture = !!opts.expired;
     records = [makeSession('alpha', 'Fix wall and composer styling', opts.many ? 'ws-a' : undefined), makeSession('beta', 'Analyze post-merge perf trace', opts.many ? 'ws-a' : undefined), makeSession('outside', 'Chat not on the wall')];
     if (opts.many) for (let i = 0; i < 18; i++) records.push(makeSession(`extra-${i}`, `Grouped chat ${i + 1}`, i % 2 ? 'ws-a' : 'ws-b'));
     pendingFixture = opts.question ? { beta: { sessionId: 'beta', question: { callId: 'ask1', askedAt: Date.now(), questions: [{ id: 'q1', header: 'Branch', question: 'Which branch should I use?', options: [{ label: 'main' }, { label: 'dev' }] }] } } } : {};
+    // opts.queued: two follow-ups waiting in the first window's composer.
+    if (opts.queued) records[0].queue = ['Also update the docs page', 'Then run the wall tests'];
     if (opts.plan) records[0].agentPlan = [{ id: 's1', title: 'Restore the needs-you ring', status: 'done' }, { id: 's2', title: 'Pin the question at the top of the window', status: 'active' }, { id: 's3', title: 'Floating plan toggle', status: 'pending' }];
     calls.length = 0;
     localStorage.clear();

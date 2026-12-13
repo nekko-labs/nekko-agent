@@ -88,6 +88,87 @@ pub fn read_file(p: &str) -> Result<Value, String> {
     }))
 }
 
+/// Inline chat previews fit common cards without moving the original through IPC.
+const THUMB_SIDE: u32 = 768;
+const MAX_THUMB_BYTES: usize = 512_000;
+const MAX_THUMB_SOURCE: u64 = 32_000_000;
+
+/// A bounded, still WebP for a raster file. GIFs and animated WebPs retain their
+/// original animation only when opened. Missing versus unsupported uses the
+/// same FileContent flags as the existing explorer read.
+pub fn read_image_thumbnail(p: &str) -> Result<Value, String> {
+    // Match the chat card’s local-only boundary before touching the filesystem.
+    if !std::path::Path::new(p).is_absolute() || p.starts_with('\\') || p.starts_with("//") || image_mime(p).is_none() {
+        return Ok(empty(true, true));
+    }
+    let Ok(meta) = std::fs::metadata(p) else { return Ok(empty(false, false)) };
+    if !meta.is_file() {
+        return Ok(empty(false, false));
+    }
+    let Some(bytes) = make_image_preview(p, THUMB_SIDE)? else { return Ok(empty(true, true)) };
+    if bytes.len() > MAX_THUMB_BYTES {
+        return Ok(empty(true, true));
+    }
+    Ok(json!({
+        "content": "",
+        "binary": true,
+        "truncated": false,
+        "imageDataUrl": format!("data:image/webp;base64,{}", base64(&bytes)),
+    }))
+}
+
+/// The same bounded decode is used to make a working copy for model inspection.
+/// Leave the source alone, honor its orientation, and avoid upscaling.
+pub fn make_image_preview(p: &str, side: u32) -> Result<Option<Vec<u8>>, String> {
+    use image::{ImageDecoder, ImageFormat, ImageReader, Limits, imageops::FilterType};
+    use std::io::{Cursor, Read};
+
+    let Some(mime) = image_mime(p) else { return Ok(None) };
+    let mut bytes = Vec::new();
+    let file = std::fs::File::open(p).map_err(|e| e.to_string())?;
+    if !file.metadata().map_err(|e| e.to_string())?.is_file() {
+        return Ok(None);
+    }
+    file.take(MAX_THUMB_SOURCE + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > MAX_THUMB_SOURCE || !has_signature(mime, &bytes) {
+        return Ok(None);
+    }
+    let Some(mut out) = (|| {
+        let mut reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format().ok()?;
+        let mut limits = Limits::default();
+        limits.max_image_width = Some(8_192);
+        limits.max_image_height = Some(8_192);
+        limits.max_alloc = Some(128 * 1024 * 1024);
+        reader.limits(limits);
+        let mut decoder = reader.into_decoder().ok()?;
+        let (width, height) = decoder.dimensions();
+        if u64::from(width) * u64::from(height) > 24_000_000 {
+            return None;
+        }
+        let orientation = decoder.orientation().ok()?;
+        let mut image = image::DynamicImage::from_decoder(decoder).ok()?;
+        image.apply_orientation(orientation);
+        let side = side.clamp(1, 1_600);
+        let scaled = if image.width().max(image.height()) > side {
+            image.resize(side, side, FilterType::Triangle)
+        } else {
+            image
+        };
+        Some(image::DynamicImage::ImageRgba8(scaled.into_rgba8()))
+    })() else {
+        return Ok(None);
+    };
+    let mut encoded = Cursor::new(Vec::new());
+    out.write_to(&mut encoded, ImageFormat::WebP).map_err(|e| e.to_string())?;
+    if side == THUMB_SIDE && encoded.get_ref().len() > MAX_THUMB_BYTES {
+        // A noisy screenshot can still exceed the byte cap at 768px.
+        out = out.resize(512, 512, FilterType::Triangle);
+        encoded = Cursor::new(Vec::new());
+        out.write_to(&mut encoded, ImageFormat::WebP).map_err(|e| e.to_string())?;
+    }
+    Ok(Some(encoded.into_inner()))
+}
+
 /// libuv's description of an error, for Node's message shape.
 fn describe(e: &std::io::Error) -> &'static str {
     match nodefs::code_name(e) {
@@ -143,6 +224,39 @@ pub fn list_dir(p: &str) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preview_is_small_and_open_reads_the_unchanged_original() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("evidence.png");
+        let pixels = image::RgbaImage::from_pixel(2_000, 1_000, image::Rgba([70, 80, 90, 128]));
+        pixels.save(&path).unwrap();
+        let source = std::fs::read(&path).unwrap();
+        let path = path.to_str().unwrap();
+        let thumb = read_image_thumbnail(path).unwrap();
+        let raw = make_image_preview(path, THUMB_SIDE).unwrap().unwrap();
+        let decoded = image::load_from_memory(&raw).unwrap().to_rgba8();
+        assert_eq!(decoded.dimensions(), (768, 384));
+        assert_eq!(decoded.get_pixel(0, 0)[3], 128);
+        assert_eq!(thumb["imageDataUrl"], format!("data:image/webp;base64,{}", base64(&raw)));
+        let inspect = make_image_preview(path, 1_200).unwrap().unwrap();
+        assert_eq!(image::load_from_memory(&inspect).unwrap().width(), 1_200);
+        assert_eq!(std::fs::read(path).unwrap(), source);
+        assert_eq!(read_file(path).unwrap()["imageDataUrl"], format!("data:image/png;base64,{}", base64(&source)));
+    }
+
+    #[test]
+    fn preview_does_not_fall_back_to_original_or_touch_network_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bogus.png");
+        let p = path.to_str().unwrap();
+        assert_eq!(read_image_thumbnail(p).unwrap(), empty(false, false));
+        std::fs::write(p, b"not an image").unwrap();
+        assert_eq!(read_image_thumbnail(p).unwrap(), empty(true, true));
+        for path in ["//server/share.png", r"\\server\share.png", "relative.png", "https://example.com/shot.png"] {
+            assert_eq!(read_image_thumbnail(path).unwrap(), empty(true, true));
+        }
+    }
 
     #[test]
     fn encodes_base64_with_padding() {

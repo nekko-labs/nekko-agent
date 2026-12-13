@@ -376,6 +376,7 @@ impl WorkflowHost for Engine {
                 timeout: Duration::from_secs(365 * 24 * 3600),
                 max_buffer: 8 * 1024 * 1024,
                 output_cap: 8 * 1024 * 1024,
+                save_full_output: false,
             };
             let timer = {
                 let cancel = cancel.clone();
@@ -394,6 +395,7 @@ impl WorkflowHost for Engine {
                     on_output: &|_| {},
                     env: &[],
                     owner: None,
+                    confine: None,
                 })
                 .await;
             timer.abort();

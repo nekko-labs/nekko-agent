@@ -60,15 +60,36 @@ JSON
 agent_pid=$!
 pair=""
 host=""
-for _ in $(seq 150); do
+started=$SECONDS
+# A hosted runner's first start of a debug nekkod can take well over 15 s; wait up to 60 s (#4694).
+for _ in $(seq 600); do
   pair="$(grep -oE 'pairing code \(10 min\): [A-Z2-9]+' "$logs/agent.log" | head -n1 | awk '{print $NF}' || true)"
   host="$(grep -oE 'pairing link: .*[?&]host=[^&]+' "$logs/agent.log" | head -n1 | sed 's/.*host=//' || true)"
   [ -n "$pair" ] && [ -n "$host" ] && break
   sleep 0.1
 done
+wait_s=$((SECONDS - started))
 if [ -z "$pair" ] || [ -z "$host" ]; then
-  echo "agent printed no pairing code and host key:" >&2
+  echo "agent printed no pairing code and host key (waited ${wait_s}s):" >&2
+  # Why, not just that (#4694): is the agent alive or did it exit with what status, what nekkod
+  # logged to its own file, where its threads are stuck, and what else holds the ports.
+  if kill -0 "$agent_pid" 2>/dev/null; then
+    echo "--- agent (pid $agent_pid) is still running; processes:" >&2
+    ps -o pid,ppid,etime,stat,command -p "$agent_pid,$(pgrep -P "$agent_pid" 2>/dev/null | tr '\n' , )$relay_pid" >&2 2>&1 || true
+    for p in $(pgrep -P "$agent_pid" 2>/dev/null || true); do
+      echo "--- sample of child $p (3s)" >&2
+      sample "$p" 3 -mayDie 2>&1 | head -n 120 >&2 || true
+    done
+  else
+    wait "$agent_pid" 2>/dev/null && echo "--- agent exited with status 0" >&2 || echo "--- agent exited with status $?" >&2
+  fi
+  echo "--- agent.log" >&2
   cat "$logs/agent.log" >&2
+  echo "--- data dir" >&2
+  ls -laR "$data" 2>&1 | head -n 60 >&2 || true
+  for f in "$data"/logs/*.log; do [ -f "$f" ] && { echo "--- $f"; tail -n 80 "$f"; } >&2; done
+  echo "--- relay.log" >&2
+  tail -n 20 "$logs/relay.log" >&2 || true
   kill "$model_pid" "$relay_pid" "$route_pid" "$agent_pid" 2>/dev/null || true
   exit 1
 fi
@@ -85,4 +106,5 @@ export NEKKO_ITEST_ROUTE_CTL="http://127.0.0.1:$route_ctl_port"
 export NEKKO_ITEST_PIDS="$model_pid $relay_pid $route_pid $agent_pid"
 export NEKKO_ITEST_LOGDIR="$logs"
 ENV
+echo "agent ready after ${wait_s}s"
 echo "stack up: relay :$relay_port, model :$model_port, logs $logs"

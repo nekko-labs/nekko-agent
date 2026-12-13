@@ -36,6 +36,7 @@ pub mod nekko_app;
 mod org_records;
 mod orgs;
 mod pace;
+pub mod prefs;
 mod project_icons;
 pub mod reach;
 pub mod records;
@@ -180,6 +181,9 @@ struct Live {
     reach_kicked: Option<(String, std::time::Instant)>,
     syncing: bool,
     reusable_version: u64,
+    chat_metadata_version: u64,
+    /// Counts the person's look taken from the cloud (#4335), so clients know to re-read it.
+    prefs_version: u64,
     progress: Option<(usize, usize)>,
     /// The last `/v1/sync/state`.
     remote: Option<Value>,
@@ -215,6 +219,7 @@ pub struct Cloud {
     api: Api,
     sessions: Arc<SessionStore>,
     reusable: std::sync::OnceLock<Arc<dyn reusable::Store>>,
+    prefs: std::sync::OnceLock<Arc<dyn prefs::Store>>,
     vault: Box<dyn Vault>,
     publish: Arc<dyn Fn(Value) + Send + Sync>,
     busy: Arc<dyn Fn(&str) -> bool + Send + Sync>,
@@ -261,12 +266,14 @@ fn e(err: HttpError) -> String {
 /// Validates a path for the `cloud:api` generic proxy channel.
 ///
 /// Allowed prefixes: `/v1/account/`, `/v1/billing/`, `/v1/referrals/`, `/v1/offers/`,
-/// or the exact path `/v1/account` (no trailing slash).
+/// `/v1/shares/` and `/v1/s/` (shared Library files, #4485), or the exact paths
+/// `/v1/account` and `/v1/shares` (no trailing slash).
 ///
 /// Rejected: non-ASCII, `..` segments, `//`, any `://` scheme, backslashes,
 /// paths over 200 characters.
 pub fn validate_api_path(path: &str) -> bool {
-    const ALLOWED_PREFIXES: &[&str] = &["/v1/account/", "/v1/billing/", "/v1/referrals/", "/v1/offers/"];
+    const ALLOWED_PREFIXES: &[&str] =
+        &["/v1/account/", "/v1/billing/", "/v1/referrals/", "/v1/offers/", "/v1/shares/", "/v1/s/"];
     if path.len() > 200 {
         return false;
     }
@@ -285,11 +292,21 @@ pub fn validate_api_path(path: &str) -> bool {
     if path.contains('\\') {
         return false;
     }
-    if path == "/v1/account" {
+    if path == "/v1/account" || path == "/v1/shares" {
         return true;
     }
     // The suffix after the prefix must be non-empty (no bare trailing slash).
     ALLOWED_PREFIXES.iter().any(|prefix| path.starts_with(prefix) && path.len() > prefix.len())
+}
+
+/// Whether a `cloud:api` call may go out without a sign-in (#4727): reading one
+/// shared file's sealed bytes, `GET /v1/s/<id>`. A share anyone with the link can
+/// open needs no account; a restricted one still answers 401 to a signed-out caller.
+pub fn anonymous_read(method: &str, path: &str) -> bool {
+    method == "GET"
+        && path
+            .strip_prefix("/v1/s/")
+            .is_some_and(|id| id.len() == 22 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'))
 }
 
 impl Cloud {
@@ -302,6 +319,7 @@ impl Cloud {
             dir: o.dir,
             sessions: o.sessions,
             reusable: Default::default(),
+            prefs: Default::default(),
             vault: o.vault,
             publish: o.publish,
             busy: o.busy,
@@ -455,7 +473,14 @@ impl Cloud {
                         Err(_) => return Err("cloud:api: body is not valid JSON".into()),
                     }
                 };
-                self.api.send(&self.token()?, method, &path, body).await.map_err(e)
+                // A shared file is read signed in when this computer is (a restricted share
+                // needs it), and without an account otherwise (#4727).
+                let token = match self.vault.get("token") {
+                    Some(t) => Some(t),
+                    None if anonymous_read(&method_str, &path) => None,
+                    None => Some(self.token()?),
+                };
+                self.api.send_as(token.as_deref(), method, &path, body).await.map_err(e)
             }
             // Team accounts only (decision 0092); the API answers 404 to everyone else.
             "cloud:teamFeatures" => self.api.get(&self.token()?, "/v1/staff/features").await.map_err(e),
@@ -501,6 +526,9 @@ impl Cloud {
                 let _one = self.run.lock().await;
                 if kind == reusable::COLLECTION && self.reusable.get().is_none() {
                     return Err("Saved prompts and skills sync is unavailable on this computer.".into());
+                }
+                if kind == prefs::COLLECTION && !self.has_prefs() {
+                    return Err("Your look can't sync on this computer.".into());
                 }
                 let mut known = false;
                 self.edit(|s| known = s.set_kind(&kind, on))?;
@@ -887,6 +915,14 @@ impl Cloud {
         } else {
             Value::Null
         };
+        // What syncs on this computer, kind by kind (#3089).
+        let mut kinds = json!({ "chats": s.kind_on("chats"), "library": s.kind_on("library") });
+        if self.reusable.get().is_some() {
+            kinds["reusable"] = json!(s.reusable_on);
+        }
+        if self.has_prefs() {
+            kinds["prefs"] = json!(s.kind_on(prefs::COLLECTION));
+        }
         json!({
             "signedIn": signed_in,
             "projectIcons": if signed_in {
@@ -906,12 +942,10 @@ impl Cloud {
                 "phase": phase,
                 "enabled": s.enabled,
                 // What syncs on this computer, kind by kind (#3089).
-                "kinds": if self.reusable.get().is_some() {
-                    json!({ "chats": s.kind_on("chats"), "library": s.kind_on("library"), "reusable": s.reusable_on })
-                } else {
-                    json!({ "chats": s.kind_on("chats"), "library": s.kind_on("library") })
-                },
+                "kinds": kinds,
                 "reusableVersion": live.reusable_version,
+                "chatMetadataVersion": live.chat_metadata_version,
+                "prefsVersion": live.prefs_version,
                 "recoveryConfirmed": s.recovery_confirmed,
                 "keyEpoch": s.key_id,
                 "lastSyncAt": s.last_sync_at,
@@ -1802,6 +1836,14 @@ impl Cloud {
         self.sync_with(false).await
     }
 
+    /// A local archive or restore should wake sync only for a participating computer.
+    pub async fn sync_archive_change(self: &Arc<Self>) -> Result<(), String> {
+        if self.ready() && lock(&self.state).kind_on("chats") {
+            self.sync_quick().await?;
+        }
+        Ok(())
+    }
+
     /// A pass from a timer, a nudge, the channel coming up or a wake from sleep: it only pulls (and
     /// pushes what changed here), without reading the account and sync state again, unless a full
     /// read is due (on start, asked for by a settings or organizations nudge, or 10 minutes old).
@@ -1904,13 +1946,22 @@ impl Cloud {
             let groups_again = self.push_chat_groups(token).await?;
             let library_again = self.push_library(token).await?;
             let reusable_again = self.push_reusable(token).await?;
+            // The person's look; a failure waits for the next pass.
+            let prefs_again = self.push_prefs(token).await.unwrap_or(false);
             // This device's pins record; a failure waits for the next pass.
             let pins_again = self.push_pins(token).await.unwrap_or(false);
             // How this computer is reached (decision 0128); a failure waits for the next pass.
             if let Err(err) = self.push_reach(token).await {
                 eprintln!("nekkod: {err}");
             }
-            if !chats_again && !groups_again && !library_again && !reusable_again && !pins_again && !icons_again {
+            if !chats_again
+                && !groups_again
+                && !library_again
+                && !reusable_again
+                && !prefs_again
+                && !pins_again
+                && !icons_again
+            {
                 return Ok(());
             }
         }
@@ -2054,6 +2105,12 @@ impl Cloud {
                 };
                 self.apply_reusable(&keyring, oid, rev, kid, &plain)?;
             }
+            prefs::COLLECTION => {
+                let Ok(plain) = open_record(&keyring, account_id, kid, collection, oid, rev, blob) else {
+                    return Ok(());
+                };
+                self.apply_prefs(&keyring, oid, rev, kid, &plain)?;
+            }
             records::CHAT => {
                 let Ok(plain) = open_record(&keyring, account_id, kid, collection, oid, rev, blob) else {
                     return Ok(());
@@ -2083,6 +2140,15 @@ impl Cloud {
                 let busy = (self.busy)(&id);
                 match rec {
                     ChatRecord::Chat(mut chat) => {
+                        // A home refresh must not clear a local sync exclusion before we
+                        // collect this device's pin and archive decisions for publication.
+                        if records::excluded(&chat).is_some()
+                            || local.as_ref().is_some_and(|l| records::excluded(l).is_some())
+                        {
+                            return self.edit(|s| {
+                                s.revisions.insert(oid.into(), rev);
+                            });
+                        }
                         let theirs = records::updated_at(&chat);
                         let me = lock(&self.state).device_id.clone().unwrap_or_default();
                         // Its pictures (#3298): the chat store puts each back from beside the
@@ -2113,26 +2179,8 @@ impl Cloud {
                         };
                         let same = !foreign && local.as_ref().is_some_and(|l| theirs == records::updated_at(l));
                         if foreign {
-                            // How the copy is arranged here is this computer's.
-                            if let (Some(l), Some(o)) = (&local, chat.as_object_mut()) {
-                                for key in records::KEPT_HERE {
-                                    match l.get(key) {
-                                        Some(v) => o.insert(key.into(), v.clone()),
-                                        None => o.remove(key),
-                                    };
-                                }
-                                // A pin changed here after the copy's own (not pushed in a pins
-                                // record yet, since pull runs before push) is not lost to it.
-                                if records::pin_changed_at(l)
-                                    > o.get("pinChangedAt").and_then(Value::as_f64).unwrap_or(0.0)
-                                {
-                                    for key in records::PIN_FIELDS {
-                                        match l.get(key) {
-                                            Some(v) => o.insert(key.into(), v.clone()),
-                                            None => o.remove(key),
-                                        };
-                                    }
-                                }
+                            if let Some(l) = &local {
+                                records::preserve_copy(l, &mut chat, &me);
                             }
                         } else if let Some(o) = chat.as_object_mut() {
                             // This computer's own chat: the file says nothing about a home.
@@ -2363,81 +2411,57 @@ impl Cloud {
         self.edit(|s| {
             s.revisions.insert(oid.into(), rev);
             if rec.device_id != me {
-                let entries = rec
-                    .entries
-                    .iter()
-                    .map(|(k, e)| (k.clone(), state::PinsEntry { pinned: e.pinned, at: e.at }))
-                    .collect();
-                s.device_pins.insert(rec.device_id.clone(), entries);
+                s.device_pins.insert(rec.device_id.clone(), rec.entries);
+                s.device_archives.insert(rec.device_id, rec.archives);
             }
         })
     }
 
-    /// After a pull, merge every device's pins records (LWW per chat id) and apply the
-    /// result to local chat files. Own chats get their `pinned` and `pinChangedAt` updated via
-    /// `apply_synced_pin` (which also bumps `updatedAt` so the updated chat record is pushed).
-    /// Foreign copies are updated in-place via `put_synced` to avoid pushing them.
+    /// Merge pins and archives independently. Save own chats so their record also
+    /// carries the result to older readers; a foreign copy keeps its home clock.
     fn apply_merged_pins(&self) -> Result<(), String> {
-        let st = lock(&self.state).clone();
+        let mut st = lock(&self.state).clone();
         let me = st.device_id.clone().unwrap_or_default();
-        if me.is_empty() || !lock(&self.state).kind_on("chats") {
+        if me.is_empty() || !st.kind_on("chats") {
             return Ok(());
         }
-        // Build this device's current pins from chat file summaries.
         let summaries = self.sessions.summaries();
-        let my_pins: Vec<records::PinsRecord> = {
-            let mut entries = std::collections::BTreeMap::new();
-            for s in &summaries {
-                let Some(id) = s["id"].as_str() else { continue };
-                if let (Some(pinned), Some(at)) =
-                    (s["pinned"].as_bool(), s["pinChangedAt"].as_f64().filter(|&v| v > 0.0))
-                {
-                    entries.insert(id.to_string(), records::PinsEntry { pinned, at });
-                }
-            }
-            vec![records::PinsRecord { device_id: me.clone(), entries }]
-        };
-        // Other devices' pins from state.
-        let other_pins: Vec<records::PinsRecord> = st
-            .device_pins
-            .iter()
-            .map(|(dev_id, entries)| records::PinsRecord {
-                device_id: dev_id.clone(),
-                entries: entries
-                    .iter()
-                    .map(|(k, e)| (k.clone(), records::PinsEntry { pinned: e.pinned, at: e.at }))
-                    .collect(),
-            })
-            .collect();
-        let all_refs: Vec<&records::PinsRecord> = my_pins.iter().chain(other_pins.iter()).collect();
-        let merged = records::merge_pins(&all_refs);
-        // The chats that have been tombstoned here: don't apply pins to deleted chats.
-        let tombstoned: std::collections::BTreeSet<&str> =
-            st.chats.iter().filter(|(_, k)| k.deleted).map(|(id, _)| id.as_str()).collect();
-        for (chat_id, (entry, _winning_dev)) in &merged {
-            if tombstoned.contains(chat_id.as_str()) {
+        let deleted = |id: &str| st.chats.get(id).is_some_and(|c| c.deleted);
+        let local = records::PinsRecord::from_summaries(&me, &summaries, deleted);
+        st.device_pins.insert(me.clone(), local.entries);
+        st.device_archives.insert(me.clone(), local.archives);
+        let pins = records::merge_decisions(st.device_pins.iter().map(|(id, m)| (id.as_str(), m)), |e| e.at);
+        let archives = records::merge_decisions(st.device_archives.iter().map(|(id, m)| (id.as_str(), m)), |e| e.at);
+        for summary in &summaries {
+            let Some(id) = summary["id"].as_str() else { continue };
+            if deleted(id) || records::excluded(summary).is_some() {
                 continue;
             }
-            let Some(chat) = self.sessions.get(chat_id) else { continue };
-            let cur_pinned = chat["pinned"].as_bool().unwrap_or(false);
-            let cur_at = chat["pinChangedAt"].as_f64().unwrap_or(0.0);
-            if cur_pinned == entry.pinned && (cur_at - entry.at).abs() < 1.0 {
-                continue; // already matches; no write needed
+            let pin = pins.get(id).map(|(e, _)| *e);
+            let archive = archives.get(id).map(|(e, _)| *e);
+            if !records::decisions_differ(summary, pin, archive) {
+                continue;
             }
-            let is_foreign = records::home_of(&chat).is_some_and(|h| h != me);
-            if is_foreign {
-                // Foreign copies are read-only: update pin in place without bumping updatedAt.
-                let mut updated = chat.clone();
-                if let Some(o) = updated.as_object_mut() {
-                    o.insert("pinned".into(), serde_json::json!(entry.pinned));
-                    o.insert("pinChangedAt".into(), serde_json::json!(entry.at));
+            // A remote action cannot stop a turn on its owner. Leave the decision in
+            // the device record and apply it on a later pass once the tree is idle.
+            let archive = archive.filter(|a| {
+                a.archived_at.is_none()
+                    || !nekko_store::chat_and_descendants(id, &summaries).iter().any(|chat| (self.busy)(chat))
+            });
+            if !records::decisions_differ(summary, pin, archive) {
+                continue;
+            }
+            if records::home_of(summary).is_some_and(|h| h != me) {
+                let Some(mut chat) = self.sessions.get(id) else { continue };
+                if let Some(o) = chat.as_object_mut()
+                    && records::apply_decisions(o, pin, archive)
+                {
+                    self.sessions.put_synced(&chat)?;
                 }
-                let _ = self.sessions.put_synced(&updated);
             } else {
-                // Own chats: bump updatedAt so the updated chat record is pushed, carrying the
-                // merged pin to devices that read only chat records (phones, pre-pins builds).
-                let _ = self.sessions.apply_synced_pin(chat_id, entry.pinned, entry.at);
+                self.sessions.update_if(id, |chat| Ok(records::apply_decisions(chat, pin, archive)))?;
             }
+            lock(&self.live).chat_metadata_version += 1;
         }
         Ok(())
     }
@@ -2458,23 +2482,12 @@ impl Cloud {
         if me.is_empty() {
             return Ok(false);
         }
-        // Build the pins content from all chats that have a pinChangedAt timestamp.
         let summaries = self.sessions.summaries();
-        let tombstoned: std::collections::BTreeSet<String> = {
-            let s = lock(&self.state);
-            s.chats.iter().filter(|(_, k)| k.deleted).map(|(id, _)| id.clone()).collect()
+        let record = {
+            let st = lock(&self.state);
+            records::PinsRecord::from_summaries(&me, &summaries, |id| st.chats.get(id).is_some_and(|c| c.deleted))
         };
-        let mut entries = std::collections::BTreeMap::new();
-        for s in &summaries {
-            let Some(id) = s["id"].as_str() else { continue };
-            if tombstoned.contains(id) {
-                continue;
-            }
-            if let (Some(pinned), Some(at)) = (s["pinned"].as_bool(), s["pinChangedAt"].as_f64().filter(|&v| v > 0.0)) {
-                entries.insert(id.to_string(), records::PinsEntry { pinned, at });
-            }
-        }
-        let plain = records::pins_plaintext(&me, &entries);
+        let plain = records::lifecycle_plaintext(&me, &record.entries, &record.archives);
         let now_digest = records::digest(&plain);
         {
             let s = lock(&self.state);
@@ -2483,8 +2496,8 @@ impl Cloud {
             }
             // Skip the first push of an empty record: other devices treat an absent pins record
             // as "no pins from this device", which is semantically identical. We push as soon as
-            // at least one chat has an explicit pinChangedAt (a user pin or unpin action).
-            if entries.is_empty() && s.pins.is_none() {
+            // at least one chat has a timestamped pin or archive decision.
+            if record.entries.is_empty() && record.archives.is_empty() && s.pins.is_none() {
                 return Ok(false);
             }
         }
@@ -2508,6 +2521,9 @@ impl Cloud {
                         s.revisions.insert(oid.clone(), revision);
                         s.pins = Some(state::PinsSynced { digest: now_digest.clone(), key_id });
                     })?;
+                    // An archive on a foreign copy may be the pass's only write.
+                    // Count it so sync_with notifies peers over Relay.
+                    lock(&self.live).pushed += 1;
                     break;
                 }
                 Some("conflict") => {
@@ -2518,12 +2534,8 @@ impl Cloud {
                     break;
                 }
                 _ => {
-                    // Unexpected server response (e.g. a stub in tests or an older Nekko Cloud):
-                    // record the digest so the same record isn't re-pushed on every pass.
-                    let _ = self.edit(|s| {
-                        s.pins = Some(state::PinsSynced { digest: now_digest.clone(), key_id });
-                    });
-                    break;
+                    // Only acknowledge a decision the service actually stored.
+                    return Err("The chat metadata update was not accepted; it will be retried.".into());
                 }
             }
         }

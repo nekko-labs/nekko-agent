@@ -18,6 +18,7 @@ import { loadableFiles } from './runnableAlternative.js';
 import { modelProblem, paramsLabel } from './modelFacts.js';
 import { unpairedCompanionReason, type InstalledPair } from './installedCompanions.js';
 import { MiddleTruncate } from '../primitives/MiddleTruncate.js';
+import { reducedMotionQuery } from '../../motion.js';
 
 /**
  * The models on this machine.
@@ -542,7 +543,7 @@ function ModelSettingsReveal({ id, open, children }: { id: string; open: boolean
   const [retained, setRetained] = useState(open);
   useEffect(() => {
     if (open) setRetained(true);
-    else if (retained && matchMedia('(prefers-reduced-motion: reduce)').matches) setRetained(false);
+    else if (retained && reducedMotionQuery().matches) setRetained(false);
     else if (retained) {
       // Fallback for an interrupted or offscreen transition that doesn't fire an end event.
       const timeout = setTimeout(() => setRetained(false), 300);

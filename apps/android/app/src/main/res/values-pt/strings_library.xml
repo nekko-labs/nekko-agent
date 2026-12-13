@@ -36,4 +36,29 @@
     <string name="library_unreadable">Não foi possível abrir este arquivo.</string>
     <string name="library_from">De %1$s</string>
     <string name="library_image">Imagem da biblioteca</string>
+    <!-- A Nekko Cloud share link opened on this phone (#4729). -->
+    <string name="library_shared_with_you">Compartilhado com você</string>
+    <string name="library_shared_row_description">%1$s, %2$s, compartilhado com você, %3$s</string>
+    <string name="library_shared_opening">Abrindo “%1$s”</string>
+    <string name="library_shared_opening_unnamed">Abrindo um arquivo compartilhado</string>
+    <string name="library_shared_from_cloud">Compartilhado com você · do Nekko Cloud</string>
+    <string name="library_shared_progress">Abrindo o arquivo compartilhado</string>
+    <string name="library_shared_step_download">Baixando do Nekko Cloud</string>
+    <string name="library_shared_step_downloaded">Baixado</string>
+    <string name="library_shared_step_unlock">Desbloqueando neste telefone</string>
+    <string name="library_shared_step_unlocked">Desbloqueado</string>
+    <string name="library_shared_step_open">Abrindo na biblioteca</string>
+    <string name="library_shared_problem_sign_in">Entre para abrir este arquivo</string>
+    <string name="library_shared_problem_sign_in_body">Só algumas pessoas podem abri-lo. Entre como alguém com quem ele foi compartilhado ou veja-o na web.</string>
+    <string name="library_shared_problem_denied">Esta conta não pode abrir o arquivo</string>
+    <string name="library_shared_problem_denied_body">Peça a quem enviou para adicionar você, ou entre com o endereço com que ele foi compartilhado.</string>
+    <string name="library_shared_problem_gone">Este arquivo não está mais compartilhado</string>
+    <string name="library_shared_problem_gone_body">Peça a quem enviou para compartilhá-lo de novo.</string>
+    <string name="library_shared_problem_damaged">Este arquivo não pode ser aberto</string>
+    <string name="library_shared_problem_damaged_body">O link não corresponde ao arquivo. Peça um novo link a quem enviou.</string>
+    <string name="library_shared_problem_unavailable">Não foi possível abrir o arquivo compartilhado</string>
+    <string name="library_shared_sign_in">Entrar</string>
+    <string name="library_shared_web">Ver na web</string>
+    <string name="library_shared_close">Fechar</string>
+    <string name="library_shared_remove">Remover da biblioteca</string>
 </resources>

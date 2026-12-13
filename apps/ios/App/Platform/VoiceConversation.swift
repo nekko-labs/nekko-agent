@@ -66,6 +66,7 @@ enum ConversationTarget {
             guard !chat.running, !chat.sending, chat.waiting.isEmpty else { throw RelayError("This agent is busy. Wait for it to finish before starting voice.") }
             let before = Set(chat.session?.messages.map(\.id) ?? [])
             try await chat.send(words)
+            Haptics.tap()
             while chat.sending || chat.running {
                 try Task.checkCancellation()
                 guard store.activeId == computer, store.conn == .online else { throw RelayError("The computer disconnected. Voice stopped; check the chat before continuing.") }

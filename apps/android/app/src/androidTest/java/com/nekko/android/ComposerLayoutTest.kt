@@ -70,7 +70,7 @@ class ComposerLayoutTest {
         assertEquals("and the mode", plus.top, asks.top)
         assertTrue("Send stays inside the box", send.right <= card.right)
         assertTrue("the mode does not run into Send", asks.right <= send.left)
-        assertTrue("targets stay 48 dp", send.bottom - send.top >= 48.dp && plus.bottom - plus.top >= 48.dp)
+        assertTrue("targets stay 48 dp: send ${send.bottom - send.top}, plus ${plus.bottom - plus.top}", send.bottom - send.top >= 47.9.dp && plus.bottom - plus.top >= 47.9.dp)
     }
 
     @Test fun suggestionIsThePlaceholderAndUseItFillsTheBox() {

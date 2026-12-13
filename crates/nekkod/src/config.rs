@@ -56,6 +56,9 @@ pub struct Config {
     /// Where the decision models' release assets are (the `decision-models-v1`
     /// release's download URL); tests point it at a loopback server.
     pub decision_models_url: Option<String>,
+    /// Where GitHub's raw files are (`https://raw.githubusercontent.com`), for
+    /// the plugin catalog and safety list (#4338); tests point it at a loopback server.
+    pub plugin_raw_url: Option<String>,
     /// The app's version for `app:info` (the desktop app's); absent, the
     /// Local Web UI's `NEKKO_VERSION`, else `0.0.0`.
     pub app_version: Option<String>,

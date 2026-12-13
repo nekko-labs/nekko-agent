@@ -120,7 +120,6 @@
     <string name="chats_group_status">Statut</string>
     <string name="chats_group_date">Date</string>
     <string name="chats_group_none">Aucun</string>
-    <string name="chats_sort_manual">Manuel</string>
     <string name="chats_sort_updated">Dernière mise à jour</string>
     <string name="chats_sort_name">Nom</string>
     <string name="chats_move_up">Monter %1$s</string>

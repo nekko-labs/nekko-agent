@@ -1,0 +1,484 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>nekkoagent.com/account · sign in design v2 (passkeys)</title>
+<style>
+body { margin:0; padding:32px; background:#e6e5ec; font:14px/1.45 "Geist",-apple-system,"Segoe UI",system-ui,sans-serif; color:#1d1b22; }
+h1.page-title { font-size:18px; margin:0 0 4px; }
+.page-lede { margin:0 0 8px; color:#5d5966; font-size:13px; max-width:900px; }
+h2.section-row { font-size:14px; font-weight:600; color:#1d1b22; margin:40px 0 12px; }
+.canvas { display:flex; flex-wrap:wrap; gap:24px; align-items:flex-start; }
+.frame { display:flex; flex-direction:column; gap:8px; }
+.frame .label { font-size:12px; color:#5d5966; }
+.frame .label b { color:#1d1b22; font-weight:600; margin-right:6px; }
+.frame .note { font-size:11px; color:#7a7784; max-width:360px; }
+
+/* themes (same values as web-account-design.html) */
+.t-light { --paper:#fbfbfd; --surface:#ffffff; --surface-2:#f2f2f7; --wash:color-mix(in srgb,#17171d 5%,transparent);
+  --ink:#17171d; --ink-soft:#52525e; --ink-faint:#6c6c77; --line:#e8e8ef;
+  --accent:#5a2352; --accent-2:#c084b5; --accent-soft:color-mix(in srgb,#5a2352 12%,transparent);
+  --on-accent:#fbfbfd; --btn-edge:transparent;
+  --success:#3aa870; --danger:#c0392b; --danger-text:#a93226; --info:#1f6680;
+  --ring:color-mix(in srgb,#5a2352 38%,transparent); --halo:color-mix(in srgb,#c084b5 22%,transparent);
+  color:var(--ink); background:var(--paper); }
+.t-dusk { --paper:#0b0c14; --surface:#14151f; --surface-2:#1d1f2c; --wash:color-mix(in srgb,#eaeaf4 7%,transparent);
+  --ink:#eaeaf4; --ink-soft:#a3a4b6; --ink-faint:#87899b; --line:#252735;
+  --accent:#c084b5; --accent-2:#854f6c; --accent-soft:color-mix(in srgb,#c084b5 14%,transparent);
+  --on-accent:#f3e8ee; --btn-edge:#854f6c;
+  --success:#4ec98a; --danger:#e57373; --danger-text:#f08a7e; --info:#6bb8d4;
+  --ring:color-mix(in srgb,#c084b5 38%,transparent); --halo:color-mix(in srgb,#854f6c 30%,transparent);
+  color:var(--ink); background:var(--paper); }
+.t-dusk .btn-primary { background:#190019; }
+
+/* device shells */
+.phone { width:390px; height:780px; border-radius:44px; overflow:hidden; position:relative; box-shadow:0 0 0 10px #1b1a20, 0 18px 50px -12px rgba(0,0,0,.35); display:flex; flex-direction:column; }
+.status { height:50px; flex:none; display:flex; align-items:center; justify-content:space-between; padding:0 30px; font-size:15px; font-weight:600; }
+.status .island { width:120px; height:34px; border-radius:20px; background:#000; }
+.safari { flex:none; margin:0 16px 22px; height:44px; border-radius:22px; background:var(--wash); display:flex; align-items:center; justify-content:center; font-size:15px; color:var(--ink-soft); }
+.browser { width:1100px; height:780px; border-radius:14px; overflow:hidden; display:flex; flex-direction:column; box-shadow:0 2px 24px -6px rgba(0,0,0,.18); }
+.browser-bar { height:40px; background:var(--surface-2); display:flex; align-items:center; padding:0 12px; gap:8px; flex:none; }
+.browser-bar i { width:11px; height:11px; border-radius:50%; background:var(--line); }
+.browser-url { flex:1; max-width:420px; margin:0 auto; height:24px; border-radius:6px; background:var(--surface); display:flex; align-items:center; justify-content:center; font:11px "Geist Mono",ui-monospace,monospace; color:var(--ink-soft); }
+
+/* the page */
+.page { flex:1; position:relative; overflow:hidden; display:flex; flex-direction:column; }
+.page::before { content:""; position:absolute; left:50%; top:-180px; width:560px; height:420px; transform:translateX(-50%); background:radial-gradient(closest-side,var(--halo),transparent); pointer-events:none; }
+.site-head { position:relative; height:56px; flex:none; display:flex; align-items:center; gap:8px; padding:0 20px; font-weight:600; font-size:15px; }
+.site-head svg { width:24px; height:18px; }
+.stage { position:relative; flex:1; }
+.screen { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; padding:20px 20px 0; }
+.col { width:100%; max-width:360px; display:flex; flex-direction:column; }
+.mark { width:56px; height:44px; margin:28px auto 20px; }
+.desk .mark { margin-top:72px; }
+.title { font-size:24px; font-weight:600; letter-spacing:-.01em; text-align:center; margin:0; }
+.sub { font-size:14px; color:var(--ink-soft); text-align:center; margin:4px 0 0; }
+.sub b { color:var(--ink); font-weight:500; }
+.fields { margin-top:40px; display:flex; flex-direction:column; gap:8px; }
+.field-label { font-size:12px; font-weight:500; color:var(--ink-soft); }
+.field { height:44px; border-radius:10px; background:var(--wash); display:flex; align-items:center; padding:0 14px; font-size:16px; color:var(--ink); transition:box-shadow 120ms var(--ease); }
+.field.ph { color:var(--ink-faint); }
+.field.focus { box-shadow:0 0 0 1px var(--accent), 0 0 0 4px var(--ring); }
+.caret { display:inline-block; width:1.5px; height:20px; background:var(--accent); margin-left:1px; animation:blink 1s steps(1) infinite; }
+@keyframes blink { 50% { opacity:0; } }
+.btn { height:44px; border-radius:10px; border:0; font:500 15px/1 inherit; font-family:inherit; display:flex; align-items:center; justify-content:center; gap:8px; width:100%; transition:transform 120ms var(--ease), opacity 120ms var(--ease); }
+.btn-primary { background:var(--accent); color:var(--on-accent); box-shadow:inset 0 0 0 1px var(--btn-edge); margin-top:16px; }
+.btn-primary.dim { opacity:.45; }
+.btn.press { transform:scale(.97); }
+.btn-wash { background:var(--wash); color:var(--ink); }
+.btn-ghost { background:none; color:var(--ink-soft); height:36px; }
+.btn svg { width:18px; height:18px; }
+.or { display:flex; align-items:center; gap:12px; margin:20px 0; font-size:12px; color:var(--ink-faint); }
+.or::before, .or::after { content:""; flex:1; height:1px; background:var(--line); }
+.providers { display:flex; flex-direction:column; gap:8px; }
+.legal { font-size:12px; color:var(--ink-faint); text-align:center; margin-top:auto; padding:20px 8px 24px; }
+.legal a { color:var(--accent); text-decoration:none; }
+.spin { width:16px; height:16px; border-radius:50%; border:2px solid color-mix(in srgb,currentColor 30%,transparent); border-top-color:currentColor; animation:spin .8s linear infinite; }
+@keyframes spin { to { transform:rotate(360deg); } }
+.back { align-self:flex-start; display:flex; align-items:center; gap:4px; font-size:14px; color:var(--ink-soft); height:36px; margin-bottom:8px; }
+.back svg { width:16px; height:16px; }
+.otp { display:flex; gap:8px; justify-content:center; margin-top:40px; }
+.otp span { width:48px; height:56px; border-radius:10px; background:var(--wash); display:grid; place-items:center; font:600 22px "Geist Mono",ui-monospace,monospace; color:var(--ink); transition:box-shadow 120ms var(--ease), transform 120ms var(--ease); }
+.otp span.cur { box-shadow:0 0 0 1px var(--accent), 0 0 0 4px var(--ring); }
+.otp span.pop { animation:pop 160ms var(--ease); }
+@keyframes pop { from { transform:scale(.92); opacity:.4; } to { transform:none; opacity:1; } }
+.otp.bad span { box-shadow:0 0 0 1px var(--danger); color:var(--danger-text); }
+.hint { font-size:13px; color:var(--ink-faint); text-align:center; margin-top:16px; }
+.hint a { color:var(--accent); }
+.hint.err { color:var(--danger-text); }
+.notice { margin-top:20px; display:flex; gap:8px; font-size:13px; color:var(--ink-soft); justify-content:center; align-items:center; }
+.notice i { width:6px; height:6px; border-radius:50%; background:var(--info); flex:none; }
+.done-mark { width:72px; height:72px; margin:80px auto 20px; border-radius:50%; background:var(--accent-soft); display:grid; place-items:center; }
+.done-mark svg { width:40px; height:32px; }
+.progress { width:120px; height:3px; border-radius:2px; background:var(--wash); margin:28px auto 0; overflow:hidden; }
+.progress b { display:block; height:100%; width:40%; background:var(--accent); border-radius:2px; animation:slide 1.2s var(--ease) infinite; }
+@keyframes slide { from { transform:translateX(-100%); } to { transform:translateX(260%); } }
+.next { margin-top:40px; display:flex; flex-direction:column; }
+.next .row { display:flex; align-items:center; gap:12px; min-height:52px; }
+.next .row .n { width:24px; height:24px; border-radius:50%; background:var(--accent-soft); color:var(--accent); display:grid; place-items:center; font-size:12px; font-weight:600; flex:none; }
+.next .row .t { font-size:14px; font-weight:500; }
+.next .row .d { font-size:12px; color:var(--ink-faint); }
+
+
+/* v2: passkeys */
+.pk-mark { width:72px; height:72px; margin:40px auto 20px; border-radius:50%; background:var(--accent-soft); color:var(--accent); display:grid; place-items:center; }
+.desk .pk-mark { margin-top:64px; }
+.pk-mark svg { width:36px; height:36px; }
+.pk-why { max-width:320px; margin:12px auto 0; }
+.pk-actions { margin-top:28px; display:flex; flex-direction:column; }
+.pk-actions .btn-primary { margin-top:0; }
+.btn-primary.busy { opacity:.8; }
+.notice.wide { text-align:left; align-items:flex-start; justify-content:flex-start; }
+.notice.wide i { margin-top:7px; }
+.rel { position:relative; }
+.suggest { position:absolute; left:0; right:0; top:calc(100% + 4px); z-index:2; background:var(--surface); border-radius:12px; padding:8px; box-shadow:0 8px 28px -6px rgba(0,0,0,.28), 0 0 0 1px var(--line); display:flex; align-items:center; gap:12px; min-height:48px; animation:enter 200ms var(--ease) both; }
+.suggest svg { width:20px; height:20px; color:var(--ink-soft); margin-left:6px; flex:none; }
+.suggest .t { font-size:14px; font-weight:500; }
+.suggest .d { font-size:12px; color:var(--ink-faint); }
+.suggest .row-hi { position:absolute; inset:4px; border-radius:8px; background:var(--wash); z-index:-1; }
+.scrim { position:absolute; inset:0; background:color-mix(in srgb,#000 38%,transparent); animation:fade 200ms var(--ease) both; }
+@keyframes fade { from { opacity:0; } }
+.sheet { position:absolute; left:0; right:0; bottom:0; background:var(--surface-2); color:var(--ink); border-radius:28px 28px 0 0; padding:12px 24px 24px; display:flex; flex-direction:column; align-items:center; text-align:center; box-shadow:0 -8px 40px -8px rgba(0,0,0,.4); animation:enter 200ms var(--ease) both; }
+.desk .sheet { left:50%; margin-left:-190px; width:380px; right:auto; bottom:auto; top:24px; border-radius:16px; padding:24px; }
+.sheet .grab { width:36px; height:4px; border-radius:2px; background:var(--line); margin-bottom:20px; }
+.desk .sheet .grab { display:none; }
+.sheet .sh-t { font-size:17px; font-weight:600; }
+.sheet .sh-s { font-size:13px; color:var(--ink-soft); margin-top:4px; }
+.sheet .sh-face { width:64px; height:64px; margin:24px 0 12px; color:var(--accent); }
+.sheet .sh-face svg { width:100%; height:100%; }
+.sheet .sh-st { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--ink-soft); margin-bottom:20px; }
+.sheet .btn { background:var(--wash); color:var(--ink); width:100%; }
+.os-tag { position:absolute; top:8px; right:12px; font-size:11px; color:var(--ink-faint); }
+.acct { align-items:stretch; }
+.acct .title { text-align:left; font-size:20px; margin-top:12px; }
+.acct .sub { text-align:left; }
+.acct .back { margin-bottom:0; }
+.group-l { font-size:12px; font-weight:500; color:var(--ink-soft); margin:28px 0 4px; }
+.prow { display:flex; align-items:center; gap:12px; min-height:56px; }
+.prow > svg { width:20px; height:20px; color:var(--ink-soft); flex:none; }
+.prow .m { flex:1; min-width:0; }
+.prow .t { font-size:14px; font-weight:500; }
+.prow .d { font-size:12px; color:var(--ink-faint); }
+.prow .act { font-size:13px; color:var(--danger-text); }
+.prow .val { font-size:13px; color:var(--ink-faint); }
+.prow .val.link { color:var(--accent); }
+.faint-line { font-size:12px; color:var(--ink-faint); margin-top:8px; }
+.empty { font-size:13px; color:var(--ink-faint); padding:12px 0; }
+.toast { position:absolute; left:20px; right:20px; bottom:24px; background:var(--surface-2); border-radius:10px; padding:0 14px; height:44px; display:flex; align-items:center; justify-content:space-between; font-size:14px; box-shadow:0 8px 28px -6px rgba(0,0,0,.28); animation:enter 200ms var(--ease) both; }
+.desk .toast { left:50%; right:auto; width:360px; margin-left:-180px; }
+.toast a { color:var(--accent); font-weight:500; }
+.nudge { margin-top:20px; display:flex; flex-direction:column; gap:8px; }
+.nudge .l { display:flex; gap:8px; align-items:flex-start; font-size:14px; color:var(--ink); }
+.nudge .l i { width:6px; height:6px; border-radius:50%; background:var(--info); flex:none; margin-top:8px; }
+.nudge .l span { color:var(--ink-soft); }
+.nudge .b { display:flex; gap:8px; padding-left:14px; }
+.nudge .b .btn { width:auto; height:36px; padding:0 16px; }
+.t-dusk .nudge .btn-primary { background:#190019; }
+
+/* motion: one curve; enter 200ms rise 8px, exit 150ms */
+:root { --ease:cubic-bezier(.2,.8,.2,1); }
+.screen.enter { animation:enter 200ms var(--ease) both; }
+.screen.exit { animation:exit 150ms var(--ease) both; }
+.screen.enter .stag { animation:enter 200ms var(--ease) both; }
+.screen.enter .stag:nth-child(2) { animation-delay:40ms; } .screen.enter .stag:nth-child(3) { animation-delay:80ms; }
+.screen.enter .stag:nth-child(4) { animation-delay:120ms; } .screen.enter .stag:nth-child(5) { animation-delay:160ms; }
+.screen.enter .stag:nth-child(6) { animation-delay:200ms; }
+@keyframes enter { from { opacity:0; transform:translateY(8px); } }
+@keyframes exit { to { opacity:0; transform:translateY(-8px); } }
+@media (prefers-reduced-motion: reduce) {
+  .screen.enter, .screen.exit, .screen.enter .stag { animation-name:fade; transform:none; }
+  .btn.press { transform:none; } .otp span.pop { animation:none; } .suggest, .sheet, .toast { animation-name:fade; }
+  @keyframes fade { from { opacity:0; } }
+}
+
+/* player */
+.player { display:flex; gap:32px; align-items:flex-start; flex-wrap:wrap; }
+.steps { width:300px; display:flex; flex-direction:column; gap:2px; }
+.steps .ctl { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; }
+.steps .ctl button { font:500 13px inherit; font-family:inherit; height:32px; padding:0 14px; border-radius:8px; border:0; background:#d7d5df; color:#1d1b22; cursor:pointer; }
+.steps .ctl button.on { background:#5a2352; color:#fbfbfd; }
+.steps .s { font-size:13px; padding:8px 10px; border-radius:8px; color:#5d5966; cursor:pointer; }
+.steps .s small { display:block; font-size:11px; color:#7a7784; }
+.steps .s.on { background:#fff; color:#1d1b22; font-weight:500; }
+table.motion { border-collapse:collapse; font-size:12px; margin-top:8px; }
+table.motion td, table.motion th { text-align:left; padding:6px 16px 6px 0; border-bottom:1px solid #d7d5df; }
+</style>
+</head>
+<body>
+
+<h1 class="page-title">Sign in and create account · nekkoagent.com/account · v2, with passkeys</h1>
+<p class="page-lede">One email-first flow for both: type your email, get a code, and you are in. Returning people land on their account; new people get an account made on the spot (today the page sends <code>create_user:false</code>, so they hit a dead end). Provider buttons show only when the config has them. New in v2: a passkey is offered once, right after the code (optional, highly recommended), it can be used to sign in (button and email-field autofill), and it is managed in Account. The email code always works, so a passkey never locks anyone out.</p>
+
+<h2 class="section-row">Storyboard (animated)</h2>
+<div class="player">
+  <div class="phone t-light" id="live-phone"></div>
+  <div class="steps" id="steps">
+    <div class="ctl"><button data-path="back" class="on">Returning</button><button data-path="new">New, with passkey</button><button data-path="skip">New, Not now</button><button data-path="pk">Returning, passkey</button><button id="replay">Replay</button></div>
+  </div>
+  <div class="frame">
+    <div class="phone t-dusk" id="live-dusk"></div>
+    <div class="note">Same storyboard in Dusk, in step.</div>
+  </div>
+</div>
+
+<h2 class="section-row">Frames · Light Nekko, 390</h2>
+<div class="canvas" id="frames-light"></div>
+
+<h2 class="section-row">Frames · Dusk, 390</h2>
+<div class="canvas" id="frames-dusk"></div>
+
+<h2 class="section-row">Desktop · 1100</h2>
+<div class="canvas" id="frames-desk"></div>
+
+<h2 class="section-row">Motion</h2>
+<table class="motion">
+  <tr><th>Moment</th><th>Motion</th><th>Time</th></tr>
+  <tr><td>Page arrives</td><td>Mark, title, line, field, buttons fade and rise 8px, 40ms apart</td><td>200ms each</td></tr>
+  <tr><td>Field focus</td><td>Accent edge and ring halo fade in</td><td>120ms</td></tr>
+  <tr><td>Press Continue</td><td>Button scales to 0.97; label crossfades to a spinner and "Sending code"</td><td>120ms</td></tr>
+  <tr><td>Step change</td><td>Old step fades and lifts 8px; new step fades and rises 8px</td><td>150ms out, 200ms in</td></tr>
+  <tr><td>Digit typed or pasted</td><td>Box fills from 0.92; the ring moves to the next box. A paste fills all six, 30ms apart</td><td>160ms</td></tr>
+  <tr><td>Wrong code</td><td>Boxes turn danger, the line under them crossfades to the reason. No shake</td><td>200ms</td></tr>
+  <tr><td>Passkey offer arrives</td><td>Key mark rises in its plum wash, then title, line, Recommended, buttons stagger 40ms apart</td><td>200ms each</td></tr>
+  <tr><td>Press Create a passkey</td><td>Button scales to 0.97; label crossfades to a spinner and "Waiting for your device"</td><td>120ms</td></tr>
+  <tr><td>Device sheet</td><td>Drawn and moved by the OS. We only dim the page behind it</td><td>200ms</td></tr>
+  <tr><td>Passkey saved</td><td>Key crossfades to a check, title changes, holds, then the step changes as usual</td><td>200ms, hold 1.3s</td></tr>
+  <tr><td>Not now</td><td>Ordinary step change to You're in, no confirmation</td><td>150ms out, 200ms in</td></tr>
+  <tr><td>Passkey cancelled</td><td>Spinner clears, the neutral line crossfades in under the buttons. No shake</td><td>200ms</td></tr>
+  <tr><td>Autofill suggestion</td><td>Popover fades in and rises 4px under the field; gone at once on blur or pick</td><td>200ms in</td></tr>
+  <tr><td>Remove a passkey</td><td>Row fades, the gap closes; toast rises 8px, Undo for 4s</td><td>160ms, toast 200ms</td></tr>
+  <tr><td>Add a passkey row</td><td>Height opens, row fades in</td><td>200ms</td></tr>
+  <tr><td>Signed in</td><td>Mark rises in its plum wash, slim progress runs while the account loads</td><td>200ms</td></tr>
+</table>
+<p class="page-lede" style="margin-top:12px">Reduced motion keeps only the fades. Nothing bounces, nothing moves more than 8px.</p>
+
+<script>
+const MARK = '<svg viewBox="2.049 1.416 19.902 15.19"><defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="2.6" x2="21.4"><stop offset="0" stop-color="#5A2352"/><stop offset="1" stop-color="#C084B5"/></linearGradient></defs><path d="M4.059,10.357C4.034,10.285 4.015,10.212 4.003,10.138L3.007,4.165L2.649,2.016L9.117,5.897C11.039,5.29 12.961,5.29 14.883,5.897L21.351,2.016L20.005,10.088C19.987,10.199 19.959,10.308 19.921,10.415C18.733,13.756 15.551,16.006 12,16.006C8.428,16.006 5.23,13.729 4.059,10.357ZM5.009,10.027C6.04,12.996 8.856,15 12,15C15.126,15 17.927,13.019 18.973,10.079C18.991,10.028 19.004,9.976 19.013,9.923L20,4L15,7C13,6.267 11,6.267 9,7L4,4L4.995,9.972C4.999,9.991 5.003,10.009 5.009,10.027Z" fill="url(#g)" stroke="url(#g)" stroke-width=".5"/></svg>';
+const APPLE = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M16.4 12.6c0-2.5 2-3.6 2.1-3.7-1.2-1.7-3-1.9-3.6-2-1.5-.2-3 .9-3.8.9-.8 0-2-.9-3.3-.9-1.7 0-3.3 1-4.2 2.5-1.8 3.1-.5 7.7 1.3 10.2.8 1.2 1.8 2.6 3.1 2.6 1.3-.1 1.7-.8 3.3-.8 1.5 0 1.9.8 3.3.8 1.4 0 2.2-1.2 3-2.5.9-1.4 1.3-2.8 1.3-2.8s-2.5-1-2.5-4.3zM14 5.2c.7-.8 1.1-2 1-3.2-1 0-2.2.7-2.9 1.5-.6.7-1.2 1.9-1 3 1.1.1 2.2-.5 2.9-1.3z"/></svg>';
+const GOOGLE = '<svg viewBox="0 0 24 24"><path fill="#4285F4" d="M22.6 12.2c0-.8-.1-1.5-.2-2.2H12v4.2h5.9a5 5 0 0 1-2.2 3.3v2.7h3.6c2.1-1.9 3.3-4.8 3.3-8z"/><path fill="#34A853" d="M12 23c3 0 5.5-1 7.3-2.7l-3.6-2.8c-1 .7-2.2 1.1-3.7 1.1-2.9 0-5.3-1.9-6.2-4.5H2.1v2.8A11 11 0 0 0 12 23z"/><path fill="#FBBC05" d="M5.8 14.1a6.6 6.6 0 0 1 0-4.2V7.1H2.1a11 11 0 0 0 0 9.8l3.7-2.8z"/><path fill="#EA4335" d="M12 5.4c1.6 0 3.1.6 4.2 1.7l3.2-3.2A11 11 0 0 0 2.1 7.1l3.7 2.8C6.7 7.3 9.1 5.4 12 5.4z"/></svg>';
+const GITHUB = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 1.5a10.5 10.5 0 0 0-3.3 20.5c.5.1.7-.2.7-.5v-1.8c-2.9.6-3.5-1.4-3.5-1.4-.5-1.2-1.2-1.5-1.2-1.5-1-.7 0-.6 0-.6 1 .1 1.6 1.1 1.6 1.1.9 1.6 2.5 1.1 3.1.9.1-.7.4-1.1.7-1.4-2.3-.3-4.8-1.2-4.8-5.2 0-1.1.4-2.1 1.1-2.8-.1-.3-.5-1.4.1-2.8 0 0 .9-.3 2.9 1.1a10 10 0 0 1 5.2 0c2-1.4 2.9-1.1 2.9-1.1.6 1.4.2 2.5.1 2.8.7.7 1.1 1.7 1.1 2.8 0 4-2.5 4.9-4.8 5.2.4.3.7 1 .7 2v2.9c0 .3.2.6.7.5A10.5 10.5 0 0 0 12 1.5z"/></svg>';
+const CHEV = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3 5 8l5 5"/></svg>';
+
+const KEY = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="8.5" cy="9" r="4.5"/><path d="M12 12.5 20 20M16.5 16.5l2.5-2.5M14 14.5l2-2"/></svg>';
+const CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
+const FACE = '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 22V12a4 4 0 0 1 4-4h10M42 8h10a4 4 0 0 1 4 4v10M56 42v10a4 4 0 0 1-4 4H42M22 56H12a4 4 0 0 1-4-4V42"/><path d="M24 25v5M40 25v5M32 26v8h-3M24 42c4 4 12 4 16 0"/></svg>';
+const FINGER = '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M18 22a16 16 0 0 1 28 0M14 34a20 20 0 0 1 4-12M50 34c0 8-1 14-4 20M24 52c2-6 3-12 3-18a5 5 0 0 1 10 0c0 8-1 14-3 20M32 34c0 6-1 11-2 14M44 28a12 12 0 0 1 2 6"/></svg>';
+
+const EMAIL = 'mika@example.com', NEWMAIL = 'sora@example.com';
+const isNew = p => p === 'new' || p === 'skip';
+
+// Every screen, as one template per state. The frames and the player share these.
+// o.pk on the welcome screens: 'off' means the device has no passkey support, so the button is not drawn.
+function welcome(o, mail) {
+  const shown = o.typed ?? (o.k === 'welcome' ? '' : mail);
+  const sending = o.k === 'sending';
+  const pk = o.pk !== 'off';
+  return `<div class="col">
+    <div class="stag mark">${MARK}</div>
+    <div class="stag"><h1 class="title">Welcome to Nekko</h1><p class="sub">${o.cancelled ? 'Passkey cancelled. Use your email, or try again.' : 'Sign in, or create an account. Just your email.'}</p></div>
+    <div class="stag fields"><span class="field-label">Email</span>
+      <div class="rel"><div class="field ${shown ? '' : 'ph'} ${o.focus ? 'focus' : ''}">${shown || 'you@example.com'}${o.focus && !sending && !o.suggest ? '<span class="caret"></span>' : ''}</div>
+        ${o.suggest ? `<div class="suggest">${KEY}<div><div class="t">${EMAIL}</div><div class="d">Passkey · Mika's iPhone</div></div></div>` : ''}</div>
+      <button class="btn btn-primary ${shown ? '' : 'dim'} ${o.press ? 'press' : ''}">${sending ? '<span class="spin"></span>Sending code' : 'Continue'}</button>
+    </div>
+    <div class="stag or">or</div>
+    <div class="stag providers">
+      ${pk ? `<button class="btn btn-wash">${KEY}Sign in with a passkey</button>` : ''}
+      <button class="btn btn-wash">${APPLE}Continue with Apple</button>
+      <button class="btn btn-wash">${GOOGLE}Continue with Google</button>
+      <button class="btn btn-wash">${GITHUB}Continue with GitHub</button>
+    </div>
+  </div><p class="legal">By continuing you agree to our <a>Terms</a> and <a>Privacy policy</a>.</p>`;
+}
+function offer(o) {
+  return `<div class="col">
+    <div class="stag pk-mark">${o.k === 'pk-ok' ? CHECK : KEY}</div>
+    <div class="stag"><h1 class="title">${o.k === 'pk-ok' ? 'Passkey saved' : 'Add a passkey'}</h1>
+      <p class="sub pk-why">${o.k === 'pk-ok' ? 'Next time, sign in with Face ID, Touch ID or Windows Hello.' : 'Sign in with Face ID, Touch ID or Windows Hello. No codes to wait for, and it can’t be phished.'}</p></div>
+    ${o.k === 'pk-ok' ? '' : `<div class="stag notice"><i></i>Recommended · takes a few seconds</div>
+    <div class="stag pk-actions">
+      <button class="btn btn-primary ${o.press ? 'press' : ''} ${o.k === 'pk-sheet' ? 'busy' : ''}">${o.k === 'pk-sheet' ? '<span class="spin"></span>Waiting for your device' : o.k === 'pk-cancel' ? 'Try again' : KEY + 'Create a passkey'}</button>
+      <button class="btn btn-ghost">Not now</button>
+      ${o.k === 'pk-cancel' ? `<div class="notice wide"><i></i>No passkey was created. You can add one any time in your account.</div>` : ''}
+    </div>`}
+  </div>`;
+}
+function sheet(kind, wide) {
+  const create = kind === 'create';
+  return `<div class="scrim"></div><div class="sheet"><i class="grab"></i>
+    <div class="sh-t">${create ? 'Create a passkey' : 'Sign in with a passkey'}</div>
+    <div class="sh-s">nekkoagent.com · ${create ? NEWMAIL : EMAIL}</div>
+    <div class="sh-face">${wide ? FINGER : FACE}</div>
+    <div class="sh-st"><span class="spin"></span>${wide ? 'Touch the sensor to continue' : 'Confirming with Face ID'}</div>
+    <button class="btn">Cancel</button></div>`;
+}
+function prow(name, detail, act) { return `<div class="prow">${KEY}<div class="m"><div class="t">${name}</div><div class="d">${detail}</div></div><span class="act">${act}</span></div>`; }
+function screen(s) {
+  const o = Object.assign({email:'', typed:null, focus:false, digits:'', path:'back'}, s);
+  const mail = isNew(o.path) ? NEWMAIL : EMAIL;
+  switch (o.k) {
+    case 'welcome': case 'typing': case 'sending': return welcome(o, mail);
+    case 'code': case 'bad': {
+      const fresh = isNew(o.path);
+      const d = o.digits.padEnd(6).split('');
+      const cur = o.k === 'code' ? o.digits.length : -1;
+      return `<div class="col">
+        <div class="stag back">${CHEV}${mail}</div>
+        <div class="stag"><h1 class="title">${fresh ? 'Create your account' : 'Check your email'}</h1>
+          <p class="sub">${fresh ? 'New here, welcome. Enter the code we sent to' : 'Enter the 6-digit code we sent to'} <b>${mail}</b></p></div>
+        <div class="stag otp ${o.k === 'bad' ? 'bad' : ''}">${d.map((c, i) => `<span class="${i === cur ? 'cur' : ''} ${o.pop === i ? 'pop' : ''}">${c.trim()}</span>`).join('')}</div>
+        ${o.k === 'bad'
+          ? `<p class="stag hint err">That code didn't match. Try again or <a>send a new one</a>.</p>`
+          : `<p class="stag hint">No email? Check spam, or resend in 0:${o.timer ?? 42}</p>`}
+        ${fresh && o.k === 'code' ? `<div class="stag notice"><i></i>We'll set up your account once the code checks out.</div>` : ''}
+      </div><p class="legal">Codes expire after 10 minutes.</p>`;
+    }
+    case 'pk-offer': case 'pk-cancel': case 'pk-ok': return offer(o);
+    case 'pk-sheet': return offer(o) + sheet('create', o.wide);
+    case 'pk-in': return welcome(Object.assign({}, o, {k:'welcome'}), mail) + sheet('in', o.wide);
+    case 'done': {
+      const fresh = isNew(o.path);
+      if (!fresh) return `<div class="col">
+        <div class="stag done-mark">${MARK}</div>
+        <div class="stag"><h1 class="title">Welcome back, Mika</h1><p class="sub">Opening your account</p></div>
+        <div class="stag progress"><b></b></div></div>`;
+      return `<div class="col">
+        <div class="stag done-mark">${MARK}</div>
+        <div class="stag"><h1 class="title">You're in</h1><p class="sub">${o.pk === 'saved' ? 'Your Nekko account and passkey are ready.' : 'Your Nekko account is ready.'}</p>
+          ${o.pk === 'skipped' ? `<p class="hint" style="margin-top:8px">Add a passkey any time in Account.</p>` : ''}</div>
+        <div class="stag next">
+          <div class="row"><span class="n">1</span><div><div class="t">Get Nekko Agent</div><div class="d">Mac, Windows and Linux</div></div></div>
+          <div class="row"><span class="n">2</span><div><div class="t">Sign in on the app</div><div class="d">It picks this account up</div></div></div>
+        </div>
+        <button class="stag btn btn-primary" style="margin-top:20px">Download Nekko Agent</button>
+        <button class="stag btn btn-ghost">Go to your account</button>
+      </div>`;
+    }
+    case 'acct': return `<div class="col acct">
+      <div class="stag back">${CHEV}Account</div>
+      <div class="stag"><h1 class="title">Sign-in</h1></div>
+      <div class="stag nudge"><div class="l"><i></i><div>Add a passkey <span>to sign in with Face ID. No codes to wait for.</span></div></div>
+        <div class="b"><button class="btn btn-primary" style="margin-top:0">Add a passkey</button><button class="btn btn-ghost">Later</button></div></div>
+      <div class="stag group-l">Email</div>
+      <div class="stag prow"><div class="m"><div class="t">${EMAIL}</div><div class="d">Codes are sent here</div></div><span class="val link">Change</span></div>
+      <div class="stag group-l">Passkeys</div>
+      <div class="stag prow"><div class="m"><div class="t">None yet</div></div><span class="val link">Add</span></div>
+    </div>`;
+    case 'passkeys': return `<div class="col acct">
+      <div class="stag back">${CHEV}Sign-in</div>
+      <div class="stag"><h1 class="title">Passkeys</h1><p class="sub">Sign in with your face, fingerprint or screen lock.</p></div>
+      <div class="stag group-l">Your passkeys</div>
+      ${o.empty ? `<div class="stag empty">No passkeys yet. Add one to skip the email code.</div>`
+        : `${o.gone ? '' : `<div class="stag">${prow('Mika’s iPhone', 'Added 3 Dec · used today', 'Remove')}</div>`}
+           <div class="stag">${prow('Work laptop', 'Added 3 Dec · used 8 Dec', 'Remove')}</div>`}
+      <button class="stag btn ${o.empty ? 'btn-primary' : 'btn-wash'}" style="margin-top:20px">${KEY}Add a passkey</button>
+      <p class="stag faint-line">The email code always works, so you can't get locked out.</p>
+      ${o.gone ? `<div class="toast"><span>Passkey removed</span><a>Undo</a></div>` : ''}
+    </div>`;
+  }
+}
+
+function phone(theme, inner) {
+  return `<div class="status"><span>9:41</span><span class="island"></span><span>5G</span></div>
+    <div class="page"><div class="site-head">${MARK}Nekko Agent</div><div class="stage"><div class="screen">${inner}</div></div></div>
+    <div class="safari">nekkoagent.com</div>`;
+}
+function desk(inner) {
+  return `<div class="browser-bar"><i></i><i></i><i></i><div class="browser-url">nekkoagent.com/account</div></div>
+    <div class="page desk"><div class="site-head" style="padding:0 40px">${MARK}Nekko Agent</div><div class="stage"><div class="screen">${inner}</div></div></div>`;
+}
+
+// Static frames
+const FRAMES = [
+  ['1', 'Welcome', {k:'welcome'}, 'One field for everyone. Passkey and providers render only if the device and /v1/auth/config allow them.'],
+  ['2', 'Email typed', {k:'typing', focus:true}, 'Continue wakes up once there is an email. Keyboard Go submits.'],
+  ['2b', 'Passkey autofill (conditional UI)', {k:'typing', focus:true, typed:'m', suggest:true}, 'Focusing the field asks the browser for passkeys (mediation: conditional). One tap on the suggestion signs in, no email typed.'],
+  ['3', 'Sending', {k:'sending', press:true}, 'Label crossfades to a spinner; the field locks.'],
+  ['4a', 'Code, returning', {k:'code', digits:'48'}, 'Six boxes, one input underneath: autocomplete="one-time-code", paste fills all.'],
+  ['4b', 'Code, new account', {k:'code', digits:'', path:'new'}, 'Same step, warmer words. The API says whether the email is known.'],
+  ['5', 'Wrong code', {k:'bad', digits:'482915'}, 'Danger edge and one line. Focus returns to the first box.'],
+  ['P1', 'Add a passkey (new)', {k:'pk-offer', path:'new'}, 'Shown once, right after the code checks out. Create is the one primary; Not now is a quiet ghost. Both are one tap.'],
+  ['P2', 'Device sheet, creating', {k:'pk-sheet', path:'new', press:true}, 'The OS draws this sheet (generic here). Our button shows a spinner and waits.'],
+  ['P3', 'Passkey saved', {k:'pk-ok', path:'new'}, 'Holds about a second, then moves on by itself.'],
+  ['P4', 'Cancelled in the sheet', {k:'pk-cancel', path:'new'}, 'Not an error: neutral line, no shake. Try again or Not now, and the account already exists.'],
+  ['6a', 'Signed in', {k:'done'}, 'Holds only while the account loads, then the account page.'],
+  ['6b', 'Account created, no passkey step', {k:'done', path:'new'}, 'Where the device cannot make passkeys: the offer is never drawn and nothing says why. Same as v1.'],
+  ['6c', 'Account created, passkey saved', {k:'done', path:'new', pk:'saved'}, 'The one moment a new person needs a next step.'],
+  ['6d', 'Account created, skipped', {k:'done', path:'skip', pk:'skipped'}, 'Skip lands here. One faint line says where to add it later.'],
+  ['S1', 'Sign in with a passkey', {k:'pk-in'}, 'Button on the welcome screen opens the device sheet with the account chooser. Then 6a.'],
+  ['S2', 'Passkey cancelled, sign-in', {k:'welcome', focus:true, cancelled:true}, 'Back on the same screen; the line under the title says so, quietly. The email field is right there.'],
+  ['S3', 'No passkey support', {k:'welcome', pk:'off'}, 'The passkey button is simply absent. Email code and providers carry on, with no message.'],
+  ['A1', 'Account: reminder after a skip', {k:'acct'}, 'A gentle line on the sign-in page, never a modal. Later hides it for 30 days; Add opens A2.'],
+  ['A2', 'Account: passkeys', {k:'passkeys'}, 'Device name, added and last used. Add and Remove. Never a key or id on screen.'],
+  ['A3', 'Account: passkey removed', {k:'passkeys', gone:true}, 'Row fades, gap closes, toast with Undo for 4 seconds.'],
+  ['A4', 'Account: no passkeys', {k:'passkeys', empty:true}, 'One faint line, and Add becomes the primary.'],
+];
+const html = (id, list, theme) => document.getElementById(id).innerHTML = list.map(([n, name, s, note]) =>
+  `<div class="frame"><div class="label"><b>${n}</b>${name}</div><div class="phone ${theme}">${phone(theme, screen(s))}</div>${note ? `<div class="note">${note}</div>` : ''}</div>`).join('');
+html('frames-light', FRAMES, 't-light');
+html('frames-dusk', FRAMES.filter(f => ['1', '2b', '4b', '5', 'P1', 'P2', 'P3', 'P4', '6c', '6d', 'S1', 'S2', 'A1', 'A2'].includes(f[0])).map(f => [...f.slice(0, 3), '']), 't-dusk');
+document.getElementById('frames-desk').innerHTML = [
+  ['t-light', {k:'welcome'}, 'D1', 'Welcome, Light Nekko', 'Same 360 column, centred. The plum halo is the only decoration.'],
+  ['t-dusk', {k:'code', digits:'4829', path:'new'}, 'D2', 'Code, Dusk', ''],
+  ['t-light', {k:'pk-offer', path:'new'}, 'D3', 'Add a passkey, Light Nekko', 'Same column as every step.'],
+  ['t-dusk', {k:'pk-sheet', path:'new', wide:true}, 'D4', 'Device sheet, Dusk', 'On desktop the OS sheet hangs from the top of the window.'],
+  ['t-light', {k:'typing', focus:true, typed:'', suggest:true}, 'D5', 'Passkey autofill, Light Nekko', 'The suggestion drops from the email field.'],
+  ['t-light', {k:'passkeys'}, 'D6', 'Account: passkeys, Light Nekko', 'Sits in the account page column like the rest of sign-in settings.'],
+].map(([t, s, n, name, note]) =>
+  `<div class="frame"><div class="label"><b>${n}</b>${name}</div><div class="browser ${t}">${desk(screen(Object.assign({wide:true}, s)))}</div>${note ? `<div class="note">${note}</div>` : ''}</div>`).join('');
+
+// Animated storyboard: a script of states, each with a hold time.
+// Paths: back (returning, email code), new (creates a passkey), skip (new, Not now), pk (returning, signs in with a passkey).
+function script(path) {
+  const mail = isNew(path) ? NEWMAIL : EMAIL, code = '482915', out = [];
+  out.push({s:{k:'welcome'}, t:1400, step:0});
+  out.push({s:{k:'welcome', focus:true}, t:500, step:1, same:true});
+  if (path === 'pk') {
+    out.push({s:{k:'typing', focus:true, typed:'m', suggest:true}, t:1500, step:1, same:true});
+    out.push({s:{k:'pk-in'}, t:2000, step:4, same:true});
+    out.push({s:{k:'done'}, t:2400, step:5});
+    return out.map(f => (f.s.path = 'back', f));
+  }
+  for (let i = 1; i <= mail.length; i++) out.push({s:{k:'typing', focus:true, typed:mail.slice(0, i)}, t:55, step:1, same:true});
+  out.push({s:{k:'typing', focus:true}, t:500, step:1, same:true});
+  out.push({s:{k:'sending', focus:true, press:true}, t:140, step:2, same:true});
+  out.push({s:{k:'sending', focus:true}, t:1100, step:2, same:true});
+  out.push({s:{k:'code', digits:''}, t:1300, step:3});
+  for (let i = 1; i <= 6; i++) out.push({s:{k:'code', digits:code.slice(0, i), pop:i - 1}, t:i === 6 ? 500 : 140, step:3, same:true});
+  if (path === 'new') {
+    out.push({s:{k:'pk-offer'}, t:2400, step:4});
+    out.push({s:{k:'pk-offer', press:true}, t:140, step:4, same:true});
+    out.push({s:{k:'pk-sheet'}, t:2000, step:4, same:true});
+    out.push({s:{k:'pk-ok'}, t:1300, step:4});
+    out.push({s:{k:'done', pk:'saved'}, t:3400, step:5});
+  } else if (path === 'skip') {
+    out.push({s:{k:'pk-offer'}, t:2400, step:4});
+    out.push({s:{k:'done', pk:'skipped'}, t:3400, step:5});
+  } else out.push({s:{k:'done'}, t:2400, step:5});
+  return out.map(f => (f.s.path = path, f));
+}
+const STEP_NAMES = [['Welcome', 'Page arrives, staggered'], ['Type email', 'Focus ring, Continue wakes, passkey autofill'], ['Send code', 'Press, spinner'], ['Enter code', 'Step change, digits fill'], ['Passkey', 'Offer, device sheet, saved (or signing in with one)'], ['In', 'Signed in or account made']];
+const stepsEl = document.getElementById('steps');
+stepsEl.insertAdjacentHTML('beforeend', STEP_NAMES.map(([a, b], i) => `<div class="s" data-i="${i}">${a}<small>${b}</small></div>`).join(''));
+
+const lives = ['live-phone', 'live-dusk'].map(id => { const el = document.getElementById(id); el.innerHTML = phone('', ''); return el.querySelector('.stage'); });
+let path = 'back', frames = [], idx = 0, timer;
+function show(f, animate) {
+  for (const stage of lives) {
+    if (animate && !f.same) {
+      const old = stage.querySelector('.screen');
+      old.className = 'screen exit';
+      setTimeout(() => old.remove(), 150);
+      const nu = document.createElement('div');
+      nu.className = 'screen';
+      nu.innerHTML = screen(f.s);
+      setTimeout(() => { nu.classList.add('enter'); stage.append(nu); }, 120);
+    } else {
+      const cur = stage.querySelector('.screen:not(.exit)');
+      cur.classList.remove('enter'); // in-step updates must not replay the arrival stagger
+      cur.innerHTML = screen(f.s);
+    }
+  }
+  stepsEl.querySelectorAll('.s').forEach(el => el.classList.toggle('on', +el.dataset.i === f.step));
+}
+function tick() {
+  const f = frames[idx];
+  show(f, true);
+  timer = setTimeout(() => { idx = (idx + 1) % frames.length; tick(); }, f.t + (f.same ? 0 : 200));
+}
+function start(p, at = 0) {
+  clearTimeout(timer); path = p; frames = script(p);
+  idx = Math.max(0, frames.findIndex(f => f.step === at)); // a step this path skips starts from the top
+  stepsEl.querySelectorAll('[data-path]').forEach(b => b.classList.toggle('on', b.dataset.path === p));
+  tick();
+}
+stepsEl.addEventListener('click', e => {
+  const b = e.target.closest('[data-path]'), s = e.target.closest('.s');
+  if (b) start(b.dataset.path);
+  else if (s) start(path, +s.dataset.i);
+  else if (e.target.id === 'replay') start(path);
+});
+start('back');
+</script>
+</body>

@@ -19,13 +19,20 @@ class TurnStrategyRowsTest {
         val projector = ChatProjector()
         val blocks = projector.blocks(session, emptyList())
         val keyed = TranscriptCache().keyed(blocks, projector.layout)
-        for ((showSteps, open) in listOf(true to emptySet(), false to emptySet(), false to setOf("assistant:a"))) {
-            val rows = transcriptRows(keyed, showSteps, running = false, open = open, strategies = projector.strategies)
-            assertEquals(
-                listOf("user:old", "user:u1", "strategy:user:u1", "assistant:a", "user:u2", "strategy:user:u2"),
-                rows.filterNot { it is TranscriptRow.Steps }.map(::rowKey),
-            )
-        }
+        // Every step shown: each approach line follows its prompt.
+        assertEquals(
+            listOf("user:old", "user:u1", "strategy:user:u1", "assistant:a", "user:u2", "strategy:user:u2"),
+            transcriptRows(keyed, true, running = false, open = emptySet(), strategies = projector.strategies).map(::rowKey),
+        )
+        // Folded: u1's approach opens with its steps; u2 has no steps, so its line stays under the prompt.
+        assertEquals(
+            listOf("user:old", "user:u1", "steps:assistant:a", "assistant:a", "user:u2", "strategy:user:u2"),
+            transcriptRows(keyed, false, running = false, open = emptySet(), strategies = projector.strategies).map(::rowKey),
+        )
+        assertEquals(
+            listOf("user:old", "user:u1", "steps:assistant:a", "strategy:user:u1", "assistant:a", "user:u2", "strategy:user:u2"),
+            transcriptRows(keyed, false, running = false, open = setOf("assistant:a"), strategies = projector.strategies).map(::rowKey),
+        )
     }
 
     @Test fun `the collapsed line names the role only when it orchestrates, then the model`() {

@@ -57,21 +57,32 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     /// Test seam: wait for serialized badge submissions, not APNs device delivery.
     func finishBadgeWrites() async { await badgeWrite?.value }
 
-    private var postWrite: Task<Void, Never>?
-    func finishPosts() async { await postWrite?.value }
+    private var postWrite: Task<Bool, Never>?
+    func finishPosts() async { _ = await postWrite?.value }
 
-    private func submit(_ content: UNMutableNotificationContent, identifier: String, trigger: UNNotificationTrigger? = nil) {
+    /// The task's value is whether iOS took the notification.
+    @discardableResult
+    private func submit(_ content: UNMutableNotificationContent, identifier: String) -> Task<Bool, Never> {
         let previous = postWrite
-        postWrite = Task {
-            await previous?.value
+        let write: Task<Bool, Never> = Task {
+            _ = await previous?.value
             let permission = await delivery.permission()
             let kind = (content.userInfo["kind"] as? String).flatMap(PushKind.init(rawValue:))
-            guard permission.allowed, kind.map({ wants($0) }) ?? true else { return }
+            guard permission.allowed, kind.map({ wants($0) }) ?? true else { return false }
             if !permission.sound { content.sound = nil }
             // Local notifications never carry a captured badge. One serial writer owns local counts.
             content.badge = nil
-            try? await delivery.add(UNNotificationRequest(identifier: identifier, content: content, trigger: trigger))
+            do {
+                // Never a timed trigger: iOS can refuse one just after the app is installed (#4581).
+                try await delivery.add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil))
+                return true
+            } catch {
+                Log.push.error("Notification refused: \(error.localizedDescription, privacy: .public)")
+                return false
+            }
         }
+        postWrite = write
+        return write
     }
 
     private var lastPosted: [String: Date] = [:]
@@ -147,15 +158,14 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         submit(content, identifier: "nekko.runner.\(tag)")
     }
 
-    /// *Send a test notification* when the relay can't push: shown by the app, in a second.
-    func postTest(computer: String) {
+    /// *Send a test notification* when the relay can't push: shown by the app. False when iOS refused it.
+    func postTest(computer: String) async -> Bool {
         let content = UNMutableNotificationContent()
         content.title = "Nekko Agent"
         content.body = "Test notification: \(computer) reached this iPhone."
         content.sound = .default
         content.userInfo = ["kind": PushKind.test.rawValue]
-        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)
-        submit(content, identifier: "nekko.test.\(UUID().uuidString)", trigger: trigger)
+        return await submit(content, identifier: "nekko.test.\(UUID().uuidString)").value
     }
 
     /// An Allow or Deny from outside the app did not reach the computer: say so,

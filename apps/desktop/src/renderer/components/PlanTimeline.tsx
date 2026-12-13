@@ -2,6 +2,7 @@ import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useLayo
 import { createPortal } from 'react-dom';
 import type { PlanStep } from '@nekko-agent/shared';
 import { EASE_OUT } from '../easing.js';
+import { reducedMotionQuery } from '../motion.js';
 
 /** A step's words for the hover card: where it sits, its status, and the agent's note or check detail. */
 export type StepDetail = { status: string; detail?: string };
@@ -18,7 +19,7 @@ export const TIMELINE_MOTION = { turn: 280, turnBack: 190, text: 160, textStagge
 export const PLAN_FOLD_EASING = 'cubic-bezier(0.35, 0, 0.25, 1)';
 
 const center = (el: Element): Point => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
-const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+const reduced = () => typeof matchMedia === 'function' && reducedMotionQuery().matches;
 
 /** The last finished step in published order, so the line fills up to it. */
 export function lastFinished(steps: Pick<PlanStep, 'status'>[]): number {
