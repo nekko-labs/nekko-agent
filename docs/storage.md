@@ -29,6 +29,10 @@ The preview shows how many worktrees have been checked. **Cancel** or **Hide** s
 
 The branch is always kept, so you can check it out again later. Only the folder goes.
 
+### About worktree measurements
+
+Automatic measurements can reuse recent sizes for unchanged-looking worktrees in the current profile. For example, a build that grows an existing file deep inside `target` may not show up straight away. Use **Measure again** to walk every current worktree. Size estimates don't decide what can safely be removed: the daemon checks the checkout again before deleting anything.
+
 ## Nekko Cloud
 
 On Pro (5 GB) and Enterprise (20 GB), a second bar shows your plan's storage split into synced chats, Library files, kept revisions (old versions of Library files, held for 30 days) and shares. Manage them from **Library** and **Sync settings**. Syncing keeps a copy in Nekko Cloud; it doesn't free space on this computer.
