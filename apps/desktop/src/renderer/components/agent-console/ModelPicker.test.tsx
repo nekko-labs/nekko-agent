@@ -143,7 +143,8 @@ describe('account emails in the picker', () => {
       expect(out).toContain('data-account-email="true" title="Anthropic · API · Davide@Example.com">Anthropic · API · Davide@Example.com</span>');
       const chip = renderToStaticMarkup(<ModelPicker open={false} providers={providers} providerId="a" modelId="m" models={[{ id: 'm', providerId: 'a', name: 'Claude Opus' }]} onOpenChange={() => {}} onProvider={() => {}} onModel={() => {}} />);
       expect(chip).toContain('Model: Claude Opus · Claude · Davide@Example.com');
-      expect(chip).not.toContain('data-model-chip-account');
+      expect(chip).toContain('class="ctl-menu lifted-chip max-w-full"');
+       expect(chip).not.toContain('data-model-chip-account');
     } finally { emails.byToken = {}; }
   });
 });

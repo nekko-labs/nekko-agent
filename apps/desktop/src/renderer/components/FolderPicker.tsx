@@ -251,7 +251,7 @@ export function FolderPicker({ sessionId, session, disabled, onChange, selectedS
       <button
         ref={button}
         type="button"
-        className="ctl-menu max-w-[220px]"
+        className="ctl-menu lifted-chip max-w-[220px]"
         disabled={disabled}
         onClick={() => setOpen((o) => !o)}
         aria-haspopup="menu"
