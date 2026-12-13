@@ -68,7 +68,7 @@ export function RunOnPicker({ session, disabled }: { session: Session | null; di
   );
   return (
     <>
-      <button ref={pop.anchor} type="button" className="ctl-menu min-w-0 max-w-[180px] shrink-0" disabled={disabled || busy} aria-haspopup="menu" aria-expanded={pop.open}
+      <button ref={pop.anchor} type="button" className="ctl-menu lifted-chip min-w-0 max-w-[180px] shrink-0" disabled={disabled || busy} aria-haspopup="menu" aria-expanded={pop.open}
         aria-label={`Run on: ${current?.name ?? thisComputerName()}`} title="The computer this chat runs on" data-run-on={here ?? 'here'} onClick={() => pop.setOpen((o) => !o)}>
         <ComputerChip computer={current} />
         <span className="ctl-caret">▾</span>

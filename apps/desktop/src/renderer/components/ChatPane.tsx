@@ -136,7 +136,6 @@ import { NekkoAvatar } from './Mascot.js';
 import { ChatMascot } from './ChatMascot.js';
 import { PixelWaveBackground, pixelWaveFor, showEmptyAgentWave } from './PixelWaveBackground.js';
 import { WorktreeChip } from './WorktreeChip.js';
-import { ChatGroupTagButton } from './ChatGroupTagControls.js';
 import { FolderPicker, openRepoBrowser } from './FolderPicker.js';
 import { environmentActions } from '../environmentActions.js';
 import { summarizeChanges } from '../changeSummary.js';
@@ -3165,10 +3164,15 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const contextWindow = selectedModelInfo?.contextLength ?? 0;
   const chatLong = !readOnly && !imageMode && contextWindow > 0 && ctxUsed / contextWindow >= LONG_CHAT_FRACTION && conversationTokens > 0 && !LONG_DISMISSED.has(sessionId);
 
-  // The model and its effort sit in the bottom bar, between the attach button
-  // and the context gauge, where the eye already is when sending.
+  // Two rows on one grid (#4851): the bar holds +, the model and its effort,
+  // then the microphone and Send; the row under it holds Run on, the folder and
+  // Mode, with the context meter at its right end, under Send.
   // A window on the wall with its own composer: model and Mode ride the composer's bar, no footer row.
   const wallWindow = commandCenter && surface === 'full';
+  // The lone composer surface (a header in the board) carries no model.
+  const modelInBar = !imageMode && surface !== 'composer';
+  // A running chat in a pane (not the wall, not a new chat): the meter and the Incognito mark ride the row under the bar.
+  const inChatPane = !cleanStart && !wallWindow && surface !== 'composer';
   const usageGauge = showContext ? (
     <LiveContextGauge
       sessionId={sessionId}
@@ -3180,7 +3184,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       windowReported={!!selectedModelInfo?.contextLength}
       reported={reportedCtx}
       ringOnly={!showContextCount}
-      alignRight={wallWindow}
+      alignRight
     />
   ) : null;
   // Privacy Shield is what the strip above the box is for; hidden, the strip goes. The Mode button sits under the box.
@@ -3344,13 +3348,12 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     />}
     {/* The model can be hidden with effort kept: then the gauge stands alone. */}
     {!(showModel || needsModel) && showEffort && <EffortSlider {...effortProps} />}
-    <ChatGroupTagButton sessionId={sessionId} />
     </div>
   );
 
   // On the wall, the prompt-reuse tip sits just before the right-aligned context gauge.
   const showReuseTip = !!reuseOffer && paneShown && canSavePrompt && !streaming && !slashMenuOpen && !attachMenuOpen && !savePrompt;
-  const promptSuggestions = !imageMode && showReuseTip && <div className={`composer-suggestions ${wallWindow ? '' : 'ml-auto shrink-0'} flex items-center gap-2 empty:hidden`} data-composer-suggestions>
+  const promptSuggestions = !imageMode && showReuseTip && <div className={`composer-suggestions ${wallWindow ? '' : 'shrink-0'} flex items-center gap-2 empty:hidden`} data-composer-suggestions>
     <PromptReuseTip
       onDismiss={() => { setReuseOffer(null); composerRef.current?.focus(); }}
       onSave={() => { beginSavePrompt('prompt', reuseOffer); setReuseOffer(null); }}
@@ -4013,7 +4016,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                   {imageMode && (<>
                     <button
                       type="button"
-                      className="grid h-8 w-8 place-items-center rounded-lg text-ink-faint transition-colors hover:bg-surface-2 hover:text-ink"
+                      className="action-target composer-bar-button grid place-items-center rounded-full text-ink-soft transition-colors hover:bg-surface-2 hover:text-ink"
                       onClick={() => photoInputRef.current?.click()}
                       title="Add a photo to edit"
                       aria-label="Add a photo to edit"
@@ -4051,7 +4054,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                   >
                     <button
                       ref={attachButtonRef}
-                      className="action-target composer-bar-button grid place-items-center rounded-lg text-ink-faint transition-colors hover:bg-surface-2 hover:text-ink"
+                      className="action-target composer-bar-button grid place-items-center rounded-full text-ink-soft transition-colors hover:bg-surface-2 hover:text-ink"
                       onClick={() => (attachMenuOpen ? closeAttachMenu() : setAttachMenuOpen(true))}
                       title="Add a photo, video, file, folder, or skill"
                       aria-label="Add a photo, video, file, folder, or skill"
@@ -4246,24 +4249,24 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                   </div>
                   {asksFirst}
                   </>)}
-                  {(header || wallWindow) && (
-                    <div className="composer-foot-controls flex min-w-0 items-center gap-1" data-composer-foot>
-                      {wallWindow && !imageMode && modelControls}
+                  {(header || wallWindow || modelInBar) && (
+                    <div className="composer-foot-controls flex min-w-0 items-center gap-2" data-composer-foot>
+                      {modelInBar && modelControls}
                       {wallWindow && imageMode && session && <ImageModeControls key={imageControlsKey} session={session} onChange={setSession} busy={streaming} />}
-                      {!wallWindow && <ChatControls session={session} isCloudModel={isCloudModel} onChange={setSession} draft={draft} toolsInWindow only="privacy" hidePrivacy={!showPrivacy} />}
+                      {header && !wallWindow && <ChatControls session={session} isCloudModel={isCloudModel} onChange={setSession} draft={draft} toolsInWindow only="privacy" hidePrivacy={!showPrivacy} />}
                     </div>
                   )}
                   <div className="flex-1" />
                   <DictationButton key={sessionId} sessionId={sessionId}
                     onText={(text, sentence) => { voice.onText(text, sentence); composerRef.current?.focus(); }} onErase={voice.onErase} onClear={voice.onClear} onSend={voice.onSend} />
                     {stopAvailable && !composerStops && (
-                      <button type="button" className="composer-bar-button action-target grid shrink-0 place-items-center" title="Stop" aria-label="Stop" onClick={() => void stopReply()}>
+                      <button type="button" className="composer-bar-button action-target grid shrink-0 place-items-center rounded-full" title="Stop" aria-label="Stop" onClick={() => void stopReply()}>
                         <GfStopIcon className="h-[17px] w-[17px]" />
                       </button>
                     )}
                     <button
                       data-composer-action={composerStops ? 'stop' : 'send'}
-                      className={`${wallWindow ? 'wall-send' : 'send-avatar'} composer-action action-target composer-bar-button grid shrink-0 place-items-center rounded-xl transition-[color,opacity,transform] duration-150 disabled:opacity-40`}
+                      className={`${wallWindow ? 'wall-send' : 'send-avatar'} composer-action action-target composer-bar-button grid shrink-0 place-items-center rounded-full transition-[color,opacity,transform] duration-150 disabled:opacity-40`}
                       onClick={() => composerStops ? void stopReply() : void send()}
                       disabled={!composerStops && (imageMode ? stopAvailable || !draft.trim() : !hasComposerPayload || !hasProvider)}
                       title={composerStops ? 'Stop' : stopAvailable ? 'Add to the queue' : 'Send'}
@@ -4274,34 +4277,30 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                     </button>
                 </div>
               </div>
-                {/* The box's bottom row: folder and Mode on the left, the prompt-reuse tip and wall context on the right. */}
-                {!imageMode && <div className="composer-foot-row flex min-w-0 items-center gap-2 border-t border-line px-2 py-1 empty:hidden" data-composer-mode-row>
+                {/* The box's bottom row, on the bar's grid with no rule between: Run on, folder and
+                    Mode on the left; the prompt-reuse tip and the context meter on the right, under Send. */}
+                {!imageMode && <div className="composer-foot-row flex min-w-0 items-center gap-2 px-2 pb-2 empty:hidden" data-composer-mode-row>
                   <RunOnPicker session={session} disabled={hasLive} />
                   {/* Another computer's chat takes its folder when it is made there: Run on lists those folders. */}
                   {!computer && <div className="composer-folders min-w-0">
                     <FolderPicker sessionId={sessionId} session={session} disabled={hasLive} onChange={setSession} selectedSummary />
                   </div>}
                   {showMode && <ChatControls session={session} isCloudModel={isCloudModel} modelId={modelId ?? undefined} providerId={providerId} onChange={setSession} toolsInWindow only="mode" />}
-                  {wallWindow ? <div className="ml-auto flex min-w-0 items-center gap-2 empty:hidden">
+                  <div className="ml-auto flex min-w-0 items-center gap-2 empty:hidden">
                     {promptSuggestions}
-                    {usageGauge}
-                  </div> : promptSuggestions}
+                    {inChatPane && plusCarries && session?.incognito && <span className="ctl-toggle ctl-toggle-warning whitespace-nowrap" data-incognito-on data-on title={INCOGNITO_ON_HINT}><IncognitoIcon className="h-3.5 w-3.5" /> Incognito</span>}
+                    {(wallWindow || inChatPane) && usageGauge}
+                  </div>
                 </div>}
                 {/* The chat's details: a row of the composer itself, holding
                     the pieces Settings > What shows has on. */}
                 {!cleanStart && !imageMode && surface !== 'composer' && (!wallWindow || modelHint || planUsageNotice) && (
-                  <div className="composer-details is-open" data-composer-details aria-label="Chat details">
+                  <div className="composer-details is-open empty:hidden" data-composer-details aria-label="Chat details">
                     {modelHint && <p role="status" data-model-note className="mb-1 flex items-center gap-2 text-xs" style={{ color: unavailableModel ? 'var(--warning)' : 'var(--accent)' }}><span aria-hidden>●</span>{modelHint}</p>}
                     {!modelHint && planUsageNotice && <p role="status" data-plan-usage-note={planUsageNotice.kind} className="mb-1 flex items-center gap-2 text-xs" style={{ color: planUsageNotice.kind === 'near-limit' ? 'var(--warning)' : 'var(--ink-soft)' }}><span aria-hidden>●</span>{planUsageNotice.text}</p>}
+                    {/* The model sits in the bar and the context meter on the row above. */}
                     {!wallWindow && <>
-                      <div className="flex min-w-0 flex-wrap items-center gap-2" data-composer-primary-row>
-                        <div className="min-w-0 max-w-full shrink-0">{modelControls}</div>
-                        <div className="ml-auto flex shrink-0 items-center gap-1">
-                          {plusCarries && session?.incognito && <span className="ctl-toggle ctl-toggle-warning whitespace-nowrap" data-incognito-on data-on title={INCOGNITO_ON_HINT}><IncognitoIcon className="h-3.5 w-3.5" /> Incognito</span>}
-                          {usageGauge}
-                        </div>
-                      </div>
-                      {(showCost || showTools || showInternet || session?.offline) && <div className="mt-1 flex min-w-0 flex-wrap items-center gap-2">
+                      {(showCost || showTools || showInternet || session?.offline) && <div className="flex min-w-0 flex-wrap items-center gap-2">
                         {showCost && (
                           <LiveUsageChip
                             sessionId={sessionId}
@@ -4327,14 +4326,6 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                         </div>
                       </div>}
                     </>}
-                  </div>
-                )}
-                {/* Nothing renders under the message box: a new chat keeps only
-                    the model, as the box's own bottom row, and a wall window
-                    already carries it in the bar above. */}
-                {cleanStart && !wallWindow && (
-                  <div className="clean-start-model composer-foot-row flex flex-wrap items-center gap-2 border-t border-line px-2 py-1" data-clean-start-model>
-                    {modelControls}
                   </div>
                 )}
             </div>
