@@ -31,3 +31,18 @@ Implemented for unprivileged macOS and Linux with Python 3.11+. Verified locally
 on macOS with disposable concurrency, ownership and eviction fixtures and an
 offline Cargo build. Linux runtime verification and full-workspace performance
 measurements remain open. See the [usage guide](../../docs/build-storage.md).
+
+## Disposable verification installs (#4879)
+
+Implemented and checked on a macOS APFS fixture: a developer can explicitly opt
+in to a local npm snapshot instead of downloading and expanding the same locked
+install for each disposable verification checkout. An eligible hit produces
+independently writable root and workspace dependency trees, with workspace
+links resolving only to the current checkout. Reuse requires compatible
+manifest, lockfile, install policy and runtime inputs and checks snapshot
+integrity. A miss or unavailable snapshot uses an isolated scripts-disabled
+install for supported inputs. Existing dependency trees are not replaced.
+The local snapshot store is age-, count- and size-bounded and never cleaned in
+the background. No new default install behavior, lifecycle support, shared
+writable dependency directory, or cloud cache. Linux reflink verification is
+pending; Windows is out of scope. See [the workflow](../../docs/build-storage.md#reuse-node-installs-for-disposable-verification-4879).

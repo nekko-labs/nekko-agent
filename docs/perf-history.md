@@ -55,6 +55,30 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #4891 Minify production renderer JavaScript (2026-12-14)
+Area: renderer | Result: mixed
+Conditions: Windows, Ryzen 9 9950X3D, Chrome 156 headless, Local Web UI on a2f58908d, same daemon and scripted provider. [Report and reproduction](../reports/performance-2026-12-14.md).
+
+Startup sample JS fell from 6,306,169 to 3,524,417 bytes. Median navigation to board marker 343.5 to 301.5 ms (three alternating batches of five fresh profiles per build). This excludes Electron launch. Vite minification reduces source to parse, CSS unchanged. Full latency p95: composer 9.6 to 9.6 ms, warm chat 10.6 to 10.9 ms, cold frame 30.0 to 45.7 ms, cold history 39.3 to 49.2 ms. Reverse-order quick check (optimized first): baseline to optimized p95, warm 9.9 to 13.4 ms (10), cold frame 32.9 to 47.6 ms and history 57.8 to 48.0 ms (11), typing 8.7 to 6.1 ms (40). Cold frame medians improved in both runs (22.7 to 19.7 ms full and 24.3 to 23.4 ms quick), but both tails worsened. Profile slow remounts before attributing the difference to minification.
+### #4879 Disposable Node install snapshots (2026-12-14)
+Area: dev build
+Result: mixed (working CoW reuse; no timing win in this sample)
+Conditions: MacBookPro18,2, arm64 macOS 27.2.1, APFS, Node 26.8.1, npm 11.19.0;
+three disposable Git exports of `6347c054a`, 651 packages, one sequential
+sample per mode, separate empty npm cache for both fresh installs.
+
+| Wall time | Plain isolated npm ci | Snapshot miss + publish | Verified snapshot hit |
+|---|---:|---:|---:|
+| Scripts-disabled install | 7.14 s | 15.01 s | 9.20 s |
+
+The hit avoided npm fetching and extraction, but walked and hashed both trees;
+creating the first snapshot also cost time. The snapshot accounted for
+621,477,899 logical bytes including the metadata allowance, not measured
+physical blocks saved. The APFS clone succeeded and the three trees had distinct
+inodes for the inspected file; changing the restored file did not change the
+original or snapshot. Source: #4879 verification. More samples and a physical
+allocation measurement are needed before generalizing.
+
 ### #4759 Whole-GPU loads that would spill into system memory are capped (2026-12-12)
 Area: local inference | GPU/memory
 Result: improvement (the slow case is no longer launched; the guard itself was not re-measured on hardware)

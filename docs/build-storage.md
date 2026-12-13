@@ -11,7 +11,7 @@ Deletion is irreversible; rebuilding/refetching needs tools, network and time. P
 - Run a dry-run before/after large development batches. Keep a small number of active verification sandboxes.
 - Retire merged, clean worktrees through Git only after confirming no active processes or unpublished work. This command deliberately does not delete checkouts or branches.
 - Avoid permanent per-task Rust pools; use a few explicitly owned toolchain/profile-compatible pools, with protection for current consumers.
-- Share dependency installs only when lockfile, platform and runtime match. Avoid cross-worktree mutation of a shared install.
+- Never point two checkouts at the same writable dependency install. Use a private copy-on-write snapshot for disposable verification checkouts only (see below).
 - Do not blanket-delete `.cache`: model downloads live there.
 - CI capture and performance artifacts have explicit 14-day retention. Published PR evidence has separate durable storage. Changing retention does not retroactively delete old artifacts.
 
@@ -65,3 +65,64 @@ routine script test inventory also discovers this test. Production builds,
 ## Current limitations
 
 File sizes are logical bytes, not NTFS allocated sizes. Newest modification is used conservatively instead of access time (reads need not update timestamps). No background scheduler or automatic disk quota is installed. Existing model/runtime/toolchain installations and hosted historical artifacts require separate inventory and consent, not silent deletion.
+
+## Reuse Node installs for disposable verification (#4879)
+
+This helper is **opt-in and scripts-disabled**. It needs a supported Node
+version (see `engines`), standard npm 11 on `PATH`, and macOS or Linux. For
+APFS snapshots, install Apple Command Line Tools or Xcode. Linux attempts
+forced reflinks where the filesystem supports them. Keep the disposable
+checkouts and cache on the same volume. For example, from the repository:
+
+```sh
+fixtures=$(mktemp -d)
+mkdir "$fixtures/first" "$fixtures/second"
+mkdir -m 700 "$fixtures/cache"
+for name in first second; do
+  git archive HEAD | tar -xf - -C "$fixtures/$name"
+  node scripts/storage-installs.mjs "$fixtures/$name" --disposable --cache "$fixtures/cache"
+done
+```
+
+The first run reports `isolated-install`. If a compatible snapshot can be
+published and cloned, the second reports `snapshot-hit`. Omit `--cache` for
+an isolated install without reuse. From a successful target, continue with the
+build and resolution checks in [the isolated typecheck runbook](runbooks/worktree-typecheck.md).
+To benchmark your own setup, time the two invocations separately and compare
+against `npm ci --ignore-scripts --no-audit --no-fund` in a third fresh export
+with its own empty npm cache. Record the reported mode, not just elapsed time.
+
+- The helper never invokes npm in the target or touches an existing dependency
+  tree. It installs from copies of the lockfile and workspace manifests in
+  private temporary storage, then moves only the verified `node_modules` trees
+  into the disposable checkout. Do not run other writers there during install.
+  Paths inside another checkout's `node_modules` resolution scope are refused.
+- Only lockfile v3, literal workspace paths, unbuilt workspace bins, and
+  integrity-pinned public npm packages are supported. Project `.npmrc`, local
+  file or Git dependencies, source symlinks and existing dependency trees are
+  refused rather than silently using different semantics. The npm subprocess
+  has no inherited credentials, proxies, user config or lifecycle overrides.
+  Use the normal development recipe instead if you need any of those inputs,
+  native/Electron installs, or package lifecycle scripts.
+- The cache key covers lockfile and workspace manifest bytes, npm and Node
+  identity, install policy, platform/architecture/ABI, OS/libc and local volume.
+  Restore verifies the file bytes, tree shape, modes and links. Workspace links
+  are relative and point into the receiving checkout. Hardlinks, escaping links
+  and special files are rejected. There is no writable sharing across targets.
+- A busy, incompatible or corrupt cache, failed clone or oversized snapshot
+  falls back to an isolated `npm ci` for supported project inputs. A result
+  missing a compatible optional dependency is not published. Cache publication
+  is atomic; in-use installs never depend on a retained snapshot.
+- The tool-owned `storage-installs-v1` cache keeps at most three snapshots and
+  2 GiB of logical bytes plus per-entry overhead within that budget. It evicts
+  least-recently-used entries and discards entries not used in 14 days, on use
+  only. This is not a physical disk quota and does not cover temporary npm
+  downloads or installed checkouts. Backups or network shares are not supported.
+  If interrupted, discard the disposable target; an abandoned cache `.lock`
+  can be removed after confirming no installer is using that cache. Likewise,
+  remove the dedicated cache and disposable exports only when idle.
+
+Only use the helper and cache with trusted input and tools under the same local
+user. The digest detects corruption, not replacement of both the data and the
+metadata by a same-user writer. APFS was exercised locally; Linux reflink and
+Windows support were not verified (Windows is not supported by the helper).
