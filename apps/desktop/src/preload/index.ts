@@ -357,6 +357,7 @@ const api: NekkoApi = {
   getStorageUsage: (refresh) => inv(IpcChannels.storageUsage, { refresh: !!refresh }),
   getDiskSpace: () => inv(IpcChannels.storageDisk),
   hasOldMergedWorktrees: () => inv(IpcChannels.storageMergedReminder),
+  worktreeOutputs: (request) => inv(IpcChannels.storageWorktreeOutputs, request),
   scanIdleWorktrees: (request) => inv(IpcChannels.storageIdleWorktrees, request),
   removeWorktrees: (targets) => inv(IpcChannels.storageRemoveWorktrees, targets),
   listRunnerImages: () => inv(IpcChannels.storageRunnerImages),

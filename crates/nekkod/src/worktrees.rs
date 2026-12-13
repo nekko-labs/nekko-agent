@@ -18,12 +18,15 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+mod outputs;
+
 pub const CHANNELS: &[&str] = &[
     "chatWorktrees:list",
     "chatWorktrees:remove",
     "storage:idleWorktrees",
     "storage:mergedReminder",
     "storage:removeWorktrees",
+    "storage:worktreeOutputs",
 ];
 
 const WORD_A: [&str; 20] = [
@@ -1909,6 +1912,7 @@ async fn remove_one(
 
 pub async fn route(ctx: &crate::routes::Ctx, channel: &str, args: &[Value]) -> Result<Value, String> {
     match channel {
+        "storage:worktreeOutputs" => return outputs::route(ctx, args.first()).await,
         "storage:mergedReminder" => return merged_reminder(ctx).await,
         "storage:idleWorktrees" => return idle_scan_route(ctx, args.first()).await,
         "storage:removeWorktrees" => {

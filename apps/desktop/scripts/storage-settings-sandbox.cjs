@@ -24,6 +24,7 @@ const fixture = {
     { name: 'images/linux-cache', bytes: 0.55 * GB, modifiedAt: Date.UTC(2026, 10, 9), inUse: true, kind: 'cache' },
     { name: 'old-image-tart-2026-10-29', bytes: 76 * GB, modifiedAt: Date.UTC(2026, 9, 29), inUse: false, kind: 'other' },
   ],
+  outputs: { offered: [{ root: '/Users/me/code/project/.worktrees/fixture', path: 'target/debug/incremental', bytes: 2.4 * GB, token: 'disposable' }], kept: 1 },
   preview: { idle: [
     { root: '/Users/me/code/nekko-agent/.worktrees/compact-agents-panel', projectName: 'nekko-agent', branch: 'compact-agents-panel', head: 'a1b2c3d4', reviewKey: 'fixture-agents', bytes: 2.4 * GB, reason: 'pushed' },
     { root: '/Users/me/code/nekko-agent/.worktrees/p4-fleet', projectName: 'nekko-agent', branch: 'feat/p4-fleet', head: 'b2c3d4e5', reviewKey: 'fixture-fleet', bytes: 1.9 * GB, reason: 'merged' },
@@ -39,6 +40,7 @@ app.whenReady().then(async () => {
   session.defaultSession.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file:|data:|blob:|devtools:)/.test(d.url) }));
   session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
   const win = new BrowserWindow({ width: 1440, height: 1000, useContentSize: true, x: -5000, y: -5000, show: false, focusable: false, skipTaskbar: true, webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false, offscreen: true } });
+  win.setPosition(-5000, -5000);
   win.on('focus', () => report.errors.push('took focus'));
   win.webContents.on('console-message', e => { if (e.level === 'error') { report.rendererErrors.push(e.message.slice(0, 500)); console.error(e.message.slice(0, 500)); } });
   const run = s => win.webContents.executeJavaScript(s, true);
@@ -62,6 +64,14 @@ app.whenReady().then(async () => {
       f.bridge.getStorageUsage = async () => d.usage;
       f.bridge.getDiskSpace = async () => d.usage.disk;
       f.bridge.listRunnerImages = async () => d.images;
+      f.bridge.worktreeOutputs = async (request) => {
+        if (request.action === 'available') return true;
+        await new Promise(r => setTimeout(r, 250));
+        if (request.action === 'preview') return d.outputs;
+        if (request.action !== 'clean' || request.root !== d.outputs.offered[0].root || request.token !== 'disposable') throw Error('Unexpected fixture request');
+        window.cleanedOutputs = (window.cleanedOutputs || 0) + 1;
+        return { complete: true, freed: d.outputs.offered[0].bytes, files: 3 };
+      };
       f.bridge.scanIdleWorktrees = async ({ action }) => {
         if (action === 'start') { window.scanStarts = (window.scanStarts || 0) + 1; window.scanPolls = 0; return { id: 1, total: null, checked: 0 }; }
         if (action === 'cancel') return null;
@@ -94,6 +104,43 @@ app.whenReady().then(async () => {
     await check('rows largest first', `[...document.querySelectorAll('[data-storage-row]')].map(r => r.dataset.storageRow).join() === 'worktrees,runners,models,caches,history,other'`);
     await run(top('#settings-storage')); await sleep(200);
     await shot('storage-desktop');
+    if (process.env.NEKKO_STORAGE_OUTPUTS || process.env.NEKKO_STORAGE_OUTPUTS_BASELINE) {
+      win.setContentSize(390, 844); await sleep(350);
+      await run(top('[data-storage-row=worktrees]')); await sleep(150);
+      await shot('storage-worktree-row-narrow');
+      win.setContentSize(1440, 1000); await sleep(350);
+      await run(top('#settings-storage')); await sleep(150);
+    }
+    if (process.env.NEKKO_STORAGE_OUTPUTS_BASELINE) await check('base has keyed review but no build cleanup action', `!!${button('Review idle worktrees…')} && !${button('Clean build output…')}`);
+    if (process.env.NEKKO_STORAGE_OUTPUTS) {
+      await check('keyed review and output cleanup appear as separate actions', `!!${button('Review idle worktrees…')} && !!${button('Clean build output…')}`);
+      await run(`${button('Clean build output…')}.click()`);
+      await sleep(450);
+      await check('preview did not remove anything', `!!document.querySelector('[data-worktree-outputs] input') && !window.cleanedOutputs && !window.removed`);
+      await run(`document.querySelector('[data-worktree-outputs] input').click()`);
+      await sleep(180);
+      await check('separate confirmation shows the exact estimate', `document.querySelector('[aria-label="Confirm build output cleanup"]')?.textContent.includes('2.4 GB') && !window.cleanedOutputs`);
+      await shot('storage-outputs-confirm-desktop');
+      await run(`${button('Cancel')}.click()`);
+      await check('cancel did not clean output or remove a checkout', `!document.querySelector('[data-worktree-outputs]') && !window.cleanedOutputs && !window.removed`);
+      win.setContentSize(390, 844); await sleep(350);
+      await run(`${button('Clean build output…')}.click()`); await sleep(450);
+      await run(`document.querySelector('[data-worktree-outputs] input').click()`); await sleep(120);
+      await run(top('[data-worktree-outputs]')); await sleep(150);
+      await check('narrow confirmation stays within the viewport', `document.querySelector('[aria-label="Confirm build output cleanup"]').getBoundingClientRect().right <= innerWidth`);
+      await shot('storage-outputs-confirm-narrow');
+      for (let frame = 0; frame < 14; frame++) {
+        if (frame === 4) await run(`${button('Clean build output')}.click()`);
+        const image = await win.capturePage(undefined, { stayHidden: true });
+        fs.writeFileSync(path.join(out, `output-frame-${String(frame).padStart(2, '0')}.png`), image.toPNG());
+        await sleep(110);
+      }
+      await check('confirmed output-only cleanup ends in Storage', `window.cleanedOutputs === 1 && !window.scanStarts && !window.removalTargets && !document.querySelector('#settings-storage').hidden && document.querySelector('[data-worktree-outputs]').textContent.includes('The checkout is still here.')`);
+      await shot('storage-outputs-result-narrow');
+      await run(`${button('Done')}.click()`);
+      win.setContentSize(1440, 1000); await sleep(350);
+    }
+
     const worktreeButton = `document.querySelector('[data-storage-row=worktrees] button')`;
     const progress = `document.querySelector('[data-idle-worktrees="checking"] [role=progressbar]')`;
     if (process.env.NEKKO_STORAGE_PROGRESS_ONLY) {
@@ -222,6 +269,7 @@ app.whenReady().then(async () => {
         return row && (row.reviewKey ? target.expectedReviewKey === row.reviewKey : typeof target === 'string');
       });
     })()`);
+    if (process.env.NEKKO_STORAGE_OUTPUTS) await check('keyed checkout review never triggers another output cleanup', 'window.cleanedOutputs === 1');
     await run(`${button('Review images…')}.click()`); await sleep(200);
     await run(`document.querySelector('[data-runner-image="old-image-tart-2026-10-29"] button').click()`); await sleep(200);
     await run(`document.querySelector('[data-runner-image="old-image-tart-2026-10-29"]').scrollIntoView({ block: 'center' })`); await sleep(150);

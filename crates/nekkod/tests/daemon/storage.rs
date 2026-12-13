@@ -195,3 +195,124 @@ async fn lists_and_removes_a_leftover_runner_image() {
     drop(d);
     std::fs::remove_dir_all(data).ok();
 }
+
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread")]
+async fn cleans_only_confirmed_cargo_incremental_output() {
+    use std::{fs, process::Command};
+    let temp = tempfile::tempdir().unwrap();
+    let base = temp.path().canonicalize().unwrap();
+    let (data, repo, root) = (base.join("data"), base.join("repo"), base.join("linked"));
+    fs::create_dir(&data).unwrap();
+    fs::create_dir_all(repo.join("src")).unwrap();
+    fs::write(repo.join(".gitignore"), "/target/\n/.shots/\n").unwrap();
+    fs::write(repo.join("Cargo.toml"), "[package]\nname='disposable'\nversion='0.0.0'\nedition='2024'\n").unwrap();
+    fs::write(repo.join("src/main.rs"), "fn main() { println!(\"disposable\"); }\n").unwrap();
+    for args in [
+        &["init", "-q"][..],
+        &["config", "user.email", "fixture@example.com"],
+        &["config", "user.name", "Fixture"],
+        &["config", "commit.gpgsign", "false"],
+        &["add", "."],
+        &["commit", "-qm", "fixture"],
+    ] {
+        git(&repo, args);
+    }
+    git(&repo, &["worktree", "add", "-qb", "linked", root.to_str().unwrap()]);
+    let head = git(&root, &["rev-parse", "HEAD"]);
+    let build = || {
+        let result = Command::new("cargo")
+            .args(["build", "--offline"])
+            .current_dir(&root)
+            .env("CARGO_TARGET_DIR", root.join("target"))
+            .env("CARGO_INCREMENTAL", "1")
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    };
+    build();
+    fs::create_dir(root.join(".shots")).unwrap();
+    fs::write(root.join(".shots/keep.png"), b"fixture evidence").unwrap();
+    fs::write(root.join("src/main.rs"), "fn main() { println!(\"uncommitted\"); }\n").unwrap();
+    fs::write(root.join("private-notes.txt"), b"untracked work").unwrap();
+    let cache = root.join("target/debug/incremental");
+    let dep = fs::read_dir(&cache)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.is_dir())
+        .flat_map(|p| fs::read_dir(p).unwrap())
+        .map(|e| e.unwrap().path().join("dep-graph.bin"))
+        .find(|p| p.is_file())
+        .unwrap();
+    let folder = dep.parent().unwrap();
+    let kept = root.join("target/debug/disposable");
+    let object = fs::read_dir(folder)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.extension().is_some_and(|ext| ext == "o"))
+        .unwrap();
+    let shared_object = root.join("target/debug/shared-object.o");
+    fs::hard_link(&object, &shared_object).unwrap();
+    let object_bytes = fs::read(&object).unwrap();
+    let d = start_with(&data);
+    let ws = json!({ "workspaces": [{ "id": "fixture", "name": "Fixture", "path": repo, "addedAt": 1 }] });
+    assert_eq!(post(d.port, "settings:update", json!([ws]), Some(TOKEN)).await.0, 200);
+    let call = |request| post(d.port, "storage:worktreeOutputs", json!([request]), Some(TOKEN));
+    let preview = || call(json!({"action": "preview"}));
+    let clean = |p: Value| call(json!({"action": "clean", "root": root, "token": p["offered"][0]["token"]}));
+    let offered = |p: &(u16, Value)| p.1["offered"].as_array().unwrap_or_else(|| panic!("{p:?}")).len();
+
+    assert_eq!(call(json!({"action":"available"})).await, (200, json!(true)));
+    let shared_graph = root.join("target/debug/shared-graph.bin");
+    fs::hard_link(&dep, &shared_graph).unwrap();
+    assert_eq!(offered(&preview().await), 0);
+    fs::remove_file(shared_graph).unwrap();
+    let first = preview().await;
+    assert_eq!(offered(&first), 1, "{first:?}");
+    assert_eq!(first.1["offered"][0]["root"], json!(root));
+    assert!(dep.exists()); // Preview never deletes anything.
+    assert_ne!(clean(json!({"offered":[{"token":"not a preview"}]})).await.0, 200);
+    let stale = preview().await;
+    fs::write(folder.join("unexpected.png"), b"evidence").unwrap();
+    assert_ne!(clean(stale.1).await.0, 200);
+    assert!(dep.exists() && folder.join("unexpected.png").exists());
+    assert_eq!(offered(&preview().await), 0);
+    fs::remove_file(folder.join("unexpected.png")).unwrap();
+
+    std::os::unix::fs::symlink(&kept, folder.join("unknown-link")).unwrap();
+    assert_eq!(offered(&preview().await), 0);
+    fs::remove_file(folder.join("unknown-link")).unwrap();
+    let tracked = cache.join("tracked.txt");
+    fs::write(&tracked, "staged").unwrap();
+    git(&root, &["add", "-f", tracked.to_str().unwrap()]);
+    assert_eq!(offered(&preview().await), 0);
+    git(&root, &["rm", "--cached", "-f", tracked.to_str().unwrap()]);
+    assert!(tracked.exists());
+    fs::remove_file(tracked).unwrap();
+
+    let fresh = preview().await;
+    assert_eq!(offered(&fresh), 1);
+    let mut process = Command::new("/bin/sleep").arg("60").current_dir(&root).spawn().unwrap();
+    let busy = clean(fresh.1).await;
+    let _ = process.kill();
+    let _ = process.wait();
+    assert_ne!(busy.0, 200, "{busy:?}");
+    assert!(dep.exists());
+
+    let fresh = preview().await;
+    assert_eq!(offered(&fresh), 1);
+    let result = clean(fresh.1.clone()).await;
+    assert_eq!(result.0, 200, "{result:?}");
+    assert_eq!(result.1["complete"], true, "{result:?}");
+    assert!(result.1["freed"].as_u64().unwrap() > 0);
+    assert!(!dep.exists() && folder.is_dir() && kept.is_file());
+    assert_eq!(fs::read(&object).unwrap(), object_bytes);
+    assert_eq!(fs::read(&shared_object).unwrap(), object_bytes);
+    assert_ne!(clean(fresh.1).await.0, 200);
+    assert_eq!(git(&root, &["rev-parse", "HEAD"]), head);
+    assert_eq!(git(&root, &["branch", "--show-current"]).trim(), "linked");
+    assert!(root.join(".shots/keep.png").exists() && root.join("private-notes.txt").exists());
+    assert!(fs::read_to_string(root.join("src/main.rs")).unwrap().contains("uncommitted"));
+    build();
+    assert_eq!(Command::new(kept).output().unwrap().stdout, b"uncommitted\n");
+}
