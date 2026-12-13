@@ -1364,7 +1364,7 @@ export interface NekkoApi {
    * other file. Returns the saved path. `dataUrl` is a `data:<mime>;base64,` URL.
    */
   importAttachment(sessionId: string, name: string, dataUrl: string): Promise<string>;
-  /** Decode supplied photo bytes on the local Mac, with no arbitrary path reads. */
+  /** Decode supplied photo bytes on the local computer, with no arbitrary path reads. */
   normalizeHeic?(dataUrl: string): Promise<string>;
   /** Reveal/open a path with the OS (desktop) or a URL (web). */
   openPath(path: string): Promise<void>;

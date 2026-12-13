@@ -15,6 +15,20 @@ describe('planAttachment', () => {
     expect(planAttachment(png, '', unsure).kind).toBe('image');
   });
 
+  it.each(['Brief.docx', 'Notes.gdoc', 'Design.pds', 'layers.psd', 'unknown.custom', 'Makefile'])('retains %s by path or imports the original file', (name) => {
+    const file = new File(['content'], name, { type: name.endsWith('.psd') ? 'image/vnd.adobe.photoshop' : '' });
+    expect(planAttachment(file, `/files/${name}`, sighted)).toMatchObject({ kind: 'path', path: `/files/${name}` });
+    expect(planAttachment(file, '', sighted)).toMatchObject({ kind: 'import', file });
+  });
+
+  it('keeps oversized media on disk and recognizes generic video types', () => {
+    const file = new File([], 'clip.mp4', { type: 'application/octet-stream' });
+    expect(planAttachment(file, '/clip.mp4', sighted).kind).toBe('video');
+    Object.defineProperty(file, 'size', { value: 2 ** 30 });
+    expect(planAttachment(file, '/clip.mp4', sighted)).toMatchObject({ kind: 'path', note: expect.stringContaining('Too large') });
+    expect(unreadableNote('Notes.GDOC')).toContain('shortcut');
+  });
+
   it('keeps a photo as a flagged file when the model is text-only', () => {
     const png = new File([new Uint8Array([1])], 'shot.png', { type: 'image/png' });
     expect(planAttachment(png, 'C:/shots/shot.png', blind)).toEqual({ kind: 'path', path: 'C:/shots/shot.png', note: "Attached as a file: this model can't view photos" });
