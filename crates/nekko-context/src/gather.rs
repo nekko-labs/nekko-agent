@@ -71,9 +71,63 @@ pub fn collect_guidelines(workspace_paths: &[String]) -> Vec<Guideline> {
     out
 }
 
-/// `collectAttached`: each path that exists and reads as a file, as given.
+/// Non-text attachments are named, never pasted into a prompt as bytes.
+pub fn attachment_kind(path: &str) -> Option<&'static str> {
+    let ext = path.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    match ext.as_str() {
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "heic" | "heif" | "avif" | "tif" | "tiff" => Some("a photo"),
+        "mp4" | "mov" | "webm" | "m4v" | "mkv" | "avi" | "mpeg" | "mpg" => Some("a video"),
+        "pdf" => Some("a PDF"),
+        "gdoc" | "gslides" | "gsheet" | "gdraw" => Some("a Google Drive shortcut"),
+        "psd" | "pds" | "psb" => Some("a project file"),
+        "doc" | "docx" | "ppt" | "pptx" | "xls" | "xlsx" | "odt" | "ods" | "odp" | "rtf" | "pages" | "numbers"
+        | "key" => Some("an Office document"),
+        "zip" | "7z" | "rar" | "tar" | "gz" | "bz2" | "xz" | "dmg" | "iso" | "exe" | "msi" | "dll" | "so" | "dylib"
+        | "bin" | "wasm" | "class" | "jar" => Some("a binary file"),
+        "mp3" | "wav" | "flac" | "ogg" | "m4a" | "aac" | "opus" => Some("an audio file"),
+        _ => None,
+    }
+}
+
+fn attachment_text(reader: impl std::io::Read) -> Option<String> {
+    use std::io::Read;
+    // Even a four-byte scalar fits. Bound allocation before decoding, not after.
+    let mut bytes = Vec::new();
+    reader.take((READ_LIMIT * 4) as u64).read_to_end(&mut bytes).ok()?;
+    let text = match std::str::from_utf8(&bytes) {
+        Ok(text) if !bytes.contains(&0) => text,
+        // A bounded read may cut a multibyte character beyond the text limit.
+        Err(e) if e.error_len().is_none() && bytes.len() == READ_LIMIT * 4 && !bytes.contains(&0) => {
+            std::str::from_utf8(&bytes[..e.valid_up_to()]).ok()?
+        }
+        _ => return Some("(Binary file: contents not included)".into()),
+    };
+    Some(js::slice16(text, READ_LIMIT).to_string())
+}
+
 pub fn collect_attached(paths: &[String]) -> Vec<(String, String)> {
-    paths.iter().filter(|p| Path::new(p).exists()).filter_map(|p| read_limited(p).map(|c| (p.clone(), c))).collect()
+    paths
+        .iter()
+        .filter(|p| Path::new(p).is_file())
+        .filter_map(|p| {
+            let content = match attachment_kind(p) {
+                Some(kind) => format!("({kind}: contents not included)"),
+                None => attachment_text(std::fs::File::open(p).ok()?)?,
+            };
+            Some((p.clone(), content))
+        })
+        .collect()
+}
+
+#[test]
+fn attachments_are_bounded_and_binary_safe() {
+    assert_eq!(attachment_kind("Draft.GDOC"), Some("a Google Drive shortcut"));
+    assert_eq!(attachment_kind("report.docx"), Some("an Office document"));
+    assert_eq!(attachment_kind("project.PDS"), Some("a project file"));
+    assert!(attachment_text(&b"secret\0data"[..]).unwrap().contains("not included"));
+    let mut input = std::io::Cursor::new("夜".repeat(100_000));
+    assert_eq!(attachment_text(&mut input).unwrap(), "夜".repeat(READ_LIMIT));
+    assert_eq!(input.position(), (READ_LIMIT * 4) as u64);
 }
 
 /// `unescapeYaml`.

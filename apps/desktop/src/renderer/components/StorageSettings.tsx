@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import type { CloudStatus, IdlePreview, IdleScanProgress, KeptReason, RunnerImage, StorageCategory, StorageCategoryId, StorageUsage } from '@nekko-agent/shared';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { CloudStatus, IdleScanProgress, KeptReason, RunnerImage, StorageCategory, StorageCategoryId, StorageUsage } from '@nekko-agent/shared';
 import { WorktreeOutputs, useWorktreeOutputsAvailable } from './WorktreeOutputs.js';
 import { StorageAuditButton } from './StorageAudit.js';
 import { SettingsSection } from './SettingsSection.js';
@@ -7,6 +7,8 @@ import { HistorySettings } from './HistorySettings.js';
 import { thisComputerName } from './ComputerChip.js';
 import { useStore } from '../store.js';
 import { formatBytes } from './storageFormat.js';
+import { activeProfile } from '../profiles.js';
+import { choiceFor, hasReviewKey, idleReviewScan, readReview, reconcile, reviewStamp, week, writeReview, type Choice, type Review, type ReviewPreview, type ReviewRow } from './storageReview.js';
 import { GfRefreshIcon } from '../gentleface-icons.js';
 
 export { formatBytes } from './storageFormat.js';
@@ -114,46 +116,69 @@ type Phase = 'pick' | 'removing' | 'done';
  * at a time so the page can say how far it has got (each takes seconds: the
  * daemon re-checks it, then Git deletes the folder and its build output).
  */
-function IdleWorktrees({ onRemoved, onBusy, onClose }: { onRemoved: () => void; onBusy: (busy: boolean) => void; onClose: () => void }) {
-  const [preview, setPreview] = useState<IdlePreview | null>(null);
+function IdleWorktrees({ profile, active, onRemoved, onBusy, onClose }: { profile: string; active: boolean; onRemoved: () => void; onBusy: (busy: boolean) => void; onClose: () => void }) {
+  const [preview, setPreview] = useState<ReviewPreview | null>(null);
   const [scan, setScan] = useState<IdleScanProgress | null>(null);
-  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [scanAttempt, setScanAttempt] = useState(0);
+  const [review, setReview] = useState(() => readReview(profile));
+  const saved = useRef(review);
+  const [temporary, setTemporary] = useState(new Set<string>());
+  const [confirmedRows, setConfirmedRows] = useState<ReviewRow[] | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [notice, setNotice] = useState('');
   const [phase, setPhase] = useState<Phase>('pick');
   const [states, setStates] = useState<Record<string, RowState>>({});
   const [freed, setFreed] = useState(0);
   const [stopping, setStopping] = useState(false);
   const [error, setError] = useState('');
   const stop = useRef(false);
+  const busy = useRef(false);
+  const visible = useRef(false);
+  const removingQueue = useRef(false);
   const list = useRef<HTMLDivElement>(null);
+  const update = (next: Review) => {
+    saved.current = next;
+    writeReview(profile, next);
+    setReview(next);
+  };
+  useLayoutEffect(() => {
+    visible.current = active;
+    if (!active && !removingQueue.current) { setConfirmedRows(null); setTemporary(new Set()); }
+    return () => { visible.current = false; stop.current = true; };
+  }, [active]);
+  const liveScan = useRef<ReturnType<typeof idleReviewScan> | null>(null);
   useEffect(() => {
-    let closed = false;
-    let id: number | undefined;
-    let timer: number | undefined;
-    const release = () => {
-      if (id === undefined) return;
-      void window.nekko.scanIdleWorktrees({ action: 'cancel', id }).catch(() => {});
-      id = undefined;
-    };
-    const fail = (e: unknown) => { if (!closed) setError(errorText(e)); release(); };
-    const accept = (p: IdleScanProgress | null) => {
-      if (typeof p?.id !== 'number') throw new Error('No progress returned. Restart Nekko Agent and try again.');
-      id = p.id;
-      if (closed) { release(); return; }
-      if (p.preview) {
-        setPreview(p.preview);
-        setPicked(new Set(p.preview.idle.map((w) => w.root)));
-        release();
-      } else {
-        setScan(p);
-        const scanId = p.id;
-        timer = window.setTimeout(() => {
-          void window.nekko.scanIdleWorktrees({ action: 'status', id: scanId }).then(accept).catch(fail);
-        }, 350);
-      }
-    };
-    void window.nekko.scanIdleWorktrees({ action: 'start' }).then(accept).catch(fail);
-    return () => { closed = true; window.clearTimeout(timer); release(); };
-  }, []);
+    let mounted = true;
+    const job = idleReviewScan(profile);
+    liveScan.current = job;
+    setScan(job.latest);
+    job.listeners.add(setScan);
+    void job.result.then(result => {
+      if (!mounted) return;
+      if (!result) { setScanAttempt(n => n + 1); return; }
+      update(reconcile(saved.current, result.idle, Date.now()));
+      setPreview(result);
+    }).catch(e => { if (mounted) setError(errorText(e)); });
+    return () => { mounted = false; job.listeners.delete(setScan); };
+  }, [profile, scanAttempt]);
+  useLayoutEffect(() => {
+    if (active && preview && !confirmedRows && list.current) list.current.scrollTop = saved.current.scroll;
+  }, [active, preview, confirmedRows, review.reason, review.changes]);
+  useEffect(() => {
+    if (!preview || !active || phase !== 'pick') return;
+    let next = Infinity;
+    for (const d of review.decisions.values()) if (d.choice === 'snooze' && d.until) next = Math.min(next, d.until);
+    if (!Number.isFinite(next)) return;
+    const timer = window.setTimeout(() => update(reconcile(saved.current, preview.idle, Date.now())), Math.max(0, next - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [profile, preview, review, active, phase]);
+  const rescan = () => {
+    setNotice('');
+    setError('');
+    setPreview(null);
+    setTemporary(new Set());
+    setScanAttempt(n => n + 1);
+  };
   // Keep the worktree being removed in view in the scrolling list.
   const current = Object.entries(states).find(([, s]) => s.kind === 'removing')?.[0];
   useEffect(() => {
@@ -164,7 +189,7 @@ function IdleWorktrees({ onRemoved, onBusy, onClose }: { onRemoved: () => void; 
     return (
       <Panel>
         <p role="alert" className="text-xs text-danger-text">Couldn't check the worktrees: {error}</p>
-        <div className="mt-3"><button type="button" className="btn btn-ghost py-1 text-xs" onClick={onClose}>Close</button></div>
+        <div className="mt-3 flex gap-2"><button type="button" className="btn btn-ghost text-xs" onClick={rescan}>Try again</button><button type="button" className="btn btn-ghost text-xs" onClick={onClose}>Close</button></div>
       </Panel>
     );
   }
@@ -174,7 +199,7 @@ function IdleWorktrees({ onRemoved, onBusy, onClose }: { onRemoved: () => void; 
         <p role="status" className="text-sm">{scan?.total == null ? 'Finding worktrees…' : 'Checking for idle worktrees…'}</p>
         {scan?.total != null && <p className="mt-(--q-tight) text-xs text-ink-faint tabular-nums">{scan.checked} of {scan.total} checked</p>}
         <Progress value={scan?.checked ?? 0} max={scan?.total ?? null} label="Checking worktrees" />
-        <div className="mt-3"><button type="button" className="btn btn-ghost py-1 text-xs" onClick={onClose}>Cancel</button></div>
+        <div className="mt-3"><button type="button" className="btn btn-ghost py-1 text-xs" onClick={() => { liveScan.current?.cancel(); onClose(); }}>Cancel</button></div>
       </Panel>
     );
   }
@@ -182,34 +207,88 @@ function IdleWorktrees({ onRemoved, onBusy, onClose }: { onRemoved: () => void; 
   const kept = Object.entries(preview.kept).filter(([, n]) => n) as [KeptReason, number][];
   const keptTotal = kept.reduce((n, [, k]) => n + k, 0);
   const keptLine = kept.map(([k, n]) => `${n} ${KEPT_TEXT[k]}`).join(' · ');
-  const queue = preview.idle.filter((w) => picked.has(w.root));
+  const now = Date.now();
+  const choice = (w: ReviewRow) => choiceFor(review, w, now);
+  const picked = (w: ReviewRow) => hasReviewKey(w) ? choice(w) === 'selected' : !choice(w) && temporary.has(w.root);
+  const shown = preview.idle.filter(w => (review.reason === 'all' || w.reason === review.reason) &&
+    (!review.changes || !hasReviewKey(w) || review.baseline.get(w.root) !== reviewStamp(w)));
+  const candidates = [...shown.filter(w => choice(w) === 'pin'), ...shown.filter(w => choice(w) !== 'pin')];
+  const selected = candidates.filter(picked);
+  const queue = confirmedRows ?? selected;
   const all = Object.values(states);
   const removedCount = all.filter((s) => s.kind === 'removed').length;
   const failed = Object.entries(states).flatMap(([root, s]) => (s.kind === 'failed' ? [{ root, error: s.error }] : []));
   const finished = removedCount + failed.length;
 
-  const remove = async () => {
-    stop.current = false;
-    setPhase('removing');
-    onBusy(true);
-    let total = 0, gone = 0, bad = 0;
-    for (const w of queue) {
-      if (stop.current) break;
-      setStates((s) => ({ ...s, [w.root]: { kind: 'removing' } }));
-      let next: RowState;
-      try {
-        // One at a time: the daemon re-checks each just before it goes, and the page can show progress.
-        const r = await window.nekko.removeWorktrees([w.root]);
-        const f = r.failed.find((x) => x.root === w.root);
-        if (r.removed.includes(w.root)) { total += r.freed; gone++; next = { kind: 'removed' }; } else { bad++; next = { kind: 'failed', error: f?.error ?? 'Not removed.' }; }
-      } catch (e) { bad++; next = { kind: 'failed', error: errorText(e) }; }
-      setStates((s) => ({ ...s, [w.root]: next }));
-      setFreed(total);
+  const decide = (rows: ReviewRow[], value?: Choice) => {
+    const decisions = new Map(saved.current.decisions);
+    const visit = new Set(temporary);
+    for (const w of rows) {
+      decisions.delete(w.root);
+      visit.delete(w.root);
+      if (value === 'selected' && !hasReviewKey(w)) visit.add(w.root);
+      else if (value) decisions.set(w.root, { stamp: reviewStamp(w), choice: value, ...(value === 'snooze' ? { until: Date.now() + week } : {}) });
     }
-    setPhase('done');
-    onBusy(false);
-    toast(bad ? 'error' : 'success', `Removed ${plural(gone, 'worktree')}, freed ${formatBytes(total)}.${bad ? ` ${plural(bad, 'worktree')} couldn't be removed.` : ''}`);
-    onRemoved();
+    setTemporary(visit);
+    update({ ...saved.current, decisions });
+  };
+
+  const remove = async () => {
+    if (!confirmedRows?.length || busy.current || !visible.current) return;
+    busy.current = true;
+    stop.current = false;
+    onBusy(true);
+    setChecking(true);
+    setNotice('');
+    const sameProfile = () => activeProfile(useStore.getState().settings).id === profile;
+    try {
+      const fresh = await idleReviewScan(profile).result;
+      if (!fresh || stop.current || !visible.current || !sameProfile()) return;
+      const currentRows = new Map(fresh.idle.map(w => [w.root, w]));
+      const changed = queue.some(w => {
+        const current = currentRows.get(w.root);
+        return !current || reviewStamp(current) !== reviewStamp(w);
+      });
+      if (changed) {
+        update(reconcile(saved.current, fresh.idle, Date.now()));
+        setTemporary(new Set());
+        setPreview(fresh);
+        setConfirmedRows(null);
+        setNotice('Worktrees changed during review. Check the updated list before removing anything.');
+        return;
+      }
+      setChecking(false);
+      removingQueue.current = true;
+      setPhase('removing');
+      let total = 0, gone = 0, bad = 0;
+      const decisions = new Map(saved.current.decisions);
+      for (const w of queue) {
+        if (stop.current || !sameProfile()) break;
+        setStates((s) => ({ ...s, [w.root]: { kind: 'removing' } }));
+        let next: RowState;
+        try {
+          // Send the confirmed identity, not a later lookup. Only older daemons need a path.
+          const target = hasReviewKey(w) ? { root: w.root, expectedReviewKey: w.reviewKey } : w.root;
+          const r = await window.nekko.removeWorktrees([target]);
+          const f = r.failed.find((x) => x.root === w.root);
+          if (r.removed.includes(w.root)) { total += r.freed; gone++; next = { kind: 'removed' }; } else { bad++; next = { kind: 'failed', error: f?.error ?? 'Not removed.' }; }
+        } catch (e) { bad++; next = { kind: 'failed', error: errorText(e) }; }
+        decisions.delete(w.root);
+        setStates((s) => ({ ...s, [w.root]: next }));
+        setFreed(total);
+      }
+      update({ ...saved.current, decisions });
+      setPhase('done');
+      toast(bad ? 'error' : 'success', `Removed ${plural(gone, 'worktree')}, freed ${formatBytes(total)}.${bad ? ` ${plural(bad, 'worktree')} couldn't be removed.` : ''}`);
+      onRemoved();
+    } catch (e) {
+      setNotice(`Couldn't recheck the worktrees. Nothing removed. ${errorText(e)}`);
+      setConfirmedRows(null);
+    } finally {
+      busy.current = false;
+      onBusy(false);
+      setChecking(false);
+    }
   };
 
   if (preview.idle.length === 0) {
@@ -217,28 +296,44 @@ function IdleWorktrees({ onRemoved, onBusy, onClose }: { onRemoved: () => void; 
       <Panel>
         <p role="status" className="text-sm">No idle worktrees right now.</p>
         {keptLine && <p className="mt-(--q-tight) text-xs text-ink-faint">All {plural(keptTotal, 'worktree')} kept: {keptLine}.</p>}
-        <div className="mt-3"><button type="button" className="btn btn-ghost py-1 text-xs" autoFocus onClick={onClose}>Close</button></div>
+        <div className="mt-3"><button type="button" className="btn btn-ghost text-xs" onClick={rescan}>Scan again</button><button type="button" className="btn btn-ghost text-xs" onClick={onClose}>Close</button></div>
       </Panel>
     );
   }
 
   const rows = (
-    <div ref={list} className="mt-(--q-inline) max-h-[220px] overflow-auto">
-      {(phase === 'pick' ? preview.idle : queue).map((w) => {
+    <div ref={list} aria-label="Worktree list" className="mt-(--q-inline) max-h-[220px] overflow-auto"
+      onScroll={e => {
+        if (phase !== 'pick' || confirmedRows || !active) return;
+        saved.current = { ...saved.current, scroll: e.currentTarget.scrollTop };
+        writeReview(profile, saved.current);
+      }}>
+      {(confirmedRows ? queue : candidates).map((w) => {
         const st = states[w.root];
+        const decision = choice(w);
+        const protectedRow = !!decision && decision !== 'selected';
+        const name = folderName(w.root);
         return (
-          <label key={w.root} data-worktree-row={w.root} className={`grid grid-cols-[16px_1fr_auto] items-start gap-x-2 py-(--q-inline) text-sm transition-opacity duration-(--dur-med) ${st?.kind === 'removed' ? 'opacity-50' : ''}`} title={st?.kind === 'failed' ? st.error : w.root}>
-            <input type="checkbox" className="mt-[3px] accent-(--accent)" data-worktree={w.root} disabled={phase !== 'pick'} checked={picked.has(w.root)} onChange={() => setPicked((p) => { const n = new Set(p); if (n.has(w.root)) n.delete(w.root); else n.add(w.root); return n; })} />
-            <span className="min-w-0">
-              <span className={`block truncate ${st?.kind === 'removed' ? 'line-through' : ''}`}>{folderName(w.root)}</span>
+          <div key={w.root} data-worktree-row={w.root} className={`quiet-row grid! grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 py-(--q-inline) text-sm transition-opacity duration-(--dur-med) ${st?.kind === 'removed' ? 'opacity-50' : ''}`} title={st?.kind === 'failed' ? st.error : w.root}>
+            {!confirmedRows && <input type="checkbox" aria-label={`Select ${name}`} className="accent-(--accent)" data-worktree={w.root} disabled={protectedRow} checked={picked(w)} onChange={() => decide([w], picked(w) ? undefined : 'selected')} />}
+            <span className={confirmedRows ? 'col-span-2 min-w-0' : 'min-w-0'}>
+              <span className={`block truncate ${st?.kind === 'removed' ? 'line-through' : ''}`}>{name}</span>
               <span className={`block truncate text-xs ${st?.kind === 'failed' ? 'text-warning-text' : 'text-ink-faint'}`}>
-                {st?.kind === 'failed' ? st.error : [w.projectName, w.branch ?? `detached at ${w.head.slice(0, 7)}`, w.reason === 'merged' ? 'PR merged' : 'pushed'].filter(Boolean).join(' · ')}
+                {st?.kind === 'failed' ? st.error : <><span className="text-nowrap">{w.reason === 'merged' ? 'PR merged' : 'Pushed only'}</span>{` · ${[w.projectName, w.branch ?? `detached at ${w.head.slice(0, 7)}`].filter(Boolean).join(' · ')}`}</>}
               </span>
             </span>
-            <span data-worktree-state={st?.kind ?? 'waiting'} className={`font-mono text-xs ${st?.kind === 'removed' ? 'text-success-text' : st?.kind === 'failed' ? 'text-warning-text' : 'text-ink-soft'}`}>
-              {st?.kind === 'removing' ? 'Removing…' : st?.kind === 'removed' ? 'Removed' : st?.kind === 'failed' ? 'Kept' : w.bytes === null ? '–' : formatBytes(w.bytes)}
+            <span className="flex items-center justify-end gap-x-2 max-[520px]:flex-col max-[520px]:items-end">
+              <span data-worktree-state={st?.kind ?? 'waiting'} className={`font-mono text-xs ${st?.kind === 'removed' ? 'text-success-text' : st?.kind === 'failed' ? 'text-warning-text' : 'text-ink-soft'}`}>
+                {st?.kind === 'removing' ? 'Removing…' : st?.kind === 'removed' ? 'Removed' : st?.kind === 'failed' ? 'Kept' : w.bytes === null ? '–' : formatBytes(w.bytes)}
+              </span>
+              {!confirmedRows && <select aria-label={`Decision for ${name}`} className="quiet-field w-auto! px-2! py-1! text-xs!" value={protectedRow ? decision : ''} onChange={e => decide([w], (e.target.value || undefined) as Choice | undefined)}>
+                <option value="">Decide…</option>
+                <option value="keep">Keep</option>
+                <option value="pin">Pin</option>
+                <option value="snooze">Snooze 7 days</option>
+              </select>}
             </span>
-          </label>
+          </div>
         );
       })}
     </div>
@@ -267,30 +362,35 @@ function IdleWorktrees({ onRemoved, onBusy, onClose }: { onRemoved: () => void; 
     );
   }
 
-  return (
-    <Confirm
-      title={`Remove ${plural(preview.idle.length, 'idle worktree')}? Frees about ${formatBytes(size(preview.idle))}.`}
-      hint="Each is clean, unused for 3 days and fully pushed. Branches are kept, so you can check any of them out again."
+  if (confirmedRows) return (
+    <Confirm title={`Remove ${plural(queue.length, 'worktree')}?`} hint={`${formatBytes(size(queue))} estimated. Removes the folders permanently, not their branches.`}
       actions={<>
-        <button type="button" className="btn btn-ghost py-1 text-xs" autoFocus onClick={onClose}>Cancel</button>
-        <button type="button" className="btn btn-ghost py-1 text-xs text-danger-text" disabled={picked.size === 0} onClick={() => void remove()}>{`Remove ${plural(picked.size, 'worktree')}`}</button>
-      </>}
-    >
-      <div className="mt-(--q-inline) flex flex-wrap items-center gap-2">
-        <span className="text-xs text-ink-faint">{picked.size} of {preview.idle.length} selected · {formatBytes(size(queue))}</span>
-        <span className="ml-auto flex gap-1">
-          <button type="button" className="btn btn-ghost py-1 text-xs" onClick={() => setPicked(new Set(preview.idle.map((w) => w.root)))}>Select all</button>
-          <button type="button" className="btn btn-ghost py-1 text-xs" onClick={() => setPicked(new Set())}>Deselect all</button>
-        </span>
-      </div>
+        <button type="button" className="btn btn-ghost text-xs" autoFocus disabled={checking} onClick={() => setConfirmedRows(null)}>Back to review</button>
+        <button type="button" className="btn btn-ghost text-xs text-danger-text" disabled={checking} onClick={() => void remove()}>{checking ? 'Rechecking…' : `Remove ${plural(queue.length, 'worktree')}`}</button>
+      </>}>
       {rows}
-      {keptTotal > 0 && (
-        <details className="mt-(--q-inline) text-xs text-ink-faint">
-          <summary className="w-fit cursor-pointer">{keptTotal} kept</summary>
-          <p className="mt-(--q-tight)">{keptLine}</p>
-        </details>
-      )}
     </Confirm>
+  );
+  return (
+    <section data-idle-worktrees="review" aria-label="Worktree review" className="my-(--q-group)">
+      <div className="flex items-center justify-between gap-2"><h3 className="text-base font-semibold">Review idle worktrees</h3><button type="button" className="btn btn-ghost text-xs" onClick={rescan}>Scan again</button></div>
+      {notice && <p role="status" className="mt-1 text-xs text-warning-text">{notice}</p>}
+      <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+        <select className="quiet-field w-auto!" aria-label="Worktree merge status" value={review.reason} onChange={e => update({ ...saved.current, reason: e.target.value as Review['reason'], scroll: 0 })}>
+          <option value="all">All worktrees</option><option value="merged">PR merged</option><option value="pushed">Pushed only</option>
+        </select>
+        <label className="flex items-center gap-2"><input type="checkbox" checked={review.changes} onChange={e => update({ ...saved.current, changes: e.target.checked, scroll: 0 })} />New or changed only</label>
+        <button type="button" className="btn btn-ghost text-xs" disabled={!preview.idle.some(w => hasReviewKey(w) && review.baseline.get(w.root) !== reviewStamp(w))} onClick={() => update({ ...saved.current, baseline: new Map(preview.idle.filter(hasReviewKey).map(w => [w.root, reviewStamp(w)])) })}>Mark current scan reviewed</button>
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-ink-soft">
+        <span>{selected.length} of {shown.length} shown selected · {formatBytes(size(selected))}</span>
+        <button type="button" className="btn btn-ghost text-xs" disabled={!shown.some(w => !choice(w) && !picked(w))} onClick={() => decide(shown.filter(w => !choice(w) && !picked(w)), 'selected')}>Select all shown</button>
+        <button type="button" className="btn btn-ghost text-xs" disabled={!selected.length} onClick={() => decide(selected)}>Deselect shown</button>
+      </div>
+      {shown.length ? rows : <p className="mt-2 text-xs text-ink-faint">No worktrees match these filters.</p>}
+      {keptTotal > 0 && <details className="mt-2 text-xs text-ink-faint"><summary className="w-fit cursor-pointer">{keptTotal} not eligible</summary><p className="mt-1">{keptLine}</p></details>}
+      <button type="button" className="btn btn-ghost mt-2 text-xs text-danger-text" disabled={!selected.length} onClick={() => setConfirmedRows(selected)}>Review removal…</button>
+    </section>
   );
 }
 
@@ -375,7 +475,13 @@ function CloudStorage({ status, goTo, openView }: { status: CloudStatus | null; 
 type Open = 'outputs' | 'worktrees' | 'runners' | 'caches' | 'history' | null;
 
 /** Settings → Storage: where Nekko's disk goes here and in Nekko Cloud, and the cleanup that is safe for each. */
-export function StorageSettings({ goTo, openView, refreshSessions }: { goTo: (group: string) => void; openView: (view: 'models' | 'artifacts') => void; refreshSessions: () => Promise<void> }) {
+type StorageProps = { goTo: (group: string) => void; openView: (view: 'models' | 'artifacts') => void; refreshSessions: () => Promise<void>; active?: boolean };
+export function StorageSettings(props: StorageProps) {
+  const profile = useStore(s => activeProfile(s.settings).id);
+  return <StoragePage key={profile} profile={profile} {...props} />;
+}
+
+function StoragePage({ goTo, openView, refreshSessions, active = true, profile }: StorageProps & { profile: string }) {
   const [usage, setUsage] = useState<StorageUsage | null>(null);
   const [images, setImages] = useState<RunnerImage[]>([]);
   const [cloud, setCloud] = useState<CloudStatus | null>(null);
@@ -427,12 +533,12 @@ export function StorageSettings({ goTo, openView, refreshSessions }: { goTo: (gr
       case 'worktrees': return (
         <React.Fragment key="worktrees">
           <StorageRow id="worktrees" title="Agent worktrees" bytes={b} detail={`${c.detail?.count ?? 0} checkouts · ${formatBytes(c.detail?.buildOutputBytes ?? 0)} of it is build output (node_modules, target)`}>
-            <button type="button" className="btn py-1 text-xs" disabled={b === null || removing} aria-expanded={open === 'worktrees'} onClick={() => toggle('worktrees')}>{open === 'worktrees' ? 'Hide' : 'Remove idle worktrees…'}</button>
+            <button type="button" className="btn py-1 text-xs" disabled={b === null || removing} aria-expanded={open === 'worktrees'} onClick={() => toggle('worktrees')}>{open === 'worktrees' ? 'Hide' : 'Review idle worktrees…'}</button>
             {canCleanOutputs && <button type="button" className="btn btn-ghost py-1 text-xs" disabled={removing} aria-expanded={open === 'outputs'} onClick={() => toggle('outputs')}>Clean build output…</button>}
             <button type="button" className="btn btn-ghost py-1 text-xs" onClick={() => goTo('tools')}>See all</button>
           </StorageRow>
           {open === 'outputs' && <WorktreeOutputs onBusy={setRemoving} onChanged={() => void load(true)} onClose={() => setOpen(null)} />}
-          {open === 'worktrees' && <IdleWorktrees onBusy={setRemoving} onRemoved={() => void load(true)} onClose={() => setOpen(null)} />}
+          {open === 'worktrees' && <IdleWorktrees profile={profile} active={active} onBusy={setRemoving} onRemoved={() => void load(true)} onClose={() => setOpen(null)} />}
         </React.Fragment>
       );
       case 'runners': return (

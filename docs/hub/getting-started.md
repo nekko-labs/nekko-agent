@@ -68,6 +68,10 @@ In desktop and the Local Web UI, click Nekko above an existing chat’s message 
 
 To reuse saved prompts, saved modes and skills you created in Nekko on another computer, sign in to the same Nekko Cloud account and turn on **Saved prompts, modes and skills** under **Settings → Nekko Cloud → Sync → What syncs** on both computers. Installed and workspace skills stay local.
 
+Use **+ > File** or drop files anywhere in an editable Agent chat. Mix photos, videos, documents and other files. The model may only receive a file reference, for example for Office documents, PDS/PSD projects or media it can't view. A `.gdoc` is a shortcut: export the Google Doc as text to include its contents. Keep browser uploads under 18 MiB each. Large local media attaches as a file instead of a preview.
+
+On a Mac or Windows host, Nekko converts iPhone HEIC photos to JPEG for previews and vision models, including on **Retry**. Your original stays untouched. Windows needs HEIF and HEVC support. If the host can't open the photo, export it as JPEG or PNG.
+
 In desktop and Local Web UI, type `/` in the composer to open **Skills** and **Saved prompts**. **Save prompt** sits at the bottom of the Saved prompts column, and **Save as skill** sits at the bottom of Skills. Both stay visible as the lists scroll. Press Right to move from Skills to Saved prompts, Left to return to Skills, and Left again to resume editing at the same caret. Empty columns are skipped. Saving names the current draft for reuse without sending it.
 
 Opening an agent composer puts the caret after any restored draft once a usable model provider is available. If you are already typing in another visible text field, that field keeps focus. Normal background agent and provider updates do not pull you back into the composer.

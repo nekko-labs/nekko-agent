@@ -25,6 +25,8 @@ pub struct Ctx {
     /// iterates [`crate::profiles::Profiles::each`]. One store set, the data
     /// folder's, until profiles get folders of their own.
     pub profiles: Arc<crate::profiles::Profiles>,
+    pub storage: Arc<crate::storage::Inventory>,
+    pub idle_scans: Arc<crate::worktrees::IdleScans>,
     /// This computer's part of the data folder.
     pub machine_dir: crate::profiles::MachineDir,
     pub terminals: Arc<Registry>,

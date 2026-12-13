@@ -8,7 +8,7 @@ One bar shows the whole disk: what Nekko keeps, what other apps and files use, a
 
 | Row | What it holds | Cleanup |
 | --- | --- | --- |
-| Agent worktrees | Every extra checkout of your projects' repositories, made by chats or by agents running `git worktree add`, and how much of that is build output (`node_modules`, `target` and the like). | **Clean build output…** (macOS), **Remove idle worktrees…** and **See all** (Settings → Tools → Git management). |
+| Agent worktrees | Every extra checkout of your projects' repositories, made by chats or by agents running `git worktree add`, and how much of that is build output (`node_modules`, `target` and the like). | **Clean build output…** (macOS), **Review idle worktrees…** and **See all** (Settings → Tools → Git management). |
 | CI runner images | The macOS and Linux images your [CI runners](ci-runners.md) use, and any old image they no longer use. | **Review images…**: remove an unused image, one at a time. |
 | Models | Downloaded models and their runtimes. | **Open Models**, to remove a model on its own. Never cleaned in bulk. |
 | App caches | The desktop app's browser caches. | **Clear caches…** Desktop app only. |
@@ -21,11 +21,15 @@ Measuring runs in the background and never holds up the app: the page opens with
 
 On a macOS host, choose **Clean build output…** on the **Agent worktrees** row. Pick one checkout, review the path and estimated space, then confirm. Storage shows the result and measures again if any cache files were removed. **Cancel** changes nothing. Your checkout, branch, source changes and evidence remain in place. The next Rust build that needs the cache may take longer.
 
-This only offers recognized Rust incremental cache files in `target/debug/incremental` within linked worktrees of configured Git projects. It does not clear `target` itself, dependencies, other profiles or custom output directories. Tracked or unrecognized output, symlinks, locked or active checkouts, and unavailable process information are refused. A preview expires after two minutes or is replaced by a newer one; if the cache or Git state changed, check again. No cleanup runs automatically.
+This only offers recognized Rust incremental cache files in `target/debug/incremental` within linked worktrees of configured Git projects. It does not clear `target` itself, dependencies, other profiles or custom output directories. Tracked or unrecognized output, symlinks, locked or active checkouts, and unavailable process information are refused. Shared Rust object files are left in place and do not count toward the estimate; other hard-linked files cause the checkout to be refused. A preview expires after two minutes or is replaced by a newer one; if the cache or Git state changed, check again. No cleanup runs automatically.
 
-### Remove idle worktrees
+### Review idle worktrees
 
-The preview shows how many worktrees have been checked. **Cancel** or **Hide** stops the check without removing anything. When it finishes, the preview lists every worktree it would remove, with its size and why it is safe, and you can untick any of them (or use **Select all** and **Deselect all**). A worktree is offered only when all of these hold, checked again right before it is removed:
+The scan shows its progress. **Cancel** stops it; leaving Storage does not interrupt an in-flight scan in the same window. Open the review again to resume it, or use **Scan again** to check for changes.
+
+**Keep**, **Pin** (keeps the row at the top), and **Snooze 7 days** exclude that checkout from selection. Clear the decision in the row to make it selectable again. The current app profile remembers these choices, the merge-status filter, the new-or-changed filter and the list scroll position locally. Choose **Mark current scan reviewed** to set the comparison point for **New or changed only**. **PR merged** and **Pushed only** are separate filters: a pushed checkout is not necessarily merged. Select and deselect affect only shown rows, and hidden selections are not included in removal.
+
+**Review removal…** shows the specific folders and estimated size. Confirm **Remove** to run a fresh check. If any selected checkout changed or is no longer eligible, nothing is removed from that batch and the updated list is shown. A selection is remembered only when the daemon supplies a checkout identity; older daemons require a fresh selection when reopened and cannot distinguish otherwise identical checkouts recreated at the same path. Each confirmed checkout with an identity sends that same identity to the daemon. The daemon checks it again before removal and keeps a checkout that changed while earlier rows were being processed. Older daemons still get paths only. This is a recheck, not an atomic filesystem operation. Every removal still gets the daemon's own safety check:
 
 - it has no uncommitted changes, untracked files included;
 - it isn't locked and no running chat uses it;
@@ -34,6 +38,10 @@ The preview shows how many worktrees have been checked. **Cancel** or **Hide** s
 - every commit in it is on a remote, or its branch's pull request merged.
 
 The branch is always kept, so you can check it out again later. Only the folder goes.
+
+### About worktree measurements
+
+Automatic measurements can reuse recent sizes for unchanged-looking worktrees in the current profile. For example, a build that grows an existing file deep inside `target` may not show up straight away. Use **Measure again** to walk every current worktree. Size estimates don't decide what can safely be removed: the daemon checks the checkout again before deleting anything.
 
 ## Nekko Cloud
 
@@ -54,3 +62,56 @@ The phone apps don't show this page; freeing space on a computer is done at that
 **Run storage audit** starts a folderless chat with the selected model. Claude Code requires a workspace, so choose another provider for this folderless audit. Its first turn receives category sizes, available disk space and counts of protected and unused Nekko runner images. It has no tools that can act. It does not inspect external VM libraries or treat similarly sized images as duplicates. To clean up, review the items in Settings → Storage and confirm separately.
 
 Once at least 15 clean, unlocked worktrees have been unused for **more than seven days** and their current commits are confirmed merged, Nekko also offers the audit at the top of the window. It checks the recorded remote default branch or the exact head of a merged PR. A pushed feature branch alone does not count; unavailable merge proof is skipped. **Not now** snoozes this reminder for a week. The manual audit remains available.
+
+## Experiment: checkpoint and reopen a checkout (macOS CLI)
+
+This opt-in experiment is **separate from Settings → Storage**. It creates its
+own private bare clone and linked checkout. It cannot adopt an existing checkout,
+and app-owned worktrees are not candidates. Choose a new path with an existing
+parent outside any worktree, and use a trusted local Git source or HTTPS/SSH URL
+with an already published branch:
+
+```sh
+root="$HOME/storage-experiment"
+node scripts/storage-lifecycle.mjs init "$root" https://github.com/ORG/REPO.git topic
+node scripts/storage-lifecycle.mjs use "$root" git status
+node scripts/storage-lifecycle.mjs preview "$root"
+# After checking the displayed path, branch, commit and checkpoint location:
+node scripts/storage-lifecycle.mjs hibernate "$root" --confirm 'PASTE-TICKET'
+node scripts/storage-lifecycle.mjs restore "$root"
+```
+
+Use `use` for foreground work, not detached or persistent processes. Close editors,
+terminals and watchers using the checkout before previewing. Preview does not
+move or delete anything; its single-use ticket expires after ten minutes. A new
+preview or `use` invalidates the previous ticket. `bytes` is the size of tracked
+file contents, not a promise of net disk savings: the bare clone and one full
+bundle remain, and creating the bundle needs temporary disk space. The source is
+checked for the **exact** branch tip, not a cached remote ref or a merged PR. The
+CLI does not push. Git user/system configuration and prompts are disabled in
+lifecycle operations; private sources that need unsupported credentials are refused.
+
+Only clean, unlocked checkouts with supported, byte-identical tracked files can
+hibernate. Ignored data (including build output), empty extra directories,
+submodules, symlinks, files over 64 MiB, foreign file ownership, ACLs and extended
+attributes other than macOS provenance are not included in the checkpoint and
+block removal. The bundle holds committed Git history for the selected branch,
+not local artifacts, chat data, or filesystem metadata. The CLI checks the bundle
+in a fresh empty repository before removal and before offline restore. Restore
+refuses an occupied path or a missing/changed branch rather than replacing it.
+
+If interrupted, inspect the private root before continuing. An `activity.lock`
+directory is never cleared automatically after a crash. After confirming no process
+is active, remove only that empty lock directory. If a `quarantine-*` directory
+remains, inspect its contents and Git's worktree list (`git -C "$root/repo.git"
+worktree list`). If it contains the checkout, move it back with `git worktree move`
+only after confirming the original path is absent; if the quarantine is empty,
+remove only that empty directory after verifying the Git inventory. Never force
+remove, prune or overwrite a checkout to recover. Keep `checkpoint.bundle`:
+if the private repository is lost, it can also be cloned into a new empty path
+with `git clone --branch topic "$root/checkpoint.bundle" NEW-PATH`.
+
+Do not use this on a shared checkout. The foreground lock serializes CLI users,
+macOS `lsof` helps identify outside use, and revalidation after moving to private
+quarantine helps catch races. These are not a filesystem transaction or a guarantee
+against uncooperative or invisible writers. No production hibernation is enabled.

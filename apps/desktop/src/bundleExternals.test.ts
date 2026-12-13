@@ -213,8 +213,9 @@ describe('bundled renderer React', () => {
     const versions = new Set<string>();
     for (const file of readdirSync(assetsDir).filter((f) => f.endsWith('.js'))) {
       const src = readFileSync(join(assetsDir, file), 'utf8');
-      for (const m of src.matchAll(/"(\d+\.\d+\.\d+)"/g)) {
-        if (/^(18|19|20)\./.test(m[1])) versions.add(m[1]);
+      // Vite may emit backticks instead of quotes when minifying the renderer.
+      for (const m of src.matchAll(/(["'`])((?:18|19|20)\.\d+\.\d+)\1/g)) {
+        versions.add(m[2]);
       }
     }
     expect([...versions]).toEqual([expected]);

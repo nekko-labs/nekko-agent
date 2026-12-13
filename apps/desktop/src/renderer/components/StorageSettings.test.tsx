@@ -2,8 +2,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import type { CloudStatus, IdlePreview, RunnerImage, StorageUsage } from '@nekko-agent/shared';
+import type { CloudStatus, IdleScanProgress, RemoveWorktreeTarget, RunnerImage, StorageUsage } from '@nekko-agent/shared';
 import { StorageSettings, formatBytes } from './StorageSettings.js';
+import { readReview, week, type ReviewPreview } from './storageReview.js';
+import { DEFAULT_PROFILE } from '../profiles.js';
+import { useStore } from '../store.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 window.matchMedia ??= ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })) as never;
@@ -31,10 +34,10 @@ const images: RunnerImage[] = [
   { name: 'old-image-tart-2026-10-29', bytes: 76 * GB, modifiedAt: Date.UTC(2026, 9, 29), inUse: false, kind: 'other' },
 ];
 
-const preview: IdlePreview = {
+const preview: ReviewPreview = {
   idle: [
-    { root: '/r/.worktrees/compact-agents-panel', projectName: 'nekko-agent', branch: 'compact-agents-panel', head: 'aaaaaaa1', bytes: 2 * GB, reason: 'pushed' },
-    { root: '/r/.worktrees/p4-fleet', projectName: 'nekko-agent', branch: 'feat/p4-fleet', head: 'bbbbbbb2', bytes: 1 * GB, reason: 'merged' },
+    { root: '/r/.worktrees/compact-agents-panel', projectName: 'nekko-agent', branch: 'compact-agents-panel', head: 'aaaaaaa1', reviewKey: 'a-id', bytes: 2 * GB, reason: 'pushed' },
+    { root: '/r/.worktrees/p4-fleet', projectName: 'nekko-agent', branch: 'feat/p4-fleet', head: 'bbbbbbb2', reviewKey: 'b-id', bytes: 1 * GB, reason: 'merged' },
     { root: '/r/.worktrees/merge-sweep', projectName: 'nekko-agent', branch: null, head: '8c1e0a2ff', bytes: null, reason: 'pushed' },
   ],
   kept: { recent: 2, dirty: 1 },
@@ -49,14 +52,17 @@ const cloud = (plan: string, bytes: number, parts = { chats: 1.6 * GiB, library:
 
 let root: Root | undefined;
 let host: HTMLDivElement;
-afterEach(() => { act(() => root?.unmount()); root = undefined; host?.remove(); });
+const unmount = () => { act(() => root?.unmount()); root = undefined; host?.remove(); };
+afterEach(() => { unmount(); localStorage.clear(); useStore.setState({ settings: null }); });
+
+const targetRoots = (targets: RemoveWorktreeTarget[]) => targets.map(target => typeof target === 'string' ? target : target.root);
 
 function api(over: Record<string, unknown> = {}) {
   const a = {
     getStorageUsage: vi.fn(async () => usage()),
     listRunnerImages: vi.fn(async () => images),
-    scanIdleWorktrees: vi.fn(async () => ({ id: 1, total: 6, checked: 6, preview })),
-    removeWorktrees: vi.fn(async (roots: string[]) => ({ removed: roots, freed: 3 * GB, failed: [] })),
+    scanIdleWorktrees: vi.fn(async ({ action }: { action: string }) => action === 'cancel' ? null : { id: 1, total: 6, checked: 6, preview }),
+    removeWorktrees: vi.fn(async (targets: RemoveWorktreeTarget[]) => ({ removed: targetRoots(targets), freed: 3 * GB, failed: [] })),
     removeRunnerImage: vi.fn(async () => ({ freed: 76 * GB })),
     clearAppCaches: vi.fn(async () => {}),
     cloudStatus: vi.fn(async () => cloud('pro', 2.8 * GiB)),
@@ -79,6 +85,9 @@ async function mount() {
 const rowIds = () => [...host.querySelectorAll('[data-storage-row]')].map((r) => r.getAttribute('data-storage-row'));
 const row = (id: string) => host.querySelector(`[data-storage-row="${id}"]`) as HTMLElement;
 const button = (text: string) => [...host.querySelectorAll('button')].find((b) => b.textContent?.trim() === text) as HTMLButtonElement;
+const checkbox = (i: number) => host.querySelector<HTMLInputElement>(`input[data-worktree="${preview.idle[i].root}"]`)!;
+const field = (name: string) => host.querySelector<HTMLSelectElement>(`select[aria-label="${name}"]`)!;
+const change = async (el: HTMLSelectElement, value: string) => { await act(async () => { el.value = value; el.dispatchEvent(new Event('change', { bubbles: true })); }); };
 const click = async (el: Element) => { await act(async () => { (el as HTMLElement).click(); }); await act(async () => {}); };
 
 describe('formatBytes', () => {
@@ -161,21 +170,25 @@ describe('Settings → Storage', () => {
   it('previews idle worktrees with select all and deselect all, and removes only the ticked ones', async () => {
     const a = api();
     await mount();
-    await click(button('Remove idle worktrees…'));
-    expect(host.textContent).toContain('Remove 3 idle worktrees? Frees about 3 GB.');
-    expect(host.textContent).toContain('3 of 3 selected · 3 GB');
-    expect(host.textContent).toContain('feat/p4-fleet · PR merged');
+    await click(button('Review idle worktrees…'));
+    expect(host.textContent).toContain('0 of 3 shown selected');
+    expect(host.querySelector('[role=alertdialog]')).toBeNull();
+    expect(host.textContent).toContain('PR merged · nekko-agent · feat/p4-fleet');
     expect(host.textContent).toContain('detached at 8c1e0a2');
-    expect(host.textContent).toContain('3 kept');
+    expect(host.textContent).toContain('3 not eligible');
     expect(host.textContent).toContain('2 used in the last 3 days · 1 with uncommitted changes');
-    await click(button('Deselect all'));
-    expect(host.textContent).toContain('0 of 3 selected');
-    expect(button('Remove 0 worktrees').disabled).toBe(true);
-    await click(button('Select all'));
+    await click(button('Select all shown'));
+    expect(host.textContent).toContain('3 of 3 shown selected · 3 GB');
+    await click(button('Deselect shown'));
+    expect(button('Review removal…').disabled).toBe(true);
+    await click(button('Select all shown'));
     await click(host.querySelector('input[data-worktree="/r/.worktrees/p4-fleet"]')!);
-    expect(host.textContent).toContain('2 of 3 selected · 2 GB');
+    expect(host.textContent).toContain('2 of 3 shown selected · 2 GB');
+    await click(button('Review removal…'));
+    expect(host.querySelector('[role=alertdialog]')?.textContent).toContain('2 GB estimated');
+    expect(a.removeWorktrees).not.toHaveBeenCalled();
     await click(button('Remove 2 worktrees'));
-    expect(a.removeWorktrees.mock.calls).toEqual([[['/r/.worktrees/compact-agents-panel']], [['/r/.worktrees/merge-sweep']]]);
+    expect(a.removeWorktrees.mock.calls).toEqual([[[{ root: preview.idle[0].root, expectedReviewKey: 'a-id' }]], [[preview.idle[2].root]]]);
     expect(a.getStorageUsage).toHaveBeenLastCalledWith(true);
   });
 
@@ -186,7 +199,7 @@ describe('Settings → Storage', () => {
         .mockResolvedValueOnce({ id: 4, checked: 37, total: 200 }).mockResolvedValue(null);
       const a = api({ scanIdleWorktrees: scan });
       await mount();
-      await click(button('Remove idle worktrees…'));
+      await click(button('Review idle worktrees…'));
       const bar = () => host.querySelector('[role=progressbar]')!;
       expect(host.textContent).toContain('Finding worktrees…');
       expect(bar().getAttribute('aria-valuenow')).toBeNull();
@@ -202,17 +215,152 @@ describe('Settings → Storage', () => {
     } finally { vi.useRealTimers(); }
   });
 
-  it('cancels a scan that starts after its preview was hidden', async () => {
+  it('cancels even if the daemon has not yet returned the scan id', async () => {
     let finish!: (status: { id: number; checked: number; total: null }) => void;
     const scan = vi.fn().mockImplementationOnce(() => new Promise(resolve => { finish = resolve; })).mockResolvedValue(null);
     api({ scanIdleWorktrees: scan });
     await mount();
-    await click(button('Remove idle worktrees…'));
-    await click(button('Hide'));
+    await click(button('Review idle worktrees…'));
+    await click(button('Cancel'));
     await act(async () => { finish({ id: 4, checked: 0, total: null }); });
     expect(scan.mock.calls).toEqual([[{ action: 'start' }], [{ action: 'cancel', id: 4 }]]);
     expect(host.querySelector('[role=progressbar]')).toBeNull();
   });
+
+  it('resumes the same in-flight scan after leaving Settings without cancelling or restarting it', async () => {
+    vi.useFakeTimers();
+    try {
+      const scan = vi.fn().mockResolvedValueOnce({ id: 8, checked: 0, total: null })
+        .mockResolvedValueOnce({ id: 8, checked: 6, total: 6, preview }).mockResolvedValue(null);
+      api({ scanIdleWorktrees: scan });
+      await mount();
+      await click(button('Review idle worktrees…'));
+      unmount();
+      await mount();
+      await click(button('Review idle worktrees…'));
+      expect(scan.mock.calls).toEqual([[{ action: 'start' }]]);
+      await act(async () => { await vi.advanceTimersByTimeAsync(350); });
+      expect(host.textContent).toContain('0 of 3 shown selected');
+      expect(scan.mock.calls).toEqual([[{ action: 'start' }], [{ action: 'status', id: 8 }], [{ action: 'cancel', id: 8 }]]);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('restores scoped choices, filters and scroll, but never restores a keyless selection', async () => {
+    const other = { ...DEFAULT_PROFILE, id: 'p_other' };
+    const scan = { ...preview, idle: [...preview.idle, { ...preview.idle[1], root: '/r/extra', reviewKey: 'extra' }] };
+    const settings = { profiles: [DEFAULT_PROFILE, other], activeProfileId: DEFAULT_PROFILE.id } as NonNullable<ReturnType<typeof useStore.getState>['settings']>;
+    useStore.setState({ settings });
+    const a = api({ scanIdleWorktrees: vi.fn(async () => ({ id: 1, checked: 4, total: 4, preview: scan })) });
+    await mount();
+    await click(button('Review idle worktrees…'));
+    await click(checkbox(0));
+    await click(checkbox(2));
+    await change(field('Decision for p4-fleet'), 'pin');
+    await change(field('Decision for extra'), 'keep');
+    await click(button('Review removal…'));
+    await click(button('Back to review'));
+    await change(field('Worktree merge status'), 'pushed');
+    const list = host.querySelector<HTMLElement>('[aria-label="Worktree list"]')!;
+    list.scrollTop = 52;
+    await act(async () => list.dispatchEvent(new Event('scroll', { bubbles: true })));
+    unmount();
+    await mount();
+    await click(button('Review idle worktrees…'));
+    expect(field('Worktree merge status').value).toBe('pushed');
+    expect(host.querySelector<HTMLElement>('[aria-label="Worktree list"]')!.scrollTop).toBe(52);
+    expect(checkbox(0).checked).toBe(true);
+    expect(checkbox(2).checked).toBe(false);
+    expect(host.querySelector('[role=alertdialog]')).toBeNull();
+    await change(field('Worktree merge status'), 'all');
+    expect(field('Decision for p4-fleet').value).toBe('pin');
+    expect(host.querySelector('[data-worktree-row]')?.getAttribute('data-worktree-row')).toBe(preview.idle[1].root);
+    expect(field('Decision for extra').value).toBe('keep');
+    await act(async () => useStore.setState({ settings: { ...settings, activeProfileId: other.id } }));
+    await click(button('Review idle worktrees…'));
+    expect(checkbox(0).checked).toBe(false);
+    expect(field('Decision for extra').value).toBe('');
+    expect(a.removeWorktrees).not.toHaveBeenCalled();
+  });
+
+  it('shows new and changed rows only and clears choices on identity or eligibility change', async () => {
+    let inventory = preview;
+    api({ scanIdleWorktrees: vi.fn(async () => ({ id: 1, checked: 3, total: 3, preview: inventory })) });
+    await mount();
+    await click(button('Review idle worktrees…'));
+    await change(field('Decision for compact-agents-panel'), 'snooze');
+    expect(checkbox(0).disabled).toBe(true);
+    expect(readReview(DEFAULT_PROFILE.id).decisions.get(preview.idle[0].root)?.until).toBeGreaterThan(Date.now() + week - 5000);
+    await click(checkbox(1));
+    await click(button('Mark current scan reviewed'));
+    await click(host.querySelector('label input[type=checkbox]')!);
+    expect(checkbox(0)).toBeNull();
+    expect(checkbox(1)).toBeNull();
+    expect(checkbox(2)).not.toBeNull(); // Older daemons cannot establish an unchanged checkout.
+    inventory = { ...inventory, idle: [{ ...inventory.idle[1], reviewKey: 'new', reason: 'pushed' }, inventory.idle[2]] };
+    await click(button('Scan again'));
+    expect(checkbox(1).checked).toBe(false);
+    expect(readReview(DEFAULT_PROFILE.id).decisions.size).toBe(0);
+  });
+
+  it('brings a snoozed checkout back into the changed list when the snooze ends', async () => {
+    vi.useFakeTimers();
+    try {
+      api();
+      await mount();
+      await click(button('Review idle worktrees…'));
+      await change(field('Decision for compact-agents-panel'), 'snooze');
+      await click(button('Mark current scan reviewed'));
+      await click(host.querySelector('label input[type=checkbox]')!);
+      expect(checkbox(0)).toBeNull();
+      await act(async () => { await vi.advanceTimersByTimeAsync(week); });
+      expect(checkbox(0).disabled).toBe(false);
+      expect(checkbox(0).checked).toBe(false);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('discards the confirmation if the profile changes during recheck', async () => {
+    let complete!: (value: IdleScanProgress) => void;
+    const scan = vi.fn().mockResolvedValueOnce({ id: 1, checked: 3, total: 3, preview })
+      .mockResolvedValueOnce(null).mockImplementationOnce(() => new Promise(resolve => { complete = resolve; })).mockResolvedValue(null);
+    const a = api({ scanIdleWorktrees: scan });
+    await mount();
+    await click(button('Review idle worktrees…'));
+    await click(checkbox(0));
+    await click(button('Review removal…'));
+    await click(button('Remove 1 worktree'));
+    expect(host.textContent).toContain('Rechecking…');
+    const other = { ...DEFAULT_PROFILE, id: 'p_other' };
+    const settings = { profiles: [DEFAULT_PROFILE, other], activeProfileId: other.id } as NonNullable<ReturnType<typeof useStore.getState>['settings']>;
+    await act(async () => useStore.setState({ settings }));
+    await act(async () => complete({ id: 2, checked: 3, total: 3, preview }));
+    expect(host.querySelector('[role=alertdialog]')).toBeNull();
+    expect(a.removeWorktrees).not.toHaveBeenCalled();
+  });
+
+  it.each(['replacement at same path and head', 'no longer idle', 'lost identity', 'reason changed', 'scan failed'])(
+    'invalidates confirmation without any removals: %s', async (kind) => {
+      let starts = 0;
+      const scan = vi.fn(async ({ action }: { action: string }): Promise<IdleScanProgress | null> => {
+        if (action === 'cancel') return null;
+        if (++starts === 1) return { id: 1, checked: 3, total: 3, preview };
+        if (kind === 'scan failed') throw new Error('daemon restarted');
+        const [a, b, c] = preview.idle;
+        const row = { ...a, ...(kind === 'lost identity' ? { reviewKey: undefined } : kind === 'reason changed' ? { reason: 'merged' as const } : { reviewKey: 'new-instance' }) };
+        return { id: 2, checked: 3, total: 3, preview: { ...preview, idle: kind === 'no longer idle' ? [b, c] : [row, b, c] } };
+      });
+      const a = api({ scanIdleWorktrees: scan });
+      await mount();
+      await click(button('Review idle worktrees…'));
+      await click(checkbox(0));
+      await click(checkbox(1));
+      await click(button('Review removal…'));
+      await click(button('Remove 2 worktrees'));
+      expect(a.removeWorktrees).not.toHaveBeenCalled();
+      expect(host.querySelector('[role=alertdialog]')).toBeNull();
+      expect(host.textContent).toContain(kind === 'scan failed' ? 'Nothing removed.' : 'Worktrees changed during review.');
+      if (kind !== 'no longer idle' && kind !== 'scan failed') expect(checkbox(0).checked).toBe(false);
+    },
+  );
 
   it('polls measurement snapshots without repeatedly sizing runner images', async () => {
     vi.useFakeTimers();
@@ -227,30 +375,38 @@ describe('Settings → Storage', () => {
   });
 
   it('removes one at a time with progress, keeps the result on screen, and names any it kept', async () => {
-    const pending: ((v: unknown) => void)[] = [];
+    const pending: (() => void)[] = [];
     const a = api({
-      removeWorktrees: vi.fn((roots: string[]) => new Promise((resolve) => pending.push(() => resolve(
-        roots[0].endsWith('p4-fleet')
-          ? { removed: [], freed: 0, failed: [{ root: roots[0], error: 'It has uncommitted changes.' }] }
-          : { removed: roots, freed: 2 * GB, failed: [] },
-      )))),
+      removeWorktrees: vi.fn((targets: RemoveWorktreeTarget[]) => new Promise((resolve) => pending.push(() => {
+        const roots = targetRoots(targets);
+        resolve(roots[0] === preview.idle[1].root
+          ? { removed: [], freed: 0, failed: [{ root: roots[0], error: 'This worktree changed since review.' }] }
+          : { removed: roots, freed: 2 * GB, failed: [] });
+      }))),
     });
     await mount();
-    await click(button('Remove idle worktrees…'));
+    await click(button('Review idle worktrees…'));
+    await click(button('Select all shown'));
+    await click(button('Review removal…'));
     await click(button('Remove 3 worktrees'));
     expect(host.textContent).toContain('Removing 1 of 3…');
     expect(host.querySelector('[data-worktree-state="removing"]')).not.toBeNull();
     expect(button('Hide').disabled).toBe(true);
     expect((host.querySelector('[data-storage-refresh]') as HTMLButtonElement).disabled).toBe(true);
-    await act(async () => { pending.shift()!(undefined); });
+    await act(async () => { pending.shift()!(); });
     expect(host.textContent).toContain('Removing 2 of 3…');
     expect(host.textContent).toContain('2 GB freed so far');
-    await act(async () => { pending.shift()!(undefined); });
-    await act(async () => { pending.shift()!(undefined); });
+    await act(async () => { pending.shift()!(); });
+    await act(async () => { pending.shift()!(); });
     await act(async () => {});
+    expect(a.removeWorktrees.mock.calls).toEqual([
+      [[{ root: preview.idle[0].root, expectedReviewKey: 'a-id' }]],
+      [[{ root: preview.idle[1].root, expectedReviewKey: 'b-id' }]],
+      [[preview.idle[2].root]],
+    ]);
     expect(host.textContent).toContain('Removed 2 worktrees, freed 4 GB.');
     expect(host.textContent).toContain("1 worktree couldn't be removed and was kept");
-    expect(host.querySelector('[data-worktree-row="/r/.worktrees/p4-fleet"]')!.textContent).toContain('It has uncommitted changes.');
+    expect(host.querySelector('[data-worktree-row="/r/.worktrees/p4-fleet"]')!.textContent).toContain('This worktree changed since review.');
     expect(a.getStorageUsage).toHaveBeenLastCalledWith(true);
     await click(button('Done'));
     expect(host.querySelector('[data-idle-worktrees]')).toBeNull();
@@ -258,9 +414,11 @@ describe('Settings → Storage', () => {
 
   it('stops after the worktree it is on when asked', async () => {
     const pending: (() => void)[] = [];
-    const a = api({ removeWorktrees: vi.fn((roots: string[]) => new Promise((resolve) => pending.push(() => resolve({ removed: roots, freed: GB, failed: [] })))) });
+    const a = api({ removeWorktrees: vi.fn((targets: RemoveWorktreeTarget[]) => new Promise((resolve) => pending.push(() => resolve({ removed: targetRoots(targets), freed: GB, failed: [] })))) });
     await mount();
-    await click(button('Remove idle worktrees…'));
+    await click(button('Review idle worktrees…'));
+    await click(button('Select all shown'));
+    await click(button('Review removal…'));
     await click(button('Remove 3 worktrees'));
     await click(button('Stop'));
     expect(host.textContent).toContain('Stopping after this one…');
@@ -274,7 +432,7 @@ describe('Settings → Storage', () => {
   it('says so when no worktree is idle', async () => {
     api({ scanIdleWorktrees: vi.fn(async () => ({ id: 1, total: 4, checked: 4, preview: { idle: [], kept: { recent: 4 } } })) });
     await mount();
-    await click(button('Remove idle worktrees…'));
+    await click(button('Review idle worktrees…'));
     expect(host.textContent).toContain('No idle worktrees right now.');
     expect(host.textContent).toContain('All 4 worktrees kept: 4 used in the last 3 days.');
   });

@@ -92,11 +92,11 @@ mod mac {
     fn uid() -> u32 {
         unsafe { libc::geteuid() }
     }
+    fn owned_on_volume(m: &Metadata, device: u64) -> bool {
+        m.uid() == uid() && m.dev() == device && m.mode() & 0o022 == 0
+    }
     fn owned(m: &Metadata, device: u64, dir: bool) -> bool {
-        m.uid() == uid()
-            && m.dev() == device
-            && m.mode() & 0o022 == 0
-            && if dir { m.is_dir() } else { m.is_file() && m.nlink() == 1 }
+        owned_on_volume(m, device) && if dir { m.is_dir() } else { m.is_file() && m.nlink() == 1 }
     }
     fn open_dir(path: &Path) -> io::Result<File> {
         OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY).open(path)
@@ -261,18 +261,19 @@ mod mac {
                 for name in names {
                     let mut file = at(&dir, &name, 0)?;
                     let m = file.metadata()?;
-                    if !owned(&m, dev, false) {
+                    if !owned_on_volume(&m, dev) || !m.is_file() || m.nlink() == 0 {
                         return Err(unknown());
                     }
                     let mut magic = [0; 4];
                     file.read_exact(&mut magic)?;
+                    let object = name.strip_suffix(".o").is_some_and(|stem| stem.len() >= 20 && base36(stem))
+                        && matches!(magic, [0xcf, 0xfa, 0xed, 0xfe] | [0xce, 0xfa, 0xed, 0xfe]);
                     let recognized = if BIN.contains(&name.as_str()) {
                         &magic == b"RSIC"
                     } else if name == "metadata.rmeta" {
                         &magic == b"rust"
                     } else {
-                        name.strip_suffix(".o").is_some_and(|stem| stem.len() >= 20 && base36(stem))
-                            && matches!(magic, [0xcf, 0xfa, 0xed, 0xfe] | [0xce, 0xfa, 0xed, 0xfe])
+                        object
                     };
                     if !recognized {
                         return Err(unknown());
@@ -280,6 +281,14 @@ mod mac {
                     let file = Stamp::of(&m);
                     hash.update(name.as_bytes());
                     file.hash(hash);
+                    // rustc may hard-link Mach-O objects into deps. Keep both names
+                    // and never count that storage; other shared files remain unsafe.
+                    if m.nlink() != 1 {
+                        if !object {
+                            return Err(unknown());
+                        }
+                        continue;
+                    }
                     files.push(Item {
                         parent: parent.clone(),
                         dir: Stamp(stamp.0),
@@ -357,7 +366,7 @@ mod mac {
             }
             if !at(&parents[&item.parent], &item.name, 0)
                 .and_then(|f| f.metadata())
-                .is_ok_and(|m| Stamp::of(&m) == item.file)
+                .is_ok_and(|file| owned(&file, m.dev(), false) && Stamp::of(&file) == item.file)
             {
                 return (0, 0);
             }
@@ -366,7 +375,9 @@ mod mac {
             let dir = &parents[&item.parent];
             let Ok(current) = descend(checkout, &item.parent, m.dev()).and_then(|f| f.metadata()) else { break };
             if current.ino() != item.dir.0[1]
-                || !at(dir, &item.name, 0).and_then(|f| f.metadata()).is_ok_and(|m| Stamp::of(&m) == item.file)
+                || !at(dir, &item.name, 0)
+                    .and_then(|f| f.metadata())
+                    .is_ok_and(|file| owned(&file, m.dev(), false) && Stamp::of(&file) == item.file)
             {
                 break;
             }
