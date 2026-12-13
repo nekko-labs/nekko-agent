@@ -457,7 +457,7 @@ impl Table {
             handler!(|ctx, channel, args| {
                 let exclude = str_arg(&args, 0).unwrap_or_default();
                 let stores = ctx.profiles.active_stores().1;
-                Ok(json!(ctx.turns.subscription_load(&stores, &exclude)))
+                Ok(json!(ctx.turns.subscription_load(&stores, exclude)))
             }),
         );
         t.add(&["chat:activity"], handler!(|ctx, channel, args| Ok(chat_activity(ctx))));

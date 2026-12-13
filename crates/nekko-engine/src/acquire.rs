@@ -469,14 +469,14 @@ pub fn image_companion_status(model: &Value, dir: &str, beside: &Map<String, Val
             _ => fallback.clone().filter(|fb| present(fb)),
         };
         let mut local_compact = false;
-        if let Some(license) = f.get("licenseUrl") {
-            if found.is_none() || found == fallback {
-                official_decoder = Some(json!({ "licenseUrl": license, "bytes": f["bytes"] }));
-                let local = preset.get("taesd").filter(|v| !v.is_null()).or_else(|| beside.get("taesd"));
-                if let Some(p) = local.and_then(Value::as_str).filter(|p| present(p)) {
-                    local_compact = true;
-                    found = Some(p.to_string());
-                }
+        if let Some(license) = f.get("licenseUrl")
+            && (found.is_none() || found == fallback)
+        {
+            official_decoder = Some(json!({ "licenseUrl": license, "bytes": f["bytes"] }));
+            let local = preset.get("taesd").filter(|v| !v.is_null()).or_else(|| beside.get("taesd"));
+            if let Some(p) = local.and_then(Value::as_str).filter(|p| present(p)) {
+                local_compact = true;
+                found = Some(p.to_string());
             }
         }
         // Without a token a gated file cannot be fetched: report what will be.
