@@ -146,7 +146,8 @@ pub async fn undo(undo: Arc<Mutex<UndoStore>>, token: &str) -> Result<Value, Str
 }
 
 async fn remove_worktree(ctx: &crate::routes::Ctx, root: &str) -> Result<Vec<(String, String)>, String> {
-    let out = crate::worktrees::remove_many(ctx, vec![root.to_string()]).await?;
+    let target = crate::worktrees::RemoveTarget::Legacy(root.to_string());
+    let out = crate::worktrees::remove_many(ctx, vec![target]).await?;
     match out.get("failed").and_then(Value::as_array).and_then(|f| f.first()) {
         Some(f) => Err(text(f, "error").to_string()),
         None => Ok(Vec::new()),

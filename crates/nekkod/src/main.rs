@@ -628,6 +628,8 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
     ));
     let ctx = Ctx {
         profiles: profiles.clone(),
+        storage: Default::default(),
+        idle_scans: Default::default(),
         machine_dir: machine_dir.clone(),
         terminals: terminals.clone(),
         hub: hub.clone(),
