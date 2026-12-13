@@ -6,6 +6,59 @@ The command never removes worktrees, source, tracked files, .shots evidence, app
 
 Deletion is irreversible; rebuilding/refetching needs tools, network and time. Preserve diagnostic/release evidence independently before retiring a checkout. A failed deletion can be partial and is reported; don't blindly retry while another process uses the directory.
 
+## Report storage pressure and growth (#4883)
+
+From a source checkout with Node 22.12 or newer on macOS or Linux, pass only
+roots you want to measure. Keep report files **outside** measured roots so the
+reports do not inflate their own measurements. For example, with explicit
+`$artifacts` and `$builds` paths:
+
+```sh
+node scripts/storage-pressure.mjs report \
+  --root "artifacts=$artifacts" --root "builds=$builds" \
+  --budget artifacts=1073741824 --budget builds=4294967296 \
+  --min-free-bytes 5368709120 > before.json
+# Run the same report command after the batch, redirecting to after.json.
+node scripts/storage-pressure.mjs compare before.json after.json --max-growth-bytes 104857600
+node scripts/storage-pressure-bench.mjs
+```
+
+`report` emits JSON even when a threshold is breached. Exit 0 means within
+limits, 1 means any logical budget, free-space floor, or logical growth limit
+was breached, and 2 means invalid input or failed measurement. Budgets and
+growth limits are inclusive maxima; the free-space floor is an inclusive
+minimum. Budget and floor flags are optional. `compare` requires the same
+names and canonical paths in both snapshots and takes an explicit per-root
+maximum increase; one root shrinking never masks another growing. Compare
+reports from the same machine and workload; snapshots are not taken atomically.
+
+- `logicalBytes`: file lengths summed per path, including each hardlink name.
+- `allocatedEstimateBytes`: regular-file `st_blocks × 512`, with hardlinks
+  counted once **within each root**. Not exclusive physical usage or a prediction
+  of reclaimed bytes: copy-on-write extents, filesystem compression, snapshots,
+  external links, directory metadata and other filesystem overhead may differ.
+- `volumeAvailableBytes`: filesystem blocks available to the caller, not a
+  root's usage or a quota; roots on a volume may report the same free space.
+
+The report reads metadata only, rejects overlapping roots and final-component
+symlink roots, and counts but skips symlinks, special entries and other devices
+under a root. Scan trusted, idle roots: this is not a security boundary against
+concurrent path changes and it cannot detect every in-place file update. A
+traversal or permission error fails the command instead of returning a partial
+success. Reports reveal the canonical root paths; review before sharing.
+
+The benchmark takes no paths and creates a fresh private directory under
+`/tmp`, removed on normal completion or a handled error. It replays the same
+100 tasks per mode, measuring growth every 10 tasks. Dedup stores SHA-256
+addressed blobs plus per-task references; cold gzip compresses artifacts after
+10 subsequent tasks; both compare with independent files and verify all 100
+restores. A separate baseline vs. predictive replay uses only past transitions,
+stages at most one synthetic build result, and counts hits, misses, discarded
+work and time spent in the foreground vs. prewarming. Timing is observational,
+not a production speedup claim. An interrupted process can leave its disposable
+directory; remove only that run's `nekko-storage-pressure-*` directory when idle.
+There is no cache integration, automatic prewarming, cleanup or quota enforcement.
+
 ## Working habits
 
 - Run a dry-run before/after large development batches. Keep a small number of active verification sandboxes.
@@ -129,7 +182,8 @@ Windows support were not verified (Windows is not supported by the helper).
 
 ## Deferred Git checkout experiment (#4882)
 
-Use Node.js and Git 2.43 or newer on macOS/Linux. This developer CLI is opt-in;
+Use Node.js and a Git version that supports `git --no-lazy-fetch` (verified
+with Git 2.55) on macOS/Linux. This developer CLI is opt-in;
 Nekko Agent still opens and creates normal worktrees by default. Start by
 pinning a **local, trusted repository** to a commit:
 
@@ -166,55 +220,23 @@ after checking that no process uses it and saving anything you intend to keep.
 No source branches, worktrees, or files are deleted. A commit that still needs
 virtual access must remain available in the source object store.
 
-## Report storage pressure and growth (#4883)
-
-From a source checkout with Node 22.12 or newer on macOS or Linux, pass only
-roots you want to measure. Keep report files **outside** measured roots so the
-reports do not inflate their own measurements. For example, with explicit
-`$artifacts` and `$builds` paths:
+For a one-shot verification command, use the runner instead of managing a
+checkout yourself:
 
 ```sh
-node scripts/storage-pressure.mjs report \
-  --root "artifacts=$artifacts" --root "builds=$builds" \
-  --budget artifacts=1073741824 --budget builds=4294967296 \
-  --min-free-bytes 5368709120 > before.json
-# Run the same report command after the batch, redirecting to after.json.
-node scripts/storage-pressure.mjs compare before.json after.json --max-growth-bytes 104857600
-node scripts/storage-pressure-bench.mjs
+node scripts/storage-checkout-verify.mjs --disposable "$source" "$commit" --full -- node --test path/to/test.mjs
 ```
 
-`report` emits JSON even when a threshold is breached. Exit 0 means within
-limits, 1 means any logical budget, free-space floor, or logical growth limit
-was breached, and 2 means invalid input or failed measurement. Budgets and
-growth limits are inclusive maxima; the free-space floor is an inclusive
-minimum. Budget and floor flags are optional. `compare` requires the same
-names and canonical paths in both snapshots and takes an explicit per-root
-maximum increase; one root shrinking never masks another growing. Compare
-reports from the same machine and workload; snapshots are not taken atomically.
+Use `--full` when the test runner resolves files outside a small explicit
+cone. The command receives private `HOME`, `TMPDIR` and XDG paths and does
+not inherit credentials or other shell variables except `PATH`. It runs
+without a shell or stdin. The runner removes its private directory after
+success or command failure and propagates the exit status. Export any evidence
+you intend to keep before it exits. This is a filesystem workflow, **not** an
+OS permission or network sandbox: run only trusted commands and avoid
+background processes. A forcibly interrupted runner can leave its temp area.
 
-- `logicalBytes`: file lengths summed per path, including each hardlink name.
-- `allocatedEstimateBytes`: regular-file `st_blocks × 512`, with hardlinks
-  counted once **within each root**. Not exclusive physical usage or a prediction
-  of reclaimed bytes: copy-on-write extents, filesystem compression, snapshots,
-  external links, directory metadata and other filesystem overhead may differ.
-- `volumeAvailableBytes`: filesystem blocks available to the caller, not a
-  root's usage or a quota; roots on a volume may report the same free space.
-
-The report reads metadata only, rejects overlapping roots and final-component
-symlink roots, and counts but skips symlinks, special entries and other devices
-under a root. Scan trusted, idle roots: this is not a security boundary against
-concurrent path changes and it cannot detect every in-place file update. A
-traversal or permission error fails the command instead of returning a partial
-success. Reports reveal the canonical root paths; review before sharing.
-
-The benchmark takes no paths and creates a fresh private directory under
-`/tmp`, removed on normal completion or a handled error. It replays the same
-100 tasks per mode, measuring growth every 10 tasks. Dedup stores SHA-256
-addressed blobs plus per-task references; cold gzip compresses artifacts after
-10 subsequent tasks; both compare with independent files and verify all 100
-restores. A separate baseline vs. predictive replay uses only past transitions,
-stages at most one synthetic build result, and counts hits, misses, discarded
-work and time spent in the foreground vs. prewarming. Timing is observational,
-not a production speedup claim. An interrupted process can leave its disposable
-directory; remove only that run's `nekko-storage-pressure-*` directory when idle.
-There is no cache integration, automatic prewarming, cleanup or quota enforcement.
+Run `node scripts/storage-checkout-bench.mjs` to repeat the fixture-only
+benchmark. Native APFS `clonefile` is a benchmark-only experiment on a warmed
+plain-file seed, not a checkout mode, shared cache or app behavior. See [the
+measured results](../reports/storage-checkout-benchmark.md).
