@@ -79,6 +79,24 @@ inodes for the inspected file; changing the restored file did not change the
 original or snapshot. Source: #4879 verification. More samples and a physical
 allocation measurement are needed before generalizing.
 
+### #4882 Deferred Git checkout and APFS fixture experiment (2026-12-14)
+Area: dev build
+Result: mixed
+Conditions: arm64 MacBookPro18,2, macOS 27.2.1 on APFS, Git 2.55.0,
+Node 26.8.1, five rotated warm runs on a 768-file synthetic fixture.
+
+| Metric | Before | After |
+|---|---:|---:|
+| Initial checkout latency (linked eager vs standalone sparse) | 118.68 ms | 279.42 ms |
+| Initial logical working files | 25,165,824 B | 1,572,864 B |
+| Additional Git metadata and objects | 68,509 B | 25,233,413 B |
+| Warm plain-file seed duplication (copy vs APFS `clonefile`) | 126.85 ms | 10.74 ms |
+
+Why: the sparse cone saves working files but copies the pinned Git objects;
+virtual blob access instead reads in place (19.15 ms for 32 KiB, no checkout).
+The APFS clone was a benchmark, not a checkout mode, and no physical savings
+were measured. Source: [fixture report and all samples](../reports/storage-checkout-benchmark.md).
+
 ### #4759 Whole-GPU loads that would spill into system memory are capped (2026-12-12)
 Area: local inference | GPU/memory
 Result: improvement (the slow case is no longer launched; the guard itself was not re-measured on hardware)

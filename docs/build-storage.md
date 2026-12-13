@@ -129,7 +129,8 @@ Windows support were not verified (Windows is not supported by the helper).
 
 ## Deferred Git checkout experiment (#4882)
 
-Use Node.js and Git 2.43 or newer on macOS/Linux. This developer CLI is opt-in;
+Use Node.js and a Git version that supports `git --no-lazy-fetch` (verified
+with Git 2.55) on macOS/Linux. This developer CLI is opt-in;
 Nekko Agent still opens and creates normal worktrees by default. Start by
 pinning a **local, trusted repository** to a commit:
 
@@ -165,3 +166,24 @@ Manually retire only the private parent of the exact path printed by `checkout`,
 after checking that no process uses it and saving anything you intend to keep.
 No source branches, worktrees, or files are deleted. A commit that still needs
 virtual access must remain available in the source object store.
+
+For a one-shot verification command, use the runner instead of managing a
+checkout yourself:
+
+```sh
+node scripts/storage-checkout-verify.mjs --disposable "$source" "$commit" --full -- node --test path/to/test.mjs
+```
+
+Use `--full` when the test runner resolves files outside a small explicit
+cone. The command receives private `HOME`, `TMPDIR` and XDG paths and does
+not inherit credentials or other shell variables except `PATH`. It runs
+without a shell or stdin. The runner removes its private directory after
+success or command failure and propagates the exit status. Export any evidence
+you intend to keep before it exits. This is a filesystem workflow, **not** an
+OS permission or network sandbox: run only trusted commands and avoid
+background processes. A forcibly interrupted runner can leave its temp area.
+
+Run `node scripts/storage-checkout-bench.mjs` to repeat the fixture-only
+benchmark. Native APFS `clonefile` is a benchmark-only experiment on a warmed
+plain-file seed, not a checkout mode, shared cache or app behavior. See [the
+measured results](../reports/storage-checkout-benchmark.md).

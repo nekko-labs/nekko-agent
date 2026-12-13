@@ -19,6 +19,7 @@ export function localGit(cwd, args) {
     GIT_NO_REPLACE_OBJECTS: '1',
   });
   const result = spawnSync('git', [
+    '--no-lazy-fetch',
     '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false',
     '-c', 'maintenance.auto=false', '-c', 'gc.auto=0', ...args,
   ], { cwd, env, maxBuffer: 64 * 1024 * 1024 });

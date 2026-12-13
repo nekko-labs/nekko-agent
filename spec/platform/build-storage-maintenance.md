@@ -59,3 +59,10 @@ must not change. No implicit network fetch, no shared writable dependency tree,
 and no default behavior change in Nekko Agent. Virtual reads do not offer a
 filesystem mount, and partial object transfer and product integration are not
 implemented. See [the workflow](../../docs/build-storage.md#deferred-git-checkout-experiment-4882).
+
+A one-shot verifier runs a trusted command in a fresh pinned checkout with
+private home/temp/cache paths and removes it on normal success or failure.
+Its exit status is preserved. This does not restrict OS permissions or network
+access. Verified on disposable macOS fixtures; Linux has not been exercised,
+and Windows is outside this experiment. APFS copy-on-write is measured only
+on a plain-file fixture and is not part of the verification runner.
