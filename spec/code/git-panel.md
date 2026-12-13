@@ -5,13 +5,14 @@ area: code
 
 # Git panel
 
-Issue [#4240](https://github.com/nekko-labs/nekko-agent/issues/4240). Design options: [`nekko-designs/git-panel-design.html`](../../nekko-designs/git-panel-design.html) (A, the dock monitor, and E, the Git page, are built).
+Issue [#4240](https://github.com/nekko-labs/nekko-agent/issues/4240). Design options: [`nekko-designs/git-panel-design.html`](../../nekko-designs/git-panel-design.html) (E, the Git page, is built; the dock monitor shipped as A and became C1 with the C3 scope menu on 2026-12-13, issue [#4850](https://github.com/nekko-labs/nekko-agent/issues/4850)).
 
 **User intent (Philip, 2026-12-06).** A Git panel for GitHub and GitLab that shows all my open PRs and their CI status, with quick options for merging, viewing comments and replying, adding comments, and merging with the admin option. It also shows branch counts and worktree counts in the cloud and on this computer, and how many could be cleaned up, checked in the background. It shows all repos by default, with a switch per org and a dropdown for the repository. Build it as a monitor in the side dock and as a full Git page. With nothing connected, show an empty state with an illustration and a way to connect a provider, with a card for every Git host, including one that is not listed.
 
 ## Where it shows
 
 - **Git monitor** in the Monitors dock (`git`, after Budget; on by default; removable and minimizable like the others). With nothing connected it is one line and a Connect link to the Git page.
+- **The monitor stays short** `[implemented 2026-12-13, #4850; jsdom tests; hidden-window fixture captures, dark and light]`. Philip, 2026-12-13: "the whole monitor is just toggles that are the least relevant content to the user." Its first line is two counts (*need you*, *ready*) and the scope button ("All repos", the picked repository, or "3 of 7 orgs"), which truncates rather than wrapping. Then *Needs you* and *Ready to merge* rows, four per group and **Show N more** in place. *Waiting* is one line with its count that opens its rows. Cleanup is one line: "N can go · x branches, y worktrees" and **Review**, or the check's progress, or "Nothing to clean up" and **Check again**; the full counts are in its tooltip.
 - **Git page** in the nav (`git`, right under Library for everyone since 2026-12-06: the default order, and a rail order someone saved earlier gets the same move once, `navOrderVersion` 2), lazy-loaded off the entry chunk. The dock loads its monitor lazily too, so the Agents page paints before either is fetched.
 - Both read one store, so the list read for one shows in the other, and an action in one updates both.
 
@@ -20,7 +21,7 @@ Issue [#4240](https://github.com/nekko-labs/nekko-agent/issues/4240). Design opt
 - **Every open PR (GitHub) and merge request (GitLab) you authored**, across every repository the connected accounts reach, read on open, every minute while the window is visible, and again when a Git connector connects or disconnects.
 - **Grouped by what it needs**: *Needs you* (a failing check, changes requested, an open review thread, or a conflict), *Ready to merge* (not a draft, checks passed or none, no review missing, not blocked), *Waiting* (checks running, a review required, a draft). Newest first in each group.
 - **Each row**: our status glyph (failing, needs you, running, passed, draft), the title, and one line with the repository, `#n` or `!n`, and the one reason it sits where it does ("1 check failing · changes requested", "checks 7/12", "needs a review").
-- **Scope**: all repositories by default. A switch per org (shown when there is more than one) and a repository dropdown with each repository's open count. Switching off the org of the picked repository clears the pick. The scope is kept on this computer (`nekko.gitPanel.scope`).
+- **Scope**: all repositories by default. A switch per org (shown when there is more than one) and a repository list with each repository's open count. On the Git page they sit in the header; in the monitor they open from the scope button as one menu: the org switches with their open counts, a repository search when there are more than six, then **All repos** and each repository (with its owner when more than one org is on, so two `app` repositories are told apart). Switching off the org of the picked repository clears the pick. The scope is kept on this computer (`nekko.gitPanel.scope`).
 
 ## Acting on a PR `[implemented 2026-12-06; renderer tests with a mocked engine]`
 
