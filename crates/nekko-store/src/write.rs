@@ -460,6 +460,9 @@ impl SessionStore {
             .filter(|id| valid_id(id))
             .ok_or("a session without a valid id")?
             .to_string();
+        if ["incognito", "syncOff"].iter().any(|k| nekko_js::truthy(s.get(*k))) {
+            self.discard_composer_payload(&id)?;
+        }
         if nekko_js::truthy(s.get("incognito")) {
             self.remove_review(&id)?;
             // Its transcript is held in memory, never written (#4767): the
@@ -785,6 +788,9 @@ impl SessionStore {
         self.with_chat(id, || {
             std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
             let fields = s.as_object().ok_or("a session that is not an object")?;
+            if crate::composer_draft::private(s) {
+                self.discard_composer_payload(id)?;
+            }
             let text = chat_text(&self.dir, fields, None)?;
             let written = write_atomic(&self.path(id), &text).map_err(|e| format!("could not save the chat: {e}"));
             self.touched(id);
@@ -971,9 +977,33 @@ impl SessionStore {
         self.with_chat(id, || self.delete_held(id))
     }
 
+    /// Untouched-chat sweeps have a potentially stale view of the draft flag.
+    /// Check and delete under the same lock as composer writes, including descendants.
+    pub fn delete_tree_without_composer_draft(
+        &self,
+        id: &str,
+        before_delete: impl Fn(&str) -> Result<(), String>,
+    ) -> Result<Vec<String>, String> {
+        if !valid_id(id) {
+            return Err("Invalid chat id.".into());
+        }
+        self.flush_all();
+        let _all = self.all.write().unwrap_or_else(|e| e.into_inner());
+        let chats = crate::chat_and_descendants(id, &self.summaries());
+        if chats.iter().any(|chat| self.has_composer_draft(chat)) {
+            return Err("composer-draft-present: The chat has an unsent composer draft.".into());
+        }
+        for chat in chats.iter().rev().filter(|chat| valid_id(chat)) {
+            before_delete(chat)?;
+            self.delete_held(chat)?;
+        }
+        Ok(chats)
+    }
+
     /// [`delete`](Self::delete) for a caller already inside the chat's lock.
     fn delete_held(&self, id: &str) -> Result<(), String> {
         self.remove_review(id)?;
+        self.remove_composer_draft(id)?;
         let removed = match std::fs::remove_file(self.path(id)) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
             _ => Ok(()),
@@ -1026,14 +1056,7 @@ impl SessionStore {
                 .filter(|id| valid_id(id))
                 .ok_or("a session without a valid id")?;
             before_delete(id)?;
-            self.remove_review(id)?;
-            let file = self.path(id);
-            match std::fs::remove_file(&file) {
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.to_string()),
-                _ => {}
-            }
-            self.touched(id);
-            self.forget_meta_fields(id);
+            self.delete_held(id)?;
 
             count += 1;
         }
@@ -1137,14 +1160,7 @@ impl SessionStore {
                 continue;
             }
             before_delete(id)?;
-            self.remove_review(id)?;
-            let file = self.path(id);
-            match std::fs::remove_file(&file) {
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.to_string()),
-                _ => {}
-            }
-            self.touched(id);
-            self.forget_meta_fields(id);
+            self.delete_held(id)?;
             count += 1;
         }
         Ok(count)

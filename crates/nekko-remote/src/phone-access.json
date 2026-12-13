@@ -904,6 +904,7 @@
    "gitPanel:worktreesByRepo",
    "model:cancel",
    "model:next",
+   "session:getComposerDraft",
    "session:images",
    "session:page"
   ],
@@ -916,6 +917,7 @@
    "chat:dequeue",
    "model:open",
    "session:setAttachments",
+   "session:setComposerDraft",
    "session:truncate"
   ],
   "sendKeys": [

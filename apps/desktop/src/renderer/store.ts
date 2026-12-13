@@ -1702,7 +1702,7 @@ export const useStore = create<UiState>((set, get) => ({
     let deleted = 0;
     for (const id of ids) {
       try {
-        await window.nekko.deleteSession(id);
+        await window.nekko.deleteSession(id, { onlyIfNoComposerDraft: true });
         deleted++;
       } catch { /* left for the next sweep */ }
     }

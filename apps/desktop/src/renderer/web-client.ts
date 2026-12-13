@@ -558,7 +558,9 @@ function makeWebClient(): NekkoApi {
     getSession: (id, opts) => call(IpcChannels.sessionGet, ...sessionGetArgs(id, opts)),
     sessionPicture: (reference) => call(IpcChannels.sessionBlob, reference),
     finderChatText: (ids) => call(IpcChannels.sessionsFinderText, ids),
-    deleteSession: (id) => call(IpcChannels.sessionDelete, id),
+    getComposerDraft: (id) => call(IpcChannels.sessionGetComposerDraft, id),
+    setComposerDraft: (id, revision, draft) => call(IpcChannels.sessionSetComposerDraft, id, revision, draft),
+    deleteSession: (id, opts) => call(IpcChannels.sessionDelete, ...(opts ? [id, opts] : [id])),
     setSessionWorkspace: (sessionId, workspaceId) => call(IpcChannels.sessionSetWorkspace, sessionId, workspaceId),
     setSessionSupportingWorkspaces: (sessionId, workspaceIds) =>
       call(IpcChannels.sessionSetSupportingWorkspaces, sessionId, workspaceIds),
