@@ -101,3 +101,55 @@ test('expansion refuses tracked edits, unpublished paths, and ignored build outp
   }
   assert.ok(!existsSync(join(destination, 'docs/b b.bin')));
 });
+
+test('verification gets private cwd, HOME and temp, omits inherited secrets and cleans up even on failure', (t) => {
+  const { root, oid } = fixture(t);
+  put(root, 'src/deep/a.txt', 'preserve this source edit\n');
+  const verify = fileURLToPath(new URL('./storage-checkout-verify.mjs', import.meta.url));
+  for (const status of [0, 23]) {
+    const result = spawnSync(process.execPath, [verify, '--disposable', root, oid, '--full', '--', process.execPath, '-e', `
+      const assert = require('node:assert/strict');
+      const fs = require('node:fs');
+      assert.equal(process.env.FIXTURE_SECRET, undefined);
+      assert.equal(fs.readFileSync('src/deep/a.txt', 'utf8'), 'committed\\n');
+      fs.writeFileSync('src/deep/a.txt', 'generated');
+      fs.writeFileSync(process.env.TMPDIR + '/output', 'throw away');
+      fs.writeFileSync(process.env.HOME + '/config', 'throw away');
+      console.log(JSON.stringify([process.cwd(), process.env.HOME, process.env.TMPDIR]));
+      process.exit(${status});
+    `], { env: { ...process.env, FIXTURE_SECRET: 'not for child' } });
+    assert.equal(result.status, status, result.stderr.toString());
+    const paths = JSON.parse(result.stdout);
+    assert.equal(paths.length, 3);
+    assert.ok(paths.every((path) => path.includes('/nekko-checkout-') && !existsSync(path)));
+    assert.ok(!existsSync(dirname(paths[0])));
+  }
+  assert.equal(readFileSync(join(root, 'src/deep/a.txt'), 'utf8'), 'preserve this source edit\n');
+});
+
+test('a partially cloned source is never filled by a virtual read', (t) => {
+  const { root, oid } = fixture(t);
+  git(root, 'config', 'uploadpack.allowFilter', 'true');
+  const temp = mkdtempSync('/tmp/nekko-promisor-');
+  t.after(() => drop(temp));
+  const partial = join(temp, 'partial');
+  git(temp, 'clone', '--no-checkout', '--filter=blob:none', `file://${root}`, partial);
+  const packs = git(partial, 'count-objects', '-v');
+  assert.ok(run('ls', partial, oid).toString().includes('src/deep/a.txt'));
+  assert.equal(invoke('read', partial, oid, 'src/deep/a.txt').status, 1);
+  assert.deepEqual(git(partial, 'count-objects', '-v'), packs);
+});
+
+test('a linked source can materialize its pinned commit without registering another worktree', (t) => {
+  const { root, oid } = fixture(t);
+  const temp = mkdtempSync('/tmp/nekko-linked-');
+  t.after(() => drop(temp));
+  const linked = join(temp, 'linked');
+  git(root, 'worktree', 'add', '--detach', linked, oid);
+  const before = git(root, 'worktree', 'list', '--porcelain');
+  const destination = run('checkout', '--disposable', linked, oid, '--full').toString().trim();
+  t.after(() => drop(dirname(destination)));
+  assert.equal(readFileSync(join(destination, 'src/deep/a.txt'), 'utf8'), 'committed\n');
+  assert.deepEqual(git(root, 'worktree', 'list', '--porcelain'), before);
+  assert.equal(invoke('expand', destination, 'src').status, 1);
+});
