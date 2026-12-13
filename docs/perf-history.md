@@ -64,6 +64,33 @@ inodes for the inspected file; changing the restored file did not change the
 original or snapshot. Source: #4879 verification. More samples and a physical
 allocation measurement are needed before generalizing.
 
+### #4883 Disposable storage pressure replay (2026-12-14)
+Area: perf harness / development storage
+Result: mixed
+Conditions: Apple M1 Max, macOS 27.2.1, APFS `/tmp`, Node v26.8.1, zlib 1.2.12.
+Three fresh, sequential runs of the same synthetic 100-task trace per mode, no real caches.
+Non-timing results matched in all three. Timing rows show all three samples in run order.
+
+| Metric | Baseline | Experiment |
+|---|---:|---:|
+| Dedup final logical bytes | 6,553,600 | 2,038,016 |
+| Dedup final allocated estimate bytes | 6,553,600 | 2,441,216 |
+| Cold gzip final logical bytes | 6,553,600 | 2,178,538 |
+| Cold gzip final allocated estimate bytes | 6,553,600 | 2,531,328 |
+| Cold gzip write and sample (ms) | 48.05 / 35.40 / 28.06 | 83.15 / 75.84 / 75.46 |
+| Cold gzip restore and verify (ms) | 13.52 / 11.78 / 12.19 | 15.32 / 13.42 / 13.72 |
+| Prewarm foreground work (ms) | 167.66 / 151.64 / 149.34 | 52.62 / 53.75 / 51.32 |
+| Foreground plus prewarm work (ms) | 167.66 / 151.64 / 149.34 | 207.10 / 210.35 / 201.74 |
+
+Why: dedup kept 31 payloads and 100 references; cold gzip compressed 90 files.
+Each artifact mode restored 100/100 payloads. Prewarming hit 72 of 93 predictions,
+missed 21, and reduced foreground fills from 100 to 28 with a single 32-byte
+staging slot. This shifted work off the foreground but increased total measured
+work. No attempt was made to clear OS caches; cold refers to artifact age, not
+cache residency. These small serial samples do not establish a production
+latency improvement or reclaimed disk capacity. Source: `node scripts/storage-pressure-bench.mjs`;
+see [reproduction and metric definitions](build-storage.md#report-storage-pressure-and-growth-4883).
+
 ### #4759 Whole-GPU loads that would spill into system memory are capped (2026-12-12)
 Area: local inference | GPU/memory
 Result: improvement (the slow case is no longer launched; the guard itself was not re-measured on hardware)

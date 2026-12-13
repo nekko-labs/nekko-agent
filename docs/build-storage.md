@@ -79,3 +79,56 @@ Only use the helper and cache with trusted input and tools under the same local
 user. The digest detects corruption, not replacement of both the data and the
 metadata by a same-user writer. APFS was exercised locally; Linux reflink and
 Windows support were not verified (Windows is not supported by the helper).
+
+## Report storage pressure and growth (#4883)
+
+From a source checkout with Node 22.12 or newer on macOS or Linux, pass only
+roots you want to measure. Keep report files **outside** measured roots so the
+reports do not inflate their own measurements. For example, with explicit
+`$artifacts` and `$builds` paths:
+
+```sh
+node scripts/storage-pressure.mjs report \
+  --root "artifacts=$artifacts" --root "builds=$builds" \
+  --budget artifacts=1073741824 --budget builds=4294967296 \
+  --min-free-bytes 5368709120 > before.json
+# Run the same report command after the batch, redirecting to after.json.
+node scripts/storage-pressure.mjs compare before.json after.json --max-growth-bytes 104857600
+node scripts/storage-pressure-bench.mjs
+```
+
+`report` emits JSON even when a threshold is breached. Exit 0 means within
+limits, 1 means any logical budget, free-space floor, or logical growth limit
+was breached, and 2 means invalid input or failed measurement. Budgets and
+growth limits are inclusive maxima; the free-space floor is an inclusive
+minimum. Budget and floor flags are optional. `compare` requires the same
+names and canonical paths in both snapshots and takes an explicit per-root
+maximum increase; one root shrinking never masks another growing. Compare
+reports from the same machine and workload; snapshots are not taken atomically.
+
+- `logicalBytes`: file lengths summed per path, including each hardlink name.
+- `allocatedEstimateBytes`: regular-file `st_blocks × 512`, with hardlinks
+  counted once **within each root**. Not exclusive physical usage or a prediction
+  of reclaimed bytes: copy-on-write extents, filesystem compression, snapshots,
+  external links, directory metadata and other filesystem overhead may differ.
+- `volumeAvailableBytes`: filesystem blocks available to the caller, not a
+  root's usage or a quota; roots on a volume may report the same free space.
+
+The report reads metadata only, rejects overlapping roots and final-component
+symlink roots, and counts but skips symlinks, special entries and other devices
+under a root. Scan trusted, idle roots: this is not a security boundary against
+concurrent path changes and it cannot detect every in-place file update. A
+traversal or permission error fails the command instead of returning a partial
+success. Reports reveal the canonical root paths; review before sharing.
+
+The benchmark takes no paths and creates a fresh private directory under
+`/tmp`, removed on normal completion or a handled error. It replays the same
+100 tasks per mode, measuring growth every 10 tasks. Dedup stores SHA-256
+addressed blobs plus per-task references; cold gzip compresses artifacts after
+10 subsequent tasks; both compare with independent files and verify all 100
+restores. A separate baseline vs. predictive replay uses only past transitions,
+stages at most one synthetic build result, and counts hits, misses, discarded
+work and time spent in the foreground vs. prewarming. Timing is observational,
+not a production speedup claim. An interrupted process can leave its disposable
+directory; remove only that run's `nekko-storage-pressure-*` directory when idle.
+There is no cache integration, automatic prewarming, cleanup or quota enforcement.
