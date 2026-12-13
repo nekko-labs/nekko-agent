@@ -21,6 +21,7 @@ describe('composer folder picker', () => {
     try {
       const out = renderToStaticMarkup(<FolderPicker sessionId="s" session={null} onChange={() => {}} />);
       expect(out).toContain('>nekko-agent<');
+      expect(out).toContain('class="ctl-menu lifted-chip max-w-[220px]"');
       expect(out).toContain('title="/code/nekko-agent"');
       expect(renderToStaticMarkup(<FolderPicker sessionId="other" session={null} onChange={() => {}} />)).toContain('>No folder<');
       expect(renderToStaticMarkup(<FolderPicker sessionId="s" session={null} disabled onChange={() => {}} />)).toContain('disabled=""');
