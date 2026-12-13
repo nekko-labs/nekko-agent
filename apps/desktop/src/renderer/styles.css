@@ -5562,6 +5562,12 @@ html[data-library-transition="list"]::view-transition-new(library-list) { animat
   --chip-ambient: color-mix(in srgb, var(--shadow-ink) 60%, transparent);
   --chip-highlight: color-mix(in srgb, var(--ink) 20%, transparent);
 }
+/* The desktop model trigger needs less lift than the other composer chips. */
+.lifted-chip[data-model-trigger] {
+  box-shadow: 0 1px 1px color-mix(in srgb, var(--chip-contact) 60%, transparent),
+    0 2px 4px color-mix(in srgb, var(--chip-ambient) 50%, transparent),
+    inset 0 1px color-mix(in srgb, var(--chip-highlight) 50%, transparent);
+}
 .lifted-chip:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .lifted-chip-caret { transition: transform var(--dur-fast) var(--ease-out); }
 details[open] > .lifted-chip { background: var(--accent-soft); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }

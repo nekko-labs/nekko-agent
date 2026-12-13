@@ -281,8 +281,10 @@ provider): it keeps routing on that provider until you choose **Use every provid
 Type in the search field at the top of the model picker to find a model. While you
 search, **All**, **Cloud** and **Local** appear inside the field to narrow the matches.
 Filtering does not select a model or change the chat's mode. Older versions and less
-common models are under **Show more** and are always searchable. Star a model to
-keep it handy.
+common models are under **Show more** and are always searchable. On desktop, the
+current model and models in **Recent** or **Starred** also stay in their provider's
+list. Scroll inside the picker in a short window; the model list scrolls without
+moving the search and Effort controls when there is room.
 The iPhone and Android apps' model lists have **All**, **Cloud** and **Local** at
 the top too.
 
