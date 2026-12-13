@@ -215,6 +215,7 @@
    "settings:reset",
    "storage:removeRunnerImage",
    "storage:removeWorktrees",
+   "storage:worktreeOutputs",
    "task:create",
    "task:delete",
    "task:update",

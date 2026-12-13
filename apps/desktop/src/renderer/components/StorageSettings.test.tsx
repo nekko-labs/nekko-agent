@@ -89,6 +89,48 @@ describe('formatBytes', () => {
 });
 
 describe('Settings → Storage', () => {
+  it('previews and confirms build output separately without navigating away or removing a checkout', async () => {
+    const output = { root: '/r/.worktrees/fixture', path: 'target/debug/incremental', bytes: 2 * GB, token: 'disposable' };
+    const worktreeOutputs = vi.fn(async ({ action }) => action === 'available' ? true : action === 'preview'
+      ? { offered: [output], kept: 1 } : { files: 3, freed: output.bytes, complete: true });
+    const a = api({ worktreeOutputs });
+    await mount();
+    await click(button('Clean build output…'));
+    expect(host.querySelector('[role=alertdialog]')).toBeNull();
+    expect(host.textContent).toContain(output.path);
+    await click(host.querySelector('[type=radio]')!);
+    expect(host.querySelector('[role=alertdialog]')?.textContent).toContain('2 GB');
+    await click(button('Cancel'));
+    expect(worktreeOutputs.mock.calls.map(([r]) => r.action)).toEqual(['available', 'preview']);
+    await click(button('Clean build output…'));
+    await click(host.querySelector('[type=radio]')!);
+    await click(button('Clean build output'));
+    expect(worktreeOutputs).toHaveBeenLastCalledWith({ action: 'clean', root: output.root, token: output.token });
+    expect(a.scanIdleWorktrees).not.toHaveBeenCalled();
+    expect(a.removeWorktrees).not.toHaveBeenCalled();
+    expect(a.getStorageUsage).toHaveBeenLastCalledWith(true);
+    expect(host.textContent).toContain('The checkout is still here.');
+    await click(button('Done'));
+    expect(row('worktrees')).toBeTruthy();
+  });
+
+  it('keeps a refused build output cleanup in Storage without refreshing or retrying', async () => {
+    const worktreeOutputs = vi.fn(async ({ action }) => {
+      if (action === 'available') return true;
+      if (action === 'preview') return { offered: [{ root: '/r/fixture', path: 'target/debug/incremental', bytes: GB, token: 'old' }], kept: 0 };
+      throw new Error('This preview is no longer current.');
+    });
+    const a = api({ worktreeOutputs });
+    await mount();
+    await click(button('Clean build output…'));
+    await click(host.querySelector('[type=radio]')!);
+    await click(button('Clean build output'));
+    expect(host.querySelector('[role=alert]')?.textContent).toContain('no longer current');
+    expect(button('Clean build output')).toBeUndefined();
+    expect(a.getStorageUsage).toHaveBeenCalledTimes(1);
+    expect(a.removeWorktrees).not.toHaveBeenCalled();
+  });
+
   it('shows the disk and each category largest first, unmeasured last', async () => {
     api({ getStorageUsage: vi.fn(async () => usage({ history: null })) });
     await mount();

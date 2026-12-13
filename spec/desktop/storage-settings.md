@@ -45,12 +45,20 @@ One row per category, largest first, each with its size and one action. While a 
 
 | Category | What it counts | Action |
 | --- | --- | --- |
-| **Agent worktrees** | Every linked worktree of each configured project's repository (chat-made and agent-made, as Git management lists them). A second line says how much of it is build output (`node_modules`, `target`, `.next`, `dist`, `build`, `DerivedData`). | **Remove idle worktrees…** (below), and **See all in Git management**. |
+| **Agent worktrees** | Every linked worktree of each configured project's repository (chat-made and agent-made, as Git management lists them). A second line says how much of it is build output (`node_modules`, `target`, `.next`, `dist`, `build`, `DerivedData`). | **Clean build output…** (macOS), **Remove idle worktrees…**, and **See all in Git management**. |
 | **CI runner images** | `<data>/runners`: the golden images in use, VMs, logs, and any leftover image folder. Shown only when the folder exists. | **Remove** on each leftover image, one at a time (below). The images runners use are never offered. |
 | **Models** | `<data>/models`, the configured models folder if it is elsewhere, and the model runtimes in `<data>/engine`. | **Open Models**. Never bulk-deleted. |
 | **Chat history** | The existing usage: chat JSON, command logs and chat pictures (`sessions/blobs`). A line says how much is pictures. Phone attachments (`<data>/attachments`) are counted here too. | The existing range cleanup, moved here. |
 | **App caches** | The desktop app's browser caches (HTTP cache, code cache, service worker storage, GPU shader caches). | **Clear caches…** Desktop only. |
 | **Other Nekko data** | Everything else in the data folder: settings, logs, backups, usage, audit logs. | None. |
+
+### Clean build output without removing a checkout
+
+On a macOS host, choose **Clean build output…** on the **Agent worktrees** row. Pick one checkout, review the path and estimated space, then confirm. Storage shows the result and measures again if any cache files were removed. **Cancel** changes nothing. Your checkout, branch, source changes and evidence remain in place. The next Rust build that needs the cache may take longer.
+
+This only offers recognized Rust incremental cache files in `target/debug/incremental` within linked worktrees of configured Git projects. It does not clear `target` itself, dependencies, other profiles or custom output directories. Tracked or unrecognized output, symlinks, locked or active checkouts, and unavailable process information are refused. A preview expires after two minutes or is replaced by a newer one; if the cache or Git state changed, check again. No cleanup runs automatically.
+
+Implemented for Desktop and Local Web UI when the host runs macOS; the phone channel is denied. Safety requires a Cargo cache tag and build lock, owned non-shared files on the checkout volume, known Rust cache names and signatures, and no unexpected entries in the incremental directory. Only individually rechecked cache files are unlinked. A bounded scan keeps larger or unknown layouts. The process probe covers processes observable to the daemon user and is not an OS-wide filesystem lock against unrelated concurrent tools. Packaged app and browser-hosted journeys are unverified.
 
 ### Remove idle worktrees
 
@@ -130,7 +138,7 @@ nekkod measures, never the renderer. `storage:usage` returns the last measuremen
 
 ## Not in this version
 
-Automatic cleanup on a schedule; an OS notification when the app is closed; cleaning build output inside a worktree while keeping the checkout; cleaning caches other tools keep (npm, Cargo, Xcode DerivedData outside worktrees, Simulator runtimes); a per-chat breakdown of history.
+Automatic cleanup on a schedule; an OS notification when the app is closed; cleaning other build outputs inside a worktree; cleaning caches other tools keep (npm, Cargo, Xcode DerivedData outside worktrees, Simulator runtimes); a per-chat breakdown of history.
 
 Tracked in [#3504](https://github.com/nekko-labs/nekko-agent/issues/3504).
 

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { CloudStatus, IdlePreview, IdleScanProgress, KeptReason, RunnerImage, StorageCategory, StorageCategoryId, StorageUsage } from '@nekko-agent/shared';
+import { WorktreeOutputs, useWorktreeOutputsAvailable } from './WorktreeOutputs.js';
 import { StorageAuditButton } from './StorageAudit.js';
 import { SettingsSection } from './SettingsSection.js';
 import { HistorySettings } from './HistorySettings.js';
@@ -371,7 +372,7 @@ function CloudStorage({ status, goTo, openView }: { status: CloudStatus | null; 
   );
 }
 
-type Open = 'worktrees' | 'runners' | 'caches' | 'history' | null;
+type Open = 'outputs' | 'worktrees' | 'runners' | 'caches' | 'history' | null;
 
 /** Settings → Storage: where Nekko's disk goes here and in Nekko Cloud, and the cleanup that is safe for each. */
 export function StorageSettings({ goTo, openView, refreshSessions }: { goTo: (group: string) => void; openView: (view: 'models' | 'artifacts') => void; refreshSessions: () => Promise<void> }) {
@@ -381,6 +382,7 @@ export function StorageSettings({ goTo, openView, refreshSessions }: { goTo: (gr
   const [open, setOpen] = useState<Open>(null);
   const [error, setError] = useState('');
   const [removing, setRemoving] = useState(false);
+  const canCleanOutputs = useWorktreeOutputsAvailable();
   const load = useCallback(async (refresh = false) => {
     try { setUsage(await window.nekko.getStorageUsage(refresh)); setError(''); } catch (e) { setError(`Could not measure storage: ${errorText(e)}`); }
   }, []);
@@ -400,7 +402,7 @@ export function StorageSettings({ goTo, openView, refreshSessions }: { goTo: (gr
   }, [usage, load]);
   const done = () => { setOpen(null); void load(true); };
   const runnerRemoved = () => { done(); loadImages(); };
-  const toggle = (o: Open) => setOpen((cur) => (cur === o ? null : o));
+  const toggle = (o: Open) => { if (!removing || open !== 'outputs') setOpen((cur) => (cur === o ? null : o)); };
   const clearCaches = async () => {
     try { await window.nekko.clearAppCaches!(); toast('success', 'Caches cleared.'); done(); } catch (e) { toast('error', errorText(e)); }
   };
@@ -426,8 +428,10 @@ export function StorageSettings({ goTo, openView, refreshSessions }: { goTo: (gr
         <React.Fragment key="worktrees">
           <StorageRow id="worktrees" title="Agent worktrees" bytes={b} detail={`${c.detail?.count ?? 0} checkouts · ${formatBytes(c.detail?.buildOutputBytes ?? 0)} of it is build output (node_modules, target)`}>
             <button type="button" className="btn py-1 text-xs" disabled={b === null || removing} aria-expanded={open === 'worktrees'} onClick={() => toggle('worktrees')}>{open === 'worktrees' ? 'Hide' : 'Remove idle worktrees…'}</button>
+            {canCleanOutputs && <button type="button" className="btn btn-ghost py-1 text-xs" disabled={removing} aria-expanded={open === 'outputs'} onClick={() => toggle('outputs')}>Clean build output…</button>}
             <button type="button" className="btn btn-ghost py-1 text-xs" onClick={() => goTo('tools')}>See all</button>
           </StorageRow>
+          {open === 'outputs' && <WorktreeOutputs onBusy={setRemoving} onChanged={() => void load(true)} onClose={() => setOpen(null)} />}
           {open === 'worktrees' && <IdleWorktrees onBusy={setRemoving} onRemoved={() => void load(true)} onClose={() => setOpen(null)} />}
         </React.Fragment>
       );

@@ -60,3 +60,12 @@ export interface RunnerImage {
   inUse: boolean;
   kind: 'macos' | 'linux' | 'cache' | 'unfinished' | 'previous' | 'other';
 }
+
+export interface WorktreeOutput { root: string; path: string; bytes: number; token: string }
+export interface WorktreeOutputPreview { offered: WorktreeOutput[]; kept: number }
+export interface WorktreeOutputResult { files: number; freed: number; complete: boolean }
+export interface WorktreeOutputsAction {
+  (request: { action: 'available' }): Promise<boolean>;
+  (request: { action: 'preview' }): Promise<WorktreeOutputPreview>;
+  (request: { action: 'clean'; root: string; token: string }): Promise<WorktreeOutputResult>;
+}

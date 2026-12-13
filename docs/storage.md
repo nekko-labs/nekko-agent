@@ -8,7 +8,7 @@ One bar shows the whole disk: what Nekko keeps, what other apps and files use, a
 
 | Row | What it holds | Cleanup |
 | --- | --- | --- |
-| Agent worktrees | Every extra checkout of your projects' repositories, made by chats or by agents running `git worktree add`, and how much of that is build output (`node_modules`, `target` and the like). | **Remove idle worktrees…** and **See all** (Settings → Tools → Git management). |
+| Agent worktrees | Every extra checkout of your projects' repositories, made by chats or by agents running `git worktree add`, and how much of that is build output (`node_modules`, `target` and the like). | **Clean build output…** (macOS), **Remove idle worktrees…** and **See all** (Settings → Tools → Git management). |
 | CI runner images | The macOS and Linux images your [CI runners](ci-runners.md) use, and any old image they no longer use. | **Review images…**: remove an unused image, one at a time. |
 | Models | Downloaded models and their runtimes. | **Open Models**, to remove a model on its own. Never cleaned in bulk. |
 | App caches | The desktop app's browser caches. | **Clear caches…** Desktop app only. |
@@ -16,6 +16,12 @@ One bar shows the whole disk: what Nekko keeps, what other apps and files use, a
 | Other Nekko data | Settings, logs, backups and usage. | None. |
 
 Measuring runs in the background and never holds up the app: the page opens with the last result, a row still being measured says *Measuring…*, and **Measure again** starts a fresh count.
+
+### Clean build output without removing a checkout
+
+On a macOS host, choose **Clean build output…** on the **Agent worktrees** row. Pick one checkout, review the path and estimated space, then confirm. Storage shows the result and measures again if any cache files were removed. **Cancel** changes nothing. Your checkout, branch, source changes and evidence remain in place. The next Rust build that needs the cache may take longer.
+
+This only offers recognized Rust incremental cache files in `target/debug/incremental` within linked worktrees of configured Git projects. It does not clear `target` itself, dependencies, other profiles or custom output directories. Tracked or unrecognized output, symlinks, locked or active checkouts, and unavailable process information are refused. A preview expires after two minutes or is replaced by a newer one; if the cache or Git state changed, check again. No cleanup runs automatically.
 
 ### Remove idle worktrees
 
