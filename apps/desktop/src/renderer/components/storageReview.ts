@@ -1,8 +1,7 @@
 import type { IdlePreview, IdleScanProgress, IdleWorktree } from '@nekko-agent/shared';
 
-// #4877 supplies the optional checkout identity. Treat it as opaque.
-export type ReviewRow = IdleWorktree & { reviewKey?: string };
-export type ReviewPreview = IdlePreview & { idle: ReviewRow[] };
+export type ReviewRow = IdleWorktree;
+export type ReviewPreview = IdlePreview;
 export type Choice = 'keep' | 'pin' | 'snooze' | 'selected';
 export type Decision = { stamp: string; choice: Choice; until?: number };
 export type Review = {
@@ -14,7 +13,7 @@ export type Review = {
 };
 
 export const week = 7 * 86_400_000;
-export const hasReviewKey = (row: ReviewRow) => typeof row.reviewKey === 'string' && row.reviewKey.length > 0;
+export const hasReviewKey = (row: ReviewRow): row is ReviewRow & { reviewKey: string } => typeof row.reviewKey === 'string' && row.reviewKey.length > 0;
 export const reviewStamp = (row: ReviewRow) => JSON.stringify([hasReviewKey(row) ? row.reviewKey : null, row.head, row.branch ?? null, row.reason]);
 const storageKey = (profile: string) => `nekko.storageReview.v1.${profile}`;
 

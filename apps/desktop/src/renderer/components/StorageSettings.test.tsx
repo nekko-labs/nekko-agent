@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import type { CloudStatus, IdleScanProgress, RunnerImage, StorageUsage } from '@nekko-agent/shared';
+import type { CloudStatus, IdleScanProgress, RemoveWorktreeTarget, RunnerImage, StorageUsage } from '@nekko-agent/shared';
 import { StorageSettings, formatBytes } from './StorageSettings.js';
 import { readReview, week, type ReviewPreview } from './storageReview.js';
 import { DEFAULT_PROFILE } from '../profiles.js';
@@ -55,12 +55,14 @@ let host: HTMLDivElement;
 const unmount = () => { act(() => root?.unmount()); root = undefined; host?.remove(); };
 afterEach(() => { unmount(); localStorage.clear(); useStore.setState({ settings: null }); });
 
+const targetRoots = (targets: RemoveWorktreeTarget[]) => targets.map(target => typeof target === 'string' ? target : target.root);
+
 function api(over: Record<string, unknown> = {}) {
   const a = {
     getStorageUsage: vi.fn(async () => usage()),
     listRunnerImages: vi.fn(async () => images),
     scanIdleWorktrees: vi.fn(async ({ action }: { action: string }) => action === 'cancel' ? null : { id: 1, total: 6, checked: 6, preview }),
-    removeWorktrees: vi.fn(async (roots: string[]) => ({ removed: roots, freed: 3 * GB, failed: [] })),
+    removeWorktrees: vi.fn(async (targets: RemoveWorktreeTarget[]) => ({ removed: targetRoots(targets), freed: 3 * GB, failed: [] })),
     removeRunnerImage: vi.fn(async () => ({ freed: 76 * GB })),
     clearAppCaches: vi.fn(async () => {}),
     cloudStatus: vi.fn(async () => cloud('pro', 2.8 * GiB)),
@@ -144,7 +146,7 @@ describe('Settings → Storage', () => {
     expect(host.querySelector('[role=alertdialog]')?.textContent).toContain('2 GB estimated');
     expect(a.removeWorktrees).not.toHaveBeenCalled();
     await click(button('Remove 2 worktrees'));
-    expect(a.removeWorktrees.mock.calls).toEqual([[['/r/.worktrees/compact-agents-panel']], [['/r/.worktrees/merge-sweep']]]);
+    expect(a.removeWorktrees.mock.calls).toEqual([[[{ root: preview.idle[0].root, expectedReviewKey: 'a-id' }]], [[preview.idle[2].root]]]);
     expect(a.getStorageUsage).toHaveBeenLastCalledWith(true);
   });
 
@@ -331,13 +333,14 @@ describe('Settings → Storage', () => {
   });
 
   it('removes one at a time with progress, keeps the result on screen, and names any it kept', async () => {
-    const pending: ((v: unknown) => void)[] = [];
+    const pending: (() => void)[] = [];
     const a = api({
-      removeWorktrees: vi.fn((roots: string[]) => new Promise((resolve) => pending.push(() => resolve(
-        roots[0].endsWith('p4-fleet')
-          ? { removed: [], freed: 0, failed: [{ root: roots[0], error: 'It has uncommitted changes.' }] }
-          : { removed: roots, freed: 2 * GB, failed: [] },
-      )))),
+      removeWorktrees: vi.fn((targets: RemoveWorktreeTarget[]) => new Promise((resolve) => pending.push(() => {
+        const roots = targetRoots(targets);
+        resolve(roots[0] === preview.idle[1].root
+          ? { removed: [], freed: 0, failed: [{ root: roots[0], error: 'This worktree changed since review.' }] }
+          : { removed: roots, freed: 2 * GB, failed: [] });
+      }))),
     });
     await mount();
     await click(button('Review idle worktrees…'));
@@ -348,15 +351,20 @@ describe('Settings → Storage', () => {
     expect(host.querySelector('[data-worktree-state="removing"]')).not.toBeNull();
     expect(button('Hide').disabled).toBe(true);
     expect((host.querySelector('[data-storage-refresh]') as HTMLButtonElement).disabled).toBe(true);
-    await act(async () => { pending.shift()!(undefined); });
+    await act(async () => { pending.shift()!(); });
     expect(host.textContent).toContain('Removing 2 of 3…');
     expect(host.textContent).toContain('2 GB freed so far');
-    await act(async () => { pending.shift()!(undefined); });
-    await act(async () => { pending.shift()!(undefined); });
+    await act(async () => { pending.shift()!(); });
+    await act(async () => { pending.shift()!(); });
     await act(async () => {});
+    expect(a.removeWorktrees.mock.calls).toEqual([
+      [[{ root: preview.idle[0].root, expectedReviewKey: 'a-id' }]],
+      [[{ root: preview.idle[1].root, expectedReviewKey: 'b-id' }]],
+      [[preview.idle[2].root]],
+    ]);
     expect(host.textContent).toContain('Removed 2 worktrees, freed 4 GB.');
     expect(host.textContent).toContain("1 worktree couldn't be removed and was kept");
-    expect(host.querySelector('[data-worktree-row="/r/.worktrees/p4-fleet"]')!.textContent).toContain('It has uncommitted changes.');
+    expect(host.querySelector('[data-worktree-row="/r/.worktrees/p4-fleet"]')!.textContent).toContain('This worktree changed since review.');
     expect(a.getStorageUsage).toHaveBeenLastCalledWith(true);
     await click(button('Done'));
     expect(host.querySelector('[data-idle-worktrees]')).toBeNull();
@@ -364,7 +372,7 @@ describe('Settings → Storage', () => {
 
   it('stops after the worktree it is on when asked', async () => {
     const pending: (() => void)[] = [];
-    const a = api({ removeWorktrees: vi.fn((roots: string[]) => new Promise((resolve) => pending.push(() => resolve({ removed: roots, freed: GB, failed: [] })))) });
+    const a = api({ removeWorktrees: vi.fn((targets: RemoveWorktreeTarget[]) => new Promise((resolve) => pending.push(() => resolve({ removed: targetRoots(targets), freed: GB, failed: [] })))) });
     await mount();
     await click(button('Review idle worktrees…'));
     await click(button('Select all shown'));

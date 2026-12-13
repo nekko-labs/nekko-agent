@@ -69,7 +69,9 @@ app.whenReady().then(async () => {
         return { id: 1, total: 158, checked, preview: checked === 158 ? d.preview : null };
       };
       // One root per call, slow enough to see the progress, as on a real disk.
-      f.bridge.removeWorktrees = async roots => {
+      f.bridge.removeWorktrees = async targets => {
+        const roots = targets.map(target => typeof target === 'string' ? target : target.root);
+        window.removalTargets = [...(window.removalTargets || []), ...targets];
         await new Promise(r => setTimeout(r, 600));
         window.removed = [...(window.removed || []), ...roots];
         if (roots[0].endsWith('3467-compact-cloud-models')) return { removed: [], freed: 0, failed: [{ root: roots[0], error: 'It was used in the last 3 days.' }] };
@@ -213,6 +215,13 @@ app.whenReady().then(async () => {
     await run(`document.querySelector('[data-idle-worktrees]').scrollIntoView({ block: 'center' })`); await sleep(150);
     await shot('storage-removed-worktrees');
     await check('removes only the ticked four','window.removed?.length === 4 && !window.removed.some(r => r.endsWith("claude-usage-unified-windows"))');
+    if (modern) await check('sends confirmed keys and a path only for the legacy row', `(() => {
+      const { idle } = JSON.parse(new URLSearchParams(location.search).get('inventory')).preview;
+      return window.removalTargets.every(target => {
+        const row = idle.find(w => w.root === (typeof target === 'string' ? target : target.root));
+        return row && (row.reviewKey ? target.expectedReviewKey === row.reviewKey : typeof target === 'string');
+      });
+    })()`);
     await run(`${button('Review images…')}.click()`); await sleep(200);
     await run(`document.querySelector('[data-runner-image="old-image-tart-2026-10-29"] button').click()`); await sleep(200);
     await run(`document.querySelector('[data-runner-image="old-image-tart-2026-10-29"]').scrollIntoView({ block: 'center' })`); await sleep(150);

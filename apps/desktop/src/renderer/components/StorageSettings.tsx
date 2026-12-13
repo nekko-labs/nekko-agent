@@ -266,8 +266,9 @@ function IdleWorktrees({ profile, active, onRemoved, onBusy, onClose }: { profil
         setStates((s) => ({ ...s, [w.root]: { kind: 'removing' } }));
         let next: RowState;
         try {
-          // One at a time: the daemon still checks eligibility independently.
-          const r = await window.nekko.removeWorktrees([w.root]);
+          // Send the confirmed identity, not a later lookup. Only older daemons need a path.
+          const target = hasReviewKey(w) ? { root: w.root, expectedReviewKey: w.reviewKey } : w.root;
+          const r = await window.nekko.removeWorktrees([target]);
           const f = r.failed.find((x) => x.root === w.root);
           if (r.removed.includes(w.root)) { total += r.freed; gone++; next = { kind: 'removed' }; } else { bad++; next = { kind: 'failed', error: f?.error ?? 'Not removed.' }; }
         } catch (e) { bad++; next = { kind: 'failed', error: errorText(e) }; }
