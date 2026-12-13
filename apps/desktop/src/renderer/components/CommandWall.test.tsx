@@ -411,6 +411,7 @@ describe('focus full-height chat', () => {
 // effects (a timer and a layout cleanup) that a server render never runs.
 it('never saves or flushes a draft from a transcript surface (source pin)', () => {
   const source = readFileSync(new URL('./ChatPane.tsx', import.meta.url), 'utf8');
-  expect(source).toMatch(/if \(readOnly \|\| surface === 'transcript'\) return;\s*const t = setTimeout\(\(\) => saveDraft\(/);
-  expect(source).toMatch(/if \(surface === 'transcript' \|\| readOnly\) return;[^]{0,400}const flush = \(\) => saveDraft\(/);
+  expect(source).toContain("const editableComposer = !readOnly && surface !== 'transcript';");
+  expect(source).toMatch(/if \(!editableComposer \|\| !current\) return;[^]{0,250}current\.update\(next\)/);
+  expect(source).toMatch(/if \(!editableComposer\) return;\s*const current = attachHostDraft\([^]{0,150}const flush = \(\) => current\.flush\(\)/);
 });
