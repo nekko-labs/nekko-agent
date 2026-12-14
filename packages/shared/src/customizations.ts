@@ -37,7 +37,23 @@ export interface Customizations {
    * this computer (#4336), or null for Nekko's own. It never syncs or exports.
    */
   layout?: string | null;
+  /**
+   * How the message box is drawn on this computer (#4958): today's card, or a
+   * panel docked at the bottom like a terminal panel. Never syncs or exports.
+   * null: never chosen here, so the arrangement a plugin theme names (#4960)
+   * may decide. The person's own choice always wins over it.
+   */
+  composerStyle?: ComposerStyle | null;
+  /**
+   * How Nekko's own Agents page shows open chats on this computer: the board
+   * (default) or tabs across the top. Never syncs or exports. A plugin layout
+   * replaces either. null: never chosen here, as for `composerStyle`.
+   */
+  agentsView?: AgentsView | null;
 }
+
+export type ComposerStyle = 'card' | 'panel';
+export type AgentsView = 'board' | 'tabs';
 
 export type CustomizationsPatch = Partial<{
   pieces: Record<string, SimpleVisibility>;
@@ -46,6 +62,8 @@ export type CustomizationsPatch = Partial<{
   placements: Customizations['placements'];
   deviceOnly: Customizations['deviceOnly'];
   layout: string | null;
+  composerStyle: ComposerStyle;
+  agentsView: AgentsView;
 }>;
 
 /** A theme as a Style plugin carries it: colours only. */

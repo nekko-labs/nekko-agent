@@ -21,5 +21,7 @@ pub mod migrate;
 mod registry;
 mod scope;
 
-pub use registry::{ProfileStores, Profiles, ids_of as registry_ids};
+#[cfg(test)]
+pub(crate) use registry::tests as registry_tests;
+pub use registry::{ProfileStores, Profiles, active_of, ids_of as registry_ids};
 pub use scope::{MachineDir, ProfileScope};

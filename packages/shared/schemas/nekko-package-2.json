@@ -233,6 +233,11 @@
                   "floating",
                   "flat"
                 ]
+              },
+              "arrangement": {
+                "enum": [
+                  "editor"
+                ]
               }
             }
           },

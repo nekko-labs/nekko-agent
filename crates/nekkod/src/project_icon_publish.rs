@@ -213,7 +213,7 @@ pub(super) async fn route(ctx: &Ctx, publish: bool, args: &[Value]) -> Result<Va
         None
     };
     let (root, git_block) = resolve(ctx, &req).await?;
-    let cloud = ctx.cloud.clone();
+    let cloud = crate::profile_cloud::active(ctx);
     blocking(move || {
         let png = cloud
             .project_icon_for_publish(&req.account_id, &req.project_key)

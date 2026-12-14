@@ -95,12 +95,18 @@ describe('carrying Simple and Detailed over', () => {
     it(`keeps every screen the same from ${expert ? 'Detailed' : 'Simple'} with ${JSON.stringify(old)}`, () => {
       const next = migrateModeChoices(expert, JSON.stringify(old));
       for (const ctx of [{}, everything, { agents: true }, { runners: true }, { localModel: true, changes: true }] as Array<Record<string, boolean>>) {
-        for (const i of desktop.filter((d) => !['change-lines', 'context-count'].includes(d.id))) {
+        for (const i of desktop.filter((d) => !['change-lines', 'context-count', 'statusbar'].includes(d.id))) {
           expect([i.id, simpleShown(i.id, next, ctx)]).toEqual([i.id, before(expert, old, i.id, ctx)]);
         }
       }
     });
   }
+
+  it('never turns the status bar on: neither mode had it', () => {
+    for (const expert of [false, true]) expect(migrateModeChoices(expert, null)).not.toHaveProperty('statusbar');
+    expect(simpleShown('statusbar', migrateModeChoices(true, null), everything)).toBe(false);
+    expect(item('statusbar')).toMatchObject({ default: 'hide', platforms: ['desktop'] });
+  });
 
   it('keeps Detailed\'s line counts and usage numbers for Detailed only', () => {
     expect(migrateModeChoices(true, null)).toMatchObject({ 'change-lines': 'show', 'context-count': 'show' });

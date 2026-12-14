@@ -1,5 +1,5 @@
 import { INSTALL_TARGETS, normalizeInstallTarget } from '@nekko-agent/shared';
-import { getClient, resolveModel, runChat, approvalPolicy, type ApprovalPolicy, type Client } from './lib.js';
+import { getClient, resolveModel, runChat, approvalPolicy, remoteStatusIfShown, type ApprovalPolicy, type Client } from './lib.js';
 import { resolveInstall } from './skills.js';
 import {
   downloadModel,
@@ -292,7 +292,7 @@ const TOOLS = [
   },
   {
     name: 'nekko-agent_status',
-    description: 'Summary of this Nekko Agent: providers, default model, workspaces, session count, remote relay status.',
+    description: 'Summary of this Nekko Agent: providers, default model, workspaces, session count, remote relay status (null when this CLI works in one profile, since remote access spans every profile).',
     inputSchema: { type: 'object', properties: {} },
   },
 ];
@@ -511,7 +511,7 @@ async function callTool(client: Client, name: string, args: Record<string, any>,
     case 'nekko-agent_runtime_stop':
       return JSON.stringify(await stopRuntime(client, args.providerId, args.force === true));
     case 'nekko-agent_status': {
-      const [s, sessions, remote] = await Promise.all([client.getSettings(), client.listSessionSummaries(), client.remoteStatus()]);
+      const [s, sessions, remote] = await Promise.all([client.getSettings(), client.listSessionSummaries(), remoteStatusIfShown(client)]);
       return JSON.stringify(
         {
           providers: s.providers.map((p) => ({ id: p.id, label: p.label, kind: p.kind })),
@@ -529,7 +529,7 @@ async function callTool(client: Client, name: string, args: Record<string, any>,
   }
 }
 
-export function runMcpServer(opts: { url?: string; token?: string } = {}): void {
+export function runMcpServer(opts: { url?: string; token?: string; profile?: string } = {}): void {
   // Protect the stdout protocol stream: route any stray logs to stderr.
   console.log = (...a: unknown[]) => console.error(...a);
   const client = getClient({ ...opts, longLived: true });

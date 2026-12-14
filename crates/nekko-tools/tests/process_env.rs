@@ -72,7 +72,10 @@ async fn a_chats_processes_get_none_of_the_apps_variables() {
     let started = Instant::now();
     let dump = loop {
         let text = std::fs::read_to_string(&out).unwrap_or_default();
-        if text.contains("CODEX_HOME=") || started.elapsed() > Duration::from_secs(20) {
+        // The file fills while the shell writes it, and `set` lists names in
+        // alphabetical order, so wait for the last names the assertions read.
+        let whole = ["CODEX_HOME=", "MY_NEKKO_TEST_USER_KEEP=", "NEKKO_CHAT_ID="].iter().all(|n| text.contains(n));
+        if whole || started.elapsed() > Duration::from_secs(20) {
             break text;
         }
         tokio::time::sleep(Duration::from_millis(100)).await;

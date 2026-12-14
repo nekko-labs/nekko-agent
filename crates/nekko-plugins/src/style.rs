@@ -42,6 +42,17 @@ pub struct Local {
     /// a layout stays on the computer where it was chosen.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layout: Option<String>,
+    /// How the message box is drawn on this computer (#4958): `card` (today's)
+    /// or `panel`, docked at the bottom like a terminal panel. None is "never
+    /// chosen": an arrangement a plugin theme names (#4960) may then decide,
+    /// else the card. Like `layout`, it never syncs or exports.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub composer_style: Option<String>,
+    /// How Nekko's own Agents page shows open chats on this computer: `tabs` or
+    /// `board`. None is "never chosen": an arrangement a plugin theme names
+    /// (#4960) may then decide, else the board. Like `layout` it never syncs or exports.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agents_view: Option<String>,
 }
 
 fn piece_id(s: &str) -> bool {
@@ -111,6 +122,16 @@ pub fn clean_device_only(v: &Value) -> Vec<String> {
     out
 }
 
+/// `panel` or `card` if `v` says so; anything else is None (not chosen).
+pub fn clean_composer_style(v: &Value) -> Option<String> {
+    v.as_str().filter(|s| matches!(*s, "card" | "panel")).map(String::from)
+}
+
+/// `tabs` or `board` if `v` says so; anything else is None (not chosen).
+pub fn clean_agents_view(v: &Value) -> Option<String> {
+    v.as_str().filter(|s| matches!(*s, "board" | "tabs")).map(String::from)
+}
+
 fn path(data_dir: &Path) -> PathBuf {
     data_dir.join(FILE)
 }
@@ -124,10 +145,13 @@ pub fn load(data_dir: &Path) -> Local {
         placements: v.get("placements").map(clean_placements).unwrap_or_default(),
         device_only: v.get("deviceOnly").map(clean_device_only).unwrap_or_default(),
         layout: v.get("layout").and_then(clean_layout),
+        composer_style: v.get("composerStyle").and_then(clean_composer_style),
+        agents_view: v.get("agentsView").and_then(clean_agents_view),
     }
 }
 
-/// Applies `patch` (any of `pieces`, `placements`, `deviceOnly`, `layout`) and
+/// Applies `patch` (any of `pieces`, `placements`, `deviceOnly`, `layout`,
+/// `composerStyle`, `agentsView`) and
 /// saves. `layout: null`, or anything that isn't a plugin layout's id, goes
 /// back to Nekko's own.
 pub fn update(data_dir: &Path, patch: &Value) -> Result<Local, String> {
@@ -143,6 +167,12 @@ pub fn update(data_dir: &Path, patch: &Value) -> Result<Local, String> {
     }
     if let Some(p) = patch.get("layout") {
         doc.layout = clean_layout(p);
+    }
+    if let Some(p) = patch.get("composerStyle") {
+        doc.composer_style = clean_composer_style(p);
+    }
+    if let Some(p) = patch.get("agentsView") {
+        doc.agents_view = clean_agents_view(p);
     }
     let text = serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?;
     let tmp = path(data_dir).with_extension("json.tmp");
@@ -178,6 +208,9 @@ pub fn document(local: &Local, settings: &Value) -> Value {
         "placements": local.placements,
         "deviceOnly": local.device_only,
         "layout": local.layout,
+        // null: never chosen on this computer, so a plugin theme's arrangement may decide.
+        "composerStyle": local.composer_style,
+        "agentsView": local.agents_view,
     })
 }
 
@@ -348,6 +381,43 @@ mod tests {
         assert_eq!(document(&load(&dir), &json!({}))["layout"], json!("com.example.grid:main"));
         assert_eq!(update(&dir, &json!({ "layout": null })).unwrap().layout, None);
         assert_eq!(document(&load(&dir), &json!({}))["layout"], Value::Null);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_composer_style_is_card_or_panel_and_stays_on_this_computer() {
+        assert_eq!(clean_composer_style(&json!("panel")).as_deref(), Some("panel"));
+        for bad in [json!("Panel"), json!("dock"), json!(1), Value::Null] {
+            assert_eq!(clean_composer_style(&bad), None, "{bad}");
+        }
+        let dir = std::env::temp_dir().join(format!("nekko-style-composer-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(document(&load(&dir), &json!({}))["composerStyle"], Value::Null);
+        update(&dir, &json!({ "composerStyle": "panel" })).unwrap();
+        // Other fields leave it alone; the document says it; "card" puts today's back.
+        assert!(update(&dir, &json!({ "pieces": {} })).unwrap().composer_style.is_some());
+        assert_eq!(document(&load(&dir), &json!({}))["composerStyle"], json!("panel"));
+        // "card" is a choice too: it wins over an arrangement's panel.
+        assert_eq!(update(&dir, &json!({ "composerStyle": "card" })).unwrap().composer_style.as_deref(), Some("card"));
+        assert_eq!(document(&load(&dir), &json!({}))["composerStyle"], json!("card"));
+    }
+
+    #[test]
+    fn the_agents_view_is_tabs_or_the_board() {
+        assert_eq!(clean_agents_view(&json!("tabs")).as_deref(), Some("tabs"));
+        assert_eq!(clean_agents_view(&json!("board")).as_deref(), Some("board"));
+        for other in [json!("grid"), json!(1), Value::Null] {
+            assert_eq!(clean_agents_view(&other), None, "{other}");
+        }
+        let dir = std::env::temp_dir().join(format!("nekko-style-agents-view-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(document(&load(&dir), &json!({}))["agentsView"], Value::Null);
+        assert_eq!(update(&dir, &json!({ "agentsView": "tabs" })).unwrap().agents_view.as_deref(), Some("tabs"));
+        // Other fields leave it alone; "board" is a choice too: it wins over an arrangement's tabs.
+        assert!(update(&dir, &json!({ "layout": null })).unwrap().agents_view.is_some());
+        assert_eq!(document(&load(&dir), &json!({}))["agentsView"], json!("tabs"));
+        assert_eq!(update(&dir, &json!({ "agentsView": "board" })).unwrap().agents_view.as_deref(), Some("board"));
+        assert_eq!(document(&load(&dir), &json!({}))["agentsView"], json!("board"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
