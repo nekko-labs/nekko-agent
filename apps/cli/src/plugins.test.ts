@@ -112,6 +112,7 @@ function client(over: Partial<PluginClient> = {}): PluginClient {
     customizationsUpdate: vi.fn(async () => { throw new Error("not stubbed"); }),
     pluginsExportStyle: vi.fn(async () => ({ id: "local.desk", fileName: "desk.nekko", data: Buffer.from("PK").toString("base64") })),
     pluginsValidate: vi.fn(async () => validation),
+    pluginsInstallDev: vi.fn(async () => ({ status: "installed" as const, plugin })),
     pluginsTemplate: vi.fn(async (_kind: string, opts: { id: string; name: string }) => ({
       files: { "nekko.json": JSON.stringify(opts), "skills/hello/SKILL.md": "---\nname: hello\n---\n" },
     })),
@@ -429,8 +430,8 @@ describe("nekko-agent plugins surfaces", () => {
   it("lists the registry, or only what may sit in one slot", async () => {
     const all = await pluginsCommand(client(), ["surfaces"], undefined, false);
     expect("output" in all && String(all.output).split("\n")).toEqual([
-      "view     view.command                 Agents  [rail, main]",
-      "panel    com.example.gpu:wall         GPU wall  [board.pane]  from GPU kit",
+      "view       view.command                 Agents  [rail, main]",
+      "panel      com.example.gpu:wall         GPU wall  [board.pane]  from GPU kit",
     ]);
     const pane = await pluginsCommand(client(), ["surfaces", "board.pane"], undefined, false);
     expect("output" in pane && String(pane.output)).toContain("com.example.gpu:wall");
@@ -534,6 +535,31 @@ describe("nekko-agent plugin create and validate (#4342)", () => {
     expect("output" in res && String(res.output)).toContain("It does not install yet.");
     expect(describeValidation({ ...validation, manifest: undefined, files: 1, bytes: 10 }, "x")).toContain("1 file, 0.0 KB");
   });
+
+  it("validate --official asks the engine for the catalog's rules and prints OK or every problem (#4948)", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "nekko-official-"));
+    const c = client({ pluginsValidate: vi.fn(async () => ({ ...validation, warnings: [] })) });
+    const ok = await pluginsCommand(c, ["validate", folder], undefined, false, { official: true });
+    expect(c.pluginsValidate).toHaveBeenCalledWith({ path: folder, official: true });
+    expect(ok).toMatchObject({ exitCode: undefined });
+    expect("output" in ok && String(ok.output)).toBe("OK: Hello 0.1.0 (local.hello) meets the official catalog's checks.");
+
+    const bad = client({
+      pluginsValidate: vi.fn(async () => ({
+        ...validation, ok: false,
+        errors: ["theme \"t\": text is too faint to read", "images/shot.gif is not a png, jpeg or webp"],
+      })),
+    });
+    const res = await pluginsCommand(bad, ["validate", folder], undefined, false, { official: true });
+    expect(res).toMatchObject({ exitCode: 1 });
+    const text = "output" in res ? String(res.output) : "";
+    expect(text).toContain("2 problems to fix before it goes in the catalog:");
+    expect(text).toContain("  theme \"t\": text is too faint to read");
+    expect(text).toContain("  images/shot.gif is not a png, jpeg or webp");
+    expect(text).not.toContain("It installs");
+    expect(bad.pluginsInstall).not.toHaveBeenCalled();
+    expect(bad.pluginsInstallDev).not.toHaveBeenCalled();
+  });
 });
 
 describe("nekko-agent plugin dev (#4342)", () => {
@@ -615,6 +641,42 @@ describe("nekko-agent plugin dev (#4342)", () => {
     await run;
     expect(g.lines.join("\n")).toContain("problem  nekko.json is not valid JSON");
     expect(bad.pluginsInstall).not.toHaveBeenCalled();
+  });
+
+  it("--official refuses to start on problems, installs as dev.<id>, and removes it when stopped (#4948)", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "nekko-dev-"));
+    const bad = client({
+      pluginsValidate: vi.fn(async () => ({ ...validation, ok: false, errors: ["theme \"t\": text is too faint to read"] })),
+    });
+    const f = fakeIo();
+    expect(await pluginsDev(bad, folder, f.io, { official: true })).toBe(1);
+    expect(f.lines.join("\n")).toContain("1 problem to fix before it goes in the catalog:");
+    expect(f.lines.join("\n")).toContain("Not started");
+    expect(bad.pluginsInstallDev).not.toHaveBeenCalled();
+    expect(f.io.watch).not.toHaveBeenCalled();
+
+    const installed = { ...plugin, id: "dev.nekko.ide", name: "IDE", version: "1.0.0", dev: true };
+    const manifest = { ...validation.manifest!, id: "nekko.ide", name: "IDE" };
+    const c = client({
+      pluginsValidate: vi.fn(async () => ({ ...validation, manifest })),
+      pluginsInstallDev: vi
+        .fn()
+        .mockResolvedValueOnce({ status: "needsApproval", inspection: { ...inspection, installed: undefined, fingerprint: "fp1" } })
+        .mockResolvedValueOnce({ status: "installed", plugin: installed }),
+      pluginsRemove: vi.fn(async () => installed),
+    });
+    const g = fakeIo([true]);
+    const done = pluginsDev(c, folder, g.io, { official: true });
+    await tick();
+    expect(c.pluginsValidate).toHaveBeenCalledWith({ path: folder, official: true });
+    expect(c.pluginsInstallDev).toHaveBeenNthCalledWith(2, { path: folder }, "fp1");
+    expect(c.pluginsInstall).not.toHaveBeenCalled();
+    g.stop();
+    expect(await done).toBe(0);
+    expect(g.lines.join("\n")).toContain("installed 1.0.0  IDE (dev.nekko.ide)");
+    expect(g.lines.join("\n")).toContain("Dev · unverified");
+    expect(c.pluginsRemove).toHaveBeenCalledWith("dev.nekko.ide");
+    expect(g.lines.join("\n")).toContain("removed  dev.nekko.ide");
   });
 
   it("works only on a folder", async () => {

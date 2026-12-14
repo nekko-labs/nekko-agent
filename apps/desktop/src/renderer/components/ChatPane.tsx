@@ -157,6 +157,7 @@ import { PanelIcon, DownloadIcon, PlusIcon, SearchIcon, CloseIcon, BoltIcon, Inc
 import { GfSendIcon, GfStopIcon } from '../gentleface-icons.js';
 import { SimulatorStatus, useSimulatorAutoOpen } from './Simulators.js';
 import { ProjectChatContext, useWasDetailed } from '../simpleMode.js';
+import { OPEN_MODEL_EVENT } from '../chatOpeners.js';
 
 /** The wake time is read on watch events; this slow poll only covers a watch the host arms by itself. */
 const WATCH_FALLBACK_POLL_MS = 60_000;
@@ -3120,6 +3121,12 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     setModelMenuOpen(open);
     if (open) setModelHintDone(true);
   };
+  // The status bar's model item opens this chat's picker.
+  useEffect(() => {
+    const open = (e: Event) => { if ((e as CustomEvent<{ sessionId?: string }>).detail?.sessionId === sessionId) openModelMenu(true); };
+    window.addEventListener(OPEN_MODEL_EVENT, open);
+    return () => window.removeEventListener(OPEN_MODEL_EVENT, open);
+  });
 
   const queued = session?.queue ?? [];
 

@@ -20,6 +20,9 @@ import { usePanelPresence } from '../usePanelPresence.js';
 import { hasAppChrome } from '../chrome.js';
 import { claimAgent, displaysBridge, isScreenWindow, openerMode, useDisplays, wallStorageKey, windowKey } from '../displays.js';
 import { WallViewMenu } from '../components/WallViewMenu.js';
+import { ChatTabs } from '../components/ChatTabs.js';
+import { setAgentsView, useAgentsView } from '../agentsView.js';
+import { activeTabId, chatTabs, closeChatTab, moveChatTab, openChatTab, tabShortcut } from '../chatTabs.js';
 export { LAYOUT_LABEL } from '../components/WallViewMenu.js';
 import { needsProviderSetup } from '../components/providers/providerSetup.js';
 import { newScreenLayout, reusableEmptyChat, shouldStartFromEmptyWall } from '../emptyWallStart.js';
@@ -138,7 +141,13 @@ export function CommandCenterView() {
   const saved = board.wall;
   useEffect(() => { immersion.im = board.im; }, [board.im]);
   // What the screen shows. Everything below reads this; only saving reads `saved`.
-  const wall = useMemo(() => immersed(board.wall, board.im), [board.wall, board.im]);
+  // Tabs (#4957) show the wall's Single agent view with a strip of its chats on top.
+  // Only what is drawn changes: the saved wall keeps the board's own layout for when it comes back.
+  const tabsView = useAgentsView() === 'tabs';
+  const wall = useMemo(() => {
+    const shown = immersed(board.wall, board.im);
+    return tabsView && shown.layout.mode !== 'focus' ? { ...shown, layout: { ...shown.layout, mode: 'focus' as const } } : shown;
+  }, [board.wall, board.im, tabsView]);
   /** Bookkeeping on the saved wall (reconciling with the chat list): no immersion involved. */
   const setWallState = useCallback((update: (s: CommandWallState) => CommandWallState) => setBoard((b) => {
     const next = update(b.wall);
@@ -427,7 +436,7 @@ export function CommandCenterView() {
     const ref = refId ?? (kind === 'chat' ? await newChat() : kind === 'terminal' ? await newTerminal() : kind);
     // Placed on another screen: that window opens it; nothing to add here.
     if (fresh && !(await keepNewChat(ref))) return;
-    setWall((w) => openWallPane(w, kind, ref));
+    setWall((w) => (tabsView && kind === 'chat' ? openChatTab(w, ref) : openWallPane(w, kind, ref)));
     if (kind === 'chat' || kind === 'terminal') setSelected(ref);
   };
   /** A one-click add that failed says so, instead of silently opening nothing. */
@@ -479,12 +488,25 @@ export function CommandCenterView() {
     if (chat.archivedAt) { setArchivedId(chat.id); return; }
     setArchivedId(null);
     setWall((w) => {
-      const opened = openWallPane(w, 'chat', chat.id);
+      const opened = tabsView ? openChatTab(w, chat.id) : openWallPane(w, 'chat', chat.id);
       return keepLayout || opened.layout.mode === 'focus' ? opened : { ...opened, layout: { ...opened.layout, mode: 'focus' } };
     });
     setSelected(chat.id);
-  }, [focusRequest, listsReady, sessions, setWall]);
+  }, [focusRequest, listsReady, sessions, setWall, tabsView]);
   const agentsOnWall = useMemo(() => wallAgents(wall.root), [wall.root]);
+  // The tabs are the wall's chat windows (see chatTabs.ts): same status the windows show.
+  const tabs = useMemo(() => {
+    if (!tabsView) return [];
+    const isRunning = (s: SessionSummary): boolean => running.has(s.id) || (childrenOf.get(s.id) ?? []).some(isRunning);
+    return chatTabs(wall, sessions, isRunning, pending);
+  }, [tabsView, wall, sessions, running, childrenOf, pending]);
+  const activeTab = tabsView ? activeTabId(wall) : null;
+  const selectTab = useCallback((id: string) => selectAgent(id), [selectAgent]);
+  const closeTab = useCallback((id: string) => setWall((w) => closeChatTab(w, id)), [setWall]);
+  const moveTab = useCallback((from: string, to: string) => setWall((w) => {
+    const root = moveChatTab(w.root, from, to);
+    return root === w.root ? w : { ...w, root };
+  }), [setWall]);
   // Zones are drawn everywhere but Focus, so only there do the cards carry no zone colour.
   const agentTints = useMemo(() => (wall.layout.mode === 'focus' ? undefined : agentZoneTints(wall.root)), [wall.root, wall.layout.mode]);
   const panel = readAgentPanel(wall.agentPanel);
@@ -534,7 +556,15 @@ export function CommandCenterView() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (useStore.getState().view !== 'command' || document.visibilityState === 'hidden' || !viewRef.current?.getClientRects().length || e.defaultPrevented || e.repeat || e.isComposing) return;
-      const mode = wallLayoutShortcut(e);
+      const tab = tabsView ? tabShortcut(e) : null;
+      if (tab !== null) {
+        const pick = wallAgents(wall.root)[tab];
+        if (!pick) return;
+        e.preventDefault();
+        typeInto(pick.refId);
+        return;
+      }
+      const mode = tabsView ? null : wallLayoutShortcut(e);
       if (mode) {
         e.preventDefault();
         setWall((w) => ({ ...w, layout: { ...w.layout, mode } }));
@@ -556,7 +586,7 @@ export function CommandCenterView() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [wall.root, selected, typeInto, setWall]);
+  }, [wall.root, selected, typeInto, setWall, tabsView]);
   const chatFinderOpen = useStore((s) => s.chatFinderOpen);
   const onAgentsView = useStore((s) => s.view) === 'command';
   // Waits for first-run setup to close: it would otherwise open on top of the wizard.
@@ -596,7 +626,7 @@ export function CommandCenterView() {
   return (
     <div ref={viewRef} className="flex h-full min-h-0 flex-col -mt-px gap-2 pb-0 pl-1 pr-px pt-0">
       {showZonesIntro && <Suspense fallback={null}><ZonesIntro onClose={() => setWall((w) => ({ ...w, zonesIntro: true }))} /></Suspense>}
-      <WallToolbar wall={wall} setWall={setWall} addOpen={addOpen} setAddOpen={setAddOpen} onPickMultiAgent={() => setMultiAgentPicked(true)} pluginPanels={pluginPanels}
+      <WallToolbar tabs={tabsView} wall={wall} setWall={setWall} addOpen={addOpen} setAddOpen={setAddOpen} onPickMultiAgent={() => setMultiAgentPicked(true)} pluginPanels={pluginPanels}
         onAdd={(kind) => {
           setArchivedId(null);
           const add = (kind === 'image' || kind === 'video') ? newChat({ kind: 'chat', chatType: kind }).then((id) => addFromToolbar('chat', id, true)) : addFromToolbar(kind);
@@ -625,6 +655,8 @@ export function CommandCenterView() {
         zoneTints={agentTints}
         onClosePanel={() => setWall((w) => ({ ...w, agentPanel: { ...readAgentPanel(w.agentPanel), show: false } }))} /></div>}
       <div className="wall-column">
+      {tabsView && <ChatTabs tabs={tabs} activeId={archivedId ? null : activeTab} onSelect={selectTab} onClose={closeTab} onMove={moveTab}
+        onNew={() => { setArchivedId(null); void addFromToolbar('chat').catch(reportAddFailure); }} />}
       {archivedId ? <div className="panel panel-ring flex min-h-0 flex-1 flex-col overflow-hidden"><button className="btn btn-ghost self-start" onClick={() => setArchivedId(null)}>Back to active agents</button><ChatPane key={archivedId} sessionId={archivedId} readOnly /></div> : <CommandWall
         loading={!listsReady}
         state={wall}
@@ -664,8 +696,11 @@ export function WallToolbar({
   pluginPanels = [],
   onPick,
   onPickMultiAgent,
+  tabs,
 }: {
   wall: CommandWallState;
+  /** The Agents page shows chats as tabs (#4957). */
+  tabs?: boolean;
   setWall: (update: (s: CommandWallState) => CommandWallState) => void;
   addOpen: boolean;
   setAddOpen: React.Dispatch<React.SetStateAction<boolean>>;
@@ -719,7 +754,7 @@ export function WallToolbar({
           })} plugins={pluginPanels} onAddPlugin={(id) => setWall((w) => openWallPane(w, id as PaneKind, id))} />
         </div>
         {addOpen && onPick && <AgentWindowDropdown anchorRef={addButtonRef} onClose={() => setAddOpen(false)} onAdd={onPick} />}
-        <WallViewMenu wall={wall} setWall={setWall} onPickMultiAgent={onPickMultiAgent} />
+        <WallViewMenu wall={wall} setWall={setWall} onPickMultiAgent={onPickMultiAgent} tabs={tabs} />
       </div>
     </div>
   );

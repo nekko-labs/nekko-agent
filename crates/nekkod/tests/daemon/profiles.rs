@@ -242,6 +242,112 @@ async fn a_flat_folder_with_profiles_on_moves_into_profile_folders_and_each_read
     let _ = std::fs::remove_dir_all(&data);
 }
 
+/// A call as `nekko-agent` makes it on the daemon's own wire: it says it is the
+/// CLI, and names a profile (`--profile`) or leaves it to the active one.
+async fn cli(port: u16, channel: &str, args: Value, profile: Option<&str>) -> (u16, Value) {
+    let mut req = reqwest::Client::new()
+        .post(format!("http://127.0.0.1:{port}/api/{channel}"))
+        .header(reqwest::header::CONNECTION, "close")
+        .header("x-nekko-caller", "cli")
+        .bearer_auth(TOKEN)
+        .json(&json!({ "args": args }));
+    if let Some(p) = profile {
+        req = req.header("x-nekko-profile", p);
+    }
+    let res = req.send().await.unwrap();
+    (res.status().as_u16(), res.json().await.unwrap_or(Value::Null))
+}
+
+/// Two migrated profiles, Home (active) and Work, with a chat each.
+fn two_migrated(name: &str) -> (std::path::PathBuf, Daemon) {
+    let data = std::env::temp_dir().join(format!("nekkod-profile-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(data.join("sessions")).unwrap();
+    let settings = with(json!({ "experimental": { "profiles": true }, "theme": "dark" }), two_profiles("p_home"));
+    std::fs::write(data.join("settings.json"), settings.to_string()).unwrap();
+    for (id, profile) in [("s_mk1_home", "p_home"), ("s_mk1_work", "p_work")] {
+        let chat =
+            json!({ "id": id, "title": id, "profileId": profile, "messages": [], "createdAt": 1, "updatedAt": 1 });
+        std::fs::write(data.join(format!("sessions/{id}.json")), chat.to_string()).unwrap();
+    }
+    let d = start_with(&data);
+    (data, d)
+}
+
+/// The CLI is bound to one profile: what it names, else the active one. It
+/// lists, reads and hears only that profile's chats; another profile's chat
+/// is "not found", and nothing it reads names another profile.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_cli_is_bound_to_the_profile_it_names_or_the_active_one() {
+    let (data, d) = two_migrated("cli");
+    let ids = |list: &Value| -> Vec<String> {
+        list.as_array().into_iter().flatten().filter_map(|c| c["id"].as_str().map(str::to_string)).collect()
+    };
+    // The Local Web UI (no CLI header) sees every profile: the mixed wall.
+    let (_, all) = post(d.port, "sessions:summaries", json!([]), Some(TOKEN)).await;
+    assert!(ids(&all).contains(&"s_mk1_home".into()) && ids(&all).contains(&"s_mk1_work".into()), "{all}");
+
+    // No --profile: the active one, Home.
+    let (status, home) = cli(d.port, "sessions:summaries", json!([]), None).await;
+    assert_eq!(status, 200, "{home}");
+    assert_eq!(ids(&home), vec!["s_mk1_home"]);
+    // --profile by name (any case) or id.
+    for named in ["work", "Work", "p_work"] {
+        let (_, work) = cli(d.port, "sessions:summaries", json!([]), Some(named)).await;
+        assert_eq!(ids(&work), vec!["s_mk1_work"], "{named}");
+    }
+    let (status, body) = cli(d.port, "sessions:summaries", json!([]), Some("Nope")).await;
+    assert_eq!(status, 400);
+    assert!(body["error"].as_str().unwrap().contains("No profile named"), "{body}");
+
+    // Another profile's chat reads exactly as one that never existed.
+    let work = Some("Work");
+    let (_, theirs) = cli(d.port, "session:get", json!(["s_mk1_home"]), work).await;
+    let (_, never) = cli(d.port, "session:get", json!(["s_mk1_none"]), work).await;
+    assert_eq!(theirs, never);
+    assert_eq!(theirs["error"], "Session not found");
+    let (status, mine) = cli(d.port, "session:get", json!(["s_mk1_work"]), work).await;
+    assert_eq!(status, 200, "{mine}");
+    assert_eq!(mine["id"], "s_mk1_work");
+    let opts = json!({ "sessionId": "s_mk1_home", "providerId": "p1", "modelId": "m", "text": "hi" });
+    let (_, sent) = cli(d.port, "chat:send", json!([opts]), work).await;
+    assert_eq!(sent["error"], "Session not found", "{sent}");
+
+    // No profileId reaches another profile; profiles are the app's to manage.
+    let (_, made) = cli(d.port, "session:create", json!([null, { "profileId": "p_home" }]), work).await;
+    assert!(made["error"].as_str().unwrap().contains("no such profile"), "{made}");
+    let (_, made) = cli(d.port, "session:create", json!([null]), work).await;
+    assert_eq!(made["profileId"], "p_work", "{made}");
+    let (_, refused) = cli(d.port, "profiles:sharedFolders", json!([]), work).await;
+    assert!(refused["error"].as_str().unwrap().contains("only available in the app"), "{refused}");
+    let (_, refused) = cli(d.port, "settings:update", json!([{ "activeProfileId": "p_work" }]), work).await;
+    assert!(refused["error"].is_string(), "{refused}");
+
+    // Its settings are Work's, and name Work alone.
+    let (_, settings) = cli(d.port, "settings:get", json!([]), work).await;
+    assert_ne!(settings["theme"], "dark", "Home's theme: {settings}");
+    assert_eq!(settings["profiles"].as_array().unwrap().len(), 1, "{settings}");
+    assert_eq!(settings["activeProfileId"], "p_work");
+    assert!(!settings.to_string().contains("\"Home\""), "{settings}");
+    let (_, home_settings) = cli(d.port, "settings:get", json!([{ "profileId": "p_home" }]), work).await;
+    assert!(home_settings["error"].as_str().unwrap().contains("no such profile"), "{home_settings}");
+
+    // Its event socket hears Work's chats only.
+    let mut events = ws(d.port, &format!("/api/events?token={TOKEN}&caller=cli&profile=Work"), None).await.unwrap();
+    for id in ["s_mk1_home", "s_mk1_work"] {
+        let (status, body) =
+            post(d.port, "chat:queue", json!([id, { "text": "later", "clientMessageId": id }]), Some(TOKEN)).await;
+        assert_eq!(status, 200, "{body}");
+    }
+    let mut heard = Vec::new();
+    while let Some(frame) = next_json(&mut events, Duration::from_secs(3)).await {
+        heard.push(frame["payload"]["sessionId"].as_str().unwrap_or("(none)").to_string());
+    }
+    assert_eq!(heard, vec!["s_mk1_work"], "{heard:?}");
+    drop(d);
+    let _ = std::fs::remove_dir_all(&data);
+}
+
 /// A folder per profile, Home active, for the channels a chat and a screen
 /// both call: work done for a Work chat must read Work's providers, keys and
 /// sign-ins, never the active profile's. Home's settings are the flat folder's (the migration gives them to Home);

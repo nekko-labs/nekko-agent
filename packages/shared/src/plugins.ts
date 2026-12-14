@@ -33,6 +33,8 @@ export interface InstalledPlugin {
   installedAt: number;
   /** On Nekko's plugin safety list (#4338): it stays installed but does nothing. */
   blocked?: PluginBlocked;
+  /** A development copy of an official plugin (#4948), `dev.<id>`: unverified, removed when `plugin dev --official` stops. */
+  dev?: boolean;
   /** Set for a plugin installed from a Git URL (#4825); a catalog plugin has none. */
   source?: PluginGitSource;
 }

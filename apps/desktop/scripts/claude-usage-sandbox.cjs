@@ -41,7 +41,7 @@ app.whenReady().then(async () => {
       assert.match(text, /Studio · Team/);
       assert.match(text, /Personal · Max/);
       assert.match(text, /No usage reported yet/);
-      assert.match(text, /Last reported/);
+      assert.doesNotMatch(text, /Last reported/);
     }
     await shot('compare');
     if (!before) {

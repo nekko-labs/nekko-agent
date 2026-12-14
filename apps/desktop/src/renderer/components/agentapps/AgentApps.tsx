@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { AGENT_APPS, acpAgentProvider, acpProviderId, type AgentAppDef, type AppConfigAction, type AppConfigStatus } from '@nekko-agent/shared';
 import { useStore } from '../../store.js';
 import { Group, Row, Toggle } from '../primitives/index.js';
 import { AppConfigDialog, fileName } from '../appconfig/AppConfigDialog.js';
 import { AgentAppMark } from './AgentAppMark.js';
 import { agentAppRowPlan, type AgentAppRowPlan } from './agentAppRows.js';
-import { forgetAgentAppDetection, useAgentAppDetection } from './useAgentAppDetection.js';
+import { useAgentAppDetection } from './useAgentAppDetection.js';
 
 // `navigator.platform` reads Win32, MacIntel or Linux on the desktop shell and in a browser alike.
 const hostPlatform = () => (typeof navigator === 'undefined' ? '' : navigator.platform);
@@ -28,7 +28,7 @@ type OpenIn = { kind: 'path'; path: string } | null;
  * runs in a visible terminal, on a click.
  */
 export function AgentApps() {
-  const { found, failed, refresh } = useAgentAppDetection();
+  const { checks, refresh } = useAgentAppDetection();
   const settings = useStore((s) => s.settings);
   const activeProjectId = useStore((s) => s.activeProjectId);
   const runInNekkoTerminal = useStore((s) => s.runInNekkoTerminal);
@@ -36,33 +36,10 @@ export function AgentApps() {
   const pushToast = useStore((s) => s.pushToast);
   const providers = useStore((s) => s.providers);
   const refreshProviders = useStore((s) => s.refreshProviders);
-  // The apps that can run a chat here (over ACP), installed: only they get the Local model switch.
-  const [chatApps, setChatApps] = useState<Set<string>>(new Set());
-  useEffect(() => {
-    // A host without it (an older daemon) only loses the switch.
-    Promise.resolve().then(() => window.nekko.acpApps()).then(
-      (apps) => setChatApps(new Set(apps.filter((a) => a.installed).map((a) => a.id))),
-      () => setChatApps(new Set()),
-    );
-  }, [found]);
   const [installing, setInstalling] = useState<string | null>(null);
   const [openIn, setOpenIn] = useState<OpenIn>(null);
-  const [writers, setWriters] = useState<Record<string, AppConfigStatus | false>>({});
   const [dialog, setDialog] = useState<{ app: AgentAppDef; action: AppConfigAction } | null>(null);
   const platform = hostPlatform();
-
-  // Which installed config-file apps Nekko can write to, and what it already changed there.
-  const loadWriters = useCallback(() => {
-    if (!found) return;
-    for (const app of AGENT_APPS) {
-      if (app.models.kind !== 'config-file' || !found[app.id]?.installed) continue;
-      window.nekko.appConfigStatus(app.id).then(
-        (status) => setWriters((w) => ({ ...w, [app.id]: status })),
-        () => setWriters((w) => ({ ...w, [app.id]: false })),
-      );
-    }
-  }, [found]);
-  useEffect(loadWriters, [loadWriters]);
 
   const folders = settings?.workspaces ?? [];
   const project = openIn ? undefined : folders.find((f) => f.id === activeProjectId);
@@ -79,9 +56,7 @@ export function AgentApps() {
   };
 
   const runInstall = async (app: AgentAppDef, command: string) => {
-    const ok = await runInNekkoTerminal({ title: `Install ${app.name}`, command });
-    // The install happens in the terminal; look again when the person comes back here.
-    if (ok) forgetAgentAppDetection();
+    await runInNekkoTerminal({ title: `Install ${app.name}`, command });
   };
 
   const open = (app: AgentAppDef, withModels = false) => {
@@ -109,28 +84,30 @@ export function AgentApps() {
   // A subscription app (Antigravity CLI) is set up as its plan, from Add provider, which installs and signs in too.
   const inPicker = (app: AgentAppDef) => !!providers?.some((p) => p.id === acpProviderId(app.id));
 
-  const rows = AGENT_APPS.map((app) => ({
-    app,
-    plan: agentAppRowPlan(app, found?.[app.id], {
-      platform,
-      hasWriter: app.models.kind === 'config-file' ? (writers[app.id] === undefined ? undefined : writers[app.id] !== false) : undefined,
-    }),
-  }));
+  const rows = AGENT_APPS.map((app) => {
+    const check = checks[app.id];
+    const result = typeof check === 'object' ? check : undefined;
+    const writer = result?.writer;
+    const plan = agentAppRowPlan(app, result?.found, { platform, hasWriter: writer === undefined ? undefined : !!writer });
+    return { app, plan, check, writer, chat: result?.found.chat };
+  });
 
   return (
     <div data-agent-apps>
       <p className="mb-5 flex flex-wrap items-baseline gap-x-2 text-xs text-ink-faint" data-agent-apps-folder>
         {folderLabel ? <>Opens in <span className="text-ink-soft">{folderLabel}</span></> : 'Opens in your home folder'}
         <button type="button" className="text-xs text-ink-soft underline-offset-2 hover:text-ink hover:underline" onClick={() => void chooseFolder()}>Choose a folder</button>
-        {failed && <span className="text-warning-text" role="status">Could not check which apps are installed. <button type="button" className="underline" onClick={refresh}>Try again</button></span>}
       </p>
       <Group>
-        {rows.map(({ app, plan }) => (
+        {rows.map(({ app, plan, check, writer, chat }) => (
           <AgentAppRow
             key={app.id}
             app={app}
             plan={plan}
-            status={writers[app.id] || null}
+            status={writer || null}
+            checking={check === 'pending'}
+            failed={check === 'failed'}
+            onCheck={() => void refresh(app)}
             installOpen={installing === app.id}
             onToggleInstall={() => setInstalling((id) => (id === app.id ? null : app.id))}
             onCopy={copy}
@@ -138,7 +115,7 @@ export function AgentApps() {
             onOpen={(withModels) => open(app, withModels)}
             onClaudeSetup={() => openAddProvider('claude-code')}
             onUseModels={(action) => setDialog({ app, action })}
-            localModel={chatApps.has(app.id) && !app.plan ? localModelOf(app) : null}
+            localModel={chat && !app.plan ? localModelOf(app) : null}
             inPicker={app.plan ? inPicker(app) : null}
             onPlanSetup={() => openAddProvider('gemini')}
             onLocalModel={(on) => void setLocalModel(app, on)}
@@ -153,7 +130,7 @@ export function AgentApps() {
           confirm={dialog.action.startsWith('undo:') ? 'Undo' : `Write to ${dialog.app.name}`}
           toggle={!dialog.action.startsWith('undo:') && DEFAULT_TOGGLE[dialog.app.id] ? { key: 'makeDefault', label: DEFAULT_TOGGLE[dialog.app.id]! } : undefined}
           onClose={() => setDialog(null)}
-          onDone={loadWriters}
+          onDone={() => void refresh(dialog.app)}
         />
       )}
     </div>
@@ -162,11 +139,14 @@ export function AgentApps() {
 
 /** One app: what is true of it now on the row, what can be done on its trailing actions. */
 export function AgentAppRow({
-  app, plan, status = null, installOpen = false, localModel = null, inPicker = null,
+  app, plan, checking = false, failed = false, onCheck, status = null, installOpen = false, localModel = null, inPicker = null,
   onToggleInstall = () => {}, onCopy = () => {}, onInstall = () => {}, onOpen = () => {}, onClaudeSetup = () => {}, onUseModels = () => {}, onLocalModel = () => {}, onPlanSetup = () => {},
 }: {
   app: AgentAppDef;
   plan: AgentAppRowPlan;
+  checking?: boolean;
+  failed?: boolean;
+  onCheck?: () => void;
   status?: AppConfigStatus | null;
   installOpen?: boolean;
   onToggleInstall?: () => void;
@@ -184,7 +164,9 @@ export function AgentAppRow({
   onPlanSetup?: () => void;
 }) {
   const applied = !!status?.applied['use-nekko'];
-  const detail = plan.state === 'checking' ? 'Checking…'
+  const detail = failed ? 'Could not check installation'
+    : checking ? 'Checking…'
+    : plan.state === 'checking' ? undefined
     : plan.state === 'missing' ? 'Not installed'
     : !app.bin ? 'A plain shell'
     : [plan.version, applied ? "On Nekko's models" : plan.models === 'not-yet' ? "Nekko's models: not available yet" : null, inPicker ? `${app.plan} connected` : null].filter(Boolean).join(' · ') || 'Installed';
@@ -201,6 +183,11 @@ export function AgentAppRow({
           />
         </div>
         <span className="flex flex-wrap items-center gap-1 pb-2 pl-9 sm:pb-0 sm:pl-0">
+          {app.bin && onCheck && (
+            <button type="button" className={action} disabled={checking} onClick={onCheck} data-check-installation>
+              {failed ? 'Try again' : plan.state === 'checking' ? 'Check installation' : 'Refresh'}
+            </button>
+          )}
           {plan.state === 'missing' && plan.installCommand && inPicker === null && (
             <button type="button" className={action} aria-expanded={installOpen} onClick={onToggleInstall}>Install</button>
           )}

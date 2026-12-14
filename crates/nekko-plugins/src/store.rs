@@ -26,6 +26,8 @@ const STATE_FILE: &str = "state.json";
 /// Nekko's plugin safety list as last fetched (#4338).
 const KILL_LIST_FILE: &str = "kill-list.json";
 const STATE_FORMAT: u64 = 1;
+/// The ids of development copies of official plugins (#4948), removed at the next start.
+const DEV_FILE: &str = "dev-official.json";
 
 /// One installed plugin, as the store records it.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -510,8 +512,63 @@ impl Store {
         let p = state.remove(at);
         self.write_state(&state)?;
         let _ = std::fs::remove_dir_all(self.root.join(&p.id));
+        self.unmark_dev(id);
         self.log("removed", &p);
         Ok(p)
+    }
+
+    fn dev_ids(&self) -> Vec<String> {
+        std::fs::read_to_string(self.root.join(DEV_FILE))
+            .ok()
+            .and_then(|t| serde_json::from_str::<Vec<String>>(&t).ok())
+            .unwrap_or_default()
+    }
+
+    fn write_dev_ids(&self, ids: &[String]) {
+        let path = self.root.join(DEV_FILE);
+        if ids.is_empty() {
+            let _ = std::fs::remove_file(path);
+        } else {
+            let _ = std::fs::create_dir_all(&self.root);
+            let _ = std::fs::write(path, serde_json::to_string(ids).unwrap_or_default());
+        }
+    }
+
+    /// Records that `id` is a development copy of an official plugin (#4948), to be removed when
+    /// `plugin dev --official` stops, or at the next start if it was killed. Only a `dev.` id.
+    pub fn mark_dev(&self, id: &str) {
+        let mut ids = self.dev_ids();
+        if id.starts_with("dev.") && !ids.iter().any(|i| i == id) {
+            ids.push(id.to_string());
+            self.write_dev_ids(&ids);
+        }
+    }
+
+    fn unmark_dev(&self, id: &str) {
+        let mut ids = self.dev_ids();
+        if ids.iter().any(|i| i == id) {
+            ids.retain(|i| i != id);
+            self.write_dev_ids(&ids);
+        }
+    }
+
+    /// Whether `id` is a development copy recorded by [`Store::mark_dev`].
+    pub fn is_dev(&self, id: &str) -> bool {
+        self.dev_ids().iter().any(|i| i == id)
+    }
+
+    /// Removes every development copy still recorded: what a killed `plugin dev --official`
+    /// left behind. Returns the ids removed. Run once when the engine starts.
+    pub fn remove_dev_leftovers(&self) -> Vec<String> {
+        let mut gone = Vec::new();
+        for id in self.dev_ids() {
+            if id.starts_with("dev.") && self.remove(&id).is_ok() {
+                gone.push(id);
+            }
+        }
+        // Whatever is left in the record is not installed any more.
+        self.write_dev_ids(&[]);
+        gone
     }
 }
 

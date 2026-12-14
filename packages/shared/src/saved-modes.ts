@@ -168,9 +168,17 @@ export function sameModeOptions(a: SavedModeOptions, b: SavedModeOptions): boole
   return sameList(a.disabledTools, b.disabledTools);
 }
 
-/** The saved mode a chat is in right now, if its settings match one exactly. */
+/** How many settings a mode pins: the ones it leaves unset match anything. */
+const pinned = (m: SavedMode) => Object.values(m.options).filter((v) => v !== undefined).length;
+
+/**
+ * The saved mode a chat is in right now, if its settings match one exactly.
+ * When several fit, the one that pins the most settings names it: an older
+ * mode that leaves most of them unset (Deep work, say) fits nearly any chat and
+ * must not take the name from the mode the chat was actually put in.
+ */
 export function matchSavedMode(modes: SavedMode[], current: SavedModeOptions): SavedMode | undefined {
-  return modes.find((m) => sameModeOptions({
+  const fits = modes.filter((m) => sameModeOptions({
     ...m.options,
     effort: m.options.effort ?? current.effort,
     disabledMcpServers: m.options.disabledMcpServers ?? current.disabledMcpServers,
@@ -181,6 +189,8 @@ export function matchSavedMode(modes: SavedMode[], current: SavedModeOptions): S
     guidance: m.options.guidance ?? current.guidance,
     toolApproach: m.options.toolApproach ?? current.toolApproach,
   }, current));
+  // Ties keep the list's order.
+  return fits.reduce<SavedMode | undefined>((best, m) => (!best || pinned(m) > pinned(best) ? m : best), undefined);
 }
 
 /** The per-chat fields a model scope sets; `localModel` keeps a chat on a local model out of Cloud only. */

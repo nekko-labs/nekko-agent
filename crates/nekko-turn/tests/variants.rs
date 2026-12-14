@@ -17,7 +17,13 @@ fn compaction_keeps_the_cut_and_measures_only_live_history() {
         json!({"role":"assistant", "content":"work ".repeat(200), "createdAt":2}),
         json!({"role":"user", "content":"recent question", "createdAt":3}),
     ];
-    let plan = CompactionPlan { base: 1, summarized: 3, recent: messages[3..].to_vec(), text: String::new(), created_at: Some(json!(2)) };
+    let plan = CompactionPlan {
+        base: 1,
+        summarized: 3,
+        recent: messages[3..].to_vec(),
+        text: String::new(),
+        created_at: Some(json!(2)),
+    };
     let marker = compaction_result(&messages, &plan, "new", "summary", json!(4));
     let result = &marker["compaction"];
     assert_eq!(marker["createdAt"], 2);

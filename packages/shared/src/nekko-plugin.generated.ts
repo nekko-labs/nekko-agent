@@ -29,7 +29,7 @@ export const PLUGIN_CONTRIBUTION_LEVELS: Record<keyof PluginContributes, PluginL
 };
 
 /** A theme preset; every colour is `#rrggbb`. Surface and ink colours are optional. */
-export interface PluginTheme { id: string; label: string; mode: 'light' | 'dark'; accent: string; accent2: string; swatch: string[]; paper?: string; surface?: string; surface2?: string; ink?: string; inkSoft?: string; inkFaint?: string; line?: string }
+export interface PluginTheme { id: string; label: string; mode: 'light' | 'dark'; accent: string; accent2: string; swatch: string[]; paper?: string; surface?: string; surface2?: string; ink?: string; inkSoft?: string; inkFaint?: string; line?: string; font?: 'geist' | 'geist-mono'; corners?: 'round' | 'small' | 'square'; density?: 'comfortable' | 'compact'; panes?: 'floating' | 'flat' }
 export interface PluginSurface { id: string; label: string; slots: string[]; entry: string }
 export interface PluginCommand { id: string; label: string; shortcut: string | null }
 export interface PluginLayout { id: string; label: string; entry: string }
@@ -72,9 +72,9 @@ contributes: PluginContributes;
 }
 
 /** The named places a layout fills (the surface registry, #4332). */
-export type SurfaceSlot = 'rail' | 'titlebar.start' | 'titlebar.end' | 'main' | 'board.pane' | 'board' | 'dock.monitors' | 'chat.header' | 'chat.conversation' | 'chat.composer' | 'chat.footer' | 'settings.section' | 'palette' | 'overlay';
-export type SurfaceKind = 'view' | 'pane' | 'monitor' | 'panel' | 'control' | 'command' | 'overlay' | 'layout';
-export const SURFACE_SLOTS: readonly SurfaceSlot[] = ['rail', 'titlebar.start', 'titlebar.end', 'main', 'board.pane', 'board', 'dock.monitors', 'chat.header', 'chat.conversation', 'chat.composer', 'chat.footer', 'settings.section', 'palette', 'overlay'];
+export type SurfaceSlot = 'rail' | 'titlebar.start' | 'titlebar.end' | 'statusbar.start' | 'statusbar.end' | 'main' | 'board.pane' | 'board' | 'dock.monitors' | 'chat.header' | 'chat.conversation' | 'chat.composer' | 'chat.footer' | 'settings.section' | 'palette' | 'overlay';
+export type SurfaceKind = 'view' | 'pane' | 'monitor' | 'panel' | 'control' | 'statusitem' | 'command' | 'overlay' | 'layout';
+export const SURFACE_SLOTS: readonly SurfaceSlot[] = ['rail', 'titlebar.start', 'titlebar.end', 'statusbar.start', 'statusbar.end', 'main', 'board.pane', 'board', 'dock.monitors', 'chat.header', 'chat.conversation', 'chat.composer', 'chat.footer', 'settings.section', 'palette', 'overlay'];
 /** Where a plugin's panels and monitors may go. */
 export const PLUGIN_PANEL_SLOTS: readonly SurfaceSlot[] = ['main', 'board.pane', 'chat.footer', 'settings.section'];
 export const PLUGIN_MONITOR_SLOTS: readonly SurfaceSlot[] = ['dock.monitors'];
@@ -149,6 +149,12 @@ export const OFFICIAL_SURFACES: readonly SurfaceEntry[] = [
   { id: 'control.engine', kind: 'control', label: 'Model server details', slots: ['main'], platforms: ['desktop'] },
   { id: 'control.set-tools', kind: 'control', label: 'Advanced settings', slots: ['settings.section'], platforms: ['desktop'] },
   { id: 'control.ph-monitors', kind: 'control', label: 'Monitors row', slots: ['main'], platforms: ['phone'] },
+  { id: 'control.statusbar', kind: 'control', label: 'Status bar', slots: ['main'], platforms: ['desktop'] },
+  { id: 'statusitem.branch', kind: 'statusitem', label: 'Branch', hint: 'The Git branch the chat works on', slots: ['statusbar.start', 'statusbar.end'], platforms: ['desktop'] },
+  { id: 'statusitem.folder', kind: 'statusitem', label: 'Folder', hint: 'The chat\'s main folder', slots: ['statusbar.start', 'statusbar.end'], platforms: ['desktop'] },
+  { id: 'statusitem.model', kind: 'statusitem', label: 'Model', hint: 'The model the chat uses', slots: ['statusbar.end', 'statusbar.start'], platforms: ['desktop'] },
+  { id: 'statusitem.context', kind: 'statusitem', label: 'Context used', hint: 'How much of the model\'s context the chat has used', slots: ['statusbar.end', 'statusbar.start'], platforms: ['desktop'] },
+  { id: 'statusitem.cpu', kind: 'statusitem', label: 'CPU', hint: 'How busy this computer\'s processor is', slots: ['statusbar.end', 'statusbar.start'], platforms: ['desktop'] },
   { id: 'command.new-chat', kind: 'command', label: 'New agent', hint: 'Start a new chat with an agent', slots: ['palette'], platforms: ['desktop'] },
   { id: 'command.new-terminal', kind: 'command', label: 'New terminal', hint: 'Open a shell in a new pane', slots: ['palette'], platforms: ['desktop'] },
   { id: 'command.go-artifacts', kind: 'command', label: 'Go to Library', hint: 'Files, pictures and other artifacts your chats made', slots: ['palette'], platforms: ['desktop'] },

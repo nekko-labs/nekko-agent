@@ -435,3 +435,41 @@ fn a_plugin_from_a_repository_url_remembers_where_it_came_from() {
     assert_eq!(plugin.source, None);
     assert!(serde_json::to_value(&plugin).unwrap().get("source").is_none());
 }
+
+/// A development copy of an official plugin (#4948) is removed by `remove_dev_leftovers`,
+/// which the engine runs at start after a killed `plugin dev --official`.
+#[test]
+fn a_dev_copy_left_by_a_killed_dev_run_is_removed_at_the_next_start() {
+    let manifest = r##"{"format":2,"kind":"plugin","id":"nekko.ide","name":"IDE","version":"1.0.0","contributes":{"themes":[
+        {"id":"t","label":"T","mode":"dark","accent":"#4d9df8","accent2":"#c792ea","paper":"#1e1f22","surface":"#26282c",
+        "surface2":"#2e3035","line":"#393b40","ink":"#dfe1e5","inkSoft":"#a9adb5","inkFaint":"#868a92"}]}}"##;
+    let files = std::collections::BTreeMap::from([("nekko.json".to_string(), manifest.as_bytes().to_vec())]);
+    let dev = nekko_plugins::authoring::dev_package(Ok(files)).unwrap();
+    let dir = scratch();
+    let store = Store::new(&dir);
+    let Outcome::NeedsApproval { inspection } = store.install(&dev, None).unwrap() else { panic!("expected approval") };
+    let dev_fp = inspection.fingerprint.clone();
+    store.install(&dev, Some(&dev_fp)).unwrap();
+    store.mark_dev("dev.nekko.ide");
+    // An ordinary plugin beside it is never recorded, whatever it is asked.
+    let other = package("1.0.0", THEME, &[("themes/calm.json", "{}")]);
+    let Outcome::NeedsApproval { inspection } = store.install(&other, None).unwrap() else { panic!() };
+    store.install(&other, Some(&inspection.fingerprint)).unwrap();
+    store.mark_dev("com.example.calm");
+    assert!(store.is_dev("dev.nekko.ide") && !store.is_dev("com.example.calm"));
+    assert!(!store.list().unwrap().iter().find(|p| p.id == "dev.nekko.ide").unwrap().verified);
+
+    // Killed: a new Store (a new engine) finds the record and removes the copy only.
+    let restarted = Store::new(&dir);
+    assert_eq!(restarted.remove_dev_leftovers(), vec!["dev.nekko.ide".to_string()]);
+    let ids: Vec<String> = restarted.list().unwrap().into_iter().map(|p| p.id).collect();
+    assert_eq!(ids, vec!["com.example.calm".to_string()]);
+    assert!(!dir.join("plugins/dev.nekko.ide").exists());
+    assert!(restarted.remove_dev_leftovers().is_empty());
+
+    // Stopping dev removes it the normal way, which also drops the record.
+    store.install(&dev, Some(&dev_fp)).unwrap();
+    store.mark_dev("dev.nekko.ide");
+    store.remove("dev.nekko.ide").unwrap();
+    assert!(!store.is_dev("dev.nekko.ide"));
+}

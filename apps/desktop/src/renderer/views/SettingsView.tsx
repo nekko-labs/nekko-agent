@@ -15,7 +15,7 @@ import { openWhatsNew } from '../whatsNew.js';
 import { hasNotices, OpenSourceLicenses } from '../components/OpenSourceLicenses.js';
 import { ThemePresetPicker } from '../components/ThemePresetPicker.js';
 import { pixelWaveFor } from '../components/PixelWaveBackground.js';
-import { DEFAULT_SPEC_METHODOLOGY, SPEC_METHODOLOGIES, ORCHESTRATION_STRATEGIES, DEFAULT_ORCHESTRATION, MAX_OUTPUT_TOKENS_RANGE, clampMaxOutputTokens, updateChecks, DEFAULT_TURN_WRAPPER } from '@nekko-agent/shared';
+import { DEFAULT_SPEC_METHODOLOGY, SPEC_METHODOLOGIES, ORCHESTRATION_CHOICES, DEFAULT_ORCHESTRATION, MAX_OUTPUT_TOKENS_RANGE, clampMaxOutputTokens, updateChecks, DEFAULT_TURN_WRAPPER } from '@nekko-agent/shared';
 import { ArchiveIcon, CloudIcon, CodeIcon, CubeIcon, GlobeIcon, PhoneIcon, ShieldIcon, SlidersIcon, SunIcon, RobotIcon, UserIcon, WandIcon, WrenchIcon } from '../icons.js';
 import { VoiceSettings } from '../components/VoiceSettings.js';
 import { RemoteAccess } from '../components/RemoteAccess.js';
@@ -444,7 +444,7 @@ export function SettingsView() {
                   label="Orchestration mode"
                   value={(settings.orchestration ?? DEFAULT_ORCHESTRATION).strategy}
                   onChange={(strategy) => update({ orchestration: { ...(settings.orchestration ?? DEFAULT_ORCHESTRATION), strategy } })}
-                  items={ORCHESTRATION_STRATEGIES.map((st) => ({ value: st.id, label: st.label, detail: st.description }))}
+                  items={ORCHESTRATION_CHOICES.map((st) => ({ value: st.id, label: st.label, detail: st.description }))}
                 />
                 {(settings.orchestration ?? DEFAULT_ORCHESTRATION).strategy !== 'solo' && ([
                   { key: 'maxDepth', label: 'Max nesting depth', min: 1, max: 4 },
