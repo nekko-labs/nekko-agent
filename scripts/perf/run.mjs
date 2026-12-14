@@ -26,6 +26,8 @@
  *                'memory' (GPU tile memory and leaks, see measureMemory), or one of the
  *                report-only probes: 'long-stream', 'concurrent', 'startup', 'idle'
  *                ('extras' runs all four). They are measured and printed, never gating.
+ * --page-visits  after each startup sample, time six Settings/Models/Agents laps
+ * --large-draft  seed an unrelated 2M-character draft in the latency fixture
  * --profile      write a CPU profile and a main-thread trace of each measured phase
  *                and print where the time went
  * --timeline     only the main-thread traces of --profile (no CPU profiler overhead)
@@ -90,6 +92,8 @@ const CFG = {
   keySamples: QUICK ? 40 : 150,
   keyGapMs: 45,
   termSamples: QUICK ? 30 : 100,
+  largeDraft: flag('large-draft'),
+  pageVisits: flag('page-visits'),
   warmSwitches: QUICK ? 10 : 40,
   coldCycles: QUICK ? 1 : 3,
   traceSeconds: QUICK ? 3 : 6,
@@ -205,6 +209,11 @@ async function openApp({ appUrl, cdpPort, vsync, pump = false, gpu = flag('no-gp
 
   await waitFor(`!!document.querySelector('nav button[aria-label="Agents"]')`, 'the app shell');
   await cdp.evaluate(INSTALL);
+  if (CFG.largeDraft && !vsync) await cdp.call(() => {
+    localStorage.setItem('nekko.composerDrafts', JSON.stringify({
+      other: { text: 'draft', images: ['data:image/png;base64,' + 'A'.repeat(2_000_000)], savedAt: Date.now() },
+    }));
+  });
   // Latency browsers keep their frames flowing (see FRAME_PUMP), unless
   // --no-frame-pump asks for the old behaviour (to show what it changes).
   const pumping = pump && !flag('no-frame-pump');
@@ -839,6 +848,29 @@ async function measureConcurrent({ appUrl, mock, api, ids }) {
   return { browser: app.browser.version, seconds: t.seconds, bCompletions: completions, aStillStreaming, frames: t.frames, work: t.work, busyFraction: t.busyFraction, source: t.source };
 }
 
+// Runs in the scratch renderer. Time the first and repeated DOM clicks to a
+// laid-out destination and one more frame, not completion of remote queries.
+async function pageVisits() {
+  const visits = { Settings: [], Models: [], Agents: [] };
+  const pages = { Settings: '.settings-page', Models: '.models-navigation', Agents: 'main .panel' };
+  for (let lap = 0; lap < 6; lap++) {
+    for (const [name, selector] of Object.entries(pages)) {
+      const button = document.querySelector('nav button[aria-label="' + name + '"]');
+      if (!button) throw new Error('No rail button for ' + name);
+      const start = performance.now();
+      button.click();
+      do {
+        await new Promise(requestAnimationFrame);
+        if (performance.now() - start > 2500) throw new Error('Timed out opening ' + name);
+      } while (!document.querySelector(selector)?.getClientRects().length);
+      await new Promise(requestAnimationFrame);
+      visits[name].push(Math.round(performance.now() - start));
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  }
+  return visits;
+}
+
 /**
  * Probe 3: startup. Each sample is a new browser with a new, empty profile
  * (nothing cached, no service worker) loading the Local Web UI's production
@@ -891,6 +923,12 @@ async function measureStartup({ appUrl }) {
       if (!page.startup?.interactive) throw new Error(`the main view never became interactive (saw ${JSON.stringify(page.startup)})`);
       runs.push(page);
       loaded = page.js;
+      if (CFG.pageVisits) {
+        // Keep the startup sample independent of idle prefetch and later visits.
+        await sleep(3000);
+        page.visits = await cdp.call(pageVisits);
+        log('page visits (ms) ' + JSON.stringify(page.visits));
+      }
     } finally {
       try { cdp.close(); } catch { /* gone */ }
       await browser.close();
@@ -909,7 +947,7 @@ async function measureStartup({ appUrl }) {
     loadedJsBytes: loaded.reduce((a, r) => a + (r.decoded || 0), 0),
     loadedJsFiles: loaded.length,
     build: build && { ...build, chunks: markLoaded(build.chunks, loaded.map((r) => r.name)) },
-    perRun: runs.map((r) => ({ fcp: r.startup.fcp, interactive: r.startup.interactive })),
+    perRun: runs.map((r) => ({ fcp: r.startup.fcp, interactive: r.startup.interactive, visits: r.visits })),
   };
 }
 
