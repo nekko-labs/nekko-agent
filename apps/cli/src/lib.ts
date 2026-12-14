@@ -206,7 +206,7 @@ export interface Client {
  * its shutdown signal). `longLived` is the MCP server, which may bring the
  * model server up as the app would; a one-shot command must not.
  */
-function engineClient(longLived = false): Client {
+function engineClient(longLived = false, profile?: string | null): Client {
   // A remote client (--url) still works on an unsupported platform; a local engine does not.
   const unsupported = unsupportedPlatformReason(process.platform, process.arch);
   if (unsupported) throw new Error(unsupported);
@@ -224,7 +224,7 @@ function engineClient(longLived = false): Client {
       log: (line) => console.error(line),
     }).then(async ({ daemon }) => {
       const { port, token } = await daemon.endpoint();
-      return { daemon, client: httpClient(`http://127.0.0.1:${port}`, token) };
+      return { daemon, client: httpClient(`http://127.0.0.1:${port}`, token, profile) };
     }));
   const unsubscribers = new Set<() => void>();
   const target: Partial<Client> = {
@@ -260,6 +260,44 @@ function engineClient(longLived = false): Client {
         start().then(({ client }) => (client as unknown as Record<string, (...a: unknown[]) => unknown>)[name](...args));
     },
   });
+}
+
+/**
+ * What every call says about who is calling: the CLI, bound to one profile
+ * (spec/platform/profiles.md, "Enforcement" 7). On the daemon's own wire (a
+ * private engine) the CLI acts in `profile` (a name or id), else in the
+ * profile active when it calls. Through the app's API server the token decides
+ * the profile, and naming another one is refused.
+ *
+ * `null` is the person at this computer instead (`computer serve`, which pairs
+ * other devices and so needs every profile): no binding is sent.
+ */
+export function callerHeaders(profile?: string | null): Record<string, string> {
+  if (profile === null) return {};
+  return { 'X-Nekko-Caller': 'cli', ...(profile ? { 'X-Nekko-Profile': profile } : {}) };
+}
+
+/**
+ * Remote access's state for a status summary, or `null` where this caller may
+ * not see it: remote access hands out every profile, so the daemon answers a
+ * CLI bound to one profile "only available in the app" (routes/inventory.rs).
+ * Any other failure still fails.
+ */
+export async function remoteStatusIfShown(client: Pick<Client, 'remoteStatus'>): Promise<RemoteStatus | null> {
+  try {
+    return await client.remoteStatus();
+  } catch (e) {
+    if (/only available in the app/.test(e instanceof Error ? e.message : String(e))) return null;
+    throw e;
+  }
+}
+
+/** The events socket's address: the same caller, as query parameters (a socket sets no headers). */
+export function eventsUrl(base: string, token?: string, profile?: string | null): string {
+  const query = new URLSearchParams(profile === null ? {} : { caller: 'cli' });
+  if (token) query.set('token', token);
+  if (profile) query.set('profile', profile);
+  return `${base.replace(/^http/, 'ws')}/api/events?${query.toString()}`;
 }
 
 /**
@@ -309,9 +347,13 @@ export function postWithoutTimeout(
 }
 
 /** Remote client over a running server's HTTP (`POST /api/:channel`) + WS events. */
-function httpClient(url: string, token?: string): Client {
+function httpClient(url: string, token?: string, profile?: string | null): Client {
   const base = url.replace(/\/$/, '');
-  const headers: Record<string, string> = { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...callerHeaders(profile),
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
   const post = async (channel: string, body: string) => {
     if (TURN_LONG_CHANNELS.has(channel)) return postWithoutTimeout(`${base}/api/${channel}`, headers, body);
     let res: Response;
@@ -345,7 +387,7 @@ function httpClient(url: string, token?: string): Client {
   let openP: Promise<void> | null = null;
   const connect = () => {
     if (openP) return openP;
-    const wsUrl = `${base.replace(/^http/, 'ws')}/api/events${token ? `?token=${encodeURIComponent(token)}` : ''}`;
+    const wsUrl = eventsUrl(base, token, profile);
     ws = new WebSocket(wsUrl);
     ws.onmessage = (ev) => {
       try {
@@ -454,11 +496,16 @@ function httpClient(url: string, token?: string): Client {
 
 /**
  * Build a client: `--url`, else NEKKO_URL, else the running app's link file,
- * else a private engine (nekkod) on the local data directory.
+ * else a private engine (nekkod) on the local data directory. `profile`
+ * (`--profile`, else NEKKO_PROFILE) is the profile it acts in; `person`
+ * is the person at this computer, bound to no profile (`computer serve`).
  */
-export function getClient(opts: { url?: string; token?: string; longLived?: boolean } = {}): Client {
+export function getClient(
+  opts: { url?: string; token?: string; longLived?: boolean; profile?: string; person?: boolean } = {},
+): Client {
   const target = resolveTarget(opts);
-  return target.url ? httpClient(target.url, target.token) : engineClient(opts.longLived);
+  const profile = opts.person ? null : opts.profile || brandEnv('PROFILE') || undefined;
+  return target.url ? httpClient(target.url, target.token, profile) : engineClient(opts.longLived, profile);
 }
 
 /** Resolve provider + model from flags, the session, then saved defaults. */

@@ -16,6 +16,7 @@ import { SHORTCUTS } from './shortcuts.js';
 import { loadStartup } from './startupLoad.js';
 import { hasAppChrome } from './chrome.js';
 import { TitleBar } from './components/TitleBar.js';
+import { StatusBar } from './components/StatusBar.js';
 import { ErrorBoundary } from './components/ErrorBoundary.js';
 import { NavRail } from './components/NavRail.js';
 import { railItem } from './railItems.js';
@@ -373,6 +374,8 @@ export function App() {
             title bar (and its OS buttons) reachable above it. */}
         {settingsLoaded && onboardingOpen && <ErrorBoundary label="Setup"><Suspense fallback={null}><OnboardingView key={onboardingRun} /></Suspense></ErrorBoundary>}
       </div>
+      {/* The optional status bar (#4959): branch, folder, model, context and CPU along the bottom. */}
+      {hasAppChrome && <ErrorBoundary label="Status bar"><StatusBar /></ErrorBoundary>}
 
       {/* Phone bottom tab bar: the remote-control surface. The long tail of
           destinations (models, connectors, …) stays reachable via ⌘K / More. */}

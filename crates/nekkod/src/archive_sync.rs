@@ -11,11 +11,16 @@ where
     F: Fn() -> Fut + Send + 'static,
     Fut: Future<Output = ()> + Send,
 {
+    // A profile's Cloud is opened from plain (non-async) code too, such as the
+    // registry's tests. The daemon always runs inside its runtime, where this starts.
+    let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+        return;
+    };
     let (tx, mut rx) = tokio::sync::mpsc::channel(1);
     store.set_archive_notifier(move || {
         let _ = tx.try_send(());
     });
-    tokio::spawn(async move {
+    runtime.spawn(async move {
         while rx.recv().await.is_some() {
             tokio::time::sleep(Duration::from_millis(100)).await;
             while rx.try_recv().is_ok() {}
