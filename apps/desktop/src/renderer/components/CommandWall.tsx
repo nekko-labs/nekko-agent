@@ -354,6 +354,7 @@ export function CommandWall({
   onAddWindow,
   addContent,
   loading = false,
+  takeover = false,
 }: {
   /** The chat and terminal lists have not arrived yet: an empty wall is not known to be empty. */
   loading?: boolean;
@@ -379,12 +380,20 @@ export function CommandWall({
   onNewTerminal: () => Promise<string>;
   onAddWindow: () => void;
   addContent?: React.ReactNode;
+  /**
+   * A side window is taking the screen or giving it back (#4928): the panels
+   * beside the stage moved out of, or into, the layout in one frame, so the
+   * stage changed size once, not every frame. Windows slide on screen as usual.
+   */
+  takeover?: boolean;
 }) {
   const workspaces = useStore((s) => s.workspaces);
   const computers = useStore((s) => s.computers);
   const pluginSurfaces = useStore((s) => s.pluginSurfaces) ?? [];
   const wrapRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
+  // Where the wall was last seen on screen (measured with its size), for a takeover's slides.
+  const wallOrigin = useRef<{ left: number; top: number } | null>(null);
   // The window picked up off the board, and where it would land right now.
   const [lift, setLift] = useState<{ paneId: string; target: WallDropTarget } | null>(null);
   const createRef = useRef<HTMLDivElement>(null);
@@ -416,6 +425,8 @@ export function CommandWall({
     // Hidden behind another view the wall measures nothing; keep the last real
     // size so its windows stay mounted and warm until it is shown again.
     if (width === 0 || height === 0) return;
+    const at = el.getBoundingClientRect();
+    wallOrigin.current = { left: at.left, top: at.top };
     onAspect(Math.max(1, width) / Math.max(1, height));
     setSize((s) => (s.width === width && s.height === height ? s : { width, height }));
   }, [onAspect]);
@@ -512,17 +523,6 @@ export function CommandWall({
     const r = geometry.panes.get(paneId);
     return !r || size.width === 0 ? null : r.width < COMPACT_WIDTH || r.height - 32 < COMPACT_HEIGHT;
   };
-  const seenCompanions = useRef(new Map<string, number>());
-  const [companionNotice, setCompanionNotice] = useState<WbPane | null>(null);
-  useEffect(() => {
-    if (!size.width) return;
-    for (const pane of wallAgents(state.root)) {
-      const count = workspaceCompanions(workspaces, pane.refId).length;
-      const previous = seenCompanions.current.get(pane.refId) ?? 0;
-      if (count > previous && wallArrangement(state.layout) === 'grid' && (geometry.panes.get(pane.id)?.width ?? 0) < 700) setCompanionNotice(pane);
-      seenCompanions.current.set(pane.refId, count);
-    }
-  }, [workspaces, state.root, wallArrangement(state.layout), geometry, size.width]);
   /**
    * Pick a window up by its title strip. Nothing moves yet: the window's own
    * spot turns into the landing zone and a small card lifts into the hand.
@@ -852,6 +852,16 @@ export function CommandWall({
     stage.querySelectorAll<HTMLElement>(':scope > [data-wall-pane]').forEach((el) => els.set(el.dataset.wallPane!, el));
     const before = lastPush.current;
     lastPush.current = size.width > 0 ? { ids, boxes: new Map(shownPanes), els, mode: wallArrangement(state.layout), width: size.width, height: size.height } : null;
+    // Where the wall sits on screen: in a takeover it moves at once (a panel
+    // left or joined the layout), and a slide starts from where the window was seen.
+    let shift = { x: 0, y: 0 };
+    const wrap = wrapRef.current;
+    if (takeover && wrap) {
+      const r = wrap.getBoundingClientRect();
+      const was = wallOrigin.current;
+      if (was) shift = { x: was.left - r.left, y: was.top - r.top };
+      wallOrigin.current = { left: r.left, top: r.top };
+    }
     // Windows that stayed but moved slide on a transform. Not while a window
     // is held (its own transition shows the zones opening), while a divider is
     // dragged (the preview already put them there), or when leaving Focus.
@@ -860,13 +870,19 @@ export function CommandWall({
     // the stage, and a slide started each frame made them lag, overshoot by
     // the panel's width and slide back (#4004). A slide already running plays on.
     const resized = !!before && (before.width !== size.width || before.height !== size.height);
-    if (before && !resized && !snapping && !lift && !document.body.classList.contains('wall-resizing') && !document.body.classList.contains('wall-dividing')) {
+    // A takeover resizes the stage once, so a slide is safe; leaving Single
+    // agent then, the window that was in front slides back to its place while
+    // the parked ones jump to theirs.
+    if (before && (!resized || takeover) && (!snapping || takeover) && !lift && !document.body.classList.contains('wall-resizing') && !document.body.classList.contains('wall-dividing')) {
       for (const id of ids) {
+        if (snapping && id !== snapHero) continue;
         const was = before.boxes.get(id);
         const box = shownPanes.get(id);
         const el = els.get(id);
-        if (!was || !box || !el || el.hasAttribute('data-wall-parked') || (was.x === box.x && was.y === box.y)) continue;
-        slideWindow(el, was, box);
+        if (!was || !box || !el || el.hasAttribute('data-wall-parked')) continue;
+        const from = { x: was.x + shift.x, y: was.y + shift.y };
+        if (from.x === box.x && from.y === box.y) continue;
+        slideWindow(el, from, box);
       }
     }
     if (!before || before.mode !== wallArrangement(state.layout) || state.layout.mode === 'focus' || snapping) return;
@@ -1199,7 +1215,6 @@ export function CommandWall({
         <div className="wall-drag-shield" aria-hidden />
         <div ref={cardRef} className="wall-held-card" aria-hidden><div className="wall-held-card-strip">{iconOf(heldCard.kind)}<span>{heldCard.title}</span></div></div>
       </>, document.body)}
-      {companionNotice && <div className="command-wall-notice" role="status">A companion opened in a narrow window. <button onClick={() => { focusWindow(companionNotice); setCompanionNotice(null); }}>Focus {titleOf(companionNotice)}</button><button aria-label="Dismiss companion notice" onClick={() => setCompanionNotice(null)}>×</button></div>}
       <div className="command-wall-stage" data-wall-vacant={!addContent && !state.root || undefined} style={{ height: Math.max(geometry.height, addContent ? geometry.add.y + createHeight + 64 : 0), width: size.width }}>
         <div ref={pushStageRef} className="command-wall-pane-stage" style={{ position: 'absolute', inset: 0, top: 0 }}>
         {/* Closing windows fold away here, under the live ones; React never renders into it. */}

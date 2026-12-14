@@ -55,6 +55,30 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #4928 Side windows take the screen without laying the agent out every frame (2026-12-14)
+Area: renderer
+Result: improvement (smoothness and main-thread time); worst frame on the Local Web UI probe unchanged
+Conditions: Windows 11 Pro desktop. Electron: hidden offscreen window at 1440x900, the layout-evidence fixture on a two-agent Multi-agent wall (62/38 split) with both panels open, every painted frame sampled (`apps/desktop/scripts/immersive-view-sandbox.cjs`), two runs each of `main` (8b598719f, same harness via `NEKKO_TEST_SOURCE`) and the branch. Local Web UI: headless Chromium at 1600x1000, four seeded 60-message chats in a 2x2 Multi-agent grid with both panels open, a reply linking a code file and a design, five open/close rounds each, medians (`scripts/perf/wall-immersion.mjs`, release `nekkod`); before is `main` at the same commit, built in a second worktree and run with `--app`.
+
+| Electron, per transition | Before (two runs) | After (two runs) |
+|---|---|---|
+| Frames the agent window changed size, design open / close | 9, 8 / 13, 13 | 0, 0 / 0, 0 |
+| Frames the agent window changed size, browser open / close | 13, 13 / 13, 13 | 0, 0 / 0, 0 |
+| Slowest frame, design open | 44.6, 42.7 ms | 18.7, 18.6 ms |
+| Slowest frame, code open | 20.1, 18.1 ms (stayed in Multi-agent) | 26.1, 23.8 ms (Single agent) |
+| Reversals / jumps, any takeover | 0 / 0 (code open: 4 jumps, the notice) | 0 / 0 |
+
+| Local Web UI, median | Design open, before / after | Design close, before / after | Code open, after | Code close, after |
+|---|---|---|---|---|
+| Frames the agent window changed size | 23 / 1 | 22 / 1 | 1 | 1 |
+| Layout time | 33.2 / 9.1 ms | 60.1 / 43.2 ms | 8.2 ms | 45.4 ms |
+| Style time | 39.2 / 37.8 ms | 60.4 / 60.7 ms | 43.9 ms | 59.9 ms |
+| Script time | 72.6 / 34.4 ms | 76.2 / 31.4 ms | 18.9 ms | 33.7 ms |
+| Slowest frame | 37.5 / 37.4 ms | 50 / 50 ms | 33.4 ms | 50.1 ms |
+
+On `main` a code file never took the screen (it folded into the narrow window behind a notice), so it has no before row on the web probe. The web probe's browser runs without a frame-rate cap, so its slowest frame is the click's own render and did not move. Closing still spends about 43 ms in layout: the two panels' contents mount again once (they unmount while away), which used to be spread over the slide and is now one frame before it starts. On the branch, design open first had a 63 to 77 ms frame with no main-thread work (Long Animation Frames: 0 ms script, about 1 ms layout and render): the design preview rasterized at full size mid-slide. Holding the side window's page until the push ends removed it. The panels' own hide and show controls are untouched and still lay the wall out on 13 frames each.
+
+Why: during a takeover the Agents and Monitors panels animated their width and flex-basis, so the wall re-measured and re-rendered the agent's window on every frame of a 220 ms slide, and the side column grew by flex-basis on top. Now the panels leave and join the layout in one frame and move on transforms only, the window slides on screen from where it was seen, and the column slides in. Source: #4928.
 ### #4937 Transcript scrolls on the compositor, rows render in batches (2026-12-14)
 Area: renderer | perf harness
 Result: improvement (dropped frames), with a longer worst main-thread frame
