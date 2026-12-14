@@ -54,6 +54,29 @@ app.whenReady().then(async () => {
     await wait('!!window.fixture');
     await settle();
     await run('fixture.mount()');
+    await wait("!!document.querySelector('[data-check-installation]')");
+    await run("window.dispatchEvent(new Event('focus'))");
+    await sleep(150);
+    ok(!(await calls()).some((c) => c.detect || c.scan || c.status), 'Mount and focus make no discovery or config calls');
+    for (const width of [1100, 390]) {
+      win.setContentSize(width, 1000);
+      await sleep(400);
+      ok(await run('document.documentElement.scrollWidth <= innerWidth'), 'Unchecked page fits ' + width);
+      await shot('unchecked-dark-' + width, '[data-agent-apps]');
+    }
+    win.setContentSize(1100, 1000);
+    await pressIn('codex', 'Check installation');
+    await wait("document.querySelector('[data-agent-app=codex]')?.dataset.state === 'missing'");
+    assert.deepEqual((await calls()).filter(c => c.detect).map(c => c.detect), [['codex']]);
+    await run("fixture.fx.installed.codex = '1.2.3'");
+    await pressIn('codex', 'Refresh');
+    await wait("document.querySelector('[data-agent-app=codex]')?.dataset.state === 'installed'");
+    await run("delete fixture.fx.installed.codex");
+    await pressIn('codex', 'Refresh');
+    await wait("document.querySelector('[data-agent-app=codex]')?.dataset.state === 'missing'");
+    ok(!(await calls()).some(c => c.scan || c.detect?.some(id => id !== 'codex') || (c.status && c.status !== 'codex')), 'Only the chosen row is inspected across installation and removal');
+    await run("document.querySelectorAll('[data-check-installation]').forEach(b => b.click())");
+    await wait("document.querySelector('[data-agent-app=codex]')?.dataset.state === 'missing' && document.querySelector('[data-agent-app=opencode]')?.dataset.state === 'installed'");
     await wait("document.querySelector('[data-agent-app=codex]')?.dataset.state === 'missing'", 'detection to finish');
 
     // The page's states, in both themes and at desktop and phone width.
@@ -147,6 +170,8 @@ app.whenReady().then(async () => {
     }
     await run("fixture.theme('dark')");
     await run('fixture.mount()');
+    await wait("!!document.querySelector('[data-check-installation]')");
+    await pressIn('openclaw', 'Check installation');
     await wait("document.querySelector('[data-agent-app=openclaw]')?.dataset.state === 'installed'");
     // Use Nekko's models: the real writer's diff for OpenClaw, then Update and Undo.
     await run("fixture.fx.openclawApplied = false");

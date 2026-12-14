@@ -175,7 +175,7 @@ export const IpcChannels = {
   /** Write a reviewed change (backup first), or `undo:<action>` to put it back. */
   appConfigApply: 'appconfig:apply',
   /** Which agent apps are installed, and their versions (the Agent apps page, #3775). Never installs. */
-  agentAppsDetect: 'agentapps:detect',
+  agentAppsDetect: 'agentapps:metadata',
   gpuStats: 'gpu:stats',
   /** Whether someone is using this computer (input, a chat they started), for background work and New chat's machine pick. */
   activityState: 'activity:state',

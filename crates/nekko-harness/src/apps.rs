@@ -5,9 +5,8 @@
 //! launched macOS app gets a short PATH that leaves out `~/.local/bin`).
 //!
 //! The search is plain file lookups, so tests give it a fake PATH and home.
-//! Only `<bin> --version` is ever run, never an install or update command.
+//! An app alias can start a Windows isolation session even for --version. Never spawn it.
 
-use crate::locate::{PROBE_TIMEOUT, command};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
@@ -120,48 +119,29 @@ pub fn find_in(dirs: &[PathBuf], bin: &str, windows: bool) -> Option<PathBuf> {
     None
 }
 
-/// `codex-cli 0.46.0` and `2.1.284 (Claude Code)` and `v1.2.3` all read as the
-/// version number; without one, the first line is shown as it is, shortened.
-pub fn parse_app_version(out: &str) -> Option<String> {
-    let line = out.lines().map(str::trim).find(|l| !l.is_empty())?;
-    for word in line.split_whitespace() {
-        let w = word.trim_start_matches(['v', 'V']).trim_matches(|c: char| matches!(c, '(' | ')' | ',' | ';'));
-        let mut parts = w.split(['.', '-', '+']);
-        let numeric = |p: Option<&str>| p.is_some_and(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()));
-        if numeric(parts.next()) && numeric(parts.next()) {
-            return Some(w.to_string());
-        }
-    }
-    Some(line.chars().take(40).collect())
-}
-
 /// What the page needs about one app.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Detected {
     pub path: PathBuf,
-    /// `None` when the binary is there but did not print a version in time.
+    /// `None` when package metadata is unavailable.
     pub version: Option<String>,
 }
 
 /// The app's binary and its version, or `None` when it is not installed.
-pub async fn detect_app(bin: &str, env: &SearchEnv) -> Option<Detected> {
+pub fn detect_app(bin: &str, env: &SearchEnv) -> Option<Detected> {
     if !valid_bin_name(bin) {
         return None;
     }
     let path = find_in(&env.search_dirs(), bin, env.windows)?;
-    let version = probe_version(&path).await;
+    #[cfg(windows)]
+    let version = store_alias::version(&path);
+    #[cfg(not(windows))]
+    let version = None;
     Some(Detected { path, version })
 }
 
-async fn probe_version(path: &Path) -> Option<String> {
-    let mut cmd = command(path);
-    cmd.arg("--version").stdin(std::process::Stdio::null()).kill_on_drop(true);
-    let out =
-        tokio::time::timeout(PROBE_TIMEOUT.min(std::time::Duration::from_secs(8)), cmd.output()).await.ok()?.ok()?;
-    let text = String::from_utf8_lossy(&out.stdout);
-    let text = if text.trim().is_empty() { String::from_utf8_lossy(&out.stderr) } else { text };
-    parse_app_version(&text)
-}
+#[cfg(windows)]
+mod store_alias;
 
 #[cfg(test)]
 mod tests {
@@ -175,18 +155,6 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
-    }
-
-    #[test]
-    fn reads_a_version_out_of_whatever_the_app_prints() {
-        assert_eq!(parse_app_version("codex-cli 0.46.0\n").as_deref(), Some("0.46.0"));
-        assert_eq!(parse_app_version("2.1.284 (Claude Code)").as_deref(), Some("2.1.284"));
-        assert_eq!(parse_app_version("v1.4.2").as_deref(), Some("1.4.2"));
-        assert_eq!(parse_app_version("OpenClaw 2026.11.12 (abc123)").as_deref(), Some("2026.11.12"));
-        assert_eq!(parse_app_version("1.0.0-beta.3").as_deref(), Some("1.0.0-beta.3"));
-        assert_eq!(parse_app_version("\n\nhello there\n").as_deref(), Some("hello there"));
-        assert_eq!(parse_app_version("  \n"), None);
-        assert_eq!(parse_app_version(&"x".repeat(200)).unwrap().len(), 40);
     }
 
     #[test]
@@ -257,16 +225,22 @@ mod tests {
         assert_eq!(find_in(&[dir.path().to_path_buf()], "pi", false), None);
     }
 
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn detects_an_installed_app_with_its_version_and_none_for_a_missing_one() {
+    #[test]
+    fn detection_does_not_start_the_app_even_for_a_version() {
         let dir = tempfile::tempdir().unwrap();
-        touch(&dir.path().join("fakeapp"), false);
-        let env = SearchEnv { path: Some(dir.path().into()), windows: false, ..SearchEnv::default() };
-        let found = detect_app("fakeapp", &env).await.expect("installed");
-        assert_eq!(found.path, dir.path().join("fakeapp"));
-        assert_eq!(found.version.as_deref(), Some("1.2.3"));
-        assert_eq!(detect_app("other", &env).await, None);
-        assert_eq!(detect_app("../fakeapp", &env).await, None);
+        let path = dir.path().join(if cfg!(windows) { "fakeapp.cmd" } else { "fakeapp" });
+        let marker = dir.path().join("launched");
+        touch(&path, cfg!(windows));
+        let script =
+            if cfg!(windows) { r#"@echo ran > "%~dp0launched""# } else { "#!/bin/sh\necho ran > \"${0%/*}/launched\"" };
+        std::fs::write(&path, script).unwrap();
+        let env = SearchEnv { path: Some(dir.path().into()), windows: cfg!(windows), ..SearchEnv::default() };
+        let found = detect_app("fakeapp", &env).expect("installed");
+        assert_eq!(found.path, path);
+        assert_eq!(found.version, None);
+        assert!(!marker.exists());
+        assert_eq!(detect_app("../fakeapp", &env), None);
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(detect_app("fakeapp", &env), None);
     }
 }

@@ -106,7 +106,7 @@ function boxOf(el: Element | null): TipBox | null {
  * after a short delay and at once on keyboard focus, hides on leave, blur,
  * click and Escape, and is linked to the control with `aria-describedby`.
  */
-export function HoverTip({ label, side = 'bottom', children, multiline = false, heading, content }: { label: string; side?: TipSide; children: React.ReactElement; multiline?: boolean; heading?: string; content?: React.ReactNode }) {
+export function HoverTip({ label, side = 'bottom', children, multiline = false, heading, content, anchorRef }: { anchorRef?: React.RefObject<HTMLElement | null>; label: string; side?: TipSide; children: React.ReactElement; multiline?: boolean; heading?: string; content?: React.ReactNode }) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLElement | null>(null);
@@ -136,7 +136,8 @@ export function HoverTip({ label, side = 'bottom', children, multiline = false, 
     window.addEventListener('scroll', scroll, true);
     return () => { window.removeEventListener('keydown', key); window.removeEventListener('scroll', scroll, true); };
   }, [open, hide, id]);
-  const anchorBox = useCallback(() => boxOf(anchor.current), []);
+  // A large tip can sit beside the whole row instead of covering its options.
+  const anchorBox = useCallback(() => boxOf(anchorRef?.current ?? anchor.current), [anchorRef]);
 
   const child = React.Children.only(children) as React.ReactElement<Record<string, unknown>>;
   const props = child.props as Record<string, ((e: unknown) => void) | undefined>;
