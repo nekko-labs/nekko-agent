@@ -42,6 +42,10 @@ pub struct Local {
     /// a layout stays on the computer where it was chosen.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layout: Option<String>,
+    /// How Nekko's own Agents page shows open chats on this computer: `tabs`,
+    /// or None for the board. Like `layout` it never syncs or exports.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agents_view: Option<String>,
 }
 
 fn piece_id(s: &str) -> bool {
@@ -111,6 +115,11 @@ pub fn clean_device_only(v: &Value) -> Vec<String> {
     out
 }
 
+/// `tabs` if `v` says so; anything else is the board (None).
+pub fn clean_agents_view(v: &Value) -> Option<String> {
+    v.as_str().filter(|s| *s == "tabs").map(String::from)
+}
+
 fn path(data_dir: &Path) -> PathBuf {
     data_dir.join(FILE)
 }
@@ -124,10 +133,12 @@ pub fn load(data_dir: &Path) -> Local {
         placements: v.get("placements").map(clean_placements).unwrap_or_default(),
         device_only: v.get("deviceOnly").map(clean_device_only).unwrap_or_default(),
         layout: v.get("layout").and_then(clean_layout),
+        agents_view: v.get("agentsView").and_then(clean_agents_view),
     }
 }
 
-/// Applies `patch` (any of `pieces`, `placements`, `deviceOnly`, `layout`) and
+/// Applies `patch` (any of `pieces`, `placements`, `deviceOnly`, `layout`,
+/// `agentsView`) and
 /// saves. `layout: null`, or anything that isn't a plugin layout's id, goes
 /// back to Nekko's own.
 pub fn update(data_dir: &Path, patch: &Value) -> Result<Local, String> {
@@ -143,6 +154,9 @@ pub fn update(data_dir: &Path, patch: &Value) -> Result<Local, String> {
     }
     if let Some(p) = patch.get("layout") {
         doc.layout = clean_layout(p);
+    }
+    if let Some(p) = patch.get("agentsView") {
+        doc.agents_view = clean_agents_view(p);
     }
     let text = serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?;
     let tmp = path(data_dir).with_extension("json.tmp");
@@ -178,6 +192,7 @@ pub fn document(local: &Local, settings: &Value) -> Value {
         "placements": local.placements,
         "deviceOnly": local.device_only,
         "layout": local.layout,
+        "agentsView": local.agents_view.as_deref().unwrap_or("board"),
     })
 }
 
@@ -348,6 +363,24 @@ mod tests {
         assert_eq!(document(&load(&dir), &json!({}))["layout"], json!("com.example.grid:main"));
         assert_eq!(update(&dir, &json!({ "layout": null })).unwrap().layout, None);
         assert_eq!(document(&load(&dir), &json!({}))["layout"], Value::Null);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_agents_view_is_tabs_or_the_board() {
+        assert_eq!(clean_agents_view(&json!("tabs")).as_deref(), Some("tabs"));
+        for other in [json!("board"), json!("grid"), json!(1), Value::Null] {
+            assert_eq!(clean_agents_view(&other), None, "{other}");
+        }
+        let dir = std::env::temp_dir().join(format!("nekko-style-agents-view-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(document(&load(&dir), &json!({}))["agentsView"], json!("board"));
+        assert_eq!(update(&dir, &json!({ "agentsView": "tabs" })).unwrap().agents_view.as_deref(), Some("tabs"));
+        // Other fields leave it alone; "board" puts the board back.
+        assert!(update(&dir, &json!({ "layout": null })).unwrap().agents_view.is_some());
+        assert_eq!(document(&load(&dir), &json!({}))["agentsView"], json!("tabs"));
+        assert_eq!(update(&dir, &json!({ "agentsView": "board" })).unwrap().agents_view, None);
+        assert_eq!(document(&load(&dir), &json!({}))["agentsView"], json!("board"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
