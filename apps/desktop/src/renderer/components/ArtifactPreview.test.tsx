@@ -76,7 +76,10 @@ describe('artifact previews', () => {
       expect(doc).not.toMatch(/(?:fill|stroke):[^;}]*!important/);
     }
     const unsafe = diagramDocument('<svg/>', { ...theme, accent: '</style><script>', secondary: 'url(bad)' });
-    expect(unsafe).not.toMatch(/<script>|url\(bad\)/);
+    const expected = diagramDocument('<svg/>', theme)
+      .replace(theme.accent, 'currentColor')
+      .replace(theme.secondary, 'Canvas');
+    expect(unsafe).toBe(expected);
   });
   it('keeps the dotted canvas in file previews and the full window', () => {
     const doc = diagramDocument('<svg/>', undefined, true);
