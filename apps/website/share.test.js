@@ -137,7 +137,7 @@ describe('handing the link to Nekko Agent', () => {
 
 describe('an invite opened without an account (decision 0177)', () => {
   /** Supabase, the share and its open route, as the page sees them. `open` answers per `as`. */
-  function service(open) {
+  function service(open, access = 'people', refused = false) {
     const calls = [];
     const fetched = vi.fn(async (url, init = {}) => {
       const u = String(url);
@@ -146,8 +146,10 @@ describe('an invite opened without an account (decision 0177)', () => {
       if (u.includes('/auth/config')) return new Response(JSON.stringify({supabaseUrl: 'https://x.supabase.co', supabaseAnonKey: 'anon'}));
       if (u.endsWith('/auth/v1/otp')) return new Response('{}');
       if (u.endsWith('/auth/v1/verify')) return new Response(JSON.stringify({access_token: 'jwt'}));
+      if (u.endsWith('/auth/session')) return new Response(JSON.stringify({token: 'nk_fleet'}));
+      if (refused && init.headers?.Authorization) return new Response('{}', {status: 403});
       if (u.endsWith('/open')) { const [status, answer] = open(body); return new Response(JSON.stringify(answer), {status}); }
-      return init.headers?.Authorization ? new Response(JSON.stringify({blob: vector.blob})) : new Response(JSON.stringify({error: 'sign-in'}), {status: 401});
+      return init.headers?.Authorization ? new Response(JSON.stringify({blob: vector.blob})) : new Response(JSON.stringify({error: 'sign-in', access}), {status: 401});
     });
     vi.stubGlobal('fetch', fetched);
     return calls;
@@ -165,6 +167,37 @@ describe('an invite opened without an account (decision 0177)', () => {
     await submit('email', 'dan@client.com');
     await submit('code', '123456');
   }
+
+  test('pastes an eight-digit code, with a separator, into one autofill input', async () => {
+    const calls = service(() => [403, {}]);
+    await run(document, at);
+    const email = document.querySelector('input[name=email]');
+    email.value = 'ana@example.com';
+    email.form.requestSubmit();
+    await tick();
+    const code = document.querySelector('input[autocomplete=one-time-code]');
+    code.value = '1234-5678';
+    code.dispatchEvent(new Event('input'));
+    expect(document.querySelectorAll('.code-digit')).toHaveLength(8);
+    expect(code.parentNode.textContent).toBe('1234-5678');
+    code.form.requestSubmit();
+    await tick();
+    expect(calls.find(c => c.u.endsWith('/verify')).body.token).toBe('12345678');
+  });
+
+  test.each([true, false])('missing invite endpoint: server gates Fleet access (refused: %s)', async refused => {
+    const calls = service(() => [404, {error: 'not-found'}], 'org', refused);
+    await prove();
+    expect(calls.some(c => c.u.endsWith('/auth/session'))).toBe(true);
+    expect(state()).toBe(refused ? 'denied' : 'ready');
+  });
+
+  test('missing invite endpoint never registers a people-only guest', async () => {
+    const calls = service(() => [404, {error: 'not-found'}]);
+    await prove();
+    expect(calls.some(c => c.u.endsWith('/auth/session'))).toBe(false);
+    expect(state()).toBe('unavailable');
+  });
 
   test('sends a code to a new address, then offers Create account first with the Terms, and Just open', async () => {
     const calls = service(() => [200, {choose: true, email: 'dan@client.com'}]);

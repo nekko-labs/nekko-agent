@@ -266,6 +266,19 @@ export function show(doc, root, file, link) {
     if (view.dataset.loaded != null) return;
     clearTimeout(fallback);
     view.dataset.loaded = '';
+    // A landing page or a downloaded file is not an active viewer.
+    if (doc.defaultView.crypto.randomUUID) {
+      const visit = doc.defaultView.crypto.randomUUID();
+      const beat = async () => {
+        if (!view.isConnected) return;
+        if (!doc.hidden) {
+          try { await api('/v1/s/' + link.id + '/viewers', 'POST', {visit}); }
+          catch (e) { if ([401, 403, 404, 410].includes(e.status)) return; }
+        }
+        doc.defaultView.setTimeout(beat, 5000);
+      };
+      void beat();
+    }
     view.removeAttribute('aria-busy');
   };
   if (file.type === 'text/html') {
@@ -384,7 +397,26 @@ export async function run(doc, loc) {
           await opened(await open(accessToken), accessToken);
         } catch (e) {
           if (e.status === 403) return message(root, 'denied', {label: 'Use another address', run: askToSignIn});
-          if (e.status === 404 || e.status === 410) return message(root, 'gone');
+          if (e.status === 410) return message(root, 'gone');
+          if (e.status === 404) {
+            // An older service has the file route but not the invite exchange.
+            // Only the file route can tell us it's gone. Fleet membership is
+            // checked on that route with the ordinary Cloud session, never here.
+            try { await api('/v1/s/' + link.id); return again(); }
+            catch (check) {
+              if (check.status === 404 || check.status === 410) return message(root, 'gone');
+              if (check.status === 401 && check.access === 'org') {
+                try {
+                  const session = await api('/v1/auth/session', 'POST', {accessToken, label: 'Nekko account web'});
+                  useToken(session.token);
+                  return again();
+                } catch (err) {
+                  if (err.status === 403) return message(root, 'denied', {label: 'Use another address', run: askToSignIn});
+                }
+              }
+              return message(root, 'unavailable', {label: 'Try again', run: again});
+            }
+          }
           throw e;
         }
       },

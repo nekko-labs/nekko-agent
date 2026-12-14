@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { issueToken } from "./auth.js";
 import type { Email } from "./confirmations.js";
 import type { Db } from "./db.js";
@@ -43,6 +43,28 @@ async function setup() {
 const share = async (token: string, extra: object = {}) => (await call(token, "POST", "/v1/shares", { blob: sealed(), ...extra })).json().id as string;
 
 describe("general access", () => {
+  it("shows current Fleet viewers to the owner only, deduplicates visits and expires them", async () => {
+    const owner = await setup();
+    const member = await user("ana@example.com", "free", "Ana Ito");
+    const other = await user("other@example.com");
+    const orgId = await org("Fleet", owner, member);
+    const id = await share(owner.token, { access: "org", orgId });
+    const list = (token: string) => call(token, "GET", "/v1/shares/" + id + "/viewers");
+    const beat = (token: string | null) => call(token, "POST", "/v1/s/" + id + "/viewers", { visit: crypto.randomUUID(), name: "Fake" });
+    expect((await beat(null)).statusCode).toBe(401);
+    expect((await beat(other.token)).statusCode).toBe(403);
+    expect((await beat(owner.token)).statusCode).toBe(204);
+    expect((await beat(member.token)).statusCode).toBe(204);
+    await beat(member.token);
+    expect((await list(member.token)).statusCode).toBe(404);
+    expect((await list(owner.token)).json()).toEqual({ viewers: ["Ana Ito"] });
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 16000);
+    try { expect((await list(owner.token)).json()).toEqual({ viewers: [] }); }
+    finally { clock.mockRestore(); }
+    await call(owner.token, "DELETE", "/v1/shares/" + id);
+    expect((await beat(member.token)).statusCode).toBe(404);
+  });
+
   it("only people added: sign-in first, then only the addresses listed (and the owner)", async () => {
     const philip = await setup();
     const aiko = await user("aiko@acme.co");

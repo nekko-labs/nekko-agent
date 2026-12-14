@@ -12,6 +12,7 @@ import { LibraryArtwork, LibraryIntro, libraryIntroSeen, dismissLibraryIntro } f
 import { SlideToggle, type SlideOption } from '../components/library/SlideToggle.js';
 import { LibraryFileThumbnail } from '../components/library/LibraryFileThumbnail.js';
 import { DesignCanvas } from '../components/library/DesignCanvas.js';
+import { ShareViewers, useViewing } from '../components/ShareViewers.js';
 import { ArtifactMenu, CopyLinkButton, ShareButton } from '../components/ArtifactLinkMenu.js';
 import { TilePreview } from '../components/library/TilePreview.js';
 import { LibrarySyncGlyph, LibrarySyncSummary, useLibrarySync } from '../components/library/LibrarySync.js';
@@ -111,7 +112,7 @@ const GROUP_BY_OPTIONS: ReadonlyArray<SlideOption<LibraryGroupBy>> = [
   { id: 'kind', label: 'Group by kind', content: 'Kind' },
   { id: 'computer', label: 'Group by computer', content: 'Computer' },
 ];
-/** A design shows on its canvas or as the file itself (source, viewport sizes, Add to design board). */
+/** A design shows on its canvas or as the file itself (source, viewport sizes). */
 const VIEW_AS_OPTIONS: ReadonlyArray<SlideOption<'canvas' | 'source'>> = [
   { id: 'canvas', label: 'Canvas', content: 'Canvas' },
   { id: 'source', label: 'Source', content: 'Source' },
@@ -425,6 +426,7 @@ export function ArtifactsView() {
   // What asking Nekko Cloud for a newer version found, each time one is opened.
   const [copyCheck, setCopyCheck] = useState<CopyCheck | null>(null);
   const sharedId = sharedCopy?.id;
+  useViewing(sharedId);
   useEffect(() => {
     const copy = sharedId ? useStore.getState().sharedCopies.find((c) => c.id === sharedId) : undefined;
     if (!copy) return;
@@ -647,6 +649,7 @@ export function ArtifactsView() {
                   <button type="button" className="btn shrink-0 gap-2 py-1 text-xs" onClick={() => window.nekko.openPath(openPath)} title="Open with the system's default app">
                     <ExternalIcon className="h-3.5 w-3.5" /> Open file
                   </button>
+                  <ShareViewers key={openPath} path={openPath} />
                   <ShareButton path={openPath} title={selected.title} />
                 </>}
               </div>

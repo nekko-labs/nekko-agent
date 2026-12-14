@@ -357,13 +357,19 @@ const below = (el: HTMLElement | null) => {
   return r ? { x: r.right - 400, y: r.bottom + 6 } : null;
 };
 
-/** The visible Copy link button. The first copy of a file an account could share opens Share under it. */
+/** The visible Copy link button. Keep permissions reachable after the first share, too. */
 export function CopyLinkButton({ path, className = 'btn btn-ghost gap-2 py-1 text-xs', disabled = false, icon = true }: { path: string; className?: string; disabled?: boolean; icon?: boolean }) {
   const ref = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   return <>
-    <button ref={ref} type="button" className={className} disabled={disabled} data-copy-link title="Copy the link to this file. Right-click to share it."
-      onClick={(e) => { e.stopPropagation(); void copyArtifactLink(path, () => setAt(below(ref.current))); }}>
+    <button ref={ref} type="button" className={className} disabled={disabled} data-copy-link aria-expanded={!!at} title="Copy link or change who has access"
+      onClick={(e) => {
+        e.stopPropagation();
+        const open = () => setAt(below(ref.current));
+        if (at) setAt(null);
+        else if (shareRecord(path)) open();
+        else void copyArtifactLink(path, open);
+      }}>
       {icon && <CopyIcon className="h-3.5 w-3.5" />}{icon ? " " : ""}Copy link
     </button>
     {at && <ContextMenu x={at.x} y={at.y} onClose={() => setAt(null)} wide>
