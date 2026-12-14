@@ -66,6 +66,8 @@ import { watchEventFilter } from '../agentWatches.js';
 import { reportAgentWorking } from '../workingAgents.js';
 import { useAgentEventClaim } from '../agentSubscription.js';
 import { ComposerFocus } from './ComposerFocus.js';
+import { ComposerPanelHead } from './ComposerPanelHead.js';
+import { listenForPanelKeys, setComposerPanelHeight, startPanelResize, useComposerPanel, useComposerStyle } from '../composerPanel.js';
 import { afterPaint } from '../afterPaint.js';
 import { chatWelcomeState } from './agent-console/chatWelcome.js';
 import { reconcileModelAfterList } from './agent-console/modelPickerInteractions.js';
@@ -1015,6 +1017,12 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // A dragged composer height, or null to size to the draft. See COMPOSER_H_KEY.
   const [composerH, setComposerH] = useState<number | null>(readComposerHeight);
   const composerSectionRef = useRef<HTMLDivElement>(null);
+  // The message box as a panel docked at the bottom (#4958), or today's card.
+  const composerStyle = useComposerStyle();
+  const panelState = useComposerPanel();
+  const panelWanted = composerStyle === 'panel' && surface === 'full' && !commandCenter && !header && !readOnly;
+  // A new chat's greeting keeps the card; `panel` below is the exact answer.
+  const panelEarly = panelWanted && !cleanStartWanted;
   const fileInputRef = useRef<HTMLInputElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
@@ -1631,6 +1639,13 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     const pane = paneRef.current;
     const section = composerSectionRef.current;
     if (!el || !pane || !section || surface === 'composer') return;
+    // A panel is sized as a whole (startPanelResize), not by its editor.
+    if (panelEarly) {
+      el.style.height = '';
+      el.style.maxHeight = '';
+      el.style.minHeight = '';
+      return;
+    }
     el.style.height = '';
     // Empty drafts already have their minimum height in CSS. Warm switching
     // should not force layout merely to rediscover that same empty-editor size.
@@ -1659,7 +1674,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     observer.observe(section);
     return () => observer.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasDraft, composerH, surface]);
+  }, [hasDraft, composerH, surface, panelEarly]);
 
   /**
    * Drag the message box's top edge to trade room with the conversation: up
@@ -1704,6 +1719,17 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
   };
+  const startPanelDrag = (e: React.PointerEvent) => {
+    const box = composerSectionRef.current?.querySelector<HTMLElement>('.composer');
+    const pane = paneRef.current;
+    if (box && pane) startPanelResize(e, box, pane);
+  };
+  // Ctrl+` shows or hides the panel; typing in the chat while it is hidden brings it back.
+  useEffect(() => {
+    const pane = paneRef.current;
+    if (!panelEarly || !pane) return;
+    return listenForPanelKeys(pane, () => composerRef.current?.focus());
+  }, [panelEarly]);
   const resetComposerHeight = () => {
     setComposerH(null);
     try { window.localStorage.removeItem(COMPOSER_H_KEY); } catch { /* private mode */ }
@@ -3485,6 +3511,23 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     />
   </div>;
 
+  // The message box as a panel: not on a new chat's greeting.
+  const panel = panelWanted && !cleanStart;
+  // The box's bottom row (Run on, folder, Mode, the context meter). Under the bar on the card; in the bar of a panel.
+  const footRow = !imageMode && <div className="composer-foot-row flex min-w-0 items-center gap-2 px-2 pb-2 empty:hidden" data-composer-mode-row>
+                  <RunOnPicker session={session} disabled={hasLive} />
+                  {/* Another computer's chat takes its folder when it is made there: Run on lists those folders. */}
+                  {!computer && <div className="composer-folders min-w-0">
+                    <FolderPicker sessionId={sessionId} session={session} disabled={hasLive} onChange={setSession} selectedSummary />
+                  </div>}
+                  {showMode && <ChatControls session={session} isCloudModel={isCloudModel} modelId={modelId ?? undefined} providerId={providerId} onChange={setSession} toolsInWindow only="mode" />}
+                  <div className="ml-auto flex min-w-0 items-center gap-2 empty:hidden">
+                    {promptSuggestions}
+                    {inChatPane && plusCarries && session?.incognito && <span className="ctl-toggle ctl-toggle-warning whitespace-nowrap" data-incognito-on data-on title={INCOGNITO_ON_HINT}><IncognitoIcon className="h-3.5 w-3.5" /> Incognito</span>}
+                    {(wallWindow || inChatPane) && usageGauge}
+                  </div>
+                </div>;
+
   return (
     <MarkdownRefs.Provider value={replyRefs}>
     <MarkdownSandbox.Provider value={session?.executionMode === 'sandbox'}>
@@ -3786,7 +3829,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         {readOnly ? (
           surface === 'transcript' ? null : <ArchivedChatBar sessionId={sessionId} contentWidth={contentWidth} archivedAt={session?.archivedAt ?? null} />
         ) : surface === 'transcript' ? null : (
-        <div ref={composerSectionRef} className={`composer-section relative ${commandCenter ? '' : cleanStart ? 'px-4' : 'px-1'} pb-1 pt-1`} data-wall-composer={wallWindow || undefined}>
+        <div ref={composerSectionRef} data-composer-panel={panel ? (panelState.hidden ? 'hidden' : 'shown') : undefined} data-panel-max={(panel && panelState.maximised && !panelState.hidden) || undefined} className={`composer-section relative ${commandCenter ? '' : cleanStart ? 'px-4' : 'px-1'} pb-1 pt-1`} data-wall-composer={wallWindow || undefined}>
           {cleanStart && <CleanStartGreeting sessionId={sessionId} createdAt={session?.createdAt} kind={imageMode ? 'photo' : 'agent'} title={imageMode && photoSetupShown ? 'Let’s get photo mode set up.' : firstChat ? firstChatGreeting(userName) : undefined} />}
                     <div className={`composer-column mx-auto ${commandCenter ? 'w-[min(98%,calc(100%-8px))]' : cleanStart ? 'w-[min(90%,calc(100%-8px))]' : 'w-full'}`} style={cleanStart ? undefined : commandCenter ? { width: 'min(98%, calc(100% - 8px))' } : undefined}>
             {approval && surface !== 'composer' && <ApprovalBar docked approval={approval} onDecide={approve} computerName={computer?.name} />}
@@ -3805,14 +3848,15 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                 <button type="button" className="btn btn-ghost h-7 px-2 py-0 text-xs" aria-label="Dismiss" title="Dismiss" onClick={() => { LONG_DISMISSED.add(sessionId); setLongDismissed((n) => n + 1); }}>Not now</button>
               </div>
             )}
-            <div className="composer relative" data-photo-setup-open={(cleanStart && imageMode && photoSetupShown) || undefined}>
+            <div className="composer relative" data-composer-style={panel ? 'panel' : undefined} style={panel && panelState.height && !panelState.hidden && !panelState.maximised ? { height: panelState.height } : undefined} data-photo-setup-open={(cleanStart && imageMode && photoSetupShown) || undefined}>
+            {panel && <ComposerPanelHead queued={queued.length} hidden={panelState.hidden} maximised={panelState.maximised} />}
             {cleanStart && imageMode && session && <div data-photo-setup-slot><PhotoModelSetup session={session} onReady={photoReady} onShown={setPhotoSetupShown} /></div>}
             {/* The resize grip is part of the box: a wide invisible hit area on
                 its top border, with a pill that lights up there on hover. */}
             {surface !== 'composer' && !cleanStart && <div
               className="group absolute inset-x-0 -top-2 z-10 h-3 cursor-row-resize"
-              onPointerDown={startComposerResize}
-              onDoubleClick={resetComposerHeight}
+              onPointerDown={panel ? startPanelDrag : startComposerResize}
+              onDoubleClick={panel ? () => setComposerPanelHeight(null) : resetComposerHeight}
               role="separator"
               aria-orientation="horizontal"
               aria-label="Resize the message box"
@@ -3860,7 +3904,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                 model and its effort sit in the bottom bar beside Send.
                 One row, never wraps: a longer mode or model label must not
                 nudge the editor's height. Items that overflow clip. */}
-            <div className="flex min-w-0 items-center gap-1 overflow-hidden border-b border-line px-2 py-1">
+            <div data-composer-strip className="flex min-w-0 items-center gap-1 overflow-hidden border-b border-line px-2 py-1">
               <div className="min-w-0 shrink">
               <ChatControls
                 hideMode
@@ -4396,6 +4440,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                       {header && !wallWindow && <ChatControls session={session} isCloudModel={isCloudModel} onChange={setSession} draft={draft} toolsInWindow only="privacy" hidePrivacy={!showPrivacy} />}
                     </div>
                   )}
+                  {panel && footRow}
                   <div className="flex-1" />
                   <DictationButton key={sessionId} sessionId={sessionId}
                     onText={(text, sentence) => { voice.onText(text, sentence); composerRef.current?.focus(); }} onErase={voice.onErase} onClear={voice.onClear} onSend={voice.onSend} />
@@ -4419,19 +4464,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
               </div>
                 {/* The box's bottom row, on the bar's grid with no rule between: Run on, folder and
                     Mode on the left; the prompt-reuse tip and the context meter on the right, under Send. */}
-                {!imageMode && <div className="composer-foot-row flex min-w-0 items-center gap-2 px-2 pb-2 empty:hidden" data-composer-mode-row>
-                  <RunOnPicker session={session} disabled={hasLive} />
-                  {/* Another computer's chat takes its folder when it is made there: Run on lists those folders. */}
-                  {!computer && <div className="composer-folders min-w-0">
-                    <FolderPicker sessionId={sessionId} session={session} disabled={hasLive} onChange={setSession} selectedSummary />
-                  </div>}
-                  {showMode && <ChatControls session={session} isCloudModel={isCloudModel} modelId={modelId ?? undefined} providerId={providerId} onChange={setSession} toolsInWindow only="mode" />}
-                  <div className="ml-auto flex min-w-0 items-center gap-2 empty:hidden">
-                    {promptSuggestions}
-                    {inChatPane && plusCarries && session?.incognito && <span className="ctl-toggle ctl-toggle-warning whitespace-nowrap" data-incognito-on data-on title={INCOGNITO_ON_HINT}><IncognitoIcon className="h-3.5 w-3.5" /> Incognito</span>}
-                    {(wallWindow || inChatPane) && usageGauge}
-                  </div>
-                </div>}
+                {!panel && footRow}
                 {/* The chat's details: a row of the composer itself, holding
                     the pieces Settings > What shows has on. */}
                 {!cleanStart && !imageMode && surface !== 'composer' && (!wallWindow || modelHint || planUsageNotice) && (
