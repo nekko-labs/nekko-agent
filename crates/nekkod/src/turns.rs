@@ -1724,8 +1724,16 @@ impl Turns {
         }
         let opted_in = loaded.get("orchestrate") == Some(&Value::Bool(true));
         let worker = shared.admitted && facts.get(orchestrate_state::WORKER_FACT) == Some(&Value::Bool(true));
-        let coordination =
-            (opted_in && !worker).then(|| orchestrate_state::coordination_reason(&loaded, opts)).flatten();
+        let swarm_lead = !worker
+            && !sandbox
+            && !external
+            && !js::truthy(opts.get("noTools"))
+            && orchestrate_state::swarm_lead(&loaded, settings);
+        let coordination = if swarm_lead && opted_in {
+            Some("swarm")
+        } else {
+            (opted_in && !worker).then(|| orchestrate_state::coordination_reason(&loaded, opts)).flatten()
+        };
         let role = if shared.admitted
             && !sandbox
             && !external
@@ -1744,7 +1752,9 @@ impl Turns {
             None
         };
         let direct_opt_in = shared.admitted && opted_in && role.is_none();
-        if worker || direct_opt_in {
+        let swarm_child = str_at(&loaded, "parentSessionId").is_some()
+            && settings.pointer("/orchestration/strategy").and_then(Value::as_str) == Some("swarm");
+        if worker || swarm_child || direct_opt_in {
             tools.retain(|t| !matches!(turn::catalog::name(t), "spawn_agent" | "delegation_targets"));
         } else if role.is_none()
             && let Some(spawn) = tools.iter_mut().find(|t| turn::catalog::name(t) == "spawn_agent")
@@ -1757,6 +1767,9 @@ impl Turns {
         // connectors, the index), as `admitTurn` and `sendChat` compose it.
         if sandbox {
             tools.retain(|t| turn::variants::SANDBOX_TOOLS.contains(&turn::catalog::name(t)));
+        }
+        if swarm_lead {
+            tools.retain(|tool| orchestrate_state::coordinator_tool(turn::catalog::name(tool)));
         }
         // Code mode (`toolApproach: 'code'`): the model gets `search_tools` and
         // `run_code` in place of the tools code can call (nekko-codemode). A
@@ -1811,6 +1824,8 @@ impl Turns {
                 ("worker", None)
             } else if role.is_some() {
                 ("coordinator", coordination)
+            } else if swarm_lead {
+                ("coordinator", Some("swarm"))
             } else if !opted_in {
                 ("direct", Some("off"))
             } else if coordination.is_none() {
@@ -1903,6 +1918,9 @@ impl Turns {
             "savedPromptIds": loaded.get("savedPromptIds").cloned().unwrap_or(Value::Null),
             "promptProfile": facts.pointer("/promptProfile/profile").cloned().unwrap_or(Value::Null),
         }));
+        if swarm_lead && !tools.iter().any(|tool| turn::catalog::name(tool) == "spawn_agent") {
+            system.push_str("\n\nSwarm lead: delegation is unavailable on this turn. Report the blocker instead of doing the work yourself.");
+        }
         let role_guard = role.as_ref().map(|role| (role.worker, role.projected_children.clone()));
         let dynamic_role = role.map(|role| {
             system.push_str("\n\n");
@@ -2258,6 +2276,7 @@ impl Turns {
             model_id: spec["opts"].get("modelId").cloned().unwrap_or(Value::Null),
             parent_effort: shared.admitted.then(|| str_at(facts, "effort").map(str::to_owned)).flatten(),
             assignment_offered,
+            swarm_lead,
             allow_spawn: turn::plan::allows_spawn(settings.get("orchestration")),
             decide_with: facts.get("decideWith").and_then(Value::as_str).map(str::to_string),
             unattended_ms: (settings.get("unattendedQuestionMinutes").and_then(Value::as_f64).unwrap_or(0.0).max(0.0)
@@ -3916,6 +3935,7 @@ struct TurnTools {
     model_id: Value,
     parent_effort: Option<String>,
     assignment_offered: bool,
+    swarm_lead: bool,
     /// The orchestration strategy offers sub-agents (`allowSpawn`).
     allow_spawn: bool,
     /// Which decision runner `decide` uses (`facts.decideWith`): `local`, `typesafe`, or none.
@@ -4937,8 +4957,10 @@ impl TurnTools {
 
     async fn spawn_agent(&self, call: &Value) -> Value {
         use turn::delegate::{
-            MAX_CHILD_RESUMES, can_resume_child_failure, child_interrupted_message, sub_agent_answer, sub_agent_failure,
+            MAX_CHILD_RESUMES, can_resume_child_failure, child_interrupted_message, sub_agent_answer,
         };
+        let sub_agent_failure =
+            |id: &str, message: &str| turn::delegate::delegation_failure(id, message, self.swarm_lead);
         let id = str_at(call, "id").unwrap_or_default().to_string();
         if call.pointer("/input/capability").is_some() && !self.assignment_offered {
             return sub_agent_failure(&id, "Delegation capability was not offered on this turn.");

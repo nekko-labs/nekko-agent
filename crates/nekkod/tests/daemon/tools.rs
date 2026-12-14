@@ -700,6 +700,66 @@ async fn orchestrate_projects_exact_inferred_and_neutral_books_only_for_the_sele
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn swarm_lead_only_coordinates_and_child_can_write() {
+    for (approach, opt_in) in [("code", false), ("list", true)] {
+        let rig = turn_rig(
+            approach,
+            json!({"id":"s_swarm", "title":"Named", "workspaceId":"w1", "messages":[],
+                "createdAt":1,"updatedAt":1,"orchestrate":opt_in,"toolApproach":approach}),
+        );
+        let forbidden = rig.workspace.join("lead.txt");
+        let delegated = rig.workspace.join("worker.txt");
+        let model = scripted_model(vec![
+            call_tool("lead_write", "write_file", json!({"path":forbidden,"content":"wrong"})),
+            call_tool("assign", "spawn_agent", json!({"task":"Write the note"})),
+            call_tool("worker_write", "write_file", json!({"path":delegated,"content":"done"})),
+            say_text("Worker done"),
+            say_text("Reported"),
+        ])
+        .await;
+        let mut settings = scripted_settings(&rig, &model);
+        settings["orchestration"] = json!({"strategy":"swarm", "maxParallel":2,"maxDepth":2});
+        write_settings(&rig, settings).await;
+        let (status, body) = post(
+            rig.d.port,
+            "chat:send",
+            json!([{
+                "sessionId":"s_swarm", "providerId":"p1", "modelId":"synthetic", "text":"Write a note"
+            }]),
+            Some(TOKEN),
+        )
+        .await;
+        assert_eq!(status, 200, "{body}");
+        assert!(!forbidden.exists());
+        let requests = model.requests.lock().unwrap();
+        let lead = &requests[0];
+        let names: Vec<_> =
+            lead["tools"].as_array().unwrap().iter().map(|t| t["function"]["name"].as_str().unwrap()).collect();
+        assert!(names.contains(&"spawn_agent"), "{names:?}");
+        assert!(
+            names.iter().all(|n| matches!(
+                *n,
+                "spawn_agent"
+                    | "delegation_targets"
+                    | "update_plan"
+                    | "ask_user"
+                    | "set_chat_title"
+                    | "complete_session"
+            )),
+            "{names:?}"
+        );
+        assert!(lead["messages"][0]["content"].as_str().unwrap().contains("Only coordinate"));
+        assert_eq!(
+            std::fs::read_to_string(delegated).as_deref().ok(),
+            Some("done"),
+            "{approach}: {} requests",
+            requests.len()
+        );
+        assert!(!requests[2]["messages"][0]["content"].as_str().unwrap().contains("Only coordinate"));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn orchestrate_uses_direct_tools_for_simple_turns_and_saves_actual_strategy() {
     let rig = turn_rig(
         "orchestrate-selective",
