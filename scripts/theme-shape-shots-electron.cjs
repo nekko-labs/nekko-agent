@@ -5,6 +5,21 @@ const fs = require('node:fs'), path = require('node:path');
 const dir = process.env.NEKKO_SHOTS_DIR, out = process.env.NEKKO_SHOTS_OUT, kind = process.env.NEKKO_SHOTS_KIND, manifest = JSON.parse(process.env.NEKKO_SHOTS_MANIFEST), themes = manifest.contributes.themes.map((t) => t.id);
 const profile = fs.mkdtempSync(path.join(dir, 'profile-')); app.setPath('userData', profile); app.setPath('sessionData', profile);
 const report = { checks: [], errors: [], captures: [] };
+const charMap = {
+  '<': '\\u003C',
+  '>': '\\u003E',
+  '/': '\\u002F',
+  '\\': '\\\\',
+  '\b': '\\b',
+  '\f': '\\f',
+  '\n': '\\n',
+  '\r': '\\r',
+  '\t': '\\t',
+  '\0': '\\0',
+  '\u2028': '\\u2028',
+  '\u2029': '\\u2029'
+};
+const escapeUnsafeChars = (str) => str.replace(/[<>\/\\\b\f\n\r\t\0\u2028\u2029]/g, (x) => charMap[x]);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const W = 1280, H = 800;
 app.whenReady().then(async () => {
@@ -29,7 +44,7 @@ app.whenReady().then(async () => {
       await check(`${id}: its paper colour is on the page`, `document.documentElement.style.getPropertyValue('--paper').trim()===${JSON.stringify(t.paper)}`);
       await check(`${id}: the chat is shown`, `document.body.innerText.includes('withRetry')`);
       await check(`${id}: no horizontal overflow`, `document.documentElement.scrollWidth<=innerWidth+1`);
-      if (kind === 'after') await check(`${id}: its shape is on the page`, `['font','corners','density','panes'].every((k)=>document.documentElement.dataset['theme'+k[0].toUpperCase()+k.slice(1)]===${JSON.stringify({ font: t.font, corners: t.corners, density: t.density, panes: t.panes })}[k])`);
+      if (kind === 'after') await check(`${id}: its shape is on the page`, `['font','corners','density','panes'].every((k)=>document.documentElement.dataset['theme'+k[0].toUpperCase()+k.slice(1)]===${escapeUnsafeChars(JSON.stringify({ font: t.font, corners: t.corners, density: t.density, panes: t.panes }))}[k])`);
       if (kind === 'after') await check(`${id}: the interface font is mono and panes are square`, `getComputedStyle(document.body).fontFamily.includes('Mono')&&getComputedStyle(document.documentElement).getPropertyValue('--pane-radius').trim()==='0px'`);
       const image = await grab();
       const file = path.join(out, `${kind}-${id}.png`); fs.writeFileSync(file, image.toPNG()); report.captures.push({ file, size: image.getSize() });
