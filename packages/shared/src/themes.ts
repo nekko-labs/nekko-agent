@@ -9,7 +9,20 @@ import type { ThemeMode } from './settings.js';
  * cannot produce the intended atmosphere (e.g. a green-tinted terminal look or
  * a warm solar paper).
  */
-export interface ThemePreset {
+/**
+ * The shape choices a plugin theme may make besides colours (#4956). Fixed lists
+ * (the same ones the engine's manifest reader accepts), never free CSS, so a
+ * theme stays Style. The first value of each is what Nekko does today.
+ */
+export const THEME_SHAPE_CHOICES = {
+  font: ['geist', 'geist-mono'],
+  corners: ['round', 'small', 'square'],
+  density: ['comfortable', 'compact'],
+  panes: ['floating', 'flat'],
+} as const;
+export type ThemeShape = { [K in keyof typeof THEME_SHAPE_CHOICES]?: (typeof THEME_SHAPE_CHOICES)[K][number] };
+
+export interface ThemePreset extends ThemeShape {
   /** Machine id used for `settings.themePreset` and `[data-preset]`. */
   id: string;
   /** Base mode the preset resolves to. */
@@ -1154,6 +1167,10 @@ export function themePresetFromPlugin(c: { kind: string; id: string; detail: unk
   for (const k of ['paper', 'surface', 'surface2', 'ink', 'inkSoft', 'inkFaint', 'line'] as const) {
     const v = hex(t[k]);
     if (v) preset[k] = v;
+  }
+  for (const k of Object.keys(THEME_SHAPE_CHOICES) as Array<keyof ThemeShape>) {
+    const v = t[k];
+    if ((THEME_SHAPE_CHOICES[k] as readonly unknown[]).includes(v)) (preset as unknown as Record<string, unknown>)[k] = v;
   }
   return preset;
 }

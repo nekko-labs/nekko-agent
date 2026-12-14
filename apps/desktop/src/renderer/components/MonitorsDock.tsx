@@ -565,7 +565,6 @@ function Utilization({ providers, usage: localUsage, now, onOpenModels }: Pick<M
         })}
         {limits?.creditsState === 'balance' && limits.creditsBalance != null && <div className="monitors-dock__metric-row"><span>API usage credits</span><strong>{formatUSD(limits.creditsBalance)}</strong></div>}
         {limits?.creditsState === 'disabled' && <p className="monitors-dock__note">Extra usage credits disabled</p>}
-        {provider.kind === 'claude-code' && limits?.updatedAt ? <p className="monitors-dock__note">Last reported {new Date(limits.updatedAt).toLocaleString()}</p> : null}
       </div>;
     })}
     <div><div className="monitors-dock__metric-row"><span>Tokens today</span><strong title={todayTokens?.toLocaleString()}>{todayTokens == null ? 'Unavailable' : compact(todayTokens)}</strong></div>

@@ -4,8 +4,8 @@ import { showSubagentsWorking } from './components/SubagentsWorkingDialog.js';
 import { needsProviderSetup } from './components/providers/providerSetup.js';
 import { create } from 'zustand';
 import { rememberSplashColours } from './splash.js';
-import type { ThemePreset, AppSettings, ComputerCatalog, ComputerStatus, Session, SessionSummary, ProviderConfig, ProviderKind, ModelInfo, TerminalInfo, InstalledSkillRecord, SkillDef, PrInfo, HypergateInfo, SurfaceEntry, SharedCopy } from '@nekko-agent/shared';
-import { piecesFromPlugins, setPluginThemePresets, themePresetFromPlugin, computerIdOf, AUTO_ARCHIVE_CHOICES, agentsToAutoArchive, autoArchiveDays, DEFAULT_IMAGE_CHAT_PARAMS, isArchived, getMarketSkill, marketToSkillDef, normalizeInstallTarget, summarizeSession, uniqueSkills, withSubagents, workingSubagents } from '@nekko-agent/shared';
+import type { ThemePreset, ThemeShape, AppSettings, ComputerCatalog, ComputerStatus, Session, SessionSummary, ProviderConfig, ProviderKind, ModelInfo, TerminalInfo, InstalledSkillRecord, SkillDef, PrInfo, HypergateInfo, SurfaceEntry, SharedCopy } from '@nekko-agent/shared';
+import { piecesFromPlugins, setPluginThemePresets, THEME_SHAPE_CHOICES, themePresetFromPlugin, computerIdOf, AUTO_ARCHIVE_CHOICES, agentsToAutoArchive, autoArchiveDays, DEFAULT_IMAGE_CHAT_PARAMS, isArchived, getMarketSkill, marketToSkillDef, normalizeInstallTarget, summarizeSession, uniqueSkills, withSubagents, workingSubagents } from '@nekko-agent/shared';
 import { setPluginPieces } from './pluginPieces.js';
 import type { MascotMood } from './components/Mascot.js';
 import type { SharedOpening } from './sharedLinkOpen.js';
@@ -1205,6 +1205,12 @@ export const useStore = create<UiState>((set, get) => ({
       const value = preset?.plugin ? preset[key] : undefined;
       if (value) root.style.setProperty(cssVar, value);
       else root.style.removeProperty(cssVar);
+    }
+    // Its shape (font, corners, density, panes) is fixed choices read by styles.css, only while it is chosen.
+    for (const key of Object.keys(THEME_SHAPE_CHOICES) as Array<keyof ThemeShape>) {
+      const value = preset?.plugin ? preset[key] : undefined;
+      if (value) root.setAttribute(`data-theme-${key}`, value);
+      else root.removeAttribute(`data-theme-${key}`);
     }
     // A phone's status bar (and an installed PWA's title bar) takes the app's
     // own paper, light or dark, whichever theme is on rather than the OS's.
