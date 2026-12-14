@@ -37,7 +37,15 @@ export interface Customizations {
    * this computer (#4336), or null for Nekko's own. It never syncs or exports.
    */
   layout?: string | null;
+  /**
+   * How Nekko's own Agents page shows open chats on this computer: the board
+   * (default) or tabs across the top. Never syncs or exports. A plugin layout
+   * replaces either.
+   */
+  agentsView?: AgentsView;
 }
+
+export type AgentsView = 'board' | 'tabs';
 
 export type CustomizationsPatch = Partial<{
   pieces: Record<string, SimpleVisibility>;
@@ -46,6 +54,7 @@ export type CustomizationsPatch = Partial<{
   placements: Customizations['placements'];
   deviceOnly: Customizations['deviceOnly'];
   layout: string | null;
+  agentsView: AgentsView;
 }>;
 
 /** A theme as a Style plugin carries it: colours only. */

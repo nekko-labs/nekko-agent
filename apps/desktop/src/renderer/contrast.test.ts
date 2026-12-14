@@ -218,6 +218,19 @@ describe.each(Object.entries(THEMES))('artifact card colours in %s', (name, vars
   });
 });
 
+describe.each([['light/x-plum-white', 'Light Nekko'], ['dark/x-plum-dark', 'Dusk']])('status bar text in %s (%s)', (name) => {
+  const vars = THEMES[name];
+  // The two default themes. The bar is the accent with --on-accent text; an item's hover wash mixes 10% of the text colour into the fill.
+  it('is readable on the accent and on the hover wash', () => {
+    const text = parseColor(vars['--on-accent']);
+    const fill = ACCENTS[name];
+    const rest = contrastRatio(text, parseColor(fill));
+    expect(rest, `on-accent on accent = ${rest.toFixed(2)}:1`).toBeGreaterThanOrEqual(AA);
+    const hover = contrastRatio(text, mix(vars['--on-accent'], 0.1, fill));
+    expect(hover, `on-accent on hover wash = ${hover.toFixed(2)}:1`).toBeGreaterThanOrEqual(AA);
+  });
+});
+
 describe.each(Object.entries(THEMES))('merged PR colours in %s', (_name, vars) => {
   const get = (name: string) => {
     const value = vars[name];
