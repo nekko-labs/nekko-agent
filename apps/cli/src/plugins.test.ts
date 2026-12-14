@@ -429,8 +429,8 @@ describe("nekko-agent plugins surfaces", () => {
   it("lists the registry, or only what may sit in one slot", async () => {
     const all = await pluginsCommand(client(), ["surfaces"], undefined, false);
     expect("output" in all && String(all.output).split("\n")).toEqual([
-      "view     view.command                 Agents  [rail, main]",
-      "panel    com.example.gpu:wall         GPU wall  [board.pane]  from GPU kit",
+      "view       view.command                 Agents  [rail, main]",
+      "panel      com.example.gpu:wall         GPU wall  [board.pane]  from GPU kit",
     ]);
     const pane = await pluginsCommand(client(), ["surfaces", "board.pane"], undefined, false);
     expect("output" in pane && String(pane.output)).toContain("com.example.gpu:wall");
