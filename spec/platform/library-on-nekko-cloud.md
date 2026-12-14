@@ -15,14 +15,14 @@ Requested 2026-11-14: with Nekko Cloud on a paid plan, let people (1) sync Libra
 ## The promise
 
 - Nekko Labs can't read a synced or shared Library file. Synced files are sealed with the account's sync keys, like chats. A shared file is sealed with a key that exists only in its link, after the `#`, which browsers never send to a server.
-- Everything is off until switched on: `library-cloud` covers sync, sharing and versions; `library-multiplayer` covers editing together. Both start off and are turned on by the team first ([plans and billing](plans-and-billing.md#the-switch)).
-- Writing needs Pro or Enterprise, and everything stored (synced files, kept revisions, shared files and their versions) counts toward the plan's storage (Pro 5 GB, Enterprise 20 GB). Reading, deleting and restoring a deleted share never depend on the plan or the switch.
+- `library-cloud` covers sync, sharing and versions. It starts off on a new service and is on in production for all paid accounts as of 2026-12-14 (#4984). The separate `library-multiplayer` switch for editing together remains off.
+- Writing needs Pro or Team, including for staff. Synced files, kept revisions, shared files and their versions count toward the plan's storage. Reading, deleting and restoring a deleted share never depend on the plan or the switch.
 
 ## Sync (#2748)
 
 Requested again 2026-11-19: "let's enable syncing the library content to nekko cloud. (we need status indicators for syncing state, and backed up state should have a small cloud connected or disconnected icon on the top right."
 
-Implemented, not yet released (behind `library-cloud`, which is off):
+Implemented behind `library-cloud`, subject to the device's sync settings:
 
 - **What syncs.** Every file Library lists on a computer (documents, pages, designs and each of their versions, diagrams, data, office files, images), up to 8 MB each, is a sealed record in the `library` sync collection, with the same keys, epochs and revision rules as chats. The app tells the engine which files Library lists (`library:sync`, paths, titles, kinds and the chat each came from); the engine reads, seals and uploads them with the chat sync (at once for a new or changed file, otherwise every minute), a request's worth at a time. A file saved again unchanged is noted, not uploaded. A file Library stops listing (a chat archived, a filter) stays synced; a file gone from disk is deleted from Nekko Cloud, which keeps its last revision for 30 days.
 - **Other computers.** A file from another computer of the account appears in Library with "From <computer name>" where the chat title would be and a down-arrow cloud. It is a read-only copy in the engine's cloud folder, kept beside the other files from the same folder on that computer, so a design's versions still read as one design. It opens view-only (no Open chat), follows each change made there and leaves when it is deleted there.
@@ -156,7 +156,7 @@ Built so far: only the sealed-file format in `crates/nekko-sync`, pinned by vect
 
 ## Sharing from the app (#4739)
 
-The app's Share panel (artifacts, designs and Library files; Copy share link until 2026-12-08) checks the account: signed out is asked to sign in, Free is pointed at the plans, and a Pro or Team account with the `library-cloud` switch on is told the app cannot send a share yet. The explanation also points to running your own artifact server. The sealed upload to `POST /v1/shares` from the app, and the link page, are what is missing.
+The [Share panel](../chat/chat-artifact-cards-and-session-local-documents.md) checks for a refreshed plan and switch before showing a restriction. Only Free sees plans. Pro and Team can share with named people, their organization or anyone with the link. A new share defaults to named people only. Opening the panel does not publish a new file. Copy link or Send uploads a sealed copy; Stop sharing revokes access.
 
 ### Opening a shared link in the app (#4720)
 
@@ -185,4 +185,4 @@ The app's Share panel (artifacts, designs and Library files; Copy share link unt
 - Implemented and tested against PGlite (`apps/nekko-agent-api`, `src/shares.ts`, migration `0017`, `shares.test.ts`): both switches, share create, read, list, change, stop, restore, delete for good, versions and going back, edit links, storage limits, Library revision history, the 30-day purge.
 - Syncing Library files (#2748): implemented in the engine and the desktop app, see Sync above.
 - Thumbnails in synced records (#3044): implemented; see Thumbnails section above.
-- Not done: the rest of the app side (Share in Library, the versions and recently deleted lists), the link page on nekkoagent.com, the multiplayer relay and editor, a docs page beyond [Encrypted sync](../../docs/SYNC-ENCRYPTION.md). Not deployed.
+- Share in Library and the web viewer are implemented. Production invite redemption requires the API from #4709. A live end-to-end invitation remains unverified. The versions and recently deleted lists and multiplayer relay and editor remain separate work.
