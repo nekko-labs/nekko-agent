@@ -30,7 +30,9 @@ app.whenReady().then(async () => {
   const check = async (name, expr) => { if (!(await run(expr))) throw Error('check failed: ' + name); report.checks.push(name); };
   const soft = async (name, expr) => { if (await run(expr)) report.checks.push(name); else report.notes.push('not on this revision: ' + name); };
   const click = (expr) => run(`(() => { const e = ${expr}; if (!e) return false; e.click(); return true; })()`);
-  const byText = (scope, text) => `[...document.querySelectorAll(${JSON.stringify(scope)})].find(b => b.textContent.trim().startsWith(${JSON.stringify(text)}))`;
+  // A string reaches the page as base64 and is decoded there, so no text is ever spliced into code.
+  const lit = (v) => `new TextDecoder().decode(Uint8Array.from(atob('${Buffer.from(String(v), 'utf8').toString('base64')}'), (c) => c.charCodeAt(0)))`;
+  const byText = (scope, text) => `[...document.querySelectorAll(${lit(scope)})].find(b => b.textContent.trim().startsWith(${lit(text)}))`;
   let full = { x: 0, y: 0, width: 1280, height: 800 };
   try {
     await win.loadFile(path.join(out, 'index.html'));
