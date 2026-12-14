@@ -99,6 +99,8 @@ public final class PhoneChats {
     private let http: PhoneHTTP
     private let now: () -> Int64
     private let newId: () -> String
+    @ObservationIgnored public var onAcceptedSend: (() -> Void)?
+    @ObservationIgnored public var onReplyCompleted: (() -> Void)?
     @ObservationIgnored private var attempts: [String: String] = [:]
     @ObservationIgnored private var providerEpoch: [String: UUID] = [:]
     @ObservationIgnored private var modelLoads: [String: UUID] = [:]
@@ -375,6 +377,7 @@ public final class PhoneChats {
         guard available, !text.isEmpty || !images.isEmpty, !running.contains(chatId), let i = index(chatId) else { return }
         chats[i].messages.append(PhoneMessage(id: newId(), role: .user, text: text, at: now(), images: images))
         chats[i].archivedAt = nil
+        onAcceptedSend?()
         reply(chatId)
     }
 
@@ -552,6 +555,7 @@ public final class PhoneChats {
         if let j = chats[i].messages.lastIndex(where: { $0.id == answerId }) {
             chats[i].messages[j].error = error ?? (chats[i].messages[j].text.isEmpty ? "The provider returned no text. Try another model." : nil)
             chats[i].messages[j].incomplete = false
+            if chats[i].messages[j].error == nil { onReplyCompleted?() }
         }
         chats[i].updatedAt = now()
         save()
@@ -616,6 +620,17 @@ extension PhoneChats {
         chat.messages = [PhoneMessage(id: "reply", role: .assistant,
             text: "# Markdown works\n\n**Bold**, _italic_, and `code`.\n\n- First item\n- Second item\n\n| Feature | State |\n| --- | --- |\n| Markdown | Ready |", at: 0)]
         chats = [chat]
+    }
+
+    /// Enough chats on this iPhone to scroll, which pin with no computer behind them (the chat list's swipe, #4684).
+    public func seedListFixture() {
+        available = true
+        let at = now()
+        chats = (1...20).map { n in
+            var chat = PhoneChat(id: "\(PhoneProviders.chatPrefix)list-\(n)", title: "Phone chat \(n)", providerId: "fixture", modelId: "fixture", createdAt: at - Int64(n) * 60_000)
+            chat.messages = [PhoneMessage(id: "m\(n)", role: .user, text: "Hello", at: at - Int64(n) * 60_000)]
+            return chat
+        }
     }
 }
 #endif

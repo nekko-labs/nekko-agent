@@ -49,6 +49,8 @@ export function createWebsiteServer() {
     }
     // vercel.json rewrites /go/<code> to the one discount-link page.
     if (/^\/go\/[^/]+\/?$/.test(pathname)) pathname = '/go';
+    // And /s/<id> to the page that opens a shared file.
+    if (/^\/s\/[^/]+\/?$/.test(pathname)) pathname = '/share';
     for (const candidate of candidates(pathname)) {
       const file = resolve(root, `.${candidate}`);
       if (!file.startsWith(inside)) {
@@ -57,7 +59,7 @@ export function createWebsiteServer() {
       }
       try {
         const body = await readFile(file);
-        res.writeHead(200, { 'Content-Type': types[extname(file)] ?? 'application/octet-stream', 'Cache-Control': 'no-store' });
+        res.writeHead(200, { 'Content-Type': pathname === '/.well-known/apple-app-site-association' ? 'application/json' : (types[extname(file)] ?? 'application/octet-stream'), 'Cache-Control': 'no-store' });
         res.end(req.method === 'HEAD' ? undefined : body);
         return;
       } catch (error) {

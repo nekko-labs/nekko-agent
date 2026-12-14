@@ -20,6 +20,8 @@ pub const PROFILE_ENTRIES: &[&str] = &[
     // `<data>/settings.json` and the rest go to the profile's (the migration
     // splits the flat file with `nekko_settings::split_keys`, never moves it).
     "settings.json",
+    // Where each piece sits and other look-and-layout choices that sync (#4335).
+    "customizations.json",
     "fonts",
     // Chats and what they hold.
     "sessions",

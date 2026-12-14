@@ -75,4 +75,13 @@ describe('Settings > Nekko Cloud > Sync: what syncs (#3089)', () => {
     expect(syncSetKind.mock.calls).toEqual([['chats', false], ['library', true]]);
     vi.unstubAllGlobals();
   });
+
+  it("lists Your look when the engine syncs it (#4335), and says a joining computer keeps its own", () => {
+    expect(html(status())).not.toContain('data-sync-kind="prefs"');
+    const on = html(status({ kinds: { chats: true, library: true, prefs: true } }));
+    expect(on).toContain('data-sync-kind="prefs"');
+    expect(on).toContain('keeps what it already set its own way');
+    const off = html(status({ kinds: { chats: true, library: true, prefs: false } }));
+    expect(off).toContain('Your look stays on this computer.');
+  });
 });

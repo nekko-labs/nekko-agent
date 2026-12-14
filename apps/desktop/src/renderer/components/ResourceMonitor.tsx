@@ -109,8 +109,15 @@ function syncTimer() {
   }
 }
 
+/** Surfaces that read the processor load whatever the monitor switches say (the status bar's CPU item). */
+let forcedSystem = 0;
+/** What the enabled monitors asked for, before anything forced on top. */
+let wanted = { system: false, gpu: false };
+
 /** Point the sampler at exactly the probes the enabled monitors need. */
-function setSources(next: { system: boolean; gpu: boolean }) {
+function setSources(want: { system: boolean; gpu: boolean }) {
+  wanted = want;
+  const next = { system: want.system || forcedSystem > 0, gpu: want.gpu };
   if (next.system === sources.system && next.gpu === sources.gpu) return;
   const started = { system: next.system && !sources.system, gpu: next.gpu && !sources.gpu };
   sources = next;
@@ -162,6 +169,22 @@ export function useResourceSample(): ResourceSample {
     setSources({ system: wantSystem, gpu: wantGpu });
   }, [wantSystem, wantGpu]);
   return useSyncExternalStore(subscribe, () => sample, () => sample);
+}
+
+/**
+ * This computer's (or the watched one's) processor load, or null before the first reading. Unlike
+ * `useResourceSample` it keeps sampling when the CPU monitor is switched off: whoever shows it asked for it.
+ */
+export function useCpuPct(): number | null {
+  const ready = useStore((s) => s.settings !== null);
+  useEffect(() => {
+    if (!ready) return;
+    forcedSystem += 1;
+    setSources(wanted);
+    return () => { forcedSystem -= 1; setSources(wanted); };
+  }, [ready]);
+  const s = useSyncExternalStore(subscribe, () => sample, () => sample);
+  return s.system?.cpuPct ?? null;
 }
 
 /* ── Formatting ──────────────────────────────────────────────────────────── */
@@ -533,7 +556,7 @@ function RunningSummaryLine() {
 }
 
 /** The chip's panel: a switch per monitor, the GPUs, and the Running monitor. */
-function MonitorsPanel() {
+export function MonitorsPanel() {
   const monitors = useMonitors();
   const { gpu, system } = useResourceSample();
   const memPct = system ? Math.round(pctOf(system.memUsedMB, system.memTotalMB)) : null;

@@ -139,6 +139,9 @@
   "monitor:summary",
   "pr:action",
   "pr:checks",
+  "plugins:contributions",
+  "plugins:list",
+  "plugins:setEnabled",
   "pr:create",
   "pr:diff",
   "pr:sessionList",
@@ -198,6 +201,13 @@
    "connector:connect",
    "connector:disconnect",
    "connector:importCli",
+   "connectorAccount:begin",
+   "connectorAccount:cancel",
+   "connectorAccount:choices",
+   "connectorAccount:remove",
+   "connectorAccount:update",
+   "connectorAccounts:list",
+   "connectorAccounts:providers",
    "data:wipe",
    "dir:list",
    "file:read",
@@ -212,6 +222,7 @@
    "settings:reset",
    "storage:removeRunnerImage",
    "storage:removeWorktrees",
+   "storage:worktreeOutputs",
    "task:create",
    "task:delete",
    "task:update",
@@ -265,6 +276,8 @@
   "machine:summary",
   "models:list",
   "monitor:summary",
+  "plugins:contributions",
+  "plugins:list",
   "pr:sessionList",
   "privacy:preview",
   "providers:list",
@@ -320,6 +333,7 @@
   "repos:clone",
   "providers:saveSealed",
   "providers:setEnabled",
+  "plugins:setEnabled",
   "git:commit",
   "git:commitMessage",
   "git:mergeAbort",
@@ -455,6 +469,19 @@
   "agentPlan",
   "recentTurns"
  ],
+ "profiles": {
+  "view": [
+   "color",
+   "icon",
+   "id",
+   "name"
+  ],
+  "createKeys": [
+   "profileId"
+  ],
+  "idChars": 64,
+  "iconChars": 131072
+ },
  "providerKinds": [
   "anthropic",
   "openai",
@@ -518,6 +545,30 @@
  "toolView": [
   "description",
   "name"
+ ],
+ "pluginView": [
+  "blocked.reason",
+  "enabled",
+  "id",
+  "level",
+  "name",
+  "showsLevel",
+  "verified",
+  "version"
+ ],
+ "pluginThemeView": [
+  "accent",
+  "accent2",
+  "ink",
+  "inkFaint",
+  "inkSoft",
+  "label",
+  "line",
+  "mode",
+  "paper",
+  "surface",
+  "surface2",
+  "swatch"
  ],
  "fleetComputerView": [
   "deviceId",
@@ -852,7 +903,8 @@
    "terminal:open",
    "terminal:signal",
    "workspace:addByPath",
-   "repos:clone"
+   "repos:clone",
+   "plugins:setEnabled"
   ],
   "read": [
    "agent:replay",
@@ -860,6 +912,7 @@
    "gitPanel:worktreesByRepo",
    "model:cancel",
    "model:next",
+   "session:getComposerDraft",
    "session:images",
    "session:page"
   ],
@@ -872,6 +925,7 @@
    "chat:dequeue",
    "model:open",
    "session:setAttachments",
+   "session:setComposerDraft",
    "session:truncate"
   ],
   "sendKeys": [

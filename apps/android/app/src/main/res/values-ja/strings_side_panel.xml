@@ -9,7 +9,7 @@
     <string name="panel_code">コード</string>
     <string name="panel_files">ファイル</string>
     <string name="panel_git">Git</string>
-    <string name="panel_more">その他</string>
+    <string name="panel_more">エクストラ</string>
     <string name="panel_connectors">コネクタ</string>
     <string name="panel_models_phone">このスマートフォンのモデル</string>
     <string name="panel_profile">プロフィール</string>

@@ -181,6 +181,7 @@
     <string name="chat_copy_source">Copiar código fuente</string>
     <string name="chat_drawing_diagram">Dibujando el diagrama…</string>
     <string name="chat_diagram">Diagrama</string>
+    <string name="chat_diagram_theme">Tema del diagrama: %1$s</string>
     <string name="chat_diagram_actions">Acciones del diagrama</string>
     <string name="chat_copied_source">Código fuente copiado</string>
     <string name="chat_share_image">Compartir imagen</string>
@@ -307,6 +308,7 @@
     <string name="plan_title">Plan</string>
     <string name="plan_done_of">%1$d de %2$d hechos</string>
     <string name="plan_folded_label">Plan, paso %1$d de %2$d: %3$s. Muestra el plan completo</string>
+    <string name="plan_timeline_step">Paso %1$d de %2$d: %3$s. %4$s. Abre este paso en el plan</string>
     <string name="plan_position">%1$d de %2$d</string>
     <string name="plan_paused">En pausa</string>
     <string name="plan_working">En curso</string>

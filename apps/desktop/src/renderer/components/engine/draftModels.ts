@@ -66,7 +66,7 @@ export function draftModelCandidates(target: LocalModel, models: LocalModel[]): 
   });
 }
 
-const STEM_NOISE = /^(dflash\d*|draft|model|mlx|gguf|\d+bit|bf16|fp?\d+|q\d+|iq\d+|k|m|s|l|xl|xs|instruct|it|chat)$/;
+const STEM_NOISE = /^(dflash\d*|drafter|draft|model|mlx|gguf|\d+bit|bf16|fp?\d+|q\d+|iq\d+|k|m|s|l|xl|xs|instruct|it|chat)$/;
 
 /**
  * A repo or model name without its owner, draft words and build suffixes:

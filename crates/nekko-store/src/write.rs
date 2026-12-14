@@ -32,6 +32,7 @@ pub(crate) const OPTION_KEYS: &[&str] = &[
     "guidance",
     "toolApproach",
     "orchestrate",
+    "orchestrationMode",
     "offline",
     "cloudOnly",
     "incognito",
@@ -41,7 +42,9 @@ pub(crate) const OPTION_KEYS: &[&str] = &[
     "autoModel",
     "autoQuality",
     "autoProviderSwitch",
-    "workMode",
+    "approachSkills",
+    "savedPromptIds",
+    "fusionPrimary",
     "thinking",
     "providerId",
     "modelId",
@@ -70,13 +73,37 @@ pub const MOVE_DROPS: &[&str] = &[
     "knownRecipients",
 ];
 
+/// The most skills or saved prompts one chat can pick.
+pub(crate) const MAX_PICKED: usize = 50;
+
+/// A per-chat pick list (`approachSkills`, `savedPromptIds`): at most `MAX_PICKED`
+/// names, none empty, none repeated.
+pub(crate) fn check_name_list(key: &str, v: &Value) -> Result<(), String> {
+    let Some(list) = v.as_array() else { return Err(format!("{key} must be a list of names")) };
+    if list.len() > MAX_PICKED {
+        return Err(format!("{key} can hold at most {MAX_PICKED} items"));
+    }
+    let mut seen = std::collections::HashSet::new();
+    for item in list {
+        match item.as_str() {
+            Some(name) if !name.trim().is_empty() => {
+                if !seen.insert(name) {
+                    return Err(format!("{key} lists \"{name}\" twice"));
+                }
+            }
+            _ => return Err(format!("{key} must be a list of names")),
+        }
+    }
+    Ok(())
+}
+
 /// `STARTER_MODES` (packages/shared/src/saved-modes.ts): the saved modes until
 /// the user saves their own. The sessions golden test checks it is the TS list.
 pub const STARTER_MODES: &str = r#"[
-  { "id": "cloud", "name": "Cloud only", "icon": "cloud", "options": { "executionMode": "worktree", "mode": "guardrails", "offline": false, "incognito": false, "disabledTools": [], "workMode": "default", "models": "cloud" } },
-  { "id": "fusion", "name": "Fusion", "icon": "route", "options": { "executionMode": "worktree", "mode": "guardrails", "offline": false, "incognito": false, "disabledTools": [], "workMode": "default", "models": "fusion" } },
-  { "id": "local", "name": "Local only", "icon": "laptop", "options": { "executionMode": "worktree", "mode": "guardrails", "offline": true, "incognito": false, "disabledTools": [], "workMode": "default", "models": "local", "toolApproach": "code" } },
-  { "id": "risky-business", "name": "Risky business", "icon": "box", "options": { "executionMode": "sandbox", "mode": "ask", "offline": true, "incognito": false, "disabledTools": [], "workMode": "default" } }
+  { "id": "cloud", "name": "Cloud only", "icon": "cloud", "options": { "executionMode": "worktree", "mode": "guardrails", "offline": false, "incognito": false, "disabledTools": [], "models": "cloud" } },
+  { "id": "fusion", "name": "Fusion", "icon": "route", "options": { "executionMode": "worktree", "mode": "guardrails", "offline": false, "incognito": false, "disabledTools": [], "models": "fusion" } },
+  { "id": "local", "name": "Local only", "icon": "laptop", "options": { "executionMode": "worktree", "mode": "guardrails", "offline": true, "incognito": false, "disabledTools": [], "models": "local", "toolApproach": "code" } },
+  { "id": "risky-business", "name": "Risky business", "icon": "box", "options": { "executionMode": "sandbox", "mode": "ask", "offline": true, "incognito": false, "disabledTools": [] } }
 ]"#;
 
 /// `getExecutionMode(session)`: its own, else unified when Git isolation is off.
@@ -137,9 +164,18 @@ impl JsObject {
     }
 }
 
+fn valid_strategy(value: &Value) -> bool {
+    matches!(value.as_str(), Some("solo" | "balanced" | "swarm"))
+}
+
 /// `Object.assign(s, sessionPatchForMode(options))`.
 fn apply_mode(s: &mut JsObject, options: &Value) {
-    let get = |k: &str| options.get(k).cloned();
+    // A saved mode written before work modes were retired carries `workMode`: the mode just loses it (only a chat or a phone patch turns it into skills).
+    let mut migrated = options.clone();
+    if let Some(o) = migrated.as_object_mut() {
+        nekko_js::work_modes::drop_work_mode(o);
+    }
+    let get = |k: &str| migrated.get(k).cloned();
     let exec = get("executionMode");
     s.set("executionMode", exec.clone());
     s.set("gitIsolation", Some(json!(exec.as_ref().and_then(Value::as_str) == Some("worktree"))));
@@ -147,11 +183,13 @@ fn apply_mode(s: &mut JsObject, options: &Value) {
     s.set("offline", get("offline"));
     s.set("incognito", get("incognito"));
     s.set("disabledTools", Some(get("disabledTools").filter(Value::is_array).unwrap_or(json!([]))));
-    s.set("workMode", get("workMode"));
-    for k in ["effort", "disabledMcpServers", "disabledConnectors", "memory", "guidance"] {
+    for k in ["effort", "disabledMcpServers", "disabledConnectors", "memory", "guidance", "approachSkills"] {
         if let Some(v) = get(k).filter(|v| js::truthy(Some(v))) {
             s.set(k, Some(v));
         }
+    }
+    if let Some(v) = get("orchestrationMode").filter(valid_strategy) {
+        s.set("orchestrationMode", Some(v));
     }
     // `modelScopePatch`: a new chat has no model yet, so nothing is held back.
     match get("models").as_ref().and_then(Value::as_str) {
@@ -186,6 +224,7 @@ pub(crate) const USER_FIELDS: &[&str] = &[
     "guidance",
     "toolApproach",
     "orchestrate",
+    "orchestrationMode",
     "offline",
     "cloudOnly",
     "incognito",
@@ -196,7 +235,9 @@ pub(crate) const USER_FIELDS: &[&str] = &[
     "autoModel",
     "autoQuality",
     "autoProviderSwitch",
-    "workMode",
+    "approachSkills",
+    "savedPromptIds",
+    "fusionPrimary",
     "thinking",
     "chatType",
     "imageParams",
@@ -206,6 +247,7 @@ pub(crate) const USER_FIELDS: &[&str] = &[
     "specLinked",
     "queue",
     "archivedAt",
+    "archiveChangedAt",
     "privacy",
     "connectivityNotices",
     "allowedMcpTools",
@@ -466,11 +508,28 @@ impl SessionStore {
     /// indentation made it about a fifth bigger for nobody to read.
     fn save(&self, s: &mut Map<String, Value>) -> Result<(), String> {
         s.insert("updatedAt".into(), json!(nekko_js::now_ms()));
-        let id = s.get("id").and_then(Value::as_str).filter(|id| valid_id(id)).ok_or("a session without a valid id")?;
-        if nekko_js::truthy(s.get("incognito")) {
-            self.remove_review(id)?;
+        let id = s
+            .get("id")
+            .and_then(Value::as_str)
+            .filter(|id| valid_id(id))
+            .ok_or("a session without a valid id")?
+            .to_string();
+        if ["incognito", "syncOff"].iter().any(|k| nekko_js::truthy(s.get(*k))) {
+            self.discard_composer_payload(&id)?;
         }
-        self.write_text(id, &chat_text(&self.dir, s, None)?)?;
+        if nekko_js::truthy(s.get("incognito")) {
+            self.remove_review(&id)?;
+            // Its transcript is held in memory, never written (#4767): the
+            // file keeps the one it had, whatever `s` carries.
+            let kept = self.file_transcript(&id);
+            self.write_text(&id, &chat_text(&self.dir, s, Some(&kept))?)?;
+        } else {
+            // Incognito was turned off: the transcript held for it is the chat's now.
+            if let Some(held) = self.release_incognito(&id) {
+                s.insert("messages".into(), held);
+            }
+            self.write_text(&id, &chat_text(&self.dir, s, None)?)?;
+        }
         self.note_meta_fields(s);
         Ok(())
     }
@@ -544,8 +603,14 @@ impl SessionStore {
                     None => target.clone(),
                 }
             };
+            // Only a turn that started outside Incognito saves here (an incognito
+            // turn's chat is held, never written), so it keeps saving its reply
+            // when Incognito is turned on meanwhile; that stops the next turn's.
             if nekko_js::truthy(head.get("incognito")) {
                 self.remove_review(&id)?;
+            } else {
+                // Nothing held for the chat is newer than this turn's transcript.
+                self.release_incognito(&id);
             }
             self.write_text(&id, &chat_text(&self.dir, &head, messages.as_deref())?)?;
             self.note_meta_fields(&head);
@@ -646,6 +711,7 @@ impl SessionStore {
         }
         if snapshot && parent_id.is_none() {
             if let Some(defaults) = settings.get("defaultSessionOptions").and_then(Value::as_object) {
+                // Not `approachSkills`: a new chat starts with none unless an applied saved mode sets them.
                 for key in [
                     "executionMode",
                     "gitIsolation",
@@ -653,7 +719,6 @@ impl SessionStore {
                     "offline",
                     "cloudOnly",
                     "disabledTools",
-                    "workMode",
                     "effort",
                     "disabledMcpServers",
                     "disabledConnectors",
@@ -777,6 +842,9 @@ impl SessionStore {
         self.with_chat(id, || {
             std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
             let fields = s.as_object().ok_or("a session that is not an object")?;
+            if crate::composer_draft::private(s) {
+                self.discard_composer_payload(id)?;
+            }
             let text = chat_text(&self.dir, fields, None)?;
             let written = write_atomic(&self.path(id), &text).map_err(|e| format!("could not save the chat: {e}"));
             self.touched(id);
@@ -963,15 +1031,40 @@ impl SessionStore {
         self.with_chat(id, || self.delete_held(id))
     }
 
+    /// Untouched-chat sweeps have a potentially stale view of the draft flag.
+    /// Check and delete under the same lock as composer writes, including descendants.
+    pub fn delete_tree_without_composer_draft(
+        &self,
+        id: &str,
+        before_delete: impl Fn(&str) -> Result<(), String>,
+    ) -> Result<Vec<String>, String> {
+        if !valid_id(id) {
+            return Err("Invalid chat id.".into());
+        }
+        self.flush_all();
+        let _all = self.all.write().unwrap_or_else(|e| e.into_inner());
+        let chats = crate::chat_and_descendants(id, &self.summaries());
+        if chats.iter().any(|chat| self.has_composer_draft(chat)) {
+            return Err("composer-draft-present: The chat has an unsent composer draft.".into());
+        }
+        for chat in chats.iter().rev().filter(|chat| valid_id(chat)) {
+            before_delete(chat)?;
+            self.delete_held(chat)?;
+        }
+        Ok(chats)
+    }
+
     /// [`delete`](Self::delete) for a caller already inside the chat's lock.
     fn delete_held(&self, id: &str) -> Result<(), String> {
         self.remove_review(id)?;
+        self.remove_composer_draft(id)?;
         let removed = match std::fs::remove_file(self.path(id)) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
             _ => Ok(()),
         };
         self.touched(id);
         self.forget_meta_fields(id);
+        self.release_incognito(id);
         removed
     }
 
@@ -1071,14 +1164,7 @@ impl SessionStore {
                 .filter(|id| valid_id(id))
                 .ok_or("a session without a valid id")?;
             before_delete(id)?;
-            self.remove_review(id)?;
-            let file = self.path(id);
-            match std::fs::remove_file(&file) {
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.to_string()),
-                _ => {}
-            }
-            self.touched(id);
-            self.forget_meta_fields(id);
+            self.delete_held(id)?;
 
             count += 1;
         }
@@ -1089,8 +1175,20 @@ impl SessionStore {
     /// sidecar, including active chats. The count remains completed chats only.
     /// Symlinks and unrelated files in the sessions folder are not charged.
     pub fn history_usage(&self) -> (u64, usize) {
+        let (bytes, _, count) = self.history_usage_impl(true);
+        (bytes, count)
+    }
+
+    /// Storage settings need bytes (total and pictures), not a completed-chat count.
+    /// That lets a measurement skip opening and parsing every transcript.
+    pub fn history_bytes(&self) -> (u64, u64) {
+        let (bytes, pictures, _) = self.history_usage_impl(false);
+        (bytes, pictures)
+    }
+
+    fn history_usage_impl(&self, count: bool) -> (u64, u64, usize) {
         let _all = self.all.read().unwrap_or_else(|e| e.into_inner());
-        let Ok(entries) = std::fs::read_dir(&self.dir) else { return (0, 0) };
+        let Ok(entries) = std::fs::read_dir(&self.dir) else { return (0, 0, 0) };
         let mut bytes = 0_u64;
         let mut completed_count = 0_usize;
         for entry in entries.flatten() {
@@ -1102,9 +1200,10 @@ impl SessionStore {
             let Some(name) = path.file_name().and_then(|name| name.to_str()) else { continue };
             if let Some(id) = name.strip_suffix(".json").filter(|id| valid_id(id)) {
                 bytes = bytes.saturating_add(meta.len());
-                if Self::read(&path)
-                    .filter(is_archived)
-                    .is_some_and(|session| session.get("id").and_then(Value::as_str) == Some(id))
+                if count
+                    && Self::read(&path)
+                        .filter(is_archived)
+                        .is_some_and(|session| session.get("id").and_then(Value::as_str) == Some(id))
                 {
                     completed_count += 1;
                 }
@@ -1113,15 +1212,16 @@ impl SessionStore {
             }
         }
         // The chats' pictures, kept beside them (blobs.rs).
+        let mut pictures = 0_u64;
         for entry in std::fs::read_dir(crate::blobs::dir(&self.dir)).into_iter().flatten().flatten() {
             if crate::blobs::valid_name(&entry.file_name().to_string_lossy())
                 && let Ok(meta) = std::fs::symlink_metadata(entry.path())
                 && meta.file_type().is_file()
             {
-                bytes = bytes.saturating_add(meta.len());
+                pictures = pictures.saturating_add(meta.len());
             }
         }
-        (bytes, completed_count)
+        (bytes.saturating_add(pictures), pictures, completed_count)
     }
 
     /// Delete archived chats selected by their `updatedAt`, coordinating the
@@ -1168,14 +1268,7 @@ impl SessionStore {
                 continue;
             }
             before_delete(id)?;
-            self.remove_review(id)?;
-            let file = self.path(id);
-            match std::fs::remove_file(&file) {
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.to_string()),
-                _ => {}
-            }
-            self.touched(id);
-            self.forget_meta_fields(id);
+            self.delete_held(id)?;
             count += 1;
         }
         Ok(count)
@@ -1294,6 +1387,7 @@ impl SessionStore {
             "memory",
             "guidance",
             "toolApproach",
+            "orchestrationMode",
             // A fork carries the transcript, so it keeps what protects it.
             "offline",
             "cloudOnly",
@@ -1324,6 +1418,17 @@ impl SessionStore {
         if patch.get("archivedAt").is_none() {
             return self.set_own_options(id, patch);
         }
+        let result = self.set_archive_options(id, patch);
+        if matches!(&result, Ok(Some(_))) {
+            let notify = self.archive_notifier.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            if let Some(notify) = notify {
+                notify();
+            }
+        }
+        result
+    }
+
+    fn set_archive_options(&self, id: &str, patch: &Value) -> Result<Option<Value>, String> {
         let archived = |v: Option<&Value>| v.filter(|v| js::truthy(Some(v))).cloned();
         let before = self.meta(id).and_then(|m| archived(m.get("archivedAt")));
         let Some(saved) = self.set_own_options(id, patch)? else { return Ok(None) };
@@ -1365,8 +1470,16 @@ impl SessionStore {
         {
             return Err("Invalid execution mode".into());
         }
+        if patch.get("orchestrationMode").is_some_and(|v| !valid_strategy(v)) {
+            return Err("Invalid orchestration mode".into());
+        }
         if patch.get("orchestrate").is_some_and(|v| !v.is_boolean()) {
             return Err("Orchestrate must be on or off".into());
+        }
+        for key in ["approachSkills", "savedPromptIds"] {
+            if let Some(v) = patch.get(key) {
+                check_name_list(key, v)?;
+            }
         }
         if patch.contains_key("sandbox") {
             return Err("Sandbox setup requires the setup route".into());
@@ -1399,6 +1512,19 @@ impl SessionStore {
             if mode_patch {
                 set_mode(s);
             }
+            // A client that still sets `workMode` (an older phone) gets the retired mode's skills added to the
+            // chat's; `default` changes nothing. The merged list holds to the same limits as one sent whole.
+            let mut patch = patch.clone();
+            nekko_js::work_modes::migrate_patch(&mut patch, s.get("approachSkills"));
+            if let Some(v) = patch.get("approachSkills") {
+                check_name_list("approachSkills", v)?;
+            }
+            // An explicit choice replaces the old opt-in playbook. Legacy
+            // clients cannot override a native chat's No subagents choice.
+            if patch.contains_key("orchestrationMode") || s.contains_key("orchestrationMode") {
+                patch.shift_remove("orchestrate");
+                s.shift_remove("orchestrate");
+            }
             // Only the options this signature names: the patch arrives over the wire.
             for (k, v) in &patch {
                 if OPTION_KEYS.contains(&k.as_str()) {
@@ -1419,6 +1545,13 @@ impl SessionStore {
             // timestamp for LWW merge across devices (decision 0139).
             if patch.contains_key("pinned") {
                 s.insert("pinChangedAt".into(), json!(nekko_js::now_ms()));
+            }
+            // Archive and restore are independent decisions, not the age of the transcript.
+            // Keep a clock even for null (restore), and advance it on same-millisecond changes.
+            if patch.contains_key("archivedAt") {
+                let previous = s.get("archiveChangedAt").and_then(Value::as_f64).unwrap_or(0.0);
+                let at = (nekko_js::now_ms() as f64).max(previous + 1.0);
+                s.insert("archiveChangedAt".into(), json!(at));
             }
             Ok(true)
         })
@@ -1814,6 +1947,21 @@ impl SessionStore {
 mod tests {
     use super::*;
 
+    #[test]
+    fn pick_lists_reject_empty_repeated_and_too_many() {
+        assert!(check_name_list("approachSkills", &json!([])).is_ok());
+        assert!(check_name_list("approachSkills", &json!(["a", "b"])).is_ok());
+        assert!(check_name_list("approachSkills", &json!(["a", ""])).is_err());
+        assert!(check_name_list("approachSkills", &json!(["a", "  "])).is_err());
+        assert!(check_name_list("approachSkills", &json!(["a", "a"])).unwrap_err().contains("twice"));
+        assert!(check_name_list("savedPromptIds", &json!(["a", 1])).is_err());
+        assert!(check_name_list("savedPromptIds", &json!("a")).is_err());
+        let fifty: Vec<String> = (0..MAX_PICKED).map(|i| format!("p{i}")).collect();
+        assert!(check_name_list("savedPromptIds", &json!(fifty)).is_ok());
+        let over: Vec<String> = (0..=MAX_PICKED).map(|i| format!("p{i}")).collect();
+        assert!(check_name_list("savedPromptIds", &json!(over)).unwrap_err().contains("at most 50"));
+    }
+
     fn import_fixture() -> (Value, Value) {
         let source = json!({
             "provider": "grok", "account": "acct-1", "externalId": "conv-1",
@@ -1941,6 +2089,100 @@ mod tests {
         assert!(store.put_imported(&source, &chat).is_err());
 
         assert!(store.summaries().is_empty());
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_chat_saved_with_a_work_mode_reads_as_its_skills_and_stays_that_way() {
+        let dir = std::env::temp_dir().join(format!("nekko-workmode-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sessions")).unwrap();
+        let store = SessionStore::new(&dir);
+        let id = store.create(None).unwrap()["id"].as_str().unwrap().to_string();
+        // A file as an older build wrote it.
+        let path = dir.join("sessions").join(format!("{id}.json"));
+        let mut raw: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        raw["workMode"] = json!("better-review");
+        raw["approachSkills"] = json!(["review", "mine"]);
+        std::fs::write(&path, serde_json::to_vec(&raw).unwrap()).unwrap();
+        let read = SessionStore::new(&dir).get(&id).unwrap();
+        assert!(read.get("workMode").is_none());
+        assert_eq!(read["approachSkills"], json!(["review", "mine", "security-review"]));
+        // Any save writes the migrated chat back, and reading it again changes nothing.
+        let saved = store.set_options(&id, &json!({ "title": "x" })).unwrap().unwrap();
+        assert_eq!(saved["approachSkills"], read["approachSkills"]);
+        let on_disk: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert!(on_disk.get("workMode").is_none());
+        assert_eq!(store.get(&id).unwrap()["approachSkills"], read["approachSkills"]);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn an_older_client_setting_a_work_mode_adds_its_skills_and_default_changes_nothing() {
+        let dir = std::env::temp_dir().join(format!("nekko-workmode-patch-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sessions")).unwrap();
+        let store = SessionStore::new(&dir);
+        let id = store.create(None).unwrap()["id"].as_str().unwrap().to_string();
+        store.set_options(&id, &json!({ "approachSkills": ["mine"] })).unwrap();
+        let saved = store.set_options(&id, &json!({ "workMode": "best-output" })).unwrap().unwrap();
+        assert_eq!(saved["approachSkills"], json!(["mine", "plan"]));
+        assert!(saved.get("workMode").is_none());
+        let again = store.set_options(&id, &json!({ "workMode": "best-output" })).unwrap().unwrap();
+        assert_eq!(again["approachSkills"], json!(["mine", "plan"]), "twice adds nothing");
+        let off = store.set_options(&id, &json!({ "workMode": "default" })).unwrap().unwrap();
+        assert_eq!(off["approachSkills"], json!(["mine", "plan"]), "default is a no-op");
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_new_chat_from_a_saved_mode_drops_its_work_mode_and_ignores_default_skills() {
+        let dir = std::env::temp_dir().join(format!("nekko-workmode-new-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sessions")).unwrap();
+        let store = SessionStore::new(&dir);
+        let base = json!({ "executionMode": "worktree", "mode": "guardrails", "offline": false, "incognito": false, "disabledTools": [] });
+        let with = |extra: Value| {
+            let mut o = base.clone();
+            for (k, v) in extra.as_object().unwrap() {
+                o[k] = v.clone();
+            }
+            o
+        };
+        let mode = |options: Value| json!({ "defaultSavedModeId": "m", "savedModes": [{ "id": "m", "name": "M", "icon": "bolt", "options": options }] });
+        // A work mode in a saved mode is ignored, not turned into skills.
+        let chat = store
+            .create_with_mode_defaults(None, None, None, &mode(with(json!({ "workMode": "better-review" }))), false)
+            .unwrap();
+        assert!(chat.get("approachSkills").is_none());
+        assert!(chat.get("workMode").is_none());
+        // A saved mode that lists skills sets them.
+        let chat = store
+            .create_with_mode_defaults(None, None, None, &mode(with(json!({ "approachSkills": ["plan"] }))), false)
+            .unwrap();
+        assert_eq!(chat["approachSkills"], json!(["plan"]));
+        // The new-chat defaults' skills are ignored: a new chat starts with none.
+        let mut settings = mode(with(json!({})));
+        settings["defaultSessionOptions"] = json!({ "approachSkills": ["from-defaults"], "workMode": "design" });
+        let chat = store.create_with_mode_defaults(None, None, None, &settings, true).unwrap();
+        assert!(chat.get("approachSkills").is_none());
+        assert!(chat.get("workMode").is_none());
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn picked_skills_and_saved_prompts_are_saved_and_read_back() {
+        let dir = std::env::temp_dir().join(format!("nekko-picks-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sessions")).unwrap();
+        let store = SessionStore::new(&dir);
+        let id = store.create(None).unwrap()["id"].as_str().unwrap().to_string();
+        let saved = store
+            .set_options(&id, &json!({ "approachSkills": ["nyaa"], "savedPromptIds": ["p1", "p2"] }))
+            .unwrap()
+            .unwrap();
+        assert_eq!(saved["savedPromptIds"], json!(["p1", "p2"]));
+        let read = store.get(&id).unwrap();
+        assert_eq!(read["approachSkills"], json!(["nyaa"]));
+        assert_eq!(read["savedPromptIds"], json!(["p1", "p2"]));
+        assert!(store.set_options(&id, &json!({ "savedPromptIds": ["p1", "p1"] })).is_err());
+        assert_eq!(store.get(&id).unwrap()["savedPromptIds"], json!(["p1", "p2"]), "a refused write changes nothing");
         std::fs::remove_dir_all(dir).ok();
     }
 
@@ -2138,6 +2380,91 @@ mod tests {
         std::fs::remove_dir_all(dir).ok();
     }
 
+    /// #4767: an incognito chat's transcript is held in memory, read back by
+    /// every read of the chat, and never written by any save, until Incognito
+    /// is turned off.
+    #[test]
+    fn an_incognito_transcript_is_held_in_memory_and_never_written() {
+        let dir = std::env::temp_dir().join(format!("nekko-incognito-held-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sessions")).unwrap();
+        let store = SessionStore::new(&dir);
+        let mut session = store.create(None).unwrap();
+        let id = session["id"].as_str().unwrap().to_string();
+        let file = || std::fs::read_to_string(dir.join("sessions").join(format!("{id}.json"))).unwrap();
+        session["messages"] = json!([{"id":"u0","role":"user","content":"saved before"}]);
+        store.save_turn(&mut session, None).unwrap();
+        store.set_options(&id, &json!({"incognito": true})).unwrap();
+
+        // A running turn's chat, held: every read of the chat sees its transcript.
+        let mut running = store.get(&id).unwrap();
+        running["messages"] = json!([
+            {"id":"u0","role":"user","content":"saved before"},
+            {"id":"u1","role":"user","content":"private prompt"},
+        ]);
+        let running = std::sync::Arc::new(Mutex::new(running));
+        store.hold_incognito(&running);
+        assert_eq!(store.get(&id).unwrap()["messages"][1]["content"], "private prompt");
+        assert_eq!(store.get_refs(&id).unwrap()["messages"][1]["content"], "private prompt");
+
+        // A checkpoint changes the held chat (nekkod's `checkpoint`); a queued
+        // prompt's claim and every other save write no transcript: the file keeps its own.
+        let reply = json!([
+            {"id":"u0","role":"user","content":"saved before"},
+            {"id":"u1","role":"user","content":"private prompt"},
+            {"id":"a1","role":"assistant","content":"private reply"},
+        ]);
+        running.lock().unwrap()["messages"] = reply.clone();
+        assert_eq!(store.get(&id).unwrap()["messages"], reply, "the turn's checkpoint is what reads find");
+        let mut whole = store.get(&id).unwrap();
+        store.save_whole(&mut whole).unwrap();
+        store.queue(&id, &json!("queued prompt")).unwrap();
+        let mut copy = store.get(&id).unwrap();
+        let item = copy["queue"][0].clone();
+        store.save_turn(&mut copy, Some((0, &item))).unwrap();
+        for text in ["private prompt", "private reply"] {
+            assert!(!file().contains(text), "{text} was written: {}", file());
+        }
+        assert!(file().contains("saved before"), "the transcript saved before Incognito stays: {}", file());
+        assert_eq!(store.get(&id).unwrap()["queue"], json!([]), "the claim was written");
+        assert_eq!(store.get(&id).unwrap()["messages"], reply);
+
+        // Incognito off: the held transcript is the chat's, written from then on.
+        store.set_options(&id, &json!({"incognito": false})).unwrap();
+        assert!(file().contains("private reply"), "{}", file());
+        assert_eq!(store.held_transcript(&id), None);
+        assert_eq!(store.get(&id).unwrap()["messages"], reply);
+
+        // Deleting the chat drops what is held for it.
+        store.set_options(&id, &json!({"incognito": true})).unwrap();
+        store.hold_incognito(&running);
+        store.delete(&id).unwrap();
+        assert_eq!(store.held_transcript(&id), None);
+        assert!(store.get(&id).is_none());
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_turn_save_keeps_the_skills_of_a_chat_that_still_has_a_work_mode_on_disk() {
+        let dir = std::env::temp_dir().join(format!("nekko-work-mode-turn-save-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sessions")).unwrap();
+        let store = SessionStore::new(&dir);
+        let mut session = store.create(None).unwrap();
+        let id = session["id"].as_str().unwrap().to_string();
+        // The file as an older build wrote it: a mode, no skills.
+        let path = dir.join("sessions").join(format!("{id}.json"));
+        let mut raw: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        raw["workMode"] = json!("best-output");
+        std::fs::write(&path, serde_json::to_vec(&raw).unwrap()).unwrap();
+        session["messages"] = json!([{"id":"u1","role":"user","content":"hi"}]);
+        store.save_turn(&mut session, None).unwrap();
+        for chat in [store.get(&id).unwrap(), store.meta(&id).unwrap().into_value()] {
+            assert_eq!(chat["approachSkills"], json!(["plan"]));
+            assert!(chat.get("workMode").is_none());
+        }
+        assert_eq!(session["approachSkills"], json!(["plan"]));
+        std::fs::remove_dir_all(dir).ok();
+    }
+
     #[test]
     fn connectivity_notices_survive_checkpoints_without_entering_model_messages() {
         let dir = std::env::temp_dir().join(format!("nekko-connectivity-store-{}", std::process::id()));
@@ -2286,7 +2613,9 @@ mod tests {
         std::fs::write(sessions.join("s_orphan.commands.log"), orphan_log).unwrap();
         std::fs::write(sessions.join("other.txt"), unrelated).unwrap();
         let bytes = archived.len() + live.len() + done_log.len() + live_log.len() + orphan_log.len();
-        assert_eq!(SessionStore::new(&dir).history_usage(), (bytes as u64, 1));
+        let store = SessionStore::new(&dir);
+        assert_eq!(store.history_usage(), (bytes as u64, 1));
+        assert_eq!(store.history_bytes().0, bytes as u64);
         std::fs::remove_dir_all(dir).ok();
     }
 

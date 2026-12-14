@@ -77,7 +77,7 @@ export function RemoteImageCard({ url, alt, items, index = 0, tile = false }: {
       ref={ref}
       data-remote-image={url}
       data-state={state.status === 'idle' && fallback ? 'blocked' : state.status}
-      className={`artifact-card inline-flex min-w-0 flex-col overflow-hidden rounded-xl border align-top ${tile ? 'w-full' : 'my-2 w-full max-w-[640px]'}`}
+      className={`artifact-card inline-flex min-w-0 flex-col overflow-hidden align-top ${tile ? 'w-full' : 'my-2 w-full max-w-[640px]'}`}
       aria-label={label}
     >
       {body}

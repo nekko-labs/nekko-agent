@@ -111,3 +111,56 @@ describe('remembered splash palette', () => {
     } finally { remember.mockRestore(); }
   });
 });
+
+describe('a plugin theme that sets its shape (#4956)', () => {
+  const ide = { kind: 'theme', id: 'com.example.ide:ide', part: 'ide', from: { plugin: 'com.example.ide', name: 'IDE', version: '1.0.0', level: 'style', verified: false },
+    detail: { id: 'ide', label: 'IDE', mode: 'dark', accent: '#4d9df8', accent2: '#61afef', font: 'geist-mono', corners: 'square', density: 'compact', panes: 'flat' } };
+  const pick = { theme: 'dark', themePreset: 'com.example.ide:ide', accent: '#4d9df8', accent2: '#61afef' };
+  const shape = () => ['font', 'corners', 'density', 'panes'].map((k) => attrs.get(`data-theme-${k}`));
+  it('sets the shape only while it is chosen, and drops it when it is not', async () => {
+    const shared = await import('@nekko-agent/shared');
+    shared.setPluginThemePresets([shared.themePresetFromPlugin(ide)!]);
+    useStore.setState({ settings: pick as any });
+    useStore.getState().applyTheme();
+    expect(shape()).toEqual(['geist-mono', 'square', 'compact', 'flat']);
+    useStore.setState({ settings: system as any });
+    useStore.getState().applyTheme();
+    expect(shape()).toEqual([undefined, undefined, undefined, undefined]);
+    shared.setPluginThemePresets([]);
+  });
+  it('ignores values outside the fixed lists', async () => {
+    const shared = await import('@nekko-agent/shared');
+    const p = shared.themePresetFromPlugin({ ...ide, detail: { ...ide.detail, font: 'comic-sans', corners: 'url(x)', density: 'compact' } })!;
+    expect(p.font).toBeUndefined();
+    expect(p.corners).toBeUndefined();
+    expect(p.density).toBe('compact');
+  });
+});
+
+describe('a plugin theme that names an arrangement (#4960)', () => {
+  const ide = { kind: 'theme', id: 'com.example.ide:ide', part: 'ide', from: { plugin: 'com.example.ide', name: 'IDE', version: '1.0.0', level: 'style', verified: false },
+    detail: { id: 'ide', label: 'IDE', mode: 'dark', accent: '#4d9df8', accent2: '#61afef', arrangement: 'editor' } };
+  const pick = { theme: 'dark', themePreset: 'com.example.ide:ide', accent: '#4d9df8', accent2: '#61afef' };
+  it('turns it on while the theme is chosen, adds the status bar under the person\'s own choices, and never saves it', async () => {
+    const shared = await import('@nekko-agent/shared');
+    const { currentArrangement, setArrangement } = await import('./arrangement.js');
+    const { pluginPieces } = await import('./pluginPieces.js');
+    shared.setPluginThemePresets([shared.themePresetFromPlugin(ide)!]);
+    useStore.setState({ settings: pick as any });
+    useStore.getState().applyTheme();
+    expect(currentArrangement()).toBe('editor');
+    expect(pluginPieces().statusbar).toBe('show');
+    // Another theme, or the plugin off: back to the person's own choices.
+    useStore.setState({ settings: system as any });
+    useStore.getState().applyTheme();
+    expect(currentArrangement()).toBeUndefined();
+    expect(pluginPieces().statusbar).toBeUndefined();
+    shared.setPluginThemePresets([]);
+    setArrangement(undefined);
+  });
+  it('drops a name Nekko does not ship', async () => {
+    const shared = await import('@nekko-agent/shared');
+    expect(shared.themePresetFromPlugin({ ...ide, detail: { ...ide.detail, arrangement: 'dock' } })!.arrangement).toBeUndefined();
+    expect(shared.themePresetFromPlugin(ide)!.arrangement).toBe('editor');
+  });
+});

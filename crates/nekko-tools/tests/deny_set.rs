@@ -220,14 +220,19 @@ async fn denied_folders_inside_the_chats_folder_are_pruned_from_search_and_listi
     let glob = call(&ctx, "glob", json!({ "pattern": "**/*.txt" })).await;
     assert!(!glob.is_error, "{}", glob.output);
     assert_eq!(glob.output, "mine/a.txt");
-    let grep = call(&ctx, "grep", json!({ "pattern": "needle" })).await;
+    let grep = call(&ctx, "grep", json!({ "pattern": "needle", "output_mode": "content" })).await;
     assert!(!grep.is_error, "{}", grep.output);
-    assert_eq!(grep.output, "mine/a.txt:1: needle mine");
+    assert_eq!(grep.output, "mine/a.txt:1:needle mine");
+    // Every output mode prunes it: the file list and the counts too.
+    assert_eq!(call(&ctx, "grep", json!({ "pattern": "needle" })).await.output, "mine/a.txt");
+    let counts = call(&ctx, "grep", json!({ "pattern": "needle", "output_mode": "count" })).await;
+    assert_eq!(counts.output, "mine/a.txt:1\n\n[1 matching line in 1 file]");
     let ls = call(&ctx, "list_dir", json!({ "path": s(&rig.home) })).await;
     assert_eq!(ls.output, "mine/");
     // From above the chat's folder too (Off mode has no boundary).
     let (off, _) = chat(&rig.home, rig.deny(), ChatMode::Guardrails, SandboxMode::Off);
-    let wide = call(&off, "grep", json!({ "path": s(&rig.dir), "pattern": "needle|CANARY" })).await;
+    let wide =
+        call(&off, "grep", json!({ "path": s(&rig.dir), "pattern": "needle|CANARY", "output_mode": "content" })).await;
     assert!(!wide.output.contains(CANARY), "{}", wide.output);
     assert!(wide.output.contains("needle mine"), "{}", wide.output);
     assert_eq!(asked.count(), 0);
@@ -311,7 +316,8 @@ mod windows {
             // A walk from the share's spelling of the chat's folder still prunes it.
             let home = s(&rig.home);
             let unc_home = format!(r"\\localhost\{drive}$\{}", &home[3..]);
-            let grep = call(&ctx, "grep", json!({ "path": unc_home, "pattern": "needle" })).await;
+            let grep =
+                call(&ctx, "grep", json!({ "path": unc_home, "pattern": "needle", "output_mode": "content" })).await;
             assert!(grep.output.contains("needle mine") && !grep.output.contains(CANARY), "{}", grep.output);
             let ls = call(&ctx, "list_dir", json!({ "path": unc_home })).await;
             assert_eq!(ls.output, "mine/");
@@ -368,7 +374,7 @@ mod windows {
                 // The walkers never show what is behind the links.
                 let glob = call(&ctx, "glob", json!({ "pattern": "**" })).await;
                 assert!(!glob.output.contains("link"), "{mode:?}/{sandbox:?}: {}", glob.output);
-                let grep = call(&ctx, "grep", json!({ "pattern": "needle" })).await;
+                let grep = call(&ctx, "grep", json!({ "pattern": "needle", "output_mode": "content" })).await;
                 assert!(!grep.output.contains(CANARY), "{mode:?}/{sandbox:?}: {}", grep.output);
                 let ls = call(&ctx, "list_dir", json!({ "path": s(&rig.home) })).await;
                 assert_eq!(ls.output, "mine/", "{mode:?}/{sandbox:?}");
@@ -400,7 +406,7 @@ mod unix {
                 assert!(!rig.work.join("through-link.txt").exists(), "{label}");
                 let glob = call(&ctx, "glob", json!({ "pattern": "**" })).await;
                 assert!(!glob.output.contains("link"), "{label}: {}", glob.output);
-                let grep = call(&ctx, "grep", json!({ "pattern": "needle" })).await;
+                let grep = call(&ctx, "grep", json!({ "pattern": "needle", "output_mode": "content" })).await;
                 assert!(!grep.output.contains(CANARY), "{label}: {}", grep.output);
                 let ls = call(&ctx, "list_dir", json!({ "path": s(&rig.home) })).await;
                 assert_eq!(ls.output, "mine/", "{label}");

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { appTotal, browserName, buildIdleLabel, chatGroups, formatProcessCpu, formatProcessGpu, processLines, processesTotal, runningBrowsers, runningBuilds, type ProcessGroup, type ProcessesView } from './processes.js';
+import { appTotal, browserName, buildIdleLabel, chatGroups, formatProcessCpu, formatProcessGpu, processLines, processesTotal, runningBrowsers, runningBuilds, runningHarnesses, type ProcessGroup, type ProcessesView } from './processes.js';
 
 const view: ProcessesView = {
   window: { bytes: 1000, cpu: 1, count: 5 },
@@ -29,6 +29,20 @@ const chat: ProcessGroup = {
 };
 
 describe('processes', () => {
+  it('recognizes runner entry points, not shell arguments, browser helpers or unrelated paths', () => {
+    const row = (pid: number, name: string, command: string) => ({ pid, name, command, root: false, cpu: 1, bytes: pid });
+    const group = { ...chat, processes: [
+      row(1, 'node', 'node "C:/Nekko Agent/node_modules/vitest/vitest.mjs" run'),
+      row(2, 'python3', 'python3 -m pytest tests'), row(3, 'node', 'node scripts/layout-integration.cjs'),
+      row(4, 'node', 'node node_modules/playwright/cli.js test'), row(5, 'cargo', 'cargo test'),
+      row(6, 'cmd', 'cmd /c pytest'), row(7, 'node', 'node src/server.js jest'), row(8, 'git', 'git status'),
+      row(9, 'node', 'node /work/jest/dev.js'), { ...row(10, 'jest', 'jest'), browser: 10 },
+    ] };
+    const harnesses = runningHarnesses({ ...view, groups: [group] });
+    expect(harnesses.map(h => h.name)).toEqual(['Cargo test', 'Playwright', 'Test harness', 'pytest', 'Vitest']);
+    expect(harnesses.every(h => h.owner === chat.owner)).toBe(true);
+    expect(processLines(group).filter(l => l.kind === 'harness').map(l => l.pid)).toEqual([5, 4, 3, 2, 1]);
+  });
   it('totals the window, the service and every group', () => {
     expect(processesTotal(view)).toEqual({ bytes: 3050, cpu: 4.5, gpu: 40, count: 13 });
     expect(processesTotal({ ...view, window: undefined })).toEqual({ bytes: 2050, cpu: 3.5, gpu: 40, count: 8 });

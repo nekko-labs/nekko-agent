@@ -1,7 +1,13 @@
 //! Channel routing: every channel the daemon serves, and `unknown channel`
 //! for any other.
 
+pub mod callers;
+pub mod inventory;
+#[cfg(test)]
+mod inventory_tests;
+
 use crate::hub::Hub;
+pub use callers::Caller;
 use nekko_store::chat_and_descendants;
 use nekko_term::{
     CreateSpec, Registry, RegistryEvent, TAIL_DEFAULT, TAIL_MAX, TerminalViewer, UpdatePatch, detect_shells,
@@ -25,6 +31,8 @@ pub struct Ctx {
     /// iterates [`crate::profiles::Profiles::each`]. One store set, the data
     /// folder's, until profiles get folders of their own.
     pub profiles: Arc<crate::profiles::Profiles>,
+    pub storage: Arc<crate::storage::Inventory>,
+    pub idle_scans: Arc<crate::worktrees::IdleScans>,
     /// This computer's part of the data folder.
     pub machine_dir: crate::profiles::MachineDir,
     pub terminals: Arc<Registry>,
@@ -35,8 +43,6 @@ pub struct Ctx {
     /// Usage, reply and limit accounting (`usage:summary`, `limits:*`).
     /// Nekko Voice (`voice:*`).
     pub voice: Arc<crate::voice::Voice>,
-    /// Nekko Cloud sign-in and end-to-end encrypted sync (`cloud:*`, `sync:*`).
-    pub cloud: Arc<nekko_cloud::Cloud>,
     /// Sign-in and tokens.json (`oauth:*`).
     /// `chat:send` admitted here.
     pub admission: Arc<crate::admission::Admission>,
@@ -46,8 +52,6 @@ pub struct Ctx {
     pub remote: Arc<crate::remote::Remote>,
     /// This computer's Model Server, for connected computers (`model:*`).
     pub tunnel: Arc<crate::model_tunnel::Tunnel>,
-    /// Links to other computers (`computers:*`), answered in wire.rs for the window only.
-    pub computers: Arc<crate::computers::Computers>,
     /// Settings → Security and the step-up check on the desktop's and the
     /// Local Web UI's guarded calls (`security:*`, SK-4/SK-5). Reached from the
     /// wire only (wire.rs), never through `route`, so a phone cannot call it.
@@ -115,6 +119,11 @@ impl Ctx {
     /// The active profile's accounts: usage and limits read outside any chat.
     pub fn active_accounts(&self) -> Arc<crate::accounts::Accounts> {
         self.profiles.active_stores().1.accounts.clone()
+    }
+
+    /// The active profile's connector accounts: what the Connectors page signs in to and reads through.
+    pub fn active_connector_accounts(&self) -> Arc<crate::connector_accounts::ConnectorAccounts> {
+        self.profiles.active_stores().1.connector_accounts.clone()
     }
 
     /// The active profile's sign-ins: what Settings signs in and out of.
@@ -452,6 +461,14 @@ impl Table {
             handler!(|ctx, channel, args| Ok(merge_pending(json!({}), ctx.turns.pending.snapshot()))),
         );
         t.add(&["chat:running"], handler!(|ctx, channel, args| Ok(json!(running_chats(ctx)))));
+        t.add(
+            &["chat:subscriptionLoad"],
+            handler!(|ctx, channel, args| {
+                let exclude = str_arg(&args, 0).unwrap_or_default();
+                let stores = ctx.profiles.active_stores().1;
+                Ok(json!(ctx.turns.subscription_load(&stores, exclude)))
+            }),
+        );
         t.add(&["chat:activity"], handler!(|ctx, channel, args| Ok(chat_activity(ctx))));
         t.add(
             crate::model_tunnel::CHANNELS,
@@ -565,7 +582,17 @@ impl Table {
                 Ok(Value::Null)
             }),
         );
-        t.add(&["mcp:sync"], handler!(|ctx, channel, args| Ok(active_mcp(ctx).sync(arg(&args, 0)).await)));
+        // The list a client sends, plus the connectors plugins that are on bring, so a sync never stops those.
+        t.add(
+            &["mcp:sync"],
+            handler!(|ctx, channel, args| {
+                let configs = crate::plugins::mcp_servers(
+                    ctx.profiles.active_stores().1.scope.dir(),
+                    &json!({ "mcpServers": arg(&args, 0) }),
+                );
+                Ok(active_mcp(ctx).sync(&configs).await)
+            }),
+        );
         t.add(
             &["mcp:hypergate"],
             handler!(|ctx, channel, args| {
@@ -617,8 +644,9 @@ impl Table {
                     crate::settings::current(ctx).await.get("mcpServers").and_then(Value::as_array).cloned();
                 let list = crate::hypergate::with_hypergate(&configured.unwrap_or_default(), &info);
                 let saved = crate::settings::update(ctx, json!({ "mcpServers": list })).await?;
-                let servers = saved.get("mcpServers").cloned().unwrap_or(json!([]));
-                active_mcp(ctx).sync(&servers).await;
+                active_mcp(ctx)
+                    .sync(&crate::plugins::mcp_servers(ctx.profiles.active_stores().1.scope.dir(), &saved))
+                    .await;
                 Ok(info)
             }),
         );
@@ -657,7 +685,7 @@ impl Table {
             &["mcp:status"],
             handler!(|ctx, channel, args| {
                 let settings = crate::settings::current(ctx).await;
-                let configs = settings.get("mcpServers").filter(|v| v.is_array()).cloned().unwrap_or(json!([]));
+                let configs = crate::plugins::mcp_servers(ctx.profiles.active_stores().1.scope.dir(), &settings);
                 let snapshot = active_mcp(ctx).sync(&configs).await;
                 Ok(crate::mcp::status(&configs, &snapshot))
             }),
@@ -689,7 +717,11 @@ impl Table {
         t.add(&["chat:send"], handler!(|ctx, channel, args| crate::admission::send(ctx, &ctx.admission, args).await));
         t.add(
             &["chat:interruptQueued"],
-            handler!(|ctx, channel, args| crate::admission::interrupt_queued(ctx, &ctx.admission, args).await),
+            handler!(|ctx, channel, args| crate::admission::start_queued(ctx, &ctx.admission, args, true).await),
+        );
+        t.add(
+            &["chat:sendQueued"],
+            handler!(|ctx, channel, args| crate::admission::start_queued(ctx, &ctx.admission, args, false).await),
         );
         t.add(
             crate::compaction::CHANNELS,
@@ -721,6 +753,10 @@ impl Table {
             handler!(|ctx, channel, args| crate::providers::route(ctx, channel, &args).await),
         );
         t.add(crate::oauth::CHANNELS, handler!(|ctx, channel, args| ctx.active_oauth().route(channel, &args).await));
+        t.add(
+            crate::connector_accounts::CHANNELS,
+            handler!(|ctx, channel, args| ctx.active_connector_accounts().route(channel, &args).await),
+        );
         t.add(
             crate::model_server::CHANNELS,
             handler!(|ctx, channel, args| ctx.server.clone().route(channel, &args).await),
@@ -887,7 +923,10 @@ impl Table {
             crate::profiles::channels::CHANNELS,
             handler!(|ctx, channel, args| crate::profiles::channels::route(ctx, channel, &args).await),
         );
-        t.add(nekko_cloud::CHANNELS, handler!(|ctx, channel, args| ctx.cloud.route(channel, &args).await));
+        t.add(
+            nekko_cloud::CHANNELS,
+            handler!(|ctx, channel, args| crate::profile_cloud::active(ctx).route(channel, &args).await),
+        );
         t.add(crate::voice::CHANNELS, handler!(|ctx, channel, args| ctx.voice.route(channel, &args).await));
         // What the agent linked in a chat, for a phone (#1095).
         t.add(
@@ -929,6 +968,14 @@ impl Table {
             }),
         );
         t.add(
+            crate::customizations::CHANNELS,
+            handler!(|ctx, channel, args| crate::customizations::route(ctx, channel, &args).await),
+        );
+        t.add(
+            crate::plugins::CHANNELS,
+            handler!(|ctx, channel, args| crate::plugins::route(ctx, channel, &args).await),
+        );
+        t.add(
             crate::activity::CHANNELS,
             handler!(|ctx, channel, args| crate::activity::route(ctx, channel, &args).await),
         );
@@ -960,6 +1007,30 @@ impl Table {
                     })
                     .await
                     .map_err(|e| e.to_string())?;
+                }
+                // A sweep never stops or deletes a chat whose host has a draft, even
+                // if the window's cached summary predates the most recent draft write.
+                if channel == "session:delete" && args.len() > 1 {
+                    let id = str_arg(&args, 0).ok_or("Invalid chat id.")?.to_string();
+                    if args.len() != 2 || args[1] != json!({ "onlyIfNoComposerDraft": true }) {
+                        return Err("Invalid delete options.".into());
+                    }
+                    let stores = ctx.profiles.stores_of(&id);
+                    let deleting = tokio::task::spawn_blocking(move || {
+                        let data = stores.sessions.dir().parent().unwrap_or_else(|| std::path::Path::new(""));
+                        stores.sessions.delete_tree_without_composer_draft(&id, |id| {
+                            crate::audit::delete(data, id);
+                            delete_agent_log(Some(&stores.agent_logs), id)
+                        })
+                    })
+                    .await
+                    .map_err(|e| e.to_string())??;
+                    close_children(ctx, &deleting).await;
+                    for id in &deleting {
+                        ctx.turns.secrets.forget(id);
+                    }
+                    stop_chats(ctx, &deleting).await?;
+                    return Ok(Value::Null);
                 }
                 // A deleted chat's sub-agents go with it (session_op), found
                 // now, while their parent is still there to find them by.
@@ -1057,8 +1128,26 @@ impl Table {
     }
 }
 
-/// Answer one call: the checks every caller gets, then the channel's handler.
+/// Answer one call from the daemon's own services ([`Caller::Daemon`]).
 pub async fn route(ctx: &Ctx, channel: &str, args: Vec<Value>) -> Result<Value, String> {
+    route_as(ctx, &Caller::Daemon, channel, args).await
+}
+
+/// Answer one call from `caller`: a caller bound to one profile is checked
+/// and runs on that profile's view, and its reply is narrowed to it
+/// (callers.rs); then the checks every caller gets, then the handler.
+pub async fn route_as(ctx: &Ctx, caller: &Caller, channel: &str, mut args: Vec<Value>) -> Result<Value, String> {
+    match callers::admit(ctx, caller, channel, &mut args)? {
+        None => route_unchecked(ctx, channel, args).await,
+        Some(bound) => {
+            let out = route_unchecked(&bound, channel, args).await?;
+            Ok(callers::redact(ctx, caller, channel, out))
+        }
+    }
+}
+
+/// The checks every caller gets, then the channel's handler.
+async fn route_unchecked(ctx: &Ctx, channel: &str, args: Vec<Value>) -> Result<Value, String> {
     if channel == "session:setOptions"
         && ["executionMode", "gitIsolation"].iter().any(|key| arg(&args, 1).get(*key).is_some())
     {
@@ -1532,6 +1621,8 @@ const SESSION_CHANNELS: &[&str] = &[
     "sessions:undoImport",
     "sessions:importBatches",
     "session:get",
+    "session:getComposerDraft",
+    "session:setComposerDraft",
     "session:blob",
     "session:page",
     "session:photo",
@@ -1573,7 +1664,10 @@ pub async fn create_session_in(
     parent_id: Option<&str>,
     supporting: Option<Value>,
 ) -> Result<Value, String> {
-    let profile = profile.filter(|p| ctx.profiles.ids().iter().any(|id| id == p));
+    // Else the active one, named here: a caller bound to one profile has its
+    // own "active" profile, which the settings' `activeProfileId` is not.
+    let active = ctx.profiles.active();
+    let profile = profile.filter(|p| ctx.profiles.ids().iter().any(|id| id == p)).or(Some(active.as_str()));
     let (store, settings) = match (parent_id, profile) {
         (Some(parent), _) => (ctx.sessions_of(parent), crate::settings::of_chat(ctx, parent).await),
         (None, Some(p)) => {
@@ -1737,10 +1831,14 @@ async fn session_op(
                 for session in &mut sessions {
                     let id = session.get("id").and_then(Value::as_str);
                     let count = id.and_then(|id| counts.get(id)).copied().unwrap_or(0);
+                    let has_draft = id.is_some_and(|id| store.has_composer_draft(id));
                     let watching = id.and_then(|id| watchers.get(id)).copied().unwrap_or(0);
                     if let Some(obj) = session.as_object_mut() {
                         obj.insert("activeWatchCount".into(), json!(count));
                         obj.insert("backgroundWatchCount".into(), json!(watching));
+                        if has_draft {
+                            obj.insert("hasComposerDraft".into(), json!(true));
+                        }
                     }
                 }
                 Ok(Value::Array(sessions))
@@ -1773,6 +1871,12 @@ async fn session_op(
                 Ok(store.get_refs(id).unwrap_or(Value::Null))
             }
             "session:get" => Ok(store.get(id).unwrap_or(Value::Null)),
+            "session:getComposerDraft" if args.len() == 1 => store.composer_draft(id),
+            "session:setComposerDraft" if args.len() == 3 => {
+                let revision = str_arg(&args, 1).ok_or("Invalid composer draft revision.")?;
+                store.set_composer_draft(id, revision, &args[2]).map(|revision| json!({ "revision": revision }))
+            }
+            "session:getComposerDraft" | "session:setComposerDraft" => Err("Invalid composer draft arguments.".into()),
             // `session:blob(name)`: one picture a `pictures: 'refs'` chat named (the bare name or the
             // `nekko-blob:` reference), as a data URL, or null when it is not on this computer.
             "session:blob" => {

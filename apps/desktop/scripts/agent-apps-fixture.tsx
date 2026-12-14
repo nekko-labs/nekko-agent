@@ -13,7 +13,7 @@ import { AppConfigDialog } from '../src/renderer/components/appconfig/AppConfigD
 import '@fontsource-variable/geist';
 import '@fontsource-variable/geist-mono';
 
-// What this fixture's computer has installed, with the versions `--version` would print.
+// What this fixture's computer has installed, with synthetic package versions.
 const INSTALLED: Record<string, string> = {
   'claude-code': '2.1.284', openclaw: '2026.11.12', opencode: '0.9.1', pi: '0.14.0', 'oh-my-pi': '3.2.1', cline: '1.2.0', copilot: '1.0.8', dsh: '0.2.0', 'qwen-code': '0.5.2', antigravity: '1.6.0',
 };
@@ -23,12 +23,13 @@ const fx = { installed: { ...INSTALLED } as Record<string, string>, openclawAppl
 
 const bridge = {
   detectAgentApps: async (apps: { id: string; bin: string }[]) => {
-    fx.calls.push({ detect: apps.length });
+    fx.calls.push({ detect: apps.map((a) => a.id) });
     return apps.map((a) => (fx.installed[a.id]
-      ? { id: a.id, installed: true, path: `C:\\fixture\\bin\\${a.bin}.exe`, version: fx.installed[a.id] }
+      ? { id: a.id, installed: true, chat: acpAgentApps().some((chat) => chat.id === a.id), path: `C:\\fixture\\bin\\${a.bin}.exe`, version: fx.installed[a.id] }
       : { id: a.id, installed: false }));
   },
   appConfigStatus: async (app: string) => {
+    fx.calls.push({ status: app });
     if (app !== 'openclaw') {
       // The other writers: only the ones that have one answer, like the daemon.
       if (!writerPlans[app]) throw new Error(`Nekko does not set up ${app}.`);
@@ -53,7 +54,7 @@ const bridge = {
     return { ok: true, changed: true, file: CONFIG, backup: `${CONFIG}.nekko-backup-20261201-100000` };
   },
   // Which apps can run a chat here, as `acp:apps` would answer from the daemon's table.
-  acpApps: async () => acpAgentApps().map((a) => ({ id: a.id, name: a.name, installed: !!fx.installed[a.id], path: null, preview: !!a.preview, unattended: true })),
+  acpApps: async () => { fx.calls.push({ scan: true }); return []; },
   saveProvider: async (p: { id: string }) => { fx.calls.push({ saved: p }); useStore.setState((s) => ({ providers: [...s.providers.filter((x) => x.id !== p.id), p as never] })); return useStore.getState().providers; },
   pickFolder: async () => 'C:\\Users\\you\\code\\side-project',
   createTerminal: async (opts: unknown) => { fx.calls.push({ createTerminal: opts }); return { id: 't1' }; },

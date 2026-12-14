@@ -427,3 +427,52 @@ async fn a_cloud_only_chat_never_calls_a_model_on_this_machine() {
     model.server.abort();
     let _ = std::fs::remove_dir_all(&data);
 }
+
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread")]
+async fn heic_preview_and_retry_send_jpeg_without_rewriting_saved_photo() {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path();
+    std::fs::create_dir(data.join("sessions")).unwrap();
+    let png = data.join("source.png");
+    let photo = data.join("source.heic");
+    image::RgbImage::from_pixel(80, 50, image::Rgb([45, 135, 220])).save(&png).unwrap();
+    let encoded = std::process::Command::new("/usr/bin/sips")
+        .args(["-s", "format", "heic"])
+        .arg(&png)
+        .arg("--out")
+        .arg(&photo)
+        .output()
+        .unwrap();
+    assert!(encoded.status.success(), "{}", String::from_utf8_lossy(&encoded.stderr));
+    let raw = format!("data:application/octet-stream;base64,{}", STANDARD.encode(std::fs::read(&photo).unwrap()));
+    let chat = json!({ "id": "s_heic", "title": "Synthetic photo", "createdAt": 1, "updatedAt": 1,
+        "messages": [{ "id": "u1", "role": "user", "content": "See the photo", "images": [&raw], "createdAt": 1 }] });
+    let saved = data.join("sessions/s_heic.json");
+    std::fs::write(&saved, chat.to_string()).unwrap();
+    let model = scripted_model(vec![say_text("I received the photo")]).await;
+    let settings = json!({ "providers": [{ "id": "p1", "kind": "openai-compat", "label": "Scripted",
+        "enabled": true, "baseUrl": format!("http://127.0.0.1:{}/v1", model.port) }],
+        "defaultProviderId": "p1", "defaultModelId": "gpt-4o" });
+    std::fs::write(data.join("settings.json"), settings.to_string()).unwrap();
+    let daemon = start_with(data);
+    let (status, preview) = post(daemon.port, "attachment:normalizeHeic", json!([&raw]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{preview}");
+    let jpeg = preview.as_str().unwrap();
+    assert!(jpeg.starts_with("data:image/jpeg;base64,"));
+    let opts = json!({ "sessionId": "s_heic", "providerId": "p1", "modelId": "gpt-4o", "text": "", "resume": true });
+    let (status, body) = post(daemon.port, "chat:send", json!([opts]), Some(TOKEN)).await;
+    assert_eq!((status, body), (200, Value::Null));
+    let requests = model.requests.lock().unwrap();
+    let sent = requests
+        .iter()
+        .flat_map(|r| r["messages"].as_array().into_iter().flatten())
+        .flat_map(|m| m["content"].as_array().into_iter().flatten())
+        .find_map(|part| part["image_url"]["url"].as_str())
+        .expect("Retry sends the saved photo");
+    assert_eq!(sent, jpeg);
+    let persisted: Value = serde_json::from_str(&std::fs::read_to_string(saved).unwrap()).unwrap();
+    assert_eq!(persisted["messages"][0]["images"][0], raw);
+    assert_eq!(persisted["messages"].as_array().unwrap().last().unwrap()["content"], "I received the photo");
+}

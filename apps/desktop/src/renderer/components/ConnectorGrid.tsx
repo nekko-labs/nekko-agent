@@ -9,6 +9,8 @@ import { ConnectorRepos } from './ConnectorRepos.js';
 import { ConnectorChatDefaults } from './ConnectorChatDefaults.js';
 import { exclusionsOf } from '../connectorRepos.js';
 import { useStore } from '../store.js';
+import { ConnectorAccountsSection, useConnectorAccounts } from './ConnectorAccounts.js';
+import { SIGN_IN_ONLY_KINDS, keyCardKinds } from '../connectorAccounts.js';
 
 /** Step one of a setup: where the key comes from, as one button. */
 interface KeySource {
@@ -71,6 +73,11 @@ export const KEY_SOURCE: Record<ConnectorKind, KeySource> = {
   todoist: { action: 'Copy your Todoist token', hint: 'Settings, Integrations, Developer.', url: at('https://app.todoist.com/app/settings/integrations/developer') },
   clickup: { action: 'Copy your ClickUp token', hint: 'Settings, Apps, API Token (starts with pk_).', url: at('https://app.clickup.com/settings/apps') },
   tasksfile: { action: 'How task lists work', hint: 'Each "- [ ]" line shows as a task; "- [x]" lines are done.', url: at('https://docs.github.com/get-started/writing-on-github/working-with-advanced-formatting/about-task-lists') },
+  // Sign-in only (connector accounts): there is no key step for these, the entries only complete the table.
+  gcal: { action: 'Sign in with Google', hint: 'Google Calendar connects through a Google account.', url: at('https://calendar.google.com') },
+  outlook: { action: 'Sign in with Microsoft', hint: 'Outlook mail connects through a Microsoft account.', url: at('https://outlook.office.com') },
+  outlookcal: { action: 'Sign in with Microsoft', hint: 'Outlook calendar connects through a Microsoft account.', url: at('https://outlook.office.com/calendar') },
+  onedrive: { action: 'Sign in with Microsoft', hint: 'OneDrive connects through a Microsoft account.', url: at('https://onedrive.live.com') },
   floop: { action: 'Create a Floop API token', hint: 'Your Floop server, Settings, API tokens. An agent token shows Nekko Agent as itself.', url: at('https://github.com/nekko-labs/floop') },
 };
 
@@ -192,12 +199,18 @@ export function firstStage(kind: ConnectorKind): SetupStage {
  */
 export function ConnectorGrid({ compact = false, children }: { compact?: boolean; children?: React.ReactNode }) {
   const setup = useConnectorSetup();
+  const accounts = useConnectorAccounts();
+  // The page shows sign-in accounts for the six services; their old key cards move behind "Use a key
+  // instead" in the wizard. A service this build cannot sign in to keeps its key cards here, in place.
+  const cards = new Set(compact ? CONNECTOR_CATALOG.map((c) => c.kind).filter((k) => !SIGN_IN_ONLY_KINDS.has(k)) : keyCardKinds(accounts.providers));
+  const groups = CONNECTOR_GROUPS.map((group) => ({ group, metas: CONNECTOR_CATALOG.filter((meta) => meta.group === group.id && cards.has(meta.kind)) })).filter((g) => g.metas.length > 0);
   return (
     <div className="flex min-w-0 flex-col">
-      {CONNECTOR_GROUPS.map((group) => (
+      {!compact && <ConnectorAccountsSection state={accounts} setup={setup} />}
+      {groups.map(({ group, metas }) => (
         <Group key={group.id} title={group.label} data-connector-group={group.id}>
           <div className={connectorGridClass(compact)}>
-            {CONNECTOR_CATALOG.filter((meta) => meta.group === group.id).map((meta) => (
+            {metas.map((meta) => (
               <ConnectorRow key={meta.kind} meta={meta} compact={compact} {...setup.rowProps(meta.kind)} />
             ))}
           </div>
@@ -356,26 +369,6 @@ export function ConnectorRow({
 }) {
   const kind = meta.kind;
   const open = !connected && stage !== 'closed';
-  const extra = EXTRA_FIELDS[kind] ?? [];
-  const source = KEY_SOURCE[kind];
-  const needsToken = !NO_TOKEN.has(kind);
-  const pasteStep = stage === 'paste';
-  const ready = canConnect(kind, token.trim(), fields);
-  const field = (f: ConnectorField, autoFocus = false) => (
-    <input
-      key={f.key}
-      className="input py-1 text-xs"
-      aria-label={`${meta.label} ${f.label}`}
-      placeholder={`${f.label}: ${f.placeholder}`}
-      value={fields[f.key] ?? ''}
-      onChange={(e) => onField(f.key, e.target.value)}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') onConnect();
-      }}
-      disabled={busy}
-      autoFocus={autoFocus}
-    />
-  );
 
   const detail = connected ? (
     <span className="inline-flex items-center gap-1 text-ink-soft">
@@ -424,66 +417,10 @@ export function ConnectorRow({
       <div className={`collapse-wrap ${open ? '' : 'collapsed'}`} aria-hidden={!open}>
         <div className="min-h-0 overflow-hidden">
           {open && (
-            <ol className="flex flex-col gap-4 pb-3 pt-1" style={{ paddingLeft: 48 }}>
-              {needsToken && (
-                <Step n={1} done={pasteStep} title={source.action} hint={source.hint}>
-                  {extra.filter((f) => f.early).map((f) => field(f))}
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      className={`btn py-1 text-xs ${pasteStep ? 'btn-ghost' : 'btn-primary'}`}
-                      onClick={() => {
-                        window.nekko.openPath(source.url(fields));
-                        onStage('paste');
-                      }}
-                    >
-                      {pasteStep ? 'Open it again' : 'Open'}
-                    </button>
-                    {!pasteStep && (
-                      <button className="btn btn-ghost py-1 text-xs" onClick={() => onStage('paste')}>
-                        I already have one
-                      </button>
-                    )}
-                  </div>
-                </Step>
-              )}
-              {pasteStep && (
-                <Step
-                  n={needsToken ? 2 : 1}
-                  title={needsToken ? 'Paste it here' : 'Point it at your file'}
-                  hint={needsToken ? 'Pasting a key connects right away. It stays on this computer.' : source.hint}
-                >
-                  {extra.filter((f) => !f.early).map((f, i) => field(f, !needsToken && i === 0))}
-                  <div className="flex items-center gap-2">
-                    {needsToken && (
-                      <input
-                        className="input py-1 text-xs"
-                        type="password"
-                        aria-label={TOKEN_LABEL[kind] ?? `${meta.label} token`}
-                        placeholder={TOKEN_LABEL[kind] ?? (meta.auth === 'oauth' ? 'OAuth access token' : 'API token')}
-                        value={token}
-                        autoFocus
-                        onChange={(e) => onToken(e.target.value)}
-                        onPaste={(e) => {
-                          const pasted = e.clipboardData.getData('text').trim();
-                          if (recognizesToken(kind, pasted) && canConnect(kind, pasted, fields)) {
-                            e.preventDefault();
-                            onToken(pasted);
-                            onConnect(pasted);
-                          }
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') onConnect();
-                        }}
-                        disabled={busy}
-                      />
-                    )}
-                    <button className="btn btn-primary shrink-0 py-1 text-xs" disabled={busy || !ready} onClick={() => onConnect()}>
-                      {busy ? 'Checking…' : 'Connect'}
-                    </button>
-                  </div>
-                </Step>
-              )}
-            </ol>
+            <KeySteps
+              kind={kind} label={meta.label} stage={stage} token={token} fields={fields} busy={busy}
+              onStage={onStage} onToken={onToken} onField={onField} onConnect={onConnect}
+            />
           )}
         </div>
       </div>
@@ -498,6 +435,111 @@ export function ConnectorRow({
 
       {!compact && connected && exclusions && onExclude && <ConnectorRepos kind={kind} exclusions={exclusions} onChange={onExclude} />}
     </div>
+  );
+}
+
+/**
+ * The key steps for one connector: where the key comes from, then where to paste
+ * it. The connector's row opens them in place; the connector account wizard
+ * shows the same steps under "Use a key instead".
+ */
+export function KeySteps({
+  kind, label, stage, token, fields, busy, onStage, onToken, onField, onConnect, indent = 48,
+}: {
+  kind: ConnectorKind;
+  label: string;
+  stage: SetupStage;
+  token: string;
+  fields: Record<string, string>;
+  busy: boolean;
+  onStage: (s: SetupStage) => void;
+  onToken: (v: string) => void;
+  onField: (key: string, v: string) => void;
+  onConnect: (pasted?: string) => void;
+  /** Left padding in px: under a row's text on the page, none in the wizard. */
+  indent?: number;
+}) {
+  const extra = EXTRA_FIELDS[kind] ?? [];
+  const source = KEY_SOURCE[kind];
+  const needsToken = !NO_TOKEN.has(kind);
+  const pasteStep = stage === 'paste';
+  const ready = canConnect(kind, token.trim(), fields);
+  const field = (f: ConnectorField, autoFocus = false) => (
+    <input
+      key={f.key}
+      className="input py-1 text-xs"
+      aria-label={`${label} ${f.label}`}
+      placeholder={`${f.label}: ${f.placeholder}`}
+      value={fields[f.key] ?? ''}
+      onChange={(e) => onField(f.key, e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') onConnect();
+      }}
+      disabled={busy}
+      autoFocus={autoFocus}
+    />
+  );
+  return (
+    <ol className="flex flex-col gap-4 pb-3 pt-1" style={{ paddingLeft: indent }}>
+      {needsToken && (
+        <Step n={1} done={pasteStep} title={source.action} hint={source.hint}>
+          {extra.filter((f) => f.early).map((f) => field(f))}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              className={`btn py-1 text-xs ${pasteStep ? 'btn-ghost' : 'btn-primary'}`}
+              onClick={() => {
+                window.nekko.openPath(source.url(fields));
+                onStage('paste');
+              }}
+            >
+              {pasteStep ? 'Open it again' : 'Open'}
+            </button>
+            {!pasteStep && (
+              <button className="btn btn-ghost py-1 text-xs" onClick={() => onStage('paste')}>
+                I already have one
+              </button>
+            )}
+          </div>
+        </Step>
+      )}
+      {pasteStep && (
+        <Step
+          n={needsToken ? 2 : 1}
+          title={needsToken ? 'Paste it here' : 'Point it at your file'}
+          hint={needsToken ? 'Pasting a key connects right away. It stays on this computer.' : source.hint}
+        >
+          {extra.filter((f) => !f.early).map((f, i) => field(f, !needsToken && i === 0))}
+          <div className="flex items-center gap-2">
+            {needsToken && (
+              <input
+                className="input py-1 text-xs"
+                type="password"
+                aria-label={TOKEN_LABEL[kind] ?? `${label} token`}
+                placeholder={TOKEN_LABEL[kind] ?? (CONNECTOR_CATALOG.find((c) => c.kind === kind)?.auth === 'oauth' ? 'OAuth access token' : 'API token')}
+                value={token}
+                autoFocus
+                onChange={(e) => onToken(e.target.value)}
+                onPaste={(e) => {
+                  const pasted = e.clipboardData.getData('text').trim();
+                  if (recognizesToken(kind, pasted) && canConnect(kind, pasted, fields)) {
+                    e.preventDefault();
+                    onToken(pasted);
+                    onConnect(pasted);
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') onConnect();
+                }}
+                disabled={busy}
+              />
+            )}
+            <button className="btn btn-primary shrink-0 py-1 text-xs" disabled={busy || !ready} onClick={() => onConnect()}>
+              {busy ? 'Checking…' : 'Connect'}
+            </button>
+          </div>
+        </Step>
+      )}
+    </ol>
   );
 }
 

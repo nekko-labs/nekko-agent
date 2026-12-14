@@ -1,4 +1,5 @@
 import { EASE_OUT } from './easing.js';
+import { reducedMotionQuery } from './motion.js';
 
 /** The row folds shut toward its left edge. */
 export const ROW_CLOSE_MS = 260;
@@ -42,7 +43,7 @@ export function findArchiveRow(sessionId: string): HTMLElement | null {
  * `archive` reports failure the row (and its group) is put back as it was.
  */
 export async function archiveWithExit(row: HTMLElement | null, archive: () => Promise<boolean>): Promise<void> {
-  if (!row || row.dataset.archiving || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  if (!row || row.dataset.archiving || reducedMotionQuery().matches) {
     if (!row?.dataset.archiving) await archive();
     return;
   }

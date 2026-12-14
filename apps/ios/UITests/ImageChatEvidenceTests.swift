@@ -6,10 +6,12 @@ final class ImageChatEvidenceTests: XCTestCase {
     @MainActor
     func testImageChatControlsGenerationAndExistingPhotoViewer() throws {
         let app = launch()
-        // The + menu's create rows pick the kind (the Chat/Image toggle is gone).
+        // The + menu's Mode rows pick the kind (the Chat/Image toggle is gone).
         let add = app.buttons["newChat.add"]
         XCTAssertTrue(add.waitForExistence(timeout: 10))
         add.tap()
+        // Mode sits last in the + menu and opens in place.
+        app.buttons["newChat.mode"].tap()
         let kind = app.buttons["newChat.kind.photo"]
         XCTAssertTrue(kind.waitForExistence(timeout: 5))
         kind.tap()
@@ -35,10 +37,12 @@ final class ImageChatEvidenceTests: XCTestCase {
     @MainActor
     func testEditAMadePicture() throws {
         let app = launch()
-        // The + menu's create rows pick the kind (the Chat/Image toggle is gone).
+        // The + menu's Mode rows pick the kind (the Chat/Image toggle is gone).
         let add = app.buttons["newChat.add"]
         XCTAssertTrue(add.waitForExistence(timeout: 10))
         add.tap()
+        // Mode sits last in the + menu and opens in place.
+        app.buttons["newChat.mode"].tap()
         let kind = app.buttons["newChat.kind.photo"]
         XCTAssertTrue(kind.waitForExistence(timeout: 5))
         kind.tap()
@@ -68,10 +72,12 @@ final class ImageChatEvidenceTests: XCTestCase {
     @MainActor
     func testOlderHostExplicitlyDisallowsImageGeneration() throws {
         let app = launch(["-imageOldHost"])
-        // The + menu's create rows pick the kind (the Chat/Image toggle is gone).
+        // The + menu's Mode rows pick the kind (the Chat/Image toggle is gone).
         let add = app.buttons["newChat.add"]
         XCTAssertTrue(add.waitForExistence(timeout: 10))
         add.tap()
+        // Mode sits last in the + menu and opens in place.
+        app.buttons["newChat.mode"].tap()
         let kind = app.buttons["newChat.kind.photo"]
         XCTAssertTrue(kind.waitForExistence(timeout: 5))
         kind.tap()

@@ -10,16 +10,26 @@ describe('reply measurements', () => {
     const html = renderToStaticMarkup(<ReplyStatus streaming status="Thinking" elapsed={45} tps={0} out={0} last={null} />);
     expect(html).not.toContain('tok/s');
     expect(html).not.toContain('total tokens');
-    expect(html).toContain('>· 45s<');
+    expect(html).toContain('>45s<');
+  });
+  it('pins the live numbers to the right, after a larger label that ends in the dots', () => {
+    const html = renderToStaticMarkup(<ReplyStatus streaming status="Running 1 tool" elapsed={25} tps={0} out={464} last={null} iconState="terminal" />);
+    // The label reads at text-sm; the numbers keep the row's text-xs.
+    expect(html).toMatch(/<span class="flex min-w-0 items-center gap-2 text-sm text-ink-soft">/);
+    expect(html.indexOf('>Running 1 tool<')).toBeLessThan(html.indexOf('class="dots"'));
+    expect(html).not.toContain('dots-lead');
+    expect(html).toMatch(/<span class="ml-auto[^"]*" data-reply-stats="true"><span>464 total tokens<\/span><span title="[^"]*">· 25s<\/span><\/span>/);
+    // The icon takes the working colour.
+    expect(html).toMatch(/class="flex shrink-0 text-success" data-reply-tint="true"><span[^>]*data-reply-icon="terminal"/);
   });
   it('adds each number once it has a value', () => {
     const live = { streaming: true, status: 'Working', elapsed: 5, last: null };
     const counted = renderToStaticMarkup(<ReplyStatus {...live} tps={0} out={120} />);
     expect(counted).not.toContain('tok/s');
-    expect(counted).toContain('>· 120 total tokens<');
+    expect(counted).toContain('>120 total tokens<');
     expect(counted).toContain('>· 5s<');
     const rated = renderToStaticMarkup(<ReplyStatus {...live} tps={24} out={0} estimatedRate />);
-    expect(rated).toContain('>· ~24 tok/s<');
+    expect(rated).toContain('>~24 tok/s<');
     expect(rated).not.toContain('total tokens');
   });
   it('keeps measurements alongside the completion label', () => {
@@ -48,11 +58,12 @@ describe('reply measurements', () => {
   it('keeps active and blocked states ahead of sleeping', () => {
     const base = { status: 'Working', elapsed: 0, tps: 0, out: 0, last: null, nextWakeAt: 200000, now: 100000 };
     const active = renderToStaticMarkup(<ReplyStatus {...base} streaming />);
-    expect(active).toContain('Working');
+    expect(active).toContain('<span class="live-activity-label truncate">Working</span>');
     expect(active).not.toContain('Sleeping');
     const blocked = renderToStaticMarkup(<ReplyStatus {...base} streaming={false} blocked="Waiting for approval" done="Finished" />);
     expect(blocked).toContain('Waiting for approval');
     expect(blocked).not.toContain('Sleeping');
+    expect(blocked).not.toContain('live-activity-label');
   });
   it('says a running reply is waiting for approval instead of naming the paused step (#3288)', () => {
     const html = renderToStaticMarkup(<ReplyStatus streaming status="Running cd" elapsed={11844} tps={48} out={3800} last={null} blocked="Waiting for approval" />);

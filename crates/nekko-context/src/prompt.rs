@@ -210,11 +210,13 @@ const PRINCIPLES: Section = Section {
             ),
         },
         Rule {
-            large: "Title a PR by the initiative or goal it serves, unless the project's guidelines, agent instructions, work tracking preferences or recent PR titles already set a convention (then follow that): `<Initiative>: <what changed>`, for example `Optimizations: Android: write saved chats off the main thread` or `Nekko Cloud: Sync: each chat belongs to the computer that started it`. The initiative is the body of work the change belongs to (a feature area, product or goal such as Optimizations, CI or Security & Privacy), not the platform it touches. Look at the repository's recent PR titles first and reuse an initiative they already use before naming a new one, so the set stays small and stable. Keep a narrower existing prefix after the initiative and drop words the initiative repeats. A change that serves no initiative keeps a plain title.",
+            large: "Follow the user's requested PR title or format. Otherwise respect project guidelines, agent instructions, work tracking preferences and conventions in recent PR titles. If none specifies a format, use `<Initiative>: <outcome>`. Describe the result in plain language, not the implementation. For example, `Optimizations: Chat: scroll long chats with fewer dropped frames` rather than `Optimizations: Chat: batch row renders`. Only claim measured gains. Reuse an existing initiative (feature, product or goal), not the platform. Keep a narrower prefix after it without repeating words. Use a plain title if no initiative fits.",
             medium: V::Own(
-                r#"Title a PR `<Initiative>: <what changed>` (for example `Optimizations: Android: write saved chats off the main thread`), naming the body of work or goal it serves, not the platform, unless the project's guidelines, preferences or recent PR titles already set a convention. Reuse an initiative recent PRs already use before naming a new one."#,
+                r#"Follow the user's requested PR title or format. Otherwise respect project guidelines, agent instructions, work tracking preferences and conventions in recent PR titles. If none specifies a format, use `<Initiative>: <outcome>`. Describe the result in plain language, not the implementation. Reuse the feature or goal, not the platform, from recent titles. For example, `Optimizations: Chat: scroll long chats more smoothly`. Use a plain title if none fits."#,
             ),
-            small: V::Omit,
+            small: V::Own(
+                r#"Follow the user's requested PR title or format, otherwise project conventions. By default use `<Initiative>: <outcome>` in plain language, not the implementation. Use a plain title if no initiative fits."#,
+            ),
         },
         Rule {
             large: "Every PR description must include an explicit Unfinished work / release blockers section. List incomplete scope, known bugs, unsupported platforms, missing tests or visual evidence, and verification limitations with concrete next steps; write None only when verified. Keep this section current after each pushed batch. Do not leave these notes only in chat, comments, or local files. Verify the published description after updating it; if publication fails, report that failure and keep the PR draft/unmerged rather than claiming the notes are published.",
@@ -254,6 +256,8 @@ const PRINCIPLES: Section = Section {
     ],
 };
 
+pub const TECHNICAL_DIAGRAM_RULE: &str = "When a diagram explains architecture, a flow, a relationship or a decision better than prose, include a small fenced `mermaid` diagram inline. Use short labels, meaningful shapes and one idea per diagram. Label decisions and exceptions in words and distinguish current from proposed when relevant. In flowcharts, assign Mermaid classes by role (interface, engine, service, storage, external). Leave colors and depth to the viewer unless the user requests specific styling. Skip diagrams for simple replies.";
+
 const RICH: Section = Section {
     heading: "Rich replies in chat:",
     rules: &[
@@ -264,11 +268,7 @@ const RICH: Section = Section {
                 r#"The chat renders Markdown: use a table to compare options and a fenced code block with a language tag for anything the user might copy."#,
             ),
         },
-        Rule {
-            large: "Prefer a Mermaid diagram (flowchart, sequence, state, class, ER, gantt, pie) for any structure, flow, timeline, or relationship you explain; a table for comparisons and option lists; a code block for anything someone might copy (commands, config, snippets). Keep diagrams readable: short labels, under about 25 nodes, one idea per diagram.",
-            medium: V::Same,
-            small: V::Omit,
-        },
+        Rule { large: TECHNICAL_DIAGRAM_RULE, medium: V::Same, small: V::Same },
         Rule {
             large: "Show actual photos and screenshots with Markdown image syntax: a local path, a data URL, or the direct https URL of an image you found in a search result, fetched page, or browser session in this chat (one image per line; several in a row become a gallery). Never describe a picture you could show, and never invent one you do not have or guess an image URL; remote images whose URL did not come from a tool result wait for the user to load them.",
             medium: V::Same,
@@ -435,11 +435,6 @@ pub fn build_system_prompt(ctx: &PromptContext) -> String {
     } else {
         format!("\nDelegation:\n{}\n", ctx.orchestration_hint)
     };
-    let block = if ctx.context_block.is_empty() {
-        String::new()
-    } else {
-        format!("\nAdditional context provided for this turn:\n\n{}", ctx.context_block)
-    };
     let custom = section("Custom system instructions:", ctx.system_instructions);
     let model = section("Model-specific guidance (does not override other instructions):", ctx.model_instructions);
     let about = section("About the user (user-provided background and preferences):", ctx.about_user);
@@ -449,8 +444,18 @@ pub fn build_system_prompt(ctx: &PromptContext) -> String {
         Some(n) if !n.is_empty() => format!("Checkout baseline:\n{n}\n"),
         _ => String::new(),
     };
+    // The project's guidance and the chat's memory are the same for every chat
+    // in the project; the checkout and the folder paths (a worktree's) are the
+    // chat's own. The shared part goes first, so a local model's prompt cache
+    // carries it from one new chat to the next (#4764).
+    let block = if ctx.context_block.is_empty() {
+        String::new()
+    } else {
+        let gap = if checkout.is_empty() { "" } else { "\n" };
+        format!("\nAdditional context provided for this turn:\n\n{}\n{gap}", ctx.context_block)
+    };
     format!(
-        "{intro}\n\nPlatform: {}\n{ask}{plan}{hint}{custom}{model}{about}{wrapper}{checkout}\nWorkspace folders:\n{folders}\n{block}",
+        "{intro}\n\nPlatform: {}\n{ask}{plan}{hint}{custom}{model}{about}{wrapper}{block}{checkout}\nWorkspace folders:\n{folders}\n",
         ctx.platform
     )
 }
@@ -511,31 +516,34 @@ mod tests {
     }
 
     #[test]
-    fn pr_titles_name_their_initiative_unless_the_project_has_a_convention() {
-        for profile in [PromptProfile::Large, PromptProfile::Medium] {
+    fn pr_titles_default_to_outcomes_and_respect_existing_instructions() {
+        for profile in [PromptProfile::Large, PromptProfile::Medium, PromptProfile::Small] {
             let text = intro(profile);
-            assert!(text.contains("Title a PR"), "{profile:?}");
-            assert!(text.contains("`<Initiative>: <what changed>`"), "{profile:?}");
-            assert!(text.contains("recent PR titles already set a convention"), "{profile:?}");
-            assert!(text.contains("not the platform"), "{profile:?}");
+            let requested = text.find("Follow the user's requested PR title or format").unwrap();
+            let default = text.find("`<Initiative>: <outcome>`").unwrap();
+            assert!(text[requested..default].contains("project"), "{profile:?}");
+            assert!(text[default..].contains("not the implementation"), "{profile:?}");
+            assert!(text[default..].contains("plain title"), "{profile:?}");
+            if profile != PromptProfile::Small {
+                assert!(text[requested..default].contains("recent PR titles"), "{profile:?}");
+                assert!(text[default..].contains("not the platform"), "{profile:?}");
+            }
         }
-        assert!(!intro(PromptProfile::Small).contains("<Initiative>"));
+    }
+
+    #[test]
+    fn every_profile_encourages_inline_technical_diagrams() {
+        for profile in [PromptProfile::Large, PromptProfile::Medium, PromptProfile::Small] {
+            assert_eq!(intro(profile).matches(TECHNICAL_DIAGRAM_RULE).count(), 1, "{profile:?}");
+        }
     }
 
     #[test]
     fn small_has_no_pr_ci_design_or_verification_process() {
         let small = intro(PromptProfile::Small);
-        for gone in [
-            "Mermaid",
-            "mermaid",
-            "nekko-designs",
-            "reports/",
-            "Unfinished work",
-            "App verification",
-            "CI ",
-            "screenshot",
-            "agent_watch",
-        ] {
+        for gone in
+            ["nekko-designs", "reports/", "Unfinished work", "App verification", "CI ", "screenshot", "agent_watch"]
+        {
             assert!(!small.contains(gone), "{gone}");
         }
         assert!(small.starts_with("You are Nekko, the assistant inside Nekko Agent"));
@@ -550,6 +558,36 @@ mod tests {
     fn each_profile_is_shorter_than_the_next() {
         let [s, m, l] = PromptProfile::ALL.map(|p| intro(p).len());
         assert!(s < m && m < l, "{s} {m} {l}");
+    }
+
+    #[test]
+    fn the_chats_own_checkout_and_folders_come_after_what_chats_share() {
+        let a = [Workspace { name: "app".into(), path: "/repo/.worktrees/nekko-a".into() }];
+        let b = [Workspace { name: "app".into(), path: "/repo/.worktrees/nekko-b".into() }];
+        let ctx = |workspaces, checkout_notice, context_block| PromptContext {
+            workspaces,
+            context_block,
+            checkout_notice,
+            platform: "win32",
+            can_ask: true,
+            ..Default::default()
+        };
+        let guide = "# Guideline: AGENTS.md\nAlways run the tests.";
+        let one = build_system_prompt(&ctx(&a, Some("Worktree nekko/a."), guide));
+        let two = build_system_prompt(&ctx(&b, Some("Worktree nekko/b."), guide));
+        let shared = one.bytes().zip(two.bytes()).take_while(|(x, y)| x == y).count();
+        assert!(
+            one[..shared].ends_with("Always run the tests.\n\nCheckout baseline:\nWorktree nekko/"),
+            "{}",
+            &one[..shared]
+        );
+        assert!(one.ends_with(
+            "Checkout baseline:\nWorktree nekko/a.\n\nWorkspace folders:\n- app: /repo/.worktrees/nekko-a\n"
+        ));
+        // Without a checkout, one blank line still parts the guidance from the folders.
+        let unified = build_system_prompt(&ctx(&a, None, guide));
+        assert!(unified.ends_with("Always run the tests.\n\nWorkspace folders:\n- app: /repo/.worktrees/nekko-a\n"));
+        assert!(!unified.contains("\n\n\n") && !one.contains("\n\n\n"));
     }
 
     #[test]

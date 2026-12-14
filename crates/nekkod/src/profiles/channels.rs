@@ -234,7 +234,7 @@ fn new_id(ctx: &Ctx, deleted: &[String]) -> Result<String, String> {
 /// Write `patch` (`profiles`, `activeProfileId`) to every profile's settings
 /// store at once, so whichever one the next read goes through has it.
 async fn write_list(ctx: &Ctx, patch: Value) -> Result<(), String> {
-    let mut stores = vec![ctx.profiles.registry_store()];
+    let mut stores = vec![ctx.profiles.registry_store().clone()];
     for s in ctx.profiles.each() {
         if !stores.iter().any(|o| Arc::ptr_eq(o, &s.settings.store)) {
             stores.push(s.settings.store.clone());

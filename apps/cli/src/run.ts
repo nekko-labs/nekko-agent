@@ -8,6 +8,7 @@ import {
   approvalPolicy,
   dataDir,
   resolveTarget,
+  remoteStatusIfShown,
   type ChatOutputEvent,
 } from './lib.js';
 import { runMcpServer } from './mcp.js';
@@ -15,6 +16,7 @@ import { runBridgeServer } from './bridge.js';
 import { migrateCommand } from './migrate.js';
 import { runMonitor } from './monitor/main.mjs';
 import { resolveInstall } from './skills.js';
+import { connectorsCommand, nodeDevIo, pluginsCommand, pluginsDev, PLUGINS_USAGE } from './plugins.js';
 import { VERSION } from './version.js';
 import {
   downloadModel,
@@ -47,7 +49,7 @@ export class CliError extends Error {
 export function exitCodeForError(message: string): number {
   if (/No provider|No model|not configured/i.test(message)) return EXIT_CODES.notConfigured;
   if (/timed out/i.test(message)) return EXIT_CODES.timeout;
-  if (/Cannot reach|HTTP 401|HTTP 403|HTTP 404|fetch failed/i.test(message)) return EXIT_CODES.unreachable;
+  if (/Cannot reach|Lost the connection|HTTP 401|HTTP 403|HTTP 404|fetch failed/i.test(message)) return EXIT_CODES.unreachable;
   return EXIT_CODES.providerFailure;
 }
 
@@ -72,6 +74,9 @@ Usage:
   nekko-agent chat "<prompt>" [--approve guardrails|yolo|ask] [opts]
   nekko-agent workspace list|add|remove|index|search [opts]
   nekko-agent prompts|tasks|skills|tools|models [opts]
+  nekko-agent plugins list|inspect <file>|install <file> [--approve <fingerprint>]|install --git <https url> [--ref <ref>]|enable|disable|remove <id>|contributions [<id>]|surfaces [<slot>]|log|claude-code
+  nekko-agent plugin create <folder> [--template theme|skills|mcp|panel|layout]|validate [--official] <folder|file>|dev [--official] <folder>
+  nekko-agent connectors list [--json]
   nekko-agent scheduled-task list|run <name>|trigger <command>|runs [--json]   (alias: workflow)
   nekko-agent computer serve --relay <wss://…>|list|revoke <device>
   nekko-agent train start|status|hint|stop [opts]
@@ -85,6 +90,8 @@ Install: shipped with the Nekko Agent app, or npm install -g nekko-agent
 
 Target (first one that applies wins):
   --url <http://host:port>       Remote server, with --token <token>
+  --profile <name|id>            The profile to act in (or NEKKO_PROFILE). Default: the
+                                 active one; with a token, the profile the token opens
   NEKKO_URL / NEKKO_TOKEN        The same two, from the environment
   the app on this machine        Read from its cli-link.json while it is serving
   the local data directory       No server: this CLI runs the agent itself
@@ -211,21 +218,22 @@ export async function runCli(argv: string[]): Promise<void> {
   // Claude Agent's approval bridge: started by nekkod in a chat's --mcp-config, not by hand.
   // The token comes in the environment (NEKKO_BRIDGE_TOKEN), where other users can't list it; `--bridge <token>` is the older form.
   if (cmd === 'mcp' && flags.bridge) return runBridgeServer({ token: process.env.NEKKO_BRIDGE_TOKEN || value(flags, 'bridge'), url: value(flags, 'url'), tools: value(flags, 'tools') });
-  if (cmd === 'mcp') return runMcpServer({ url: value(flags, 'url'), token: value(flags, 'token') });
+  if (cmd === 'mcp') return runMcpServer({ url: value(flags, 'url'), token: value(flags, 'token'), profile: value(flags, 'profile') });
   // Before getClient: building a client opens the data root, which refuses to start while an earlier profile is unmerged.
   if (cmd === 'migrate') { process.exitCode = await migrateCommand(flags); return; }
   // Reads the feed folder the running app fills (monitorFeed.ts); no client, no server needed.
   if (cmd === 'monitor') { process.exitCode = await runMonitor({ feed: value(flags, 'feed'), dataDir: dataDir() }); return; }
-  if (!['status', 'sessions', 'chat', 'watch', 'computer', 'workspace', 'prompts', 'tasks', 'scheduled-task', 'scheduled-tasks', 'workflow', 'workflows', 'skills', 'tools', 'models', 'local', 'train'].includes(cmd)) throw new CliError(`Unknown command: ${cmd}`, EXIT_CODES.usage);
+  if (!['status', 'sessions', 'chat', 'watch', 'computer', 'workspace', 'prompts', 'tasks', 'scheduled-task', 'scheduled-tasks', 'workflow', 'workflows', 'skills', 'plugins', 'plugin', 'connectors', 'tools', 'models', 'local', 'train'].includes(cmd)) throw new CliError(`Unknown command: ${cmd}`, EXIT_CODES.usage);
   // `computer serve` stays up, with the model server, until it is stopped.
-  const client = getClient({ url: value(flags, 'url'), token: value(flags, 'token'), longLived: cmd === 'computer' && _[1] === 'serve' });
+  // `computer` pairs and lists other devices, which reach every profile: the person at this computer, not one profile.
+  const client = getClient({ url: value(flags, 'url'), token: value(flags, 'token'), profile: value(flags, 'profile'), person: cmd === 'computer', longLived: cmd === 'computer' && _[1] === 'serve' });
   const json = isMachine(flags);
   try {
     if (cmd === 'status') {
       const [s, sessions, remote] = await Promise.all([
         client.getSettings(),
         client.listSessionSummaries(),
-        client.remoteStatus(),
+        remoteStatusIfShown(client),
       ]);
       if (json) {
         return void print({
@@ -248,7 +256,7 @@ export async function runCli(argv: string[]): Promise<void> {
       console.log(`Default model: ${s.defaultModelId ?? '-'}`);
       console.log(`Workspaces: ${s.workspaces.map((w) => w.name).join(', ') || 'none'}`);
       console.log(`Sessions: ${sessions.length}`);
-      console.log(`Remote relay: ${remote.enabled ? 'enabled' : 'off'}`);
+      console.log(`Remote relay: ${remote ? (remote.enabled ? 'enabled' : 'off') : 'shown in the app only (this CLI works in one profile)'}`);
       return;
     }
     if (cmd === 'sessions') {
@@ -429,6 +437,34 @@ export async function runCli(argv: string[]): Promise<void> {
         return void print(json ? run : { workflow: wf.name, status: run.status, steps: run.steps.length }, json);
       }
       throw new CliError('Usage: nekko-agent scheduled-task list|run <name>|trigger <command>|runs', EXIT_CODES.usage);
+    }
+    if (cmd === 'plugins' || cmd === 'plugin') {
+      // `--official <folder>`: the parser takes the folder as the flag's value; it is the folder.
+      const official = flags.official !== undefined;
+      const args = _.slice(1);
+      if (typeof flags.official === 'string') args.splice(1, 0, flags.official);
+      if (args[0] === 'dev') {
+        if (!args[1]) throw new CliError(PLUGINS_USAGE, EXIT_CODES.usage);
+        const code = await pluginsDev(client, args[1], nodeDevIo(), { official });
+        if (code) process.exitCode = code;
+        return;
+      }
+      const res = await pluginsCommand(client, args, value(flags, 'approve'), json, {
+        official,
+        template: value(flags, 'template'),
+        id: value(flags, 'id'),
+        name: value(flags, 'name'),
+        git: flags.git === undefined ? undefined : (value(flags, 'git') ?? ''),
+        ref: value(flags, 'ref'),
+      });
+      if ('usage' in res) throw new CliError(res.usage, EXIT_CODES.usage);
+      if (res.exitCode) process.exitCode = res.exitCode;
+      return void print(res.output, json);
+    }
+    if (cmd === 'connectors') {
+      const res = await connectorsCommand(client, _.slice(1), json);
+      if ('usage' in res) throw new CliError(res.usage, EXIT_CODES.usage);
+      return void print(res.output, json);
     }
     if (cmd === 'skills') {
       if (_[1] === 'install') {

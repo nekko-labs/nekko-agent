@@ -56,13 +56,42 @@ describe('artifact previews', () => {
     // The full-window overlay is not mounted until the user asks for it.
     expect(renderToStaticMarkup(<MermaidDiagram code="graph TD; A-->B" />)).not.toContain('data-mermaid-fullscreen');
   });
-  it('uses a transparent, scriptless diagram document on a borderless dotted host', () => {
+  it('keeps inline diagrams transparent and preserves the hover target', () => {
     const doc = diagramDocument('<svg/>');
-    expect(doc).toContain('background:transparent');
-    expect(doc).not.toContain('background:#fff');
+    expect(doc).toContain('body{background:transparent}');
+    expect(doc).not.toContain('radial-gradient');
     const html = renderToStaticMarkup(<MermaidDiagram code="graph TD; A-->B" />);
+    expect(html).toContain('group/diagram');
+    expect(html).not.toMatch(/diagram-canvas|diagram-card/);
+    expect(html).toContain('Mermaid source');
+  });
+  it('defaults to Smart, supports each style in both views and respects authored overrides', () => {
+    const svg = '<svg id="example"><rect style="fill:red"/></svg>';
+    for (const canvas of [true, false]) {
+      const smart = diagramDocument(svg, undefined, canvas);
+      expect(smart).toBe(diagramDocument(svg, undefined, canvas, 'Smart'));
+      expect(smart).toContain('nekko-smart');
+      expect(smart).toContain('rect.basic.label-container:not([rx])');
+      expect(smart).toContain('.flowchart-link.edge-thickness-normal');
+      expect(smart).toContain('marker.marker');
+      expect(smart).toContain('fill:red');
+      expect(smart).not.toMatch(/(?:fill|stroke):[^;}]*!important/);
+      expect(diagramDocument(svg, undefined, canvas, 'Fun')).toContain('nekko-sunset');
+      expect(diagramDocument(svg, undefined, canvas, 'Colorful')).toContain('nekko-mint');
+      const flat = diagramDocument(svg, undefined, canvas, 'Flat');
+      expect(flat).not.toContain('linearGradient');
+      expect(flat).not.toContain('drop-shadow');
+    }
+    const theme = { accent: '#b47ca2', secondary: '#202027', line: '#888', foreground: '#fff', background: '#222', dark: true };
+    const unsafe = diagramDocument(svg, { ...theme, accent: '</style><script>', secondary: 'url(bad)' });
+    expect(unsafe).toBe(diagramDocument(svg, { ...theme, accent: '#e8b4d3', secondary: '#373044' }));
+  });
+  it('keeps the dotted canvas in file previews and the full window', () => {
+    const doc = diagramDocument('<svg/>', undefined, true);
+    expect(doc).toContain('background-color:');
+    expect(doc).toContain('radial-gradient');
+    const html = renderToStaticMarkup(<MermaidDiagram code="graph TD; A-->B" canvas />);
     expect(html).toContain('diagram-canvas diagram-card');
-    expect(html).not.toContain('border border-line p-3');
     const zoom = renderToStaticMarkup(<ZoomFrame srcDoc={doc} title="t" />);
     expect(zoom).toContain('diagram-canvas');
     expect(zoom).not.toContain('bg-white');

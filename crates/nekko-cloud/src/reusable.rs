@@ -1,4 +1,5 @@
-//! Opt-in sync for the two things the composer can save for reuse. No paths,
+//! Opt-in sync for what the composer can save for reuse: prompts, personal skills, saved modes and which mode
+//! is starred for new chats. No paths,
 //! installation metadata, or unrelated settings are accepted from the wire.
 
 use super::{Cloud, e, lock, push_batches, records};
@@ -13,8 +14,34 @@ const MAX_BYTES: usize = 1 << 20;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Item {
-    Prompt { id: String, name: String, body: String },
-    Skill { name: String, template: String },
+    Prompt {
+        id: String,
+        name: String,
+        body: String,
+    },
+    Skill {
+        name: String,
+        template: String,
+    },
+    /// A saved mode: only a bundle of per-chat settings, applied by the app as if flipped by hand.
+    Mode {
+        id: String,
+        name: String,
+        icon: String,
+        options: serde_json::Value,
+    },
+    /// The saved mode new chats start in (the starred one). No record, or a deleted one, means none is starred.
+    /// Computers from before this kind refuse it as an unknown record and keep their own.
+    DefaultMode {
+        id: String,
+    },
+}
+
+/// The one key the starred mode syncs under.
+pub const DEFAULT_MODE_KEY: &str = "default:mode";
+
+fn valid_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 128 && id.bytes().all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c))
 }
 
 impl Item {
@@ -22,18 +49,15 @@ impl Item {
         match self {
             Self::Prompt { id, .. } => format!("prompt:{id}"),
             Self::Skill { name, .. } => format!("skill:{name}"),
+            Self::Mode { id, .. } => format!("mode:{id}"),
+            Self::DefaultMode { .. } => DEFAULT_MODE_KEY.into(),
         }
     }
 
     pub fn valid(&self) -> bool {
         match self {
             Self::Prompt { id, name, body } => {
-                !id.is_empty()
-                    && id.len() <= 128
-                    && id.bytes().all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c))
-                    && !name.trim().is_empty()
-                    && name.len() <= 256
-                    && !body.trim().is_empty()
+                valid_id(id) && !name.trim().is_empty() && name.len() <= 256 && !body.trim().is_empty()
             }
             Self::Skill { name, template } => {
                 name.len() <= 64
@@ -42,6 +66,16 @@ impl Item {
                     })
                     && !template.trim().is_empty()
             }
+            Self::Mode { id, name, icon, options } => {
+                valid_id(id)
+                    && !name.trim().is_empty()
+                    && name.len() <= 256
+                    && !icon.is_empty()
+                    && icon.len() <= 32
+                    && icon.bytes().all(|c| c.is_ascii_lowercase() || c == b'-')
+                    && options.is_object()
+            }
+            Self::DefaultMode { id } => valid_id(id),
         }
     }
 }
@@ -92,7 +126,7 @@ impl Cloud {
         }
         let Ok(Record { id, item }) = serde_json::from_slice::<Record>(plain) else { return Ok(()) };
         if id.len() > 135
-            || !(id.starts_with("prompt:") || id.starts_with("skill:"))
+            || !(["prompt:", "skill:", "mode:"].iter().any(|p| id.starts_with(p)) || id == DEFAULT_MODE_KEY)
             || object_id(keyring, COLLECTION, &id).as_deref() != Ok(oid)
             || item.as_ref().is_some_and(|v| !v.valid() || v.key() != id)
         {
@@ -188,7 +222,7 @@ impl Cloud {
                     }
                     Some("conflict") if reply["revision"].as_u64().unwrap_or(0) >= *seen => again = true,
                     Some("stale-key") => again = true,
-                    _ => return Err("Nekko Cloud did not accept a saved prompt or skill.".into()),
+                    _ => return Err("Nekko Cloud did not accept a saved prompt, skill or mode.".into()),
                 }
             }
         }

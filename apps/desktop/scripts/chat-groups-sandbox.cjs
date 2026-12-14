@@ -1,5 +1,5 @@
 // Chat groups evidence: clusters, tags on cards, the Groups and Tags picker, the create
-// form and colour picker, the menus, the header crumb, the composer button, empty
+// form and colour picker, the menus, the header crumb, empty
 // buckets and a drag-over, in the default (dark) theme; NEKKO_THEMES=dark,light adds light. Synthetic chats only; hidden, off-screen, non-focusable,
 // isolated profile. Launch through layout-evidence-integration.cjs with
 // NEKKO_LAYOUT_FIXTURE=chat-groups-fixture.tsx and NEKKO_LAYOUT_SANDBOX=chat-groups-sandbox.cjs.
@@ -126,21 +126,6 @@ app.whenReady().then(async () => {
       // The chat header's crumb: a named group in its colour, an unnamed group's dot.
       await load(`${q}&view=header`);
       await shot('17-header-breadcrumb-named-and-unnamed-group', pad(union(await rectOf('[data-crumb-strip="h1"]'), await rectOf('[data-crumb-strip="h2"]')), 16));
-
-      // The composer button on a new chat: empty, picker open, a held choice.
-      await load(`${q}&view=composer`);
-      await shot('18-composer-button-empty', pad(await rectOf('[data-composer-bar]'), 16));
-      await click('[data-chat-group-tag-button]'); await sleep(600);
-      await shot('19-composer-picker-open', pad(union(await rectOf('[data-composer-bar]'), await rectOf('[data-chat-group-tag-popover]')), 16));
-      await click('[data-picker-group]'); await sleep(400);
-      if (await rectOf('[data-chat-group-tag-popover]')) {
-        await run(`document.querySelector('[data-picker-tag="urgent"]')?.click()`); await sleep(300);
-      } else {
-        await click('[data-chat-group-tag-button]'); await sleep(500);
-        await click('[data-picker-tag="urgent"]'); await sleep(300);
-      }
-      await closeMenus();
-      await shot('20-composer-button-with-held-choice', pad(await rectOf('[data-composer-bar]'), 16));
     }
   } catch (e) { report.errors.push(String(e && e.stack || e)); process.exitCode = 1; }
   fs.writeFileSync(path.join(out, 'report.json'), js(report, null, 2));

@@ -249,6 +249,31 @@ class CloudSyncTest {
         error("unreachable")
     }
 
+    @Test fun `greeting uses only a known display name and ignores a response after sign out`() = runBlocking {
+        val fake = FakeCloud()
+        var name: String? = "  Ada\tLovelace  "
+        var reads = 0
+        var beforeProfile: suspend () -> Unit = {}
+        val p = phone(CloudHTTP { method, url, headers, body ->
+            if (URI(url).path == "/v1/account/profile") {
+                reads++
+                beforeProfile()
+                200 to buildJsonObject { name?.let { put("displayName", it) } }.toString()
+            } else fake.send(method, url, headers, body)
+        })
+        assertNull(p.greetingFirstName())
+        assertEquals(0, reads)
+        p.verifyCode("ada@example.com", "123456")
+        assertEquals("Ada", p.greetingFirstName())
+        name = " \n "
+        assertNull(p.greetingFirstName())
+        name = null
+        assertNull(p.greetingFirstName()) // not inferred from the signed-in email
+        name = "Ada Lovelace"
+        beforeProfile = { p.signOut() }
+        assertNull(p.greetingFirstName())
+    }
+
     @Test fun `sign in then restore with the recovery key reads the chats`() = runBlocking {
         val fake = FakeCloud()
         val mac = computer(fake)

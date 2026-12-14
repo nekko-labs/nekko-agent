@@ -9,7 +9,7 @@ area: chat
 
 **Status `[implemented on the desktop and Local Web UI 2026-12-01; iPhone 2026-12-09]`.** Android does not have it yet (the gaps table).
 
-**iPhone (2026-12-09).** Philip, asked whether Expert should fold too: "Fold in both modes but I want to remove the concept of simple and expert and it should just be the options like on desktop for how much detail they want to see by default. Smart mode should be the default. We should fold if it's not related to coding. Expand if it is." Settings > Simple mode starts with **Working steps** (Smart, Always show, Always fold, the desktop's words), kept on the phone (`workingSteps`), unset meaning Smart. It now decides the fold in both Simple and Expert; the *Reasoning* piece (`thinking`, renamed from *Reasoning and tool steps*) decides only whether what the model thought shows inside opened steps, as on the desktop. A chat is a project when its folder is in a git repository (`workspace:gitStatus`, asked once per chat), it has changed files, or it names a pull request; the phone cannot see sandbox repositories. A folded turn is one status line that reads the latest progress note while it runs ([thinking and replies](thinking-and-replies.md)). Removing Simple and Expert themselves is #4092. Unit-tested (WorkingStepsTests, SimpleModeTests) and captured in the simulator; not tried on a device.
+**iPhone (2026-12-09).** Philip, asked whether Expert should fold too: "Fold in both modes but I want to remove the concept of simple and expert and it should just be the options like on desktop for how much detail they want to see by default. Smart mode should be the default. We should fold if it's not related to coding. Expand if it is." Settings > Simple mode starts with **Working steps** (Smart, Always show, Always fold, the desktop's words), kept on the phone (`workingSteps`), unset meaning Smart. It now decides the fold in both Simple and Expert; the *Reasoning* piece (`thinking`, renamed from *Reasoning and tool steps*) decides only whether what the model thought shows inside opened steps, as on the desktop. The original iPhone release used Git and file-change signals; it now uses the opening request as described below. A folded turn is one status line that reads the latest progress note while it runs ([thinking and replies](thinking-and-replies.md)). Removing Simple and Expert themselves is #4092. Unit-tested (WorkingStepsTests, SimpleModeTests) and captured in the simulator; not tried on a device.
 
 ## One status line
 
@@ -21,11 +21,11 @@ area: chat
 
 Settings > Appearance > **Working steps**, and Customize > Experience. Kept on this computer (`nekko.workingSteps`); an unset or unknown value is **Smart**, so every install gets Smart from now on.
 
-- **Smart:** a project chat shows its steps. A conversation folds them: each step group stays closed even while the reply runs, and reasoning rows are out of sight. The group still opens with a click.
+- **Smart:** coding requests show their live steps. Other conversations fold them: each group stays closed even while the reply runs, and reasoning rows are out of sight. The group still opens with a click. After a reply, desktop groups can fold for readability as before.
 - **Always show:** the behavior before 2026-12-01.
 - **Always fold:** every chat folds, as a conversation does under Smart.
 
-A chat is a project (`isProjectChat`, `packages/shared/src/working-steps.ts`) when any of these holds: its folder is inside a git repository; it has changed files; it has a pull request; or its sandbox has repositories. A chat can become a project mid-turn (its first file change), and its steps open from then on.
+**Opening request, not folder (#4711).** Desktop, Local Web UI and iPhone use the first user message, available in the saved chat summary or in the loaded beginning of the transcript. A request to explain a stack trace or fix a test counts as coding even without a folder. A travel question folds even with a Git checkout attached, and a later tool call, edit, PR, title change, or short follow-up cannot flip the chat's default. Recognition is a conservative local display hint, with a neutral result if it has no clear coding signal. It does not call a model, send text to another service, change tool access, or affect which folders are attached. The desktop chat row uses the same hint for its icon. Use **Always show** or **Always fold** to override it. Desktop verified with an isolated renderer; native iPhone verification is pending.
 
 **Folder chat count dropped (2026-12-04, #4088).** Until then a folder with three or more chats (`PROJECT_FOLDER_CHATS`) also counted, as the "consistently worked on" signal. Philip's plain "hello", asked in a folder that holds many repositories (and so many chats), showed its steps open as project work. A folder many chats share is not a project by itself, and a folder truly worked on again and again is nearly always a repository, which still counts.
 
@@ -33,5 +33,4 @@ A chat is a project (`isProjectChat`, `packages/shared/src/working-steps.ts`) wh
 
 ## Not done
 
-- The Android app keeps its own step display and does not read this setting.
-- Detection does not yet look at what the conversation is about (a code question in a folderless chat stays a conversation).
+- The Android app keeps its own step display and does not read this setting ([#4506](https://github.com/nekko-labs/nekko-agent/issues/4506)).

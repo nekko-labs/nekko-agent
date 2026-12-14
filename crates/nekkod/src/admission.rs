@@ -324,6 +324,9 @@ enum Admit {
 }
 
 async fn ended(ctx: &Ctx, session_id: &str, message: &str) -> Result<Admit, String> {
+    // A refusal here leaves nothing in the chat or its audit (the turn never
+    // began), so the log is the only trace of why a prompt was not taken.
+    eprintln!("nekkod: chat {session_id} refused a turn before it began: {message}");
     fail(ctx, session_id, message).await?;
     Ok(Admit::Ended)
 }
@@ -452,7 +455,9 @@ const INTERRUPT_SETTLE: Duration = Duration::from_secs(30);
 /// prompt at `index` at once, on the model picked for it, claiming it from
 /// the queue in the same write as its user message (host.ts
 /// `interruptQueuedPrompt`).
-pub async fn interrupt_queued(ctx: &Ctx, adm: &Arc<Admission>, args: Vec<Value>) -> Result<Value, String> {
+/// `chat:sendQueued` starts the same saved item but must never stop another reply.
+/// A separate route makes a Send now click safe even against an older engine.
+pub async fn start_queued(ctx: &Ctx, adm: &Arc<Admission>, args: Vec<Value>, interrupt: bool) -> Result<Value, String> {
     let session_id = args.first().and_then(Value::as_str).unwrap_or_default().to_string();
     let index = args.get(1).cloned().unwrap_or(Value::Null);
     let brain = args.get(2).cloned().unwrap_or(Value::Null);
@@ -479,6 +484,9 @@ pub async fn interrupt_queued(ctx: &Ctx, adm: &Arc<Admission>, args: Vec<Value>)
         }
     };
     if busy(ctx, adm, session_id.clone()).await {
+        if !interrupt {
+            return Err("This chat is already running. The message is still queued.".into());
+        }
         // The UI's Stop, then wait for the reply to let go of the chat.
         crate::routes::stop_chat(ctx, &session_id).await?;
         let until = tokio::time::Instant::now() + INTERRUPT_SETTLE;
@@ -488,7 +496,7 @@ pub async fn interrupt_queued(ctx: &Ctx, adm: &Arc<Admission>, args: Vec<Value>)
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
-    } else if ctx.image_turns.abort(&session_id) {
+    } else if interrupt && ctx.image_turns.abort(&session_id) {
         return Err("Image turn is still stopping. Try again when it finishes.".into());
     }
     if adm.is_compacting(&session_id) {
@@ -658,6 +666,9 @@ async fn admit(
     };
     let kind = s(&provider, "kind");
 
+    // The chat's own profile holds its plugins, servers and hooks.
+    let profile_stores = ctx.profiles.stores_of(&session_id);
+    let profile_dir = profile_stores.scope.dir();
     let mut facts = Map::new();
     facts.insert(
         "workspaces".into(),
@@ -668,14 +679,16 @@ async fn admit(
         if offline || sandbox {
             json!([])
         } else {
-            settings.get("mcpServers").filter(|v| !v.is_null()).cloned().unwrap_or(json!([]))
+            // The person's servers and the connectors plugins that are on bring (#4329).
+            crate::plugins::mcp_servers(profile_dir, &settings)
         },
     );
     facts.insert("decide".into(), json!(!decide_with.is_null()));
     facts.insert("decideWith".into(), decide_with.clone());
     // Tool hooks run here (turns.rs, nekko-tools `hooks`); a sandbox chat runs none.
     if !sandbox {
-        facts.insert("hookRules".into(), settings.get("hooks").filter(|h| h.is_array()).cloned().unwrap_or(json!([])));
+        // The person's hooks and the ones plugins that are on bring (#4330).
+        facts.insert("hookRules".into(), crate::plugins::hook_rules(profile_dir, &settings));
     }
     // Opt-in usage reports: the provider's kind (never its name), the model id,
     // modes and counts. Never the prompt, folders or connector accounts.
@@ -720,11 +733,7 @@ async fn admit(
     let subagent = session.get("parentSessionId").is_some_and(|parent| !parent.is_null());
     // The chat's Fusion strategy (only in Fusion) and the orchestration strategy (solo, balanced, swarm).
     let fusion_strategy = crate::turns::fusion_strategy_of(&session, &settings);
-    let orchestration = settings
-        .pointer("/orchestration/strategy")
-        .and_then(Value::as_str)
-        .filter(|s| matches!(*s, "solo" | "balanced" | "swarm"))
-        .unwrap_or("balanced");
+    let orchestration = crate::orchestrate_state::strategy(&session, &settings);
     crate::telemetry::capture_turn(
         (!incognito).then_some(session_id.as_str()),
         &json!({
@@ -816,11 +825,60 @@ async fn admit(
             "privacyTerms",
         ],
     );
+    if session.get("orchestrationMode").is_some() {
+        spec_settings["orchestration"]["strategy"] = json!(orchestration);
+    }
     // Carry only the selected overlay; other models' instructions are not turn inputs.
     if !sandbox
         && let Some(text) = crate::prompt_profile::model_instructions(&settings, s(&provider, "id"), kind, model_id)
     {
         spec_settings["modelSystemInstructions"] = json!(text);
+    }
+    // The saved prompts this chat picked (`Session.savedPromptIds`) ride in the turn, not the whole
+    // library: the turn's settings are this short list, so `prompts` must be named here or the
+    // system prompt never sees them.
+    if !sandbox {
+        let picked = nekko_turn::plan::picked_prompts(session.get("savedPromptIds"), settings.get("prompts"));
+        if !picked.is_empty() {
+            spec_settings["prompts"] = Value::Array(picked);
+        }
+    }
+    // The saved skills this chat always runs (`Session.approachSkills`) go into the system prompt, like
+    // saved prompts, so every send reaches them (a phone's, an automation's). Only the picked skills' text
+    // rides in the turn, resolved against the user's library here; a name the library lacks adds nothing.
+    if !sandbox && session.get("approachSkills").and_then(Value::as_array).is_some_and(|a| !a.is_empty()) {
+        let dir = profile_dir.to_path_buf();
+        let roots: Vec<String> = crate::worktrees::chat_workspaces(Some(&session), &settings)
+            .iter()
+            .filter_map(|w| w.get("path").and_then(Value::as_str).map(str::to_string))
+            .collect();
+        let home = nekko_js::home_dir_string();
+        let defs =
+            tokio::task::spawn_blocking(move || nekko_workspace::skills::resolve_skill_defs(&dir, &home, &roots))
+                .await
+                .unwrap_or_default();
+        let picked = nekko_turn::plan::picked_skills(session.get("approachSkills"), &defs);
+        if !picked.is_empty() {
+            spec_settings["approachSkills"] = Value::Array(picked);
+        }
+    }
+    // However much the chat picked, the prompt takes at most 16 KB from each text and 64 KB in all.
+    if !sandbox {
+        let mut skills = spec_settings.get("approachSkills").and_then(Value::as_array).cloned().unwrap_or_default();
+        let mut prompts = spec_settings.get("prompts").and_then(Value::as_array).cloned().unwrap_or_default();
+        for note in nekko_turn::plan::limit_picked(&mut skills, &mut prompts) {
+            eprintln!("nekkod: picked context trimmed: {note}");
+        }
+        if !skills.is_empty() {
+            spec_settings["approachSkills"] = Value::Array(skills);
+        } else if spec_settings.get("approachSkills").is_some() {
+            spec_settings.as_object_mut().map(|o| o.remove("approachSkills"));
+        }
+        if !prompts.is_empty() {
+            spec_settings["prompts"] = Value::Array(prompts);
+        } else if spec_settings.get("prompts").is_some() {
+            spec_settings.as_object_mut().map(|o| o.remove("prompts"));
+        }
     }
     // Carry only the routing decision, never the gateway URL or bearer token in the prompt.
     if !sandbox && crate::hypergate::enabled(&settings) {

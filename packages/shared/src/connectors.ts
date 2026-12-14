@@ -3,7 +3,8 @@
 export type ConnectorKind =
   | 'github' | 'gitlab' | 'ghe' | 'gitea' | 'forgejo' | 'bitbucket' | 'azure'
   | 'linear' | 'slack' | 'discord' | 'jira' | 'teams' | 'gmail' | 'gdrive'
-  | 'trello' | 'asana' | 'todoist' | 'clickup' | 'tasksfile' | 'floop';
+  | 'trello' | 'asana' | 'todoist' | 'clickup' | 'tasksfile' | 'floop'
+  | 'gcal' | 'outlook' | 'outlookcal' | 'onedrive';
 
 export type ConnectorAuthKind = 'token' | 'oauth';
 
@@ -83,8 +84,12 @@ export const CONNECTOR_CATALOG: ConnectorMeta[] = [
   { kind: 'discord', label: 'Discord', auth: 'token', group: 'chat', description: 'Servers and channels via a bot token.' },
   { kind: 'jira', label: 'Jira', auth: 'token', group: 'projects', description: 'Issues and JQL search via Jira Cloud REST (site URL + email + API token).' },
   { kind: 'teams', label: 'Microsoft Teams', auth: 'token', group: 'chat', description: 'Post to a channel via an incoming webhook; read teams with a Microsoft Graph token.' },
-  { kind: 'gmail', label: 'Gmail', auth: 'oauth', group: 'chat', description: 'Threads and messages via Google OAuth.' },
-  { kind: 'gdrive', label: 'Google Drive', auth: 'oauth', group: 'docs', description: 'Docs and files via Google OAuth.' },
+  { kind: 'gmail', label: 'Gmail', auth: 'oauth', group: 'chat', description: 'Threads and messages from your Google account.' },
+  { kind: 'gdrive', label: 'Google Drive', auth: 'oauth', group: 'docs', description: 'Docs, Sheets, Slides and files from your Google account.' },
+  { kind: 'gcal', label: 'Google Calendar', auth: 'oauth', group: 'docs', description: 'Events on the calendars you choose.' },
+  { kind: 'outlook', label: 'Outlook mail', auth: 'oauth', group: 'chat', description: 'Mail from your Microsoft account.' },
+  { kind: 'outlookcal', label: 'Outlook calendar', auth: 'oauth', group: 'docs', description: 'Events from your Microsoft calendars.' },
+  { kind: 'onedrive', label: 'OneDrive', auth: 'oauth', group: 'docs', description: 'Files in OneDrive and SharePoint you can open.' },
   { kind: 'trello', label: 'Trello', auth: 'token', group: 'projects', description: 'Your open cards across boards via a Trello API key and token.' },
   { kind: 'asana', label: 'Asana', auth: 'token', group: 'projects', description: 'Your incomplete tasks via an Asana personal access token.' },
   { kind: 'todoist', label: 'Todoist', auth: 'token', group: 'projects', description: 'Active tasks via a Todoist API token.' },
@@ -105,3 +110,114 @@ export const CONNECTOR_GROUPS: { id: ConnectorGroup; label: string }[] = [
   { id: 'chat', label: 'Chat and email' },
   { id: 'docs', label: 'Docs and files' },
 ];
+
+// ---------------------------------------------------------------------------
+// Connector accounts (#4973, decision 0183): sign in with the service, several
+// accounts per service. Tokens live in the token store under `connector:<id>`
+// (the keystore), never in settings.json or anything sent to the UI.
+// ---------------------------------------------------------------------------
+
+/** A service a connector account signs in to. One sign-in can serve several products. */
+export type AccountProvider = 'google' | 'microsoft' | 'atlassian' | 'linear' | 'trello' | 'discord';
+
+/** What a provider's sign-in can turn on, in wizard order. */
+export const ACCOUNT_PROVIDERS: {
+  id: AccountProvider;
+  label: string;
+  products: ConnectorKind[];
+  /** The key-based connectors to fall back to ("Use a key instead"). */
+  keyFallback: ConnectorKind[];
+}[] = [
+  { id: 'google', label: 'Google', products: ['gmail', 'gdrive', 'gcal'], keyFallback: [] },
+  { id: 'microsoft', label: 'Microsoft', products: ['outlook', 'outlookcal', 'onedrive', 'teams'], keyFallback: ['teams'] },
+  { id: 'atlassian', label: 'Jira', products: ['jira'], keyFallback: ['jira'] },
+  { id: 'linear', label: 'Linear', products: ['linear'], keyFallback: ['linear'] },
+  { id: 'trello', label: 'Trello', products: ['trello'], keyFallback: ['trello'] },
+  { id: 'discord', label: 'Discord', products: ['discord'], keyFallback: ['discord'] },
+];
+
+/** The provider a product belongs to, when it signs in through one. */
+export function providerOf(kind: ConnectorKind): AccountProvider | undefined {
+  return ACCOUNT_PROVIDERS.find((p) => p.products.includes(kind))?.id;
+}
+
+/** One thing inside a product a person can choose: a calendar, folder, site, project, team, board or server. */
+export interface AccountChoice {
+  id: string;
+  name: string;
+  /** One faint line: "Primary", "acme.atlassian.net", "12 members". */
+  detail?: string;
+  /** The parent it sits under (a Jira project's site), for grouping. */
+  parent?: string;
+}
+
+/** A product on an account: whether it is on, and what inside it. An empty selection means everything the sign-in reaches. */
+export interface AccountProduct {
+  on: boolean;
+  /** Chosen ids, keyed by what they are: `{ calendars: [...] }`, `{ sites: [...], projects: [...] }`. */
+  selection?: Record<string, string[]>;
+  /** Set when the sign-in did not grant this product's scopes (unticked on the consent screen, or an admin must approve). */
+  missing?: 'declined' | 'needs-admin';
+}
+
+/** Where an account's sign-in stands. */
+export type AccountStatus = 'ok' | 'expired' | 'revoked' | 'error';
+
+/** One sign-in with one provider, as the UI sees it (no token). */
+export interface ConnectorAccount {
+  id: string;
+  provider: AccountProvider;
+  /** What the person knows it as: an email, a username, a workspace. */
+  account: string;
+  /** Display name, when the service gives one. */
+  name?: string;
+  /** Linear workspace, Microsoft tenant name, Discord username. */
+  workspace?: string;
+  /** Avatar URL from the service, when it gives one. */
+  avatar?: string;
+  products: Partial<Record<ConnectorKind, AccountProduct>>;
+  status: AccountStatus;
+  /** Words for a status other than ok. */
+  message?: string;
+  connectedAt: number;
+}
+
+/** Whether this build can sign in to a provider (`connectorAccounts:providers`). */
+export interface AccountProviderAvailability {
+  provider: AccountProvider;
+  signIn: boolean;
+  /** Why not: "Sign-in with Google is not set up in this build." */
+  reason?: string;
+}
+
+/** `connectorAccount:begin`'s options. */
+export interface AccountBeginOptions {
+  /** Add products to this account: the sign-in asks only for the new scopes, with the account preselected. */
+  accountId?: string;
+  /** An email to preselect on the provider's account chooser. */
+  loginHint?: string;
+}
+
+/** `connectorAccount:begin`'s answer: open `authUrl` in the browser. */
+export interface AccountSignInSession {
+  sessionId: string;
+  provider: AccountProvider;
+  authUrl: string;
+  expiresAt: number;
+}
+
+/** Published on `connectorAccount:status` while a sign-in runs. */
+export interface AccountSignInStatus {
+  sessionId: string;
+  state: 'pending' | 'success' | 'error' | 'cancelled';
+  /** The account saved or merged into, on success. */
+  accountId?: string;
+  /** Set when the account already existed and the products were merged into it. */
+  merged?: boolean;
+  message?: string;
+}
+
+/** `connectorAccount:update`'s patch: products to turn on or off and their selections. */
+export interface AccountPatch {
+  products?: Partial<Record<ConnectorKind, Partial<AccountProduct>>>;
+}

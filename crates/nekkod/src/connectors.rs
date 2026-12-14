@@ -40,7 +40,14 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
     let arg = |i: usize| args.get(i).unwrap_or(&Value::Null);
     let kind = arg(0).clone();
     match channel {
-        "connectors:list" => Ok(crate::settings::current(ctx).await.get("connectors").cloned().unwrap_or(json!([]))),
+        // The key-based entries, then each kind an account serves that has none, reported connected
+        // for the answer only: nothing is written back to settings.
+        "connectors:list" => {
+            let settings = crate::settings::current(ctx).await;
+            let mut list = connectors_of(&settings);
+            list.extend(crate::connector_accounts::served_entries(&settings));
+            Ok(Value::Array(list))
+        }
         "connector:connect" => store(ctx, kind, args.get(1), args.get(2)).await,
         // Sign-ins already on this computer a card can connect with in one
         // click. Only the account name leaves the daemon, never the token.
@@ -71,16 +78,9 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
             Ok(next.get("connectors").cloned().unwrap_or(json!([])))
         }
         "connector:fetch" => {
-            let cfg =
-                connectors_of(&crate::settings::current(ctx).await).into_iter().find(|c| c.get("kind") == Some(&kind));
-            // Connected-not-token is the gate: a Teams webhook lives in settings.
-            let Some(cfg) = cfg.filter(|c| nekko_js::truthy(c.get("connected"))) else {
-                return Err("Connector not connected".into());
-            };
-            let token = cfg.get("token").filter(|t| !t.is_null()).map(nekko_js::display).unwrap_or_default();
+            let settings = crate::settings::current(ctx).await;
             let query = args.get(1).and_then(Value::as_str);
-            let kind = kind.as_str().unwrap_or("");
-            nekko_connectors::fetch(NET.as_ref(), kind, &token, query, cfg.get("settings")).await
+            read_all(ctx, &settings, kind.as_str().unwrap_or(""), query).await
         }
         // Every repository a git connector reaches, the removed ones too, so
         // the card can group them and bring a removed one back (#2562).
@@ -98,6 +98,86 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
         "connector:exclude" => exclude(ctx, &kind, arg(1)).await,
         other => Err(format!("unknown channel {other}")),
     }
+}
+
+/// The key-based entry for `kind`, as `connector:fetch` reads it: connected (a
+/// Teams webhook lives in settings, so a token is not the gate).
+fn keyed_entry(settings: &Value, kind: &str) -> Option<Value> {
+    connectors_of(settings).into_iter().find(|c| c["kind"] == kind && nekko_js::truthy(c.get("connected")))
+}
+
+/// Every account with `kind` on, and the key-based entry if there is one, read
+/// at once. Items from an account carry its name in their subtitle. One that
+/// fails adds nothing while another succeeds; if all fail, the first error.
+async fn read_all(ctx: &Ctx, settings: &Value, kind: &str, query: Option<&str>) -> Result<Value, String> {
+    let accounts = ctx.active_connector_accounts();
+    let keyed = keyed_entry(settings, kind);
+    let mut entries: Vec<Result<Value, String>> = accounts.read_entries(kind).await;
+    if let Some(cfg) = keyed {
+        // A key-based Discord entry is a bot token: it reads the servers' messages, and the
+        // accounts' selections choose which servers (0183: a Discord account alone lists servers).
+        if kind == "discord" && entries.iter().any(Result::is_ok) {
+            entries.retain(Result::is_err);
+        }
+        entries.push(Ok(json!({
+            "kind": kind,
+            "connected": true,
+            "token": cfg.get("token").filter(|t| !t.is_null()).map(nekko_js::display).unwrap_or_default(),
+            "settings": cfg.get("settings").cloned().unwrap_or(Value::Null),
+        })));
+    }
+    if entries.is_empty() {
+        return Err("Connector not connected".into());
+    }
+    let reads = entries.into_iter().map(|e| async move {
+        match e {
+            Ok(entry) => {
+                let account = entry.get("accountId").and_then(Value::as_str).map(str::to_string);
+                let res = nekko_connectors::fetch_entry(NET.as_ref(), &entry, query).await;
+                (account, res)
+            }
+            Err(e) => (None, Err(e)),
+        }
+    });
+    let (mut items, mut first_err) = (Vec::new(), None);
+    let mut any_ok = false;
+    for (account, res) in futures_util::future::join_all(reads).await {
+        match res {
+            Ok(Value::Array(list)) => {
+                any_ok = true;
+                items.extend(list);
+            }
+            Ok(other) => {
+                any_ok = true;
+                items.push(other);
+            }
+            Err(e) => {
+                // The service refused the token it just renewed: the sign-in is gone.
+                if let Some(id) = account.filter(|_| e.ends_with(" 401")) {
+                    accounts.note_refused(&id).await;
+                }
+                first_err = first_err.or(Some(e));
+            }
+        }
+    }
+    match (any_ok, first_err) {
+        (false, Some(e)) => Err(e),
+        _ => Ok(Value::Array(items)),
+    }
+}
+
+/// Up to five resources from every connected connector, key-based or through an
+/// account, as chat-context snippets. A connector that fails adds nothing.
+// The chat-context call site (TS `collectConnectorSnippets`) does not call the daemon yet.
+#[allow(dead_code)]
+pub async fn snippets(ctx: &Ctx, query: Option<&str>) -> Vec<Value> {
+    let settings = crate::settings::current(ctx).await;
+    let accounts = ctx.active_connector_accounts();
+    let mut entries: Vec<Value> = connectors_of(&settings);
+    for kind in crate::connector_accounts::served_kinds(&settings) {
+        entries.extend(accounts.read_entries(&kind).await.into_iter().flatten());
+    }
+    nekko_connectors::snippets(NET.as_ref(), &entries, query, Duration::from_secs(10)).await
 }
 
 /// The repositories and owners a git connector's user removed from what the
@@ -213,7 +293,9 @@ pub fn chat_defaults(settings: &Value, session: &Value) -> Vec<Value> {
     let Some(saved) = settings["connectorChatDefaults"].as_array() else {
         return vec![];
     };
-    let active = nekko_turn::chat_connectors(connectors_of(settings), session);
+    let mut all = connectors_of(settings);
+    all.extend(crate::connector_accounts::served_entries(settings));
+    let active = nekko_turn::chat_connectors(all, session);
     let mut out: Vec<Value> = Vec::new();
     for item in saved {
         let (Some(origin), Some(id), Some(label), Some(body)) =
@@ -257,6 +339,21 @@ mod tests {
         }
         s["connectors"][0]["connected"] = json!(false);
         assert!(chat_defaults(&s, &json!({})).is_empty());
+    }
+
+    #[test]
+    fn a_kind_an_account_serves_can_carry_chat_defaults() {
+        let s = json!({
+            "connectorAccounts": [{ "id": "a", "products": { "gmail": { "on": true }, "gcal": { "on": false } } }],
+            "connectorChatDefaults": [
+                { "origin": "gmail", "id": "1", "label": "Invoice", "body": "Reviewed" },
+                { "origin": "gcal", "id": "2", "label": "Standup", "body": "Reviewed" },
+            ],
+        });
+        let got = chat_defaults(&s, &json!({}));
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0]["origin"], "gmail");
+        assert!(chat_defaults(&s, &json!({ "disabledConnectors": ["gmail"] })).is_empty());
     }
 
     #[test]

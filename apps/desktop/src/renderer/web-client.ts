@@ -52,6 +52,9 @@ function makeWebClient(): NekkoApi {
   const terminalCbs = new Set<(e: TerminalEvent) => void>();
   const changesCbs = new Set<(e: { sessionId: string }) => void>();
   const gitChangedCbs = new Set<(e: { path: string }) => void>();
+  const pluginAskCbs = new Set<() => void>();
+  const pluginsChangedCbs = new Set<(e: { id: string }) => void>();
+  const customizationsCbs = new Set<(doc: import('@nekko-agent/shared').Customizations) => void>();
   const tasksCbs = new Set<(t: import('@nekko-agent/shared').AutomationTask[]) => void>();
   const trainingCbs = new Set<(r: import('@nekko-agent/shared').TrainingRun[]) => void>();
   const workflowCbs = new Set<(s: import('@nekko-agent/shared').WorkflowsSnapshot) => void>();
@@ -60,6 +63,7 @@ function makeWebClient(): NekkoApi {
   const runnerCbs = new Set<(views: import('@nekko-agent/shared').RunnerView[]) => void>();
   const githubSetupCbs = new Set<(view: import('@nekko-agent/shared').GithubSetupView) => void>();
   const oauthStatusCbs = new Set<(s: OAuthStatus) => void>();
+  const connectorAccountStatusCbs = new Set<(s: import('@nekko-agent/shared').AccountSignInStatus) => void>();
   const cloudStatusCbs = new Set<(s: import('@nekko-agent/shared').CloudStatus) => void>();
   const limitsUpdatedCbs = new Set<(e: { tokenKey: string; limits: SubscriptionLimits }) => void>();
   const downloadsUpdatedCbs = new Set<(jobs: import('@nekko-agent/shared').DownloadJob[]) => void>();
@@ -79,6 +83,9 @@ function makeWebClient(): NekkoApi {
     else if (channel === IpcEvents.terminalEvent) terminalCbs.forEach((cb) => cb(payload));
     else if (channel === IpcEvents.changesUpdated) changesCbs.forEach((cb) => cb(payload));
     else if (channel === IpcEvents.gitChanged) gitChangedCbs.forEach((cb) => cb(payload));
+    else if (channel === IpcEvents.customizationsChanged) customizationsCbs.forEach((cb) => cb(payload));
+    else if (channel === IpcEvents.pluginsChanged) pluginsChangedCbs.forEach((cb) => cb(payload));
+    else if (channel === IpcEvents.pluginToolAsk || channel === IpcEvents.pluginToolAskDone) pluginAskCbs.forEach((cb) => cb());
     else if (channel === IpcEvents.tasksUpdated) tasksCbs.forEach((cb) => cb(payload));
     else if (channel === IpcEvents.backgroundUpdated) backgroundCbs.forEach((cb) => cb(payload));
     else if (channel === IpcEvents.simulatorsUpdated) simulatorsCbs.forEach((cb) => cb(payload));
@@ -89,6 +96,7 @@ function makeWebClient(): NekkoApi {
     else if (channel === IpcEvents.runnerChanged) runnerCbs.forEach((cb) => cb(payload));
     else if (channel === IpcEvents.runnerGithubChanged) githubSetupCbs.forEach((cb) => cb(payload));
     else if (channel === IpcEvents.oauthStatus) oauthStatusCbs.forEach((cb) => cb(payload));
+    else if (channel === IpcEvents.connectorAccountStatus) connectorAccountStatusCbs.forEach((cb) => cb(payload));
     else if (channel === IpcEvents.cloudStatus) cloudStatusCbs.forEach((cb) => cb(payload));
     else if (channel === IpcEvents.limitsUpdated) limitsUpdatedCbs.forEach((cb) => cb(payload));
     else if (channel === IpcEvents.downloadsUpdated) downloadsUpdatedCbs.forEach((cb) => cb(payload));
@@ -508,7 +516,9 @@ function makeWebClient(): NekkoApi {
     engineDownloadModel: (modelId, quantLabel, choice) => call(IpcChannels.engineDownloadModel, modelId, quantLabel, choice),
     engineDownloadCompanions: (modelId) => call(IpcChannels.engineDownloadCompanions, modelId),
     engineImageCompanions: (modelId) => call(IpcChannels.engineImageCompanions, modelId),
-    engineDownloadImageCompanions: (modelId) => call(IpcChannels.engineDownloadImageCompanions, modelId),
+    engineDownloadImageCompanions: (modelId, options) => options === undefined
+      ? call(IpcChannels.engineDownloadImageCompanions, modelId)
+      : call(IpcChannels.engineDownloadImageCompanions, modelId, options),
     decisionsCatalog: () => call(IpcChannels.decisionsCatalog),
     decisionsModels: () => call(IpcChannels.decisionsModels),
     decisionsDownload: (catalogId, precision) => call(IpcChannels.decisionsDownload, catalogId, precision),
@@ -559,7 +569,9 @@ function makeWebClient(): NekkoApi {
     getSession: (id, opts) => call(IpcChannels.sessionGet, ...sessionGetArgs(id, opts)),
     sessionPicture: (reference) => call(IpcChannels.sessionBlob, reference),
     finderChatText: (ids) => call(IpcChannels.sessionsFinderText, ids),
-    deleteSession: (id) => call(IpcChannels.sessionDelete, id),
+    getComposerDraft: (id) => call(IpcChannels.sessionGetComposerDraft, id),
+    setComposerDraft: (id, revision, draft) => call(IpcChannels.sessionSetComposerDraft, id, revision, draft),
+    deleteSession: (id, opts) => call(IpcChannels.sessionDelete, ...(opts ? [id, opts] : [id])),
     setSessionWorkspace: (sessionId, workspaceId) => call(IpcChannels.sessionSetWorkspace, sessionId, workspaceId),
     setSessionSupportingWorkspaces: (sessionId, workspaceIds) =>
       call(IpcChannels.sessionSetSupportingWorkspaces, sessionId, workspaceIds),
@@ -576,6 +588,7 @@ function makeWebClient(): NekkoApi {
     dequeuePrompt: (sessionId, index) => call(IpcChannels.chatDequeue, sessionId, index),
     steerChat: (sessionId, text) => call(IpcChannels.chatSteer, sessionId, text),
   interruptQueuedPrompt: (sessionId, index, brain) => call(IpcChannels.chatInterruptQueued, sessionId, index, brain),
+  sendQueuedPrompt: (sessionId, index, brain) => call(IpcChannels.chatSendQueued, sessionId, index, brain),
     resourceQueue: (action, input) => call(IpcChannels.resourceQueue, action, input),
   suggestReplies: (sessionId) => call(IpcChannels.chatSuggest, sessionId),
     fillPromptPart: (sessionId, part, draft) => call(IpcChannels.chatFillPrompt, sessionId, part, draft),
@@ -584,6 +597,7 @@ function makeWebClient(): NekkoApi {
     provideSecret: (sessionId, callId, value) => call(IpcChannels.chatProvideSecret, sessionId, callId, value),
     pendingInput: () => call(IpcChannels.chatPending),
     runningSessions: () => call(IpcChannels.chatRunning),
+    subscriptionLoad: (sessionId) => call(IpcChannels.chatSubscriptionLoad, sessionId),
 
     listTerminals: () => call(IpcChannels.terminalsList),
     openTerminalStream: (id, handlers) => openTerminalStream(id, handlers),
@@ -639,6 +653,7 @@ function makeWebClient(): NekkoApi {
       const p = window.prompt('File path(s) on the server to attach (comma-separated):');
       return p ? p.split(',').map((s) => s.trim()).filter(Boolean) : [];
     },
+    normalizeHeic: (dataUrl) => call(IpcChannels.attachmentNormalizeHeic, dataUrl),
     // A browser never learns where a pasted file lives; everything is imported.
     pathForFile: () => '',
     importAttachment: (sessionId, name, dataUrl) => call(IpcChannels.attachmentImport, sessionId, name, dataUrl),
@@ -679,12 +694,14 @@ function makeWebClient(): NekkoApi {
     getStorageUsage: (refresh) => call(IpcChannels.storageUsage, { refresh: !!refresh }),
     getDiskSpace: () => call(IpcChannels.storageDisk),
     hasOldMergedWorktrees: () => call(IpcChannels.storageMergedReminder),
-    previewIdleWorktrees: () => call(IpcChannels.storageIdleWorktrees),
-    removeWorktrees: (roots) => call(IpcChannels.storageRemoveWorktrees, roots),
+    worktreeOutputs: (request) => call(IpcChannels.storageWorktreeOutputs, request),
+    scanIdleWorktrees: (request) => call(IpcChannels.storageIdleWorktrees, request),
+    removeWorktrees: (targets) => call(IpcChannels.storageRemoveWorktrees, targets),
     listRunnerImages: () => call(IpcChannels.storageRunnerImages),
     removeRunnerImage: (name) => call(IpcChannels.storageRemoveRunnerImage, name),
 
     readFile: (path) => call(IpcChannels.fileRead, path),
+    readImageThumbnail: (path) => call(IpcChannels.fileImageThumbnail, path),
     // The Local Web UI server serves pages on a port of its own, over plain
     // http. A relayed browser can't reach it, and a page behind an https proxy
     // can't frame it, so both keep the scriptless preview.
@@ -755,6 +772,30 @@ function makeWebClient(): NekkoApi {
     generateDesign: (workspaceId, input) => call(IpcChannels.designGenerate, workspaceId, input),
 
     listInstalledSkills: () => call(IpcChannels.skillsInstalled),
+    listPlugins: () => call(IpcChannels.pluginsList),
+    inspectPlugin: (pkg) => call(IpcChannels.pluginsInspect, pkg),
+    installPlugin: (pkg, approve) => call(IpcChannels.pluginsInstall, pkg, approve),
+    setPluginEnabled: (id, enabled) => call(IpcChannels.pluginsSetEnabled, id, enabled),
+    removePlugin: (id) => call(IpcChannels.pluginsRemove, id),
+    pluginContributions: () => call(IpcChannels.pluginsContributions),
+    pluginLog: (limit) => call(IpcChannels.pluginsLog, limit),
+    claudeCodePlugins: () => call(IpcChannels.pluginsClaudeCode),
+    pluginCatalog: (refresh?: boolean) => call(IpcChannels.pluginsCatalog, refresh ?? false),
+    inspectCatalogPlugin: (id: string) => call(IpcChannels.pluginsCatalogInspect, id),
+    pluginCatalogImage: (id: string, path: string) => call(IpcChannels.pluginsCatalogImage, id, path),
+    installCatalogPlugin: (id: string, approve?: string) => call(IpcChannels.pluginsCatalogInstall, id, approve),
+    inspectGitPlugin: (url: string, ref?: string) => call(IpcChannels.pluginsInspectGit, { url, ...(ref ? { ref } : {}) }),
+    installGitPlugin: (url: string, ref?: string, approve?: string) =>
+      call(IpcChannels.pluginsInstallGit, { url, ...(ref ? { ref } : {}) }, approve),
+    pluginSurfaces: () => call(IpcChannels.pluginsSurfaces),
+    pluginRunTool: (id, req) => call(IpcChannels.pluginsRunTool, id, req),
+    pluginToolAccess: (id) => call(IpcChannels.pluginsToolAccess, id),
+    setPluginToolAccess: (id, access) => call(IpcChannels.pluginsSetToolAccess, id, access),
+    pluginToolAsks: () => call(IpcChannels.pluginsToolAsks),
+    getCustomizations: () => call(IpcChannels.customizationsGet),
+    updateCustomizations: (patch) => call(IpcChannels.customizationsUpdate, patch),
+    exportStylePlugin: (opts) => call(IpcChannels.pluginsExportStyle, opts),
+    answerPluginToolAsk: async (id, approved) => { await call(IpcChannels.pluginsAnswerToolAsk, id, approved); },
         listExternalSkills: () => call(IpcChannels.skillsExternal),
     skillTargets: () => call(IpcChannels.skillsTargets),
     detectAgentApps: (apps) => call(IpcChannels.agentAppsDetect, apps),
@@ -827,6 +868,13 @@ function makeWebClient(): NekkoApi {
     detectConnectors: () => call(IpcChannels.connectorsDetect),
     connectorRepos: (kind) => call(IpcChannels.connectorRepos, kind),
     excludeConnectorRepos: (kind, choice) => call(IpcChannels.connectorExclude, kind, choice),
+    listConnectorAccounts: () => call(IpcChannels.connectorAccountsList),
+    connectorAccountProviders: () => call(IpcChannels.connectorAccountsProviders),
+    beginConnectorAccount: (provider, products, opts) => call(IpcChannels.connectorAccountBegin, provider, products, opts),
+    cancelConnectorAccount: (sessionId) => call(IpcChannels.connectorAccountCancel, sessionId),
+    connectorAccountChoices: (accountId, product, parent) => call(IpcChannels.connectorAccountChoices, accountId, product, parent),
+    updateConnectorAccount: (accountId, patch) => call(IpcChannels.connectorAccountUpdate, accountId, patch),
+    removeConnectorAccount: (accountId) => call(IpcChannels.connectorAccountRemove, accountId),
     importConnectorCli: (kind) => call(IpcChannels.connectorImportCli, kind),
 
     detectAgentTools: () => call(IpcChannels.integrationsDetect),
@@ -973,6 +1021,10 @@ function makeWebClient(): NekkoApi {
       cloudStatusCbs.add(cb);
       return () => cloudStatusCbs.delete(cb);
     },
+    onConnectorAccountStatus: (cb) => {
+      connectorAccountStatusCbs.add(cb);
+      return () => connectorAccountStatusCbs.delete(cb);
+    },
     onOAuthStatus: (cb) => {
       oauthStatusCbs.add(cb);
       return () => oauthStatusCbs.delete(cb);
@@ -988,6 +1040,18 @@ function makeWebClient(): NekkoApi {
     onChangesUpdated: (cb) => {
       changesCbs.add(cb);
       return () => changesCbs.delete(cb);
+    },
+    onCustomizationsChanged: (cb) => {
+      customizationsCbs.add(cb);
+      return () => customizationsCbs.delete(cb);
+    },
+    onPluginsChanged: (cb) => {
+      pluginsChangedCbs.add(cb);
+      return () => pluginsChangedCbs.delete(cb);
+    },
+    onPluginToolAsks: (cb) => {
+      pluginAskCbs.add(cb);
+      return () => pluginAskCbs.delete(cb);
     },
     onGitChanged: (cb) => {
       gitChangedCbs.add(cb);

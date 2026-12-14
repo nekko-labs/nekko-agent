@@ -17,7 +17,7 @@ class ChatListLayoutTest {
     private fun chats(json: String) = SessionSummary.visible(Json.parseToJsonElement(json))
     private val folders = listOf(WorkspaceFolder("w1", "App"), WorkspaceFolder("w2", "Empty"))
 
-    @Test fun `the default view is the list as it was`() {
+    @Test fun `the default view is by project, most recently updated first, ignoring an old drag order`() {
         val list = chats(
             """[{"id":"a","title":"A","updatedAt":5},
                {"id":"b","title":"B","updatedAt":9,"workspaceId":"w1","order":2},
@@ -26,7 +26,7 @@ class ChatListLayoutTest {
         )
         val s = ChatSections.make(list, folders, ChatListView.STANDARD, emptyMap(), now = now, zone = utc)
         assertEquals(listOf("General", "App"), s.map { it.name })
-        assertEquals("active in dragged order, then completed", listOf("c", "b", "e"), s[1].chats.map { it.id })
+        assertEquals("active newest first, whatever was dragged, then completed", listOf("b", "c", "e"), s[1].chats.map { it.id })
         assertEquals(2, s[1].activeCount)
         assertEquals(1, s[1].doneCount)
     }
@@ -103,10 +103,20 @@ class ChatListLayoutTest {
         assertEquals(v, ChatListView.parse(v.encoded()))
         val partial = ChatListView.parse("""{"groupBy":"status","sortBy":"created","showCompleted":false}""")
         assertEquals(ChatListView.GroupBy.STATUS, partial.groupBy)
-        assertEquals("an unknown sort falls back", ChatListView.SortBy.MANUAL, partial.sortBy)
+        assertEquals("an unknown sort falls back", ChatListView.SortBy.UPDATED, partial.sortBy)
         assertFalse(partial.showArchived)
         assertEquals(ChatListView.STANDARD, ChatListView.parse("nope"))
         assertEquals(ChatListView.STANDARD, ChatListView.parse(null))
+    }
+
+    @Test fun `a view saved on the old Manual sort reads as Last updated, newest first`() {
+        for (ascending in listOf(true, false)) {
+            val v = ChatListView.parse("""{"groupBy":"date","sortBy":"manual","ascending":$ascending}""")
+            assertEquals(ChatListView.SortBy.UPDATED, v.sortBy)
+            assertFalse(v.ascending)
+            assertEquals(ChatListView.GroupBy.DATE, v.groupBy)
+        }
+        assertEquals(listOf(ChatListView.SortBy.UPDATED, ChatListView.SortBy.NAME), ChatListView.SortBy.entries)
     }
 
     @Test fun `names compare as people read them`() {

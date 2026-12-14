@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Library welcome: Nekko Cloud first, your own server second</title>
+<style>
+body { margin:0; padding:32px; background:#e6e5ec; font:14px/1.45 "Geist",-apple-system,"Segoe UI",system-ui,sans-serif; color:#1d1b22; }
+h1.page-title { font-size:18px; margin:0 0 4px; }
+.page-lede { margin:0 0 24px; color:#5d5966; font-size:13px; max-width:920px; }
+h2.section-row { font-size:12px; font-weight:600; color:#5d5966; margin:40px 0 12px; }
+.canvas { display:flex; flex-wrap:wrap; gap:24px; align-items:flex-start; }
+.frame { display:flex; flex-direction:column; gap:8px; }
+.frame .label { font-size:12px; color:#5d5966; }
+.frame .label b { color:#1d1b22; font-weight:600; margin-right:6px; }
+.frame .note { font-size:11px; color:#77747f; max-width:300px; }
+.replay { align-self:flex-start; font:500 11px/1 inherit; padding:6px 10px; border-radius:8px; border:0; background:#d6d4de; color:#1d1b22; cursor:pointer; }
+
+.t-light { --paper:#fbfbfd; --surface:#ffffff; --surface-2:#f2f2f7; --ink:#17171d; --ink-soft:#52525e; --ink-faint:#6c6c77; --line:#e8e8ef;
+  --accent:#5a2352; --accent-2:#2f7d6d; --info:#1f6680; --on-accent:#fff; color:var(--ink); background:var(--paper); }
+.t-dusk { --paper:#0b0c14; --surface:#14151f; --surface-2:#1d1f2c; --ink:#eaeaf4; --ink-soft:#a3a4b6; --ink-faint:#87899b; --line:#252735;
+  --accent:#c084b5; --accent-2:#7cc7b2; --info:#6bb8d4; --on-accent:#0c0c11; color:var(--ink); background:var(--paper); }
+
+.phone { width:300px; height:640px; border-radius:40px; overflow:hidden; position:relative; display:flex; flex-direction:column;
+  box-shadow:0 2px 24px -4px rgba(0,0,0,.22),0 0 0 2px rgba(0,0,0,.08); }
+.status { height:40px; flex:none; display:flex; align-items:flex-end; justify-content:space-between; padding:0 24px 4px; font-size:11px; font-weight:600; }
+.nav { height:40px; flex:none; padding:0 16px; display:flex; align-items:center; }
+.nav .back { width:32px; height:32px; border-radius:16px; background:var(--surface-2); display:grid; place-items:center; color:var(--ink); font-size:16px; }
+.body { flex:1; overflow:hidden; padding:0 20px; display:flex; flex-direction:column; }
+.large { font-size:28px; font-weight:700; margin:4px 0 0; }
+
+/* hero */
+.hero { position:relative; height:196px; margin:4px -20px 0; overflow:hidden; }
+.hero .glow { position:absolute; inset:0; background:radial-gradient(closest-side at 50% 48%, color-mix(in srgb,var(--accent) 24%,transparent), transparent); }
+.hero svg { position:absolute; inset:0; width:100%; height:100%; }
+.hl { stroke:var(--ink-soft); fill:none; stroke-width:1.5; }
+.cloud { fill:var(--surface-2); stroke:var(--ink-soft); stroke-width:1.5; }
+.cat-face { fill:#16161c; stroke:#f3e8ee; stroke-width:2; stroke-linejoin:miter; }
+.cat-eye { fill:#fff; }
+.cat-nose { fill:#854f6c; }
+.chip rect.bg { stroke:none; }
+.trail { stroke:var(--accent); stroke-width:1.5; stroke-dasharray:2 5; fill:none; opacity:.45; }
+
+/* copy + actions */
+.h { font-size:20px; font-weight:600; margin:12px 0 4px; line-height:1.25; }
+.lede { font-size:14px; color:var(--ink-soft); margin:0; }
+.points { margin:16px 0 0; display:flex; flex-direction:column; gap:12px; }
+.pt { display:flex; gap:12px; align-items:center; font-size:14px; }
+.pt .g { width:20px; height:20px; flex:none; color:var(--ink-soft); }
+.cta { margin-top:20px; height:44px; border-radius:22px; background:var(--accent); color:var(--on-accent); display:grid; place-items:center; font-weight:600; font-size:15px; }
+.cta.neutral { background:var(--surface-2); color:var(--accent); }
+.under { text-align:center; font-size:12px; color:var(--ink-faint); margin-top:8px; }
+.rule { height:1px; background:var(--line); margin:20px 0 0; }
+.self { display:flex; align-items:center; gap:12px; min-height:56px; }
+.self .g { width:22px; height:22px; color:var(--ink-soft); flex:none; }
+.self b { display:block; font-size:15px; font-weight:500; }
+.self span { font-size:12px; color:var(--ink-faint); }
+.self .chev { margin-left:auto; color:var(--ink-faint); }
+.mark { outline:1.5px dashed #c7609a; outline-offset:3px; border-radius:12px; }
+
+/* list (handoff) */
+.row { display:flex; gap:12px; align-items:center; min-height:60px; }
+.row .th { width:48px; height:48px; border-radius:10px; flex:none; }
+.row b { display:block; font-size:15px; font-weight:500; }
+.row span { font-size:12px; color:var(--ink-faint); }
+.search { height:36px; border-radius:10px; background:var(--surface-2); color:var(--ink-faint); display:flex; align-items:center; padding:0 12px; margin:8px 0 4px; font-size:15px; }
+
+/* sheet */
+.sheet { position:absolute; left:0; right:0; bottom:0; top:56px; border-radius:16px 16px 0 0; background:var(--surface); box-shadow:0 -8px 30px rgba(0,0,0,.25); padding:16px 20px; }
+.sheet .url { font-size:12px; color:var(--ink-faint); text-align:center; }
+.sheet .code { margin-top:16px; font:12px/1.6 ui-monospace,Menlo,monospace; background:var(--surface-2); border-radius:8px; padding:12px; color:var(--ink-soft); }
+.scrim { position:absolute; inset:0; background:rgba(0,0,0,.35); }
+
+/* storyboard strips */
+.strip { display:flex; gap:12px; }
+.kf { width:150px; display:flex; flex-direction:column; gap:6px; }
+.kf .mini { height:120px; border-radius:16px; position:relative; overflow:hidden; }
+.kf .mini .hero { height:120px; margin:0; }
+.kf .t { font:600 11px/1 ui-monospace,Menlo,monospace; color:#1d1b22; }
+.kf .d { font-size:11px; color:#5d5966; }
+
+/* motion (the spec the SwiftUI build follows) */
+@media (prefers-reduced-motion: no-preference) {
+  .play .glow { animation:fade 260ms cubic-bezier(.2,.8,.2,1) both; }
+  .play .cloudg { animation:rise 260ms 60ms cubic-bezier(.2,.8,.2,1) both; }
+  .play .catg { animation:rise 260ms 200ms cubic-bezier(.2,.8,.2,1) both; }
+  .play .dev { animation:fade 200ms 120ms cubic-bezier(.2,.8,.2,1) both; }
+  .play .trail { animation:fade 300ms 300ms both; }
+  .play .chip { offset-rotate:0deg; animation:travel 1100ms cubic-bezier(.2,.8,.2,1) both; }
+  .play .chip:nth-of-type(1) { animation-delay:380ms; }
+  .play .chip:nth-of-type(2) { animation-delay:520ms; }
+  .play .chip:nth-of-type(3) { animation-delay:660ms; }
+  .play .chip:nth-of-type(4) { animation-delay:800ms; }
+  .play .copy > * { animation:rise 260ms cubic-bezier(.2,.8,.2,1) both; }
+  .play .copy > :nth-child(1) { animation-delay:240ms; }
+  .play .copy > :nth-child(2) { animation-delay:300ms; }
+  .play .copy > :nth-child(3) { animation-delay:360ms; }
+  .play .copy > :nth-child(4) { animation-delay:420ms; }
+  .play .copy > :nth-child(5) { animation-delay:480ms; }
+  .play .copy > :nth-child(6) { animation-delay:540ms; }
+  .play .blink { animation:blink 160ms 1700ms both; transform-origin:center; transform-box:fill-box; }
+  .press:active { transform:scale(.97); transition:transform 120ms cubic-bezier(.2,.8,.2,1); }
+  .handoff .chip { animation:land 260ms cubic-bezier(.2,.8,.2,1) both; }
+  .handoff .row { animation:rise 260ms cubic-bezier(.2,.8,.2,1) both; }
+  .handoff .row:nth-child(2) { animation-delay:60ms } .handoff .row:nth-child(3) { animation-delay:120ms } .handoff .row:nth-child(4) { animation-delay:180ms }
+  .sheet.in { animation:sheet 300ms cubic-bezier(.2,.8,.2,1) both; }
+  .scrim.in { animation:fade 300ms both; }
+}
+@keyframes fade { from { opacity:0 } }
+@keyframes rise { from { opacity:0; transform:translateY(8px) } }
+@keyframes blink { 50% { transform:scaleY(.2) } }
+@keyframes sheet { from { transform:translateY(100%) } }
+@keyframes land { from { opacity:0; transform:translateY(-8px) } }
+/* Chips leave the computer, pass the cloud, and settle on the phone's screen. */
+@keyframes travel {
+  0% { opacity:0; transform:translate(var(--x0),var(--y0)) scale(.6) }
+  15% { opacity:1 }
+  50% { transform:translate(var(--x1),var(--y1)) scale(1) }
+  100% { opacity:1; transform:translate(var(--x2),var(--y2)) scale(.8) }
+}
+.chip { transform:translate(var(--x2),var(--y2)) scale(.8); }
+</style>
+</head>
+<body>
+<h1 class="page-title">Library welcome: Nekko Cloud first, your own server second</h1>
+<p class="page-lede">The page an iPhone shows in Library when there is nothing to read from yet. Today it is two equal grey cards. Now it leads with an illustration of what Library does (what agents make on a computer travels through Nekko Cloud to this phone), says why in three short points, and asks for the one next step this account needs: sign in, add this iPhone, or a plan. Running your own server stays, as a quiet row under a hairline. The gate rules (<code>LibraryGate</code>) do not change: no price ever, and no call to buy outside the United States storefront.</p>
+
+<template id="hero">
+  <div class="hero">
+    <div class="glow"></div>
+    <svg viewBox="18 10 264 172" aria-hidden="true">
+      <path class="trail" d="M70 128 C 90 70, 130 56, 150 64 S 214 78, 232 120"/>
+      <g class="dev">
+        <!-- the computer -->
+        <rect class="hl" x="36" y="122" width="58" height="38" rx="4"/>
+        <path class="hl" d="M28 166 h74 l-6 -6 h-62 z"/>
+        <!-- this iPhone -->
+        <rect class="hl" x="214" y="112" width="36" height="62" rx="7"/>
+        <rect x="226" y="116" width="12" height="3" rx="1.5" fill="var(--ink-soft)"/>
+      </g>
+      <g class="cloudg">
+        <path class="cloud" d="M112 78 a18 18 0 0 1 22 -22 a24 24 0 0 1 44 6 a16 16 0 0 1 10 30 h-70 a14 14 0 0 1 -6 -14 z"/>
+        <!-- sealed: a small lock on the cloud -->
+        <g transform="translate(176 76)"><rect x="-6" y="-2" width="12" height="9" rx="2" fill="var(--accent)"/><path d="M-3.5 -2 v-3 a3.5 3.5 0 0 1 7 0 v3" stroke="var(--accent)" stroke-width="1.6" fill="none"/></g>
+      </g>
+      <!-- Nekko peeks over the cloud: the desktop's pixel face, 32 grid at 1.1x -->
+      <g class="catg" transform="translate(130 22) scale(1.1)">
+        <path class="cat-face" d="M4 5h2v2h2v2h3v1h10v-1h3v-2h2v-2h2v14h-1v3h-2v2h-3v2h-12v-2h-3v-2h-2v-3h-1z"/>
+        <g class="blink"><rect class="cat-eye" x="11" y="15" width="2" height="3"/><rect class="cat-eye" x="20" y="15" width="2" height="3"/></g>
+        <rect class="cat-nose" x="15" y="20" width="2" height="1"/>
+      </g>
+      <!-- what agents make: doc, page, diagram, image -->
+      <g class="chip" style="--x0:52px;--y0:128px;--x1:118px;--y1:40px;--x2:220px;--y2:128px"><rect class="bg" width="22" height="26" rx="4" fill="color-mix(in srgb,var(--accent) 30%,var(--surface))"/><path d="M5 8h12M5 12h12M5 16h8" stroke="var(--ink)" stroke-width="1.4"/></g>
+      <g class="chip" style="--x0:56px;--y0:132px;--x1:136px;--y1:34px;--x2:224px;--y2:136px"><rect class="bg" width="22" height="26" rx="4" fill="color-mix(in srgb,var(--info) 30%,var(--surface))"/><circle cx="11" cy="13" r="6" stroke="var(--ink)" stroke-width="1.4" fill="none"/><path d="M5 13h12M11 7c-3 4-3 8 0 12M11 7c3 4 3 8 0 12" stroke="var(--ink)" stroke-width="1" fill="none"/></g>
+      <g class="chip" style="--x0:60px;--y0:126px;--x1:156px;--y1:36px;--x2:226px;--y2:144px"><rect class="bg" width="22" height="26" rx="4" fill="color-mix(in srgb,var(--accent-2) 30%,var(--surface))"/><circle cx="6" cy="8" r="2" fill="var(--ink)"/><circle cx="16" cy="8" r="2" fill="var(--ink)"/><circle cx="11" cy="19" r="2" fill="var(--ink)"/><path d="M6 8L11 19L16 8" stroke="var(--ink)" stroke-width="1.2" fill="none"/></g>
+      <g class="chip" style="--x0:64px;--y0:130px;--x1:174px;--y1:42px;--x2:220px;--y2:150px"><rect class="bg" width="22" height="26" rx="4" fill="color-mix(in srgb,#e0a458 30%,var(--surface))"/><path d="M4 20l5-6 4 4 3-3 3 5z" fill="var(--ink)"/><circle cx="15" cy="8" r="2.2" fill="var(--ink)"/></g>
+    </svg>
+  </div>
+</template>
+
+<template id="copy">
+  <div class="h">Everything your agents make, on your iPhone</div>
+  <p class="lede">Documents, pages, designs, diagrams, data and images from every computer.</p>
+  <div class="points">
+    <div class="pt"><svg class="g" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="4" width="16" height="10" rx="2"/><path d="M7 17h6"/></svg>From each computer, as it is made</div>
+    <div class="pt"><svg class="g" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="4" y="9" width="12" height="8" rx="2"/><path d="M7 9V6a3 3 0 0 1 6 0v3"/></svg>Sealed with keys only your devices hold</div>
+    <div class="pt"><svg class="g" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="6" y="2" width="8" height="16" rx="2"/><path d="M9 15h2"/></svg>Kept on this iPhone, to open anywhere</div>
+  </div>
+</template>
+
+<template id="self">
+  <div class="rule"></div>
+  <div class="self"><svg class="g" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="16" height="7" rx="2"/><rect x="3" y="12" width="16" height="7" rx="2"/><circle cx="7" cy="6.5" r="1" fill="currentColor"/><circle cx="7" cy="15.5" r="1" fill="currentColor"/></svg>
+    <div><b>Run your own server</b><span>Free and open source</span></div><div class="chev">›</div></div>
+</template>
+
+<h2 class="section-row">1. The page, by state (Dusk)</h2>
+<div class="canvas" id="states"></div>
+
+<h2 class="section-row">2. Arrival: the illustration plays once, then rests</h2>
+<div class="canvas">
+  <div class="frame">
+    <div class="label"><b>Live</b>Replay to watch the arrival</div>
+    <div class="phone t-dusk play" id="live"></div>
+    <button class="replay" onclick="replay('live')">Replay</button>
+    <div class="note">Total about 1.8s, all on one ease-out curve. Nothing loops: after the blink the hero is still. Every piece moves 8px at most except the artifacts, which are the subject.</div>
+  </div>
+  <div class="frame">
+    <div class="label"><b>Storyboard</b>Keyframes</div>
+    <div class="strip" id="strip"></div>
+    <div class="note" style="max-width:640px">0ms: the plum glow fades in. 60ms: the cloud rises 8px into place, then Nekko peeks over it (200ms). 240 to 540ms: title, line and the three points rise in one after another, 60ms apart, so the page is readable before the artifacts finish. 380 to 1900ms: four artifacts (a document, a page, a diagram, an image) leave the computer, pass over the cloud and settle as a small stack on the phone. 1700ms: Nekko blinks once. Then it rests.</div>
+  </div>
+</div>
+
+<h2 class="section-row">3. Interactions</h2>
+<div class="canvas" id="inter"></div>
+
+<h2 class="section-row">4. Light, and Reduce Motion</h2>
+<div class="canvas" id="light"></div>
+
+<script>
+const T = id => document.getElementById(id).innerHTML;
+const shell = inner => `<div class="status"><span>19:24</span><span>5G</span></div><div class="nav"><div class="back">‹</div></div><div class="body">${inner}</div>`;
+const page = ({cta, neutral, under, mark}) => shell(`<div class="large">Library</div>${T('hero')}<div class="copy">${T('copy')}<div class="cta press ${neutral ? 'neutral' : ''} ${mark === 'cta' ? 'mark' : ''}">${cta}</div>${under ? `<div class="under">${under}</div>` : '<div></div>'}</div><div class="${mark === 'self' ? 'mark' : ''}">${T('self')}</div>`);
+const frame = (host, label, note, html, cls = 't-dusk') => {
+  const d = document.createElement('div'); d.className = 'frame';
+  d.innerHTML = `<div class="label">${label}</div><div class="phone ${cls}">${html}</div><div class="note">${note}</div>`;
+  document.getElementById(host).appendChild(d);
+};
+
+frame('states', '<b>Signed out</b><code>.signedOut</code>', 'The action is signing in. The Account screen offers making an account too, so the page does not say it twice.', page({cta: 'Sign in to Nekko Cloud'}));
+frame('states', '<b>United States, trial</b><code>.needsPlan .trial</code>', 'The number is the API\'s. Opens nekkoagent.com/account in Safari.', page({cta: 'Try Nekko Cloud free for 14 days', under: 'Continues at nekkoagent.com'}));
+frame('states', '<b>United States, no trial</b><code>.needsPlan .seePlans</code>', 'The screenshot\'s state. Same page, the plans link as the action.', page({cta: 'See plans at nekkoagent.com'}));
+frame('states', '<b>Every other storefront</b><code>.needsPlan .neutral</code>', 'No offer and no call to buy: the Account screen\'s neutral link, as a secondary (wash) button, not plum.', page({cta: 'Manage your account at nekkoagent.com', neutral: true}));
+frame('states', '<b>Signed in, this iPhone not added</b><code>.needsJoin / .awaitingApproval / .notSetUp</code>', 'Opens Nekko Cloud sync, which says what to do. The line under says which of the three it is.', page({cta: 'Open Nekko Cloud sync', under: 'Add this iPhone to your sync'}));
+
+document.getElementById('live').innerHTML = page({cta: 'See plans at nekkoagent.com'});
+function replay(id) { const el = document.getElementById(id); el.classList.remove('play'); void el.offsetWidth; el.classList.add('play'); }
+
+const kfs = [['0ms', 'Glow'], ['260ms', 'Cloud, Nekko'], ['600ms', 'Artifacts leave'], ['1100ms', 'Over the cloud'], ['1900ms', 'Settled, rest']];
+const strip = document.getElementById('strip');
+kfs.forEach(([t, d], i) => {
+  const k = document.createElement('div'); k.className = 'kf';
+  k.innerHTML = `<div class="mini t-dusk">${T('hero')}</div><div class="t">${t}</div><div class="d">${d}</div>`;
+  const svg = k.querySelector('svg');
+  if (i === 0) svg.querySelectorAll('g').forEach(g => g.style.opacity = 0);
+  if (i === 1) svg.querySelectorAll('.chip,.trail').forEach(g => g.style.opacity = 0);
+  if (i === 2 || i === 3) svg.querySelectorAll('.chip').forEach((g, n) => {
+    const s = getComputedStyle(g); const p = i === 2 ? ['--x0', '--y0'] : ['--x1', '--y1'];
+    g.style.transform = `translate(${g.style.getPropertyValue(p[0])},${g.style.getPropertyValue(p[1])})`; if (i === 2 && n > 1) g.style.opacity = 0;
+  });
+  strip.appendChild(k);
+});
+
+frame('inter', '<b>1. Press the action</b>', 'Scales to 0.97 in 120ms, then the app pushes Sign in (or Safari opens). Coming back signed in, the page crossfades to the next state in 200ms; the hero does not replay.', page({cta: 'Sign in to Nekko Cloud', mark: 'cta'}));
+frame('inter', '<b>2. Tap Nekko</b>', 'The face turns happy for 1.2s, as on New chat. A small reward for curiosity, no information.', page({cta: 'Sign in to Nekko Cloud'}).replace(/<g class="blink">[\s\S]*?<\/g>/, '<path d="M10 17l2-2 2 2M19 17l2-2 2 2" stroke="#fff" stroke-width="1.4" fill="none"/>'));
+frame('inter', '<b>3. Run your own server</b>', 'A row, not a card: the neutral wash on press, then the README opens in a Safari sheet that rises in 300ms.',
+  shell(`<div class="large">Library</div>${T('hero')}<div class="copy">${T('copy')}</div>`) + '<div class="scrim in"></div><div class="sheet in"><div class="url">github.com/nekko-labs/nekko-agent</div><div class="h" style="font-size:17px">Nekko Artifacts server</div><p class="lede">Run it on any machine your computers and iPhone can reach.</p><div class="code">docker run -p 8787:8787 \\<br>&nbsp;&nbsp;nekko/artifact-server</div></div>');
+frame('inter', '<b>4. Library turns on</b>', 'When the first sync lands, the stack on the phone in the hero gives way to the list: rows rise 8px in, 60ms apart. Hero to list in 260ms.',
+  `<div class="handoff">` + shell(`<div class="large">Library</div><div class="search">Search Library</div><div>
+   <div class="row"><div class="th" style="background:color-mix(in srgb,var(--accent) 40%,var(--surface))"></div><div><b>Checkout design</b><span>Studio Mac · Shop redesign · Dec 9</span></div></div>
+   <div class="row"><div class="th" style="background:color-mix(in srgb,var(--info) 40%,var(--surface))"></div><div><b>Launch notes</b><span>Studio Mac · Release · Dec 8</span></div></div>
+   <div class="row"><div class="th" style="background:color-mix(in srgb,var(--accent-2) 40%,var(--surface))"></div><div><b>Sign-in flow</b><span>Studio Mac · Auth · Dec 7</span></div></div>
+   <div class="row"><div class="th" style="background:color-mix(in srgb,#e0a458 40%,var(--surface))"></div><div><b>Quarter numbers</b><span>Studio Mac · Dec 6</span></div></div></div>`) + `</div>`);
+
+frame('light', '<b>Light</b>', 'Same page in Light Nekko. The glow is plum at a lower strength.', page({cta: 'Sign in to Nekko Cloud'}), 't-light');
+frame('light', '<b>Reduce Motion</b>', 'Everything is in its rested place at once; only a 200ms fade of the whole page. Artifacts sit stacked on the phone from the start.', page({cta: 'Sign in to Nekko Cloud'}), 't-dusk');
+</script>
+</body>
+</html>

@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import type { CatalogModel, ImageRecommendedOption, Recommendations } from '@nekko-agent/shared';
-import { catalogKind, familyKind, groupModelFamilies, setUpPictureModels, shelveCatalog, type LibraryModel } from './modelFamilies.js';
+import { catalogKind, familyKind, groupDraftDownloads, groupModelFamilies, setUpPictureModels, shelveCatalog, type LibraryModel } from './modelFamilies.js';
 import { BEST_TAB, KIND_FILTERS, familiesFor, familyLine, isMoreFamily, kindNote, setUpFitText, setUpModelOf } from './ModelsHome.js';
 import { durationText, pictureModelBlurb, pictureTimeText } from './pictureModelText.js';
 import { RecommendationList, imageFitText } from './RecommendedModels.js';
@@ -11,6 +11,38 @@ import fixture from './recommendations.fixture.json';
 const local = (name: string, extra: Partial<LibraryModel> = {}): LibraryModel => ({ id: name, name, path: `/m/${name}`, sizeBytes: 100, addedAt: 0, loaded: false, ...extra });
 const catalog = (id: string, extra: Partial<CatalogModel> = {}): CatalogModel => ({ id, name: id.split('/')[1], owner: id.split('/')[0], tags: [], quants: [], ...extra });
 const kinds = (l: LibraryModel[], c: CatalogModel[]) => Object.fromEntries(groupModelFamilies(l, c).map(f => [f.name, familyKind(f)]));
+
+describe('Hugging Face draft add-ons', () => {
+  const base = catalog('Qwen/Qwen4-35B-A3B-GGUF', { quants: [{ label: 'Q4', file: 'base.gguf', sizeBytes: 12e9 }] });
+  const head = catalog('incoai/Qwen4-35B-A3B-DFlash2-GGUF', { baseModel: 'Qwen/Qwen4-35B-A3B', quants: [{ label: 'Q8', file: 'draft.gguf', sizeBytes: 754e6 }] });
+
+  it('keeps the draft out of the base builds and offers each publisher under local and online bases', () => {
+    const other = catalog('other/Qwen4-35B-A3B-drafter');
+    const families = groupModelFamilies([local('Qwen4-35B-A3B-Uncensored')], [head, base, other]);
+    const { rows, byFamily } = groupDraftDownloads(families, families);
+    expect(rows.map(f => f.name)).toEqual(['Qwen4-35B-A3B-Uncensored', 'Qwen4-35B-A3B']);
+    expect(rows[1].catalog).toEqual([base]);
+    for (const f of rows) expect(byFamily.get(f.key)).toEqual(expect.arrayContaining([head, other]));
+  });
+
+  it('leaves drafts discoverable when no matching base is shown, including the Drafts filter', () => {
+    const families = groupModelFamilies([], [base, head, catalog('a/Qwen4-35B-A30B'), catalog('b/Qwen4-35B-A3B-video', { tags: ['video'] })]);
+    const filtered = families.filter(f => !f.catalog.includes(base));
+    expect(groupDraftDownloads(families, filtered)).toEqual({ rows: filtered, byFamily: new Map() });
+    const drafts = families.filter(f => familyKind(f) === 'draft');
+    expect(drafts).toHaveLength(1);
+    expect(groupDraftDownloads(families, drafts).rows).toEqual(drafts);
+    expect(groupDraftDownloads(families, [families.find(f => f.catalog.includes(base))!]).byFamily.size).toBe(1);
+  });
+
+  it('uses a declared draft target even when the repo name omits it', () => {
+    const repo = catalog('a/speed-head', { quants: [{ label: 'Q8', file: 'fast.gguf', companion: { kind: 'draft', baseRepo: base.id } }] });
+    const families = groupModelFamilies([], [repo, base]);
+    const { rows, byFamily } = groupDraftDownloads(families, families);
+    expect(rows).toHaveLength(1);
+    expect(byFamily.get(rows[0].key)).toEqual([repo]);
+  });
+});
 
 describe('what a model family makes', () => {
   it('tells chat, picture and video models apart', () => {

@@ -5,18 +5,18 @@ import Foundation
 /// menu (apps/desktop/src/renderer/views/agentPanelView.ts) on the iPhone, kept
 /// as a phone preference rather than a computer setting.
 ///
-/// Defaults match desktop: activity groups, with empty groups hidden.
-/// Explicitly saved choices remain intact.
+/// Defaults match desktop: activity groups, most recently updated first, with
+/// empty groups hidden. There is no manual order (#4557, as the desktop dropped
+/// it in #4556). Explicitly saved choices remain intact.
 public struct ChatListView: Codable, Equatable, Sendable {
     /// `computer`: one group per place a chat runs (each paired computer, and this
     /// iPhone when it runs chats itself), as the desktop's Group by → Computer.
     public enum GroupBy: String, Codable, CaseIterable, Sendable { case project, status, date, computer, none }
     /// No "Date created" as on the desktop: the phone's summaries carry only the last update.
-    public enum SortBy: String, Codable, CaseIterable, Sendable { case manual, updated, name }
+    public enum SortBy: String, Codable, CaseIterable, Sendable { case updated, name }
 
     public var groupBy: GroupBy = .status
-    public var sortBy: SortBy = .manual
-    /// Manual order has no direction: it is whatever was dragged on the computer.
+    public var sortBy: SortBy = .updated
     public var ascending = false
     public var showModel = true
     public var showContext = true
@@ -63,12 +63,14 @@ public struct ChatListView: Codable, Equatable, Sendable {
     }
 
     /// A saved view keeps every field that is still valid; the rest fall back to the defaults.
+    /// A view saved on the old Manual sort reads as Last updated, newest first.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = ChatListView.standard
         groupBy = (try? c.decodeIfPresent(GroupBy.self, forKey: .groupBy)) ?? d.groupBy
         sortBy = (try? c.decodeIfPresent(SortBy.self, forKey: .sortBy)) ?? d.sortBy
-        ascending = (try? c.decodeIfPresent(Bool.self, forKey: .ascending)) ?? d.ascending
+        let savedManual = (try? c.decodeIfPresent(String.self, forKey: .sortBy)) == "manual"
+        ascending = savedManual ? d.ascending : (try? c.decodeIfPresent(Bool.self, forKey: .ascending)) ?? d.ascending
         showModel = (try? c.decodeIfPresent(Bool.self, forKey: .showModel)) ?? d.showModel
         showContext = (try? c.decodeIfPresent(Bool.self, forKey: .showContext)) ?? d.showContext
         showPullRequests = (try? c.decodeIfPresent(Bool.self, forKey: .showPullRequests)) ?? d.showPullRequests
@@ -169,8 +171,7 @@ public enum ChatSections {
 
         if view.groupBy == .project {
             let groups = ChatGroup.of(chats, folders: folders).compactMap { g -> ChatSection? in
-                let active = view.sortBy == .manual ? g.active : g.active.sorted(by: sort)
-                let s = section(g.key, g.name, active: active, archived: done(g.archived))
+                let s = section(g.key, g.name, active: g.active.sorted(by: sort), archived: done(g.archived))
                 // General is listed only when it has chats; a folder unless empty ones are hidden.
                 if s.chats.isEmpty && (g.key == ChatGroup.general || !view.showEmptyGroups) { return nil }
                 return s
@@ -242,18 +243,9 @@ public enum ChatSections {
         return "date:older"
     }
 
-    /// Active chats in the view's order. Manual: dragged ones first, then most recent.
+    /// Active chats in the view's order. A chat's saved `order` (an old desktop drag) is not read.
     static func compare(_ view: ChatListView) -> (SessionSummary, SessionSummary) -> Bool {
         switch view.sortBy {
-        case .manual:
-            return { a, b in
-                switch (a.order, b.order) {
-                case let (x?, y?) where x != y: return x < y
-                case (.some, .none): return true
-                case (.none, .some): return false
-                default: return a.updatedAt > b.updatedAt
-                }
-            }
         case .updated:
             return { a, b in view.ascending ? a.updatedAt < b.updatedAt : a.updatedAt > b.updatedAt }
         case .name:

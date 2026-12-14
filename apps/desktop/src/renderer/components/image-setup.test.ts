@@ -12,7 +12,7 @@ describe('image and hardware regression boundaries', () => {
     const text = source('./ChatPane.tsx');
     const turn = text.match(/const sendImage = async[^]*?\n {2}\};/)?.[0] ?? '';
     expect(turn.indexOf('engineImageCompanions')).toBeGreaterThan(-1);
-    expect(turn.indexOf('engineImageCompanions')).toBeLessThan(turn.search(/setDraft\(''\)/));
+    expect(turn.indexOf('engineImageCompanions')).toBeLessThan(turn.indexOf('clearSentDraft(sentDraft'));
     expect(turn).toMatch(/!runtime\.diffusionInstall\?\.binPath/);
     expect(turn).toMatch(/setup && !setup\.ready/);
   });

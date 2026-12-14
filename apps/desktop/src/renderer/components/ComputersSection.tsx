@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { COMPUTER_ICONS, type ComputerLobbyEvent, type NearbyComputer, parsePairingLink, pairingLink, relayRoute, type ComputerState, type ComputerStatus, type NekkoApi } from '@nekko-agent/shared';
 import { COMPUTER_ICON_GLYPHS } from '../icons.js';
+import { activeProfile } from '../profiles.js';
 import { useStore } from '../store.js';
 import { ComputerGlyph } from './ComputerChip.js';
 import { pairingAlts } from './RemoteAccess.js';
@@ -73,7 +74,10 @@ function IconPicker({ icon, label, onPick }: { icon?: string; label: string; onP
 
 /** Settings > Phone and computers: the computers this one reaches, and the link that lets another reach it. */
 export function ComputersSection() {
-  const [computers, setComputers] = useState<ComputerStatus[]>([]);
+  const [listed, setComputers] = useState<ComputerStatus[]>([]);
+  // The active profile's computers: each profile connects its own (decision 0131).
+  const profileId = useStore((s) => activeProfile(s.settings).id);
+  const computers = listed.filter((c) => !c.profileId || c.profileId === profileId);
   const machineIcon = useStore((s) => s.settings?.machineIcon);
   const refreshSettings = useStore((s) => s.refreshSettings);
   const [adding, setAdding] = useState(false);

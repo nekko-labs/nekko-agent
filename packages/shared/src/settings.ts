@@ -48,7 +48,7 @@ export interface ExperimentalFlags {
   design?: boolean;
   /** The Memory tab (global + per-project memory). */
   memory?: boolean;
-  /** The Fleet page under More: every connected machine and what it runs (a placeholder until the design lands). */
+  /** The Fleet page under Extras: every connected machine and what it runs (a placeholder until the design lands). */
   fleet?: boolean;
   /** Listen on 127.0.0.1 for inbound workflow webhooks. */
   workflowLoopbackListener?: boolean;
@@ -129,10 +129,12 @@ export interface OnboardingState {
   step?: string;
   /** The Terms of service and Privacy policy agreed to on the first page: which version, and when. */
   terms?: { version: string; at: number };
+  /** Signing in during this setup brought the account's answers back, so its questions are skipped (#4621). */
+  restored?: boolean;
 }
 
 /** The version of the Terms of service and Privacy policy shown on setup's first page. Bump it when either changes so the agreement is asked again. */
-export const ONBOARDING_TERMS_VERSION = '2026-12-07';
+export const ONBOARDING_TERMS_VERSION = '2026-12-10';
 
 /** What someone says they will use Nekko for (setup's "What will we do together?"). Several can be picked; the first picked also sets `workProfile`. */
 export const WORK_USES = ['code', 'design', 'writing', 'research', 'work', 'learn', 'fun', 'explore'] as const;
@@ -245,7 +247,16 @@ export interface UpdateCheckSettings {
   skills?: boolean;
   /** Open the What's new sheet once on the first launch on a newer line ("Show after updates"). */
   whatsNew?: boolean;
+  /**
+   * Which desktop releases to update to (decision 0178): `stable`, the weekly
+   * release (the default), or `nightly`, every night's signed prerelease.
+   * Read by the daemon's updater (crates/nekkod/src/native.rs).
+   */
+  channel?: UpdateChannel;
 }
+
+/** Desktop release channel: weekly stable by default, or every nightly. */
+export type UpdateChannel = 'stable' | 'nightly';
 
 /**
  * Resolve the effective per-check flags. `app` falls back to the legacy
@@ -259,6 +270,7 @@ export function updateChecks(s: AppSettings): Required<UpdateCheckSettings> {
     modelLists: s.updates?.modelLists ?? true,
     skills: s.updates?.skills ?? false,
     whatsNew: s.updates?.whatsNew ?? true,
+    channel: s.updates?.channel === 'nightly' ? 'nightly' : 'stable',
   };
 }
 
@@ -367,7 +379,7 @@ export interface AppSettings {
    * Rail items the person hid (right-click > Hide, or Settings > Appearance >
    * Sidebar), by destination or group id (`skills`, `code`, `more`). Only `false`
    * hides; anything else shows. Before 2026-12-09 Skills and Connectors were
-   * hidden unless `true`; they now sit under More and show by default.
+   * hidden unless `true`; they now sit under Extras and show by default.
    */
   sidebarViews?: Record<string, boolean | undefined>;
   accent: string;
@@ -404,6 +416,12 @@ export interface AppSettings {
   backgroundAnimation?: boolean;
   /** Move Nekko beside the Agent panel's live groups. On unless set to false; this setting decides, not the system's reduced-motion preference. */
   agentActivityAnimation?: boolean;
+  /**
+   * Settings > Accessibility > Reduce motion. `system` (the default, also when
+   * unset) follows the OS; `always` reduces motion even when the OS does not.
+   * There is no "never": the app does not override an OS request for less motion.
+   */
+  reduceMotion?: 'system' | 'always';
   /** Desktop close button defaults to keeping work alive in the tray. */
   desktopCloseBehavior?: 'tray' | 'shutdown';
   trayCloseHintSeen?: boolean;
@@ -438,7 +456,7 @@ export interface AppSettings {
   /** Last changed Mode choices, merged by field by the daemon, snapshotted for new chats. Null clears a choice. */
   defaultSessionOptions?: Partial<Pick<import('./chat.js').Session,
     'executionMode' | 'gitIsolation' | 'mode' | 'offline' | 'cloudOnly' | 'incognito' |
-    'disabledTools' | 'workMode' | 'effort' | 'disabledMcpServers' | 'disabledConnectors' |
+    'disabledTools' | 'effort' | 'disabledMcpServers' | 'disabledConnectors' |
     'memory' | 'guidance' | 'toolApproach' | 'autoModel' | 'autoProviderSwitch'>>;
 
   /** Contextual UI tips are enabled by default. */
@@ -583,6 +601,8 @@ export interface AppSettings {
    * Absent = never switched on, which reads as DEFAULT_API_SERVER_SETTINGS.
    */
   apiServer?: import('./api-server.js').ApiServerSettings;
+  /** The API server's tokens minted for one profile each (machine level, with `apiServer`). */
+  apiTokens?: import('./api-server.js').ApiProfileToken[];
   /**
    * Hugging Face access token, used only to reach repos the user already has
    * access to. Never required: the catalog and every public model work without
@@ -676,6 +696,7 @@ export const MACHINE_SETTINGS_KEYS = [
   'terminal',
   'connections',
   'apiServer',
+  'apiTokens',
   'telemetry',
   'machineName',
   'machineIcon',
@@ -753,6 +774,7 @@ export const SECRET_FIELDS: ReadonlyArray<readonly [string, string, string]> = [
   ['', '', 'typesafeApiKey'],
   ['engine', '', 'apiKey'],
   ['apiServer', '', 'token'],
+  ['apiTokens', 'id', 'token'],
 ];
 
 type Holder = Record<string, unknown>;

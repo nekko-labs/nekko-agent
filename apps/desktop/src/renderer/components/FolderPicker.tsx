@@ -9,6 +9,7 @@ import { addFolderToChat, addRepoToChat, applyFolderSelection, hasRepoProvider, 
 import { MiddleTruncate } from './primitives/MiddleTruncate.js';
 import { RepoBrowser } from './RepoBrowser.js';
 import { ChatProfileContext, useChatSettings } from '../chatProfileSettings.js';
+import { OPEN_FOLDER_EVENT } from '../chatOpeners.js';
 
 type ChatFolders = Pick<SessionMeta, 'workspaceId' | 'supportingWorkspaceIds'>;
 const NO_DEFAULTS: string[] = [];
@@ -221,8 +222,15 @@ export function FolderPicker({ sessionId, session, disabled, onChange, selectedS
       setMode('repos');
       setOpen(true);
     };
+    // The status bar's folder item opens the folder list itself.
+    const showList = (e: Event) => {
+      if ((e as CustomEvent<{ sessionId?: string }>).detail?.sessionId !== sessionId || disabled) return;
+      setMode('list');
+      setOpen(true);
+    };
     window.addEventListener(ADD_REPO_EVENT, show);
-    return () => window.removeEventListener(ADD_REPO_EVENT, show);
+    window.addEventListener(OPEN_FOLDER_EVENT, showList);
+    return () => { window.removeEventListener(ADD_REPO_EVENT, show); window.removeEventListener(OPEN_FOLDER_EVENT, showList); };
   }, [sessionId, disabled, otherProfile]);
   const run = (work: () => Promise<Session | null>) => {
     setOpen(false);
@@ -262,7 +270,7 @@ export function FolderPicker({ sessionId, session, disabled, onChange, selectedS
       <button
         ref={button}
         type="button"
-        className="ctl-menu max-w-[220px]"
+        className="ctl-menu lifted-chip max-w-[220px]"
         disabled={disabled}
         onClick={() => setOpen((o) => !o)}
         aria-haspopup="menu"

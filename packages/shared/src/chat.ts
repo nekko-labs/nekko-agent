@@ -71,6 +71,8 @@ export interface AgentWatchView {
 /** The daemon's admitted strategy, not a claim that any tool or worker ran. */
 export interface TurnStrategy {
   tools: 'code' | 'list' | 'none' | 'claude-code' | 'acp-agent';
+  /** Code mode the chat did not choose: on because the turn's model is local (#4764). */
+  toolsDefault?: 'local-model';
   orchestration: 'direct' | 'coordinator' | 'worker' | 'external';
   reason?: 'not-needed' | 'requested' | 'separable' | 'unavailable' | 'off';
   modelId?: string;
@@ -126,8 +128,8 @@ export interface ChatMessage {
   reasoning?: string;
   /** Whole seconds spent streaming the reasoning text. */
   reasoningSeconds?: number;
-  /** Skill invoked for this user turn and the user's own input. */
-  skill?: { name: string; input: string };
+  /** Skill invoked for this user turn and the user's own input. `names` lists every skill when several ran. */
+  skill?: SkillInvocation;
   /** Tool calls requested by the assistant in this message. */
   toolCalls?: ToolCall[];
   /** Tool results (for role === 'tool'). */
@@ -155,6 +157,10 @@ export interface ChatMessage {
     trigger?: 'auto' | 'manual';
     tokensBefore?: number;
     tokensAfter?: number;
+    /** Transcript estimates rather than provider measurements. */
+    estimated?: boolean;
+    /** Epoch ms. createdAt may instead be the cut point in history. */
+    completedAt?: number;
   };
   /**
    * Measurements for the reply this message ends, recorded by the host when the
@@ -277,7 +283,8 @@ export type GuidanceLevel = 'rules' | 'root' | 'off';
  * every tool to the model as its own definition. `code` offers `search_tools`
  * and `run_code` instead: the model writes JavaScript that calls the tools in
  * a sandbox, so definitions are looked up only when needed and intermediate
- * results stay out of the context. Unset is `list`.
+ * results stay out of the context. Unset (the chat never chose) is `code` on a
+ * local model (a Model Server, `isLocalModelProvider`) and `list` elsewhere (#4764).
  */
 export type ToolApproach = 'list' | 'code';
 
@@ -558,14 +565,20 @@ export interface Session {
    * downgrades capability, and the reason is shown on the turn.
    */
   autoProviderSwitch?: boolean;
+  /** Explicit first choice for Fusion, separate from the last model that ran. */
+  fusionPrimary?: { providerId: string; modelId: string } | null;
   /** Tool-execution policy for this chat. */
   mode?: ChatMode;
   /**
-   * How the agent works in this chat (see WORK_MODES): Better review, Design,
-   * Best output. Separate from `mode`, the permission policy, which it never
-   * changes. Absent means the default.
+   * Names of the user's saved skills this chat always has (Mode panel, Approach
+   * > Skills). The daemon adds each one's template to the system prompt on every
+   * turn, in this order (a name the skill library lacks adds nothing, and a
+   * Sandbox chat gets none). A skill attached to a single prompt goes only with
+   * that message.
    */
-  workMode?: import('./work-modes.js').WorkModeId;
+  approachSkills?: string[];
+  /** Ids of the saved prompts (`AppSettings.prompts`) added to this chat's system prompt (Mode panel, Approach > Saved prompt). */
+  savedPromptIds?: string[];
   /** Chat or image generation; absent means `multimodal`. */
   chatType?: ChatType;
   /** Settings for an image-generation chat. */
@@ -615,10 +628,12 @@ export interface Session {
    * files only) or `off`. Unset is `rules`.
    */
   guidance?: GuidanceLevel;
-  /** How this chat's turns reach their tools: a tool list, or code mode. Unset is `list`. */
+  /** How this chat's turns reach their tools: a tool list, or code mode. Unset follows the model (`ToolApproach`). */
   toolApproach?: ToolApproach;
   /** Opt this chat into coordinating work across agents. Only true enables it. */
   orchestrate?: boolean;
+  /** Overrides the delegation default for native turns. Global solo still wins. */
+  orchestrationMode?: import('./orchestration.js').OrchestrationStrategy;
   /** Offline: no tool calls, no connectors/internet (local models only). */
   offline?: boolean;
   /**
@@ -698,6 +713,8 @@ export interface Session {
    * once restored) means the chat is live.
    */
   archivedAt?: number | null;
+  /** Last archive or restore decision (epoch ms), independent of transcript updates. */
+  archiveChangedAt?: number;
   createdAt: number;
   updatedAt: number;
 }
@@ -979,14 +996,25 @@ export function hasResumableProgress(history: ChatMessage[]): boolean {
   return false;
 }
 
+/**
+ * A skill turn's record on a message or queued prompt. `name` is the first
+ * skill and `input` the user's own words, which is all an older build wrote and
+ * reads. `names` is every skill that ran, in order, when there was more than one.
+ */
+export interface SkillInvocation {
+  name: string;
+  input: string;
+  names?: string[];
+}
+
 export interface QueuePayload {
   text: string;
   /** Image data URLs attached to this queued user turn. */
   images?: string[];
   /** Video data URLs attached to this queued user turn. */
   videos?: string[];
-  /** Skill invoked for this queued user turn and the user's own input. */
-  skill?: { name: string; input: string };
+  /** Skill invoked for this queued user turn and the user's own input. `names` lists every skill when several ran. */
+  skill?: SkillInvocation;
   /**
    * The sender's id for this prompt (a phone's outbox), so a resend after a
    * dropped connection is answered without queueing it twice. Never stored in
@@ -1020,8 +1048,8 @@ export interface SendOptions {
   images?: string[];
   /** Video data URLs attached to this user turn. */
   videos?: string[];
-  /** Skill invoked for this user turn and the user's own input. */
-  skill?: { name: string; input: string };
+  /** Skill invoked for this user turn and the user's own input. `names` lists every skill when several ran. */
+  skill?: SkillInvocation;
   /** File paths the user explicitly attached as context. */
   attachedPaths?: string[];
   /**

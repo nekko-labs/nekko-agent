@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { attachmentName, attachmentOnlyText, pastedFileName, planAttachment, unreadableNote } from './composerAttachments.js';
+import { describe, expect, it, vi } from 'vitest';
+import { attachmentName, attachmentOnlyText, pastedFileName, planAttachment, readComposerImage, unreadableNote } from './composerAttachments.js';
 
 const sighted = { image: 'yes', video: 'yes' } as const;
 const blind = { image: 'no', video: 'no' } as const;
@@ -13,6 +13,20 @@ describe('planAttachment', () => {
     expect(planAttachment(mp4, '', sighted)).toEqual({ kind: 'video', file: mp4 });
     // Unknown support lets the attachment through rather than blocking the user.
     expect(planAttachment(png, '', unsure).kind).toBe('image');
+  });
+
+  it.each(['Brief.docx', 'Notes.gdoc', 'Design.pds', 'layers.psd', 'unknown.custom', 'Makefile'])('retains %s by path or imports the original file', (name) => {
+    const file = new File(['content'], name, { type: name.endsWith('.psd') ? 'image/vnd.adobe.photoshop' : '' });
+    expect(planAttachment(file, `/files/${name}`, sighted)).toMatchObject({ kind: 'path', path: `/files/${name}` });
+    expect(planAttachment(file, '', sighted)).toMatchObject({ kind: 'import', file });
+  });
+
+  it('keeps oversized media on disk and recognizes generic video types', () => {
+    const file = new File([], 'clip.mp4', { type: 'application/octet-stream' });
+    expect(planAttachment(file, '/clip.mp4', sighted).kind).toBe('video');
+    Object.defineProperty(file, 'size', { value: 2 ** 30 });
+    expect(planAttachment(file, '/clip.mp4', sighted)).toMatchObject({ kind: 'path', note: expect.stringContaining('Too large') });
+    expect(unreadableNote('Notes.GDOC')).toContain('shortcut');
   });
 
   it('keeps a photo as a flagged file when the model is text-only', () => {
@@ -55,5 +69,31 @@ describe('attachmentOnlyText', () => {
   it('names the files a message carries when nothing was typed', () => {
     expect(attachmentOnlyText(['/Users/a/text-A6CD-1.txt', 'C:\\notes\\plan.md'])).toBe('Attached text-A6CD-1.txt, plan.md');
     expect(attachmentOnlyText([])).toBe('');
+  });
+});
+
+
+describe('readComposerImage', () => {
+  it.each([
+    ['camera.HEIC', 'application/octet-stream'], ['photo.HEIF', ''], ['blob', 'image/heic'],
+  ])('converts %s (%s) before it can enter the preview and outgoing draft', async (name, type) => {
+    const file = new File(['photo'], name, { type });
+    const read = vi.fn().mockResolvedValue('original data URL');
+    const normalize = vi.fn().mockResolvedValue('data:image/jpeg;base64,jpeg');
+    expect(planAttachment(file, '', sighted).kind).toBe('image');
+    expect(planAttachment(file, '', blind).kind).toBe('import');
+    await expect(readComposerImage(file, read, normalize)).resolves.toBe('data:image/jpeg;base64,jpeg');
+    expect(normalize).toHaveBeenCalledWith('original data URL');
+  });
+
+  it('passes other photos through and surfaces missing or failing HEIC conversion', async () => {
+    const jpeg = new File(['jpeg'], 'photo.jpg', { type: 'image/jpeg' });
+    const heic = new File(['bad'], 'photo.heic', { type: 'image/heic' });
+    const read = vi.fn().mockResolvedValue('original data URL');
+    const normalize = vi.fn().mockRejectedValue(new Error('Invalid photo'));
+    await expect(readComposerImage(jpeg, read, normalize)).resolves.toBe('original data URL');
+    expect(normalize).not.toHaveBeenCalled();
+    await expect(readComposerImage(heic, read)).rejects.toThrow('Export this photo as JPEG or PNG');
+    await expect(readComposerImage(heic, read, normalize)).rejects.toThrow('Invalid photo');
   });
 });

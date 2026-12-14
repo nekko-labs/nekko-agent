@@ -19,7 +19,7 @@ beforeEach(() => {
     sessions: [],
     activeSessionId: null,
     activeProjectId: null,
-    activeSkillBySession: {},
+    activeSkillsBySession: {},
     draftBySession: {},
     composerInbox: null,
     view: 'skills',
@@ -32,7 +32,7 @@ describe('Use in chat attaches a skill chip', () => {
     const open = vi.spyOn(useStore.getState(), 'openChatPane').mockImplementation(() => {});
     try {
       await useStore.getState().attachSkillToChat(skill);
-      expect(useStore.getState().activeSkillBySession[existing.id]).toBe(skill);
+      expect(useStore.getState().activeSkillsBySession[existing.id]).toEqual([skill]);
       // No text routed to the composer: the draft stays exactly as typed.
       expect(useStore.getState().composerInbox).toBeNull();
       expect(useStore.getState().draftBySession[existing.id]).toBe('half-typed idea');
@@ -49,9 +49,23 @@ describe('Use in chat attaches a skill chip', () => {
       await useStore.getState().attachSkillToChat(skill);
       expect(window.nekko.createSession).toHaveBeenCalled();
       expect(useStore.getState().activeSessionId).toBe(created.id);
-      expect(useStore.getState().activeSkillBySession[created.id]).toBe(skill);
+      expect(useStore.getState().activeSkillsBySession[created.id]).toEqual([skill]);
       expect(useStore.getState().composerInbox).toBeNull();
     } finally { open.mockRestore(); refresh.mockRestore(); }
+  });
+
+  it('adds a second skill to the first instead of replacing it, and never twice', async () => {
+    useStore.setState({ sessions: [summarizeSession(existing)], activeSessionId: existing.id });
+    const other = { ...skill, id: 'other', name: 'other' };
+    const open = vi.spyOn(useStore.getState(), 'openChatPane').mockImplementation(() => {});
+    try {
+      await useStore.getState().attachSkillToChat(skill);
+      await useStore.getState().attachSkillToChat(other);
+      await useStore.getState().attachSkillToChat(skill);
+      expect(useStore.getState().activeSkillsBySession[existing.id]).toEqual([skill, other]);
+      useStore.getState().removeActiveSkill(existing.id, skill.name);
+      expect(useStore.getState().activeSkillsBySession[existing.id]).toEqual([other]);
+    } finally { open.mockRestore(); }
   });
 
   it('routes the goal skill as /goal text, since it has no chip', async () => {
@@ -60,7 +74,7 @@ describe('Use in chat attaches a skill chip', () => {
     const open = vi.spyOn(useStore.getState(), 'openChatPane').mockImplementation(() => {});
     try {
       await useStore.getState().attachSkillToChat(goal);
-      expect(useStore.getState().activeSkillBySession[existing.id]).toBeUndefined();
+      expect(useStore.getState().activeSkillsBySession[existing.id]).toBeUndefined();
       expect(useStore.getState().composerInbox).toEqual({ sessionId: existing.id, text: goal.template, run: false });
     } finally { open.mockRestore(); }
   });

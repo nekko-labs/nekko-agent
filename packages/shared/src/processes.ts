@@ -197,12 +197,49 @@ export function runningBrowsers(view: ProcessesView): RunningBrowser[] {
   return out.sort((a, b) => b.bytes - a.bytes);
 }
 
+const runners = new Map([
+  ['vitest', 'Vitest'], ['jest', 'Jest'], ['mocha', 'Mocha'], ['pytest', 'pytest'],
+  ['xctest', 'XCTest'], ['playwright', 'Playwright'], ['cypress', 'Cypress'],
+]);
+
+/** Match the executable or runner entry point, never arbitrary shell text, paths in arguments or browser helpers. */
+function harnessName(p: ProcessRow): string | undefined {
+  if (p.browser != null || p.build) return;
+  const name = p.name.toLowerCase().replace(/\.exe$/, '');
+  const args = (p.command ?? '').match(/"[^"]*"|'[^']*'|\S+/g)?.slice(1).map((s) => s.replace(/^["']|["']$/g, '')) ?? [];
+  if (/^python[\d.]*$/.test(name) && args[0] === '-m' && args[1] === 'pytest') return 'pytest';
+  if (name === 'cargo' && args[0] === 'test') return 'Cargo test';
+  if (name === 'go' && args[0] === 'test') return 'Go test';
+  if (name === 'node' && args[0] === '--test') return 'Node test';
+  const node = name === 'node' || name === 'bun';
+  const entry = node ? args[0]?.split(/[\\/]/).pop()?.toLowerCase() : name;
+  if (!entry) return;
+  if (node && /(?:^|[-_.])(?:integration|sandbox|test-harness)\.[cm]?js$/.test(entry)) return 'Test harness';
+  const runner = entry.replace(/\.[cm]?js$/, '');
+  const action = args[node ? 1 : 0];
+  if (runner === 'cli' && action === 'test' && /[\\/]playwright[\\/]/i.test(args[0])) return 'Playwright';
+  if (runner === 'playwright' && action !== 'test') return;
+  return runners.get(runner);
+}
+
+/** Like browsers, a second view of the same PIDs. Never include model servers or infer chat IDs. */
+export function runningHarnesses(view: ProcessesView) {
+  const out: Array<ProcessRow & { owner?: ProcessOwner }> = [];
+  const add = (p: ProcessRow, owner?: ProcessOwner) => {
+    const name = harnessName(p);
+    if (name) out.push({ ...p, name, owner });
+  };
+  for (const p of view.service.processes) add(p);
+  for (const g of view.groups) if (g.owner.kind !== 'model') for (const p of g.processes) add(p, g.owner);
+  return out.sort((a, b) => b.bytes - a.bytes);
+}
+
 /** One line of an agent's processes, named for what it is. */
 export interface ProcessLine extends Required<ProcessTotal> {
   key: string;
   /** `Claude Code`, `Nekko MCP server`, `Shells · 3`, `Chromium (Playwright)`, `esbuild`. */
   label: string;
-  kind: 'app' | 'mcp' | 'shells' | 'browser' | 'build' | 'process';
+  kind: 'app' | 'mcp' | 'shells' | 'browser' | 'build' | 'harness' | 'process';
   /** The one process Stop ends; absent where Stop does not apply (the agent app, shells together). */
   pid?: number;
   /** The command line, or the names counted together. */
@@ -230,9 +267,11 @@ export function processLines(group: ProcessGroup): ProcessLine[] {
   };
   for (const p of group.processes) {
     const name = p.name.toLowerCase();
+    const harness = harnessName(p);
     if (app && (name === appWord || (p.root && isShell(p.name)))) add('app', app, 'app', p);
     else if (p.browser != null) add(`browser:${p.browser}`, '', 'browser', p);
     else if (p.build) add(`pid:${p.pid}`, p.build.label, 'build', p);
+    else if (harness) add(`pid:${p.pid}`, harness, 'harness', p);
     else if (isMcp(p) || (isNekko(p) && !p.root)) add(isNekko(p) ? 'mcp:nekko' : `mcp:${p.pid}`, isNekko(p) ? 'Nekko MCP server' : `${p.name} MCP server`, 'mcp', p);
     else if (isShell(p.name)) add('shells', 'Shells', 'shells', p);
     else add(`pid:${p.pid}`, p.name, 'process', p);

@@ -6,15 +6,237 @@ The command never removes worktrees, source, tracked files, .shots evidence, app
 
 Deletion is irreversible; rebuilding/refetching needs tools, network and time. Preserve diagnostic/release evidence independently before retiring a checkout. A failed deletion can be partial and is reported; don't blindly retry while another process uses the directory.
 
+## Report storage pressure and growth (#4883)
+
+From a source checkout with Node 22.12 or newer on macOS or Linux, pass only
+roots you want to measure. Keep report files **outside** measured roots so the
+reports do not inflate their own measurements. For example, with explicit
+`$artifacts` and `$builds` paths:
+
+```sh
+node scripts/storage-pressure.mjs report \
+  --root "artifacts=$artifacts" --root "builds=$builds" \
+  --budget artifacts=1073741824 --budget builds=4294967296 \
+  --min-free-bytes 5368709120 > before.json
+# Run the same report command after the batch, redirecting to after.json.
+node scripts/storage-pressure.mjs compare before.json after.json --max-growth-bytes 104857600
+node scripts/storage-pressure-bench.mjs
+```
+
+`report` emits JSON even when a threshold is breached. Exit 0 means within
+limits, 1 means any logical budget, free-space floor, or logical growth limit
+was breached, and 2 means invalid input or failed measurement. Budgets and
+growth limits are inclusive maxima; the free-space floor is an inclusive
+minimum. Budget and floor flags are optional. `compare` requires the same
+names and canonical paths in both snapshots and takes an explicit per-root
+maximum increase; one root shrinking never masks another growing. Compare
+reports from the same machine and workload; snapshots are not taken atomically.
+
+- `logicalBytes`: file lengths summed per path, including each hardlink name.
+- `allocatedEstimateBytes`: regular-file `st_blocks × 512`, with hardlinks
+  counted once **within each root**. Not exclusive physical usage or a prediction
+  of reclaimed bytes: copy-on-write extents, filesystem compression, snapshots,
+  external links, directory metadata and other filesystem overhead may differ.
+- `volumeAvailableBytes`: filesystem blocks available to the caller, not a
+  root's usage or a quota; roots on a volume may report the same free space.
+
+The report reads metadata only, rejects overlapping roots and final-component
+symlink roots, and counts but skips symlinks, special entries and other devices
+under a root. Scan trusted, idle roots: this is not a security boundary against
+concurrent path changes and it cannot detect every in-place file update. A
+traversal or permission error fails the command instead of returning a partial
+success. Reports reveal the canonical root paths; review before sharing.
+
+The benchmark takes no paths and creates a fresh private directory under
+`/tmp`, removed on normal completion or a handled error. It replays the same
+100 tasks per mode, measuring growth every 10 tasks. Dedup stores SHA-256
+addressed blobs plus per-task references; cold gzip compresses artifacts after
+10 subsequent tasks; both compare with independent files and verify all 100
+restores. A separate baseline vs. predictive replay uses only past transitions,
+stages at most one synthetic build result, and counts hits, misses, discarded
+work and time spent in the foreground vs. prewarming. Timing is observational,
+not a production speedup claim. An interrupted process can leave its disposable
+directory; remove only that run's `nekko-storage-pressure-*` directory when idle.
+There is no cache integration, automatic prewarming, cleanup or quota enforcement.
+
 ## Working habits
 
 - Run a dry-run before/after large development batches. Keep a small number of active verification sandboxes.
 - Retire merged, clean worktrees through Git only after confirming no active processes or unpublished work. This command deliberately does not delete checkouts or branches.
 - Avoid permanent per-task Rust pools; use a few explicitly owned toolchain/profile-compatible pools, with protection for current consumers.
-- Share dependency installs only when lockfile, platform and runtime match. Avoid cross-worktree mutation of a shared install.
+- Never point two checkouts at the same writable dependency install. Use a private copy-on-write snapshot for disposable verification checkouts only (see below).
 - Do not blanket-delete `.cache`: model downloads live there.
 - CI capture and performance artifacts have explicit 14-day retention. Published PR evidence has separate durable storage. Changing retention does not retroactively delete old artifacts.
+
+## Opt-in Cargo target pool
+
+On macOS or Linux with Python 3.11+ and Cargo, choose a **new** absolute, canonical
+pool directory on a local filesystem, outside all checkouts and `CARGO_HOME`.
+For example, from the checkout where you want to build:
+
+```sh
+export NEKKO_STORAGE_POOL="$HOME/.nekko-cargo-pool"
+scripts/storage-pool.py init --slots 3 --budget-bytes 21474836480
+scripts/storage-pool.py warm -- build -p nekkod --locked
+scripts/storage-pool.py run -- build -p nekkod --locked
+scripts/storage-pool.py status
+# Optional: consent to idle pool eviction on this invocation only.
+scripts/storage-pool.py run --evict -- check -p nekkod --locked
+```
+
+`warm` runs Cargo now to populate the cache. It uses the same scheduler as
+`run`: an idle compatible slot wins over an empty one. Use exactly the same
+arguments and working directory to reuse it. Slots are shared capacity, not
+shared artifacts across worktrees: the key includes the physical checkout,
+Cargo and Rust versions, Cargo arguments (including profile, target and
+features), config contents and common compiler environment settings. Cargo
+remains responsible for invalidating inputs such as changed source and lockfiles
+within that checkout. No background builds are started.
+
+A kernel lease follows Cargo for the build. If its slot or the scheduler is
+busy, capacity is exhausted, the pool is unavailable, or options are not
+supported, the wrapper logs the reason and runs ordinary Cargo with the original
+arguments and environment. Explicit Cargo output paths always take precedence.
+Pool only `build`, `check` and `test --no-run`; other commands use ordinary Cargo.
+Use the pool for trusted builds only. Do not point ordinary Cargo, another
+cleanup tool, a long-running app, or unpublished evidence at a pool slot: those
+consumers don't participate in the lease protocol.
+
+The 1–16 slot limit is fixed at initialization. The byte budget measures
+logical file sizes at admission, not a disk quota: a running build may grow
+past it, and fallback builds don't count. `status` reports a best-effort
+snapshot. Nothing is deleted by default. `--evict` allows the scheduler to
+remove only verified, idle targets it created, oldest admission first, when
+needed to admit a build. It never adopts existing directories or follows
+symlinks during removal. An interrupted deletion or damaged pool can require
+manual inspection; switch to a fresh path instead of trying to force reuse.
+
+Run `node --test scripts/storage-pool.test.mjs` for disposable fixtures. The
+routine script test inventory also discovers this test. Production builds,
+`package.json`, and the existing cleanup command are unchanged.
 
 ## Current limitations
 
 File sizes are logical bytes, not NTFS allocated sizes. Newest modification is used conservatively instead of access time (reads need not update timestamps). No background scheduler or automatic disk quota is installed. Existing model/runtime/toolchain installations and hosted historical artifacts require separate inventory and consent, not silent deletion.
+
+## Reuse Node installs for disposable verification (#4879)
+
+This helper is **opt-in and scripts-disabled**. It needs a supported Node
+version (see `engines`), standard npm 11 on `PATH`, and macOS or Linux. For
+APFS snapshots, install Apple Command Line Tools or Xcode. Linux attempts
+forced reflinks where the filesystem supports them. Keep the disposable
+checkouts and cache on the same volume. For example, from the repository:
+
+```sh
+fixtures=$(mktemp -d)
+mkdir "$fixtures/first" "$fixtures/second"
+mkdir -m 700 "$fixtures/cache"
+for name in first second; do
+  git archive HEAD | tar -xf - -C "$fixtures/$name"
+  node scripts/storage-installs.mjs "$fixtures/$name" --disposable --cache "$fixtures/cache"
+done
+```
+
+The first run reports `isolated-install`. If a compatible snapshot can be
+published and cloned, the second reports `snapshot-hit`. Omit `--cache` for
+an isolated install without reuse. From a successful target, continue with the
+build and resolution checks in [the isolated typecheck runbook](runbooks/worktree-typecheck.md).
+To benchmark your own setup, time the two invocations separately and compare
+against `npm ci --ignore-scripts --no-audit --no-fund` in a third fresh export
+with its own empty npm cache. Record the reported mode, not just elapsed time.
+
+- The helper never invokes npm in the target or touches an existing dependency
+  tree. It installs from copies of the lockfile and workspace manifests in
+  private temporary storage, then moves only the verified `node_modules` trees
+  into the disposable checkout. Do not run other writers there during install.
+  Paths inside another checkout's `node_modules` resolution scope are refused.
+- Only lockfile v3, literal workspace paths, unbuilt workspace bins, and
+  integrity-pinned public npm packages are supported. Project `.npmrc`, local
+  file or Git dependencies, source symlinks and existing dependency trees are
+  refused rather than silently using different semantics. The npm subprocess
+  has no inherited credentials, proxies, user config or lifecycle overrides.
+  Use the normal development recipe instead if you need any of those inputs,
+  native/Electron installs, or package lifecycle scripts.
+- The cache key covers lockfile and workspace manifest bytes, npm and Node
+  identity, install policy, platform/architecture/ABI, OS/libc and local volume.
+  Restore verifies the file bytes, tree shape, modes and links. Workspace links
+  are relative and point into the receiving checkout. Hardlinks, escaping links
+  and special files are rejected. There is no writable sharing across targets.
+- A busy, incompatible or corrupt cache, failed clone or oversized snapshot
+  falls back to an isolated `npm ci` for supported project inputs. A result
+  missing a compatible optional dependency is not published. Cache publication
+  is atomic; in-use installs never depend on a retained snapshot.
+- The tool-owned `storage-installs-v1` cache keeps at most three snapshots and
+  2 GiB of logical bytes plus per-entry overhead within that budget. It evicts
+  least-recently-used entries and discards entries not used in 14 days, on use
+  only. This is not a physical disk quota and does not cover temporary npm
+  downloads or installed checkouts. Backups or network shares are not supported.
+  If interrupted, discard the disposable target; an abandoned cache `.lock`
+  can be removed after confirming no installer is using that cache. Likewise,
+  remove the dedicated cache and disposable exports only when idle.
+
+Only use the helper and cache with trusted input and tools under the same local
+user. The digest detects corruption, not replacement of both the data and the
+metadata by a same-user writer. APFS was exercised locally; Linux reflink and
+Windows support were not verified (Windows is not supported by the helper).
+
+## Deferred Git checkout experiment (#4882)
+
+Use Node.js and a Git version that supports `git --no-lazy-fetch` (verified
+with Git 2.55) on macOS/Linux. This developer CLI is opt-in;
+Nekko Agent still opens and creates normal worktrees by default. Start by
+pinning a **local, trusted repository** to a commit:
+
+```sh
+source=/absolute/path/to/repository
+commit=$(node scripts/storage-checkout.mjs pin "$source" HEAD)
+node scripts/storage-checkout.mjs ls "$source" "$commit"
+node scripts/storage-checkout.mjs read "$source" "$commit" README.md
+
+checkout=$(node scripts/storage-checkout.mjs checkout --disposable "$source" "$commit" scripts)
+node scripts/storage-checkout.mjs expand "$checkout" docs
+```
+
+`ls` emits NUL-delimited `git ls-tree` records (mode, type, OID, tab, path).
+`read` emits raw blob bytes, including a symlink's stored target text rather
+than following the link. Neither opens mutable source files, installs Git
+hooks, or fetches missing objects. Commands buffer up to 64 MiB of Git output;
+use plain Git for larger queries. This is not a virtual filesystem mount.
+
+Only `checkout --disposable` writes files, into a newly generated private
+`/tmp/nekko-checkout-*/checkout`. It uses a standalone detached shallow Git
+repository with no remote, hardlinks, or object-store dependency on the source.
+The shallow transfer still copies the pinned tree's objects: sparsity saves
+working files, not the pinned tree's blob transfer. Cone mode includes files at
+the top level and alongside ancestor directories. Omit directories for root
+files only, or use `--full` for all tracked files. `expand` adds directories to
+an existing cone and refuses ordinary worktrees, moved HEADs, and dirty,
+untracked, or ignored files. Do not run other writers during materialization
+or expansion. There is no implicit submodule checkout or smudge/LFS filter;
+projects that depend on those need the standard checkout workflow.
+
+Manually retire only the private parent of the exact path printed by `checkout`,
+after checking that no process uses it and saving anything you intend to keep.
+No source branches, worktrees, or files are deleted. A commit that still needs
+virtual access must remain available in the source object store.
+
+For a one-shot verification command, use the runner instead of managing a
+checkout yourself:
+
+```sh
+node scripts/storage-checkout-verify.mjs --disposable "$source" "$commit" --full -- node --test path/to/test.mjs
+```
+
+Use `--full` when the test runner resolves files outside a small explicit
+cone. The command receives private `HOME`, `TMPDIR` and XDG paths and does
+not inherit credentials or other shell variables except `PATH`. It runs
+without a shell or stdin. The runner removes its private directory after
+success or command failure and propagates the exit status. Export any evidence
+you intend to keep before it exits. This is a filesystem workflow, **not** an
+OS permission or network sandbox: run only trusted commands and avoid
+background processes. A forcibly interrupted runner can leave its temp area.
+
+Run `node scripts/storage-checkout-bench.mjs` to repeat the fixture-only
+benchmark. Native APFS `clonefile` is a benchmark-only experiment on a warmed
+plain-file seed, not a checkout mode, shared cache or app behavior. See [the
+measured results](../reports/storage-checkout-benchmark.md).

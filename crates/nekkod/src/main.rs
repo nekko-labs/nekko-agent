@@ -16,6 +16,7 @@ mod agent_apps;
 mod agent_logs;
 mod api_server;
 mod app_config;
+mod archive_sync;
 mod artifacts;
 mod audit;
 mod auto_continue;
@@ -39,8 +40,10 @@ mod config;
 mod connections;
 mod connectivity;
 mod connectivity_resume;
+mod connector_accounts;
 mod connectors;
 mod context;
+mod customizations;
 mod datalock;
 mod decide;
 mod decisions;
@@ -54,6 +57,7 @@ mod fleet;
 mod fleet_alerts;
 mod gcp;
 mod harness;
+mod heic;
 mod host_name;
 mod hub;
 mod hypergate;
@@ -78,6 +82,10 @@ mod native;
 mod nekko_app_offers;
 mod oauth;
 mod pair_lobby;
+mod plugin_catalog;
+mod plugin_tools;
+mod plugins;
+mod prefs_sync;
 // Prompt integration for Orchestrate is separate from its read-only projection.
 #[allow(dead_code)]
 mod orchestrate_state;
@@ -87,6 +95,7 @@ mod pr_checkouts;
 mod privacy;
 mod processes;
 mod procgroup;
+mod profile_cloud;
 mod profiles;
 mod prompt_profile;
 mod providers;
@@ -182,6 +191,8 @@ fn main() -> std::process::ExitCode {
     // `<dataDir>/logs/nekkod.log` (logs.rs): stderr teed to a rotating file,
     // held until main returns so the last lines are copied out.
     let machine_dir = profiles::MachineDir::new(std::path::Path::new(&cfg.data_dir));
+    // Plugin code never reads or writes the data folder or the CLI's link (#4337).
+    nekko_tools::os_sandbox::protect(vec![machine_dir.dir().to_path_buf(), cli_install::cli_link_dir()]);
     let _daemon_log = logs::start_daemon_log(&machine_dir.join("logs"));
     logs::note(&format!("nekkod {} starting, pid {}", env!("CARGO_PKG_VERSION"), std::process::id()));
     // Before the move below: its secrets step reads the keychain, and a
@@ -232,6 +243,7 @@ fn open_stores(
     hub: &Hub,
     github_api_url: Option<&str>,
     sign_in: bool,
+    running: &profile_cloud::Running,
 ) -> Arc<profiles::ProfileStores> {
     if scope.id().is_some()
         && let Err(e) = std::fs::create_dir_all(scope.dir())
@@ -262,6 +274,8 @@ fn open_stores(
         oauth::Endpoints::default(),
     );
     let _ = accounts.oauth.set(Arc::downgrade(&oauth));
+    let connector_accounts =
+        connector_accounts::ConnectorAccounts::open(machine, &scope, settings.store.clone(), hub.clone(), sign_in);
     let automation = Arc::new(automation::Automation::new(sessions.clone(), settings.clone(), hub.clone()));
     // Agent watches (watches.rs).
     let watches = watches::Watches::new(&scope, sessions.clone(), hub.clone());
@@ -272,7 +286,16 @@ fn open_stores(
         Arc::new(move || store.get())
     };
     let agent_logs = agent_logs::AgentLogs::new(&scope, sessions.clone(), read, hub.clone());
+    // The profile's own Nekko Cloud sign-in and sync (decision 0131). A chat a
+    // turn is running in is never overwritten from the cloud.
+    let cloud = profile_cloud::open(machine, &scope, sessions.clone(), &settings, hub, &feedback::cloud_url(), running);
+    // GitHub actions of its automations post as nekko-agent[bot] (decision 0140, phase 3).
+    automation.set_cloud(cloud.clone());
+    // Its connected computers: their keys in its namespace, their Model Servers in its settings.
+    let computers = computers::Computers::of_scope(machine, &scope, hub.clone(), settings.clone());
     Arc::new(profiles::ProfileStores {
+        cloud,
+        computers,
         scope,
         sessions,
         changes,
@@ -281,6 +304,7 @@ fn open_stores(
         watches,
         accounts,
         oauth,
+        connector_accounts,
         mcp: Arc::default(),
         automation,
         workspace,
@@ -289,12 +313,17 @@ fn open_stores(
 
 /// What the daemon starts for each profile's store set once the router
 /// exists: its automations' and watches' way back into the router, and their
-/// schedulers. Every profile's run, whichever is active.
-fn wire_stores(ctx: &Ctx, stores: &profiles::ProfileStores) {
+/// schedulers, and its Nekko Cloud's sync and Relay channel. Every profile's
+/// run, whichever is active.
+fn wire_stores(ctx: &Ctx, stores: &profiles::ProfileStores, host: &profile_cloud::HostOf) {
     stores.automation.set_dispatcher(automation_route(ctx));
     stores.automation.start();
     stores.watches.set_dispatcher(automation_route(ctx));
     stores.watches.start(ctx.turns.clone());
+    profile_cloud::start(ctx, stores, host);
+    // Its connected computers' links, and its account's computers from its own sign-in.
+    stores.computers.start(ctx.clone());
+    fleet::start_computers(stores.computers.clone(), stores.cloud.clone(), &ctx.hub);
 }
 
 /// The router, for a service that calls a channel as the UI would.
@@ -362,8 +391,8 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
     // itself (profiles/). In the flat layout the one scope is the data folder;
     // in layout 2 each profile has its own folder, and the legacy profile (the
     // one the migration gave the data from before profiles) is `scope` here:
-    // what is still daemon-wide (Nekko Cloud, connected computers, the
-    // messaging bridges, sandboxes, Claude Code's files) is its.
+    // what is still daemon-wide (the messaging bridges, sandboxes, Claude
+    // Code's files) is its.
     let machine_dir = profiles::MachineDir::new(std::path::Path::new(&cfg.data_dir));
     let registry = if layout_version >= profiles::migrate::LAYOUT {
         let r = profiles::migrate::read_registry(&machine_dir)
@@ -384,10 +413,15 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
         Some(r) => profiles::ProfileScope::of(&machine_dir, &r.legacy_profile_id, true),
         None => profiles::ProfileScope::flat(machine_dir.dir()),
     };
+    // The turns, once the context below is built: each profile's Nekko Cloud
+    // never overwrites a chat a turn is running in.
+    let running: profile_cloud::Running = Arc::default();
     let open = {
-        let (machine_dir, hub, github, sign_in) =
-            (machine_dir.clone(), hub.clone(), cfg.github_api_url.clone(), cfg.sign_in);
-        move |scope: profiles::ProfileScope| open_stores(scope, &machine_dir, &hub, github.as_deref(), sign_in)
+        let (machine_dir, hub, github, sign_in, running) =
+            (machine_dir.clone(), hub.clone(), cfg.github_api_url.clone(), cfg.sign_in, running.clone());
+        move |scope: profiles::ProfileScope| {
+            open_stores(scope, &machine_dir, &hub, github.as_deref(), sign_in, &running)
+        }
     };
     let first = open(scope.clone());
     let profiles = match &registry {
@@ -407,7 +441,7 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
     };
     // A dev build's keystore files hold every profile's secrets: no chat reads them.
     profiles.deny_always(keys::stand_in_files(&machine_dir).iter().map(|p| p.to_string_lossy().into_owned()).collect());
-    let (sessions, settings, automation) = (first.sessions.clone(), first.settings.clone(), first.automation.clone());
+    let (sessions, settings) = (first.sessions.clone(), first.settings.clone());
     simulators::init(&machine_dir, hub.clone(), settings.store.clone(), sessions.clone());
     processes::start_auto_stop(settings.store.clone());
     for stores in profiles.each() {
@@ -436,7 +470,7 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
     let admission = admission::Admission::new(compactions.clone(), cfg.allow_browser_control);
     let catalog = catalog::new(&settings, cfg.hugging_face_url.clone(), &machine_dir);
     // Remote access and paired phones are this computer's; linked computers
-    // are the profile's (decision 0131).
+    // are each profile's (decision 0131, ProfileStores::computers).
     let remote = Arc::new(remote::Remote::new(machine_dir.dir().to_path_buf(), hub.clone()));
     {
         // A chat's files are its profile's (attachment:import writes there).
@@ -445,37 +479,10 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
             weak.upgrade().map(|p| p.stores_of(chat).scope.dir().to_path_buf())
         }));
     }
-    let computers = computers::Computers::of_scope(&machine_dir, &scope, hub.clone());
-    // Nekko Cloud sign-in and end-to-end encrypted sync. A chat a turn is
-    // running in is never overwritten from the cloud; the turns are known
-    // once the context below is built.
-    let running: Arc<std::sync::OnceLock<Arc<turns::Turns>>> = Arc::default();
-    let cloud = {
-        let dir = scope.join("cloud");
-        let publish_hub = hub.clone();
-        let busy = running.clone();
-        let cloud = nekko_cloud::Cloud::new(nekko_cloud::Options {
-            // Tests: a test run writes nothing to the login keychain (as computers.rs).
-            // The profile's namespace of the keystore `cloud/` always had (keys.rs).
-            vault: if cfg!(debug_assertions) && std::env::var("NEKKO_FILE_VAULT").as_deref() == Ok("1") {
-                Box::new(nekko_cloud::vault::FileVault::new(dir.join("secrets.json")))
-            } else {
-                keys::profile_keystore_in(&machine_dir, &scope, "cloud", "cloud")
-                    .unwrap_or_else(|| Box::new(nekko_cloud::vault::FileVault::new(dir.join("secrets.json"))))
-            },
-            dir,
-            api_url: feedback::cloud_url(),
-            device_label: host_name::friendly_host_name().chars().take(40).collect(),
-            sessions: sessions.clone(),
-            publish: Arc::new(move |status| publish_hub.publish(nekko_cloud::EVENT, status, false)),
-            busy: Arc::new(move |id| busy.get().is_some_and(|t| t.running_sessions().iter().any(|s| s == id))),
-        });
-        cloud.attach_reusable(reusable::store(settings.store.clone(), scope.dir().to_path_buf()));
-        cloud
-    };
-    // Wire the Cloud client into the automation engine so GitHub actions can
-    // post as nekko-agent[bot] (decision 0140, phase 3).
-    automation.set_cloud(cloud.clone());
+    // Each profile has its own Nekko Cloud sign-in and sync (profile_cloud.rs).
+    // What is this computer's and still needs an account (remote access, CI
+    // runners) uses the legacy profile's.
+    let cloud = first.cloud.clone();
     // The messaging bridges.
     let messaging = {
         let api = cfg
@@ -514,42 +521,52 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
     runner::picker_presence_loop(runners.clone(), cloud.clone());
     // What this computer tells the organizations it is shared with: its name, the
     // local models it can serve (the model library, never a cloud provider's models)
-    // and its CI runners' coarse state.
+    // and its CI runners' coarse state. Each profile's account hears its name and
+    // models; how to reach this computer and its runners (this computer's, behind
+    // the legacy profile's remote access gate) only the legacy profile's.
     let desktop = cfg.native.as_ref().map(|n| desktop::Desktop::new(n, &machine_dir));
-    cloud.set_host(nekko_cloud::HostInfo {
-        app_version: cfg.app_version.clone().unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string()),
-        name: {
-            let store = settings.store.clone();
-            Arc::new(move || small_services::computer_name(&store.get(), &host_name::friendly_host_name()))
-        },
-        models: {
-            let library = library.clone();
-            Arc::new(move || {
-                let library = library.clone();
-                Box::pin(async move { library::shareable_models(&library).await })
-            })
-        },
-        // How this account's other desktops reach this one, while remote access is on.
-        connect: {
-            let remote = remote.clone();
-            let desktop = desktop.clone();
-            Some(Arc::new(move || fleet::connect_info(&remote, desktop.as_deref())))
-        },
-        // How this account's devices reach this one without pairing (decision 0128).
-        reach: {
-            let remote = remote.clone();
-            let desktop = desktop.clone();
-            Some(Arc::new(move || fleet::reach_info(&remote, desktop.as_deref())))
-        },
+    let host: profile_cloud::HostOf = {
+        let (app_version, store, library, remote, desktop) = (
+            cfg.app_version.clone().unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string()),
+            settings.store.clone(),
+            library.clone(),
+            remote.clone(),
+            desktop.clone(),
+        );
         #[cfg(unix)]
-        runners: {
-            let runners = runners.clone();
-            Some(Arc::new(move || runners.fleet_summary()))
-        },
-        #[cfg(not(unix))]
-        runners: None,
-    });
-    fleet_alerts::spawn(cloud.clone(), hub.clone());
+        let runners = runners.clone();
+        Arc::new(move |legacy: bool| nekko_cloud::HostInfo {
+            app_version: app_version.clone(),
+            name: {
+                let store = store.clone();
+                Arc::new(move || small_services::computer_name(&store.get(), &host_name::friendly_host_name()))
+            },
+            models: {
+                let library = library.clone();
+                Arc::new(move || {
+                    let library = library.clone();
+                    Box::pin(async move { library::shareable_models(&library).await })
+                })
+            },
+            // How this account's other desktops reach this one, while remote access is on.
+            connect: legacy.then(|| {
+                let (remote, desktop) = (remote.clone(), desktop.clone());
+                Arc::new(move || fleet::connect_info(&remote, desktop.as_deref())) as _
+            }),
+            // How this account's devices reach this one without pairing (decision 0128).
+            reach: legacy.then(|| {
+                let (remote, desktop) = (remote.clone(), desktop.clone());
+                Arc::new(move || fleet::reach_info(&remote, desktop.as_deref())) as _
+            }),
+            #[cfg(unix)]
+            runners: legacy.then(|| {
+                let runners = runners.clone();
+                Arc::new(move || runners.fleet_summary()) as _
+            }),
+            #[cfg(not(unix))]
+            runners: None,
+        })
+    };
     {
         // Abandoned downloads can be GBs each (#1035).
         let dir = std::path::PathBuf::from(library.models_dir());
@@ -602,14 +619,22 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
         .clone()
         .filter(|_| cfg.browser_bridge.is_some())
         .map(|n| native::Native::new(n, cfg.app_version.clone()));
+    let claude_policy = Arc::new(claude_policy::ClaudePolicyStore::new(
+        Some(machine_dir.dir().to_path_buf()),
+        cfg.native.as_ref().is_some_and(|n| n.is_packaged),
+        Some(settings.store.clone()),
+    ));
     let ctx = Ctx {
         profiles: profiles.clone(),
+        storage: Default::default(),
+        idle_scans: Default::default(),
         machine_dir: machine_dir.clone(),
         terminals: terminals.clone(),
         hub: hub.clone(),
         engine: engine.clone(),
         turns: Arc::new(
             turns::Turns::new(profiles.clone(), engine.decide.clone(), sandboxes.clone())
+                .with_claude_policy(claude_policy.clone())
                 .with_bridge(cfg.browser_bridge.clone().map(|b| (b.url, b.token)))
                 .with_media(server.clone()),
         ),
@@ -627,11 +652,9 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
             Box::new(read_settings()),
         )),
         voice: voice.clone(),
-        cloud: cloud.clone(),
         catalog,
         remote: remote.clone(),
         tunnel: Arc::default(),
-        computers: computers.clone(),
         security: Arc::new(security::Security::new(Some(remote.security_store()), nekko_remote::system_clock())),
         sandboxes,
         compactions,
@@ -642,11 +665,7 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
             decision_models_url: cfg.decision_models_url.clone(),
         }),
         update_checks: small_services::UpdateChecks::new(),
-        claude_policy: Arc::new(claude_policy::ClaudePolicyStore::new(
-            Some(machine_dir.dir().to_path_buf()),
-            cfg.native.as_ref().is_some_and(|n| n.is_packaged),
-            Some(settings.store.clone()),
-        )),
+        claude_policy,
         model_feed: Arc::new(model_feed::ModelFeedStore::new(machine.clone(), Some(machine_dir.dir().to_path_buf()))),
         messaging: messaging.clone(),
         native: native.clone(),
@@ -659,16 +678,13 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
         // A profile made from now on gets its own folder and stores, started
         // like the rest. Set before anything can ask for one (until then such
         // a profile would read as the first one).
-        let (c, machine) = (ctx.clone(), machine_dir.clone());
+        let (c, machine, host) = (ctx.clone(), machine_dir.clone(), host.clone());
         profiles.set_opener(Arc::new(move |id: &str| {
             let stores = open(profiles::ProfileScope::of(&machine, id, false));
-            wire_stores(&c, &stores);
+            wire_stores(&c, &stores, &host);
             stores
         }));
     }
-    cloud.start(std::time::Duration::from_secs(60));
-    // Presence and sync nudges through Nekko Cloud Relay, for accounts whose plan includes it (decision 0116).
-    cloud.start_relay_channel(nekko_remote::route::cloud_relay_url());
     routes::forward_terminal_events(&ctx);
     ctx.turns.set_background(background::Background::new(
         ctx.machine.clone(),
@@ -690,6 +706,21 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
             let c = c.clone();
             Box::pin(async move { routes::route(&c, &channel, args).await })
         }));
+        // A chat's agent (a sub-agent included) calling back into the app acts
+        // in its chat's profile only (routes/callers.rs).
+        let c = ctx.clone();
+        ctx.turns.set_agent_dispatcher(Arc::new(move |chat: &str| -> automation::Dispatcher {
+            let (c, chat) = (c.clone(), chat.to_string());
+            Arc::new(move |channel: String, args: Vec<serde_json::Value>| {
+                let (c, chat) = (c.clone(), chat.clone());
+                Box::pin(async move {
+                    let (profiles, id) = (c.profiles.clone(), chat.clone());
+                    let profile =
+                        tokio::task::spawn_blocking(move || profiles.locate(&id).0).await.map_err(|e| e.to_string())?;
+                    routes::route_as(&c, &routes::Caller::Agent { profile, chat }, &channel, args).await
+                })
+            })
+        }));
     }
     // What a host used to do when it started (boot.rs): first, so no turn
     // starts before the last run's leftovers are written off. Each profile's
@@ -701,9 +732,10 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
     boot::start(&ctx, cfg.auto_start_engine);
     // Every profile's tasks, workflows and watches run, whichever profile is active.
     for stores in profiles.each() {
-        wire_stores(&ctx, &stores);
+        wire_stores(&ctx, &stores, &host);
     }
-    automation.start_nekko_app_offers();
+    // The window follows the active profile's Nekko Cloud account.
+    profile_cloud::follow_active(&profiles, &hub);
     if let Some(n) = &ctx.native {
         n.start(ctx.clone());
     }
@@ -720,13 +752,14 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
                 let serde_json::Value::Array(args) = args else {
                     return Err(format!("{channel}: args is not a list"));
                 };
-                routes::route(&ctx, &channel, args).await
+                plugins::check_phone_call(&ctx, &channel, &args)?;
+                routes::route_as(&ctx, &routes::Caller::Phone, &channel, args).await
             })
         }));
     }
     remote.start();
-    computers.start(ctx.clone());
-    fleet::start(remote.clone(), computers.clone(), cloud.clone(), &hub);
+    // This computer's remote access admits the legacy profile's account's computers.
+    fleet::start_remote(remote.clone(), cloud.clone(), &hub);
     {
         // A chat's turn, approvals and answers go through the router, as the UI's do.
         let ctx = ctx.clone();
@@ -745,6 +778,14 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
     telemetry::start(ctx.clone());
     // A setup email that didn't reach Nekko Cloud is sent again later.
     feedback::start_retry(ctx.clone());
+    // Nekko's plugin safety list, at start and every 6 hours (#4338).
+    plugin_catalog::configure(
+        cfg.plugin_raw_url.clone(),
+        cfg.app_version.clone().unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string()),
+    );
+    plugin_catalog::start(ctx.clone());
+    // A `plugin dev --official` that was killed leaves its `dev.` copy behind (#4948): remove it.
+    plugins::remove_dev_leftovers(ctx.profiles.active_stores().1.scope.dir());
     // Claude Agent chats' idle Claude Code children are ended after 5 minutes.
     ctx.turns.harness.start_reaper();
     // Agent-app chats' idle app processes likewise, and the terminals they run commands in.
@@ -823,7 +864,9 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
     #[cfg(unix)]
     after.runners.shutdown().await;
     remote.stop();
-    computers.stop();
+    for stores in profiles.each() {
+        stores.computers.stop();
+    }
     messaging.stop();
     engine.shutdown();
     // The servers this daemon started (Ollama) go down with it.

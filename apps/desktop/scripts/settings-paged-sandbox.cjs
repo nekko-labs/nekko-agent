@@ -69,7 +69,7 @@ app.whenReady().then(async () => {
     await shot('01-profile-page');
     await check('rail labels: Nekko Agent, then Privacy and devices',
       "JSON.stringify([...document.querySelectorAll('.settings-nav-label')].map((l) => l.textContent)) === JSON.stringify(['Nekko Agent', 'Privacy and devices'])");
-    await check('rail order under the labels', "JSON.stringify([...document.querySelectorAll('nav[aria-label=\"Settings sections\"] .settings-nav-item')].map((b) => b.textContent.trim())) === JSON.stringify(['Profile', 'Help out the Nekko Team', 'Nekko Cloud', 'General', 'Appearance', 'Agents', 'Tools', 'Safety', 'Connections', 'Phone and computers', 'System'])");
+    await check('rail order under the labels', "JSON.stringify([...document.querySelectorAll('nav[aria-label=\"Settings sections\"] .settings-nav-item')].map((b) => b.textContent.trim())) === JSON.stringify(['Profile', 'Help out the Nekko Team', 'Nekko Cloud', 'General', 'Look and layout', 'Agents', 'Tools', 'Safety', 'Connections', 'Phone and computers', 'System'])");
     await check('opens on Profile alone', `JSON.stringify(${visible}) === '["profile"]'`);
 
     await click('Nekko Cloud');
@@ -78,7 +78,7 @@ app.whenReady().then(async () => {
     await check('Nekko Cloud shows alone, from its top', `JSON.stringify(${visible}) === '["cloud"]' && document.querySelector('.settings-content').scrollTop === 0`);
     await check('the rail marks Nekko Cloud as the page on screen', "document.querySelector('nav[aria-label=\"Settings sections\"] [aria-current=page]')?.textContent.trim() === 'Nekko Cloud'");
 
-    await click('Appearance');
+    await click('Look and layout');
     await sleep(800);
     await shot('03-appearance-page');
     await check('Appearance has no system prompt', `JSON.stringify(${visible}) === '["customize"]' && !document.getElementById('settings-customize').innerText.includes('System prompt')`);

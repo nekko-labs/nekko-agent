@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.hoisted(() => { Object.assign(globalThis, { window: {}, localStorage: { getItem: () => null } }); });
 import { CONNECTOR_CATALOG, type ConnectorKind } from '@nekko-agent/shared';
 import { RepoChoice } from './ConnectorRepos.js';
+import { SIGN_IN_KINDS } from '../connectorAccounts.js';
 import { ConnectorGrid, ConnectorRow, type SetupStage, canConnect, firstStage, githubTokenUrl, gitlabTokenUrl, recognizesToken } from './ConnectorGrid.js';
 
 const meta = (kind: ConnectorKind) => CONNECTOR_CATALOG.find((c) => c.kind === kind)!;
@@ -38,7 +39,8 @@ describe('one-click connector setup (#2492)', () => {
     const html = renderToStaticMarkup(<ConnectorGrid />);
     expect(html).not.toContain('type="password"');
     expect(html).not.toContain('<input');
-    expect(html.match(/>Connect</g)?.length).toBe(CONNECTOR_CATALOG.length);
+    // The six services that sign in show as accounts (one Connect each under Not connected); their key cards moved into the wizard.
+    expect(html.match(/>Connect</g)?.length).toBe(CONNECTOR_CATALOG.length - SIGN_IN_KINDS.size + 6);
   });
 
   it('opens on where to get the key, and asks for it only at the next step', () => {
@@ -150,22 +152,31 @@ describe('on-demand connector resources', () => {
 });
 
 describe('connector groups', () => {
-  it('lists every connector once, under its group, in the groups order', () => {
+  it('lists every key connector once, under its group, in the groups order', () => {
     const html = renderToStaticMarkup(<ConnectorGrid />);
     const at = (s: string) => html.indexOf(s);
-    const labels = ['Git providers', 'Project management', 'Chat and email', 'Docs and files'];
+    // Docs and files holds only services that sign in now, so the group is gone until a key connector joins it.
+    const labels = ['Git providers', 'Project management', 'Chat and email'];
     for (const l of labels) expect(html, l).toContain(`>${l}</h3>`);
+    expect(html).not.toContain('>Docs and files</h3>');
     expect(labels.map((l) => at(`>${l}<`))).toEqual([...labels.map((l) => at(`>${l}<`))].sort((a, b) => a - b));
-    for (const c of CONNECTOR_CATALOG) expect(html.split(`data-connector="${c.kind}"`).length - 1, c.kind).toBe(1);
-    // GitHub sits under Git providers, Linear under Project management, Slack under Chat and email.
+    for (const c of CONNECTOR_CATALOG.filter((m) => !SIGN_IN_KINDS.has(m.kind))) expect(html.split(`data-connector="${c.kind}"`).length - 1, c.kind).toBe(1);
+    for (const kind of SIGN_IN_KINDS) expect(html, kind).not.toContain(`data-connector="${kind}"`);
+    // GitHub sits under Git providers, Asana under Project management, Slack under Chat and email.
     expect(at('data-connector="github"')).toBeLessThan(at('>Project management<'));
-    expect(at('data-connector="linear"')).toBeGreaterThan(at('>Project management<'));
+    expect(at('data-connector="asana"')).toBeGreaterThan(at('>Project management<'));
     expect(at('data-connector="slack"')).toBeGreaterThan(at('>Chat and email<'));
-    expect(at('data-connector="gdrive"')).toBeGreaterThan(at('>Docs and files<'));
   });
 
   it('puts extra groups after the catalog', () => {
     const html = renderToStaticMarkup(<ConnectorGrid><section data-extra>Gateways</section></ConnectorGrid>);
-    expect(html.indexOf('data-extra')).toBeGreaterThan(html.indexOf('data-connector="gdrive"'));
+    expect(html.indexOf('data-extra')).toBeGreaterThan(html.indexOf('data-connector="slack"'));
+  });
+
+  it('keeps the old key cards in onboarding, without the sign-in only kinds', () => {
+    const html = renderToStaticMarkup(<ConnectorGrid compact />);
+    expect(html).toContain('data-connector="gmail"');
+    expect(html).not.toContain('data-connector="gcal"');
+    expect(html).not.toContain('data-connector-accounts');
   });
 });

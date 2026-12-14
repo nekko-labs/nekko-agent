@@ -7,7 +7,7 @@ struct ResponseMessageRow: View {
     var retry: () -> Void
     var cancel: () -> Void
     @Environment(\.palette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
 
     private var status: String {
         switch message.status {
