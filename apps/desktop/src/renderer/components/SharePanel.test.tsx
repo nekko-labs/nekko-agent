@@ -54,6 +54,41 @@ beforeEach(async () => {
 afterEach(() => { act(() => root.unmount()); host.remove(); localStorage.clear(); vi.clearAllMocks(); });
 const open = async () => { act(() => root.render(<SharePanel path="/w/a.html" onClose={() => {}} />)); await settle(); };
 
+it.each(['pro', 'free'])('refreshes a stale %s restriction before offering plans or uploading', async (plan) => {
+  localStorage.clear();
+  const readFile = vi.fn();
+  const cloudRefresh = vi.fn(window.nekko.cloudStatus);
+  Object.assign(window.nekko, {
+    cloudStatus: async () => ({ signedIn: true, account: { plan, features: { libraryCloud: false } } }),
+    cloudRefresh, readFile,
+  });
+  await open();
+  expect(cloudRefresh).toHaveBeenCalledOnce();
+  expect(host.textContent).not.toContain('See plans');
+  expect(host.querySelector('input[role="combobox"]')).not.toBeNull();
+  expect(host.querySelector('select')?.value).toBe('people');
+  expect(readFile).not.toHaveBeenCalled();
+});
+
+it('keeps a paid account private without an upsell when refresh fails', async () => {
+  Object.assign(window.nekko, {
+    cloudStatus: async () => ({ signedIn: true, account: { plan: 'pro', features: { libraryCloud: false } } }),
+    cloudRefresh: async () => { throw new Error('offline'); },
+  });
+  await open();
+  expect(host.textContent).toContain('Only you');
+  expect(host.textContent).toContain('Your own server');
+  expect(host.textContent).not.toContain('See plans');
+  expect(host.textContent).not.toContain('Sign in');
+  // A previous share for this path must not substitute its key for an Only you link.
+  const writeText = vi.fn();
+  vi.stubGlobal('navigator', { clipboard: { writeText } });
+  try {
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-share-copy]')!.click());
+    expect(writeText).toHaveBeenCalledWith('https://nekkoagent.com/open#path=%2Fw%2Fa.html');
+  } finally { vi.unstubAllGlobals(); }
+});
+
 it('removing someone never adds the people still waiting for Send, and Send still emails them', async () => {
   await open();
   await add('new@acme.co');

@@ -14,8 +14,16 @@ describe('shareGate', () => {
     expect(shareGate(status({ email: 'a@b.c', plan: 'free', canSync: false }))).toBe('upgrade');
   });
 
-  it('sends a paid account without the Library cloud switch to the plans too', () => {
-    expect(shareGate(status({ email: 'a@b.c', plan: 'pro', canSync: true }))).toBe('upgrade');
+  it.each(['pro', 'team'])('never asks a %s account to upgrade when sharing is unavailable', (plan) => {
+    const account = { email: 'a@b.c', plan, canSync: true };
+    expect(shareGate(status(account))).toBe('unavailable');
+    expect(shareGate(status({ ...account, staff: true, features: { libraryCloud: false } }))).toBe('unavailable');
+  });
+
+  it('uses the same paid plan check for staff as for other accounts', () => {
+    const staff = { email: 'a@b.c', staff: true, features: { libraryCloud: true } };
+    expect(shareGate(status({ ...staff, plan: 'free', canSync: false }))).toBe('upgrade');
+    expect(shareGate(status({ ...staff, plan: 'pro', canSync: true }))).toBe('ready');
   });
 
   it('is ready for a paid account with the switch on', () => {
