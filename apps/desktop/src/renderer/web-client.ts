@@ -450,6 +450,7 @@ function makeWebClient(): NekkoApi {
   feedbackInfo: () => call(IpcChannels.feedbackInfo),
     feedbackSend: (message, includeAppInfo, screenshots) => call(IpcChannels.feedbackSend, message, includeAppInfo, screenshots),
     updatesJoin: (email, name) => call(IpcChannels.updatesJoin, email, name),
+    waitlistJoin: (email, marketing) => call(IpcChannels.waitlistJoin, email, marketing),
     syncTurnOn: () => call(IpcChannels.syncTurnOn),
     syncConfirmRecoveryKey: (text) => call(IpcChannels.syncConfirmRecoveryKey, text),
     syncRestore: (text) => call(IpcChannels.syncRestore, text),

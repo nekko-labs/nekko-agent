@@ -24,6 +24,7 @@ Nekko Cloud is switched on in production, but only accounts tied to Nekko Labs c
 - `GET /v1/cloud/availability` returns `{ "signups": "waitlist" | "open" }`. Public, any CORS origin. Defaults to `waitlist`.
 - Signups posted to `/v1/signups` with `list: "cloud"` in waitlist mode get `early_access: true` in the database.
 - Desktop and iPhone show "Nekko Cloud is coming soon" with a "Join the waitlist" action when availability is waitlist or the sign-in returns `account-not-available`.
+- The desktop app and the Local Web UI send their waitlist form through `nekkod` (`waitlist:join` in `crates/nekkod/src/feedback.rs`, source `app-desktop` or `app-web`), never from the renderer: the renderer's CSP and its origin can't reach the API (#4985). The phones open `nekkoagent.com/beta` in the browser.
 - Android shows the same coming-soon composable when the sign-in returns `account-not-available`.
 - The pricing page shows "Coming soon" for the Pro price and replaces the CTA with "Join the waitlist" linking to `/account?source=pricing` in waitlist mode.
 - `isBetaAllowed(db, subject, email)` in `auth.ts` is the single gate function; PR #4309 (team dashboard) adds the `invite_allow_list` table check to it without touching any other file.
