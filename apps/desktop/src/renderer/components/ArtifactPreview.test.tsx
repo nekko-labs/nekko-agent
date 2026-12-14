@@ -65,21 +65,26 @@ describe('artifact previews', () => {
     expect(html).not.toMatch(/diagram-canvas|diagram-card/);
     expect(html).toContain('Mermaid source');
   });
-  it('scopes rounded blocks and accented arrows to flowcharts without forcing authored colors', () => {
-    const theme = { accent: '#b47ca2', secondary: '#202027', line: '#888', foreground: '#fff', background: '#222', dark: true };
+  it('defaults to Smart, supports each style in both views and respects authored overrides', () => {
+    const svg = '<svg id="example"><rect style="fill:red"/></svg>';
     for (const canvas of [true, false]) {
-      const doc = diagramDocument('<svg/>', theme, canvas);
-      expect(doc).toContain('svg.flowchart { --arrow: #b47ca2');
-      expect(doc).toContain('rect.basic.label-container:not([rx])');
-      expect(doc).toContain('.flowchart-link.edge-thickness-normal');
-      expect(doc).toContain('marker.marker { fill: var(--arrow)');
-      expect(doc).not.toMatch(/(?:fill|stroke):[^;}]*!important/);
+      const smart = diagramDocument(svg, undefined, canvas);
+      expect(smart).toBe(diagramDocument(svg, undefined, canvas, 'Smart'));
+      expect(smart).toContain('nekko-smart');
+      expect(smart).toContain('rect.basic.label-container:not([rx])');
+      expect(smart).toContain('.flowchart-link.edge-thickness-normal');
+      expect(smart).toContain('marker.marker');
+      expect(smart).toContain('fill:red');
+      expect(smart).not.toMatch(/(?:fill|stroke):[^;}]*!important/);
+      expect(diagramDocument(svg, undefined, canvas, 'Fun')).toContain('nekko-sunset');
+      expect(diagramDocument(svg, undefined, canvas, 'Colorful')).toContain('nekko-mint');
+      const flat = diagramDocument(svg, undefined, canvas, 'Flat');
+      expect(flat).not.toContain('linearGradient');
+      expect(flat).not.toContain('drop-shadow');
     }
-    const unsafe = diagramDocument('<svg/>', { ...theme, accent: '</style><script>', secondary: 'url(bad)' });
-    const expected = diagramDocument('<svg/>', theme)
-      .replace(theme.accent, 'currentColor')
-      .replace(theme.secondary, 'Canvas');
-    expect(unsafe).toBe(expected);
+    const theme = { accent: '#b47ca2', secondary: '#202027', line: '#888', foreground: '#fff', background: '#222', dark: true };
+    const unsafe = diagramDocument(svg, { ...theme, accent: '</style><script>', secondary: 'url(bad)' });
+    expect(unsafe).toBe(diagramDocument(svg, { ...theme, accent: '#e8b4d3', secondary: '#373044' }));
   });
   it('keeps the dotted canvas in file previews and the full window', () => {
     const doc = diagramDocument('<svg/>', undefined, true);
