@@ -336,6 +336,20 @@ pub fn summary_message(id: &str, summary: &str, summarized: usize, created_at: &
     json!({ "id": id, "role": "assistant", "content": summary, "compaction": { "summarized": summarized }, "createdAt": created_at })
 }
 
+/// Completion is distinct from the transcript cut. Both destinations send
+/// the same summary and retained messages, not the archived prefix.
+pub fn compaction_result(messages: &[Value], plan: &CompactionPlan, id: &str, summary: &str, completed_at: Value) -> Value {
+    let mut marker = summary_message(id, summary, plan.summarized, plan.created_at.as_ref().unwrap_or(&completed_at));
+    let before = estimate_transcript_tokens(messages);
+    let after = estimate_transcript_tokens(&continued_chat("", &marker, &plan.recent).1);
+    let result = &mut marker["compaction"];
+    result["completedAt"] = completed_at;
+    result["tokensBefore"] = json!(before);
+    result["tokensAfter"] = json!(after);
+    result["estimated"] = json!(true);
+    marker
+}
+
 /// `compactedTranscript(messages, plan, marker)`: the transcript with the
 /// summary in place, or why it was kept as it was.
 pub fn compacted_transcript(messages: &[Value], plan: &CompactionPlan, marker: &Value) -> Result<Vec<Value>, String> {

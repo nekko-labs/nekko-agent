@@ -670,6 +670,12 @@ function record(raw: unknown): Record<string, unknown> {
   return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
 }
 
+/** Settings edits these on the saved wall. A parked board already read its
+ * preferences at mount, so only reuse it if they and the profile still match. */
+export function parkedWallKey(profile: string | undefined, wall?: CommandWallSetting): string {
+  return JSON.stringify([profile, wall?.layout, wall?.autoAdd]);
+}
+
 export function sanitizeWallLayout(raw: unknown): WallLayout {
   const value = record(raw);
   const dimension = (n: unknown, fallback: number) => typeof n === 'number' && Number.isFinite(n)

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Translated from values/strings_plugins.xml. -->
+<resources>
+    <string name="plugins_title">Plugins</string>
+    <string name="plugins_detail">Verlos y activarlos o desactivarlos</string>
+    <string name="plugins_connect">Conéctate a %1$s para ver sus plugins.</string>
+    <string name="plugins_none">%1$s aún no tiene plugins. Agrégalos en la computadora.</string>
+    <string name="plugins_level_style">Estilo</string>
+    <string name="plugins_level_mod">Mod</string>
+    <string name="plugins_level_full">Acceso total</string>
+    <string name="plugins_turn_on_at_computer">Actívalo en la computadora</string>
+    <string name="plugins_blocked">Detenido por Nekko: %1$s</string>
+    <string name="plugins_blocked_no_reason">Detenido por Nekko</string>
+    <string name="plugins_load_failed">No se pudieron leer los plugins.</string>
+    <string name="plugins_change_failed">No se pudo cambiar el plugin.</string>
+    <string name="plugins_footer">Los plugins se instalan y se quitan en la computadora. Un plugin con acceso total solo se activa allí; aquí puedes desactivarlo.</string>
+    <string name="appearance_from_plugins">De plugins</string>
+</resources>

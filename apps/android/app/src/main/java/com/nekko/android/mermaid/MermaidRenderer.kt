@@ -45,6 +45,8 @@ import kotlin.coroutines.resume
  */
 @SuppressLint("StaticFieldLeak")
 object MermaidRenderer {
+    enum class Theme { Smart, Fun, Colorful, Flat }
+
     class Drawing(val image: Bitmap, val svg: String)
 
     class Failure(message: String) : Exception(message) {
@@ -72,14 +74,14 @@ object MermaidRenderer {
         (Json.parseToJsonElement(pin) as JsonObject)["version"].let { (it as JsonPrimitive).content }
     }.getOrDefault("unknown")
 
-    private fun key(context: Context, source: String, dark: Boolean, width: Int, scale: Float) =
-        MermaidRules.cacheKey(source, dark, width, version(context)) + "@${(scale * 100).toInt()}"
+    private fun key(context: Context, source: String, dark: Boolean, width: Int, scale: Float, theme: Theme = Theme.Smart) =
+        MermaidRules.cacheKey(source, dark, width, version(context) + ":themes1:$theme") + "@${(scale * 100).toInt()}"
 
     private fun folder(context: Context) = File(context.cacheDir, "mermaid").apply { mkdirs() }
 
     /** A drawing already made, from memory or disk. */
-    suspend fun cached(context: Context, source: String, dark: Boolean, width: Int, scale: Float): Drawing? {
-        val k = key(context, source, dark, width, scale)
+    suspend fun cached(context: Context, source: String, dark: Boolean, width: Int, scale: Float, theme: Theme = Theme.Smart): Drawing? {
+        val k = key(context, source, dark, width, scale, theme)
         memory.get(k)?.let { return it }
         return withContext(Dispatchers.IO) {
             val png = File(folder(context), "$k.png")
@@ -91,21 +93,21 @@ object MermaidRenderer {
     }
 
     /** Draw a diagram, after any already in the queue. Fails with Mermaid's own words, or [Failure.TOO_LARGE]. */
-    suspend fun draw(context: Context, source: String, dark: Boolean, width: Int, scale: Float): Drawing {
+    suspend fun draw(context: Context, source: String, dark: Boolean, width: Int, scale: Float, theme: Theme = Theme.Smart): Drawing {
         if (MermaidRules.decide(source, closed = true) == MermaidRules.Decision.TOO_LARGE) throw Failure.TOO_LARGE
-        cached(context, source, dark, width, scale)?.let { return it }
+        cached(context, source, dark, width, scale, theme)?.let { return it }
         return mutex.withLock {
-            cached(context, source, dark, width, scale) ?: render(context.applicationContext, source, dark, width, scale)
+            cached(context, source, dark, width, scale, theme) ?: render(context.applicationContext, source, dark, width, scale, theme)
         }
     }
 
-    private suspend fun render(context: Context, source: String, dark: Boolean, width: Int, scale: Float): Drawing {
+    private suspend fun render(context: Context, source: String, dark: Boolean, width: Int, scale: Float, theme: Theme = Theme.Smart): Drawing {
         val started = System.currentTimeMillis()
         val out = withContext(Dispatchers.Main) {
             val web = webView(context)
             val id = ++count
             web.evaluateJavascript(
-                "window.nekkoStart($id, ${JsonPrimitive(source)}, $dark, $width, $scale)",
+                "window.nekkoStart($id, ${JsonPrimitive(source)}, $dark, $width, $scale, ${JsonPrimitive(theme.name)})",
                 null,
             )
             withTimeoutOrNull(MermaidRules.TIMEOUT_MS) {
@@ -131,7 +133,7 @@ object MermaidRenderer {
         val bytes = Base64.decode(png.substringAfter(','), Base64.DEFAULT)
         val image = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: throw Failure("The diagram couldn’t be drawn: no image")
         val drawing = Drawing(image, svg)
-        val k = key(context, source, dark, width, scale)
+        val k = key(context, source, dark, width, scale, theme)
         memory.put(k, drawing)
         withContext(Dispatchers.IO) {
             runCatching {
@@ -191,6 +193,7 @@ object MermaidRenderer {
                 // The page and the bundled script, and nothing else: no fetch, image or font from anywhere.
                 when (request.url.toString()) {
                     ORIGIN -> return WebResourceResponse("text/html", "utf-8", ByteArrayInputStream(PAGE.toByteArray(Charsets.UTF_8)))
+                    ORIGIN + "diagram-themes.js" -> return WebResourceResponse("text/javascript", "utf-8", context.assets.open("diagram-themes.js"))
                     ORIGIN + SCRIPT -> return WebResourceResponse("text/javascript", "utf-8", context.assets.open(SCRIPT))
                 }
                 return WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), ByteArrayInputStream(ByteArray(0)))
@@ -224,11 +227,12 @@ object MermaidRenderer {
     private const val PAGE = """<!doctype html><html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'">
 <script src="mermaid.min.js"></script>
+<script src="diagram-themes.js"></script>
 <script>
 window.nekkoCount = 0;
 window.nekkoResults = {};
 // Renders with Mermaid, then draws the SVG onto a canvas at the bubble's width and returns both.
-window.nekkoRender = async function (source, dark, width, scale) {
+window.nekkoRender = async function (source, dark, width, scale, theme) {
   const m = globalThis.mermaid;
   m.initialize({ startOnLoad: false, securityLevel: 'strict', theme: dark ? 'dark' : 'default',
     htmlLabels: false, flowchart: { htmlLabels: false }, maxTextSize: 50000, suppressErrorRendering: true,
@@ -244,6 +248,7 @@ window.nekkoRender = async function (source, dark, width, scale) {
     const line = lines.length > 1 ? lines[0] + ' ' + lines[lines.length - 1] : (lines[0] || 'Mermaid couldn’t read this diagram.');
     return { error: line.slice(0, 240) };
   }
+  svg = globalThis.nekkoDiagramTheme(svg, theme, dark);
   const el = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement;
   const vb = (el.getAttribute('viewBox') || '').trim().split(/[\s,]+/).map(Number);
   let w = vb[2], h = vb[3];
@@ -268,8 +273,8 @@ window.nekkoRender = async function (source, dark, width, scale) {
   return { svg: fixed, png: c.toDataURL('image/png') };
 };
 // evaluateJavascript doesn't wait for a promise: start a render, then ask for its result.
-window.nekkoStart = function (id, source, dark, width, scale) {
-  window.nekkoRender(source, dark, width, scale)
+window.nekkoStart = function (id, source, dark, width, scale, theme) {
+  window.nekkoRender(source, dark, width, scale, theme)
     .then(r => { window.nekkoResults[id] = JSON.stringify(r); })
     .catch(e => { window.nekkoResults[id] = JSON.stringify({ error: String((e && e.message) || e) }); });
 };

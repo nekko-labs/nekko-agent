@@ -181,6 +181,7 @@
     <string name="chat_copy_source">复制源代码</string>
     <string name="chat_drawing_diagram">正在绘制图表…</string>
     <string name="chat_diagram">图表</string>
+    <string name="chat_diagram_theme">图表主题：%1$s</string>
     <string name="chat_diagram_actions">图表操作</string>
     <string name="chat_copied_source">已复制源代码</string>
     <string name="chat_share_image">分享图片</string>

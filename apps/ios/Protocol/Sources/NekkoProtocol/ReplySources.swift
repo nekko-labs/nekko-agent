@@ -96,7 +96,7 @@ public enum ReplySources {
         }
         for b in blocks {
             switch b {
-            case .user: close()
+            case .user, .compaction: close()
             case .assistant(let id, let text, _, _, _):
                 if text.contains(where: { !$0.isWhitespace }) { reply = id }
             case .tool(_, let name, _, let status, let output, let input):

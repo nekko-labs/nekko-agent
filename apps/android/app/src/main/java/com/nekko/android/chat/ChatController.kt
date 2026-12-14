@@ -823,6 +823,7 @@ class ChatController(
             val chars = turn.blocks.sumOf { b ->
                 when (b) {
                     is Block.User -> b.text.length
+                    is Block.Compaction -> b.summary.length
                     is Block.Assistant -> b.text.length + (b.reasoning?.length ?: 0)
                     is Block.Tool -> b.label.length + (b.output?.length ?: 0)
                 }

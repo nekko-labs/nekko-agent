@@ -181,6 +181,7 @@
     <string name="chat_copy_source">Copy source</string>
     <string name="chat_drawing_diagram">Drawing diagram…</string>
     <string name="chat_diagram">Diagram</string>
+    <string name="chat_diagram_theme">Diagram theme: %1$s</string>
     <string name="chat_diagram_actions">Diagram actions</string>
     <string name="chat_copied_source">Copied the source</string>
     <string name="chat_share_image">Share image</string>
@@ -376,4 +377,12 @@
     <string name="chat_kind_video">Video</string>
     <string name="chat_story_prompt">What story should we make?</string>
     <string name="chat_video_offline">Reconnect to make a video. Videos are made on your computer and are never queued for later.</string>
+    <string name="compaction_title">Conversation compacted</string>
+    <string name="compaction_count">Messages summarized: %1$,d</string>
+    <string name="compaction_context">Context: %1$s tokens</string>
+    <string name="compaction_previous">Previous context: %1$s tokens</string>
+    <string name="compaction_new">New context: %1$s tokens</string>
+    <string name="compaction_estimate">Estimated: %1$s</string>
+    <string name="compaction_show">Show summary</string>
+    <string name="compaction_hide">Hide summary</string>
 </resources>

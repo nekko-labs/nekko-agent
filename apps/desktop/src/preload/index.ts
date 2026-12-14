@@ -245,7 +245,9 @@ const api: NekkoApi = {
   getSession: (id, opts) => inv(IpcChannels.sessionGet, ...sessionGetArgs(id, opts)),
   sessionPicture: (reference) => inv(IpcChannels.sessionBlob, reference),
   finderChatText: (ids) => inv(IpcChannels.sessionsFinderText, ids),
-  deleteSession: (id) => inv(IpcChannels.sessionDelete, id),
+  getComposerDraft: (id) => inv(IpcChannels.sessionGetComposerDraft, id),
+  setComposerDraft: (id, revision, draft) => inv(IpcChannels.sessionSetComposerDraft, id, revision, draft),
+  deleteSession: (id, opts) => inv(IpcChannels.sessionDelete, ...(opts ? [id, opts] : [id])),
   setSessionWorkspace: (sessionId, workspaceId) => inv(IpcChannels.sessionSetWorkspace, sessionId, workspaceId),
   setSessionSupportingWorkspaces: (sessionId, workspaceIds) => inv(IpcChannels.sessionSetSupportingWorkspaces, sessionId, workspaceIds),
   setSessionAttachments: (sessionId, paths) => inv(IpcChannels.sessionSetAttachments, sessionId, paths),
@@ -327,6 +329,7 @@ const api: NekkoApi = {
   // sanctioned way to learn where a dropped or pasted file lives on disk.
   pathForFile: (file) => { try { return webUtils.getPathForFile(file); } catch { return ''; } },
   downloadsDir: () => `${homedir()}${process.platform === 'win32' ? '\\' : '/'}Downloads`,
+  normalizeHeic: process.platform === 'darwin' || process.platform === 'win32' ? (dataUrl) => inv(IpcChannels.attachmentNormalizeHeic, dataUrl) : undefined,
   importAttachment: (sessionId, name, dataUrl) => inv(IpcChannels.attachmentImport, sessionId, name, dataUrl),
   openPath: (path) => inv(IpcChannels.openPath, path),
 
@@ -363,8 +366,9 @@ const api: NekkoApi = {
   getStorageUsage: (refresh) => inv(IpcChannels.storageUsage, { refresh: !!refresh }),
   getDiskSpace: () => inv(IpcChannels.storageDisk),
   hasOldMergedWorktrees: () => inv(IpcChannels.storageMergedReminder),
+  worktreeOutputs: (request) => inv(IpcChannels.storageWorktreeOutputs, request),
   scanIdleWorktrees: (request) => inv(IpcChannels.storageIdleWorktrees, request),
-  removeWorktrees: (roots) => inv(IpcChannels.storageRemoveWorktrees, roots),
+  removeWorktrees: (targets) => inv(IpcChannels.storageRemoveWorktrees, targets),
   listRunnerImages: () => inv(IpcChannels.storageRunnerImages),
   removeRunnerImage: (name) => inv(IpcChannels.storageRemoveRunnerImage, name),
   clearAppCaches: () => ipcRenderer.invoke(STORAGE_CLEAR_CACHES_CHANNEL),
@@ -455,6 +459,7 @@ const api: NekkoApi = {
   claudeCodePlugins: () => inv(IpcChannels.pluginsClaudeCode),
   pluginCatalog: (refresh?: boolean) => inv(IpcChannels.pluginsCatalog, refresh ?? false),
   inspectCatalogPlugin: (id: string) => inv(IpcChannels.pluginsCatalogInspect, id),
+  pluginCatalogImage: (id: string, path: string) => inv(IpcChannels.pluginsCatalogImage, id, path),
   installCatalogPlugin: (id: string, approve?: string) => inv(IpcChannels.pluginsCatalogInstall, id, approve),
   inspectGitPlugin: (url: string, ref?: string) => inv(IpcChannels.pluginsInspectGit, { url, ...(ref ? { ref } : {}) }),
   installGitPlugin: (url: string, ref?: string, approve?: string) =>
