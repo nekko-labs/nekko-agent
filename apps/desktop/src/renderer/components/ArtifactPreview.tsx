@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { isServableHtml, type HtmlPreviewServed, type PreviewTextEdit } from '@nekko-agent/shared';
+import { windowChrome } from '../chrome.js';
 import { readPreviewTextEdit } from './htmlTextEdit.js';
 import { LinesSkeleton } from './Skeleton.js';
 import { useServedAlive } from '../servedPreviewHooks.js';
@@ -313,13 +314,20 @@ export function MermaidDiagram({ code, canvas = false }: { code: string; canvas?
       : <p className="text-xs text-ink-faint">Rendering diagram…</p>}
     <details><summary className="cursor-pointer text-xs">Mermaid source</summary><pre className="overflow-auto text-xs">{code}</pre></details>
     {full && svg && typeof document !== 'undefined' && createPortal(
-      <div className="fixed inset-0 z-[120] flex flex-col bg-black/70 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Diagram, full window" data-mermaid-fullscreen onClick={() => setFull(false)}>
+      <div
+        className="fixed inset-0 z-[120] flex flex-col bg-black/70 p-2 backdrop-blur-sm sm:p-5"
+        // The native caption band changes height in CSS pixels with page zoom.
+        style={windowChrome ? { paddingTop: `calc(env(titlebar-area-height, ${windowChrome.titleBarHeight}px) + 8px)` } : undefined}
+        role="dialog" aria-modal="true" aria-label="Diagram, full window" data-mermaid-fullscreen onClick={() => setFull(false)}
+      >
         <div className="card flex min-h-0 flex-1 flex-col overflow-hidden p-0 shadow-(--shadow-float)" onClick={(e) => e.stopPropagation()}>
-          <div className="flex items-center gap-2 border-b border-line px-3 py-2 text-xs">
-            <strong className="flex-1">Diagram</strong>
-            <span className="text-ink-faint">Scroll to zoom · drag to pan · double-click to reset</span>
-            <button type="button" className={toolbarButton} onClick={copy}>{copied ? '✓ copied' : 'Copy source'}</button>
-            <button type="button" className={toolbarButton} onClick={() => setFull(false)} aria-label="Close full window" title="Close (Esc)">Close</button>
+          <div className="flex flex-wrap items-center gap-2 p-2 text-xs sm:px-5">
+            <strong className="text-sm">Diagram</strong>
+            <span className="order-last basis-full text-ink-faint sm:order-none sm:basis-auto">Scroll to zoom · drag to pan · double-click to reset</span>
+            <div className="ml-auto flex shrink-0 items-center gap-2 whitespace-nowrap">
+              <button type="button" className="btn btn-ghost" onClick={copy}>{copied ? '✓ copied' : 'Copy source'}</button>
+              <button type="button" className="btn btn-outline" onClick={() => setFull(false)} aria-label="Close full window" title="Close (Esc)">Close</button>
+            </div>
           </div>
           <ZoomFrame title="Mermaid diagram, full window" srcDoc={diagramDocument(svg, theme, true)} />
         </div>
