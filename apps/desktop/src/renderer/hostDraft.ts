@@ -92,6 +92,9 @@ class HostDraft {
   // A send may clear the editor before the first host read. Only clear a host
   // draft we actually sent, never adopt an unseen revision for a deletion.
   private sent?: ComposerDraft;
+  // Draft sync was off (incognito or Sync off, often from a mode switch). The
+  // host dropped its copy then, so the editor's words win over that empty one.
+  private rejoin = false;
 
   constructor(private readonly id: string) {
     const parked = loadDraft(id);
@@ -122,6 +125,7 @@ class HostDraft {
       this.sent = undefined;
       this.dirty = false;
       this.wantRead = this.wantWrite = false;
+      this.rejoin = true;
       this.park();
     }
     if (allowed) this.refresh();
@@ -204,11 +208,18 @@ class HostDraft {
           this.reading = false;
           if (!this.allowed || this.paused || this.finished) return;
           this.checked = true;
+          const rejoin = this.rejoin;
+          this.rejoin = false;
           const draft = portable(this.current);
           if (same(host.draft, draft)) {
             this.revision = host.revision;
             this.dirty = false;
             this.sent = undefined;
+          } else if (rejoin && host.draft === null) {
+            // Sync was off and the host emptied its copy: write the editor's words back.
+            this.revision = host.revision;
+            this.dirty = true;
+            write = true;
           } else if (!this.dirty && (host.revision !== '' || this.revision !== undefined)) {
             this.accept(host.revision, host.draft);
           } else if (host.revision === this.revision || host.revision === '' && this.revision === undefined || this.revision === undefined && this.sent && same(this.sent, host.draft)) {

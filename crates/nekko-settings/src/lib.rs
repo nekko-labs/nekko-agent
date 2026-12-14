@@ -796,6 +796,22 @@ impl SettingsStore {
         self.edit_list("prompts", Vec::new(), f)
     }
 
+    /// Set one key to `next` (None clears it) only while it still holds
+    /// `expected` (None: unset or null), through the same merge a save uses.
+    /// False, and the file left alone, when it changed since it was read.
+    pub fn compare_set_key(&self, key: &str, expected: Option<&Value>, next: Option<&Value>) -> Result<bool, String> {
+        self.change(|me, cache, st, current| {
+            if current.get(key).filter(|v| !v.is_null()) != expected {
+                return Ok((false, false));
+            }
+            let mut patch = Map::new();
+            patch.insert(key.into(), next.cloned().unwrap_or(Value::Null));
+            let next = merge(current.as_object().unwrap_or(&Map::new()), &Value::Object(patch))?;
+            let (_, machine_changed) = me.commit_with(cache, st, next, Write::Changed)?;
+            Ok((true, machine_changed))
+        })
+    }
+
     /// Update one list setting under the settings lock; `unset` is what the
     /// list holds while the key is absent or null (saved modes start as the starters).
     pub fn edit_list(
