@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Phone composer: which text is a button, v2</title>
+<style>
+/* Dark Nekko (x-plum-dark) as phone-chat-like-desktop-design.html; light is the phone's Light palette. */
+:root{color-scheme:dark;--canvas:#101119}
+.dark{--paper:#0b0c14;--surface:#14151f;--surface-2:#1d1f2c;--line:#26262f;--line-strong:#3a3a47;
+  --ink:#ffffff;--ink-soft:#a3a1b0;--ink-faint:#8e8e9b;--accent:#c084b5;--accent-soft:#c084b52e;--on-accent:#14151f;
+  --wash-top:#c084b529;--wash-bottom:#c084b50d;--shadow:#0000008c;
+  --ring:#ffffff2e;--hi:#ffffff1f;--contact:#000000cc;--amb:#00000099;--fill-top:#1a1b26;--edge-top:#ffffff52;--edge-bot:#ffffff12;--well:#00000080}
+.light{--paper:#f6f5f8;--surface:#ffffff;--surface-2:#f0eef3;--line:#e3e1e8;--line-strong:#cfccd6;
+  --ink:#1b1a22;--ink-soft:#55535f;--ink-faint:#5e5e6a;--accent:#9b4f8c;--accent-soft:#9b4f8c1f;--on-accent:#ffffff;
+  --wash-top:#9b4f8c17;--wash-bottom:#9b4f8c08;--shadow:#1b1a221a;
+  --ring:#1b1a2233;--hi:#ffffff;--contact:#1b1a222e;--amb:#1b1a2224;--fill-top:#ffffff;--edge-top:#ffffff;--edge-bot:#1b1a2229;--well:#1b1a2233}
+*{box-sizing:border-box}
+body{margin:0;background:var(--canvas);color:#fff;font:14px/1.45 -apple-system,"SF Pro Text",system-ui,sans-serif}
+header{padding:40px 40px 0;max-width:1100px}
+h1{margin:0;font-size:24px;font-weight:600}
+header p{margin:8px 0 0;color:#a3a1b0}
+h2{font-size:16px;font-weight:600;margin:48px 40px 0}
+h2 small{font-weight:400;color:#a3a1b0;font-size:13px;margin-left:8px}
+.canvas{display:flex;gap:40px;padding:16px 40px;align-items:flex-start;flex-wrap:wrap}
+.frame{width:390px}
+.caption{font-size:12px;color:#a3a1b0;margin-bottom:8px;min-height:34px}
+.caption b{color:#fff;font-weight:600}
+.legend{font-size:12px;color:#8e8e9b;margin-top:10px}
+.legend i{display:inline-block;width:8px;height:8px;border-radius:4px;background:#4cc38a;margin-right:6px}
+
+/* phone (bottom of a chat) */
+.phone{position:relative;width:390px;height:470px;border-radius:44px 44px 44px 44px;overflow:hidden;color:var(--ink);
+  background:linear-gradient(var(--wash-top),var(--wash-bottom)),var(--paper);box-shadow:0 0 0 1px var(--line),0 16px 48px #0008;
+  display:flex;flex-direction:column;justify-content:flex-end;padding:0 8px 26px}
+.msgs{flex:1;display:flex;flex-direction:column;justify-content:flex-end;gap:10px;padding:0 10px 14px;font-size:15px}
+.bubble{align-self:flex-end;background:var(--surface-2);border-radius:18px;padding:8px 14px;max-width:80%}
+.reply{color:var(--ink)}
+.reply .muted{color:var(--ink-soft);font-size:13px}
+.home{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);width:134px;height:5px;border-radius:3px;background:var(--ink);opacity:.8}
+.bare{border-radius:20px;height:auto;padding:22px 10px;justify-content:flex-start}
+
+/* composer panel */
+.panel{background:var(--surface);border-radius:18px;box-shadow:0 8px 16px var(--shadow),0 2px 2px var(--shadow)}
+.field{padding:12px 14px 2px;font-size:16px;min-height:44px}
+.field .ph{color:var(--ink-faint)}
+.row{display:flex;align-items:center;gap:4px;padding:0 4px;min-height:48px}
+.row.bottom{min-height:44px}
+.sp{flex:1}
+.sep{height:1px;background:var(--line);margin:0 8px;transform:scaleY(.5)}
+.ic{width:44px;height:44px;display:grid;place-items:center;color:var(--ink-soft);flex:none}
+.ic svg{width:20px;height:20px}
+.send{width:36px;height:36px;border-radius:18px;background:var(--accent);color:var(--on-accent);display:grid;place-items:center}
+.send svg{width:18px;height:18px}
+svg{display:block}
+.ctl{display:inline-flex;align-items:center;gap:5px;height:32px;padding:0 9px;font-size:13px;font-weight:500;white-space:nowrap;color:var(--ink);flex:none}
+.row.bottom .ctl:first-child{flex:0 1 auto;min-width:0}
+.ctl .t{overflow:hidden;text-overflow:ellipsis}
+.gauge{flex:none;padding-right:6px}
+.ctl .g{color:var(--ink-soft);display:flex}
+.ctl .g svg{width:16px;height:16px}
+.ctl .car{color:var(--ink-faint);display:flex}
+.ctl .car svg{width:10px;height:10px}
+.gauge{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--ink-soft)}
+.gauge svg{width:18px;height:18px}
+
+/* option skins */
+.o1 .ctl{border:1px solid var(--line-strong);border-radius:16px}
+.o2 .ctl{background:var(--surface-2);border-radius:10px}
+.o3 .ctl{color:var(--accent);padding:0 6px}
+.o3 .ctl .g,.o3 .ctl .car{color:var(--accent)}
+.o3 .ctl.fold{color:var(--accent)}
+.o4 .strip{display:flex;align-items:stretch;height:34px;border:1px solid var(--line-strong);border-radius:10px;overflow:hidden;flex:1;margin:6px 4px 8px}
+.o4 .strip .ctl{height:auto;flex:1 1 auto;justify-content:center;border-left:1px solid var(--line-strong);padding:0 8px;min-width:0}
+.o4 .strip .ctl:first-child{border-left:0;justify-content:flex-start}
+.o4 .strip .ctl .t{overflow:hidden;text-overflow:ellipsis}
+.o4 .row .ctl.model{border:1px solid var(--line-strong);border-radius:10px}
+.o5 .summary{display:flex;align-items:center;gap:8px;margin:6px 6px 8px;height:34px;padding:0 6px 0 10px;border:1px solid var(--line-strong);border-radius:17px;font-size:13px;flex:1;min-width:0}
+.o5 .summary .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
+.o5 .summary .dot{color:var(--ink-faint);margin:0 4px}
+.o5 .summary .g{color:var(--ink-soft);display:flex}
+.o5 .summary .g svg{width:16px;height:16px}
+.o5 .summary .car{color:var(--ink-faint);display:flex}
+.o5 .summary .car svg{width:12px;height:12px}
+/* new options, all pills of the same 32px height and caret as option 1 */
+.o6 .ctl{border-radius:16px;box-shadow:0 0 0 .5px var(--ring),inset 0 1px 0 var(--hi)}
+.o7 .ctl{border-radius:16px;box-shadow:0 1px 1px var(--contact),0 3px 8px var(--amb),inset 0 1px 0 var(--hi)}
+.o8 .ctl{border-radius:16px;background:color-mix(in srgb,var(--surface-2) 50%,transparent);box-shadow:inset 0 1px 0 var(--hi),0 0 0 .5px var(--ring)}
+.o9 .ctl{border-radius:16px;border:1px solid transparent;background:linear-gradient(var(--fill-top),var(--fill-top)) padding-box,linear-gradient(180deg,var(--edge-top),var(--edge-bot)) border-box;background-color:var(--surface);box-shadow:0 1px 2px var(--contact)}
+.o10 .ctl{border-radius:16px;box-shadow:inset 0 1px 2px var(--well),0 1px 0 var(--hi)}
+.o6 .pressed,.o7 .pressed,.o8 .pressed,.o9 .pressed,.o10 .pressed{box-shadow:0 0 0 1px var(--accent),inset 0 1px 3px var(--accent-soft)!important;background:var(--accent-soft)!important}
+.o7 .pressed{box-shadow:0 0 0 1px var(--accent),inset 0 2px 4px var(--accent-soft)!important}
+/* the "before" frame marks what readers could not tell was tappable */
+.ask{outline:1.5px dashed #e3a446;outline-offset:2px;border-radius:8px}
+/* hint overlay: green dot on every tappable thing */
+.hint .tap{position:relative}
+.hint .tap::after{content:"";position:absolute;top:2px;right:2px;width:7px;height:7px;border-radius:4px;background:#4cc38a;box-shadow:0 0 0 2px var(--surface)}
+/* menu-open state */
+.pressed{background:var(--accent-soft)!important;border-color:var(--accent)!important;color:var(--accent)!important}
+.pressed .g,.pressed .car{color:var(--accent)!important}
+.menu{position:absolute;left:24px;bottom:150px;width:230px;background:var(--surface-2);border-radius:14px;box-shadow:0 12px 32px #0009;padding:6px 0;font-size:15px;color:var(--ink)}
+.menu div{padding:9px 14px;display:flex;justify-content:space-between}
+.menu div+div{border-top:1px solid var(--line)}
+.menu .on{color:var(--accent)}
+</style>
+
+<header>
+  <h1>Phone composer v2: lighter, shadow-led buttons</h1>
+  <p>Feedback on v1: hairline pills read best, tonal chips are too thick. Option 1 and 2 are kept for reference; options 6 to 10 define the button by edge, light and shadow with little or no fill. Same 32px height, pill radius and caret everywhere. Each shows dark, light and the model menu open (pressed: accent ring and wash). Green dots mark every tappable thing.</p>
+</header>
+
+<div id="root"></div>
+
+<script>
+const I = {
+  plus:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  mic:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V5a3 3 0 0 1 3-3z"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg>',
+  up:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg>',
+  folder:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4l2 2h9A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg>',
+  dial:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4.5 16a8 8 0 1 1 15 0" opacity=".35"/><path d="M4.5 16a8 8 0 0 1 11.5-10"/><path d="M12 14l4-5"/></svg>',
+  hand:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4" stroke-linecap="round"/></svg>',
+  ud:'<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4L5 1.5 7.5 4M2.5 6L5 8.5 7.5 6"/></svg>',
+  down:'<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3.5l3 3 3-3"/></svg>',
+  right:'<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 2.5L8 6l-3.5 3.5"/></svg>',
+  gauge:'<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.5" fill="none" stroke="currentColor" stroke-opacity=".25" stroke-width="2.2"/><circle cx="10" cy="10" r="7.5" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-dasharray="19.8 47.1" stroke-linecap="round" transform="rotate(-90 10 10)"/></svg>',
+};
+const ctl = (glyph, text, caret='ud', cls='') =>
+  `<span class="ctl tap ${cls}">${glyph?`<span class="g">${I[glyph]}</span>`:''}${text?`<span class="t">${text}</span>`:''}${caret?`<span class="car">${I[caret]}</span>`:''}</span>`;
+const icon = n => `<span class="ic tap">${I[n]}</span>`;
+const send = `<span class="ic tap"><span class="send">${I.up}</span></span>`;
+const gauge = (cls='') => `<span class="gauge tap ${cls}">${I.gauge}42%</span>`;
+
+// Each option: top row middle (after +), and the bottom row.
+const OPTS = {
+  o6:null,o7:null,o8:null,o9:null,o10:null,
+  before:{top:()=>`<span class="ask">${ctl('dial','Opus 4.7')}</span>`,
+          bottom:()=>`<span class="ask">${ctl('folder','nekko-agent',null)}</span><span class="ask">${ctl('hand','Asks first')}</span><span class="sp"></span>${gauge()}`},
+  o1:{top:p=>ctl('dial','Opus 4.7','down',p==='model'?'pressed':''),
+      bottom:()=>`${ctl('folder','nekko-agent','down')}${ctl('hand','Asks first','down')}<span class="sp"></span>${gauge()}`},
+  o2:{top:p=>ctl('dial','Opus 4.7','down',p==='model'?'pressed':''),
+      bottom:()=>`${ctl('folder','nekko-agent','down')}${ctl('hand','Asks first','down')}<span class="sp"></span><span class="ctl tap">${I.gauge}<span class="t" style="color:var(--ink-soft)">42%</span></span>`},
+  o3:{top:p=>ctl('dial','Opus 4.7','down',p==='model'?'pressed':''),
+      bottom:()=>`${ctl('folder','nekko-agent','down','fold')}${ctl('hand','Asks first','down')}<span class="sp"></span>${gauge()}`},
+  o4:{top:p=>ctl('dial','Opus 4.7','down','model '+(p==='model'?'pressed':'')),
+      bottom:()=>`<div class="strip">${ctl('folder','nekko-agent','down')}${ctl('hand','Asks first','down')}<span class="ctl tap" style="flex:none">${I.gauge}<span class="t" style="color:var(--ink-soft);font-size:12px">42%</span></span></div>`},
+  o5:{top:p=>'',
+      bottom:p=>`<div class="summary tap ${p==='model'?'pressed':''}"><span class="g">${I.dial}</span><span class="t">Opus 4.7<span class="dot">·</span>Asks first<span class="dot">·</span>nekko-agent</span><span class="car">${I.right}</span></div>${gauge()}<span style="width:6px"></span>`},
+};
+
+for(const k of ['o6','o7','o8','o9','o10']) OPTS[k]=OPTS.o1;
+function composer(opt, pressed, typed){
+  const o = OPTS[opt];
+  const bottom = o.bottom(pressed);
+  const full = opt==='o4'||opt==='o5';
+  return `<div class="panel">
+    <div class="field">${typed?'Also run the iOS tests before you push':'<span class="ph">Message</span>'}</div>
+    <div class="row">${icon('plus')}${o.top(pressed)}<span class="sp"></span>${icon('mic')}${send}</div>
+    ${full?'':'<div class="sep"></div>'}
+    <div class="row bottom" ${full?'style="padding:0 2px"':''}>${bottom}</div>
+  </div>`;
+}
+function phone(opt, theme, {pressed, hint=true}={}){
+  const menu = pressed==='model' && opt!=='o5' ? `<div class="menu"><div class="on">Opus 4.7 <span>✓</span></div><div>Sonnet 5</div><div>Effort: High</div></div>`
+    : pressed==='model' ? `<div class="menu" style="left:auto;right:20px;bottom:110px"><div>Model <span class="on">Opus 4.7</span></div><div>Asks <span class="on">first</span></div><div>Folder <span class="on">nekko-agent</span></div></div>` : '';
+  return `<div class="phone ${theme} ${opt} ${hint?'hint':''}">
+    <div class="msgs">
+      <div class="bubble">Fix the reconnect banner on iPad</div>
+      <div class="reply">Done. The banner now waits two seconds before it shows.<div class="muted">Edited 2 files · 1m 12s</div></div>
+    </div>
+    ${composer(opt, pressed, true)}${menu}<div class="home"></div></div>`;
+}
+
+const T3=(c)=>[['Dark','dark',{}],['Light','light',{}],['Model menu open','dark',{pressed:'model'}]];
+const SECTIONS = [
+  ['o1','1 · Hairline pills (v1, reference)','Thin 1px outline capsule plus down caret. The one Philip liked most.',T3()],
+  ['o2','2 · Tonal chips (v1, reference)','Solid surface-2 fill, no line. Judged too thick.',T3()],
+  ['o6','6 · Ring and highlight','No fill: a 0.5px ring shadow plus a 1px top inner highlight, so the pill catches light like Linear/Geist-style controls. Technique: ring-as-box-shadow (Tailwind ring, CSS hairline trick).',T3()],
+  ['o7','7 · Lifted chip','Shadow only, no outline or fill: 1px contact shadow plus a soft ambient shadow and a top highlight lift the pill off the panel. Technique: layered shadows (Comeau, Ahlin).',T3()],
+  ['o8','8 · Half tonal','The v2 chip at 50% fill strength, a top inner highlight and a 0.5px ring: between options 1 and 2. Technique: inset highlight on a translucent fill (glass recipes).',T3()],
+  ['o9','9 · Gradient edge','Faint top-lit fill and a 1px edge that fades from bright at the top to dim at the bottom, with a small contact shadow. Technique: gradient border via padding-box/border-box backgrounds (Liquid Glass recipes).',T3()],
+  ['o10','10 · Soft well','Debossed, neumorphic-lite: a light inner shadow at the top and a 1px highlight lip below, so the control reads as pressable but recessed.',T3()],
+];
+
+document.getElementById('root').innerHTML = SECTIONS.map(([opt,title,cap,frames]) => `
+  <h2>${title}</h2>
+  <div class="canvas">${frames.map(([label,theme,o])=>`
+    <div class="frame"><div class="caption"><b>${label}.</b> ${label==='Dark'?cap:''}</div>${phone(opt,theme,o)}</div>`).join('')}
+  </div>`).join('') + `<p class="legend" style="padding:0 40px 60px"><i></i>Green dot: tappable (design annotation, not shipped UI).</p>`;
+</script>
+</html>

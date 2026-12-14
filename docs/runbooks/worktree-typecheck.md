@@ -43,6 +43,8 @@ reuse or clean up another task's worktree. Node must satisfy the repository's
 No global module mapping, TypeScript `paths` override, copied `dist` directory,
 shared root `node_modules` junction, or change to the primary checkout is needed.
 
+For a fresh disposable export, the [opt-in install snapshot helper](../build-storage.md#reuse-node-installs-for-disposable-verification-4879) can replace only the `npm ci` step. It is not used by default.
+
 ## Verify where dependencies come from
 
 Run this from the **task worktree root**, after installing:

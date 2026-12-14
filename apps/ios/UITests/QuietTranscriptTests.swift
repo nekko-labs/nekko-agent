@@ -5,6 +5,20 @@ import XCTest
 final class QuietTranscriptTests: XCTestCase {
     private var baseline: Bool { ProcessInfo.processInfo.environment["NEKKO_EVIDENCE_BASELINE"] == "1" }
 
+    func testCompactionSection() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestReplyVoices", "-uiTestCompaction", "-splash", "NO", "-appLock", "NO", "-onboarded", "YES", "-uiTestReset", "YES", "-AppleLanguages", "(en)"]
+        app.launch()
+        XCTAssertTrue(app.scrollViews.firstMatch.waitForExistence(timeout: 10))
+        attach(app, "compaction-closed")
+        if baseline { return }
+        let toggle = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Show summary")).firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        toggle.tap()
+        XCTAssertTrue(app.staticTexts["Both themes passed the contrast check."].waitForExistence(timeout: 5))
+        attach(app, "compaction-expanded")
+    }
+
     func testQuietTranscriptAndKeyboard() {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTestReplyVoices", "-uiTestQuietContext", "-splash", "NO", "-appLock", "NO", "-onboarded", "YES", "-uiTestReset", "YES", "-theme", "computer", "-expertMode", "YES", "-workingSteps", "show", "-AppleLanguages", "(en)"]

@@ -400,6 +400,7 @@ async fn prepare_sub_agent(
         "memory",
         "guidance",
         "toolApproach",
+        "orchestrationMode",
         "offline",
         "cloudOnly",
         "incognito",
@@ -421,6 +422,7 @@ fn same_policy(parent: &Value, live: &Value, settings: &Value, current: &Value) 
         && [
             "id",
             "orchestrate",
+            "orchestrationMode",
             "mode",
             "providerId",
             "modelId",
@@ -490,7 +492,7 @@ pub(crate) async fn discover(ctx: &Ctx, req: &Value) -> Result<Vec<Value>, Strin
     crate::computers::keep_chat_s_own(ctx, s(req, "sessionId").unwrap_or_default(), &mut settings);
     if js::truthy(parent.get("incognito"))
         || crate::connections::offline(&parent)
-        || !nekko_turn::plan::allows_spawn(settings.get("orchestration"))
+        || crate::orchestrate_state::strategy(&parent, &settings) == "solo"
         || js::truthy(parent.get("archivedAt"))
         || js::truthy(parent.pointer("/home/deviceId"))
         || crate::worktrees::execution_mode(&parent) == "sandbox"
@@ -545,7 +547,7 @@ pub async fn prepare(ctx: &Ctx, req: &Value) -> Value {
     let mut settings = crate::settings::of_chat(ctx, s(&parent, "id").unwrap_or_default()).await;
     // A sub-agent runs on its own profile's connected computers only (decision 0131).
     crate::computers::keep_chat_s_own(ctx, s(&parent, "id").unwrap_or_default(), &mut settings);
-    if !nekko_turn::plan::allows_spawn(settings.get("orchestration"))
+    if crate::orchestrate_state::strategy(&parent, &settings) == "solo"
         || js::truthy(parent.get("archivedAt"))
         || js::truthy(parent.pointer("/home/deviceId"))
         || crate::worktrees::execution_mode(&parent) == "sandbox"

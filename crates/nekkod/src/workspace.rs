@@ -20,6 +20,7 @@ mod project_icon_publish;
 /// Channels served here whatever the edition.
 pub const CHANNELS: &[&str] = &[
     "file:read",
+    "file:imageThumbnail",
     "file:write",
     "dir:list",
     // Files in a chat's folder, relative to it (IO-33 FA-1, nekko-workspace scoped.rs).
@@ -256,12 +257,43 @@ fn native_path(path: &str) -> std::borrow::Cow<'_, str> {
     path.into()
 }
 
-/// Which folder inside `scope` the chat worked in. Its commands win, newest
-/// first, skipping the saved folder itself and anything outside it; a repo its
-/// title names (anywhere) wins among those, so "help me continue the nekko
-/// agent work" that also visited hypergate stays nekko-agent. With no command
-/// evidence, a folder its title starts with. The bool is "from the title only".
-fn chat_folder(scope: &std::path::Path, chat: &Value, title: &str) -> Option<(PathBuf, bool)> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ProjectSource {
+    Request,
+    Command,
+    Title,
+}
+
+fn container_name(name: &str) -> bool {
+    matches!(name.to_ascii_lowercase().as_str(), "code" | "projects" | "repos" | "repositories" | "workspaces")
+}
+
+fn normalized_name(name: &str) -> String {
+    name.to_lowercase().replace(['-', '_'], " ")
+}
+
+/// A standalone project heading survives a generated title and incidental
+/// visits to other repos. Only consider unambiguous, in-scope Git checkouts.
+fn request_folder(scope: &std::path::Path, chat: &Value) -> Option<PathBuf> {
+    let first = chat["messages"].as_array()?.iter().find(|m| m["role"] == "user")?;
+    let line = first["content"].as_str()?.trim_start().lines().next()?.trim().trim_end_matches(':').trim_end();
+    if !(3..=255).contains(&line.len()) || container_name(line) {
+        return None;
+    }
+    let name = normalized_name(line);
+    let mut exact = title_folders(scope, line, false)
+        .into_iter()
+        .filter(|path| path.file_name().is_some_and(|n| normalized_name(&n.to_string_lossy()) == name));
+    let dir = exact.next()?.canonicalize().ok()?;
+    (exact.next().is_none() && dir.starts_with(scope) && dir.join(".git").exists()).then_some(dir)
+}
+
+/// Otherwise use the newest command (preferring one corroborated by the
+/// title), then a leading title match. The caller verifies the Git root.
+fn chat_folder(scope: &std::path::Path, chat: &Value, title: &str) -> Option<(PathBuf, ProjectSource)> {
+    if let Some(dir) = request_folder(scope, chat) {
+        return Some((dir, ProjectSource::Request));
+    }
     let worked: Vec<PathBuf> = chat_command_cwds(chat)
         .into_iter()
         .filter_map(|c| scope.join(native_path(c).as_ref()).canonicalize().ok())
@@ -273,9 +305,10 @@ fn chat_folder(scope: &std::path::Path, chat: &Value, title: &str) -> Option<(Pa
         worked.iter().find(|c| c.starts_with(&n)).cloned()
     });
     if let Some(cwd) = confirmed.or_else(|| worked.into_iter().next()) {
-        return Some((cwd, false));
+        return Some((cwd, ProjectSource::Command));
     }
-    Some((title_folders(scope, title, false).into_iter().next()?.canonicalize().ok()?, true))
+    let dir = title_folders(scope, title, false).into_iter().next()?;
+    (!container_name(dir.file_name()?.to_str()?)).then_some((dir.canonicalize().ok()?, ProjectSource::Title))
 }
 
 /// The folder in a command that starts `cd <folder> &&` (or `;`), unquoted.
@@ -290,7 +323,7 @@ fn leading_cd(command: &str) -> Option<&str> {
 /// "nekko agent fix the …" starts with `nekko-agent`. With `anywhere`, a name
 /// counts at any word boundary, not only at the start. One directory listing.
 fn title_folders(scope: &std::path::Path, title: &str, anywhere: bool) -> Vec<PathBuf> {
-    let norm = |s: &str| s.to_lowercase().replace(['-', '_'], " ");
+    let norm = normalized_name;
     let title = norm(title);
     let names_at = |at: usize, name: &str| {
         let before = title[..at].chars().next_back();
@@ -431,6 +464,10 @@ async fn checkout_project_key(
 
 async fn saved_project(ctx: &Ctx, folder: &Value) -> Option<Value> {
     let root = PathBuf::from(folder["path"].as_str()?);
+    // Plain folders are for navigation, not a chat project.
+    if folder["repo"].is_null() && !root.join(".git").exists() {
+        return None;
+    }
     let key = checkout_project_key(&active(ctx), &root, &folder["repo"], true).await?;
     let icon = blocking(move || nekko_workspace::icon::cached_project_icon(&root)).await.ok()?;
     Some(
@@ -476,7 +513,7 @@ async fn resolve_nested_checkout(
     meta: &Value,
     sid: String,
     saved: &[Value],
-) -> Option<(PathBuf, bool, bool)> {
+) -> Option<(PathBuf, bool, ProjectSource)> {
     if !meta["sandbox"].is_null()
         || !meta["home"].is_null()
         || meta["sandboxRepos"].as_array().is_some_and(|repos| !repos.is_empty())
@@ -486,12 +523,12 @@ async fn resolve_nested_checkout(
     let scope = folder_path(saved, meta["workspaceId"].as_str()?)?;
     let store = ctx.sessions_of(&sid);
     let title = meta["title"].as_str().unwrap_or_default().to_string();
-    let (scope, cwd, from_title) = blocking(move || {
+    let (scope, cwd, source) = blocking(move || {
         let scope = PathBuf::from(scope).canonicalize().ok()?;
         let chat = store.get_refs(&sid)?;
         // The commands it ran win; failing those, the project its title names.
-        let (cwd, from_title) = chat_folder(&scope, &chat, &title)?;
-        (cwd != scope && cwd.starts_with(&scope) && cwd.is_dir()).then_some((scope, cwd, from_title))
+        let (cwd, source) = chat_folder(&scope, &chat, &title)?;
+        (cwd != scope && cwd.starts_with(&scope) && cwd.is_dir()).then_some((scope, cwd, source))
     })
     .await
     .ok()
@@ -527,12 +564,12 @@ async fn resolve_nested_checkout(
     .await
     .ok()
     .flatten()?;
-    Some((root, can_read_origin, from_title))
+    Some((root, can_read_origin, source))
 }
 
 async fn resolve_chat_project(ctx: &Ctx, meta: &Value, sid: String) -> Option<Value> {
     let saved = folders(ctx).await;
-    let (root, can_read_origin, from_title) = resolve_nested_checkout(ctx, meta, sid, &saved).await?;
+    let (root, can_read_origin, source) = resolve_nested_checkout(ctx, meta, sid, &saved).await?;
     let (folder, icon) = {
         let root = root.clone();
         blocking(move || {
@@ -551,7 +588,8 @@ async fn resolve_chat_project(ctx: &Ctx, meta: &Value, sid: String) -> Option<Va
         "projectKey": key,
         "repo": folder["repo"],
         "icon": icon,
-        "fromTitle": from_title,
+        "fromTitle": source == ProjectSource::Title,
+        "fromRequest": source == ProjectSource::Request,
     }))
 }
 
@@ -737,11 +775,18 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
     Ok(board)
 }
 
+// A reply may display many screenshots at once. Bound concurrent decodes on the host.
+static IMAGE_THUMBNAILS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+
 async fn route_inner(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, String> {
     let ws = &active(ctx);
     let args = args.to_vec();
     match channel {
         "file:read" => blocking(move || files::read_file(&text(&args, 0))).await?,
+        "file:imageThumbnail" => {
+            let _permit = IMAGE_THUMBNAILS.acquire().await.map_err(|e| e.to_string())?;
+            blocking(move || files::read_image_thumbnail(&text(&args, 0))).await?
+        }
         "file:write" => {
             blocking(move || files::write_file(&text(&args, 0), arg(&args, 1).unwrap_or(&Value::Null))).await??;
             Ok(Value::Null)
@@ -1441,9 +1486,12 @@ mod tests {
             }
             serde_json::json!({ "messages": messages })
         };
-        let name = |found: Option<(std::path::PathBuf, bool)>| {
-            found.map(|(p, from_title)| {
-                (p.strip_prefix(&scope).unwrap().to_string_lossy().replace('\\', "/"), from_title)
+        let name = |found: Option<(std::path::PathBuf, super::ProjectSource)>| {
+            found.map(|(p, source)| {
+                (
+                    p.strip_prefix(&scope).unwrap().to_string_lossy().replace('\\', "/"),
+                    source == super::ProjectSource::Title,
+                )
             })
         };
         let worked = chat(&[scope.join("nekko-agent/.worktrees/fix"), scope.join("hypergate"), scope.clone()]);

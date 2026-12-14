@@ -31,6 +31,24 @@ describe('tool timing and model continuation', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('opens a single purpose directly to its timed calls without repeating the summary', () => {
+    const items: Activity[] = [1, 2, 3, 4].map(i => ({
+      kind: 'tool', call: { id: String(i), name: 'run_code', input: { code: `step(${i})` } }, startedAt: 0, endedAt: i * 100,
+    }));
+    const html = render(items, { streaming: false }, new Map([['row:group-open', true]]));
+    expect(html.match(/>Used 4 tools</g)).toHaveLength(1);
+    expect(html).not.toContain('data-purpose-group');
+    expect(html.match(/data-tool-elapsed/g)).toHaveLength(4);
+    expect(html.match(/aria-expanded="false"/g)).toHaveLength(4);
+  });
+
+  it('keeps meaningful groups in an explicitly opened mixed run', () => {
+    const items: Activity[] = [tool('one', 100), tool('two', 200),
+      { kind: 'tool', call: { id: 'three', name: 'bash', input: { command: 'npm test' } }, endedAt: 300 }];
+    const html = render(items, { streaming: false }, new Map([['row:group-open', true]]));
+    expect(html).toContain('data-purpose-group="explore"');
+  });
+
   it('keeps an older concurrent call and its collapsed purpose group ticking', () => {
     vi.useFakeTimers();
     vi.setSystemTime(2500);

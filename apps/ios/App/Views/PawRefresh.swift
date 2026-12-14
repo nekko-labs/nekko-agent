@@ -302,7 +302,7 @@ struct MascotPawLayer: View {
 private struct PawRefreshProbe: UIViewRepresentable {
     let pull: PawPull
     @Environment(\.palette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
 
     func makeUIView(context: Context) -> PawProbeView { PawProbeView(pull: pull) }
 

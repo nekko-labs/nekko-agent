@@ -35,6 +35,8 @@ export type SessionMeta = Omit<Session, 'messages'>;
 export type LoopPhase = 'building' | 'verifying' | 'shipping';
 
 export interface SessionSummary extends SessionMeta {
+  /** The chat host is holding an unsent composer draft. Absence means none known. */
+  hasComposerDraft?: boolean;
   /** Armed watches, including ones due while the chat is busy. Supplied by the host. */
   activeWatchCount?: number;
   /** Background tasks of its Claude Code that are watching something for the chat. Supplied by the host. */
@@ -115,6 +117,8 @@ export interface FinderChatText {
   title: string;
   updatedAt: number | null;
   workspaceId?: string | null;
+  /** The saved skills the chat always runs (`Session.approachSkills`). */
+  approachSkills?: string[];
   /** Only the primary folder's checkout, the one links resolve against. */
   gitWorktrees?: Record<string, { path: string }>;
   messages: Array<{
@@ -122,7 +126,8 @@ export interface FinderChatText {
     role: 'user' | 'assistant';
     content: string;
     createdAt: number | null;
-    skill?: { input: string };
+    /** `names`: every skill that ran, in order (the usage count). */
+    skill?: { input: string; names?: string[] };
     toolCalls?: Array<{ name: string; input: { path?: string; file_path?: string } }>;
   }>;
 }

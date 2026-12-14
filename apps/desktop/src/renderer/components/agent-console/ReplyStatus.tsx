@@ -105,12 +105,30 @@ export function ReplyStatus({ streaming, status, elapsed, tps, out, last, done, 
     ...(measured.out > 0 ? [{ text: `${fmtTok(measured.out)} total tokens` }] : []),
     { text: fmtTurnElapsed(measured.secs), title: streaming ? 'Time since this reply started' : 'How long the reply took' },
   ] : [];
+  if (streaming && !blocked) {
+    // The live row: what Nekko is doing on the left, in the reading size, and
+    // the measurements pinned to the right edge so they hold still while the
+    // words change.
+    const stats: { text: string; title?: string; quiet?: boolean }[] = [...numbers, ...(quiet ? [{ text: quiet, quiet: true }] : [])];
+    return (
+      <div className="flex items-center gap-3 pt-1 text-xs text-ink-faint" role="status" data-reply-status data-reply-live>
+        <span className="flex min-w-0 items-center gap-2 text-sm text-ink-soft">
+          <span className="flex shrink-0 text-success" data-reply-tint><ReplyActivityIcon state={iconState} /></span>
+          <span className="flex min-w-0 items-baseline">
+            <span className="live-activity-label truncate">{status || 'Working'}</span>
+            <span className="dots" aria-hidden="true" />
+          </span>
+        </span>
+        <span className="ml-auto flex shrink-0 items-center gap-x-3 tabular-nums" data-reply-stats>
+          {stats.map((n, i) => <span key={i} title={n.title} data-reply-quiet={n.quiet || undefined}>{i > 0 ? '· ' : ''}{n.text}</span>)}
+        </span>
+      </div>
+    );
+  }
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-xs text-ink-faint" role="status" data-reply-status>
       {/* A run waiting on the person says so, not the step it is paused before (#3288). */}
-      {streaming && !blocked ? (
-        <span className="flex items-center gap-2 text-ink-soft"><ReplyActivityIcon state={iconState} /><span className="dots dots-lead -mr-2" aria-hidden="true" />{status || 'Working'}</span>
-      ) : blocked ? (
+      {blocked ? (
         <span className={streaming ? 'text-ink-soft' : undefined} data-reply-blocked>{blocked}</span>
       ) : sleeping ? (
         <span className="basis-full" data-reply-sleeping>{sleepingLabel(nextWakeAt, now)}</span>
@@ -118,7 +136,6 @@ export function ReplyStatus({ streaming, status, elapsed, tps, out, last, done, 
         <span className="flex items-center gap-1" title={done ?? undefined}><CheckIcon className="h-3 w-3" />Done.</span>
       ) : null}
       {numbers.map((n, i) => <span key={i} className="tabular-nums" title={n.title}>{i > 0 ? '· ' : lead}{n.text}</span>)}
-      {streaming && quiet && <span className="tabular-nums" data-reply-quiet>· {quiet}</span>}
     </div>
   );
 }

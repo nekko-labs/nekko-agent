@@ -58,6 +58,14 @@ func session(_ id: String, messages n: Int = 2, size: Int = 10, images: Int = 0)
 
 @MainActor
 final class SavedTranscriptsTests: XCTestCase {
+    func testCompactionWithNoTextKeepsItsOwnTimeAndCounts() throws {
+        let result = JSONValue.object(["completedAt": .int(20), "summarized": .int(7), "tokensAfter": .int(120)])
+        let message = try XCTUnwrap(ChatMessage.from(.object([
+            "id": .string("c"), "role": .string("assistant"), "createdAt": .int(10), "compaction": result,
+        ])))
+        XCTAssertEqual(Transcript.fromMessages([message]), [.compaction(id: "c", text: "", at: 20, result: result)])
+    }
+
     var clock: Int64 = 1_000
 
     func make(_ files: MemoryTranscriptCache, maxChats: Int = 20, maxBytes: Int = 5 * 1024 * 1024,

@@ -125,8 +125,8 @@ class WireTest {
         // A chat filed under a folder the computer no longer has falls back to General, like the desktop.
         assertEquals(listOf("g1", "lost"), groups[0].active.map { it.id })
         assertEquals(listOf("g2"), groups[0].archived.map { it.id })
-        // Dragged order first, then the most recent; completed by when they were completed.
-        assertEquals(listOf("p3", "p2", "p1"), groups[1].active.map { it.id })
+        // Most recent first, whatever was dragged on the computer; completed by when they were completed.
+        assertEquals(listOf("p2", "p1", "p3"), groups[1].active.map { it.id })
         assertEquals(listOf("p5", "p4"), groups[1].archived.map { it.id })
         // An empty folder is still listed; an empty General is not.
         assertTrue(groups[2].active.isEmpty() && groups[2].archived.isEmpty())

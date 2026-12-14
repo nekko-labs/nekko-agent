@@ -35,6 +35,15 @@ For loopback testing, generate design tokens with the website build, then start 
 
 ## Endpoints
 
+- `POST /v1/connector-oauth/atlassian/token` with JSON `{ grant_type: "authorization_code", code, redirect_uri, code_verifier? }`
+  or `{ grant_type: "refresh_token", refresh_token }`. Forwards to
+  `https://auth.atlassian.com/oauth/token` with the app's client id and secret
+  and returns Atlassian's status and JSON unchanged (decision 0183). No account
+  needed (the desktop calls it before Nekko Cloud sign-in); 30 per IP per
+  minute; only `redirect_uri` `https://nekkoagent.com/auth/connect` is accepted;
+  nothing is logged or stored. 503 while the env vars below are unset, 502 when
+  Atlassian is unreachable. Env (Fly secrets, set by Philip; agents never handle
+  the values): `NEKKO_ATLASSIAN_CLIENT_ID`, `NEKKO_ATLASSIAN_CLIENT_SECRET`.
 - `POST /v1/signups` with JSON `{ email, name?, list?, source?, utm?, marketing?, policyVersion?, website? }`.
   `marketing` (boolean, default false) is the separate "also send me product
   updates" consent and `policyVersion` (at most 32 of `A-Za-z0-9._-`) the
@@ -294,6 +303,8 @@ fly secrets set ALERT_EMAIL='<who gets alerts>'
   `0016`): the Stripe customer behind a paid plan, whether the address was ever
   proven at sign-in, and the switches for unreleased features (no row means off;
   who switched it last, cleared when that account is deleted).
+- `users.setup_answers` (migration `0035`): the app's setup answers, so signing in
+  on a new computer skips the questions. Only the fields in `SETUP_FIELDS`.
 
 ## Sign-in: Supabase Auth
 

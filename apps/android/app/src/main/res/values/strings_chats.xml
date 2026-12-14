@@ -96,6 +96,7 @@
     <string name="chats_archive">Archive</string>
     <string name="chats_chat_actions">Chat actions</string>
     <string name="chats_pinned">Pinned</string>
+    <string name="chats_incognito">Incognito chat</string>
     <string name="chats_working">Working</string>
     <string name="chats_prompts_waiting_one">1 prompt waiting to send</string>
     <string name="chats_prompts_waiting_other">%1$d prompts waiting to send</string>
@@ -130,7 +131,6 @@
     <string name="chats_group_status">Status</string>
     <string name="chats_group_date">Date</string>
     <string name="chats_group_none">None</string>
-    <string name="chats_sort_manual">Manual</string>
     <string name="chats_sort_updated">Last updated</string>
     <string name="chats_sort_name">Name</string>
     <string name="chats_move_up">Move %1$s up</string>

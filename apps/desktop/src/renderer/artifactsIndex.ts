@@ -83,11 +83,14 @@ export interface ArtifactEntry {
   at: number;
   /**
    * Linked from a reply, written by the agent and never linked, found in a project's designs folder,
-   * or another computer's file through Nekko Cloud (a read-only copy, #2748).
+   * another computer's file through Nekko Cloud (a read-only copy, #2748), or a copy of a file
+   * someone shared with you, kept when its link opened (read-only, #4728).
    */
-  source: 'linked' | 'written' | 'folder' | 'cloud';
+  source: 'linked' | 'written' | 'folder' | 'cloud' | 'shared';
   /** For a `cloud` file: the computer it came from. */
   device?: string;
+  /** For a `shared` file: the share it is a copy of. */
+  shareId?: string;
   /** A design saved more than once: every version, oldest first. The entry itself is the newest. */
   versions?: DesignVersion[];
 }

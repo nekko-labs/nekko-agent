@@ -1,0 +1,38 @@
+/* The card over Library while a share link opens (SharedFileLoader.tsx, #4720). */
+.shared-loader-veil {
+  position: absolute; inset: 0; z-index: 30; display: grid; place-items: center; padding: 20px;
+  background: color-mix(in srgb, var(--paper) 72%, transparent);
+  animation: shared-loader-fade var(--dur-med) var(--ease-out) both;
+}
+.shared-loader-veil[data-shared-loader='closing'] { animation: shared-loader-out 150ms var(--ease-out) forwards; pointer-events: none; }
+.shared-loader-card {
+  width: min(320px, 100%); display: flex; flex-direction: column; gap: 8px; padding: 20px;
+  border-radius: var(--radius-xl); background: var(--surface); box-shadow: var(--shadow-float);
+  animation: shared-loader-rise var(--dur-med) var(--ease-out) both;
+}
+.shared-loader-card h2 { margin: 0; font-size: 14px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.shared-loader-sub, .shared-loader-problem p { margin: 0; font-size: 12px; color: var(--ink-soft); }
+.shared-loader-meter { height: 4px; margin: 12px 0 8px; border-radius: 2px; overflow: hidden; background: var(--surface-2); }
+.shared-loader-meter i { display: block; height: 100%; background: var(--accent); transform-origin: left; transition: transform var(--dur-slow) var(--ease-out); }
+.shared-loader-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: 12px; }
+.shared-loader-steps li { display: flex; align-items: center; gap: 8px; color: var(--ink-faint); transition: color var(--dur-med) var(--ease-out); }
+.shared-loader-steps li[data-state='on'] { color: var(--ink); }
+.shared-loader-steps li[data-state='done'] { color: var(--success-text); }
+.shared-loader-mark { position: relative; flex: none; width: 14px; height: 14px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--line); }
+.shared-loader-mark[data-state='on'] { box-shadow: none; border: 1.5px solid var(--accent); border-right-color: transparent; animation: shared-loader-spin 800ms linear infinite; }
+.shared-loader-mark[data-state='done'] { box-shadow: none; background: var(--success); animation: shared-loader-pop var(--dur-med) var(--ease-out); }
+.shared-loader-mark svg { position: absolute; inset: 0; fill: none; stroke: var(--paper); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 12; stroke-dashoffset: 12; animation: shared-loader-draw 240ms 60ms var(--ease-out) forwards; }
+.shared-loader-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+@keyframes shared-loader-fade { from { opacity: 0; } }
+@keyframes shared-loader-out { to { opacity: 0; } }
+@keyframes shared-loader-rise { from { opacity: 0; transform: translateY(8px) scale(0.98); } }
+@keyframes shared-loader-spin { to { transform: rotate(360deg); } }
+@keyframes shared-loader-pop { from { opacity: 0.4; transform: scale(0.8); } }
+@keyframes shared-loader-draw { to { stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .shared-loader-card { animation-name: shared-loader-fade; }
+  .shared-loader-mark[data-state='on'] { animation: none; border-right-color: var(--accent); opacity: 0.6; }
+  .shared-loader-mark[data-state='done'] { animation: none; }
+  .shared-loader-mark svg { animation: none; stroke-dashoffset: 0; }
+  .shared-loader-meter i { transition: none; }
+}

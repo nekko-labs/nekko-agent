@@ -45,7 +45,9 @@ export const ALLOW = [
   { path: 'crates/nekko-workspace/src/memory.rs', level: 'profile', joins: ['memory'], why: "the profile's saved notes" },
   { path: 'crates/nekko-workspace/src/comments.rs', level: 'profile', joins: ['comments.json'], why: "the profile's comments" },
   { path: 'crates/nekko-workspace/src/design.rs', level: 'profile', joins: ['design.json'], why: "the profile's design boards" },
-  { path: 'crates/nekko-workspace/src/skills.rs', level: 'profile', joins: ['skills.json', 'vaizer.json'], why: "the profile's skills" },
+  { path: 'crates/nekko-workspace/src/skills.rs', level: 'profile', joins: ['skills.json', 'vaizer.json', 'plugins'], why: "the profile's skills, and the skills its plugins bring" },
+  { path: 'crates/nekko-plugins/src/store.rs', level: 'profile', joins: ['plugins'], why: "the profile's installed plugins" },
+  { path: 'crates/nekko-plugins/src/style.rs', level: 'profile', joins: ['FILE'], why: "the profile's look (customizations.json)" },
   { path: 'crates/nekko-workspace/src/benchmarks.rs', level: 'profile', joins: ['benchmarks.json'], why: "the profile's benchmark feed cache" },
 ];
 

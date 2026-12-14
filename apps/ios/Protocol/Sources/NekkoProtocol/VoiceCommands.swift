@@ -22,6 +22,28 @@ private func matches(_ re: NSRegularExpression, _ s: String) -> Bool { groups(re
 
 // Recognizers spell the wake word as they hear it: Nekko, Neko, Neco, Necko, Necco.
 private let wake = rx(#"^ne[ck][ck]?o\b[\s,:.!?-]*"#)
+/// The app-wide microphone is explicitly opened, so the address is optional.
+public func droppingNekkoAddress(_ text: String) -> String {
+    strip(wake, text.trimmingCharacters(in: .whitespacesAndNewlines))
+}
+
+/// Interpret spoken punctuation in message text, not in routing or chat names.
+public func formatSpokenPunctuation(_ text: String) -> String {
+    var result = text
+    for (pattern, replacement) in spokenMarks {
+        result = pattern.stringByReplacingMatches(in: result, range: NSRange(result.startIndex..., in: result), withTemplate: replacement)
+    }
+    return result.trimmingCharacters(in: .whitespacesAndNewlines)
+}
+
+private let spokenMarks: [(NSRegularExpression, String)] = [
+    (rx(#"[ \t]*\b(?:new paragraph)\b[ \t]*"#), "\n\n"),
+    (rx(#"[ \t]*\b(?:new line|newline)\b[ \t]*"#), "\n"),
+    (rx(#"[ \t]*\b(?:period|full stop)\b(?=\s|$)"#), "."),
+    (rx(#"[ \t]*\bcomma\b(?=\s|$)"#), ","),
+    (rx(#"[ \t]*\bquestion mark\b(?=\s|$)"#), "?"),
+    (rx(#"[ \t]*\bexclamation (?:mark|point)\b(?=\s|$)"#), "!"),
+]
 private let wakeOnly = rx(#"^ne[ck][ck]?o\b[\s,:.!?-]*$"#)
 private let newSession = rx(#"^(?:(?:create|start|open)(?: a)? new (?:session|chat|agent)|new (?:agent )?(?:session|chat|agent)|let's (?:make|start|create) a new (?:change|session|chat|task))$"#)
 private let archiveSession = rx(#"^(?:complete|finish|archive) (?:this|the current) (?:session|chat|agent)$"#)

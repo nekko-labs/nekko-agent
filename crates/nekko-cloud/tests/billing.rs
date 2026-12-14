@@ -141,6 +141,13 @@ fn validate_api_path_allows_known_prefixes_and_exact_account() {
     assert!(validate_api_path("/v1/account/closure/cancel"));
     assert!(validate_api_path("/v1/account/export"));
     assert!(validate_api_path("/v1/billing/plans"));
+    // Shared Library files (#4485): the app seals and sends shares through the proxy.
+    assert!(validate_api_path("/v1/shares"));
+    assert!(validate_api_path("/v1/shares/AAAAAAAAAAAAAAAAAAAAAA/people"));
+    assert!(validate_api_path("/v1/shares/suggest?q=ai"));
+    assert!(validate_api_path("/v1/s/AAAAAAAAAAAAAAAAAAAAAA"));
+    assert!(!validate_api_path("/v1/s/"));
+    assert!(!validate_api_path("/v1/sharesX"));
     assert!(validate_api_path("/v1/billing/checkout"));
     assert!(validate_api_path("/v1/referrals/me"));
     assert!(validate_api_path("/v1/offers/current"));

@@ -86,6 +86,7 @@ export const SIMPLE_ITEMS: readonly SimpleItem[] = [
   { id: 'engine', area: 'Models', label: 'Model server details', hint: 'Engine, load settings and advanced flags', platforms: D, default: 'hide' },
   { id: 'set-tools', area: 'Settings', label: 'Advanced settings', hint: 'Tools, agent loop, hooks, sandbox, developer pages and pairing a first computer', platforms: D, default: 'hide' },
   { id: 'ph-monitors', area: 'Phone · chats list', label: 'Monitors row', hint: 'Hardware and loaded models in Chats', platforms: P, default: 'auto', when: 'localModel' },
+  { id: 'statusbar', area: 'Window', label: 'Status bar', hint: 'Branch, folder, model, context used and CPU along the bottom of the window', platforms: D, default: 'hide' },
 ];
 
 /** Choices that differ from the defaults, by item id. */
@@ -162,8 +163,12 @@ export function pieceChoice(item: SimpleItem, on: boolean): SimpleVisibility | n
   return item.default === 'hide' ? null : 'hide';
 }
 
-/** Saved choices, keeping only known ids with values that item offers. Never throws. */
-export function parseSimpleChoices(raw: unknown): Record<string, SimpleVisibility> {
+/**
+ * Saved choices, keeping only known ids with values that item offers. Never
+ * throws. A choice equal to the default is dropped, unless `keepDefaults`: a
+ * Style plugin can move the default, so the person's own Show must stay.
+ */
+export function parseSimpleChoices(raw: unknown, keepDefaults = false): Record<string, SimpleVisibility> {
   let value = raw;
   if (typeof raw === 'string') {
     try { value = JSON.parse(raw); } catch { return {}; }
@@ -172,7 +177,7 @@ export function parseSimpleChoices(raw: unknown): Record<string, SimpleVisibilit
   const out: Record<string, SimpleVisibility> = {};
   for (const [id, v] of Object.entries(value)) {
     const item = BY_ID.get(id);
-    if (item && simpleOptions(item).includes(v as SimpleVisibility) && v !== item.default) out[id] = v as SimpleVisibility;
+    if (item && simpleOptions(item).includes(v as SimpleVisibility) && (keepDefaults || v !== item.default)) out[id] = v as SimpleVisibility;
   }
   return out;
 }
@@ -182,6 +187,8 @@ const WAS_DETAILED_ONLY = new Set(['worktree', 'logs', 'agent-monitor', 'ph-subt
 const OLD_AUTO = new Set(['hardware', 'ph-monitors']);
 /** Pieces that were part of Detailed's layout rather than a listed control. */
 const DETAILED_LAYOUT = ['change-lines', 'context-count'];
+/** Pieces added after the modes went: neither Simple nor Detailed had them, so a carry-over never turns them on. */
+const NEW_PIECES = new Set(['statusbar']);
 
 /**
  * Carries a Simple or Detailed setup over to Show and Hide, once, so nobody's
@@ -196,6 +203,7 @@ export function migrateModeChoices(expert: boolean, raw: unknown): Record<string
   const old = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
   const next: Record<string, SimpleVisibility> = {};
   for (const item of SIMPLE_ITEMS) {
+    if (NEW_PIECES.has(item.id)) continue;
     if (DETAILED_LAYOUT.includes(item.id)) { next[item.id] = expert ? 'show' : 'hide'; continue; }
     const fallback = WAS_DETAILED_ONLY.has(item.id) ? 'expert' : OLD_AUTO.has(item.id) ? 'auto' : 'show';
     const saved = old[item.id];

@@ -38,7 +38,8 @@ export const monitorsDefault = (level: DetailLevel) => level === 'detailed';
  */
 export const MINIMAL_HIDES = ['changes', 'context'] as const;
 
-const DESKTOP = SIMPLE_ITEMS.filter((i) => i.platforms.includes('desktop'));
+// The status bar is not a detail level: Detailed leaves it as it was.
+const DESKTOP = SIMPLE_ITEMS.filter((i) => i.platforms.includes('desktop') && i.id !== 'statusbar');
 
 /**
  * The What shows choices a level stands for. Regular is the defaults, Minimal

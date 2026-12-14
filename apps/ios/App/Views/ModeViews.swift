@@ -129,7 +129,7 @@ struct EffortGauge: View {
     let count: Int
     var size: CGFloat = 24
     @Environment(\.palette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
 
     var body: some View {
         let f = level.map { Double($0 + 1) / Double(max(1, count)) }
@@ -214,11 +214,9 @@ struct ModelEffortButton: View {
                 // The dial stays visible in either mode when effort is enabled.
                 if parts.effort { EffortGauge(level: level, count: levels.count, size: 16) }
                 if parts.model { Text(name).font(.footnote.weight(.medium)).foregroundStyle(palette.ink).lineLimit(1).truncationMode(.middle) }
-                Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(palette.inkFaint)
+                ChipCaret()
             }
-            .padding(.leading, 4).padding(.trailing, 8)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
+            .liftedChip(open: open)
         }
         .buttonStyle(.plain)
         .disabled(chat.savedAt != nil)
@@ -598,7 +596,7 @@ struct EffortSlider: View {
     var busy: Effort?
     var set: (Effort) -> Void
     @Environment(\.palette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     /// The stop under a finger mid-drag.
     @State private var dragged: Int?
 

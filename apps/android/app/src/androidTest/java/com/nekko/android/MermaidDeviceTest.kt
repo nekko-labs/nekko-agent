@@ -30,6 +30,16 @@ class MermaidDeviceTest {
         assertTrue(MermaidRenderer.cached(context, "graph TD\nA[Start] --> B{Ok?}\nB -->|yes| C[Ship]\nB -->|no| A", false, 320, 2f) != null)
     }
 
+    @Test fun cachedDrawingsKeepTheirOwnTheme() = runBlocking {
+        val source = "graph TD\nA[Start] --> B[Done]"
+        val smart = MermaidRenderer.draw(context, source, false, 320, 2f)
+        val funStyle = MermaidRenderer.draw(context, source, false, 320, 2f, MermaidRenderer.Theme.Fun)
+        assertTrue(smart.svg.contains("nekko-smart"))
+        assertTrue(funStyle.svg.contains("nekko-sunset"))
+        assertEquals(smart.svg, MermaidRenderer.cached(context, source, false, 320, 2f)?.svg)
+        assertEquals(funStyle.svg, MermaidRenderer.cached(context, source, false, 320, 2f, MermaidRenderer.Theme.Fun)?.svg)
+    }
+
     @Test fun theRendererCannotReachTheNetwork() = runBlocking {
         assertEquals("blocked", MermaidRenderer.networkProbe(context))
     }

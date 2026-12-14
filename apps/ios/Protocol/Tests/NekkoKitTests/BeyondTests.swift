@@ -224,6 +224,7 @@ final class BeyondTests: XCTestCase {
         XCTAssertEqual(id, "s_fork")
         XCTAssertEqual(c.callsTo(Channels.sessionFork).last, [.string("s1"), .string("u1")])
         XCTAssertEqual(s.drafts.draft("s_fork").text, "Find the bug", "the forked prompt waits in the new chat's message box")
+        XCTAssertEqual(s.drafts.draft("s_fork").images, ["data:image/jpeg;base64,AAAA"], "its photos come along; one the computer kept back stays out")
         _ = try await chat.fork(from: last)
         XCTAssertEqual(c.callsTo(Channels.sessionFork).last, [.string("s1")])
     }
@@ -298,6 +299,11 @@ final class BeyondTests: XCTestCase {
         // None to send (a photo it can't read): the viewer keeps the small copy.
         let none = try await chat.fullPhoto("u1", 1)
         XCTAssertNil(none)
+    }
+
+    func testAnIncognitoChatSaysSoInTheList() throws {
+        XCTAssertTrue(try XCTUnwrap(SessionSummary.from(["id": "s1", "incognito": true])).incognito)
+        XCTAssertFalse(try XCTUnwrap(SessionSummary.from(["id": "s2"])).incognito)
     }
 
     func testRowsLookUpTheirPullRequestsOnce() async throws {

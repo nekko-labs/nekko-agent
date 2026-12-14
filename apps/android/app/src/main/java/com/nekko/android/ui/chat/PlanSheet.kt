@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -19,6 +20,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.GenericShape
@@ -47,6 +50,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -81,9 +85,9 @@ import com.nekko.protocol.SessionSummary
  * The agent's plan as the desktop and the iPhone draw it (#2115, `PlanSheet.tsx`, PlanSheet.swift):
  * a sheet tucked behind the composer's top edge, with a touch of accent in its surface.
  *
- * Folded (the default) it is one or two lines: the step being worked (its mark, title,
- * pass and "2 of 4") and a row of chips for it. Tapping it opens the whole plan, every step with
- * its detail and chips; finished steps squeeze to their title and open or fold when tapped, except
+ * Folded, the timeline shows one stop per step, with an optional current title. A stop opens
+ * its step in the whole plan; the header opens the whole plan without selecting a step.
+ * Finished steps squeeze to their title and open or fold when tapped, except
  * the last one with results for the user (a PR, a check's evidence), which starts open. Chips are
  * placed by the app, not the model: sub-agents, PRs and task links. A step's check shows on its bullet.
  */
@@ -93,6 +97,7 @@ fun PlanSheet(plan: ChatViewModel.PlanUi, mode: PlanDisplay, onMode: (PlanDispla
     val p = Nekko.palette
     if (mode == PlanDisplay.HIDDEN) return
     var open by remember(mode) { mutableStateOf(mode == PlanDisplay.FULL) }
+    var selectedStep by remember(mode) { mutableStateOf<String?>(null) }
     var completedOpen by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     val tapped = remember { mutableStateMapOf<String, Boolean>() }
@@ -124,23 +129,30 @@ fun PlanSheet(plan: ChatViewModel.PlanUi, mode: PlanDisplay, onMode: (PlanDispla
             .semantics { contentDescription = sheetLabel }
             .testTag("chat.planSheet"),
     ) {
-        val compact = !open && !plan.current.squeezed
+        val compact = !open
         val configure: @Composable () -> Unit = {
             Box {
                 IconButton(onClick = { menu = true }, modifier = Modifier.size(32.dp)) {
                     Icon(painterResource(R.drawable.ic_plan_sliders), stringResource(R.string.plan_display_configure), tint = p.inkFaint, modifier = Modifier.size(18.dp))
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    PlanDisplay.entries.forEach { option -> DropdownMenuItem(text = { Text(stringResource(option.label)) }, onClick = { menu = false; open = option == PlanDisplay.FULL; onMode(option) }) }
+                    PlanDisplay.entries.forEach { option -> DropdownMenuItem(text = { Text(stringResource(option.label)) }, onClick = { menu = false; selectedStep = null; open = option == PlanDisplay.FULL; onMode(option) }) }
                 }
             }
         }
-        if (compact) Folded(plan, showPrs, onOpenChat, configure) { open = true }
+        if (compact) Folded(plan, mode, showPrs, onOpenChat, configure, onOpen = { selectedStep = null; open = true }) { step ->
+            if (step.squeezed) {
+                completedOpen = true
+                tapped[step.id] = true
+            }
+            selectedStep = step.id
+            open = true
+        }
         else {
             val done = AgentPlan.finished(steps)
             val openLabel = stringResource(R.string.plan_open_label, done, steps.size)
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 40.dp).clickable(role = Role.Button) { open = !open }
+                Modifier.fillMaxWidth().heightIn(min = 40.dp).clickable(role = Role.Button) { selectedStep = null; open = false }
                     .semantics(mergeDescendants = true) { contentDescription = openLabel }.testTag("chat.planOpen"),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -151,64 +163,68 @@ fun PlanSheet(plan: ChatViewModel.PlanUi, mode: PlanDisplay, onMode: (PlanDispla
                 Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null, tint = p.inkFaint, modifier = Modifier.size(18.dp))
             }
         }
-        val opened = AgentPlan.openByDefault(steps, plan.links)
-        Column(Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState())) {
-            val unfinished = steps.filterNot { it.squeezed }
-            val visible = if (compact) unfinished.filter { it.id != plan.current.id }.sortedBy { it.status != PlanStep.Status.ACTIVE }.take(if (mode == PlanDisplay.ONE) 0 else 2) else unfinished
-            val completed = steps.filter { it.squeezed }
-            @Composable fun StepRow(step: PlanStep) {
-                val own = plan.links[step.id]
-                val kids = own?.subagents.orEmpty().mapNotNull { id -> plan.children.firstOrNull { it.id == id } }
-                val prs = if (showPrs) own?.prs.orEmpty() else emptyList()
-                val chips = prs.isNotEmpty() || own?.projects?.isNotEmpty() == true || kids.isNotEmpty()
-                val more = step.detail != null || chips
-                val shown = !step.squeezed || (tapped[step.id] ?: (step.id == opened))
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .then(if (step.squeezed && more) Modifier.clickable { tapped[step.id] = !shown } else Modifier)
-                        .padding(vertical = 4.dp)
-                        .testTag("chat.planStep.${step.id}"),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    StepMark(step, plan.paused)
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                step.title, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                color = if (step.squeezed) p.inkSoft else p.ink,
-                                textDecoration = if (step.status == PlanStep.Status.SKIPPED) TextDecoration.LineThrough else null,
-                                modifier = Modifier.weight(1f),
-                            )
-                            PassLabel(step)
-                        }
-                        AnimatedVisibility(more && shown && (!compact || step.squeezed), enter = fadeIn(tween(120)), exit = fadeOut(tween(120))) {
-                            // Under the title: there is no loop-kind column before it any more (#2843).
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                step.detail?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = p.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                                if (chips) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    own?.projects.orEmpty().forEach { ProjectChip(it) }
-                                    kids.forEach { SubagentChip(it, onOpenChat) }
-                                    prs.forEach { PrChip(it, plan.prs) }
+        if (open) {
+            val opened = AgentPlan.openByDefault(steps, plan.links)
+            Column(Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState())) {
+                val unfinished = steps.filterNot { it.squeezed }
+                val completed = steps.filter { it.squeezed }
+                @Composable fun StepRow(step: PlanStep) {
+                    val own = plan.links[step.id]
+                    val kids = own?.subagents.orEmpty().mapNotNull { id -> plan.children.firstOrNull { it.id == id } }
+                    val prs = if (showPrs) own?.prs.orEmpty() else emptyList()
+                    val chips = prs.isNotEmpty() || own?.projects?.isNotEmpty() == true || kids.isNotEmpty()
+                    val more = step.detail != null || chips
+                    val shown = !step.squeezed || (tapped[step.id] ?: (step.id == opened))
+                    val requester = remember { BringIntoViewRequester() }
+                    if (selectedStep == step.id) LaunchedEffect(step.id) { requester.bringIntoView() }
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .bringIntoViewRequester(requester)
+                            .then(if (step.squeezed && more) Modifier.clickable { tapped[step.id] = !shown } else Modifier)
+                            .padding(vertical = 4.dp)
+                            .testTag("chat.planStep.${step.id}"),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        StepMark(step, plan.paused)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    step.title, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    color = if (step.squeezed) p.inkSoft else p.ink,
+                                    textDecoration = if (step.status == PlanStep.Status.SKIPPED) TextDecoration.LineThrough else null,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                PassLabel(step)
+                            }
+                            AnimatedVisibility(more && shown, enter = fadeIn(tween(120)), exit = fadeOut(tween(120))) {
+                                // Under the title: there is no loop-kind column before it any more (#2843).
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    step.detail?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = p.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                    if (chips) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        own?.projects.orEmpty().forEach { ProjectChip(it) }
+                                        kids.forEach { SubagentChip(it, onOpenChat) }
+                                        prs.forEach { PrChip(it, plan.prs) }
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            }
-            visible.forEach { step -> androidx.compose.runtime.key(step.id) { StepRow(step) } }
-            if (completed.isNotEmpty()) {
-                Text(stringResource(R.string.plan_completed_group, completed.size), style = MaterialTheme.typography.labelSmall,
-                    color = p.inkSoft, modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) { completedOpen = !completedOpen }
-                        .testTag("chat.planCompleted").padding(vertical = 4.dp))
-                if (completedOpen) completed.forEach { step -> androidx.compose.runtime.key(step.id) { StepRow(step) } }
+                unfinished.forEach { step -> androidx.compose.runtime.key(step.id) { StepRow(step) } }
+                if (completed.isNotEmpty()) {
+                    Text(stringResource(R.string.plan_completed_group, completed.size), style = MaterialTheme.typography.labelSmall,
+                        color = p.inkSoft, modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) { completedOpen = !completedOpen }
+                            .testTag("chat.planCompleted").padding(vertical = 4.dp))
+                    if (completedOpen) completed.forEach { step -> androidx.compose.runtime.key(step.id) { StepRow(step) } }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun Folded(plan: ChatViewModel.PlanUi, showPrs: Boolean, onOpenChat: (String) -> Unit, configure: @Composable () -> Unit, onOpen: () -> Unit) {
+private fun Folded(plan: ChatViewModel.PlanUi, mode: PlanDisplay, showPrs: Boolean, onOpenChat: (String) -> Unit, configure: @Composable () -> Unit, onOpen: () -> Unit, onPick: (PlanStep) -> Unit) {
     val p = Nekko.palette
     val steps = plan.plan
     val current = plan.current
@@ -222,7 +238,8 @@ private fun Folded(plan: ChatViewModel.PlanUi, showPrs: Boolean, onOpenChat: (St
     // The step's own task links, else the chat's (the first step's), which say what this work is for.
     val projects = own?.projects?.takeIf { it.isNotEmpty() } ?: steps.firstOrNull()?.let { plan.links[it.id]?.projects }.orEmpty()
     val position = steps.indexOfFirst { it.id == current.id } + 1
-    val label = stringResource(R.string.plan_folded_label, position, steps.size, current.title)
+    val title = if (mode == PlanDisplay.ONE) stringResource(R.string.plan_title) else current.title
+    val label = if (mode == PlanDisplay.ONE) title else stringResource(R.string.plan_folded_label, position, steps.size, current.title)
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 40.dp).clickable(role = Role.Button, onClick = onOpen)
@@ -230,22 +247,58 @@ private fun Folded(plan: ChatViewModel.PlanUi, showPrs: Boolean, onOpenChat: (St
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            StepMark(current, plan.paused)
             Text(
-                current.title, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                title, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 color = if (current.status == PlanStep.Status.DONE) p.inkSoft else p.ink, modifier = Modifier.weight(1f),
             )
-            PassLabel(current)
+            if (mode != PlanDisplay.ONE) PassLabel(current)
             configure()
             Text(stringResource(R.string.plan_position, position, steps.size), style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
             Icon(Icons.Filled.KeyboardArrowUp, contentDescription = null, tint = p.inkFaint, modifier = Modifier.size(18.dp))
         }
+        PlanTimeline(steps, plan.paused, onPick)
         if (plan.children.isNotEmpty() || shownPrs.isNotEmpty() || projects.isNotEmpty()) {
             Row(Modifier.padding(start = 20.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (plan.children.isNotEmpty()) SubagentSummary(plan.children)
                 shownPrs.forEach { PrChip(it, plan.prs) }
                 projects.forEach { ProjectChip(it) }
             }
+        }
+    }
+}
+
+/** Each stop owns half the track on either side, keeping the line off the glyph. */
+@Composable
+private fun PlanTimeline(steps: List<PlanStep>, paused: Boolean, onPick: (PlanStep) -> Unit) {
+    val p = Nekko.palette
+    val track = p.inkFaint.copy(alpha = 0.45f)
+    val lastFinished = steps.indexOfLast { it.squeezed }
+    BoxWithConstraints(Modifier.fillMaxWidth().testTag("chat.planTimeline")) {
+        val slot = maxOf(48.dp, maxWidth / steps.size)
+        Row(Modifier.horizontalScroll(rememberScrollState())) {
+            steps.forEachIndexed { index, step -> androidx.compose.runtime.key(step.id) {
+                val label = stringResource(R.string.plan_timeline_step, index + 1, steps.size, step.title, stepStatusLabel(step, paused))
+                Box(
+                    Modifier.size(slot, 48.dp).clickable(role = Role.Button) { onPick(step) }
+                        .semantics { contentDescription = label }.testTag("chat.planStop.${step.id}"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Row(Modifier.fillMaxWidth().height(1.dp)) {
+                        Box(Modifier.weight(1f).height(1.dp).background(when {
+                            index == 0 -> Color.Transparent
+                            index <= lastFinished -> p.success
+                            else -> track
+                        }))
+                        Box(Modifier.width(20.dp))
+                        Box(Modifier.weight(1f).height(1.dp).background(when {
+                            index == steps.lastIndex -> Color.Transparent
+                            index < lastFinished -> p.success
+                            else -> track
+                        }))
+                    }
+                    StepMark(step, paused, decorative = true)
+                }
+            } }
         }
     }
 }
@@ -257,7 +310,7 @@ private fun Folded(plan: ChatViewModel.PlanUi, showPrs: Boolean, onOpenChat: (St
  * struck ring when skipped. With evidence attached the bullet opens it.
  */
 @Composable
-private fun StepMark(step: PlanStep, paused: Boolean) {
+private fun StepMark(step: PlanStep, paused: Boolean, decorative: Boolean = false) {
     val p = Nekko.palette
     val check = step.verification?.status?.takeIf { it != PlanStep.Verification.Status.PENDING && it != PlanStep.Verification.Status.UNKNOWN }
     val running = check == PlanStep.Verification.Status.ACTIVE || (check == null && step.status == PlanStep.Status.ACTIVE)
@@ -269,6 +322,27 @@ private fun StepMark(step: PlanStep, paused: Boolean) {
         step.status == PlanStep.Status.SKIPPED -> Icons.Outlined.Block to p.inkFaint
         else -> Icons.Outlined.Circle to p.inkFaint
     }
+    if (decorative) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(13.dp))
+        return
+    }
+    val evidence = step.verification?.safeEvidence
+    val uri = LocalUriHandler.current
+    val described = stepStatusLabel(step, paused)
+    val withEvidence = stringResource(R.string.plan_open_evidence, described)
+    Box(
+        Modifier.size(14.dp)
+            .then(if (evidence != null) Modifier.clickable(role = Role.Button) { runCatching { uri.openUri(evidence) } } else Modifier)
+            .semantics { contentDescription = if (evidence != null) withEvidence else described },
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(13.dp)) }
+}
+
+
+@Composable
+private fun stepStatusLabel(step: PlanStep, paused: Boolean): String {
+    val check = step.verification?.status?.takeIf { it != PlanStep.Verification.Status.PENDING && it != PlanStep.Verification.Status.UNKNOWN }
+    val running = check == PlanStep.Verification.Status.ACTIVE || (check == null && step.status == PlanStep.Status.ACTIVE)
     val words = when {
         running && paused -> stringResource(R.string.plan_paused)
         step.verification != null -> step.verification!!.label
@@ -279,16 +353,7 @@ private fun StepMark(step: PlanStep, paused: Boolean) {
             PlanStep.Status.PENDING -> R.string.plan_pending
         })
     }
-    val evidence = step.verification?.safeEvidence
-    val uri = LocalUriHandler.current
-    val described = if (step.verification == null) words else stringResource(R.string.plan_agent_reported, words)
-    val withEvidence = stringResource(R.string.plan_open_evidence, described)
-    Box(
-        Modifier.size(14.dp)
-            .then(if (evidence != null) Modifier.clickable(role = Role.Button) { runCatching { uri.openUri(evidence) } } else Modifier)
-            .semantics { contentDescription = if (evidence != null) withEvidence else described },
-        contentAlignment = Alignment.Center,
-    ) { Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(13.dp)) }
+    return if (step.verification == null) words else stringResource(R.string.plan_agent_reported, words)
 }
 
 

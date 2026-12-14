@@ -15,6 +15,14 @@ export interface McpServerConfig {
   enabled: boolean;
 }
 
+/** The plugin a connector came with (#4329). Such connectors are never in settings: they come and go with their plugin. */
+export interface McpServerPlugin {
+  id: string;
+  name: string;
+  /** The connector's id inside the plugin. */
+  connector: string;
+}
+
 /** A tool exposed by an MCP server. */
 export interface McpToolInfo {
   name: string;
@@ -64,4 +72,6 @@ export interface McpServerStatus {
   connected: boolean;
   tools: McpToolInfo[];
   error?: string;
+  /** Set when a plugin brought this connector. */
+  plugin?: McpServerPlugin;
 }

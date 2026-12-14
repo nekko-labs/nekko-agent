@@ -214,6 +214,16 @@ async fn one_daemon_pairs_with_another_and_calls_across() {
     let read = window.call("computers:call", json!([id, "session:get", [chat_id]])).await.unwrap();
     assert_eq!(read["id"], json!(chat_id));
 
+    // An unsent draft is written to and read from the host, not the laptop.
+    let draft = json!({ "text": "unsent @computer:text", "images": [], "videos": ["data:video/webm;base64,AAAA"] });
+    let saved = window.call("session:setComposerDraft", json!([qualified, "", draft])).await.unwrap();
+    let expected = json!({ "revision": saved["revision"], "draft": draft });
+    assert_eq!(window.call("session:getComposerDraft", json!([qualified])).await.unwrap(), expected);
+    assert_eq!(post(host.port, "session:getComposerDraft", json!([chat_id]), Some(TOKEN)).await, (200, expected));
+    assert_eq!(post(laptop.port, "session:getComposerDraft", json!([chat_id]), Some(TOKEN)).await.0, 400);
+    let sweep = window.call("session:delete", json!([qualified, { "onlyIfNoComposerDraft": true }])).await.unwrap_err();
+    assert!(sweep.contains("composer-draft-present:"), "{sweep}");
+
     // It has the computer class, and no reach into the host's accounts.
     let replay = window.call("computers:call", json!([id, "agent:replay", [chat_id]])).await.unwrap();
     assert!(replay.is_null(), "{replay}");

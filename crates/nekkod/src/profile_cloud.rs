@@ -67,6 +67,7 @@ pub fn open(
         })
     };
     let busy = running.clone();
+    let cloud_sessions = sessions.clone();
     let cloud = Cloud::new(nekko_cloud::Options {
         vault,
         dir,
@@ -77,6 +78,20 @@ pub fn open(
         busy: Arc::new(move |id| busy.get().is_some_and(|t| t.running_sessions().iter().any(|s| s == id))),
     });
     cloud.attach_reusable(crate::reusable::store(settings.store.clone(), scope.dir().to_path_buf()));
+    cloud.attach_prefs(crate::prefs_sync::store(settings.store.clone(), scope.dir().to_path_buf(), hub.clone()));
+    {
+        // A store-level notifier covers setOptions, cascades and complete_session alike.
+        // Keep only a weak reference: Cloud itself holds the session store.
+        let weak = Arc::downgrade(&cloud);
+        crate::archive_sync::start(&cloud_sessions, move || {
+            let cloud = weak.upgrade();
+            async move {
+                if let Some(cloud) = cloud {
+                    let _ = cloud.sync_archive_change().await;
+                }
+            }
+        });
+    }
     cloud
 }
 

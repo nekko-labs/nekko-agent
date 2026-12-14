@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bottomRange, isPinned, prefixOffsets, rangeFor, rowAt, shiftAbove } from './virtualGeometry.js';
+import { bottomRange, covers, isPinned, overlaps, prefixOffsets, rangeFor, rowAt, shiftAbove } from './virtualGeometry.js';
 
 const sizes = [100, 50, 200, 25, 125]; // starts: 0 100 150 350 375, total 500
 const offsets = prefixOffsets(sizes.length, (i) => sizes[i]);
@@ -24,6 +24,26 @@ describe('virtual transcript geometry', () => {
     expect(rangeFor(offsets, 120, 200, 0)).toEqual({ start: 1, end: 3 });
     expect(rangeFor(offsets, 120, 200, 160)).toEqual({ start: 0, end: 4 });
     expect(rangeFor(prefixOffsets(0, () => 0), 0, 100, 50)).toEqual({ start: 0, end: 0 });
+  });
+
+  it('keeps a rendered window while it still reaches past the viewport by the margin', () => {
+    // Rows 1-3 span 100..375.
+    expect(covers(offsets, { start: 1, end: 4 }, 150, 300, 50)).toBe(true);
+    expect(covers(offsets, { start: 1, end: 4 }, 150, 300, 51)).toBe(false);
+    expect(covers(offsets, { start: 1, end: 4 }, 120, 200, 50)).toBe(false);
+    // The list's ends count as covered: nothing is past them to render.
+    expect(covers(offsets, { start: 0, end: 2 }, 0, 100, 400)).toBe(false);
+    expect(covers(offsets, { start: 0, end: 5 }, 0, 100, 400)).toBe(true);
+    // A window left over from a longer or shorter list is not trusted.
+    expect(covers(offsets, { start: 3, end: 9 }, 400, 450, 0)).toBe(false);
+    expect(covers(prefixOffsets(0, () => 0), { start: 0, end: 0 }, 0, 100, 50)).toBe(true);
+  });
+
+  it('tells a window that still touches the viewport from one left behind', () => {
+    expect(overlaps(offsets, { start: 1, end: 3 }, 300, 400)).toBe(true);
+    expect(overlaps(offsets, { start: 1, end: 3 }, 350, 450)).toBe(false);
+    expect(overlaps(offsets, { start: 3, end: 5 }, 0, 350)).toBe(false);
+    expect(overlaps(offsets, { start: 0, end: 0 }, 0, 100)).toBe(false);
   });
 
   it('renders the newest rows when pinned to the bottom', () => {

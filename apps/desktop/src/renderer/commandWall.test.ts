@@ -357,6 +357,19 @@ describe('persistence', () => {
     const loaded = loadWallState(storage);
     expect(allPanes(loaded.root).map((p) => p.refId)).toEqual(['a']);
   });
+  it("keeps a plugin's panel by its surface id, even while the plugin is off (#4332)", () => {
+    const storage = memory();
+    storage.setItem(WALL_STATE_KEY, JSON.stringify({ root: { id: 'split_1', dir: 'row', children: [{ id: 'pane_2', kind: 'com.example.gpu:wall', refId: '' }, { id: 'pane_3', kind: 'chat', refId: 'a' }, { id: 'pane_4', kind: 'nothing:', refId: '' }], sizes: [0.3, 0.4, 0.3] } }));
+    const loaded = loadWallState(storage);
+    expect(allPanes(loaded.root).map((p) => p.kind)).toEqual(['com.example.gpu:wall', 'chat']);
+  });
+});
+
+describe('the surface registry', () => {
+  it('draws the dock from the registry, in its order', () => {
+    expect(MONITORS.map((m) => m.key)).toEqual(['running', 'hardware', 'utilization', 'budget', 'git']);
+    expect(MONITORS[0]).toEqual({ key: 'running', label: 'Running', blurb: 'What Nekko is running and which chat started it' });
+  });
 });
 
 describe('the setting', () => {

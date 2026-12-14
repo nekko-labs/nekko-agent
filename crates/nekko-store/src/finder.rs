@@ -174,10 +174,60 @@ struct Call {
     input: Input,
 }
 
+/// A list of names (skills): the strings in it, whatever else a damaged file holds.
+#[derive(Default)]
+struct Names(Vec<String>);
+
+impl<'de> Deserialize<'de> for Names {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> Visitor<'de> for V {
+            type Value = Names;
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("any JSON value")
+            }
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Names, A::Error> {
+                let mut out = Vec::new();
+                while let Some(name) = seq.next_element::<Str>()? {
+                    out.extend(name.0.filter(|n| !n.is_empty()));
+                }
+                Ok(Names(out))
+            }
+            fn visit_unit<E>(self) -> Result<Names, E> {
+                Ok(Names::default())
+            }
+            fn visit_bool<E>(self, _: bool) -> Result<Names, E> {
+                Ok(Names::default())
+            }
+            fn visit_i64<E>(self, _: i64) -> Result<Names, E> {
+                Ok(Names::default())
+            }
+            fn visit_u64<E>(self, _: u64) -> Result<Names, E> {
+                Ok(Names::default())
+            }
+            fn visit_f64<E>(self, _: f64) -> Result<Names, E> {
+                Ok(Names::default())
+            }
+            fn visit_str<E>(self, _: &str) -> Result<Names, E> {
+                Ok(Names::default())
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Names, A::Error> {
+                while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+                Ok(Names::default())
+            }
+        }
+        d.deserialize_any(V)
+    }
+}
+
 #[derive(Deserialize, Default)]
 struct Skill {
     #[serde(default)]
     input: Str,
+    #[serde(default)]
+    name: Str,
+    #[serde(default)]
+    names: Names,
 }
 
 #[derive(Deserialize, Default)]
@@ -214,6 +264,8 @@ struct Chat {
     workspace_id: Str,
     #[serde(default, rename = "gitWorktrees")]
     git_worktrees: Option<HashMap<String, Worktree>>,
+    #[serde(default, rename = "approachSkills")]
+    approach_skills: Names,
     #[serde(default)]
     messages: Option<Vec<Message>>,
 }
@@ -247,12 +299,24 @@ pub fn text_view(bytes: &[u8]) -> Option<Value> {
         let calls: Vec<Value> =
             if role == "assistant" { m.tool_calls.0.iter().filter_map(call_json).collect() } else { Vec::new() };
         let skill_input = m.skill.as_ref().and_then(|s| s.input.0.clone()).filter(|s| !s.is_empty());
+        // Which skills ran (the usage count behind the Skills picker's quick list): every name, or the one.
+        let skill_names: Vec<String> = m.skill.as_ref().map_or_else(Vec::new, |s| {
+            if s.names.0.is_empty() {
+                s.name.0.clone().filter(|n| !n.is_empty()).into_iter().collect()
+            } else {
+                s.names.0.clone()
+            }
+        });
         if content.trim().is_empty() && calls.is_empty() {
             continue;
         }
         let mut msg = json!({ "id": m.id.0, "role": role, "content": content, "createdAt": m.created_at.0 });
-        if let Some(input) = skill_input {
-            msg["skill"] = json!({ "input": input });
+        if skill_input.is_some() || !skill_names.is_empty() {
+            let mut skill = json!({ "input": skill_input.unwrap_or_default() });
+            if !skill_names.is_empty() {
+                skill["names"] = json!(skill_names);
+            }
+            msg["skill"] = skill;
         }
         if !calls.is_empty() {
             msg["toolCalls"] = Value::Array(calls);
@@ -266,6 +330,9 @@ pub fn text_view(bytes: &[u8]) -> Option<Value> {
         "workspaceId": chat.workspace_id.0,
         "messages": out,
     });
+    if !chat.approach_skills.0.is_empty() {
+        view["approachSkills"] = json!(chat.approach_skills.0);
+    }
     // `basePathOf` reads only the primary folder's checkout.
     if let (Some(ws), Some(trees)) = (view["workspaceId"].as_str().map(str::to_string), &chat.git_worktrees)
         && let Some(path) = trees.get(&ws).and_then(|w| w.path.0.as_deref())

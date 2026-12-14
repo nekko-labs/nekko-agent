@@ -200,7 +200,12 @@ fn m1_max_uses_live_shared_memory_and_starts_at_one_session() {
         layers: Some(24.0),
         head_dim: Some(128.0),
         max_context: Some(1048576.0),
-        kv_layout: Some(KvLayout { full_per_token: 8192.0, sliding_per_token: 40960.0, sliding_window: 1024.0 }),
+        kv_layout: Some(KvLayout {
+            full_per_token: 8192.0,
+            sliding_per_token: 40960.0,
+            sliding_window: 1024.0,
+            ..KvLayout::default()
+        }),
         ..ModelFacts::default()
     };
     let hw = Hardware { unified: true, ..machine(64.0, 58.0, 64.0, 52.0) };

@@ -67,6 +67,20 @@ object VoiceCommands {
         return VoiceIntent.Unknown(trimmed)
     }
 
+    fun droppingNekkoAddress(text: String) = text.trim().replaceFirst(rx("""^ne[ck][ck]?o\b[\s,:.!?-]*"""), "")
+
+    private val spokenMarks = listOf(
+        "new paragraph" to "\n\n", "new line|newline" to "\n", "period|full stop" to ".",
+        "comma" to ",", "question mark" to "?", "exclamation (?:mark|point)" to "!",
+    ).map { (words, mark) ->
+        val after = if (mark.startsWith("\n")) """[ \t]*""" else """(?=\s|$)"""
+        rx("""[ \t]*\b(?:$words)\b$after""") to mark
+    }
+
+    fun formatSpokenPunctuation(text: String) = spokenMarks.fold(text) { current, (pattern, mark) ->
+        current.replace(pattern, mark)
+    }.trim()
+
     fun spellNekko(text: String) = text.replace(rx("""\bne[ck][ck]?o\b"""), "Nekko")
 
     fun split(text: String): List<VoiceIntent> {

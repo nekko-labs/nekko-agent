@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IDE look v2: option B, the composer as a terminal panel</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:24px 16px 48px;background:#05060b;color:#eaeaf4;font:14px/1.45 Geist,system-ui,-apple-system,"Segoe UI",sans-serif}
+header.top{margin:0 0 20px;max-width:1100px}
+header.top h1{font-size:20px;font-weight:600;margin:0 0 6px}
+header.top p{margin:0;color:#a3a4b6;font-size:12px}
+.canvas{display:flex;flex-wrap:wrap;gap:40px;align-items:flex-start}
+figure{margin:0}
+figcaption{font-size:12px;color:#a3a4b6;margin:0 0 10px;max-width:1100px}
+figcaption b{color:#eaeaf4;font-weight:600;font-size:14px;display:block;margin-bottom:4px}
+pre{margin:0;font:inherit;white-space:pre}
+.k{color:var(--k)}.s{color:var(--s)}.f{color:var(--fn)}.c{color:var(--cm)}
+
+.ide{--paper:#1e1f22;--surface:#26282c;--surface2:#2e3035;--line:#393b40;--ink:#dfe1e5;--soft:#a9adb5;--faint:#868a92;--accent:#4d9df8;--onaccent:#0b0c14;--wash:#ffffff10;--k:#cf8ef4;--s:#8fc47a;--fn:#61afef;--cm:#7a7e85;--ok:#5cc28d;--warn:#e0a44a;--danger:#e0574a}
+.ide.light{--paper:#ffffff;--surface:#f7f8fa;--surface2:#eef0f3;--line:#dcdfe4;--ink:#1f2328;--soft:#4b525c;--faint:#6a717b;--accent:#2f6fdb;--onaccent:#ffffff;--wash:#0000000a;--k:#8a3fd1;--s:#3f7d2b;--fn:#1f62c9;--cm:#6a717b;--ok:#2f8a5b;--warn:#a8670c;--danger:#c0392b}
+.ide{background:var(--paper);color:var(--ink);font:12.5px/1.55 "Geist Mono",ui-monospace,SFMono-Regular,Menlo,monospace}
+
+.win{width:1100px;height:680px;border-radius:12px;overflow:hidden;box-shadow:0 12px 40px #000a;display:grid;grid-template-columns:44px 1fr 240px;grid-template-rows:30px 34px 1fr auto 24px}
+.tb{grid-column:1/-1;grid-row:1;display:flex;align-items:center;justify-content:center;font-size:12px;color:var(--soft);background:var(--surface);box-shadow:inset 0 -1px var(--line)}
+.act{grid-column:1;grid-row:2/5;background:var(--surface);box-shadow:inset -1px 0 var(--line);display:flex;flex-direction:column;align-items:center;gap:18px;padding-top:12px}
+.act svg{width:20px;height:20px;stroke:var(--faint);fill:none;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
+.act .on svg{stroke:var(--ink)}.act .on{box-shadow:-12px 0 0 -10px var(--accent)}
+.act .sp{flex:1}
+.tabs{grid-column:2;grid-row:2;display:flex;background:var(--surface);box-shadow:inset 0 -1px var(--line)}
+.tab{padding:0 14px;display:flex;align-items:center;gap:8px;color:var(--faint);box-shadow:inset -1px 0 var(--line);white-space:nowrap}
+.tab.on{background:var(--paper);color:var(--ink);box-shadow:inset 0 2px var(--accent),inset -1px 0 var(--line)}
+.tab .x{opacity:.45}.tab .st{font-size:10px}
+.st.run{color:var(--ok)}.st.ask{color:var(--warn)}.st.idle{color:var(--faint)}
+.tabs .plus{padding:0 12px;display:flex;align-items:center;color:var(--faint)}
+.side-h{grid-column:3;grid-row:2;background:var(--surface);box-shadow:inset 1px 0 var(--line),inset 0 -1px var(--line);display:flex;align-items:center;padding:0 12px;font-size:11px;letter-spacing:.04em;color:var(--soft)}
+.main{grid-column:2;grid-row:3;padding:14px 22px;display:flex;flex-direction:column;gap:8px;overflow:hidden}
+.who{color:var(--faint);font-size:11px}.who.me{color:var(--accent)}
+.code{padding:8px 12px;background:var(--surface);box-shadow:inset 2px 0 var(--line)}
+ul{margin:0;padding-left:18px}
+.tool{color:var(--soft)}.tool b{color:var(--ink);font-weight:500}
+.side{grid-column:3;grid-row:3/5;background:var(--surface);box-shadow:inset 1px 0 var(--line);padding:8px 12px;display:flex;flex-direction:column;gap:6px;font-size:11.5px;color:var(--soft)}
+.side .sec{color:var(--ink);font-size:11px;letter-spacing:.04em;margin-top:6px}
+.side .row{display:flex;justify-content:space-between}
+.bar{height:5px;background:var(--wash)}.bar i{display:block;height:100%}
+.status{grid-column:1/-1;grid-row:5;background:var(--accent);color:var(--onaccent);display:flex;align-items:center;gap:18px;padding:0 10px;font-size:11.5px}
+.status .sp{flex:1}
+
+/* The composer as a terminal panel */
+.term{grid-column:2;grid-row:4;background:var(--paper);box-shadow:inset 0 1px var(--line);display:flex;flex-direction:column}
+.term-h{display:flex;align-items:center;gap:16px;padding:0 10px 0 14px;height:30px;font-size:11px;letter-spacing:.04em;color:var(--faint);box-shadow:inset 0 -1px var(--line)}
+.term-h .on{color:var(--ink);box-shadow:0 1px 0 var(--accent);padding:6px 0}
+.term-h .sp{flex:1}
+.term-h .ic{letter-spacing:0;font-size:13px;color:var(--faint)}
+.term-in{padding:10px 14px 6px;display:flex;gap:10px;min-height:64px}
+.term-in .pr{color:var(--accent);font-weight:600}
+.term-in .ph{color:var(--faint)}
+.term-in .txt{color:var(--ink);white-space:pre-wrap;flex:1}
+.caret{display:inline-block;width:7px;height:15px;background:var(--ink);vertical-align:-3px;margin-left:1px}
+.term-bar{display:flex;align-items:center;gap:6px;padding:4px 10px 8px 10px;font-size:11.5px;color:var(--soft)}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:2px 8px;border-radius:2px}
+.chip:hover,.chip.hl{background:var(--wash);color:var(--ink)}
+.chip .dim{color:var(--faint)}
+.chip .caretdn{font-size:9px;color:var(--faint)}
+.term-bar .sp{flex:1}
+.meter{display:inline-flex;align-items:center;gap:6px;color:var(--faint)}
+.meter i{width:10px;height:10px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--ok);border-right-color:var(--ok)}
+.key{color:var(--faint);font-size:11px}
+.send{color:var(--faint)}.send.on{color:var(--accent)}
+.stop{color:var(--danger)}
+
+/* Close-ups */
+.close{width:700px;border-radius:10px;overflow:hidden;box-shadow:0 12px 40px #000a}
+.menu{position:absolute;bottom:40px;left:10px;width:260px;background:var(--surface);box-shadow:0 0 0 1px var(--line),0 12px 30px #0008;padding:4px 0;font-size:12px}
+.menu .mh{padding:4px 12px;font-size:10.5px;letter-spacing:.04em;color:var(--faint)}
+.menu .mi{display:flex;justify-content:space-between;padding:4px 12px;color:var(--soft)}
+.menu .mi.on{background:var(--accent);color:var(--onaccent)}
+.menu .mi .r{color:inherit;opacity:.7}
+.rel{position:relative}
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>IDE look v2: option B, the composer as a terminal panel</h1>
+  <p>Davide picked B from v1 (frame B). Changes: chats open like files in tabs; the left bar as in v1; everything that was in the composer (where you type, model, folder, mode, context) becomes a panel docked at the bottom, like the terminal panel of a code editor: its own header, a ❯ prompt, and its controls in the panel's bar. Same layout and controls as today, only arranged and drawn like an editor.</p>
+</header>
+
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-agents" viewBox="0 0 20 20"><rect x="3" y="4" width="14" height="12" rx="1"/><path d="M3 8h14M7 8v8"/></symbol>
+  <symbol id="i-files" viewBox="0 0 20 20"><path d="M5 3h6l4 4v10H5z"/><path d="M11 3v4h4"/></symbol>
+  <symbol id="i-search" viewBox="0 0 20 20"><circle cx="9" cy="9" r="5"/><path d="M13 13l4 4"/></symbol>
+  <symbol id="i-git" viewBox="0 0 20 20"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="15" r="2"/><circle cx="14" cy="8" r="2"/><path d="M6 7v6M14 10c0 3-4 3-8 3"/></symbol>
+  <symbol id="i-plug" viewBox="0 0 20 20"><path d="M7 3v4M13 3v4M5 7h10v3a5 5 0 0 1-10 0zM10 15v2"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 20 20"><circle cx="10" cy="10" r="2.5"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M4.7 15.3l1.4-1.4M13.9 6.1l1.4-1.4"/></symbol>
+</svg>
+
+<div class="canvas">
+
+<!-- 1 -->
+<figure><figcaption><b>1 · IDE Dark, an agent working.</b> Chats are tabs (● working, ? needs you, ○ idle); + opens a new chat. The conversation reads like a log. At the bottom, the Message panel: the ❯ prompt where you type, and under it model, folder, mode, context and send, as today, drawn as the panel's bar. Monitors on the right, the status bar at the bottom.</figcaption>
+<div class="win ide">
+  <div class="tb">sync-client — Nekko Agent</div>
+  <nav class="act"><span class="on"><svg><use href="#i-agents"/></svg></span><span><svg><use href="#i-files"/></svg></span><span><svg><use href="#i-search"/></svg></span><span><svg><use href="#i-git"/></svg></span><span><svg><use href="#i-plug"/></svg></span><span class="sp"></span><span style="margin-bottom:12px"><svg><use href="#i-gear"/></svg></span></nav>
+  <div class="tabs"><div class="tab on"><span class="st run">●</span>back-off-failed-requests <span class="x">×</span></div><div class="tab"><span class="st ask">?</span>add-metrics <span class="x">×</span></div><div class="tab"><span class="st idle">○</span>fix-flaky-test <span class="x">×</span></div><div class="plus">+</div></div>
+  <div class="side-h">MONITORS</div>
+  <div class="main">
+    <div class="who me">you</div>
+    <div>Requests to the sync service fail in bursts. Can you make the client retry more politely?</div>
+    <div class="who">agent · opus 5.5</div>
+    <div class="tool">▸ <b>read</b> src/net/retry.ts</div>
+    <div class="tool">▸ <b>edit</b> src/net/retry.ts <span style="color:var(--ok)">+6</span> <span style="color:var(--danger)">−1</span></div>
+    <div>The retry loop never backs off, so a flaky upstream gets hit at full speed. I added exponential backoff with jitter and a cap:</div>
+    <div class="code"><pre><span class="k">export async function</span> <span class="f">withRetry</span>&lt;T&gt;(run, tries = <span class="s">5</span>) {
+  <span class="k">for</span> (<span class="k">let</span> attempt = <span class="s">0</span>; ; attempt++) {
+    <span class="k">try</span> { <span class="k">return await</span> <span class="f">run</span>() }
+    <span class="k">catch</span> (error) { <span class="k">await</span> <span class="f">sleep</span>(<span class="f">backoff</span>(attempt)) }
+  }
+}</pre></div>
+    <div class="tool">▸ <b>run</b> npm test <span style="color:var(--faint)">…</span></div>
+  </div>
+  <aside class="side">
+    <div class="sec">RUNNING</div><div class="row"><span>back-off-failed-requests</span><span style="color:var(--ok)">●</span></div>
+    <div class="sec">HARDWARE</div><div class="row"><span>cpu</span><span>23%</span></div><div class="bar"><i style="width:23%;background:var(--accent)"></i></div><div class="row"><span>mem</span><span>12.0/32.0 GiB</span></div><div class="bar"><i style="width:38%;background:var(--k)"></i></div>
+    <div class="sec">UTILIZATION</div><div class="row"><span>session</span><span>34%</span></div><div class="bar"><i style="width:34%;background:var(--s)"></i></div><div class="row"><span>weekly</span><span>21%</span></div>
+  </aside>
+  <div class="term">
+    <div class="term-h"><span class="on">MESSAGE</span><span>QUEUE 1</span><span class="sp"></span><span class="ic">⌃`</span><span class="ic">⤢</span><span class="ic">×</span></div>
+    <div class="term-in"><span class="pr">❯</span><span class="txt">also add a test for the cap at 30 seconds<span class="caret"></span></span></div>
+    <div class="term-bar"><span class="chip">+</span><span class="chip">◔ Opus 5.5 <span class="caretdn">▾</span></span><span class="chip">▣ agent-nekko <span class="caretdn">▾</span></span><span class="chip"><span class="dim">mode</span> Custom <span class="caretdn">▾</span></span><span class="sp"></span><span class="meter"><i></i>276k / 1m</span><span class="chip">🎙</span><span class="chip stop">■ stop</span></div>
+  </div>
+  <div class="status"><span>⎇ main</span><span>~/code/sync-client</span><span class="sp"></span><span>opus 5.5</span><span>276k / 1m</span><span>cpu 23%</span></div>
+</div></figure>
+
+<!-- 2 -->
+<figure><figcaption><b>2 · IDE Light, the agent waiting for you.</b> The same screen in the light theme. The tab shows done (✓); the panel is empty, the prompt waits, send lights up once you type.</figcaption>
+<div class="win ide light">
+  <div class="tb">sync-client — Nekko Agent</div>
+  <nav class="act"><span class="on"><svg><use href="#i-agents"/></svg></span><span><svg><use href="#i-files"/></svg></span><span><svg><use href="#i-search"/></svg></span><span><svg><use href="#i-git"/></svg></span><span><svg><use href="#i-plug"/></svg></span><span class="sp"></span><span style="margin-bottom:12px"><svg><use href="#i-gear"/></svg></span></nav>
+  <div class="tabs"><div class="tab on"><span class="st idle">✓</span>back-off-failed-requests <span class="x">×</span></div><div class="tab"><span class="st ask">?</span>add-metrics <span class="x">×</span></div><div class="tab"><span class="st idle">○</span>fix-flaky-test <span class="x">×</span></div><div class="plus">+</div></div>
+  <div class="side-h">MONITORS</div>
+  <div class="main">
+    <div class="who me">you</div>
+    <div>Requests to the sync service fail in bursts. Can you make the client retry more politely?</div>
+    <div class="who">agent · opus 5.5</div>
+    <div class="tool">▸ <b>edit</b> src/net/retry.ts <span style="color:var(--ok)">+6</span> <span style="color:var(--danger)">−1</span></div>
+    <div>The retry loop never backs off, so a flaky upstream gets hit at full speed. I added exponential backoff with jitter and a cap:</div>
+    <div class="code"><pre><span class="k">export async function</span> <span class="f">withRetry</span>&lt;T&gt;(run, tries = <span class="s">5</span>) {
+  <span class="k">for</span> (<span class="k">let</span> attempt = <span class="s">0</span>; ; attempt++) {
+    <span class="k">try</span> { <span class="k">return await</span> <span class="f">run</span>() }
+    <span class="k">catch</span> (error) { <span class="k">await</span> <span class="f">sleep</span>(<span class="f">backoff</span>(attempt)) }
+  }
+}</pre></div>
+    <ul><li>The wait doubles each time, up to 30 seconds.</li><li>Jitter keeps many clients from retrying together.</li></ul>
+    <div class="who">✓ done · 14.2s · npm test 48 passed</div>
+  </div>
+  <aside class="side">
+    <div class="sec">RUNNING</div><div>idle</div>
+    <div class="sec">HARDWARE</div><div class="row"><span>cpu</span><span>9%</span></div><div class="bar"><i style="width:9%;background:var(--accent)"></i></div><div class="row"><span>mem</span><span>11.4/32.0 GiB</span></div><div class="bar"><i style="width:36%;background:var(--k)"></i></div>
+    <div class="sec">UTILIZATION</div><div class="row"><span>session</span><span>36%</span></div><div class="bar"><i style="width:36%;background:var(--s)"></i></div><div class="row"><span>weekly</span><span>21%</span></div>
+  </aside>
+  <div class="term">
+    <div class="term-h"><span class="on">MESSAGE</span><span class="sp"></span><span class="ic">⌃`</span><span class="ic">⤢</span><span class="ic">×</span></div>
+    <div class="term-in"><span class="pr">❯</span><span class="ph">Message Nekko Agent…  / for prompts, @ to attach files</span></div>
+    <div class="term-bar"><span class="chip">+</span><span class="chip">◔ Opus 5.5 <span class="caretdn">▾</span></span><span class="chip">▣ agent-nekko <span class="caretdn">▾</span></span><span class="chip"><span class="dim">mode</span> Custom <span class="caretdn">▾</span></span><span class="sp"></span><span class="meter"><i></i>276k / 1m</span><span class="chip">🎙</span><span class="chip send">➤</span></div>
+  </div>
+  <div class="status"><span>⎇ main</span><span>~/code/sync-client</span><span class="sp"></span><span>opus 5.5</span><span>276k / 1m</span><span>cpu 9%</span></div>
+</div></figure>
+
+<!-- 3 -->
+<figure><figcaption><b>3 · Picking the model.</b> The same menus as today, opened upward from the panel's bar, drawn square and in the mono font.</figcaption>
+<div class="close ide rel">
+  <div class="term" style="height:260px;justify-content:flex-end">
+    <div class="term-h"><span class="on">MESSAGE</span><span class="sp"></span><span class="ic">⌃`</span><span class="ic">⤢</span><span class="ic">×</span></div>
+    <div class="term-in"><span class="pr">❯</span><span class="txt">summarise what changed in this branch<span class="caret"></span></span></div>
+    <div class="term-bar"><span class="chip">+</span><span class="chip hl">◔ Opus 5.5 <span class="caretdn">▾</span></span><span class="chip">▣ agent-nekko <span class="caretdn">▾</span></span><span class="chip"><span class="dim">mode</span> Custom <span class="caretdn">▾</span></span><span class="sp"></span><span class="meter"><i></i>276k / 1m</span><span class="chip send on">➤</span></div>
+  </div>
+  <div class="menu" style="bottom:36px;left:30px">
+    <div class="mh">ANTHROPIC</div>
+    <div class="mi on"><span>Opus 5.5</span><span class="r">1m</span></div>
+    <div class="mi"><span>Sonnet 5.5</span><span class="r">1m</span></div>
+    <div class="mi"><span>Haiku 5.5</span><span class="r">200k</span></div>
+    <div class="mh">ON THIS MAC</div>
+    <div class="mi"><span>Qwen 3 Coder 30B</span><span class="r">local</span></div>
+  </div>
+</div></figure>
+
+<!-- 4 -->
+<figure><figcaption><b>4 · The panel can be hidden and resized, like a terminal.</b> ⌃` shows or hides it; dragged taller for a long message; ⤢ makes it fill the editor area. Hidden, the status bar keeps model and context visible, and typing anywhere brings it back.</figcaption>
+<div class="close ide">
+  <div class="term">
+    <div class="term-h"><span class="on">MESSAGE</span><span class="sp"></span><span class="ic">⌃`</span><span class="ic">⤢</span><span class="ic">×</span></div>
+    <div class="term-in" style="min-height:150px"><span class="pr">❯</span><span class="txt">Plan for the release:
+1. bump the version in package.json
+2. update the changelog with the retry change
+3. open a draft PR and wait for CI
+
+Don't merge anything.<span class="caret"></span></span></div>
+    <div class="term-bar"><span class="chip">+</span><span class="chip">◔ Opus 5.5 <span class="caretdn">▾</span></span><span class="chip">▣ agent-nekko <span class="caretdn">▾</span></span><span class="chip"><span class="dim">mode</span> Plan <span class="caretdn">▾</span></span><span class="sp"></span><span class="key">⌘↵ send</span><span class="meter"><i></i>276k / 1m</span><span class="chip send on">➤</span></div>
+  </div>
+  <div class="status" style="height:24px"><span>⎇ main</span><span>~/code/sync-client</span><span class="sp"></span><span>opus 5.5</span><span>276k / 1m</span></div>
+</div></figure>
+
+</div>
+</body>
+</html>

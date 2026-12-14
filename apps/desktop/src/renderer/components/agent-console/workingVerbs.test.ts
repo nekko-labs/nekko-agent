@@ -12,6 +12,10 @@ describe('working verbs', () => {
     const seen = new Set(Array.from({ length: 20 }, (_, i) => workingVerb(1_764_000_000_000 + i)));
     expect(seen.size).toBeGreaterThan(5);
   });
+  it('has no repeats, so a long turn keeps finding new ones', () => {
+    expect(new Set(WORKING_VERBS).size).toBe(WORKING_VERBS.length);
+    expect(WORKING_VERBS.length).toBeGreaterThanOrEqual(60);
+  });
   it('names the worker', () => {
     expect(workingLine({ worker: 'Claude Code', verb: 'percolating' })).toBe('Claude Code is percolating');
   });

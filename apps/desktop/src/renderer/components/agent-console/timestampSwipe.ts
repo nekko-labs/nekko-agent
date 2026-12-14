@@ -24,12 +24,14 @@ export function attachTimestampSwipe(el: HTMLElement) {
   let pointer: { id: number; x: number; y: number; active: boolean } | undefined;
   let release: ReturnType<typeof setTimeout> | undefined;
   let settle: ReturnType<typeof setTimeout> | undefined;
-  // The list is found once per gesture. The offset is written straight to its
+  // The column is found once per gesture. The offset is written straight to its
   // transform and the times are shown by one class: inherited custom
-  // properties on the scroller made every move restyle every mounted row.
+  // properties on the scroller made every move restyle every mounted row. It is
+  // the whole column, not just the history list, so the turn still running
+  // (drawn after the list) slides and shows its times too.
   let list: HTMLElement | null = null;
   const paint = (px: number, settling = false) => {
-    list ??= el.querySelector<HTMLElement>('.vt-list');
+    list ??= el.querySelector<HTMLElement>('[data-vt-shift]');
     // Only while moved: a transform at rest would trap fixed popovers in rows.
     if (list) list.style.transform = px > 0 || settling ? `translateX(${-px}px)` : '';
     el.classList.toggle('vt-stamps-on', px >= TIMESTAMP_REVEAL_PX / 2);

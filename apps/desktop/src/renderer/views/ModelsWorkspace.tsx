@@ -11,6 +11,7 @@ import { SystemModels } from '../components/engine/SystemModels.js';
 import { Engines } from '../components/engine/Engines.js';
 import { FirstLocalModel } from '../components/engine/FirstLocalModel.js';
 import { forwardWheelToContent } from '../railWheel.js';
+import { reducedMotionQuery } from '../motion.js';
 
 /**
  * The page's sections in reading order, as the side menu lists them. Each
@@ -66,7 +67,7 @@ export function ModelsWorkspace() {
     if (target instanceof HTMLDetailsElement) target.open = true;
     setActive(id);
     jumping.current = true;
-    target.scrollIntoView?.({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+    target.scrollIntoView?.({ behavior: reducedMotionQuery().matches ? 'auto' : 'smooth', block: 'start' });
   }, []);
   // Section spy: it measures the page, so at most once a frame, not per scroll event.
   const spyFrame = useRef(0);
