@@ -1,0 +1,54 @@
+name: Streaming frame diagnosis 712
+on:
+  push:
+    branches: [diagnostic/stream-712]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build -p nekkod --release --locked
+      - run: npm run build:web
+      - name: Compare isolated effects with interleaved controls
+        shell: bash
+        run: |
+          cat > /tmp/status.css <<'CSS'
+          /* Diagnostic only: disable only rocket status animations, not other decoration. */
+          .status-rocket, .status-rocket svg, .status-rocket .rocket-flame, .status-rocket .rocket-streak { animation: none !important; }
+          .reply-activity-icon, .reply-activity-icon *, .wall-mascot .pixel-nekko, .wall-mascot .pixel-nekko *, .group-activity svg, .dots::after { animation-name: none !important; }
+          [data-reply-status] .pixel-nekko, [data-reply-status] .pixel-nekko * { animation-name: none !important; }
+          CSS
+          echo '.context-bar svg circle { transition: none !important; }' > /tmp/gauge.css
+          run() {
+            echo "case: $1"
+            local name=$1; shift
+            node scripts/perf/run.mjs --only frames --attempts 1 --no-gpu --report-only --out "results/$name" "$@"
+          }
+          for name in base1 status1 gauge1 base2 gauge2 status2 base3; do
+            case $name in
+              base*) run "$name" ;;
+              *) run "$name" --extra-css "/tmp/${name%?}.css" ;;
+            esac
+          done
+          sed -i '/^export function useWordFade(.*: void {$/a\  return;' apps/desktop/src/renderer/components/agent-console/streamText.tsx
+          git diff --exit-code --quiet && exit 1
+          npm run build:web
+          run fade1
+          run fade2
+          git restore apps/desktop/src/renderer/components/agent-console/streamText.tsx
+          npm run build:web
+          run base4
