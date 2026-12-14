@@ -1,7 +1,7 @@
-//! Map the composer's saves (prompts, personal skills, saved modes) to sync records. This adapter never follows a
+//! Map the composer's saves (prompts, personal skills, saved modes and the starred one) to sync records. This adapter never follows a
 //! skill path or changes connector, account, or installation settings.
 
-use nekko_cloud::reusable::{Item, Store};
+use nekko_cloud::reusable::{DEFAULT_MODE_KEY, Item, Store};
 use nekko_settings::SettingsStore;
 use nekko_workspace::skills;
 use serde_json::{Value, json};
@@ -42,6 +42,15 @@ fn saved_modes(settings: &Value) -> Result<Vec<Value>, String> {
         Some(Value::Array(list)) => Ok(list.clone()),
         _ => Err("Could not read saved modes.".into()),
     }
+}
+
+/// The setting that names the starred mode new chats start in.
+const DEFAULT_SETTING: &str = "defaultSavedModeId";
+
+/// The starred mode as a sync record, when one is starred.
+fn default_mode(settings: &Value) -> Option<Item> {
+    let item = Item::DefaultMode { id: settings.get(DEFAULT_SETTING)?.as_str()?.into() };
+    item.valid().then_some(item)
 }
 
 fn starter_modes() -> Vec<Value> {
@@ -102,6 +111,7 @@ impl Store for Local {
             .iter()
             .filter_map(prompt)
             .chain(modes.iter().filter_map(mode))
+            .chain(default_mode(&settings))
             .chain(skills::sync_snapshot(&self.dir)?.iter().filter_map(skill))
             .map(|item| (item.key(), item))
             .collect())
@@ -130,6 +140,14 @@ impl Store for Local {
             return self.settings.edit_list("savedModes", starter_modes(), |entries| {
                 edit_entry(entries, |v| v["id"] == id, mode, expected, next)
             });
+        }
+        if key == DEFAULT_MODE_KEY {
+            let id = |item: Option<&Item>| match item {
+                Some(Item::DefaultMode { id }) => Some(Value::String(id.clone())),
+                _ => None,
+            };
+            // Only while the star is still what was read does it follow the other computer.
+            return self.settings.compare_set_key(DEFAULT_SETTING, id(expected).as_ref(), id(next).as_ref());
         }
         if let Some(name) = key.strip_prefix("skill:") {
             let id = format!("custom:{name}");
@@ -208,5 +226,29 @@ mod tests {
         assert!(!local.snapshot().unwrap().contains_key("mode:cloud"));
         let bad = Item::Mode { id: "x".into(), name: "X".into(), icon: "Bolt!".into(), options: json!([]) };
         assert!(!local.compare_set(&bad.key(), None, Some(&bad)).unwrap());
+    }
+
+    #[test]
+    fn the_starred_mode_syncs_and_never_overwrites_a_newer_local_star() {
+        let dir = tempfile::tempdir().unwrap();
+        let settings = Arc::new(SettingsStore::new(dir.path().to_path_buf()));
+        let local = store(settings.clone(), dir.path().into());
+        assert!(!local.snapshot().unwrap().contains_key(DEFAULT_MODE_KEY));
+        let everyday = Item::DefaultMode { id: "everyday".into() };
+        assert!(local.compare_set(DEFAULT_MODE_KEY, None, Some(&everyday)).unwrap());
+        assert_eq!(settings.get()["defaultSavedModeId"], "everyday");
+        assert_eq!(local.snapshot().unwrap().get(DEFAULT_MODE_KEY), Some(&everyday));
+        // Starred here since it was read: the arriving one is refused.
+        settings.update(&json!({ "defaultSavedModeId": "fusion" })).unwrap();
+        let other = Item::DefaultMode { id: "local".into() };
+        assert!(!local.compare_set(DEFAULT_MODE_KEY, Some(&everyday), Some(&other)).unwrap());
+        assert_eq!(settings.get()["defaultSavedModeId"], "fusion");
+        // A cleared star on the other computer clears it here.
+        let fusion = Item::DefaultMode { id: "fusion".into() };
+        assert!(local.compare_set(DEFAULT_MODE_KEY, Some(&fusion), None).unwrap());
+        assert!(settings.get()["defaultSavedModeId"].is_null());
+        assert!(!local.snapshot().unwrap().contains_key(DEFAULT_MODE_KEY));
+        let bad = Item::DefaultMode { id: "../x".into() };
+        assert!(!local.compare_set(DEFAULT_MODE_KEY, None, Some(&bad)).unwrap());
     }
 }

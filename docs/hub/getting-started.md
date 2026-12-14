@@ -66,7 +66,7 @@ A new chat greets you with a welcome phrase, such as “What’s next?” or “
 
 In desktop and the Local Web UI, click Nekko above an existing chat’s message box to make him smile. It doesn’t interrupt the agent or change your draft.
 
-To reuse saved prompts, saved modes and skills you created in Nekko on another computer, sign in to the same Nekko Cloud account and turn on **Saved prompts, modes and skills** under **Settings → Nekko Cloud → Sync → What syncs** on both computers. Installed and workspace skills stay local.
+To reuse saved prompts, saved modes and skills you created in Nekko on another computer, sign in to the same Nekko Cloud account and turn on **Saved prompts, modes and skills** under **Settings → Nekko Cloud → Sync → What syncs** on both computers. The mode you star for new chats follows too. Installed and workspace skills stay local.
 
 Use **+ > File** or drop files anywhere in an editable Agent chat. Mix photos, videos, documents and other files. The model may only receive a file reference, for example for Office documents, PDS/PSD projects or media it can't view. A `.gdoc` is a shortcut: export the Google Doc as text to include its contents. Keep browser uploads under 18 MiB each. Large local media attaches as a file instead of a preview.
 
