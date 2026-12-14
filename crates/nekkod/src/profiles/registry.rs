@@ -150,6 +150,20 @@ impl Profiles {
         let _ = self.shared.opener.set(opener);
     }
 
+    /// Whether every profile shares the one store set (layout 1).
+    pub fn is_flat(&self) -> bool {
+        matches!(self.shared.layout, Layout::Flat(_))
+    }
+
+    /// A deleted profile's stores are dropped (layout 2), so nothing reaches
+    /// its folder through them again; returned for the caller to stop.
+    pub fn forget(&self, profile: &str) -> Option<Arc<ProfileStores>> {
+        match &self.shared.layout {
+            Layout::Flat(_) => None,
+            Layout::PerProfile(sets) => sets.write().unwrap_or_else(|e| e.into_inner()).remove(profile),
+        }
+    }
+
     fn sets(&self) -> Option<std::sync::RwLockReadGuard<'_, HashMap<String, Arc<ProfileStores>>>> {
         match &self.shared.layout {
             Layout::Flat(_) => None,

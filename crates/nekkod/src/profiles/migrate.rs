@@ -112,6 +112,10 @@ pub struct Registry {
     pub version: u32,
     pub legacy_profile_id: String,
     pub profiles: Vec<String>,
+    /// Profiles deleted since: their ids are never used again, and a folder
+    /// of one found at a start (something wrote it after the delete) is removed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub deleted: Vec<String>,
 }
 
 /// What [`run`] did.
@@ -247,7 +251,8 @@ pub fn run_with(machine: &MachineDir, hooks: &Hooks) -> Result<Outcome, String> 
         }
         Ok(())
     })?;
-    let registry = Registry { version: 1, legacy_profile_id: legacy_id.clone(), profiles: profiles.clone() };
+    let registry =
+        Registry { version: 1, legacy_profile_id: legacy_id.clone(), profiles: profiles.clone(), deleted: Vec::new() };
     step("registry", &mut || write_json(&data.join(REGISTRY), &serde_json::to_value(&registry).unwrap()))?;
     remove(&data.join(JOURNAL))?;
     Ok(Outcome::Moved(registry))
@@ -625,6 +630,57 @@ pub fn sweep(machine: &MachineDir, registry: &Registry) -> Vec<String> {
         }
     }
     moved
+}
+
+/// Move to profile in layout 2: chat `chat`'s files, from profile folder
+/// `from` to profile folder `to`, as the migration moves a chat (its
+/// pictures copied, the rest renamed, the chat file last).
+pub fn move_chat_between(from: &Path, to: &Path, chat: &str) -> Result<(), String> {
+    if !nekko_store::valid_id(chat) {
+        return Err("not a chat id".into());
+    }
+    move_chat(from, to, chat, &Hooks::default())
+}
+
+/// Write `profiles.json` (layout 2 only: the flat layout has none).
+pub fn write_registry(machine: &MachineDir, registry: &Registry) -> Result<(), String> {
+    write_json(&machine.dir().join(REGISTRY), &serde_json::to_value(registry).map_err(|e| e.to_string())?)
+}
+
+/// Remove a deleted profile's folder: every file of it, as Delete profile
+/// promised. Retried while Windows reports a file in use.
+pub fn remove_profile_dir(machine: &MachineDir, id: &str) -> Result<(), String> {
+    if !nekko_cloud::vault::is_profile_id(id) {
+        return Err(format!("{id:?} cannot name a profile's folder"));
+    }
+    let dir = machine.profile_dir(id);
+    let mut attempt: u32 = 0;
+    loop {
+        match std::fs::remove_dir_all(&dir) {
+            Ok(()) => return Ok(()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(_) if attempt < 10 => {
+                attempt += 1;
+                std::thread::sleep(std::time::Duration::from_millis(50 * u64::from(attempt)));
+            }
+            Err(e) => return Err(format!("could not remove {}: {e}", dir.display())),
+        }
+    }
+}
+
+/// A start in layout 2: the folder of a profile deleted earlier, if
+/// something wrote it again after the delete, goes. Returns the ids removed.
+pub fn sweep_deleted(machine: &MachineDir, registry: &Registry) -> Vec<String> {
+    let mut removed = Vec::new();
+    for id in &registry.deleted {
+        if machine.profile_dir(id).exists() {
+            match remove_profile_dir(machine, id) {
+                Ok(()) => removed.push(id.clone()),
+                Err(e) => crate::logs::note(&format!("nekkod: {e}")),
+            }
+        }
+    }
+    removed
 }
 
 /// `profiles.json`, or `None` when the folder has none (or it cannot be read).

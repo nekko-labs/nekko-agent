@@ -1,12 +1,15 @@
-import type { AppSettings, PendingInput, Profile, SessionSummary } from '@nekko-agent/shared';
+import { useEffect, useState } from 'react';
+import type { AppSettings, PendingInput, Profile, ProfileCopy, ProfilesState, SessionSummary, SessionsMoved } from '@nekko-agent/shared';
 import { sessionLane } from '@nekko-agent/shared';
 import { PROFILE_CATS } from './profileCats.js';
+import { useStore } from './store.js';
 
 /**
- * Profiles, slice 1 (spec/platform/profiles.md, decision 0131): the list lives in
- * settings, and a chat names its profile in `profileId`. A chat with no
- * `profileId`, or one naming a deleted profile, belongs to the first profile.
- * This organizes chats; it does not isolate them yet (#3739).
+ * Profiles (spec/platform/profiles.md, decision 0131): the list is read from
+ * settings (`profiles`, `activeProfileId`) and changed only through the
+ * daemon's `profiles:*` channels. A chat names its profile in `profileId`,
+ * written once; only Move to profile (`sessions:move`) changes it. A chat with
+ * no `profileId`, or one naming a deleted profile, belongs to the first profile.
  */
 
 /** Profiles are on: the Experimental switch is set. */
@@ -40,27 +43,79 @@ export function newProfileId(): string {
 }
 
 /**
- * The settings patch that adds a profile. The first time, the implicit Personal
- * profile is written out too, so existing chats keep a named home.
+ * The daemon owns the profile list (`profiles:*`, spec/platform/profiles.md):
+ * run one change, then read the active profile's settings again, since a
+ * switch changes every setting shown. A refusal becomes an error toast and `null`.
  */
-export function addProfilePatch(settings: AppSettings | null | undefined, profile: Profile): Partial<AppSettings> {
-  return { profiles: [...profilesOf(settings), profile] };
+export async function profileChange<T>(run: () => Promise<T>): Promise<T | null> {
+  const { pushToast } = useStore.getState();
+  let out: T;
+  try {
+    out = await run();
+  } catch (e) {
+    pushToast('error', (e as Error).message);
+    return null;
+  }
+  await useStore.getState().refreshSettings(false);
+  useStore.getState().applyTheme();
+  return out;
 }
 
-export function updateProfilePatch(settings: AppSettings | null | undefined, id: string, change: Partial<Omit<Profile, 'id'>>): Partial<AppSettings> {
-  return { profiles: profilesOf(settings).map((p) => (p.id === id ? { ...p, ...change } : p)) };
+/** Switch the active profile. */
+export function switchProfile(id: string): Promise<ProfilesState | null> {
+  if (useStore.getState().settings?.activeProfileId === id) return Promise.resolve(null);
+  return profileChange(() => window.nekko.profilesSetActive(id));
 }
 
 /**
- * Deleting a profile: its chats fall to the first remaining profile (they are
- * re-tagged by the caller), and the active one moves there if it was this one.
- * The last profile cannot be deleted.
+ * Save the editor's draft: a new profile (made active when `activate`), or a
+ * rename and new look for an existing one. Answers the saved profile's id.
  */
-export function deleteProfilePatch(settings: AppSettings | null | undefined, id: string): Partial<AppSettings> | null {
-  const list = profilesOf(settings);
-  if (list.length <= 1 || !list.some((p) => p.id === id)) return null;
-  const rest = list.filter((p) => p.id !== id);
-  return { profiles: rest, ...(activeProfile(settings).id === id ? { activeProfileId: rest[0].id } : {}) };
+export async function saveProfile(draft: Profile, isNew: boolean, opts: { copy?: ProfileCopy[]; activate?: boolean } = {}): Promise<string | null> {
+  const name = draft.name.trim();
+  if (!name) { useStore.getState().pushToast('error', 'Give the profile a name.'); return null; }
+  if (isNew) {
+    const made = await profileChange(async () => {
+      const made = await window.nekko.profilesCreate({ name, color: draft.color, icon: draft.icon }, { copy: opts.copy ?? [] });
+      if (opts.activate) await window.nekko.profilesSetActive(made.profile.id);
+      return made;
+    });
+    return made?.profile.id ?? null;
+  }
+  const before = profilesOf(useStore.getState().settings).find((p) => p.id === draft.id);
+  const done = await profileChange(async () => {
+    if (before?.name !== name) await window.nekko.profilesRename(draft.id, name);
+    if (before?.color !== draft.color || JSON.stringify(before?.icon) !== JSON.stringify(draft.icon)) {
+      await window.nekko.profilesRecolor(draft.id, { color: draft.color, icon: draft.icon });
+    }
+    return true;
+  });
+  return done ? draft.id : null;
+}
+
+/** Whether profiles have folders of their own yet, and which one cannot be deleted (`profiles:list`). */
+export function useProfilesInfo(): ProfilesState | null {
+  const settings = useStore((s) => s.settings);
+  const [info, setInfo] = useState<ProfilesState | null>(null);
+  const list = settings?.profiles;
+  const active = settings?.activeProfileId;
+  useEffect(() => {
+    let live = true;
+    window.nekko.profilesList?.().then((s) => { if (live) setInfo(s); }).catch(() => {}); // Older daemon: no answer, nothing isolated.
+    return () => { live = false; };
+  }, [list, active]);
+  return info;
+}
+
+/** What a profile can and cannot lose, in words, for Delete profile's confirmation. */
+export function deleteProfileWords(profile: Profile, profiles: readonly Profile[], chats: number, isolated: boolean): string {
+  const home = profiles.find((p) => p.id !== profile.id)?.name ?? 'the first profile';
+  if (!isolated) {
+    if (chats === 0) return `Delete ${profile.name}? It has no chats.`;
+    return `Delete ${profile.name}? ${chats === 1 ? 'Its chat moves' : `Its ${chats} chats move`} to ${home}.`;
+  }
+  const what = chats === 0 ? 'Its settings' : chats === 1 ? 'Its chat, settings' : `Its ${chats} chats, settings`;
+  return `Delete ${profile.name}? ${what}, saved notes, skills, sign-ins, keys and connectors go with it, and its MCP servers stop. This cannot be undone.`;
 }
 
 /** The chats that belong to `profile`, given the full list. */
@@ -115,14 +170,42 @@ export async function squareImageDataUrl(file: Blob): Promise<string> {
 }
 
 /**
- * Move to profile: the user's act only (no agent tool can do this). Sub-agents
- * go with their chat so a conversation never spans two profiles.
+ * Move to profile: the user's act only (no agent tool can do this). The daemon
+ * takes each chat's sub-agents along, drops its folders and connector choices
+ * (they are the old profile's), and moves its files to the other profile's
+ * folder. With `undo`, a toast offers Undo, which moves them back with what
+ * they dropped. Answers what moved, or `null` when the move was refused.
  */
-export async function moveChatsToProfile(ids: readonly string[], profileId: string, sessions: readonly SessionSummary[] = []): Promise<void> {
-  const all = new Set(ids);
-  for (let grew = true; grew;) {
-    grew = false;
-    for (const s of sessions) if (s.parentSessionId && all.has(s.parentSessionId) && !all.has(s.id)) { all.add(s.id); grew = true; }
+export async function moveChatsToProfile(ids: readonly string[], profileId: string, opts: { undo?: boolean } = {}): Promise<SessionsMoved | null> {
+  const { pushToast } = useStore.getState();
+  let moved: SessionsMoved;
+  try {
+    moved = await window.nekko.moveSessions([...ids], profileId);
+  } catch (e) {
+    pushToast('error', (e as Error).message);
+    return null;
   }
-  await Promise.all([...all].map((id) => window.nekko.setSessionOptions(id, { profileId }, { chatOnly: true })));
+  await useStore.getState().refreshSessions();
+  if (opts.undo && moved.moved.length > 0) {
+    const name = profileOfChat(profilesOf(useStore.getState().settings), profileId).name;
+    const top = moved.moved.filter((m) => ids.includes(m.id)).length;
+    pushToast('info', `Moved ${top === 1 ? 'the chat' : `${top} chats`} to ${name}. Add its folders and connectors again there.`, {
+      action: { label: 'Undo', run: () => void undoMove(moved) },
+    });
+  }
+  return moved;
+}
+
+/** Undo a move: each chat back to the profile it left, with what it dropped. */
+export async function undoMove(moved: SessionsMoved): Promise<void> {
+  const byFrom = new Map<string, SessionsMoved['moved']>();
+  for (const m of moved.moved) byFrom.set(m.from, [...(byFrom.get(m.from) ?? []), m]);
+  try {
+    for (const [from, chats] of byFrom) {
+      await window.nekko.moveSessions(chats.map((c) => c.id), from, { restore: Object.fromEntries(chats.map((c) => [c.id, c.dropped])) });
+    }
+  } catch (e) {
+    useStore.getState().pushToast('error', (e as Error).message);
+  }
+  await useStore.getState().refreshSessions();
 }

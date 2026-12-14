@@ -920,6 +920,10 @@ impl Table {
             handler!(|ctx, channel, args| crate::settings::shared_folders(ctx, channel, &args).await),
         );
         t.add(
+            crate::profiles::channels::CHANNELS,
+            handler!(|ctx, channel, args| crate::profiles::channels::route(ctx, channel, &args).await),
+        );
+        t.add(
             nekko_cloud::CHANNELS,
             handler!(|ctx, channel, args| crate::profile_cloud::active(ctx).route(channel, &args).await),
         );

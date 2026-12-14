@@ -75,6 +75,46 @@ export interface Profile {
 }
 
 /**
+ * The profile list as the daemon holds it (`profiles:list`, and the answer of
+ * every `profiles:*` change). `isolated`: each profile has its own folder
+ * (the data folder moved into `profiles/<id>/`). `legacyProfileId`: the
+ * profile that holds what is still this computer's (its Nekko Cloud sign-in
+ * and connected computers), which cannot be deleted yet; null before the move.
+ */
+export interface ProfilesState {
+  profiles: Profile[];
+  activeProfileId: string;
+  isolated: boolean;
+  legacyProfileId: string | null;
+}
+
+/** What a new profile may copy from the active one, once (`profiles:create`). */
+export type ProfileCopy = 'look' | 'permissions' | 'skills';
+
+/** `profiles:delete`'s answer: in folders, what went; before the move, how many chats moved to the first profile. */
+export interface ProfileDeleted extends ProfilesState {
+  removed?: { chats: number; keys: number };
+  moved?: number;
+  /** Something that could not be removed now (it goes at the next start). */
+  problem?: string;
+}
+
+/** `sessions:move`: each chat moved, the profile it left, and what it dropped (an Undo's `restore`). */
+export interface SessionsMoved {
+  profileId: string;
+  moved: Array<{ id: string; from: string; dropped: Record<string, unknown> }>;
+}
+
+/** A folder chats of more than one profile used before the move (`profiles:sharedFolders`). */
+export interface SharedFolder {
+  workspaceId: string;
+  name: string;
+  path: string;
+  /** The profiles whose chats used it; the first keeps it until asked. */
+  profiles: string[];
+}
+
+/**
  * First-run setup wizard state. `completedAt` is the "don't auto-show again"
  * flag: it is written whether the user finished or skipped setup, and cleared
  * by Settings → Replay setup. `version` lets a future step list re-prompt, and
