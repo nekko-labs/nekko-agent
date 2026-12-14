@@ -217,7 +217,7 @@
    },
    {
     "name": "start_process",
-    "description": "Start a long-running command (a dev server, a watcher, a long build) in the background and return at once with its id. Same shell and guardrails as bash. Its output is buffered: call read_process to see it, kill_process to stop it. Processes stop with the chat.",
+    "description": "Start a long-running command (a dev server, a watcher, a long build) in the background and return at once with its id. Same shell and guardrails as bash. Its output is buffered: call read_process to see it, kill_process to stop it. Stop finished jobs with kill_process. Jobs expire after one hour without read_process by id. Before heavy work check memory with read_process without an id.",
     "parameters": {
      "type": "object",
      "properties": {
@@ -240,7 +240,7 @@
    },
    {
     "name": "read_process",
-    "description": "Output of a background process since you last read it, and whether it is still running. With wait_ms, wait up to that long (max 120000) for new output or exit before answering. Without an id, list this chat's processes.",
+    "description": "Output of a background process since you last read it, and whether it is still running. With wait_ms, wait up to that long (max 120000) for new output or exit before answering. Without an id, check available RAM and Windows commit and list this chat's processes. Reading by id renews its one-hour timeout.",
     "parameters": {
      "type": "object",
      "properties": {

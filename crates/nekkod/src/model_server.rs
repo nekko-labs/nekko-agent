@@ -171,9 +171,7 @@ impl Env for Surroundings {
         Box::pin(async move { machine.gpu_stats_fresh().await.map(|s| s.to_value()) })
     }
     fn ram_headroom(&self) -> BoxFuture<Option<f64>> {
-        Box::pin(async {
-            tokio::task::spawn_blocking(|| nekko_machine::memory::headroom() as f64).await.ok().filter(|b| *b > 0.0)
-        })
+        Box::pin(async { tokio::task::spawn_blocking(|| nekko_machine::memory::headroom() as f64).await.ok() })
     }
     fn commit_bound(&self) -> BoxFuture<bool> {
         Box::pin(async { tokio::task::spawn_blocking(nekko_machine::memory::commit_bound).await.unwrap_or(false) })
