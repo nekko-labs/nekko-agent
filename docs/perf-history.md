@@ -55,6 +55,52 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #4915 Why the desktop reads drafts again and what the board retains (2026-12-14)
+Area: renderer | Result: mixed. Draft restoration explains most of the extra local calls. Board retention is temporary. No clear change in time to first input.
+
+Follow-up to [#4952](https://github.com/nekko-labs/nekko-agent/pull/4952), same Windows 11 Pro / Ryzen 9 9950X3D, six synthetic chats on the board, hidden Electron 45 packaged-mode shell, fixed daemon and new profiles. A = v0.11.1005, B = 030b3df78, C = B with only `canPark` forced false in the diagnostic bundle. No real providers. The counts are requests over a local socket, not internet traffic.
+
+**Draft reads.** [#4870](https://github.com/nekko-labs/nekko-agent/pull/4870) restores unsent drafts from the host. In `apps/desktop/src/renderer/components/ChatPane.tsx`, the layout effect attaches `hostDraft.ts` and refreshes on reconnect. `HostDraft.refresh` guards a read already in flight. `App.tsx` hides the board with React Activity, disconnecting effects even while it keeps the DOM. A fresh mount without caching also reattaches them.
+
+In ABCCBA order, both A runs made zero draft reads. Both B and both C runs made six on startup, six on a quick return, six on a return after expiry. Each group covered six distinct chat IDs once each, with no draft content returned. No reads while away. The first B reads started 1374 and 1368 ms after process creation. This explains the earlier 24 reads across startup plus three returns, not a duplicate read within one mount. A host draft can change elsewhere: test batching reads by host with revision checks, not simply skipping empty results. Preserve per-chat privacy, focus refresh and concurrent edits.
+
+**Board lifetime.** Four seconds after the first editor appeared, visit Settings (1.2 s), Models (1 s), Agents (1.5 s), Settings (1.3 s), wait another 10.5 s, then reopen Agents. Collect renderer garbage at each stop, wait 170 ms, record `Runtime.getHeapUsage`, `Memory.getDOMCounters`, and private KiB from `app.getAppMetrics`. Samples below in run order, MiB rounded. These are not directly comparable to the earlier three-lap measurements without forced collection.
+
+| After collection | B: normal cache | C: cache disabled |
+| --- | --- | --- |
+| Heap, second Settings visit | 26.6 / 26.5 | 20.9 / 20.9 |
+| Heap, after expiry | 21.4 / 21.4 | 21.4 / 21.4 |
+| Mounted composers, second Settings visit to expiry | 6 to 0 both runs | 0 throughout |
+| DOM nodes, second Settings visit to expiry | 8006 to 4326 both runs | 4315 to 4327 both runs |
+| GPU process private memory, second Settings visit | 445.0 / 444.3 | 473.0 / 519.9 |
+| GPU process private memory, after expiry | 170.4 / 278.2 | 419.4 / 391.9 |
+
+The ten-second cache accounts for about 5.6 MiB of live JS here, not the earlier 55 MiB private-memory gap. GPU-process private memory is not VRAM. It varies even without caching. Returning to Agents before expiry keeps the board active, so an idle sample there is not a cache-expiry test.
+
+**Startup.** In a separate ABBAABBA run, poll every 10 ms after load for a laid-out, editable composer without a modal. Focus it in the sandbox, insert one character with CDP and verify it appeared without sending. All eight succeeded. Cumulative milliseconds from process creation, each column in run order:
+
+| Milestone | A | B |
+| --- | --- | --- |
+| Electron ready (rounded) | 71, 75, 73, 76 | 72, 73, 73, 73 |
+| Window created | 123, 127, 128, 129 | 125, 129, 126, 130 |
+| Document loaded | 249, 255, 259, 257 | 234, 243, 241, 256 |
+| First local call | 325, 328, 320, 325 | 324, 333, 322, 350 |
+| Editable composer | 472, 477, 480, 474 | 460, 484, 465, 522 |
+| Character observed | 511, 515, 529, 508 | 506, 522, 502, 567 |
+
+Median character confirmation was 513 vs 514 ms, including automation overhead. The largest stage is document load to editable composer. Profile renderer initialization and session hydration separately. The observed editor used `contenteditable="plaintext-only"`, missed by `apps/desktop/src/main/launchTiming.ts`'s `contenteditable="true"` selector. Test `isContentEditable` with existing visibility and modal guards before relying on that timer. This does not measure signed installed launch, actual presentation, or model readiness.
+
+**Scrolling control.** In B D D B order, repeat through the first return. D changes only the `will-change: scroll-position` hint from [#4937](https://github.com/nekko-labs/nekko-agent/pull/4937) to `auto` on `[data-transcript-scroll]` in a disposable build. No scroll input. Private memory in KiB after collection:
+
+| Metric | B (hint) | D (auto) |
+| --- | --- | --- |
+| Initial total | 588036, 565416 | 518856, 520428 |
+| Initial GPU process | 372252, 347328 | 305504, 308344 |
+| Return total | 659736, 639584 | 616604, 611936 |
+| Return GPU process | 425628, 404532 | 379300, 378948 |
+
+The hint added 55.7 MiB on average initially, 51.6 MiB in the GPU process, and 34.6 MiB total after return. This is the strongest lead for the initial difference in #4952, not a full explanation of every snapshot. Try promoting only active transcripts and rerun the dropped-frame test including the first wheel movement before changing the default.
+
 ### #4915 Windows desktop launch, memory and local requests (2026-12-14)
 Area: desktop | Result: mixed. No clear launch win. Sampled peak fell, but both idle snapshots and the local call count increased.
 
