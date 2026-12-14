@@ -36,7 +36,7 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
     let dir = stores.scope.dir().to_path_buf();
     match channel {
         "customizations:get" => document(&stores).await,
-        // [patch]: any of pieces, theme, nav, placements, deviceOnly, layout.
+        // [patch]: any of pieces, theme, nav, placements, deviceOnly, layout, composerStyle, agentsView.
         "customizations:update" => {
             let patch = args.first().cloned().unwrap_or(Value::Null);
             if !patch.is_object() {
@@ -45,7 +45,10 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
             if let Some(s) = style::settings_patch(&patch) {
                 crate::settings::route(&stores.settings, "settings:update", &[s]).await?;
             }
-            if ["pieces", "placements", "deviceOnly", "layout"].iter().any(|k| patch.get(*k).is_some()) {
+            if ["pieces", "placements", "deviceOnly", "layout", "composerStyle", "agentsView"]
+                .iter()
+                .any(|k| patch.get(*k).is_some())
+            {
                 let p = patch.clone();
                 blocking(move || {
                     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());

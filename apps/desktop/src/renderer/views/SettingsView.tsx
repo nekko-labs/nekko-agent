@@ -61,6 +61,7 @@ import { AgentServerSection } from '../components/server/AgentServerSection.js';
 import { YourLookSection } from '../components/YourLookSection.js';
 import { EditLayoutSection } from '../components/EditLayoutSection.js';
 import { LayoutSection } from '../components/LayoutSection.js';
+import { ComposerStyleSection } from '../components/ComposerStyleSection.js';
 import { ChoiceList, SettingRow, SettingsLabel, SettingsSection } from '../components/SettingsSection.js';
 import { RowsSkeleton } from '../components/Skeleton.js';
 
@@ -378,6 +379,7 @@ export function SettingsView() {
             <SettingsGroup id="customize">
               <ErrorBoundary label="Your look"><YourLookSection /></ErrorBoundary>
               <ErrorBoundary label="Layout"><LayoutSection /></ErrorBoundary>
+              <ErrorBoundary label="Message box"><ComposerStyleSection /></ErrorBoundary>
               <ErrorBoundary label="Edit layout"><EditLayoutSection /></ErrorBoundary>
               <SettingsSection id="appearance" title="Theme">
                 <ErrorBoundary label="Appearance"><ThemePresetPicker settings={settings} update={update} /></ErrorBoundary>

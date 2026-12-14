@@ -1,0 +1,17 @@
+/*
+ * Ways to open a chat's own pickers from outside its composer: the status bar
+ * names the model and the folder, and a click opens the picker that changes
+ * them. The chat whose id is in the event opens it; a chat that does not show
+ * that picker ignores it.
+ */
+
+export const OPEN_MODEL_EVENT = 'nekko:open-model-picker';
+export const OPEN_FOLDER_EVENT = 'nekko:open-folder-picker';
+
+export function openModelPicker(sessionId: string) {
+  window.dispatchEvent(new CustomEvent(OPEN_MODEL_EVENT, { detail: { sessionId } }));
+}
+
+export function openFolderPicker(sessionId: string) {
+  window.dispatchEvent(new CustomEvent(OPEN_FOLDER_EVENT, { detail: { sessionId } }));
+}
