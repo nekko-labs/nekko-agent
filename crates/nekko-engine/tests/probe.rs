@@ -250,18 +250,19 @@ fn load_check_blocked_reason_names_update_when_behind_pin() {
 fn load_check_blocked_reason_names_newest_release_when_at_pin() {
     use nekko_engine::load_check::{Cause, EngineInUse, Level, Source, load_check};
 
-    // b13002 is the pin — no update available through the normal path.
+    // At the pin: no update available through the normal path.
+    let pin = nekko_engine::builds::release_pin("llama").1;
     let model = json!({
         "name": "Qwen5 35B",
-        "engineReads": { "version": "b13002", "ok": false, "reason": "unknown pre-tokenizer type: 'qwen5'" }
+        "engineReads": { "version": pin, "ok": false, "reason": "unknown pre-tokenizer type: 'qwen5'" }
     });
-    let engine = EngineInUse { source: Source::Managed, version: Some("b13002".into()), backend: None };
+    let engine = EngineInUse { source: Source::Managed, version: Some(pin.into()), backend: None };
     let check = load_check(&model, &engine).unwrap();
     assert_eq!(check.level, Level::Blocked);
     assert_eq!(check.cause, Cause::EngineAge);
     // Must reference the pin and the newest-release offer; must NOT say "Update the engine" alone.
     assert!(
-        check.reason.contains("b13002") || check.reason.contains("newer"),
+        check.reason.contains(pin) || check.reason.contains("newer"),
         "expected pin tag or 'newer' in at-pin reason: {}",
         check.reason
     );
