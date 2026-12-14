@@ -5,6 +5,8 @@
 //! (held to it by `tests/golden/connectors.json`, a frozen record of the
 //! deleted TS code).
 
+pub mod account_reads;
+pub mod accounts;
 pub mod actions;
 pub mod connectors;
 pub mod github;
@@ -13,5 +15,5 @@ pub mod js;
 pub mod repos;
 
 pub use actions::{Outcome, render_template, run_action, template_context};
-pub use connectors::{can_poll, fetch, poll, snippets};
+pub use connectors::{can_poll, fetch, fetch_entry, poll, snippets};
 pub use http::{Http, Net, Request, Response};

@@ -71,6 +71,10 @@ export const KEY_SOURCE: Record<ConnectorKind, KeySource> = {
   todoist: { action: 'Copy your Todoist token', hint: 'Settings, Integrations, Developer.', url: at('https://app.todoist.com/app/settings/integrations/developer') },
   clickup: { action: 'Copy your ClickUp token', hint: 'Settings, Apps, API Token (starts with pk_).', url: at('https://app.clickup.com/settings/apps') },
   tasksfile: { action: 'How task lists work', hint: 'Each "- [ ]" line shows as a task; "- [x]" lines are done.', url: at('https://docs.github.com/get-started/writing-on-github/working-with-advanced-formatting/about-task-lists') },
+  gcal: { action: 'Sign in with Google', hint: 'Google Calendar connects through a Google account.', url: at('https://calendar.google.com') },
+  outlook: { action: 'Sign in with Microsoft', hint: 'Outlook mail connects through a Microsoft account.', url: at('https://outlook.office.com') },
+  outlookcal: { action: 'Sign in with Microsoft', hint: 'Outlook calendar connects through a Microsoft account.', url: at('https://outlook.office.com/calendar') },
+  onedrive: { action: 'Sign in with Microsoft', hint: 'OneDrive connects through a Microsoft account.', url: at('https://onedrive.live.com') },
   floop: { action: 'Create a Floop API token', hint: 'Your Floop server, Settings, API tokens. An agent token shows Nekko Agent as itself.', url: at('https://github.com/nekko-labs/floop') },
 };
 
@@ -106,6 +110,9 @@ const EXTRA_FIELDS: Partial<Record<ConnectorKind, ConnectorField[]>> = {
   tasksfile: [{ key: 'path', label: 'File path', placeholder: '/Users/you/project/TASKS.md' }],
   floop: [{ key: 'url', label: 'Server URL', placeholder: 'https://your-team.fly.dev' }],
 };
+
+/** Products that connect only by signing in to an account (#4973): never a key card. */
+const SIGN_IN_ONLY: ReadonlySet<ConnectorKind> = new Set(['gcal', 'outlook', 'outlookcal', 'onedrive']);
 
 /** Connectors whose repositories the user can choose (#2562). */
 const GIT_KINDS: ReadonlySet<ConnectorKind> = new Set(['github', 'gitlab']);
@@ -197,7 +204,7 @@ export function ConnectorGrid({ compact = false, children }: { compact?: boolean
       {CONNECTOR_GROUPS.map((group) => (
         <Group key={group.id} title={group.label} data-connector-group={group.id}>
           <div className={connectorGridClass(compact)}>
-            {CONNECTOR_CATALOG.filter((meta) => meta.group === group.id).map((meta) => (
+            {CONNECTOR_CATALOG.filter((meta) => meta.group === group.id && !SIGN_IN_ONLY.has(meta.kind)).map((meta) => (
               <ConnectorRow key={meta.kind} meta={meta} compact={compact} {...setup.rowProps(meta.kind)} />
             ))}
           </div>

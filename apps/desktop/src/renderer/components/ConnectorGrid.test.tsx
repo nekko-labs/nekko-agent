@@ -6,6 +6,9 @@ import { CONNECTOR_CATALOG, type ConnectorKind } from '@nekko-agent/shared';
 import { RepoChoice } from './ConnectorRepos.js';
 import { ConnectorGrid, ConnectorRow, type SetupStage, canConnect, firstStage, githubTokenUrl, gitlabTokenUrl, recognizesToken } from './ConnectorGrid.js';
 
+/** The catalog's key cards: products that connect only by signing in (#4973) have none. */
+const KEY_CARDS = CONNECTOR_CATALOG.filter((c) => !['gcal', 'outlook', 'outlookcal', 'onedrive'].includes(c.kind));
+
 const meta = (kind: ConnectorKind) => CONNECTOR_CATALOG.find((c) => c.kind === kind)!;
 const noop = () => {};
 const row = (kind: ConnectorKind, stage: SetupStage, extra: Partial<React.ComponentProps<typeof ConnectorRow>> = {}) =>
@@ -38,7 +41,7 @@ describe('one-click connector setup (#2492)', () => {
     const html = renderToStaticMarkup(<ConnectorGrid />);
     expect(html).not.toContain('type="password"');
     expect(html).not.toContain('<input');
-    expect(html.match(/>Connect</g)?.length).toBe(CONNECTOR_CATALOG.length);
+    expect(html.match(/>Connect</g)?.length).toBe(KEY_CARDS.length);
   });
 
   it('opens on where to get the key, and asks for it only at the next step', () => {
@@ -156,7 +159,7 @@ describe('connector groups', () => {
     const labels = ['Git providers', 'Project management', 'Chat and email', 'Docs and files'];
     for (const l of labels) expect(html, l).toContain(`>${l}</h3>`);
     expect(labels.map((l) => at(`>${l}<`))).toEqual([...labels.map((l) => at(`>${l}<`))].sort((a, b) => a - b));
-    for (const c of CONNECTOR_CATALOG) expect(html.split(`data-connector="${c.kind}"`).length - 1, c.kind).toBe(1);
+    for (const c of CONNECTOR_CATALOG) expect(html.split(`data-connector="${c.kind}"`).length - 1, c.kind).toBe(KEY_CARDS.includes(c) ? 1 : 0);
     // GitHub sits under Git providers, Linear under Project management, Slack under Chat and email.
     expect(at('data-connector="github"')).toBeLessThan(at('>Project management<'));
     expect(at('data-connector="linear"')).toBeGreaterThan(at('>Project management<'));

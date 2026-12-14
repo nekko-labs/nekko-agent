@@ -158,6 +158,9 @@ export const PHONE_CHANNELS = [
   'chat:send',
   'chat:steer',
   'chat:suggest',
+  // Connector accounts (decision 0183): who is signed in and whether this build can sign in. Never a token.
+  'connectorAccounts:list',
+  'connectorAccounts:providers',
   'context:preview',
   'device:signOut',
   'engine:models',
@@ -268,6 +271,12 @@ export const PHONE_DENIED_FOREVER: PhoneDeniedGroup = {
     'connector:disconnect',
     // Reads the GitHub CLI's sign-in on the computer and stores it as a connector.
     'connector:importCli',
+    // Signing in to a service, picking inside it, changing or removing an account: only the person at the computer.
+    'connectorAccount:begin',
+    'connectorAccount:cancel',
+    'connectorAccount:choices',
+    'connectorAccount:remove',
+    'connectorAccount:update',
     'data:wipe',
     // Closes another app on the computer: only the person at it decides that.
     'memory:closeApp',
@@ -400,6 +409,9 @@ export const PHONE_CHAT_READ_CHANNELS: readonly string[] = [
   'chat:pending',
   // The model's likely next message and follow-up choices, for the composer's placeholder (#4027).
   'chat:suggest',
+  // The connector accounts that are signed in, without tokens, and which services this build can sign in to (decision 0183).
+  'connectorAccounts:list',
+  'connectorAccounts:providers',
   'engine:models',
   // Each organization's computers that run CI runners, and their runners' state (decision 0064).
   'fleet:runners',

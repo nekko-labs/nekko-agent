@@ -119,6 +119,22 @@
    "label": "Google Drive"
   },
   {
+   "kind": "gcal",
+   "label": "Google Calendar"
+  },
+  {
+   "kind": "outlook",
+   "label": "Outlook mail"
+  },
+  {
+   "kind": "outlookcal",
+   "label": "Outlook calendar"
+  },
+  {
+   "kind": "onedrive",
+   "label": "OneDrive"
+  },
+  {
    "kind": "trello",
    "label": "Trello"
   },

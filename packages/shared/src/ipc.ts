@@ -513,6 +513,14 @@ export const IpcChannels = {
   connectorRepos: 'connector:repos',
   /** Save which repositories and owners a git connector leaves out (#2562). */
   connectorExclude: 'connector:exclude',
+  /** Connector accounts (#4973, decision 0183): sign in with the service, several accounts each. */
+  connectorAccountsList: 'connectorAccounts:list',
+  connectorAccountsProviders: 'connectorAccounts:providers',
+  connectorAccountBegin: 'connectorAccount:begin',
+  connectorAccountCancel: 'connectorAccount:cancel',
+  connectorAccountChoices: 'connectorAccount:choices',
+  connectorAccountUpdate: 'connectorAccount:update',
+  connectorAccountRemove: 'connectorAccount:remove',
 
   integrationsDetect: 'integrations:detect',
   integrationsInstall: 'integrations:install',
@@ -700,6 +708,8 @@ export const IpcChannels = {
 export const IpcEvents = {
   agentEvent: 'agent:event',
   oauthStatus: 'oauth:status',
+  /** A connector account sign-in moved on (`AccountSignInStatus`). */
+  connectorAccountStatus: 'connectorAccount:status',
   cloudStatus: 'cloud:status',
   indexProgress: 'index:progress',
   updateEvent: 'update:event',
