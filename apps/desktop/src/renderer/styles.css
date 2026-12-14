@@ -5902,3 +5902,52 @@ details[open] > .lifted-chip .lifted-chip-caret { transform: rotate(180deg); }
     @keyframes live-label-flow { from { background-position: 100% 0; } to { background-position: -83.333% 0; } }
   }
 }
+
+/* The message box as a panel docked at the bottom of the chat (#4958): the
+   same box, drawn like the terminal panel of a code editor. Square, mono, a
+   header, a prompt, and the bar holding model, folder, Mode, context, mic and
+   Send on one row. Only this block changes it; the card is untouched. */
+.composer-section[data-composer-panel] { padding: 0; }
+.composer-section[data-composer-panel] > .composer-column { width: 100% !important; }
+.composer[data-composer-style='panel'] {
+  display: flex; flex-direction: column; min-height: 0; max-height: 70vh;
+  border-width: 1px 0 0; border-radius: 0; background: var(--paper); box-shadow: none;
+  font-family: var(--font-mono);
+}
+.composer[data-composer-style='panel']:focus-within { border-color: var(--line); box-shadow: none; }
+.composer[data-composer-style='panel'] > .chat-mascot { display: none; }
+.composer[data-composer-style='panel'] > :not(.absolute) { flex: none; }
+.composer-panel-head {
+  display: flex; align-items: center; gap: 16px; height: 30px; padding: 0 6px 0 14px;
+  border-bottom: 1px solid var(--line); font-size: var(--text-xs); color: var(--ink-faint);
+}
+.composer-panel-tab { display: inline-flex; align-items: center; height: 100%; }
+.composer-panel-tab.is-on { color: var(--ink); box-shadow: inset 0 -1px 0 var(--accent); }
+.composer-panel-icon {
+  display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 6px; border-radius: 2px; color: var(--ink-faint);
+}
+.composer-panel-icon:hover { background: var(--wash, var(--surface-2)); color: var(--ink); }
+.composer-panel-key { font-size: var(--text-2xs); }
+/* The prompt, and the text box taking whatever room the panel has. */
+.composer[data-composer-style='panel'] .composer-editing-body { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
+.composer[data-composer-style='panel'] .composer-editor-wrap { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
+.composer[data-composer-style='panel'] .composer-editor-wrap::before {
+  content: '\276F'; position: absolute; left: 14px; top: 12px; z-index: 1; color: var(--accent); font-weight: 600; line-height: 20px; pointer-events: none;
+}
+.composer[data-composer-style='panel'] .composer-editor-wrap > [contenteditable] { flex: 1 1 auto; min-height: 44px; padding-left: 38px; padding-right: 14px; }
+.composer[data-composer-style='panel']:not([style*='height']) .composer-editor-wrap > [contenteditable] { max-height: 40vh; }
+.composer[data-composer-style='panel'] .composer-bar { flex-wrap: wrap; row-gap: 2px; padding: 2px 8px 8px 10px; font-size: var(--text-xs); }
+.composer[data-composer-style='panel'] .composer-bar .composer-foot-row { display: contents; }
+.composer[data-composer-style='panel'] .composer-bar-button { border-radius: 2px; }
+.composer[data-composer-style='panel'] :is(.ctl-menu, .ctl-toggle) { border-radius: 2px; }
+/* The chat-wide switches (privacy, tools) stay, as a quiet row under the bar. */
+.composer[data-composer-style='panel'] > [data-composer-strip] { order: 9; border-bottom: 0; border-top: 1px solid var(--line); }
+.composer[data-composer-style='panel'] > .composer-details { order: 10; }
+/* Hidden: the header alone is left, to bring it back. */
+.composer-section[data-composer-panel='hidden'] .composer > :not(.composer-panel-head, [role='separator']) { display: none; }
+.composer-section[data-composer-panel='hidden'] .composer-panel-head { border-bottom: 0; }
+/* Maximised: the panel takes the chat; the conversation waits behind it. */
+.composer-section[data-panel-max] { display: flex; flex: 100 1 0%; flex-direction: column; min-height: 0; }
+.composer-section[data-panel-max] > .composer-column { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
+.composer-section[data-panel-max] .composer { flex: 1 1 auto; max-height: none; }
+.composer-section[data-panel-max] .composer-editor-wrap > [contenteditable] { max-height: none !important; }
