@@ -22,7 +22,7 @@ const API = 'https://api.supabase.com';
 
 export const SITE_URL = 'https://nekkoagent.com';
 /** Where a browser sign-in may come back to: the phones' scheme, and the engine's loopback listener (desktop and Local Web UI; the port is random). */
-export const REDIRECT_URLS = ['nekko-agent://cloud-callback', 'http://127.0.0.1:*/callback'];
+export const REDIRECT_URLS = ['nekko-agent://cloud-callback', 'http://127.0.0.1:*/callback', 'https://nekkoagent.com/account', 'https://app.nekkoagent.com/account'];
 export const SMTP_DEFAULTS = { host: 'smtp.resend.com', port: '465', user: 'resend', adminEmail: 'no-reply@mail.nekkoagent.com', senderName: 'Nekko Agent' };
 /** Apple's client secret is a JWT; Apple allows at most 6 months. */
 const APPLE_SECRET_DAYS = 180;
