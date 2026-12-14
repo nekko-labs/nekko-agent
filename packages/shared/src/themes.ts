@@ -19,8 +19,20 @@ export const THEME_SHAPE_CHOICES = {
   corners: ['round', 'small', 'square'],
   density: ['comfortable', 'compact'],
   panes: ['floating', 'flat'],
+  arrangement: ['editor'],
 } as const;
 export type ThemeShape = { [K in keyof typeof THEME_SHAPE_CHOICES]?: (typeof THEME_SHAPE_CHOICES)[K][number] };
+
+/**
+ * What a built-in arrangement turns on (#4960): Nekko's own parts, so naming one
+ * keeps a theme Style. Read at run time while the theme is chosen, never saved
+ * into the person's own settings, and under their own choices in Look and layout.
+ */
+export const THEME_ARRANGEMENTS = {
+  /** Chats as tabs (#4957), the message box as a bottom panel (#4958), the status bar (#4959). */
+  editor: { agentsView: 'tabs', composerStyle: 'panel', pieces: { statusbar: 'show' } },
+} as const;
+export type ThemeArrangement = keyof typeof THEME_ARRANGEMENTS;
 
 export interface ThemePreset extends ThemeShape {
   /** Machine id used for `settings.themePreset` and `[data-preset]`. */

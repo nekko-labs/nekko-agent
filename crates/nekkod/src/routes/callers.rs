@@ -69,27 +69,18 @@ impl Caller {
 /// chat that does not exist.
 pub const NOT_FOUND: &str = "Session not found";
 
-/// Channels only the person reaches: managing profiles, and what would hand
-/// out access to every profile (pairing a phone or another computer, which
-/// see every profile). `profiles:` covers every profile channel.
-pub const PERSON_ONLY_PREFIXES: &[&str] = &["profiles:"];
-pub const PERSON_ONLY: &[&str] = &[
-    "remote:enable",
-    "remote:pairing",
-    "remote:pairComputer",
-    "remote:approveComputer",
-    "remote:approve",
-    "pairLobby:open",
-    "pairLobby:approve",
-];
-
 /// Settings keys a bound caller never reads or changes: the profile list (its
 /// names), which profile is active, and the API server's tokens, which open
 /// other profiles.
 const PERSON_SETTINGS: &[&str] = &["profiles", "activeProfileId", "apiServer", "apiTokens"];
 
+/// Channels only the person reaches: the canary inventory's person-level
+/// ones (routes/inventory.rs), which cross profiles or hand out access to
+/// all of them (managing profiles, pairing a phone or another computer,
+/// security, the API server's tokens, every profile's logs, processes and
+/// terminals). Every served channel is classified (inventory_tests.rs).
 pub fn person_only(channel: &str) -> bool {
-    PERSON_ONLY.contains(&channel) || PERSON_ONLY_PREFIXES.iter().any(|p| channel.starts_with(p))
+    super::inventory::level(channel) == Some(super::inventory::Level::Person)
 }
 
 /// A chat id as the store mints it (`s_<base36 time>_<base64url>`), or an
@@ -204,6 +195,26 @@ fn names_other_profile(v: &Value, profile: &str, depth: usize) -> bool {
     }
 }
 
+/// Whether `s` reads as an absolute path: `C:\…` or `C:/…`, a UNC or device
+/// path (`\\…`), or a Unix one (`/…`).
+fn absolute_path(s: &str) -> bool {
+    let b = s.as_bytes();
+    s.len() <= 4096
+        && (s.starts_with('/')
+            || s.starts_with("\\\\")
+            || (b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/')))
+}
+
+/// The strings in a call's arguments that read as absolute paths.
+fn paths_in<'a>(v: &'a Value, depth: usize, out: &mut Vec<&'a str>) {
+    match v {
+        Value::String(s) if absolute_path(s) => out.push(s),
+        Value::Array(list) if depth < 4 => list.iter().for_each(|x| paths_in(x, depth + 1, out)),
+        Value::Object(o) if depth < 4 => o.values().for_each(|x| paths_in(x, depth + 1, out)),
+        _ => {}
+    }
+}
+
 /// The checks a bound caller's call passes before its handler runs, and the
 /// context the handler runs in: `ctx` itself for a caller that sees every
 /// profile, else a copy whose profiles are its own profile's view.
@@ -228,6 +239,19 @@ pub fn admit(ctx: &Ctx, caller: &Caller, channel: &str, args: &mut [Value]) -> R
     let mut reach = Reach { profiles: &ctx.profiles, profile, seen: HashMap::new() };
     if args.iter().any(|a| reach.scan(a, 0, true)) {
         return Err(NOT_FOUND.into());
+    }
+    // A path into another profile's folders or data (`file:read`, `dir:list`,
+    // `files:search`, a git folder): refused as a chat's tools are, by the
+    // same deny set, without saying whose it is.
+    let mut paths = Vec::new();
+    for a in args.iter() {
+        paths_in(a, 0, &mut paths);
+    }
+    if !paths.is_empty() {
+        let deny = ctx.profiles.deny_for(profile);
+        if paths.iter().any(|p| deny.denies(p).is_some()) {
+            return Err(format!("{channel}: that path is outside what this profile may use."));
+        }
     }
     // What it makes is its profile's: a scheduled task or workflow otherwise
     // takes the `activeProfileId` setting, which is not this caller's.
@@ -336,8 +360,21 @@ mod tests {
         assert_eq!(Caller::Phone.profile(), None);
         assert_eq!(Caller::Cli { profile: "p_w".into() }.profile(), Some("p_w"));
         assert_eq!(Caller::Agent { profile: "p_w".into(), chat: "s_1_a".into() }.profile(), Some("p_w"));
-        assert!(person_only("profiles:create"));
+        assert!(person_only("profiles:sharedFolders"));
         assert!(person_only("remote:pairing"));
         assert!(!person_only("sessions:summaries"));
+    }
+
+    #[test]
+    fn absolute_paths_are_recognised_in_any_form() {
+        for path in ["C:\\Users\\a", "c:/Users/a", "\\\\?\\C:\\a", "\\\\server\\share", "/home/a"] {
+            assert!(absolute_path(path), "{path}");
+        }
+        for not in ["", "w_personal", "s_mk1_a", "a/b", "C:", "https://x/y"] {
+            assert!(!absolute_path(not), "{not}");
+        }
+        let (args, mut found) = (json!([{ "path": "/a" }, ["C:\\b"], "rel"]), Vec::new());
+        paths_in(&args, 0, &mut found);
+        assert_eq!(found, ["/a", "C:\\b"]);
     }
 }

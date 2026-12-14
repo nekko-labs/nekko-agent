@@ -2,5 +2,67 @@
   "catalogVersion": 1,
   "name": "Nekko plugins",
   "owner": "nekko-labs",
-  "plugins": []
+  "plugins": [
+    {
+      "id": "nekko.ide",
+      "source": {
+        "repo": "nekko-labs/nekko-agent",
+        "path": "plugins/ide"
+      },
+      "description": "Nekko laid out like a code editor: chats as tabs, the message box as a bottom panel, a status bar, a mono font and square, compact panes. Dark and light.",
+      "categories": [
+        "themes"
+      ],
+      "featured": true,
+      "added": "2026-12-14",
+      "preview": "images/preview.png",
+      "screenshots": [
+        "images/screenshot-dark.png",
+        "images/screenshot-light.png"
+      ],
+      "license": "MIT",
+      "releases": [
+        {
+          "version": "1.0.0",
+          "commit": "f8f93aad769e55e519f65b2c88dcf4f113eb6387",
+          "contentHash": "5cb83b0ad1f2133c5845b084acbdfdbd89a39909bca893463c1d6844259d52dc",
+          "level": "style",
+          "name": "IDE",
+          "permissions": [],
+          "files": [
+            {
+              "path": "LICENSE",
+              "sha256": "813cae72927ce8a9a74b534facf8d8d1999d7cda07fdedbfd34aa3550ac0e6cb",
+              "size": 1067
+            },
+            {
+              "path": "README.md",
+              "sha256": "0b20bb22b63003f1ee2ecd3ebb6672048998a312d85a47e419dd6c26d6ede5a7",
+              "size": 1146
+            },
+            {
+              "path": "images/preview.png",
+              "sha256": "76a673e4cbf0ab430799c25ce73cae75fea1c9cf1bbbf0755e4c9d78d415d6d3",
+              "size": 183896
+            },
+            {
+              "path": "images/screenshot-dark.png",
+              "sha256": "ea6394b4aa7a9c81c2ae966cd0e4b2dbf693a8127665c59f84fdab1c3a6b884c",
+              "size": 313139
+            },
+            {
+              "path": "images/screenshot-light.png",
+              "sha256": "19e595780e2b63ea28837500d1454dd4f4c2c49c2a8ba8a566a3d40d01b7b4f5",
+              "size": 319421
+            },
+            {
+              "path": "nekko.json",
+              "sha256": "d097f16a927c4b57ac8a74ca5662f621c65971ee5b926a61ae0583f5f5da7dd1",
+              "size": 1403
+            }
+          ]
+        }
+      ]
+    }
+  ]
 }

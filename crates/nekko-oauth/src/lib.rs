@@ -704,6 +704,10 @@ pub struct TokenStore {
 /// The keystore item the sign-ins are saved under.
 const VAULT_NAME: &str = "tokens";
 
+/// Every save reads the whole store and writes it back, so two writers (a
+/// model sign-in and a connector account renewing at once) must not overlap.
+static WRITE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 impl TokenStore {
     /// A store kept in tokens.json.
     pub fn new(dir: impl Into<PathBuf>) -> Self {
@@ -779,6 +783,7 @@ impl TokenStore {
 
     /// `setToken(key, token)`.
     pub fn set(&self, key: &str, token: Value) -> Result<(), String> {
+        let _held = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         self.write(self.load(), |m| {
             m.insert(key.to_string(), token);
         })
@@ -786,6 +791,7 @@ impl TokenStore {
 
     /// `deleteToken(key)`.
     pub fn delete(&self, key: &str) -> Result<(), String> {
+        let _held = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         self.write(self.load(), |m| {
             m.shift_remove(key);
         })

@@ -2,6 +2,9 @@
 //! for any other.
 
 pub mod callers;
+pub mod inventory;
+#[cfg(test)]
+mod inventory_tests;
 
 use crate::hub::Hub;
 pub use callers::Caller;
@@ -116,6 +119,11 @@ impl Ctx {
     /// The active profile's accounts: usage and limits read outside any chat.
     pub fn active_accounts(&self) -> Arc<crate::accounts::Accounts> {
         self.profiles.active_stores().1.accounts.clone()
+    }
+
+    /// The active profile's connector accounts: what the Connectors page signs in to and reads through.
+    pub fn active_connector_accounts(&self) -> Arc<crate::connector_accounts::ConnectorAccounts> {
+        self.profiles.active_stores().1.connector_accounts.clone()
     }
 
     /// The active profile's sign-ins: what Settings signs in and out of.
@@ -745,6 +753,10 @@ impl Table {
             handler!(|ctx, channel, args| crate::providers::route(ctx, channel, &args).await),
         );
         t.add(crate::oauth::CHANNELS, handler!(|ctx, channel, args| ctx.active_oauth().route(channel, &args).await));
+        t.add(
+            crate::connector_accounts::CHANNELS,
+            handler!(|ctx, channel, args| ctx.active_connector_accounts().route(channel, &args).await),
+        );
         t.add(
             crate::model_server::CHANNELS,
             handler!(|ctx, channel, args| ctx.server.clone().route(channel, &args).await),
