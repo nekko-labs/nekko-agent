@@ -7,9 +7,14 @@ is using it and what it costs, and lets you stop it.
 
 ## Where you see them
 
-- **Monitor chip** (bottom right): a phone and a count while any simulator is booted.
-  Hover it for the list.
-- **Hardware monitor** on the Agent board: a **Simulators** group with each device, its
+Open **Running** in the Agent board's monitor dock or click the monitor chip elsewhere.
+
+- **Agents**: expand a chat to see the booted devices it last used alongside its
+  processes. Last use doesn't mean the device belongs exclusively to that chat.
+  **Test harnesses** lists recognized runners across chats. Click a chat name to
+  open it. Runners without a known chat still appear here. **Nekko** keeps its
+  own processes separate: expand Git manager or Connections to see the details.
+- **Simulators**: every booted device, its
   CPU, the chat that last used it ("used by iPad tests, 2 min ago", which opens that
   chat) or "idle 9 days" when nothing has touched it, and how long it has been up.
   Click the group's name to fold it to one line (the count and total CPU); it stays

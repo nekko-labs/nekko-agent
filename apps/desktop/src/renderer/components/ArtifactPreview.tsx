@@ -1,6 +1,9 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
+import { DiagramThemePicker, type DiagramTheme } from './DiagramThemePicker.js';
+import '../../../../../vendor/mermaid/diagram-themes.js';
 import { createPortal } from 'react-dom';
 import { isServableHtml, type HtmlPreviewServed, type PreviewTextEdit } from '@nekko-agent/shared';
+import { windowChrome } from '../chrome.js';
 import { readPreviewTextEdit } from './htmlTextEdit.js';
 import { LinesSkeleton } from './Skeleton.js';
 import { useServedAlive } from '../servedPreviewHooks.js';
@@ -164,11 +167,15 @@ let mermaidQueue: Promise<unknown> = Promise.resolve();
  * the frame element itself (see `ZoomFrame`). Every diagram frame therefore
  * stays `sandbox=""` with no network and no bridge.
  */
-export function diagramDocument(svg: string, background = '#16161c', dots = '#8a8a97'): string {
-  // A matching opaque canvas also avoids Chromium's white iframe backing store.
+export function diagramDocument(svg: string, theme = diagramTheme(), canvas = false, appearance: DiagramTheme = 'Smart'): string {
   const safe = (value: string, fallback: string) => /^#[0-9a-f]{3,8}$/i.test(value) ? value : fallback;
-  const style = `<style>html,body{margin:0;height:100%;background:${safe(background, '#16161c')};overflow:hidden}body{background-image:radial-gradient(circle,color-mix(in srgb,${safe(dots, '#8a8a97')} 25%,transparent) .75px,transparent .85px);background-size:18px 18px}#w{height:100%;display:flex;align-items:center;justify-content:center}#w svg{max-width:100%;max-height:100%;height:auto;width:auto;background:transparent!important}</style>`;
-  return isolatedDocument(`${style}<div id="w">${svg}</div>`);
+  const backdrop = canvas
+    ? `background-color:${safe(theme.background, '#16161c')};background-image:radial-gradient(circle,color-mix(in srgb,${safe(theme.line, '#8a8a97')} 25%,transparent) .75px,transparent .85px);background-size:18px 18px`
+    : 'background:transparent';
+  const styled = globalThis.nekkoDiagramTheme(svg, appearance, theme.dark, theme.accent, theme.secondary);
+  // Match the embedding page's color scheme so Chromium doesn't paint a white backing in dark chats.
+  const style = `<style>html{color-scheme:light dark}html,body{margin:0;height:100%;overflow:hidden}body{${backdrop}}#w{height:100%;display:flex;align-items:center;justify-content:center}#w svg{max-width:100%;max-height:100%;height:auto;width:auto;background:transparent!important}</style>`;
+  return isolatedDocument(`${style}<div id="w">${styled}</div>`);
 }
 
 /** Zoom limits for the full-window diagram. */
@@ -228,9 +235,10 @@ function diagramTheme() {
     const value = css?.getPropertyValue(token).trim() ?? '';
     return /^#[0-9a-f]{3,8}$/i.test(value) ? value : fallback;
   };
+  const line = color('--ink-faint', '#8a8a97');
   return { background: color('--surface', '#16161c'), foreground: color('--ink', '#eceaf3'),
-    secondary: color('--surface-2', '#202027'), line: color('--ink-faint', '#8a8a97'),
-    dark: root?.dataset.theme !== 'light' };
+    secondary: color('--surface-2', '#202027'), line,
+    accent: color('--accent', line), dark: root?.dataset.theme !== 'light' };
 }
 
 /**
@@ -238,13 +246,14 @@ function diagramTheme() {
  * opens the same drawing in a full-window overlay with zoom and pan, so a
  * sequence diagram with twenty lifelines is readable without leaving the chat.
  */
-export function MermaidDiagram({ code }: { code: string }) {
+export function MermaidDiagram({ code, canvas = false }: { code: string; canvas?: boolean }) {
   const id = useId().replace(/[^a-zA-Z0-9]/g, '');
   const [svg, setSvg] = useState('');
   const [error, setError] = useState('');
   const [full, setFull] = useState(false);
   const [copied, setCopied] = useState(false);
   const [theme, setTheme] = useState(diagramTheme);
+  const [appearance, setAppearance] = useState<DiagramTheme>('Smart');
   useEffect(() => {
     const observer = new MutationObserver(() => setTheme(diagramTheme()));
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-preset', 'style', 'class'] });
@@ -285,11 +294,12 @@ export function MermaidDiagram({ code }: { code: string }) {
     navigator.clipboard?.writeText(code).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1200); });
   };
   const toolbarButton = 'rounded-md border border-line px-2 py-0.5 text-2xs text-ink-faint hover:text-ink';
-  return <div className="group/diagram relative my-2 rounded-xl p-3 diagram-canvas diagram-card" data-mermaid-diagram>
+  return <div className={`group/diagram relative my-2 p-3${canvas ? ' rounded-xl diagram-canvas diagram-card' : ''}`} data-mermaid-diagram>
     {error ? <p role="status" className="text-xs text-ink-soft">{error}</p> : svg
       ? <>
-          <iframe title="Mermaid diagram" sandbox="" srcDoc={diagramDocument(svg, theme.background, theme.line)} className="h-80 w-full border-0 bg-transparent" />
-          <div className="absolute right-4 top-4 flex gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover/diagram:opacity-100">
+          <iframe title="Mermaid diagram" sandbox="" srcDoc={diagramDocument(svg, theme, canvas, appearance)} className="h-80 w-full border-0 bg-transparent" />
+          <div className="absolute right-4 top-4 flex gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover/diagram:opacity-100 [@media(hover:none)]:opacity-100">
+            <DiagramThemePicker value={appearance} onChange={setAppearance} />
             <button type="button" className={toolbarButton} style={{ background: 'var(--surface)' }} onClick={copy} title="Copy Mermaid source">{copied ? '✓ copied' : 'Copy'}</button>
             <button type="button" className={toolbarButton} style={{ background: 'var(--surface)' }} onClick={() => setFull(true)} title="Open the diagram in a full window" data-mermaid-expand>Expand</button>
           </div>
@@ -297,15 +307,23 @@ export function MermaidDiagram({ code }: { code: string }) {
       : <p className="text-xs text-ink-faint">Rendering diagram…</p>}
     <details><summary className="cursor-pointer text-xs">Mermaid source</summary><pre className="overflow-auto text-xs">{code}</pre></details>
     {full && svg && typeof document !== 'undefined' && createPortal(
-      <div className="fixed inset-0 z-[120] flex flex-col bg-black/70 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Diagram, full window" data-mermaid-fullscreen onClick={() => setFull(false)}>
+      <div
+        className="fixed inset-0 z-[120] flex flex-col bg-black/70 p-2 backdrop-blur-sm sm:p-5"
+        // The native caption band changes height in CSS pixels with page zoom.
+        style={windowChrome ? { paddingTop: `calc(env(titlebar-area-height, ${windowChrome.titleBarHeight}px) + 8px)` } : undefined}
+        role="dialog" aria-modal="true" aria-label="Diagram, full window" data-mermaid-fullscreen onClick={() => setFull(false)}
+      >
         <div className="card flex min-h-0 flex-1 flex-col overflow-hidden p-0 shadow-(--shadow-float)" onClick={(e) => e.stopPropagation()}>
-          <div className="flex items-center gap-2 border-b border-line px-3 py-2 text-xs">
-            <strong className="flex-1">Diagram</strong>
-            <span className="text-ink-faint">Scroll to zoom · drag to pan · double-click to reset</span>
-            <button type="button" className={toolbarButton} onClick={copy}>{copied ? '✓ copied' : 'Copy source'}</button>
-            <button type="button" className={toolbarButton} onClick={() => setFull(false)} aria-label="Close full window" title="Close (Esc)">Close</button>
+          <div className="flex flex-wrap items-center gap-2 p-2 text-xs sm:px-5">
+            <strong className="text-sm">Diagram</strong>
+            <span className="order-last basis-full text-ink-faint sm:order-none sm:basis-auto">Scroll to zoom · drag to pan · double-click to reset</span>
+            <div className="ml-auto flex shrink-0 items-center gap-2 whitespace-nowrap">
+              <DiagramThemePicker value={appearance} onChange={setAppearance} />
+              <button type="button" className="btn btn-ghost" onClick={copy}>{copied ? '✓ copied' : 'Copy source'}</button>
+              <button type="button" className="btn btn-outline" onClick={() => setFull(false)} aria-label="Close full window" title="Close (Esc)">Close</button>
+            </div>
           </div>
-          <ZoomFrame title="Mermaid diagram, full window" srcDoc={diagramDocument(svg, theme.background, theme.line)} />
+          <ZoomFrame title="Mermaid diagram, full window" srcDoc={diagramDocument(svg, theme, true, appearance)} />
         </div>
       </div>,
       document.body,

@@ -47,6 +47,34 @@ describe('the project avatar on an agent row', () => {
       expect(html).toContain('data-chat-intent="coding"');
     }
   });
+  it('does not require coding keywords for a verified checkout, or confuse a generic root with one', () => {
+    const chatProject = { name: 'nekko-agent', workspaceId: null, icon: null, fromRequest: true };
+    expect(render({ firstUserText: 'Nekko Agent\nWhere are my chats?', chatProject })).toContain('Project: nekko-agent');
+    for (const name of ['code', 'Projects']) {
+      expect(render({ chatProject: { ...chatProject, name } }, { projects: [] })).not.toContain('data-project-avatar');
+    }
+  });
+  it('recovers an unambiguous synced heading or PR only from the same source computer', () => {
+    const home = { deviceId: 'mac', device: 'Laptop' };
+    const chatProject = { name: 'nekko-agent', workspaceId: null, projectKey: 'repo:github:labs/nekko-agent', icon: { dataUrl: 'data:image/png;base64,AAAA', file: 'icon.png' } };
+    const source = { home, chatProject };
+    const request = { home, firstUserText: 'Nekko Agent\nWhy is this blank?', title: 'Missing avatars' };
+    try {
+      state.sessions = [source];
+      expect(render(request)).toContain('data-project-icon="icon.png"');
+      expect(render({ home, prUrls: ['https://github.com/labs/nekko-agent/pull/7'] })).toContain('Project: nekko-agent');
+      expect(render({ ...request, firstUserText: 'We talked about Nekko Agent' })).not.toContain('data-project-avatar');
+      expect(render({ ...request, home: { ...home, deviceId: 'other' } })).not.toContain('data-project-avatar');
+      state.sessions = [source, { home, chatProject: { ...chatProject, projectKey: 'repo:github:other/nekko-agent' } }];
+      expect(render(request)).not.toContain('data-project-avatar');
+    } finally { state.sessions = []; }
+  });
+  it('wears the incognito hat in place of the project or chat icon', () => {
+    const html = render({ incognito: true });
+    expect(html).toContain('aria-label="Incognito chat"');
+    expect(html).not.toContain('data-project-avatar');
+    expect(html).not.toContain('data-chat-intent="coding"');
+  });
   it('shows the conversation glyph even with a repo attached or a project cached from a previous version', () => {
     const html = render({ firstUserText: 'Compare flights to Osaka', chatProject: { name: 'getsu', workspaceId: 'w1', nested: false, icon: null, repo: project.repo } });
     expect(html).toContain('data-chat-intent="conversation"');

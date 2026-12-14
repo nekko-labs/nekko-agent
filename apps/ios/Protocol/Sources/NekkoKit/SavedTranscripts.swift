@@ -60,6 +60,7 @@ extension ChatMessage {
             o["toolResult"] = .object(t)
         }
         if interrupted { o["interrupted"] = .bool(true) }
+        if let compaction { o["compaction"] = compaction }
         if let turnStats { o["turnStats"] = turnStats.json }
         if role == "user", let turnStrategy { o["turnStrategy"] = turnStrategy.json }
         return .object(o)

@@ -188,6 +188,9 @@ async fn call(
         }
     };
     match route_from(&app.ctx, crate::security::Surface::Web, &channel, args).await {
+        Ok(v) if matches!(channel.as_str(), "session:getComposerDraft" | "session:setComposerDraft") => {
+            ([(axum::http::header::CACHE_CONTROL, "no-store")], axum::Json(v)).into_response()
+        }
         Ok(v) => axum::Json(v).into_response(),
         Err(e) => (StatusCode::BAD_REQUEST, axum::Json(json!({ "error": e }))).into_response(),
     }

@@ -558,7 +558,9 @@ function makeWebClient(): NekkoApi {
     getSession: (id, opts) => call(IpcChannels.sessionGet, ...sessionGetArgs(id, opts)),
     sessionPicture: (reference) => call(IpcChannels.sessionBlob, reference),
     finderChatText: (ids) => call(IpcChannels.sessionsFinderText, ids),
-    deleteSession: (id) => call(IpcChannels.sessionDelete, id),
+    getComposerDraft: (id) => call(IpcChannels.sessionGetComposerDraft, id),
+    setComposerDraft: (id, revision, draft) => call(IpcChannels.sessionSetComposerDraft, id, revision, draft),
+    deleteSession: (id, opts) => call(IpcChannels.sessionDelete, ...(opts ? [id, opts] : [id])),
     setSessionWorkspace: (sessionId, workspaceId) => call(IpcChannels.sessionSetWorkspace, sessionId, workspaceId),
     setSessionSupportingWorkspaces: (sessionId, workspaceIds) =>
       call(IpcChannels.sessionSetSupportingWorkspaces, sessionId, workspaceIds),
@@ -640,6 +642,7 @@ function makeWebClient(): NekkoApi {
       const p = window.prompt('File path(s) on the server to attach (comma-separated):');
       return p ? p.split(',').map((s) => s.trim()).filter(Boolean) : [];
     },
+    normalizeHeic: (dataUrl) => call(IpcChannels.attachmentNormalizeHeic, dataUrl),
     // A browser never learns where a pasted file lives; everything is imported.
     pathForFile: () => '',
     importAttachment: (sessionId, name, dataUrl) => call(IpcChannels.attachmentImport, sessionId, name, dataUrl),
@@ -680,8 +683,9 @@ function makeWebClient(): NekkoApi {
     getStorageUsage: (refresh) => call(IpcChannels.storageUsage, { refresh: !!refresh }),
     getDiskSpace: () => call(IpcChannels.storageDisk),
     hasOldMergedWorktrees: () => call(IpcChannels.storageMergedReminder),
+    worktreeOutputs: (request) => call(IpcChannels.storageWorktreeOutputs, request),
     scanIdleWorktrees: (request) => call(IpcChannels.storageIdleWorktrees, request),
-    removeWorktrees: (roots) => call(IpcChannels.storageRemoveWorktrees, roots),
+    removeWorktrees: (targets) => call(IpcChannels.storageRemoveWorktrees, targets),
     listRunnerImages: () => call(IpcChannels.storageRunnerImages),
     removeRunnerImage: (name) => call(IpcChannels.storageRemoveRunnerImage, name),
 
@@ -767,6 +771,7 @@ function makeWebClient(): NekkoApi {
     claudeCodePlugins: () => call(IpcChannels.pluginsClaudeCode),
     pluginCatalog: (refresh?: boolean) => call(IpcChannels.pluginsCatalog, refresh ?? false),
     inspectCatalogPlugin: (id: string) => call(IpcChannels.pluginsCatalogInspect, id),
+    pluginCatalogImage: (id: string, path: string) => call(IpcChannels.pluginsCatalogImage, id, path),
     installCatalogPlugin: (id: string, approve?: string) => call(IpcChannels.pluginsCatalogInstall, id, approve),
     inspectGitPlugin: (url: string, ref?: string) => call(IpcChannels.pluginsInspectGit, { url, ...(ref ? { ref } : {}) }),
     installGitPlugin: (url: string, ref?: string, approve?: string) =>

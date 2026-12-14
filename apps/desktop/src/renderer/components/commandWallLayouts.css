@@ -12,8 +12,9 @@
 .command-wall-stage { position: relative; min-height: 304px; }
 /* Windows stop one gap short of a composer docked below them. */
 .wall-column:has(> .wall-composer-row:last-child) > .command-wall-layout { padding-bottom: var(--pane-gap); }
-/* Keep in step with WALL_PUSH_MS and WALL_PUSH_EASE in wallMotion.ts. */
-.command-wall-layout { --wall-push-ms: 220ms; --wall-push-ease: cubic-bezier(.23, 1, .32, 1); }
+/* Keep in step with WALL_PUSH_MS and WALL_PUSH_EASE in wallMotion.ts. On the
+   whole board, so the panels beside the wall move on the same curve (#4928). */
+.wall-workspace, .command-wall-layout { --wall-push-ms: 220ms; --wall-push-ease: cubic-bezier(.23, 1, .32, 1); }
 /* A closing window's last picture folds away here, under the live windows. */
 .command-wall-leaving { position: absolute; inset: 0; pointer-events: none; }
 .command-wall-leaving > .command-wall-window { transition: none; }
@@ -192,8 +193,6 @@ body:has(.wall-drag-shield) { user-select: none; }
 .command-wall-deck-scroll { position:absolute; left:0; right:0; height:20px; overflow-x:auto; overflow-y:hidden; }
 .command-wall-deck-scroll:focus-visible { outline:2px solid var(--accent); }
 
-.command-wall-notice { position:sticky; top:0; z-index:30; padding:8px 12px; background:var(--surface); border:1px solid var(--line); border-radius:10px; font-size: var(--text-xs); }
-.command-wall-notice button { margin-left:12px; color:var(--accent); }
 .numbered-chat-icon { position: relative; display: inline-flex; width: 28px; height: 28px; align-items: center; justify-content: center; flex-shrink: 0; color: var(--ink-faint); }
 .numbered-chat-icon > span { position: absolute; top: 5px; left: 5px; right: 4px; text-align: center; font-size: var(--text-2xs); font-weight: 700; line-height: 13px; color: var(--ink); }
 [data-wall-selected] .numbered-chat-icon, [aria-pressed="true"] .numbered-chat-icon { color: var(--accent); }
@@ -352,6 +351,37 @@ body.wall-resizing .command-wall-content[data-focus-chat] .command-wall-primary,
   @starting-style { .wall-agents-presence[data-panel-open='true'] { transform: none; } }
 }
 @media (prefers-reduced-motion: reduce) { .wall-agents-presence { transition: none; transform: none; } }
+
+/* A side window taking the screen or giving it back (#4928): CommandCenterView
+   sets [data-takeover] for one push. The panels move on transforms only and
+   the wall takes its new size in one frame; their width and flex-basis
+   transitions laid the agent's window out again on every frame of the slide.
+   A leaving panel steps out of the layout and slides away over the wall; a
+   returning one takes its room at once and slides into it. Clipped to the
+   board, so nothing slides over the app's own rail. */
+@media (min-width: 768px) and (prefers-reduced-motion: no-preference) {
+  .wall-workspace[data-takeover], .wall-workspace[data-takeover] > .wall-agent-workspace { position: relative; overflow: clip; }
+  .wall-workspace[data-takeover] .wall-agents-presence { transition: transform 220ms var(--wall-push-ease); }
+  .wall-workspace[data-takeover] .wall-agents-presence[data-panel-open='false'] { position: absolute; z-index: 6; inset-block: 0; left: 0; width: max-content; margin-inline-end: 0; }
+  .wall-workspace[data-takeover] .agent-panel-collapsed, .wall-workspace[data-takeover] .monitors-dock-collapsed { transition: opacity 220ms ease-out; }
+  .wall-workspace[data-takeover] .monitors-dock { transition: transform 220ms var(--wall-push-ease); }
+  .wall-workspace[data-takeover] .monitors-dock[data-panel-open='false'] { position: absolute; z-index: 6; margin: 0; }
+  .wall-workspace[data-takeover] .monitors-dock[data-panel-open='false']:is([data-dock-side='left'], [data-dock-side='right']) { inset-block: 0; }
+  .wall-workspace[data-takeover] .monitors-dock[data-panel-open='false'][data-dock-side='right'] { right: 0; }
+  .wall-workspace[data-takeover] .monitors-dock[data-panel-open='false'][data-dock-side='left'] { left: 0; }
+  .wall-workspace[data-takeover] .monitors-dock[data-panel-open='false']:is([data-dock-side='top'], [data-dock-side='bottom']) { inset-inline: 0; height: auto; }
+  .wall-workspace[data-takeover] .monitors-dock[data-panel-open='false'][data-dock-side='top'] { top: 0; }
+  .wall-workspace[data-takeover] .monitors-dock[data-panel-open='false'][data-dock-side='bottom'] { bottom: 0; }
+  /* The side column beside the agent in front takes its room at once and slides in. */
+  .wall-workspace[data-takeover] .command-wall-content[data-focus-chat] .command-wall-primary { transition: none; }
+  .wall-workspace[data-takeover] .command-wall-content[data-focus-chat] .command-wall-companions { transition: transform 220ms var(--wall-push-ease), opacity 160ms ease-out; }
+  @starting-style {
+    .wall-workspace[data-takeover] .command-wall-content[data-focus-chat][data-companions-visible] .command-wall-companions { transform: translateX(32px); opacity: 0; }
+  }
+  /* A page in the side window (a design, the browser) is drawn once the push
+     has ended: rastered mid-slide at its full size, it held a frame for 60 ms+. */
+  .wall-workspace[data-takeover] .command-wall-companion-body :is(iframe, webview) { visibility: hidden; }
+}
 
 /* Give sections breathing room without changing card density or drop padding.
    The rule lives in the gap, not on the rounded group/drop-target surface. */

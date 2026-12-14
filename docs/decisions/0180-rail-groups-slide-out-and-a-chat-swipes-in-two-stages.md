@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: accepted; desktop flyout superseded by 0182
 date: 2026-12-11
 ---
 

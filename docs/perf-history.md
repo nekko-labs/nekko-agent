@@ -15,6 +15,21 @@ Any PR that measures a performance change adds an entry here in the same PR (see
 AGENTS.md). Newest first, under the month. Keep to this shape:
 
 ```
+### #4880 Opt-in Cargo target slots (2026-12-14)
+Area: dev build
+Result: mixed (Cargo artifact reuse, no demonstrated wall-clock improvement)
+Conditions: Apple M1 Max, macOS 27.2.1, Cargo 1.96.0, one dependency-free offline
+library, alternating fresh targets with one pooled cold run and two warm runs.
+
+| Metric | Before | After |
+|---|---|---|
+| Wall-clock elapsed (ms) | 217, 262, 218 | 391 (cold), 239, 229 (warm) |
+| Cargo result | Compiling, Compiling, Compiling | Compiling, Fresh, Fresh |
+
+Why: the pool reuses compiled output, but process startup, compatibility probes
+and cache accounting matter at this scale. This is a fixture measurement, not a
+Nekko Agent workspace speedup claim. Source: `node --test scripts/storage-pool.test.mjs`.
+
 ### #123 Short title (YYYY-MM-DD)
 Area: dev build | packaging | renderer | GPU/memory | local inference | engine daemon | perf harness
 Result: improvement | regression | mixed | no effect | measurement fix
@@ -39,6 +54,213 @@ profiled diagnostics and full product gates separate. Do not infer causality fro
 single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
+
+### #4915 Windows desktop launch, memory and local requests (2026-12-14)
+Area: desktop | Result: mixed. No clear launch win. Sampled peak fell, but both idle snapshots and the local call count increased.
+
+[Baseline v0.11.1005 vs 030b3df78](https://github.com/nekko-labs/nekko-agent/compare/v0.11.1005...030b3df78). Windows 11 Pro, Ryzen 9 9950X3D. Four fresh processes and synthetic profiles per build in ABBA ABBA order. Production desktop bundles in a disposable Electron 45.0.0 packaged-mode shell, same dev daemon `feae1fd6bc80b83f28bdfac2` for both. Hidden, non-focusable, 1459 × 1011 content; tray, protocol registration and update checks suppressed. Not an installed binary or a visible-window benchmark.
+
+| Metric (median) | Baseline | Candidate |
+| --- | ---: | ---: |
+| Process creation to first editable composer | 490.0 ms | 492.4 ms |
+| Electron private memory before navigation | 525.5 MiB | 578.8 MiB |
+| Highest sampled private memory | 920.9 MiB | 866.2 MiB |
+| Private memory 3 s after returning | 772.4 MiB | 827.0 MiB |
+| Local calls before navigation | 127 | 133 |
+| Local calls through final snapshot | 620 | 648.5 |
+
+Use `scripts/perf/lib/seed.mjs` and the six-zone board from `scripts/perf/run.mjs` with one 1,000-message chat, twelve 400-message chats and a mock provider. Poll every 20 ms after load for a laid-out editable composer (`isContentEditable` or writable textarea), not first keystroke or model readiness. Wait four seconds, run three Settings → Models → Agents laps using `pageVisits` with a three-lap limit, then wait three seconds. Hidden frame pacing makes the page times unsuitable for navigation comparisons.
+
+Sum Electron `app.getAppMetrics()` private bytes every 100 ms from app ready plus both snapshots. Excludes the daemon; not resident RAM or a true continuous peak. Count outbound WebSocket frames with a channel via `Network.webSocketFrameSent`, including subscriptions. Each run used one loopback connection. This measures local app-to-engine traffic, not internet or provider requests.
+
+| Run | Composer (ms) | Initial / peak / final (KiB) | Calls |
+| --- | ---: | --- | ---: |
+| A1 | 486.016 | 535704 / 929068 / 792964 | 620 |
+| B1 | 481.509 | 588368 / 930612 / 930612 | 650 |
+| B2 | 485.360 | 597024 / 863276 / 838700 | 650 |
+| A2 | 513.162 | 542624 / 937380 / 788900 | 620 |
+| A3 | 493.840 | 539888 / 1023916 / 829536 | 617 |
+| B3 | 499.467 | 603708 / 865016 / 774744 | 647 |
+| B4 | 586.760 | 582640 / 908996 / 855068 | 647 |
+| A4 | 486.180 | 536360 / 948672 / 786084 | 620 |
+
+One separate diagnostic replay counted 617 vs 651 local calls. The changes were session:getComposerDraft (0 to 24), storage:worktreeOutputs (0 to 3), settings:update (0 to 3), appconfig:status (3 to 6) and acp:apps (3 to 4). Check which draft reads are needed and measure again after the ten-second board cache expires before drawing broader conclusions.
+
+### #4928 Side windows take the screen without laying the agent out every frame (2026-12-14)
+Area: renderer
+Result: improvement (smoothness and main-thread time); worst frame on the Local Web UI probe unchanged
+Conditions: Windows 11 Pro desktop. Electron: hidden offscreen window at 1440x900, the layout-evidence fixture on a two-agent Multi-agent wall (62/38 split) with both panels open, every painted frame sampled (`apps/desktop/scripts/immersive-view-sandbox.cjs`), two runs each of `main` (8b598719f, same harness via `NEKKO_TEST_SOURCE`) and the branch. Local Web UI: headless Chromium at 1600x1000, four seeded 60-message chats in a 2x2 Multi-agent grid with both panels open, a reply linking a code file and a design, five open/close rounds each, medians (`scripts/perf/wall-immersion.mjs`, release `nekkod`); before is `main` at the same commit, built in a second worktree and run with `--app`.
+
+| Electron, per transition | Before (two runs) | After (two runs) |
+|---|---|---|
+| Frames the agent window changed size, design open / close | 9, 8 / 13, 13 | 0, 0 / 0, 0 |
+| Frames the agent window changed size, browser open / close | 13, 13 / 13, 13 | 0, 0 / 0, 0 |
+| Slowest frame, design open | 44.6, 42.7 ms | 18.7, 18.6 ms |
+| Slowest frame, code open | 20.1, 18.1 ms (stayed in Multi-agent) | 26.1, 23.8 ms (Single agent) |
+| Reversals / jumps, any takeover | 0 / 0 (code open: 4 jumps, the notice) | 0 / 0 |
+
+| Local Web UI, median | Design open, before / after | Design close, before / after | Code open, after | Code close, after |
+|---|---|---|---|---|
+| Frames the agent window changed size | 23 / 1 | 22 / 1 | 1 | 1 |
+| Layout time | 33.2 / 9.1 ms | 60.1 / 43.2 ms | 8.2 ms | 45.4 ms |
+| Style time | 39.2 / 37.8 ms | 60.4 / 60.7 ms | 43.9 ms | 59.9 ms |
+| Script time | 72.6 / 34.4 ms | 76.2 / 31.4 ms | 18.9 ms | 33.7 ms |
+| Slowest frame | 37.5 / 37.4 ms | 50 / 50 ms | 33.4 ms | 50.1 ms |
+
+On `main` a code file never took the screen (it folded into the narrow window behind a notice), so it has no before row on the web probe. The web probe's browser runs without a frame-rate cap, so its slowest frame is the click's own render and did not move. Closing still spends about 43 ms in layout: the two panels' contents mount again once (they unmount while away), which used to be spread over the slide and is now one frame before it starts. On the branch, design open first had a 63 to 77 ms frame with no main-thread work (Long Animation Frames: 0 ms script, about 1 ms layout and render): the design preview rasterized at full size mid-slide. Holding the side window's page until the push ends removed it. The panels' own hide and show controls are untouched and still lay the wall out on 13 frames each.
+
+Why: during a takeover the Agents and Monitors panels animated their width and flex-basis, so the wall re-measured and re-rendered the agent's window on every frame of a 220 ms slide, and the side column grew by flex-basis on top. Now the panels leave and join the layout in one frame and move on transforms only, the window slides on screen from where it was seen, and the column slides in. Source: #4928.
+### #4937 Transcript scrolls on the compositor, rows render in batches (2026-12-14)
+Area: renderer | perf harness
+Result: improvement (dropped frames), with a longer worst main-thread frame
+Conditions: AMD Ryzen 9 9950X3D, RTX 5090, Windows 11, headless Chromium
+156.0.8078.4 (vsync-paced, real GPU), Local Web UI, the new report-only `scroll`
+probe: 80 wheel notches of 100 px, 30 ms apart, up the 1,000-message chat at
+emulated 125% scaling. Same probe on unchanged main via `--app`, 3 rounds each,
+interleaved; each cell lists the three rounds.
+
+| Metric | Before | After |
+|---|---|---|
+| Scroller has its own compositor layer | no, no, no | yes, yes, yes |
+| Frames dropped (Chromium frame reporter, frames with an update) | 51/223, 53/226, 59/242 | 15/241, 16/244, 18/242 |
+| Frames presented without the main thread's update | 3, 3, 3 | 10, 10, 10 |
+| Main-thread work per frame, p95 (ms) | 3.35, 3.40, 3.68 | 1.32, 1.37, 1.46 |
+| Frames over 4.2 ms of main-thread work | 35, 34, 38 | 8, 8, 8 |
+| Worst frame (ms) | 10.25, 9.63, 10.57 | 13.44, 13.61, 13.95 |
+| Frames showing blank space | 0, 0, 0 | 0, 0, 0 |
+
+Why: the scroller has no background, so below 1.5x scaling Chromium kept it on
+the main thread to preserve subpixel text; `will-change: scroll-position`
+composites it (grayscale text antialiasing in the transcript below 1.5x is the
+cost). The scroll handler also re-rendered React synchronously whenever a row
+crossed the 500 px overscan; the window is now rebuilt 1,200 px wide and kept
+until the view is within 400 px of an end, as a transition. The longer worst
+frame is the larger batch mounting; a smaller window (800/300 px, two runs:
+1.31 and 1.27 ms p95, 11 and 11 frames over 4.2 ms, 13.98 and 13.33 ms worst)
+did not shorten it. An opaque scroller background also composited and kept
+subpixel text (49 of 307 frames dropped with the old React path, one run) but
+would hide the plum/indigo glow. Remaining question: what the 15-18 frames
+still dropped are waiting on. Not measured in the packaged desktop app on a
+real 240 Hz display. Source: #4937.
+
+### #4915 Returning to Agents, process memory and request timing (2026-12-14)
+Area: renderer | engine daemon | perf harness
+Result: mixed
+
+Windows, Ryzen 9 9950X3D, headless Chrome 156 at 1440x1000. Local Web UI production build at 36148cf70 then this change. Same dev-daemon executable for both final runs. Synthetic six-zone board, three fresh browser profiles per build sharing one new server per batch. Run node scripts/perf/run.mjs --only startup --quick --page-visits --board-memory --report-only with NEKKOD_PATH pointing at a fixed daemon. Medians of 15 repeat clicks per destination (six laps per profile, excluding first): Agents 153 to 85 ms, Settings 28 to 30 ms, Models 12 to 16 ms. Settings and Models can now park a single board using React Activity for ten seconds. Hidden effects disconnect. Release verified by seven panels hidden, zero after expiry, same session IDs on return. Not a sub-50 ms result.
+
+Median bytes after six laps, one second idle and forced renderer GC:
+
+| Metric | Before | After |
+| --- | ---: | ---: |
+| Browser tree private commit | 851005440 | 790999040 |
+| V8 heap used | 25509324 | 29504340 |
+| Daemon private commit | 36655104 | 34697216 |
+| Daemon working set | 65069056 | 64425984 |
+
+Initial browser commit was 706469888 vs 672268288; initial daemon private 33345536 vs 33505280. Heap is part of the browser footprint, not additive. These are snapshots, not peak use or installed Electron RSS. The higher retained heap is a cost. The initial difference and small sample make the browser result directional; daemon code is unchanged. A separate Focus-only experiment delaying parked transcript rows did not help Grid and was discarded.
+
+Latency before/after then after/before (same daemon binary), two full runs per version. Cold frame p95 38.6/56.6 then 37.7/70.0 ms: both builds missed 48 ms once. Terminal skipped. Pooled median/p95 (ms): cold frame (66 per build) 17.8/39.2 to 16.8/41.1, cold history 24.2/45.7 to 19.7/74.8, warm switch (80) 9.6/11.0 to 9.4/11.5, streaming keypress (300) 5.4/9.8 to 4.8/9.3. The tail is unresolved (#1998); this optimizes page return, not the pane remount. No change to budgets.
+
+Request timing: node scripts/bench-chat-turn.mjs --fake --runs 9 --daemon <path>. Timing starts at send; request stops when the loopback provider receives the full body (includes transport), first text at the event. Final unchanged daemon replay: send to request 51.84 to 49.66 ms, first text 52.28 to 50.18 ms. Run variation, not a daemon speedup. A discarded Rust experiment borrowed the tool session and omitted messages from a context snapshot. Short medians 51.84/52.28 to 52.20/52.71 ms. With --history 400 --runs 5 and request logging, first text 69.50 to 88.61 ms; in reverse order unchanged 67.41 vs experimental 83.08 ms. Some competing work during trials, not an isolated causal estimate. Do not ship that change without profiling.
+
+Installed launch: set NEKKO_LAUNCH_TIMING=1 in a fresh process with the new build on a disposable desktop. Inspect the main process console for Nekko launch. Values are elapsed ms from process creation, sampled every 20 ms after load for up to 15 s. A visible editable field is a readiness proxy, not proof of typing or model readiness. No native timing claimed: the existing installed program predates this change and relaunching can focus the running app.
+
+### #4906 First page visits and six-zone switches (2026-12-14)
+Area: renderer | Result: mixed
+
+Windows, Ryzen 9 9950X3D, Chrome 156 headless at 1440x1000. Compared the production renderer at 36f5f2bf2 with the same build after the change. Same dev daemon (feae1fd6bc80b83f28bdfac2), synthetic Local Web UI data and scripted model. One full latency run per build, before then after. No budget changes. Terminal skipped (no pane).
+
+| Operation (sample count per build) | Before median / p95 ms | After median / p95 ms |
+| --- | --- | --- |
+| Warm switch (40) | 9.8 / 11.3 | 9.6 / 10.5 |
+| Cold frame (33) | 21.7 / 31.5 | 18.5 / 30.3 |
+| Cold newest history (33) | 23.0 / 40.0 | 21.9 / 39.5 |
+| Composer, streaming 1,000-message chat (150) | 4.9 / 9.8 | 4.8 / 9.4 |
+
+A cold replacement mounts a keyed ChatPane, including its composer. A separate quick baseline profile showed 10.1 to 14.3 ms click dispatch tasks and additional style/layout work. Reuse the initial session, parse the draft map once for four initial fields and avoid state updates for unchanged lists. No extra sessions retained. The previous 45.7 ms p95 did not reproduce on the newer baseline; small tail changes are not evidence of causality or enough to lower the CI threshold (#1998). An experiment deferring parked panes failed two stable-body tests and was discarded.
+
+Reverse order quick run, unrelated 2,000,000-character image draft, p95 before to after: cold frame 37.9 to 35.5 ms and history 49.3 to 48.0 ms (11), warm 10.0 to 11.0 ms (10), typing 6.4 to 8.6 ms (40). Mixed, not a general speedup.
+
+Two alternating fresh profiles per build, six laps each, DOM click to destination layout plus one frame after four seconds on the board. Directly render the idle-prefetched component instead of suspending on another import promise. First Settings 327/328 to 60/56 ms, first Models 317/319 to 22/18 ms. Repeat Agents 134-144 to 136-198 ms (excluding each profile's first lap). Still misses 50 ms; isolate board rebuild and layout next. Does not measure opening before prefetch, provider data readiness or native launch.
+
+Reproduce with the same harness against each built checkout using --app, separate --out folders and the same NEKKOD_PATH:
+
+~~~sh
+node scripts/perf/run.mjs --only latency --report-only
+node scripts/perf/run.mjs --only latency --quick --large-draft --report-only
+node scripts/perf/run.mjs --only startup --page-visits --report-only
+~~~
+
+Engine control only, no daemon changes: scripts/bench-chat-turn.mjs --fake --spawn --runs 7, timed session:create around the call in newSession after warmup. Median 1.79 ms to create, 55.50 ms send to scripted text, 762.02 ms approval through child completion. Not a real model or a measure of click to composer.
+
+### #4891 Minify production renderer JavaScript (2026-12-14)
+Area: renderer | Result: mixed
+Conditions: Windows, Ryzen 9 9950X3D, Chrome 156 headless, Local Web UI on a2f58908d, same daemon and scripted provider. [Report and reproduction](../reports/performance-2026-12-14.md).
+
+Startup sample JS fell from 6,306,169 to 3,524,417 bytes. Median navigation to board marker 343.5 to 301.5 ms (three alternating batches of five fresh profiles per build). This excludes Electron launch. Vite minification reduces source to parse, CSS unchanged. Full latency p95: composer 9.6 to 9.6 ms, warm chat 10.6 to 10.9 ms, cold frame 30.0 to 45.7 ms, cold history 39.3 to 49.2 ms. Reverse-order quick check (optimized first): baseline to optimized p95, warm 9.9 to 13.4 ms (10), cold frame 32.9 to 47.6 ms and history 57.8 to 48.0 ms (11), typing 8.7 to 6.1 ms (40). Cold frame medians improved in both runs (22.7 to 19.7 ms full and 24.3 to 23.4 ms quick), but both tails worsened. Profile slow remounts before attributing the difference to minification.
+### #4879 Disposable Node install snapshots (2026-12-14)
+Area: dev build
+Result: mixed (working CoW reuse; no timing win in this sample)
+Conditions: MacBookPro18,2, arm64 macOS 27.2.1, APFS, Node 26.8.1, npm 11.19.0;
+three disposable Git exports of `6347c054a`, 651 packages, one sequential
+sample per mode, separate empty npm cache for both fresh installs.
+
+| Wall time | Plain isolated npm ci | Snapshot miss + publish | Verified snapshot hit |
+|---|---:|---:|---:|
+| Scripts-disabled install | 7.14 s | 15.01 s | 9.20 s |
+
+The hit avoided npm fetching and extraction, but walked and hashed both trees;
+creating the first snapshot also cost time. The snapshot accounted for
+621,477,899 logical bytes including the metadata allowance, not measured
+physical blocks saved. The APFS clone succeeded and the three trees had distinct
+inodes for the inspected file; changing the restored file did not change the
+original or snapshot. Source: #4879 verification. More samples and a physical
+allocation measurement are needed before generalizing.
+
+### #4883 Disposable storage pressure replay (2026-12-14)
+Area: perf harness / development storage
+Result: mixed
+Conditions: Apple M1 Max, macOS 27.2.1, APFS `/tmp`, Node v26.8.1, zlib 1.2.12.
+Three fresh, sequential runs of the same synthetic 100-task trace per mode, no real caches.
+Non-timing results matched in all three. Timing rows show all three samples in run order.
+
+| Metric | Baseline | Experiment |
+|---|---:|---:|
+| Dedup final logical bytes | 6,553,600 | 2,038,016 |
+| Dedup final allocated estimate bytes | 6,553,600 | 2,441,216 |
+| Cold gzip final logical bytes | 6,553,600 | 2,178,538 |
+| Cold gzip final allocated estimate bytes | 6,553,600 | 2,531,328 |
+| Cold gzip write and sample (ms) | 48.05 / 35.40 / 28.06 | 83.15 / 75.84 / 75.46 |
+| Cold gzip restore and verify (ms) | 13.52 / 11.78 / 12.19 | 15.32 / 13.42 / 13.72 |
+| Prewarm foreground work (ms) | 167.66 / 151.64 / 149.34 | 52.62 / 53.75 / 51.32 |
+| Foreground plus prewarm work (ms) | 167.66 / 151.64 / 149.34 | 207.10 / 210.35 / 201.74 |
+
+Why: dedup kept 31 payloads and 100 references; cold gzip compressed 90 files.
+Each artifact mode restored 100/100 payloads. Prewarming hit 72 of 93 predictions,
+missed 21, and reduced foreground fills from 100 to 28 with a single 32-byte
+staging slot. This shifted work off the foreground but increased total measured
+work. No attempt was made to clear OS caches; cold refers to artifact age, not
+cache residency. These small serial samples do not establish a production
+latency improvement or reclaimed disk capacity. Source: `node scripts/storage-pressure-bench.mjs`;
+see [reproduction and metric definitions](build-storage.md#report-storage-pressure-and-growth-4883).
+### #4882 Deferred Git checkout and APFS fixture experiment (2026-12-14)
+Area: dev build
+Result: mixed
+Conditions: arm64 MacBookPro18,2, macOS 27.2.1 on APFS, Git 2.55.0,
+Node 26.8.1, five rotated warm runs on a 768-file synthetic fixture.
+
+| Metric | Before | After |
+|---|---:|---:|
+| Initial checkout latency (linked eager vs standalone sparse) | 118.68 ms | 279.42 ms |
+| Initial logical working files | 25,165,824 B | 1,572,864 B |
+| Additional Git metadata and objects | 68,509 B | 25,233,413 B |
+| Warm plain-file seed duplication (copy vs APFS `clonefile`) | 126.85 ms | 10.74 ms |
+
+Why: the sparse cone saves working files but copies the pinned Git objects;
+virtual blob access instead reads in place (19.15 ms for 32 KiB, no checkout).
+The APFS clone was a benchmark, not a checkout mode, and no physical savings
+were measured. Source: [fixture report and all samples](../reports/storage-checkout-benchmark.md).
 
 ### #4759 Whole-GPU loads that would spill into system memory are capped (2026-12-12)
 Area: local inference | GPU/memory
@@ -2185,6 +2407,8 @@ first token excluded). The model was never slow; we were reporting half its
 speed. Source: [#152](https://github.com/nekko-labs/nekko-agent/pull/152).
 
 ## Unmeasured
+
+- Storage inventory (#4877): overlapping previews share one scan, and automatic measurements reuse unchanged worktree samples for up to 30 minutes. Fixture tests exercise reuse and invalidation; real-project walk time, GitHub traffic, and memory footprint were not measured.
 
 - Shell tool for local models (2026-12-12, #4760, #4761, #4763, #4765): token-efficiency change, nothing re-measured. The case, from one Qwen4 chat on Windows as recorded in the issues: 153 `bash` commands, 61 marked failed (35 searches that found nothing, 18 `| head` in cmd.exe), 131 commands starting with `cd /d <repo> &&`, and two outputs (82 KB and 170 KB) that put 32k and 36k tokens into the context. Searches that find nothing now read `(no matches)`, Git's POSIX helpers are on the Windows PATH, a `cd` carries over, and a local or small-context model's result is capped at 8,000 UTF-16 units with the whole output saved to a file. Checked only by unit and integration tests. Not measured: the same task on Qwen4 before and after (failed-command count, output tokens, context tokens, turn time).
 - Idle build daemons stop by themselves (2026-12-06, #4243): memory freed, not measured end to end with a real build. The case that started it, read on Windows 11 from the Nekko daemon's `processes:list` (private working set) at 13:23, six minutes after the last of 12 Android builds in 21 minutes: a Gradle 9.8.1 daemon held 1711 MB and the Kotlin 2.4.21 compile daemon under it 2336 MB, both `-Xmx3g`, both idle; Gradle's own timeouts would have kept them 3 and 2 hours. Auto stop now ends such daemons after 15 idle minutes (the default), and quitting ends them on every OS. Checked only against a fake Gradle daemon in the Windows daemon integration test (stopped 1 to 2 minutes after a 1 minute setting). Not measured: memory before and after auto stop with a real Gradle build, and the cost the next build pays to start the daemons again (a cold Gradle plus Kotlin start against a warm one on the same project).

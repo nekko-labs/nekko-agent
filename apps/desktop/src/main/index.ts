@@ -1,5 +1,6 @@
 // First, so every module below sees the real packaging state in dev.
 import './devRuntime.js';
+import { timeFirstWindow } from './launchTiming.js';
 import { NOTIFICATION_VISIBILITY_CHANNEL, visibleNotificationSession, visibleNotificationView, notificationWindowContext, trustedNotificationReporter } from '../notificationVisibility.js';
 import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, powerMonitor, screen, session, shell, systemPreferences } from 'electron';
 import { clearAppCaches, STORAGE_CLEAR_CACHES_CHANNEL } from '../storageCaches.js';
@@ -52,6 +53,7 @@ let desktopTray: ReturnType<typeof createDesktopTray> | null = null;
 let quitting = false;
 let startupFirewallOpen = false;
 let mainWindow: BrowserWindow | null = null;
+let launchReady: number | undefined;
 let trayCompanion: ReturnType<typeof createTrayCompanion> | undefined;
 let memoryWatch: ReturnType<typeof createMemoryWatch> | undefined;
 let stopNotifications: (() => void) | undefined;
@@ -416,6 +418,11 @@ function createWindow(): void {
   const win = newAppWindow(bounds);
 
   mainWindow = win;
+  if (launchReady !== undefined) {
+    const created = process.getCreationTime();
+    if (created != null) timeFirstWindow(win, created, launchReady);
+    launchReady = undefined;
+  }
   win.once('closed', () => { if (mainWindow === win) mainWindow = null; });
   win.on('ready-to-show', () => {
     if (maximized) win.maximize();
@@ -673,6 +680,7 @@ if (!isPrimary) app.quit();
 
 app.whenReady().then(async () => {
   if (!isPrimary) return;
+  if (process.env.NEKKO_LAUNCH_TIMING === '1') launchReady = Date.now();
   // No File/Edit/View/Window bar: it cost a whole strip of chrome above the UI
   // to duplicate shortcuts the app already owns. macOS keeps its menu — there
   // it lives in the system bar rather than in the window, and ⌘Q/⌘H/⌘W come

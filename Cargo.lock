@@ -2885,6 +2885,7 @@ dependencies = [
  "ignore",
  "libc",
  "nekko-js",
+ "nekko-machine",
  "nekko-store",
  "regex-syntax",
  "regress",
@@ -2993,6 +2994,7 @@ dependencies = [
  "iana-time-zone",
  "icu_normalizer",
  "if-addrs",
+ "image 0.25.10",
  "libc",
  "nekko-acp",
  "nekko-agent",
@@ -3046,6 +3048,7 @@ dependencies = [
  "tokio-tungstenite",
  "url",
  "vtracer",
+ "windows",
  "windows-sys 0.61.2",
  "zip",
 ]

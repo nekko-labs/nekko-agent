@@ -323,8 +323,9 @@ async fn a_cd_carries_over_to_the_next_command() {
     );
     // The next calls start there, and say nothing more about it.
     let res = bash(&ctx, show).await;
-    // The shell may print the real path: macOS's temp folder is /var, a link to /private/var.
-    assert_eq!(std::fs::canonicalize(res.output.trim()).unwrap(), std::fs::canonicalize(&repo).unwrap());
+    assert!(!res.is_error, "{}", res.output);
+    // macOS may spell the same temp directory as /var or /private/var.
+    assert_eq!(std::fs::canonicalize(res.output.trim()).unwrap(), repo.canonicalize().unwrap());
     assert_eq!(bash(&ctx, read).await.output.trim(), "here");
     // A failure there names the folder it ran in.
     let res = bash(&ctx, "exit 3").await;
@@ -332,18 +333,16 @@ async fn a_cd_carries_over_to_the_next_command() {
     // Back to the chat project: nothing is remembered any more.
     let res = bash(&ctx, "cd ..").await;
     assert!(res.output.contains(&format!("(Working directory is now {}", dir.to_string_lossy())), "{}", res.output);
-    assert_eq!(
-        std::fs::canonicalize(bash(&ctx, show).await.output.trim()).unwrap(),
-        std::fs::canonicalize(&dir).unwrap()
-    );
+    let res = bash(&ctx, show).await;
+    assert!(!res.is_error, "{}", res.output);
+    assert_eq!(std::fs::canonicalize(res.output.trim()).unwrap(), dir.canonicalize().unwrap());
     // Outside the chat's folders (a jail with no prompt), the next command stays put.
     ctx.sandbox_mode = SandboxMode::WorkspaceJail;
     let res = bash(&ctx, "cd ..").await;
     assert!(res.output.contains("outside this chat's folders"), "{}", res.output);
-    assert_eq!(
-        std::fs::canonicalize(bash(&ctx, show).await.output.trim()).unwrap(),
-        std::fs::canonicalize(&dir).unwrap()
-    );
+    let res = bash(&ctx, show).await;
+    assert!(!res.is_error, "{}", res.output);
+    assert_eq!(std::fs::canonicalize(res.output.trim()).unwrap(), dir.canonicalize().unwrap());
     let _ = std::fs::remove_dir_all(dir);
 }
 

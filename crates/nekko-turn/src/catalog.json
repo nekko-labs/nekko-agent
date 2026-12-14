@@ -217,7 +217,7 @@
    },
    {
     "name": "start_process",
-    "description": "Start a long-running command (a dev server, a watcher, a long build) in the background and return at once with its id. Same shell and guardrails as bash. Its output is buffered: call read_process to see it, kill_process to stop it. Processes stop with the chat.",
+    "description": "Start a long-running command (a dev server, a watcher, a long build) in the background and return at once with its id. Same shell and guardrails as bash. Its output is buffered: call read_process to see it, kill_process to stop it. Stop finished jobs with kill_process. Jobs expire after one hour without read_process by id. Before heavy work check memory with read_process without an id.",
     "parameters": {
      "type": "object",
      "properties": {
@@ -240,7 +240,7 @@
    },
    {
     "name": "read_process",
-    "description": "Output of a background process since you last read it, and whether it is still running. With wait_ms, wait up to that long (max 120000) for new output or exit before answering. Without an id, list this chat's processes.",
+    "description": "Output of a background process since you last read it, and whether it is still running. With wait_ms, wait up to that long (max 120000) for new output or exit before answering. Without an id, check available RAM and Windows commit and list this chat's processes. Reading by id renews its one-hour timeout.",
     "parameters": {
      "type": "object",
      "properties": {
@@ -1035,12 +1035,12 @@
   {
    "id": "balanced",
    "allowsSpawn": true,
-   "promptHint": "You may delegate with `spawn_agent`, but prefer handling work yourself. Only spawn a sub-agent for a clearly separable, well-scoped chunk (a focused investigation, or an independent piece of implementation) that would otherwise bloat your own context. Do the lightweight work directly."
+   "promptHint": "Prefer delegating work with `spawn_agent`. For substantial requests, give workers scoped tasks early, especially independent investigations, implementation or verification. Overlap independent work where possible. Handle quick questions and tightly coupled steps directly. Review reports, integrate results and finish the task. Respect requests not to delegate."
   },
   {
    "id": "swarm",
    "allowsSpawn": true,
-   "promptHint": "Act as an orchestrator. When a task has independent parts, decompose it and `spawn_agent` for each part so they progress in parallel, then synthesize their results. Give each sub-agent a single, self-contained objective with enough context to act alone. Reserve your own turns for planning and integration rather than doing every part yourself."
+   "promptHint": "You are the Swarm lead. Only coordinate: clarify, plan, delegate, review worker reports and summarize results. Use `spawn_agent` for every task, even a single task. Delegate research, implementation, integration and verification. Give each worker a clear deliverable and only the context it needs. Group independent assignments and sequence dependencies. Never do the work yourself, even after failure. If delegation is blocked or declined, report the blocker and stop."
   }
  ],
  "defaultOrchestration": {
@@ -1088,11 +1088,5 @@
   "spawn_agent",
   "agent_watch",
   "decide"
- ],
- "workModePrompts": {
-  "default": "",
-  "better-review": "Work mode: Better review (chosen by the user for this chat). It shapes how you work; it does not change permissions, tools or guardrails.\nWhen the user asks for a review (code, a diff, a PR, a document), review in separate passes: correctness and edge cases, security, tests, then simplicity.\nEvery finding cites the exact file and line (or section) and says why it matters. A finding you cannot point to is not reported.\nBefore reporting, verify each finding against the actual code; drop anything you could not confirm. When spawn_agent is available, have a separate reviewer check the findings, preferably on a different model of the same provider.\nReport findings ranked by severity, then say what you did not check.\nSkills this mode applies automatically (the user does not need to invoke them):\n- review: Review the current changes for correctness bugs, edge cases, and possible improvements.\n- security-review: Do a focused security review of the current changes: look for injection, auth, secret-handling, and unsafe-input issues.\n- review-council: Review the working diff with a council of three parallel reviewer agents, each with one lens: (1) correctness bugs and edge cases, (2) security (injection, auth, secrets, unsafe input), (3) simplification and reuse. Spawn them with spawn_agent, give each the diff, then merge their findings into a single report ranked by severity, dropping duplicates. Verify each finding against the code before reporting it.",
-  "design": "Work mode: Design (chosen by the user for this chat). It shapes how you work; it does not change permissions, tools or guardrails.\nFor visual or interface work: build a self-contained prototype first (HTML/CSS/SVG in nekko-designs/ unless the project has a convention), then look at the result before calling it done.\nWhen you can capture or screenshot it, do so and critique what you actually see: hierarchy, spacing, contrast, alignment, states, narrow and wide widths, light and dark themes.\nRevise at least once based on that critique, and say what changed between rounds. Never claim a visual result you did not inspect.\nSkills this mode applies automatically (the user does not need to invoke them):\n- a11y-audit: Sweep the UI components for accessibility problems: interactive elements without accessible names, missing alt text, keyboard traps or unreachable controls, missing focus styles, and color pairs likely to fail WCAG AA contrast. Report findings grouped by severity, each with the file, the problem, and a concrete fix.",
-  "best-output": "Work mode: Best output (chosen by the user for this chat). It shapes how you work; it does not change permissions, tools or guardrails.\nBefore the final answer: make a short plan, write a draft, critique the draft against the request (missing parts, errors, weak spots, unverified claims), then revise.\nFor work that can be checked (code, data, facts), check it with the tools available instead of judging by reading. When spawn_agent is available and the task is substantial, ask a separate critic for the review.\nDeliver only the revised result, and state any remaining uncertainty plainly.\nSkills this mode applies automatically (the user does not need to invoke them):\n- plan: Create a detailed, step-by-step implementation plan for:\n\n"
- }
+ ]
 }

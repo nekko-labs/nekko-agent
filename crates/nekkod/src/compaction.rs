@@ -239,12 +239,7 @@ async fn run(
         return Err("Compaction cancelled.".into());
     }
 
-    let marker = v::summary_message(
-        &format!("compact_{}", nekko_js::uuid()),
-        &summary,
-        plan.summarized,
-        plan.created_at.as_ref().unwrap_or(&json!(nekko_js::now_ms())),
-    );
+    let marker = v::compaction_result(&messages, &plan, &format!("compact_{}", nekko_js::uuid()), &summary, json!(nekko_js::now_ms()));
     let target_new = lock(&job.progress).get("target") == Some(&json!("new"));
     let (st, id, before) = (store.clone(), session_id.clone(), session.clone());
     tokio::task::spawn_blocking(move || land(&st, &id, &before, &plan, &marker, target_new))

@@ -24,26 +24,26 @@ export interface OrchestrationStrategyDef {
 export const ORCHESTRATION_STRATEGIES: OrchestrationStrategyDef[] = [
   {
     id: 'solo',
-    label: 'Solo',
+    label: 'No subagents',
     description: 'One agent does everything. No sub-agents.',
     allowsSpawn: false,
     promptHint: '',
   },
   {
     id: 'balanced',
-    label: 'Balanced',
-    description: 'Delegate only clearly separable or heavy sub-tasks.',
+    label: 'Optimized',
+    description: 'Prefer sub-agents for substantial work. Handle quick tasks directly.',
     allowsSpawn: true,
     promptHint:
-      'You may delegate with `spawn_agent`, but prefer handling work yourself. Only spawn a sub-agent for a clearly separable, well-scoped chunk (a focused investigation, or an independent piece of implementation) that would otherwise bloat your own context. Do the lightweight work directly.',
+      'Prefer delegating work with `spawn_agent`. For substantial requests, give workers scoped tasks early, especially independent investigations, implementation or verification. Overlap independent work where possible. Handle quick questions and tightly coupled steps directly. Review reports, integrate results and finish the task. Respect requests not to delegate.',
   },
   {
     id: 'swarm',
-    label: 'Swarm',
-    description: 'Proactively decompose into parallel sub-agents.',
+    label: 'Swarm mode',
+    description: 'The lead only coordinates. Sub-agents do all the work.',
     allowsSpawn: true,
     promptHint:
-      'Act as an orchestrator. When a task has independent parts, decompose it and `spawn_agent` for each part so they progress in parallel, then synthesize their results. Give each sub-agent a single, self-contained objective with enough context to act alone. Reserve your own turns for planning and integration rather than doing every part yourself.',
+      'You are the Swarm lead. Only coordinate: clarify, plan, delegate, review worker reports and summarize results. Use `spawn_agent` for every task, even a single task. Delegate research, implementation, integration and verification. Give each worker a clear deliverable and only the context it needs. Group independent assignments and sequence dependencies. Never do the work yourself, even after failure. If delegation is blocked or declined, report the blocker and stop.',
   },
 ];
 
@@ -92,6 +92,11 @@ export function getStrategy(id: OrchestrationStrategy | undefined): Orchestratio
   return ORCHESTRATION_STRATEGIES.find((s) => s.id === id) ?? ORCHESTRATION_STRATEGIES[1];
 }
 
+/** The app-wide opt-out is a ceiling, not a default a preset can bypass. */
+export function chatStrategy(choice?: OrchestrationStrategy, fallback?: OrchestrationStrategy): OrchestrationStrategyDef {
+  return getStrategy(fallback === 'solo' ? fallback : choice ?? fallback);
+}
+
 /** A follow-up the person chose to run in a sub-agent. It is their message, shown as sent, on every engine. */
 export function inSubagent(text: string): string {
   return `Do this in a subagent, then report back:\n\n${text}`;
@@ -99,10 +104,10 @@ export function inSubagent(text: string): string {
 
 /** Whether a chat can hand a follow-up to a sub-agent: its model has replied, and nothing here rules delegation out. */
 export function canOfferSubagent(
-  session: { messages: { role: string }[]; parentSessionId?: string; incognito?: boolean; offline?: boolean; executionMode?: string; disabledTools?: string[] },
+  session: { orchestrationMode?: OrchestrationStrategy; messages: { role: string }[]; parentSessionId?: string; incognito?: boolean; offline?: boolean; executionMode?: string; disabledTools?: string[] },
   strategy: OrchestrationStrategy | undefined,
 ): boolean {
-  return getStrategy(strategy).allowsSpawn
+  return chatStrategy(session.orchestrationMode, strategy).allowsSpawn
     && session.messages.some((m) => m.role === 'assistant')
     && !session.parentSessionId
     && !session.incognito

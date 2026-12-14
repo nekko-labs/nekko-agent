@@ -1,13 +1,14 @@
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { CatalogPlugin, PluginCatalog, PluginInspection } from '@nekko-agent/shared';
+import type { CatalogPlugin, InstalledPlugin, PluginCatalog, PluginInspection } from '@nekko-agent/shared';
+import { addedWords, featuredPicks, matchesQuery, newer, newlyAdded, PluginsBrowse } from './PluginsBrowse.js';
 
 vi.mock('./primitives/Modal.js', () => ({
   Modal: ({ children }: { children: React.ReactNode }) => <div role="dialog">{children}</div>,
 }));
 
-import { CatalogList, ClaudeCodeList, ConsentSheet, fileToPackage } from './PluginsSettings.js';
+import { ClaudeCodeList, ConsentSheet, fileToPackage } from './PluginsSettings.js';
 
 const inspection = (level: 'style' | 'mod' | 'full', over: Partial<PluginInspection> = {}): PluginInspection => ({
   manifest: {
@@ -20,6 +21,16 @@ const inspection = (level: 'style' | 'mod' | 'full', over: Partial<PluginInspect
 });
 const render = (i: PluginInspection) => renderToStaticMarkup(<ConsentSheet inspection={i} busy={false} onCancel={() => {}} onInstall={() => {}} />);
 const esc = (s: string) => renderToStaticMarkup(<>{s}</>);
+
+const plugin = (id: string, over: Partial<CatalogPlugin> = {}): CatalogPlugin => ({
+  id, source: { repo: 'nekko-labs/nekko-agent', path: `plugins/${id}` }, description: 'A calm theme', categories: ['themes'],
+  releases: [{ version: '1.1.0', commit: 'c'.repeat(40), level: 'style', name: id.replace('nekko.', 'N '), permissions: [] }],
+  available: { version: '1.1.0', level: 'style', commit: 'c'.repeat(40) }, ...over,
+});
+type Start = NonNullable<Parameters<typeof PluginsBrowse>[0]['start']>;
+const browse = (plugins: CatalogPlugin[], installed: InstalledPlugin[] = [], start: Start = {}, over: Partial<PluginCatalog> = {}) =>
+  renderToStaticMarkup(<PluginsBrowse plugins={installed} start={start} busy={false} onAdd={() => {}} onRefresh={() => {}} onToggle={() => {}} onRemove={() => {}}
+    catalog={{ catalog: { name: 'Nekko plugins', owner: 'nekko-labs', official: true, plugins }, fetchedAt: 0, ...over }} />);
 
 describe('Settings › Plugins', () => {
   it('a_style_plugin_shows_what_it_adds_and_no_warning', () => {
@@ -103,32 +114,93 @@ describe('Settings › Plugins', () => {
     expect(signed).not.toContain(esc("Nekko hasn't checked who made it."));
   });
 
-  it('nekkos_catalog_offers_install_update_or_says_why_not', () => {
-    const plugin = (id: string, over: Partial<CatalogPlugin> = {}): CatalogPlugin => ({
-      id, source: { repo: 'nekko-labs/nekko-agent', path: `plugins/${id}` }, description: 'A calm theme', categories: ['themes'],
-      releases: [{ version: '1.1.0', commit: 'c'.repeat(40), level: 'style', name: id.replace('nekko.', 'N '), permissions: [] }],
-      available: { version: '1.1.0', level: 'style', commit: 'c'.repeat(40) }, ...over,
-    });
-    const catalog = (plugins: CatalogPlugin[], over: Partial<PluginCatalog> = {}): PluginCatalog => ({
-      catalog: { name: 'Nekko plugins', owner: 'nekko-labs', official: true, plugins }, fetchedAt: 0, ...over,
-    });
-    const render = (c: PluginCatalog) => renderToStaticMarkup(<CatalogList catalog={c} busy={false} onAdd={() => {}} onRefresh={() => {}} />);
-    const html = render(catalog([
-      plugin('nekko.new'),
-      plugin('nekko.old', { installed: '1.0.0' }),
-      plugin('nekko.same', { installed: '1.1.0' }),
-      plugin('nekko.later', { available: undefined }),
-      plugin('nekko.bad', { blocked: { id: 'nekko.bad', reason: 'Broken' } }),
-    ]));
-    const row = (id: string) => html.slice(html.indexOf(`data-catalog-plugin="${id}"`)).split('data-catalog-plugin=')[1];
-    expect(html).toContain('From Nekko');
-    expect(row('nekko.new')).toMatch(/data-catalog-add[^>]*>Install</);
-    expect(row('nekko.old')).toMatch(/data-catalog-add[^>]*>Update</);
-    expect(row('nekko.same')).toContain('Installed');
-    expect(row('nekko.later')).toContain('Needs a newer Nekko Agent');
-    expect(row('nekko.bad')).toContain('Stopped by Nekko');
-    expect(render(catalog([]))).toContain('No plugins from Nekko yet');
-    expect(render(catalog([], { error: 'offline' }))).toContain('data-catalog-offline');
+  it('a_tile_offers_install_review_update_or_says_why_not', () => {
+    const mod = plugin('nekko.mod', { releases: [{ ...plugin('x').releases[0]!, level: 'mod' }], available: { version: '1.1.0', level: 'mod', commit: 'c'.repeat(40) } });
+    const html = browse([plugin('nekko.new'), mod, plugin('nekko.later', { available: undefined }), plugin('nekko.bad', { blocked: { id: 'nekko.bad', reason: 'Broken' } })]);
+    const tile = (h: string, id: string) => h.slice(h.indexOf(`data-catalog-plugin="${id}"`)).split('data-catalog-plugin=')[1];
+    const list = browse([plugin('nekko.new'), mod, plugin('nekko.later', { available: undefined }), plugin('nekko.bad', { blocked: { id: 'nekko.bad', reason: 'Broken' } })], [], { category: 'themes' });
+    expect(tile(list, 'nekko.new')).toMatch(/data-catalog-add[^>]*>Install</);
+    expect(tile(list, 'nekko.mod')).toMatch(/data-catalog-add[^>]*>Review &amp; install</);
+    expect(tile(list, 'nekko.later')).toContain('Needs a newer Nekko Agent');
+    expect(tile(list, 'nekko.bad')).toContain('Stopped by Nekko');
+    // An installed plugin shows a quiet check, or Update when the catalog has a newer release.
+    const all = browse([plugin('nekko.old', { installed: '1.0.0' }), plugin('nekko.same', { installed: '1.1.0' })], [], { category: 'themes' });
+    expect(tile(all, 'nekko.old')).toMatch(/data-catalog-add[^>]*>Update</);
+    expect(tile(all, 'nekko.same')).toContain('data-catalog-installed');
+    // No install counts anywhere, and no card: the words sit on the page.
+    expect(html + list + all).not.toMatch(/\d+ installs|downloads/i);
+    expect(html + list + all).not.toMatch(/border|card/);
+  });
+
+  it('all_shows_featured_one_per_category_then_newly_added_by_date', () => {
+    const list = [
+      plugin('nekko.a', { featured: true, categories: ['themes'], added: '2026-12-01' }),
+      plugin('nekko.b', { featured: true, categories: ['themes'], added: '2026-12-10' }),
+      plugin('nekko.c', { featured: true, categories: ['skills'], added: '2026-11-01' }),
+      plugin('nekko.d', { categories: ['languages'] }),
+      plugin('nekko.e', { featured: true, categories: ['gadgets'] }),
+    ];
+    expect(featuredPicks(list).map((c) => c.id)).toEqual(['nekko.a', 'nekko.c']);
+    expect(newlyAdded(list).map((c) => c.id)).toEqual(['nekko.b', 'nekko.a', 'nekko.c']);
+    const html = browse(list);
+    expect(html.indexOf('Featured')).toBeGreaterThan(-1);
+    expect(html.indexOf('Featured')).toBeLessThan(html.indexOf('Newly added'));
+    expect(html).toContain('Picked by Nekko, one per category');
+    expect(addedWords('2026-12-10T00:00:00Z', Date.parse('2026-12-10T10:00:00Z'))).toBe('Added today');
+    expect(addedWords('2026-12-07T00:00:00Z', Date.parse('2026-12-10T10:00:00Z'))).toBe('Added 3 days ago');
+    expect(addedWords('2026-12-01T00:00:00Z', Date.parse('2026-12-10T10:00:00Z'))).toBe('Added last week');
+  });
+
+  it('a_category_or_a_search_shows_one_list_instead', () => {
+    const list = [
+      plugin('nekko.dark', { description: 'A dark theme', featured: true, added: '2026-12-01' }),
+      plugin('nekko.paper', { description: 'A light theme' }),
+      plugin('nekko.italiano', { categories: ['languages'], description: 'Nekko in Italian' }),
+    ];
+    const themes = browse(list, [], { category: 'themes' });
+    expect(themes).not.toContain('Featured');
+    expect(themes).not.toContain('Newly added');
+    expect(themes).toContain('2 themes');
+    expect(themes).toContain('Your own themes are in Look and layout');
+    expect(themes).not.toContain('data-catalog-plugin="nekko.italiano"');
+    expect(themes).toContain('aria-pressed="true"');
+    const found = browse(list, [], { query: 'italian' });
+    expect(found).toContain('1 plugin');
+    expect(found).toContain('data-catalog-plugin="nekko.italiano"');
+    expect(found).not.toContain('data-catalog-plugin="nekko.dark"');
+    expect(browse(list, [], { query: 'zzz' })).toContain('Nothing matches &quot;zzz&quot;.');
+    expect(matchesQuery(list[2]!, 'nekko labs')).toBe(true);
+    expect(matchesQuery(list[2]!, 'dark')).toBe(false);
+  });
+
+  it('the_installed_tab_keeps_the_rows_with_a_preview_an_update_and_where_it_came_from', () => {
+    const mine = (id: string, version: string): InstalledPlugin => ({ id, name: id, level: 'mod', version, enabled: true, verified: false, permissions: [], showsLevel: true, contentHash: 'h', fingerprint: 'f', installedAt: 0 });
+    const html = browse([plugin('nekko.kit', { installed: '1.0.0', available: { version: '1.2.0', level: 'style', commit: 'c'.repeat(40) } })], [mine('nekko.kit', '1.0.0'), mine('com.example.mine', '0.1.0')], { tab: 'installed' });
+    const row = (id: string) => html.slice(html.indexOf(`data-plugin="${id}"`)).split('data-plugin=')[1];
+    expect(row('nekko.kit')).toContain('From Nekko&#x27;s catalog');
+    expect(row('nekko.kit')).toContain('1.2.0 available');
+    expect(row('nekko.kit')).toMatch(/data-catalog-add[^>]*>Update</);
+    expect(row('nekko.kit')).toContain('data-plugin-preview');
+    expect(row('com.example.mine')).toContain('Added from a file');
+    expect(row('com.example.mine')).not.toContain('Update');
+    expect(html).toContain('role="switch"');
+    // A category leaves out what the catalog doesn't know.
+    expect(browse([plugin('nekko.kit')], [mine('com.example.mine', '0.1.0')], { tab: 'installed', category: 'themes' })).not.toContain('com.example.mine');
+    expect(browse([], [], { tab: 'installed' })).toContain('No plugins installed yet');
+  });
+
+  it('empty_and_offline_say_it_in_one_faint_line', () => {
+    expect(browse([])).toContain('No plugins from Nekko yet');
+    expect(browse([], [], { category: 'layouts' })).toContain('nekko-agent plugin create --template layout');
+    expect(browse([plugin('nekko.a', { installed: '1.1.0' })], [], { tab: 'notInstalled' })).toContain('Every plugin from Nekko is installed.');
+    expect(browse([], [], {}, { error: 'offline' })).toContain('data-catalog-offline');
+    const down = renderToStaticMarkup(<PluginsBrowse plugins={[]} catalog="unavailable" busy={false} onAdd={() => {}} onRefresh={() => {}} onToggle={() => {}} onRemove={() => {}} />);
+    expect(down).toContain('can&#x27;t be reached now.');
+  });
+
+  it('versions_compare_as_numbers', () => {
+    expect(newer('1.10.0', '1.9.0')).toBe(true);
+    expect(newer('1.0.0', '1.0.0')).toBe(false);
   });
 
   it('a_plugin_from_nekkos_catalog_says_so_instead_of_unverified', () => {
