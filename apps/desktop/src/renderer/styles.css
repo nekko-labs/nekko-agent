@@ -4433,10 +4433,9 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
 .wall-composer .composer > :not(.composer-editing-body), .wall-composer .composer-editing-body > :not(.composer-editor-wrap) { flex-shrink: 0; }
 .wall-layout-segments button { display: inline-flex; align-items: center; gap: 8px; }
 
-/* Keep the send cat clear of the composer edge. */
-.send-avatar { margin-right: 4px; }
-/* Wall windows: Send is a plain arrow (Nekko is in the header). */
-.wall-send { margin-right: 4px; color: var(--accent); }
+/* Wall windows: Send is a plain arrow (Nekko is in the header). Send ends on the
+   row's 8px edge, like the context meter under it. */
+.wall-send { color: var(--accent); }
 .wall-send:disabled { color: var(--ink-faint); }
 .composer-action { background: transparent; border: 0; box-shadow: none; }
 /* Listening grows out of the microphone to the left, inside the bar's own flow, so it can never
@@ -4451,15 +4450,15 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
 .voice-island-meter { flex: 0 1 2.5rem; min-width: 1rem; height: 6px; overflow: hidden; border-radius: 9999px; background: rgb(255 255 255 / 0.18); }
 @media (pointer: coarse) { .voice-island:not(.is-open) { flex-basis: 44px; } }
 @media (prefers-reduced-motion: reduce) { .voice-island { transition: none; } }
-/* The wall composer's bar stays one line: the model and Mode buttons keep their labels and truncate, never wrap. */
-.composer-section[data-wall-composer] .composer-bar { min-width: 0; }
-.composer-section[data-wall-composer] [data-composer-foot] { flex: 0 1 auto; flex-wrap: nowrap; overflow: hidden; white-space: nowrap; }
-.composer-section[data-wall-composer] [data-composer-foot] > * { flex-shrink: 1; min-width: 0; }
-.composer-section[data-wall-composer] [data-composer-foot] button { white-space: nowrap; }
+/* The bar stays one line: the model keeps its label and truncates, never wraps. */
+.composer-bar { min-width: 0; }
+.composer-bar [data-composer-foot] { flex: 0 1 auto; flex-wrap: nowrap; overflow: hidden; white-space: nowrap; }
+.composer-bar [data-composer-foot] > * { flex-shrink: 1; min-width: 0; }
+.composer-bar [data-composer-foot] button { white-space: nowrap; }
 /* Squeezed, Effort clips its word behind the dial rather than spilling onto Mode. */
-.composer-section[data-wall-composer] [data-composer-foot] .effort-slider { flex-shrink: 1; min-width: 26px; }
-.composer-section[data-wall-composer] [data-composer-foot] .effort-trigger { min-width: 0; overflow: hidden; justify-content: flex-start; }
-.composer-section[data-wall-composer] [data-composer-foot] .effort-trigger > :first-child { flex-shrink: 0; }
+.composer-bar [data-composer-foot] .effort-slider { flex-shrink: 1; min-width: 26px; }
+.composer-bar [data-composer-foot] .effort-trigger { min-width: 0; overflow: hidden; justify-content: flex-start; }
+.composer-bar [data-composer-foot] .effort-trigger > :first-child { flex-shrink: 0; }
 
 /* The wall composer's panel clips its overflow, so the composer's outer
    focus halo and drop shadow were cut into a band along the bottom edge and
@@ -4741,8 +4740,6 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
 .clean-start-greeting h2 { position: relative; top: 21px; display: flex; align-items: center; min-width: 300px; width: max-content; max-width: 100%; min-height: 60px; white-space: nowrap; font-size: var(--text-xl); font-weight: 600; letter-spacing: -0.01em; color: var(--ink); }
 @media (max-width: 600px) { .clean-start-greeting { gap: 12px; } .clean-start-greeting h2 { width: 230px; min-width: 0; max-width: calc(100vw - 130px); white-space: normal; } }
 .clean-start-greeting p { margin-top: 4px; font-size: var(--text-sm); color: var(--ink-faint); }
-/* Solid, readable controls above the decorative field. Never dim their text. */
-[data-clean-start] .clean-start-model { max-width: 100%; color: var(--ink); }
 
 /* The first chat: three starters and a coach line under the box (FirstPromptIntro.tsx). Wash, not borders; they rise 6px and fade in once. */
 .first-chat-starters { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 12px; }
@@ -4774,10 +4771,6 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
   .first-chat-starter, .first-chat-coach { animation-name: first-chat-fade; transform: none; }
   @keyframes first-chat-fade { from { opacity: 0; } }
 }
-[data-clean-start] .clean-start-model > div { flex-wrap: wrap; justify-content: center; }
-[data-clean-start] .clean-start-model :is(button[aria-haspopup='listbox'], .effort-slider) { background: var(--surface); color: var(--ink); border-color: var(--ink-faint); }
-[data-clean-start] .clean-start-model :is(.text-ink-faint, .text-ink-soft),
-[data-clean-start] .clean-start-model .effort-slider :is(label, span.text-ink-soft) { color: var(--ink); }
 
 
 /*
@@ -5106,7 +5099,7 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
   .models-provider-bar { gap: 12px; }
 }
 
-/* Transparent sandboxed SVG frames let the chat-matched dotted canvas show through. */
+/* Dedicated viewers use a dotted canvas. Inline diagrams sit directly on the chat. */
 .diagram-canvas {
   background-color: var(--surface);
   background-image: radial-gradient(circle, color-mix(in srgb, var(--ink-faint) 25%, transparent) 0.75px, transparent 0.85px);
@@ -5299,7 +5292,8 @@ html[data-library-transition="list"]::view-transition-new(library-list) { animat
 }
 
 /* The chat's details: a panel inside the composer card, under the toolbar. */
-.composer-details { border-top: 1px solid var(--line); padding: 6px 8px 6px 10px; font-size: 12px; }
+/* On the composer's grid: the rows above end in 8px of space, so no rule. */
+.composer-details { padding: 0 8px 8px; font-size: 12px; }
 
 /* Settings > Customize > What shows: a sample chat beside a switch per piece. */
 [data-what-shows] { container-type: inline-size; }
@@ -5548,7 +5542,7 @@ html[data-library-transition="list"]::view-transition-new(library-list) { animat
 @keyframes provider-reveal { from { opacity: 0; transform: translateX(-4px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .models-add-revealed { animation: none; } }
 /* Lifted composer chips (#4654): a contact shadow, a soft lift and a top highlight. */
-.lifted-chip {
+.lifted-chip, .composer-permissions {
   --chip-contact: color-mix(in srgb, var(--shadow-ink) 32%, transparent);
   --chip-ambient: color-mix(in srgb, var(--shadow-ink) 24%, transparent);
   --chip-highlight: color-mix(in srgb, var(--surface) 72%, transparent);
@@ -5557,10 +5551,16 @@ html[data-library-transition="list"]::view-transition-new(library-list) { animat
   background: transparent; color: var(--ink-soft); cursor: pointer;
   box-shadow: 0 1px 1px var(--chip-contact), 0 3px 8px var(--chip-ambient), inset 0 1px var(--chip-highlight);
 }
-[data-theme='dark'] .lifted-chip {
+[data-theme='dark'] :is(.lifted-chip, .composer-permissions) {
   --chip-contact: color-mix(in srgb, var(--shadow-ink) 80%, transparent);
   --chip-ambient: color-mix(in srgb, var(--shadow-ink) 60%, transparent);
   --chip-highlight: color-mix(in srgb, var(--ink) 20%, transparent);
+}
+/* The desktop model trigger needs less lift than the other composer chips. */
+.lifted-chip[data-model-trigger] {
+  box-shadow: 0 1px 1px color-mix(in srgb, var(--chip-contact) 60%, transparent),
+    0 2px 4px color-mix(in srgb, var(--chip-ambient) 50%, transparent),
+    inset 0 1px color-mix(in srgb, var(--chip-highlight) 50%, transparent);
 }
 .lifted-chip:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .lifted-chip-caret { transition: transform var(--dur-fast) var(--ease-out); }
@@ -5570,40 +5570,62 @@ details[open] > .lifted-chip .lifted-chip-caret { transform: rotate(180deg); }
 @media (pointer: coarse) { .lifted-chip { min-height: 44px; } }
 .composer-folders { flex: 0 1 auto; min-width: 0; max-width: min(240px, 35%); }
 .composer-folders > div, .composer-folders button { max-width: 100%; }
-.composer-folders .ctl-menu { height: 28px; gap: 6px; border: 0; padding: 4px; }
-.composer-permissions { flex-shrink: 0; justify-content: center; min-width: 28px; height: 28px; padding: 0; border-color: transparent; background: transparent; }
-/* With switch marks beside the approvals icon, the button grows to hold them. */
-.composer-permissions:has(.permission-marks) { padding: 0 8px; }
-/* The bar's icon buttons (attach, microphone, send) stand as tall as the model
-   chip: 28px with a mouse or trackpad, the full 44px target for a finger (like .btn). */
-.composer-bar .composer-bar-button { width: 28px; height: 28px; min-width: 28px; min-height: 28px; }
-.composer-bar [data-composer-primary-row] .ctl-menu { min-height: 28px; }
+.composer-permissions { flex-shrink: 0; justify-content: center; }
+
+/* The composer's control grid (#4851). The bar and the row under it are one
+   grid: every control is 28px tall with a mouse or trackpad and 44px under a
+   finger (like .btn), a full pill or a circle, 8px apart, on rows padded 8px
+   with 8px between them and no rule. Pickers (Run on, folder, Mode, model,
+   Asks first) are lifted chips with 12px of padding; actions (+, microphone,
+   Send, Stop) are bare circles; the context meter is the same height, so its
+   ring sits on the row's centre line and its right edge under Send's. */
+:is(.composer-bar, [data-composer-mode-row]) :is(.lifted-chip, .composer-permissions) {
+  height: 28px; min-height: 28px; padding: 0 12px; gap: var(--q-tight); border-radius: 999px;
+  /* The pickers wrap their chip in a block box; on the baseline the chip would
+     leave a descender's worth of space under it and sit off the row's centre. */
+  vertical-align: top;
+}
+/* Asks first with no switch marks is a lone icon: a circle. */
+:is(.composer-bar, [data-composer-mode-row]) .composer-permissions:not(:has(.permission-marks)) { min-width: 28px; padding: 0 6px; }
+:is(.composer-bar, [data-composer-mode-row]) .composer-bar-button { width: 28px; height: 28px; min-width: 28px; min-height: 28px; border-radius: 999px; }
+:is(.composer-bar, [data-composer-mode-row]) .context-bar { height: 28px; padding: 0 8px; border-radius: 999px; }
 @media (pointer: coarse) {
-  .composer-bar .composer-bar-button { width: 44px; height: 44px; min-width: 44px; min-height: 44px; }
+  :is(.composer-bar, [data-composer-mode-row]) :is(.lifted-chip, .composer-permissions, .context-bar) { height: 44px; min-height: 44px; }
+  :is(.composer-bar, [data-composer-mode-row]) .composer-bar-button { width: 44px; height: 44px; min-width: 44px; min-height: 44px; }
 }
 
-/* The composer's bar items (attach, folders, permissions, model, effort,
-   context) light up in the accent with a soft glow on hover and while their
+/* The composer's bar items (attach, Run on, folders, permissions, Mode, model,
+   effort, context), on the bar and the row under it, light up in the accent with a soft glow on hover and while their
    menu is open, so the bar reads as a set of live controls. This is the one
    place plum marks hover (see docs/design-system.md, Colour). */
-:is(.composer-bar, .clean-start-model, [data-composer-primary-row]) :is(.ctl-menu, .effort-trigger, .context-bar, .action-target:not(.composer-action)) {
+:is(.composer-bar, [data-composer-mode-row]) :is(.ctl-menu, .effort-trigger, .context-bar, .action-target:not(.composer-action)) {
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
-:is(.composer-bar, .clean-start-model, [data-composer-primary-row]) :is(.ctl-menu, .effort-trigger, .context-bar, .action-target:not(.composer-action))[aria-expanded='true'] {
+:is(.composer-bar, [data-composer-mode-row]) :is(.ctl-menu, .effort-trigger, .context-bar, .action-target:not(.composer-action)):not(.lifted-chip, .composer-permissions)[aria-expanded='true'] {
   color: var(--accent);
   background: var(--accent-soft);
   border-color: color-mix(in srgb, var(--accent) 45%, transparent);
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent), 0 0 14px -2px color-mix(in srgb, var(--accent) 50%, transparent);
 }
+:is(.composer-bar, [data-composer-mode-row]) :is(.lifted-chip, .composer-permissions)[aria-expanded='true'] {
+  color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
 @media (hover: hover) {
-  :is(.composer-bar, .clean-start-model, [data-composer-primary-row]) :is(.ctl-menu, .effort-trigger, .context-bar, .action-target:not(.composer-action)):hover:not(:disabled) {
+  :is(.composer-bar, [data-composer-mode-row]) :is(.ctl-menu, .effort-trigger, .context-bar, .action-target:not(.composer-action)):not(.lifted-chip, .composer-permissions):hover:not(:disabled) {
     color: var(--accent);
     background: var(--accent-soft);
     border-color: color-mix(in srgb, var(--accent) 45%, transparent);
     box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent), 0 0 14px -2px color-mix(in srgb, var(--accent) 50%, transparent);
   }
+  :is(.composer-bar, [data-composer-mode-row]) :is(.lifted-chip, .composer-permissions):hover:not(:disabled) {
+    color: var(--accent);
+    background: var(--accent-soft);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent);
+  }
   /* Captions, carets and the provider name inside the item follow it. */
-  :is(.composer-bar, .clean-start-model, [data-composer-primary-row]) :is(.ctl-menu, .effort-trigger, .context-bar, .action-target:not(.composer-action)):hover:not(:disabled) :is(.ctl-caret, .ctl-menu-label, .text-ink-soft, .text-ink-faint) {
+  :is(.composer-bar, [data-composer-mode-row]) :is(.ctl-menu, .effort-trigger, .context-bar, .action-target:not(.composer-action)):hover:not(:disabled) :is(.ctl-caret, .ctl-menu-label, .text-ink-soft, .text-ink-faint) {
     color: var(--accent);
   }
 }

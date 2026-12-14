@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { computerIdOf, type Session } from '@nekko-agent/shared';
+import { liveDraft, pauseHostDraft, seedHostDraft } from '../hostDraft.js';
 import { useStore } from '../store.js';
 import { shownNow } from '../simpleMode.js';
 import { CheckIcon } from '../icons.js';
@@ -26,16 +27,52 @@ export function useRunOnShown(): boolean {
  */
 export async function moveBlankChat(fromId: string, computerId: string | null, folderId?: string): Promise<void> {
   const store = useStore.getState();
+  const api = window.nekko;
+  const paused = await pauseHostDraft(fromId);
+  let moved = false;
   try {
-    const next = computerId ? await window.nekko.createSessionOn(computerId, folderId) : await window.nekko.createSession(folderId ?? store.activeProjectId ?? undefined);
+    const source = await api.getSession(fromId);
+    if (!canMoveChat(source) || source.activeRun || source.queue?.length) throw Error('This chat is no longer empty.');
+    const current = liveDraft(fromId);
+    if (!current) throw Error('Reopen the chat to switch computers.');
+    if (current.paths.length || source.attachedPaths?.length) throw Error('Remove local files before switching computers.');
+    const { text, images, videos } = current;
+    const draft = text || images.length || videos.length ? { text, images, videos } : null;
+    const localOnly = source.incognito || source.syncOff;
+    if (localOnly && draft) throw Error('Private drafts stay on this computer.');
+    const previous = localOnly ? null : await api.getComposerDraft(fromId);
+    if (!draft && previous?.draft) throw Error('This chat has a draft on its host. Reopen it before moving.');
+    const next = computerId ? await api.createSessionOn(computerId, folderId) : await api.createSession(folderId ?? store.activeProjectId ?? undefined);
     await store.refreshSessions();
+    const check = () => {
+      if (liveDraft(fromId) !== current) throw Error('The draft changed. Switch computers again when ready.');
+    };
+    check();
+    if (draft) {
+      const saved = await api.setComposerDraft(next.id, '', draft);
+      check();
+      seedHostDraft(next.id, saved.revision, draft);
+    }
     store.swapChat(fromId, next.id);
+    moved = true;
+    paused.finish();
     if (useStore.getState().view === 'command') store.focusChatOnWall(next.id, { keepLayout: true });
-    // The blank chat is not worth keeping; failing to delete it only leaves an empty chat behind.
-    await window.nekko.deleteSession(fromId).catch(() => {});
-    await store.refreshSessions();
+    // Never clear a different device's draft or remove a chat that was sent during the move.
+    if (previous?.draft) {
+      const old = previous.draft;
+      if (old.text !== text || old.images.length !== images.length || old.videos.length !== videos.length ||
+          old.images.some((v, i) => v !== images[i]) || old.videos.some((v, i) => v !== videos[i])) return;
+      await api.setComposerDraft(fromId, previous.revision, null);
+    }
+    const after = await api.getSession(fromId);
+    if (canMoveChat(after) && !after.activeRun && !after.queue?.length && !after.attachedPaths?.length) {
+      await api.deleteSession(fromId, { onlyIfNoComposerDraft: true });
+      await store.refreshSessions();
+    }
   } catch (e) {
-    store.pushToast('error', e instanceof Error ? e.message : String(e));
+    store.pushToast('error', moved ? 'The draft moved, but the original chat was kept.' : e instanceof Error ? e.message : String(e));
+  } finally {
+    if (!moved) paused.resume();
   }
 }
 
@@ -68,7 +105,7 @@ export function RunOnPicker({ session, disabled }: { session: Session | null; di
   );
   return (
     <>
-      <button ref={pop.anchor} type="button" className="ctl-menu min-w-0 max-w-[180px] shrink-0" disabled={disabled || busy} aria-haspopup="menu" aria-expanded={pop.open}
+      <button ref={pop.anchor} type="button" className="ctl-menu lifted-chip min-w-0 max-w-[180px] shrink-0" disabled={disabled || busy} aria-haspopup="menu" aria-expanded={pop.open}
         aria-label={`Run on: ${current?.name ?? thisComputerName()}`} title="The computer this chat runs on" data-run-on={here ?? 'here'} onClick={() => pop.setOpen((o) => !o)}>
         <ComputerChip computer={current} />
         <span className="ctl-caret">▾</span>

@@ -67,22 +67,30 @@ describe('wall clean start', () => {
     expect(clean).toMatch(/<section class="[^"]*\bclean-start justify-center\b/);
   });
 
-  it('still offers the model and effort as the composer\'s bottom row', () => {
+  it('offers the model and effort in the composer\'s bar, beside +, on every surface (#4851)', () => {
     const clean = renderChatPane(empty(), { cleanStart: true });
     const normal = renderChatPane(empty(), { cleanStart: false });
-    expect(clean).toContain('data-clean-start-model');
-    // The box's own bottom row, never under it.
+    const wall = renderChatPane(empty(), { commandCenter: true, cleanStart: true });
+    for (const [what, html] of [['new chat', clean], ['running chat', normal], ['wall', wall]] as const) {
+      const box = composerBox(html);
+      const bar = box.slice(box.indexOf('class="composer-bar'), box.indexOf('data-composer-mode-row'));
+      expect(bar, what).toContain('data-composer-foot');
+      expect(bar, what).toContain('aria-haspopup="listbox"');
+      // Once, never a second copy in a row of its own.
+      expect(html.match(/aria-haspopup="listbox"/g), what).toHaveLength(1);
+      expect(html, what).not.toContain('data-clean-start-model');
+      expect(html, what).not.toContain('data-composer-primary-row');
+    }
+    // Nothing under the box.
     const box = composerBox(clean);
-    expect(box.indexOf('data-clean-start-model')).toBeGreaterThan(box.indexOf('composer-bar'));
     const after = clean.slice(clean.indexOf(box) + box.length);
     expect(after.slice(0, after.indexOf('</section>'))).not.toMatch(/<button/);
-    expect(clean).toContain('aria-haspopup="listbox"');
-    // On the wall the bar already carries the model, so no second copy.
-    const wall = renderChatPane(empty(), { commandCenter: true, cleanStart: true });
-    expect(wall).toContain('data-clean-start');
-    expect(composerBox(wall)).toContain('data-composer-foot');
-    expect(wall).not.toContain('data-clean-start-model');
-    // Out of the clean start it lives in the footer, not twice.
-    expect(normal).not.toContain('data-clean-start-model');
+  });
+
+  it('has no group and tags button in the composer (#4851)', () => {
+    for (const html of [renderChatPane(empty(), { cleanStart: true }), renderChatPane(empty(), { cleanStart: false }), renderChatPane(empty(), { commandCenter: true, cleanStart: true })]) {
+      expect(html).not.toContain('data-chat-group-tag-button');
+      expect(html).not.toContain('aria-label="Group and tags"');
+    }
   });
 });

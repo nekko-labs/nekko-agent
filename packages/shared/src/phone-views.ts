@@ -158,7 +158,7 @@ export function phoneQueueView(queue: unknown): unknown[] {
   return queue.map((q) => {
     if (!isObj(q)) return q;
     const out: Obj = { text: typeof q.text === 'string' ? q.text : '' };
-    if (isObj(q.skill)) out.skill = pickKeys(q.skill, ['input', 'name']);
+    if (isObj(q.skill)) out.skill = pickKeys(q.skill, ['input', 'name', 'names']);
     const photos = (Array.isArray(q.images) ? q.images.length : 0) + (Array.isArray(q.videos) ? q.videos.length : 0);
     if (photos) out.images = Array.from({ length: photos }, () => '');
     return out;

@@ -1,4 +1,4 @@
-import { lazy } from 'react';
+import { createElement, lazy, type ComponentType } from 'react';
 
 /**
  * The views the command view does not need to paint, split out of the entry
@@ -22,19 +22,29 @@ const loaders = {
   onboarding: () => import('./views/OnboardingView.js').then((m) => ({ default: m.OnboardingView })),
 };
 
-export const ArtifactsView = lazy(loaders.artifacts);
-export const SkillsView = lazy(loaders.skills);
-export const TrainingView = lazy(loaders.training);
-export const WorkflowsView = lazy(loaders.workflows);
-export const DesignBoardView = lazy(loaders.design);
-export const ModelsWorkspace = lazy(loaders.models);
-export const GitView = lazy(loaders.git);
-export const ConnectorsView = lazy(loaders.connectors);
-export const PluginsView = lazy(loaders.plugins);
-export const MemoryView = lazy(loaders.memory);
-export const FleetView = lazy(loaders.fleet);
-export const SettingsView = lazy(loaders.settings);
-export const OnboardingView = lazy(loaders.onboarding);
+// A cached import still resolves on a microtask. Throwing that promise on the
+// first visit can keep Suspense on its fallback for another ~300 ms.
+export function splitView(load: () => Promise<{ default: ComponentType }>) {
+  let ready: ComponentType | undefined;
+  const Lazy = lazy(load);
+  const View = () => createElement(ready ?? Lazy);
+  View.preload = async () => { ready = (await load()).default; };
+  return View;
+}
+
+export const ArtifactsView = splitView(loaders.artifacts);
+export const SkillsView = splitView(loaders.skills);
+export const TrainingView = splitView(loaders.training);
+export const WorkflowsView = splitView(loaders.workflows);
+export const DesignBoardView = splitView(loaders.design);
+export const ModelsWorkspace = splitView(loaders.models);
+export const GitView = splitView(loaders.git);
+export const ConnectorsView = splitView(loaders.connectors);
+export const PluginsView = splitView(loaders.plugins);
+export const MemoryView = splitView(loaders.memory);
+export const FleetView = splitView(loaders.fleet);
+export const SettingsView = splitView(loaders.settings);
+export const OnboardingView = splitView(loaders.onboarding);
 
 type Idle = (cb: () => void) => void;
 const whenIdle: Idle = (cb) => {
@@ -54,11 +64,14 @@ const PREFETCH_DELAY_MS = 1500;
 export function prefetchViews(): void {
   if (started) return;
   started = true;
-  const queue = Object.values(loaders);
+  const queue = [
+    ArtifactsView, SkillsView, TrainingView, WorkflowsView, DesignBoardView, ModelsWorkspace,
+    GitView, ConnectorsView, PluginsView, MemoryView, FleetView, SettingsView, OnboardingView,
+  ];
   const next = () => {
-    const load = queue.shift();
-    if (!load) return;
-    load().catch(() => {}).finally(() => whenIdle(next));
+    const view = queue.shift();
+    if (!view) return;
+    view.preload().catch(() => {}).finally(() => whenIdle(next));
   };
   // Past first paint and the first interactive frames (about 300 ms cold), so the fetches never
   // compete with them. Opening a tab inside this window waits on one local file read at most.

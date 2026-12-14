@@ -181,6 +181,7 @@
     <string name="chat_copy_source">ソースをコピー</string>
     <string name="chat_drawing_diagram">図を描画中…</string>
     <string name="chat_diagram">図</string>
+    <string name="chat_diagram_theme">図のテーマ：%1$s</string>
     <string name="chat_diagram_actions">図のアクション</string>
     <string name="chat_copied_source">ソースをコピーしました</string>
     <string name="chat_share_image">画像を共有</string>

@@ -143,7 +143,8 @@ describe('account emails in the picker', () => {
       expect(out).toContain('data-account-email="true" title="Anthropic · API · Davide@Example.com">Anthropic · API · Davide@Example.com</span>');
       const chip = renderToStaticMarkup(<ModelPicker open={false} providers={providers} providerId="a" modelId="m" models={[{ id: 'm', providerId: 'a', name: 'Claude Opus' }]} onOpenChange={() => {}} onProvider={() => {}} onModel={() => {}} />);
       expect(chip).toContain('Model: Claude Opus · Claude · Davide@Example.com');
-      expect(chip).not.toContain('data-model-chip-account');
+      expect(chip).toContain('class="ctl-menu lifted-chip max-w-full"');
+       expect(chip).not.toContain('data-model-chip-account');
     } finally { emails.byToken = {}; }
   });
 });
@@ -281,7 +282,21 @@ describe('account-scoped provider usage', () => {
   });
 });
 
- describe('starred provider rows', () => {
+describe('provider membership alongside shortcuts', () => {
+  it.each([true, false])('keeps a non-starred Recent model under OpenAI (selected: %s)', (selected) => {
+    const provider: ProviderConfig = { id: 'fixture-openai', kind: 'openai', label: 'OpenAI', baseUrl: '', enabled: true };
+    const models = ['gpt-6.3', 'gpt-6.4'].map((id) => ({ id, providerId: provider.id, name: id.toUpperCase() }));
+    const html = renderToStaticMarkup(<ModelPicker expanded open providers={[provider]} providerId={provider.id}
+      modelId={models[selected ? 0 : 1].id} models={models} recent={[`${provider.id}::gpt-6.3`]}
+      onOpenChange={() => {}} onProvider={() => {}} onModel={() => {}} />);
+    const providerStart = html.indexOf('data-provider-group="openai"');
+    expect(providerStart).toBeGreaterThan(0);
+    expect(html.slice(0, providerStart)).toContain('data-model-name="true">GPT-6.3<');
+    expect(html.slice(providerStart)).toContain('data-model-name="true">GPT-6.3<');
+  });
+});
+
+describe('starred provider rows', () => {
   it.each(['starred', 'recent', 'default'])('keeps a %s favorite in its provider group too', (pin) => {
     const prev = useStore.getState().settings;
     useStore.setState({ settings: { ...prev, favoriteModels: ['p::m'], defaultProviderId: pin === 'default' ? 'p' : undefined, defaultModelId: pin === 'default' ? 'm' : undefined } as NonNullable<typeof prev> });

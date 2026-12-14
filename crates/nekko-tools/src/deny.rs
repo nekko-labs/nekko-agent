@@ -204,6 +204,11 @@ fn file_id(_: &Path) -> Option<FileId> {
     None
 }
 
+/// Filesystem volume and file number, when the platform can obtain both.
+pub fn filesystem_file_id(path: &Path) -> Option<(u64, u64)> {
+    file_id(path).map(|FileId(volume, file)| (volume, file))
+}
+
 /// The identities of `p` and every folder above it that exists.
 fn ancestor_ids(p: &str) -> Vec<FileId> {
     Path::new(p).ancestors().filter_map(file_id).collect()
