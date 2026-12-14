@@ -61,7 +61,7 @@ export type RailGroupId = 'code' | 'more';
 
 /**
  * The rail's two groups, as the phone's side panel has them (2026-12-09): Code
- * for the work around code, Extras for everything else. Each slides out a sub-panel.
+ * for the work around code, Extras for everything else. Each expands below its heading.
  * Extras was called More until 2026-12-11; saved settings still hold its id, `more`.
  */
 export const RAIL_GROUPS: Record<RailGroupId, readonly string[]> = {

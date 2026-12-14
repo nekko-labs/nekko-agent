@@ -1165,60 +1165,20 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
   &.active::before { content: none; }
 }
 
-/* Code and Extras (components/NavRail) slide a sub-panel out from under the
-   rail's edge. Only transform and opacity move, so nothing is laid out again on
-   the way. The wrapper clips the edge it comes from and leaves room for the shadow. */
+/* One disclosure per heading. Keep the icon column centered when the rail narrows. */
 .rail-chevron { width: 14px; height: 14px; flex: none; color: var(--ink-faint); transition: transform var(--dur-med) var(--ease-out); }
 .rail-group-head[aria-expanded='true'] { color: var(--ink); }
-.rail-group-head[aria-expanded='true'] .rail-chevron { transform: rotate(180deg); }
-.rail-sub {
-  position: absolute;
-  /* The straight run of the backdrop beside the rows (RAIL_ROW_CLEARANCE). */
-  inset-block: -10px;
-  left: calc(var(--rail-w-open) - 6px);
-  width: 188px;
-  clip-path: inset(-32px -32px -32px 0);
-  pointer-events: none;
+.rail-group-head[aria-expanded='true'] .rail-chevron { transform: rotate(90deg); }
+.rail-children {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition: grid-template-rows var(--dur-med) var(--ease-out), opacity var(--dur-fast) var(--ease-out);
+  & > div { overflow: hidden; min-height: 0; }
+  &[inert] { grid-template-rows: 0fr; opacity: 0; transition-duration: 160ms, var(--dur-fast); }
 }
-.rail-sub-panel {
-  position: absolute;
-  inset: 0;
-  border-radius: 0 12px 12px 0;
-  /* Halfway from the rail's own fill to a raised surface: one step up from the rail, in both themes. */
-  background: color-mix(in srgb, var(--surface), color-mix(in srgb, var(--paper) 92%, black));
-  box-shadow: var(--shadow-float);
-  transform: translateX(-100%);
-  visibility: hidden;
-  transition: transform 180ms var(--ease-out), visibility 0s 180ms;
-}
-.rail-sub[data-open] .rail-sub-panel {
-  transform: none;
-  visibility: visible;
-  pointer-events: auto;
-  transition: transform 240ms var(--ease-out), visibility 0s;
-}
-/* Both groups share the panel and crossfade when one takes over from the other. */
-.rail-sub-list {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--rail-gap);
-  padding: 10px 8px;
-  overflow-y: auto;
-  scrollbar-width: thin;
-  opacity: 0;
-  transition: opacity var(--dur-fast) var(--ease-out);
-  &[data-shown] { opacity: 1; }
-  /* Rows start level with their head, and move up when they need the room. */
-  &::before {
-    content: '';
-    flex: 0 1 calc(var(--rail-head, 0px) + var(--at) * (var(--rail-row) + var(--rail-gap)));
-    margin-bottom: calc(-1 * var(--rail-gap));
-  }
-  & > .nav-item { flex-shrink: 0; }
-  & > .nav-item.active { background: color-mix(in srgb, var(--ink) 9%, transparent); }
-}
+.rail-child { margin-top: var(--rail-gap); }
+.rail-child > span:first-child { scale: 0.82; }
 
 .rail-label {
   white-space: nowrap;
@@ -1229,9 +1189,6 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
   transition: opacity 100ms ease var(--rail-close-delay);
 }
 
-/* The sub-panel's labels travel with it instead of waiting for the rail to widen. */
-.rail .rail-sub .rail-label { opacity: 1; transition: none; }
-
 /* Open: hover, keyboard focus inside, or pinned with data-open. */
 .rail:is(:hover, :has(:focus-visible), [data-open]) {
   width: var(--rail-w-open);
@@ -1241,6 +1198,7 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
     width: var(--rail-w-open);
     transition: width var(--rail-open-ms) var(--rail-ease) var(--rail-open-delay);
   }
+  & .rail-child { padding-inline-start: 16px; }
   & .rail-label {
     opacity: 1;
     transform: none;
@@ -1260,9 +1218,7 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
   }
   .rail-label { filter: none; transform: none; }
   .rail-chevron { transition: none; }
-  /* A fade in place of the slide. */
-  .rail-sub-panel { transform: none; opacity: 0; transition: opacity 150ms var(--ease-out), visibility 0s 150ms; }
-  .rail-sub[data-open] .rail-sub-panel { opacity: 1; transition: opacity 150ms var(--ease-out), visibility 0s; }
+  .rail-children, .rail-children[inert] { transition: opacity var(--dur-fast) var(--ease-out); }
 }
 
 @utility titlebar {
