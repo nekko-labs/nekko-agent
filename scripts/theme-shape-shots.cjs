@@ -20,7 +20,12 @@ const out = path.join(repo, '.shots/theme-shape');
     let entry = path.join(__dirname, 'theme-shape-shots-fixture.tsx'), shared = path.join(repo, 'packages/shared/src/index.ts'), rendererRoot = path.join(repo, 'apps/desktop/src/renderer'), twBase = repo;
     if (kind === 'before') {
       const source = path.join(dir, 'source'); fs.mkdirSync(source, { recursive: true });
-      cp.execSync(`git archive ${base} apps/desktop/src packages/shared/src docs/hub vendor/mermaid | tar -x -C ${JSON.stringify(source)}`, { cwd: repo, maxBuffer: 50e6 });
+      const gitArchive = cp.spawnSync('git', ['archive', base, 'apps/desktop/src', 'packages/shared/src', 'docs/hub', 'vendor/mermaid'], { cwd: repo, encoding: null, maxBuffer: 50e6 });
+      if (gitArchive.error) throw gitArchive.error;
+      if (gitArchive.status) throw new Error(`git archive failed with status ${gitArchive.status}`);
+      const tarExtract = cp.spawnSync('tar', ['-x', '-C', source], { cwd: repo, input: gitArchive.stdout, encoding: null, maxBuffer: 50e6 });
+      if (tarExtract.error) throw tarExtract.error;
+      if (tarExtract.status) throw new Error(`tar extract failed with status ${tarExtract.status}`);
       for (const f of ['theme-shape-shots-shell.ts']) fs.copyFileSync(path.join(__dirname, f), path.join(dir, f));
       entry = path.join(dir, 'fixture.tsx');
       fs.writeFileSync(entry, fs.readFileSync(path.join(__dirname, 'theme-shape-shots-fixture.tsx'), 'utf8').replaceAll('../apps/desktop/src/renderer', path.join(source, 'apps/desktop/src/renderer').replaceAll('\\', '/')));
