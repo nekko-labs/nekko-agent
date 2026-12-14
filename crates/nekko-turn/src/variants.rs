@@ -338,7 +338,13 @@ pub fn summary_message(id: &str, summary: &str, summarized: usize, created_at: &
 
 /// Completion is distinct from the transcript cut. Both destinations send
 /// the same summary and retained messages, not the archived prefix.
-pub fn compaction_result(messages: &[Value], plan: &CompactionPlan, id: &str, summary: &str, completed_at: Value) -> Value {
+pub fn compaction_result(
+    messages: &[Value],
+    plan: &CompactionPlan,
+    id: &str,
+    summary: &str,
+    completed_at: Value,
+) -> Value {
     let mut marker = summary_message(id, summary, plan.summarized, plan.created_at.as_ref().unwrap_or(&completed_at));
     let before = estimate_transcript_tokens(messages);
     let after = estimate_transcript_tokens(&continued_chat("", &marker, &plan.recent).1);
