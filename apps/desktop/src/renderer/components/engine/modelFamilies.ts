@@ -1,4 +1,5 @@
 import { cannotLoadReason, modelModality, needsNewerEngine, type CatalogModel, type EngineMemory, type GpuFit, type ImageRecommendedOption, type LocalModel, type Recommendations } from '@nekko-agent/shared';
+import { draftStem, stemMatches } from './draftModels.js';
 
 export type LibraryModel = LocalModel & { loaded: boolean; gpuFit?: GpuFit; gpuFitIdle?: GpuFit };
 export interface ModelFamily {
@@ -62,10 +63,12 @@ export function groupModelFamilies(local: LibraryModel[], catalog: CatalogModel[
     if (!group) { group = { key, name: label, local: [], catalog: [] }; groups.set(key, group); }
     return group;
   };
-  for (const m of catalog) get(m.baseModel || m.name || m.id).catalog.push(m);
+  // A draft often names its target as baseModel. It is not another quant of that target.
+  const sourceName = (m: CatalogModel) => isDraftRepo(m) ? m.id : m.baseModel || m.name || m.id;
+  for (const m of catalog) get(sourceName(m)).catalog.push(m);
   for (const m of local) {
     const repo = catalog.find(c => c.id === m.sourceRepo);
-    get(repo?.baseModel || m.sourceRepo || m.name).local.push(m);
+    get(repo ? sourceName(repo) : m.sourceRepo || m.name).local.push(m);
   }
   return [...groups.values()].sort((a, b) => Number(b.local.length > 0) - Number(a.local.length > 0) || a.name.localeCompare(b.name));
 }
@@ -112,7 +115,31 @@ export function gpuGuidance(sizeBytes: number | undefined, memory?: EngineMemory
 export type FamilyKind = 'chat' | 'image' | 'video' | 'draft';
 
 /** A speculative-decoding draft by its name: DFlash heads and `-draft` models. */
-const DRAFT_NAME = /dflash|(?:^|[ /_.-])draft(?:[ /_.-]|$)/i;
+const DRAFT_NAME = /dflash|(?:^|[ /_.-])draft(?:er)?(?:[ /_.-]|$)/i;
+
+function isDraftRepo(m: CatalogModel): boolean {
+  return DRAFT_NAME.test(m.id) || (m.quants.length > 0 && m.quants.every(q => q.companion?.kind === 'draft'));
+}
+
+/** Only fold a catalog draft when its base is visible in this search. */
+export function groupDraftDownloads(families: ModelFamily[], matching: ModelFamily[]) {
+  const drafts = families.flatMap(f => f.catalog.filter(isDraftRepo)).map(repo => ({
+    repo, stem: draftStem(repo.quants.find(q => q.companion?.baseRepo)?.companion?.baseRepo || repo.baseModel || repo.id),
+  }));
+  const byFamily = new Map<string, CatalogModel[]>();
+  const nested = new Set<string>();
+  for (const base of matching) {
+    if (!drafts.length || familyKind(base) !== 'chat') continue;
+    const names = [base.name, ...base.catalog.map(m => m.id), ...base.local.flatMap(m => [m.sourceRepo, m.name])];
+    const addons = drafts.filter(({ stem }) => names.some(n => n && stemMatches(stem, n))).map(d => d.repo);
+    if (addons.length) {
+      byFamily.set(base.key, addons);
+      for (const d of addons) nested.add(d.id);
+    }
+  }
+  const rows = matching.filter(f => f.local.length || !f.catalog.every(m => nested.has(m.id)));
+  return { rows, byFamily };
+}
 
 /** Video diffusion families (sd.cpp runs Wan, LTX and HunyuanVideo). */
 const VIDEO_NAME = /(?:^|[ /_.-])(?:wan[-_ ]?\d|ltx[-_ ]?(?:v|video|\d)|hunyuan[-_ ]?video|cogvideo|mochi[-_ ]?\d|text-to-video|image-to-video)/i;
@@ -141,13 +168,13 @@ export function familyKind(f: ModelFamily): FamilyKind {
     f.local.some(m => m.modality === 'image'),
     // A family is a draft by what is on disk, else by its own name: a drafter repo a search
     // groups under a base (`…-DFlash2-GGUF` beside `Qwen4-35B-A3B`) must not turn the base into one.
-    f.local.length ? f.local.every(m => m.modality === 'draft' || /dflash/i.test(m.architecture ?? '')) : DRAFT_NAME.test(f.name) || (f.catalog.length > 0 && f.catalog.every(m => DRAFT_NAME.test(m.id))),
+    f.local.length ? f.local.every(m => m.modality === 'draft' || /dflash/i.test(m.architecture ?? '')) : DRAFT_NAME.test(f.name) || (f.catalog.length > 0 && f.catalog.every(isDraftRepo)),
   );
 }
 
 /** What one repository makes, before it is grouped into a family. */
 export function catalogKind(m: CatalogModel): FamilyKind {
-  return kindOf([m.id, m.name, m.baseModel ?? ''], m.tags, [m.pipelineTag ?? ''], false, DRAFT_NAME.test(m.id));
+  return kindOf([m.id, m.name, m.baseModel ?? ''], m.tags, [m.pipelineTag ?? ''], false, isDraftRepo(m));
 }
 
 /**
