@@ -35,7 +35,9 @@ fn every_channel_is_classified_exactly_once() {
         "new channels: classify each in routes/inventory.rs (person, profile or machine), and if it reads a \
          profile's data make sure tests/daemon/profiles_canary.rs drives it: {missing:?}"
     );
-    let stale: Vec<&&str> = listed.difference(&served).collect();
+    // The CI runner channels are served on unix only (routes.rs); they stay
+    // classified everywhere so the inventory is one list.
+    let stale: Vec<&&str> = listed.difference(&served).filter(|c| cfg!(unix) || !c.starts_with("runner:")).collect();
     assert!(stale.is_empty(), "no longer served; remove from routes/inventory.rs: {stale:?}");
 }
 
