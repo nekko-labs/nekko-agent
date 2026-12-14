@@ -1,11 +1,11 @@
-// Renderer evidence for the Settings › Plugins and the consent sheet. A new surface, so "after" only.
-// (#4326)
+// Renderer evidence for the Settings › Plugins browse page and the consent sheet (#4326, #4826).
+// Before is NEKKO_EVIDENCE_BASE (default origin/main), after is the working tree, both on the same fixture catalog.
 // Hidden, off-screen, network-blocked Electron window. Output: .shots/plugins-settings-evidence.
 const fs=require('node:fs'),path=require('node:path'),cp=require('node:child_process');
 const repo=path.resolve(__dirname,'..'),out=path.join(repo,'.shots/plugins-settings-evidence');
 const base=process.env.NEKKO_EVIDENCE_BASE||'origin/main';
 const resolve=x=>require.resolve(x,{paths:[path.join(repo,'apps/desktop'),repo]});
-(async()=>{fs.mkdirSync(out,{recursive:true});for(const kind of ['after']){
+(async()=>{fs.mkdirSync(out,{recursive:true});for(const kind of ['before','after']){
 const dir=path.join(out,kind);fs.mkdirSync(dir,{recursive:true});let entry=path.join(__dirname,'plugins-settings-evidence-fixture.tsx'),shared=path.join(repo,'packages/shared/src/index.ts');let revision='working-tree';
 if(kind==='before'){revision=cp.execFileSync('git',['rev-parse','--short',base],{cwd:repo,encoding:'utf8'}).trim();const source=path.join(dir,'source');fs.rmSync(source,{recursive:true,force:true});fs.mkdirSync(source,{recursive:true});const paths=cp.execFileSync('git',['ls-tree','-r','--name-only',base,'apps/desktop/src','packages/shared/src'],{cwd:repo,windowsHide:true,encoding:'utf8',maxBuffer:20e6}).trim().split('\n');for(const p of paths){const dest=path.join(source,p);fs.mkdirSync(path.dirname(dest),{recursive:true});fs.writeFileSync(dest,cp.execFileSync('git',['show',`${base}:${p}`],{cwd:repo,windowsHide:true,maxBuffer:20e6}));}entry=path.join(dir,'fixture.tsx');fs.writeFileSync(entry,fs.readFileSync(path.join(__dirname,'plugins-settings-evidence-fixture.tsx'),'utf8').replaceAll('../apps/desktop/src/renderer',path.join(source,'apps/desktop/src/renderer').replaceAll('\\','/')));shared=path.join(source,'packages/shared/src/index.ts');}
 const rendererRoot=kind==='before'?path.join(dir,'source/apps/desktop/src/renderer'):path.join(repo,'apps/desktop/src/renderer');fs.cpSync(path.join(rendererRoot,'public/providers'),path.join(dir,'providers'),{recursive:true});
