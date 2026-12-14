@@ -25,22 +25,22 @@ export const ORCHESTRATION_STRATEGIES: OrchestrationStrategyDef[] = [
   {
     id: 'solo',
     label: 'No subagents',
-    description: 'One agent does everything. No sub-agents.',
+    description: 'The lead does all the work itself.',
     allowsSpawn: false,
     promptHint: '',
   },
   {
     id: 'balanced',
-    label: 'Optimized',
-    description: 'Prefer sub-agents for substantial work. Handle quick tasks directly.',
+    label: 'Optimized (recommended)',
+    description: 'The lead handles quick tasks and delegates larger pieces when useful.',
     allowsSpawn: true,
     promptHint:
       'Prefer delegating work with `spawn_agent`. For substantial requests, give workers scoped tasks early, especially independent investigations, implementation or verification. Overlap independent work where possible. Handle quick questions and tightly coupled steps directly. Review reports, integrate results and finish the task. Respect requests not to delegate.',
   },
   {
     id: 'swarm',
-    label: 'Swarm mode',
-    description: 'The lead only coordinates. Sub-agents do all the work.',
+    label: 'Swarm only',
+    description: 'The lead assigns every task to subagents and reviews their results.',
     allowsSpawn: true,
     promptHint:
       'You are the Swarm lead. Only coordinate: clarify, plan, delegate, review worker reports and summarize results. Use `spawn_agent` for every task, even a single task. Delegate research, implementation, integration and verification. Give each worker a clear deliverable and only the context it needs. Group independent assignments and sequence dependencies. Never do the work yourself, even after failure. If delegation is blocked or declined, report the blocker and stop.',
@@ -91,6 +91,9 @@ export const DEFAULT_ORCHESTRATION: OrchestrationSettings = {
 export function getStrategy(id: OrchestrationStrategy | undefined): OrchestrationStrategyDef {
   return ORCHESTRATION_STRATEGIES.find((s) => s.id === id) ?? ORCHESTRATION_STRATEGIES[1];
 }
+
+/** Display order only. The engine catalog and its balanced fallback keep their order. */
+export const ORCHESTRATION_CHOICES = (['solo', 'swarm', 'balanced'] as const).map(getStrategy);
 
 /** The app-wide opt-out is a ceiling, not a default a preset can bypass. */
 export function chatStrategy(choice?: OrchestrationStrategy, fallback?: OrchestrationStrategy): OrchestrationStrategyDef {
