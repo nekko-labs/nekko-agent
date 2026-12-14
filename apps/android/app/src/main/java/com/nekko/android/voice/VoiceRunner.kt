@@ -124,7 +124,7 @@ class VoiceRunner(
     private fun type(text: String, sentence: Boolean = false) {
         val current = if (sentence) host.text.trimEnd() else host.text
         val stop = if (sentence && current.isNotEmpty() && current.last() !in ".!?") "." else ""
-        last = stop + (if (current.isNotEmpty() && !current.last().isWhitespace()) " " else "") + VoiceCommands.spellNekko(text)
+        last = stop + (if (current.isNotEmpty() && !current.last().isWhitespace()) " " else "") + VoiceCommands.formatSpokenPunctuation(VoiceCommands.spellNekko(text))
         host.text = current + last
     }
     private suspend fun send(run: Long) {

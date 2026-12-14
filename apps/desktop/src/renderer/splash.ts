@@ -16,6 +16,7 @@
  */
 import { BRAND_HEAD } from './components/BrandMark.js';
 import { CHUNKY_CELLS, CHUNKY_SIZE, FINE_PATH, MID_PATH } from './splashCells.js';
+import { reducedMotionQuery } from './motion.js';
 
 const KEY = 'nekko.splash';
 // Old caches contain the retired lilac or a small-text accent, not a main fill.
@@ -153,7 +154,7 @@ export function playSplash(ready: Promise<unknown>): void {
   const remove = () => host.remove();
 
   const svg = el('svg', { width: '100%', height: '100%', viewBox: `0 0 ${W} ${H}` }, host);
-  const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const reduce = reducedMotionQuery().matches;
   if (reduce) {
     svg.appendChild(el('rect', { width: W, height: H, fill: bg }));
     void ready.then(() => host.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 250, fill: 'forwards' }).finished).finally(remove);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { callFromPhone, checkPhoneAccess, PHONE_ALWAYS_DENIED, PHONE_CHANNELS, phoneChannelAllowed, phoneChannelClass } from './phone-access.js';
-import { PHONE_MONITOR_SOURCES, PHONE_MONITOR_VIEW, PHONE_VIEWS, phoneMonitorView } from './phone-views.js';
+import { PHONE_MONITOR_SOURCES, PHONE_MONITOR_VIEW, PHONE_VIEWS, phoneMonitorView, phoneQueueView } from './phone-views.js';
 
 /** A computer with secrets in every record the new phone views read. */
 const SECRET = /secret|sk-|tok:|\/Users\/|C:\\\\|workspaceId|providerId|modelId|prompt"|condition|steps"|triggers|command|account|token|creditsBalance|byProvider|bySession|avoided|headRefName|owner/;
@@ -158,5 +158,12 @@ describe('the Monitors pane (monitor:summary)', () => {
   it('is a read: refused with Read off', () => {
     expect(phoneChannelClass('monitor:summary')).toBe('read');
     expect(() => checkPhoneAccess('monitor:summary', { read: false, change: true })).toThrow(/read-off/);
+  });
+});
+
+describe('phoneQueueView', () => {
+  it('keeps every skill a queued prompt carries, and drops the rest of the skill record', () => {
+    const view = phoneQueueView([{ text: 'go', skill: { name: 'plan', names: ['plan', 'review'], input: 'x', template: 'secret' }, images: ['data:secret'] }]);
+    expect(view).toEqual([{ text: 'go', skill: { name: 'plan', names: ['plan', 'review'], input: 'x' }, images: [''] }]);
   });
 });

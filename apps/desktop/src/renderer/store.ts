@@ -4,9 +4,11 @@ import { showSubagentsWorking } from './components/SubagentsWorkingDialog.js';
 import { needsProviderSetup } from './components/providers/providerSetup.js';
 import { create } from 'zustand';
 import { rememberSplashColours } from './splash.js';
-import type { AppSettings, ComputerCatalog, ComputerStatus, Session, SessionSummary, ProviderConfig, ProviderKind, ModelInfo, TerminalInfo, InstalledSkillRecord, SkillDef, PrInfo, HypergateInfo } from '@nekko-agent/shared';
-import { computerIdOf, AUTO_ARCHIVE_CHOICES, agentsToAutoArchive, autoArchiveDays, DEFAULT_IMAGE_CHAT_PARAMS, isArchived, getMarketSkill, marketToSkillDef, normalizeInstallTarget, summarizeSession, withSubagents, workingSubagents } from '@nekko-agent/shared';
+import type { ThemePreset, ThemeShape, AppSettings, ComputerCatalog, ComputerStatus, Session, SessionSummary, ProviderConfig, ProviderKind, ModelInfo, TerminalInfo, InstalledSkillRecord, SkillDef, PrInfo, HypergateInfo, SurfaceEntry, SharedCopy } from '@nekko-agent/shared';
+import { piecesFromPlugins, setPluginThemePresets, THEME_SHAPE_CHOICES, themePresetFromPlugin, computerIdOf, AUTO_ARCHIVE_CHOICES, agentsToAutoArchive, autoArchiveDays, DEFAULT_IMAGE_CHAT_PARAMS, isArchived, getMarketSkill, marketToSkillDef, normalizeInstallTarget, summarizeSession, uniqueSkills, withSubagents, workingSubagents } from '@nekko-agent/shared';
+import { setPluginPieces } from './pluginPieces.js';
 import type { MascotMood } from './components/Mascot.js';
+import type { SharedOpening } from './sharedLinkOpen.js';
 import { setPageZoom, syncTitleBarOverlay } from './chrome.js';
 import { isScreenWindow } from './displays.js';
 import { closedChatIds, emptyChatsToDelete, EMPTY_CHAT_SETTLE_MS } from './emptyChats.js';
@@ -16,6 +18,7 @@ import { replayPatch } from './components/onboarding/onboardingReplay.js';
 import { putCachedSession } from './sessionCache.js';
 import { clearDraft, loadDraft } from './composerDrafts.js';
 import { autoDismisses, overflowToasts, TOAST_EXIT_MS, TOAST_MS } from './toastQueue.js';
+import { applyReduceMotion } from './motion.js';
 import { loadLayout, maxIdSeq, pruneLayout, saveLayout } from './workspacePersist.js';
 import {
   allPanes,
@@ -50,7 +53,9 @@ export function isDraftChat(sessions: SessionSummary[], sessionId: string): bool
   return !!s && s.messageCount === 0 && !s.archivedAt && !s.parentSessionId && !s.taskId && !s.trainingRunId;
 }
 
-export type View = 'command' | 'artifacts' | 'models' | 'modelserver' | 'connectors' | 'memory' | 'settings' | 'design' | 'skills' | 'training' | 'workflows' | 'git' | 'fleet';
+/** The Skills page's tabs: the skills you have, the marketplace, and your saved prompts. */
+export type SkillsTab = 'library' | 'market' | 'prompts';
+export type View = 'command' | 'artifacts' | 'models' | 'modelserver' | 'connectors' | 'memory' | 'settings' | 'design' | 'skills' | 'training' | 'workflows' | 'git' | 'fleet' | 'plugins';
 
 /**
  * Nav destinations that live behind a Settings → Developer → Experimental
@@ -181,6 +186,12 @@ export interface Workspace {
   /** The window keyboard input and "open here" actions go to. */
   activePaneId: string | null;
 }
+
+/** A plugin theme's surface and ink colours and the tokens they set (#4327). */
+const PLUGIN_THEME_TOKENS = [
+  ['paper', '--paper'], ['surface', '--surface'], ['surface2', '--surface-2'], ['ink', '--ink'],
+  ['inkSoft', '--ink-soft'], ['inkFaint', '--ink-faint'], ['line', '--line'],
+] as const satisfies ReadonlyArray<readonly [keyof ThemePreset, string]>;
 
 const SETTINGS_ERROR = 'Could not load settings: ';
 const PLAN_RAIL_KEY = 'nekko.planRail';
@@ -347,9 +358,17 @@ interface UiState {
   externalSkillDefs: SkillDef[];
   refreshSkills: () => Promise<void>;
 
-  /** The skill armed in each chat's composer (highlighted pill, runs on send). */
-  activeSkillBySession: Record<string, SkillDef | null>;
-  setActiveSkill: (sessionId: string, skill: SkillDef | null) => void;
+  /** The skills armed in each chat's composer (highlighted pills, all run on send), in the order added. */
+  activeSkillsBySession: Record<string, SkillDef[]>;
+  /** Replace a chat's armed skills; none clears them. */
+  setActiveSkills: (sessionId: string, skills: SkillDef[]) => void;
+  /** Arm one more skill; one already armed (same name) stays where it is. */
+  addActiveSkill: (sessionId: string, skill: SkillDef) => void;
+  removeActiveSkill: (sessionId: string, name: string) => void;
+  /** The tab the Skills page opens on (Saved prompts live there, beside the skills). */
+  skillsTab: SkillsTab;
+  /** Go to the Skills page, on one of its tabs. */
+  openSkillsPage: (tab?: SkillsTab) => void;
 
   /**
    * What's typed but unsent in each chat's composer. The pane owns the text;
@@ -373,6 +392,9 @@ interface UiState {
   newImageChat: (modelId?: string, defaults?: { steps: number; cfgScale: number }) => Promise<void>;
   setMascotMood: (m: MascotMood) => void;
   setView: (v: View) => void;
+  /** A plugin's page open in the main area instead of a view (`main` slot, #4336); null: the view. */
+  pluginPage: string | null;
+  setPluginPage: (id: string | null) => void;
   setOnboardingOpen: (open: boolean) => void;
   /** Open setup again at `step`, keeping the theme and the accepted Terms. */
   replayOnboarding: (step?: string) => Promise<void>;
@@ -393,6 +415,17 @@ interface UiState {
   toggleContextPanel: () => void;
   setPlanRail: (sessionId: string, open: boolean) => void;
   applyTheme: () => void;
+  /** Themes from the Style plugins that are on (#4327), re-read from the engine; bumps `pluginThemes`. */
+  loadPluginThemes: () => Promise<void>;
+  /** How many times the plugin themes were loaded, so the picker re-renders. */
+  pluginThemes: number;
+  /** Plugins' panels, monitors and commands from the surface registry (`plugins:surfaces`, #4332). */
+  pluginSurfaces: SurfaceEntry[];
+  /** Each plugin's content hash, so its open panels load again when it changes (`plugin dev`, #4342). */
+  pluginContent: Record<string, string>;
+  /** The permissions each plugin that is on was granted at install, by plugin id (#4333). */
+  pluginGrants: Record<string, string[]>;
+  loadPluginSurfaces: () => Promise<void>;
   /** The preset whose colours `applyTheme` applied: System resolves to Nekko Dark or Lilac. */
   resolvedPreset: string | undefined;
   /** Settings > Style: the user's fonts folder and the families loaded from it. */
@@ -495,6 +528,12 @@ interface UiState {
   libraryRequest: { path: string; sessionId?: string } | null;
   /** Go to Library with this file open full screen. */
   openInLibrary: (path: string, sessionId?: string) => void;
+  /** A share link being opened in Library (#4720): what the loader card over Library shows. */
+  sharedOpening: SharedOpening | null;
+  /** The copies kept of files shared with you, Library's Shared with you files (#4728). */
+  sharedCopies: SharedCopy[];
+  /** Read the kept copies again: after a link opens, a newer version is kept, or one is removed. */
+  loadSharedCopies: () => Promise<void>;
   /** Bring a chat just created into focus: its Chat tab, or its window on the wall. */
   showNewChat: (sessionId: string) => void;
   /**
@@ -808,6 +847,12 @@ export const useStore = create<UiState>((set, get) => ({
 
   focusChatOnWall: (sessionId, opts) => set({ focusRequest: { sessionId, keepLayout: opts?.keepLayout }, view: 'command' }),
   libraryRequest: null,
+  sharedOpening: null,
+  sharedCopies: [],
+  loadSharedCopies: async () => {
+    const list = await window.nekko?.listSharedCopies?.().catch(() => null);
+    if (list) set({ sharedCopies: list });
+  },
   openInLibrary: (path, sessionId) => set({ libraryRequest: { path, sessionId }, view: 'artifacts' }),
   showNewChat: (sessionId) => {
     // The wall is where chats live: a new chat must be the selected window
@@ -913,7 +958,10 @@ export const useStore = create<UiState>((set, get) => ({
   setMascotMood: (m) => set({ mascotMood: m }),
   // A destination that's been hidden can't be navigated to: land on the
   // Agent board instead of a dead end.
-  setView: (v) => set((s) => ({ view: viewEnabled(v, s.settings) ? v : 'command' })),
+  // Any way into a page but `openSkillsPage` opens Skills on its Library: the tab a jump asked for is used once.
+  setView: (v) => set((s) => ({ view: viewEnabled(v, s.settings) ? v : 'command', pluginPage: null, skillsTab: 'library' })),
+  pluginPage: null,
+  setPluginPage: (id) => set({ pluginPage: id }),
   setOnboardingOpen: (open) => set({ onboardingOpen: open }),
   setDevState: (devState) => set({ devState }),
   replayOnboarding: async (step) => {
@@ -936,6 +984,8 @@ export const useStore = create<UiState>((set, get) => ({
       for (const t of get().toasts) if (t.message.startsWith(SETTINGS_ERROR)) get().dismissToast(t.id);
       get().applyTheme();
       void get().loadCustomFonts();
+      void get().loadPluginThemes();
+      void get().loadPluginSurfaces();
       if (!get().activeProviderId && settings.defaultProviderId) {
         set({ activeProviderId: settings.defaultProviderId, activeModelId: settings.defaultModelId ?? null });
       }
@@ -1013,9 +1063,18 @@ export const useStore = create<UiState>((set, get) => ({
     set({ installedSkills, externalSkillDefs, installedSkillDefs: [...marketDefs, ...externalSkillDefs] });
   },
 
-  activeSkillBySession: {},
-  setActiveSkill: (sessionId, skill) =>
-    set((s) => ({ activeSkillBySession: { ...s.activeSkillBySession, [sessionId]: skill } })),
+  activeSkillsBySession: {},
+  setActiveSkills: (sessionId, skills) =>
+    set((s) => ({ activeSkillsBySession: { ...s.activeSkillsBySession, [sessionId]: uniqueSkills(skills) } })),
+  addActiveSkill: (sessionId, skill) =>
+    set((s) => ({ activeSkillsBySession: { ...s.activeSkillsBySession, [sessionId]: uniqueSkills([...(s.activeSkillsBySession[sessionId] ?? []), skill]) } })),
+  removeActiveSkill: (sessionId, name) =>
+    set((s) => ({ activeSkillsBySession: { ...s.activeSkillsBySession, [sessionId]: (s.activeSkillsBySession[sessionId] ?? []).filter((k) => k.name !== name) } })),
+  skillsTab: 'library',
+  openSkillsPage: (tab = 'library') => {
+    get().setView('skills');
+    set({ skillsTab: tab });
+  },
 
   draftBySession: {},
   setSessionDraft: (sessionId, text) =>
@@ -1097,6 +1156,40 @@ export const useStore = create<UiState>((set, get) => ({
       return { planRailOpenBySession };
     }),
 
+  pluginThemes: 0,
+  pluginSurfaces: [],
+  pluginContent: {},
+  pluginGrants: {},
+  loadPluginSurfaces: async () => {
+    try {
+      const [registry, plugins] = await Promise.all([window.nekko.pluginSurfaces(), window.nekko.listPlugins()]);
+      const grants: Record<string, string[]> = {};
+      const content: Record<string, string> = {};
+      for (const p of plugins) {
+        if (p.enabled && !registry.safeMode) grants[p.id] = [...p.permissions];
+        content[p.id] = p.contentHash;
+      }
+      set({ pluginSurfaces: registry.items.filter((i) => i.from), pluginGrants: grants, pluginContent: content });
+    } catch {
+      // An engine without the registry (an older one) has no plugin surfaces.
+      set({ pluginSurfaces: [], pluginGrants: {} });
+    }
+  },
+  loadPluginThemes: async () => {
+    try {
+      const { items } = await window.nekko.pluginContributions();
+      setPluginThemePresets(items.map(themePresetFromPlugin).filter((p): p is ThemePreset => !!p));
+      // A Style plugin's choices of what shows, under the person's own (#4335).
+      setPluginPieces(piecesFromPlugins(items));
+    } catch {
+      // An engine without plugins (an older one, a remote one) has no plugin themes.
+      setPluginThemePresets([]);
+      setPluginPieces({});
+    }
+    set((s) => ({ pluginThemes: s.pluginThemes + 1 }));
+    get().applyTheme();
+  },
+
   resolvedPreset: undefined,
   applyTheme: () => {
     const settings = get().settings;
@@ -1107,6 +1200,18 @@ export const useStore = create<UiState>((set, get) => ({
 
     if (presetId) root.setAttribute('data-preset', presetId);
     else root.removeAttribute('data-preset');
+    // A plugin theme's surfaces come inline; the built-in ones are in styles.css.
+    for (const [key, cssVar] of PLUGIN_THEME_TOKENS) {
+      const value = preset?.plugin ? preset[key] : undefined;
+      if (value) root.style.setProperty(cssVar, value);
+      else root.style.removeProperty(cssVar);
+    }
+    // Its shape (font, corners, density, panes) is fixed choices read by styles.css, only while it is chosen.
+    for (const key of Object.keys(THEME_SHAPE_CHOICES) as Array<keyof ThemeShape>) {
+      const value = preset?.plugin ? preset[key] : undefined;
+      if (value) root.setAttribute(`data-theme-${key}`, value);
+      else root.removeAttribute(`data-theme-${key}`);
+    }
     // A phone's status bar (and an installed PWA's title bar) takes the app's
     // own paper, light or dark, whichever theme is on rather than the OS's.
     const metas = typeof document.querySelectorAll === 'function' ? document.querySelectorAll('meta[name="theme-color"]') : [];
@@ -1131,6 +1236,8 @@ export const useStore = create<UiState>((set, get) => ({
     const scale = textScaleOf(settings?.textScale);
     // A browser tab has no page zoom to set, so it falls back to CSS zoom.
     root.style.zoom = setPageZoom(scale / 100) || scale === 100 ? '' : `${scale}%`;
+    // Settings > Accessibility > Reduce motion.
+    applyReduceMotion(settings?.reduceMotion);
 
     // The native window buttons sit in our title bar, so they have to follow
     // the theme with everything else.
@@ -1376,7 +1483,7 @@ export const useStore = create<UiState>((set, get) => ({
   attachSkillToChat: async (skill) => {
     if (skill.kind === 'goal') return get().sendToChat(skill.template, false);
     const sid = await openUsableChat(get, set);
-    get().setActiveSkill(sid, skill);
+    get().addActiveSkill(sid, skill);
   },
 
   refreshSessionPrs: async (sessionId, force = false) => {
@@ -1621,7 +1728,7 @@ export const useStore = create<UiState>((set, get) => ({
     let deleted = 0;
     for (const id of ids) {
       try {
-        await window.nekko.deleteSession(id);
+        await window.nekko.deleteSession(id, { onlyIfNoComposerDraft: true });
         deleted++;
       } catch { /* left for the next sweep */ }
     }

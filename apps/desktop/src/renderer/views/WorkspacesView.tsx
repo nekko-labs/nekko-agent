@@ -27,6 +27,7 @@ import { GfRefreshIcon } from '../gentleface-icons.js';
 import { SHORTCUTS } from '../shortcuts.js';
 import { ARCHIVE_ROW_ATTR, LEAVES_WHEN_EMPTY_ATTR, archiveWithExit, findArchiveRow } from '../archiveExit.js';
 import { ContextMenu, ContextAction } from '../components/ContextMenu.js';
+import { WatchingActions } from '../components/WatchingActions.js';
 import { ModelPicker } from '../components/agent-console/ModelPicker.js';
 import { selectWorkspaceRows } from './workspaceSelection.js';
 import { sidebarWorkspaces, unopenedChats } from './unopenedChats.js';
@@ -707,6 +708,9 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
   const ownStatus = (s: SessionSummary): AgentStatus | undefined => statuses.get(s.id) ?? (s.queue?.length ? 'working' : undefined);
   const chatStatus = (s: SessionSummary): AgentStatus | undefined =>
     statusWithSubagents(ownStatus(s), (childrenOf.get(s.id) ?? []).map(ownStatus));
+  const menuChat = menu?.ids.length === 1 ? sessions.find(s => s.id === menu.ids[0]) : undefined;
+  const watchingMenuChat = menuChat && !menuChat.home && !menuChat.archivedAt && (menuChat.activeWatchCount ?? 0) > 0
+    && statusGroupOf(menuChat, chatStatus(menuChat)) === 'status:watching' ? menuChat : undefined;
 
   // Closing a workspace only closes its windows, not the saved conversation.
   // Keep those chats reachable without reopening every transcript at startup.
@@ -1322,7 +1326,6 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
                           terminal={entry.t}
                           status={status}
                           {...cardGroupProps(s?.chatGroup)}
-                          hideDoneGlyph={view.groupBy === 'status' && b.key === 'status:done'}
                           isActive={(s?.id ?? entry.t?.id) === selectedId}
                           now={now}
                           projects={settings?.workspaces ?? []}
@@ -1491,7 +1494,9 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
           <ContextAction onClick={() => setMenu({...menu, model:true})}>Change model</ContextAction>
           <ContextAction onClick={() => setMenu({...menu, group:true})}>Groups and Tags</ContextAction>
           {profileChoices.length > 1 && <ContextAction onClick={() => setMenu({...menu, profile:true})}>Move to profile</ContextAction>}
-          <ContextAction disabled={!menu.ids.some(id => statuses.has(id))} onClick={() => void runAction('stop',menu.ids)}>Stop{menu.ids.length > 1 ? ' all' : ''}</ContextAction>
+          {watchingMenuChat && <WatchingActions key={watchingMenuChat.id} sessionId={watchingMenuChat.id}
+            canMarkDone={!watchingMenuChat.backgroundWatchCount} onChanged={refreshSessions} />}
+          {!watchingMenuChat && <ContextAction disabled={!menu.ids.some(id => statuses.has(id))} onClick={() => void runAction('stop',menu.ids)}>Stop{menu.ids.length > 1 ? ' all' : ''}</ContextAction>}
           <ContextAction disabled={menu.ids.every(id => statuses.has(id))} onClick={() => void runAction('continue',menu.ids)}>Continue{menu.ids.length > 1 ? ' all' : ''}</ContextAction>
           <ContextAction onClick={() => void runAction('delete',menu.ids)}>Delete permanently</ContextAction>
         </>}

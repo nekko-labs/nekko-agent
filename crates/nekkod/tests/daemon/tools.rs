@@ -700,6 +700,67 @@ async fn orchestrate_projects_exact_inferred_and_neutral_books_only_for_the_sele
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn swarm_lead_only_coordinates_and_child_can_write() {
+    for (approach, opt_in, chat_mode) in [("code", false, None), ("list", true, None), ("list", false, Some("swarm"))] {
+        let rig = turn_rig(
+            approach,
+            json!({"id":"s_swarm", "title":"Named", "workspaceId":"w1", "messages":[],
+                "createdAt":1,"updatedAt":1,"orchestrate":opt_in,"toolApproach":approach,"orchestrationMode":chat_mode}),
+        );
+        let forbidden = rig.workspace.join("lead.txt");
+        let delegated = rig.workspace.join("worker.txt");
+        let model = scripted_model(vec![
+            call_tool("lead_write", "write_file", json!({"path":forbidden,"content":"wrong"})),
+            call_tool("assign", "spawn_agent", json!({"task":"Write the note"})),
+            call_tool("worker_write", "write_file", json!({"path":delegated,"content":"done"})),
+            say_text("Worker done"),
+            say_text("Reported"),
+        ])
+        .await;
+        let mut settings = scripted_settings(&rig, &model);
+        let default = if chat_mode.is_some() { "balanced" } else { "swarm" };
+        settings["orchestration"] = json!({"strategy":default, "maxParallel":2,"maxDepth":2});
+        write_settings(&rig, settings).await;
+        let (status, body) = post(
+            rig.d.port,
+            "chat:send",
+            json!([{
+                "sessionId":"s_swarm", "providerId":"p1", "modelId":"synthetic", "text":"Write a note"
+            }]),
+            Some(TOKEN),
+        )
+        .await;
+        assert_eq!(status, 200, "{body}");
+        assert!(!forbidden.exists());
+        let requests = model.requests.lock().unwrap();
+        let lead = &requests[0];
+        let names: Vec<_> =
+            lead["tools"].as_array().unwrap().iter().map(|t| t["function"]["name"].as_str().unwrap()).collect();
+        assert!(names.contains(&"spawn_agent"), "{names:?}");
+        assert!(
+            names.iter().all(|n| matches!(
+                *n,
+                "spawn_agent"
+                    | "delegation_targets"
+                    | "update_plan"
+                    | "ask_user"
+                    | "set_chat_title"
+                    | "complete_session"
+            )),
+            "{names:?}"
+        );
+        assert!(lead["messages"][0]["content"].as_str().unwrap().contains("Only coordinate"));
+        assert_eq!(
+            std::fs::read_to_string(delegated).as_deref().ok(),
+            Some("done"),
+            "{approach}: {} requests",
+            requests.len()
+        );
+        assert!(!requests[2]["messages"][0]["content"].as_str().unwrap().contains("Only coordinate"));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn orchestrate_uses_direct_tools_for_simple_turns_and_saves_actual_strategy() {
     let rig = turn_rig(
         "orchestrate-selective",
@@ -755,6 +816,8 @@ async fn orchestrate_omits_roles_when_restricted_or_worker_fact_is_caller_suppli
         ("off", json!({"orchestrate": false}), json!({}), false),
         ("invalid-opt-in", json!({"orchestrate": "true"}), json!({}), false),
         ("solo", json!({}), json!({"strategy": "solo"}), false),
+        ("chat-solo", json!({"orchestrationMode":"solo"}), json!({"strategy":"swarm"}), false),
+        ("app-solo", json!({"orchestrationMode":"swarm"}), json!({"strategy":"solo"}), false),
         ("disabled", json!({"disabledTools": ["spawn_agent"]}), json!({}), false),
         ("no-tools", json!({}), json!({}), true),
         ("shielded", json!({"privacy": {"mode": "redact"}}), json!({}), false),
@@ -791,6 +854,10 @@ async fn orchestrate_omits_roles_when_restricted_or_worker_fact_is_caller_suppli
         let reqs = model.requests.lock().unwrap();
         assert_eq!(reqs.len(), 1, "{name}");
         assert!(role_data(&reqs[0]).is_empty(), "{name}");
+        if matches!(name, "chat-solo" | "app-solo") {
+            assert!(!reqs[0]["tools"].to_string().contains("spawn_agent"));
+            assert!(!reqs[0]["messages"][0]["content"].as_str().unwrap().contains("Only coordinate"));
+        }
         let system = reqs[0]["messages"][0]["content"].as_str().unwrap();
         assert!(!system.contains("Orchestrate coordinator:") && !system.contains("Orchestrate worker:"), "{name}");
         assert!(!system.contains("Built-in model playbook"), "{name}");

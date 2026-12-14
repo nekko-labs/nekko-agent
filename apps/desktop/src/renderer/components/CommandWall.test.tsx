@@ -333,7 +333,9 @@ describe('click-only wall insertion and composer framing', () => {
     const css = stylesheet('styles.css');
     expect(cssRule(css, '.wall-composer')).toMatchObject({ position: 'relative', width: '75%', 'max-width': '100%', 'flex-shrink': '0', background: 'transparent', 'box-shadow': 'none' });
     expect(cssRule(css, '.wall-composer .composer').background).toBe('var(--win)');
-    expect(cssRule(css, '.send-avatar')['margin-right']).toBe('4px');
+    // Send ends on the bar's 8px edge, the same edge as the context meter under it (#4851).
+    expect(cssRule(css, '.send-avatar')['margin-right']).toBeUndefined();
+    expect(cssRule(css, '.wall-send')['margin-right']).toBeUndefined();
   });
 });
 
@@ -409,6 +411,7 @@ describe('focus full-height chat', () => {
 // effects (a timer and a layout cleanup) that a server render never runs.
 it('never saves or flushes a draft from a transcript surface (source pin)', () => {
   const source = readFileSync(new URL('./ChatPane.tsx', import.meta.url), 'utf8');
-  expect(source).toMatch(/if \(readOnly \|\| surface === 'transcript'\) return;\s*const t = setTimeout\(\(\) => saveDraft\(/);
-  expect(source).toMatch(/if \(surface === 'transcript' \|\| readOnly\) return;[^]{0,400}const flush = \(\) => saveDraft\(/);
+  expect(source).toContain("const editableComposer = !readOnly && surface !== 'transcript';");
+  expect(source).toMatch(/if \(!editableComposer \|\| !current\) return;[^]{0,250}current\.update\(next\)/);
+  expect(source).toMatch(/if \(!editableComposer\) return;\s*const current = attachHostDraft\([^]{0,150}const flush = \(\) => current\.flush\(\)/);
 });

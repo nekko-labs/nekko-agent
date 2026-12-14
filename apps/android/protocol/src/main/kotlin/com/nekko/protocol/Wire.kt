@@ -28,6 +28,12 @@ object Channels {
     /** Only the phone-settable keys (the computer's PHONE_SETTINGS_KEYS); anything else is refused. */
     const val SETTINGS_UPDATE = "settings:update"
     const val PROVIDERS_LIST = "providers:list"
+    /** The computer's plugins, cut down for a phone (`PHONE_PLUGIN_VIEW`, decision 0179). */
+    const val PLUGINS_LIST = "plugins:list"
+    /** The themes of the plugins that are on (`PHONE_PLUGIN_THEME_VIEW`). */
+    const val PLUGINS_CONTRIBUTIONS = "plugins:contributions"
+    /** Turn a plugin on or off (Change). The computer refuses turning a Full access plugin on from a phone. */
+    const val PLUGINS_SET_ENABLED = "plugins:setEnabled"
     /** Whether someone is using the computer (`PHONE_ACTIVITY_VIEW`), for New chat's Automatic (2026-11-05). */
     const val ACTIVITY_STATE = "activity:state"
     const val MODELS_LIST = "models:list"
@@ -159,7 +165,7 @@ object Channels {
     val GIT_CHANGE = setOf(GIT_STAGE, GIT_UNSTAGE, GIT_COMMIT, GIT_COMMIT_MESSAGE, GIT_PUSH, GIT_SWITCH, GIT_MERGE_ABORT, PR_CREATE, PR_ACTION)
 
     /** Every Change channel this phone calls ([ChangeProof]). */
-    val CHANGE = GIT_CHANGE + TerminalChannels.CHANGE + setOf(CHAT_GENERATE_IMAGE, FILES_WRITE, WORKSPACE_ADD_BY_PATH, WORKSPACE_REMOVE, REPOS_CLONE, SESSION_SET_SUPPORTING_WORKSPACES, PROVIDERS_SAVE_SEALED, PROVIDERS_SET_ENABLED) +
+    val CHANGE = GIT_CHANGE + TerminalChannels.CHANGE + setOf(CHAT_GENERATE_IMAGE, FILES_WRITE, WORKSPACE_ADD_BY_PATH, WORKSPACE_REMOVE, REPOS_CLONE, SESSION_SET_SUPPORTING_WORKSPACES, PROVIDERS_SAVE_SEALED, PROVIDERS_SET_ENABLED, PLUGINS_SET_ENABLED) +
         setOf(ServiceChannels.UPDATE_CHECK, ServiceChannels.UPDATE_DOWNLOAD, ServiceChannels.RESTART, ServiceChannels.UPDATE_INSTALL)
 
     val ALL = listOf(
@@ -170,6 +176,7 @@ object Channels {
         SECURITY_CHALLENGE, DEVICE_SIGN_OUT, REMOTE_STOP, APP_QUIT,
         FILES_LIST, FILES_SEARCH, FILES_READ, FILES_WRITE, WORKSPACE_ADD_BY_PATH, WORKSPACE_REMOVE, REPOS_LIST, REPOS_CLONE, SESSION_SET_SUPPORTING_WORKSPACES, LOGS_LIST, LOGS_READ, ARTIFACT_READ, PREVIEW_FETCH,
         PROVIDERS_SEAL_KEY, PROVIDERS_SAVE_SEALED, PROVIDERS_SET_ENABLED,
+        PLUGINS_LIST, PLUGINS_CONTRIBUTIONS, PLUGINS_SET_ENABLED,
         CHAT_EDIT_QUEUED, SESSION_FORK, TASKS_LIST, TASK_RUN_NOW, WORKFLOWS_LIST, WORKFLOW_RUN, USAGE_SUMMARY, LIMITS_GET,
         WORKSPACE_GIT_STATUS, GIT_DIFF, GIT_LOG, GIT_SHOW, GIT_BRANCHES, GIT_COMPARE,
         GIT_STAGE, GIT_UNSTAGE, GIT_COMMIT, GIT_COMMIT_MESSAGE, GIT_PUSH, GIT_SWITCH, GIT_MERGE_ABORT,
@@ -260,6 +267,7 @@ data class ChatMessage(
     val generated: GeneratedPicture? = null,
     /** The computer’s admitted strategy, present only on a persisted user message. */
     val turnStrategy: TurnStrategy? = null,
+    val compaction: JsonObject? = null,
 ) {
     val imageCount: Int get() = images.size
 
@@ -283,6 +291,7 @@ data class ChatMessage(
                 interrupted = o.bool("interrupted"),
                 turnStats = TurnStats.from(o["turnStats"]),
                 generated = if (role == "assistant") GeneratedPicture.from(o["generated"]) else null,
+                compaction = o["compaction"] as? JsonObject,
                 turnStrategy = if (role == "user") TurnStrategy.from(o["turnStrategy"]) else null,
             )
         }
@@ -396,7 +405,7 @@ data class SessionSummary(
     val workspaceId: String? = null,
     /** When the chat was archived; null while it is active. */
     val archivedAt: Long? = null,
-    /** Manual position from the desktop sidebar's drag order; null when never dragged. */
+    /** Position from the desktop's old drag order; null when never dragged. Carried through saves, never sorted by (#4557). */
     val order: Double? = null,
     val activeWatchCount: Long = 0,
     /** Pinned on the computer (the desktop's pin), from here or there. */
@@ -415,6 +424,10 @@ data class SessionSummary(
     val phase: String? = null,
     /** When it was made (ms), when the computer says; orders a chat's sub-agents oldest first. */
     val createdAt: Long? = null,
+    /** The profile it was made in (profiles, slice 4); null or unknown is the first ([PhoneProfiles]). */
+    val profileId: String? = null,
+    /** An incognito chat: its row wears the incognito hat. */
+    val incognito: Boolean = false,
 ) {
     /** Real, top-level chats, active or archived: what the phone's list shows. */
     val isVisible: Boolean get() = parentSessionId == null && taskId == null && trainingRunId == null
@@ -448,6 +461,8 @@ data class SessionSummary(
                 running = o["activeRun"].let { it != null && it !is JsonNull },
                 phase = o.str("phase"),
                 createdAt = o.long("createdAt"),
+                profileId = o.str("profileId"),
+                incognito = o.bool("incognito"),
                 contextUsed = o["claudeCodeContext"].obj()?.takeIf { o.str("modelId") != null && it.str("modelId") == o.str("modelId") }?.long("used")?.takeIf { it >= 0 },
                 contextWindow = o["claudeCodeContext"].obj()?.takeIf { o.str("modelId") != null && it.str("modelId") == o.str("modelId") }?.long("window")?.takeIf { it > 0 },
             )
@@ -482,7 +497,7 @@ data class ChatGroup(
     /** [GENERAL] or the folder's id. */
     val key: String,
     val name: String,
-    /** Active chats: dragged ones in their manual order first, then most recent. */
+    /** Active chats, most recently updated first. */
     val active: List<SessionSummary>,
     /** Archived chats, most recently archived first. */
     val archived: List<SessionSummary>,
@@ -500,11 +515,7 @@ data class ChatGroup(
             val byGroup = chats.groupBy { s -> s.workspaceId?.takeIf { it in known } ?: GENERAL }
             fun group(key: String, name: String): ChatGroup {
                 val all = byGroup[key].orEmpty()
-                val active = all.filter { !it.archived }.sortedWith(
-                    compareBy<SessionSummary> { it.order == null }
-                        .thenBy { it.order ?: 0.0 }
-                        .thenByDescending { it.updatedAt },
-                )
+                val active = all.filter { !it.archived }.sortedByDescending { it.updatedAt }
                 val archived = all.filter { it.archived }.sortedByDescending { it.archivedAt ?: 0L }
                 return ChatGroup(key, name, active, archived)
             }

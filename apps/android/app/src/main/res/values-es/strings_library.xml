@@ -36,4 +36,29 @@
     <string name="library_unreadable">No se pudo abrir este archivo.</string>
     <string name="library_from">De %1$s</string>
     <string name="library_image">Imagen de la biblioteca</string>
+    <!-- A Nekko Cloud share link opened on this phone (#4729). -->
+    <string name="library_shared_with_you">Compartido contigo</string>
+    <string name="library_shared_row_description">%1$s, %2$s, compartido contigo, %3$s</string>
+    <string name="library_shared_opening">Abriendo «%1$s»</string>
+    <string name="library_shared_opening_unnamed">Abriendo un archivo compartido</string>
+    <string name="library_shared_from_cloud">Compartido contigo · desde Nekko Cloud</string>
+    <string name="library_shared_progress">Abriendo el archivo compartido</string>
+    <string name="library_shared_step_download">Descargando de Nekko Cloud</string>
+    <string name="library_shared_step_downloaded">Descargado</string>
+    <string name="library_shared_step_unlock">Desbloqueando en este teléfono</string>
+    <string name="library_shared_step_unlocked">Desbloqueado</string>
+    <string name="library_shared_step_open">Abriendo en la biblioteca</string>
+    <string name="library_shared_problem_sign_in">Inicia sesión para abrir este archivo</string>
+    <string name="library_shared_problem_sign_in_body">Solo ciertas personas pueden abrirlo. Inicia sesión como alguien con quien se compartió o míralo en la web.</string>
+    <string name="library_shared_problem_denied">Esta cuenta no puede abrir el archivo</string>
+    <string name="library_shared_problem_denied_body">Pide a quien te lo envió que te añada, o inicia sesión con la dirección con la que se compartió.</string>
+    <string name="library_shared_problem_gone">Este archivo ya no está compartido</string>
+    <string name="library_shared_problem_gone_body">Pide a quien te lo envió que lo vuelva a compartir.</string>
+    <string name="library_shared_problem_damaged">Este archivo no se puede abrir</string>
+    <string name="library_shared_problem_damaged_body">El enlace no corresponde al archivo. Pide a quien te lo envió un enlace nuevo.</string>
+    <string name="library_shared_problem_unavailable">No se pudo abrir el archivo compartido</string>
+    <string name="library_shared_sign_in">Iniciar sesión</string>
+    <string name="library_shared_web">Ver en la web</string>
+    <string name="library_shared_close">Cerrar</string>
+    <string name="library_shared_remove">Quitar de la biblioteca</string>
 </resources>

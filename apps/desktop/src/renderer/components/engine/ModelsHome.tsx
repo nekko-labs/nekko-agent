@@ -134,6 +134,13 @@ export function residentNames(resident: ResidentModel[], models: LibraryModel[],
 
 const LINE_TONE ={ danger: 'text-danger-text', warning: 'text-warning-text', faint: 'text-ink-faint' } as const;
 
+const MODEL_SOURCES = [
+  { id: 'huggingface', label: 'Hugging Face', url: null },
+  { id: 'docker', label: 'Docker Hub', url: 'https://hub.docker.com/u/ai' },
+  { id: 'modelscope', label: 'ModelScope', url: 'https://modelscope.cn/models' },
+  { id: 'kaggle', label: 'Kaggle Models', url: 'https://www.kaggle.com/models' },
+] as const;
+
 export function ModelsHome({
   providerId,
   models: allModels,
@@ -172,6 +179,9 @@ export function ModelsHome({
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [repoId, setRepoId] = useState<string | null>(null);
   // A search covers every file type this machine can run unless narrowed to one.
+  const [sourceId, setSourceId] = useState<(typeof MODEL_SOURCES)[number]['id']>('huggingface');
+  const source = MODEL_SOURCES.find(option => option.id === sourceId) ?? MODEL_SOURCES[0];
+  const external = source.url !== null;
   const [format, setFormat] = useState<ModelFormat | 'all'>('all');
   const formats = useMemo(() => (['gguf', mlx && 'mlx', airllmBackend && 'safetensors'] as const).filter((f): f is ModelFormat => !!f), [mlx, airllmBackend]);
   const [kind, setKind] = useState<KindTab>('all');
@@ -186,7 +196,7 @@ export function ModelsHome({
   const webQuery = query.trim();
   // Best for this machine shows the picks in place of the list; a search goes back to the list.
   // An empty library has nothing else to show, so it opens on them.
-  const showBest = !webQuery && (kind === 'best' || (kind === 'all' && emptyLibrary));
+  const showBest = !external && !webQuery && (kind === 'best' || (kind === 'all' && emptyLibrary));
   const listKind: 'all' | FamilyKind = kind === 'best' ? 'all' : kind;
 
   useEffect(() => {
@@ -198,6 +208,12 @@ export function ModelsHome({
   // A search covers Hugging Face as well as the disk. With none, the catalog is
   // the starter list, so a model on disk can still offer its other quants.
   useEffect(() => {
+    if (external) {
+      setCatalog([]);
+      setSearching(false);
+      setError('');
+      return;
+    }
     let live = true;
     setSearching(true);
     setError('');
@@ -211,7 +227,7 @@ export function ModelsHome({
       }).finally(() => { if (live) setSearching(false); });
     }, webQuery ? 350 : 0);
     return () => { live = false; clearTimeout(timer); };
-  }, [webQuery, format, formats]);
+  }, [webQuery, format, formats, external]);
   // A new search starts with nothing open and the remixes folded.
   useEffect(() => { setShowMore(false); }, [webQuery]);
 
@@ -223,7 +239,7 @@ export function ModelsHome({
   const focusLoaded = !!focus && resident.some((r) => r.id === focus);
   const picks = useMemo(() => setUpPictureModels(recs), [recs]);
   // The starter list stays chat only: the picks join it under Pictures or Video, or once there is a search.
-  const shelves = useMemo(() => shelveCatalog(catalog, picks, models, listKind !== 'all' || !!webQuery), [catalog, picks, models, listKind, webQuery]);
+  const shelves = useMemo(() => shelveCatalog(external ? [] : catalog, external ? [] : picks, models, !external && (listKind !== 'all' || !!webQuery)), [catalog, picks, models, listKind, webQuery, external]);
   const { byBase, pairedIds } = useMemo(() => installedCompanionPairs(models), [models]);
   const families = useMemo(
     () => groupModelFamilies(models.filter(m => !pairedIds.has(m.id)), [...shelves.listed, ...shelves.more]),
@@ -268,10 +284,10 @@ export function ModelsHome({
   const extra = useMemo(() => newRows.filter(f => isMoreFamily(f, moreIds)), [newRows, moreIds]);
   const newMain = useMemo(() => newRows.filter(f => !extra.includes(f)), [newRows, extra]);
   const visible = [...installedRows, ...newMain, ...(showMore ? extra : [])];
-  const note = kindNote(kind, query, installedRows.length + newMain.length + extra.length);
+  const note = external ? null : kindNote(kind, query, installedRows.length + newMain.length + extra.length);
   const selected = visible.find(f => f.key === selectedKey);
   const selectFamily = (key: string | null) => { setSelectedKey(key); setRepoId(null); };
-  const repositories = [...new Set([...(selected?.catalog.map(m => m.id) ?? []), ...(selected?.local.map(m => m.sourceRepo).filter((id): id is string => Boolean(id)) ?? [])])];
+  const repositories = external ? [] : [...new Set([...(selected?.catalog.map(m => m.id) ?? []), ...(selected?.local.map(m => m.sourceRepo).filter((id): id is string => Boolean(id)) ?? [])])];
   const selectedRepo = repositories.includes(repoId ?? '') ? repoId! : repositories[0];
   const residentById = useMemo(() => new Map(resident.map(r => [r.id, r])), [resident]);
 
@@ -363,7 +379,7 @@ export function ModelsHome({
   const rows = (list: ModelFamily[]) => list.flatMap(f => selected?.key === f.key ? [row(f), openFamily(f)] : [row(f)]);
   const counts = [
     `${installedRows.length} on this machine`,
-    webQuery ? (searching ? 'Searching Hugging Face…' : `${newMain.length + extra.length} on Hugging Face`) : null,
+    !external && webQuery ? (searching ? 'Searching Hugging Face…' : `${newMain.length + extra.length} on Hugging Face`) : null,
   ].filter(Boolean).join(' · ');
 
   return (
@@ -372,11 +388,22 @@ export function ModelsHome({
     <div className="min-w-0" data-models-list>
       {/* One search field, the catalog format riding at its end; then the
           kinds, with the count and the sort on the same line. */}
-      <label className="models-search" data-models-search>
+      <div className="models-search" data-models-search>
         <SearchIcon className="h-4 w-4 shrink-0 text-ink-faint" aria-hidden="true" />
         <input aria-label="Search models" placeholder="Search for new models or installed ones" value={query} onChange={e => { setQuery(e.target.value); setSelectedKey(null); }} spellCheck={false} />
-        {formats.length > 1 && <select className="models-inline-select" aria-label="Catalog format" title="Which files a search finds" value={format} onChange={e => setFormat(e.target.value as ModelFormat | 'all')}><option value="all">All formats</option><option value="gguf">GGUF</option>{mlx && <option value="mlx">MLX</option>}{airllmBackend && <option value="safetensors">Safetensors (AirLLM)</option>}</select>}
-      </label>
+        {!external && formats.length > 1 && <select className="models-inline-select" aria-label="Catalog format" title="Which files a search finds" value={format} onChange={e => setFormat(e.target.value as ModelFormat | 'all')}><option value="all">All formats</option><option value="gguf">GGUF</option>{mlx && <option value="mlx">MLX</option>}{airllmBackend && <option value="safetensors">Safetensors (AirLLM)</option>}</select>}
+      </div>
+      <div className="mt-(--q-inline) flex flex-wrap items-center gap-2">
+        <label className="flex items-center gap-1 text-xs text-ink-soft">Source
+          <select className="models-inline-select" aria-label="Model source" value={sourceId} onChange={e => {
+            const next = MODEL_SOURCES.find(option => option.id === e.target.value);
+            if (next) { setSourceId(next.id); selectFamily(null); setShowMore(false); }
+          }}>
+            {MODEL_SOURCES.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
+          </select>
+        </label>
+        {source.url && <a href={source.url} target="_blank" rel="noreferrer noopener" className="btn btn-ghost text-xs text-accent">Browse {source.label}</a>}
+      </div>
       <div className="mt-(--q-inline) flex flex-wrap items-center justify-between gap-x-4 gap-y-2" data-models-toolbar>
         <KindFilter kind={kind} onChange={k => { setKind(k); setSelectedKey(null); }} />
         {!showBest && <div className="ml-auto flex min-w-0 items-center gap-2 text-xs text-ink-faint">
@@ -392,13 +419,14 @@ export function ModelsHome({
         </div> : <>
           {note && <p role="status" className="py-(--q-tight) text-xs text-ink-soft" data-kind-note>{note}</p>}
           {rows(installedRows)}
+          {external && <p className="py-(--q-tight) text-xs text-ink-soft" data-external-model-source>Search here filters models on this machine. Browse {source.label} to find new models.</p>}
           {newMain.length > 0 && <h4 className={`${installedRows.length || downloads.length ? 'mt-(--q-group)' : 'mt-(--q-inline)'} mb-(--q-heading) quiet-group-label`} data-new-models>{webQuery ? 'From Hugging Face' : 'Set up by Nekko'}</h4>}
           {rows(newMain)}
           {extra.length > 0 && <button type="button" className="btn btn-ghost mt-2 text-xs" aria-expanded={showMore} data-more-models onClick={() => setShowMore(v => !v)}>{showMore ? 'Hide' : 'Show'} {extra.length} more from Hugging Face</button>}
           {showMore && extra.length > 0 && <p className="py-1 text-xs text-ink-faint" data-more-note>Not set up by Nekko. These may need extra files, or not start.</p>}
           {showMore && rows(extra)}
-          {error && webQuery && <p role="status" className="py-(--q-tight) text-xs text-ink-faint">{error}</p>}
-          {!searching && !visible.length && !extra.length && !downloads.length && !note && <p className="py-4 text-xs text-ink-faint">{webQuery ? 'No models match. Try a shorter search.' : 'Nothing on this machine is this kind. Search to find one.'}</p>}
+          {!external && error && webQuery && <p role="status" className="py-(--q-tight) text-xs text-ink-faint">{error}</p>}
+          {!external && !searching && !visible.length && !extra.length && !downloads.length && !note && <p className="py-4 text-xs text-ink-faint">{webQuery ? 'No models match. Try a shorter search.' : 'Nothing on this machine is this kind. Search to find one.'}</p>}
         </>}
       </div>
     </div>

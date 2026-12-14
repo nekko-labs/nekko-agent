@@ -31,3 +31,5 @@ Option 2 (Philip, 2026-10-28), with these limits:
 - If people grant `tools:run` without reading, the next step is a per-run confirmation that cannot be turned off for unverified mods.
 
 Since [0157](0157-everything-is-a-plugin-with-levels-computed-from-its-contents.md) (2026-12-07), `tools:run` makes a plugin **Full access**; the limits above are unchanged.
+
+Built in #4334 (2026-12-08): the per-plugin policy is Ask or Guardrails, never further, and a plugin's shell commands ask every time under either, because the engine reads a command's reach from its words rather than fencing it in the system.

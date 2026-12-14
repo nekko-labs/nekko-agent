@@ -47,12 +47,16 @@ Put the requester's prompt, screenshots or other chat context in the issue only 
 
 ## Title a PR by its initiative
 
+Honor a requested title or format first. Otherwise describe the outcome in plain
+language, not the implementation. For example, say what gets easier for a reader
+instead of saying "batch row renders". Only claim a speedup if measured.
+
 A PR title starts with the initiative or goal the change serves, so the PR list
 groups itself by body of work (#3581):
 
 ```
-<Initiative>: <what changed>
-Optimizations: Android: write saved chats off the main thread
+<Initiative>: <outcome>
+Optimizations: Chat: scroll long chats with fewer dropped frames
 CI Runners: Setup: record the final check
 Nekko Cloud: Sync: each chat belongs to the computer that started it
 ```
@@ -105,6 +109,7 @@ Nekko Cloud: Sync: each chat belongs to the computer that started it
 | Profiles | App profiles |
 | Orchestrate | Mode → Orchestrate, delegating to local and hosted workers |
 | Automations | Scheduled Tasks and the Automations panel |
+| Kitt | The Kitt page: the always-on chat with Kitt, its Agents panel, To do, and the Kitt character |
 | Website | nekkoagent.com |
 | Docs | README, product docs, the spec as docs |
 | Dev Tooling | The development runtime, dev builds and local signing |
@@ -205,7 +210,7 @@ saying so, and that run decides `gate` (re-run it with
 `gh workflow run ios-native.yml --ref <branch>`). A red batch
 marks every PR in it red: run `gh workflow run ios-native.yml --ref <branch>` on your
 branch to see whether the failure is yours (a green run on the PR beats a red batch).
-A head with a green batch is left out of later ones, so main moving can't turn it
+A head with a green batch, or a red one from a batch run, is left out of later ones (push a new head, or dispatch Native iOS on its branch, to try again; a batch that never reported runs again, #4673), so main moving can't turn it
 pending and hold its `gate`; a new push gets a new batch. Main moving
 re-runs the same heads only when it changes a file Native iOS tests (a desktop-only
 merge leaves the last result standing), and that new batch cancels the older run.

@@ -5,10 +5,10 @@ import XCTest
 /// beside it. The connect sheet opens from Connectors.
 @MainActor
 final class SidePanelTests: XCTestCase {
-    private func launch(theme: String) -> XCUIApplication {
+    private func launch(theme: String, _ extra: String...) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-splash", "NO", "-appLock", "NO", "-onboarded", "YES", "-uiTestReset", "YES",
-                               "-theme", theme, "-AppleLanguages", "(en)", "-uiTestChatSearch"]
+                               "-theme", theme, "-AppleLanguages", "(en)", "-uiTestChatSearch"] + extra
         app.launch()
         return app
     }
@@ -35,11 +35,11 @@ final class SidePanelTests: XCTestCase {
         XCTAssertTrue(app.buttons.matching(identifier: "panel.recent").firstMatch.exists, "recent chats")
         attach(app, "side-panel-dark-open")
 
-        // More is remembered: open it only if a run before left it closed.
+        // Extras is remembered: open it only if a run before left it closed.
         if !app.buttons["panel.connectors"].exists { app.buttons["panel.more"].tap() }
-        XCTAssertTrue(app.buttons["panel.connectors"].waitForExistence(timeout: 3), "More opens in place")
-        XCTAssertTrue(app.buttons["panel.computers"].exists, "Computers under More")
-        // Code holds Git, Automations, Logs and Files, and is remembered like More.
+        XCTAssertTrue(app.buttons["panel.connectors"].waitForExistence(timeout: 3), "Extras opens in place")
+        XCTAssertTrue(app.buttons["panel.computers"].exists, "Computers under Extras")
+        // Code holds Git, Automations, Logs and Files, and is remembered like Extras.
         app.openPanelCode()
         for id in ["chats.menu.pullRequests", "panel.automations", "computer.logs", "computer.files"] { XCTAssertTrue(app.buttons[id].exists, "\(id) under Code") }
         sleep(1)
@@ -92,6 +92,62 @@ final class SidePanelTests: XCTestCase {
         XCTAssertTrue(app.textFields["chats.search"].waitForExistence(timeout: 5), "Search opens the list's search")
     }
 
+    /// Swiping a chat right: a short swipe opens the panel and leaves the chat alone, a long one pins it instead.
+    func testSwipeRightOpensThePanelThenPins() {
+        // Chats on this iPhone pin with no computer behind them.
+        let app = launch(theme: "dark", "-uiTestPhoneChats")
+        let row = app.descendants(matching: .any).matching(identifier: "chats.row")
+            .matching(NSPredicate(format: "label CONTAINS 'Phone chat 3'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 15), "the chat list")
+        sleep(1)
+        XCTAssertFalse(row.label.contains("Pinned"))
+        func swipe(_ points: CGFloat) {
+            let from = row.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+            from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: points, dy: 0)), withVelocity: 200, thenHoldForDuration: 0.6)
+        }
+        swipe(90)
+        XCTAssertTrue(app.buttons["panel.chats"].waitForExistence(timeout: 5), "the first stage opens the panel")
+        sleep(1)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        XCTAssertTrue(waitGone(app.buttons["panel.chats"], 5))
+        XCTAssertFalse(row.label.contains("Pinned"), "the first stage pins nothing")
+
+        swipe(200)
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline, !row.label.contains("Pinned") { RunLoop.current.run(until: Date().addingTimeInterval(0.2)) }
+        XCTAssertTrue(row.label.contains("Pinned"), "the second stage pins the chat")
+        XCTAssertFalse(app.buttons["panel.chats"].exists, "and leaves the panel closed")
+        attach(app, "chat-swipe-pinned")
+
+        // The rows' other gestures still work: a swipe left shows Archive, a vertical drag scrolls.
+        let from = row.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: -100, dy: 0)), withVelocity: 200, thenHoldForDuration: 0.1)
+        XCTAssertTrue(app.buttons["Archive"].waitForExistence(timeout: 3), "a swipe left still archives")
+        app.navigationBars.firstMatch.tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Show 14 more'")).firstMatch.tap()
+        sleep(1)
+        let y = row.frame.minY
+        let hold = row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        hold.press(forDuration: 0.05, thenDragTo: hold.withOffset(CGVector(dx: 0, dy: -200)))
+        XCTAssertTrue(!row.exists || row.frame.minY < y, "the list scrolls from a chat")
+
+        // A vertical drag left the panel alone.
+        XCTAssertFalse(app.buttons["panel.chats"].exists)
+    }
+
+    /// Beside the chats (here, the space below a folded group) the panel follows the finger.
+    func testSwipeRightBesideTheChatsOpensThePanel() {
+        let app = launch(theme: "light")
+        XCTAssertTrue(app.buttons["chats.menu"].firstMatch.waitForExistence(timeout: 15))
+        sleep(1)
+        let space = app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.6))
+        space.press(forDuration: 0.05, thenDragTo: space.withOffset(CGVector(dx: 240, dy: 0)))
+        XCTAssertTrue(app.buttons["panel.chats"].waitForExistence(timeout: 5), "it opens the panel")
+        sleep(1)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        XCTAssertTrue(waitGone(app.buttons["panel.chats"], 5), "and settles open, so a tap beside closes it")
+    }
+
     private func waitGone(_ e: XCUIElement, _ t: TimeInterval) -> Bool {
         let deadline = Date().addingTimeInterval(t)
         while Date() < deadline { if !e.exists { return true }; RunLoop.current.run(until: Date().addingTimeInterval(0.2)) }
@@ -107,7 +163,7 @@ final class SidePanelTests: XCTestCase {
 }
 
 extension XCUIApplication {
-    /// The side panel's More opens in place and is remembered: open it when a row under it is wanted.
+    /// The side panel's Extras opens in place and is remembered: open it when a row under it is wanted.
     func openPanelMore() {
         if !buttons["panel.computers"].waitForExistence(timeout: 2) { buttons["panel.more"].firstMatch.tap() }
         _ = buttons["panel.computers"].waitForExistence(timeout: 3)

@@ -8,7 +8,7 @@ import SwiftUI
 struct SimpleModeSettingsView: View {
     @Environment(Prefs.self) private var prefs
     @Environment(\.palette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     @State private var previewExpert = false
     /// The control just touched, outlined in the preview for a moment.
     @State private var flash: String?
@@ -73,7 +73,7 @@ struct SimpleModeSettingsView: View {
 
     static func detail(_ s: WorkingSteps) -> String {
         switch s {
-        case .smart: String(localized: "Show the steps when the agent works on a project: a repository, changed files or a pull request. Fold them in conversations, research and questions.")
+        case .smart: String(localized: "Show steps for coding requests. Fold them for other conversations.")
         case .show: String(localized: "Every chat shows its steps.")
         case .fold: String(localized: "Every chat folds its steps behind one summary line. Open it to see them.")
         }

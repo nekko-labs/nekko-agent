@@ -93,6 +93,14 @@ pub struct KvLayout {
     pub sliding_per_token: f64,
     /// Their window, in tokens (0 when there are none).
     pub sliding_window: f64,
+    /// Elements per token of a sparse-attention indexer's key cache, kept
+    /// beside the KV cache in the same type (llama.cpp's
+    /// `llama_memory_hybrid_idx`, b12969): one row per attention layer that
+    /// has an `indexer.k_proj`. Qwen4-35B-A3B: 11 layers of 2 x 128.
+    pub indexer_per_token: f64,
+    /// How many cells the indexer pools into one scored key (the model's
+    /// `compress_ratios`), 0 when it scores every cell or has no indexer.
+    pub indexer_pool: f64,
 }
 
 impl KvLayout {
@@ -102,6 +110,8 @@ impl KvLayout {
             full_per_token: n("fullPerToken")?,
             sliding_per_token: n("slidingPerToken").unwrap_or(0.0),
             sliding_window: n("slidingWindow").unwrap_or(0.0),
+            indexer_per_token: n("indexerPerToken").unwrap_or(0.0),
+            indexer_pool: n("indexerPool").unwrap_or(0.0),
         })
     }
 
@@ -111,6 +121,12 @@ impl KvLayout {
         if self.sliding_per_token > 0.0 {
             o.insert("slidingPerToken".into(), num(self.sliding_per_token));
             o.insert("slidingWindow".into(), num(self.sliding_window));
+        }
+        if self.indexer_per_token > 0.0 {
+            o.insert("indexerPerToken".into(), num(self.indexer_per_token));
+            if self.indexer_pool > 0.0 {
+                o.insert("indexerPool".into(), num(self.indexer_pool));
+            }
         }
         Value::Object(o)
     }
@@ -328,6 +344,10 @@ fn kv_dtype<'a>(facts: &ModelFacts, req: &'a FitRequest) -> &'a str {
 ///
 /// Otherwise the uniform estimate, with a full cache per slot, which is what
 /// Ollama allocates (`num_ctx` per parallel request).
+///
+/// A sparse-attention indexer's key cache holds every cell of the context too,
+/// in the KV cache's type: Qwen4-35B-A3B at 262,144 tokens, f16, 1,280 MiB of
+/// it beside 5,120 MiB of KV (`llama-fit-params`, b12969).
 pub fn kv_cache_bytes(facts: &ModelFacts, req: &FitRequest) -> Option<f64> {
     if let Some(l) = &facts.kv_layout {
         let slots = jmax(1.0, req.parallel_slots);
@@ -337,7 +357,7 @@ pub fn kv_cache_bytes(facts: &ModelFacts, req: &FitRequest) -> Option<f64> {
         } else {
             slots * jmin((ctx / slots).floor(), l.sliding_window + UBATCH_TOKENS)
         };
-        let elements = l.full_per_token * ctx + l.sliding_per_token * window_cells;
+        let elements = (l.full_per_token + l.indexer_per_token) * ctx + l.sliding_per_token * window_cells;
         return Some(elements * kv_bytes_per_element(kv_dtype(facts, req)));
     }
     if !truthy(facts.layers) || !truthy(facts.kv_heads) || !truthy(facts.head_dim) {
@@ -605,6 +625,117 @@ pub fn plan_fit(facts: &ModelFacts, req: &FitRequest, hw: &Hardware, opts: &Plan
     let mut plan = compute_fit(facts, req, hw, opts);
     plan.suggestions = suggest_fixes(facts, req, &plan, opts, &|candidate| compute_fit(facts, candidate, hw, opts));
     plan
+}
+
+/// One `llama-server` launch with every layer on the GPU, as its command line
+/// has it: what [`launch_need`] sizes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LaunchShape {
+    pub context_tokens: f64,
+    pub parallel_slots: f64,
+    pub kv_cache_dtype: String,
+    /// `--ubatch-size` (llama.cpp's own 512 when the launch names none).
+    pub ubatch: f64,
+    /// The vision projector beside the model (`--mmproj`), which goes on the GPU too.
+    pub projector_bytes: f64,
+    /// `--spec-type draft-mtp`: the model's MTP head drafts in a second context
+    /// as long as the first (`common_speculative_init_result`, b12969).
+    pub mtp: bool,
+}
+
+/// What a launch holds in graphics memory, by part (bytes).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LaunchNeed {
+    pub weights: f64,
+    pub kv: f64,
+    pub compute: f64,
+}
+
+impl LaunchNeed {
+    pub fn total(&self) -> f64 {
+        self.weights + self.kv + self.compute
+    }
+}
+
+/// The smallest context the launch guard caps to: llama.cpp's own `--fit`
+/// stops there too (`--fit-ctx`, default 4096).
+pub const LAUNCH_MIN_CONTEXT: f64 = 4096.0;
+
+/// Graphics memory a launch with every layer on the GPU takes, as llama.cpp
+/// allocates it, or `None` when the model's facts do not say.
+///
+/// Not [`compute_fit`]'s figure, which plans any runtime at any batch size:
+/// - Lookup tables (`weightLayout.tableShare`: per-layer and n-gram
+///   embeddings) stay in RAM whatever the placement (an input tensor, or read
+///   lazily from the file), so they are left out; the projector goes in.
+/// - The compute buffer grows with the context: every graph holds an f16
+///   attention mask of `context x ubatch` (`kq_mask`), and a pooled indexer an
+///   f32 score per pooled cell per token. Qwen4-35B-A3B at ubatch 2048,
+///   llama.cpp's own estimate (`llama-fit-params`, b12969): 2,295 MiB at 262,144
+///   tokens and 4,013 MiB at 542,720, against 2,120 and 3,764 here.
+/// - An MTP draft context reserves a compute buffer of its own, mask and
+///   scores included (its KV is already in the layout: the MTP layer has
+///   attention tensors of its own).
+///
+/// Still left out: the CUDA runtime's own memory and the projector's compute
+/// buffer. Qwen4-35B-A3B at 262,144 tokens with MTP and its projector: 22.9
+/// GiB here, 23.79 GiB of dedicated memory measured (RTX 5090, b12969). So
+/// the guard keeps [`HEADROOM_MARGIN_BYTES`] free, and the spill check after
+/// the load catches what this misses.
+pub fn launch_need(facts: &ModelFacts, shape: &LaunchShape) -> Option<LaunchNeed> {
+    let weights = facts.weights.filter(|w| *w > 0.0)?;
+    let req = FitRequest {
+        context_tokens: shape.context_tokens,
+        parallel_slots: shape.parallel_slots,
+        kv_cache_dtype: shape.kv_cache_dtype.clone(),
+        gpu_layer_fraction: 1.0,
+    };
+    let kv = kv_cache_bytes(facts, &req).filter(|k| k.is_finite())?;
+    let tables = facts.weight_layout.map_or(0.0, |w| w.table_share.clamp(0.0, 1.0));
+    let ctx = jmax(0.0, shape.context_tokens);
+    let ubatch = if shape.ubatch > 0.0 { jmin(shape.ubatch, ctx) } else { jmin(UBATCH_TOKENS, ctx) };
+    let mask = 2.0 * ubatch * ctx;
+    let scores = match facts.kv_layout {
+        Some(l) if l.indexer_per_token > 0.0 => 4.0 * ubatch * ctx / jmax(1.0, l.indexer_pool),
+        _ => 0.0,
+    };
+    let contexts = if shape.mtp { 2.0 } else { 1.0 };
+    Some(LaunchNeed {
+        weights: weights * (1.0 - tables) + jmax(0.0, shape.projector_bytes),
+        kv,
+        compute: contexts * (estimate_overhead_bytes(facts, &req, None) + mask + scores),
+    })
+}
+
+/// Whether a launch fits in `free` bytes of graphics memory with the
+/// planner's headroom left over.
+pub fn launch_fits(need: &LaunchNeed, free: f64) -> bool {
+    need.total() + HEADROOM_MARGIN_BYTES <= free
+}
+
+/// The largest context, a multiple of 256 between [`LAUNCH_MIN_CONTEXT`] and
+/// the one asked for, whose launch fits in `free`; `None` when not even the
+/// smallest does, or the facts do not say.
+pub fn largest_launch_context(facts: &ModelFacts, shape: &LaunchShape, free: f64) -> Option<f64> {
+    let fits = |ctx: f64| {
+        let at = LaunchShape { context_tokens: ctx, ..shape.clone() };
+        launch_need(facts, &at).is_some_and(|n| launch_fits(&n, free))
+    };
+    let step = 256.0;
+    let (mut lo, mut hi) = ((LAUNCH_MIN_CONTEXT / step).ceil(), (shape.context_tokens / step).floor());
+    if hi < lo || !fits(lo * step) {
+        return None;
+    }
+    // Memory only grows with the context: the last step that fits.
+    while lo < hi {
+        let mid = ((lo + hi) / 2.0 + 0.5).floor();
+        if fits(mid * step) {
+            lo = mid;
+        } else {
+            hi = mid - 1.0;
+        }
+    }
+    Some(lo * step)
 }
 
 fn format_tokens(n: f64) -> String {

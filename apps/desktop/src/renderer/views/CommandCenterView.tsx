@@ -1,4 +1,4 @@
-import { CreateMenu } from '../components/CreateMenu.js';
+import { CreateMenu, type PluginCreateRow } from '../components/CreateMenu.js';
 import { AgentWindowDropdown, defaultFolderIds, type AgentWindowSelection } from '../components/AgentWindowPicker.js';
 import { AgentSidebar } from './WorkspacesView.js';
 import { ChatPane } from '../components/ChatPane.js';
@@ -24,6 +24,7 @@ export { LAYOUT_LABEL } from '../components/WallViewMenu.js';
 import { needsProviderSetup } from '../components/providers/providerSetup.js';
 import { newScreenLayout, reusableEmptyChat, shouldStartFromEmptyWall } from '../emptyWallStart.js';
 import { followOpenings, immersed, immersiveOpenings, settleImmersed, type Immersion } from '../immersiveView.js';
+import { WALL_PUSH_MS } from '../wallMotion.js';
 
 import { allPanes, type PaneKind } from '../layout.js';
 import {
@@ -254,6 +255,20 @@ export function CommandCenterView() {
     });
   }
   useEffect(() => { immersion.followed = followed; }, [followed]);
+  // A side window taking the screen or giving it back (#4928): for one push,
+  // the panels move on transforms only and the wall takes its new size in one
+  // frame (commandWallLayouts.css, [data-takeover]). Their width transitions
+  // laid the agent's window out again on every frame of the slide. Set while
+  // rendering, so the change and the takeover style land in the same frame.
+  const heldKey = board.im ? `${board.im.mode}/${board.im.agents}/${board.im.monitors}` : '';
+  const [takeover, setTakeover] = useState({ key: heldKey, on: false });
+  if (takeover.key !== heldKey) setTakeover({ key: heldKey, on: true });
+  useEffect(() => {
+    if (!takeover.on) return;
+    // Past a closing panel's own stay (usePanelPresence), so it has gone before the takeover style does.
+    const t = setTimeout(() => setTakeover((s) => (s.on ? { ...s, on: false } : s)), WALL_PUSH_MS + 80);
+    return () => clearTimeout(t);
+  }, [takeover]);
 
   useEffect(() => {
     window.nekko.getUsageSummary().then(setUsage);
@@ -402,6 +417,11 @@ export function CommandCenterView() {
     return owner === windowKey;
   };
   /** A window from the toolbar, with no side pointed at: beside the biggest window. */
+  // Plugins' panels that may sit on the wall (#4333), from the surface registry.
+  const pluginSurfaces = useStore((s) => s.pluginSurfaces);
+  const pluginPanels = useMemo(() => (pluginSurfaces ?? [])
+    .filter((p) => p.kind === 'panel' && p.slots.includes('board.pane') && p.from)
+    .map((p) => ({ id: p.id, label: p.label, plugin: p.from!.name })), [pluginSurfaces]);
   const addFromToolbar = async (kind: PaneKind, refId?: string, created = false) => {
     const fresh = kind === 'chat' && (created || !refId);
     const ref = refId ?? (kind === 'chat' ? await newChat() : kind === 'terminal' ? await newTerminal() : kind);
@@ -576,7 +596,7 @@ export function CommandCenterView() {
   return (
     <div ref={viewRef} className="flex h-full min-h-0 flex-col -mt-px gap-2 pb-0 pl-1 pr-px pt-0">
       {showZonesIntro && <Suspense fallback={null}><ZonesIntro onClose={() => setWall((w) => ({ ...w, zonesIntro: true }))} /></Suspense>}
-      <WallToolbar wall={wall} setWall={setWall} addOpen={addOpen} setAddOpen={setAddOpen} onPickMultiAgent={() => setMultiAgentPicked(true)}
+      <WallToolbar wall={wall} setWall={setWall} addOpen={addOpen} setAddOpen={setAddOpen} onPickMultiAgent={() => setMultiAgentPicked(true)} pluginPanels={pluginPanels}
         onAdd={(kind) => {
           setArchivedId(null);
           const add = (kind === 'image' || kind === 'video') ? newChat({ kind: 'chat', chatType: kind }).then((id) => addFromToolbar('chat', id, true)) : addFromToolbar(kind);
@@ -590,7 +610,7 @@ export function CommandCenterView() {
           setArchivedId(null);
           setAddOpen(false);
         }} />
-      <div className="wall-workspace" data-dock-side={wall.dock.side}>
+      <div className="wall-workspace" data-dock-side={wall.dock.side} data-takeover={takeover.on || undefined}>
         <MonitorsDock state={wall} setState={setWall} tasks={tasks} running={running} now={now} sessions={sessions} providers={providers} usage={usage} onOpenChat={openWallChat} onOpenModels={() => setView('models')} />
         <div ref={agentWorkspaceRef} className="wall-agent-workspace" data-tabs="left">
       {agentsControlPresent && <div className="agent-panel-collapsed" data-panel-open={!panel.show} inert={panel.show} aria-hidden={panel.show || undefined}>
@@ -624,6 +644,7 @@ export function CommandCenterView() {
         onNewChat={newChat}
         onNewTerminal={newTerminal}
         onAddWindow={() => setAddOpen((open) => !open)}
+        takeover={takeover.on}
       />}
         </div>
       </div>
@@ -640,6 +661,7 @@ export function WallToolbar({
   addOpen,
   setAddOpen,
   onAdd,
+  pluginPanels = [],
   onPick,
   onPickMultiAgent,
 }: {
@@ -649,6 +671,8 @@ export function WallToolbar({
   setAddOpen: React.Dispatch<React.SetStateAction<boolean>>;
   /** A new agent, image session or terminal window on the wall. */
   onAdd: (kind: 'chat' | 'image' | 'video' | 'terminal') => void;
+  /** Plugins' panels that may sit on the wall, for the + menu (#4333). */
+  pluginPanels?: PluginCreateRow[];
   onPick?: (selection: AgentWindowSelection) => Promise<void>;
   /** Multi-agent picked in the View menu: opens the zones tour the first time. */
   onPickMultiAgent?: () => void;
@@ -692,7 +716,7 @@ export function WallToolbar({
           <CreateMenu anchorRef={addButtonRef} onCreate={onAdd} onAddZone={() => setWall((w) => {
             const { root, id } = addZone(w.root, { edge: 'right' });
             return id ? { ...w, root, activeZone: id } : w;
-          })} />
+          })} plugins={pluginPanels} onAddPlugin={(id) => setWall((w) => openWallPane(w, id as PaneKind, id))} />
         </div>
         {addOpen && onPick && <AgentWindowDropdown anchorRef={addButtonRef} onClose={() => setAddOpen(false)} onAdd={onPick} />}
         <WallViewMenu wall={wall} setWall={setWall} onPickMultiAgent={onPickMultiAgent} />

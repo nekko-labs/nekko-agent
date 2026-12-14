@@ -3,6 +3,8 @@
 const { app, BrowserWindow, session, screen } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
+app.disableHardwareAcceleration(); // Keep capturePage reliable on hidden Windows surfaces.
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 const out = process.env.NEKKO_INTEGRATION_OUT;
 if (!out) throw Error('Launch with running-monitor-integration.cjs');
 const base = !!process.env.NEKKO_TEST_REVISION;
@@ -83,6 +85,30 @@ app.whenReady().then(async () => {
       await run("integration.reset()"); await sleep(2500);
       await run(`document.documentElement.dataset.theme='${theme}'`); await sleep(400);
       await capture(`board-${theme}`);
+      if (theme === 'dark') {
+        const click = async q => { await run(`document.querySelector(${js(q)}).click()`); await sleep(480); };
+        const core = '[data-running-section="nekko"] .running-monitor__summary';
+        const agents = '[data-running-section="agents"] .running-monitor__summary';
+        await click(core);
+        await dockShot(base ? 'core-before' : 'core-after');
+        if (!base) {
+          const git = '[data-running-core="Git manager"] button';
+          await click(git);
+          await check('Git details', `document.querySelector('[data-running-core="Git manager"]').innerText.includes('git · 22')`);
+          await dockShot('git-open');
+          await click(git);
+        }
+        await click(core);
+        await click(agents);
+        for (const id of ['chat-a', 'chat-b']) await click(`[data-running-chat="${id}"] .running-monitor__agent`);
+        await dockShot(base ? 'work-before' : 'work-after');
+        if (!base) {
+          await check('Matching simulator only', `!!document.querySelector('[data-running-chat="chat-b"] [data-running-device]') && !document.querySelector('[data-running-chat="chat-a"] [data-running-device]')`);
+          await check('Named harness', `document.querySelector('[data-running-chat="chat-a"] [data-running-line="harness"]').innerText.includes('Test harness')`);
+        }
+        for (const id of ['chat-b', 'chat-a']) await click(`[data-running-chat="${id}"] .running-monitor__agent`);
+        await click(agents);
+      }
       await dockShot(`dock-${theme}`);
       if (!base) {
         const sel = "[data-monitor=\"running\"]";
@@ -90,7 +116,7 @@ app.whenReady().then(async () => {
         const bodyHeight = () => run(`Math.round(document.querySelector('${sel}').closest('section').querySelector('.monitors-dock__body').getBoundingClientRect().height)`);
         await check(`${theme}: one Running monitor, no Local models or Automations monitor`, "!!document.querySelector('[data-monitor=\"running\"]')&&!document.querySelector('[data-monitor=\"localModels\"]')&&!document.querySelector('[data-monitor=\"automations\"]')");
         await check(`${theme}: Running sits above Hardware`, "(()=>{const m=[...document.querySelectorAll('[data-monitor]')].map(e=>e.dataset.monitor);return m.indexOf('running')>-1&&m.indexOf('running')<m.indexOf('hardware')})()");
-        await check(`${theme}: one line per kind, in order: Nekko, Agents, Local models, Automations, Simulators, Builds, Browsers`, "[...document.querySelectorAll('[data-running-section]')].map(e=>e.dataset.runningSection).join(',')==='nekko,agents,localModels,automations,simulators,builds,browsers'");
+        await check(`${theme}: one line per kind, in order: Nekko, Agents, Local models, Automations, Simulators, Test harnesses, Builds, Browsers`, "[...document.querySelectorAll('[data-running-section]')].map(e=>e.dataset.runningSection).join(',')==='nekko,agents,localModels,automations,simulators,harnesses,builds,browsers'");
         await check(`${theme}: every line starts folded`, "[...document.querySelectorAll('.running-monitor__summary')].every(b=>b.getAttribute('aria-expanded')==='false')");
         await check(`${theme}: the total has no "in all"`, "(()=>{const t=document.querySelector('[data-running-total]').innerText;return t.startsWith('Total')&&!t.includes('in all')})()");
         await check(`${theme}: Agents says how many and what they use, GPU included`, "(()=>{const t=document.querySelector('[data-running-section=\"agents\"] .running-monitor__summary').innerText;return t.includes('Agents')&&t.includes('2')&&t.includes('GB')&&t.includes('GPU')})()");
@@ -98,7 +124,7 @@ app.whenReady().then(async () => {
         await dockShot(`dock-${theme}-folded`);
         const folded = await bodyHeight();
         await toggle('[data-running-section="nekko"] .running-monitor__summary');
-        await check(`${theme}: Nekko opens to the app and its service`, "(()=>{const t=document.querySelector('[data-running-section=\"nekko\"]').innerText;return t.includes('App window')&&t.includes('Nekko Agent Service')&&t.includes('Terminals')&&t.includes('Connectors')})()");
+        await check(`${theme}: Nekko opens to the app and its service`, "(()=>{const t=document.querySelector('[data-running-section=\"nekko\"]').innerText;return t.includes('App window')&&t.includes('Nekko engine')&&t.includes('Git manager')&&t.includes('Terminals')&&t.includes('Connections')})()");
         await toggle('[data-running-section="agents"] .running-monitor__summary');
         await check(`${theme}: an agent is one line: its chat, its app and what it uses`, "(()=>{const c=document.querySelector('[data-running-chat=\"chat-a\"] .running-monitor__agent');return c.innerText.includes('Immersive artifacts')&&c.innerText.includes('Claude Code')&&c.getAttribute('aria-expanded')==='false'})()");
         await check(`${theme}: the automation's chat is under Automations, not Agents`, "!document.querySelector('[data-running-chat=\"chat-auto\"]')&&document.querySelector('[data-running-section=\"automations\"]').innerText.includes('Nightly tests')");

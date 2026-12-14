@@ -111,3 +111,28 @@ describe('remembered splash palette', () => {
     } finally { remember.mockRestore(); }
   });
 });
+
+describe('a plugin theme that sets its shape (#4956)', () => {
+  const ide = { kind: 'theme', id: 'com.example.ide:ide', part: 'ide', from: { plugin: 'com.example.ide', name: 'IDE', version: '1.0.0', level: 'style', verified: false },
+    detail: { id: 'ide', label: 'IDE', mode: 'dark', accent: '#4d9df8', accent2: '#61afef', font: 'geist-mono', corners: 'square', density: 'compact', panes: 'flat' } };
+  const pick = { theme: 'dark', themePreset: 'com.example.ide:ide', accent: '#4d9df8', accent2: '#61afef' };
+  const shape = () => ['font', 'corners', 'density', 'panes'].map((k) => attrs.get(`data-theme-${k}`));
+  it('sets the shape only while it is chosen, and drops it when it is not', async () => {
+    const shared = await import('@nekko-agent/shared');
+    shared.setPluginThemePresets([shared.themePresetFromPlugin(ide)!]);
+    useStore.setState({ settings: pick as any });
+    useStore.getState().applyTheme();
+    expect(shape()).toEqual(['geist-mono', 'square', 'compact', 'flat']);
+    useStore.setState({ settings: system as any });
+    useStore.getState().applyTheme();
+    expect(shape()).toEqual([undefined, undefined, undefined, undefined]);
+    shared.setPluginThemePresets([]);
+  });
+  it('ignores values outside the fixed lists', async () => {
+    const shared = await import('@nekko-agent/shared');
+    const p = shared.themePresetFromPlugin({ ...ide, detail: { ...ide.detail, font: 'comic-sans', corners: 'url(x)', density: 'compact' } })!;
+    expect(p.font).toBeUndefined();
+    expect(p.corners).toBeUndefined();
+    expect(p.density).toBe('compact');
+  });
+});

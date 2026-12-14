@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nekko.android.NekkoApp
 import com.nekko.android.R
+import com.nekko.android.passkeys.PasskeySupport
 import com.nekko.android.ui.components.NCard
 import com.nekko.android.ui.components.SectionHeader
 import com.nekko.android.ui.theme.Nekko
@@ -95,7 +96,15 @@ fun CloudScreen(app: NekkoApp, onBack: () -> Unit, onAccount: () -> Unit = {}) {
         },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding).testTag("cloud.view")) {
-            if (v.phase == CloudSync.Phase.SIGNED_OUT) CloudSignIn(app) else CloudSignedIn(cloud, v, onAccount)
+            if (v.phase == CloudSync.Phase.SIGNED_OUT) {
+                CloudSignIn(app)
+            } else {
+                // Right after sign-in, once: the server says whether this account has never been offered a passkey.
+                val supported = PasskeySupport.available(LocalContext.current)
+                var offer by remember { mutableStateOf(false) }
+                LaunchedEffect(v.account?.id) { if (supported) offer = runCatching { cloud.passkeyState().offer }.getOrDefault(false) }
+                if (offer) PasskeyOffer(cloud) { offer = false } else CloudSignedIn(cloud, v, onAccount)
+            }
         }
     }
 }
@@ -310,7 +319,7 @@ private fun Group(title: String, footer: String?, content: @Composable () -> Uni
 /** Sign in to Nekko Cloud: Apple, GitHub or Google in the browser, or an emailed code.
  *  When the API returns account-not-available (waitlist mode), shows the Coming soon screen. */
 @Composable
-private fun CloudSignIn(app: NekkoApp) {
+internal fun CloudSignIn(app: NekkoApp) {
     val p = Nekko.palette
     val cloud = app.cloud
     val context = LocalContext.current
@@ -349,9 +358,8 @@ private fun CloudSignIn(app: NekkoApp) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Box(Modifier.size(72.dp).clip(RoundedCornerShape(20.dp)).background(p.accentSoft), contentAlignment = Alignment.Center) {
-            Icon(painterResource(R.drawable.splash_mark), contentDescription = null, tint = p.accent, modifier = Modifier.size(72.dp))
-        }
+        // The mark stands on the screen alone: no plate behind an icon (design system).
+        Icon(painterResource(R.drawable.splash_mark), contentDescription = null, tint = p.accent, modifier = Modifier.size(72.dp))
         Text(stringResource(if (sent) R.string.cloud_check_email else R.string.cloud_sign_in_title), style = MaterialTheme.typography.headlineSmall, color = p.ink, textAlign = TextAlign.Center)
         Text(
             if (sent) stringResource(R.string.cloud_code_sent, email.trim()) else stringResource(R.string.cloud_sign_in_body),
@@ -374,6 +382,7 @@ private fun CloudSignIn(app: NekkoApp) {
             }
             TextButton(onClick = { sent = false; code = "" }) { Text(stringResource(R.string.cloud_different_email), color = p.inkSoft) }
         } else {
+            PasskeySignInButton(cloud, enabled = !runner.busy, onBusy = { runner.busy = it }, onFailure = { runner.error = it })
             ProviderButton(stringResource(R.string.cloud_continue_apple), null, !runner.busy) { oauth("apple") }
             ProviderButton(stringResource(R.string.cloud_continue_github), R.drawable.connector_github, !runner.busy) { oauth("github") }
             ProviderButton(stringResource(R.string.cloud_continue_google), R.drawable.provider_google, !runner.busy) { oauth("google") }
@@ -412,9 +421,8 @@ private fun CloudComingSoon(context: android.content.Context) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Box(Modifier.size(72.dp).clip(RoundedCornerShape(20.dp)).background(p.accentSoft), contentAlignment = Alignment.Center) {
-            Icon(painterResource(R.drawable.splash_mark), contentDescription = null, tint = p.accent, modifier = Modifier.size(72.dp))
-        }
+        // The mark stands on the screen alone: no plate behind an icon (design system).
+        Icon(painterResource(R.drawable.splash_mark), contentDescription = null, tint = p.accent, modifier = Modifier.size(72.dp))
         Text(stringResource(R.string.cloud_coming_soon_title), style = MaterialTheme.typography.headlineSmall, color = p.ink, textAlign = TextAlign.Center)
         Text(stringResource(R.string.cloud_coming_soon_body), style = MaterialTheme.typography.bodyMedium, color = p.inkSoft, textAlign = TextAlign.Center)
         Button(

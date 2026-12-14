@@ -1,0 +1,9 @@
+:root { color-scheme: light dark; font-family: var(--font-sans, system-ui); }
+body { margin: 0; background: var(--paper, #fff); color: var(--ink, #111); }
+main { padding: 20px 24px; }
+h1 { font-size: 18px; margin: 0; }
+.sub { color: var(--ink-soft, #555); margin: 4px 0 16px; font-size: 13px; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px; margin: 0; font-size: 14px; }
+dt { color: var(--ink-soft, #555); }
+dd { margin: 0; font-variant-numeric: tabular-nums; }
+.ok { color: var(--accent, #5a2352); font-weight: 600; }

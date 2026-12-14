@@ -69,7 +69,7 @@ struct FirstRunIntroView: View {
 private struct FirstRunExperienceView: View {
     var next: () -> Void
     @Environment(\.palette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     @State private var player: AVPlayer?
 
     var body: some View {

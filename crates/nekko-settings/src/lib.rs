@@ -94,6 +94,8 @@ fn normalize(parsed: &Value) -> Option<Map<String, Value>> {
     if not_array(&s, "prompts") {
         s.insert("prompts".into(), default_of("prompts"));
     }
+    // Work modes are retired: a saved mode's or the defaults' mode is dropped (a chat's becomes skills).
+    nekko_js::work_modes::migrate_settings(&mut s);
     s.shift_remove("maxSteps");
     // `settings.accent && LEGACY_ACCENTS.includes(settings.accent.toLowerCase())`:
     // any truthy accent that is not a string has no toLowerCase, so it throws.
@@ -793,17 +795,44 @@ impl SettingsStore {
     /// Update just the saved prompt list under the settings lock. A refusal or
     /// identical list leaves the file alone.
     pub fn edit_prompts(&self, f: impl FnOnce(&mut Vec<Value>) -> bool) -> Result<bool, String> {
+        self.edit_list("prompts", Vec::new(), f)
+    }
+
+    /// Set one key to `next` (None clears it) only while it still holds
+    /// `expected` (None: unset or null), through the same merge a save uses.
+    /// False, and the file left alone, when it changed since it was read.
+    pub fn compare_set_key(&self, key: &str, expected: Option<&Value>, next: Option<&Value>) -> Result<bool, String> {
         self.change(|me, cache, st, current| {
-            let mut prompts = match current.get("prompts") {
-                None => Vec::new(),
+            if current.get(key).filter(|v| !v.is_null()) != expected {
+                return Ok((false, false));
+            }
+            let mut patch = Map::new();
+            patch.insert(key.into(), next.cloned().unwrap_or(Value::Null));
+            let next = merge(current.as_object().unwrap_or(&Map::new()), &Value::Object(patch))?;
+            let (_, machine_changed) = me.commit_with(cache, st, next, Write::Changed)?;
+            Ok((true, machine_changed))
+        })
+    }
+
+    /// Update one list setting under the settings lock; `unset` is what the
+    /// list holds while the key is absent or null (saved modes start as the starters).
+    pub fn edit_list(
+        &self,
+        key: &str,
+        unset: Vec<Value>,
+        f: impl FnOnce(&mut Vec<Value>) -> bool,
+    ) -> Result<bool, String> {
+        self.change(|me, cache, st, current| {
+            let mut list = match current.get(key) {
+                None | Some(Value::Null) => unset,
                 Some(Value::Array(list)) => list.clone(),
                 Some(_) => return Ok((false, false)),
             };
-            if !f(&mut prompts) {
+            if !f(&mut list) {
                 return Ok((false, false));
             }
             let mut next = current.as_object().cloned().unwrap_or_default();
-            next.insert("prompts".into(), Value::Array(prompts));
+            next.insert(key.into(), Value::Array(list));
             let (_, machine_changed) = me.commit_with(cache, st, next, Write::Changed)?;
             Ok((true, machine_changed))
         })
@@ -951,6 +980,22 @@ pub fn write_json_atomic(path: &Path, value: &Value) -> std::io::Result<()> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_settings_file_with_work_modes_loads_without_them() {
+        let text = json!({
+            "savedModes": [{ "id": "o", "name": "Default \"optimized\"", "icon": "bolt", "options": { "mode": "guardrails", "workMode": "better-review" } }],
+            "defaultSessionOptions": { "workMode": "design", "effort": "low" }
+        })
+        .to_string();
+        let s = from_text(&text);
+        // Dropped, not converted: Default "optimized" gains no skills.
+        assert_eq!(s["savedModes"][0]["options"], json!({ "mode": "guardrails" }));
+        assert_eq!(s["defaultSessionOptions"], json!({ "effort": "low" }));
+        // Loading what was loaded changes nothing.
+        let again = from_text(&Value::Object(s.clone()).to_string());
+        assert_eq!(again, s);
+    }
 
     #[test]
     fn folder_keys_match_the_ts_rules() {

@@ -22,6 +22,10 @@ import {
   type LibraryGroupBy, type LibraryLayout,
 } from '../components/library/libraryPrefs.js';
 import { thisComputerName } from '../components/ComputerChip.js';
+import { SharedFileLoader } from '../components/library/SharedFileLoader.js';
+import { SHARED_WITH_YOU, checkSharedCopy, copyNote, sharedEntries } from '../components/library/sharedCopies.js';
+import type { CopyCheck } from '../sharedLinkOpen.js';
+import { shareLink } from '../shareService.js';
 import { ChevronDownIcon, ChevronIcon, ExternalIcon, PanelLeftIcon } from '../icons.js';
 import {
   artifactCandidates, folderDesigns, groupArtifacts, groupDesignVersions, helperCandidates, libraryEntryFor, mergeArtifacts, movedPaths, presentPaths, readProjectDesignFolders, relocate, sessionArtifacts, withFolderDesigns,
@@ -43,7 +47,7 @@ const when = (at: number) => {
  * another computer. With its computer named already (on the line, or as the group's heading),
  * another computer's file names the chat it came from there instead.
  */
-const cameFrom = (e: ArtifactEntry, computerNamed = false) => (e.source === 'cloud'
+const cameFrom = (e: ArtifactEntry, computerNamed = false) => (e.source === 'shared' ? SHARED_WITH_YOU : e.source === 'cloud'
   ? computerNamed ? e.sessionTitle || 'Synced file' : `From ${e.device}`
   : e.sessionId ? e.sessionTitle : `${e.sessionTitle} designs folder`);
 /** The file's computer, when files from more than one are listed and the line names it (#3144). */
@@ -157,17 +161,21 @@ function Fold({ open, children }: { open: boolean; children: React.ReactNode }) 
  * from.
  */
 export function ArtifactsView() {
-  const { sessions, workspaces, refreshSessions, profile } = useStore(useShallow((s) => ({
+  const { sessions, workspaces, refreshSessions, profile, sharedCopies, loadSharedCopies } = useStore(useShallow((s) => ({
     sessions: s.sessions,
     workspaces: s.settings?.workspaces ?? [],
     refreshSessions: s.refreshSessions,
     profile: s.settings?.workProfile,
+    sharedCopies: s.sharedCopies,
+    loadSharedCopies: s.loadSharedCopies,
   })));
   // A chat's "Open in Library" goes straight to its file: the first-visit guide waits for a visit of its own.
-  const [showIntro, setShowIntro] = useState(() => !libraryIntroSeen() && !useStore.getState().libraryRequest);
+  const [showIntro, setShowIntro] = useState(() => !libraryIntroSeen() && !useStore.getState().libraryRequest && !useStore.getState().sharedOpening);
   // One right-click menu for every tile and row: Copy link, Share, Open file and Download for the file under the pointer.
   const [linkMenu, setLinkMenu] = useState<{ path: string; x: number; y: number } | null>(null);
   const menuFor = (path: string) => (ev: React.MouseEvent) => { ev.preventDefault(); setLinkMenu({ path, x: ev.clientX, y: ev.clientY }); };
+  // Someone else's shared file has no link of this computer's to copy or share, and no file of its own to open.
+  const menuOf = (e: ArtifactEntry) => (e.source === 'shared' ? undefined : menuFor(e.path));
   const closeIntro = () => { dismissLibraryIntro(); setShowIntro(false); };
   // The list from the previous visit: shown immediately for a zero-layout-shift
   // repeat visit, then kept as the floor while new batches arrive (#3043).
@@ -202,6 +210,9 @@ export function ArtifactsView() {
   const [showComputer, setShowComputer] = useState(loadLibraryShowComputer);
 
   useEffect(() => { void refreshSessions(); }, [refreshSessions]);
+  // Files shared with you (#4728): the copies kept when their links opened.
+  useEffect(() => { void loadSharedCopies(); }, [loadSharedCopies]);
+  const shared = useMemo(() => sharedEntries(sharedCopies), [sharedCopies]);
 
   // Transcripts are read a few at a time from the newest chat back; cached
   // ones paint at once. Only paths are kept, never file contents.
@@ -306,7 +317,7 @@ export function ArtifactsView() {
     }
     return m;
   }, [library?.remote]);
-  const everything = useMemo(() => (entries && remote.length ? [...entries, ...remote] : entries), [entries, remote]);
+  const everything = useMemo(() => (entries && (remote.length || shared.length) ? [...entries, ...remote, ...shared] : entries), [entries, remote, shared]);
 
   // The kinds that have files lead the slider; the setup answer's kind comes first.
   const kinds = useMemo(() => orderForProfile(groupArtifacts(everything ?? []), profile), [everything, profile]);
@@ -406,6 +417,39 @@ export function ArtifactsView() {
   const openPath = selected ? version ?? selected.path : '';
   const onCanvas = !!selected && selected.kind === 'design' && isHtml(openPath);
 
+  // A file shared with you (#4728): its kept copy, found by its share or, opened before the list had it, by its path.
+  const sharedEntry = selected
+    ? shared.find((e) => (!!selected.shareId && e.shareId === selected.shareId) || e.path.toLowerCase() === selected.path.toLowerCase())
+    : undefined;
+  const sharedCopy = sharedEntry ? sharedCopies.find((c) => c.id === sharedEntry.shareId) ?? null : null;
+  // What asking Nekko Cloud for a newer version found, each time one is opened.
+  const [copyCheck, setCopyCheck] = useState<CopyCheck | null>(null);
+  const sharedId = sharedCopy?.id;
+  useEffect(() => {
+    const copy = sharedId ? useStore.getState().sharedCopies.find((c) => c.id === sharedId) : undefined;
+    if (!copy) return;
+    let live = true;
+    setCopyCheck(null);
+    void checkSharedCopy(copy).then(async (result) => {
+      if (!live) return;
+      if (result.state === 'updated') await loadSharedCopies();
+      if (live) setCopyCheck(result);
+    });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sharedId]);
+  // A newer version replaced the copy (perhaps under a new name): the open file follows it.
+  useEffect(() => {
+    if (!selected || !sharedEntry || selected.source !== 'shared') return;
+    if (sharedEntry.path !== selected.path || sharedEntry.at !== selected.at) { setSelected(sharedEntry); setVersion(null); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shared]);
+  const removeShared = async (id: string) => {
+    await window.nekko.removeSharedCopy?.(id).catch(() => {});
+    await loadSharedCopies();
+    select(null);
+  };
+
   const row = (e: ArtifactEntry) => {
     const active = selected?.path === e.path;
     // Use the file's own message timestamp as the revision key (#3043).
@@ -413,7 +457,7 @@ export function ArtifactsView() {
     // e.at is the timestamp of the message that produced/linked this specific file.
     const revision = e.at;
     return (
-      <div key={e.path} role="listitem" className={`group rounded-lg ${active ? 'bg-accent-soft' : 'hover:bg-surface-2'}`} onContextMenu={menuFor(e.path)}>
+      <div key={e.path} role="listitem" className={`group rounded-lg ${active ? 'bg-accent-soft' : 'hover:bg-surface-2'}`} onContextMenu={menuOf(e)} data-library-shared={e.source === 'shared' || undefined}>
         <button type="button" data-artifact-row className="flex w-full min-w-0 items-center gap-3 px-2 py-1 text-left" onClick={() => select(e)} title={e.path}>
           <LibraryFileThumbnail kind={e.kind} path={e.path} revision={revision} thumbnailData={e.source === 'cloud' ? remoteThumbs.get(e.path) : undefined} className="h-7 w-7 shrink-0 rounded-md" />
           <span className="min-w-0 flex-1">
@@ -440,7 +484,7 @@ export function ArtifactsView() {
   const tile = (e: ArtifactEntry) => {
     const n = idOf(e.path);
     return (
-    <div key={e.path} role="listitem" className="library-tile" data-library-tile onContextMenu={menuFor(e.path)}>
+    <div key={e.path} role="listitem" className="library-tile" data-library-tile onContextMenu={menuOf(e)} data-library-shared={e.source === 'shared' || undefined}>
       <button type="button" className="library-tile-main" onClick={() => select(e)} title={e.path}>
         <TilePreview revision={e.at} kind={e.kind} path={e.path} ext={extOf(e.filename)} className="library-tile-preview" mover={`library-preview-${n}`} badge={sync(e)} />
         <span className="library-tile-label" data-library-mover={`library-label-${n}`} data-library-mover-class="library-label">
@@ -448,7 +492,7 @@ export function ArtifactsView() {
           <span className="library-tile-meta">{meta(e)}</span>
         </span>
       </button>
-      {layout === 'cards' && (
+      {layout === 'cards' && e.source !== 'shared' && (
         <div className="library-tile-actions">
           <button type="button" className="btn btn-ghost gap-1.5 px-2 py-0.5 text-2xs text-ink-soft" onClick={() => window.nekko.openPath(e.path)} title="Open with the system's default app">
             <ExternalIcon className="h-3 w-3" /> Open file
@@ -519,8 +563,9 @@ export function ArtifactsView() {
   );
 
   return (
-    <div className="flex h-full min-h-0 flex-col" data-artifacts-view data-library-layout={layout}>
+    <div className="relative flex h-full min-h-0 flex-col" data-artifacts-view data-library-layout={layout}>
       {showIntro && <LibraryIntro onClose={closeIntro} />}
+      <SharedFileLoader />
       <header className={`${full ? 'hidden' : selected ? 'hidden md:flex' : 'flex'} min-w-0 items-center gap-3 border-b border-line px-4 py-2`}>
         {!hasAppChrome && <h1 className="view-title shrink-0">Library</h1>}
         {!noFiles && (
@@ -570,14 +615,19 @@ export function ArtifactsView() {
         <section className={`${listWide ? 'hidden' : selected ? 'flex' : 'hidden md:flex'} min-w-0 flex-1 flex-col`}>
           {selected ? (
             <>
-              <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2" onContextMenu={menuFor(openPath)}>
+              <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2" onContextMenu={sharedCopy ? undefined : menuFor(openPath)}>
                 <button type="button" className="btn btn-ghost shrink-0 gap-1 px-2 py-1 text-xs" data-library-back aria-label="Back to Library" title="Back to Library (Esc)" onClick={() => select(null)}>
                   <ChevronIcon className="h-3.5 w-3.5 rotate-180" /> Library
                 </button>
                 {/* At least 10rem for the name: on a narrow window the actions wrap below instead. */}
                 <div className="min-w-0 flex-1 basis-40">
                   <p className="truncate text-sm font-semibold">{selected.title}</p>
-                  <p className="truncate font-mono text-2xs text-ink-faint" title={openPath}>{openPath}</p>
+                  {sharedCopy
+                    ? <p className="flex min-w-0 items-center gap-1.5 text-2xs text-ink-faint" data-library-shared-note>
+                      <span className="shrink-0 rounded-full bg-accent-soft px-1.5 font-medium text-accent">{SHARED_WITH_YOU}</span>
+                      <span className="truncate" aria-live="polite">{copyNote(copyCheck)}</span>
+                    </p>
+                    : <p className="truncate font-mono text-2xs text-ink-faint" title={openPath}>{openPath}</p>}
                 </div>
                 {/* Narrow windows already give the file the whole width. */}
                 <button type="button" className="btn btn-ghost hidden shrink-0 px-2 py-1 text-xs md:inline-flex" data-library-full aria-pressed={full}
@@ -585,17 +635,27 @@ export function ArtifactsView() {
                   <PanelLeftIcon className="h-3.5 w-3.5" />
                 </button>
                 {onCanvas && <SlideToggle label="Show the design as" options={VIEW_AS_OPTIONS} value={asFile ? 'source' : 'canvas'} onChange={(v) => setAsFile(v === 'source')} className="shrink-0" />}
-                <button type="button" className="btn shrink-0 gap-2 py-1 text-xs" onClick={() => window.nekko.openPath(openPath)} title="Open with the system's default app">
-                  <ExternalIcon className="h-3.5 w-3.5" /> Open file
-                </button>
-                <ShareButton path={openPath} title={selected.title} />
+                {sharedCopy ? <>
+                  {/* Someone else's file: read here, changed only by the person who shared it. */}
+                  <button type="button" className="btn btn-ghost shrink-0 py-1 text-xs" data-library-remove-shared onClick={() => void removeShared(sharedCopy.id)} title="Remove this copy. The link opens it again.">
+                    Remove from Library
+                  </button>
+                  <a className="btn shrink-0 gap-2 py-1 text-xs" data-library-view-web href={shareLink(sharedCopy)} target="_blank" rel="noopener noreferrer" title="Open the shared link in your browser">
+                    <ExternalIcon className="h-3.5 w-3.5" /> View on the web
+                  </a>
+                </> : <>
+                  <button type="button" className="btn shrink-0 gap-2 py-1 text-xs" onClick={() => window.nekko.openPath(openPath)} title="Open with the system's default app">
+                    <ExternalIcon className="h-3.5 w-3.5" /> Open file
+                  </button>
+                  <ShareButton path={openPath} title={selected.title} />
+                </>}
               </div>
-              <div className="min-h-0 flex-1 overflow-hidden" key={onCanvas && !asFile ? `canvas:${selected.path}` : `file:${openPath}`}>
+              <div className="min-h-0 flex-1 overflow-hidden" key={`${onCanvas && !asFile ? `canvas:${selected.path}` : `file:${openPath}`}:${sharedCopy?.revision ?? ''}`}>
                 {onCanvas && !asFile
                   ? <DesignCanvas path={openPath} title={selected.title} versions={selected.versions} onVersion={setVersion} />
                   // A design changes by a new version beside it, never in place, so it opens view-only.
-                  // Another computer's file is a copy: it changes there, never here.
-                  : <FilePane path={openPath} framed readOnly={selected.kind === 'design' || selected.source === 'cloud'} />}
+                  // Another computer's file is a copy: it changes there, never here. So is a file shared with you.
+                  : <FilePane path={openPath} framed readOnly={selected.kind === 'design' || selected.source === 'cloud' || !!sharedCopy} />}
               </div>
             </>
           ) : loading ? (

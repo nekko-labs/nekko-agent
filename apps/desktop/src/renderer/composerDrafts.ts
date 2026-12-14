@@ -18,6 +18,11 @@ const KEY = 'nekko.composerDrafts';
  */
 const BUDGET = 4_000_000;
 
+export interface DraftSyncStamp {
+  revision?: string;
+  dirty: boolean;
+}
+
 export interface ComposerDraft {
   text: string;
   /** Pending image attachments, as data URLs (same shape the composer holds). */
@@ -27,6 +32,7 @@ export interface ComposerDraft {
   /** Files attached since the last send (paths), so a file-only message can still be sent. */
   paths: string[];
   savedAt: number;
+  sync?: DraftSyncStamp;
 }
 
 type DraftMap = Record<string, ComposerDraft>;
@@ -46,6 +52,7 @@ function readAll(): DraftMap {
         videos: Array.isArray(d.videos) ? d.videos.filter((i): i is string => typeof i === 'string') : [],
         paths: Array.isArray(d.paths) ? d.paths.filter((i): i is string => typeof i === 'string') : [],
         savedAt: typeof d.savedAt === 'number' ? d.savedAt : 0,
+        ...(typeof d.sync?.dirty === 'boolean' ? { sync: { dirty: d.sync.dirty, revision: typeof d.sync.revision === 'string' ? d.sync.revision : undefined } } : {}),
       };
     }
     return out;
@@ -86,6 +93,7 @@ function writeAll(map: DraftMap, keepId: string): void {
     if (withImages) {
       const [id, d] = withImages;
       if (d.text.trim()) map[id] = { ...d, images: [] };
+      else if (d.sync || d.paths.length) map[id] = { ...d, images: [] };
       else delete map[id];
       continue;
     }
@@ -114,19 +122,21 @@ export function loadDraft(sessionId: string): ComposerDraft | null {
 }
 
 /** Park a draft. An empty one (no text, images, videos or files) clears the entry instead. */
-export function saveDraft(sessionId: string, draft: { text: string; images: string[]; videos?: string[]; paths?: string[] }): void {
+export function saveDraft(sessionId: string, draft: { text: string; images: string[]; videos?: string[]; paths?: string[] }, stamp?: DraftSyncStamp | null): void {
   const videos = draft.videos ?? [];
   const paths = draft.paths ?? [];
   const empty = !draft.text.trim() && draft.images.length === 0 && videos.length === 0 && paths.length === 0;
   const map = readAll();
-  if (empty) {
+  const current = map[sessionId];
+  const sync = stamp === undefined ? (current?.sync && { ...current.sync, dirty: true }) : stamp ?? undefined;
+  if (empty && !sync?.dirty && !sync?.revision) {
     if (!(sessionId in map)) return;
     delete map[sessionId];
   } else {
-    const current = map[sessionId];
     // Nothing changed, so don't churn localStorage on every keystroke's debounce.
     if (
       current &&
+      current.sync?.dirty === sync?.dirty && current.sync?.revision === sync?.revision &&
       current.text === draft.text &&
       current.images.length === draft.images.length &&
       current.images.every((image, i) => image === draft.images[i]) &&
@@ -137,19 +147,19 @@ export function saveDraft(sessionId: string, draft: { text: string; images: stri
     ) {
       return;
     }
-    map[sessionId] = { text: draft.text, images: [...draft.images], videos: [...videos], paths: [...paths], savedAt: Date.now() };
+    map[sessionId] = { text: draft.text, images: [...draft.images], videos: [...videos], paths: [...paths], savedAt: Date.now(), sync };
   }
   writeAll(map, sessionId);
 }
 
 /** The chats that have something parked in their composer. */
 export function draftSessionIds(): Set<string> {
-  return new Set(Object.keys(readAll()));
+  return new Set(Object.entries(readAll()).filter(([, d]) => d.text.trim() || d.images.length || d.videos.length || d.paths.length).map(([id]) => id));
 }
 
 /** Forget a chat's draft (it was sent, queued, or the chat is gone). */
 export function clearDraft(sessionId: string): void {
-  saveDraft(sessionId, { text: '', images: [], videos: [] });
+  saveDraft(sessionId, { text: '', images: [], videos: [] }, null);
 }
 
 /** Keep the mounted attachment array when the restored draft holds the same images, so a switch does not re-render them. */

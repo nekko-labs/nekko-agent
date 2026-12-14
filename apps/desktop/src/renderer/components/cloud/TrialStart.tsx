@@ -18,6 +18,7 @@ import {
   startedText, describeMethod, trialStartUrl, requiresWaiverForCountry,
   COUNTRY_LABEL, COUNTRY_PLACEHOLDER,
 } from '../../trialStart.js';
+import { reducedMotionQuery } from '../../motion.js';
 
 // ---------------------------------------------------------------------------
 // Country list: all ISO 3166-1 alpha-2 codes, named with Intl.DisplayNames,
@@ -152,7 +153,7 @@ export function TrialStart({ billing, email, offerCode, onDone }: {
       });
       // Done: the button says Started for a beat (none with Reduce Motion), then the confirmation takes its place.
       setDone(true);
-      const reduce = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const reduce = typeof window.matchMedia === 'function' && reducedMotionQuery().matches;
       if (!reduce) await new Promise((r) => window.setTimeout(r, 360));
       setStarted(res);
     } catch (e) {

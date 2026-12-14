@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings → On <computer> → Plugins, and the plugin themes in the theme picker. -->
+<resources>
+    <string name="plugins_title">Plugins</string>
+    <string name="plugins_detail">See them and turn them on or off</string>
+    <string name="plugins_connect">Connect to %1$s to see its plugins.</string>
+    <string name="plugins_none">%1$s has no plugins yet. Add them at the computer.</string>
+    <string name="plugins_level_style">Style</string>
+    <string name="plugins_level_mod">Mod</string>
+    <string name="plugins_level_full">Full access</string>
+    <string name="plugins_turn_on_at_computer">Turn it on at the computer</string>
+    <string name="plugins_blocked">Stopped by Nekko: %1$s</string>
+    <string name="plugins_blocked_no_reason">Stopped by Nekko</string>
+    <string name="plugins_load_failed">Couldn’t read the plugins.</string>
+    <string name="plugins_change_failed">Couldn’t change the plugin.</string>
+    <string name="plugins_footer">Installing and removing plugins happens at the computer. A Full access plugin can only be turned on there; you can turn it off here.</string>
+    <string name="appearance_from_plugins">From plugins</string>
+</resources>

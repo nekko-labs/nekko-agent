@@ -1,10 +1,12 @@
 import rateLimit from "@fastify/rate-limit";
 import Fastify, { type FastifyError, type FastifyInstance } from "fastify";
+import { registerConnectorOAuth, type ConnectorOAuthOptions } from "./connector-oauth.js";
 import { registerAccount, type SignInConfig } from "./account.js";
 import { registerAccountManagement, type AccountManagementOptions } from "./account-management.js";
 import { registerBilling, StripeProvider, type Stripe } from "./billing.js";
 import type { BillingProvider } from "./billing-provider.js";
 import { accountGateFrom } from "./auth.js";
+import { type PasskeyConfig, registerPasskeys } from "./passkeys.js";
 import { DEFAULT_STAFF_EMAILS, type Feature, type Features, registerFeatures } from "./features.js";
 import type { Alert } from "./alerts.js";
 import type { Db } from "./db.js";
@@ -46,6 +48,8 @@ export interface ServerOptions {
   syncRateLimit?: { max: number; windowMs: number };
   /** Supabase Auth sign-in; without it the /v1/auth routes answer 503. */
   signIn?: SignInConfig;
+  /** Passkeys for the account (#4646); without it the passkey routes are absent and /v1/auth/config says so. */
+  passkeys?: PasskeyConfig;
   /** Sign-in exchanges per IP per window before 429. */
   authRateLimit?: { max: number; windowMs: number };
   /** Donations per IP per window before 429. */
@@ -125,6 +129,8 @@ export interface ServerOptions {
   webhookConfig?: WebhookConfig;
   /** Tests: GitHub API calls made by the webhook inbox and the offers routes. */
   githubFetch?: typeof fetch;
+  /** Client credentials for the connector token exchange (`POST /v1/connector-oauth/atlassian/token`); the route answers 503 without them. */
+  connectorOAuth?: ConnectorOAuthOptions;
   /** Lifecycle email sink; without it account events are silently dropped. */
   lifecycleSink?: LifecycleSink;
   /** Team dashboard (staff admin section); merged options. */
@@ -233,7 +239,7 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
   }
 
   // Console calls use explicit bearers, never cookies. Only configured web origins may preflight.
-  for (const path of ["hypergate/setup", "auth/*", "orgs", "orgs/*", "billing/*", "machines", "privacy/cases", "staff/privacy/cases", "staff/privacy/cases/*", "account/profile", "account/sessions", "account/sessions/*", "account/closure", "account/closure/cancel", "account/export"]) {
+  for (const path of ["hypergate/setup", "auth/*", "orgs", "orgs/*", "billing/*", "machines", "privacy/cases", "staff/privacy/cases", "staff/privacy/cases/*", "account/profile", "account/sessions", "account/sessions/*", "account/passkeys", "account/passkeys/*", "account/closure", "account/closure/cancel", "account/export", "s/*"]) {
     app.options("/v1/" + path, async (req, reply) => {
       if (!req.headers.origin || !canRead(req.headers.origin, req.url)) return reply.code(403).send();
       return reply.header("access-control-allow-methods", path === "hypergate/setup" ? "GET,PUT" : "GET,POST,PATCH,DELETE")
@@ -371,15 +377,19 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
     if (blobStore) blobStore.registerRoutes(scope);
     registerSync(scope, opts.db, { hasBlobs: !!blobStore, blobStore: blobStore ?? undefined });
     registerBlobs(scope, opts.db, features, blobStore);
-    registerShares(scope, opts.db, features);
+    registerShares(scope, opts.db, features, {
+      mailer: opts.mailer,
+      invites: opts.signIn ? { verify: opts.signIn.verify, deleteAuthUser: opts.deleteAuthUser, lifecycleSink: opts.lifecycleSink } : undefined,
+    });
     if (opts.fleetEnabled) registerFleet(scope, opts.db);
     if (opts.orgsEnabled) registerOrgs(scope, opts.db, { allowedEmails: opts.orgsAllowedEmails });
     // Determine which billing provider to use. billingProvider takes precedence over stripe
     // (lets tests and dev run simulated mode even when Stripe keys are present).
     const activeBillingProvider: BillingProvider | undefined =
       opts.billingProvider ?? (opts.stripe ? new StripeProvider(opts.stripe) : undefined);
-    registerAccount(scope, opts.db, opts.signIn, { max: auth.max, timeWindow: auth.windowMs },
+    registerAccount(scope, opts.db, opts.signIn && opts.passkeys ? { ...opts.signIn, passkeys: true } : opts.signIn, { max: auth.max, timeWindow: auth.windowMs },
       { driver: opts.machines?.driver, deleteAuthUser: opts.deleteAuthUser, billingProvider: activeBillingProvider }, features, opts.lifecycleSink ?? noLifecycleSink);
+    if (opts.passkeys) registerPasskeys(scope, opts.db, opts.passkeys, { max: auth.max, timeWindow: auth.windowMs });
     registerAccountManagement(scope, opts.db, {
       ...opts.accountManagement,
       ...(activeBillingProvider ? { cancelBillingNow: (userId: string) => activeBillingProvider.cancelBillingNow(userId, opts.db) } : {}),
@@ -391,6 +401,7 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
     if (opts.relay) registerRelay(scope, opts.db, features, opts.relay);
     registerRunners(scope, opts.db, features, opts.runners);
   });
+  app.register(async (scope) => { await registerConnectorOAuth(scope, opts.connectorOAuth); });
   registerDonations(app, opts.db, opts.donationRateLimit ?? { max: 20, windowMs: 60 * 60 * 1000 });
   registerFeedback(app, opts.db, opts.feedbackRateLimit ?? { max: 10, windowMs: 60 * 60 * 1000 }, opts.feedbackScreenshotLimit, opts.pushDispatch);
   if (opts.machines) registerMachines(app, opts.db, opts.machines);

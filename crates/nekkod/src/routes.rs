@@ -31,6 +31,8 @@ pub struct Ctx {
     /// iterates [`crate::profiles::Profiles::each`]. One store set, the data
     /// folder's, until profiles get folders of their own.
     pub profiles: Arc<crate::profiles::Profiles>,
+    pub storage: Arc<crate::storage::Inventory>,
+    pub idle_scans: Arc<crate::worktrees::IdleScans>,
     /// This computer's part of the data folder.
     pub machine_dir: crate::profiles::MachineDir,
     pub terminals: Arc<Registry>,
@@ -458,6 +460,14 @@ impl Table {
             handler!(|ctx, channel, args| Ok(merge_pending(json!({}), ctx.turns.pending.snapshot()))),
         );
         t.add(&["chat:running"], handler!(|ctx, channel, args| Ok(json!(running_chats(ctx)))));
+        t.add(
+            &["chat:subscriptionLoad"],
+            handler!(|ctx, channel, args| {
+                let exclude = str_arg(&args, 0).unwrap_or_default();
+                let stores = ctx.profiles.active_stores().1;
+                Ok(json!(ctx.turns.subscription_load(&stores, exclude)))
+            }),
+        );
         t.add(&["chat:activity"], handler!(|ctx, channel, args| Ok(chat_activity(ctx))));
         t.add(
             crate::model_tunnel::CHANNELS,
@@ -571,7 +581,17 @@ impl Table {
                 Ok(Value::Null)
             }),
         );
-        t.add(&["mcp:sync"], handler!(|ctx, channel, args| Ok(active_mcp(ctx).sync(arg(&args, 0)).await)));
+        // The list a client sends, plus the connectors plugins that are on bring, so a sync never stops those.
+        t.add(
+            &["mcp:sync"],
+            handler!(|ctx, channel, args| {
+                let configs = crate::plugins::mcp_servers(
+                    ctx.profiles.active_stores().1.scope.dir(),
+                    &json!({ "mcpServers": arg(&args, 0) }),
+                );
+                Ok(active_mcp(ctx).sync(&configs).await)
+            }),
+        );
         t.add(
             &["mcp:hypergate"],
             handler!(|ctx, channel, args| {
@@ -623,8 +643,9 @@ impl Table {
                     crate::settings::current(ctx).await.get("mcpServers").and_then(Value::as_array).cloned();
                 let list = crate::hypergate::with_hypergate(&configured.unwrap_or_default(), &info);
                 let saved = crate::settings::update(ctx, json!({ "mcpServers": list })).await?;
-                let servers = saved.get("mcpServers").cloned().unwrap_or(json!([]));
-                active_mcp(ctx).sync(&servers).await;
+                active_mcp(ctx)
+                    .sync(&crate::plugins::mcp_servers(ctx.profiles.active_stores().1.scope.dir(), &saved))
+                    .await;
                 Ok(info)
             }),
         );
@@ -663,7 +684,7 @@ impl Table {
             &["mcp:status"],
             handler!(|ctx, channel, args| {
                 let settings = crate::settings::current(ctx).await;
-                let configs = settings.get("mcpServers").filter(|v| v.is_array()).cloned().unwrap_or(json!([]));
+                let configs = crate::plugins::mcp_servers(ctx.profiles.active_stores().1.scope.dir(), &settings);
                 let snapshot = active_mcp(ctx).sync(&configs).await;
                 Ok(crate::mcp::status(&configs, &snapshot))
             }),
@@ -695,7 +716,11 @@ impl Table {
         t.add(&["chat:send"], handler!(|ctx, channel, args| crate::admission::send(ctx, &ctx.admission, args).await));
         t.add(
             &["chat:interruptQueued"],
-            handler!(|ctx, channel, args| crate::admission::interrupt_queued(ctx, &ctx.admission, args).await),
+            handler!(|ctx, channel, args| crate::admission::start_queued(ctx, &ctx.admission, args, true).await),
+        );
+        t.add(
+            &["chat:sendQueued"],
+            handler!(|ctx, channel, args| crate::admission::start_queued(ctx, &ctx.admission, args, false).await),
         );
         t.add(
             crate::compaction::CHANNELS,
@@ -931,6 +956,14 @@ impl Table {
             }),
         );
         t.add(
+            crate::customizations::CHANNELS,
+            handler!(|ctx, channel, args| crate::customizations::route(ctx, channel, &args).await),
+        );
+        t.add(
+            crate::plugins::CHANNELS,
+            handler!(|ctx, channel, args| crate::plugins::route(ctx, channel, &args).await),
+        );
+        t.add(
             crate::activity::CHANNELS,
             handler!(|ctx, channel, args| crate::activity::route(ctx, channel, &args).await),
         );
@@ -962,6 +995,30 @@ impl Table {
                     })
                     .await
                     .map_err(|e| e.to_string())?;
+                }
+                // A sweep never stops or deletes a chat whose host has a draft, even
+                // if the window's cached summary predates the most recent draft write.
+                if channel == "session:delete" && args.len() > 1 {
+                    let id = str_arg(&args, 0).ok_or("Invalid chat id.")?.to_string();
+                    if args.len() != 2 || args[1] != json!({ "onlyIfNoComposerDraft": true }) {
+                        return Err("Invalid delete options.".into());
+                    }
+                    let stores = ctx.profiles.stores_of(&id);
+                    let deleting = tokio::task::spawn_blocking(move || {
+                        let data = stores.sessions.dir().parent().unwrap_or_else(|| std::path::Path::new(""));
+                        stores.sessions.delete_tree_without_composer_draft(&id, |id| {
+                            crate::audit::delete(data, id);
+                            delete_agent_log(Some(&stores.agent_logs), id)
+                        })
+                    })
+                    .await
+                    .map_err(|e| e.to_string())??;
+                    close_children(ctx, &deleting).await;
+                    for id in &deleting {
+                        ctx.turns.secrets.forget(id);
+                    }
+                    stop_chats(ctx, &deleting).await?;
+                    return Ok(Value::Null);
                 }
                 // A deleted chat's sub-agents go with it (session_op), found
                 // now, while their parent is still there to find them by.
@@ -1552,6 +1609,8 @@ const SESSION_CHANNELS: &[&str] = &[
     "sessions:undoImport",
     "sessions:importBatches",
     "session:get",
+    "session:getComposerDraft",
+    "session:setComposerDraft",
     "session:blob",
     "session:page",
     "session:photo",
@@ -1760,10 +1819,14 @@ async fn session_op(
                 for session in &mut sessions {
                     let id = session.get("id").and_then(Value::as_str);
                     let count = id.and_then(|id| counts.get(id)).copied().unwrap_or(0);
+                    let has_draft = id.is_some_and(|id| store.has_composer_draft(id));
                     let watching = id.and_then(|id| watchers.get(id)).copied().unwrap_or(0);
                     if let Some(obj) = session.as_object_mut() {
                         obj.insert("activeWatchCount".into(), json!(count));
                         obj.insert("backgroundWatchCount".into(), json!(watching));
+                        if has_draft {
+                            obj.insert("hasComposerDraft".into(), json!(true));
+                        }
                     }
                 }
                 Ok(Value::Array(sessions))
@@ -1796,6 +1859,12 @@ async fn session_op(
                 Ok(store.get_refs(id).unwrap_or(Value::Null))
             }
             "session:get" => Ok(store.get(id).unwrap_or(Value::Null)),
+            "session:getComposerDraft" if args.len() == 1 => store.composer_draft(id),
+            "session:setComposerDraft" if args.len() == 3 => {
+                let revision = str_arg(&args, 1).ok_or("Invalid composer draft revision.")?;
+                store.set_composer_draft(id, revision, &args[2]).map(|revision| json!({ "revision": revision }))
+            }
+            "session:getComposerDraft" | "session:setComposerDraft" => Err("Invalid composer draft arguments.".into()),
             // `session:blob(name)`: one picture a `pictures: 'refs'` chat named (the bare name or the
             // `nekko-blob:` reference), as a data URL, or null when it is not on this computer.
             "session:blob" => {

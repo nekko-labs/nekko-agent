@@ -7,6 +7,8 @@ area: phone
 
 **Status `[implemented 2026-12-03 on PR #3955's branch; Android compiled and JVM tests green on Windows; iPhone built and tested on macOS CI only; not yet on a physical phone]`.**
 
+The + menu's order changed on 2026-12-09: attachments first, the kinds last behind one row. See [iPhone + menu: Mode at the bottom and Files](iphone-add-menu-mode-and-files.md).
+
 Philip asked (2026-12-03), reviewing [#3955](https://github.com/nekko-labs/nekko-agent/pull/3955), for the new chat and the chat on iPhone and Android:
 
 - the composer gets a background like the desktop composer, with similar shadowing, not the old Android thin border ([#4025](https://github.com/nekko-labs/nekko-agent/issues/4025));
@@ -48,6 +50,14 @@ Then the attachments: photos, paste an image, saved prompts and skills. The kind
 
 **Terminal in a new chat is open.** A phone's terminals belong to a chat: the computer starts them in that chat's folder and the phone never names a path (`terminal:create`, `terminals:list` take a chat id). Before the chat exists there is nothing to open, so New chat's + has Agent, Photo and Video only. Offering it there needs a decision: start the chat first and open its terminal, or let a phone open a terminal in a saved folder with no chat (a new phone permission).
 
+## Skills, saved prompts and greetings
+
+[#4546](https://github.com/nekko-labs/nekko-agent/issues/4546) implements these entries on iPhone and Android. In New Chat and existing agent chats, **+** and a slash typed in the composer surface the connected computer's available skills and saved prompts. Typing a name filters the slash choices. Selecting a saved prompt inserts editable text; selecting a skill adds a removable chip. Nothing is sent until the user sends. Selecting a skill pins New Chat to its computer rather than letting Automatic move it; switching computers clears a host-specific skill. These catalogs aren't offered for phone-only, image or video starts.
+
+The bundled New Chat greeting can use a first name from the signed-in account profile. A missing name or signed-out account uses the generic greeting. The name is only used for app copy, not added to the message or sent to a model.
+
+Implemented in both apps. iPhone New Chat simulator coverage passed; Android emulator coverage passed for New Chat and existing chats. Neither phone has been verified on physical hardware for this change.
+
 ## The suggested next message
 
 When a turn ends, the phone asks the computer for the model's likely next message (`chat:suggest`, the same side call the desktop makes). While the box is empty, that suggestion is the box's placeholder, with a small arrow at the end of the box that types it in. Nothing is sent until the person sends it. The suggestion belongs to the reply it was written for: a new turn, a send, or a different last message drops it. With no suggestion the usual placeholder shows.
@@ -71,3 +81,39 @@ While the keyboard is up, both phones show a small hide-keyboard button just abo
 - No Chat / Image toggle; + lists Agent, Photo, Video, Terminal, then attachments, in the new chat and the chat.
 - Android: one action row and one details row on a 360 dp phone at 1.3 font scale; the hide-keyboard button shows only with the keyboard up.
 - The phone gate: `chat:suggest` is read-class, takes a chat id only, and returns text only (tests in `phone-suggest.test.ts` and `phone.rs`).
+
+## The slim bar opens into the composer (#4551, design v2)
+
+**Status `[implemented on the phones' feature branch 2026-12-10; iPhone built and driven in the simulator, Android in the emulator; haptic feel not verified on hardware]`.** Philip chose this layout from [phone-anchored-composer-design-v2.html](../../nekko-designs/phone-anchored-composer-design-v2.html) ("new chat looks good, let's ship it"), which settles the earlier question of centring New chat: it is anchored.
+
+Agents offers a slim bar at the bottom (**+** and **Ask anything**). The bar is the composer and grows in place:
+
+- The text slides left, **+** drops into the row below, and the settings (model and effort with the mic and Send; then computer, folder and what it may do) fade in under it. Agents fades out behind it.
+- Nekko's paws, then his head, then the greeting come up from behind the panel's top edge, which clips them.
+- A swipe down follows the finger one to one. Past a third of the way, or on a flick, it minimizes; otherwise it springs back open. Nekko ducks as soon as the swipe starts.
+- The down arrow at the top left, Android Back and the VoiceOver escape gesture also minimize. The pencil on Agents opens it with the same motion.
+- Unsent text stays in the slim bar, and no empty chat is created by minimizing.
+- One light haptic as it opens and one as it lands back. Springs are critically damped (no bounce), and closing is faster than opening.
+- Reduce Motion: a 160 ms crossfade with Nekko already in place.
+- Offline and limit notes sit in the empty space at the top, so the composer never jumps.
+
+Both phones do all of the above. On Android the one panel is the slim bar and grows in place: its edges, corners and shadow, the **+**, the text and the rows all follow the same progress, Agents' own bar hides while it is up, Nekko's paws and head come up from behind the panel's edge, which clips them, and the greeting rises beside him. Android has the pencil in Agents' top bar too, and an unsent message shows only in the slim bar, never as a "Draft" row (a search can still find it). New chat reached from a share, a chat's + menu or iPad still uses the pushed page.
+
+## Android's composer matches the iPhone's (2026-12-10)
+
+Philip: "the android's composer needs to match the ios one. I noticed the width, layout, esthetics aren't quite the same." The iPhone is the reference, in the slim bar, the open New chat and a chat. Both phones now share:
+
+- **Width:** the New chat panel is 16 from each screen edge (it was 28 on Android); a chat's panel is 12.
+- **Rows:** the message on top (one line is 24 tall, 8 above it), then the action row (**+**, the model, then the mic and Send at the right), a one-pixel separator, and the settings row (the computer, what it may do, the folder; the context ring pinned at the right). The model leads the action row; it used to share the first row with the message.
+- **Chips:** 13 medium type for the model, computer, folder and asks-first chips; the settings row starts at the left edge of the panel (on Android it was floating at the centre in a chat).
+- **Mic:** a plain glyph at rest, no disc behind it.
+- **Corners and glow:** 26 round as the slim bar, 20 open, the accent glow on New chat and the quiet shadow in a chat.
+- **Nekko:** an 80 x 62.5 head and paws drawn from the theme's surface and ink, the greeting in 20 semibold; the open screen sits on the new-chat frost (the accent's wash and the four prism tints).
+
+Kept on purpose: Android rows are 48 dp tall for touch (the iPhone's are 44 pt); the panel is a solid surface (no backdrop blur on Android, see the panel rules above); the model picker is a Material bottom sheet, and Android's Agents screen keeps its own top bar (no mascot, and a gear instead of the iPhone's filter menu).
+
+## Live feedback (#4551)
+
+Haptics mark accepted sends and successful completion. Tactile strength is not verified on hardware.
+
+Across the native phones and desktop renderer, fade appended live reply text once (160 ms), without reanimating settled history. Animate the active activity label, not its neighboring controls. Reduced motion disables both effects. These presentation changes require no new transmission, retention or permission for message content.

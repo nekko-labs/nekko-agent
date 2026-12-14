@@ -31,6 +31,19 @@ describe('Fusion permissions and capability scale', () => {
     expect(modelCapability(model('mystery', 'another'), overrides).tier).toBeUndefined();
     expect(modelTier(model('gpt-5-mini'), { 'cloud::gpt-5-mini': 'small' })).toBeLessThan(modelTier(model('gpt-5')));
   });
+  it.each([
+    ['openai/gpt-6.3-astra', 'GPT-6.3 Astra', 'frontier'],
+    ['gpt-6-astra', 'GPT-6-Astra', 'frontier'],
+    ['gpt-6.2-sol', 'GPT-6.2 Sol', 'large'],
+    ['alias', 'GPT-6.1 Terra', 'medium'],
+    ['gpt-6-luna', 'GPT-6 Luna', 'small'],
+    ['gpt-6.3-astra-mini', 'GPT-6.3 Astra Mini', 'small'],
+    ['gpt-6.3-unknown', 'GPT-6.3 Unknown', undefined],
+    ['gpt-60-astra', 'GPT-60 Astra', undefined],
+    ['gpt-6-solar', 'GPT-6 Solar', undefined],
+  ] as const)('classifies the GPT-6 rung for %s (%s)', (id, name, tier) => {
+    expect(modelCapability({ ...model(id), name })).toEqual(tier ? { tier, source: 'suggested' } : { source: 'unknown' });
+  });
   it('defaults safely when a persisted strategy is unknown', () => {
     expect(fusionStrategy({ strategy: 'invalid' as never })).toBe('balanced');
   });
@@ -128,5 +141,59 @@ describe('Fusion lead, subagents and model list (#4527)', () => {
   it('skips models taken out of the lead list', () => {
     expect(pick({ lead: 'local', excluded: new Set(['local::qwen-32b']) })?.modelId).toBe('claude-sonnet');
     expect(pick({ excluded: new Set(['cloud::claude-sonnet']) })?.modelId).not.toBe('claude-sonnet');
+  });
+});
+
+describe('Fusion subscription pressure', () => {
+  const subscription = (id: string, ids = ['gpt-6-terra']): ProviderPool => ({ ...pool(id, ids), auth: 'subscription', tokenKey: id });
+  const home = subscription('home');
+  const other = subscription('other');
+  const usage = (usedPercent: number, modelFamily?: string) => ({
+    updatedAt: Date.now(), staleAfterMs: 60_000,
+    windows: [{ id: 'window', label: 'Window', scope: modelFamily ? 'model' as const : 'weekly' as const,
+      modelFamily, usedPercent, resetAt: Date.now() + 60_000, status: 'allowed' as const }],
+  });
+  const pick = (pools: ProviderPool[], strategy: 'balanced' | 'quality' | 'capacity' = 'balanced') =>
+    pickAcrossProviders(pools, 'hello', { strategy, switchOnCapacity: true, homeProviderId: home.providerId });
+
+  it('combines fresh quota and live chat pressure without overreacting to either small signal', () => {
+    const warming = { ...home, limits: usage(75) };
+    expect(pick([warming, other])?.providerId).toBe('home');
+    expect(pick([{ ...home, activeSubscriptionChats: 1 }, other])?.providerId).toBe('home');
+    expect(pick([{ ...warming, activeSubscriptionChats: 1 }, other])).toMatchObject({ providerId: 'other', reason: expect.stringContaining('lower subscription pressure') });
+    expect(pick([{ ...home, activeSubscriptionChats: 4 }, other])?.providerId).toBe('other');
+    expect(pick([{ ...home, limits: usage(90) }, other])?.providerId).toBe('other');
+  });
+
+  it('uses only fresh, applicable, unexpired windows for soft pressure', () => {
+    for (const limits of [usage(90, 'astra'), { ...usage(90), updatedAt: 1 }, {
+      ...usage(90), windows: usage(90).windows.map(w => ({ ...w, resetAt: 1 })),
+    }]) expect(pick([{ ...home, limits }, other])?.providerId).toBe('home');
+    expect(pick([{ ...home, limits: usage(90, 'terra') }, other])?.providerId).toBe('other');
+  });
+
+  it('honors an available explicit primary, then uses pressure among fallback models', () => {
+    const primary = { providerId: home.providerId, modelId: 'gpt-6-terra' };
+    const fallback = subscription('fallback');
+    const choose = (used: number) => pickAcrossProviders([
+      { ...home, limits: usage(used), activeSubscriptionChats: 4 },
+      { ...other, limits: usage(90), activeSubscriptionChats: 4 },
+      fallback,
+    ], 'hello', { strategy: 'balanced', switchOnCapacity: true, homeProviderId: home.providerId, primary });
+    expect(choose(94)?.providerId).toBe('home');
+    expect(choose(95)?.providerId).toBe('fallback');
+  });
+
+  it('does not block the only eligible model or bypass an actual cap', () => {
+    expect(pick([{ ...home, limits: usage(94), activeSubscriptionChats: 4 }])?.providerId).toBe('home');
+    expect(pick([{ ...home, limits: usage(95) }])).toBeNull();
+  });
+
+  it('preserves Quality first and only moves Capacity fallback to a suitable lower-risk model', () => {
+    const running = { ...subscription('home', ['gpt-6.3-astra']), activeSubscriptionChats: 4 };
+    expect(pick([running, other], 'quality')?.providerId).toBe('home');
+    expect(pick([running, other], 'capacity')?.providerId).toBe('home');
+    expect(pick([{ ...home, activeSubscriptionChats: 4 }, other], 'capacity')?.providerId).toBe('other');
+    expect(pick([{ ...home, activeSubscriptionChats: 4 }, { ...other, activeSubscriptionChats: 4 }], 'capacity')?.providerId).toBe('home');
   });
 });

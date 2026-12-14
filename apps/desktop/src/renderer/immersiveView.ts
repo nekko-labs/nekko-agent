@@ -3,9 +3,10 @@ import { artifactKind } from './artifactsIndex.js';
 import type { CommandWallState } from './commandWall.js';
 
 /**
- * Opening a design, an artifact or the in-agent browser gives it the screen
- * for a while (#4004): the wall shows it as Single agent and the Agents and
- * Monitors panels step aside. Closing it puts everything back.
+ * Opening a window beside an agent (a design, a code file, Files, Changes, the
+ * in-agent browser) gives that agent the screen for a while (#4004, #4928):
+ * the wall shows it as Single agent and the Agents and Monitors panels step
+ * aside. Closing the last one puts everything back.
  *
  * Nothing here is ever saved. The wall keeps its own layout, panels and sizes
  * untouched underneath, and the screen shows `immersed(wall, immersion)` on top,
@@ -26,7 +27,11 @@ export interface Immersion {
   monitors: boolean;
 }
 
-/** A window that takes the screen when it opens: the browser, or a file Library would list (not code, not a folder). */
+/**
+ * A window on the wall itself that takes the screen when it opens: the
+ * browser, or a file Library would list (not code, not a folder). Every
+ * window beside an agent takes it, whatever it shows (#4928).
+ */
 export function isImmersivePane(pane: Pick<WbPane, 'kind' | 'refId'>): boolean {
   if (pane.kind === 'browser') return true;
   return pane.kind === 'file' && artifactKind(pane.refId) !== null;
@@ -40,8 +45,8 @@ export interface ImmersiveOpening {
 
 /**
  * Every immersive window open on this wall, in a stable order: those on the
- * wall itself (shown alone), then those beside a chat that is on the wall
- * (the chat is shown alone, with the companion beside it).
+ * wall itself (shown alone), then every window beside a chat that is on the
+ * wall (the chat is shown alone, with its companions beside it).
  */
 export function immersiveOpenings(
   root: CommandWallState['root'],
@@ -53,7 +58,7 @@ export function immersiveOpenings(
   for (const p of panes) if (isImmersivePane(p)) out.push({ key: p.id, hero: p.refId });
   for (const chat of panes) {
     if (chat.kind !== 'chat') continue;
-    for (const c of companionsOf(chat.refId)) if (isImmersivePane(c)) out.push({ key: c.id, hero: chat.refId });
+    for (const c of companionsOf(chat.refId)) out.push({ key: c.id, hero: chat.refId });
   }
   return out;
 }
@@ -115,14 +120,19 @@ export function settleImmersed(wall: CommandWallState, im: Immersion, next: Comm
 
 /**
  * Follow what is open: a newly opened immersive window starts an immersion
- * (the newest wins); the one being followed closing ends it. `seen` is what
- * was open last time, so a window already open when the wall appears never
- * takes the screen by surprise.
+ * (the newest wins). The one
+ * being followed closing hands the immersion to another window still open
+ * beside the same agent, and ends it when there is none. `seen` is what was
+ * open last time, so a window already open when the wall appears never takes
+ * the screen by surprise.
  */
 export function followOpenings(seen: ReadonlySet<string> | null, open: readonly ImmersiveOpening[], im: Immersion | null): Immersion | null {
   const fresh = seen ? open.filter((o) => !seen.has(o.key)) : [];
   const newest = fresh.at(-1);
   if (newest) return im && im.key === newest.key ? im : immerse(newest);
-  if (im && !open.some((o) => o.key === im.key)) return null;
+  if (im && !open.some((o) => o.key === im.key)) {
+    const sibling = [...open].reverse().find((o) => o.hero === im.hero);
+    return sibling ? { ...im, key: sibling.key } : null;
+  }
   return im;
 }
