@@ -780,6 +780,41 @@ async fn teams_fetch(
     Err("Teams needs an incoming webhook URL or a Microsoft Graph token.".into())
 }
 
+/// One connector entry's read. A key-based entry is `fetch`; an entry an
+/// account serves (`accountRead`: `{ label, selection, appKey }`, the token
+/// already renewed by the daemon) reads through its sign-in and labels each
+/// item's subtitle with the account.
+pub async fn fetch_entry(http: &dyn Http, c: &Value, query: Option<&str>) -> Result<Value, String> {
+    let kind = c.get("kind").and_then(Value::as_str).unwrap_or("");
+    let token = c.get("token").map(nekko_js::display).unwrap_or_default();
+    let Some(read) = c.get("accountRead").filter(|r| r.is_object()) else {
+        return fetch(http, kind, &token, query, c.get("settings")).await;
+    };
+    let selection = read.get("selection").cloned().unwrap_or(json!({}));
+    let app_key = read.get("appKey").and_then(Value::as_str).unwrap_or("");
+    let now_ms = read.get("nowMs").and_then(Value::as_f64).unwrap_or_else(nekko_js::now_ms_f64);
+    let r = crate::account_reads::Read {
+        kind,
+        token: &token,
+        query: query.filter(|q| !q.is_empty()),
+        selection: &selection,
+        app_key,
+        now_ms,
+    };
+    let mut items = crate::account_reads::fetch(http, &r).await?;
+    let label = read.get("label").and_then(Value::as_str).unwrap_or("");
+    if !label.is_empty()
+        && let Value::Array(list) = &mut items
+    {
+        for item in list {
+            let sub = item.get("subtitle").and_then(Value::as_str).unwrap_or("");
+            let labelled = if sub.is_empty() { label.to_string() } else { format!("{label} \u{b7} {sub}") };
+            item["subtitle"] = json!(labelled);
+        }
+    }
+    Ok(items)
+}
+
 /// `collectConnectorSnippets(query)`: up to five resources from every
 /// connected connector with a token, as context snippets. A connector that
 /// fails adds nothing; if they all take longer than `timeout`, none are used.
@@ -798,8 +833,7 @@ pub async fn snippets(
     }
     let fetches = live.iter().map(|c| async move {
         let kind = c.get("kind").and_then(Value::as_str).unwrap_or("");
-        let token = c.get("token").map(nekko_js::display).unwrap_or_default();
-        match fetch(http, kind, &token, query, c.get("settings")).await {
+        match fetch_entry(http, c, query).await {
             Ok(Value::Array(resources)) => resources
                 .iter()
                 .take(5)

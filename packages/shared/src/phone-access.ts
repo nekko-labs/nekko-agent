@@ -268,6 +268,12 @@ export const PHONE_DENIED_FOREVER: PhoneDeniedGroup = {
     'connector:disconnect',
     // Reads the GitHub CLI's sign-in on the computer and stores it as a connector.
     'connector:importCli',
+    // Signing in to a service, picking inside it, changing or removing an account: only the person at the computer.
+    'connectorAccount:begin',
+    'connectorAccount:cancel',
+    'connectorAccount:choices',
+    'connectorAccount:remove',
+    'connectorAccount:update',
     'data:wipe',
     // Closes another app on the computer: only the person at it decides that.
     'memory:closeApp',
@@ -319,6 +325,9 @@ export const PHONE_DENIED_FOR_NOW: Record<'files' | 'git' | 'terminal' | 'undeci
   terminal: { channels: [], prefixes: ['terminal:', 'terminals:'] },
   undecided: {
     channels: [
+      // Connector accounts without tokens (decision 0183): opens with the phone screens that show them (#4983).
+      'connectorAccounts:list',
+      'connectorAccounts:providers',
       // Makes this computer fetch an arbitrary URL; a phone shows remote images itself.
       'image:fetch',
       // Making, changing or deleting automations stays on the computer; a phone may run one.
