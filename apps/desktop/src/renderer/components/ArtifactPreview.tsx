@@ -164,13 +164,25 @@ let mermaidQueue: Promise<unknown> = Promise.resolve();
  * the frame element itself (see `ZoomFrame`). Every diagram frame therefore
  * stays `sandbox=""` with no network and no bridge.
  */
-export function diagramDocument(svg: string, canvas?: { background: string; line: string }): string {
-  // Match the embedding page's color scheme so Chromium doesn't paint a white backing in dark chats.
+export function diagramDocument(svg: string, theme = diagramTheme(), canvas = false): string {
   const safe = (value: string, fallback: string) => /^#[0-9a-f]{3,8}$/i.test(value) ? value : fallback;
   const backdrop = canvas
-    ? `background-color:${safe(canvas.background, '#16161c')};background-image:radial-gradient(circle,color-mix(in srgb,${safe(canvas.line, '#8a8a97')} 25%,transparent) .75px,transparent .85px);background-size:18px 18px`
+    ? `background-color:${safe(theme.background, '#16161c')};background-image:radial-gradient(circle,color-mix(in srgb,${safe(theme.line, '#8a8a97')} 25%,transparent) .75px,transparent .85px);background-size:18px 18px`
     : 'background:transparent';
-  const style = `<style>html{color-scheme:light dark}html,body{margin:0;height:100%;overflow:hidden}body{${backdrop}}#w{height:100%;display:flex;align-items:center;justify-content:center}#w svg{max-width:100%;max-height:100%;height:auto;width:auto;background:transparent!important}</style>`;
+  // Scope defaults to flowcharts. Mermaid's inline node and link styles still win.
+  const flowchart = `
+    #w svg.flowchart { --arrow: ${safe(theme.accent, 'currentColor')}; }
+    #w .flowchart .node rect.basic.label-container:not([rx]) {
+      rx: 12px; filter: none;
+      fill: color-mix(in srgb, var(--arrow) 12%, ${safe(theme.secondary, 'Canvas')});
+      stroke: color-mix(in srgb, var(--arrow) 65%, transparent); stroke-width: 1.5px;
+    }
+    #w .flowchart .flowchart-link { stroke: var(--arrow); stroke-linejoin: round; }
+    #w .flowchart .flowchart-link.edge-thickness-normal { stroke-width: 2px; }
+    #w .flowchart marker.marker { fill: var(--arrow); stroke: var(--arrow); }
+  `;
+  // Match the embedding page's color scheme so Chromium doesn't paint a white backing in dark chats.
+  const style = `<style>html{color-scheme:light dark}html,body{margin:0;height:100%;overflow:hidden}body{${backdrop}}#w{height:100%;display:flex;align-items:center;justify-content:center}#w svg{max-width:100%;max-height:100%;height:auto;width:auto;background:transparent!important}${flowchart}</style>`;
   return isolatedDocument(`${style}<div id="w">${svg}</div>`);
 }
 
@@ -231,9 +243,10 @@ function diagramTheme() {
     const value = css?.getPropertyValue(token).trim() ?? '';
     return /^#[0-9a-f]{3,8}$/i.test(value) ? value : fallback;
   };
+  const line = color('--ink-faint', '#8a8a97');
   return { background: color('--surface', '#16161c'), foreground: color('--ink', '#eceaf3'),
-    secondary: color('--surface-2', '#202027'), line: color('--ink-faint', '#8a8a97'),
-    dark: root?.dataset.theme !== 'light' };
+    secondary: color('--surface-2', '#202027'), line,
+    accent: color('--accent', line), dark: root?.dataset.theme !== 'light' };
 }
 
 /**
@@ -291,7 +304,7 @@ export function MermaidDiagram({ code, canvas = false }: { code: string; canvas?
   return <div className={`group/diagram relative my-2 p-3${canvas ? ' rounded-xl diagram-canvas diagram-card' : ''}`} data-mermaid-diagram>
     {error ? <p role="status" className="text-xs text-ink-soft">{error}</p> : svg
       ? <>
-          <iframe title="Mermaid diagram" sandbox="" srcDoc={diagramDocument(svg, canvas ? theme : undefined)} className="h-80 w-full border-0 bg-transparent" />
+          <iframe title="Mermaid diagram" sandbox="" srcDoc={diagramDocument(svg, theme, canvas)} className="h-80 w-full border-0 bg-transparent" />
           <div className="absolute right-4 top-4 flex gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover/diagram:opacity-100">
             <button type="button" className={toolbarButton} style={{ background: 'var(--surface)' }} onClick={copy} title="Copy Mermaid source">{copied ? '✓ copied' : 'Copy'}</button>
             <button type="button" className={toolbarButton} style={{ background: 'var(--surface)' }} onClick={() => setFull(true)} title="Open the diagram in a full window" data-mermaid-expand>Expand</button>
@@ -308,7 +321,7 @@ export function MermaidDiagram({ code, canvas = false }: { code: string; canvas?
             <button type="button" className={toolbarButton} onClick={copy}>{copied ? '✓ copied' : 'Copy source'}</button>
             <button type="button" className={toolbarButton} onClick={() => setFull(false)} aria-label="Close full window" title="Close (Esc)">Close</button>
           </div>
-          <ZoomFrame title="Mermaid diagram, full window" srcDoc={diagramDocument(svg, theme)} />
+          <ZoomFrame title="Mermaid diagram, full window" srcDoc={diagramDocument(svg, theme, true)} />
         </div>
       </div>,
       document.body,

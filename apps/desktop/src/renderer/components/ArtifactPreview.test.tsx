@@ -65,9 +65,22 @@ describe('artifact previews', () => {
     expect(html).not.toMatch(/diagram-canvas|diagram-card/);
     expect(html).toContain('Mermaid source');
   });
+  it('scopes rounded blocks and accented arrows to flowcharts without forcing authored colors', () => {
+    const theme = { accent: '#b47ca2', secondary: '#202027', line: '#888', foreground: '#fff', background: '#222', dark: true };
+    for (const canvas of [true, false]) {
+      const doc = diagramDocument('<svg/>', theme, canvas);
+      expect(doc).toContain('svg.flowchart { --arrow: #b47ca2');
+      expect(doc).toContain('rect.basic.label-container:not([rx])');
+      expect(doc).toContain('.flowchart-link.edge-thickness-normal');
+      expect(doc).toContain('marker.marker { fill: var(--arrow)');
+      expect(doc).not.toMatch(/(?:fill|stroke):[^;}]*!important/);
+    }
+    const unsafe = diagramDocument('<svg/>', { ...theme, accent: '</style><script>', secondary: 'url(bad)' });
+    expect(unsafe).not.toMatch(/<script>|url\(bad\)/);
+  });
   it('keeps the dotted canvas in file previews and the full window', () => {
-    const doc = diagramDocument('<svg/>', { background: '#222', line: '#aaa' });
-    expect(doc).toContain('background-color:#222');
+    const doc = diagramDocument('<svg/>', undefined, true);
+    expect(doc).toContain('background-color:');
     expect(doc).toContain('radial-gradient');
     const html = renderToStaticMarkup(<MermaidDiagram code="graph TD; A-->B" canvas />);
     expect(html).toContain('diagram-canvas diagram-card');
