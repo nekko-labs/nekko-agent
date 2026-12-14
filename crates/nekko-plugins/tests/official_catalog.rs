@@ -62,3 +62,17 @@ fn each_release_is_the_bytes_at_its_commit_and_the_folder_its_newest() {
         }
     }
 }
+
+/// Every theme in `plugins/*/nekko.json` is readable (#4941), whether or not the plugin is listed yet.
+#[test]
+fn every_catalog_theme_has_readable_colours() {
+    let mut problems = Vec::new();
+    for dir in std::fs::read_dir(repo().join("plugins")).unwrap().flatten().map(|e| e.path()).filter(|p| p.is_dir()) {
+        let files = nekko_plugins::claude_code::read_dir(&dir).unwrap_or_else(|e| panic!("{}: {e:?}", dir.display()));
+        match nekko_plugins::contrast::folder_problems(files) {
+            Ok(found) => problems.extend(found),
+            Err(e) => panic!("{} does not read as a plugin: {e:?}", dir.display()),
+        }
+    }
+    assert!(problems.is_empty(), "plugins/ has themes that are hard to read:\n{}", problems.join("\n"));
+}

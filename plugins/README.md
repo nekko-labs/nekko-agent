@@ -36,6 +36,25 @@ release takes two pull requests:
    Add `"minimumNekko": "<version>"` to a release that needs a newer Nekko Agent, and keep the
    previous release listed below it for older ones.
 
+## Theme colours must be readable
+
+Every theme in `plugins/*/nekko.json` must set all of `paper`, `surface`, `surface2`, `ink`,
+`inkSoft`, `inkFaint`, `line` and `accent`, and pass a contrast check (WCAG ratios):
+
+| Colour | On | At least |
+| --- | --- | --- |
+| `ink`, `inkSoft` | `paper`, `surface`, `surface2` | 4.5:1 |
+| `inkFaint` | `paper` | 3:1 |
+| `accent` | `paper` | 3:1 |
+
+`cargo test -p nekko-plugins --test official_catalog` runs it on every folder, listed in
+`index.json` or not, and says which colour to change. The same code is
+`nekko_plugins::contrast`.
+
+Pictures for a theme plugin are made from the real desktop renderer, headless and off-screen:
+`node scripts/plugin-theme-shots.cjs plugins/<name>` writes `images/preview.png` and
+`images/screenshot-<theme>.png`. Commit them with the plugin.
+
 ## What the browse page reads
 
 Beside `id`, `source`, `description`, `categories` and `releases`, an entry may carry these (all
