@@ -1,4 +1,4 @@
-// The rail's Code and Extras sub-panels, right-click Hide, Settings > Appearance >
+// The rail's Code and Extras sections, right-click Hide, Settings > Appearance >
 // Sidebar and the Fleet placeholder, captured in a hidden, off-screen,
 // non-focusable window. Interaction is DOM events, never OS input.
 // NEKKO_LAYOUT_SANDBOX=rail-groups-evidence-sandbox.cjs node apps/desktop/scripts/layout-evidence-integration.cjs
@@ -14,7 +14,7 @@ app.whenReady().then(async () => {
   session.defaultSession.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file:|data:|blob:|devtools:)/.test(d.url) }));
   session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
   const minX = Math.min(...screen.getAllDisplays().map(d => d.bounds.x)), minY = Math.min(...screen.getAllDisplays().map(d => d.bounds.y));
-  const win = new BrowserWindow({ width: 1280, height: 820, useContentSize: true, show: false, focusable: false, skipTaskbar: true, x: minX - 1700, y: minY - 1100, webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false } });
+  const win = new BrowserWindow({ width: 1280, height: 820, useContentSize: true, show: false, focusable: false, skipTaskbar: true, x: minX - 1700, y: minY - 1100, webPreferences: { offscreen: true, sandbox: true, contextIsolation: true, backgroundThrottling: false } });
   win.on('focus', () => { report.errors.push('took focus'); });
   win.webContents.on('console-message', e => { if (e.level === 'error') report.errors.push(e.message.slice(0, 300)); });
   const run = s => win.webContents.executeJavaScript(s, true);
@@ -38,8 +38,8 @@ app.whenReady().then(async () => {
     const at = async key => JSON.parse(await run(`JSON.stringify((() => { const r = document.querySelector('[data-rail-item=${key}]').getBoundingClientRect(); return { x: Math.round(r.left + 20), y: Math.round(r.top + r.height / 2) }; })())`));
     const move = async p => { win.webContents.sendInputEvent({ type: 'mouseMove', ...p }); await sleep(60); };
     const click = async key => { const p = await at(key); await move(p); for (const type of ['mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type, ...p, button: 'left', clickCount: 1 }); };
-    const openGroup = () => run("document.querySelector('.rail [aria-expanded=true]')?.dataset.railItem ?? null");
-    const expectOpen = async (want, when) => { const got = await openGroup(); if (got !== want) report.errors.push(`${when}: open group is ${got}, not ${want}`); };
+    const groups = () => run("[...document.querySelectorAll('.rail [aria-expanded=true][data-rail-item]')].map(e => e.dataset.railItem).join(',')");
+    const expectOpen = async (want, when) => { const got = await groups(); if (got !== want) report.errors.push(`${when}: open groups are ${got}, not ${want}`); };
     await run("document.querySelector('.rail').removeAttribute('data-open')");
     await step('open groups', async () => {
       await click('code');
@@ -48,28 +48,22 @@ app.whenReady().then(async () => {
       await shot('rail-code-open', railRect);
       await click('more');
       await sleep(500);
-      await expectOpen('more', 'click Extras');
+      await expectOpen('code,more', 'click Extras');
       await shot('rail-groups-open', railRect);
       report.metrics.open = await items();
-      // The pointer may cross the sub-panel; leaving both closes it.
-      await move(await at('connectors')); await sleep(500);
-      await expectOpen('more', 'pointer over the sub-panel');
+      report.metrics.rows = await run(`[...document.querySelectorAll('[data-rail-item]')].map(b => {
+        const r = b.getBoundingClientRect(); return [b.dataset.railItem, b.firstElementChild.offsetLeft, r.y, r.width];
+      })`);
       await move({ x: 900, y: 500 }); await sleep(700);
-      await expectOpen(null, 'pointer gone');
+      await expectOpen('code,more', 'pointer gone');
+      await shot('rail-narrow', railRect);
       const theme = t => run(`(() => { const s = layoutFixture.store.getState(); layoutFixture.store.setState({ settings: { ...s.settings, theme: '${t}', themePreset: '${t === 'dark' ? 'x-plum-dark' : 'x-plum-white'}' } }); s.applyTheme(); })()`);
-      await theme('light'); await click('more'); await sleep(700);
+      await theme('light'); await move(await at('more')); await sleep(700);
       await shot('rail-groups-open-light', railRect);
       await theme('dark'); await click('more'); await sleep(500);
-      // Real-speed frame times while it slides.
-      const p = await at('more');
-      await move(p); await sleep(400);
-      const frames = run(`new Promise(done => { const t = [], xs = []; const p = document.querySelector('.rail-sub-panel'); const tick = n => { t.push(n); xs.push(Math.round(new DOMMatrix(getComputedStyle(p).transform).m41)); t.length < 60 ? requestAnimationFrame(tick) : done(JSON.stringify({ longest: Math.max(...t.slice(1).map((v, i) => v - t[i])), xs })); }; requestAnimationFrame(tick); })`);
-      for (const type of ['mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type, ...p, button: 'left', clickCount: 1 });
-      report.metrics.slide = JSON.parse(await frames);
-      await click('more'); await sleep(500);
-      // A capture takes longer than the slide, so the recording plays it 8x slower (say so in the PR).
+      // Record an open and close. Lengthen both transitions for the recording only.
       fs.mkdirSync(path.join(out, 'motion'), { recursive: true });
-      const slow = await win.webContents.insertCSS('.rail-sub-panel { transition-duration: 1440ms, 0s !important; transition-delay: 0s, 1440ms !important; } .rail-sub[data-open] .rail-sub-panel { transition-duration: 1920ms, 0s !important; transition-delay: 0s !important; }');
+      const slow = await win.webContents.insertCSS('.rail-children { transition-duration: 1200ms, 720ms !important; }');
       for (let i = 0; i < 48; i++) {
         if (i === 0 || i === 24) await click('more');
         fs.writeFileSync(path.join(out, 'motion', String(i).padStart(3, '0') + '.png'), (await win.capturePage(railRect, { stayHidden: true })).toPNG()); await sleep(50);
@@ -82,18 +76,25 @@ app.whenReady().then(async () => {
       const key = async keyCode => { for (const type of ['keyDown', 'char', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode }); await sleep(300); };
       await run("document.querySelector('[data-rail-item=more]').focus()");
       await run("document.querySelector('[data-rail-item=more]').click()"); await sleep(400);
-      report.metrics.keyboard = [await openGroup(), await focused()];
+      report.metrics.keyboard = [await groups(), await focused()];
       await key('Escape');
-      report.metrics.keyboard.push(await openGroup(), await focused());
+      report.metrics.keyboard.push(await groups(), await focused());
+      if (report.metrics.keyboard.join('|') !== 'code,more|skills|code|more') report.errors.push('Unexpected keyboard focus or expansion');
       await run("document.querySelector('[data-rail-item=more]').click()"); await sleep(400);
     });
     await step('open a page inside a group', async () => {
       await run("document.querySelector('[data-rail-item=connectors]').click()");
       await sleep(700);
+      await expectOpen('code,more', 'choosing a page');
+      report.metrics.selection = await run(`(() => {
+        const page = document.querySelector('.rail [aria-current=page]');
+        return [page.dataset.railItem, page.getBoundingClientRect().y - document.querySelector('.rail-indicator').getBoundingClientRect().y];
+      })()`);
+      if (report.metrics.selection[0] !== 'connectors' || Math.abs(report.metrics.selection[1]) > 1) report.errors.push('Tile missed Connectors');
       await shot('connectors-from-extras');
     });
     await step('right-click hide', async () => {
-      await click('more'); await sleep(400);
+      await move(await at('skills')); await sleep(400);
       await run(`(() => { const b = document.querySelector('[data-rail-item=skills]'); const r = b.getBoundingClientRect();
         b.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 30, clientY: r.top + 20 })); })()`);
       await sleep(400);
@@ -103,6 +104,14 @@ app.whenReady().then(async () => {
       report.metrics.afterHide = await items();
       report.metrics.sidebarViews = JSON.parse(await run('JSON.stringify(layoutFixture.store.getState().settings.sidebarViews)'));
       await shot('rail-skills-hidden');
+    });
+    await step('short window', async () => {
+      win.setContentSize(1024, 520); await sleep(500);
+      await run("document.querySelector('[data-rail-item=settings]').focus()"); await sleep(500);
+      report.metrics.scrolled = await run("document.querySelector('.rail-destinations').scrollTop");
+      if (!report.metrics.scrolled) report.errors.push('Expected Settings to scroll into view');
+      await shot('rail-short', { ...railRect, height: 520 });
+      win.setContentSize(1280, 820); await sleep(500);
     });
     await step('settings sidebar section', async () => {
       await run("document.querySelector('.rail').removeAttribute('data-open'); layoutFixture.store.getState().setView('settings')");

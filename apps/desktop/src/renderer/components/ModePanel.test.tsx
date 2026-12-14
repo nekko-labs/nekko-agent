@@ -107,10 +107,10 @@ describe('Mode panel markup', () => {
     expect(out).toContain(`href="${CODE_MODE_DOCS}"`);
     expect(out).not.toContain('disabled');
     expect(out).not.toContain('data-tool-approach-lock');
-    // The switch sits in the Approach column, after Orchestrate, not in the Tools flyout.
+    // The switch sits in the Approach column, after Orchestration mode, not in the Tools flyout.
     const panel = html();
     const approach = panel.slice(panel.indexOf('aria-label="Approach"'));
-    expect(approach.indexOf('aria-label="Orchestrate"')).toBeLessThan(approach.indexOf('data-code-mode-row'));
+    expect(approach.indexOf('aria-label="Orchestration mode"')).toBeLessThan(approach.indexOf('data-code-mode-row'));
     expect(panel).not.toContain('data-tool-approaches');
     const sandboxed = renderToStaticMarkup(<CodeModeRow on locked="sandbox" onToggle={() => {}} />);
     expect(sandboxed).toContain('aria-checked="false" aria-label="Code mode" class="quiet-switch mt-px" disabled');
@@ -136,11 +136,15 @@ describe('Mode panel markup', () => {
     expect(html()).toContain('role="switch" aria-checked="false" aria-label="Code mode"');
     store.providers = undefined;
   });
-  it.each([undefined, false, true, 'true'])("shows Orchestrate independently of Tool style (%s)", (value) => {
-    for (const toolApproach of ['code', 'list'] as const) {
-      session = { ...base, toolApproach, orchestrate: value } as Session;
-      expect(html()).toContain(`role="switch" aria-checked="${value === true}" aria-label="Orchestrate"`);
-    }
+  it('shows one choice for native chats and explains externally managed subagents', () => {
+    expect(html()).toMatch(/aria-checked="true"[^>]*data-orchestration="balanced"/);
+    session = { ...base, orchestrationMode: 'swarm' };
+    expect(html()).toMatch(/aria-checked="true"[^>]*data-orchestration="swarm"/);
+    store.providers = [{ id: 'cc', kind: 'claude-code', name: 'Claude' }];
+    session.providerId = 'cc';
+    expect(html()).toContain('Claude Code manages its own subagents.');
+    expect(html()).not.toContain('data-orchestration=');
+    store.providers = undefined;
   });
   it('leaves model and effort controls to the composer', () => {
     session = { ...base, effort: 'low' } as Session;
@@ -285,16 +289,29 @@ describe('Code mode on a Claude Agent chat', () => {
 });
 
 describe('Mode panel writes', () => {
-  it('writes only the boolean for this chat, never the tool style or app defaults', async () => {
+  it('chooses the later of overlapping presets, then offers to update that preset', async () => {
+    session = { ...base, id: 'ties' };
+    const common = { ...starter('cloud').options, models: undefined };
+    const first = { ...starter('cloud'), options: common };
+    const last = { ...first, id: 'last', options: { ...common, orchestrationMode: 'swarm' as const } };
+    store.settings.savedModes = [first, last];
+    await modePanelActions(deps({ onChange: next => { session = next!; } })).applyMode(last);
+    expect(session.orchestrationMode).toBe('swarm');
+    expect(chatModeState(session, store.settings).active).toBe(last);
+    session.orchestrationMode = 'solo';
+    expect(chatModeState(session, store.settings).edited).toBe(last);
+    const saved = await modePanelActions(deps()).saveMode('Private work', false);
+    expect(saved.options.orchestrationMode).toBe('solo');
+  });
+  it('writes the strategy for this chat without changing tool style or app defaults', async () => {
     session.toolApproach = 'code';
     const d = deps();
-    const actions = modePanelActions(d);
-    await actions.setOrchestrate(true);
-    await actions.setOrchestrate(false);
-    expect(window.nekko.setSessionOptions).toHaveBeenNthCalledWith(1, 'chat', { orchestrate: true });
-    expect(window.nekko.setSessionOptions).toHaveBeenNthCalledWith(2, 'chat', { orchestrate: false });
+    for (const orchestrationMode of ['solo', 'balanced', 'swarm'] as const) {
+      await modePanelActions(d).setOrchestrationMode(orchestrationMode);
+      expect(window.nekko.setSessionOptions).toHaveBeenLastCalledWith('chat', { orchestrationMode });
+      expect(d.onChange).toHaveBeenLastCalledWith(expect.objectContaining({ toolApproach: 'code', orchestrationMode }));
+    }
     expect(window.nekko.updateSettings).not.toHaveBeenCalled();
-    expect(d.onChange).toHaveBeenNthCalledWith(2, expect.objectContaining({ toolApproach: 'code', orchestrate: false }));
   });
   it('saves approvals as the default only after the chat took them', async () => {
     const d = deps();

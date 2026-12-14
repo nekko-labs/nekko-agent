@@ -5,7 +5,7 @@ import { MonitorProject } from './MonitorProject.js';
 import { SimulatorSection } from './Simulators.js';
 import React, { useEffect, useMemo, useRef } from 'react';
 import type { QueuedPrompt, Session, SessionSummary } from '@nekko-agent/shared';
-import { DEFAULT_ORCHESTRATION, agentMonitorRelevant, getStrategy, queueItemPayload, skillNamesOf } from '@nekko-agent/shared';
+import { agentMonitorRelevant, chatStrategy, queueItemPayload, skillNamesOf } from '@nekko-agent/shared';
 import { useLiveRunsVersion, getLiveRun, runningSessionIds } from '../liveRuns.js';
 import { childActivity, activitySentence } from '../subagentActivity.js';
 import { useStore } from '../store.js';
@@ -64,7 +64,7 @@ export function PlanRail({ sessionId, session, onMinimize }: {
   const children = useStore((s) => childrenOf(s, sessionId));
   const openChatPane = useStore((s) => s.openChatPane);
   const orchestration = useStore((s) => s.settings?.orchestration);
-  const spawnAllowed = getStrategy((orchestration ?? DEFAULT_ORCHESTRATION).strategy).allowsSpawn;
+  const spawnAllowed = chatStrategy(session?.orchestrationMode, orchestration?.strategy).allowsSpawn;
   const activityVersion = useLiveRunsVersion();
   const discovered = useRef(new Set<string>());
   useEffect(() => {
@@ -103,7 +103,7 @@ export function PlanRail({ sessionId, session, onMinimize }: {
             <span className="text-xs font-medium text-ink-soft">Sub-agents</span>
             {activeChildren.length > 0 && <span className="text-2xs tabular-nums text-ink-faint">{activeChildren.length}</span>}
           </div>
-          {activeChildren.length === 0 ? <p className="px-0.5 text-2xs leading-snug text-ink-faint">{spawnAllowed ? 'No sub-agents working right now.' : 'Delegation is off. Enable it in Settings → Orchestration.'}</p> : (
+          {activeChildren.length === 0 ? <p className="px-0.5 text-2xs leading-snug text-ink-faint">{spawnAllowed ? 'No sub-agents working right now.' : 'Delegation is off. Check Orchestration mode in Approach and Settings → Agents.'}</p> : (
             <div className="space-y-0.5">{activeChildren.map((c) => {
               const a = childActivity(c, !!getLiveRun(c.id));
               return <button key={c.id} className="flex w-full items-start gap-2 rounded-lg px-1 py-1 text-left hover:bg-surface-2" onClick={() => openChatPane(c.id)} title={`Open ${c.title}`}>

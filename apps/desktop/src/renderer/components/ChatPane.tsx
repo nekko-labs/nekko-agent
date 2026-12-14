@@ -2,7 +2,7 @@ import { PROMPT_SAVE_ACTIONS, recordPromptRun, type PromptSaveKind } from '../pr
 import { SavePromptDialog } from './SavePromptDialog.js';
 import { PromptReuseTip } from './PromptReuseTip.js';
 import { TurnStrategyRow } from './agent-console/TurnStrategyRow';
-import { fusionEnabled, fusionLead, fusionMode, fusionStrategy, getStrategy, isChatModel, OFFICIAL_SURFACES, skillInvocation, skillNamesOf, skillsTurnText } from '@nekko-agent/shared';
+import { fusionEnabled, fusionLead, fusionMode, fusionStrategy, chatStrategy, isChatModel, OFFICIAL_SURFACES, skillInvocation, skillNamesOf, skillsTurnText } from '@nekko-agent/shared';
 import { usePlaceOf } from '../placements.js';
 import { PluginSlot } from '../mods/PluginSlot.js';
 import { PillList } from './PillList.js';
@@ -3375,7 +3375,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       onFusion={(fusion) => saveSettings({ fusion })}
       subagents={subagentSide}
       onSubagents={(side) => saveSettings({ orchestration: subagentModelPatch(settings?.orchestration, side === 'local' ? 'auto-local' : 'auto-same-provider') })}
-      showSubagents={!session?.parentSessionId && getStrategy(settings?.orchestration?.strategy).allowsSpawn}
+      showSubagents={!session?.parentSessionId && chatStrategy(session?.orchestrationMode, settings?.orchestration?.strategy).allowsSpawn}
       subagentNote={providerKind === CLAUDE_CODE_PROVIDER_KIND ? 'Claude Code runs its own subagents, on Claude models.'
         : subagentRoute ? `Subagents run on ${subagentRoute.modelId}, set in Settings › Agents.` : undefined}
       catalog={catalog}

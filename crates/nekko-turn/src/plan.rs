@@ -882,6 +882,24 @@ mod tests {
         }
     }
 
+    #[test]
+    fn delegation_guidance_matches_the_leads_role() {
+        let prompt = |strategy: &str| {
+            let orchestration = serde_json::json!({"strategy":strategy, "maxDepth":2,"maxParallel":3});
+            let tools = turn_tools(&serde_json::json!({"orchestration":orchestration}));
+            turn_system_prompt(&serde_json::json!({"tools":tools,"settings":{"orchestration":orchestration}}))
+        };
+        assert!(prompt("balanced").contains("Prefer delegating work"));
+        let swarm = prompt("swarm");
+        assert!(swarm.contains("Only coordinate"));
+        assert!(swarm.contains("about 3 at a time"));
+        assert!(!prompt("solo").contains("Delegation:"));
+        let failure = crate::delegate::delegation_failure("call", "route unavailable", true);
+        let result: serde_json::Value = serde_json::from_str(failure["output"].as_str().unwrap()).unwrap();
+        assert!(result["recovery"].as_str().unwrap().contains("Do not take over"));
+        assert_eq!(result["fallbackUsed"], false);
+    }
+
     fn names(input: serde_json::Value) -> Vec<String> {
         turn_tools(&input).iter().map(|t| name(t).to_string()).collect()
     }

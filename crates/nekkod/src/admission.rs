@@ -733,11 +733,7 @@ async fn admit(
     let subagent = session.get("parentSessionId").is_some_and(|parent| !parent.is_null());
     // The chat's Fusion strategy (only in Fusion) and the orchestration strategy (solo, balanced, swarm).
     let fusion_strategy = crate::turns::fusion_strategy_of(&session, &settings);
-    let orchestration = settings
-        .pointer("/orchestration/strategy")
-        .and_then(Value::as_str)
-        .filter(|s| matches!(*s, "solo" | "balanced" | "swarm"))
-        .unwrap_or("balanced");
+    let orchestration = crate::orchestrate_state::strategy(&session, &settings);
     crate::telemetry::capture_turn(
         (!incognito).then_some(session_id.as_str()),
         &json!({
@@ -829,6 +825,9 @@ async fn admit(
             "privacyTerms",
         ],
     );
+    if session.get("orchestrationMode").is_some() {
+        spec_settings["orchestration"]["strategy"] = json!(orchestration);
+    }
     // Carry only the selected overlay; other models' instructions are not turn inputs.
     if !sandbox
         && let Some(text) = crate::prompt_profile::model_instructions(&settings, s(&provider, "id"), kind, model_id)

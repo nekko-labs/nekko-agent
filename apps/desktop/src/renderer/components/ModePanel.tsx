@@ -6,7 +6,7 @@ import { ComputerGlyph, computerBlock, thisComputerName } from './ComputerChip.j
 import { canMoveChat, moveBlankChat, useRunOnShown } from './RunOnPicker.js';
 import type { ChatMode, EffortLevel, SavedModeSummaryPart, ExecutionMode, ModelScope, GuidanceLevel, ChatMemory, SavedMode, SavedModeIcon, Session, ToolApproach } from '@nekko-agent/shared';
 import {
-  CONNECTOR_CATALOG, chatModelScope, defaultSavedMode, getExecutionMode, isStarterMode, matchSavedMode, newSavedModeId,
+  CONNECTOR_CATALOG, ORCHESTRATION_STRATEGIES, type OrchestrationStrategy, chatStrategy, chatModelScope, defaultSavedMode, getExecutionMode, isStarterMode, matchSavedMode, newSavedModeId,
   modePatchSkips, savedModeSummary, savedModeSummaryParts, savedModes, sessionModeOptions, sessionPatchForMode,
 } from '@nekko-agent/shared';
 import { useStore } from '../store.js';
@@ -141,8 +141,8 @@ export function modePanelActions({ session, isCloudModel, claudeAgent = false, o
       try { await patchChat({ toolApproach }); } catch (e) { toastError(e); }
     },
     /** Coordinate work across agents independently of how tools are offered. */
-    async setOrchestrate(orchestrate: boolean) {
-      try { await patchChat({ orchestrate }); } catch (e) { toastError(e); }
+    async setOrchestrationMode(orchestrationMode: OrchestrationStrategy) {
+      try { await patchChat({ orchestrationMode }); } catch (e) { toastError(e); }
     },
     /** Add or remove one saved skill this chat always runs; the order picked is the order they run in. */
     async setApproachSkill(name: string, on: boolean) {
@@ -193,8 +193,14 @@ export function modePanelActions({ session, isCloudModel, claudeAgent = false, o
       if (patch.mode && !await allowModeChange(session.mode ?? settings()?.defaultChatMode, patch.mode)) return;
       try {
         // A mode that carries skills waits for the picks in flight and is remembered by them.
-        const next = 'approachSkills' in patch || 'savedPromptIds' in patch ? await writeAfterPicks(session.id, patch, patchChat) : await patchChat(patch);
-        lastApplied.set(session.id, mode.id);
+        const apply = async (options: Partial<Session>) => {
+          const next = await window.nekko.setSessionOptions(session.id, options);
+          // Set identity before notifying React, including a write with identical options.
+          if (next) lastApplied.set(session.id, mode.id);
+          onChange(next);
+          return next;
+        };
+        const next = 'approachSkills' in patch || 'savedPromptIds' in patch ? await writeAfterPicks(session.id, patch, apply) : await apply(patch);
         if (patch.autoModel) announceBrain(next ?? null);
         if (skipped) useStore.getState().pushToast('info', SKIP_NOTE[skipped]);
         if (intoSandbox) onSandboxSetup();
@@ -228,8 +234,9 @@ export function chatModeState(session: Session, settings: Parameters<typeof save
   const modes = savedModes(settings);
   // Code mode never applies on Claude Code, so it cannot tell two modes apart there.
   const current = opts.claudeAgent ? { ...sessionModeOptions(session, settings), toolApproach: undefined } : sessionModeOptions(session, settings);
-  const active = matchSavedMode(modes, current);
   const last = modes.find((m) => m.id === lastApplied.get(session.id));
+  // A broad legacy preset must not steal selection or hide Update/Revert.
+  const active = matchSavedMode(last ? [last] : modes, current);
   return { modes, current, active, edited: active ? undefined : last };
 }
 
@@ -264,7 +271,10 @@ export function ModePanel({
   const runOnHere = computerIdOf(session.id);
   const runOnComputer = runOnComputers.find((c) => c.id === runOnHere) ?? null;
   const movable = useRunOnShown() && canMoveChat(session);
-  const orchestrate = session.orchestrate === true;
+  const strategy = chatStrategy(session.orchestrationMode, settings?.orchestration?.strategy);
+  const delegationLock = claudeAgent ? `${engine === 'claude-agent' ? 'Claude Code' : 'The agent app'} manages its own subagents.`
+    : settings?.orchestration?.strategy === 'solo' ? 'No subagents is set in Settings → Agents.'
+    : sandbox || session.incognito || session.offline || session.disabledTools?.includes('spawn_agent') ? 'Subagents are unavailable with these chat settings.' : null;
   const narrow = typeof window !== 'undefined' && window.innerWidth < 720;
 
   // A flyout sits out the panel's side when there is room, else beside its row.
@@ -414,7 +424,7 @@ export function ModePanel({
     <button role="switch" aria-checked={on} aria-label={label} className="quiet-switch mt-px" disabled={disabled} onClick={onClick} />
   );
   const tiles = <T extends string>(label: string, value: T, options: Array<[T, string, ReactNode, Record<string, string>?]>, pick: (v: T) => void) => (
-    <div className={`mode-tiles${label === 'Approvals' ? ' mode-approval-tiles' : ''}`} role="radiogroup" aria-label={label}>
+    <div className={`mode-tiles${label === 'Approvals' || label === 'Orchestration mode' ? ' mode-approval-tiles' : ''}`} role="radiogroup" aria-label={label}>
       {options.map(([v, l, icon, data]) => (
         <button key={v} role="radio" aria-checked={value === v} onClick={() => pick(v)} {...data}>{icon}<span>{l}</span></button>
       ))}
@@ -427,7 +437,7 @@ export function ModePanel({
     return (
       <div key={m.id} className="mode-rail-item" aria-checked={active?.id === m.id} role="radio" tabIndex={0} data-saved-mode={m.id}
         title={`${m.name}: ${savedModeSummary(m.options) || 'local'}`}
-        onClick={() => void actions.applyMode(m)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); void actions.applyMode(m); } }}>
+        onClick={() => void actions.applyMode(m)} onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); void actions.applyMode(m); } }}>
         <span className="mode-glyph"><Glyph /></span>
         <span className="min-w-0 flex-1"><span className="mode-rail-n">{m.name}</span><span className="mode-rail-d">{savedModeSummary(m.options) || 'local'}</span></span>
         <button className={`mode-star ${isDefault ? 'is-on' : ''}`} aria-label={isDefault ? `${m.name} is the default for new chats` : `Use ${m.name} for new chats`} title={isDefault ? 'Default for new chats (click to clear)' : 'Use for new chats'}
@@ -526,10 +536,14 @@ export function ModePanel({
 
           <section className="mode-col" aria-label="Approach">
             <p className="mode-sec"><CompassIcon /> Approach</p>
-            <div className="mode-row">
+            <div className="mode-row is-stacked">
               <span className="mode-ic"><RouteIcon /></span>
-              <span className="min-w-0 flex-1">{title('Orchestrate', 'Coordinate when you request delegation or list independent work. Ordinary turns stay direct. Tool style and approvals stay the same.')}</span>
-              {sw(orchestrate, () => void actions.setOrchestrate(!orchestrate), 'Orchestrate')}
+              <span className="min-w-0 flex-1">{title('Orchestration mode', 'Work alone, let the lead delegate when useful, or have the lead coordinate workers in Swarm mode.')}
+                {delegationLock && <span className="mode-s">{delegationLock}</span>}
+              </span>
+              {!delegationLock && tiles<OrchestrationStrategy>('Orchestration mode', strategy.id,
+                ORCHESTRATION_STRATEGIES.map(({ id, label }) => [id, label, id === 'solo' ? <CloseIcon /> : id === 'balanced' ? <DialIcon /> : <RouteIcon />, { 'data-orchestration': id }]),
+                (id) => void actions.setOrchestrationMode(id))}
             </div>
             <CodeModeRow on={approach === 'code'} locked={approachLock} onToggle={(on) => void actions.setToolApproach(on ? 'code' : 'list')} />
             {flyRow('skills', <SparkleIcon />, 'Skills', chosenSkills.length ? `${chosenSkills.length} added` : 'None', 'Pick saved skills this chat always has in its system prompt.')}

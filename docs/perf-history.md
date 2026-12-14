@@ -79,6 +79,38 @@ Conditions: Windows 11 Pro desktop. Electron: hidden offscreen window at 1440x90
 On `main` a code file never took the screen (it folded into the narrow window behind a notice), so it has no before row on the web probe. The web probe's browser runs without a frame-rate cap, so its slowest frame is the click's own render and did not move. Closing still spends about 43 ms in layout: the two panels' contents mount again once (they unmount while away), which used to be spread over the slide and is now one frame before it starts. On the branch, design open first had a 63 to 77 ms frame with no main-thread work (Long Animation Frames: 0 ms script, about 1 ms layout and render): the design preview rasterized at full size mid-slide. Holding the side window's page until the push ends removed it. The panels' own hide and show controls are untouched and still lay the wall out on 13 frames each.
 
 Why: during a takeover the Agents and Monitors panels animated their width and flex-basis, so the wall re-measured and re-rendered the agent's window on every frame of a 220 ms slide, and the side column grew by flex-basis on top. Now the panels leave and join the layout in one frame and move on transforms only, the window slides on screen from where it was seen, and the column slides in. Source: #4928.
+### #4937 Transcript scrolls on the compositor, rows render in batches (2026-12-14)
+Area: renderer | perf harness
+Result: improvement (dropped frames), with a longer worst main-thread frame
+Conditions: AMD Ryzen 9 9950X3D, RTX 5090, Windows 11, headless Chromium
+156.0.8078.4 (vsync-paced, real GPU), Local Web UI, the new report-only `scroll`
+probe: 80 wheel notches of 100 px, 30 ms apart, up the 1,000-message chat at
+emulated 125% scaling. Same probe on unchanged main via `--app`, 3 rounds each,
+interleaved; each cell lists the three rounds.
+
+| Metric | Before | After |
+|---|---|---|
+| Scroller has its own compositor layer | no, no, no | yes, yes, yes |
+| Frames dropped (Chromium frame reporter, frames with an update) | 51/223, 53/226, 59/242 | 15/241, 16/244, 18/242 |
+| Frames presented without the main thread's update | 3, 3, 3 | 10, 10, 10 |
+| Main-thread work per frame, p95 (ms) | 3.35, 3.40, 3.68 | 1.32, 1.37, 1.46 |
+| Frames over 4.2 ms of main-thread work | 35, 34, 38 | 8, 8, 8 |
+| Worst frame (ms) | 10.25, 9.63, 10.57 | 13.44, 13.61, 13.95 |
+| Frames showing blank space | 0, 0, 0 | 0, 0, 0 |
+
+Why: the scroller has no background, so below 1.5x scaling Chromium kept it on
+the main thread to preserve subpixel text; `will-change: scroll-position`
+composites it (grayscale text antialiasing in the transcript below 1.5x is the
+cost). The scroll handler also re-rendered React synchronously whenever a row
+crossed the 500 px overscan; the window is now rebuilt 1,200 px wide and kept
+until the view is within 400 px of an end, as a transition. The longer worst
+frame is the larger batch mounting; a smaller window (800/300 px, two runs:
+1.31 and 1.27 ms p95, 11 and 11 frames over 4.2 ms, 13.98 and 13.33 ms worst)
+did not shorten it. An opaque scroller background also composited and kept
+subpixel text (49 of 307 frames dropped with the old React path, one run) but
+would hide the plum/indigo glow. Remaining question: what the 15-18 frames
+still dropped are waiting on. Not measured in the packaged desktop app on a
+real 240 Hz display. Source: #4937.
 
 ### #4915 Returning to Agents, process memory and request timing (2026-12-14)
 Area: renderer | engine daemon | perf harness
