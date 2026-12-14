@@ -314,6 +314,7 @@ export const IpcChannels = {
   storageUsage: 'storage:usage',
   storageDisk: 'storage:disk',
   storageIdleWorktrees: 'storage:idleWorktrees',
+  storageWorktreeOutputs: 'storage:worktreeOutputs',
   storageMergedReminder: 'storage:mergedReminder',
   storageRemoveWorktrees: 'storage:removeWorktrees',
   storageRunnerImages: 'storage:runnerImages',
@@ -1364,7 +1365,7 @@ export interface NekkoApi {
    * other file. Returns the saved path. `dataUrl` is a `data:<mime>;base64,` URL.
    */
   importAttachment(sessionId: string, name: string, dataUrl: string): Promise<string>;
-  /** Decode supplied photo bytes on the local Mac, with no arbitrary path reads. */
+  /** Decode supplied photo bytes on the local computer, with no arbitrary path reads. */
   normalizeHeic?(dataUrl: string): Promise<string>;
   /** Reveal/open a path with the OS (desktop) or a URL (web). */
   openPath(path: string): Promise<void>;
@@ -1426,6 +1427,7 @@ export interface NekkoApi {
   getDiskSpace(): Promise<import('./storage.js').DiskSpace | null>;
   hasOldMergedWorktrees(): Promise<boolean>;
   /** What "Remove idle worktrees" would remove (clean, quiet 3 days, fully pushed or merged), and what it keeps. */
+  worktreeOutputs?: import('./storage.js').WorktreeOutputsAction;
   scanIdleWorktrees(request: import('./storage.js').IdleScanRequest): Promise<import('./storage.js').IdleScanProgress | null>;
   /** Remove these worktrees, each checked again first; branches are always kept. */
   removeWorktrees(targets: import('./storage.js').RemoveWorktreeTarget[]): Promise<import('./storage.js').RemoveWorktreesResult>;

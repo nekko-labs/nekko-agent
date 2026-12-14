@@ -296,6 +296,7 @@
  "storage:removeWorktrees",
  "storage:runnerImages",
  "storage:usage",
+ "storage:worktreeOutputs",
  "sync:approve",
  "sync:confirmRecoveryKey",
  "sync:deleteAll",

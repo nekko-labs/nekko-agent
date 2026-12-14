@@ -642,6 +642,7 @@ function makeWebClient(): NekkoApi {
       const p = window.prompt('File path(s) on the server to attach (comma-separated):');
       return p ? p.split(',').map((s) => s.trim()).filter(Boolean) : [];
     },
+    normalizeHeic: (dataUrl) => call(IpcChannels.attachmentNormalizeHeic, dataUrl),
     // A browser never learns where a pasted file lives; everything is imported.
     pathForFile: () => '',
     importAttachment: (sessionId, name, dataUrl) => call(IpcChannels.attachmentImport, sessionId, name, dataUrl),
@@ -682,8 +683,9 @@ function makeWebClient(): NekkoApi {
     getStorageUsage: (refresh) => call(IpcChannels.storageUsage, { refresh: !!refresh }),
     getDiskSpace: () => call(IpcChannels.storageDisk),
     hasOldMergedWorktrees: () => call(IpcChannels.storageMergedReminder),
+    worktreeOutputs: (request) => call(IpcChannels.storageWorktreeOutputs, request),
     scanIdleWorktrees: (request) => call(IpcChannels.storageIdleWorktrees, request),
-    removeWorktrees: (roots) => call(IpcChannels.storageRemoveWorktrees, roots),
+    removeWorktrees: (targets) => call(IpcChannels.storageRemoveWorktrees, targets),
     listRunnerImages: () => call(IpcChannels.storageRunnerImages),
     removeRunnerImage: (name) => call(IpcChannels.storageRemoveRunnerImage, name),
 

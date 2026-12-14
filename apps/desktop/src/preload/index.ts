@@ -320,7 +320,7 @@ const api: NekkoApi = {
   // sanctioned way to learn where a dropped or pasted file lives on disk.
   pathForFile: (file) => { try { return webUtils.getPathForFile(file); } catch { return ''; } },
   downloadsDir: () => `${homedir()}${process.platform === 'win32' ? '\\' : '/'}Downloads`,
-  normalizeHeic: process.platform === 'darwin' ? (dataUrl) => inv(IpcChannels.attachmentNormalizeHeic, dataUrl) : undefined,
+  normalizeHeic: process.platform === 'darwin' || process.platform === 'win32' ? (dataUrl) => inv(IpcChannels.attachmentNormalizeHeic, dataUrl) : undefined,
   importAttachment: (sessionId, name, dataUrl) => inv(IpcChannels.attachmentImport, sessionId, name, dataUrl),
   openPath: (path) => inv(IpcChannels.openPath, path),
 
@@ -357,8 +357,9 @@ const api: NekkoApi = {
   getStorageUsage: (refresh) => inv(IpcChannels.storageUsage, { refresh: !!refresh }),
   getDiskSpace: () => inv(IpcChannels.storageDisk),
   hasOldMergedWorktrees: () => inv(IpcChannels.storageMergedReminder),
+  worktreeOutputs: (request) => inv(IpcChannels.storageWorktreeOutputs, request),
   scanIdleWorktrees: (request) => inv(IpcChannels.storageIdleWorktrees, request),
-  removeWorktrees: (roots) => inv(IpcChannels.storageRemoveWorktrees, roots),
+  removeWorktrees: (targets) => inv(IpcChannels.storageRemoveWorktrees, targets),
   listRunnerImages: () => inv(IpcChannels.storageRunnerImages),
   removeRunnerImage: (name) => inv(IpcChannels.storageRemoveRunnerImage, name),
   clearAppCaches: () => ipcRenderer.invoke(STORAGE_CLEAR_CACHES_CHANNEL),

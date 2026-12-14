@@ -278,6 +278,7 @@ export const PHONE_DENIED_FOREVER: PhoneDeniedGroup = {
     // Removes checkouts on the computer to free its disk: only the person at it decides that.
     'storage:removeRunnerImage',
     'storage:removeWorktrees',
+    'storage:worktreeOutputs',
   ],
   // `cloud:` / `sync:`: the computer's Nekko Cloud token and sync keys. A phone signs in to Nekko Cloud itself.
   prefixes: ['cloud:', 'dialog:', 'oauth:', 'remote:', 'shell:', 'sync:', 'update:'],
