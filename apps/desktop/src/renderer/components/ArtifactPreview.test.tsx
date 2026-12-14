@@ -56,13 +56,21 @@ describe('artifact previews', () => {
     // The full-window overlay is not mounted until the user asks for it.
     expect(renderToStaticMarkup(<MermaidDiagram code="graph TD; A-->B" />)).not.toContain('data-mermaid-fullscreen');
   });
-  it('uses a transparent, scriptless diagram document on a borderless dotted host', () => {
+  it('keeps inline diagrams transparent and preserves the hover target', () => {
     const doc = diagramDocument('<svg/>');
-    expect(doc).toContain('background:transparent');
-    expect(doc).not.toContain('background:#fff');
+    expect(doc).toContain('body{background:transparent}');
+    expect(doc).not.toContain('radial-gradient');
     const html = renderToStaticMarkup(<MermaidDiagram code="graph TD; A-->B" />);
+    expect(html).toContain('group/diagram');
+    expect(html).not.toMatch(/diagram-canvas|diagram-card/);
+    expect(html).toContain('Mermaid source');
+  });
+  it('keeps the dotted canvas in file previews and the full window', () => {
+    const doc = diagramDocument('<svg/>', { background: '#222', line: '#aaa' });
+    expect(doc).toContain('background-color:#222');
+    expect(doc).toContain('radial-gradient');
+    const html = renderToStaticMarkup(<MermaidDiagram code="graph TD; A-->B" canvas />);
     expect(html).toContain('diagram-canvas diagram-card');
-    expect(html).not.toContain('border border-line p-3');
     const zoom = renderToStaticMarkup(<ZoomFrame srcDoc={doc} title="t" />);
     expect(zoom).toContain('diagram-canvas');
     expect(zoom).not.toContain('bg-white');
