@@ -26,16 +26,13 @@ export function engineOf(model: Pick<LocalModel, 'format' | 'preset'>, engines: 
  * pick is saved to that variant's load settings, which every load uses (the
  * drawer below, a chat, the engine starting).
  */
-export function ModelSetup({ variants, models, engines, onChanged, draftsToGet = [], onOpenFamily }: {
+export function ModelSetup({ variants, models, engines, onChanged }: {
   /** The family's runnable files, biggest loaded first. */
   variants: LocalModel[];
   /** Everything on disk, where drafts are found. */
   models: LocalModel[];
   engines: EngineOption[];
   onChanged: () => void;
-  /** Drafts named for this model that are on Hugging Face but not here yet: family key and name. */
-  draftsToGet?: { key: string; name: string }[];
-  onOpenFamily?: (key: string) => void;
 }) {
   const pushToast = useStore((s) => s.pushToast);
   const [variantId, setVariantId] = useState(variants[0]?.id);
@@ -101,12 +98,6 @@ export function ModelSetup({ variants, models, engines, onChanged, draftsToGet =
           <span className="models-setup-value text-ink-faint" data-model-setup-draft>None on this machine</span>
         )}
       </label>
-      {draftsToGet.length > 0 && (
-        <p className="models-setup-note">
-          A draft for this model is on Hugging Face:{' '}
-          {draftsToGet.map((d, i) => <span key={d.key}>{i > 0 && ', '}<button type="button" className="text-accent hover:underline" onClick={() => onOpenFamily?.(d.key)} data-model-setup-get-draft>{d.name}</button></span>)}
-        </p>
-      )}
     </div>
   );
 }
