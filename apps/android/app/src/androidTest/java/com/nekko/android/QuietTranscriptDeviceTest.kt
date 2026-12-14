@@ -76,6 +76,10 @@ Now fix the dark theme preview too"""
                 }
             }
         }
+        val expected = if (before) marker.content else "Show summary"
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(hasText(expected, substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
         compose.waitForIdle()
         shot("compaction-closed")
         if (before) return
@@ -105,7 +109,21 @@ Now fix the dark theme preview too"""
 
     private fun shot(name: String) {
         Thread.sleep(500)
-        val bitmap = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot() ?: error("No screenshot for $name")
+        // Compose may be idle before the emulator presents the app's first frame.
+        // Require ink below the prompt, outside the status and navigation bars.
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        var frame: Bitmap? = null
+        compose.waitUntil(10_000) {
+            val image = automation.takeScreenshot() ?: return@waitUntil false
+            val drawn = (image.height / 7 until image.height / 2 step 3).any { y ->
+                (image.width / 20 until image.width / 2 step 3).count { x ->
+                    android.graphics.Color.green(image.getPixel(x, y)) < 180
+                } > 10
+            }
+            if (drawn) frame = image else image.recycle()
+            drawn
+        }
+        val bitmap = checkNotNull(frame) { "No screenshot for $name" }
         val dir = File(ApplicationProvider.getApplicationContext<NekkoApp>().getExternalFilesDir(null), "evidence").apply { mkdirs() }
         File(dir, "quiet-$name-${if (before) "before" else "after"}.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
