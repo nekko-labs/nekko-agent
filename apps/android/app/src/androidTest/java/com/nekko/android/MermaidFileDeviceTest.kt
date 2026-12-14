@@ -75,10 +75,29 @@ class MermaidFileDeviceTest {
         // The same capture harness runs against the pre-picker baseline.
         if (compose.onAllNodes(hasTestTag("mermaid.theme")).fetchSemanticsNodes().isNotEmpty()) {
             compose.onNodeWithTag("mermaid.theme").performClick()
+            compose.waitUntilAtLeastOneExists(androidx.compose.ui.test.hasText("Fun"), timeoutMillis = 5_000)
             compose.waitForIdle()
+            // The dropdown is a separate window. Wait for its first composited frame.
+            InstrumentationRegistry.getInstrumentation().uiAutomation.waitForIdle(500, 5_000)
             shot("picker")
             compose.onNodeWithText("Fun").performClick()
             compose.waitUntilAtLeastOneExists(androidx.compose.ui.test.hasContentDescription("Diagram theme: Fun"), timeoutMillis = 20_000)
+            // Selection changes immediately, while the preview is rasterized asynchronously.
+            compose.waitUntil(timeoutMillis = 20_000) {
+                val image = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot() ?: return@waitUntil false
+                try {
+                    (0 until image.height step 4).any { y ->
+                        (0 until image.width step 4).any { x ->
+                            val pixel = image.getPixel(x, y)
+                            android.graphics.Color.red(pixel) > 245 && android.graphics.Color.green(pixel) in 120..215 &&
+                                android.graphics.Color.blue(pixel) in 95..190
+                        }
+                    }
+                } finally {
+                    image.recycle()
+                }
+            }
+            shot("fun")
         }
     }
 
