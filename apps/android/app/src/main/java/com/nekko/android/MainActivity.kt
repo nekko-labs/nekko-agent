@@ -68,6 +68,8 @@ class MainActivity : FragmentActivity() {
         }
         setContent {
             val choice by app.themePrefs.choice.collectAsStateWithLifecycle()
+            // A plugin theme can change its colours under the same id.
+            app.themePrefs.pluginThemes.collectAsStateWithLifecycle().value
             val look = ThemeResolver.resolve(choice, isSystemInDarkTheme())
             // The seasonal icons (Spooky #2118, Winter #2411): switched when the app goes to the background.
             themePreset = look.preset?.id

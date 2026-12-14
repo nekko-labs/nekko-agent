@@ -329,10 +329,8 @@ export function estimateRowHeight(row: TranscriptRow, width: number): number {
   if (row.kind === 'activity') return 22 + gap;
   if (row.kind === 'prs') return row.urls.length * (row.live ? 90 : 46) + gap;
   if (row.kind === 'stats') return 18 + gap;
-  // An older summary folds to its divider; the latest shows its text.
-  if (row.kind === 'compaction') {
-    return (row.latest ? 96 + Math.ceil(row.message.content.length / Math.max(30, width / 7.6)) * 21 : 40) + gap;
-  }
+  // All summaries start closed. The measured row takes over on disclosure.
+  if (row.kind === 'compaction') return (width < 420 ? 148 : 124) + gap;
   const m = row.message;
   const user = m.role === 'user';
   const perLine = Math.max(20, Math.floor(((user ? 0.85 : 1) * Math.max(240, width)) / 7.6));

@@ -21,6 +21,10 @@ sealed interface Block {
     data class User(override val id: String, val text: String, val at: Long? = null, val thumbs: List<String> = emptyList()) : Block {
         val images: Int get() = thumbs.size
     }
+    data class Compaction(
+        override val id: String, val summary: String, val at: Long?, val count: Long?,
+        val before: Long?, val after: Long?, val estimated: Boolean,
+    ) : Block
     data class Assistant(
         override val id: String,
         val text: String,
@@ -75,6 +79,14 @@ object Transcript {
         val out = ArrayList<Block>()
         val toolIndex = HashMap<String, Int>()
         for (m in messages) {
+            val result = m.compaction
+            if (result != null) {
+                out += Block.Compaction(
+                    m.id, m.content, result.long("completedAt") ?: m.createdAt.takeIf { result.str("by") == "claude-code" },
+                    result.long("summarized"), result.long("tokensBefore"), result.long("tokensAfter"), result.bool("estimated"),
+                )
+                continue
+            }
             when (m.role) {
                 "user" -> out += Block.User(
                     m.id,
@@ -191,6 +203,7 @@ object Transcript {
         val extra = live.filter { b ->
             when (b) {
                 is Block.User -> false
+                is Block.Compaction -> false // saved markers are never live deltas
                 is Block.Tool -> b.id !in toolIds
                 is Block.Assistant -> b.text.isBlank() || b.text.trim() !in replies
             }

@@ -536,6 +536,14 @@ pub(crate) mod tree {
             }
         }
 
+        pub fn kill_owned_job(&self) -> bool {
+            if self.job.is_null() {
+                return false;
+            }
+            // SAFETY: this handle is the private job created for this command.
+            unsafe { TerminateJobObject(self.job, 1) != 0 }
+        }
+
         pub fn kill(&self) {
             if !self.job.is_null() {
                 // SAFETY: the handle is open until drop.

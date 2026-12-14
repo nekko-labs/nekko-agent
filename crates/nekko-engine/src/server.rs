@@ -259,6 +259,13 @@ struct VramFill {
 /// Overload protection's default floor: a load stops before less than this
 /// is left free, so the machine stays usable (`overloadReserveMB`).
 const OVERLOAD_RESERVE_MB: f64 = 500.0;
+// Machine safety is independent of the optional graphics reserve. An isolated
+// test daemon can share Windows commit with another daemon's resident models.
+const SYSTEM_FLOOR: f64 = 1024.0 * 1024.0 * 1024.0;
+
+fn critical(left: Option<f64>) -> bool {
+    left.is_some_and(|n| n < SYSTEM_FLOOR)
+}
 /// What a load must have taken before a shortage is put down to it: memory
 /// that was already short when it began is someone else's doing.
 const OVERLOAD_BLAME_BYTES: f64 = 128.0 * 1024.0 * 1024.0;
@@ -1453,10 +1460,12 @@ impl ModelServer {
             l.vram = Some(VramFill { total, before: free, free, need: need.unwrap_or(size * gpu_share) });
         }
         let reserve = self.overload_reserve();
-        let ram_before = match reserve {
-            Some(_) => self.env.ram_headroom().await,
-            None => None,
-        };
+        let ram_before = self.env.ram_headroom().await;
+        if critical(ram_before) {
+            let message = "Not loaded: less than 1 GiB of system memory or Windows commit available. Unload an unused model or close other apps first.";
+            self.set_error(id, message);
+            return reply(false, message.to_string());
+        }
 
         let spec = json!({
             "modelId": id,
@@ -1517,14 +1526,20 @@ impl ModelServer {
         let watch = self.watch_load(
             id.to_string(),
             measured_load.map(|(free, _)| (free, size * gpu_share)),
-            reserve.map(|r| (r, before.filter(|_| guards_graphics_memory(runtime)), ram_before)),
+            Some((
+                reserve.unwrap_or(0.0),
+                before.filter(|_| reserve.is_some() && guards_graphics_memory(runtime)),
+                ram_before,
+            )),
         );
         let outcome = tokio::select! {
             outcome = self.daemon.spawn(Value::Object(spec)) => outcome,
             what = watch => {
                 let reserve = reserve.unwrap_or(OVERLOAD_RESERVE_MB * 1024.0 * 1024.0);
                 let name = model.get("name").and_then(Value::as_str).unwrap_or(id);
-                let message = overload_message(name, what, reserve);
+                let message = if what != Overload::Graphics && reserve <= SYSTEM_FLOOR {
+                    format!("Stopped loading {name}: less than 1 GiB of system memory or Windows commit available. Unload an unused model or close other apps first.")
+                } else { overload_message(name, what, reserve) };
                 self.say(format!("Overload protection stopped loading {id}."));
                 self.set_error(id, &message);
                 return reply(false, message);
@@ -1718,7 +1733,8 @@ impl ModelServer {
                 if overloaded(reserve, vram_before, free) {
                     return Overload::Graphics;
                 }
-                if ram_before.is_some() && overloaded(reserve, ram_before, self.env.ram_headroom().await) {
+                let left = self.env.ram_headroom().await;
+                if critical(left) || overloaded(reserve, ram_before, left) {
                     return if self.env.commit_bound().await { Overload::Commit } else { Overload::System };
                 }
             }
@@ -2160,6 +2176,14 @@ mod tests {
         // The load's graphics reading goes, so the guard cannot trip on the card.
         let before = Some(8192.0 * MIB).filter(|_| guards_graphics_memory("bloomery"));
         assert!(!overloaded(500.0 * MIB, before, Some(200.0 * MIB)));
+    }
+
+    #[test]
+    fn emergency_floor_does_not_require_a_previous_sample_or_opt_in() {
+        assert!(critical(Some(0.0)));
+        assert!(critical(Some(SYSTEM_FLOOR - 1.0)));
+        assert!(!critical(Some(SYSTEM_FLOOR)));
+        assert!(!critical(None));
     }
 
     #[test]

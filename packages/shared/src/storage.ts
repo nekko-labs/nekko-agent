@@ -31,6 +31,8 @@ export interface IdleWorktree {
   projectName?: string;
   branch?: string | null;
   head: string;
+  /** Opaque identity for this repository, linked checkout incarnation, branch/head and eligibility reason. */
+  reviewKey?: string;
   /** From the last measurement; `null` when not measured yet. */
   bytes: number | null;
   /** Every commit is on a remote, or its branch's PR merged at this head. */
@@ -48,6 +50,9 @@ export interface IdleScanProgress {
   preview?: IdlePreview | null;
 }
 
+/** Use the reviewed target form to refuse deletion if the checkout or eligibility changed. */
+export type RemoveWorktreeTarget = string | { root: string; expectedReviewKey: string };
+
 export interface RemoveWorktreesResult { removed: string[]; freed: number; failed: { root: string; error: string }[] }
 
 /** A folder in `<data>/runners` holding a VM image (`storage:runnerImages`). */
@@ -59,4 +64,13 @@ export interface RunnerImage {
   /** Runners use it, a build can resume from it, or a runner names it: never removable. */
   inUse: boolean;
   kind: 'macos' | 'linux' | 'cache' | 'unfinished' | 'previous' | 'other';
+}
+
+export interface WorktreeOutput { root: string; path: string; bytes: number; token: string }
+export interface WorktreeOutputPreview { offered: WorktreeOutput[]; kept: number }
+export interface WorktreeOutputResult { files: number; freed: number; complete: boolean }
+export interface WorktreeOutputsAction {
+  (request: { action: 'available' }): Promise<boolean>;
+  (request: { action: 'preview' }): Promise<WorktreeOutputPreview>;
+  (request: { action: 'clean'; root: string; token: string }): Promise<WorktreeOutputResult>;
 }

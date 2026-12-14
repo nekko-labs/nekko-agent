@@ -111,6 +111,9 @@ const ToolActivityGroup = memo(function ToolActivityGroup({ items, streaming = f
     : streaming && lastRow ? rowHeadline(lastRow, true)
     : toolCount ? summarizePurposes(calls) : 'Thought it through';
   const ordinary = agents.length === 0 && !watchOnly;
+  // A deliberate expansion should reach the calls in one click. Keep the
+  // automatic live preview compact and preserve groups that separate work.
+  const showPurposeRows = ordinary && (openState !== true || rows.length > 1);
   // The tip lists each group with its count, then lone calls by their purpose.
   const hoverText = [summary, ...rows.flatMap((r) => (r.kind === 'group' ? [`• ${rowHeadline(r, false)} (${r.calls.length})`] : r.step.item.kind === 'tool' ? [`• ${rowHeadline(r, false)}`] : []))].join('\n');
   return (
@@ -140,7 +143,7 @@ const ToolActivityGroup = memo(function ToolActivityGroup({ items, streaming = f
       {!open && watchOnly && <WatchThen text={thenSummary(parseWatchCall(lastWatch.call).prompt)} className="pl-10" />}
       {open && (
         <ol className={`mt-0.5 ${agents.length || watchOnly ? '' : 'ml-2 border-l border-line pl-3'}`}>
-          {ordinary ? rows.map((r) => r.kind === 'group' ? (
+          {showPurposeRows ? rows.map((r) => r.kind === 'group' ? (
             <PurposeGroupRow
               key={`g_${stepKey(r.steps[0].item, r.steps[0].index - 1)}`}
               row={r}

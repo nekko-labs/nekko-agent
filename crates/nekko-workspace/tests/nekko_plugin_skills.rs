@@ -57,6 +57,8 @@ fn a_plugin_skill_is_listed_and_named_for_its_plugin() {
     let defs = skills::resolve_skill_defs(data.path(), &home, &[]);
     let d = defs.iter().find(|s| s["name"] == "kit:review").unwrap();
     assert_eq!(d["source"], "plugin", "workflow steps list it with the plugins");
+    // A chat's Approach skills (`nekko_turn::plan::picked_skills`) are read off these defs by name and template, so a plugin's skill reaches the system prompt.
+    assert!(d["template"].as_str().is_some_and(|t| t.contains("Read the diff")), "{d}");
     assert_eq!(d["allowedTools"], serde_json::json!([]), "nor do workflow steps take its allowed-tools (#4337)");
 
     let runnable = skills::runnable_skills(data.path(), &home, &[]);

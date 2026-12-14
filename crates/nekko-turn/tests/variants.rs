@@ -9,6 +9,28 @@ use serde_json::{Value, json};
 use std::path::Path;
 use std::sync::Mutex;
 
+#[test]
+fn compaction_keeps_the_cut_and_measures_only_live_history() {
+    let messages = vec![
+        json!({"role":"user", "content":"archived".repeat(500)}),
+        summary_message("old", "previous", 1, &json!(1)),
+        json!({"role":"assistant", "content":"work ".repeat(200), "createdAt":2}),
+        json!({"role":"user", "content":"recent question", "createdAt":3}),
+    ];
+    let plan = CompactionPlan { base: 1, summarized: 3, recent: messages[3..].to_vec(), text: String::new(), created_at: Some(json!(2)) };
+    let marker = compaction_result(&messages, &plan, "new", "summary", json!(4));
+    let result = &marker["compaction"];
+    assert_eq!(marker["createdAt"], 2);
+    assert_eq!(result["completedAt"], 4);
+    assert_eq!(result["estimated"], true);
+    assert_eq!(result["tokensBefore"], estimate_transcript_tokens(&messages[1..]));
+    let (_, continued) = continued_chat("Title", &marker, &plan.recent);
+    let compacted = compacted_transcript(&messages, &plan, &marker).unwrap();
+    assert_eq!(result["tokensAfter"], estimate_transcript_tokens(&continued));
+    assert_eq!(result["tokensAfter"], estimate_transcript_tokens(&compacted));
+    assert!(estimate_transcript_tokens(&continued) > estimate_transcript_tokens(&continued[..1]));
+}
+
 fn golden() -> Value {
     let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("golden").join("variants.json");
     serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap()

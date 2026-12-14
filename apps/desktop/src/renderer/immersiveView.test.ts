@@ -17,7 +17,7 @@ const wall: CommandWallState = {
 const im = immerse({ key: 'design', hero: 'chat-a' });
 
 describe('isImmersivePane', () => {
-  it('takes designs, artifacts and the browser, never code or a folder', () => {
+  it('takes designs, artifacts and the browser on the wall itself, never code or a folder', () => {
     expect(isImmersivePane({ kind: 'file', refId: 'C:/p/nekko-designs/checkout-design.html' })).toBe(true);
     expect(isImmersivePane({ kind: 'file', refId: '/p/reports/q3.md' })).toBe(true);
     expect(isImmersivePane({ kind: 'file', refId: '/p/shot.png' })).toBe(true);
@@ -29,7 +29,7 @@ describe('isImmersivePane', () => {
 });
 
 describe('immersiveOpenings', () => {
-  it('lists wall windows first, then companions of chats on the wall', () => {
+  it('lists wall windows first, then every companion of a chat on the wall, code and folders included (#4928)', () => {
     const page: WbPane = { id: 'p-page', kind: 'file', refId: '/p/index.html' };
     const wallRoot: WbNode = { id: 's', dir: 'row', children: [chatA, page], sizes: [0.5, 0.5] };
     const companions: Record<string, WbPane[]> = {
@@ -39,6 +39,8 @@ describe('immersiveOpenings', () => {
     expect(immersiveOpenings(wallRoot, (id) => companions[id] ?? [])).toEqual([
       { key: 'p-page', hero: '/p/index.html' },
       { key: 'c-web', hero: 'chat-a' },
+      { key: 'c-dir', hero: 'chat-a' },
+      { key: 'c-ts', hero: 'chat-a' },
     ]);
   });
 });
@@ -131,5 +133,14 @@ describe('followOpenings', () => {
     const held = immerse(design);
     expect(followOpenings(new Set(['design', 'browser']), [design], held)).toBe(held);
     expect(followOpenings(new Set(['design']), [], held)).toBeNull();
+  });
+
+  it('keeps the screen while another window beside the same agent is still open (#4928)', () => {
+    const code = { key: 'code', hero: 'chat-a' };
+    const held = { ...immerse(code), monitors: false };
+    // The newer one closes; the older one beside chat-a takes over, what was released stays released.
+    expect(followOpenings(new Set(['design', 'code']), [design], held)).toEqual({ ...held, key: 'design' });
+    // A window beside another agent does not hold it.
+    expect(followOpenings(new Set(['code', 'browser']), [page], held)).toBeNull();
   });
 });

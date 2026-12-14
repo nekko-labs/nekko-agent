@@ -400,6 +400,7 @@ async fn prepare_sub_agent(
         "memory",
         "guidance",
         "toolApproach",
+        "orchestrationMode",
         "offline",
         "cloudOnly",
         "incognito",
@@ -421,6 +422,7 @@ fn same_policy(parent: &Value, live: &Value, settings: &Value, current: &Value) 
         && [
             "id",
             "orchestrate",
+            "orchestrationMode",
             "mode",
             "providerId",
             "modelId",
@@ -488,7 +490,7 @@ pub(crate) async fn discover(ctx: &Ctx, req: &Value) -> Result<Vec<Value>, Strin
     let settings = crate::settings::of_chat(ctx, s(req, "sessionId").unwrap_or_default()).await;
     if js::truthy(parent.get("incognito"))
         || crate::connections::offline(&parent)
-        || !nekko_turn::plan::allows_spawn(settings.get("orchestration"))
+        || crate::orchestrate_state::strategy(&parent, &settings) == "solo"
         || js::truthy(parent.get("archivedAt"))
         || js::truthy(parent.pointer("/home/deviceId"))
         || crate::worktrees::execution_mode(&parent) == "sandbox"
@@ -541,7 +543,7 @@ pub async fn prepare(ctx: &Ctx, req: &Value) -> Value {
         return json!({ "error": "Offline or incognito chats cannot start or resume sub-agents." });
     }
     let settings = crate::settings::of_chat(ctx, s(&parent, "id").unwrap_or_default()).await;
-    if !nekko_turn::plan::allows_spawn(settings.get("orchestration"))
+    if crate::orchestrate_state::strategy(&parent, &settings) == "solo"
         || js::truthy(parent.get("archivedAt"))
         || js::truthy(parent.pointer("/home/deviceId"))
         || crate::worktrees::execution_mode(&parent) == "sandbox"

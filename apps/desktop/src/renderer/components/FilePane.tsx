@@ -607,7 +607,7 @@ function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = fals
           ) : isHtml && preview ? (
             <ArtifactPreview source={content} title={name} path={path} reloadKey={saved?.at ?? 0} onTextEdit={editable && !/\.svg$/i.test(path) ? textEdit : undefined} />
           ) : isMermaid && preview ? (
-            <MermaidDiagram code={content} />
+            <MermaidDiagram code={content} canvas />
           ) : isMd && preview ? (
             <div className={MD_WIDTH_CLASS[mdWidth]}><Markdown text={content} doc basePath={dir} autoLoadImages={mdAutoLoadImages} /></div>
           ) : (

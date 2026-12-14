@@ -11,12 +11,12 @@ area: desktop
 
 ## The rail
 
+Inline groups (#4833) implemented 2026-12-14. Checked in a hidden Windows Electron renderer at 1280×820 and 1024×520. Packaged builds and the Local Web UI were not checked separately.
+
 - Default order: **Agents, Library, Models, Code** (Git, Automations), **Extras** (Skills, Connectors, Plugins, then Fleet, Training, Design and Memory when their experimental switch is on), **Settings**, then Send feedback below the divider. Models moved above Code, and More became Extras, on 2026-12-11 (Philip, #4684). Extras keeps the id `more` in saved settings.
-- **Code** and **Extras** are group heads: a click slides a **sub-panel** out from under the rail's edge, with the group's rows starting level with their head (higher when they need the room). The rail itself never moves or changes height. Clicking the other head swaps the rows in the same sub-panel with a short crossfade; clicking the same head slides it back. `[2026-12-11, #4684]`
-- The sub-panel closes when a page is chosen, 250ms after the pointer leaves the rail and the sub-panel, on a press anywhere else, and on Escape. The rail stays open while it is out. It is never left open between launches.
-- From the keyboard, Enter on a head opens the sub-panel and moves to its first row; Escape, or choosing a page, returns to the head. Closed, its rows cannot be focused or read out. `aria-expanded` on the head carries the state.
-- Motion is one transform, 240ms out and 180ms back, which can turn round midway. Under Reduce Motion the sub-panel only fades.
-- A head lights up when one of its pages is open, and so does that page's row in the sub-panel.
+- **Code** and **Extras** expand down inside the desktop and Local Web UI rail, not beside it (#4833). Each heading toggles its own indented rows. Both can stay open while choosing pages or moving away. Both start closed on launch.
+- Enter or Space on a heading opens the group and focuses its first visible row. Escape inside an expanded section collapses just that section and returns focus to its heading. Headings expose their expanded state and closed rows cannot take focus or be read out.
+- Each section opens as one block, with only a fade under Reduce Motion. The rail scrolls on short windows. Its single selection tile follows the current page, or the group heading when the page is folded away.
 - Drag, or Alt+Up / Alt+Down, reorders an item among its siblings only: top-level items among themselves, a group's rows within the group. The order is the existing `navOrder` setting, which now holds the group ids too. A saved order from before the groups gets them once (`navOrderVersion` 3): Code right after Library, Extras right before Settings, everything else where the person put it. One from before 2026-12-11 gets Models above Code once (`navOrderVersion` 5), unless it already was.
 - Phones keep their bottom tab bar; nothing changes there.
 
@@ -37,7 +37,7 @@ The Skills and Connectors shortcuts at the top of the Settings rail, and the "Ba
 
 ## Boundaries
 
-No new permissions, credentials, network calls or stored data beyond the `sidebarViews` and `navOrder` settings and the remembered rail in local storage. Decisions: [0170](../../docs/decisions/0170-the-desktop-rail-groups-pages-under-code-and-more.md), and [0180](../../docs/decisions/0180-rail-groups-slide-out-and-a-chat-swipes-in-two-stages.md) for the sub-panel.
+No new permissions, credentials, network calls or stored data beyond the `sidebarViews` and `navOrder` settings and the remembered rail in local storage. Decisions: [0170](../../docs/decisions/0170-the-desktop-rail-groups-pages-under-code-and-more.md), and [0180](../../docs/decisions/0180-rail-groups-slide-out-and-a-chat-swipes-in-two-stages.md) for the former sub-panel. [0182](../../docs/decisions/0182-inline-rail-groups.md) supersedes that part only.
 
 ## Plugins under Extras (2026-12-10, #4666)
 

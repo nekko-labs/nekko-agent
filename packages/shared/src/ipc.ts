@@ -51,6 +51,13 @@ export function sessionGetArgs(id: string, opts?: { pictures?: 'refs' | 'inline'
   return opts?.pictures === 'refs' && !id.startsWith('@') ? [id, { pictures: 'refs' }] : [id];
 }
 
+/** Only portable pending media; never attach a device-local path to a draft. */
+export interface ComposerDraft {
+  text: string;
+  images: string[];
+  videos: string[];
+}
+
 /** Invoke (request/response) channels. */
 export const IpcChannels = {
   settingsGet: 'settings:get',
@@ -193,6 +200,8 @@ export const IpcChannels = {
   /** One picture a chat names as `nekko-blob:<name>`, as a data URL (`session:blob`). */
   sessionBlob: 'session:blob',
   sessionDelete: 'session:delete',
+  sessionGetComposerDraft: 'session:getComposerDraft',
+  sessionSetComposerDraft: 'session:setComposerDraft',
   sessionSetWorkspace: 'session:setWorkspace',
   sessionSetSupportingWorkspaces: 'session:setSupportingWorkspaces',
   chatSend: 'chat:send',
@@ -306,6 +315,7 @@ export const IpcChannels = {
   storageUsage: 'storage:usage',
   storageDisk: 'storage:disk',
   storageIdleWorktrees: 'storage:idleWorktrees',
+  storageWorktreeOutputs: 'storage:worktreeOutputs',
   storageMergedReminder: 'storage:mergedReminder',
   storageRemoveWorktrees: 'storage:removeWorktrees',
   storageRunnerImages: 'storage:runnerImages',
@@ -329,6 +339,7 @@ export const IpcChannels = {
   /** What Privacy Shield would hide from a cloud model in a chat and its draft. */
   privacyPreview: 'privacy:preview',
   attachmentImport: 'attachment:import',
+  attachmentNormalizeHeic: 'attachment:normalizeHeic',
   /** A phone's clip, in pieces (#2777); the daemon answers it. */
   attachmentUpload: 'attachment:upload',
   imageFetch: 'image:fetch',
@@ -403,6 +414,7 @@ export const IpcChannels = {
   pluginsClaudeCode: 'plugins:claudeCode',
   pluginsCatalog: 'plugins:catalog',
   pluginsCatalogInspect: 'plugins:catalogInspect',
+  pluginsCatalogImage: 'plugins:catalogImage',
   pluginsCatalogInstall: 'plugins:catalogInstall',
   pluginsRefreshKillList: 'plugins:refreshKillList',
   /** From a Git URL (#4825): `{ url, ref? }`, then `approve?`. Not offered to phones. */
@@ -1180,7 +1192,12 @@ export interface NekkoApi {
    * pictures, reasoning or tool output.
    */
   finderChatText(ids: string[]): Promise<Record<string, import('./session-summary.js').FinderChatText | null>>;
-  deleteSession(id: string): Promise<void>;
+  /** Unsent composer state on the chat host, separate from the transcript. */
+  getComposerDraft(sessionId: string): Promise<{ revision: string; draft: ComposerDraft | null }>;
+  /** Compare-and-swap. Rejects a stale revision with `composer-draft-conflict`. */
+  setComposerDraft(sessionId: string, revision: string, draft: ComposerDraft | null): Promise<{ revision: string }>;
+  /** A sweep should pass `onlyIfNoComposerDraft` to protect drafts newer than its summary. */
+  deleteSession(id: string, opts?: { onlyIfNoComposerDraft: true }): Promise<void>;
   setSessionWorkspace(sessionId: string, workspaceId?: string): Promise<Session | null>;
   setSessionSupportingWorkspaces(sessionId: string, workspaceIds: string[]): Promise<Session | null>;
   setSessionAttachments(sessionId: string, paths: string[]): Promise<Session | null>;
@@ -1302,7 +1319,7 @@ export interface NekkoApi {
   specPath(sessionId: string): Promise<string | null>;
   setSessionOptions(
     id: string,
-    patch: Partial<Pick<Session, 'title' | 'pinned' | 'tags' | 'chatGroup' | 'order' | 'mode' | 'disabledTools' | 'effort' | 'disabledMcpServers' | 'disabledConnectors' | 'memory' | 'guidance' | 'toolApproach' | 'orchestrate' | 'offline' | 'cloudOnly' | 'incognito' | 'syncOff' | 'executionMode' | 'gitIsolation' | 'autoModel' | 'autoQuality' | 'autoProviderSwitch' | 'fusionPrimary' | 'workMode' | 'thinking' | 'providerId' | 'modelId' | 'chatType' | 'imageParams' | 'archivedAt' | 'privacy' | 'turnFailure' | 'allowedMcpTools' | 'knownRecipients' | 'profileId'>>,
+    patch: Partial<Pick<Session, 'title' | 'pinned' | 'tags' | 'chatGroup' | 'order' | 'mode' | 'disabledTools' | 'effort' | 'disabledMcpServers' | 'disabledConnectors' | 'memory' | 'guidance' | 'toolApproach' | 'orchestrate' | 'orchestrationMode' | 'offline' | 'cloudOnly' | 'incognito' | 'syncOff' | 'executionMode' | 'gitIsolation' | 'autoModel' | 'autoQuality' | 'autoProviderSwitch' | 'fusionPrimary' | 'approachSkills' | 'savedPromptIds' | 'thinking' | 'providerId' | 'modelId' | 'chatType' | 'imageParams' | 'archivedAt' | 'privacy' | 'turnFailure' | 'allowedMcpTools' | 'knownRecipients' | 'profileId'>>,
     /** `chatOnly` leaves the new-chat defaults alone, for a change the app made rather than the user. */
     opts?: { chatOnly?: boolean },
   ): Promise<Session | null>;
@@ -1350,6 +1367,8 @@ export interface NekkoApi {
    * other file. Returns the saved path. `dataUrl` is a `data:<mime>;base64,` URL.
    */
   importAttachment(sessionId: string, name: string, dataUrl: string): Promise<string>;
+  /** Decode supplied photo bytes on the local computer, with no arbitrary path reads. */
+  normalizeHeic?(dataUrl: string): Promise<string>;
   /** Reveal/open a path with the OS (desktop) or a URL (web). */
   openPath(path: string): Promise<void>;
 
@@ -1410,9 +1429,10 @@ export interface NekkoApi {
   getDiskSpace(): Promise<import('./storage.js').DiskSpace | null>;
   hasOldMergedWorktrees(): Promise<boolean>;
   /** What "Remove idle worktrees" would remove (clean, quiet 3 days, fully pushed or merged), and what it keeps. */
+  worktreeOutputs?: import('./storage.js').WorktreeOutputsAction;
   scanIdleWorktrees(request: import('./storage.js').IdleScanRequest): Promise<import('./storage.js').IdleScanProgress | null>;
   /** Remove these worktrees, each checked again first; branches are always kept. */
-  removeWorktrees(roots: string[]): Promise<import('./storage.js').RemoveWorktreesResult>;
+  removeWorktrees(targets: import('./storage.js').RemoveWorktreeTarget[]): Promise<import('./storage.js').RemoveWorktreesResult>;
   /** The CI runner image folders and which are in use. */
   listRunnerImages(): Promise<import('./storage.js').RunnerImage[]>;
   /** Remove one leftover runner image (refused for any in use). */
@@ -1589,6 +1609,8 @@ export interface NekkoApi {
   pluginCatalog?(refresh?: boolean): Promise<import('./plugins.js').PluginCatalog>;
   /** What installing a catalog plugin would do; its files are fetched and checked first. */
   inspectCatalogPlugin?(id: string): Promise<import('./plugins.js').CatalogInspection>;
+  /** One of a catalog plugin's listed pictures (its `preview` or a `screenshots` path) as a data URL, checked against the release. */
+  pluginCatalogImage?(id: string, path: string): Promise<import('./plugins.js').CatalogImage>;
   /** Installs or updates a catalog plugin; `approve` is the fingerprint the person was shown. */
   installCatalogPlugin?(id: string, approve?: string): Promise<import('./plugins.js').PluginInstallOutcome>;
   /** What installing a plugin from a Git repository would do (#4825): https URLs only, `ref` a branch, tag or commit. The repository is fetched and checked first. */

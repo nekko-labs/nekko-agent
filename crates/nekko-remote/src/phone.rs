@@ -2889,6 +2889,27 @@ mod tests {
         }
 
         #[test]
+        fn composer_draft_channels_require_a_computer_and_the_respective_access() {
+            let (_, _, computer) = with_device(COMPUTER);
+            let (_, _, phone) = with_device(PHONE);
+            for (channel, args, access, reason) in [
+                ("session:getComposerDraft", json!(["s1"]), DeviceAccess { read: false, change: true }, "read-off"),
+                (
+                    "session:setComposerDraft",
+                    json!(["s1", "", null]),
+                    DeviceAccess { read: true, change: false },
+                    "change-off",
+                ),
+            ] {
+                assert!(ask(&computer, channel, args.clone()).is_ok());
+                assert!(ask(&phone, channel, args.clone()).unwrap_err().contains("channel-denied"));
+                let (_, calls, denied) = with_device(PhoneDevice { access, ..COMPUTER });
+                assert!(ask(&denied, channel, args).unwrap_err().contains(reason));
+                assert!(calls.lock().unwrap().is_empty());
+            }
+        }
+
+        #[test]
         fn a_computer_still_cannot_reach_credentials_or_the_machine() {
             let (_, calls, computer) = with_device(COMPUTER);
             for c in [

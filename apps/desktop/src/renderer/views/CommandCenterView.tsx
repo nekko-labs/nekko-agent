@@ -24,6 +24,7 @@ export { LAYOUT_LABEL } from '../components/WallViewMenu.js';
 import { needsProviderSetup } from '../components/providers/providerSetup.js';
 import { newScreenLayout, reusableEmptyChat, shouldStartFromEmptyWall } from '../emptyWallStart.js';
 import { followOpenings, immersed, immersiveOpenings, settleImmersed, type Immersion } from '../immersiveView.js';
+import { WALL_PUSH_MS } from '../wallMotion.js';
 
 import { allPanes, type PaneKind } from '../layout.js';
 import {
@@ -254,6 +255,20 @@ export function CommandCenterView() {
     });
   }
   useEffect(() => { immersion.followed = followed; }, [followed]);
+  // A side window taking the screen or giving it back (#4928): for one push,
+  // the panels move on transforms only and the wall takes its new size in one
+  // frame (commandWallLayouts.css, [data-takeover]). Their width transitions
+  // laid the agent's window out again on every frame of the slide. Set while
+  // rendering, so the change and the takeover style land in the same frame.
+  const heldKey = board.im ? `${board.im.mode}/${board.im.agents}/${board.im.monitors}` : '';
+  const [takeover, setTakeover] = useState({ key: heldKey, on: false });
+  if (takeover.key !== heldKey) setTakeover({ key: heldKey, on: true });
+  useEffect(() => {
+    if (!takeover.on) return;
+    // Past a closing panel's own stay (usePanelPresence), so it has gone before the takeover style does.
+    const t = setTimeout(() => setTakeover((s) => (s.on ? { ...s, on: false } : s)), WALL_PUSH_MS + 80);
+    return () => clearTimeout(t);
+  }, [takeover]);
 
   useEffect(() => {
     window.nekko.getUsageSummary().then(setUsage);
@@ -595,7 +610,7 @@ export function CommandCenterView() {
           setArchivedId(null);
           setAddOpen(false);
         }} />
-      <div className="wall-workspace" data-dock-side={wall.dock.side}>
+      <div className="wall-workspace" data-dock-side={wall.dock.side} data-takeover={takeover.on || undefined}>
         <MonitorsDock state={wall} setState={setWall} tasks={tasks} running={running} now={now} sessions={sessions} providers={providers} usage={usage} onOpenChat={openWallChat} onOpenModels={() => setView('models')} />
         <div ref={agentWorkspaceRef} className="wall-agent-workspace" data-tabs="left">
       {agentsControlPresent && <div className="agent-panel-collapsed" data-panel-open={!panel.show} inert={panel.show} aria-hidden={panel.show || undefined}>
@@ -629,6 +644,7 @@ export function CommandCenterView() {
         onNewChat={newChat}
         onNewTerminal={newTerminal}
         onAddWindow={() => setAddOpen((open) => !open)}
+        takeover={takeover.on}
       />}
         </div>
       </div>

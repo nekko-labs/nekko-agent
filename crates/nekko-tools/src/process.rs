@@ -27,6 +27,21 @@ use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio::time::Instant;
+
+// Output from a noisy watcher is not proof that anyone still needs it.
+const LEASE: Duration = Duration::from_secs(3600);
+
+fn memory_report(m: &nekko_machine::memory::MemoryState) -> String {
+    let mib = |b: u64| b >> 20;
+    let mut text =
+        format!("Memory: {:?}. RAM: {} MiB available of {} MiB.", m.level, mib(m.available_bytes), mib(m.total_bytes));
+    if let (Some(left), Some(limit)) = (m.commit_available_bytes, m.commit_limit_bytes) {
+        text.push_str(&format!(" Commit: {} MiB available of {} MiB.", mib(left), mib(limit)));
+    }
+    text.push_str(" Stop finished jobs with kill_process. Avoid parallel heavy work when memory is low.");
+    text
+}
 use tokio::io::AsyncReadExt;
 use tokio::sync::Notify;
 
@@ -72,6 +87,7 @@ pub struct ProcessInfo {
 }
 
 struct Entry {
+    expires: Instant,
     info: ProcessInfo,
     /// Output not yet handed to the agent.
     unread: Vec<u16>,
@@ -155,6 +171,7 @@ impl Processes {
 
     fn set_exit(&self, id: &str, exit: Exit) {
         if let Some(e) = lock(&self.entries).get_mut(id) {
+            e.tree = None;
             e.info.exit = Some(exit);
             e.info.ended_at = Some(nekko_js::now_ms());
         }
@@ -164,6 +181,15 @@ impl Processes {
     /// `startProcess`: start a command for a chat. Fails when the chat
     /// already has [`PROCESS_LIMIT`] running.
     pub fn start(self: &Arc<Self>, req: StartRequest<'_>, mirror: Mirror) -> Result<ProcessInfo, String> {
+        self.start_with_lease(req, mirror, LEASE)
+    }
+
+    fn start_with_lease(
+        self: &Arc<Self>,
+        req: StartRequest<'_>,
+        mirror: Mirror,
+        lease: Duration,
+    ) -> Result<ProcessInfo, String> {
         let running = lock(&self.entries)
             .values()
             .filter(|e| e.info.session_id == req.session_id && e.info.exit.is_none())
@@ -223,7 +249,14 @@ impl Processes {
                 let units: Vec<u16> = message.encode_utf16().collect();
                 lock(&self.entries).insert(
                     id.clone(),
-                    Entry { info: info.clone(), unread: units.clone(), all: units, tree: None, dropped: false },
+                    Entry {
+                        expires: Instant::now() + LEASE,
+                        info: info.clone(),
+                        unread: units.clone(),
+                        all: units,
+                        tree: None,
+                        dropped: false,
+                    },
                 );
                 mirror(&session, workspace.as_deref(), &message);
                 info.exit = None;
@@ -232,9 +265,17 @@ impl Processes {
             }
         };
         let tree = Arc::new(Tree::attach(&child));
+        let mut deadline = Instant::now() + lease;
         lock(&self.entries).insert(
             id.clone(),
-            Entry { info: info.clone(), unread: Vec::new(), all: Vec::new(), tree: Some(tree), dropped: false },
+            Entry {
+                expires: deadline,
+                info: info.clone(),
+                unread: Vec::new(),
+                all: Vec::new(),
+                tree: Some(tree.clone()),
+                dropped: false,
+            },
         );
 
         let (tx, mut rx) = tokio::sync::mpsc::channel::<(bool, Vec<u8>)>(64);
@@ -270,8 +311,27 @@ impl Processes {
             };
             let mut status = None;
             let mut open = true;
+            let mut expired = false;
             while open || status.is_none() {
                 tokio::select! {
+                    _ = tokio::time::sleep_until(deadline), if !expired => {
+                        if let Some(next) = lock(&me.entries).get(&id).map(|e|e.expires) && next > Instant::now() {
+                            deadline = next;
+                            continue;
+                        }
+                        expired = true;
+                        emit("[stopped: no read_process for one hour]\n");
+                        // Do not target a potentially recycled shell pid after exit.
+                        #[cfg(windows)]
+                        if !tree.kill_owned_job() && status.is_none() {
+                            let _ = child.start_kill();
+                        }
+                        #[cfg(unix)]
+                        tree.kill();
+                        // A descendant outside our group might still hold the pipes.
+                        open = false;
+                        rx.close();
+                    }
                     msg = rx.recv(), if open => match msg {
                         Some((is_err, chunk)) => {
                             let carry = if is_err { &mut err_carry } else { &mut out_carry };
@@ -281,6 +341,11 @@ impl Processes {
                     },
                     s = child.wait(), if status.is_none() => status = Some(s.ok()),
                 }
+            }
+            #[cfg(windows)]
+            if !expired {
+                // A detached helper may outlive its completed shell and close both pipes.
+                tree.kill_owned_job();
             }
             emit(&out_carry.finish());
             emit(&err_carry.finish());
@@ -337,6 +402,7 @@ impl Processes {
     /// `all`), waiting up to `wait_ms` when there is nothing yet and the
     /// process still runs. An exited process is forgotten once read.
     pub async fn read(&self, id: &str, wait_ms: Option<f64>, all: bool) -> Option<(ProcessInfo, String, bool)> {
+        lock(&self.entries).get_mut(id)?.expires = Instant::now() + LEASE;
         let wait = wait_ms.unwrap_or(0.0).clamp(0.0, READ_WAIT_MAX_MS);
         let wait = if wait.is_nan() { 0.0 } else { wait };
         let deadline = tokio::time::Instant::now() + Duration::from_millis(wait as u64);
@@ -568,13 +634,18 @@ pub async fn run_tool(call: &ToolCall, ctx: &ToolContext, procs: &Arc<Processes>
                 env: &env,
                 confine: Some(&confinement),
             };
+            if let Ok(left) = tokio::task::spawn_blocking(nekko_machine::memory::headroom).await
+                && left < nekko_machine::memory::CRITICAL_BYTES
+            {
+                return Ok(ToolResult::err(call, "Not started: less than 1 GiB of memory headroom. List jobs with read_process and stop finished work before retrying.".to_string()));
+            }
             match procs.start(req, mirror) {
                 Ok(info) => {
                     let pid = info.pid.map(|p| format!(", pid {p}")).unwrap_or_default();
                     Ok(ToolResult::ok(
                         call,
                         format!(
-                            "Started {}{pid}, in {cwd}. Call read_process with this id to see its output (wait_ms waits for more), kill_process to stop it. It stops when this chat stops.",
+                            "Started {}{pid}, in {cwd}. Call read_process with this id to see its output (wait_ms waits for more), kill_process to stop it. Stop it when done. It expires an hour after start or the last read by id.",
                             label(&info)
                         ),
                     ))
@@ -589,14 +660,15 @@ pub async fn run_tool(call: &ToolCall, ctx: &ToolContext, procs: &Arc<Processes>
                 _ => {
                     let list = procs.list(sid);
                     let now = nekko_js::now_ms();
-                    return Ok(ToolResult::ok(
-                        call,
-                        if list.is_empty() {
-                            "No background processes in this chat.".to_string()
-                        } else {
-                            list.iter().map(|p| describe_process(p, now)).collect::<Vec<_>>().join("\n")
-                        },
-                    ));
+                    let jobs = if list.is_empty() {
+                        "No background processes in this chat.".to_string()
+                    } else {
+                        list.iter().map(|p| describe_process(p, now)).collect::<Vec<_>>().join("\n")
+                    };
+                    let report = tokio::task::spawn_blocking(|| memory_report(&nekko_machine::memory::state(false)))
+                        .await
+                        .unwrap_or_else(|_| "Memory unavailable.".into());
+                    return Ok(ToolResult::ok(call, format!("{report}\n{jobs}")));
                 }
             };
             // Another chat's process is not this one's to read (or to drain).
@@ -786,6 +858,55 @@ mod tests {
         // An hour on, the other is forgotten too.
         assert_eq!(procs.evict_exited(minutes(61)), 1);
         assert!(procs.list("s").is_empty());
+    }
+
+    #[tokio::test]
+    async fn unattended_job_expires_but_read_by_id_renews_it() {
+        let procs = Processes::new();
+        let cwd = std::env::temp_dir().to_string_lossy().into_owned();
+        let start = |session_id| {
+            procs
+                .start_with_lease(
+                    StartRequest {
+                        session_id,
+                        workspace_id: None,
+                        command: if cfg!(windows) { "ping -n 30 127.0.0.1 >nul" } else { "sleep 30" },
+                        cwd: &cwd,
+                        name: None,
+                        env: &[],
+                        confine: None,
+                    },
+                    Arc::new(|_, _, _| {}),
+                    Duration::from_millis(300),
+                )
+                .unwrap()
+                .id
+        };
+        let stale = start("one");
+        let active = start("two");
+        procs.read(&active, None, false).await.unwrap();
+        procs.push_output(&stale, "noisy");
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while procs.list("one")[0].exit.is_none() {
+                tokio::time::sleep(Duration::from_millis(30)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert!(procs.get(&active).unwrap().exit.is_none());
+        assert_eq!(procs.kill_session("two"), 1);
+        assert!(procs.read(&stale, None, false).await.unwrap().1.contains("no read_process"));
+    }
+
+    #[test]
+    fn reports_headroom_not_other_app_names() {
+        let mut m = nekko_machine::memory::state(false);
+        m.commit_available_bytes = Some(512 << 20);
+        m.commit_limit_bytes = Some(4096 << 20);
+        m.top_app = Some(nekko_machine::memory::App { name: "private".into(), bytes: 0, processes: 1, pids: vec![42] });
+        let report = memory_report(&m);
+        assert!(report.contains("Commit: 512 MiB available of 4096 MiB"));
+        assert!(!report.contains("private"));
     }
 
     #[tokio::test]
