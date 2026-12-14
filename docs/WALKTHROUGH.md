@@ -304,7 +304,8 @@ In the desktop and Local Web UI message box, multiline code can use a single bac
 ### Diagrams, tables and code in replies
 
 Replies render Markdown: tables, code blocks with a copy button, images, and
-fenced ```` ```mermaid ```` diagrams drawn inline. Hover a diagram for **Copy**
+fenced ```` ```mermaid ```` diagrams drawn directly on the chat background.
+Hover anywhere over a diagram or tab to its controls for **Copy**
 (the Mermaid source) and **Expand**, which opens it in a full window where the
 mouse wheel zooms, dragging pans, and a double-click resets; Escape or Close
 returns to the chat. The assistant is asked to reach for a diagram when it
