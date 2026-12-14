@@ -3,6 +3,8 @@
 // Hidden, off-screen, non-focusable, blocked network, isolated profile.
 // Launch: NEKKO_LAYOUT_SANDBOX=connector-accounts-sandbox.cjs node layout-evidence-integration.cjs
 const { app, BrowserWindow, session, screen } = require('electron');
+/** A value as a JavaScript literal that is safe to splice into executeJavaScript (as the other sandboxes do). */
+const js = (v) => JSON.stringify(v).replace(/[<>/\u2028\u2029]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 const fs = require('node:fs');
 const path = require('node:path');
 const out = process.env.NEKKO_INTEGRATION_OUT;
@@ -32,7 +34,7 @@ app.whenReady().then(async () => {
   };
   const check = async (name, code) => { if (!(await run(code))) { await shot('failed').catch(() => {}); throw Error('check failed: ' + name + ' | dialog: ' + (await run("(document.querySelector('[role=dialog]') || {}).textContent"))); } report.checks.push(name); };
   // Click the first button (or label) in `scope` whose text matches `text`.
-  const press = (scope, text) => run(`(() => { const el = [...document.querySelector(${JSON.stringify(scope)}).querySelectorAll('button,label')].find(b => b.textContent.trim().startsWith(${JSON.stringify(text)})); if (!el) throw Error('no ${text} in ${scope}'); el.click(); })()`);
+  const press = (scope, text) => run(`(() => { const el = [...document.querySelector(${js(scope)}).querySelectorAll('button,label')].find(b => b.textContent.trim().startsWith(${js(text)})); if (!el) throw Error(${js(`no ${text} in ${scope}`)}); el.click(); })()`);
   const D = '[role=dialog]';
   try {
     await win.loadFile(path.join(out, 'index.html'));
@@ -71,7 +73,7 @@ app.whenReady().then(async () => {
       // Remount the page so it reads the accounts again.
       await run(`layoutFixture.store.getState().setView('command')`); await sleep(400);
       await run(`layoutFixture.store.getState().setView('connectors')`); await sleep(900);
-      await run(`(()=>{const s=layoutFixture.store;s.setState({settings:{...s.getState().settings, theme:${JSON.stringify(t.theme)}, themePreset:${JSON.stringify(t.preset)}}});s.getState().applyTheme();})()`);
+      await run(`(()=>{const s=layoutFixture.store;s.setState({settings:{...s.getState().settings, theme:${js(t.theme)}, themePreset:${js(t.preset)}}});s.getState().applyTheme();})()`);
       await sleep(500);
       await check(`${t.name}: accounts group under their service`, `document.querySelectorAll('[data-account-provider=google] [data-account]').length === 2 && !!document.querySelector('[data-account-provider=atlassian]') && !!document.querySelector('[data-account-provider=linear]')`);
       await check(`${t.name}: Not connected lists Microsoft, Trello and Discord`, `(() => { const t = document.querySelector('[data-connector-group=accounts-not-connected]').textContent; return ['Microsoft', 'Trello', 'Discord'].every(x => t.includes(x)); })()`);
