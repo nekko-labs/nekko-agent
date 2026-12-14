@@ -55,6 +55,23 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #4968 Desktop idle samples by history length and image content (2026-12-14)
+Area: GPU/memory | Result: diagnostic baseline, not a speed gate or a claim of savings.
+
+Windows 11, Electron 45 in packaged mode with the production renderer from 048e527eb and a fixed development daemon. One fresh disposable profile per row. No turns or local inference. Private commit below is different from Task Manager's private working set. Renderer includes the heap. GPU means Electron's GPU process, not VRAM or NVIDIA service containers.
+
+| Six visible chats, first idle sample | Heap after GC (MiB) | Renderer private (MiB) | GPU private (MiB) | Daemon private (MiB) |
+| --- | ---: | ---: | ---: | ---: |
+| 40 messages each | 17.3 | 117 | 400 | 14 |
+| 400 messages each | 18.9 | 122 | 404 | 19 |
+| 400 each + 12 PNG references | 23.1 | 125 | 484 | 21 |
+
+**Repeat:** use the hidden, non-focusable desktop setup from #4915. Feed six chats from scripts/perf/lib/seed.mjs into the 3 by 2 grid in scripts/perf/run.mjs. For the last case use the blob writer and deterministic 1280 by 720 PNGs from scripts/perf/pictures.mjs (seeds 900 through 911, one per last two user messages per chat). Wait four seconds after a composer is usable. At each stop collect renderer garbage, wait 170 ms and read CDP Runtime.getHeapUsage and Memory.getDOMCounters. Count all main composers, including hidden ones, and images with naturalWidth 1280. Read app.getAppMetrics private KiB and the child daemon's PrivateMemorySize64. Switch to Settings, sample after 1.2 seconds and again 11 seconds later, then return to Agents, sample after 3 seconds and after another 4.8 seconds.
+
+**Retention:** the image run had six composers and five matching images still mounted just after leaving. After the ten-second park in App.tsx both counts hit zero, nodes fell from 7,122 to 4,325, heap from 26.0 to 23.8 MiB, GPU from 547 to 282 MiB. After returning, six composers and five images came back. Heap stayed at 28.0 MiB and renderer at 145 MiB across the two return samples. Daemon private fell from 30 to 27 MiB. The text-only runs returned to one visible composer, so discard their return samples for six-pane comparisons. DOM counts cannot identify which cache holds memory. Remote image fetching has a separate 60-entry cache in remoteImages.ts; local blobs do not exercise it.
+
+**Regression check:** require matching pane and displayed image counts and zero mounted board editors after expiry. Run at least five matched pairs before treating a change as a win. Compare post-GC heap and private memory independently. Next, keep the image board fixed across repeated switches and a longer idle interval, identify growing retainers and compare a development build. This short sample does not explain a large long-running desktop.
+
 ### #4915 Why the desktop reads drafts again and what the board retains (2026-12-14)
 Area: renderer | Result: mixed. Draft restoration explains most of the extra local calls. Board retention is temporary. No clear change in time to first input.
 
