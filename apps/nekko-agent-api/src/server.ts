@@ -174,7 +174,7 @@ export function databaseUnavailable(e: { message?: string; code?: unknown }): bo
 }
 
 export const DEFAULT_PUBLIC_URL ="https://nekko-agent-api.fly.dev";
-export const DEFAULT_ORIGINS = ["https://nekkoagent.com", "https://www.nekkoagent.com"];
+export const DEFAULT_ORIGINS = ["https://nekkoagent.com", "https://www.nekkoagent.com", "https://app.nekkoagent.com"];
 
 export function buildServer(opts: ServerOptions): FastifyInstance {
   // Fly's proxy is the one hop in front of the service; trust it for the client IP.
