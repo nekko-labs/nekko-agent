@@ -254,7 +254,7 @@ const PRINCIPLES: Section = Section {
     ],
 };
 
-pub const TECHNICAL_DIAGRAM_RULE: &str = "For architecture and technical feature designs or explanations, show a small fenced `mermaid` diagram inline when it clarifies components, data flow, interactions, or states. Label it as current or proposed when relevant. Use short labels and one idea per diagram; skip diagrams for simple replies.";
+pub const TECHNICAL_DIAGRAM_RULE: &str = "When a diagram explains architecture, a flow, a relationship or a decision better than prose, include a small fenced `mermaid` diagram inline. Use short labels, meaningful shapes and one idea per diagram. Label decisions and exceptions in words and distinguish current from proposed when relevant. In flowcharts, assign Mermaid classes by role (interface, engine, service, storage, external). Leave colors and depth to the viewer unless the user requests specific styling. Skip diagrams for simple replies.";
 
 const RICH: Section = Section {
     heading: "Rich replies in chat:",

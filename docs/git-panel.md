@@ -30,7 +30,9 @@ Pull requests are grouped by what they need:
 - **Ready to merge**: checks passed and nothing is missing.
 - **Waiting**: checks are running, a review is required, or it is a draft.
 
-All repositories show by default. Switch an organization off, or pick one repository from the dropdown, to narrow the list. Your choice is remembered on this computer.
+All repositories show by default. Switch an organization off, or pick one repository, to narrow the list. On the Git page the switches and the repository dropdown sit at the top; in the Git monitor they are behind the **All repos** button. Your choice is remembered on this computer.
+
+The Git monitor stays short: how many need you and how many are ready, then those pull requests, four per group with **Show more** for the rest. **Waiting** is one line with its count that opens the list, and cleanup is one line with **Review**.
 
 Press a pull request to open its comments in place: reply in a thread, resolve it, or add a comment.
 
@@ -46,4 +48,4 @@ On the Git page you can check several ready pull requests and merge them togethe
 
 The panel checks your project folders in the background and counts branches on the host and on this computer, and the worktrees on this computer. It counts what can go: merged branches, branches whose remote branch was deleted, old branches with no recent commits, and idle worktrees with nothing uncommitted.
 
-**Review cleanup** lists them, grouped by why, with the safe ones checked. Branches with open pull requests, checked-out branches and worktrees with uncommitted changes are kept, and the review says so. After you delete, **Undo** puts the branches back.
+**Review cleanup** (or **Review** in the monitor) lists them, grouped by why, with the safe ones checked. Branches with open pull requests, checked-out branches and worktrees with uncommitted changes are kept, and the review says so. After you delete, **Undo** puts the branches back.

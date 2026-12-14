@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Translated from values/strings_plugins.xml. -->
+<resources>
+    <string name="plugins_title">插件</string>
+    <string name="plugins_detail">查看并开启或关闭</string>
+    <string name="plugins_connect">连接到 %1$s 以查看其插件。</string>
+    <string name="plugins_none">%1$s 还没有插件。请在电脑上添加。</string>
+    <string name="plugins_level_style">样式</string>
+    <string name="plugins_level_mod">Mod</string>
+    <string name="plugins_level_full">完全访问</string>
+    <string name="plugins_turn_on_at_computer">请在电脑上开启</string>
+    <string name="plugins_blocked">已被 Nekko 停用：%1$s</string>
+    <string name="plugins_blocked_no_reason">已被 Nekko 停用</string>
+    <string name="plugins_load_failed">无法读取插件。</string>
+    <string name="plugins_change_failed">无法更改插件。</string>
+    <string name="plugins_footer">插件的安装和移除在电脑上进行。完全访问的插件只能在电脑上开启，在这里可以关闭。</string>
+    <string name="appearance_from_plugins">来自插件</string>
+</resources>

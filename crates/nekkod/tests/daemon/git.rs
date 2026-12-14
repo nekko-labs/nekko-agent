@@ -170,8 +170,11 @@ async fn chat_badge_uses_the_nested_checkout_from_completed_commands() {
         ("s_plain", "notes", None),
         ("s_outside", outside.to_str().unwrap(), None),
         ("s_no_cwd", "", None),
+        ("s_heading", "notes", Some("nekko-agent")),
     ] {
+        let request = if sid == "s_heading" { "Nekko Agent\nImprove the composer" } else { "Chat" };
         let chat = json!({ "id": sid, "title": "Chat", "workspaceId": id, "createdAt": 1, "updatedAt": 2, "messages": [
+            { "id": "u", "role": "user", "content": request, "createdAt": 1 },
             { "id": "a", "role": "assistant", "content": "", "createdAt": 1, "toolCalls": [
                 { "id": "actual", "name": "bash", "input": { "cwd": cwd, "command": "git status" } },
                 { "id": "failed", "name": "bash", "input": { "cwd": "notes", "command": "false" } },
@@ -184,15 +187,12 @@ async fn chat_badge_uses_the_nested_checkout_from_completed_commands() {
         assert_eq!(status, 200, "{project}");
         if let Some(expected) = expected {
             assert_eq!(project["name"], expected, "{sid}: {project}");
+            assert_eq!(project["fromRequest"], sid == "s_heading");
             assert_eq!(project["projectKey"], "repo:github:nekko-labs/nekko-agent");
             assert_eq!(project["icon"]["file"], "icon.svg");
             assert!(project["workspaceId"].is_null());
         } else {
-            assert_eq!(project["name"], "code");
-            assert_eq!(project["nested"], false);
-            assert!(project["projectKey"].as_str().unwrap().starts_with("local:"));
-            let (_, key) = post(d.port, "workspace:projectKey", json!([id]), Some(TOKEN)).await;
-            assert_eq!(key, project["projectKey"]);
+            assert!(project.is_null(), "{sid}: {project}");
         }
         let kept: serde_json::Value =
             serde_json::from_slice(&std::fs::read(data.path().join("sessions").join(format!("{sid}.json"))).unwrap())

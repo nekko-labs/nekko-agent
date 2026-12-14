@@ -78,8 +78,8 @@ Status `[implemented 2026-11-06 in apps/desktop and packages/shared; unit-tested
 
 Issue: [#1599](https://github.com/nekko-labs/nekko-agent/issues/1599). Philip: nothing should ever go below the message box; a lower row belongs inside it.
 
-- **Simple and Detailed.** The row under the message box (the details panel above) is the box's own bottom row, under the editor and the bar with + and Send, behind a hairline. The "this chat needs a model" note sits at the top of that row, inside the box.
-- **New chat.** On the wall's new chat the model and effort already ride the composer's bar, so the copy that floated under the box is gone. A new chat outside the wall keeps the model and effort as the box's bottom row.
+- **Simple and Detailed.** The row under the message box (the details panel above) is the box's own bottom row, under the editor, the bar with + and Send and the row with Mode, on the same grid with no rule between them (since #4851; it was behind a hairline). The "this chat needs a model" note sits at the top of that row, inside the box.
+- **New chat.** On the wall's new chat the model and effort already ride the composer's bar, so the copy that floated under the box is gone. A new chat outside the wall now does the same: the model and effort sit in the bar beside + (#4851; they were the box's bottom row).
 - **Wall windows** still have no footer row ([a composer in every wall window](a-composer-in-every-wall-window.md)). An archived chat has no message box and now shows no footer either.
 - Nothing renders under the message box in any of these.
 

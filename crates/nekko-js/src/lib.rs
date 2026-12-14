@@ -14,6 +14,7 @@ use serde_json::Value;
 
 pub mod fs;
 pub mod host;
+pub mod work_modes;
 pub use host::{home_dir, home_dir_string, now_ms, now_ms_f64, try_uuid, uuid};
 
 /// `s.length` in JavaScript: UTF-16 code units.

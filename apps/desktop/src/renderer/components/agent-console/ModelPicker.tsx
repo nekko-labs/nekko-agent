@@ -19,6 +19,9 @@ import { CheckIcon, CloudIcon, GridIcon, LaptopIcon, StarIcon } from '../../icon
 import { FusionIcon } from '../../gentleface-icons.js';
 import type { FusionCatalog } from './FusionColumn.js';
 
+// Search, Effort, padding, a column heading, and room to reach a model row.
+const MIN_ANCHORED_PICKER_HEIGHT = 144;
+
 /**
  * Provider + model as one legible control: a chip naming the current model
  * (and, when its family has several, the account) that opens a picker grouped
@@ -165,16 +168,20 @@ export function ModelPicker({
   useLayoutEffect(() => {
     if (!open || expanded) return;
     const position = () => {
-      if (ref.current) setPlacement(pickerPlacement(ref.current.getBoundingClientRect(), window.innerWidth, window.innerHeight, popoverWidth));
+      if (ref.current) setPlacement(pickerPlacement(ref.current.getBoundingClientRect(), window.innerWidth, window.innerHeight, popoverWidth, MIN_ANCHORED_PICKER_HEIGHT));
     };
     position();
     window.addEventListener('resize', position);
-    document.addEventListener('scroll', position, true);
+    const onScroll = (event: Event) => {
+      if (event.target instanceof Node && popupRef.current?.contains(event.target)) return;
+      position();
+    };
+    document.addEventListener('scroll', onScroll, true);
     const observer = new ResizeObserver(position);
     if (ref.current) observer.observe(ref.current);
     return () => {
       window.removeEventListener('resize', position);
-      document.removeEventListener('scroll', position, true);
+      document.removeEventListener('scroll', onScroll, true);
       observer.disconnect();
     };
   }, [open, expanded, popoverWidth]);
@@ -236,10 +243,6 @@ export function ModelPicker({
     : byProvider[defaultProvider.id] === null ? 'catalog could not load'
     : byProvider[defaultProvider.id] === undefined && defaultProvider.id !== providerId ? 'loading…'
     : 'unavailable';
-  const pinnedKeys = new Set([...recentModels, ...starred].map((s) => `${s.provider.id}::${s.model.id}`));
-
-  // The default belongs in its real provider group, even when recent or starred.
-  if (defaultKey) pinnedKeys.delete(defaultKey);
   // Named from every provider: a filtered-out selection still says what it is.
   const currentProvider = allProviders.find((p) => p.id === providerId);
   const providerLabel = currentProvider ? nameOf(currentProvider) : 'No provider';
@@ -385,13 +388,11 @@ export function ModelPicker({
     const keepIds = new Set<string>();
     if (providerId === p.id && modelId) keepIds.add(modelId);
     if (defaultProvider?.id === p.id && defaultModel) keepIds.add(defaultModel.id);
+    // Quick-access copies never replace the original under its provider.
     for (const m of matches) if (favSet.has(`${p.id}::${m.id}`)) keepIds.add(m.id);
-    const curated = q ? { featured: matches, more: [] }
+    for (const entry of recentModels) if (entry.provider.id === p.id) keepIds.add(entry.model.id);
+    const { featured, more } = q ? { featured: matches, more: [] }
       : curateProviderModels(matches, { local: servesLocalModels(p), keepIds });
-    // Rank against the full catalog, even when its latest model lives under Recent.
-    const inProvider = (m: ModelInfo) => q || favSet.has(`${p.id}::${m.id}`) || !pinnedKeys.has(`${p.id}::${m.id}`);
-    const featured = curated.featured.filter(inProvider);
-    const more = curated.more.filter(inProvider);
     const openMore = showMore.has(p.id);
     const missingDefault = defaultProvider?.id === p.id && !defaultModel && !q;
     const renderRows = (list: ModelInfo[]) => {
@@ -523,7 +524,7 @@ export function ModelPicker({
   const searching = !!query.trim();
 
   const popup = (
-        <div ref={popupRef} style={expanded ? undefined : placement} className={expanded ? 'flex h-full min-h-0 w-full flex-col text-left' : 'quiet-popover fixed z-50 flex flex-col p-2'} data-model-picker data-model-layout={layout}>
+        <div ref={popupRef} style={expanded ? undefined : placement} className={expanded ? 'flex h-full min-h-0 w-full flex-col text-left' : 'quiet-popover fixed z-50 flex flex-col overflow-y-auto overscroll-contain p-2'} data-model-picker data-model-layout={layout}>
           {(expanded || searching || total > 1) && (
             // One long field; the All / Cloud / Local filter only appears inside it once there is a search term.
             <div className="relative mb-2 flex shrink-0 items-center px-1">
@@ -550,7 +551,7 @@ export function ModelPicker({
               </div>}
             </div>
           )}
-          <div className="flex min-h-0 flex-1 flex-col" role="listbox" aria-label="Model">
+          <div className={`flex flex-1 flex-col ${expanded ? 'min-h-0' : narrow ? 'min-h-8' : 'min-h-14'}`} role="listbox" aria-label="Model">
             {providers.length === 0 && <p className="px-3 py-1 text-2xs text-ink-faint">No provider configured.</p>}
             {providers.length > 0 && groups.length === 0 && (
               <p className="px-3 py-1 text-2xs text-ink-faint">{q ? 'No models match.' : pending ? 'Loading models…' : 'No models available.'}</p>
@@ -586,7 +587,8 @@ export function ModelPicker({
     <div ref={ref} className={expanded ? 'h-full min-h-0 w-full min-w-0' : 'relative min-w-20 max-w-[260px]'}>
       {menu && <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)}><ContextAction onClick={() => { void window.nekko.updateSettings({defaultProviderId:menu.pid,defaultModelId:menu.mid}).then(() => refreshSettings()).catch(e => useStore.getState().pushToast('error', String(e))); setMenu(null); }}>Set as default</ContextAction></ContextMenu>}
       {!expanded && <button
-        className="ctl-menu max-w-full"
+        className="ctl-menu lifted-chip max-w-full"
+        data-model-trigger
         style={unavailableModel ? { borderColor: 'var(--warning)', color: 'var(--warning)' } : needsChoice ? { borderColor: 'var(--accent)', color: 'var(--accent)' } : undefined}
         data-model-unavailable={unavailableModel ? true : undefined}
         onClick={() => setOpen(!open)}

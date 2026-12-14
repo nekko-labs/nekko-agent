@@ -45,14 +45,22 @@ One row per category, largest first, each with its size and one action. While a 
 
 | Category | What it counts | Action |
 | --- | --- | --- |
-| **Agent worktrees** | Every linked worktree of each configured project's repository (chat-made and agent-made, as Git management lists them). A second line says how much of it is build output (`node_modules`, `target`, `.next`, `dist`, `build`, `DerivedData`). | **Remove idle worktrees…** (below), and **See all in Git management**. |
+| **Agent worktrees** | Every linked worktree of each configured project's repository (chat-made and agent-made, as Git management lists them). A second line says how much of it is build output (`node_modules`, `target`, `.next`, `dist`, `build`, `DerivedData`). | **Clean build output…** (macOS), **Review idle worktrees…**, and **See all in Git management**. |
 | **CI runner images** | `<data>/runners`: the golden images in use, VMs, logs, and any leftover image folder. Shown only when the folder exists. | **Remove** on each leftover image, one at a time (below). The images runners use are never offered. |
 | **Models** | `<data>/models`, the configured models folder if it is elsewhere, and the model runtimes in `<data>/engine`. | **Open Models**. Never bulk-deleted. |
 | **Chat history** | The existing usage: chat JSON, command logs and chat pictures (`sessions/blobs`). A line says how much is pictures. Phone attachments (`<data>/attachments`) are counted here too. | The existing range cleanup, moved here. |
 | **App caches** | The desktop app's browser caches (HTTP cache, code cache, service worker storage, GPU shader caches). | **Clear caches…** Desktop only. |
 | **Other Nekko data** | Everything else in the data folder: settings, logs, backups, usage, audit logs. | None. |
 
-### Remove idle worktrees
+### Clean build output without removing a checkout
+
+On a macOS host, choose **Clean build output…** on the **Agent worktrees** row. Pick one checkout, review the path and estimated space, then confirm. Storage shows the result and measures again if any cache files were removed. **Cancel** changes nothing. Your checkout, branch, source changes and evidence remain in place. The next Rust build that needs the cache may take longer.
+
+This only offers recognized Rust incremental cache files in `target/debug/incremental` within linked worktrees of configured Git projects. It does not clear `target` itself, dependencies, other profiles or custom output directories. Tracked or unrecognized output, symlinks, locked or active checkouts, and unavailable process information are refused. Shared Rust object files are left in place and do not count toward the estimate; other hard-linked files cause the checkout to be refused. A preview expires after two minutes or is replaced by a newer one; if the cache or Git state changed, check again. No cleanup runs automatically.
+
+Implemented for Desktop and Local Web UI when the host runs macOS; the phone channel is denied. Safety requires a Cargo cache tag and build lock, owned non-shared files on the checkout volume, known Rust cache names and signatures, and no unexpected entries in the incremental directory. Only individually rechecked cache files are unlinked. A bounded scan keeps larger or unknown layouts. The process probe covers processes observable to the daemon user and is not an OS-wide filesystem lock against unrelated concurrent tools. Packaged app and browser-hosted journeys are unverified.
+
+### Review idle worktrees
 
 Decided 2026-11-26 by Philip: the bulk action includes worktrees made outside Nekko (by an agent running `git worktree add`, as this repo's own instructions tell agents to), because those are the ones that filled his disk; the existing merged-PR sweep only ever touches chat-made ones. See [decision 0122](../../docs/decisions/0122-bulk-worktree-cleanup-includes-agent-made-worktrees.md).
 
@@ -68,11 +76,12 @@ A worktree is **idle** and offered for removal only when all of these hold, chec
 
 Removal runs `git worktree remove` (never `--force`) and **keeps the branch**: unlike the single Remove in Git management, the bulk action never deletes a branch, so a branch whose PR is still open, or that was pushed but not merged, can be checked out again later.
 
-The preview lists each worktree that would go (its folder, branch, project, size and why it counts as idle: "pushed", "PR merged") with a total, plus a count of worktrees kept and why ("3 have uncommitted changes, 2 were used in the last 3 days, 1 is running, 1 has ignored files that aren't build output"). The person can untick any row; above the list, a running count ("130 of 131 selected · 166 GB") and **Select all** and **Deselect all** (Philip, 2026-11-26: any long pick list in Storage gets both). With nothing selected the remove button is disabled. One removal failing never stops the others; the result says how much was freed and lists anything that could not be removed with Git's reason.
+The review lists each idle checkout with its folder, branch, project, size and status: **PR merged** or **Pushed only**, which does not establish a merge. Choices start empty. **Keep**, **Pin** (protect and sort first) and **Snooze 7 days** exclude a checkout from selection. Select all shown and Deselect shown affect visible rows only. The shown count and estimated size are the exact scope of **Review removal…**. Filters do not silently select or remove hidden rows.
 
-The preview rules out recent or protected worktrees before reading Git status, reuses the commit IDs from Git’s inventory, and checks shared remote tips once per repository before falling back to Git ancestry or an exact merged-PR match. Removal still checks the current checkout independently before invoking Git. Either operation may take time with hundreds of worktrees, so the page always shows that it is working.
-
-- While the preview finds worktrees, the bar is indeterminate. Once Git returns the inventory, it fills with the actual count (for example, “84 of 200 checked”), including candidates that need merged-PR verification. **Cancel** or **Hide** closes the panel and stops scheduling checks; any already-running local check may finish. No files are changed by previewing.
+- The active app profile keeps choices, filters, the comparison baseline and list scroll in renderer-local storage. They are not synced, and scan IDs, approval dialogs and the removal queue are never persisted.
+- **Mark current scan reviewed** sets the baseline for **New or changed only**. Changed identity, head, branch or merge status, newly eligible checkouts, and due snoozes can come back into view. A successful scan revokes selections for no-longer-eligible or changed checkouts. Without the optional opaque identity from [#4877](https://github.com/nekko-labs/nekko-agent/issues/4877), selection is visit-only and the row is never treated as unchanged. An otherwise identical replacement cannot be recognized on those older hosts.
+- While the preview finds worktrees, the bar is indeterminate, then shows the daemon's checked count. Leaving the page does not cancel an in-flight scan; reopening while it runs joins the same check in the renderer. **Cancel** stops it. **Scan again** refreshes the review. Previewing changes no worktrees.
+- Removal requires a separate confirmation with an exact list and size. Confirming then scans again before the first removal: if any confirmed row disappeared, stopped qualifying or changed identity/head/branch/status, the whole confirmation is discarded and nothing is deleted. Leaving the page or switching profiles discards pending confirmation or stops after an already-dispatched removal. For a keyed row, the renderer sends the identity from the confirmed list on that row’s removal request. The daemon checks the key and current eligibility before Git, so a replacement after the batch recheck is kept and reported on its row. Unkeyed rows use the legacy path request and fresh eligibility check; neither check is a filesystem transaction.
 - Removal goes one worktree at a time and shows "Removing 12 of 37…", the space freed so far and a progress bar. Each row turns to "Removing…", then "Removed" (struck through) or "Kept" with the reason, and the list scrolls to follow. **Stop** finishes the worktree it is on and removes no more.
 - While it removes, the row's button and the page's refresh are disabled.
 - When it ends, the panel stays on screen with the outcome ("Removed 35 worktrees, freed 98 GB."), anything kept and why, and anything not reached after Stop, until **Done**. The page measures again by itself.
@@ -107,6 +116,17 @@ A refresh icon (Gentleface `refresh`) at the top right of the page measures agai
 
 nekkod measures, never the renderer. `storage:usage` returns the last measurement at once, with each category's bytes (or `measuring`) and when it was taken, and starts a fresh one in the background when the last is over 10 minutes old or the caller asks. Folder walks run on blocking threads, one category at a time per volume, never follow symlinks, and skip folders they cannot read. Worktree sizes are measured per worktree, in parallel, and kept so Git management can show them. Free and total disk space are read directly. Progress polling does not remeasure runner images. Chat history sizes use file metadata rather than parsing transcripts; app caches are counted once. Opening the page, cleaning up, or the low-disk notice never waits on a walk.
 
+### Daemon inventory and review contract (#4877)
+
+- The daemon keeps in-memory measurements for up to eight recently used profiles, with up to 2,048 checkout samples per profile. A profile switch does not reuse another profile’s data. A changed project list gets its own snapshot; each new measurement refreshes the Git inventory and drops samples for checkouts no longer listed. All discovered checkouts still count toward the total.
+- An automatic measurement reuses a sample for up to 30 minutes if the checkout identity, branch/head and root/index modification times still match. Deep file changes can escape this inexpensive test. **Measure again** bypasses reuse; size and freed-space figures are estimates, not deletion authority.
+- Overlapping idle previews for the same profile and project configuration join one check. Each caller has its own handle; cancelling one leaves other callers alone. Once the last caller leaves, no further eligibility checks are scheduled, but in-flight work can finish. New previews do not reuse completed eligibility. Polling handles expire within ten minutes, with at most 16 per profile, 64 overall and four active jobs.
+- An idle row may include opaque `reviewKey`. Compare only for equality in the same profile and use it only when present. It binds the Git repository, linked checkout incarnation, branch, HEAD and `pushed`/`merged` reason. Recreating the checkout at the same path and HEAD changes the key. Missing metadata means no durable review identity; do not fall back to path to restore a reviewed choice. Future key versions may invalidate saved choices.
+- `storage:removeWorktrees` accepts `[[{"root":"…","expectedReviewKey":"…"}]]` (the outer array is IPC arguments), or the existing array of path strings. A guarded target needs both a matching key and fresh eligibility on that specific checkout. A missing or malformed key on an object is rejected, not downgraded. Legacy strings are still revalidated but make no claim about which incarnation was reviewed. The renderer only sends the object form when the reviewed row has a non-empty key.
+- Fresh validation reads Git and active use independently of preview and size caches. Merged-PR proof is looked up again and tied to the same checkout/branch and exact current HEAD. The daemon never forces removal or deletes a branch. External programs can still change the filesystem between validation and the Git command; validation is not a filesystem transaction.
+
+The daemon and shared contract are implemented in source. Packaged and cross-platform verification and combined renderer/daemon review are separate from this change.
+
 ## Editions
 
 - **Desktop**: everything above.
@@ -122,15 +142,16 @@ nekkod measures, never the renderer. `storage:usage` returns the last measuremen
 ## Verification
 
 - nekkod unit tests: folder walks (symlinks, unreadable folders, nested build output, no double counting), the cached measurement, the idle rule (3 quiet days, untracked files, unpushed and merged heads, detached heads, a program working inside, locked), removal re-checking and keeping branches, runner image protection and path escapes.
-- nekkod daemon tests against the real binary: `storage:usage` and `storage:disk`, idle preview and bulk removal on a real repository, runner image list and removal.
+- nekkod daemon tests against the real binary: `storage:usage` and `storage:disk`, idle preview and removal on a disposable Git repository (stale identity at the same path, branch and HEAD is refused; dirty and recent checkouts are kept; eligible removal preserves its branch), runner image list and removal.
 - Nekko Cloud API test: `usage.parts` by kind (PGlite).
+- The [#4876](https://github.com/nekko-labs/nekko-agent/issues/4876) review is implemented in the renderer. Focused renderer tests and the hidden macOS Electron fixture use synthetic scan responses to check guarded and legacy payloads. Packaged-app and standalone browser verification remain untested.
 - Renderer tests (jsdom): the page's rows and order, measuring, select all and deselect all, confirmations, runner images, caches, cloud states; the low-disk thresholds and Not now; opening the Storage page.
 - Hidden, isolated full-App journey (`storage-settings-sandbox.cjs`, 13 checks, dark and light, 1440 and 390 wide) with this Mac's sizes from 2026-11-26.
 - Not checked: a packaged app, Windows and Linux (process working folders, cache clearing), the Local Web UI in a browser, a real merged-PR lookup through `gh` during bulk removal, and measuring time on a disk with hundreds of worktrees.
 
 ## Not in this version
 
-Automatic cleanup on a schedule; an OS notification when the app is closed; cleaning build output inside a worktree while keeping the checkout; cleaning caches other tools keep (npm, Cargo, Xcode DerivedData outside worktrees, Simulator runtimes); a per-chat breakdown of history.
+Automatic cleanup on a schedule; an OS notification when the app is closed; cleaning other build outputs inside a worktree; cleaning caches other tools keep (npm, Cargo, Xcode DerivedData outside worktrees, Simulator runtimes); a per-chat breakdown of history.
 
 Tracked in [#3504](https://github.com/nekko-labs/nekko-agent/issues/3504).
 
@@ -139,3 +160,24 @@ Tracked in [#3504](https://github.com/nekko-labs/nekko-agent/issues/3504).
 **Run storage audit** starts a folderless chat with the selected model. Claude Code requires a workspace, so choose another provider for this folderless audit. Its first turn receives category sizes, available disk space and counts of protected and unused Nekko runner images. It has no tools that can act. It does not inspect external VM libraries or treat similarly sized images as duplicates. To clean up, review the items in Settings → Storage and confirm separately.
 
 Once at least 15 clean, unlocked worktrees have been unused for **more than seven days** and their current commits are confirmed merged, Nekko also offers the audit at the top of the window. It checks the recorded remote default branch or the exact head of a merged PR. A pushed feature branch alone does not count; unavailable merge proof is skipped. **Not now** snoozes this reminder for a week. The manual audit remains available.
+
+## Opt-in checkout checkpoint experiment (#4881)
+
+`[implemented in the macOS CLI; not integrated into app-owned worktree cleanup]`
+
+A developer can set up a separate, private experimental checkout of a published
+branch, preview hibernation, confirm a short-lived review ticket, and restore the
+original branch and exact file contents offline. Hibernation preserves the branch
+and a standalone local Git bundle verified in a fresh repository before removal.
+Restore verifies the bundle and the recreated checkout and refuses to overwrite
+an existing destination or rewind a branch. No app-owned worktree can be enrolled.
+
+Only a clean, unlocked experimental checkout at the exact published branch tip is
+eligible. Active use, dirty or ignored data, unexpected file types or metadata,
+missing publication proof and detected changes after review block removal. A
+foreground activity lock, macOS open-file inspection and a recheck in quarantine
+reduce races; they do not establish safety for uncooperative writers or daemon/app
+worktrees. The CLI uploads no checkpoint data and has no automatic schedule. See
+[Storage](../../docs/storage.md#experiment-checkpoint-and-reopen-a-checkout-macos-cli)
+for usage and recovery. Verify using disposable macOS Git fixtures; other platforms
+and production use are outside this experiment.

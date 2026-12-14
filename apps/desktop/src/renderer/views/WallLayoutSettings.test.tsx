@@ -2,12 +2,22 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { AppSettings } from '@nekko-agent/shared';
-import { DEFAULT_WALL_STATE, loadWallState, toWallSetting, WALL_STATE_KEY } from '../commandWall.js';
+import { DEFAULT_WALL_STATE, loadWallState, parkedWallKey, toWallSetting, WALL_STATE_KEY } from '../commandWall.js';
 import { WallLayoutSettings, wallLayoutPatch } from './WallLayoutSettings.js';
 
 const settings = { commandWall: toWallSetting({ ...DEFAULT_WALL_STATE, autoAdd: false, layout: { mode: 'grid', rows: 3, cols: 4, fixedGrid: true } }) } as AppSettings;
 
 describe('wall layout settings', () => {
+  it('keeps the parked board only for the same profile and layout preferences', () => {
+    const wall = settings.commandWall!;
+    const original = parkedWallKey('a', wall);
+    expect(parkedWallKey('a', structuredClone(wall))).toBe(original);
+    expect(parkedWallKey('b', wall)).not.toBe(original);
+    expect(parkedWallKey('a', { ...wall, autoAdd: true })).not.toBe(original);
+    for (const patch of [{ fixedGrid: false }, { rows: 1 }, { cols: 2 }]) {
+      expect(parkedWallKey('a', wallLayoutPatch(settings, patch).commandWall)).not.toBe(original);
+    }
+  });
   it('defaults subagent expansion off and reflects the saved choice', () => {
     const html = renderToStaticMarkup(<WallLayoutSettings settings={settings} update={() => {}} />);
     expect(html).toContain('Always expand subagents');

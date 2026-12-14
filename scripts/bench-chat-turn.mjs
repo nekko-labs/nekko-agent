@@ -97,12 +97,15 @@ if (args.tools) {
 // `--fake`: a deterministic model on a loopback port instead of a real one,
 // so the numbers are the engine's and not the model's: 40 text tokens 15 ms
 // apart, and a write_file call when asked for one.
+const textProbe = 'Write four short sentences about cats. Do not use any tools.';
+let requestAt;
 if (args.fake) {
   const server = createServer((req, res) => {
     let body = '';
     req.on('data', (d) => { body += d; });
     req.on('end', async () => {
       if (!req.url?.endsWith('/chat/completions')) { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ data: [{ id: model }] })); return; }
+      const received = performance.now();
       const request = JSON.parse(body);
       // `--dump-requests <file>`: what the model was sent.
       if (args['dump-requests']) appendFileSync(args['dump-requests'], `${JSON.stringify(request)}\n`);
@@ -112,6 +115,7 @@ if (args.fake) {
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       const send = (chunk) => res.write(`data: ${JSON.stringify(chunk)}\n\n`);
       const text = typeof lastUser?.content === 'string' ? lastUser.content : JSON.stringify(lastUser?.content ?? '');
+      if (!afterTool && text.includes(textProbe)) requestAt ??= received;
       if (!afterTool && text.includes('fetch_url')) {
         send({ choices: [{ delta: { tool_calls: [{ index: 0, id: `call_${Date.now()}`, type: 'function', function: { name: 'fetch_url', arguments: JSON.stringify({ url: pageUrl }) } }] }, finish_reason: 'tool_calls' }] });
       } else if (!afterTool && text.includes('start_process')) {
@@ -363,6 +367,8 @@ function turn(sessionId, text, { approve } = {}) {
         listeners.delete(on);
         setTimeout(() => ok({
           error: e.type === 'error' ? e.message : undefined,
+          // Includes local transport and upload, not the provider's response.
+          requestMs: text === textProbe && requestAt != null ? requestAt - start : null,
           firstText: t.texts.length ? t.texts[0] - start : null,
           gaps: t.texts.slice(1).map((x, i) => x - t.texts[i]),
           approvals: t.approvals,
@@ -483,7 +489,8 @@ try {
   const loaders = busy ? Array.from({ length: load }, () => loadLoop(warm)) : [];
   for (let i = 0; i < runs; i++) {
     const sid = await newSession();
-    const text = await turn(sid, 'Write four short sentences about cats. Do not use any tools.');
+    requestAt = undefined;
+    const text = await turn(sid, textProbe);
     const tool = await turn(sid, `Use the write_file tool to create note${i}.txt in the project containing exactly: hello ${i}. Then reply "done".`, { approve: true });
     const drain = await queuedFollowUp(sid);
     await new Promise((r) => setTimeout(r, 1000)); // let the follow-up finish
@@ -491,7 +498,7 @@ try {
     const fetchTurn = args.tools ? await turn(sid, 'Use the fetch_url tool on the bench page, then summarize it.', { approve: true }) : null;
     const processTurn = args.tools ? await turn(sid, 'Use the start_process tool to start the bench process, then reply "started".', { approve: true }) : null;
     const mcpTurn = mcpUrl ? await turn(sid, 'Call the mcp__bench__lookup tool with the key "cats", then say what it returned.', { approve: true }) : null;
-    const r = { firstText: text.firstText, gaps: text.gaps, error: text.error ?? tool.error ?? mcpTurn?.error, approvals: tool.approvals, drain, mcp: mcpTurn?.approvals ?? [], spawn: spawnTurn?.approvals ?? [], fetch: fetchTurn?.approvals ?? [], process: processTurn?.approvals ?? [] };
+    const r = { requestMs: text.requestMs, firstText: text.firstText, gaps: text.gaps, error: text.error ?? tool.error ?? mcpTurn?.error, approvals: tool.approvals, drain, mcp: mcpTurn?.approvals ?? [], spawn: spawnTurn?.approvals ?? [], fetch: fetchTurn?.approvals ?? [], process: processTurn?.approvals ?? [] };
     r.error = r.error ?? fetchTurn?.error ?? processTurn?.error;
     if (spawnTurn?.error) r.error = r.error ?? spawnTurn.error;
     results.runs.push(r);
@@ -556,6 +563,7 @@ try {
   await Promise.all(loaders);
   const all = (f) => results.runs.flatMap(f).filter((x) => typeof x === 'number');
   results.summary = {
+    requestMedian: pct(all((r) => [r.requestMs]), 0.5),
     firstTextMedian: pct(all((r) => [r.firstText]), 0.5),
     gapP50: pct(all((r) => r.gaps), 0.5),
     gapP95: pct(all((r) => r.gaps), 0.95),

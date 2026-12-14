@@ -21,6 +21,8 @@ const TEXTUAL = /\.(md|markdown|txt|csv|tsv|json|jsonc|ya?ml|toml|xml|html?|css|
 
 /** A short reason the model will not read a file's bytes, or null when it will. */
 export function unreadableNote(name: string, type = ''): string | null {
+  if (/\.(gdoc|gsheet|gslides|gdraw)$/i.test(name)) return 'Google Drive shortcut: export the document to share its contents';
+  if (/\.(psd|pds|psb)$/i.test(name)) return 'Project file: not previewed';
   if (mediaKindOf(type || name)) return null;
   if (!name.includes('.') || TEXTUAL.test(name)) return null;
   if (/\.pdf$/i.test(name) || type === 'application/pdf') return 'PDF: the text is not extracted yet, so the model sees only the name';
@@ -30,12 +32,36 @@ export function unreadableNote(name: string, type = ''): string | null {
   return null;
 }
 
+const HEIC_NAME = /\.hei[cf]$/i;
+const HEIC_TYPE = /^image\/hei[cf](?:-sequence)?$/i;
+
+export const isHeicPhoto = (file: Pick<File, 'name' | 'type'>): boolean =>
+  HEIC_NAME.test(file.name) || HEIC_TYPE.test(file.type);
+
+// Base64 and the JSON envelope must fit the daemon’s 25 MiB call limit.
+export const MAX_ATTACHMENT_BYTES = 18 * 1024 * 1024;
+export const MAX_INLINE_CHARS = MAX_ATTACHMENT_BYTES / 3 * 4;
+export async function readComposerImage(
+  file: File, read: (file: File) => Promise<string>, normalize?: (dataUrl: string) => Promise<string>,
+): Promise<string> {
+  if (!isHeicPhoto(file)) return read(file);
+  if (!normalize) throw new Error('This computer cannot open HEIC photos. Export this photo as JPEG or PNG and try again.');
+  if (file.size > MAX_ATTACHMENT_BYTES) throw new Error('This HEIC photo is over 18 MB. Export it as a smaller JPEG and try again.');
+  return normalize(await read(file));
+}
+
 /**
  * Decide, for one file, how it travels. `path` is where the OS says the file
  * lives ('' when it is a pasted blob with no home).
  */
 export function planAttachment(file: File, path: string, support: ModelMediaSupport): AttachmentPlan {
-  const kind = mediaKindOf(file.type || file.name);
+  // Some systems label Photoshop projects as image/vnd.adobe.photoshop.
+  // They are source files, not photos a vision model can consume.
+  const kind = /\.(psd|pds|psb)$/i.test(file.name) ? null
+    : isHeicPhoto(file) ? 'image' : mediaKindOf(file.type) ?? mediaKindOf(file.name);
+  if (kind && path && file.size > MAX_ATTACHMENT_BYTES) {
+    return { kind: 'path', path, note: 'Too large to preview: attached as a file' };
+  }
   if (kind === 'image' && support.image !== 'no') return { kind: 'image', file };
   if (kind === 'video' && support.video !== 'no') return { kind: 'video', file };
   const note = kind === 'image'

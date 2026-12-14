@@ -521,7 +521,7 @@ export function SettingsView() {
               <ErrorBoundary label="Plugins"><PluginsSettings /></ErrorBoundary>
             </SettingsGroup>
             <SettingsGroup id="storage">
-              <ErrorBoundary label="Storage"><StorageSettings goTo={(g) => goTo(g as SettingsGroupId)} openView={(v) => useStore.getState().setView(v)} refreshSessions={() => useStore.getState().refreshSessions()} /></ErrorBoundary>
+              <ErrorBoundary label="Storage"><StorageSettings active={active === 'storage'} goTo={(g) => goTo(g as SettingsGroupId)} openView={(v) => useStore.getState().setView(v)} refreshSessions={() => useStore.getState().refreshSessions()} /></ErrorBoundary>
             </SettingsGroup>
             <SettingsGroup id="system">
               <ErrorBoundary label="Nekko Agent service"><ServiceManagement settings={settings} update={update} /></ErrorBoundary>
