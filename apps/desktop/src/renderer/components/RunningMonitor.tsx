@@ -1,12 +1,13 @@
 import React, { useEffect, useState, useSyncExternalStore } from 'react';
-import type { AutomationTask, EngineStatus, LocalModel, ProcessGroup, ProcessLine, ProcessOwner, ProcessesState, RunnerView, RunningBrowser, RunningBuild, SessionSummary } from '@nekko-agent/shared';
-import { BUILD_AUTO_STOP_CHOICES, BUILD_AUTO_STOP_DEFAULT_MINUTES, BUILD_FAMILY_LABELS, BUILD_FAMILY_TITLES, MODALITY_LABELS, appTotal, buildIdleLabel, chatGroups, formatProcessCpu, formatProcessGpu, processLines, processesTotal, runningBrowsers, runningBuilds, sessionLane, sumTotals } from '@nekko-agent/shared';
+import type { AutomationTask, BootedSimulator, EngineStatus, LocalModel, ProcessGroup, ProcessLine, ProcessOwner, ProcessesState, RunnerView, ProcessRow, RunningBuild, SessionSummary } from '@nekko-agent/shared';
+import { BUILD_AUTO_STOP_CHOICES, BUILD_AUTO_STOP_DEFAULT_MINUTES, BUILD_FAMILY_LABELS, BUILD_FAMILY_TITLES, MODALITY_LABELS, appTotal, buildIdleLabel, chatGroups, formatProcessCpu, formatProcessGpu, isShell, processLines, processesTotal, runningBrowsers, runningBuilds, runningHarnesses, sessionLane, simulatorsForSession, sumTotals } from '@nekko-agent/shared';
 import { useVisibleInterval } from '../visibleInterval.js';
 import { runningSessionIds, useRunningSessionsSnapshot } from '../liveRuns.js';
 import { useStore } from '../store.js';
 import { stableSelector } from '../selectStable.js';
 import { useWatchedComputer } from './ResourceMonitor.js';
-import { SimulatorRows } from './Simulators.js';
+import { useSimulators } from '../simulators.js';
+import { openSimulatorAndChat, SimulatorRows } from './Simulators.js';
 import { MonitorLiveRows } from './MonitorLiveRows.js';
 import { StatusIcon, agentStatusOfLane } from './WorkspaceCard.js';
 import { ENGINE_PROVIDER_ID } from './engine/localModelShortcuts.js';
@@ -129,6 +130,8 @@ export function RunningMonitor({ tasks, running, now, onOpenChat, totalLabel = '
   const runningTasks = local ? tasks.filter((t) => t.lastSessionId && running.has(t.lastSessionId)) : [];
   const automationChats = new Set(runningTasks.map((t) => t.lastSessionId!));
   const agentGroups = local && view ? view.groups.filter((g) => g.owner.kind === 'chat' && !automationChats.has(g.owner.sessionId)) : [];
+  const simulators = useSimulators();
+  const harnesses = local && view ? runningHarnesses(view) : [];
   const browsers = local && view ? runningBrowsers(view) : [];
   const builds = local && view ? runningBuilds(view) : [];
   const resident = engine.status?.running ? engine.status.resident : [];
@@ -143,7 +146,13 @@ export function RunningMonitor({ tasks, running, now, onOpenChat, totalLabel = '
   const openOwner = (o?: ProcessOwner) => o?.kind === 'chat' ? () => open(o.sessionId) : undefined;
 
   const sections: React.ReactNode[] = [];
-  if (local && view) sections.push(<NekkoSection key="nekko" view={view} />);
+  if (local && view) {
+    // Keep the raw snapshot for Total. Only unassigned runners move out of the service subtotal.
+    const external = new Set(harnesses.filter((h) => !h.owner).map((h) => h.pid));
+    const processes = view.service.processes.filter((p) => !external.has(p.pid));
+    const service = external.size ? { processes, ...sumTotals(processes) } : view.service;
+    sections.push(<NekkoSection key="nekko" view={{ ...view, service }} />);
+  }
   if (agentGroups.length) {
     sections.push(<Section key="agents" name="agents" label="Agents" count={agentGroups.length} usage={sumTotals(agentGroups)}>
       {agentGroups.map((g) => {
@@ -151,7 +160,7 @@ export function RunningMonitor({ tasks, running, now, onOpenChat, totalLabel = '
         const id = g.owner.sessionId;
         const s = session(id);
         const { lane, blocked } = sessionLane({ running: running.has(id), stalled: s?.stalled });
-        return <ChatProcesses key={id} group={g} title={title(id)} status={agentStatusOfLane(lane, blocked)} onOpen={() => open(id)} onStopped={refreshProcesses} />;
+        return <ChatProcesses key={id} group={g} devices={simulatorsForSession(simulators, id)} title={title(id)} status={agentStatusOfLane(lane, blocked)} onOpen={() => open(id)} onStopped={refreshProcesses} />;
       })}
     </Section>);
   }
@@ -190,6 +199,11 @@ export function RunningMonitor({ tasks, running, now, onOpenChat, totalLabel = '
       <Section name="simulators" label="Simulators" count={count} summary={[formatProcessCpu(cpu)]}>{body}</Section>
     )} />);
   }
+  if (harnesses.length) {
+    sections.push(<Section key="harnesses" name="harnesses" label="Test harnesses" count={harnesses.length} usage={sumTotals(harnesses)}>
+      {harnesses.map((h) => <WorkloadRow key={h.pid} item={h} kind="harness" chat={h.owner ? ownerTitle(h.owner) : 'Unassigned'} onOpen={openOwner(h.owner)} onStopped={refreshProcesses} />)}
+    </Section>);
+  }
   // Build daemons by family (Android, .NET): what a build leaves running, the chat that built last, how long idle.
   if (builds.length) {
     const all = builds.flatMap((f) => f.builds);
@@ -203,12 +217,12 @@ export function RunningMonitor({ tasks, running, now, onOpenChat, totalLabel = '
   }
   if (browsers.length) {
     sections.push(<Section key="browsers" name="browsers" label="Browsers" count={browsers.length} usage={sumTotals(browsers)}>
-      {browsers.map((b) => <BrowserRow key={b.pid} browser={b} chat={ownerTitle(b.owner)} onOpen={openOwner(b.owner)} onStopped={refreshProcesses} />)}
+      {browsers.map((b) => <WorkloadRow key={b.pid} item={b} kind="browser" chat={ownerTitle(b.owner)} onOpen={openOwner(b.owner)} onStopped={refreshProcesses} />)}
     </Section>);
   }
 
   const total = view && local ? processesTotal(view) : null;
-  const quiet = !agentGroups.length && !modelCount && !runningTasks.length && !jobs.length && !browsers.length && !builds.length;
+  const quiet = !agentGroups.length && !modelCount && !runningTasks.length && !jobs.length && !browsers.length && !builds.length && !harnesses.length && !(local && simulators?.devices.length);
   return <div className="monitors-dock__metrics running-monitor" data-running-monitor>
     {total && <div className="running-monitor__total" data-running-total><span>{totalLabel}</span><Usage {...total} /></div>}
     <MonitorLiveRows key={computer ? `remote:${computer}` : 'local'}>{sections}</MonitorLiveRows>
@@ -293,19 +307,58 @@ function Usage({ bytes, cpu, gpu }: { bytes: number; cpu: number; gpu?: number }
   return <span className="running-monitor__usage">{parts.join(' · ')}</span>;
 }
 
-/** The app itself, always there, so its share is never a mystery: the window, the service, terminals and connectors. */
-function NekkoSection({ view }: { view: NonNullable<ProcessesState['view']> }) {
-  const terminals = view.groups.filter((g) => g.owner.kind === 'terminal');
-  const connectors = view.groups.filter((g) => g.owner.kind === 'connector');
-  const names = (gs: ProcessGroup[]) => gs.map((g) => (g.owner.kind === 'terminal' || g.owner.kind === 'connector' ? g.owner.name : '')).filter(Boolean).join(', ');
-  const service = view.service.processes;
+/** Only classify service helpers. A Git process in a chat is still that chat's work. */
+function helperKind(name: string) {
+  const exe = name.toLowerCase().replace(/\.exe$/, '');
+  if (/^(nekkod|nekko agent( service)?)$/.test(exe)) return 'Nekko engine';
+  if (/^(git($|-)|gh$)/.test(exe)) return 'Git manager';
+  if (/^(hypergate|ssh|nekko-relay|nekko-cloud)$/.test(exe)) return 'Connections';
+  if (/^(nvidia-smi|rocm-smi|powermetrics)$/.test(exe)) return 'Hardware';
+  if (isShell(exe)) return 'Shells';
+  return 'Other helpers';
+}
+
+type CoreItem = { key: string; label: string; bytes: number; cpu: number; gpu?: number };
+
+function CoreGroup({ label, items }: { label: string; items: CoreItem[] }) {
+  const [open, toggle] = useRunningOpen('core:' + label);
+  return <div className="running-monitor__chat" data-running-core={label}>
+    <button type="button" className="running-monitor__summary running-monitor__core" aria-expanded={open} onClick={toggle}>
+      <ChevronIcon className="running-monitor__chevron" />
+      <span className="running-monitor__label">{label}<span className="running-monitor__count"> · {items.length}</span></span>
+      <Usage {...sumTotals(items)} />
+    </button>
+    <Fold open={open}><MonitorLiveRows visible={open}>
+      {items.map((item) => <div key={item.key} className="running-monitor__row running-monitor__process" title={item.label}>
+        <span className="running-monitor__name">{item.label}</span><Usage bytes={item.bytes} cpu={item.cpu} gpu={item.gpu} />
+      </div>)}
+    </MonitorLiveRows></Fold>
+  </div>;
+}
+
+function NekkoSection({ view }: { view: ProcessesState['view'] }) {
+  const groups = new Map<string, CoreItem[]>();
+  const add = (label: string, item: CoreItem) => {
+    const rows = groups.get(label) ?? [];
+    rows.push(item);
+    groups.set(label, rows);
+  };
+  for (const p of view.service.processes) {
+    const name = p.name === 'nekkod' ? 'Nekko Agent Service' : p.name;
+    add(helperKind(p.name), { ...p, key: String(p.pid), label: name + ' · ' + p.pid });
+  }
+  for (const g of view.groups) {
+    const o = g.owner;
+    if (o.kind === 'connector' || o.kind === 'terminal') {
+      add(o.kind === 'connector' ? 'Connections' : 'Terminals', { ...g, key: o.kind + ':' + o.id, label: o.name });
+    }
+  }
   return <Section name="nekko" label="Nekko" usage={appTotal(view)}>
-    {view.window && <div className="running-monitor__row running-monitor__item" data-running-core="window"><span className="running-monitor__name">App window</span><Usage {...view.window} /></div>}
-    {service.map((p) => <div key={p.pid} className="running-monitor__row running-monitor__item" data-running-core="service" title={'PID ' + p.pid}>
-      <span className="running-monitor__name">{p.name === 'nekkod' ? 'Nekko Agent Service' : p.name + ' · ' + p.pid}</span><Usage {...p} />
-    </div>)}
-    {terminals.length > 0 && <div className="running-monitor__row running-monitor__item" data-running-core="terminals" title={names(terminals)}><span className="running-monitor__name">Terminals · {terminals.length}</span><Usage {...sumTotals(terminals)} /></div>}
-    {connectors.length > 0 && <div className="running-monitor__row running-monitor__item" data-running-core="connectors" title={names(connectors)}><span className="running-monitor__name">Connectors · {connectors.length}</span><Usage {...sumTotals(connectors)} /></div>}
+    {view.window && <div key="window" className="running-monitor__row running-monitor__item" data-running-core="window"><span className="running-monitor__name">App window</span><Usage {...view.window} /></div>}
+    {['Nekko engine', 'Git manager', 'Connections', 'Terminals', 'Hardware', 'Shells', 'Other helpers'].map((label) => {
+      const items = groups.get(label);
+      return items && <CoreGroup key={label} label={label} items={items} />;
+    })}
   </Section>;
 }
 
@@ -326,7 +379,7 @@ function useStop(onStopped: () => void) {
 }
 
 /** One agent: a line (status, chat, the app it runs in, what it all uses) that opens to its processes. */
-function ChatProcesses({ group, title, status, onOpen, onStopped }: { group: ProcessGroup; title: string; status: ReturnType<typeof agentStatusOfLane>; onOpen: () => void; onStopped: () => void }) {
+function ChatProcesses({ group, devices, title, status, onOpen, onStopped }: { group: ProcessGroup; devices: BootedSimulator[]; title: string; status: ReturnType<typeof agentStatusOfLane>; onOpen: () => void; onStopped: () => void }) {
   const id = group.owner.kind === 'chat' ? group.owner.sessionId : '';
   const [open, toggle] = useRunningOpen(`chat:${id}`);
   const [all, setAll] = useState(false);
@@ -344,6 +397,9 @@ function ChatProcesses({ group, title, status, onOpen, onStopped }: { group: Pro
       </span>
     </button>
     <Fold open={open}>
+      {devices.map((d) => <div key={d.id} className="running-monitor__row running-monitor__process" data-running-device={d.id}>
+        <button type="button" className="running-monitor__link" title={'Last used by this chat. Open ' + d.name} onClick={() => openSimulatorAndChat(d, onOpen)}>Simulator · {d.name}</button>
+      </div>)}
       <MonitorLiveRows visible={open}>{shown.map((l) => <ProcessLineRow key={l.key} line={l} stopping={stopping} onStop={stop} />)}</MonitorLiveRows>
       {more > 0 && <button type="button" className="monitors-dock__text-button running-monitor__more" onClick={() => setAll(true)}>{more} more</button>}
       <button type="button" className="monitors-dock__text-button running-monitor__open-chat" onClick={onOpen} title={`Open ${title}`}>Open chat</button>
@@ -361,21 +417,21 @@ function ProcessLineRow({ line, stopping, onStop }: { line: ProcessLine; stoppin
   </div>;
 }
 
-/** A browser an agent started: what it is, the chat behind it (which opens), what it uses, Stop. */
-function BrowserRow({ browser, chat, onOpen, onStopped }: { browser: RunningBrowser; chat: string; onOpen?: () => void; onStopped: () => void }) {
+/** A browser or test runner: what it is, the chat behind it (which opens), what it uses, Stop. */
+function WorkloadRow({ item, kind, chat, onOpen, onStopped }: { item: Pick<ProcessRow, 'name' | 'pid' | 'bytes' | 'cpu' | 'gpu'>; kind: 'browser' | 'harness'; chat: string; onOpen?: () => void; onStopped: () => void }) {
   const { stopping, stop } = useStop(onStopped);
-  return <div className="running-monitor__row running-monitor__process running-monitor__browser" data-running-browser={browser.pid}>
+  return <div className="running-monitor__row running-monitor__process running-monitor__browser" data-running-browser={kind === 'browser' ? item.pid : undefined} data-running-harness={kind === 'harness' ? item.pid : undefined}>
     {/* What it is takes the first line; the chat behind it and what it uses the second. */}
     <span className="running-monitor__agent-text">
-      <span className="running-monitor__name running-monitor__browser-name" title={browser.name}>{browser.name}</span>
+      <span className="running-monitor__name running-monitor__browser-name" title={item.name}>{item.name}</span>
       <span className="running-monitor__agent-line">
         {onOpen
           ? <button type="button" className="running-monitor__app running-monitor__browser-chat" title={`${chat}. Open this chat`} onClick={onOpen}>{chat}</button>
           : <span className="running-monitor__app">{chat}</span>}
-        <Usage {...browser} />
+        <Usage {...item} />
       </span>
     </span>
-    {window.nekko.processesStop && <button type="button" className="monitors-dock__text-button running-monitor__stop" aria-label={`Stop ${browser.name}`} disabled={stopping !== null} onClick={() => void stop(browser.pid, browser.name)}>{stopping === browser.pid ? 'Stopping…' : 'Stop'}</button>}
+    {window.nekko.processesStop && <button type="button" className="monitors-dock__text-button running-monitor__stop" aria-label={`Stop ${item.name}`} disabled={stopping !== null} onClick={() => void stop(item.pid, item.name)}>{stopping === item.pid ? 'Stopping…' : 'Stop'}</button>}
   </div>;
 }
 

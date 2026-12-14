@@ -24,7 +24,14 @@ const processes = (quiet: boolean) => ({
   at: now,
   view: {
     window: { bytes: 1.7 * GB, cpu: 0.6, count: 5 },
-    service: { bytes: 437 * MB, cpu: 0.2, count: 3, processes: [{ pid: 20, name: 'nekkod', bytes: 380 * MB, cpu: 0.2, root: false }, { pid: 21, name: 'Nekko Agent', bytes: 57 * MB, cpu: 0, root: false }] },
+    service: { bytes: 745 * MB, cpu: 3.2, count: 6, processes: [
+      { pid: 20, name: 'nekkod', bytes: 380 * MB, cpu: 0.2, root: false },
+      { pid: 21, name: 'git', bytes: 157 * MB, cpu: 3, root: false },
+      { pid: 22, name: 'git', bytes: 157 * MB, cpu: 0, root: false },
+      { pid: 23, name: 'nvidia-smi', bytes: 32 * MB, cpu: 0, root: false },
+      { pid: 24, name: 'node', bytes: 17 * MB, cpu: 0, root: false },
+      { pid: 25, name: 'hypergate', bytes: 2 * MB, cpu: 0, root: false },
+    ] },
     groups: quiet ? [] : [
       { owner: { kind: 'model', modelId: 'test-model' }, bytes: 2 * GB, cpu: 1, count: 1, processes: [{ pid: 41, name: 'bloomery-serve', bytes: 2 * GB, cpu: 1, root: true }] },
       { owner: { kind: 'chat', sessionId: 'chat-a' }, app: 'Claude Code', bytes: 1.46 * GB, cpu: 12.2, gpu: 2.4, count: 10, processes: [

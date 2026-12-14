@@ -74,9 +74,45 @@ const summary = (name: string) => section(name).querySelector('.running-monitor_
 const isOpen = (el: Element) => el.querySelector('.running-fold')!.hasAttribute('data-open');
 
 describe('Running monitor', () => {
+  it('folds core helpers by purpose, preserving counts and leaving chat work outside Nekko', async () => {
+    const processes = structuredClone(PROCESSES);
+    const { service, groups } = processes.view;
+    const row = (pid: number, name: string) => ({ pid, name, bytes: MB, cpu: 0, root: false });
+    service.processes.push(row(100, 'git'), row(101, 'git-remote-https'), row(102, 'hypergate'), row(103, 'pytest'));
+    service.bytes += 4 * MB;
+    service.count += 4;
+    const chat = groups.find(g => g.owner.kind === 'chat' && g.owner.sessionId === 'chat-a')!;
+    chat.processes.push(row(104, 'git'), row(105, 'vitest'));
+    chat.count += 2;
+    chat.bytes += 2 * MB;
+    const onOpenChat = vi.fn();
+    render({ initial: { processes, engine: engine([]), runners: [] }, onOpenChat });
+    act(() => summary('nekko').click());
+    const git = section('nekko').querySelector('[data-running-core="Git manager"]')!;
+    expect(git.querySelector('button')!.textContent).toBe('Git manager · 22 MB');
+    expect(isOpen(git)).toBe(false);
+    act(() => git.querySelector('button')!.click());
+    expect(isOpen(git)).toBe(true);
+    expect(git.textContent).toContain('git-remote-https · 101');
+    expect(section('nekko').textContent).not.toMatch(/104|pytest|vitest/i);
+    expect(section('nekko').textContent).toContain('Connections · 2');
+    expect(section('harnesses').textContent).toContain('Unassigned');
+    act(() => summary('agents').click());
+    const agent = section('agents').querySelector('[data-running-chat="chat-a"]')!;
+    act(() => agent.querySelector('button')!.click());
+    act(() => agent.querySelector<HTMLButtonElement>('.running-monitor__more')!.click());
+    expect(agent.querySelector('[data-running-process="105"]')!.textContent).toContain('Vitest');
+    expect(agent.querySelector('[data-running-process="104"]')!.textContent).toContain('git');
+    act(() => summary('harnesses').click());
+    const runner = section('harnesses').querySelector('[data-running-harness="105"]')!;
+    act(() => runner.querySelector('button')!.click());
+    expect(onOpenChat).toHaveBeenCalledWith('chat-a');
+    await act(async () => runner.querySelector<HTMLButtonElement>('.running-monitor__stop')!.click());
+    expect(nekko.processesStop).toHaveBeenCalledWith(105);
+  });
   it('starts folded: one line per kind, each with what it uses', () => {
     render();
-    expect(sections()).toEqual(['nekko', 'agents', 'localModels', 'browsers']);
+    expect(sections()).toEqual(['nekko', 'agents', 'localModels', 'harnesses', 'browsers']);
     expect(host.querySelector('[data-running-total]')!.textContent).toBe('Total9.8 GB · 14% · GPU 44%');
     // Nekko is the app itself: the window, the service, terminals and connectors, not what agents run.
     expect(summary('nekko').textContent).toBe('Nekko2.2 GB · 0.5%');
@@ -97,7 +133,7 @@ describe('Running monitor', () => {
     expect(nekkoText).toContain('App window');
     expect(nekkoText).toContain('Nekko Agent Service');
     expect(nekkoText).toContain('Terminals · 1');
-    expect(nekkoText).toContain('Connectors · 1');
+    expect(nekkoText).toContain('Connections · 1');
     act(() => root!.unmount());
     render();
     expect(isOpen(section('nekko'))).toBe(true);
@@ -114,7 +150,7 @@ describe('Running monitor', () => {
     act(() => (chat.querySelector('.running-monitor__agent') as HTMLButtonElement).click());
     expect(isOpen(chat)).toBe(true);
     const lines = [...chat.querySelectorAll('[data-running-line]')];
-    expect(lines.map((r) => r.querySelector('.running-monitor__name')!.textContent)).toEqual(['Claude Code', 'esbuild', 'Chromium (Playwright), headless', 'node', 'Nekko MCP server', 'Shells · 1']);
+    expect(lines.map((r) => r.querySelector('.running-monitor__name')!.textContent)).toEqual(['Claude Code', 'esbuild', 'Chromium (Playwright), headless', 'Test harness', 'Nekko MCP server', 'Shells · 1']);
     expect(lines[1].getAttribute('title')).toBe('esbuild.exe --service=0.28.2 --ping');
   });
 
@@ -160,7 +196,7 @@ describe('Running monitor', () => {
     const onOpenChat = vi.fn();
     useStore.setState({ sessions: [{ id: 'chat-a', title: 'Immersive artifacts' }, { id: 'chat-b', title: 'Phone composer refresh' }] as never });
     render({ onOpenChat, initial: { processes: ANDROID, engine: engine([]), runners: [] } });
-    expect(sections()).toEqual(['nekko', 'agents', 'localModels', 'builds', 'browsers']);
+    expect(sections()).toEqual(['nekko', 'agents', 'localModels', 'harnesses', 'builds', 'browsers']);
     // The count and the numbers are separate spans: `Builds · 2` then `4.0 GB`.
     expect(summary('builds').textContent).toBe('Builds · 24.0 GB');
     const builds = section('builds');
@@ -207,7 +243,7 @@ describe('Running monitor', () => {
   it('shows Automations only while one runs, with its chat, and keeps that chat out of Agents', () => {
     const onOpenChat = vi.fn();
     render({ tasks: [TASK], running: new Set(['chat-auto']), onOpenChat, initial: { processes: PROCESSES, engine: engine([]), runners: [RUNNER] } });
-    expect(sections()).toEqual(['nekko', 'agents', 'localModels', 'automations', 'browsers']);
+    expect(sections()).toEqual(['nekko', 'agents', 'localModels', 'automations', 'harnesses', 'browsers']);
     expect(summary('automations').textContent).toBe('Automations · 2200 MB · 1.0%');
     const auto = section('automations');
     expect(auto.textContent).toContain('Nightly tests');
