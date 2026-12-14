@@ -1900,7 +1900,7 @@ impl Turns {
             "worktreeNotices": notices,
             "contextBlock": &parts.stable,
             "platform": facts.get("platform").cloned().unwrap_or(json!(std::env::consts::OS)),
-            "workMode": loaded.get("workMode").cloned().unwrap_or(Value::Null),
+            "savedPromptIds": loaded.get("savedPromptIds").cloned().unwrap_or(Value::Null),
             "promptProfile": facts.pointer("/promptProfile/profile").cloned().unwrap_or(Value::Null),
         }));
         let role_guard = role.as_ref().map(|role| (role.worker, role.projected_children.clone()));
@@ -2930,24 +2930,6 @@ fn claude_title_eligible(session: &Value) -> bool {
 /// already been given: `{ "session": <Claude Code session id>, "paths": [...] }`.
 const CLAUDE_ATTACHED: &str = "claudeCodeAttached";
 
-/// Why an attached file goes to Claude Code by path instead of by contents
-/// (`unreadableNote` and `mediaKindOf` in the renderer), or `None` for text.
-/// Claude Code's own Read tool opens photos and PDFs, so it gets the path.
-fn not_text(path: &str) -> Option<&'static str> {
-    let ext = path.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
-    match ext.as_str() {
-        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "heic" | "heif" | "avif" | "tif" | "tiff" => Some("a photo"),
-        "mp4" | "mov" | "webm" | "m4v" | "mkv" | "avi" | "mpeg" | "mpg" => Some("a video"),
-        "pdf" => Some("a PDF"),
-        "doc" | "docx" | "ppt" | "pptx" | "xls" | "xlsx" | "odt" | "ods" | "odp" | "rtf" | "pages" | "numbers"
-        | "key" => Some("an Office document"),
-        "zip" | "7z" | "rar" | "tar" | "gz" | "bz2" | "xz" | "dmg" | "iso" | "exe" | "msi" | "dll" | "so" | "dylib"
-        | "bin" | "wasm" | "class" | "jar" => Some("a binary file"),
-        "mp3" | "wav" | "flac" | "ogg" | "m4a" | "aac" | "opus" => Some("an audio file"),
-        _ => None,
-    }
-}
-
 /// The chat's attached files that the Claude Code session `cc_session` has not
 /// been given yet, as a block for the user message, and every path that
 /// session will then hold. Text files are rendered as the engine's context
@@ -2973,13 +2955,14 @@ fn claude_attachments(session: &Value, cc_session: &str) -> (Option<String>, Vec
     if fresh.is_empty() {
         return (None, seen);
     }
-    let (other, text): (Vec<String>, Vec<String>) = fresh.into_iter().partition(|p| not_text(p).is_some());
+    let (other, text): (Vec<String>, Vec<String>) =
+        fresh.into_iter().partition(|p| nekko_context::attachment_kind(p).is_some());
     let mut parts: Vec<String> = other
         .iter()
         .map(|p| {
             format!(
                 "# File: {p}\n({}: its contents are not included; open it from this path if you need it)",
-                not_text(p).unwrap_or("not text")
+                nekko_context::attachment_kind(p).unwrap_or("not text")
             )
         })
         .collect();

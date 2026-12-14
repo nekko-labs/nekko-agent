@@ -186,13 +186,52 @@ describe('the Git monitor', () => {
     expect(useStore.getState().view).toBe('git');
   });
 
-  it('shows the groups and the two cleanup lines', async () => {
-    mount({ providers: CONNECTED, errors: [], checkedAt: Date.now(), prs: [pr()] }, <GitMonitor />);
+  it('leads with counts and the scope, not org switches, and ends on one cleanup line', async () => {
+    mount({ providers: CONNECTED, errors: [], checkedAt: Date.now(), prs: [
+      pr(),
+      pr({ url: 'https://gitlab.com/acme/platform/-/merge_requests/142', provider: 'gitlab', org: 'acme', repo: 'acme/platform', number: 142, ci: 'running', checks: { passed: 3, failed: 0, running: 2, total: 5 }, review: 'required' }),
+    ] }, <GitMonitor />);
     await flush();
+    const tally = [...host.querySelectorAll('.git-tally__item')].map((b) => b.textContent);
+    expect(tally).toEqual(['need you0', 'ready1']);
+    expect(host.querySelector('.git-org, input[role="switch"], .quiet-switch')).toBeNull();
+    expect(button('All repos')).toBeDefined();
     expect(text()).toContain('Ready to merge');
-    expect(text()).toContain('Branches');
-    expect(text()).toContain('1 can go');
-    expect(text()).toContain('Worktrees');
-    expect(button('Review cleanup')).toBeDefined();
+    // Waiting needs nothing from you: folded to one line that opens it.
+    expect(text()).not.toContain('platform !142');
+    act(() => button('Waiting 1')!.click());
+    expect(text()).toContain('platform !142');
+    expect(text()).toContain('1 can go · 1 branch');
+    expect(text()).not.toContain('Worktrees');
+    act(() => button('Review')!.click());
+    expect(text()).toContain('Merged');
+  });
+
+  it('keeps the org switches and the repositories in the scope menu', async () => {
+    mount({ providers: CONNECTED, errors: [], checkedAt: Date.now(), prs: [
+      pr(),
+      pr({ url: 'https://gitlab.com/acme/platform/-/merge_requests/142', provider: 'gitlab', org: 'acme', repo: 'acme/platform', number: 142 }),
+    ] }, <GitMonitor />);
+    await flush();
+    act(() => button('All repos')!.click());
+    const menu = document.querySelector<HTMLElement>('.git-scope-menu')!;
+    expect(menu.textContent).toContain('Organizations');
+    expect(menu.textContent).toContain('nekko-labs');
+    expect(menu.textContent).toContain('acme');
+    act(() => [...menu.querySelectorAll<HTMLButtonElement>('.git-scope-menu__repo')].find((b) => b.textContent?.includes('platform'))!.click());
+    expect(document.querySelector('.git-scope-menu')).toBeNull();
+    expect(button('platform')).toBeDefined();
+    expect(text()).toContain('platform !142');
+    expect(text()).not.toContain('hypergate #312');
+  });
+
+  it('shows four rows a group and the rest behind Show more', async () => {
+    const prs = Array.from({ length: 6 }, (_, i) => pr({ url: `https://github.com/nekko-labs/hypergate/pull/${i + 1}`, number: i + 1, title: `Ready PR ${i + 1}`, updatedAt: 10 - i }));
+    mount({ providers: CONNECTED, errors: [], checkedAt: Date.now(), prs }, <GitMonitor />);
+    await flush();
+    expect(host.querySelectorAll('.git-pr')).toHaveLength(4);
+    act(() => button('Show 2 more')!.click());
+    expect(host.querySelectorAll('.git-pr')).toHaveLength(6);
+    expect(button('Show fewer')).toBeDefined();
   });
 });

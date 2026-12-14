@@ -86,6 +86,7 @@
     <string name="chats_archive">归档</string>
     <string name="chats_chat_actions">聊天操作</string>
     <string name="chats_pinned">已置顶</string>
+    <string name="chats_incognito">无痕聊天</string>
     <string name="chats_working">工作中</string>
     <string name="chats_prompts_waiting_one">1 条提示词等待发送</string>
     <string name="chats_prompts_waiting_other">%1$d 条提示词等待发送</string>

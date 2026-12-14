@@ -21,6 +21,7 @@ export function isUntouchedChat(s: SessionSummary): boolean {
     s.messageCount === 0 &&
     s.exchangeCount === 0 &&
     !isArchived(s) &&
+    !s.hasComposerDraft &&
     !s.pinned &&
     !s.tags?.length &&
     !s.chatGroup &&

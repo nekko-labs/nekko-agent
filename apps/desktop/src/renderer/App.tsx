@@ -42,6 +42,7 @@ import { BillingNoticeBand } from './components/BillingNoticeBand.js';
 import { useBillingNoticesSync } from './billingNotices.js';
 import { useBillingNotifications } from './billingNotifications.js';
 import { openSettingsPage } from './settingsPage.js';
+import { parkedWallKey } from './commandWall.js';
 import { profilesEnabled } from './profiles.js';
 import { DeepLinkListener } from './components/DeepLink.js';
 import { CustomizeExperience } from './components/CustomizeExperience.js';
@@ -109,6 +110,19 @@ export function App() {
   const pluginPage = useStore((s) => s.pluginPage);
   const pluginPages = usePluginSlot('main');
   const openPage = pluginPages.find((p) => p.id === pluginPage) ?? null;
+  const agentsVisible = !openPage && view === 'command';
+  // Keep one board for a short settings round trip. Activity disconnects its
+  // effects (shortcuts, subscriptions and draft sync) while it is hidden.
+  const wallKey = parkedWallKey(settings?.activeProfileId, settings?.commandWall);
+  const canPark = !openPage && !onboardingOpen && settingsLoaded &&
+    (view === 'models' || view === 'modelserver' || view === 'settings');
+  const [parkedKey, setParkedKey] = useState<string | null>(null);
+  useEffect(() => {
+    if (agentsVisible) { setParkedKey(wallKey); return; }
+    if (!canPark || parkedKey !== wallKey) { setParkedKey(null); return; }
+    const timer = setTimeout(() => setParkedKey(null), 10_000);
+    return () => clearTimeout(timer);
+  }, [agentsVisible, canPark, wallKey, parkedKey]);
   const mobileNav = MOBILE_NAV.filter((v) => viewEnabled(v, settings));
 
   // The frame is on screen: the launch cover can lift (main.tsx).
@@ -334,6 +348,14 @@ export function App() {
               <span className="font-medium">Get started:</span> connect your first model in Models →
             </button>
           )}
+          {(agentsVisible || (canPark && parkedKey === wallKey)) && (
+            <React.Activity mode={agentsVisible ? 'visible' : 'hidden'}>
+              <ErrorBoundary key={String(onboardingOpen)} label={t('nav.command')}>
+                <Suspense fallback={<ViewSkeleton />}><ViewBody view="command" /></Suspense>
+              </ErrorBoundary>
+            </React.Activity>
+          )}
+          {!agentsVisible && <>
           {/* Keyed on the wizard too: setup writes wall prefs (the Monitors panel) the open view loaded before it. */}
           <ErrorBoundary key={`${openPage ? openPage.id : view === 'modelserver' ? 'models' : view}${onboardingOpen ? ':setup' : ''}`} label={openPage ? openPage.label : t(`nav.${view}`)}>
           {/* The Agents page is drawn before settings arrive: its panel, zones and toolbar
@@ -344,6 +366,7 @@ export function App() {
           <ViewBody view={view} />
           </Suspense>)}
           </ErrorBoundary>
+          </>}
         </main>
 
         {/* First-run setup wizard: covers nav + main but leaves the window's

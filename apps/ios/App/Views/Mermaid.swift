@@ -17,6 +17,7 @@ struct MermaidBlock: View {
     @State private var width: CGFloat = 0
     @State private var phase: Phase = .waiting
     @State private var full = false
+    @State private var theme = DiagramTheme.smart
     @State private var showSource = false
 
     enum Phase {
@@ -51,6 +52,7 @@ struct MermaidBlock: View {
                         Button { UIPasteboard.general.string = source } label: { Label("Copy source", systemImage: "doc.on.doc") }
                         Button { showSource.toggle() } label: { Label(showSource ? "Hide source" : "Show source", systemImage: "chevron.left.forwardslash.chevron.right") }
                     }
+                    DiagramThemePicker(theme: $theme)
                     if showSource { CodeBlock(language: "mermaid", code: source, style: style) }
                 case .failed(let message):
                     fallback(message)
@@ -71,7 +73,7 @@ struct MermaidBlock: View {
         })
         .task(id: taskKey(decision)) { await draw(decision) }
         .fullScreenCover(isPresented: $full) {
-            if case .drawn(let drawing) = phase { MermaidScreen(source: source, drawing: drawing) }
+            if case .drawn(let drawing) = phase { MermaidScreen(source: source, drawing: drawing, theme: $theme) }
         }
     }
 
@@ -87,7 +89,7 @@ struct MermaidBlock: View {
     private var dark: Bool { scheme == .dark }
 
     private func taskKey(_ decision: MermaidRules.Decision) -> String {
-        "\(decision)|\(dark)|\(MermaidRules.drawWidth(Double(width)))|\(source.count)|\(source.hashValue)"
+        "\(decision)|\(dark)|\(theme.rawValue)|\(MermaidRules.drawWidth(Double(width)))|\(source.count)|\(source.hashValue)"
     }
 
     private func draw(_ decision: MermaidRules.Decision) async {
@@ -95,12 +97,13 @@ struct MermaidBlock: View {
         let w = MermaidRules.drawWidth(Double(width))
         let renderer = MermaidRenderer.shared
         // A drawing in memory shows in the same frame; one on disk is read off the main actor.
-        if let hit = renderer.remembered(source: source, dark: dark, width: w, scale: scale) {
+        if let hit = renderer.remembered(source: source, dark: dark, width: w, scale: scale, theme: theme) {
             phase = .drawn(hit)
             return
         }
-        phase = .waiting
-        let result = await renderer.draw(source: source, dark: dark, width: w, scale: scale)
+        // Keep the current image and full-screen controls mounted during a theme change.
+        if case .failed = phase { phase = .waiting }
+        let result = await renderer.draw(source: source, dark: dark, width: w, scale: scale, theme: theme)
         // Scrolled away (or the key changed): leave the phase to the next draw.
         guard !Task.isCancelled else { return }
         switch result {
@@ -110,12 +113,37 @@ struct MermaidBlock: View {
     }
 }
 
+enum DiagramTheme: String, CaseIterable, Sendable {
+    case smart = "Smart", fun = "Fun", colorful = "Colorful", flat = "Flat"
+}
+
+private struct DiagramThemePicker: View {
+    @Binding var theme: DiagramTheme
+
+    var body: some View {
+        Menu {
+            Picker("Diagram theme", selection: $theme) {
+                ForEach(DiagramTheme.allCases, id: \.self) { choice in
+                    Text(verbatim: choice.rawValue).tag(choice)
+                }
+            }
+        } label: {
+            Image("diagram-palette").renderingMode(.template).resizable().scaledToFit()
+                .frame(width: 20, height: 20).frame(minWidth: 44, minHeight: 44)
+        }
+        .accessibilityLabel("Diagram theme")
+        .accessibilityValue(Text(verbatim: theme.rawValue))
+        .accessibilityIdentifier("mermaid.theme")
+    }
+}
+
 /// A diagram full screen: pinch to zoom and pan the SVG (in a web view with
 /// JavaScript off and every load blocked), Copy source, Share image, Save to
 /// Photos and Show source.
 struct MermaidScreen: View {
     let source: String
     let drawing: MermaidRenderer.Drawing
+    @Binding var theme: DiagramTheme
     @Environment(\.dismiss) private var dismiss
     @Environment(\.palette) private var palette
     @Environment(\.colorScheme) private var scheme
@@ -132,6 +160,7 @@ struct MermaidScreen: View {
                     }
                 } else {
                     LockedSVGView(svg: drawing.svg, dark: scheme == .dark)
+                        .id(drawing.svg)
                         .accessibilityLabel("Diagram, \(MermaidRules.kind(source))")
                 }
             }
@@ -148,6 +177,7 @@ struct MermaidScreen: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Done") { dismiss() }.accessibilityIdentifier("mermaid.done")
                 }
+                ToolbarItem(placement: .topBarTrailing) { DiagramThemePicker(theme: $theme) }
                 ToolbarItem(placement: .primaryAction) {
                     Menu {
                         Button { UIPasteboard.general.string = source; show("Copied the source") } label: {
@@ -329,18 +359,18 @@ final class MermaidRenderer {
         return url
     }()
 
-    private func key(_ source: String, _ dark: Bool, _ width: Int, _ scale: CGFloat) -> String {
-        MermaidRules.cacheKey(source: source, dark: dark, width: width, version: Self.version) + "@\(Int(scale))x"
+    private func key(_ source: String, _ dark: Bool, _ width: Int, _ scale: CGFloat, _ theme: DiagramTheme) -> String {
+        MermaidRules.cacheKey(source: source, dark: dark, width: width, version: Self.version + ":themes1:" + theme.rawValue) + "@\(Int(scale))x"
     }
 
     /// A drawing already made and still in memory: no disk, safe on the main actor while scrolling.
-    func remembered(source: String, dark: Bool, width: Int, scale: CGFloat) -> Drawing? {
-        memory.object(forKey: key(source, dark, width, scale) as NSString)?.drawing
+    func remembered(source: String, dark: Bool, width: Int, scale: CGFloat, theme: DiagramTheme = .smart) -> Drawing? {
+        memory.object(forKey: key(source, dark, width, scale, theme) as NSString)?.drawing
     }
 
     /// A drawing already made, from memory or else from disk (read and decoded off the main actor).
-    func cached(source: String, dark: Bool, width: Int, scale: CGFloat) async -> Drawing? {
-        let k = key(source, dark, width, scale)
+    func cached(source: String, dark: Bool, width: Int, scale: CGFloat, theme: DiagramTheme = .smart) async -> Drawing? {
+        let k = key(source, dark, width, scale, theme)
         if let hit = memory.object(forKey: k as NSString) { return hit.drawing }
         guard let d = await Self.readDisk(k, scale: scale) else { return nil }
         memory.setObject(CachedDrawing(d), forKey: k as NSString, cost: Self.cost(d))
@@ -358,18 +388,18 @@ final class MermaidRenderer {
     /// Draw a diagram, after any already in the queue. Cancelling the caller (the
     /// diagram scrolled away) drops its job before it renders, so the queue only
     /// draws what is still wanted.
-    func draw(source: String, dark: Bool, width: Int, scale: CGFloat) async -> Result<Drawing, Failure> {
+    func draw(source: String, dark: Bool, width: Int, scale: CGFloat, theme: DiagramTheme = .smart) async -> Result<Drawing, Failure> {
         if prunedAt == 0 { prunedAt = 1; pruneDisk() }
         idle.begin()
         defer { idle.end() }
-        if let hit = await cached(source: source, dark: dark, width: width, scale: scale) { return .success(hit) }
+        if let hit = await cached(source: source, dark: dark, width: width, scale: scale, theme: theme) { return .success(hit) }
         let previous = tail
         let job = Task { @MainActor () -> Result<Drawing, Failure> in
             await previous?.value
             if Task.isCancelled { return .failure(.cancelled) }
-            if let hit = await self.cached(source: source, dark: dark, width: width, scale: scale) { return .success(hit) }
+            if let hit = await self.cached(source: source, dark: dark, width: width, scale: scale, theme: theme) { return .success(hit) }
             if Task.isCancelled { return .failure(.cancelled) }
-            return await self.render(source: source, dark: dark, width: width, scale: scale)
+            return await self.render(source: source, dark: dark, width: width, scale: scale, theme: theme)
         }
         tail = Task { _ = await job.value }
         return await withTaskCancellationHandler { await job.value } onCancel: { job.cancel() }
@@ -377,15 +407,15 @@ final class MermaidRenderer {
 
     private struct TimedOut: Error {}
 
-    private func render(source: String, dark: Bool, width: Int, scale: CGFloat) async -> Result<Drawing, Failure> {
+    private func render(source: String, dark: Bool, width: Int, scale: CGFloat, theme: DiagramTheme = .smart) async -> Result<Drawing, Failure> {
         let started = Date()
         do {
             let web = try await webView()
             // Only strings come back from the page; they cross as a Sendable dictionary, not `Any`.
             let out: [String: String]? = try await withCheckedThrowingContinuation { (cont: CheckedContinuation<[String: String]?, Error>) in
                 var finished = false
-                web.callAsyncJavaScript("return await window.nekkoRender(source, dark, width, scale)",
-                                        arguments: ["source": source, "dark": dark, "width": width, "scale": Double(scale)],
+                web.callAsyncJavaScript("return await window.nekkoRender(source, dark, width, scale, theme)",
+                                        arguments: ["source": source, "dark": dark, "width": width, "scale": Double(scale), "theme": theme.rawValue],
                                         in: nil, in: .page) { result in
                     guard !finished else { return }
                     finished = true
@@ -403,7 +433,7 @@ final class MermaidRenderer {
                   let comma = png.firstIndex(of: ","), let data = Data(base64Encoded: String(png[png.index(after: comma)...])),
                   let image = UIImage(data: data, scale: scale) else { return .failure(.unavailable("no image")) }
             let drawing = Drawing(image: image, svg: svg)
-            let k = key(source, dark, width, scale)
+            let k = key(source, dark, width, scale, theme)
             memory.setObject(CachedDrawing(drawing), forKey: k as NSString, cost: Self.cost(drawing))
             written += 1
             if written % 25 == 0 { pruneDisk() }
@@ -455,6 +485,8 @@ final class MermaidRenderer {
 
     private func makeWebView() async throws -> WKWebView {
         guard let url = Bundle.main.url(forResource: "mermaid.min", withExtension: "js", subdirectory: "mermaid"),
+              let themeURL = Bundle.main.url(forResource: "diagram-themes", withExtension: "js", subdirectory: "mermaid"),
+              let themes = try? String(contentsOf: themeURL, encoding: .utf8),
               let script = try? String(contentsOf: url, encoding: .utf8) else {
             throw NSError(domain: "Mermaid", code: 1, userInfo: [NSLocalizedDescriptionKey: "Mermaid isn’t in this build."])
         }
@@ -462,7 +494,7 @@ final class MermaidRenderer {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         config.userContentController.add(rules)
-        config.userContentController.addUserScript(WKUserScript(source: script + "\n;" + Self.bridge, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        config.userContentController.addUserScript(WKUserScript(source: script + "\n;" + themes + "\n;" + Self.bridge, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         config.defaultWebpagePreferences.allowsContentJavaScript = true
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         config.mediaTypesRequiringUserActionForPlayback = .all
@@ -506,7 +538,7 @@ final class MermaidRenderer {
     /// Renders with Mermaid, then draws the SVG onto a canvas at the bubble's width and returns both.
     static let bridge = """
     window.nekkoCount = 0;
-    window.nekkoRender = async function (source, dark, width, scale) {
+    window.nekkoRender = async function (source, dark, width, scale, theme) {
       const m = globalThis.mermaid;
       m.initialize({ startOnLoad: false, securityLevel: 'strict', theme: dark ? 'dark' : 'default',
         htmlLabels: false, flowchart: { htmlLabels: false }, maxTextSize: 50000, suppressErrorRendering: true,
@@ -522,6 +554,7 @@ final class MermaidRenderer {
         const line = lines.length > 1 ? lines[0] + ' ' + lines[lines.length - 1] : (lines[0] || 'Mermaid couldn’t read this diagram.');
         return { error: line.slice(0, 240) };
       }
+      svg = globalThis.nekkoDiagramTheme(svg, theme, dark);
       const el = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement;
       const vb = (el.getAttribute('viewBox') || '').trim().split(/[\\s,]+/).map(Number);
       let w = vb[2], h = vb[3];
