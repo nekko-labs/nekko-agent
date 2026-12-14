@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Session } from '@nekko-agent/shared';
 import { STARTER_MODES } from '@nekko-agent/shared';
+import { OrchestrationGuide } from './OrchestrationGuide.js';
 import { CODE_MODE_DOCS, CodeModeRow, ModePanel, chatModeState, modeButtonLabel, modePanelActions, summaryPartIcon, toolApproachLock } from './ModePanel.js';
 import { chatEngine, dropCodeModeOnClaudeAgent } from './codeModeLock.js';
 
@@ -135,6 +136,19 @@ describe('Mode panel markup', () => {
     session = { ...base, toolApproach: 'code', providerId: 'cc' } as Session;
     expect(html()).toContain('role="switch" aria-checked="false" aria-label="Code mode"');
     store.providers = undefined;
+  });
+  it('lists the same three routes in the chooser and info guide', () => {
+    const panel = html();
+    const guide = renderToStaticMarkup(<OrchestrationGuide />);
+    const order = ['solo', 'swarm', 'balanced'];
+    expect([...panel.matchAll(/data-orchestration="([a-z]+)"/g)].map(m => m[1])).toEqual(order);
+    expect([...guide.matchAll(/data-flow="([a-z]+)"/g)].map(m => m[1])).toEqual(order);
+    for (const label of ['No subagents', 'Swarm only', 'Optimized (recommended)']) {
+      expect(panel).toContain(label);
+      expect(guide).toContain(label);
+    }
+    expect(guide).toContain('every task');
+    expect(guide).toContain('quick tasks');
   });
   it('shows one choice for native chats and explains externally managed subagents', () => {
     expect(html()).toMatch(/aria-checked="true"[^>]*data-orchestration="balanced"/);
