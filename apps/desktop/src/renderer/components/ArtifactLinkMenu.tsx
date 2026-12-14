@@ -22,6 +22,10 @@ const said = (e: unknown) => (e instanceof ShareError ? e.message : `Could not s
 async function readCloud(): Promise<{ gate: ShareGate; email: string | null }> {
   let cloud: CloudStatus | null = null;
   try { cloud = (await window.nekko.cloudStatus?.()) ?? null; } catch { /* treated as signed out */ }
+  // A plan upgrade or rollout may have happened since the engine cached this account.
+  if (cloud?.signedIn && shareGate(cloud) !== 'ready') {
+    try { cloud = await window.nekko.cloudRefresh(); } catch { /* keep the cached restriction offline */ }
+  }
   return { gate: shareGate(cloud), email: cloud?.signedIn ? cloud.account?.email ?? null : null };
 }
 
@@ -45,7 +49,14 @@ export async function copyArtifactLink(path: string, onNeedsShare?: () => void):
   try {
     const link = await linkFor(path);
     if (link === 'needs-share' && onNeedsShare) { onNeedsShare(); return; }
-    const text = link === 'needs-share' ? openLink(path) : link;
+    await copyLinkText(link === 'needs-share' ? openLink(path) : link);
+  } catch {
+    toast('error', 'Could not copy the link.');
+  }
+}
+
+async function copyLinkText(text: string): Promise<void> {
+  try {
     await navigator.clipboard.writeText(text);
     toast('success', text.startsWith('https://nekkoagent.com/s/') ? 'Link copied. Everyone with access can open it.' : 'Link copied. It opens this file in Nekko Agent on your computers.');
   } catch {
@@ -77,7 +88,7 @@ export function SharePanel({ path, title, onClose }: { path: string; title?: str
   </div>;
 }
 
-/** Free or signed out: the link opens the file in Nekko Agent on your own computers. */
+/** Sharing unavailable: the link opens the file in Nekko Agent on your own computers. */
 function OnlyYou({ path, gate, onClose }: { path: string; gate: Exclude<ShareGate, 'ready'> | null; onClose: () => void }) {
   return <>
     <div className="flex flex-col gap-2">
@@ -89,12 +100,12 @@ function OnlyYou({ path, gate, onClose }: { path: string; gate: Exclude<ShareGat
         <p className="text-xs font-medium text-ink">Share with other people</p>
         <p className="text-2xs text-ink-faint">{SHARE_GATE_TEXT[gate]} <button type="button" className="underline" onClick={() => { onClose(); void window.nekko.openPath(OWN_SERVER_URL); }}>Your own server</button></p>
       </div>
-      <button type="button" className="btn shrink-0 py-1 text-xs" onClick={() => { onClose(); openSettingsGroup('account'); }}>
+      {gate !== 'unavailable' && <button type="button" className="btn shrink-0 py-1 text-xs" onClick={() => { onClose(); openSettingsGroup('account'); }}>
         {gate === 'sign-in' ? 'Sign in' : 'See plans'}
-      </button>
+      </button>}
     </div>}
     <div className="flex justify-end">
-      <button type="button" className="btn btn-primary gap-2 py-1 text-xs" data-share-copy onClick={() => { onClose(); void copyArtifactLink(path); }}>
+      <button type="button" className="btn btn-primary gap-2 py-1 text-xs" data-share-copy onClick={() => { onClose(); void copyLinkText(openLink(path)); }}>
         <CopyIcon className="h-3.5 w-3.5" /> Copy link
       </button>
     </div>
