@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { callerHeaders, eventsUrl, getClient } from './lib.js';
+import { callerHeaders, eventsUrl, getClient, remoteStatusIfShown } from './lib.js';
 import { parseFlags } from './run.js';
 
 /**
@@ -67,5 +67,14 @@ describe('--profile', () => {
     await getClient({ url: 'http://127.0.0.1:9', token: 'tok', profile: 'Work', person: true }).remotePairing();
     expect(seen[0]['X-Nekko-Caller']).toBeUndefined();
     expect(seen[0]['X-Nekko-Profile']).toBeUndefined();
+  });
+
+  it('reads remote access as not shown when the daemon keeps it to the app, and fails on anything else', async () => {
+    const refused = { remoteStatus: () => Promise.reject(new Error('remote:status is only available in the app.')) };
+    await expect(remoteStatusIfShown(refused)).resolves.toBeNull();
+    const shown = { remoteStatus: () => Promise.resolve({ enabled: true } as never) };
+    await expect(remoteStatusIfShown(shown)).resolves.toEqual({ enabled: true });
+    const down = { remoteStatus: () => Promise.reject(new Error('fetch failed')) };
+    await expect(remoteStatusIfShown(down)).rejects.toThrow('fetch failed');
   });
 });
