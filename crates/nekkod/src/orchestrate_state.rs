@@ -42,6 +42,25 @@ fn eligible(record: &Value, settings: &Value) -> bool {
         && string(record, "executionMode") != Some("sandbox")
 }
 
+/// Global Swarm is independent of the optional per-chat Orchestrate playbook.
+/// Never turn a worker or a background job into another lead.
+pub(crate) fn swarm_lead(session: &Value, settings: &Value) -> bool {
+    settings.pointer("/orchestration/strategy").and_then(Value::as_str) == Some("swarm")
+        && !present(session, "parentSessionId")
+        && !["trainingRunId", "taskId", "workflowRunId", "goalRunId", "unattended", "claudeCodeSubagent"]
+            .iter()
+            .any(|key| truthy(session.get(*key)))
+}
+
+/// Filter before Code mode builds its index and the dispatcher builds its
+/// allowlist. Never add a tool that earlier policy checks removed.
+pub(crate) fn coordinator_tool(name: &str) -> bool {
+    matches!(
+        name,
+        "spawn_agent" | "delegation_targets" | "update_plan" | "ask_user" | "set_chat_title" | "complete_session"
+    )
+}
+
 pub(crate) fn can_coordinate(session: &Value, settings: &Value) -> bool {
     let defaults = &nekko_turn::catalog::catalog().default_orchestration;
     let max_depth =
@@ -384,15 +403,15 @@ impl<'a> Route<'a> {
             ""
         };
         let strategy = if settings.pointer("/orchestration/strategy").and_then(Value::as_str) == Some("swarm") {
-            "Delegate independent work proactively. "
+            "Only coordinate. Delegate every task, including single tasks, integration and verification. Never take over the work if delegation fails. "
         } else {
-            "Do lightweight work yourself. "
+            "Prefer delegating substantial tasks early, especially independent work. Handle quick questions directly. "
         };
         let work = match self.capability.as_deref() {
             Some("small") => "Keep the plan short and assign one clear deliverable at a time. ",
             Some("medium") => "Separate independent tasks from dependencies and give each a checkable result. ",
             Some("large" | "frontier") => {
-                "Split independent work with explicit boundaries, resolve dependencies yourself and verify integration. "
+                "Split independent work with explicit boundaries, sequence dependencies and check integration evidence. "
             }
             _ => "Delegate only work with a clear deliverable. ",
         };
