@@ -106,6 +106,7 @@ public final class ChatModel {
     static func characters(_ blocks: [Block]) -> Int {
         blocks.reduce(0) { n, b in
             switch b {
+            case .compaction(_, let text, _, _): return n + text.utf16.count
             case .assistant(_, let text, let reasoning, _, _): return n + text.utf16.count + (reasoning?.utf16.count ?? 0)
             case .tool(_, _, let label, _, let output, _): return n + label.utf16.count + (output?.utf16.count ?? 0)
             case .user(_, let text, _, _): return n + text.utf16.count

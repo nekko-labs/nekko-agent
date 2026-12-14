@@ -528,6 +528,6 @@ object Purpose {
     fun role(block: Block): PurposeRole = when (block) {
         is Block.Tool -> PurposeRole.Call(PurposeCall(block.name, block.input, block.status == ToolStatus.ERROR), standalone = block.status == ToolStatus.WAITING || block.pictures > 0)
         is Block.Assistant -> if (block.text.isBlank()) PurposeRole.Between else PurposeRole.Breaker
-        is Block.User -> PurposeRole.Breaker
+        is Block.User, is Block.Compaction -> PurposeRole.Breaker
     }
 }

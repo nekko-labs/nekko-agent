@@ -24,11 +24,27 @@ describe('CompactionSummary', () => {
     expect(renderToStaticMarkup(<CompactionSummary message={{ ...message, compaction: { ...message.compaction!, summarized: 1 } }} latest />)).toContain('1 earlier message summarized');
     expect(renderToStaticMarkup(<CompactionSummary message={{ ...message, compaction: undefined }} latest />)).toContain('Earlier conversation summarized');
   });
+  it('distinguishes the actual completion from the cut and supports partial or absent counts', () => {
+    const render = (result: ChatMessage['compaction'], content = 'summary') => renderToStaticMarkup(
+      <CompactionSummary message={{ ...message, content, compaction: result }} latest />);
+    const old = render(message.compaction);
+    expect(old).not.toContain('<time');
+    expect(old).not.toContain('tokens');
+    const marker = render({ summarized: 2, estimated: true, completedAt: 123456, tokensBefore: 900, tokensAfter: 43 });
+    expect(marker).toContain('Estimated context: 900 → 43 tokens');
+    expect(marker).toContain(new Date(123456).toISOString());
+    expect(marker).toContain('<pattern');
+    const empty = render({ summarized: 0, tokensAfter: 83 }, '  ');
+    expect(empty).toContain('New context: 83 tokens');
+    expect(empty).not.toContain('<button');
+  });
   it("says when Claude Code compacted a Claude Agent chat itself, and how far the context fell", () => {
     const auto = { ...message, compaction: { summarized: 40, by: 'claude-code', trigger: 'auto', tokensBefore: 968_000, tokensAfter: 41_250 } } as ChatMessage;
     const html = renderToStaticMarkup(<CompactionSummary message={auto} latest />);
     expect(html).toContain('Claude Code compacted the conversation');
-    expect(html).toContain('Automatically, near the context limit · context 968k → 41k tokens · 40 earlier messages summarized');
+    expect(html).toContain('Automatically, near the context limit · 40 earlier messages summarized');
+    expect(html).toContain('Context: ' + (968000).toLocaleString() + ' → ' + (41250).toLocaleString() + ' tokens');
+    expect(html).toContain(new Date(message.createdAt).toISOString());
     const manual = { ...auto, compaction: { summarized: 3, by: 'claude-code', trigger: 'manual' } } as ChatMessage;
     expect(renderToStaticMarkup(<CompactionSummary message={manual} latest />)).toContain('On /compact · 3 earlier messages summarized');
     // Older Claude Code printed no summary: no toggle for an empty one.

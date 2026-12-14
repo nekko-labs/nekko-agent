@@ -116,6 +116,7 @@ fun BlockView(block: Block, fork: ForkAction? = null, voice: Voice? = null, reas
                 }
             }
             ?: UserBubble(block, fork.takeUnless { block.id.startsWith("ask-answer:") })
+        is Block.Compaction -> CompactionSection(block)
         is Block.Assistant -> androidx.compose.runtime.key(block.id) {
             LiveReplyMotion(block.text, block.streaming) { Reply(block, fork, voice, reasoning) }
         }

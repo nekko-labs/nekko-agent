@@ -385,13 +385,14 @@ public struct ChatMessage: Equatable, Sendable {
     public var generated: GeneratedPicture? = nil
     /// The computer’s admitted strategy, present only on a persisted user message.
     public var turnStrategy: TurnStrategy? = nil
+    public var compaction: JSONValue? = nil
 
     public static func == (a: ChatMessage, b: ChatMessage) -> Bool {
         a.id == b.id && a.role == b.role && a.content == b.content && a.reasoning == b.reasoning
             && a.createdAt == b.createdAt && a.imageCount == b.imageCount && a.skill?.name == b.skill?.name
             && a.skill?.input == b.skill?.input && a.toolCalls == b.toolCalls && a.toolResult == b.toolResult
             && a.interrupted == b.interrupted && a.images == b.images && a.turnStats == b.turnStats
-            && a.generated == b.generated && a.turnStrategy == b.turnStrategy
+            && a.generated == b.generated && a.turnStrategy == b.turnStrategy && a.compaction == b.compaction
     }
 
     public static func from(_ v: JSONValue?) -> ChatMessage? {
@@ -407,7 +408,8 @@ public struct ChatMessage: Equatable, Sendable {
             toolResult: ToolResult.from(v["toolResult"]), interrupted: v.flag("interrupted"),
             turnStats: role == "assistant" ? TurnStats.from(v["turnStats"]) : nil,
             generated: role == "assistant" ? GeneratedPicture.from(v["generated"]) : nil,
-            turnStrategy: role == "user" ? TurnStrategy.from(v["turnStrategy"]) : nil)
+            turnStrategy: role == "user" ? TurnStrategy.from(v["turnStrategy"]) : nil,
+            compaction: v["compaction"]?.object.map { .object($0) })
     }
 }
 

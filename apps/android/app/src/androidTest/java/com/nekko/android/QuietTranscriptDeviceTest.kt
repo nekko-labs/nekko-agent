@@ -63,6 +63,28 @@ Now fix the dark theme preview too"""
         compose.waitForIdle()
     }
 
+    @Test fun compactionSection() {
+        val marker = com.nekko.protocol.ChatMessage.from(kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"id":"cut","role":"assistant","content":"Both themes passed the contrast check.","compaction":{"summarized":148,"completedAt":1797257220000,"tokensBefore":96840,"tokensAfter":13270,"estimated":true}}"""
+        ))!!
+        val block = com.nekko.protocol.Transcript.fromMessages(listOf(marker)).single()
+        compose.setContent {
+            NekkoTheme(dark = false) {
+                Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    BlockView(Block.User("ask", "Check both themes."))
+                    BlockView(block)
+                }
+            }
+        }
+        compose.waitForIdle()
+        shot("compaction-closed")
+        if (before) return
+        compose.onNode(hasText("Show summary")).performClick()
+        compose.waitForIdle()
+        assertTrue(compose.onAllNodes(hasText(marker.content, substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+        shot("compaction-expanded")
+    }
+
     @Test fun summaryAndProgressNotesFoldAway() {
         show()
         shot("1-default")
