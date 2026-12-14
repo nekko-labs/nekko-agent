@@ -42,6 +42,7 @@ import { BillingNoticeBand } from './components/BillingNoticeBand.js';
 import { useBillingNoticesSync } from './billingNotices.js';
 import { useBillingNotifications } from './billingNotifications.js';
 import { openSettingsPage } from './settingsPage.js';
+import { parkedWallKey } from './commandWall.js';
 import { profilesEnabled } from './profiles.js';
 import { DeepLinkListener } from './components/DeepLink.js';
 import { CustomizeExperience } from './components/CustomizeExperience.js';
@@ -112,16 +113,16 @@ export function App() {
   const agentsVisible = !openPage && view === 'command';
   // Keep one board for a short settings round trip. Activity disconnects its
   // effects (shortcuts, subscriptions and draft sync) while it is hidden.
-  const profile = settings?.activeProfileId ?? '';
+  const wallKey = parkedWallKey(settings?.activeProfileId, settings?.commandWall);
   const canPark = !openPage && !onboardingOpen && settingsLoaded &&
     (view === 'models' || view === 'modelserver' || view === 'settings');
-  const [parkedProfile, setParkedProfile] = useState<string | null>(null);
+  const [parkedKey, setParkedKey] = useState<string | null>(null);
   useEffect(() => {
-    if (agentsVisible) { setParkedProfile(profile); return; }
-    if (!canPark || parkedProfile !== profile) { setParkedProfile(null); return; }
-    const timer = setTimeout(() => setParkedProfile(null), 10_000);
+    if (agentsVisible) { setParkedKey(wallKey); return; }
+    if (!canPark || parkedKey !== wallKey) { setParkedKey(null); return; }
+    const timer = setTimeout(() => setParkedKey(null), 10_000);
     return () => clearTimeout(timer);
-  }, [agentsVisible, canPark, profile, parkedProfile]);
+  }, [agentsVisible, canPark, wallKey, parkedKey]);
   const mobileNav = MOBILE_NAV.filter((v) => viewEnabled(v, settings));
 
   // The frame is on screen: the launch cover can lift (main.tsx).
@@ -347,7 +348,7 @@ export function App() {
               <span className="font-medium">Get started:</span> connect your first model in Models →
             </button>
           )}
-          {(agentsVisible || (canPark && parkedProfile === profile)) && (
+          {(agentsVisible || (canPark && parkedKey === wallKey)) && (
             <React.Activity mode={agentsVisible ? 'visible' : 'hidden'}>
               <ErrorBoundary key={String(onboardingOpen)} label={t('nav.command')}>
                 <Suspense fallback={<ViewSkeleton />}><ViewBody view="command" /></Suspense>
