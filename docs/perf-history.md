@@ -55,6 +55,57 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #4915 Returning to Agents, process memory and request timing (2026-12-14)
+Area: renderer | engine daemon | perf harness
+Result: mixed
+
+Windows, Ryzen 9 9950X3D, headless Chrome 156 at 1440x1000. Local Web UI production build at 36148cf70 then this change. Same dev-daemon executable for both final runs. Synthetic six-zone board, three fresh browser profiles per build sharing one new server per batch. Run node scripts/perf/run.mjs --only startup --quick --page-visits --board-memory --report-only with NEKKOD_PATH pointing at a fixed daemon. Medians of 15 repeat clicks per destination (six laps per profile, excluding first): Agents 153 to 85 ms, Settings 28 to 30 ms, Models 12 to 16 ms. Settings and Models can now park a single board using React Activity for ten seconds. Hidden effects disconnect. Release verified by seven panels hidden, zero after expiry, same session IDs on return. Not a sub-50 ms result.
+
+Median bytes after six laps, one second idle and forced renderer GC:
+
+| Metric | Before | After |
+| --- | ---: | ---: |
+| Browser tree private commit | 851005440 | 790999040 |
+| V8 heap used | 25509324 | 29504340 |
+| Daemon private commit | 36655104 | 34697216 |
+| Daemon working set | 65069056 | 64425984 |
+
+Initial browser commit was 706469888 vs 672268288; initial daemon private 33345536 vs 33505280. Heap is part of the browser footprint, not additive. These are snapshots, not peak use or installed Electron RSS. The higher retained heap is a cost. The initial difference and small sample make the browser result directional; daemon code is unchanged. A separate Focus-only experiment delaying parked transcript rows did not help Grid and was discarded.
+
+Latency before/after then after/before (same daemon binary), two full runs per version. Cold frame p95 38.6/56.6 then 37.7/70.0 ms: both builds missed 48 ms once. Terminal skipped. Pooled median/p95 (ms): cold frame (66 per build) 17.8/39.2 to 16.8/41.1, cold history 24.2/45.7 to 19.7/74.8, warm switch (80) 9.6/11.0 to 9.4/11.5, streaming keypress (300) 5.4/9.8 to 4.8/9.3. The tail is unresolved (#1998); this optimizes page return, not the pane remount. No change to budgets.
+
+Request timing: node scripts/bench-chat-turn.mjs --fake --runs 9 --daemon <path>. Timing starts at send; request stops when the loopback provider receives the full body (includes transport), first text at the event. Final unchanged daemon replay: send to request 51.84 to 49.66 ms, first text 52.28 to 50.18 ms. Run variation, not a daemon speedup. A discarded Rust experiment borrowed the tool session and omitted messages from a context snapshot. Short medians 51.84/52.28 to 52.20/52.71 ms. With --history 400 --runs 5 and request logging, first text 69.50 to 88.61 ms; in reverse order unchanged 67.41 vs experimental 83.08 ms. Some competing work during trials, not an isolated causal estimate. Do not ship that change without profiling.
+
+Installed launch: set NEKKO_LAUNCH_TIMING=1 in a fresh process with the new build on a disposable desktop. Inspect the main process console for Nekko launch. Values are elapsed ms from process creation, sampled every 20 ms after load for up to 15 s. A visible editable field is a readiness proxy, not proof of typing or model readiness. No native timing claimed: the existing installed program predates this change and relaunching can focus the running app.
+
+### #4906 First page visits and six-zone switches (2026-12-14)
+Area: renderer | Result: mixed
+
+Windows, Ryzen 9 9950X3D, Chrome 156 headless at 1440x1000. Compared the production renderer at 36f5f2bf2 with the same build after the change. Same dev daemon (feae1fd6bc80b83f28bdfac2), synthetic Local Web UI data and scripted model. One full latency run per build, before then after. No budget changes. Terminal skipped (no pane).
+
+| Operation (sample count per build) | Before median / p95 ms | After median / p95 ms |
+| --- | --- | --- |
+| Warm switch (40) | 9.8 / 11.3 | 9.6 / 10.5 |
+| Cold frame (33) | 21.7 / 31.5 | 18.5 / 30.3 |
+| Cold newest history (33) | 23.0 / 40.0 | 21.9 / 39.5 |
+| Composer, streaming 1,000-message chat (150) | 4.9 / 9.8 | 4.8 / 9.4 |
+
+A cold replacement mounts a keyed ChatPane, including its composer. A separate quick baseline profile showed 10.1 to 14.3 ms click dispatch tasks and additional style/layout work. Reuse the initial session, parse the draft map once for four initial fields and avoid state updates for unchanged lists. No extra sessions retained. The previous 45.7 ms p95 did not reproduce on the newer baseline; small tail changes are not evidence of causality or enough to lower the CI threshold (#1998). An experiment deferring parked panes failed two stable-body tests and was discarded.
+
+Reverse order quick run, unrelated 2,000,000-character image draft, p95 before to after: cold frame 37.9 to 35.5 ms and history 49.3 to 48.0 ms (11), warm 10.0 to 11.0 ms (10), typing 6.4 to 8.6 ms (40). Mixed, not a general speedup.
+
+Two alternating fresh profiles per build, six laps each, DOM click to destination layout plus one frame after four seconds on the board. Directly render the idle-prefetched component instead of suspending on another import promise. First Settings 327/328 to 60/56 ms, first Models 317/319 to 22/18 ms. Repeat Agents 134-144 to 136-198 ms (excluding each profile's first lap). Still misses 50 ms; isolate board rebuild and layout next. Does not measure opening before prefetch, provider data readiness or native launch.
+
+Reproduce with the same harness against each built checkout using --app, separate --out folders and the same NEKKOD_PATH:
+
+~~~sh
+node scripts/perf/run.mjs --only latency --report-only
+node scripts/perf/run.mjs --only latency --quick --large-draft --report-only
+node scripts/perf/run.mjs --only startup --page-visits --report-only
+~~~
+
+Engine control only, no daemon changes: scripts/bench-chat-turn.mjs --fake --spawn --runs 7, timed session:create around the call in newSession after warmup. Median 1.79 ms to create, 55.50 ms send to scripted text, 762.02 ms approval through child completion. Not a real model or a measure of click to composer.
+
 ### #4891 Minify production renderer JavaScript (2026-12-14)
 Area: renderer | Result: mixed
 Conditions: Windows, Ryzen 9 9950X3D, Chrome 156 headless, Local Web UI on a2f58908d, same daemon and scripted provider. [Report and reproduction](../reports/performance-2026-12-14.md).

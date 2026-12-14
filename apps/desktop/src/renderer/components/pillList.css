@@ -1,0 +1,108 @@
+/*
+ * A row of removable pills with a "+N" counter for the rest, and the popover
+ * that counter opens. Colours and motion are tokens.
+ */
+.pill-list {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+.pill-list-pill {
+  max-width: 100%;
+  min-width: 0;
+}
+.pill-list-label {
+  min-width: 0;
+  max-width: 14ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pill-list-x {
+  display: inline-grid;
+  place-items: center;
+  margin-left: 4px;
+  border-radius: 6px;
+  color: inherit;
+  opacity: 0.6;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+.pill-list-x:hover,
+.pill-list-x:focus-visible { opacity: 1; }
+.pill-list-x:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ring); }
+.pill-list-more {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 7px;
+  padding: 1px 8px 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-soft);
+  background: var(--q-wash);
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.pill-list-more:hover,
+.pill-list-more[aria-expanded='true'] { color: var(--ink); background: var(--q-wash-strong); }
+.pill-list-more:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ring); }
+.pill-list-pop {
+  position: fixed;
+  z-index: 120;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  overflow-y: auto;
+}
+.pill-list-pop-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 8px;
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--ink);
+}
+.pill-list-pop-row:hover { background: var(--q-wash); }
+.pill-list-pop-x {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  color: var(--ink-soft);
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.pill-list-pop-x:hover { color: var(--danger-text); background: var(--q-wash-strong); }
+.pill-list-pop-x:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ring); }
+@media (prefers-reduced-motion: reduce) {
+  .pill-list-x, .pill-list-more, .pill-list-pop-x { transition: none; }
+}
+
+/* The searchable picker: rows reuse the chat picker's; these are its own parts. */
+.pill-picker-note {
+  margin: 0;
+  padding: 0 8px;
+  font-size: 12px;
+  color: var(--ink-faint);
+}
+.pill-picker-sub {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--ink-faint);
+}
+.pill-picker-link {
+  align-self: flex-start;
+  padding: 4px 8px;
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--accent);
+  transition: background var(--dur-fast) var(--ease-out);
+}
+.pill-picker-link:hover { background: var(--q-wash); }
+.pill-picker-link:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ring); }

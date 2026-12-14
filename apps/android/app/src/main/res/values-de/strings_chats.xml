@@ -86,6 +86,7 @@
     <string name="chats_archive">Archivieren</string>
     <string name="chats_chat_actions">Chat-Aktionen</string>
     <string name="chats_pinned">Angeheftet</string>
+    <string name="chats_incognito">Inkognito-Chat</string>
     <string name="chats_working">Aktiv</string>
     <string name="chats_prompts_waiting_one">1 Prompt wartet auf das Senden</string>
     <string name="chats_prompts_waiting_other">%1$d Prompts warten auf das Senden</string>

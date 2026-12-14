@@ -450,6 +450,7 @@ const api: NekkoApi = {
   claudeCodePlugins: () => inv(IpcChannels.pluginsClaudeCode),
   pluginCatalog: (refresh?: boolean) => inv(IpcChannels.pluginsCatalog, refresh ?? false),
   inspectCatalogPlugin: (id: string) => inv(IpcChannels.pluginsCatalogInspect, id),
+  pluginCatalogImage: (id: string, path: string) => inv(IpcChannels.pluginsCatalogImage, id, path),
   installCatalogPlugin: (id: string, approve?: string) => inv(IpcChannels.pluginsCatalogInstall, id, approve),
   inspectGitPlugin: (url: string, ref?: string) => inv(IpcChannels.pluginsInspectGit, { url, ...(ref ? { ref } : {}) }),
   installGitPlugin: (url: string, ref?: string, approve?: string) =>

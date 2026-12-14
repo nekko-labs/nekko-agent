@@ -5099,7 +5099,7 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
   .models-provider-bar { gap: 12px; }
 }
 
-/* Transparent sandboxed SVG frames let the chat-matched dotted canvas show through. */
+/* Dedicated viewers use a dotted canvas. Inline diagrams sit directly on the chat. */
 .diagram-canvas {
   background-color: var(--surface);
   background-image: radial-gradient(circle, color-mix(in srgb, var(--ink-faint) 25%, transparent) 0.75px, transparent 0.85px);

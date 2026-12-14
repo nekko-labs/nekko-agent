@@ -181,6 +181,7 @@
     <string name="chat_copy_source">Copier la source</string>
     <string name="chat_drawing_diagram">Dessin du diagramme…</string>
     <string name="chat_diagram">Diagramme</string>
+    <string name="chat_diagram_theme">Thème du diagramme : %1$s</string>
     <string name="chat_diagram_actions">Actions du diagramme</string>
     <string name="chat_copied_source">Source copiée</string>
     <string name="chat_share_image">Partager l’image</string>

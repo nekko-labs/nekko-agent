@@ -413,6 +413,7 @@ export const IpcChannels = {
   pluginsClaudeCode: 'plugins:claudeCode',
   pluginsCatalog: 'plugins:catalog',
   pluginsCatalogInspect: 'plugins:catalogInspect',
+  pluginsCatalogImage: 'plugins:catalogImage',
   pluginsCatalogInstall: 'plugins:catalogInstall',
   pluginsRefreshKillList: 'plugins:refreshKillList',
   /** From a Git URL (#4825): `{ url, ref? }`, then `approve?`. Not offered to phones. */
@@ -1317,7 +1318,7 @@ export interface NekkoApi {
   specPath(sessionId: string): Promise<string | null>;
   setSessionOptions(
     id: string,
-    patch: Partial<Pick<Session, 'title' | 'pinned' | 'tags' | 'chatGroup' | 'order' | 'mode' | 'disabledTools' | 'effort' | 'disabledMcpServers' | 'disabledConnectors' | 'memory' | 'guidance' | 'toolApproach' | 'orchestrate' | 'offline' | 'cloudOnly' | 'incognito' | 'syncOff' | 'executionMode' | 'gitIsolation' | 'autoModel' | 'autoQuality' | 'autoProviderSwitch' | 'fusionPrimary' | 'workMode' | 'thinking' | 'providerId' | 'modelId' | 'chatType' | 'imageParams' | 'archivedAt' | 'privacy' | 'turnFailure' | 'allowedMcpTools' | 'knownRecipients' | 'profileId'>>,
+    patch: Partial<Pick<Session, 'title' | 'pinned' | 'tags' | 'chatGroup' | 'order' | 'mode' | 'disabledTools' | 'effort' | 'disabledMcpServers' | 'disabledConnectors' | 'memory' | 'guidance' | 'toolApproach' | 'orchestrate' | 'offline' | 'cloudOnly' | 'incognito' | 'syncOff' | 'executionMode' | 'gitIsolation' | 'autoModel' | 'autoQuality' | 'autoProviderSwitch' | 'fusionPrimary' | 'approachSkills' | 'savedPromptIds' | 'thinking' | 'providerId' | 'modelId' | 'chatType' | 'imageParams' | 'archivedAt' | 'privacy' | 'turnFailure' | 'allowedMcpTools' | 'knownRecipients' | 'profileId'>>,
     /** `chatOnly` leaves the new-chat defaults alone, for a change the app made rather than the user. */
     opts?: { chatOnly?: boolean },
   ): Promise<Session | null>;
@@ -1607,6 +1608,8 @@ export interface NekkoApi {
   pluginCatalog?(refresh?: boolean): Promise<import('./plugins.js').PluginCatalog>;
   /** What installing a catalog plugin would do; its files are fetched and checked first. */
   inspectCatalogPlugin?(id: string): Promise<import('./plugins.js').CatalogInspection>;
+  /** One of a catalog plugin's listed pictures (its `preview` or a `screenshots` path) as a data URL, checked against the release. */
+  pluginCatalogImage?(id: string, path: string): Promise<import('./plugins.js').CatalogImage>;
   /** Installs or updates a catalog plugin; `approve` is the fingerprint the person was shown. */
   installCatalogPlugin?(id: string, approve?: string): Promise<import('./plugins.js').PluginInstallOutcome>;
   /** What installing a plugin from a Git repository would do (#4825): https URLs only, `ref` a branch, tag or commit. The repository is fetched and checked first. */
