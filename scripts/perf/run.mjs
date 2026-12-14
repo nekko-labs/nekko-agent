@@ -24,8 +24,11 @@
  * --dump-trace   also write the streaming trace (large) to the output directory
  * --only <part>  run just 'latency' (keypress, switching), 'frames' (streaming),
  *                'memory' (GPU tile memory and leaks, see measureMemory), or one of the
- *                report-only probes: 'long-stream', 'concurrent', 'startup', 'idle'
- *                ('extras' runs all four). They are measured and printed, never gating.
+ *                report-only probes: 'long-stream', 'concurrent', 'startup', 'idle',
+ *                'scroll' ('extras' runs all five). They are measured and printed, never gating.
+ * --board-memory with --page-visits, log post-GC heap and Windows process bytes
+ * --page-visits  after each startup sample, time six Settings/Models/Agents laps
+ * --large-draft  seed an unrelated 2M-character draft in the latency fixture
  * --profile      write a CPU profile and a main-thread trace of each measured phase
  *                and print where the time went
  * --timeline     only the main-thread traces of --profile (no CPU profiler overhead)
@@ -54,6 +57,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
+import { boardMemory } from './lib/board-memory.mjs';
 import { connectCdp } from './lib/cdp.mjs';
 import { reportProvenance } from './lib/provenance.mjs';
 import { killTree, launchBrowser } from './lib/browser.mjs';
@@ -90,6 +94,8 @@ const CFG = {
   keySamples: QUICK ? 40 : 150,
   keyGapMs: 45,
   termSamples: QUICK ? 30 : 100,
+  largeDraft: flag('large-draft'),
+  pageVisits: flag('page-visits'),
   warmSwitches: QUICK ? 10 : 40,
   coldCycles: QUICK ? 1 : 3,
   traceSeconds: QUICK ? 3 : 6,
@@ -97,6 +103,8 @@ const CFG = {
   // The memory phase: wall windows working at once (a Grid shows six), at a
   // HiDPI scale; and laps of switches across chats for the leak check.
   memory: { working: 6, scale: 2, laps: QUICK ? 3 : 5, lapChats: 6 },
+  // The scroll probe: wheel notches up the big chat at 125% scaling.
+  scroll: { scale: 1.25, notches: QUICK ? 40 : 80, notchPx: 100, gapMs: 30 },
   mockPort: Number(opt('mock-port', 4391)),
   appPort: Number(opt('app-port', 4392)),
   cdpPort: Number(opt('cdp-port', 9391)),
@@ -205,6 +213,11 @@ async function openApp({ appUrl, cdpPort, vsync, pump = false, gpu = flag('no-gp
 
   await waitFor(`!!document.querySelector('nav button[aria-label="Agents"]')`, 'the app shell');
   await cdp.evaluate(INSTALL);
+  if (CFG.largeDraft && !vsync) await cdp.call(() => {
+    localStorage.setItem('nekko.composerDrafts', JSON.stringify({
+      other: { text: 'draft', images: ['data:image/png;base64,' + 'A'.repeat(2_000_000)], savedAt: Date.now() },
+    }));
+  });
   // Latency browsers keep their frames flowing (see FRAME_PUMP), unless
   // --no-frame-pump asks for the old behaviour (to show what it changes).
   const pumping = pump && !flag('no-frame-pump');
@@ -759,13 +772,13 @@ async function runProbe(name, fn) {
 }
 
 /** Trace the page's main thread until `done()` (or `maxMs`), and return the frame work. */
-async function traceFrames(app, { maxMs, done = () => false, during = null }) {
+async function traceFrames(app, { maxMs, done = () => false, during = null, categories = [] }) {
   const events = [];
   const offData = app.cdp.on('Tracing.dataCollected', (p) => { for (const e of p.value) events.push(e); });
   const traced = new Promise((r) => { const off = app.cdp.on('Tracing.tracingComplete', () => { off(); r(); }); });
   await app.cdp.send('Tracing.start', {
     transferMode: 'ReportEvents',
-    traceConfig: { recordMode: 'recordContinuously', includedCategories: ['toplevel', 'devtools.timeline', 'disabled-by-default-devtools.timeline.frame', '__metadata'] },
+    traceConfig: { recordMode: 'recordContinuously', includedCategories: ['toplevel', 'devtools.timeline', 'disabled-by-default-devtools.timeline.frame', '__metadata', ...categories] },
   });
   const t0 = Date.now();
   const side = during ? during(() => Date.now() - t0 >= maxMs || done()) : Promise.resolve();
@@ -777,7 +790,7 @@ async function traceFrames(app, { maxMs, done = () => false, during = null }) {
   offData();
   const f = frameWorkFromTrace(events);
   const third = Math.floor(f.work.length / 3);
-  return { ...f, seconds, lastThird: f.work.slice(f.work.length - third) };
+  return { ...f, seconds, lastThird: f.work.slice(f.work.length - third), events: categories.length ? events : undefined };
 }
 
 /** The newest reply's rendered text length in the chat that is on screen. */
@@ -839,6 +852,29 @@ async function measureConcurrent({ appUrl, mock, api, ids }) {
   return { browser: app.browser.version, seconds: t.seconds, bCompletions: completions, aStillStreaming, frames: t.frames, work: t.work, busyFraction: t.busyFraction, source: t.source };
 }
 
+// Runs in the scratch renderer. Time the first and repeated DOM clicks to a
+// laid-out destination and one more frame, not completion of remote queries.
+async function pageVisits() {
+  const visits = { Settings: [], Models: [], Agents: [] };
+  const pages = { Settings: '.settings-page', Models: '.models-navigation', Agents: 'main .panel' };
+  for (let lap = 0; lap < 6; lap++) {
+    for (const [name, selector] of Object.entries(pages)) {
+      const button = document.querySelector('nav button[aria-label="' + name + '"]');
+      if (!button) throw new Error('No rail button for ' + name);
+      const start = performance.now();
+      button.click();
+      do {
+        await new Promise(requestAnimationFrame);
+        if (performance.now() - start > 2500) throw new Error('Timed out opening ' + name);
+      } while (!document.querySelector(selector)?.getClientRects().length);
+      await new Promise(requestAnimationFrame);
+      visits[name].push(Math.round(performance.now() - start));
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  }
+  return visits;
+}
+
 /**
  * Probe 3: startup. Each sample is a new browser with a new, empty profile
  * (nothing cached, no service worker) loading the Local Web UI's production
@@ -891,6 +927,17 @@ async function measureStartup({ appUrl }) {
       if (!page.startup?.interactive) throw new Error(`the main view never became interactive (saw ${JSON.stringify(page.startup)})`);
       runs.push(page);
       loaded = page.js;
+      if (CFG.pageVisits) {
+        // Keep the startup sample independent of idle prefetch and later visits.
+        await sleep(3000);
+        if (flag('board-memory')) log('board initial ' + JSON.stringify(await boardMemory(cdp, browser.proc.pid, SERVER_PID)));
+        page.visits = await cdp.call(pageVisits);
+        if (flag('board-memory')) {
+          await sleep(1000);
+          log('board returned ' + JSON.stringify(await boardMemory(cdp, browser.proc.pid, SERVER_PID)));
+        }
+        log('page visits (ms) ' + JSON.stringify(page.visits));
+      }
     } finally {
       try { cdp.close(); } catch { /* gone */ }
       await browser.close();
@@ -909,7 +956,7 @@ async function measureStartup({ appUrl }) {
     loadedJsBytes: loaded.reduce((a, r) => a + (r.decoded || 0), 0),
     loadedJsFiles: loaded.length,
     build: build && { ...build, chunks: markLoaded(build.chunks, loaded.map((r) => r.name)) },
-    perRun: runs.map((r) => ({ fcp: r.startup.fcp, interactive: r.startup.interactive })),
+    perRun: runs.map((r) => ({ fcp: r.startup.fcp, interactive: r.startup.interactive, visits: r.visits })),
   };
 }
 
@@ -965,6 +1012,104 @@ async function measureIdle({ appUrl, mock, api, ids }) {
     try { bcdp.close(); } catch { /* gone */ }
     await app.close();
   }
+}
+
+/**
+ * Probe: scrolling the 1,000-message chat up with the mouse wheel, at 125%
+ * scaling (a 4K display at the Windows default), where Chromium keeps a
+ * transparent scroller on the main thread to keep LCD text unless the app
+ * asks otherwise. A run of wheel notches from the newest message upward, so
+ * rows that have never rendered keep arriving; the trace covers the scroll and
+ * its tail. Frame work is the main thread's busy time per frame: at 240 Hz a
+ * frame has 4.2 ms, at 120 Hz 8.3 ms. `composited` says whether the scroller
+ * got its own compositor layer (scrolled off the main thread).
+ */
+async function measureScroll({ appUrl }) {
+  const app = await openApp({ appUrl, cdpPort: CFG.cdpPort + 7, vsync: true });
+  try {
+    await app.cdp.send('Emulation.setDeviceMetricsOverride', { ...CFG.viewport, deviceScaleFactor: CFG.scroll.scale, mobile: false });
+    await app.openChat(0, '');
+    await sleep(1000);
+    const at = await app.cdp.call(() => {
+      const s = document.querySelector('.panel [data-transcript-scroll]');
+      const r = s?.getBoundingClientRect();
+      return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
+    });
+    if (!at) throw new Error('no transcript scroller on screen');
+    const composited = await scrollerComposited(app.cdp);
+    const top0 = await app.cdp.evaluate(`document.querySelector('.panel [data-transcript-scroll]').scrollTop`);
+    const wheel = async (over) => {
+      for (let n = 0; n < CFG.scroll.notches && !over(); n++) {
+        await app.cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: at.x, y: at.y, deltaX: 0, deltaY: -CFG.scroll.notchPx });
+        await sleep(CFG.scroll.gapMs);
+      }
+      // The tail: smooth-scroll animation and rows still arriving.
+      await sleep(600);
+    };
+    // Every frame, whether the rendered rows fill the viewport: a frame that
+    // shows the list's spacer padding instead of messages is a blank frame.
+    await app.cdp.evaluate(`(() => {
+      const s = document.querySelector('.panel [data-transcript-scroll]');
+      const st = window.__perfBlank = { frames: 0, blank: 0, worstPx: 0, on: true };
+      const tick = () => {
+        if (!st.on) return;
+        const v = s.getBoundingClientRect();
+        const list = s.querySelector('.vt-list');
+        if (list) {
+          // The spacer padding above and below the rendered rows, where it is in view.
+          const l = list.getBoundingClientRect(), cs = getComputedStyle(list);
+          const seen = (a, b) => Math.max(0, Math.min(b, v.bottom) - Math.max(a, v.top));
+          const gap = Math.max(seen(l.top, l.top + parseFloat(cs.paddingTop)), seen(l.bottom - parseFloat(cs.paddingBottom), l.bottom));
+          st.frames++;
+          if (gap > 1) { st.blank++; st.worstPx = Math.max(st.worstPx, Math.round(gap)); }
+        }
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+      return true;
+    })()`);
+    const maxMs = CFG.scroll.notches * (CFG.scroll.gapMs + 5) + 1500;
+    let wheelDone = false;
+    const t = await traceFrames(app, { maxMs, done: () => wheelDone, during: (over) => wheel(over).then(() => { wheelDone = true; }), categories: ['benchmark', 'cc'] });
+    // What reached the screen, by Chromium's own frame reporter: each frame
+    // that had something to draw during the trace (the scroll and its tail),
+    // and whether it was presented with every update, presented without the
+    // main thread's part, or dropped. (Its scroll_state flag is set on too few
+    // of a wheel scroll's frames to select by.)
+    const reported = t.events.filter((e) => e.name === 'PipelineReporter' && e.ph === 'b' && e.args?.frame_reporter);
+    const scrolling = reported.map((e) => e.args.frame_reporter).filter((r) => r.state !== 'STATE_NO_UPDATE_DESIRED');
+    const screen = {
+      frames: scrolling.length,
+      presented: scrolling.filter((r) => r.state === 'STATE_PRESENTED_ALL').length,
+      partial: scrolling.filter((r) => r.state === 'STATE_PRESENTED_PARTIAL').length,
+      dropped: scrolling.filter((r) => r.state === 'STATE_DROPPED').length,
+      checkerboarded: scrolling.filter((r) => r.checkerboarded_needs_raster || r.checkerboarded_needs_record).length,
+      intervalMs: reported.length > 1 ? Math.round(((reported[reported.length - 1].ts - reported[0].ts) / (reported.length - 1)) / 10) / 100 : null,
+    };
+    const blank = await app.cdp.evaluate(`(() => { window.__perfBlank.on = false; const { frames, blank, worstPx } = window.__perfBlank; return { frames, blank, worstPx }; })()`);
+    const top1 = await app.cdp.evaluate(`document.querySelector('.panel [data-transcript-scroll]').scrollTop`);
+    return { browser: app.browser.version, scale: CFG.scroll.scale, composited, scrolledPx: Math.round(top0 - top1), blank, screen, seconds: t.seconds, frames: t.frames, work: t.work, busyFraction: t.busyFraction, source: t.source };
+  } finally {
+    await app.close();
+  }
+}
+
+/** Whether the on-screen transcript scroller has a compositor layer of its own. */
+async function scrollerComposited(cdp) {
+  let layers = [];
+  const off = cdp.on('LayerTree.layerTreeDidChange', (p) => { if (p.layers) layers = p.layers; });
+  await cdp.send('DOM.enable');
+  await cdp.send('LayerTree.enable');
+  await cdp.evaluate(`(() => { const i = document.createElement('i'); document.body.appendChild(i); requestAnimationFrame(() => i.remove()); return true; })()`);
+  for (let k = 0; k < 50 && !layers.length; k++) await sleep(100);
+  await sleep(800);
+  off();
+  const { root } = await cdp.send('DOM.getDocument', { depth: 0 });
+  const { nodeIds } = await cdp.send('DOM.querySelectorAll', { nodeId: root.nodeId, selector: '.panel [data-transcript-scroll]' });
+  const ids = new Set();
+  for (const nodeId of nodeIds) ids.add((await cdp.send('DOM.describeNode', { nodeId })).node.backendNodeId);
+  await cdp.send('LayerTree.disable');
+  return layers.some((l) => ids.has(l.backendNodeId));
 }
 
 /**
@@ -1088,6 +1233,7 @@ async function main() {
   }
   if (wants('startup')) probes.startup = await runProbe('startup', () => measureStartup({ appUrl }));
   if (wants('idle')) { probes.idle = await runProbe('idle', () => measureIdle({ appUrl, mock, api, ids })); await resetChat(api, ids[0], CFG.chats[0]); }
+  if (wants('scroll')) probes.scroll = await runProbe('scroll', () => measureScroll({ appUrl }));
   const probeRows = REPORT_ONLY_PROBES.map(({ measure, ...r }) => {
     const m = probes[r.probe];
     if (!m) return { ...r, skipped: `not run (--only ${only})` };
@@ -1121,7 +1267,9 @@ async function main() {
       startup: probes.startup ? { ...probes.startup, build: probes.startup.build ? { ...probes.startup.build } : null } : null,
       longStream: probes.long ? { ...probes.long, work: undefined, lastThird: undefined } : null,
       concurrent: probes.concurrent ? { ...probes.concurrent, work: undefined } : null,
+      scroll: probes.scroll ? { ...probes.scroll, work: undefined } : null,
       samples: {
+        scroll_frame_work: (probes.scroll?.work ?? []).map((v) => Math.round(v * 100) / 100),
         long_stream_frame_work: (probes.long?.work ?? []).map((v) => Math.round(v * 100) / 100),
         concurrent_frame_work: (probes.concurrent?.work ?? []).map((v) => Math.round(v * 100) / 100),
       },

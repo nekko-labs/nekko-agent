@@ -52,7 +52,7 @@ const ACCEPT: &str = "image/avif,image/webp,image/png,image/jpeg,image/gif;q=0.9
 const USER_AGENT: &str = "Mozilla/5.0 (compatible; NekkoAgent/1.0; +https://nekkoagent.com)";
 
 /// The channels [`route`] serves.
-pub const CHANNELS: &[&str] = &["image:fetch", "attachment:import", "attachment:upload"];
+pub const CHANNELS: &[&str] = &["image:fetch", "attachment:import", "attachment:upload", "attachment:normalizeHeic"];
 
 /// `image:fetch` and `attachment:import`; None for any other channel.
 pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Option<Result<Value, String>> {
@@ -65,6 +65,9 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Option<Result<Va
             };
             Some(fetch_remote_image(&raw).await.map(|img| img.to_json()).map_err(|e| e.message))
         }
+        "attachment:normalizeHeic" => Some(
+            crate::heic::normalize(args.first().and_then(Value::as_str).unwrap_or_default()).await.map(Value::String),
+        ),
         "attachment:import" => {
             let data_dir = ctx
                 .profiles

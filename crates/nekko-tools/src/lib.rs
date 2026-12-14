@@ -53,7 +53,7 @@ pub use context::{
     agent_terminal_id, approver_fn, plain_env_command,
 };
 pub use delete_guard::{DeleteScope, UNSAFE_DELETE, delete_roots};
-pub use deny::{DenyHit, DenySet};
+pub use deny::{DenyHit, DenySet, filesystem_file_id};
 pub use exec::{approve_new_file, execute, gate_folders, sanitize_for_terminal, save_new_file};
 pub use guardrails::{
     Action, GuardrailDecision, GuardrailMatch, GuardrailRule, NOT_READ_ONLY, SHELL_SYNTAX, Severity, classify_command,

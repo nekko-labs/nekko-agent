@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diagram themes · Nekko</title>
+<style>
+:root{color-scheme:dark;--paper:#1e1b25;--ink:#faf6ff;--soft:#beb6ca;--panel:#302b3a;--accent:#e8b4d3;--wire:#c99bbf;--depth:#09061069;--line:#ffffff14;--wash:#514557;--shade:#373044;--plum:linear-gradient(100deg,#190019,#3a1438);--sunset:linear-gradient(100deg,#ff7eb6,#ff9f6e 52%,#ffd36b)}
+:root.light{color-scheme:light;--paper:#faf8fb;--ink:#261d2b;--soft:#685e70;--panel:white;--accent:#803c69;--wire:#99577e;--depth:#482e5f25;--line:#28103918;--wash:white;--shade:#eae2ef}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.45 'Segoe UI',system-ui,sans-serif}main{max-width:1380px;margin:auto;padding:22px 4vw}header,.tools,nav{display:flex;align-items:center;gap:6px}header{justify-content:space-between}h1,h2{line-height:1.25;margin:0;letter-spacing:-.035em}h1{font-size:clamp(22px,3vw,30px)}h2{display:inline;font-size:19px}small,summary,p{color:var(--soft)}small{display:block;margin-top:3px}p{margin:6px 0 0}button,summary{cursor:pointer}button{background:var(--panel);border:0;border-radius:10px;color:inherit;font-size:13px;font-family:inherit;font-weight:600;min-height:32px;padding:6px 10px;transition:background .15s}button:hover,button[aria-pressed=true]{background:color-mix(in srgb,var(--accent) 18%,var(--panel))}button:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}button:active{transform:scale(.97)}
+.board{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:var(--line);margin:22px 0 10px;border-block:1px solid var(--line)}article{background:var(--paper);padding:19px clamp(14px,2vw,30px) 13px;min-width:0;position:relative;container-type:inline-size}article[data-theme=Smart] h2:after{content:'DEFAULT';font:700 10px system-ui;color:var(--accent);letter-spacing:.08em;margin-left:9px;vertical-align:middle}.tools{position:relative;z-index:3;opacity:0;transition:opacity .15s}article:hover .tools,article:focus-within .tools,article:has(.picker:not([hidden])) .tools,article.full .tools{opacity:1}.theme{display:grid;place-items:center;padding:6px 8px}.theme svg,.node svg{width:19px;height:19px;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.8;fill:none}.picker{position:absolute;right:0;top:calc(100% + 6px);width:174px;padding:6px;background:var(--panel);border-radius:15px;box-shadow:0 10px 38px var(--depth),0 2px 9px var(--depth)}.picker button{display:flex;align-items:center;gap:9px;width:100%;min-height:38px}.picker button:before{content:'';width:16px;height:16px;border-radius:6px;background:linear-gradient(135deg,#f3cbea,#854f86)}.picker [data-pick=Fun]:before{background:var(--sunset)}.picker [data-pick=Colorful]:before{background:linear-gradient(125deg,#86dafa,#bdb0ff,#ffc295)}.picker [data-pick=Flat]:before{background:var(--soft)}.picker [aria-pressed=true]:after{content:'✓';margin-left:auto}
+.chart{position:relative;width:min(100%,560px);aspect-ratio:560/316;margin:12px auto;container-type:inline-size}.links{position:absolute;width:100%;inset:0;fill:none;stroke:var(--wire);stroke-width:2;stroke-linecap:round}.node{position:absolute;display:flex;align-items:center;justify-content:center;gap:1.3cqw;font-size:2.68cqw;line-height:1.1;letter-spacing:-.015em;font-weight:600;border-radius:2.65cqw;transform:translateX(-50%);width:29.6%;height:14%;background:linear-gradient(160deg,var(--wash),var(--shade));box-shadow:0 1.1cqw 2.5cqw -.5cqw var(--depth),0 .4cqw .7cqw var(--depth),inset 0 1px #fff2}.node svg{width:3.25cqw;height:3.25cqw;color:var(--accent)}.n0,.n3,.n5{left:50%}.n0{top:1.3%}.n1,.n2{top:28.5%}.n1{left:32%}.n2{left:68%}.n3{top:55.7%}.n4,.n5,.n6{top:83.5%}.n4{left:17.86%}.n6{left:82.14%}
+[data-theme=Smart] .n3{background:linear-gradient(150deg,#98547e,#583963);color:white;box-shadow:0 1cqw 2.6cqw #9d498d45,0 .4cqw .7cqw var(--depth),inset 0 1px #fffd}[data-theme=Smart] .n3 svg{color:#ffe2f5}
+[data-theme=Fun]{--wire:#ffac89}.light [data-theme=Fun]{--wire:#b44470}[data-theme=Fun] .node{background:var(--plum) padding-box,var(--sunset) border-box;border:.38cqw solid transparent;border-radius:9cqw;color:white;box-shadow:0 .65cqw #82375c,0 1.5cqw 2.6cqw #c4507744;font-weight:700}[data-theme=Fun] .node svg{color:#ffb788}[data-theme=Fun] .n3{background:var(--sunset);border:0;color:#270f23}[data-theme=Fun] .n3 svg{color:inherit}
+[data-theme=Colorful]{--wire:#a9bdff;--service:#72dcca;--storage:#ffbd81}.light [data-theme=Colorful]{--wire:#5068bc;--service:#167267;--storage:#ad5728}[data-theme=Colorful] .node{--tone:var(--wire);color:#16223a;background:linear-gradient(150deg,color-mix(in srgb,var(--tone) 50%,white),var(--tone));--wire:#a9bdff}[data-theme=Colorful] .node svg{color:inherit}[data-theme=Colorful] .n3{--tone:#e090da}[data-theme=Colorful] :is(.n4,.n5){--tone:#73dbc4}[data-theme=Colorful] .n6{--tone:#ffbc80}.service{stroke:var(--service,var(--wire))}.storage{stroke:var(--storage,var(--wire))}
+[data-theme=Flat]{--wire:var(--soft)}[data-theme=Flat] .node{background:var(--shade);box-shadow:none;border-radius:1.5cqw}[data-theme=Flat] .node svg{color:inherit}
+summary{width:fit-content;font-size:13px;padding:5px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}.full{position:fixed;inset:0;z-index:5;overflow:auto;padding:4vw}.full .chart{width:min(100%,1100px,120vh);margin:5vh auto}body:has(.full){overflow:hidden}footer{max-width:76ch;padding-bottom:20px}
+@media(hover:none),(pointer:coarse){.tools{opacity:1}button,.picker button{min-height:44px;min-width:44px}}
+@media(max-width:940px){.board{grid-template-columns:minmax(0,1fr)}main{padding:16px 0}main>header,main>p,footer{padding-inline:14px}}
+@container(max-width:385px){article header{align-items:flex-start;flex-wrap:wrap}small{max-width:130px}.tools{gap:3px}.tools button{padding-inline:7px}}
+@media(max-width:450px){main>header{align-items:flex-start;flex-wrap:wrap}.node{font-size:3.38cqw}.node svg{display:none}small{font-size:12px}}
+@media(horizontal-viewport-segments:2){.board{grid-template-columns:env(viewport-segment-width 0 0) env(viewport-segment-width 1 0);gap:1px calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0))}main{padding-inline:0}.full{width:env(viewport-segment-width 0 0)}}
+@media(vertical-viewport-segments:2){.board{grid-template-columns:1fr}article,.full{height:env(viewport-segment-height 0 0);overflow:auto;scroll-snap-align:start}html{scroll-snap-type:y proximity}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<main>
+<header><h1>Diagram themes</h1><nav><button id="mode">Light mode</button><button id="reset">Reset</button></nav></header>
+<p>Same architecture, four treatments. Hover or focus a diagram to change its theme.</p>
+<section class="board">
+  <article data-theme="Smart" data-start="Smart" aria-label="Smart example">
+    <header><div><h2>Smart</h2><small>Soft light, raised center</small></div>
+      <div class="tools">
+        <button class="theme" aria-expanded="false" aria-label="Diagram theme" title="Diagram theme"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c2 0 2-2 1-3q-2-3 2-3h3C24 15 21 3 12 3Z"/><circle cx="7" cy="11" r="1"/><circle cx="11" cy="7.5" r="1"/><circle cx="16" cy="9" r="1"/></svg></button>
+        <button class="copy">Copy</button><button class="expand">Expand</button>
+        <div class="picker" role="group" aria-label="Choose a diagram theme" hidden><button data-pick="Smart" aria-pressed="true">Smart</button><button data-pick="Fun" aria-pressed="false">Fun</button><button data-pick="Colorful" aria-pressed="false">Colorful</button><button data-pick="Flat" aria-pressed="false">Flat</button></div>
+      </div>
+    </header>
+    <div class="chart" role="img" aria-label="React connects through the desktop host and local web UI to the Rust engine, which handles models, execution and chat storage.">
+      <svg class="links" viewBox="0 0 560 316" aria-hidden="true">
+        <defs><marker id="tip0" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L8 4 0 8 2 4Z" fill="context-stroke" stroke="none"/></marker></defs>
+        <g marker-end="url(#tip0)">
+          <path d="M258 48V56Q258 66 248 66H189Q179 66 179 76V87"/>
+          <path d="M302 48V56Q302 66 312 66H371Q381 66 381 76V87"/>
+          <path d="M179 134V144Q179 154 189 154H248Q258 154 258 164V173"/>
+          <path d="M381 134V144Q381 154 371 154H312Q302 154 302 164V173"/>
+          <path class="service" d="M242 220V232Q242 242 232 242H110Q100 242 100 252V261"/>
+          <path class="service" d="M280 220V261"/>
+          <path class="storage" d="M318 220V232Q318 242 328 242H450Q460 242 460 252V261"/>
+        </g>
+      </svg>
+      <div class="node n0"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v16H3zM3 9h18M7 6.5h.1M10 6.5h.1"/></svg>React interface</div>
+      <div class="node n1"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v12H3zM12 16v4M8 20h8"/></svg>Desktop host</div>
+      <div class="node n2"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M3 12h18M12 3Q4 12 12 21Q20 12 12 3Z"/></svg>Local web UI</div>
+      <div class="node n3"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5h14v14H5zM9 9h6v6H9zM9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></svg>Rust engine</div>
+      <div class="node n4"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5Z M2 12l10 5 10-5M2 17l10 5 10-5"/></svg>Models</div>
+      <div class="node n5"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 4l15 8-15 8Z"/></svg>Execution</div>
+      <div class="node n6"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6C4 1 20 1 20 6S4 11 4 6v12C4 23 20 23 20 18V6M4 12C4 17 20 17 20 12"/></svg>Chat storage</div>
+    </div>
+    <details><summary>Mermaid source</summary><pre>flowchart TD
+  UI[React interface] --> Desktop[Desktop host] &amp; Web[Local web UI]
+  Desktop &amp; Web --> Core[Rust engine]
+  Core --> Models &amp; Execution &amp; DB[(Chat storage)]
+  class UI,Desktop,Web interface
+  class Core engine
+  class Models,Execution service
+  class DB storage</pre></details>
+  </article>
+  <article data-theme="Fun" data-start="Fun" aria-label="Fun example">
+    <header><div><h2>Fun</h2><small>Plum buttons, sunset edges</small></div>
+      <div class="tools">
+        <button class="theme" aria-expanded="false" aria-label="Diagram theme" title="Diagram theme"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c2 0 2-2 1-3q-2-3 2-3h3C24 15 21 3 12 3Z"/><circle cx="7" cy="11" r="1"/><circle cx="11" cy="7.5" r="1"/><circle cx="16" cy="9" r="1"/></svg></button>
+        <button class="copy">Copy</button><button class="expand">Expand</button>
+        <div class="picker" role="group" aria-label="Choose a diagram theme" hidden><button data-pick="Smart" aria-pressed="false">Smart</button><button data-pick="Fun" aria-pressed="true">Fun</button><button data-pick="Colorful" aria-pressed="false">Colorful</button><button data-pick="Flat" aria-pressed="false">Flat</button></div>
+      </div>
+    </header>
+    <div class="chart" role="img" aria-label="React connects through the desktop host and local web UI to the Rust engine, which handles models, execution and chat storage.">
+      <svg class="links" viewBox="0 0 560 316" aria-hidden="true">
+        <defs><marker id="tip1" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L8 4 0 8 2 4Z" fill="context-stroke" stroke="none"/></marker></defs>
+        <g marker-end="url(#tip1)">
+          <path d="M258 48V56Q258 66 248 66H189Q179 66 179 76V87"/>
+          <path d="M302 48V56Q302 66 312 66H371Q381 66 381 76V87"/>
+          <path d="M179 134V144Q179 154 189 154H248Q258 154 258 164V173"/>
+          <path d="M381 134V144Q381 154 371 154H312Q302 154 302 164V173"/>
+          <path class="service" d="M242 220V232Q242 242 232 242H110Q100 242 100 252V261"/>
+          <path class="service" d="M280 220V261"/>
+          <path class="storage" d="M318 220V232Q318 242 328 242H450Q460 242 460 252V261"/>
+        </g>
+      </svg>
+      <div class="node n0"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v16H3zM3 9h18M7 6.5h.1M10 6.5h.1"/></svg>React interface</div>
+      <div class="node n1"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v12H3zM12 16v4M8 20h8"/></svg>Desktop host</div>
+      <div class="node n2"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M3 12h18M12 3Q4 12 12 21Q20 12 12 3Z"/></svg>Local web UI</div>
+      <div class="node n3"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5h14v14H5zM9 9h6v6H9zM9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></svg>Rust engine</div>
+      <div class="node n4"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5Z M2 12l10 5 10-5M2 17l10 5 10-5"/></svg>Models</div>
+      <div class="node n5"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 4l15 8-15 8Z"/></svg>Execution</div>
+      <div class="node n6"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6C4 1 20 1 20 6S4 11 4 6v12C4 23 20 23 20 18V6M4 12C4 17 20 17 20 12"/></svg>Chat storage</div>
+    </div>
+    <details><summary>Mermaid source</summary><pre>flowchart TD
+  UI[React interface] --> Desktop[Desktop host] &amp; Web[Local web UI]
+  Desktop &amp; Web --> Core[Rust engine]
+  Core --> Models &amp; Execution &amp; DB[(Chat storage)]
+  class UI,Desktop,Web interface
+  class Core engine
+  class Models,Execution service
+  class DB storage</pre></details>
+  </article>
+  <article data-theme="Colorful" data-start="Colorful" aria-label="Colorful example">
+    <header><div><h2>Colorful</h2><small>Color by component role</small></div>
+      <div class="tools">
+        <button class="theme" aria-expanded="false" aria-label="Diagram theme" title="Diagram theme"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c2 0 2-2 1-3q-2-3 2-3h3C24 15 21 3 12 3Z"/><circle cx="7" cy="11" r="1"/><circle cx="11" cy="7.5" r="1"/><circle cx="16" cy="9" r="1"/></svg></button>
+        <button class="copy">Copy</button><button class="expand">Expand</button>
+        <div class="picker" role="group" aria-label="Choose a diagram theme" hidden><button data-pick="Smart" aria-pressed="false">Smart</button><button data-pick="Fun" aria-pressed="false">Fun</button><button data-pick="Colorful" aria-pressed="true">Colorful</button><button data-pick="Flat" aria-pressed="false">Flat</button></div>
+      </div>
+    </header>
+    <div class="chart" role="img" aria-label="React connects through the desktop host and local web UI to the Rust engine, which handles models, execution and chat storage.">
+      <svg class="links" viewBox="0 0 560 316" aria-hidden="true">
+        <defs><marker id="tip2" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L8 4 0 8 2 4Z" fill="context-stroke" stroke="none"/></marker></defs>
+        <g marker-end="url(#tip2)">
+          <path d="M258 48V56Q258 66 248 66H189Q179 66 179 76V87"/>
+          <path d="M302 48V56Q302 66 312 66H371Q381 66 381 76V87"/>
+          <path d="M179 134V144Q179 154 189 154H248Q258 154 258 164V173"/>
+          <path d="M381 134V144Q381 154 371 154H312Q302 154 302 164V173"/>
+          <path class="service" d="M242 220V232Q242 242 232 242H110Q100 242 100 252V261"/>
+          <path class="service" d="M280 220V261"/>
+          <path class="storage" d="M318 220V232Q318 242 328 242H450Q460 242 460 252V261"/>
+        </g>
+      </svg>
+      <div class="node n0"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v16H3zM3 9h18M7 6.5h.1M10 6.5h.1"/></svg>React interface</div>
+      <div class="node n1"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v12H3zM12 16v4M8 20h8"/></svg>Desktop host</div>
+      <div class="node n2"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M3 12h18M12 3Q4 12 12 21Q20 12 12 3Z"/></svg>Local web UI</div>
+      <div class="node n3"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5h14v14H5zM9 9h6v6H9zM9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></svg>Rust engine</div>
+      <div class="node n4"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5Z M2 12l10 5 10-5M2 17l10 5 10-5"/></svg>Models</div>
+      <div class="node n5"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 4l15 8-15 8Z"/></svg>Execution</div>
+      <div class="node n6"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6C4 1 20 1 20 6S4 11 4 6v12C4 23 20 23 20 18V6M4 12C4 17 20 17 20 12"/></svg>Chat storage</div>
+    </div>
+    <details><summary>Mermaid source</summary><pre>flowchart TD
+  UI[React interface] --> Desktop[Desktop host] &amp; Web[Local web UI]
+  Desktop &amp; Web --> Core[Rust engine]
+  Core --> Models &amp; Execution &amp; DB[(Chat storage)]
+  class UI,Desktop,Web interface
+  class Core engine
+  class Models,Execution service
+  class DB storage</pre></details>
+  </article>
+  <article data-theme="Flat" data-start="Flat" aria-label="Flat example">
+    <header><div><h2>Flat</h2><small>Solid fills, no shadow</small></div>
+      <div class="tools">
+        <button class="theme" aria-expanded="false" aria-label="Diagram theme" title="Diagram theme"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c2 0 2-2 1-3q-2-3 2-3h3C24 15 21 3 12 3Z"/><circle cx="7" cy="11" r="1"/><circle cx="11" cy="7.5" r="1"/><circle cx="16" cy="9" r="1"/></svg></button>
+        <button class="copy">Copy</button><button class="expand">Expand</button>
+        <div class="picker" role="group" aria-label="Choose a diagram theme" hidden><button data-pick="Smart" aria-pressed="false">Smart</button><button data-pick="Fun" aria-pressed="false">Fun</button><button data-pick="Colorful" aria-pressed="false">Colorful</button><button data-pick="Flat" aria-pressed="true">Flat</button></div>
+      </div>
+    </header>
+    <div class="chart" role="img" aria-label="React connects through the desktop host and local web UI to the Rust engine, which handles models, execution and chat storage.">
+      <svg class="links" viewBox="0 0 560 316" aria-hidden="true">
+        <defs><marker id="tip3" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L8 4 0 8 2 4Z" fill="context-stroke" stroke="none"/></marker></defs>
+        <g marker-end="url(#tip3)">
+          <path d="M258 48V56Q258 66 248 66H189Q179 66 179 76V87"/>
+          <path d="M302 48V56Q302 66 312 66H371Q381 66 381 76V87"/>
+          <path d="M179 134V144Q179 154 189 154H248Q258 154 258 164V173"/>
+          <path d="M381 134V144Q381 154 371 154H312Q302 154 302 164V173"/>
+          <path class="service" d="M242 220V232Q242 242 232 242H110Q100 242 100 252V261"/>
+          <path class="service" d="M280 220V261"/>
+          <path class="storage" d="M318 220V232Q318 242 328 242H450Q460 242 460 252V261"/>
+        </g>
+      </svg>
+      <div class="node n0"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v16H3zM3 9h18M7 6.5h.1M10 6.5h.1"/></svg>React interface</div>
+      <div class="node n1"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v12H3zM12 16v4M8 20h8"/></svg>Desktop host</div>
+      <div class="node n2"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M3 12h18M12 3Q4 12 12 21Q20 12 12 3Z"/></svg>Local web UI</div>
+      <div class="node n3"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5h14v14H5zM9 9h6v6H9zM9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></svg>Rust engine</div>
+      <div class="node n4"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5Z M2 12l10 5 10-5M2 17l10 5 10-5"/></svg>Models</div>
+      <div class="node n5"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 4l15 8-15 8Z"/></svg>Execution</div>
+      <div class="node n6"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6C4 1 20 1 20 6S4 11 4 6v12C4 23 20 23 20 18V6M4 12C4 17 20 17 20 12"/></svg>Chat storage</div>
+    </div>
+    <details><summary>Mermaid source</summary><pre>flowchart TD
+  UI[React interface] --> Desktop[Desktop host] &amp; Web[Local web UI]
+  Desktop &amp; Web --> Core[Rust engine]
+  Core --> Models &amp; Execution &amp; DB[(Chat storage)]
+  class UI,Desktop,Web interface
+  class Core engine
+  class Models,Execution service
+  class DB storage</pre></details>
+  </article>
+</section>
+<footer><details><summary>Proposed guidance for all chat models</summary><p>When a diagram explains a flow, relationship or decision more clearly than prose, include one small Mermaid diagram. Use short labels, meaningful shapes and named classes for roles like interface, engine, service and storage. Label decisions and exceptions in words. Let the viewer choose colors and depth unless the user requests specific styling. Skip diagrams for simple answers.</p></details></footer>
+</main>
+<script>
+const cards = [...document.querySelectorAll('article')];
+function closeMenus(){for(const card of cards){card.querySelector('.picker').hidden = true;card.querySelector('.theme').setAttribute('aria-expanded','false')}}
+function setTheme(card,name){
+  const choice = cards.find(item=>item.dataset.start===name);
+  card.dataset.theme = name;
+  card.querySelector('h2').textContent = name;
+  card.querySelector('small').textContent = choice.dataset.caption;
+  for(const button of card.querySelectorAll('[data-pick]'))button.setAttribute('aria-pressed',button.dataset.pick===name);
+}
+for(const card of cards){
+  card.dataset.caption = card.querySelector('small').textContent;
+  const theme = card.querySelector('.theme'), menu = card.querySelector('.picker');
+  theme.onclick=()=>{
+    const show = menu.hidden;
+    closeMenus();
+    if(show){menu.hidden=false;theme.setAttribute('aria-expanded','true');menu.querySelector('[aria-pressed=true]').focus()}
+  };
+  menu.onclick=e=>{if(e.target.dataset.pick){setTheme(card,e.target.dataset.pick);closeMenus();theme.focus()}};
+  menu.onkeydown=e=>{if(['ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();const items=[...menu.children];items[(items.indexOf(e.target)+(e.key==='ArrowDown'?1:3))%4].focus()}};
+  card.querySelector('.expand').onclick=e=>{
+    const open=card.classList.toggle('full');
+    for(const other of cards)if(other!==card)other.inert=open;
+    document.querySelector('nav').inert=document.querySelector('footer').inert=open;
+    e.target.textContent=open?'Close':'Expand';
+  };
+  card.querySelector('.copy').onclick=async e=>{
+    const btn=e.target, pre=card.querySelector('pre');
+    try{await navigator.clipboard.writeText(pre.textContent);btn.textContent='Copied'}
+    catch{card.querySelector('details').open=true;getSelection().selectAllChildren(pre);btn.textContent='Selected'}
+    setTimeout(()=>btn.textContent='Copy',1600);
+  };
+}
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('.theme,.picker'))closeMenus()});
+document.addEventListener('focusin',e=>{if(!e.target.closest('.theme,.picker'))closeMenus()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){
+  const picker=document.querySelector('.picker:not([hidden])');
+  if(picker){closeMenus();picker.parentElement.querySelector('.theme').focus()}
+  else document.querySelector('.full .expand')?.click();
+}});
+document.querySelector('#mode').onclick=e=>{e.target.textContent=document.documentElement.classList.toggle('light')?'Dark mode':'Light mode'};
+document.querySelector('#reset').onclick=()=>{for(const card of cards)setTheme(card,card.dataset.start)};
+</script></html>

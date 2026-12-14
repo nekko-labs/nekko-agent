@@ -385,13 +385,14 @@ public struct ChatMessage: Equatable, Sendable {
     public var generated: GeneratedPicture? = nil
     /// The computer’s admitted strategy, present only on a persisted user message.
     public var turnStrategy: TurnStrategy? = nil
+    public var compaction: JSONValue? = nil
 
     public static func == (a: ChatMessage, b: ChatMessage) -> Bool {
         a.id == b.id && a.role == b.role && a.content == b.content && a.reasoning == b.reasoning
             && a.createdAt == b.createdAt && a.imageCount == b.imageCount && a.skill?.name == b.skill?.name
             && a.skill?.input == b.skill?.input && a.toolCalls == b.toolCalls && a.toolResult == b.toolResult
             && a.interrupted == b.interrupted && a.images == b.images && a.turnStats == b.turnStats
-            && a.generated == b.generated && a.turnStrategy == b.turnStrategy
+            && a.generated == b.generated && a.turnStrategy == b.turnStrategy && a.compaction == b.compaction
     }
 
     public static func from(_ v: JSONValue?) -> ChatMessage? {
@@ -407,7 +408,8 @@ public struct ChatMessage: Equatable, Sendable {
             toolResult: ToolResult.from(v["toolResult"]), interrupted: v.flag("interrupted"),
             turnStats: role == "assistant" ? TurnStats.from(v["turnStats"]) : nil,
             generated: role == "assistant" ? GeneratedPicture.from(v["generated"]) : nil,
-            turnStrategy: role == "user" ? TurnStrategy.from(v["turnStrategy"]) : nil)
+            turnStrategy: role == "user" ? TurnStrategy.from(v["turnStrategy"]) : nil,
+            compaction: v["compaction"]?.object.map { .object($0) })
     }
 }
 
@@ -534,6 +536,8 @@ public struct SessionSummary: Equatable, Sendable, Identifiable {
     public var imageParams: ImageChatParams? = nil
     /// The profile it was made in (profiles, slice 4); nil or unknown is the first (`PhoneProfiles`).
     public var profileId: String? = nil
+    /// An incognito chat: its row wears the incognito hat.
+    public var incognito = false
 
     /// Real, top-level chats, active or archived: what the phone lists.
     public var isVisible: Bool { parentSessionId == nil && taskId == nil && trainingRunId == nil }
@@ -553,7 +557,8 @@ public struct SessionSummary: Equatable, Sendable, Identifiable {
             transcriptTokens: v.long("transcriptTokens").flatMap { $0 > 0 ? $0 : nil },
             contextUsed: v.str("modelId") != nil && v["claudeCodeContext"]?.str("modelId") == v.str("modelId") ? v["claudeCodeContext"]?.long("used").flatMap { $0 >= 0 ? $0 : nil } : nil,
             contextWindow: v.str("modelId") != nil && v["claudeCodeContext"]?.str("modelId") == v.str("modelId") ? v["claudeCodeContext"]?.long("window").flatMap { $0 > 0 ? $0 : nil } : nil,
-            chatType: v.str("chatType"), imageParams: ImageChatParams.from(v["imageParams"]), profileId: v.str("profileId"))
+            chatType: v.str("chatType"), imageParams: ImageChatParams.from(v["imageParams"]), profileId: v.str("profileId"),
+            incognito: v.flag("incognito"))
     }
 
     /// Every chat the computer listed, children and task chats included, as sent.

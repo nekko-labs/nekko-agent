@@ -155,6 +155,7 @@ async function main() {
   const reviewRepository = (input: RepositoryReviewInput) => call('repository:review', [input]) as Promise<RepositoryReviewVerdict>;
   app.post<{ Params: { channel: string }; Body: { args?: unknown[] } }>('/api/:channel', async (req, reply) => {
     const channel = req.params.channel;
+    if (channel === 'session:getComposerDraft' || channel === 'session:setComposerDraft') reply.header('Cache-Control', 'no-store');
     // Served here, not by the engine: an HTML page with its folder (Library, file pane).
     if (channel === HTML_PREVIEW_CHANNELS.serve || channel === HTML_PREVIEW_CHANNELS.release || channel === HTML_PREVIEW_CHANNELS.alive || channel === HTML_PREVIEW_CHANNELS.probe) {
       const args = Array.isArray(req.body?.args) ? req.body.args : [];

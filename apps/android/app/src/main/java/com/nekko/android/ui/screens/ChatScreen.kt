@@ -930,6 +930,7 @@ private fun PaneStatusDot(waiting: Boolean, running: Boolean, pulse: Boolean) {
 /** What a dragged message carries: its text, as plain text another pane's message box takes. */
 internal fun dragText(block: Block): String = when (block) {
     is Block.User -> block.text
+    is Block.Compaction -> block.summary
     is Block.Assistant -> block.text
     is Block.Tool -> block.label
 }

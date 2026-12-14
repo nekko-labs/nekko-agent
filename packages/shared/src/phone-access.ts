@@ -278,6 +278,7 @@ export const PHONE_DENIED_FOREVER: PhoneDeniedGroup = {
     // Removes checkouts on the computer to free its disk: only the person at it decides that.
     'storage:removeRunnerImage',
     'storage:removeWorktrees',
+    'storage:worktreeOutputs',
   ],
   // `cloud:` / `sync:`: the computer's Nekko Cloud token and sync keys. A phone signs in to Nekko Cloud itself.
   prefixes: ['cloud:', 'dialog:', 'oauth:', 'remote:', 'shell:', 'sync:', 'update:'],
@@ -371,8 +372,8 @@ export const COMPUTER_ACCESS = {
   refused: ['providers:saveSealed', 'providers:setEnabled', 'ssh:open', 'terminal:close', 'terminal:create', 'terminal:open', 'terminal:signal', 'workspace:addByPath', 'repos:clone', 'plugins:setEnabled'],
   // `model:next` and `model:cancel` carry a reply `model:open` already started: not logged per piece.
   // `gitPanel:worktreesByRepo`: read-only repo+worktree summary for cross-computer hygiene (#4259).
-  read: ['agent:replay', 'chat:running', 'gitPanel:worktreesByRepo', 'model:cancel', 'model:next', 'session:images', 'session:page'],
-  agent: ['attachment:import', 'changes:accept', 'changes:acceptAll', 'chat:cancelCompaction', 'chat:compact', 'chat:dequeue', 'model:open', 'session:setAttachments', 'session:truncate'],
+  read: ['agent:replay', 'chat:running', 'gitPanel:worktreesByRepo', 'model:cancel', 'model:next', 'session:getComposerDraft', 'session:images', 'session:page'],
+  agent: ['attachment:import', 'changes:accept', 'changes:acceptAll', 'chat:cancelCompaction', 'chat:compact', 'chat:dequeue', 'model:open', 'session:setAttachments', 'session:setComposerDraft', 'session:truncate'],
   sendKeys: ['clientMessageId', 'images', 'maxHistoryTurns', 'modelId', 'noTools', 'providerId', 'regenerate', 'resume', 'sessionId', 'skill', 'text', 'videos'],
 } as const;
 
@@ -837,6 +838,8 @@ export const PHONE_OPTION_VALUES = {
   guidance: ['off', 'root', 'rules'],
   memory: ['all', 'off', 'project'],
   toolApproach: ['code', 'list'],
+  // Retired: older phones still send it, so it stays accepted. The daemon reads it as the skills the mode
+  // named and adds them to `approachSkills` (`default` changes nothing): see crates/nekko-js/src/work_modes.rs.
   workMode: ['best-output', 'better-review', 'default', 'design'],
 } as const;
 

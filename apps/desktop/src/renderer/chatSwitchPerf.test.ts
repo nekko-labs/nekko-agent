@@ -116,6 +116,7 @@ describe('draft restoration identity', () => {
   // DOM library is installed for. Losing it loses the last keystrokes.
   it('flushes the last keystrokes on unmount and on window close (source pin)', () => {
     const source = readFileSync(new URL('./components/ChatPane.tsx', import.meta.url), 'utf8');
-    expect(source).toMatch(/const flush = \(\) => saveDraft\(sessionId, latestDraft\.current\);?\s*window\.addEventListener\('beforeunload', flush\);\s*return \(\) => \{\s*window\.removeEventListener\('beforeunload', flush\);\s*flush\(\);\s*\};/);
+    expect(source).toContain('const flush = () => current.flush();');
+    expect(source).toMatch(/window\.addEventListener\('beforeunload', flush\);\s*return \(\) => \{\s*window\.removeEventListener\('beforeunload', flush\);[\s\S]*?current\.detach\(applyComposerDraft\);/);
   });
 });

@@ -869,6 +869,59 @@ final class TranscriptRowCache {
     }
 }
 
+private struct CompactionSection: View {
+    let summary: String
+    let at: Int64?
+    let result: JSONValue
+    @Environment(\.palette) private var palette
+    @State private var open = false
+
+    private var context: String? {
+        let before = result.long("tokensBefore").flatMap { $0 > 0 ? $0.formatted() : nil }
+        let after = result.long("tokensAfter").flatMap { $0 > 0 ? $0.formatted() : nil }
+        switch (before, after) {
+        case let (b?, a?): return String(localized: "Context: \(b) → \(a) tokens")
+        case let (b?, nil): return String(localized: "Previous context: \(b) tokens")
+        case let (nil, a?): return String(localized: "New context: \(a) tokens")
+        default: return nil
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Canvas { canvas, size in
+                var line = Path()
+                line.move(to: CGPoint(x: 0, y: 1.5))
+                for i in 0..<Int(ceil(size.width / 12)) {
+                    let x = CGFloat(i) * 12
+                    line.addLine(to: CGPoint(x: x + 6, y: 6.5))
+                    line.addLine(to: CGPoint(x: x + 12, y: 1.5))
+                }
+                canvas.stroke(line, with: .color(palette.accent.opacity(0.6)), lineWidth: 1.5)
+            }.frame(height: 8).accessibilityHidden(true)
+            Text("Conversation compacted").font(.subheadline.weight(.medium)).foregroundStyle(palette.ink)
+            if let at {
+                Text(Date(timeIntervalSince1970: Double(at) / 1000).formatted(date: .abbreviated, time: .shortened))
+            }
+            if let count = result.long("summarized"), count > 0 { Text("Messages summarized: \(count)") }
+            if let context {
+                Group {
+                    if result.flag("estimated") { Text("Estimated: \(context)") }
+                    else { Text(context) }
+                }.foregroundStyle(palette.ink).monospacedDigit()
+            }
+            if !summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                DisclosureGroup(isExpanded: $open) {
+                    if open { MarkdownText(text: summary).font(.body) }
+                } label: {
+                    Text(open ? "Hide summary" : "Show summary").foregroundStyle(palette.accent)
+                }
+            }
+        }
+        .font(.footnote).foregroundStyle(palette.inkSoft).padding(.vertical, 8)
+    }
+}
+
 struct BlockView: View {
     let block: Block
     /// The chat, for rows that read more than the block (watch chips, subagent children). Nil in previews.
@@ -939,6 +992,8 @@ struct BlockView: View {
                 .accessibilityLabel(images > 0 ? "You: \(text), with \(images == 1 ? "1 image" : "\(images) images")" : "You: \(text)")
                 .accessibilityAddTraits(.isStaticText)
             }
+        case .compaction(let id, let text, let at, let result):
+            CompactionSection(summary: text, at: at, result: result).id(id)
         case .assistant(_, let text, let reasoning, let streaming, let interrupted):
             VStack(alignment: .leading, spacing: 6) {
                 if self.reasoning, let reasoning, !reasoning.isEmpty {

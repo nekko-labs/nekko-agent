@@ -2,7 +2,8 @@
 // Multi-agent wall with both panels open and resized, opening a design beside
 // an agent, then the in-agent browser, should give that agent the screen
 // (Single agent, both panels away) in one smooth motion, and closing it should
-// put back the layout, the panels and every size. A folder changes nothing.
+// put back the layout, the panels and every size. Since #4928 a code file and a
+// folder beside an agent do the same.
 //
 // Every frame of each transition is sampled (panel and window boxes) and
 // checked for jitter: a box that moves back on itself, or jumps most of its
@@ -21,6 +22,9 @@ const report = { source: process.env.NEKKO_TEST_SOURCE || 'worktree', checks: {}
 const check = (name, ok, detail) => { report.checks[name] = detail === undefined ? !!ok : { ok: !!ok, detail }; if (!ok) process.exitCode = 1; };
 
 const DESIGN = 'C:/demo/app/nekko-designs/pricing-design.html';
+// A code file: since #4928 it takes the screen like a design does.
+const CODE = 'C:/demo/app/src/server.ts';
+const code = Array.from({ length: 120 }, (_, i) => `export function handler${i}(req: Request): Response { return new Response('route ${i}'); }`).join('\n');
 const design = `<!doctype html><html><head><style>body{margin:0;font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0}
 nav{display:flex;justify-content:space-between;padding:28px 64px;font-weight:600}.hero{padding:72px 64px 40px}.hero h1{font-size:56px;margin:0 0 16px}
 .tiers{display:grid;grid-template-columns:repeat(3,1fr);gap:24px;padding:24px 64px}.tier{background:#1e293b;border-radius:18px;padding:28px;font-size:18px}.tier b{display:block;font-size:40px;margin:12px 0}</style></head>
@@ -39,6 +43,10 @@ const WALL = {
 // Boxes on screen (transforms included) of the panels, the windows and a companion, every frame for `ms` after `action`.
 const SAMPLE = (action, ms) => `new Promise((resolve) => {
   const frames = []; const t0 = performance.now();
+  // Why a frame was slow: the Long Animation Frames the transition produced (script, style and layout, paint).
+  const loaf = [];
+  const lo = typeof PerformanceObserver !== 'undefined' && PerformanceObserver.supportedEntryTypes?.includes('long-animation-frame') ? new PerformanceObserver((l) => { for (const e of l.getEntries()) loaf.push({ at: +(e.startTime - t0).toFixed(1), ms: +e.duration.toFixed(1), block: +e.blockingDuration.toFixed(1), script: +e.scripts.reduce((n, s) => n + s.duration, 0).toFixed(1), layout: e.styleAndLayoutStart ? +(e.startTime + e.duration - e.styleAndLayoutStart).toFixed(1) : 0, render: e.renderStart ? +(e.startTime + e.duration - e.renderStart).toFixed(1) : 0, top: e.scripts.slice().sort((x, y) => y.duration - x.duration).slice(0, 3).map((s) => (s.invoker || s.sourceFunctionName) + '@' + (s.sourceURL || '').split('/').pop() + ':' + s.sourceCharPosition + ' ' + s.duration.toFixed(0) + 'ms') }); }) : null;
+  lo?.observe({ type: 'long-animation-frame' });
   const box = (el) => { if (!el || !el.getClientRects().length) return null; const r = el.getBoundingClientRect(); return { x: +r.x.toFixed(1), y: +r.y.toFixed(1), w: +r.width.toFixed(1), h: +r.height.toFixed(1) }; };
   // What each frame paints: sampled in rAF, then sampled again, replacing it,
   // from a ResizeObserver made after the wall's own. Within a frame rAF runs
@@ -50,7 +58,7 @@ const SAMPLE = (action, ms) => `new Promise((resolve) => {
   const tick = () => {
     const t = +(performance.now() - t0).toFixed(1);
     frames.push(take(t)); frame = frames.length - 1;
-    if (t < ${ms}) requestAnimationFrame(tick); else { ro.disconnect(); resolve(frames); }
+    if (t < ${ms}) requestAnimationFrame(tick); else { ro.disconnect(); setTimeout(() => { lo?.disconnect(); frames.loaf = loaf; resolve({ frames, loaf }); }, 50); }
   };
   const take = (t) => {
     const windows = {};
@@ -103,18 +111,27 @@ function analyse(name, frames) {
   const series = {
     'agents.x+w': frames.map(f => f.agents ? f.agents.x + f.agents.w : 0),
     'dock.x': frames.map(f => f.dock ? f.dock.x : null),
-    'dock.w': frames.map(f => f.dock ? f.dock.w : 0),
+    // As seen: the part of the dock inside the board (a takeover slides it out past the edge before it goes).
+    'dock.w': frames.map(f => f.dock ? Math.max(0, Math.min(f.dock.x + f.dock.w, f.frame.ws ? f.frame.ws.x + f.frame.ws.w : Infinity) - Math.max(f.dock.x, f.frame.ws ? f.frame.ws.x : -Infinity)) : 0),
   };
   const cells = new Set(frames.flatMap(f => Object.keys(f.windows)));
   // Each window's four edges; a companion's outer edge is its window's, so only its divider (left edge) is its own.
+  // Edges as seen: a panel sliding away over the wall (a takeover, #4928) covers the window's edge under it.
   for (const c of cells) {
-    for (const k of ['x', 'y']) series[`${c}.${k}`] = frames.map(f => f.windows[c]?.[k]);
-    // The right edge as seen: the wall clips a window sliding past its own edge.
-    series[`${c}.right`] = frames.map(f => f.windows[c] && Math.min(f.windows[c].x + f.windows[c].w, f.frame.wall ? f.frame.wall.x + f.frame.wall.w : Infinity));
+    series[`${c}.x`] = frames.map(f => f.windows[c] && Math.max(f.windows[c].x, f.agents && f.agents.x < f.windows[c].x ? f.agents.x + f.agents.w : -Infinity));
+    series[`${c}.y`] = frames.map(f => f.windows[c]?.y);
+    // The right edge as seen: the wall clips a window sliding past its own edge, and the Monitors panel covers it.
+    series[`${c}.right`] = frames.map(f => f.windows[c] && Math.min(f.windows[c].x + f.windows[c].w, f.frame.wall ? f.frame.wall.x + f.frame.wall.w : Infinity, f.dock && f.dock.x > f.windows[c].x ? f.dock.x : Infinity));
     series[`${c}.bottom`] = frames.map(f => f.windows[c] && f.windows[c].y + f.windows[c].h);
   }
   series['companion.x'] = frames.map(f => f.companion?.x);
-  const result = { frames: frames.length, maxFrameMs: +Math.max(...dts).toFixed(1), longFrames: dts.filter(d => d > 34).length, layouts: [...new Set(frames.map(f => f.layout))], series: {} };
+  // Frames in which a window on show changed size: each lays the window's whole content out again.
+  let resizeFrames = 0;
+  for (let i = 1; i < frames.length; i++) {
+    const a = frames[i - 1].windows, b = frames[i].windows;
+    if (Object.keys(b).some(c => a[c] && (Math.abs(a[c].w - b[c].w) > 0.5 || Math.abs(a[c].h - b[c].h) > 0.5))) resizeFrames++;
+  }
+  const result = { resizeFrames, frames: frames.length, maxFrameMs: +Math.max(...dts).toFixed(1), longFrames: dts.filter(d => d > 34).length, layouts: [...new Set(frames.map(f => f.layout))], series: {} };
   for (const [k, s] of Object.entries(series)) { const j = jitter(s); if (j.travel || j.reversals || j.jumps) result.series[k] = j; }
   result.reversals = Object.values(result.series).reduce((n, j) => n + j.reversals, 0);
   result.jumps = Object.entries(result.series).filter(([, j]) => j.jumps).map(([k]) => k);
@@ -140,7 +157,7 @@ app.whenReady().then(async () => {
   };
   const stubs = `(() => {
     const f = window.layoutFixture;
-    const files = { ${JSON.stringify(DESIGN)}: ${JSON.stringify(design)} };
+    const files = { ${JSON.stringify(DESIGN)}: ${JSON.stringify(design)}, ${JSON.stringify(CODE)}: ${JSON.stringify(code)} };
     window.nekkoPreview = { open: async () => {} };
     f.bridge.readFile = async p => files[p] != null ? { content: files[p], binary: false, truncated: false } : { content: '', binary: false, truncated: false };
     f.bridge.listDir = async d => Object.keys(files).filter(p => p.slice(0, p.lastIndexOf('/')) === d.replace(/[/]+$/, '')).map(p => ({ name: p.split('/').pop(), path: p, dir: false }));
@@ -183,6 +200,7 @@ app.whenReady().then(async () => {
     if (process.env.NEKKO_IMMERSIVE_RECORD) {
       const store = 'window.layoutFixture.store.getState()';
       await record('immersive-design', [[`${store}.openFilePane(${JSON.stringify(DESIGN)}, 'b')`, 1300], [`window.layoutFixture.closeCompanion('file')`, 1000]]);
+      await record('immersive-code', [[`${store}.openFilePane(${JSON.stringify(CODE)}, 'b')`, 1300], [`window.layoutFixture.closeCompanion('file')`, 1000]]);
       await record('immersive-browser', [[`${store}.openCompanion('b', 'browser')`, 1300], [`window.layoutFixture.closeCompanion('browser')`, 1000]]);
       await record('agents-panel-toggle', [[`document.querySelector('[aria-label="Hide the agent panel"]')?.click()`, 800], [`document.querySelector('[aria-label="Show the agent panel"]')?.click()`, 800]]);
       throw new Error('recorded');
@@ -222,16 +240,42 @@ app.whenReady().then(async () => {
     const browserClosed = await run(STATE);
     check('browser-close-restores-everything', browserClosed.layout === 'grid' && same(browserClosed.agents, before.agents) && same(browserClosed.dock, before.dock) && same(browserClosed.windows, before.windows), browserClosed);
 
-    // 3. A folder keeps today's behavior: beside the agent, nothing else moves.
+    // 2b. A code file beside agent b (#4928): the same as a design.
+    report.timelines.codeOpen = await run(SAMPLE(`window.layoutFixture.store.getState().openFilePane(${JSON.stringify(CODE)}, 'b')`, 900));
+    await wait(1200);
+    const codeOpen = await run(STATE);
+    report.codeOpen = codeOpen;
+    check('code-takes-the-screen', codeOpen.layout === 'focus' && codeOpen.agentsOpen === null && codeOpen.companions.includes('file') && Object.keys(codeOpen.windows).join() === 'chat:b', codeOpen);
+    check('code-raises-no-notice', !(await run(`!!document.querySelector('.command-wall-notice')`)));
+    report.timelines.codeClose = await run(SAMPLE(`window.layoutFixture.closeCompanion('file')`, 900));
+    await wait(1200);
+    const codeClosed = await run(STATE);
+    check('code-close-restores-everything', codeClosed.layout === 'grid' && same(codeClosed.agents, before.agents) && same(codeClosed.dock, before.dock) && same(codeClosed.windows, before.windows), codeClosed);
+
+    // 3. A folder beside the agent takes the screen too (#4928).
     await run(`window.layoutFixture.store.getState().openCompanion('b', 'files')`);
     await wait(1200);
     const folder = await run(STATE);
-    check('folder-keeps-the-wall', folder.layout === 'grid' && folder.agentsOpen === 'true' && folder.dockOpen === 'true' && folder.companions.includes('files'), folder);
+    check('folder-takes-the-screen', folder.layout === 'focus' && folder.agentsOpen === null && folder.companions.includes('files'), folder);
     await capture('5-folder-open');
-    // The narrow-companion notice a folder raises today (unchanged): dismissed, so it does not shift the windows below.
-    await run(`document.querySelector('[aria-label="Dismiss companion notice"]')?.click()`);
     await run(`window.layoutFixture.closeCompanion('files')`);
-    await wait(800);
+    await wait(1200);
+    const folderClosed = await run(STATE);
+    check('folder-close-restores-everything', folderClosed.layout === 'grid' && same(folderClosed.agents, before.agents) && same(folderClosed.dock, before.dock) && same(folderClosed.windows, before.windows), folderClosed);
+
+    // 3b. Two side windows: closing one keeps the screen, closing the last gives it back (#4928).
+    await run(`window.layoutFixture.store.getState().openFilePane(${JSON.stringify(CODE)}, 'b')`);
+    await wait(600);
+    await run(`window.layoutFixture.store.getState().openCompanion('b', 'browser')`);
+    await wait(900);
+    await run(`window.layoutFixture.closeCompanion('browser')`);
+    await wait(900);
+    const one = await run(STATE);
+    check('one-of-two-closed-keeps-the-screen', one.layout === 'focus' && one.agentsOpen === null && one.companions.includes('file'), one);
+    await run(`window.layoutFixture.closeCompanion('file')`);
+    await wait(1200);
+    const none = await run(STATE);
+    check('last-closed-gives-it-back', none.layout === 'grid' && same(none.agents, before.agents) && same(none.dock, before.dock) && same(none.windows, before.windows), none);
 
     // 4. A panel opened on purpose while immersed stays open; closing puts the rest back.
     await run(`window.layoutFixture.store.getState().openFilePane(${JSON.stringify(DESIGN)}, 'b')`);
@@ -254,11 +298,11 @@ app.whenReady().then(async () => {
     const toggled = await run(STATE);
     check('panel-toggles-end-where-they-started', toggled.layout === 'grid' && same(toggled.agents, before.agents) && same(toggled.dock, before.dock) && same(toggled.windows, before.windows), toggled);
 
-    for (const [name, frames] of Object.entries(report.timelines)) analyse(name, frames);
+    for (const [name, sample] of Object.entries(report.timelines)) { report.loaf = { ...report.loaf, [name]: sample.loaf }; report.timelines[name] = sample.frames; analyse(name, sample.frames); }
     for (const [name, j] of Object.entries(report.jitter)) check(`${name}-no-jitter`, j.reversals === 0 && j.jumps.length === 0, { reversals: j.reversals, jumps: j.jumps, maxFrameMs: j.maxFrameMs, longFrames: j.longFrames });
   } catch (e) { if (String(e && e.message) !== 'recorded') { report.errors.push(String(e && e.stack || e)); process.exitCode = 1; } }
   fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 1));
-  console.log(JSON.stringify({ checks: report.checks, jitter: Object.fromEntries(Object.entries(report.jitter).map(([k, j]) => [k, { frames: j.frames, maxFrameMs: j.maxFrameMs, longFrames: j.longFrames, reversals: j.reversals, jumps: j.jumps, layouts: j.layouts }])), errors: report.errors.slice(0, 10) }, null, 1));
+  console.log(JSON.stringify({ checks: report.checks, jitter: Object.fromEntries(Object.entries(report.jitter).map(([k, j]) => [k, { frames: j.frames, resizeFrames: j.resizeFrames, maxFrameMs: j.maxFrameMs, longFrames: j.longFrames, reversals: j.reversals, jumps: j.jumps, layouts: j.layouts }])), errors: report.errors.slice(0, 10) }, null, 1));
   win.destroy();
   app.exit(process.exitCode || 0);
 });

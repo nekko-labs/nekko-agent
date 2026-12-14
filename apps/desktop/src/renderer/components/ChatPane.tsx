@@ -2,9 +2,11 @@ import { PROMPT_SAVE_ACTIONS, recordPromptRun, type PromptSaveKind } from '../pr
 import { SavePromptDialog } from './SavePromptDialog.js';
 import { PromptReuseTip } from './PromptReuseTip.js';
 import { TurnStrategyRow } from './agent-console/TurnStrategyRow';
-import { fusionEnabled, fusionLead, fusionMode, fusionStrategy, getStrategy, isChatModel, OFFICIAL_SURFACES } from '@nekko-agent/shared';
+import { fusionEnabled, fusionLead, fusionMode, fusionStrategy, chatStrategy, isChatModel, OFFICIAL_SURFACES, skillInvocation, skillNamesOf, skillsTurnText } from '@nekko-agent/shared';
 import { usePlaceOf } from '../placements.js';
 import { PluginSlot } from '../mods/PluginSlot.js';
+import { PillList } from './PillList.js';
+import { queuedPayloadFor } from '../composerSkillSend.js';
 import { useChatEngine, useDropCodeModeOnClaudeAgent } from './codeModeLock.js';
 import { ContextChangeNotice, showContextChangeNotice } from './ContextChangeNotice.js';
 import { useClaudePlan } from '../providerAccounts.js';
@@ -34,7 +36,7 @@ import { ContextMenu, ContextAction } from './ContextMenu.js';
 import { measuredUsageCost } from './ChatPane.cost.js';
 import { chatPaneSettings, chatModelChoice, initialChatBrain } from './ChatPane.settings.js';
 import { BranchIcon, CopyIcon, ControlPanelIcon, PhotoIcon, FileIcon, FolderIcon, WandIcon } from '../icons.js';
-import { attachmentName, attachmentOnlyText, pastedFileName, planAttachment, unreadableNote } from '../composerAttachments.js';
+import { attachmentName, attachmentOnlyText, isHeicPhoto, MAX_ATTACHMENT_BYTES, MAX_INLINE_CHARS, readComposerImage, pastedFileName, planAttachment, unreadableNote } from '../composerAttachments.js';
 import { needsProviderSetup } from './providers/providerSetup.js';
 import { revealEditorCaret } from './agent-console/editorCaret.js';
 import React, { Suspense, lazy, memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -68,9 +70,12 @@ import { afterPaint } from '../afterPaint.js';
 import { chatWelcomeState } from './agent-console/chatWelcome.js';
 import { reconcileModelAfterList } from './agent-console/modelPickerInteractions.js';
 import { useAllProviderLimits, useProviderLimits } from '../useLimits.js';
-import { clearDraft, loadDraft, restoredDraftImages, saveDraft } from '../composerDrafts.js';
+import { loadDraft, restoredDraftImages } from '../composerDrafts.js';
+import { attachHostDraft, liveDraft, restoreHostDraft, type LiveDraft } from '../hostDraft.js';
 import { indentListSelection } from '../composerLists.js';
-import { atTrigger, fileSelectionEdit, promptSelectionEdit, skillSelectionEdit, slashTrigger, type ComposerEdit } from '../composerSkills.js';
+import { atTrigger, fileSelectionEdit, promptInDraft, promptSelectionEdit, removePromptText, skillSelectionEdit, slashCommitEdit, slashStagedOnClose, slashTrigger, stagedBeforeSend, togglePromptText, type ComposerEdit } from '../composerSkills.js';
+import { PickList } from './ComposerPickList.js';
+import { SavedPromptPills } from './SavedPromptPills.js';
 import {
   ActivityGroup, ApprovalBar, FoldThoughtsContext, MessageBubble, ModelPicker,
   ReplyStatus, useElementWidth,
@@ -136,7 +141,6 @@ import { NekkoAvatar } from './Mascot.js';
 import { ChatMascot } from './ChatMascot.js';
 import { PixelWaveBackground, pixelWaveFor, showEmptyAgentWave } from './PixelWaveBackground.js';
 import { WorktreeChip } from './WorktreeChip.js';
-import { ChatGroupTagButton } from './ChatGroupTagControls.js';
 import { FolderPicker, openRepoBrowser } from './FolderPicker.js';
 import { environmentActions } from '../environmentActions.js';
 import { summarizeChanges } from '../changeSummary.js';
@@ -166,6 +170,7 @@ export function recentModelKeys(sessions: SessionSummary[]): string[] {
   return out;
 }
 
+const NO_SKILLS: SkillDef[] = []; // stable empty ref so the store selector doesn't churn
 const NO_PRS: PrInfo[] = []; // stable empty ref so the store selector doesn't churn
 // The first-chat intro brings Remotion with it, so it loads only when it shows.
 
@@ -177,24 +182,14 @@ const NO_PRS: PrInfo[] = []; // stable empty ref so the store selector doesn't c
  */
 const DRAFT_MIRROR_MS = 150;
 
-function queuedPayloadFor(text: string, images: string[], skill: SkillDef | null, videos: string[] = []): QueuePayload | string {
-  const trimmed = text.trim();
-  return images.length || videos.length || skill
-    ? { text: [skill ? skill.template.trimEnd() : '', trimmed].filter(Boolean).join('\n\n'), ...(images.length ? { images } : {}), ...(videos.length ? { videos } : {}), ...(skill ? { skill: { name: skill.name, input: trimmed } } : {}) }
-    : trimmed;
-}
-
 function queuedTitle(item: QueuedPrompt): string {
   const payload = queueItemPayload(item);
   const bits = [payload.text || '(no text)'];
-  if (payload.skill) bits.push(`/${payload.skill.name}`);
+  for (const name of skillNamesOf(payload.skill)) bits.push(`/${name}`);
   if (payload.images?.length) bits.push(`${payload.images.length} image${payload.images.length === 1 ? '' : 's'}`);
   if (payload.videos?.length) bits.push(`${payload.videos.length} video${payload.videos.length === 1 ? '' : 's'}`);
   return bits.join(' · ');
 }
-
-/** Videos ride in the request as data URLs; past this they stall local servers and blow cloud limits. */
-const MAX_VIDEO_BYTES = 40_000_000;
 
 /**
  * How often a running turn re-reads its context bundle. Each completed step is
@@ -740,11 +735,18 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     else useStore.getState().openChatPane(fork.id);
   };
   const [liveConnectivity, setLiveConnectivity] = useState<import('@nekko-agent/shared').ConnectivityNotice[]>(() => rememberedConnectivityNotices(sessionId));
-  useEffect(() => { setLiveConnectivity(rememberedConnectivityNotices(sessionId)); }, [sessionId]);
+  useEffect(() => {
+    const notices = rememberedConnectivityNotices(sessionId);
+    setLiveConnectivity((current) => !current.length && !notices.length ? current : notices);
+  }, [sessionId]);
   const claudeBackground = useClaudeBackgroundTasks(sessionId);
   // Seed the composer from whatever was parked for this chat, so an unsent
   // message survives a tab switch or a restart.
-  const [draft, setDraft] = useState(() => loadDraft(sessionId)?.text ?? '');
+  // loadDraft parses the entire local draft store, including attachments.
+  // Read one snapshot for all four initial fields, without retaining it in a hook.
+  let initialDraft: ReturnType<typeof loadDraft> | undefined;
+  const parkedDraft = () => initialDraft === undefined ? (initialDraft = loadDraft(sessionId)) : initialDraft;
+  const [draft, setDraft] = useState(() => parkedDraft()?.text ?? '');
   // Voice edits the draft as the next render will see it, so "Fix it. Nekko,
   // erase that" or "... Nekko, send it" acts on the text dictated a moment before.
   const voiceDraft = useRef(draft);
@@ -752,7 +754,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const setVoiceDraft = (next: string) => { voiceDraft.current = next; setDraft(next); };
   const voiceSend = useRef<(text: string, admitted: () => void) => Promise<unknown>>(async () => false);
   // Attachments go with the voice send, so they are cleared once it really sent.
-  const [voice] = useState(() => voiceComposer({ get: () => voiceDraft.current, set: setVoiceDraft, send: (text, admitted) => voiceSend.current(text, admitted), sent: () => { setPendingImages([]); setPendingVideos([]); setAttachmentNotes({}); setFreshPaths([]); } }));
+  const voiceSent = useRef<() => void>(() => {});
+  const [voice] = useState(() => voiceComposer({ get: () => voiceDraft.current, set: setVoiceDraft, send: (text, admitted) => voiceSend.current(text, admitted), sent: () => voiceSent.current() }));
   // What the draft implies (the analyzer, Auto's pick, the gauge's draft
   // count) renders from this, one step behind the keystroke, so
   // a keypress paints the textarea before any of that work runs.
@@ -805,14 +808,14 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const [attachSection, setAttachSection] = useState<'prompts' | 'skills' | null>(null);
   const [attachInline, setAttachInline] = useState(false);
   const attachFlyTimer = useRef<number | null>(null);
-  const [pendingImages, setPendingImages] = useState<string[]>(() => loadDraft(sessionId)?.images ?? []);
-  const [pendingVideos, setPendingVideos] = useState<string[]>(() => loadDraft(sessionId)?.videos ?? []);
+  const [pendingImages, setPendingImages] = useState<string[]>(() => parkedDraft()?.images ?? []);
+  const [pendingVideos, setPendingVideos] = useState<string[]>(() => parkedDraft()?.videos ?? []);
   // Files pasted or picked whose bytes the model will not read (a PDF, a photo
   // for a text-only model) still show in the strip, with the reason.
   const [attachmentNotes, setAttachmentNotes] = useState<Record<string, string>>({});
   // Files attached since the last send. The chat keeps every attached file as
   // context, but only these make a message worth sending on their own.
-  const [freshPaths, setFreshPaths] = useState<string[]>(() => loadDraft(sessionId)?.paths ?? []);
+  const [freshPaths, setFreshPaths] = useState<string[]>(() => parkedDraft()?.paths ?? []);
   // The context panel toggle lives in the store so the ⌘\ shortcut and the
   // command palette's "Toggle context panel" act on this pane too.
   const ctxOpen = useStore((s) => s.contextPanelOpen);
@@ -847,8 +850,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const showControls = !compact || controlsOpen;
   // The armed skill lives in the store (per session) so the Context Inspector on
   // the right can show it and count its tokens while it's active.
-  const activeSkill = useStore((s) => s.activeSkillBySession[sessionId] ?? null);
-  const setActiveSkill = (skill: SkillDef | null) => useStore.getState().setActiveSkill(sessionId, skill);
+  const activeSkills = useStore((s) => s.activeSkillsBySession[sessionId] ?? NO_SKILLS);
+  const clearActiveSkills = () => useStore.getState().setActiveSkills(sessionId, []);
   // PRs referenced in this chat (for the header badge + inline cards).
   const prs = useStore((s) => s.prsBySession[sessionId] ?? NO_PRS);
   // Where this chat is working in git: the worktree, the branch, and the PR
@@ -887,12 +890,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // with its model already chosen instead of settling a render later.
   // (A chat that is not cached waits for its own record, as it always has.)
   const [providerId, setProviderId] = useState<string | null>(() => {
-    const cached = getCachedSession(sessionId);
-    return cached ? initialBrain(cached).providerId : null;
+    return session ? initialBrain(session).providerId : null;
   });
   const [modelId, setModelId] = useState<string | null>(() => {
-    const cached = getCachedSession(sessionId);
-    return cached ? initialBrain(cached).modelId : null;
+    return session ? initialBrain(session).modelId : null;
   });
   useEffect(() => {
     const changed = (event: Event) => {
@@ -1014,6 +1015,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // A dragged composer height, or null to size to the draft. See COMPOSER_H_KEY.
   const [composerH, setComposerH] = useState<number | null>(readComposerHeight);
   const composerSectionRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const attachMenuRef = useRef<HTMLDivElement>(null);
@@ -1708,23 +1710,73 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   };
 
   // --- Draft persistence ---
-  // The workbench only mounts the pane you're looking at, so a tab switch (or
-  // quitting) tears this composer down. Park what's unsent and restore it.
-  const latestDraft = useRef({ text: draft, images: pendingImages, videos: pendingVideos, paths: freshPaths });
-  latestDraft.current = { text: draft, images: pendingImages, videos: pendingVideos, paths: freshPaths };
+  const latestDraft = useRef<LiveDraft>({ text: draft, images: pendingImages, videos: pendingVideos, paths: freshPaths });
+  const draftSync = useRef<ReturnType<typeof attachHostDraft> | null>(null);
+  const editableComposer = !readOnly && surface !== 'transcript';
+  const hostDraftAllowed = session?.id === sessionId ? !session.incognito && !session.syncOff : undefined;
+  const applyComposerDraft = useCallback((next: LiveDraft) => {
+    latestDraft.current = next;
+    voiceDraft.current = next.text;
+    setDraft(next.text);
+    setPendingImages((current) => restoredDraftImages(current, next.images));
+    setPendingVideos((current) => restoredDraftImages(current, next.videos));
+    setFreshPaths((current) => restoredDraftImages(current, next.paths));
+  }, []);
+  // This runs before attach, so the incoming layout pass can't save its old
+  // render over the snapshot that attach just restored.
+  useLayoutEffect(() => {
+    const current = draftSync.current;
+    if (!editableComposer || !current) return;
+    const next = { text: draft, images: pendingImages, videos: pendingVideos, paths: freshPaths };
+    latestDraft.current = next;
+    current.update(next);
+  }, [sessionId, draft, pendingImages, pendingVideos, freshPaths, editableComposer]);
 
-  // The pane is keyed by session today, so this only matters if the component is
-  // ever reused for another chat. Without it, the save below would write one
-  // chat's words into the next one.
-  const draftLoadedFor = useRef(sessionId);
+  useLayoutEffect(() => {
+    if (!editableComposer) return;
+    const current = attachHostDraft(sessionId, applyComposerDraft);
+    draftSync.current = current;
+    const flush = () => current.flush();
+    window.addEventListener('beforeunload', flush);
+    return () => {
+      window.removeEventListener('beforeunload', flush);
+      draftSync.current = null;
+      current.detach(applyComposerDraft);
+    };
+  }, [sessionId, editableComposer, applyComposerDraft]);
+
+  useLayoutEffect(() => {
+    if (!editableComposer) return;
+    draftSync.current?.allowedOnHost(hostDraftAllowed);
+    draftSync.current?.refresh();
+  }, [sessionId, editableComposer, hostDraftAllowed]);
+
+  const draftFocused = editableComposer && paneShown && selected !== false;
   useEffect(() => {
-    if (draftLoadedFor.current === sessionId) return;
-    draftLoadedFor.current = sessionId;
-    const parked = loadDraft(sessionId);
-    setDraft(parked?.text ?? '');
-    setPendingImages((current) => restoredDraftImages(current, parked?.images));
-    setPendingVideos((current) => restoredDraftImages(current, parked?.videos));
-  }, [sessionId]);
+    if (!draftFocused) return;
+    const pane = paneRef.current;
+    const refresh = () => draftSync.current?.refresh();
+    const onFocusIn = (event: FocusEvent) => {
+      if (!(event.relatedTarget instanceof Node && pane?.contains(event.relatedTarget))) refresh();
+    };
+    refresh();
+    pane?.addEventListener('focusin', onFocusIn);
+    window.addEventListener('focus', refresh);
+    return () => {
+      pane?.removeEventListener('focusin', onFocusIn);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [sessionId, draftFocused]);
+
+  const clearSentDraft = (sent: LiveDraft, next: LiveDraft = { text: '', images: [], videos: [], paths: [] }) => {
+    const current = latestDraft.current;
+    // A send can wait for queue admission or a model pick. Keep newer edits.
+    if (current.text !== sent.text || current.images !== sent.images || current.videos !== sent.videos || current.paths !== sent.paths) return;
+    applyComposerDraft(next);
+    setAttachmentNotes({});
+    draftSync.current?.update(next, sent);
+    draftSync.current?.flush();
+  };
 
   // Text and images handed over from another chat (Split here) land in this
   // composer once, on top of anything already parked for it.
@@ -1735,12 +1787,6 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     setDraft((d) => (d.trim() ? `${d}\n\n${composerSeed.text}` : composerSeed.text));
     if (composerSeed.images.length) setPendingImages((cur) => [...cur, ...composerSeed.images.filter((i) => !cur.includes(i))]);
   }, [composerSeed, readOnly, surface]);
-
-  useEffect(() => {
-    if (readOnly || surface === 'transcript') return;
-    const t = setTimeout(() => saveDraft(sessionId, latestDraft.current), 400);
-    return () => clearTimeout(t);
-  }, [sessionId, draft, pendingImages, pendingVideos, freshPaths, readOnly, surface]);
 
   // Mirror the draft into the store so the Context Inspector on the right
   // counts what you're typing. Trailing by DRAFT_MIRROR_MS, so a keystroke
@@ -1755,21 +1801,6 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     const t = setTimeout(() => useStore.getState().setSessionDraft(sessionId, draft), DRAFT_MIRROR_MS);
     return () => clearTimeout(t);
   }, [sessionId, draft, surface]);
-
-  // Flush on unmount (tab switch, leaving the Chat view) and on window close, so
-  // the last keystrokes can't be lost inside the debounce window.
-  useLayoutEffect(() => {
-    if (surface === 'transcript' || readOnly) return;
-    // Layout cleanup flushes the outgoing composer before the incoming surface restores.
-    const parked = loadDraft(sessionId);
-    setDraft(parked?.text ?? '');
-    setPendingImages((current) => restoredDraftImages(current, parked?.images));
-    setPendingVideos((current) => restoredDraftImages(current, parked?.videos));
-    setFreshPaths(parked?.paths ?? []);
-    const flush = () => saveDraft(sessionId, latestDraft.current);
-    window.addEventListener('beforeunload', flush);
-    return () => { window.removeEventListener('beforeunload', flush); flush(); };
-  }, [sessionId, surface, readOnly]);
 
   // Focus the composer when a chat opens so you can start typing straight away,
   // caret after any restored draft. Runs once per chat, and never steals focus
@@ -1908,6 +1939,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       return false;
     }
     // Photos in the composer mean edit (decision 0067); a typed prompt alone means create.
+    const sentDraft = { text: draft, images: pendingImages, videos: pendingVideos, paths: freshPaths };
     let images = fromDraft ? pendingImages : [];
     let size: { width: number; height: number } | undefined;
     try {
@@ -1943,7 +1975,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       return false;
     }
     captureSendOrigin();
-    if (fromDraft) { setDraft(''); clearDraft(sessionId); if (images.length) setPendingImages([]); }
+    if (fromDraft) clearSentDraft(sentDraft, { ...sentDraft, text: '', images: [] });
     setEditOffer(false);
     beginTurn(true);
     setSession((prev) => prev ? { ...prev, messages: [...prev.messages, { id: 'tmp', role: 'user', content: prompt, createdAt: Date.now(), ...(images.length ? { images } : {}) }] } : prev);
@@ -1957,6 +1989,8 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
    * `admitted` fires once the turn has begun or been queued; the returned promise settles only when the turn ends.
    */
   const send = async (override?: string, admitted?: () => void, wrap: (text: string) => string = (t) => t): Promise<boolean | undefined> => {
+    // Saved prompts still staged in the `/` menu go into the box first; that is the whole send.
+    if (override === undefined && stagedBeforeSend({ touched: slashTouched, picks: slashPicks }) === 'apply') { finishSlash(); return false; }
     // The first send ends the first chat's coach for good (a refused send is rare enough to cost it too).
     if (firstChatCoachRef.current) closeFirstChatCoach();
     try { return await sendDraft(override, admitted, wrap); }
@@ -2019,13 +2053,14 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     }
     const input = override ?? draft;
     if (imageMode) return input.trim() ? sendImage(input.trim(), override === undefined, admitted) : false;
-    const skill = activeSkill;
+    // Only the skills attached to this prompt join its text; the chat's saved skills are in the system prompt.
+    const skills = activeSkills;
     const images = pendingImages;
     const videos = pendingVideos;
     // A file sent on its own still says what it is.
     const typed = input.trim() || (images.length || videos.length || override !== undefined ? '' : attachmentOnlyText(sendablePaths));
-    const text = wrap([skill ? skill.template.trimEnd() : '', typed].filter(Boolean).join('\n\n'));
-    if (!text.trim() && images.length === 0 && videos.length === 0 && !skill) return false;
+    const text = wrap(skillsTurnText(skills.map((k) => k.template), typed));
+    if (!text.trim() && images.length === 0 && videos.length === 0 && !activeSkills.length) return false;
     // A follow-up never interrupts work by accident. Queue the same payload the
     // turn would have sent so attachments and skills run when their turn arrives.
     // A turn this pane has heard nothing from yet counts too: a Claude Code
@@ -2034,7 +2069,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     if ((streamingRef.current || await checkEngineRun() === true) && !imageMode) {
       if (override === undefined) await queueDraft(wrap);
       else {
-        const updated = await window.nekko.queuePrompt(sessionId, queuedPayloadFor(wrap(input), images, skill, videos));
+        const updated = await window.nekko.queuePrompt(sessionId, queuedPayloadFor(wrap(input), images, skills, videos));
         if (updated) { setSession(updated); refreshSessions(); }
       }
       return;
@@ -2059,7 +2094,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         intervalMs: 5 * 60_000,
       });
       useStore.getState().pushToast('success', 'Goal started as a background task, track it on the Agents wall.');
-      if (override === undefined) { setDraft(''); setFreshPaths([]); clearDraft(sessionId); }
+      if (override === undefined) {
+        const sent = { text: input, images, videos, paths: freshPaths };
+        clearSentDraft(sent, { ...sent, text: '', paths: [] });
+      }
       return;
     }
 
@@ -2076,8 +2114,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     captureSendOrigin();
     // What the composer held, for a send refused before its turn saved it (refusedDraft).
     const kept = override === undefined ? { text: input, images, videos, paths: freshPaths } : null;
-    if (override === undefined) { setDraft(''); setPendingImages([]); setPendingVideos([]); setAttachmentNotes({}); setFreshPaths([]); clearDraft(sessionId); }
-    setActiveSkill(null);
+    const origin = draftSync.current;
+    if (kept) clearSentDraft(kept);
+    const skillRecord = skillInvocation(skills, input);
+    clearActiveSkills();
     setReuseOffer(null);
     beginTurn(true);
     const sent: ChatMessage = {
@@ -2086,7 +2126,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       content: text,
       ...(images.length ? { images } : {}),
       ...(videos.length ? { videos } : {}),
-      ...(skill ? { skill: { name: skill.name, input } } : {}),
+      ...(skillRecord ? { skill: skillRecord } : {}),
       createdAt: Date.now(),
     };
     setSentPrompt(sent);
@@ -2100,7 +2140,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         text,
         ...(images.length ? { images } : {}),
         ...(videos.length ? { videos } : {}),
-        ...(skill ? { skill: { name: skill.name, input } } : {}),
+        ...(skillRecord ? { skill: skillRecord } : {}),
         ...(pick ? { route: {
           quality: autoQuality,
           ...(autoSwitch ? { fusion: fusionStrategy(settings?.fusion) } : {}),
@@ -2112,11 +2152,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     } finally {
       // The turn is over (or was refused): its prompt is saved or was never taken.
       setSentPrompt((p) => (p === sent ? null : p));
-      if (kept) void putBackRefused(sent, kept, skill);
+      if (kept && !origin?.finished) void putBackRefused(sent, kept, skills, origin);
     }
 
     const currentSettings = useStore.getState().settings;
-    if (session && !session.incognito && override === undefined && !skill && !images.length && !videos.length
+    if (session && !session.incognito && override === undefined && !skills.length && !images.length && !videos.length
       && !sendablePaths.length && currentSettings && input.trim() && text === typed
       && recordPromptRun(typed, (currentSettings.prompts ?? []).map(p => p.body))) {
       setReuseOffer(typed);
@@ -2143,24 +2183,29 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
    * words are never lost. The saved chat decides: the prompt missing from it,
    * and no turn running, means it was never taken.
    */
-  const putBackRefused = async (sent: ChatMessage, kept: ComposerContents, skill: SkillDef | null) => {
+  const putBackRefused = async (sent: ChatMessage, kept: ComposerContents, skills: SkillDef[], origin: typeof draftSync.current) => {
     const fresh = await loadSession(sessionId).catch(() => null);
-    if (!fresh || fresh.activeRun) return;
+    if (!fresh || fresh.activeRun || origin?.finished || origin?.paused) return;
     const here = paneRef.current?.dataset.sessionId === sessionId;
     const parked = loadDraft(sessionId);
-    const current = here ? latestDraft.current : parked && { text: parked.text, images: parked.images, videos: parked.videos, paths: parked.paths };
+    const current = liveDraft(sessionId) ?? (here ? latestDraft.current : parked && { text: parked.text, images: parked.images, videos: parked.videos, paths: parked.paths });
     const back = refusedDraft(fresh.messages, sent, kept, current);
     if (!back) return;
-    if (skill && !useStore.getState().activeSkillBySession[sessionId]) setActiveSkill(skill);
-    if (!here) { saveDraft(sessionId, back); return; }
-    setDraft(back.text);
-    setPendingImages(back.images);
-    setPendingVideos(back.videos);
-    setFreshPaths(back.paths);
+    if (skills.length && !(useStore.getState().activeSkillsBySession[sessionId]?.length)) useStore.getState().setActiveSkills(sessionId, skills);
+    restoreHostDraft(sessionId, back);
   };
   // A voice send sends the draft as dictated so far; voiceComposer restores it if a gate refuses.
   voiceSend.current = (text, admitted) => {
-    clearDraft(sessionId);
+    const sent = { text, images: pendingImages, videos: pendingVideos, paths: freshPaths };
+    voiceSent.current = () => {
+      const current = latestDraft.current;
+      if (current.images !== sent.images || current.videos !== sent.videos || current.paths !== sent.paths) return;
+      const next = { text: voiceDraft.current, images: [], videos: [], paths: [] };
+      applyComposerDraft(next);
+      setAttachmentNotes({});
+      draftSync.current?.update(next, sent);
+      draftSync.current?.flush();
+    };
     return send(text, admitted);
   };
 
@@ -2169,19 +2214,14 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const queueDraft = async (wrap: (text: string) => string = (t) => t) => {
     const images = pendingImages;
     const videos = pendingVideos;
-    const skill = activeSkill;
+    const skills = activeSkills;
     const typed = draft.trim() || (images.length || videos.length ? '' : attachmentOnlyText(sendablePaths));
     const text = typed ? wrap(typed) : typed;
-    if (!text && images.length === 0 && videos.length === 0 && !skill) return;
-    const updated = await window.nekko.queuePrompt(sessionId, queuedPayloadFor(text, images, skill, videos));
+    if (!text && images.length === 0 && videos.length === 0 && !activeSkills.length) return;
+    const updated = await window.nekko.queuePrompt(sessionId, queuedPayloadFor(text, images, skills, videos));
     if (!updated) return;
-    setDraft('');
-    setPendingImages([]);
-    setPendingVideos([]);
-    setAttachmentNotes({});
-    setFreshPaths([]);
-    setActiveSkill(null);
-    clearDraft(sessionId);
+    clearSentDraft({ text: draft, images, videos, paths: freshPaths });
+    clearActiveSkills();
     setSession(updated);
     refreshSessions();
   };
@@ -2407,7 +2447,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     const toast = useStore.getState().pushToast;
     const read: string[] = [];
     for (const source of sources) {
-      try { read.push(await readPhoto(source)); }
+      try {
+        const photo = typeof source !== 'string' && isHeicPhoto(source)
+          ? await readComposerImage(source, readImage, window.nekko.normalizeHeic) : source;
+        read.push(await readPhoto(photo));
+      }
       catch (e) { toast('error', (e as Error).message); }
     }
     if (!read.length) return;
@@ -2420,7 +2464,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const editPicture = useCallback((src: string) => { void addPhotos([src]); }, [addPhotos]);
   const addPhotoFiles = (files: File[]) => {
     const photos = photoFiles(files);
-    if (photos.length < files.length) useStore.getState().pushToast('info', 'Photo chats edit PNG, JPEG and WebP pictures; other files were left out.');
+    if (photos.length < files.length) useStore.getState().pushToast('info', 'Photo chats edit HEIC, PNG, JPEG and WebP pictures; other files were left out.');
     if (photos.length) void addPhotos(photos);
   };
   const canCompose = imageMode || hasProvider;
@@ -2506,7 +2550,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // Reset the highlighted menu row whenever the query changes.
   useEffect(() => { setMenuSel(0); }, [slashQuery, atQuery]);
 
-  useEffect(() => { setAtFiles([]); }, [session?.workspaceId]);
+  useEffect(() => { setAtFiles((files) => files.length ? [] : files); }, [session?.workspaceId]);
   useEffect(() => {
     if (atQuery !== null && session?.workspaceId && atFiles.length === 0) {
       window.nekko.listFiles(session.workspaceId).then(setAtFiles).catch(() => {});
@@ -2535,17 +2579,81 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     cancelAttachFlyClose();
     setAttachSection(null);
   };
-  const insertSavedPrompt = (body: string) => {
-    closeAttachMenu();
-    setMenuClosed(true);
-    const text = draft + (draft && !/\s$/.test(draft) ? '\n' : '') + body;
+  // The + menu picks several skills and saved prompts before it closes: a pick toggles and the menu stays.
+  // A skill is a chip above the box. A saved prompt's text goes into the box, once, at the end (and comes out
+  // again when it is unpicked), as picking one always put it there.
+  const toggleSkill = (sk: SkillDef) => {
+    if (sk.kind === 'goal') { closeAttachMenu(); armSkill(sk); return; }
+    const store = useStore.getState();
+    if (activeSkills.some((k) => k.name === sk.name)) store.removeActiveSkill(sessionId, sk.name);
+    else store.addActiveSkill(sessionId, sk);
+  };
+  const togglePrompt = (body: string) => {
+    const text = togglePromptText(draft, body);
     applyComposerEdit({ text, caret: text.length });
   };
 
   const armSkill = (sk: SkillDef, at = draft.length) => {
-    setActiveSkill(sk.kind === 'goal' ? null : sk);
+    // `/goal` has no chip; any other skill joins the ones already armed.
+    if (sk.kind !== 'goal') useStore.getState().addActiveSkill(sessionId, sk);
     applyComposerEdit(skillSelectionEdit(draft, sk, at));
   };
+
+  // The `/` menu picks several too. A skill toggles its chip at once. A saved prompt is staged and its text goes
+  // into the box, in pick order and once each, when the menu closes (Done, Escape, a click outside, a space, or
+  // Enter on an empty query), in place of the `/query`. Until then the query stays, so the menu stays open.
+  const [slashPicks, setSlashPicks] = useState<string[]>([]);
+  const [slashTouched, setSlashTouched] = useState(false);
+  const finishSlash = () => {
+    setMenuClosed(true);
+    if (slashStagedOnClose({ touched: slashTouched, explicit: true, triggerPresent: slashQuery !== null }) !== 'commit') return;
+    const bodies = slashPicks.flatMap((id) => savedPrompts.find((p) => p.id === id)?.body ?? []);
+    setSlashPicks([]);
+    setSlashTouched(false);
+    applyComposerEdit(slashCommitEdit(draft, bodies, caretAt));
+  };
+  // Staged picks belong to the chat they were made in.
+  useEffect(() => { setSlashPicks((picks) => picks.length ? [] : picks); setSlashTouched(false); }, [sessionId]);
+  const toggleSlashIndex = (i: number) => {
+    const sk = skillMatches[i];
+    if (sk && sk.kind !== 'goal') {
+      toggleSkill(sk);
+      setSlashTouched(true);
+      return;
+    }
+    const p = i >= promptStart ? slashMatches[i - promptStart] : undefined;
+    if (p) {
+      if (slashPicks.includes(p.id)) setSlashPicks((ids) => ids.filter((id) => id !== p.id));
+      else if (promptInDraft(draft, p.body)) applyComposerEdit({ text: removePromptText(draft, p.body), caret: caretAt });
+      else setSlashPicks((ids) => [...ids, p.id]);
+      setSlashTouched(true);
+      return;
+    }
+    pickSlashIndex(i);
+  };
+  const slashChecked = (kind: 'skill' | 'prompt', key: string) => kind === 'skill'
+    ? activeSkills.some((k) => k.name === key)
+    : slashPicks.includes(key) || promptInDraft(draft, savedPrompts.find((p) => p.id === key)?.body ?? '');
+  // The menu went away on its own with picks pending. Backspacing over the `/query` is a change of mind: the
+  // staged prompts are dropped (skills toggled in it stay). Otherwise they wait for Done, Escape or a click outside.
+  useEffect(() => {
+    if (slashMenuOpen) return;
+    if (slashStagedOnClose({ touched: slashTouched, explicit: false, triggerPresent: slashQuery !== null }) === 'discard') {
+      setSlashPicks([]);
+      setSlashTouched(false);
+    }
+  }, [slashMenuOpen, slashQuery]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A click outside the menu and the box closes it, keeping what was picked.
+  useEffect(() => {
+    if (!slashMenuOpen || !slashTouched) return;
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as Node | null;
+      if (t && (document.getElementById(`slash-menu-${sessionId}`)?.contains(t) || composerRef.current?.contains(t))) return;
+      finishSlash();
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }); // runs each render: it reads the latest picks and draft
 
   // Walk each column in visual order, including its own save action.
   const pickSlashIndex = (i: number) => {
@@ -2623,7 +2731,13 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       // Escape closes the menu and keeps the draft; typing re-opens it.
       if (e.key === 'Escape') {
         e.preventDefault();
-        setMenuClosed(true);
+        if (slashMenuOpen) finishSlash(); else setMenuClosed(true);
+        return;
+      }
+      // With picks made, a space ends the pick (the query is done), as does Enter on an empty query.
+      if (slashMenuOpen && slashTouched && (e.key === ' ' || (e.key === 'Enter' && !e.shiftKey && slashQuery === ''))) {
+        e.preventDefault();
+        finishSlash();
         return;
       }
       // The editor keeps DOM focus; move its active descendant between columns.
@@ -2647,7 +2761,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         if (e.key === 'Enter' && !e.shiftKey) {
           e.preventDefault();
           const i = Math.min(menuSel, menuCount - 1);
-          if (slashMenuOpen) pickSlashIndex(i);
+          if (slashMenuOpen) toggleSlashIndex(i);
           else void pickFile(atMatches[i]);
           return;
         }
@@ -2740,16 +2854,26 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     const videos: string[] = [];
     const paths: Array<{ path: string; note?: string }> = [];
     const toast = useStore.getState().pushToast;
+    let remaining = [...pendingImages, ...pendingVideos].reduce((n, url) => n - url.length, MAX_INLINE_CHARS);
     for (const file of files) {
-      const plan = planAttachment(file, window.nekko.pathForFile(file), mediaSupport);
       try {
-        if (plan.kind === 'image') { images.push(await readImage(file)); continue; }
-        if (plan.kind === 'video') {
-          if (file.size > MAX_VIDEO_BYTES) { toast('error', `${file.name || 'Video'} is over 40 MB. Trim it or attach it as a file.`); continue; }
-          videos.push(await readImage(file));
+        const path = window.nekko.pathForFile(file);
+        const plan = planAttachment(file, path, mediaSupport);
+        if (plan.kind === 'path') { paths.push({ path: plan.path, note: plan.note }); continue; }
+        if (file.size > MAX_ATTACHMENT_BYTES) throw new Error('Use a file under 18 MB or attach it from desktop.');
+        if (plan.kind === 'image' || plan.kind === 'video') {
+          // Check before allocating a video data URL. A HEIC may shrink significantly on conversion.
+          const fits = isHeicPhoto(file) || Math.ceil(file.size / 3) * 4 <= remaining;
+          const url = fits ? await readComposerImage(file, readImage, window.nekko.normalizeHeic) : null;
+          if (!url || url.length > remaining) {
+            if (!path) throw new Error('Send fewer photos or videos together.');
+            paths.push({ path, note: 'Preview limit reached: attached as a file' });
+            continue;
+          }
+          remaining -= url.length;
+          (plan.kind === 'image' ? images : videos).push(url);
           continue;
         }
-        if (plan.kind === 'path') { paths.push({ path: plan.path, note: plan.note }); continue; }
         const dataUrl = await readImage(file);
         const saved = await window.nekko.importAttachment(sessionId, pastedFileName(file), dataUrl);
         paths.push({ path: saved, note: plan.note });
@@ -2759,7 +2883,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     }
     if (images.length) setPendingImages((current) => [...current, ...images]);
     if (videos.length) setPendingVideos((current) => [...current, ...videos]);
-    if (paths.length) await attachPaths(paths);
+    if (paths.length) {
+      try { await attachPaths(paths); }
+      catch (e) { toast('error', `Couldn't attach files: ${(e as Error).message}`); }
+    }
     if ((images.length || videos.length) && mediaSupport.image === 'unknown') {
       toast('info', `${modelLabel} hasn't said whether it accepts photos or videos. They'll be sent; the reply will tell.`);
     }
@@ -2795,24 +2922,17 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     addPhotoFiles(unique);
   };
 
+  // Scope drops to the editable chat under the pointer, not every mounted
+  // composer. React portals (modals) and internal pane/text drags stay separate.
+  const acceptsDrop = (e: React.DragEvent) => editableComposer && paneShown && canCompose && session
+    && !e.defaultPrevented && e.currentTarget.contains(e.target as Node) && e.dataTransfer.types.includes('Files');
   const onDropFiles = (e: React.DragEvent) => {
-    const files = Array.from(e.dataTransfer?.files ?? []);
-    if (files.length && imageMode && canCompose) {
-      e.preventDefault();
-      e.stopPropagation();
-      addPhotoFiles(files);
-      return;
-    }
-    if (!files.length || imageMode || !canCompose) return;
+    if (!acceptsDrop(e)) return;
     e.preventDefault();
     e.stopPropagation();
-    void addAttachments(files);
-  };
-
-  const addFiles = async () => {
-    const picked = await window.nekko.openFilesDialog();
-    if (!session || !picked.length) return;
-    await attachPaths(picked.map((path) => ({ path, note: unreadableNote(attachmentName(path)) ?? undefined })));
+    const files = Array.from(e.dataTransfer.files);
+    if (imageMode) addPhotoFiles(files);
+    else void addAttachments(files);
   };
 
   const removeAttachedPath = async (path: string) => {
@@ -2942,7 +3062,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // moves as you type, which is exactly what's worth watching.
   // Fresh files the chat still has: one removed elsewhere meanwhile is gone.
   const sendablePaths = freshPaths.filter((p) => session?.attachedPaths?.includes(p) ?? true);
-  const hasComposerPayload = !!draft.trim() || pendingImages.length > 0 || pendingVideos.length > 0 || sendablePaths.length > 0 || !!activeSkill;
+  const hasComposerPayload = !!draft.trim() || pendingImages.length > 0 || pendingVideos.length > 0 || sendablePaths.length > 0 || activeSkills.length > 0;
   const composerStops = stopAvailable && (!hasComposerPayload || imageMode);
 
   // Read from the deferred draft, like the analyzer and the plan rail below:
@@ -3109,7 +3229,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const estimate = useCallback((row: TranscriptRow) => estimateRowHeight(row, columnWidth), [columnWidth]);
   const hasLive = !!(held || getLiveRun(sessionId));
   // Not cached and not fetched yet: its messages are on the way, so show their shape rather than an empty pane.
-  const transcriptPending = !session && !fetched && !hasLive;
+  const transcriptMissing = !session && !fetched && !hasLive;
+  // Its computer can't answer (asleep, removed this one, too old), so nothing is on the way: say so instead of a skeleton that never resolves.
+  // The load keeps retrying, so the messages still arrive once it is back.
+  const computerAway = !!computer && computer.state !== 'online' && computer.state !== 'connecting';
+  const transcriptPending = transcriptMissing && !computerAway;
   const welcomeState = chatWelcomeState({ loaded: !!session, messages: session?.messages.length ?? 0, streaming, hasLive, hasProvider, modelId, imageMode });
   const wavePreset = useStore((s) => s.resolvedPreset);
   const emptyWave = showEmptyAgentWave({ loaded: !!session, messages: session?.messages.length ?? 0, running: streaming || hasLive, readOnly: readOnly || !!session?.archivedAt, composer: surface === 'composer', enabled: settings?.backgroundAnimation !== false }) ? pixelWaveFor(wavePreset) : null;
@@ -3151,8 +3275,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     loadSession(sessionId).then((s) => { if (s) setSession(s); }).catch(() => {});
   }, [sessionId]);
   const skillTokens = useMemo(
-    () => (activeSkill ? { name: activeSkill.name, tokens: estimateTokens(activeSkill.template) } : null),
-    [activeSkill],
+    () => {
+      return activeSkills.length ? { name: activeSkills.map((k) => k.name).join(', '), tokens: activeSkills.reduce((n, k) => n + estimateTokens(k.template), 0) } : null;
+    },
+    [activeSkills],
   );
   const ctxUsed = useMemo(() => (ctx ? ctx.items.filter((i) => i.included).reduce((s, i) => s + i.tokens, 0) : 0), [ctx]);
 
@@ -3161,10 +3287,15 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const contextWindow = selectedModelInfo?.contextLength ?? 0;
   const chatLong = !readOnly && !imageMode && contextWindow > 0 && ctxUsed / contextWindow >= LONG_CHAT_FRACTION && conversationTokens > 0 && !LONG_DISMISSED.has(sessionId);
 
-  // The model and its effort sit in the bottom bar, between the attach button
-  // and the context gauge, where the eye already is when sending.
+  // Two rows on one grid (#4851): the bar holds +, the model and its effort,
+  // then the microphone and Send; the row under it holds Run on, the folder and
+  // Mode, with the context meter at its right end, under Send.
   // A window on the wall with its own composer: model and Mode ride the composer's bar, no footer row.
   const wallWindow = commandCenter && surface === 'full';
+  // The lone composer surface (a header in the board) carries no model.
+  const modelInBar = !imageMode && surface !== 'composer';
+  // A running chat in a pane (not the wall, not a new chat): the meter and the Incognito mark ride the row under the bar.
+  const inChatPane = !cleanStart && !wallWindow && surface !== 'composer';
   const usageGauge = showContext ? (
     <LiveContextGauge
       sessionId={sessionId}
@@ -3176,7 +3307,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       windowReported={!!selectedModelInfo?.contextLength}
       reported={reportedCtx}
       ringOnly={!showContextCount}
-      alignRight={wallWindow}
+      alignRight
     />
   ) : null;
   // Privacy Shield is what the strip above the box is for; hidden, the strip goes. The Mode button sits under the box.
@@ -3244,7 +3375,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
       onFusion={(fusion) => saveSettings({ fusion })}
       subagents={subagentSide}
       onSubagents={(side) => saveSettings({ orchestration: subagentModelPatch(settings?.orchestration, side === 'local' ? 'auto-local' : 'auto-same-provider') })}
-      showSubagents={!session?.parentSessionId && getStrategy(settings?.orchestration?.strategy).allowsSpawn}
+      showSubagents={!session?.parentSessionId && chatStrategy(session?.orchestrationMode, settings?.orchestration?.strategy).allowsSpawn}
       subagentNote={providerKind === CLAUDE_CODE_PROVIDER_KIND ? 'Claude Code runs its own subagents, on Claude models.'
         : subagentRoute ? `Subagents run on ${subagentRoute.modelId}, set in Settings › Agents.` : undefined}
       catalog={catalog}
@@ -3290,8 +3421,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     addCreatedSession(next);
     if (text.trim()) {
       store.seedComposer(next.id, text, []);
-      latestDraft.current = { ...latestDraft.current, text: '' };
-      setVoiceDraft('');
+      const remaining = { ...latestDraft.current, text: '' };
+      applyComposerDraft(remaining);
+      draftSync.current?.update(remaining);
+      draftSync.current?.flush();
     }
     setContextChangeNotice(null);
     store.showNewChat(next.id);
@@ -3340,13 +3473,12 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     />}
     {/* The model can be hidden with effort kept: then the gauge stands alone. */}
     {!(showModel || needsModel) && showEffort && <EffortSlider {...effortProps} />}
-    <ChatGroupTagButton sessionId={sessionId} />
     </div>
   );
 
   // On the wall, the prompt-reuse tip sits just before the right-aligned context gauge.
   const showReuseTip = !!reuseOffer && paneShown && canSavePrompt && !streaming && !slashMenuOpen && !attachMenuOpen && !savePrompt;
-  const promptSuggestions = !imageMode && showReuseTip && <div className={`composer-suggestions ${wallWindow ? '' : 'ml-auto shrink-0'} flex items-center gap-2 empty:hidden`} data-composer-suggestions>
+  const promptSuggestions = !imageMode && showReuseTip && <div className={`composer-suggestions ${wallWindow ? '' : 'shrink-0'} flex items-center gap-2 empty:hidden`} data-composer-suggestions>
     <PromptReuseTip
       onDismiss={() => { setReuseOffer(null); composerRef.current?.focus(); }}
       onSave={() => { beginSavePrompt('prompt', reuseOffer); setReuseOffer(null); }}
@@ -3359,7 +3491,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     <ChatCodeRun.Provider value={codeRun}>
     <ChatImages.Provider value={chatImages}>
     {/* Portaled popups (the Mode panel and its lists) bubble here through React but are not part of the chat. */}
-    <div ref={paneRef} onContextMenu={(e) => { if (surface === 'composer' || e.defaultPrevented || !e.currentTarget.contains(e.target as Node) || (e.target as HTMLElement).closest('a, img, textarea, [contenteditable], [data-agent-logs]')) return; e.preventDefault(); const picked = window.getSelection(); setChatMenu({ x: e.clientX, y: e.clientY, selection: picked && e.currentTarget.contains(picked.anchorNode) ? picked.toString() : '' }); }} data-session-id={sessionId} data-pane-hidden={paneShown ? undefined : ''} data-chat-surface={surface} data-clean-start={cleanStart || undefined} className="relative flex h-full min-h-0 min-w-0 overflow-hidden">
+    <div ref={paneRef}
+      onDragOver={(e) => { if (acceptsDrop(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } }}
+      onDrop={onDropFiles}
+      onContextMenu={(e) => { if (surface === 'composer' || e.defaultPrevented || !e.currentTarget.contains(e.target as Node) || (e.target as HTMLElement).closest('a, img, textarea, [contenteditable], [data-agent-logs]')) return; e.preventDefault(); const picked = window.getSelection(); setChatMenu({ x: e.clientX, y: e.clientY, selection: picked && e.currentTarget.contains(picked.anchorNode) ? picked.toString() : '' }); }} data-session-id={sessionId} data-pane-hidden={paneShown ? undefined : ''} data-chat-surface={surface} data-clean-start={cleanStart || undefined} className="relative flex h-full min-h-0 min-w-0 overflow-hidden">
       {savePrompt && canSavePrompt && <SavePromptDialog kind={savePrompt.kind} initialBody={savePrompt.body} onClose={() => setSavePrompt(null)} />}
       {contextChangeNotice && <ContextChangeNotice tokens={ctx ? ctxUsed : undefined} change={contextChangeNotice} hasAttachments={pendingImages.length + pendingVideos.length + freshPaths.length > 0} onClose={closeContextNotice} onMove={movePromptToNewChat} />}
       {chatMenu && <ContextMenu x={chatMenu.x} y={chatMenu.y} onClose={() => setChatMenu(null)}>
@@ -3472,7 +3607,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                       onProvider={() => {}} onModel={chooseChatModel} />}
                 </div>}
               </div>
-            ) : transcriptPending ? <TranscriptSkeleton className="pt-5" /> : undefined}
+            ) : transcriptPending ? <TranscriptSkeleton className="pt-5" />
+              : transcriptMissing && computer ? <p data-chat-away className="mx-auto max-w-md pt-10 text-center text-sm text-ink-soft">This chat's messages are on {computer.name}. They show here once it's back online.</p>
+              : undefined}
             footer={
               <>
                 {/* The reply being written: repaints once a frame on its own. */}
@@ -3780,7 +3917,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                       <div key={i} className="flex items-center gap-2 text-xs">
                         <span className="shrink-0 text-2xs tabular-nums text-ink-faint">{i + 1}</span>
                         <span className="min-w-0 flex-1 truncate text-ink-soft" title={label}>{payload.text || '(no text)'}</span>
-                        {payload.skill && <span className="skill-pill shrink-0 text-2xs" title={`Skill: ${payload.skill.name}`}><span className="skill-pill-slash">/</span>{payload.skill.name}</span>}
+                        {skillNamesOf(payload.skill).map((name) => <span key={name} className="skill-pill shrink-0 text-2xs" title={`Skill: ${name}`}><span className="skill-pill-slash">/</span>{name}</span>)}
                         {!!payload.images?.length && <span className="shrink-0 rounded-full border border-line px-2 py-px text-2xs text-ink-faint">{payload.images.length} image{payload.images.length === 1 ? '' : 's'}</span>}
                         {canControlRun && (stopAvailable || engineRunning === false) && (
                           <button type="button" className="btn btn-ghost shrink-0 px-2 text-xs" title={stopAvailable ? 'Stops the reply and sends this now' : undefined} onClick={() => void sendQueuedNow(i, stopAvailable)}>
@@ -3843,9 +3980,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                         {skillMatches.map((sk, i) => (
                           <button key={sk.id} type="button" role="option" tabIndex={-1}
                             id={slashOptionId(i)} aria-selected={i === slashSelected}
-                            className={`flex w-full flex-col rounded-lg px-2 py-1 text-left hover:bg-surface-2 ${i === slashSelected ? 'bg-surface-2' : ''}`}
-                            onClick={() => pickSlashIndex(i)} onMouseEnter={() => setMenuSel(i)} title={sk.description}>
-                            <span className="w-full truncate font-mono text-xs text-ink">{sk.highlighted && <span className="mr-1 text-accent">★</span>}/{sk.name}</span>
+                            data-slash-skill={sk.name} data-checked={slashChecked('skill', sk.name) || undefined}
+                            className={`flex w-full flex-col rounded-lg px-2 py-1 text-left hover:bg-surface-2 ${i === slashSelected ? 'bg-surface-2' : ''} ${slashChecked('skill', sk.name) ? 'bg-accent-soft' : ''}`}
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => toggleSlashIndex(i)} onMouseEnter={() => setMenuSel(i)} title={sk.description}>
+                            <span className="w-full truncate font-mono text-xs text-ink">{slashChecked('skill', sk.name) && <span className="mr-1 text-accent" aria-label="Picked">✓</span>}{sk.highlighted && <span className="mr-1 text-accent">★</span>}/{sk.name}</span>
                             <span className="w-full truncate text-2xs text-ink-faint">{sk.description}</span>
                           </button>
                         ))}
@@ -3860,9 +3999,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                           const idx = promptStart + i;
                           return <button key={p.id} type="button" role="option" tabIndex={-1}
                             id={slashOptionId(idx)} aria-selected={idx === slashSelected}
-                            className={`flex w-full flex-col rounded-lg px-2 py-1 text-left hover:bg-surface-2 ${idx === slashSelected ? 'bg-surface-2' : ''}`}
-                            onClick={() => pickSlashIndex(idx)} onMouseEnter={() => setMenuSel(idx)}>
-                            <span className="w-full truncate font-mono text-xs text-ink">/{p.name}</span>
+                            data-slash-prompt={p.id} data-checked={slashChecked('prompt', p.id) || undefined}
+                            className={`flex w-full flex-col rounded-lg px-2 py-1 text-left hover:bg-surface-2 ${idx === slashSelected ? 'bg-surface-2' : ''} ${slashChecked('prompt', p.id) ? 'bg-accent-soft' : ''}`}
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => toggleSlashIndex(idx)} onMouseEnter={() => setMenuSel(idx)}>
+                            <span className="w-full truncate font-mono text-xs text-ink">{slashChecked('prompt', p.id) && <span className="mr-1 text-accent" aria-label="Picked">✓</span>}/{p.name}</span>
                             <span className="w-full truncate text-2xs text-ink-faint">{p.body}</span>
                           </button>;
                         })}
@@ -3870,6 +4011,11 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                       </div>
                       {slashSaveRow(savePromptAction, promptStart + slashMatches.length)}
                     </div>
+                  </div>
+                  <div className="mt-1 flex shrink-0 items-center justify-end gap-2 border-t border-line pt-1">
+                    <span className="min-w-0 flex-1 truncate px-2 text-2xs text-ink-faint">Pick as many as you like</span>
+                    <button type="button" data-slash-done className="rounded-lg px-3 py-1 text-xs text-accent hover:bg-surface-2"
+                      onMouseDown={(e) => e.preventDefault()} onClick={finishSlash}>Done</button>
                   </div>
                 </div>
               )}
@@ -3955,27 +4101,22 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                     })}
                   </div>
                 )}
-                {activeSkill && (
+                {activeSkills.length > 0 && (
                   <div className="flex shrink-0 items-center gap-2 px-5 pt-2" data-composer-skill>
-                    <span className="skill-pill text-xs" title={activeSkill.description}>
-                      <span className="skill-pill-slash">/</span>{activeSkill.name}
-                      <button
-                        className="ml-1 opacity-60 hover:opacity-100"
-                        onClick={() => setActiveSkill(null)}
-                        title="Remove skill"
-                      >
-                        ×
-                      </button>
-                    </span>
+                    <PillList
+                      noun="skill"
+                      prefix="/"
+                      items={activeSkills.map((k) => ({ id: k.name, label: k.name, title: k.description }))}
+                      onRemove={(name) => useStore.getState().removeActiveSkill(sessionId, name)}
+                    />
                     <span className="truncate text-2xs text-ink-faint">
                       Runs on send · shown in context →
                     </span>
                   </div>
                 )}
+                <SavedPromptPills sessionId={sessionId} ids={session?.savedPromptIds ?? []} prompts={savedPrompts} onSaved={setSession} />
                 <div
                   className="composer-editor-wrap relative"
-                  onDragOver={(e) => { if (!imageMode && e.dataTransfer.types.includes('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } }}
-                  onDrop={onDropFiles}
                 >
                   {/* The → badge announces the ghost-accept key, top-right in the
                       editor's padding so it never overlaps the text. */}
@@ -4007,7 +4148,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                   {imageMode && (<>
                     <button
                       type="button"
-                      className="grid h-8 w-8 place-items-center rounded-lg text-ink-faint transition-colors hover:bg-surface-2 hover:text-ink"
+                      className="action-target composer-bar-button grid place-items-center rounded-full text-ink-soft transition-colors hover:bg-surface-2 hover:text-ink"
                       onClick={() => photoInputRef.current?.click()}
                       title="Add a photo to edit"
                       aria-label="Add a photo to edit"
@@ -4019,7 +4160,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                       ref={photoInputRef}
                       className="hidden"
                       type="file"
-                      accept="image/png,image/jpeg,image/webp"
+                      accept="image/png,image/jpeg,image/webp,.heic,.heif"
                       multiple
                       onChange={(e) => {
                         const files = Array.from(e.target.files ?? []);
@@ -4045,7 +4186,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                   >
                     <button
                       ref={attachButtonRef}
-                      className="action-target composer-bar-button grid place-items-center rounded-lg text-ink-faint transition-colors hover:bg-surface-2 hover:text-ink"
+                      className="action-target composer-bar-button grid place-items-center rounded-full text-ink-soft transition-colors hover:bg-surface-2 hover:text-ink"
                       onClick={() => (attachMenuOpen ? closeAttachMenu() : setAttachMenuOpen(true))}
                       title="Add a photo, video, file, folder, or skill"
                       aria-label="Add a photo, video, file, folder, or skill"
@@ -4080,7 +4221,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                         <button
                           role="menuitem"
                           className="flex w-full items-center gap-2 rounded-lg px-3 py-1 text-left text-xs hover:bg-surface-2"
-                          onClick={() => { closeAttachMenu(); void addFiles(); }}
+                          onClick={() => { closeAttachMenu(); fileInputRef.current?.click(); }}
                           onMouseEnter={dismissAttachFly}
                         >
                           <FileIcon className="h-3.5 w-3.5 shrink-0" />
@@ -4190,21 +4331,24 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                                         {isSkills ? 'No skills registered yet. Add one to run it from any chat.' : canSavePrompt ? 'No saved prompts yet. Use Save prompt to add one.' : 'No saved prompts yet.'}
                                       </p>
                                     )}
-                                    {isSkills ? allSkills.map((sk) => (
-                                      <button key={sk.id} type="button" role="menuitem"
-                                        className="flex w-full items-center gap-2 rounded-lg px-3 py-1 text-left hover:bg-surface-2"
-                                        onClick={() => { closeAttachMenu(); armSkill(sk); }} title={sk.description}>
-                                        {sk.highlighted && <span className="shrink-0 text-xs text-accent">&#9733;</span>}
-                                        <span className="shrink-0 font-mono text-xs text-accent">/{sk.name}</span>
-                                        <span className="min-w-0 flex-1 truncate text-2xs text-ink-faint">{sk.description}</span>
-                                      </button>
-                                    )) : savedPrompts.map((prompt) => (
-                                      <button key={prompt.id} type="button" role="menuitem"
-                                        className="flex w-full items-center gap-2 rounded-lg px-3 py-1 text-left hover:bg-surface-2"
-                                        onClick={() => insertSavedPrompt(prompt.body)} title={prompt.name}>
-                                        <span className="min-w-0 max-w-1/2 truncate text-xs text-ink">{prompt.name}</span>
-                                        <span className="min-w-0 flex-1 truncate text-2xs text-ink-faint" aria-hidden="true">{prompt.body}</span>
-                                      </button>
+                                    {count > 0 && (isSkills ? (
+                                      <PickList
+                                        rows={allSkills.map((sk) => ({
+                                          id: sk.id, title: sk.description, hint: sk.description, checked: activeSkills.some((k) => k.name === sk.name),
+                                          label: <>{sk.highlighted && <span className="shrink-0 text-xs text-accent">&#9733;</span>}<span className="shrink-0 font-mono text-xs text-accent">/{sk.name}</span></>,
+                                        }))}
+                                        onToggle={(id) => { const sk = allSkills.find((k) => k.id === id); if (sk) toggleSkill(sk); }}
+                                        onDone={() => closeAttachMenu(true)}
+                                      />
+                                    ) : (
+                                      <PickList
+                                        rows={savedPrompts.map((prompt) => ({
+                                          id: prompt.id, title: prompt.name, hint: prompt.body, checked: promptInDraft(draft, prompt.body),
+                                          label: <span className="min-w-0 max-w-1/2 truncate text-xs text-ink">{prompt.name}</span>,
+                                        }))}
+                                        onToggle={(id) => { const p = savedPrompts.find((x) => x.id === id); if (p) togglePrompt(p.body); }}
+                                        onDone={() => closeAttachMenu(true)}
+                                      />
                                     ))}
                                   </div>
                                   {isSkills && (
@@ -4223,13 +4367,18 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                         })}
                       </div>
                     )}
+                    <input ref={fileInputRef} className="hidden" type="file" multiple onChange={(e) => {
+                      const files = Array.from(e.target.files ?? []);
+                      e.target.value = '';
+                      if (files.length) void addAttachments(files);
+                    }} />
                     <input
                       ref={imageInputRef}
                       className="hidden"
                       type="file"
                       // Videos are always offered: one the model can't watch is attached as a file
                       // (planAttachment), so the agent can still work with it.
-                      accept="image/*,video/*"
+                      accept="image/*,video/*,.heic,.heif"
                       multiple
                       onChange={(e) => {
                         const files = Array.from(e.target.files ?? []);
@@ -4240,24 +4389,24 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                   </div>
                   {asksFirst}
                   </>)}
-                  {(header || wallWindow) && (
-                    <div className="composer-foot-controls flex min-w-0 items-center gap-1" data-composer-foot>
-                      {wallWindow && !imageMode && modelControls}
+                  {(header || wallWindow || modelInBar) && (
+                    <div className="composer-foot-controls flex min-w-0 items-center gap-2" data-composer-foot>
+                      {modelInBar && modelControls}
                       {wallWindow && imageMode && session && <ImageModeControls key={imageControlsKey} session={session} onChange={setSession} busy={streaming} />}
-                      {!wallWindow && <ChatControls session={session} isCloudModel={isCloudModel} onChange={setSession} draft={draft} toolsInWindow only="privacy" hidePrivacy={!showPrivacy} />}
+                      {header && !wallWindow && <ChatControls session={session} isCloudModel={isCloudModel} onChange={setSession} draft={draft} toolsInWindow only="privacy" hidePrivacy={!showPrivacy} />}
                     </div>
                   )}
                   <div className="flex-1" />
                   <DictationButton key={sessionId} sessionId={sessionId}
                     onText={(text, sentence) => { voice.onText(text, sentence); composerRef.current?.focus(); }} onErase={voice.onErase} onClear={voice.onClear} onSend={voice.onSend} />
                     {stopAvailable && !composerStops && (
-                      <button type="button" className="composer-bar-button action-target grid shrink-0 place-items-center" title="Stop" aria-label="Stop" onClick={() => void stopReply()}>
+                      <button type="button" className="composer-bar-button action-target grid shrink-0 place-items-center rounded-full" title="Stop" aria-label="Stop" onClick={() => void stopReply()}>
                         <GfStopIcon className="h-[17px] w-[17px]" />
                       </button>
                     )}
                     <button
                       data-composer-action={composerStops ? 'stop' : 'send'}
-                      className={`${wallWindow ? 'wall-send' : 'send-avatar'} composer-action action-target composer-bar-button grid shrink-0 place-items-center rounded-xl transition-[color,opacity,transform] duration-150 disabled:opacity-40`}
+                      className={`${wallWindow ? 'wall-send' : 'send-avatar'} composer-action action-target composer-bar-button grid shrink-0 place-items-center rounded-full transition-[color,opacity,transform] duration-150 disabled:opacity-40`}
                       onClick={() => composerStops ? void stopReply() : void send()}
                       disabled={!composerStops && (imageMode ? stopAvailable || !draft.trim() : !hasComposerPayload || !hasProvider)}
                       title={composerStops ? 'Stop' : stopAvailable ? 'Add to the queue' : 'Send'}
@@ -4268,34 +4417,30 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                     </button>
                 </div>
               </div>
-                {/* The box's bottom row: folder and Mode on the left, the prompt-reuse tip and wall context on the right. */}
-                {!imageMode && <div className="composer-foot-row flex min-w-0 items-center gap-2 border-t border-line px-2 py-1 empty:hidden" data-composer-mode-row>
+                {/* The box's bottom row, on the bar's grid with no rule between: Run on, folder and
+                    Mode on the left; the prompt-reuse tip and the context meter on the right, under Send. */}
+                {!imageMode && <div className="composer-foot-row flex min-w-0 items-center gap-2 px-2 pb-2 empty:hidden" data-composer-mode-row>
                   <RunOnPicker session={session} disabled={hasLive} />
                   {/* Another computer's chat takes its folder when it is made there: Run on lists those folders. */}
                   {!computer && <div className="composer-folders min-w-0">
                     <FolderPicker sessionId={sessionId} session={session} disabled={hasLive} onChange={setSession} selectedSummary />
                   </div>}
                   {showMode && <ChatControls session={session} isCloudModel={isCloudModel} modelId={modelId ?? undefined} providerId={providerId} onChange={setSession} toolsInWindow only="mode" />}
-                  {wallWindow ? <div className="ml-auto flex min-w-0 items-center gap-2 empty:hidden">
+                  <div className="ml-auto flex min-w-0 items-center gap-2 empty:hidden">
                     {promptSuggestions}
-                    {usageGauge}
-                  </div> : promptSuggestions}
+                    {inChatPane && plusCarries && session?.incognito && <span className="ctl-toggle ctl-toggle-warning whitespace-nowrap" data-incognito-on data-on title={INCOGNITO_ON_HINT}><IncognitoIcon className="h-3.5 w-3.5" /> Incognito</span>}
+                    {(wallWindow || inChatPane) && usageGauge}
+                  </div>
                 </div>}
                 {/* The chat's details: a row of the composer itself, holding
                     the pieces Settings > What shows has on. */}
                 {!cleanStart && !imageMode && surface !== 'composer' && (!wallWindow || modelHint || planUsageNotice) && (
-                  <div className="composer-details is-open" data-composer-details aria-label="Chat details">
+                  <div className="composer-details is-open empty:hidden" data-composer-details aria-label="Chat details">
                     {modelHint && <p role="status" data-model-note className="mb-1 flex items-center gap-2 text-xs" style={{ color: unavailableModel ? 'var(--warning)' : 'var(--accent)' }}><span aria-hidden>●</span>{modelHint}</p>}
                     {!modelHint && planUsageNotice && <p role="status" data-plan-usage-note={planUsageNotice.kind} className="mb-1 flex items-center gap-2 text-xs" style={{ color: planUsageNotice.kind === 'near-limit' ? 'var(--warning)' : 'var(--ink-soft)' }}><span aria-hidden>●</span>{planUsageNotice.text}</p>}
+                    {/* The model sits in the bar and the context meter on the row above. */}
                     {!wallWindow && <>
-                      <div className="flex min-w-0 flex-wrap items-center gap-2" data-composer-primary-row>
-                        <div className="min-w-0 max-w-full shrink-0">{modelControls}</div>
-                        <div className="ml-auto flex shrink-0 items-center gap-1">
-                          {plusCarries && session?.incognito && <span className="ctl-toggle ctl-toggle-warning whitespace-nowrap" data-incognito-on data-on title={INCOGNITO_ON_HINT}><IncognitoIcon className="h-3.5 w-3.5" /> Incognito</span>}
-                          {usageGauge}
-                        </div>
-                      </div>
-                      {(showCost || showTools || showInternet || session?.offline) && <div className="mt-1 flex min-w-0 flex-wrap items-center gap-2">
+                      {(showCost || showTools || showInternet || session?.offline) && <div className="flex min-w-0 flex-wrap items-center gap-2">
                         {showCost && (
                           <LiveUsageChip
                             sessionId={sessionId}
@@ -4321,14 +4466,6 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                         </div>
                       </div>}
                     </>}
-                  </div>
-                )}
-                {/* Nothing renders under the message box: a new chat keeps only
-                    the model, as the box's own bottom row, and a wall window
-                    already carries it in the bar above. */}
-                {cleanStart && !wallWindow && (
-                  <div className="clean-start-model composer-foot-row flex flex-wrap items-center gap-2 border-t border-line px-2 py-1" data-clean-start-model>
-                    {modelControls}
                   </div>
                 )}
             </div>

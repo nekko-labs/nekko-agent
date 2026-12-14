@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SKILLS, type SkillDef } from '@nekko-agent/shared';
-import { atTrigger, draftAfterSkillSelection, fileSelectionEdit, promptSelectionEdit, skillSelectionEdit, slashTrigger } from './composerSkills.js';
+import { addPromptText, atTrigger, draftAfterSkillSelection, fileSelectionEdit, promptInDraft, promptSelectionEdit, removePromptText, skillSelectionEdit, slashCommitEdit, slashStagedOnClose, slashTrigger, stagedBeforeSend, togglePromptText } from './composerSkills.js';
 
 const plan = SKILLS.find((skill) => skill.name === 'plan')!;
 const goal = SKILLS.find((skill) => skill.kind === 'goal')!;
@@ -151,5 +151,65 @@ describe('composer triggers at the caret', () => {
     expect(fileSelectionEdit('Look at @ch', 'src/checkout.ts')).toEqual({ text: 'Look at @src/checkout.ts ', caret: 25 });
     const { draft, caret } = at('Look at @ch| and fix');
     expect(fileSelectionEdit(draft, 'src/checkout.ts', caret)).toEqual({ text: 'Look at @src/checkout.ts and fix', caret: 25 });
+  });
+});
+
+describe('picking several skills and saved prompts in one go', () => {
+  it('adds a prompt once, on its own line, and takes it out again', () => {
+    expect(addPromptText('', 'Be brief.')).toBe('Be brief.');
+    expect(addPromptText('Hello', 'Be brief.')).toBe('Hello\nBe brief.');
+    expect(addPromptText('Hello\n', 'Be brief.')).toBe('Hello\nBe brief.');
+    expect(addPromptText('Hello\nBe brief.', 'Be brief.')).toBe('Hello\nBe brief.');
+    expect(removePromptText('Hello\nBe brief.', 'Be brief.')).toBe('Hello');
+    expect(removePromptText('Be brief.', 'Be brief.')).toBe('');
+    expect(removePromptText('Hello', 'Be brief.')).toBe('Hello');
+    expect(togglePromptText(togglePromptText('Hi', 'X'), 'X')).toBe('Hi');
+    expect(promptInDraft('a X b', 'X')).toBe(true);
+    expect(promptInDraft('a', '')).toBe(false);
+  });
+
+  it('puts the picked prompts where the /query was, in pick order, each once', () => {
+    expect(slashCommitEdit('/br', ['Be brief.', 'Cite.', 'Be brief.'], 3)).toEqual({ text: 'Be brief.\nCite.', caret: 15 });
+    expect(slashCommitEdit('Fix this /br please', ['Be brief.'], 12)).toEqual({ text: 'Fix this Be brief. please', caret: 18 });
+    // A prompt already typed in is not added again.
+    expect(slashCommitEdit('/x\nBe brief.', ['Be brief.'], 2).text).toBe('\nBe brief.');
+  });
+
+  it('removes only the /query when only skills were picked, and leaves a draft with no query alone', () => {
+    expect(slashCommitEdit('/re', [], 3)).toEqual({ text: '', caret: 0 });
+    expect(slashCommitEdit('Please /re', [], 10)).toEqual({ text: 'Please ', caret: 7 });
+    expect(slashCommitEdit('plain text', [], 10)).toEqual({ text: 'plain text', caret: 10 });
+    expect(slashCommitEdit('plain', ['Cite.'], 5)).toEqual({ text: 'plain\nCite.', caret: 11 });
+  });
+});
+
+describe('slashStagedOnClose', () => {
+  it('commits the staged prompts only when the user ends the pick', () => {
+    expect(slashStagedOnClose({ touched: true, explicit: true, triggerPresent: true })).toBe('commit');
+  });
+  it('drops them when the menu closes after the /query was backspaced away', () => {
+    expect(slashStagedOnClose({ touched: true, explicit: false, triggerPresent: false })).toBe('discard');
+  });
+  it('keeps them while the /query is still there and the menu only closed by itself', () => {
+    expect(slashStagedOnClose({ touched: true, explicit: false, triggerPresent: true })).toBe('keep');
+  });
+  it('has nothing to do when nothing was picked', () => {
+    for (const explicit of [true, false]) for (const triggerPresent of [true, false]) {
+      expect(slashStagedOnClose({ touched: false, explicit, triggerPresent })).toBe('keep');
+    }
+  });
+});
+
+describe('stagedBeforeSend', () => {
+  it('applies staged prompts to the box instead of sending', () => {
+    expect(stagedBeforeSend({ touched: true, picks: ['p1'] })).toBe('apply');
+  });
+  it('sends when nothing is staged, even after a skill was toggled in the menu', () => {
+    expect(stagedBeforeSend({ touched: true, picks: [] })).toBe('send');
+    expect(stagedBeforeSend({ touched: false, picks: [] })).toBe('send');
+  });
+  it('and what it applies is what closing the menu commits: the prompts, in pick order, in place of the query', () => {
+    const edit = slashCommitEdit('/zzzz', ['Be brief.', 'Cite sources.'], 5);
+    expect(edit.text).toBe(['Be brief.', 'Cite sources.'].join(String.fromCharCode(10)));
   });
 });

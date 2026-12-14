@@ -733,11 +733,7 @@ async fn admit(
     let subagent = session.get("parentSessionId").is_some_and(|parent| !parent.is_null());
     // The chat's Fusion strategy (only in Fusion) and the orchestration strategy (solo, balanced, swarm).
     let fusion_strategy = crate::turns::fusion_strategy_of(&session, &settings);
-    let orchestration = settings
-        .pointer("/orchestration/strategy")
-        .and_then(Value::as_str)
-        .filter(|s| matches!(*s, "solo" | "balanced" | "swarm"))
-        .unwrap_or("balanced");
+    let orchestration = crate::orchestrate_state::strategy(&session, &settings);
     crate::telemetry::capture_turn(
         (!incognito).then_some(session_id.as_str()),
         &json!({
@@ -829,11 +825,60 @@ async fn admit(
             "privacyTerms",
         ],
     );
+    if session.get("orchestrationMode").is_some() {
+        spec_settings["orchestration"]["strategy"] = json!(orchestration);
+    }
     // Carry only the selected overlay; other models' instructions are not turn inputs.
     if !sandbox
         && let Some(text) = crate::prompt_profile::model_instructions(&settings, s(&provider, "id"), kind, model_id)
     {
         spec_settings["modelSystemInstructions"] = json!(text);
+    }
+    // The saved prompts this chat picked (`Session.savedPromptIds`) ride in the turn, not the whole
+    // library: the turn's settings are this short list, so `prompts` must be named here or the
+    // system prompt never sees them.
+    if !sandbox {
+        let picked = nekko_turn::plan::picked_prompts(session.get("savedPromptIds"), settings.get("prompts"));
+        if !picked.is_empty() {
+            spec_settings["prompts"] = Value::Array(picked);
+        }
+    }
+    // The saved skills this chat always runs (`Session.approachSkills`) go into the system prompt, like
+    // saved prompts, so every send reaches them (a phone's, an automation's). Only the picked skills' text
+    // rides in the turn, resolved against the user's library here; a name the library lacks adds nothing.
+    if !sandbox && session.get("approachSkills").and_then(Value::as_array).is_some_and(|a| !a.is_empty()) {
+        let dir = profile_dir.to_path_buf();
+        let roots: Vec<String> = crate::worktrees::chat_workspaces(Some(&session), &settings)
+            .iter()
+            .filter_map(|w| w.get("path").and_then(Value::as_str).map(str::to_string))
+            .collect();
+        let home = nekko_js::home_dir_string();
+        let defs =
+            tokio::task::spawn_blocking(move || nekko_workspace::skills::resolve_skill_defs(&dir, &home, &roots))
+                .await
+                .unwrap_or_default();
+        let picked = nekko_turn::plan::picked_skills(session.get("approachSkills"), &defs);
+        if !picked.is_empty() {
+            spec_settings["approachSkills"] = Value::Array(picked);
+        }
+    }
+    // However much the chat picked, the prompt takes at most 16 KB from each text and 64 KB in all.
+    if !sandbox {
+        let mut skills = spec_settings.get("approachSkills").and_then(Value::as_array).cloned().unwrap_or_default();
+        let mut prompts = spec_settings.get("prompts").and_then(Value::as_array).cloned().unwrap_or_default();
+        for note in nekko_turn::plan::limit_picked(&mut skills, &mut prompts) {
+            eprintln!("nekkod: picked context trimmed: {note}");
+        }
+        if !skills.is_empty() {
+            spec_settings["approachSkills"] = Value::Array(skills);
+        } else if spec_settings.get("approachSkills").is_some() {
+            spec_settings.as_object_mut().map(|o| o.remove("approachSkills"));
+        }
+        if !prompts.is_empty() {
+            spec_settings["prompts"] = Value::Array(prompts);
+        } else if spec_settings.get("prompts").is_some() {
+            spec_settings.as_object_mut().map(|o| o.remove("prompts"));
+        }
     }
     // Carry only the routing decision, never the gateway URL or bearer token in the prompt.
     if !sandbox && crate::hypergate::enabled(&settings) {
