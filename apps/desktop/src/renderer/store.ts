@@ -7,6 +7,7 @@ import { rememberSplashColours } from './splash.js';
 import type { ThemePreset, ThemeShape, AppSettings, ComputerCatalog, ComputerStatus, Session, SessionSummary, ProviderConfig, ProviderKind, ModelInfo, TerminalInfo, InstalledSkillRecord, SkillDef, PrInfo, HypergateInfo, SurfaceEntry, SharedCopy } from '@nekko-agent/shared';
 import { piecesFromPlugins, setPluginThemePresets, THEME_SHAPE_CHOICES, themePresetFromPlugin, computerIdOf, AUTO_ARCHIVE_CHOICES, agentsToAutoArchive, autoArchiveDays, DEFAULT_IMAGE_CHAT_PARAMS, isArchived, getMarketSkill, marketToSkillDef, normalizeInstallTarget, summarizeSession, uniqueSkills, withSubagents, workingSubagents } from '@nekko-agent/shared';
 import { setPluginPieces } from './pluginPieces.js';
+import { setArrangement } from './arrangement.js';
 import type { MascotMood } from './components/Mascot.js';
 import type { SharedOpening } from './sharedLinkOpen.js';
 import { setPageZoom, syncTitleBarOverlay } from './chrome.js';
@@ -1212,6 +1213,8 @@ export const useStore = create<UiState>((set, get) => ({
       if (value) root.setAttribute(`data-theme-${key}`, value);
       else root.removeAttribute(`data-theme-${key}`);
     }
+    // The arrangement it names (#4960) is read, not saved: the person's own choices stay as they are.
+    setArrangement(preset?.plugin ? preset.arrangement : undefined);
     // A phone's status bar (and an installed PWA's title bar) takes the app's
     // own paper, light or dark, whichever theme is on rather than the OS's.
     const metas = typeof document.querySelectorAll === 'function' ? document.querySelectorAll('meta[name="theme-color"]') : [];

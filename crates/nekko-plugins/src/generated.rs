@@ -194,7 +194,7 @@ export const PLUGIN_LEVELS: Record<PluginLevel, {{ name: string; badge: string }
 export const PLUGIN_CONTRIBUTION_LEVELS: Record<keyof PluginContributes, PluginLevel | null> = {{\n{contribution_rows}}};\n\
 \n\
 /** A theme preset; every colour is `#rrggbb`. Surface and ink colours are optional. */\n\
-export interface PluginTheme {{ id: string; label: string; mode: 'light' | 'dark'; accent: string; accent2: string; swatch: string[]; paper?: string; surface?: string; surface2?: string; ink?: string; inkSoft?: string; inkFaint?: string; line?: string; font?: 'geist' | 'geist-mono'; corners?: 'round' | 'small' | 'square'; density?: 'comfortable' | 'compact'; panes?: 'floating' | 'flat' }}\n\
+export interface PluginTheme {{ id: string; label: string; mode: 'light' | 'dark'; accent: string; accent2: string; swatch: string[]; paper?: string; surface?: string; surface2?: string; ink?: string; inkSoft?: string; inkFaint?: string; line?: string; font?: 'geist' | 'geist-mono'; corners?: 'round' | 'small' | 'square'; density?: 'comfortable' | 'compact'; panes?: 'floating' | 'flat'; arrangement?: 'editor' }}\n\
 export interface PluginSurface {{ id: string; label: string; slots: string[]; entry: string }}\n\
 export interface PluginCommand {{ id: string; label: string; shortcut: string | null }}\n\
 export interface PluginLayout {{ id: string; label: string; entry: string }}\n\

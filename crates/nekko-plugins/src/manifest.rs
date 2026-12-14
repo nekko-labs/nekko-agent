@@ -147,12 +147,16 @@ pub struct Network {
 pub const THEME_TOKENS: &[&str] = &["paper", "surface", "surface2", "ink", "inkSoft", "inkFaint", "line"];
 
 /// The shape choices a theme may make besides colours: key, then the fixed values it accepts.
-/// The first value of each is what Nekko does today. Never free text, so a theme stays Style.
+/// The first value of each is what Nekko does today (`arrangement` has no default: leaving it out
+/// is Nekko's own). Never free text, so a theme stays Style.
 pub const THEME_SHAPES: &[(&str, &[&str])] = &[
     ("font", &["geist", "geist-mono"]),
     ("corners", &["round", "small", "square"]),
     ("density", &["comfortable", "compact"]),
     ("panes", &["floating", "flat"]),
+    // A fixed built-in arrangement of Nekko's own parts (#4960): `editor` is chats as tabs, the message
+    // box as a bottom panel and the status bar. One at a time; the desktop derives it, never saves it.
+    ("arrangement", &["editor"]),
 ];
 
 /// A theme preset, shown next to the built-in themes and applied like them.
@@ -170,7 +174,7 @@ pub struct Theme {
     /// Surface and ink colours, by token name (`paper`, `inkSoft`…).
     #[serde(flatten)]
     pub tokens: BTreeMap<String, String>,
-    /// Shape choices by key (`font`, `corners`, `density`, `panes`), from `THEME_SHAPES`.
+    /// Shape choices by key (`font`, `corners`, `density`, `panes`, `arrangement`), from `THEME_SHAPES`.
     #[serde(flatten)]
     pub shape: BTreeMap<String, String>,
 }
@@ -1077,7 +1081,7 @@ mod tests {
         assert_eq!(
             errs(with(json!({
                 "id": "calm", "label": "Calm", "mode": "dim", "accent": "red", "accent2": "#c99bb3",
-                "surface": "url(x)", "swatch": [], "font": "x", "corners": "round", "panes": 3, "cursor": "x"
+                "surface": "url(x)", "swatch": [], "font": "x", "corners": "round", "panes": 3, "arrangement": "dock", "cursor": "x"
             }))),
             [
                 "unknown key \"contributes.themes[0].cursor\"",
@@ -1086,20 +1090,22 @@ mod tests {
                 "contributes.themes[0].surface must be a colour like #5a2352",
                 "contributes.themes[0].font must be one of \"geist\", \"geist-mono\"",
                 "contributes.themes[0].panes must be one of \"floating\", \"flat\"",
+                "contributes.themes[0].arrangement must be one of \"editor\"",
                 "contributes.themes[0].swatch must list 1 to 4 colours like #5a2352",
             ]
         );
         let shaped = parse_manifest_value(&with(json!({
             "id": "ide", "label": "IDE", "mode": "dark", "accent": "#4d9df8", "accent2": "#61afef",
-            "font": "geist-mono", "corners": "square", "density": "compact", "panes": "flat"
+            "font": "geist-mono", "corners": "square", "density": "compact", "panes": "flat", "arrangement": "editor"
         })))
         .unwrap();
         assert_eq!(shaped.level, Level::Style);
         let t = &shaped.contributes.themes[0];
         assert_eq!(t.shape.get("font").map(String::as_str), Some("geist-mono"));
-        assert_eq!(t.shape.len(), 4);
+        assert_eq!(t.shape.len(), 5);
         let json = serde_json::to_value(t).unwrap();
         assert_eq!(json["panes"], "flat");
+        assert_eq!(json["arrangement"], "editor");
         assert!(good.contributes.themes[0].shape.is_empty());
     }
 

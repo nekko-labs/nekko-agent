@@ -67,6 +67,7 @@ import { reportAgentWorking } from '../workingAgents.js';
 import { useAgentEventClaim } from '../agentSubscription.js';
 import { ComposerFocus } from './ComposerFocus.js';
 import { ComposerPanelHead } from './ComposerPanelHead.js';
+import { useAgentsView } from '../agentsView.js';
 import { listenForPanelKeys, setComposerPanelHeight, startPanelResize, useComposerPanel, useComposerStyle } from '../composerPanel.js';
 import { afterPaint } from '../afterPaint.js';
 import { chatWelcomeState } from './agent-console/chatWelcome.js';
@@ -1021,7 +1022,9 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // The message box as a panel docked at the bottom (#4958), or today's card.
   const composerStyle = useComposerStyle();
   const panelState = useComposerPanel();
-  const panelWanted = composerStyle === 'panel' && surface === 'full' && !commandCenter && !header && !readOnly;
+  // A chat open as a tab fills the page, so it is a chat page too (#4960); a window on the board is not.
+  const asTab = commandCenter && useAgentsView() === 'tabs';
+  const panelWanted = composerStyle === 'panel' && surface === 'full' && (!commandCenter || asTab) && !header && !readOnly;
   // A new chat's greeting keeps the card; `panel` below is the exact answer.
   const panelEarly = panelWanted && !cleanStartWanted;
   const fileInputRef = useRef<HTMLInputElement>(null);
