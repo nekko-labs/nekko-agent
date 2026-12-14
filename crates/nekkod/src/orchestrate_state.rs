@@ -42,7 +42,19 @@ fn eligible(record: &Value, settings: &Value) -> bool {
         && string(record, "executionMode") != Some("sandbox")
 }
 
-/// Global Swarm is independent of the optional per-chat Orchestrate playbook.
+/// Chat overrides never relax the app-wide opt-out. Keep routing and bounds intact.
+pub(crate) fn strategy<'a>(session: &'a Value, settings: &'a Value) -> &'a str {
+    let default = settings.pointer("/orchestration/strategy").and_then(Value::as_str);
+    if default == Some("solo") {
+        return "solo";
+    }
+    match string(session, "orchestrationMode").or(default) {
+        Some(mode @ ("solo" | "swarm")) => mode,
+        _ => "balanced",
+    }
+}
+
+/// Swarm is independent of the optional legacy Orchestrate playbook.
 /// Never turn a worker or a background job into another lead.
 pub(crate) fn swarm_lead(session: &Value, settings: &Value) -> bool {
     settings.pointer("/orchestration/strategy").and_then(Value::as_str) == Some("swarm")
@@ -68,7 +80,7 @@ pub(crate) fn can_coordinate(session: &Value, settings: &Value) -> bool {
     session.get("orchestrate").and_then(Value::as_bool) == Some(true)
         && !present(session, "parentSessionId")
         && eligible(session, settings)
-        && nekko_turn::plan::allows_spawn(settings.get("orchestration"))
+        && strategy(session, settings) != "solo"
         // The coordinator is a root. Use the spawn guard's numeric coercion.
         && nekko_js::to_number(Some(max_depth)) > 0.0
         && !session.get("disabledTools").and_then(Value::as_array).is_some_and(|tools| {

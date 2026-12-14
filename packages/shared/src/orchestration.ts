@@ -24,14 +24,14 @@ export interface OrchestrationStrategyDef {
 export const ORCHESTRATION_STRATEGIES: OrchestrationStrategyDef[] = [
   {
     id: 'solo',
-    label: 'Solo',
+    label: 'No subagents',
     description: 'One agent does everything. No sub-agents.',
     allowsSpawn: false,
     promptHint: '',
   },
   {
     id: 'balanced',
-    label: 'Balanced',
+    label: 'Optimized',
     description: 'Prefer sub-agents for substantial work. Handle quick tasks directly.',
     allowsSpawn: true,
     promptHint:
@@ -39,7 +39,7 @@ export const ORCHESTRATION_STRATEGIES: OrchestrationStrategyDef[] = [
   },
   {
     id: 'swarm',
-    label: 'Swarm',
+    label: 'Swarm mode',
     description: 'The lead only coordinates. Sub-agents do all the work.',
     allowsSpawn: true,
     promptHint:
@@ -92,6 +92,11 @@ export function getStrategy(id: OrchestrationStrategy | undefined): Orchestratio
   return ORCHESTRATION_STRATEGIES.find((s) => s.id === id) ?? ORCHESTRATION_STRATEGIES[1];
 }
 
+/** The app-wide opt-out is a ceiling, not a default a preset can bypass. */
+export function chatStrategy(choice?: OrchestrationStrategy, fallback?: OrchestrationStrategy): OrchestrationStrategyDef {
+  return getStrategy(fallback === 'solo' ? fallback : choice ?? fallback);
+}
+
 /** A follow-up the person chose to run in a sub-agent. It is their message, shown as sent, on every engine. */
 export function inSubagent(text: string): string {
   return `Do this in a subagent, then report back:\n\n${text}`;
@@ -99,10 +104,10 @@ export function inSubagent(text: string): string {
 
 /** Whether a chat can hand a follow-up to a sub-agent: its model has replied, and nothing here rules delegation out. */
 export function canOfferSubagent(
-  session: { messages: { role: string }[]; parentSessionId?: string; incognito?: boolean; offline?: boolean; executionMode?: string; disabledTools?: string[] },
+  session: { orchestrationMode?: OrchestrationStrategy; messages: { role: string }[]; parentSessionId?: string; incognito?: boolean; offline?: boolean; executionMode?: string; disabledTools?: string[] },
   strategy: OrchestrationStrategy | undefined,
 ): boolean {
-  return getStrategy(strategy).allowsSpawn
+  return chatStrategy(session.orchestrationMode, strategy).allowsSpawn
     && session.messages.some((m) => m.role === 'assistant')
     && !session.parentSessionId
     && !session.incognito

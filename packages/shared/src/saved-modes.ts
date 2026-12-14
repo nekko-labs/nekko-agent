@@ -62,6 +62,7 @@ export interface SavedModeOptions {
   guidance?: GuidanceLevel;
   /** How the chat reaches its tools. Unset (older modes) matches any and changes nothing. */
   toolApproach?: ToolApproach;
+  orchestrationMode?: Session['orchestrationMode'];
 }
 
 export interface SavedMode {
@@ -102,7 +103,7 @@ export function defaultSavedMode(settings: ModeSettings | null | undefined): Sav
   return id ? savedModes(settings).find((m) => m.id === id) : undefined;
 }
 
-type ChatSettings = Pick<Session, 'executionMode' | 'gitIsolation' | 'mode' | 'offline' | 'cloudOnly' | 'incognito' | 'disabledTools' | 'approachSkills' | 'effort' | 'disabledMcpServers' | 'disabledConnectors' | 'autoModel' | 'autoProviderSwitch' | 'memory' | 'guidance' | 'toolApproach'>;
+type ChatSettings = Pick<Session, 'executionMode' | 'gitIsolation' | 'mode' | 'offline' | 'cloudOnly' | 'incognito' | 'disabledTools' | 'approachSkills' | 'effort' | 'disabledMcpServers' | 'disabledConnectors' | 'autoModel' | 'autoProviderSwitch' | 'memory' | 'guidance' | 'toolApproach' | 'orchestrationMode'>;
 
 /** Where a chat's models run, when its settings pin it; unset when they do not. */
 export function chatModelScope(session: Pick<ChatSettings, 'offline' | 'cloudOnly' | 'autoModel' | 'autoProviderSwitch'>): ModelScope | undefined {
@@ -132,6 +133,7 @@ export function sessionModeOptions(session: ChatSettings, settings?: ModeSetting
     guidance: session.guidance ?? 'rules',
     // Only a choice the chat made: unset runs code mode on a local model and
     // the tool list elsewhere (#4764), so a mode saved from it must not pin either.
+    ...(session.orchestrationMode ? { orchestrationMode: session.orchestrationMode } : {}),
     ...(session.toolApproach ? { toolApproach: session.toolApproach } : {}),
   };
 }
@@ -161,6 +163,7 @@ export function sameModeOptions(a: SavedModeOptions, b: SavedModeOptions): boole
   if (a.approachSkills && b.approachSkills && !sameList(a.approachSkills, b.approachSkills)) return false;
   if (a.memory && b.memory && a.memory !== b.memory) return false;
   if (a.guidance && b.guidance && a.guidance !== b.guidance) return false;
+  if (a.orchestrationMode && a.orchestrationMode !== b.orchestrationMode) return false;
   if (a.toolApproach && b.toolApproach && a.toolApproach !== b.toolApproach) return false;
   return sameList(a.disabledTools, b.disabledTools);
 }
@@ -212,6 +215,7 @@ export function sessionPatchForMode(options: SavedModeOptions, opts: { cloudMode
     ...(options.approachSkills ? { approachSkills: [...options.approachSkills] } : {}),
     ...(options.memory ? { memory: options.memory } : {}),
     ...(options.guidance ? { guidance: options.guidance } : {}),
+    ...(options.orchestrationMode ? { orchestrationMode: options.orchestrationMode } : {}),
     ...(options.toolApproach ? { toolApproach: options.toolApproach } : {}),
   };
 }

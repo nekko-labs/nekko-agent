@@ -32,6 +32,7 @@ pub(crate) const OPTION_KEYS: &[&str] = &[
     "guidance",
     "toolApproach",
     "orchestrate",
+    "orchestrationMode",
     "offline",
     "cloudOnly",
     "incognito",
@@ -148,6 +149,10 @@ impl JsObject {
     }
 }
 
+fn valid_strategy(value: &Value) -> bool {
+    matches!(value.as_str(), Some("solo" | "balanced" | "swarm"))
+}
+
 /// `Object.assign(s, sessionPatchForMode(options))`.
 fn apply_mode(s: &mut JsObject, options: &Value) {
     // A saved mode written before work modes were retired carries `workMode`: the mode just loses it (only a chat or a phone patch turns it into skills).
@@ -167,6 +172,9 @@ fn apply_mode(s: &mut JsObject, options: &Value) {
         if let Some(v) = get(k).filter(|v| js::truthy(Some(v))) {
             s.set(k, Some(v));
         }
+    }
+    if let Some(v) = get("orchestrationMode").filter(valid_strategy) {
+        s.set("orchestrationMode", Some(v));
     }
     // `modelScopePatch`: a new chat has no model yet, so nothing is held back.
     match get("models").as_ref().and_then(Value::as_str) {
@@ -201,6 +209,7 @@ pub(crate) const USER_FIELDS: &[&str] = &[
     "guidance",
     "toolApproach",
     "orchestrate",
+    "orchestrationMode",
     "offline",
     "cloudOnly",
     "incognito",
@@ -1309,6 +1318,7 @@ impl SessionStore {
             "memory",
             "guidance",
             "toolApproach",
+            "orchestrationMode",
             // A fork carries the transcript, so it keeps what protects it.
             "offline",
             "cloudOnly",
@@ -1391,6 +1401,9 @@ impl SessionStore {
         {
             return Err("Invalid execution mode".into());
         }
+        if patch.get("orchestrationMode").is_some_and(|v| !valid_strategy(v)) {
+            return Err("Invalid orchestration mode".into());
+        }
         if patch.get("orchestrate").is_some_and(|v| !v.is_boolean()) {
             return Err("Orchestrate must be on or off".into());
         }
@@ -1436,6 +1449,12 @@ impl SessionStore {
             nekko_js::work_modes::migrate_patch(&mut patch, s.get("approachSkills"));
             if let Some(v) = patch.get("approachSkills") {
                 check_name_list("approachSkills", v)?;
+            }
+            // An explicit choice replaces the old opt-in playbook. Legacy
+            // clients cannot override a native chat's No subagents choice.
+            if patch.contains_key("orchestrationMode") || s.contains_key("orchestrationMode") {
+                patch.shift_remove("orchestrate");
+                s.shift_remove("orchestrate");
             }
             // Only the options this signature names: the patch arrives over the wire.
             for (k, v) in &patch {
