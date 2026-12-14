@@ -40,6 +40,7 @@ mod config;
 mod connections;
 mod connectivity;
 mod connectivity_resume;
+mod connector_accounts;
 mod connectors;
 mod context;
 mod customizations;
@@ -273,6 +274,8 @@ fn open_stores(
         oauth::Endpoints::default(),
     );
     let _ = accounts.oauth.set(Arc::downgrade(&oauth));
+    let connector_accounts =
+        connector_accounts::ConnectorAccounts::open(machine, &scope, settings.store.clone(), hub.clone(), sign_in);
     let automation = Arc::new(automation::Automation::new(sessions.clone(), settings.clone(), hub.clone()));
     // Agent watches (watches.rs).
     let watches = watches::Watches::new(&scope, sessions.clone(), hub.clone());
@@ -298,6 +301,7 @@ fn open_stores(
         watches,
         accounts,
         oauth,
+        connector_accounts,
         mcp: Arc::default(),
         automation,
         workspace,

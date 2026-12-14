@@ -40,6 +40,8 @@ pub struct ProfileStores {
     pub accounts: Arc<crate::accounts::Accounts>,
     /// The profile's sign-ins (`oauth:*`, a subscription provider's token).
     pub oauth: Arc<crate::oauth::OAuth>,
+    /// The profile's connector accounts: sign-ins with Google, Microsoft, Jira, Linear, Trello and Discord (`connectorAccount:*`).
+    pub connector_accounts: Arc<crate::connector_accounts::ConnectorAccounts>,
     /// The profile's MCP servers: started with its settings and tokens, called
     /// by its chats' turns, never shared with another profile.
     pub mcp: Arc<crate::mcp::Mcp>,
@@ -474,6 +476,7 @@ pub(crate) mod tests {
         let settings = crate::settings::Settings::new(dir.to_path_buf(), hub.clone());
         let read: crate::agent_logs::ReadSettings = Arc::new(|| Value::Null);
         let accounts = Arc::new(crate::accounts::Accounts::new(dir.to_path_buf(), hub.clone(), settings.store.clone()));
+        let hub2 = hub.clone();
         let cloud = crate::profile_cloud::open(
             &crate::profiles::MachineDir::new(dir),
             &scope,
@@ -502,6 +505,11 @@ pub(crate) mod tests {
                 hub,
                 true,
                 crate::oauth::Endpoints::default(),
+            ),
+            connector_accounts: crate::connector_accounts::ConnectorAccounts::for_test(
+                dir,
+                settings.store.clone(),
+                hub2,
             ),
             accounts,
             settings,
