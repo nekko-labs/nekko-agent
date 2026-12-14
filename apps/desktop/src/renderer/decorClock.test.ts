@@ -58,7 +58,7 @@ describe('decorClock', () => {
     expect(time).toBe(1067);
   });
 
-  it('samples each step within its own interval, across iteration boundaries', () => {
+  it('seeks again after exact keyframe and loop boundaries', () => {
     const rocket = fakeAnimation('rocket-hover', 0);
     Object.assign(rocket.effect, {
       getTiming: () => ({ duration: 1200, easing: 'linear', iterations: Infinity }),
@@ -66,7 +66,7 @@ describe('decorClock', () => {
     });
     const clock = setup([rocket]);
     const at = (time: number) => { clock.doc.timeline.currentTime = time; clock.tick(); return rocket.currentTime; };
-    expect([540, 573, 600, 633, 660, 1199, 1200, 1233].map(at)).toEqual([540, 540, 600, 600, 660, 1199, 1200, 1200]);
+    expect([540, 573, 600, 633, 660, 1199, 1200, 1233].map(at)).toEqual([540, 573, 600, 633, 660, 1199, 1200, 1233]);
   });
 
   it('skips unchanged eye frames but preserves nonuniform blink boundaries', () => {
@@ -77,7 +77,7 @@ describe('decorClock', () => {
     });
     const clock = setup([eyes]);
     const at = (time: number) => { clock.doc.timeline.currentTime = time; clock.tick(); return eyes.currentTime; };
-    expect([33, 2700, 2800, 2880, 3000, 3040, 3120].map(at)).toEqual([33, 33, 2800, 2880, 2880, 3040, 3120]);
+    expect([33, 2700, 2800, 2880, 3000, 3040, 3120].map(at)).toEqual([33, 33, 2800, 2880, 3000, 3040, 3120]);
   });
 
   it.each([

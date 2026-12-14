@@ -74,19 +74,24 @@ function stepSampler(name: string | undefined, timing?: EffectTiming, keys?: Com
   // uninterrupted from 0 to 1. Count both sets of step boundaries.
   const extra = name === 'rocket-streak' ? intervals[0].count : 0;
   const total = extra + intervals.reduce((sum, interval) => sum + interval.count, 0);
-  return (elapsed: number) => {
+  const index = (elapsed: number) => {
     if (elapsed < 0) return NaN;
     const iteration = Math.floor(elapsed / duration);
     const progress = (elapsed % duration) / duration;
-    // Alternate only with a single interval: reversing traverses the same
-    // boundaries. Sample exact turns and boundaries on both sides.
-    if (alternate && iteration % 2 && Number.isInteger(progress * total)) return NaN;
+    // A single alternate interval traverses the same boundaries in reverse.
     let step = Math.floor(progress * extra);
     for (const { from, to, count } of intervals) {
       if (progress < to) return iteration * total + step + Math.floor((progress - from) * count / (to - from) + 1e-9);
       step += count;
     }
     return NaN;
+  };
+  if (name === 'composer-beam-spin') return index;
+  // Chromium may still paint the outgoing step at a rounded boundary.
+  // Never cache that tick: seek again once safely inside the new step.
+  return (elapsed: number) => {
+    const before = index(elapsed - 0.01);
+    return before === index(elapsed + 0.01) ? before : NaN;
   };
 }
 
