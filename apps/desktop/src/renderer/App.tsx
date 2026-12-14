@@ -109,6 +109,19 @@ export function App() {
   const pluginPage = useStore((s) => s.pluginPage);
   const pluginPages = usePluginSlot('main');
   const openPage = pluginPages.find((p) => p.id === pluginPage) ?? null;
+  const agentsVisible = !openPage && view === 'command';
+  // Keep one board for a short settings round trip. Activity disconnects its
+  // effects (shortcuts, subscriptions and draft sync) while it is hidden.
+  const profile = settings?.activeProfileId ?? '';
+  const canPark = !openPage && !onboardingOpen && settingsLoaded &&
+    (view === 'models' || view === 'modelserver' || view === 'settings');
+  const [parkedProfile, setParkedProfile] = useState<string | null>(null);
+  useEffect(() => {
+    if (agentsVisible) { setParkedProfile(profile); return; }
+    if (!canPark || parkedProfile !== profile) { setParkedProfile(null); return; }
+    const timer = setTimeout(() => setParkedProfile(null), 10_000);
+    return () => clearTimeout(timer);
+  }, [agentsVisible, canPark, profile, parkedProfile]);
   const mobileNav = MOBILE_NAV.filter((v) => viewEnabled(v, settings));
 
   // The frame is on screen: the launch cover can lift (main.tsx).
@@ -334,6 +347,14 @@ export function App() {
               <span className="font-medium">Get started:</span> connect your first model in Models →
             </button>
           )}
+          {(agentsVisible || (canPark && parkedProfile === profile)) && (
+            <React.Activity mode={agentsVisible ? 'visible' : 'hidden'}>
+              <ErrorBoundary key={String(onboardingOpen)} label={t('nav.command')}>
+                <Suspense fallback={<ViewSkeleton />}><ViewBody view="command" /></Suspense>
+              </ErrorBoundary>
+            </React.Activity>
+          )}
+          {!agentsVisible && <>
           {/* Keyed on the wizard too: setup writes wall prefs (the Monitors panel) the open view loaded before it. */}
           <ErrorBoundary key={`${openPage ? openPage.id : view === 'modelserver' ? 'models' : view}${onboardingOpen ? ':setup' : ''}`} label={openPage ? openPage.label : t(`nav.${view}`)}>
           {/* The Agents page is drawn before settings arrive: its panel, zones and toolbar
@@ -344,6 +365,7 @@ export function App() {
           <ViewBody view={view} />
           </Suspense>)}
           </ErrorBoundary>
+          </>}
         </main>
 
         {/* First-run setup wizard: covers nav + main but leaves the window's

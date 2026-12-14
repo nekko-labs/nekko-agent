@@ -26,6 +26,7 @@
  *                'memory' (GPU tile memory and leaks, see measureMemory), or one of the
  *                report-only probes: 'long-stream', 'concurrent', 'startup', 'idle'
  *                ('extras' runs all four). They are measured and printed, never gating.
+ * --board-memory with --page-visits, log post-GC heap and Windows process bytes
  * --page-visits  after each startup sample, time six Settings/Models/Agents laps
  * --large-draft  seed an unrelated 2M-character draft in the latency fixture
  * --profile      write a CPU profile and a main-thread trace of each measured phase
@@ -56,6 +57,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
+import { boardMemory } from './lib/board-memory.mjs';
 import { connectCdp } from './lib/cdp.mjs';
 import { reportProvenance } from './lib/provenance.mjs';
 import { killTree, launchBrowser } from './lib/browser.mjs';
@@ -926,7 +928,12 @@ async function measureStartup({ appUrl }) {
       if (CFG.pageVisits) {
         // Keep the startup sample independent of idle prefetch and later visits.
         await sleep(3000);
+        if (flag('board-memory')) log('board initial ' + JSON.stringify(await boardMemory(cdp, browser.proc.pid, SERVER_PID)));
         page.visits = await cdp.call(pageVisits);
+        if (flag('board-memory')) {
+          await sleep(1000);
+          log('board returned ' + JSON.stringify(await boardMemory(cdp, browser.proc.pid, SERVER_PID)));
+        }
         log('page visits (ms) ' + JSON.stringify(page.visits));
       }
     } finally {
