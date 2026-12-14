@@ -40,8 +40,6 @@ pub struct Ctx {
     /// Usage, reply and limit accounting (`usage:summary`, `limits:*`).
     /// Nekko Voice (`voice:*`).
     pub voice: Arc<crate::voice::Voice>,
-    /// Nekko Cloud sign-in and end-to-end encrypted sync (`cloud:*`, `sync:*`).
-    pub cloud: Arc<nekko_cloud::Cloud>,
     /// Sign-in and tokens.json (`oauth:*`).
     /// `chat:send` admitted here.
     pub admission: Arc<crate::admission::Admission>,
@@ -915,7 +913,10 @@ impl Table {
             crate::profiles::channels::CHANNELS,
             handler!(|ctx, channel, args| crate::profiles::channels::route(ctx, channel, &args).await),
         );
-        t.add(nekko_cloud::CHANNELS, handler!(|ctx, channel, args| ctx.cloud.route(channel, &args).await));
+        t.add(
+            nekko_cloud::CHANNELS,
+            handler!(|ctx, channel, args| crate::profile_cloud::active(ctx).route(channel, &args).await),
+        );
         t.add(crate::voice::CHANNELS, handler!(|ctx, channel, args| ctx.voice.route(channel, &args).await));
         // What the agent linked in a chat, for a phone (#1095).
         t.add(
