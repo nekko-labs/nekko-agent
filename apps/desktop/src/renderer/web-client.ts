@@ -63,6 +63,7 @@ function makeWebClient(): NekkoApi {
   const runnerCbs = new Set<(views: import('@nekko-agent/shared').RunnerView[]) => void>();
   const githubSetupCbs = new Set<(view: import('@nekko-agent/shared').GithubSetupView) => void>();
   const oauthStatusCbs = new Set<(s: OAuthStatus) => void>();
+  const connectorAccountStatusCbs = new Set<(s: import('@nekko-agent/shared').AccountSignInStatus) => void>();
   const cloudStatusCbs = new Set<(s: import('@nekko-agent/shared').CloudStatus) => void>();
   const limitsUpdatedCbs = new Set<(e: { tokenKey: string; limits: SubscriptionLimits }) => void>();
   const downloadsUpdatedCbs = new Set<(jobs: import('@nekko-agent/shared').DownloadJob[]) => void>();
@@ -95,6 +96,7 @@ function makeWebClient(): NekkoApi {
     else if (channel === IpcEvents.runnerChanged) runnerCbs.forEach((cb) => cb(payload));
     else if (channel === IpcEvents.runnerGithubChanged) githubSetupCbs.forEach((cb) => cb(payload));
     else if (channel === IpcEvents.oauthStatus) oauthStatusCbs.forEach((cb) => cb(payload));
+    else if (channel === IpcEvents.connectorAccountStatus) connectorAccountStatusCbs.forEach((cb) => cb(payload));
     else if (channel === IpcEvents.cloudStatus) cloudStatusCbs.forEach((cb) => cb(payload));
     else if (channel === IpcEvents.limitsUpdated) limitsUpdatedCbs.forEach((cb) => cb(payload));
     else if (channel === IpcEvents.downloadsUpdated) downloadsUpdatedCbs.forEach((cb) => cb(payload));
@@ -857,6 +859,13 @@ function makeWebClient(): NekkoApi {
     detectConnectors: () => call(IpcChannels.connectorsDetect),
     connectorRepos: (kind) => call(IpcChannels.connectorRepos, kind),
     excludeConnectorRepos: (kind, choice) => call(IpcChannels.connectorExclude, kind, choice),
+    listConnectorAccounts: () => call(IpcChannels.connectorAccountsList),
+    connectorAccountProviders: () => call(IpcChannels.connectorAccountsProviders),
+    beginConnectorAccount: (provider, products, opts) => call(IpcChannels.connectorAccountBegin, provider, products, opts),
+    cancelConnectorAccount: (sessionId) => call(IpcChannels.connectorAccountCancel, sessionId),
+    connectorAccountChoices: (accountId, product, parent) => call(IpcChannels.connectorAccountChoices, accountId, product, parent),
+    updateConnectorAccount: (accountId, patch) => call(IpcChannels.connectorAccountUpdate, accountId, patch),
+    removeConnectorAccount: (accountId) => call(IpcChannels.connectorAccountRemove, accountId),
     importConnectorCli: (kind) => call(IpcChannels.connectorImportCli, kind),
 
     detectAgentTools: () => call(IpcChannels.integrationsDetect),
@@ -1002,6 +1011,10 @@ function makeWebClient(): NekkoApi {
     onCloudStatus: (cb) => {
       cloudStatusCbs.add(cb);
       return () => cloudStatusCbs.delete(cb);
+    },
+    onConnectorAccountStatus: (cb) => {
+      connectorAccountStatusCbs.add(cb);
+      return () => connectorAccountStatusCbs.delete(cb);
     },
     onOAuthStatus: (cb) => {
       oauthStatusCbs.add(cb);
