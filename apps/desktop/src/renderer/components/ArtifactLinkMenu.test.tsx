@@ -13,7 +13,7 @@ describe('copy link', () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal('navigator', { clipboard: { writeText } });
     await copyArtifactLink('/Users/me/nekko-designs/a b.html');
-    expect(writeText).toHaveBeenCalledWith('https://nekkoagent.com/open#path=%2FUsers%2Fme%2Fnekko-designs%2Fa%20b.html');
+    expect(writeText).toHaveBeenCalledWith('https://app.nekkoagent.com/open#path=%2FUsers%2Fme%2Fnekko-designs%2Fa%20b.html');
     expect(toast).toHaveBeenCalledWith('success', expect.stringContaining('Link copied'));
   });
 
@@ -67,7 +67,7 @@ describe('one link for a shared file', () => {
     vi.resetModules();
     const fresh = await import('./ArtifactLinkMenu.js');
     await fresh.copyArtifactLink('/w/a.html', needsShare);
-    expect(writeText).toHaveBeenCalledWith('https://nekkoagent.com/s/AAAAAAAAAAAAAAAAAAAAAA#k=k');
+    expect(writeText).toHaveBeenCalledWith('https://app.nekkoagent.com/s/AAAAAAAAAAAAAAAAAAAAAA#k=k');
     vi.doUnmock('../shareService.js');
   });
 });

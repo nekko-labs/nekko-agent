@@ -146,7 +146,7 @@ describe('the ?start=trial link', () => {
     expect(shouldOpenTrialStart(req, null)).toBe(false);
   });
   test('builds the link the apps open', () => {
-    expect(trialStartUrl('month')).toBe('https://nekkoagent.com/account?start=trial');
-    expect(trialStartUrl('year')).toBe('https://nekkoagent.com/account?start=trial&interval=year');
+    expect(trialStartUrl('month')).toBe('https://app.nekkoagent.com/account?start=trial');
+    expect(trialStartUrl('year')).toBe('https://app.nekkoagent.com/account?start=trial&interval=year');
   });
 });

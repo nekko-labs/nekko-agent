@@ -159,7 +159,7 @@ struct AccountView: View {
     @ViewBuilder private var billingRow: some View {
         let (label, suffix) = Self.billingLink(countryCode: storefrontCountryCode)
         Button {
-            if let url = URL(string: "https://nekkoagent.com/account") { UIApplication.shared.open(url) }
+            if let url = URL(string: "https://app.nekkoagent.com/account") { UIApplication.shared.open(url) }
         } label: {
             HStack {
                 Text(label).foregroundStyle(palette.ink)

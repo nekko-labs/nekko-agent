@@ -123,7 +123,7 @@ describe('desktop trial start', () => {
     await selectCountry('US');
     click([...host.querySelectorAll('[role=radio]')].find((e) => e.textContent?.includes('Yearly'))!);
     click(q('trial-browser'));
-    expect(openPath).toHaveBeenCalledWith('https://nekkoagent.com/account?start=trial&interval=year');
+    expect(openPath).toHaveBeenCalledWith('https://app.nekkoagent.com/account?start=trial&interval=year');
     expect(posts()).toHaveLength(0);
   });
 

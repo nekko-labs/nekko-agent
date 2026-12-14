@@ -15,7 +15,7 @@ const MAX_PATH = 4096;
 const ABSOLUTE = /^(?:\/(?!\/)|[A-Za-z]:[\\/]|\\\\[^\\/])/;
 
 /** The website page that hands a Library link to the app (apps/website/open.html). */
-export const SITE_OPEN = 'https://nekkoagent.com/open';
+export const SITE_OPEN = 'https://app.nekkoagent.com/open';
 
 /**
  * The link Copy link copies when the file is not shared: an https URL anyone

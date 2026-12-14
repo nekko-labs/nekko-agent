@@ -27,7 +27,7 @@ describe('sharing a file', () => {
     expect(JSON.stringify(calls[0].body)).not.toContain(rec.key);
     expect((await openSealed(calls[0].body.blob, rec.key)).name).toBe('a.html');
     expect(shareRecord('/w/a.html')).toEqual(rec);
-    expect(shareLink(rec)).toBe(`https://nekkoagent.com/s/AAAAAAAAAAAAAAAAAAAAAA#k=${rec.key}`);
+    expect(shareLink(rec)).toBe(`https://app.nekkoagent.com/s/AAAAAAAAAAAAAAAAAAAAAA#k=${rec.key}`);
   });
 
   it('sends a new version only when the file changed, with the same key', async () => {

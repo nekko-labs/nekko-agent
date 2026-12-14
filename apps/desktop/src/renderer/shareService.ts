@@ -18,7 +18,7 @@ export interface ShareDetail {
 export interface Suggestion { email: string; name: string | null; org: string | null }
 
 /** Where a share opens; the key goes after `#k=`. */
-export const SHARE_SITE = 'https://nekkoagent.com/s/';
+export const SHARE_SITE = 'https://app.nekkoagent.com/s/';
 export const shareLink = (r: { id: string; key: string }) => `${SHARE_SITE}${r.id}#k=${r.key}`;
 
 /** What this computer remembers about one shared path. */

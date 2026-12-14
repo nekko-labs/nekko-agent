@@ -40,7 +40,7 @@ public struct SharedLink: Equatable, Hashable, Sendable {
     }
 
     /// The share's page on the web, with the key in the fragment no browser sends anywhere.
-    public var web: URL { URL(string: "https://nekkoagent.com/s/\(id)#k=\(key)")! }
+    public var web: URL { URL(string: "https://app.nekkoagent.com/s/\(id)#k=\(key)")! }
 
     static func isToken(_ s: String, length: Int) -> Bool {
         s.utf8.count == length && s.utf8.allSatisfy { b in
