@@ -375,9 +375,14 @@ test('privacy disclosures match consent, session identity, disabled recording, r
   // Every form that records the policy version records the one the page shows, so they never drift.
   const shown = /Version (\d{4}-\d{2}-\d{2}) ·/.exec(policy)?.[1];
   assert.ok(shown, 'privacy.html shows its version');
-  for (const form of ['apps/website/site.js', 'apps/website/account/app.js', 'apps/desktop/src/renderer/components/cloud/CloudSignIn.tsx']) {
+  for (const form of ['apps/website/site.js', 'apps/website/account/app.js']) {
     assert.match(read(form), new RegExp(`policyVersion: '${shown}'`), form);
   }
+  // Desktop and Local Web UI use the same daemon request since #4988.
+  assert.match(read('apps/desktop/src/renderer/components/cloud/CloudSignIn.tsx'), /window\.nekko\.waitlistJoin\(/);
+  const daemon = read('crates/nekkod/src/feedback.rs');
+  assert.match(daemon, /"policyVersion": WAITLIST_POLICY_VERSION,/);
+  assert.ok(daemon.includes('const WAITLIST_POLICY_VERSION: &str = "' + shown + '";'));
   // Setup agrees to both documents at once, so it records the newer of the two versions.
   const terms = /Version (\d{4}-\d{2}-\d{2}) ·/.exec(read('apps/website/terms.html'))?.[1];
   assert.ok(terms, 'terms.html shows its version');
