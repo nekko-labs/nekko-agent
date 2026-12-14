@@ -111,12 +111,8 @@
 .git-check-name { flex-basis: 100%; font-size: 12px; color: var(--ink); min-width: 0; }
 .git-check-actions { display: flex; align-items: center; gap: 4px; min-width: 0; margin-left: -4px; }
 
-/* Cleanup: two count lines and the review. */
+/* Cleanup: the monitor line and the review. */
 .git-cleanup { display: flex; flex-direction: column; gap: 4px; }
-.git-cleanup__head { display: flex; align-items: baseline; gap: 8px; }
-.git-cleanup__head .git-label { margin: 0; }
-.git-cleanup__head .git-link { margin-left: auto; font-size: 11px; }
-.git-cleanup__review { align-self: flex-start; margin-top: 4px; }
 .git-bar { height: 3px; border-radius: 2px; background: var(--line); overflow: hidden; }
 .git-bar i { display: block; height: 100%; background: var(--info); transition: width var(--dur-slow) var(--ease-out); }
 .git-count { display: flex; align-items: center; gap: 8px; min-height: 26px; font-size: 12px; color: var(--ink-soft); }
@@ -139,16 +135,57 @@
 .git-review__kept { display: flex; align-items: center; gap: 6px; }
 .git-review__foot { display: flex; justify-content: flex-end; margin-top: 6px; }
 
-/* The dock monitor. */
+/* The dock monitor: counts and the scope on one line, then rows, then one cleanup line. */
 .git-monitor { --git-bg: var(--surface); padding: 8px 12px 12px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .git-monitor__note { margin: 0; padding: 12px; font-size: 12px; }
-.git-monitor .git-group + .git-group { margin-top: 4px; }
+.git-monitor .git-group + .git-group { margin-top: 0; }
+.git-monitor__top { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.git-tally { display: flex; flex: none; gap: 20px; margin: 0; }
+/* Read-only counts: number over word, the number in its state colour. */
+.git-tally__item { display: flex; flex-direction: column-reverse; align-items: flex-start; }
+.git-tally__num { margin: 0; font-size: 16px; line-height: 20px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink); }
+.git-tally__item[data-group="needsYou"] .git-tally__num { color: var(--attention); }
+.git-tally__item[data-group="ready"] .git-tally__num { color: var(--success); }
+.git-tally__item[data-zero] .git-tally__num { color: var(--ink-faint); }
+.git-tally__label { font-size: 11px; line-height: 14px; color: var(--ink-faint); white-space: nowrap; }
+.git-group__more { align-self: flex-start; margin: 2px 0 0 28px; font-size: 11px; }
+.git-monitor .git-group { display: flex; flex-direction: column; }
+.git-group__fold { align-items: center; align-self: flex-start; border: 0; background: none; padding: 0; cursor: pointer; }
+.git-group__fold:hover { color: var(--ink); }
+.git-group__fold svg { transition: transform var(--dur-fast) var(--ease-out); }
+.git-group__body { display: flex; flex-direction: column; animation: git-open var(--dur-med) var(--ease-out); }
+@media (prefers-reduced-motion: reduce) { .git-group__body { animation: none; } }
+/* Scope: a quiet field-like button, its menu with the org switches and the repositories. */
+/* A long repo name truncates in the button rather than pushing it to its own line. */
+.git-anchor { position: relative; flex: 0 1 auto; min-width: 48px; max-width: 100%; margin-left: auto; }
+.git-scope-btn { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; height: 28px; padding: 0 4px 0 8px; border: 0; border-radius: 8px; background: var(--q-wash); color: var(--ink-soft); font-size: 12px; cursor: pointer; transition: color var(--dur-fast) var(--ease-out); }
+.git-scope-btn:hover, .git-scope-btn[aria-expanded="true"] { color: var(--ink); }
+.git-scope-btn svg { flex: none; transition: transform var(--dur-fast) var(--ease-out); }
+.git-menu__label { margin: 4px 10px 4px; font-size: 11px; font-weight: 600; color: var(--ink-faint); }
+.git-scope-menu__org, .git-scope-menu__repo { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 10px; border-radius: 8px; font-size: 12px; color: var(--ink); min-width: 0; }
+.git-scope-menu__org:not([data-on]) > .truncate { color: var(--ink-faint); }
+.git-scope-menu__org > .truncate, .git-scope-menu__repo > .truncate { flex: 1; min-width: 0; }
+.git-scope-menu__org .quiet-switch { transform: scale(0.8); margin: -2px -4px; }
+.git-scope-menu__count { font-size: 11px; color: var(--ink-faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.git-scope-menu__repos { display: flex; flex-direction: column; max-height: 240px; overflow-y: auto; }
+.git-scope-menu__repo { width: 100%; border: 0; background: none; text-align: left; cursor: pointer; }
+.git-scope-menu__repo:hover, .git-scope-menu__repo:focus-visible { background: var(--q-wash); outline: none; }
+.git-scope-menu__repo[aria-pressed="true"] { color: var(--accent); }
+.git-scope-menu__repo [data-faint], .git-scope-menu__owner { color: var(--ink-faint); }
+.git-scope-menu__check { display: inline-grid; place-items: center; width: 14px; flex: none; }
+.git-scope-menu__find { display: flex; align-items: center; gap: 8px; margin: 2px 4px 6px; padding: 0 10px; height: 30px; border-radius: 8px; background: var(--q-wash); color: var(--ink-faint); }
+.git-scope-menu__find input { flex: 1; min-width: 0; border: 0; background: none; color: var(--ink); font-size: 12px; outline: none; }
+.git-scope-menu__none { padding: 6px 10px; margin: 0; }
+/* Cleanup in the monitor: one line, the bar under it while checking. */
+.git-cleanup__line { display: flex; align-items: center; gap: 8px; min-height: 26px; font-size: 12px; color: var(--ink-soft); }
+.git-cleanup__line > svg { flex: none; color: var(--ink-faint); }
+.git-cleanup__text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.git-cleanup__line .git-faint { font-size: 12px; }
 .git-monitor .git-pr__main { padding-inline: 4px; }
 .git-monitor .git-pr__more { padding-left: 8px; padding-right: 4px; }
 .git-monitor .git-pr[data-open] .git-pr__actions { padding-left: 28px; }
 .git-monitor .git-hunk { white-space: pre-wrap; overflow-wrap: anywhere; }
 .git-monitor .git-comment__body { padding-left: 0; }
-.git-monitor__rule { margin-block: 4px !important; }
 
 /* The page. */
 .git-page { --git-bg: var(--paper); container-type: inline-size; display: flex; flex-direction: column; gap: var(--q-group); padding: var(--q-pad) calc(var(--q-pad) * 1.5); min-height: 0; flex: 1; overflow: auto; }

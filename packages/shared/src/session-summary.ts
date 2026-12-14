@@ -35,6 +35,8 @@ export type SessionMeta = Omit<Session, 'messages'>;
 export type LoopPhase = 'building' | 'verifying' | 'shipping';
 
 export interface SessionSummary extends SessionMeta {
+  /** The chat host is holding an unsent composer draft. Absence means none known. */
+  hasComposerDraft?: boolean;
   /** Armed watches, including ones due while the chat is busy. Supplied by the host. */
   activeWatchCount?: number;
   /** Background tasks of its Claude Code that are watching something for the chat. Supplied by the host. */

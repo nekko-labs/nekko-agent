@@ -1,0 +1,149 @@
+import SwiftUI
+
+/// The composer's + (nekko-designs/composer-add-menu-design.html): one floating surface of large
+/// rows with a second line. What to attach comes first; the chat's mode sits last and opens in place.
+/// A row's action runs once the popover has gone, so a picker it opens is never dismissed with it.
+struct ComposerAddMenu<Content: View>: View {
+    var identifier: String
+    /// Where the arrow points: `.top` opens the menu below the + (New chat, high on the screen),
+    /// `.bottom` above it (a chat's box at the foot of the screen).
+    var arrowEdge: Edge = .bottom
+    @ViewBuilder var content: () -> Content
+    @State private var open = false
+    @State private var pending: (() -> Void)?
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        Button {
+            // As Messages: the keyboard steps aside, so the menu has the room to open fully.
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            open = true
+        } label: {
+            ComposerGlyph(name: "plus").foregroundStyle(open ? palette.accent : palette.inkSoft)
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Add")
+        .accessibilityIdentifier(identifier)
+        .popover(isPresented: $open, arrowEdge: arrowEdge) {
+            VStack(alignment: .leading, spacing: 0) { content() }
+                .padding(8)
+                .frame(width: 300)
+                .fixedSize(horizontal: false, vertical: true)
+                .presentationCompactAdaptation(.popover)
+                .environment(\.addMenuRun) { action in
+                    pending = action
+                    open = false
+                }
+                .onDisappear {
+                    pending?()
+                    pending = nil
+                }
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /// Closes the + menu, then runs the row's action.
+    @Entry var addMenuRun: (@escaping () -> Void) -> Void = { $0() }
+}
+
+/// One row: a symbol, a title and a faint line under it; the selected one in the accent with a check.
+struct AddMenuRow: View {
+    var title: LocalizedStringKey
+    var detail: LocalizedStringKey? = nil
+    var symbol: String
+    var selected = false
+    var identifier: String
+    var action: () -> Void
+    @Environment(\.addMenuRun) private var run
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        Button { run(action) } label: {
+            AddMenuLabel(title: title, detail: detail, symbol: symbol, selected: selected) {
+                if selected { Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(palette.accent) }
+            }
+        }
+        .buttonStyle(AddMenuPress())
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier(identifier)
+    }
+}
+
+/// A row that opens in place into more rows: the chevron turns down and they fade in under it.
+struct AddMenuSubmenu<Children: View>: View {
+    var title: LocalizedStringKey
+    var detail: LocalizedStringKey? = nil
+    var symbol: String
+    var identifier: String
+    @ViewBuilder var children: () -> Children
+    @State private var open = false
+    @Environment(\.palette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(reduceMotion ? .easeOut(duration: 0.2) : .smooth(duration: 0.26)) { open.toggle() }
+            } label: {
+                AddMenuLabel(title: title, detail: detail, symbol: symbol, selected: false) {
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(palette.inkFaint)
+                        .rotationEffect(.degrees(open ? 90 : 0))
+                }
+            }
+            .buttonStyle(AddMenuPress())
+            .accessibilityValue(open ? Text("Expanded") : Text("Collapsed"))
+            .accessibilityIdentifier(identifier)
+            if open {
+                // A long list (skills) scrolls inside the menu instead of pushing it off the screen.
+                ScrollView { VStack(alignment: .leading, spacing: 0) { children() } }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(maxHeight: 300)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, 14)
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: -6)))
+            }
+        }
+    }
+}
+
+/// The faint rule between kinds of rows.
+struct AddMenuRule: View {
+    var body: some View {
+        Rectangle().fill(.primary.opacity(0.08)).frame(height: 1).padding(.horizontal, 12).padding(.vertical, 6)
+    }
+}
+
+private struct AddMenuLabel<Trailing: View>: View {
+    var title: LocalizedStringKey
+    var detail: LocalizedStringKey?
+    var symbol: String
+    var selected: Bool
+    @ViewBuilder var trailing: () -> Trailing
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Image(systemName: symbol).font(.title3).foregroundStyle(palette.ink).frame(width: 28)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.body.weight(.medium)).foregroundStyle(selected ? palette.accent : palette.ink)
+                if let detail { Text(detail).font(.footnote).foregroundStyle(palette.inkFaint).lineLimit(2) }
+            }
+            Spacer(minLength: 8)
+            trailing()
+        }
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .frame(minHeight: 56)
+        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct AddMenuPress: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(.primary.opacity(configuration.isPressed ? 0.07 : 0), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}

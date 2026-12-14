@@ -1,41 +1,62 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { pickBrief, promptFor, resolveProvider, startedMarker } from './nekko-fix-pr.mjs';
-import { agentPrompt, marker } from './queue-repair.mjs';
+import { pickHandoff, promptFor, repairStatus, resolveProvider, startedMarker } from './nekko-fix-pr.mjs';
+import { agentNotice, marker } from './queue-repair.mjs';
 
 const HEAD = 'a'.repeat(40);
 const OLD = 'b'.repeat(40);
-const handoff = (sha, kind = 'ci') => ({ body: `${agentPrompt(kind, { branch: 'feat/x', head: sha, jobs: [{ name: 'daemon', url: 'https://x/1' }] })}\n\n${marker(`agent-${kind}`, sha)}`, createdAt: '2026-12-01T00:00:00Z' });
+const PRIVATE = 'PRIVATE_WORKER_INSTRUCTIONS_123';
+const LEGACY = 'DO_NOT_INJECT_LEGACY_COMMENT_TEXT';
+const handoff = (sha, kind = 'ci') => ({ body: agentNotice(kind, sha), user: { login: 'nekko-agent[bot]', type: 'Bot' } });
 
-test("reads queue repair's hand-off for the current head", () => {
-  const pick = pickBrief([handoff(HEAD)], HEAD);
-  assert.equal(pick.kind, 'ci');
-  assert.match(pick.brief, /^Nekko: `gate` is red/);
-  assert.doesNotMatch(pick.brief, /queue-repair:agent/);
+test('the worker reads only the kind from a trusted, current-head hand-off', () => {
+  assert.deepEqual(pickHandoff([handoff(HEAD)], HEAD), { kind: 'ci' });
+  const legacy = { ...handoff(HEAD), body: `${LEGACY}\n\n${marker('agent-ci', HEAD)}` };
+  assert.deepEqual(pickHandoff([legacy], HEAD), { kind: 'ci' });
+  const prompt = promptFor({ number: 7, branch: 'feat/x', head: HEAD, ...pickHandoff([legacy], HEAD), instructions: PRIVATE });
+  assert.match(prompt, new RegExp(PRIVATE));
+  assert.doesNotMatch(prompt, new RegExp(LEGACY));
+  assert.doesNotMatch(handoff(HEAD).body, new RegExp(PRIVATE));
 });
 
-test('a hand-off for an older head is not acted on', () => {
-  assert.match(pickBrief([handoff(OLD)], HEAD).skip, /no hand-off/);
+test('stale, abbreviated, unknown and untrusted hand-offs are not acted on', () => {
+  const app = handoff(HEAD).user;
+  for (const comment of [handoff(OLD),
+    { user: app, body: marker('agent-ci', HEAD.slice(0, 8)) },
+    { user: app, body: marker('agent-unknown', HEAD) },
+    { user: app, body: `${marker('agent-ci', HEAD)}\ntrailing text` },
+    { body: marker('agent-ci', HEAD), user: { login: 'nekko-agent', type: 'User' } },
+    { body: marker('agent-ci', HEAD), user: { login: 'another-app[bot]', type: 'Bot' } },
+  ]) assert.match(pickHandoff([comment], HEAD).skip, /no hand-off/);
 });
 
 test('the newest hand-off at this head wins', () => {
-  assert.equal(pickBrief([handoff(HEAD, 'conflict'), handoff(HEAD, 'ci')], HEAD).kind, 'ci');
+  assert.deepEqual(pickHandoff([handoff(HEAD, 'conflict'), handoff(HEAD, 'ci')], HEAD), { kind: 'ci' });
 });
 
 test('a PR already claimed at this head is left alone', () => {
-  const claimed = { body: `Nekko Agent is on it. ${startedMarker(HEAD)}`, createdAt: '2026-12-01T00:01:00Z' };
-  assert.match(pickBrief([handoff(HEAD), claimed], HEAD).skip, /already taken/);
-  assert.equal(pickBrief([handoff(HEAD), { body: startedMarker(OLD) }], HEAD).kind, 'ci');
+  assert.match(pickHandoff([handoff(HEAD), { body: startedMarker(HEAD) }], HEAD).skip, /already taken/);
+  assert.deepEqual(pickHandoff([handoff(HEAD), { body: startedMarker(OLD) }], HEAD), { kind: 'ci' });
 });
 
-test('the prompt keeps the house rules and leaves pushing to the caller', () => {
-  const p = promptFor({ number: 7, branch: 'feat/x', head: HEAD, brief: pickBrief([handoff(HEAD)], HEAD).brief });
-  assert.match(p, /#7/);
-  assert.match(p, /AGENTS\.md/);
-  assert.match(p, /Do not push/);
-  assert.match(p, /\.github\/workflows/);
-  assert.match(p, /no AI attribution/);
-  assert.doesNotMatch(p, /^Nekko: /m);
+test('the local prompt keeps repair guardrails and leaves publishing to the caller', () => {
+  const ci = promptFor({ number: 7, branch: 'feat/x', head: HEAD, kind: 'ci' });
+  assert.match(ci, /#7/);
+  assert.match(ci, /AGENTS\.md/);
+  assert.match(ci, /Do not push, post to GitHub/);
+  assert.match(ci, /\.github\/workflows/);
+  assert.match(ci, /Never weaken tests/);
+  assert.match(ci, /failed checks/);
+  assert.match(promptFor({ number: 7, branch: 'feat/x', head: HEAD, kind: 'conflict' }), /Merge current origin\/main/);
+});
+
+test('success and failure payloads never publish a raw worker reply or error', () => {
+  const reply = `The result includes ${PRIVATE}`;
+  assert.equal(repairStatus({ head: HEAD, pushed: OLD, reply }),
+    'Nekko Agent pushed bbbbbbbb. Check the CI results for this commit.');
+  assert.equal(repairStatus({ head: HEAD, error: reply }),
+    `Nekko Agent did not complete the repair at aaaaaaaa. This PR needs a person.\n\n${marker('needs-human', HEAD)}`);
+  assert.throws(() => repairStatus({ head: HEAD, pushed: reply }), /Invalid repair commit/);
 });
 
 test('a provider kind resolves to the first enabled account of that kind', () => {

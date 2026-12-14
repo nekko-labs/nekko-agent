@@ -363,6 +363,10 @@ impl Workflows {
                 wf.insert(k.into(), v.clone());
             }
         }
+        // The workflow runs in its creator's profile, whichever is active when it fires.
+        if let Some(p) = crate::json::creator_profile(input, &settings) {
+            wf.insert("profileId".into(), p);
+        }
         wf.insert("createdAt".into(), num(now));
         wf.insert("updatedAt".into(), num(now));
         wf.insert("runCount".into(), json!(0));
@@ -659,6 +663,9 @@ impl Workflows {
             // One chat for the whole run, so a verify step sees what build did.
             let name = nekko_js::display(wf.get("name").unwrap_or(&Value::Null));
             let mut fields: Vec<(&'static str, Value)> = vec![("title", json!(format!("{name} \u{b7} run")))];
+            if let Some(p) = wf.get("profileId").filter(|p| p.is_string()) {
+                fields.push(("profileId", p.clone()));
+            }
             if let Some(p) = wf.get("providerId").filter(|v| nekko_js::truthy(Some(v))) {
                 fields.push(("providerId", p.clone()));
             }

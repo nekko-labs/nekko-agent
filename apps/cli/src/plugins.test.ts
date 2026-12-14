@@ -1,6 +1,6 @@
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { PluginValidation } from "@nekko-agent/shared";
 import {
@@ -97,6 +97,11 @@ function client(over: Partial<PluginClient> = {}): PluginClient {
     })),
     pluginsCatalogInspect: vi.fn(async () => ({ ...inspection, release: { version: "1.0.0", commit: "c".repeat(40) } })),
     pluginsCatalogInstall: vi.fn(async () => ({ status: "installed" as const, plugin })),
+    pluginsInspectGit: vi.fn(async (url: string, ref?: string) => ({
+      ...inspection,
+      source: { kind: "git" as const, url, ref, commit: "d".repeat(40) },
+    })),
+    pluginsInstallGit: vi.fn(async () => ({ status: "installed" as const, plugin })),
     pluginsToolAccess: vi.fn(async () => ({ folders: [], policy: "ask" as const })),
     pluginsSetToolAccess: vi.fn(async (_id: string, access: PluginToolAccess) => access),
     customizationsGet: vi.fn(async () => ({
@@ -233,6 +238,33 @@ describe("nekko-agent plugins", () => {
     expect(text).toContain("Full access");
     expect(text).toContain("Runs run.sh before the agent uses a tool");
     expect(text).toContain(`--approve abc123`);
+  });
+
+  it("installs from a Git URL, asking first and saying it is not from the catalog", async () => {
+    const url = "https://github.com/acme/calm";
+    const c = client({
+      pluginsInstallGit: vi.fn(async () => ({
+        status: "needsApproval" as const,
+        inspection: { ...inspection, source: { kind: "git" as const, url, ref: "v1", commit: "d".repeat(40) } },
+      })),
+    });
+    const res = await pluginsCommand(c, ["install"], undefined, false, { git: url, ref: "v1" });
+    expect(c.pluginsInstallGit).toHaveBeenCalledWith(url, "v1", undefined);
+    expect("exitCode" in res && res.exitCode).toBe(4);
+    const text = "output" in res ? String(res.output) : "";
+    expect(text).toContain(`From Git: ${url} (v1), commit dddddddddddd. Not from Nekko's catalog.`);
+    expect(text).toContain(`nekko-agent plugins install --git ${url} --ref v1 --approve abc123`);
+
+    const ok = await pluginsCommand(client(), ["install"], "abc123", false, { git: url });
+    expect(ok).toMatchObject({ output: expect.stringContaining("Installed:") });
+    const seen = await pluginsCommand(client(), ["inspect"], undefined, false, { git: url });
+    expect(String("output" in seen ? seen.output : "")).toContain("From Git:");
+  });
+
+  it("needs a URL for --git, and --ref only with it", async () => {
+    expect("usage" in (await pluginsCommand(client(), ["install"], undefined, false, { git: "" }))).toBe(true);
+    expect("usage" in (await pluginsCommand(client(), ["install", "x.nekko"], undefined, false, { git: "https://a.b/c/d" }))).toBe(true);
+    expect("usage" in (await pluginsCommand(client(), ["install", "x.nekko"], undefined, false, { ref: "v1" }))).toBe(true);
   });
 
   it("turns plugins on and off, and asks for usage without an id", async () => {
@@ -442,9 +474,11 @@ describe("nekko-agent plugins tools", () => {
     const shown = await pluginsCommand(c, ["tools", "com.example.runner"], undefined, false);
     expect((shown as { output: string }).output).toContain("asks before every run");
     expect((shown as { output: string }).output).toContain("No folders yet");
+    // The CLI resolves each folder to a full path: `C:\tmp\work` on Windows.
+    const work = resolve("/tmp/work");
     const set = await pluginsCommand(c, ["tools", "com.example.runner", "guardrails", "/tmp/work"], undefined, false);
-    expect(c.pluginsSetToolAccess).toHaveBeenCalledWith("com.example.runner", { policy: "guardrails", folders: ["/tmp/work"] });
-    expect((set as { output: string }).output).toContain("  /tmp/work");
+    expect(c.pluginsSetToolAccess).toHaveBeenCalledWith("com.example.runner", { policy: "guardrails", folders: [work] });
+    expect((set as { output: string }).output).toContain(`  ${work}`);
     expect(await pluginsCommand(c, ["tools", "com.example.runner", "yolo"], undefined, false)).toHaveProperty("usage");
   });
 });

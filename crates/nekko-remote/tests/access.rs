@@ -323,3 +323,17 @@ fn a_pairing_from_before_derived_relay_credentials_is_replaced_at_start() {
     assert_eq!(saved(&dir)["secret"], cfg["secret"]);
     assert_eq!(saved(&dir)["room"], cfg["room"]);
 }
+
+/// With profiles a chat's attachments are in its profile's folder, not beside
+/// `remote.json` (the machine's): a phone's `session:setAttachments` is checked
+/// against the folder the daemon names for the chat.
+#[test]
+fn a_chat_s_attachments_are_where_the_daemon_says_its_files_are() {
+    let (dir, svc) = registry();
+    assert_eq!(svc.attachments_of("s_1"), Some(dir.path().join("attachments").join("s_1")));
+    let profile = dir.path().join("profiles").join("p_work");
+    let at = profile.clone();
+    svc.set_chat_dir(Arc::new(move |chat: &str| (chat == "s_1").then(|| at.clone())));
+    assert_eq!(svc.attachments_of("s_1"), Some(profile.join("attachments").join("s_1")));
+    assert_eq!(svc.attachments_of("s_unknown"), None, "a chat with no folder has no attachments to point at");
+}

@@ -354,10 +354,12 @@ impl Sandboxes {
             }
             let outcome = async {
                 self.ready_with(&s, settings).await?;
-                if lock(&r.state).signal.as_ref().is_some_and(Cancel::is_cancelled) {
+                let signal = lock(&r.state).signal.clone().unwrap_or_default();
+                if signal.is_cancelled() {
                     return Err("Sandbox execution cancelled".to_string());
                 }
-                r.sandbox.execute(name, call.get("input").unwrap_or(&json!({}))).await
+                // The Stop also ends a grep or glob's search, as on the host.
+                r.sandbox.execute_with(name, call.get("input").unwrap_or(&json!({})), &signal).await
             }
             .await;
             {

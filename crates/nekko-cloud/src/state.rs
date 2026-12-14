@@ -154,14 +154,7 @@ pub struct Synced {
     pub pictures: Vec<String>,
 }
 
-/// One chat's pin decision from one device, stored to merge across devices (decision 0139).
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase", default)]
-pub struct PinsEntry {
-    pub pinned: bool,
-    /// When this pin decision was recorded (ms since epoch). Used for LWW merge.
-    pub at: f64,
-}
+pub use crate::records::PinsEntry;
 
 /// This device's last-pushed pins record.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -275,6 +268,9 @@ pub struct State {
     /// Other devices' current pin decisions: deviceId → chatId → PinsEntry.
     /// Built from pulled `pins` records; never includes this device's own.
     pub device_pins: BTreeMap<String, BTreeMap<String, PinsEntry>>,
+    /// Archive decisions from the optional extension to those same records.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub device_archives: BTreeMap<String, BTreeMap<String, crate::records::ArchiveEntry>>,
     /// Personal project icon decisions for `account` only. Never included in chats or fleet records.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub project_icons: BTreeMap<String, crate::project_icons::SavedIcon>,

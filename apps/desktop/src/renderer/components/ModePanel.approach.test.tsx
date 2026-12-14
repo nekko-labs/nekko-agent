@@ -13,6 +13,7 @@ const skill = (name: string, description = `${name} skill`): SkillDef => ({ ...S
 const store = vi.hoisted(() => ({
   providers: undefined,
   providersLoaded: true,
+  computers: [] as { id: string; name: string; state: string; change: boolean }[],
   settings: {} as Record<string, any>,
   installedSkillDefs: [] as SkillDef[],
   refreshSettings: vi.fn(async () => {}),

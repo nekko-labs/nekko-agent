@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { attachmentName, attachmentOnlyText, pastedFileName, planAttachment, unreadableNote } from './composerAttachments.js';
+import { describe, expect, it, vi } from 'vitest';
+import { attachmentName, attachmentOnlyText, pastedFileName, planAttachment, readComposerImage, unreadableNote } from './composerAttachments.js';
 
 const sighted = { image: 'yes', video: 'yes' } as const;
 const blind = { image: 'no', video: 'no' } as const;
@@ -55,5 +55,31 @@ describe('attachmentOnlyText', () => {
   it('names the files a message carries when nothing was typed', () => {
     expect(attachmentOnlyText(['/Users/a/text-A6CD-1.txt', 'C:\\notes\\plan.md'])).toBe('Attached text-A6CD-1.txt, plan.md');
     expect(attachmentOnlyText([])).toBe('');
+  });
+});
+
+
+describe('readComposerImage', () => {
+  it.each([
+    ['camera.HEIC', 'application/octet-stream'], ['photo.HEIF', ''], ['blob', 'image/heic'],
+  ])('converts %s (%s) before it can enter the preview and outgoing draft', async (name, type) => {
+    const file = new File(['photo'], name, { type });
+    const read = vi.fn().mockResolvedValue('original data URL');
+    const normalize = vi.fn().mockResolvedValue('data:image/jpeg;base64,jpeg');
+    expect(planAttachment(file, '', sighted).kind).toBe('image');
+    expect(planAttachment(file, '', blind).kind).toBe('import');
+    await expect(readComposerImage(file, read, normalize)).resolves.toBe('data:image/jpeg;base64,jpeg');
+    expect(normalize).toHaveBeenCalledWith('original data URL');
+  });
+
+  it('passes other photos through and surfaces missing or failing HEIC conversion', async () => {
+    const jpeg = new File(['jpeg'], 'photo.jpg', { type: 'image/jpeg' });
+    const heic = new File(['bad'], 'photo.heic', { type: 'image/heic' });
+    const read = vi.fn().mockResolvedValue('original data URL');
+    const normalize = vi.fn().mockRejectedValue(new Error('Invalid photo'));
+    await expect(readComposerImage(jpeg, read, normalize)).resolves.toBe('original data URL');
+    expect(normalize).not.toHaveBeenCalled();
+    await expect(readComposerImage(heic, read)).rejects.toThrow('Export this photo as JPEG or PNG');
+    await expect(readComposerImage(heic, read, normalize)).rejects.toThrow('Invalid photo');
   });
 });

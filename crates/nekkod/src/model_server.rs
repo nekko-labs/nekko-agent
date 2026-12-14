@@ -82,7 +82,7 @@ impl Daemon for Processes {
 }
 
 /// This machine as the Engines block and the load policy see it: platform,
-/// graphics cards, and whether they meet flyx's and Basalt's driver and compute floors.
+/// graphics cards, and whether they meet flyx's, Bloomery's and Basalt's driver and compute floors.
 async fn engine_machine(installs: &Installs, gpu: Option<&Value>) -> nekko_engine::engines::Machine {
     nekko_engine::engines::Machine {
         platform: crate::installs::platform().into(),
@@ -96,6 +96,7 @@ async fn engine_machine(installs: &Installs, gpu: Option<&Value>) -> nekko_engin
             .collect(),
         flyx_hw_ok: installs.flyx_hw_ok().await,
         basalt_hw_ok: installs.basalt_hw_ok().await,
+        bloomery_hw_ok: installs.bloomery_hw_ok().await,
     }
 }
 
@@ -216,13 +217,19 @@ impl Env for Surroundings {
                 "airllm": installs.detect("airllm").await,
                 "basalt": installs.detect("basalt").await,
                 "flyx": installs.detect("flyx").await,
+                "bloomery": installs.detect("bloomery").await,
             });
             let chosen =
                 engine_settings(&settings.store.get()).get("chatEngine").and_then(Value::as_str).map(str::to_string);
-            (nekko_engine::engines::in_use(&m, &found, chosen.as_deref()) == "flyx"
-                && installs.flyx_bin_path().is_some())
-            .then(|| "flyx".to_string())
+            match nekko_engine::engines::in_use(&m, &found, chosen.as_deref()) {
+                "flyx" => installs.flyx_bin_path().map(|_| "flyx".to_string()),
+                "bloomery" => installs.bloomery_bin_path().map(|_| "bloomery".to_string()),
+                _ => None,
+            }
         })
+    }
+    fn bloomery_cache_dir(&self) -> Option<String> {
+        Some(self.installs.bloomery_cache_dir())
     }
     fn disk_free(&self, dir: &str) -> Option<f64> {
         let _ = std::fs::create_dir_all(dir);
@@ -253,6 +260,15 @@ impl Env for Surroundings {
     fn on_serving(&self, base_url: String) -> BoxFuture<()> {
         let settings = self.settings.clone();
         Box::pin(async move { ensure_engine_provider(&settings, &base_url).await })
+    }
+    fn gpu_process_memory(&self, pid: u32) -> BoxFuture<Option<(f64, f64)>> {
+        Box::pin(async move {
+            tokio::task::spawn_blocking(move || nekko_machine::procstats::gpu_process_memory(pid))
+                .await
+                .ok()
+                .flatten()
+                .map(|m| (m.dedicated as f64, m.shared as f64))
+        })
     }
 }
 
@@ -382,12 +398,13 @@ impl Server {
         let airllm = self.installs.detect("airllm").await;
         let basalt = self.installs.detect("basalt").await;
         let flyx = self.installs.detect("flyx").await;
+        let bloomery = self.installs.detect("bloomery").await;
         let settings = engine_settings(&self.library.settings());
         // The Engines block's rows: what this machine can run, and which is in use.
         let machine = engine_machine(&self.installs, gpu.as_ref()).await;
         let engines = nekko_engine::engines::list(
             &machine,
-            &json!({ "llama": install, "mlx": mlx, "airllm": airllm, "basalt": basalt, "flyx": flyx }),
+            &json!({ "llama": install, "mlx": mlx, "airllm": airllm, "basalt": basalt, "flyx": flyx, "bloomery": bloomery }),
             settings.get("chatEngine").and_then(Value::as_str),
         );
         m.insert("install".into(), install);
@@ -396,6 +413,7 @@ impl Server {
         m.insert("airllmInstall".into(), airllm);
         m.insert("basaltInstall".into(), basalt);
         m.insert("flyxInstall".into(), flyx);
+        m.insert("bloomeryInstall".into(), bloomery);
         m.insert("engines".into(), engines);
         for k in ["running", "startedAt", "resident", "loading", "log", "port"] {
             if let Some(v) = state.get(k) {

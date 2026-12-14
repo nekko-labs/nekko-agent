@@ -51,6 +51,31 @@ pub struct Installed {
     pub key_id: Option<String>,
     /// Milliseconds since the epoch.
     pub installed_at: u64,
+    /// Where it was fetched from, for a plugin installed from a Git URL (#4825). Absent for a file, a folder or the catalog.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<Source>,
+}
+
+/// A Git repository a plugin was installed from: the URL and ref asked for, and the commit that was read.
+/// An update check fetches the same URL and ref again.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Source {
+    /// Always `git`.
+    pub kind: String,
+    /// The normalised https URL.
+    pub url: String,
+    /// The branch, tag or commit asked for; absent for the repository's default branch.
+    #[serde(rename = "ref", skip_serializing_if = "Option::is_none")]
+    pub git_ref: Option<String>,
+    /// The full commit id that was read.
+    pub commit: String,
+}
+
+impl Source {
+    pub fn git(url: &str, git_ref: Option<&str>, commit: &str) -> Source {
+        Source { kind: "git".into(), url: url.into(), git_ref: git_ref.map(str::to_string), commit: commit.into() }
+    }
 }
 
 /// What installing a package would do, for the consent sheet and `plugins inspect`.
@@ -366,10 +391,31 @@ impl Store {
     /// Installs or updates `pkg`. `approve` is the fingerprint the person was shown;
     /// it is needed for a new plugin and for an update that asks for more.
     pub fn install(&self, pkg: &Package, approve: Option<&str>) -> Result<Outcome, String> {
+        self.install_from(pkg, approve, None)
+    }
+
+    /// [`Store::install`], recording where the package came from.
+    pub fn install_from(
+        &self,
+        pkg: &Package,
+        approve: Option<&str>,
+        source: Option<Source>,
+    ) -> Result<Outcome, String> {
         let inspection = self.inspect(pkg)?;
         if let Some(old) = &inspection.installed
             && old.content_hash == inspection.content_hash
         {
+            // The same bytes from a new place: remember the place, change nothing else.
+            if source.is_some() && old.source != source {
+                let mut moved = old.clone();
+                moved.source = source;
+                let mut state = self.read_state()?;
+                state.retain(|p| p.id != moved.id);
+                state.push(moved.clone());
+                state.sort_by(|a, b| a.id.cmp(&b.id));
+                self.write_state(&state)?;
+                return Ok(Outcome::Unchanged { plugin: moved });
+            }
             return Ok(Outcome::Unchanged { plugin: old.clone() });
         }
         if inspection.needs_approval {
@@ -401,6 +447,7 @@ impl Store {
             verified: pkg.signature.verified,
             key_id: pkg.signature.key_id.clone(),
             installed_at: now_ms(),
+            source,
         };
         self.write_files(&plugin, pkg)?;
 
@@ -478,6 +525,12 @@ fn connector_summary_from(v: &Value) -> Option<ConnectorSummary> {
     })
 }
 
+fn source_from(v: &Value) -> Option<Source> {
+    let s = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
+    (s("kind")? == "git").then_some(())?;
+    Some(Source { kind: "git".into(), url: s("url")?, git_ref: s("ref"), commit: s("commit")? })
+}
+
 fn installed_from(v: &Value) -> Option<Installed> {
     let s = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
     let level = Level::parse(v.get("level")?.as_str()?)?;
@@ -509,5 +562,6 @@ fn installed_from(v: &Value) -> Option<Installed> {
         verified: v.get("verified").and_then(Value::as_bool).unwrap_or(false),
         key_id: s("keyId"),
         installed_at: v.get("installedAt").and_then(Value::as_u64).unwrap_or(0),
+        source: v.get("source").and_then(source_from),
     })
 }

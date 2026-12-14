@@ -374,7 +374,10 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
     if (blobStore) blobStore.registerRoutes(scope);
     registerSync(scope, opts.db, { hasBlobs: !!blobStore, blobStore: blobStore ?? undefined });
     registerBlobs(scope, opts.db, features, blobStore);
-    registerShares(scope, opts.db, features, { mailer: opts.mailer });
+    registerShares(scope, opts.db, features, {
+      mailer: opts.mailer,
+      invites: opts.signIn ? { verify: opts.signIn.verify, deleteAuthUser: opts.deleteAuthUser, lifecycleSink: opts.lifecycleSink } : undefined,
+    });
     if (opts.fleetEnabled) registerFleet(scope, opts.db);
     if (opts.orgsEnabled) registerOrgs(scope, opts.db, { allowedEmails: opts.orgsAllowedEmails });
     // Determine which billing provider to use. billingProvider takes precedence over stripe

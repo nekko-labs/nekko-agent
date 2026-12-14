@@ -26,8 +26,15 @@
 //!   to exit, swaps the `.app` bundle or the AppImage (or installs the
 //!   `.deb` through pkexec) and relaunches it.
 //!
+//! Beyond electron-updater: two release channels (`Channel`). Stable reads
+//! `/releases/latest`, which GitHub never points at a prerelease. Nightly
+//! reads the releases list and takes the highest `vMAJOR.MINOR.PATCH` among
+//! the published ones, prerelease or not (`pick_release_tag`), since every
+//! nightly is published as a prerelease and every stable release was one
+//! first (docs/decisions/0178).
+//!
 //! Left out: differential (blockmap) downloads, staged rollouts and
-//! `minimumSystemVersion` (this app's feeds have none), prerelease channels.
+//! `minimumSystemVersion` (this app's feeds have none).
 
 use base64::Engine;
 use serde::{Deserialize, Serialize};
@@ -217,6 +224,51 @@ pub fn channel_file(platform: Platform, arch: &str) -> String {
         Platform::Linux if arch == "x64" => "latest-linux.yml".into(),
         Platform::Linux => format!("latest-linux-{arch}.yml"),
     }
+}
+
+/// Which releases an install updates to: Settings → Updates, `updates.channel`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Channel {
+    /// The weekly release: GitHub's latest (never a prerelease). The default.
+    #[default]
+    Stable,
+    /// Every nightly prerelease, and every stable release too.
+    Nightly,
+}
+
+impl Channel {
+    /// The setting's value; anything but `"nightly"` is stable.
+    pub fn from_setting(v: Option<&str>) -> Self {
+        if v == Some("nightly") { Self::Nightly } else { Self::Stable }
+    }
+}
+
+/// The GitHub REST API's base for a release host: api.github.com for
+/// github.com, `<host>/api/v3` otherwise (GitHub Enterprise, and the test server).
+pub fn github_api_base(host: &str) -> String {
+    let host = host.trim_end_matches('/');
+    if host == "https://github.com" { "https://api.github.com".into() } else { format!("{host}/api/v3") }
+}
+
+/// The nightly channel's release: from the API's releases list (newest
+/// first), the highest version among the published `vMAJOR.MINOR.PATCH`
+/// tags, prerelease or not. Drafts (a nightly whose build has not finished)
+/// and other tags (`pr-media-*` evidence, `nightly/...` counters) never count.
+pub fn pick_release_tag(releases: &Value) -> Option<String> {
+    let tag_shape = |t: &str| {
+        let mut parts = t.strip_prefix('v')?.split('.');
+        let ok = (0..3).all(|_| parts.next().is_some_and(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit())));
+        (ok && parts.next().is_none()).then_some(())
+    };
+    releases
+        .as_array()?
+        .iter()
+        .filter(|r| r.get("draft").and_then(Value::as_bool) != Some(true))
+        .filter_map(|r| r.get("tag_name").and_then(Value::as_str))
+        .filter(|t| tag_shape(t).is_some())
+        .filter_map(|t| crate::semver::parse(&t[1..]).map(|v| (v, t)))
+        .max_by(|a, b| crate::semver::compare(&a.0, &b.0))
+        .map(|(_, t)| t.to_string())
 }
 
 /// How the app was installed on Linux (`resources/package-type`); an
@@ -859,6 +911,39 @@ fn libc_setsid() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nightly_takes_the_highest_published_version_tag() {
+        let list = json!([
+            { "tag_name": "v0.11.1009", "draft": true, "prerelease": true },
+            { "tag_name": "pr-media-11", "draft": false, "prerelease": true },
+            { "tag_name": "v0.11.1008", "draft": false, "prerelease": true },
+            { "tag_name": "v0.11.1007", "draft": false, "prerelease": false },
+            { "tag_name": "v0.11.1000-rc.1", "draft": false, "prerelease": true },
+            { "tag_name": "nightly/desktop/v0.11.1010", "draft": false, "prerelease": true },
+            { "tag_name": "v0.10.1024", "draft": false, "prerelease": false },
+        ]);
+        assert_eq!(pick_release_tag(&list).as_deref(), Some("v0.11.1008"));
+        // Numeric, not string, order: 0.9.5 is below 0.10.1000.
+        let list = json!([{ "tag_name": "v0.9.5" }, { "tag_name": "v0.10.1000" }]);
+        assert_eq!(pick_release_tag(&list).as_deref(), Some("v0.10.1000"));
+        assert_eq!(pick_release_tag(&json!([{ "tag_name": "v1.2.3", "draft": true }])), None);
+        assert_eq!(pick_release_tag(&json!({ "message": "API rate limit exceeded" })), None);
+    }
+
+    #[test]
+    fn the_channel_setting_defaults_to_stable() {
+        assert_eq!(Channel::from_setting(None), Channel::Stable);
+        assert_eq!(Channel::from_setting(Some("stable")), Channel::Stable);
+        assert_eq!(Channel::from_setting(Some("beta")), Channel::Stable);
+        assert_eq!(Channel::from_setting(Some("nightly")), Channel::Nightly);
+    }
+
+    #[test]
+    fn the_api_base_follows_the_release_host() {
+        assert_eq!(github_api_base("https://github.com"), "https://api.github.com");
+        assert_eq!(github_api_base("http://127.0.0.1:5000/"), "http://127.0.0.1:5000/api/v3");
+    }
 
     #[test]
     fn appimage_keeps_a_user_chosen_name() {

@@ -104,7 +104,7 @@ export interface EngineInstall {
 }
 
 /** The engines that can run a chat model. */
-export type ChatEngineId = 'llama' | 'mlx' | 'omlx' | 'basalt' | 'squid5090' | 'airllm' | 'flyx';
+export type ChatEngineId = 'llama' | 'mlx' | 'omlx' | 'basalt' | 'squid5090' | 'airllm' | 'flyx' | 'bloomery';
 
 /**
  * One row of the Models page's Engines block, as the daemon decides it for
@@ -126,7 +126,7 @@ export interface EngineOption {
   /** Among the usable engines; absent when there is only one to pick from. */
   labels?: Array<'fastest' | 'stable'>;
   /** The install channel's runtime id, when Nekko installs this engine itself. */
-  runtime?: 'llama' | 'mlx' | 'airllm' | 'flyx' | 'basalt';
+  runtime?: 'llama' | 'mlx' | 'airllm' | 'flyx' | 'basalt' | 'bloomery';
   installed?: boolean;
   version?: string;
   source?: EngineSource;
@@ -134,8 +134,8 @@ export interface EngineOption {
   inUse?: boolean;
 }
 
-/** The managed runtimes the model server installs: llama.cpp, stable-diffusion.cpp, MLX, AirLLM, flyx and Basalt. */
-export type EngineRuntime = 'llama' | 'diffusion' | 'mlx' | 'airllm' | 'flyx' | 'basalt';
+/** The managed runtimes the model server installs: llama.cpp, stable-diffusion.cpp, MLX, AirLLM, flyx, Basalt and Bloomery. */
+export type EngineRuntime = 'llama' | 'diffusion' | 'mlx' | 'airllm' | 'flyx' | 'basalt' | 'bloomery';
 
 export interface EngineInstallPreview {
   runtime: EngineRuntime;
@@ -179,6 +179,8 @@ export interface ImageCompanionStatus {
   }>;
   ready: boolean;
   missingBytes: number;
+  /** Optional licensed VAE, offered only while the full decoder is absent. */
+  officialDecoder?: { licenseUrl: string; bytes: number };
   /** Steps and CFG scale the family is tuned for. */
   defaults: { steps: number; cfgScale: number };
   /** Whether the family creates from text, edits a given image, or both. */
@@ -322,6 +324,8 @@ export interface EngineStatus {
   airllmInstall?: EngineInstall;
   /** flyx (NVIDIA RTX 30 series or newer on Windows/Linux); `available` is empty elsewhere. */
   flyxInstall?: EngineInstall;
+  /** Bloomery (NVIDIA RTX 30 series or newer on Windows/Linux, or a DGX Spark); `available` is empty elsewhere. */
+  bloomeryInstall?: EngineInstall;
   running: boolean;
   startedAt?: number;
   resident: ResidentModel[];

@@ -70,6 +70,7 @@ export interface CloudStatus {
     kinds?: { chats: boolean; library: boolean; reusable?: boolean | null; prefs?: boolean | null };
     /** Advances when a saved prompt or personal skill was applied to the local store. */
     reusableVersion?: number;
+  chatMetadataVersion?: number;
     /** Advances when part of the person's look came from another computer (#4335). */
     prefsVersion?: number;
     recoveryConfirmed: boolean;

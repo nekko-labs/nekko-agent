@@ -76,7 +76,7 @@ async fn resolve(ctx: &Ctx, req: &Request) -> Result<(PathBuf, Option<&'static s
     })
     .await??;
     let git_block = check_git(&root).await?;
-    let key = checkout_project_key(&ctx.workspace, &root, &repo, read_origin).await;
+    let key = checkout_project_key(&crate::workspace::active(ctx), &root, &repo, read_origin).await;
     if key.as_deref() != Some(req.project_key.as_str()) {
         return Err(STALE.into());
     }

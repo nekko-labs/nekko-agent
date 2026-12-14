@@ -5,7 +5,7 @@ import { hasAppChrome } from '../chrome.js';
 
 /**
  * The Plugins page (#4666): the plugin manager from Settings › Plugins as its
- * own destination under More, next to Skills and Connectors.
+ * own destination under Extras, next to Skills and Connectors.
  */
 export function PluginsView() {
   return (

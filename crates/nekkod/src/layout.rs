@@ -9,7 +9,10 @@
 //! knows exits with [`NEWER_LAYOUT_EXIT`] for its launcher to explain.
 //!
 //! The flat layout every build so far has used is version 1. A folder with
-//! no file is version 1, and the file is written then. The check fails safe:
+//! no file is version 1, and the file is written then. Version 2 is a folder
+//! per profile (`profiles/migrate.rs` moves a flat folder there, behind
+//! Experimental > Profiles); this build reads both. The guard shipped in a
+//! release (#4564) before any build wrote 2. The check fails safe:
 //! a file this build cannot read (not JSON, no whole-number `version`, a
 //! version below 1, or an I/O error other than "not found") is treated as a
 //! newer layout and left untouched, because only a layout migration writes
@@ -22,29 +25,36 @@ use std::path::Path;
 /// version". Next to `datalock::LOCKED_EXIT` (3) and a bad config (2).
 pub const NEWER_LAYOUT_EXIT: u8 = 4;
 pub const LAYOUT_FILE: &str = "layout.json";
-/// The layout this build reads and writes: the flat one.
-pub const CURRENT: u64 = 1;
+/// The flat layout: what a folder with no layout file is.
+pub const FLAT: u64 = 1;
+/// The newest layout this build reads: a folder per profile.
+pub const CURRENT: u64 = 2;
 
 /// Refuse a data folder whose layout is newer than [`CURRENT`] (or unreadable),
-/// and record [`CURRENT`] in one that has no layout file yet. The error says
-/// why, for stderr.
-pub fn check(data_dir: &Path) -> Result<(), String> {
+/// and record [`FLAT`] in one that has no layout file yet. The folder's
+/// layout, or the error saying why, for stderr.
+pub fn check(data_dir: &Path) -> Result<u64, String> {
+    check_with(data_dir, CURRENT)
+}
+
+/// [`check`] for a build whose newest layout is `known`.
+pub fn check_with(data_dir: &Path, known: u64) -> Result<u64, String> {
     let path = data_dir.join(LAYOUT_FILE);
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             // Not being able to record it is no reason to refuse: a missing
             // file already means this layout.
-            if let Err(e) = nekko_settings::write_json_atomic(&path, &serde_json::json!({ "version": CURRENT })) {
+            if let Err(e) = nekko_settings::write_json_atomic(&path, &serde_json::json!({ "version": FLAT })) {
                 eprintln!("nekkod: could not write {}: {e}", path.display());
             }
-            return Ok(());
+            return Ok(FLAT);
         }
         Err(e) => return Err(refusal(data_dir, &format!("{LAYOUT_FILE} could not be read ({e})"))),
     };
     match version(&text) {
-        Some(v) if v <= CURRENT => Ok(()),
-        Some(v) => Err(refusal(data_dir, &format!("its layout is version {v}; this build knows version {CURRENT}"))),
+        Some(v) if v <= known => Ok(v),
+        Some(v) => Err(refusal(data_dir, &format!("its layout is version {v}; this build knows version {known}"))),
         None => Err(refusal(data_dir, &format!("{LAYOUT_FILE} is not a layout this build can read"))),
     }
 }
@@ -91,11 +101,27 @@ mod tests {
     #[test]
     fn a_newer_version_is_refused_and_left_as_it_was() {
         let dir = tempfile::tempdir().unwrap();
-        write(dir.path(), "{ \"version\": 2 }");
-        let err = check(dir.path()).expect_err("version 2 is refused");
+        write(dir.path(), "{ \"version\": 3 }");
+        let err = check(dir.path()).expect_err("version 3 is refused");
         assert!(err.contains("newer version of Nekko Agent"), "{err}");
-        assert!(err.contains("version 2"), "{err}");
+        assert!(err.contains("version 3"), "{err}");
+        assert_eq!(read(dir.path()), "{ \"version\": 3 }");
+    }
+
+    /// A migrated folder (layout 2) opens here, and is still refused by a
+    /// build that knows only the flat layout, as the guard shipped (#4564).
+    #[test]
+    fn a_folder_per_profile_opens_here_and_is_refused_by_a_flat_only_build() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), "{ \"version\": 2 }");
+        assert_eq!(check(dir.path()), Ok(2));
+        let err = check_with(dir.path(), FLAT).expect_err("a build that knows version 1 refuses version 2");
+        assert!(err.contains("newer version of Nekko Agent") && err.contains("version 2"), "{err}");
         assert_eq!(read(dir.path()), "{ \"version\": 2 }");
+        // A new folder is still flat, whatever this build could read.
+        let fresh = tempfile::tempdir().unwrap();
+        assert_eq!(check(fresh.path()), Ok(FLAT));
+        assert_eq!(read(fresh.path()), "{\n  \"version\": 1\n}");
     }
 
     #[test]

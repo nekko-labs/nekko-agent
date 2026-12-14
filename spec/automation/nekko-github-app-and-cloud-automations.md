@@ -17,9 +17,15 @@ Nekko does work around your repositories: it keeps ready PRs merging, fixes the 
 - **Talk to it with `@nekko-agent`.** On an issue or PR, `@nekko-agent review`, `approve`, `fix`, `update`, or any question asks the bot (`/nekko <command>` is a short alias). Only people with write access can ask. `@nekko` is never used, because it would notify an unrelated GitHub user; `@nekko-agent` notifies nobody, since the App holds that name. Details, and what Free and Pro each get: [Talking to Nekko Agent](nekko-agent-mentions.md) ([0140](../../docs/decisions/0140-talk-to-nekko-agent-by-mention-free-polls-pro-routes.md)).
 - **Nekko Cloud decides, it doesn't run.** Cloud keeps the triggers (GitHub events, schedules, a tap on the phone), the rules that say what each one starts, and the record of every run. It never checks out your code, runs your scripts or skills, or calls a model.
 - **The work runs where you already pay for it:** in your repo's GitHub Actions, or on a computer in your fleet running Nekko with your own models and keys. A rule names where it runs and what to do when that place is unavailable.
-- **Stuck PRs fix themselves.** A ready PR that conflicts with main or whose checks stay red first gets the mechanical repair on GitHub Actions. If it needs judgment, a fleet computer fixes it, pushes as the bot and says what it did. If no computer can, or it tries three times without success, the PR is labelled `needs-human` with the reason.
+- **Stuck PRs fix themselves.** A ready PR that conflicts with main or whose checks stay red first gets the mechanical repair on GitHub Actions. If it needs judgment, a worker fixes it, pushes to the branch, and posts a status update. If no worker can, or the retry budget is spent, the PR is labelled `needs-human`.
 - **Updates keep arriving.** When an engine runtime Nekko ships releases a new version, Cloud notices and starts the update workflow, which opens a PR as the bot.
 - **One place to see it.** The Automations tab lists Cloud rules and their runs beside scheduled tasks and CI runners, on the desktop and the phones. `[planned, phase 5]`
+
+## Private repair instructions
+
+The polling repair implementation builds the prompt on the worker from the repair kind, the PR, and optional private local instructions. The worker uses only a matching head and known kind from the configured App; it does not turn comment text into instructions. GitHub publishes status and commit identifiers, never the prompt, raw reply or worker diagnostics. Details stay in the Nekko chat and are subject to the worker’s model and chat settings. Local fixture tests cover the hand-off and outcome bodies; live automated repair is not yet verified with this change.
+
+Cloud dispatch is planned. It can route the repair kind and head to an authorized worker without storing the assembled prompt or publishing a job link on GitHub. The worker still assembles the prompt. Cloud unavailability must never cause a prompt to be posted publicly.
 
 ## Never changes
 

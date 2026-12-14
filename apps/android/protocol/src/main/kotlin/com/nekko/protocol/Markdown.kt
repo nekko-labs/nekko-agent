@@ -4,8 +4,8 @@ package com.nekko.protocol
  * Enough Markdown for agent replies, without a dependency, matching the iPhone
  * app's `MarkdownText.parse`: fenced code blocks, headings, bullet, task and
  * numbered lists, quotes, rules and paragraphs; inside them bold, italic,
- * inline code and links. Links are shown, never fetched, and images are never
- * loaded: `![alt](url)` stays its alt text.
+ * inline code and links. Parsing never fetches anything. By default images
+ * become alt text; `inline(rich = true)` retains their destination for chat.
  */
 object Markdown {
     sealed interface Piece {
@@ -19,8 +19,8 @@ object Markdown {
 
     enum class Style { BOLD, ITALIC, CODE, LINK, STRIKE }
 
-    /** A run of inline text; [url] is set for [Style.LINK]. */
-    data class Span(val text: String, val styles: Set<Style> = emptySet(), val url: String? = null)
+    /** A run of inline text; [url] is set for links and retained images. */
+    data class Span(val text: String, val styles: Set<Style> = emptySet(), val url: String? = null, val image: Boolean = false)
 
     fun parse(text: String): List<Piece> {
         val out = mutableListOf<Piece>()
@@ -100,7 +100,7 @@ object Markdown {
      * still streaming (`**bo`) never swallows what follows. Backslash escapes
      * the next punctuation character.
      */
-    fun inline(text: String): List<Span> {
+    fun inline(text: String, rich: Boolean = false): List<Span> {
         val out = mutableListOf<Span>()
         val buf = StringBuilder()
         fun emit(styles: Set<Style>) {
@@ -131,24 +131,42 @@ object Markdown {
                     }
                 }
                 if (c == '!' && i + 1 < s.length && s[i + 1] == '[') {
-                    val link = linkAt(s, i + 1)
+                    val link = linkAt(s, i + 1, rich)
                     if (link != null) {
-                        // Images are never loaded on the phone; the alt text stands in.
-                        buf.append(link.first.ifEmpty { "image" })
+                        val alt = link.first.ifEmpty { "image" }
+                        if (rich) {
+                            emit(styles)
+                            out += Span(alt, styles, link.second, image = true)
+                        } else buf.append(alt)
                         i = link.third
                         continue
                     }
                 }
                 if (c == '[') {
-                    val link = linkAt(s, i)
+                    val link = linkAt(s, i, rich)
                     if (link != null) {
                         emit(styles)
                         val (label, url, next) = link
+                        if (rich && !url.startsWith("mailto:", ignoreCase = true)) {
+                            val title = inline(label).joinToString("") { it.text }
+                            out += Span(title.ifEmpty { url }, styles + Style.LINK, url)
+                            i = next
+                            continue
+                        }
                         val before = out.size
                         walk(label, styles + Style.LINK)
                         emit(styles + Style.LINK)
                         for (k in before until out.size) out[k] = out[k].copy(styles = out[k].styles + Style.LINK, url = url)
                         i = next
+                        continue
+                    }
+                }
+                if (rich) {
+                    val autolink = autolinkAt(s, i)
+                    if (autolink != null) {
+                        emit(styles)
+                        out += Span(autolink.first, styles + Style.LINK, autolink.first)
+                        i = autolink.second
                         continue
                     }
                 }
@@ -205,7 +223,7 @@ object Markdown {
     private const val PUNCT = "\\`*_[]()#+-.!>~|"
 
     /** `[label](url)` starting at [open]: label, url and the index after `)`. */
-    private fun linkAt(s: String, open: Int): Triple<String, String, Int>? {
+    private fun linkAt(s: String, open: Int, rich: Boolean): Triple<String, String, Int>? {
         var depth = 0
         var close = -1
         for (k in open until s.length) {
@@ -217,9 +235,30 @@ object Markdown {
         if (close < 0 || close + 1 >= s.length || s[close + 1] != '(') return null
         val end = s.indexOf(')', close + 2)
         if (end < 0) return null
-        val url = s.substring(close + 2, end).trim().substringBefore(' ')
+        val raw = s.substring(close + 2, end).trim()
+        val url = if (rich) ChatLinks.destination(raw).removeSurrounding("<", ">") else raw.substringBefore(' ')
         if (url.isEmpty()) return null
         return Triple(s.substring(open + 1, close), url, end + 1)
+    }
+
+    /** Bare or angle-bracketed web URLs, only outside code and link labels. */
+    private fun autolinkAt(s: String, at: Int): Pair<String, Int>? {
+        val angle = s[at] == '<'
+        val start = at + if (angle) 1 else 0
+        if (!s.startsWith("https://", start, ignoreCase = true) && !s.startsWith("http://", start, ignoreCase = true)) return null
+        if (!angle && at > 0 && (s[at - 1].isLetterOrDigit() || s[at - 1] in "_/@=")) return null
+        var end = start
+        var parens = 0
+        while (end < s.length && !s[end].isWhitespace() && s[end] !in "<>\"'`") {
+            if (!angle && s[end] == ')' && parens-- == 0) break
+            if (s[end] == '(') parens++
+            end++
+        }
+        if (angle && s.getOrNull(end) != '>') return null
+        val url = s.substring(start, end).let { if (angle) it else it.trimEnd('.', ',', ';', ':', '!', '?', ']', '*', '~') }
+        val target = ChatLinks.classify(url)
+        if (target !is ChatLinkTarget.Web && target !is ChatLinkTarget.Loopback) return null
+        return url to if (angle) end + 1 else start + url.length
     }
 
     private fun closer(s: String, from: Int, marker: String): Int {

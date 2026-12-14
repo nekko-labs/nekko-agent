@@ -12,6 +12,11 @@
 //! Before any of that, in every sandbox mode, the chat's deny set (another
 //! profile's content, see `crate::deny`) is checked: a hit is
 //! [`Blocked::Denied`], which nothing turns into a prompt.
+//!
+//! What the shell starts is outside all of this; [`os`] hides the deny set
+//! from its process tree where the OS can.
+
+pub mod os;
 
 use crate::allowlist::Dialect;
 use crate::context::{ChatMode, SandboxMode, ToolContext};
@@ -919,6 +924,10 @@ pub struct ChatAccess {
     pub granted: Vec<String>,
     /// Set by "Allow all this session": outside paths run without asking.
     pub open: bool,
+    /// Where the chat's shell commands start when the call names no `cwd`:
+    /// the folder an earlier command `cd`-ed to, inside the chat's folders
+    /// (#4763). `None` starts them in the chat project.
+    pub shell_cwd: Option<String>,
 }
 
 impl ChatAccess {

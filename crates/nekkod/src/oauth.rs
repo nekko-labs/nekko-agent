@@ -15,6 +15,7 @@ use crate::hub::Hub;
 use nekko_oauth as o;
 use serde_json::{Value, json};
 use std::collections::HashMap;
+#[cfg(test)]
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -84,8 +85,24 @@ fn arg_str(args: &[Value], i: usize) -> String {
 }
 
 impl OAuth {
+    /// The flat layout's sign-ins in `dir` (tests).
+    #[cfg(test)]
     pub fn new(
         dir: PathBuf,
+        settings: Arc<nekko_settings::SettingsStore>,
+        accounts: Arc<crate::accounts::Accounts>,
+        hub: Hub,
+        sign_in: bool,
+        endpoints: Endpoints,
+    ) -> Arc<Self> {
+        let (machine, scope) = (crate::profiles::MachineDir::new(&dir), crate::profiles::ProfileScope::flat(&dir));
+        Self::open(&machine, &scope, settings, accounts, hub, sign_in, endpoints)
+    }
+
+    /// `scope`'s sign-ins: its `tokens.json` and the tokens in its vault namespace.
+    pub fn open(
+        machine: &crate::profiles::MachineDir,
+        scope: &crate::profiles::ProfileScope,
         settings: Arc<nekko_settings::SettingsStore>,
         accounts: Arc<crate::accounts::Accounts>,
         hub: Hub,
@@ -97,7 +114,7 @@ impl OAuth {
         #[cfg(test)]
         let http = http.https_only(false);
         Arc::new(OAuth {
-            tokens: crate::keys::tokens(&dir),
+            tokens: crate::keys::tokens(machine, scope),
             settings,
             accounts,
             hub,

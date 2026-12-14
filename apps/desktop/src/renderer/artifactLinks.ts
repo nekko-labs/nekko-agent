@@ -31,6 +31,25 @@ export function artifactLink(path: string): string {
   return `${LIBRARY_OPEN}?path=${encodeURIComponent(path)}`;
 }
 
+/**
+ * The share a `nekko-agent://library/shared?id=<id>&k=<key>` link names (#4720), or null. The
+ * link's page (nekkoagent.com/s/<id>) hands it over when someone picks Open in Nekko Agent; the
+ * key came from that page's #fragment and goes nowhere but here.
+ */
+export function parseSharedLink(url: string): { id: string; key: string } | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'nekko-agent:' || parsed.host !== 'library') return null;
+  if (parsed.pathname.replace(/\/+$/, '') !== '/shared') return null;
+  const id = parsed.searchParams.get('id') ?? '';
+  const key = parsed.searchParams.get('k') ?? '';
+  return /^[A-Za-z0-9_-]{22}$/.test(id) && /^[A-Za-z0-9_-]{43}$/.test(key) ? { id, key } : null;
+}
+
 /** The absolute path a Library link names, or null when the URL is anything else or the path is unsafe to open. */
 export function parseArtifactLink(url: string): string | null {
   let parsed: URL;

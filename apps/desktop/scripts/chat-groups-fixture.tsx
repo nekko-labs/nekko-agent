@@ -1,8 +1,7 @@
-// Real Agents panel, chat header crumb and composer button with synthetic chats
+// Real Agents panel and chat header crumb with synthetic chats
 // only; no host or user data. `?view=panel` (default) seeds groups, tags, empty
 // buckets and saved custom colours (`?plain=1` seeds none, for the "before" shot);
-// `?view=header` draws the chat title strip's crumb; `?view=composer` draws the
-// new-chat button by the model picker. Theme comes from `?theme=light|dark`.
+// `?view=header` draws the chat title strip's crumb. Theme comes from `?theme=light|dark`.
 window.addEventListener('error', event => console.error(event.error?.stack || event.message));
 const noop = () => () => {};
 const query = new URLSearchParams(location.search);
@@ -27,11 +26,11 @@ const BRANCH: Record<string, string> = { b1: 'fix/login-redirect', b2: 'settings
 localStorage.setItem('nekko.agentPanelView', JSON.stringify({ groupBy: 'status', showMetadata: true }));
 localStorage.setItem('nekko.wsSidebarWidth', '380');
 // Group ids, so a chat stores the id and a rename changes nothing else.
-const FRONT = 'g_frontend01', API = 'g_apiteam001', DOCS = 'g_docsgroup1', REVIEW = 'g_review0001', DOT = 'g_unnamed001', RELEASE = 'g_release001';
+const FRONT = 'g_frontend01', API = 'g_apiteam001', DOCS = 'g_docsgroup1', REVIEW = 'g_review0001', DOT = 'g_unnamed001';
 type Definition = { id: string; name?: string; color: number | string };
 const definitions: Definition[] = [
   { id: DOCS, name: 'Docs', color: 0 }, { id: REVIEW, name: 'Design review', color: '#b84fd6' }, { id: FRONT, name: 'Frontend fixes', color: 3 },
-  { id: API, name: 'API', color: 1 }, { id: DOT, color: 4 }, ...(view === 'composer' ? [{ id: RELEASE, name: 'Release prep', color: 5 }] : []),
+  { id: API, name: 'API', color: 1 }, { id: DOT, color: 4 },
 ];
 const cloud = new Map((receiving ? definitions : []).map(d => [d.id, d]));
 const mock = window.nekko as any;
@@ -60,7 +59,7 @@ if (!plain && !receiving) {
   localStorage.removeItem('nekko.chatTags');
 }
 if (legacyWindow) localStorage.setItem('nekko.chatGroups', JSON.stringify(definitions.map(group => group.id === FRONT ? { ...group, name: 'Old name' } : group)));
-Promise.all([import('react'), import('react-dom/client'), import('../src/renderer/store'), import('../src/renderer/views/WorkspacesView'), import('../src/renderer/components/ChatBreadcrumb'), import('../src/renderer/components/ChatGroupTagControls')]).then(async ([React, { createRoot }, { useStore }, { AgentSidebar }, { ChatBreadcrumb }, { ChatGroupTagButton }]) => {
+Promise.all([import('react'), import('react-dom/client'), import('../src/renderer/store'), import('../src/renderer/views/WorkspacesView'), import('../src/renderer/components/ChatBreadcrumb')]).then(async ([React, { createRoot }, { useStore }, { AgentSidebar }, { ChatBreadcrumb }]) => {
   await import('@fontsource-variable/geist');
   await import('@fontsource-variable/geist-mono');
   await import('../src/renderer/styles.css');
@@ -89,7 +88,7 @@ Promise.all([import('react'), import('react-dom/client'), import('../src/rendere
     chat('a2', 'Retire the v1 endpoints', { archivedAt: now - 2 * 86_400_000, ...g(API) }),
     chat('a3', 'Clean up the scratch branch', { archivedAt: now - 3 * 86_400_000 }),
     chat('a4', 'Try the new chart library', { archivedAt: now - 4 * 86_400_000, ...g(FRONT) }),
-    // The header and composer views.
+    // The header view.
     chat('h1', 'Fix the login redirect', { ...g(FRONT), ...t('frontend', 'urgent') }),
     chat('h2', 'Wait for the design sign-off', { ...g(DOT), ...t('review') }),
   ];
@@ -106,13 +105,6 @@ Promise.all([import('react'), import('react-dom/client'), import('../src/rendere
   if (view === 'header') {
     root.render(<main style={{ padding: 24, background: 'var(--paper)', color: 'var(--ink)', display: 'flex', flexDirection: 'column', gap: 16 }} data-agent-group="header">
       {strip('h1', 'Fix the login redirect')}{strip('h2', 'Wait for the design sign-off')}
-    </main>);
-  } else if (view === 'composer') {
-    root.render(<main style={{ padding: 24, background: 'var(--paper)', color: 'var(--ink)', minHeight: '100vh' }} data-agent-group="composer">
-      <div data-composer-bar className="flex items-center gap-2 rounded-lg px-3 py-2" style={{ background: 'var(--surface)', border: '1px solid var(--line)', width: 420 }}>
-        <span className="text-2xs text-ink-soft">qwen3-coder-30b</span>
-        <ChatGroupTagButton sessionId="new-chat" />
-      </div>
     </main>);
   } else {
     root.render(<main style={{ height: '100vh', display: 'flex', padding: 12, background: 'var(--paper)', color: 'var(--ink)' }}>

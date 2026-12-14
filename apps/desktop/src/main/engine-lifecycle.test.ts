@@ -325,6 +325,21 @@ describe('a daemon that never comes up', () => {
     expect(mocked.spawn).toHaveBeenCalledTimes(1);
   });
 
+  it('names the file that stopped the move into profile folders and waits for the tray restart', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const first = child(); mocked.spawn.mockReturnValue(first);
+    const engine = new EngineProcess(options);
+    engine.start();
+    first.stderr.write("nekkod: the data folder's move into profiles stopped part way: could not move /d/sessions/s_1.json to /d/profiles/p_work/sessions/s_1.json: Access is denied. (os error 5); it resumes at the next start\n");
+    await vi.advanceTimersByTimeAsync(0);
+    const waiting = expect(engine.endpoint()).rejects.toThrow(/could not finish moving your data.*\(could not move \/d\/sessions\/s_1\.json to .*os error 5\)\)\. Another app/);
+    first.emit('exit', 5, null);
+    await waiting;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(mocked.spawn).toHaveBeenCalledTimes(1);
+  });
+
   it('says a newer version set the data folder up, tells main once, and never restarts into it', async () => {
     vi.useFakeTimers();
     vi.spyOn(console, 'error').mockImplementation(() => {});

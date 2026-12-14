@@ -89,7 +89,8 @@ async fn fetch_github(ctx: &crate::routes::Ctx, url: &str) -> Result<Value, Stri
 }}"#
     );
 
-    let prs_ref = ctx.workspace.prs();
+    let workspace = crate::workspace::active(ctx);
+    let prs_ref = workspace.prs();
     let result = prs_ref.graphql_query(&query, token.as_deref()).await.ok_or("GitHub did not respond.")?;
 
     let viewer_login = result.pointer("/data/viewer/login").and_then(Value::as_str).unwrap_or("");

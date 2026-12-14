@@ -31,6 +31,8 @@ enum Route: Hashable {
     case simpleMode
     /// Settings → Models on this iPhone: the providers chats here run on (decision 0050).
     case phoneModels
+    /// Settings → Plugins: the computer's plugins, switched from here (decision 0179).
+    case plugins
     /// One of this iPhone's providers: its page (on or off, test, new key, remove).
     case phoneProvider(String)
     /// Connectors: a git provider and project tools, connected on this iPhone itself (decision 0058).
@@ -54,6 +56,8 @@ struct RootView: View {
     @State private var panes = PaneHost()
     /// First run: step 1 was passed with Continue (this launch).
     @State private var introDone = false
+    /// A share link opened before any computer or phone chat: Library over the welcome, full screen.
+    @State private var libraryCover = false
     @Environment(\.horizontalSizeClass) private var size
 
     /// The lock cover's own window, above sheets and alerts.
@@ -119,7 +123,11 @@ struct RootView: View {
             .onChange(of: store.ready, initial: true) { _, _ in
                 app.takeShare()
                 takeNewChat()
+                takeLibrary()
             }
+            // A share link (#4729): Library, where its card and then the file show.
+            .onChange(of: app.openLibrary, initial: true) { _, _ in takeLibrary() }
+            .fullScreenCover(isPresented: $libraryCover) { LibraryCover() }
             .onChange(of: app.backgroundReturn.pending, initial: true) { _, _ in takeNewChat() }
             // The Control Center control: New chat on the active computer, nothing typed.
             .onChange(of: app.newChatRequested, initial: true) { _, _ in takeNewChat() }
@@ -171,7 +179,11 @@ struct RootView: View {
         guard app.newChatRequested || timedReturn else { return }
         app.newChatRequested = false
         guard !store.computers.isEmpty || phoneRuns else { app.newChatKind = nil; return }
-        guard timedReturn else { open(.newChat); return }
+        guard timedReturn else {
+            // On iPhone it opens from the Agents bar, with the bar's motion.
+            if size != .regular { path = []; app.composerEntry = .text } else { open(.newChat) }
+            return
+        }
         // A timeout layers New chat over the draft rather than replacing its route.
         if size == .regular {
             panes.sync(computer: store.activeId, prefs: app.prefs)
@@ -181,6 +193,14 @@ struct RootView: View {
         } else if path.last != .newChat {
             path.append(.newChat)
         }
+    }
+
+    /// Library for a share link, once the computers are loaded. With nothing to show behind it yet (the welcome),
+    /// it opens over the welcome instead of in the stack.
+    private func takeLibrary() {
+        guard store.ready, app.openLibrary else { return }
+        app.openLibrary = false
+        if store.computers.isEmpty && !phoneRuns { libraryCover = true } else { open(.library) }
     }
 
     /// This iPhone runs chats of its own, so the chat list shows with no computer paired.
@@ -239,6 +259,24 @@ struct RootView: View {
     }
 }
 
+/// Library on its own, over the welcome, for a share link opened before anything is paired (#4729).
+private struct LibraryCover: View {
+    @State private var path: [Route] = []
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            LibraryView(path: $path)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Done") { dismiss() }.accessibilityIdentifier("library.cover.done")
+                    }
+                }
+                .navigationDestination(for: Route.self) { RouteView(route: $0, path: $path, openChat: { _ in }) }
+        }
+    }
+}
+
 /// One route's screen, pushed in the phone's stack or inside a pane.
 struct RouteView: View {
     let route: Route
@@ -269,6 +307,7 @@ struct RouteView: View {
         case .customize: CustomizeView()
         case .simpleMode: SimpleModeSettingsView()
         case .phoneModels: PhoneModelsView()
+        case .plugins: PluginsView()
         case .phoneProvider(let id): PhoneProviderDetailView(providerId: id)
         case .connectors: ConnectorsView()
         case .pullRequests: PullRequestsView(path: $path)

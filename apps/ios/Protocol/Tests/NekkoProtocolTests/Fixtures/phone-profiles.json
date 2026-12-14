@@ -1,0 +1,167 @@
+{
+ "about": "Profiles on a paired phone (spec/platform/profiles.md, slice 4). Each case: the computer's settings, the settings:get view a phone receives (wire), the chat list as sent, and what the phone reads from them. A case with no settings is a computer this build cannot be (newer): only the phones read it. The iPhone and Android copies must stay this file (crates/nekko-remote/tests/phone_profiles.rs).",
+ "cases": [
+  {
+   "name": "two profiles with Experimental profiles on",
+   "settings": {
+    "theme": "dark",
+    "experimental": { "profiles": true },
+    "providers": [{ "id": "p1", "kind": "openai", "apiKey": "sk-secret" }],
+    "profiles": [
+     { "id": "p_personal", "name": "Personal", "color": 0, "icon": { "kind": "cat", "id": "tabby" }, "createdAt": 0 },
+     { "id": "p_9f2c4a1b7e30", "name": "Work", "color": "#3366ff", "icon": { "kind": "image", "dataUrl": "data:image/webp;base64,UklGRg==" }, "createdAt": 1765000000000 }
+    ],
+    "activeProfileId": "p_9f2c4a1b7e30"
+   },
+   "wire": {
+    "theme": "dark",
+    "profiles": [
+     { "id": "p_personal", "name": "Personal", "color": 0, "icon": { "kind": "cat", "id": "tabby" } },
+     { "id": "p_9f2c4a1b7e30", "name": "Work", "color": "#3366ff", "icon": { "kind": "image", "dataUrl": "data:image/webp;base64,UklGRg==" } }
+    ],
+    "activeProfileId": "p_9f2c4a1b7e30"
+   },
+   "summaries": [
+    { "id": "s1", "title": "Plan the launch", "updatedAt": 3, "profileId": "p_9f2c4a1b7e30" },
+    { "id": "s2", "title": "From before profiles", "updatedAt": 2 },
+    { "id": "s3", "title": "Its profile was deleted", "updatedAt": 1, "profileId": "p_deleted" }
+   ],
+   "phone": {
+    "profiles": [
+     { "id": "p_personal", "name": "Personal", "color": 0, "icon": { "kind": "cat", "id": "tabby" } },
+     { "id": "p_9f2c4a1b7e30", "name": "Work", "color": "#3366ff", "icon": { "kind": "image", "dataUrl": "data:image/webp;base64,UklGRg==" } }
+    ],
+    "active": "p_9f2c4a1b7e30",
+    "chats": { "s1": "p_9f2c4a1b7e30", "s2": "p_personal", "s3": "p_personal" }
+   }
+  },
+  {
+   "name": "Experimental profiles off sends no profiles",
+   "settings": {
+    "theme": "dark",
+    "experimental": { "profiles": false },
+    "profiles": [
+     { "id": "p_personal", "name": "Personal", "color": 0, "icon": { "kind": "cat", "id": "tabby" }, "createdAt": 0 },
+     { "id": "p_9f2c4a1b7e30", "name": "Work", "color": 3, "icon": { "kind": "cat", "id": "tux" }, "createdAt": 1 }
+    ],
+    "activeProfileId": "p_9f2c4a1b7e30"
+   },
+   "wire": { "theme": "dark" },
+   "summaries": [
+    { "id": "s1", "title": "Plan the launch", "updatedAt": 3, "profileId": "p_9f2c4a1b7e30" },
+    { "id": "s2", "title": "From before profiles", "updatedAt": 2 }
+   ],
+   "phone": { "profiles": [], "active": null, "chats": { "s1": null, "s2": null } }
+  },
+  {
+   "name": "one profile sends no profiles",
+   "settings": {
+    "experimental": { "profiles": true },
+    "profiles": [{ "id": "p_personal", "name": "Personal", "color": 0, "icon": { "kind": "cat", "id": "tabby" }, "createdAt": 0 }],
+    "activeProfileId": "p_personal"
+   },
+   "wire": {},
+   "summaries": [{ "id": "s1", "title": "Hi", "updatedAt": 1, "profileId": "p_personal" }],
+   "phone": { "profiles": [], "active": null, "chats": { "s1": null } }
+  },
+  {
+   "name": "an unknown active profile is the first",
+   "settings": {
+    "experimental": { "profiles": true },
+    "profiles": [
+     { "id": "p_personal", "name": "Personal", "color": 0, "icon": { "kind": "cat", "id": "tabby" } },
+     { "id": "p_work", "name": "Work", "color": 2, "icon": { "kind": "cat", "id": "tux" } }
+    ],
+    "activeProfileId": "p_gone"
+   },
+   "wire": {
+    "profiles": [
+     { "id": "p_personal", "name": "Personal", "color": 0, "icon": { "kind": "cat", "id": "tabby" } },
+     { "id": "p_work", "name": "Work", "color": 2, "icon": { "kind": "cat", "id": "tux" } }
+    ],
+    "activeProfileId": "p_personal"
+   },
+   "summaries": [{ "id": "s1", "title": "Hi", "updatedAt": 1, "profileId": "p_work" }],
+   "phone": {
+    "profiles": [
+     { "id": "p_personal", "name": "Personal", "color": 0, "icon": { "kind": "cat", "id": "tabby" } },
+     { "id": "p_work", "name": "Work", "color": 2, "icon": { "kind": "cat", "id": "tux" } }
+    ],
+    "active": "p_personal",
+    "chats": { "s1": "p_work" }
+   }
+  },
+  {
+   "name": "damaged entries are left out, and a bad colour or icon is dropped",
+   "settings": {
+    "experimental": { "profiles": true },
+    "profiles": [
+     { "id": "p_a", "name": "A", "color": { "r": 1 }, "icon": { "kind": "image", "dataUrl": "https://example.com/a.png" } },
+     { "id": 7, "name": "No string id" },
+     { "id": "p_b", "name": "B", "icon": { "kind": "emoji", "id": "x" } },
+     { "id": "p_c" },
+     "not a profile"
+    ]
+   },
+   "wire": {
+    "profiles": [{ "id": "p_a", "name": "A" }, { "id": "p_b", "name": "B" }],
+    "activeProfileId": "p_a"
+   },
+   "summaries": [{ "id": "s1", "title": "Hi", "updatedAt": 1, "profileId": "p_c" }],
+   "phone": {
+    "profiles": [
+     { "id": "p_a", "name": "A", "color": null, "icon": null },
+     { "id": "p_b", "name": "B", "color": null, "icon": null }
+    ],
+    "active": "p_a",
+    "chats": { "s1": "p_a" }
+   }
+  },
+  {
+   "name": "a list damaged down to one sends no profiles",
+   "settings": {
+    "experimental": { "profiles": true },
+    "profiles": [{ "id": "p_a", "name": "A" }, { "name": "No id" }],
+    "activeProfileId": "p_a"
+   },
+   "wire": {},
+   "summaries": [],
+   "phone": { "profiles": [], "active": null, "chats": {} }
+  },
+  {
+   "name": "a newer computer's extra fields are ignored",
+   "wire": {
+    "theme": "light",
+    "profiles": [
+     { "id": "p_personal", "name": "Personal", "color": 0, "icon": { "kind": "cat", "id": "tabby" }, "allowed": true },
+     { "id": "p_work", "name": "Work", "color": "#3366ff", "icon": { "kind": "glyph", "id": "briefcase" }, "lock": "biometric" }
+    ],
+    "activeProfileId": "p_work",
+    "profilesVersion": 2
+   },
+   "summaries": [{ "id": "s1", "title": "Hi", "updatedAt": 1, "profileId": "p_work", "profileColor": "#3366ff" }],
+   "phone": {
+    "profiles": [
+     { "id": "p_personal", "name": "Personal", "color": 0, "icon": { "kind": "cat", "id": "tabby" } },
+     { "id": "p_work", "name": "Work", "color": "#3366ff", "icon": null }
+    ],
+    "active": "p_work",
+    "chats": { "s1": "p_work" }
+   }
+  }
+ ],
+ "create": [
+  { "name": "neither", "workspaceId": null, "profileId": null, "args": [] },
+  { "name": "a folder", "workspaceId": "w1", "profileId": null, "args": ["w1"] },
+  { "name": "a profile", "workspaceId": null, "profileId": "p_9f2c4a1b7e30", "args": [null, { "profileId": "p_9f2c4a1b7e30" }] },
+  { "name": "both", "workspaceId": "w1", "profileId": "p_9f2c4a1b7e30", "args": ["w1", { "profileId": "p_9f2c4a1b7e30" }] }
+ ],
+ "refused": [
+  { "args": [null, { "profileId": 7 }], "code": "value-invalid" },
+  { "args": [null, { "profileId": "" }], "code": "value-invalid" },
+  { "args": [null, { "profileId": "p_0123456789012345678901234567890123456789012345678901234567890123" }], "code": "value-invalid" },
+  { "args": [null, { "profileId": "p_work", "title": "x" }], "code": "option-denied" },
+  { "args": [null, "p_work"], "code": "value-invalid" },
+  { "args": [null, { "profileId": "p_work" }, 3], "code": "option-denied" }
+ ]
+}

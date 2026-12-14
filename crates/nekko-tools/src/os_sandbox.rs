@@ -105,8 +105,9 @@ pub fn profile(policy: &Policy, home: Option<&Path>) -> String {
     let read: Vec<PathBuf> = policy.read.iter().map(|p| real(Path::new(p))).collect();
     let mut closed: Vec<PathBuf> = protected().to_vec();
     if let Some(home) = home {
-        let home = real(home);
-        closed.extend(CREDENTIALS.iter().map(|c| home.join(c)));
+        // Seatbelt paths are POSIX: join with `/`, not the host's separator.
+        let home = real(home).to_string_lossy().trim_end_matches('/').to_string();
+        closed.extend(CREDENTIALS.iter().map(|c| PathBuf::from(format!("{home}/{c}"))));
     }
     let mut out = String::from("(version 1)\n(allow default)\n(deny file-write*)\n");
     out.push_str(
@@ -195,6 +196,8 @@ impl crate::bash::CommandRunner for SandboxRunner {
 mod tests {
     use super::*;
 
+    // The Seatbelt profile is text for macOS, with `/` paths; Windows joins and escapes them differently.
+    #[cfg(unix)]
     #[test]
     fn the_profile_closes_credentials_and_opens_only_what_the_policy_names() {
         let policy = Policy { read: vec!["/data/plugins/x/1.0.0".into()], write: vec!["/work/my \"proj\"".into()] };

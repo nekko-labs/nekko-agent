@@ -109,7 +109,14 @@ pub fn refused_folder(folder: &Path, home: Option<&Path>, data_dir: &Path) -> Op
         if home.starts_with(folder) {
             return Some(format!("{shown} is your home folder or above it"));
         }
+        // Windows keeps the temporary folder under AppData. Like `/tmp`
+        // elsewhere it holds no logins and starts nothing, so a folder in it
+        // is not one of AppData's secrets; the other secret folders still are.
+        let temp = home.join("AppData").join("Local").join("Temp");
         for d in SECRET_DIRS {
+            if *d == "AppData" && folder.starts_with(&temp) {
+                continue;
+            }
             let secret = home.join(d);
             if folder.starts_with(&secret) || secret.starts_with(folder) {
                 return Some(format!("{shown} holds credentials or other apps' settings"));
@@ -230,6 +237,24 @@ mod tests {
         }
         for p in ["/home/someone/binder", "/home/someone/Documents/bin", "/home/someone/code/local"] {
             assert!(refused_folder(Path::new(p), Some(home), data).is_none(), "{p}");
+        }
+    }
+
+    #[test]
+    fn the_windows_temporary_folder_is_not_one_of_appdatas_secrets() {
+        let home = Path::new("/home/someone");
+        let data = Path::new("/home/someone/data/nekko");
+        for p in ["/home/someone/AppData/Local/Temp", "/home/someone/AppData/Local/Temp/unzipped/project"] {
+            assert!(refused_folder(Path::new(p), Some(home), data).is_none(), "{p}");
+        }
+        for p in [
+            "/home/someone/AppData",
+            "/home/someone/AppData/Local",
+            "/home/someone/AppData/Local/Google/Chrome",
+            "/home/someone/AppData/Local/Temporary",
+            "/home/someone/AppData/Local/Temp/x/.ssh",
+        ] {
+            assert!(refused_folder(Path::new(p), Some(home), data).is_some(), "{p}");
         }
     }
 }

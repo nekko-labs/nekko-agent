@@ -48,7 +48,7 @@ export interface ExperimentalFlags {
   design?: boolean;
   /** The Memory tab (global + per-project memory). */
   memory?: boolean;
-  /** The Fleet page under More: every connected machine and what it runs (a placeholder until the design lands). */
+  /** The Fleet page under Extras: every connected machine and what it runs (a placeholder until the design lands). */
   fleet?: boolean;
   /** Listen on 127.0.0.1 for inbound workflow webhooks. */
   workflowLoopbackListener?: boolean;
@@ -207,7 +207,16 @@ export interface UpdateCheckSettings {
   skills?: boolean;
   /** Open the What's new sheet once on the first launch on a newer line ("Show after updates"). */
   whatsNew?: boolean;
+  /**
+   * Which desktop releases to update to (decision 0178): `stable`, the weekly
+   * release (the default), or `nightly`, every night's signed prerelease.
+   * Read by the daemon's updater (crates/nekkod/src/native.rs).
+   */
+  channel?: UpdateChannel;
 }
+
+/** Desktop release channel: weekly stable by default, or every nightly. */
+export type UpdateChannel = 'stable' | 'nightly';
 
 /**
  * Resolve the effective per-check flags. `app` falls back to the legacy
@@ -221,6 +230,7 @@ export function updateChecks(s: AppSettings): Required<UpdateCheckSettings> {
     modelLists: s.updates?.modelLists ?? true,
     skills: s.updates?.skills ?? false,
     whatsNew: s.updates?.whatsNew ?? true,
+    channel: s.updates?.channel === 'nightly' ? 'nightly' : 'stable',
   };
 }
 
@@ -329,7 +339,7 @@ export interface AppSettings {
    * Rail items the person hid (right-click > Hide, or Settings > Appearance >
    * Sidebar), by destination or group id (`skills`, `code`, `more`). Only `false`
    * hides; anything else shows. Before 2026-12-09 Skills and Connectors were
-   * hidden unless `true`; they now sit under More and show by default.
+   * hidden unless `true`; they now sit under Extras and show by default.
    */
   sidebarViews?: Record<string, boolean | undefined>;
   accent: string;
@@ -671,6 +681,16 @@ export const MACHINE_SETTINGS_KEYS = [
 /** Whether a top-level settings key lives in the machine's file rather than the profile's. */
 export function isMachineSettingsKey(key: string): boolean {
   return (MACHINE_SETTINGS_KEYS as readonly string[]).includes(key);
+}
+
+/**
+ * Whose settings a `settings:get`, `settings:update` or `settings:reset` acts
+ * on: `profileId`'s, else the active profile's. The machine keys are every
+ * profile's whichever is named. The last argument of `get` and `reset`, the
+ * third of `update` (after the expected prompts, `null` when there are none).
+ */
+export interface SettingsScope {
+  profileId?: string;
 }
 
 /**

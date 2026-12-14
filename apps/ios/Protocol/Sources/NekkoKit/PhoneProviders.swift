@@ -61,7 +61,7 @@ public enum PhoneProviders {
     /// ChatGPT's Codex backend, as the desktop and the Codex CLI reach it.
     public static let chatGPTURL = "https://chatgpt.com/backend-api"
     /// The backend filters its model list by the Codex CLI version a client reports (the desktop's value).
-    public static let codexClientVersion = "0.171.0"
+    public static let codexClientVersion = "0.177.3"
     static let codexOriginator = "codex_cli_rs"
 
     /// In the order the Add sheet lists them. Ids match the desktop's provider kinds.

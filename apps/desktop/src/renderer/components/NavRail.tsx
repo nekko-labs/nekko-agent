@@ -1,8 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import {
   LOCKED_RAIL, NAV_ORDER_VERSION, isRailGroup, moveNav, navOrder, placeRailGroups, railGroupOf, railItemVisible, railTree,
-  rememberOpenGroups, rememberRail, rememberedOpenGroups, rememberedRail, upgradeNavOrder, type RailGroupId,
+  rememberRail, rememberedRail, upgradeNavOrder, type RailGroupId,
 } from '../nav-order.js';
 import { RAIL_KEYS, railItem, type RailKey } from '../railItems.js';
 import { useStore, viewEnabled, type View } from '../store.js';
@@ -18,8 +18,11 @@ import { usePluginSlot } from '../mods/PluginSlot.js';
 import { openFeedback } from './FeedbackSheet.js';
 import { ProfileSwitcher } from './profiles/ProfileSwitcher.js';
 
-/** One row of the rail: a destination, a group's head, or a destination inside an open group. */
-interface Row { key: RailKey; head?: RailGroupId; parent?: RailGroupId; k?: number }
+/** One row: a destination, a group's head, or a destination in a group's sub-panel. */
+interface Row { key: RailKey; head?: RailGroupId; parent?: RailGroupId }
+
+/** How long the pointer may be off the rail before its sub-panel slides away. */
+const SUB_LEAVE_MS = 250;
 
 /** Hide `key` from the rail, with Undo. The destination itself stays reachable from the palette. */
 export function hideRailItem(key: RailKey, label: string) {
@@ -32,7 +35,7 @@ export function hideRailItem(key: RailKey, label: string) {
 
 /**
  * The left rail: icon-only at rest, it widens over the content on hover to show
- * each label. Code and More open in place, like the phone's side panel. Drag (or
+ * each label. Code and Extras slide out a sub-panel beside it. Drag (or
  * Alt+Up / Alt+Down) reorders among siblings; right-click hides an item.
  */
 export function NavRail({ profilesOn }: { profilesOn: boolean }) {
@@ -40,7 +43,10 @@ export function NavRail({ profilesOn }: { profilesOn: boolean }) {
   const t = useT();
   const [dragged, setDragged] = useState<RailKey | null>(null);
   const [dropOn, setDropOn] = useState<RailKey | null>(null);
-  const [open, setOpen] = useState(() => rememberedOpenGroups());
+  // The group stays set while its sub-panel slides away, so the rows leave with it.
+  const [sub, setSub] = useState<{ group: RailGroupId; open: boolean }>({ group: 'code', open: false });
+  const rail = useRef<HTMLDivElement>(null);
+  const leaving = useRef<number | undefined>(undefined);
   const [menu, setMenu] = useState<{ x: number; y: number; key: RailKey } | null>(null);
 
   const order = navOrder(RAIL_KEYS, settings?.navOrder);
@@ -61,16 +67,43 @@ export function NavRail({ profilesOn }: { profilesOn: boolean }) {
   const pluginPages = usePluginSlot('main');
   const openPage = pluginPages.find((p) => p.id === pluginPage) ?? null;
 
-  const rows: Row[] = tree.flatMap((n): Row[] => n.children
-    ? [{ key: n.key, head: n.key as RailGroupId }, ...(open[n.key as RailGroupId] ? n.children.map((c, k) => ({ key: c, parent: n.key as RailGroupId, k })) : [])]
-    : [{ key: n.key }]);
+  const rows: Row[] = tree.map((n) => (n.children ? { key: n.key, head: n.key as RailGroupId } : { key: n.key }));
+  const groups = tree.flatMap((n, at) => (n.children ? [{ id: n.key as RailGroupId, at, rows: n.children.map((key): Row => ({ key, parent: n.key as RailGroupId })) }] : []));
+  const allRows = [...rows, ...groups.flatMap((g) => g.rows)];
   const current: RailKey = view === 'modelserver' ? 'models' : view;
   let activeIndex = rows.findIndex((r) => r.key === current && !r.head);
-  // A destination inside a closed group lights its group's head.
+  // A destination in a sub-panel lights its group's head.
   if (activeIndex < 0) activeIndex = rows.findIndex((r) => r.head && r.head === railGroupOf(current));
   if (openPage) activeIndex = rows.length + pluginPages.indexOf(openPage);
 
-  const toggle = (g: RailGroupId) => setOpen((prev) => { const next = { ...prev, [g]: !prev[g] }; rememberOpenGroups(next); return next; });
+  // Hiding the last row of a group takes its sub-panel with it.
+  const openGroup = sub.open && groups.some((g) => g.id === sub.group) ? sub.group : null;
+  const closeSub = () => setSub((s) => (s.open ? { ...s, open: false } : s));
+  const focusItem = (key: RailKey) => rail.current?.querySelector<HTMLElement>(`[data-rail-item="${key}"]`)?.focus();
+  const toggle = (g: RailGroupId, fromKeyboard: boolean) => {
+    const opening = openGroup !== g;
+    setSub({ group: g, open: opening });
+    // After the render that lifts `inert`.
+    if (opening && fromKeyboard) requestAnimationFrame(() => focusItem(groups.find((x) => x.id === g)!.rows[0].key));
+  };
+  const stay = () => window.clearTimeout(leaving.current);
+  const leave = () => { stay(); leaving.current = window.setTimeout(closeSub, SUB_LEAVE_MS); };
+  useEffect(() => stay, []);
+  // A press anywhere else closes it (touch has no leave), and so does Escape.
+  useEffect(() => {
+    if (!openGroup || menu) return;
+    const press = (e: PointerEvent) => { if (!rail.current?.contains(e.target as Node)) closeSub(); };
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (rail.current?.querySelector('.rail-sub')?.contains(document.activeElement)) focusItem(openGroup);
+      closeSub();
+    };
+    document.addEventListener('pointerdown', press);
+    document.addEventListener('keydown', key);
+    return () => { document.removeEventListener('pointerdown', press); document.removeEventListener('keydown', key); };
+  }, [openGroup, menu]);
+  // The right-click menu sits outside the rail: once it closes, the pointer may be gone.
+  useEffect(() => { if (!menu && !rail.current?.matches(':hover, :has(:focus-visible)')) leave(); }, [menu]);
 
   const reorder = async (from: RailKey, to: RailKey) => {
     const previous = settings;
@@ -81,7 +114,7 @@ export function NavRail({ profilesOn }: { profilesOn: boolean }) {
   };
   // Siblings only: a top-level item moves among top-level items, a group's member within its group.
   const siblings = (a: Row | undefined, b: Row | undefined) => !!a && !!b && a.parent === b.parent;
-  const rowOf = (key: RailKey | null) => rows.find((r) => r.key === key);
+  const rowOf = (key: RailKey | null) => allRows.find((r) => r.key === key);
 
   // A rail order saved before a default placement changed gets that placement once, then is left to the person.
   const savedOrder = settings?.navOrder;
@@ -94,10 +127,68 @@ export function NavRail({ profilesOn }: { profilesOn: boolean }) {
       .catch(() => { /* the next launch tries again */ });
   }, [settingsLoaded, savedOrder, savedVersion]);
 
+  const renderRow = (row: Row, i: number, active: boolean) => {
+    const { key, head, parent } = row;
+    const { labelKey, Icon } = railItem(key);
+    const label = t(labelKey);
+    return (
+      <button
+        key={key}
+        type="button"
+        className={`nav-item${active ? ' active' : ''}${head ? ' rail-group-head' : ''}`}
+        aria-label={label}
+        aria-expanded={head ? openGroup === head : undefined}
+        aria-current={active && !head ? 'page' : undefined}
+        data-rail-item={key}
+        draggable={settingsLoaded}
+        title={head ? `${label}. Right-click to hide.` : `${label}. Drag to reorder, or use Alt+Up / Alt+Down. Right-click to hide.`}
+        style={{ ...({ '--n': i } as React.CSSProperties), ...(dropOn === key ? { boxShadow: 'inset 0 2px var(--accent)' } : dragged === key ? { opacity: 0.5 } : {}) }}
+        onDragStart={(e) => { e.dataTransfer.setData('text/plain', key); e.dataTransfer.effectAllowed = 'move'; setDragged(key); }}
+        onDragOver={(e) => { if (dragged && siblings(rowOf(dragged), row)) { e.preventDefault(); setDropOn(key); } }}
+        onDrop={(e) => { e.preventDefault(); if (dragged && siblings(rowOf(dragged), row)) void reorder(dragged, key); setDragged(null); setDropOn(null); }}
+        onDragEnd={() => { setDragged(null); setDropOn(null); }}
+        onKeyDown={(e) => {
+          if (!e.altKey || !['ArrowUp', 'ArrowDown'].includes(e.key)) return;
+          e.preventDefault();
+          const peers = allRows.filter((r) => r.parent === parent);
+          const target = peers[peers.findIndex((r) => r.key === key) + (e.key === 'ArrowUp' ? -1 : 1)];
+          if (target) void reorder(key, target.key);
+        }}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          // From the keyboard (Shift+F10, the menu key) there is no pointer: open beside the row.
+          const r = e.currentTarget.getBoundingClientRect();
+          setMenu({ x: e.clientX || r.right, y: e.clientY || r.top, key });
+        }}
+        onClick={(e) => {
+          const fromKeyboard = e.detail === 0;
+          if (head) { toggle(head, fromKeyboard); return; }
+          // The row is about to go inert: leave the keyboard on its head.
+          if (parent && fromKeyboard) focusItem(parent);
+          closeSub();
+          setView(key as View);
+        }}
+      >
+        <span className="grid h-10 w-10 shrink-0 place-items-center"><Icon /></span>
+        <span className="rail-label flex min-w-0 flex-1 items-center gap-2 text-sm font-medium">
+          {label}
+          {head && <ChevronIcon className="rail-chevron ml-auto" />}
+        </span>
+      </button>
+    );
+  };
+
   const menuItem = menu ? railItem(menu.key) : null;
   return (
     <nav className="pointer-events-none relative z-40 hidden w-[52px] shrink-0 md:block">
-      <div className="rail absolute inset-y-0 left-0 flex flex-col py-4" data-open={menu ? '' : undefined}>
+      <div
+        ref={rail}
+        className="rail absolute inset-y-0 left-0 flex flex-col py-4"
+        data-open={menu || openGroup ? '' : undefined}
+        onMouseEnter={stay}
+        onMouseLeave={() => { if (!menu) leave(); }}
+        onBlur={(e) => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) closeSub(); }}
+      >
         <div className="rail-space-before" aria-hidden="true" />
         <div className="rail-group">
           <RailBackdrop />
@@ -116,51 +207,7 @@ export function NavRail({ profilesOn }: { profilesOn: boolean }) {
               <span className="grid h-8 w-8 shrink-0 place-items-center text-ink"><BrandMark size={24} title="Nekko Agent" /></span>
               <span className="rail-label text-base font-semibold tracking-tight">Nekko Agent</span>
             </div>}
-            {rows.map((row, i) => {
-              const { key, head, parent } = row;
-              const { labelKey, Icon } = railItem(key);
-              const label = t(labelKey);
-              const isOpen = head ? open[head] : undefined;
-              const active = i === activeIndex;
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  className={`nav-item${active ? ' active' : ''}${parent ? ' rail-child' : ''}${head ? ' rail-group-head' : ''}`}
-                  aria-label={label}
-                  aria-expanded={isOpen}
-                  aria-current={active && !head ? 'page' : undefined}
-                  data-rail-item={key}
-                  draggable={settingsLoaded}
-                  title={head ? `${label}. Right-click to hide.` : `${label}. Drag to reorder, or use Alt+Up / Alt+Down. Right-click to hide.`}
-                  style={{ ...({ '--n': i, ...(parent ? { '--k': row.k } : {}) } as React.CSSProperties), ...(dropOn === key ? { boxShadow: 'inset 0 2px var(--accent)' } : dragged === key ? { opacity: 0.5 } : {}) }}
-                  onDragStart={(e) => { e.dataTransfer.setData('text/plain', key); e.dataTransfer.effectAllowed = 'move'; setDragged(key); }}
-                  onDragOver={(e) => { if (dragged && siblings(rowOf(dragged), row)) { e.preventDefault(); setDropOn(key); } }}
-                  onDrop={(e) => { e.preventDefault(); if (dragged && siblings(rowOf(dragged), row)) void reorder(dragged, key); setDragged(null); setDropOn(null); }}
-                  onDragEnd={() => { setDragged(null); setDropOn(null); }}
-                  onKeyDown={(e) => {
-                    if (!e.altKey || !['ArrowUp', 'ArrowDown'].includes(e.key)) return;
-                    e.preventDefault();
-                    const peers = rows.filter((r) => r.parent === parent);
-                    const target = peers[peers.findIndex((r) => r.key === key) + (e.key === 'ArrowUp' ? -1 : 1)];
-                    if (target) void reorder(key, target.key);
-                  }}
-                  onContextMenu={(e) => {
-                    e.preventDefault();
-                    // From the keyboard (Shift+F10, the menu key) there is no pointer: open beside the row.
-                    const r = e.currentTarget.getBoundingClientRect();
-                    setMenu({ x: e.clientX || r.right, y: e.clientY || r.top, key });
-                  }}
-                  onClick={() => (head ? toggle(head) : setView(key as View))}
-                >
-                  <span className="grid h-10 w-10 shrink-0 place-items-center"><Icon /></span>
-                  <span className="rail-label flex min-w-0 flex-1 items-center gap-2 text-sm font-medium">
-                    {label}
-                    {head && <ChevronIcon className="rail-chevron ml-auto" />}
-                  </span>
-                </button>
-              );
-            })}
+            {rows.map((row, i) => renderRow(row, i, i === activeIndex))}
             {pluginPages.map((p, k) => (
               <button
                 key={p.id}
@@ -177,6 +224,25 @@ export function NavRail({ profilesOn }: { profilesOn: boolean }) {
                 <span className="rail-label text-sm font-medium">{p.label}</span>
               </button>
             ))}
+          </div>
+          {/* Always mounted, so it slides both ways and can turn round midway. */}
+          <div className="rail-sub" data-open={openGroup ? '' : undefined} style={{ '--rail-head': hasAppChrome ? undefined : 'calc(48px + var(--rail-gap))' } as React.CSSProperties}>
+            <div className="rail-sub-panel" inert={!openGroup}>
+              {groups.map((g) => (
+                <div
+                  key={g.id}
+                  role="group"
+                  aria-label={t(railItem(g.id).labelKey)}
+                  className="rail-sub-list"
+                  data-rail-sub={g.id}
+                  data-shown={g.id === sub.group ? '' : undefined}
+                  inert={g.id !== sub.group}
+                  style={{ '--at': g.at } as React.CSSProperties}
+                >
+                  {g.rows.map((row, i) => renderRow(row, i, !openPage && row.key === current))}
+                </div>
+              ))}
+            </div>
           </div>
           {/* Not a destination: it opens the Send feedback sheet over the current view,
               so a divider sets it apart below the last destination. */}

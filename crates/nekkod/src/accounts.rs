@@ -10,6 +10,7 @@
 //! OAuth service (`oauth.rs`, tokens.json's single writer).
 
 use crate::hub::Hub;
+use crate::profiles::{MachineDir, ProfileScope};
 use nekko_usage::{LimitsError, Problem};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
@@ -94,6 +95,8 @@ impl TurnAccount {
 
 pub struct Accounts {
     dir: PathBuf,
+    /// Where the profile's sign-in tokens are (keys.rs).
+    keys: (MachineDir, ProfileScope),
     /// The daemon's settings: the providers, with their API keys.
     settings: Arc<nekko_settings::SettingsStore>,
     hub: Hub,
@@ -128,11 +131,25 @@ fn prune_quota_history(path: &std::path::Path, now_ms: f64) {
 }
 
 impl Accounts {
+    /// The flat layout's accounts in `dir` (tests).
+    #[cfg(test)]
     pub fn new(dir: PathBuf, hub: Hub, settings: Arc<nekko_settings::SettingsStore>) -> Self {
+        Self::open(&MachineDir::new(&dir), &ProfileScope::flat(&dir), hub, settings)
+    }
+
+    /// `scope`'s accounts: its usage logs and its sign-in tokens.
+    pub fn open(
+        machine: &MachineDir,
+        scope: &ProfileScope,
+        hub: Hub,
+        settings: Arc<nekko_settings::SettingsStore>,
+    ) -> Self {
+        let dir = scope.dir().to_path_buf();
         prune_quota_history(&dir.join("quota-history.jsonl"), nekko_oauth::now_ms());
         let http = reqwest::Client::builder().timeout(READ_TIMEOUT).build().unwrap_or_default();
         Self {
             dir,
+            keys: (machine.clone(), scope.clone()),
             settings,
             hub,
             http,
@@ -147,10 +164,18 @@ impl Accounts {
         let key = arg(0).as_str().unwrap_or_default().to_string();
         match channel {
             "usage:summary" => {
-                let dir = self.dir.clone();
-                tokio::task::spawn_blocking(move || nekko_usage::usage_summary(&nekko_usage::UsageFiles::read(&dir)))
-                    .await
-                    .map_err(|e| e.to_string())?
+                let (dir, settings) = (self.dir.clone(), self.settings.clone());
+                tokio::task::spawn_blocking(move || {
+                    // The providers come from the profile's settings, which in a split
+                    // layout are not all in the one settings.json beside the logs.
+                    let files = nekko_usage::UsageFiles {
+                        settings: Some(Value::Object(settings.read_files()).to_string()),
+                        ..nekko_usage::UsageFiles::read(&dir)
+                    };
+                    nekko_usage::usage_summary(&files)
+                })
+                .await
+                .map_err(|e| e.to_string())?
             }
             "limits:get" => Ok(self.get_limits(&key, arg(1) == &json!(true)).await.unwrap_or(Value::Null)),
             "limits:problem" => Ok(lock(&self.state).problems.get(&key).map_or(Value::Null, Failure::value)),
@@ -245,7 +270,7 @@ impl Accounts {
     }
 
     fn token(&self, key: &str) -> Option<Value> {
-        crate::keys::tokens(&self.dir).get(key).filter(|t| t.is_object())
+        crate::keys::tokens(&self.keys.0, &self.keys.1).get(key).filter(|t| t.is_object())
     }
 
     fn quota_history(&self, key: &str, source: &str, limits: &Value) {

@@ -5,57 +5,50 @@ import { renderApp } from './tests/renderApp.js';
 
 vi.mock('./store.js', (original) => liveStore(original as never));
 
-/** The desktop rail's items, in order, as `data-rail-item` keys. */
-const railItems = (html: string) => {
+const keys = (html: string) => [...html.matchAll(/data-rail-item="([^"]+)"/g)].map((m) => m[1]);
+/** The rail's own rows, and each group's rows in its sub-panel, as `data-rail-item` keys. */
+const rail = (html: string) => {
   const nav = html.slice(html.indexOf('<nav'), html.indexOf('</nav>'));
-  return [...nav.matchAll(/data-rail-item="([^"]+)"/g)].map((m) => m[1]);
+  const [rows, sub] = nav.split('class="rail-sub"');
+  return { rows: keys(rows), ...Object.fromEntries(sub.split('data-rail-sub="').slice(1).map((part) => [part.slice(0, part.indexOf('"')), keys(part)])) };
 };
 
-describe('rail groups (Code and More)', () => {
-  it('draws Code and More as closed heads, with Skills, Connectors and Plugins inside More', async () => {
-    localStorage.removeItem('nekko.railGroups');
+describe('rail groups (Code and Extras)', () => {
+  it('keeps each group in a closed sub-panel beside the rail, with Models above Code', async () => {
     const html = await renderApp({});
-    expect(railItems(html)).toEqual(['command', 'artifacts', 'code', 'models', 'more', 'settings']);
-    expect(html).toMatch(/aria-expanded="false"[^>]*data-rail-item="code"/);
-    expect(html).toMatch(/aria-expanded="false"[^>]*data-rail-item="more"/);
+    expect(rail(html)).toEqual({
+      rows: ['command', 'artifacts', 'models', 'code', 'more', 'settings'],
+      code: ['git', 'workflows'],
+      more: ['skills', 'connectors', 'plugins'],
+    });
+    expect(html).toMatch(/aria-label="Extras" aria-expanded="false"[^>]*data-rail-item="more"/);
+    // Closed, nothing in it can take focus or be read out.
+    expect(html).toContain('<div class="rail-sub-panel" inert="">');
   });
 
-  it('opens a group in place, its members right under its head', async () => {
-    localStorage.setItem('nekko.railGroups', JSON.stringify({ code: true, more: true }));
-    const html = await renderApp({});
-    expect(railItems(html)).toEqual(['command', 'artifacts', 'code', 'git', 'workflows', 'models', 'more', 'skills', 'connectors', 'plugins', 'settings']);
-    localStorage.removeItem('nekko.railGroups');
-  });
-
-  it('lights a closed group\'s head when one of its pages is open', async () => {
-    localStorage.removeItem('nekko.railGroups');
+  it('lights a group\'s head, and its row, when one of its pages is open', async () => {
     const html = await renderApp({}, 'git');
-    // Agents, Library, then Code: the tile sits on the third row.
-    expect(html).toMatch(/class="rail-indicator"[^>]*style="--i:2;/);
+    // Agents, Library, Models, then Code: the tile sits on the fourth row.
+    expect(html).toMatch(/class="rail-indicator"[^>]*style="--i:3;/);
+    expect(html).toMatch(/aria-current="page" data-rail-item="git"/);
   });
 
   it('leaves out hidden items and a group with nothing left, but never Agents or Settings', async () => {
-    localStorage.setItem('nekko.railGroups', JSON.stringify({ code: true, more: true }));
     const html = await renderApp({ sidebarViews: { git: false, workflows: false, connectors: false, plugins: false, command: false, settings: false } });
-    expect(railItems(html)).toEqual(['command', 'artifacts', 'models', 'more', 'skills', 'settings']);
-    localStorage.removeItem('nekko.railGroups');
+    expect(rail(html)).toEqual({ rows: ['command', 'artifacts', 'models', 'more', 'settings'], more: ['skills'] });
   });
 
-  it('shows Fleet under More only with its experimental switch on', async () => {
-    localStorage.setItem('nekko.railGroups', JSON.stringify({ more: true }));
-    expect(railItems(await renderApp({}))).not.toContain('fleet');
-    const on = railItems(await renderApp({ experimental: { fleet: true } }));
-    expect(on.slice(on.indexOf('more'))).toEqual(['more', 'skills', 'connectors', 'plugins', 'fleet', 'settings']);
-    localStorage.removeItem('nekko.railGroups');
+  it('shows Fleet under Extras only with its experimental switch on', async () => {
+    expect(rail(await renderApp({ experimental: { fleet: true } }))).toMatchObject({ more: ['skills', 'connectors', 'plugins', 'fleet'] });
   });
 });
 
-describe('rail group motion', async () => {
+describe('rail sub-panel motion', async () => {
   const { cssRule, stylesheet } = await import('./tests/css.js');
   const styles = stylesheet('styles.css');
-  it('lets a group\'s rows arrive even in an unfocused window, and only fades them under reduced motion', () => {
-    // The inactive-app pause would hold them at opacity 0 for good.
-    expect(cssRule(styles, 'html[data-app-inactive] .rail .rail-child')['animation-play-state']).toBe('running !important');
-    expect(cssRule(styles, '.rail .rail-child', { media: 'prefers-reduced-motion: reduce' })['animation-name']).toBe('inline-terminal-fade');
+  it('slides by transform alone, and only fades under reduced motion', () => {
+    expect(cssRule(styles, '.rail-sub-panel').transform).toBe('translateX(-100%)');
+    expect(cssRule(styles, '.rail-sub[data-open] .rail-sub-panel').transform).toBe('none');
+    expect(cssRule(styles, '.rail-sub-panel', { media: 'prefers-reduced-motion: reduce' })).toMatchObject({ transform: 'none', opacity: '0' });
   });
 });

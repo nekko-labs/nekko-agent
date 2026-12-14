@@ -73,7 +73,8 @@ impl ModelClient for ProviderClient {
     type Stream = ProviderStream;
 
     async fn chat(&self, req: nekko_loop::ChatRequest, cancel: Cancel) -> Result<ProviderStream, String> {
-        let messages: Vec<ChatMessage> = parse("a message the provider cannot read", req.messages)?;
+        let mut messages: Vec<ChatMessage> = parse("a message the provider cannot read", req.messages)?;
+        crate::heic::normalize_history(&mut messages).await?;
         let tools: Vec<ToolSpec> = parse("a tool spec the provider cannot read", req.tools)?;
         let effort = match req.effort {
             Some(e) => Some(

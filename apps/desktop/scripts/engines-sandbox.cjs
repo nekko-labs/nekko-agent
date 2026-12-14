@@ -74,7 +74,8 @@ app.whenReady().then(async () => {
       await check('The side menu opens Engines', `${ENGINES}.open`);
       await wait(`!!${row('squid5090')}`);
       await check('flyx says what it needs on a Mac, with no button', `${row('flyx')}.getAttribute('aria-disabled') === 'true' && ${row('flyx')}.innerText.includes('NVIDIA RTX 30 series or newer') && !${row('flyx')}.querySelector('button')`);
-      await check('Every engine is listed on a Mac, usable ones first', `[...document.querySelectorAll('[data-engine-group=chat] [data-engine]')].map(e => e.dataset.engine).join() === 'llama,mlx,airllm,omlx,basalt,flyx,squid5090'`);
+      await check('Every engine is listed on a Mac, usable ones first', `[...document.querySelectorAll('[data-engine-group=chat] [data-engine]')].map(e => e.dataset.engine).join() === 'llama,mlx,airllm,omlx,bloomery,basalt,flyx,squid5090'`);
+      await check('Bloomery is listed on a Mac as not in this version yet, with no button', `${row('bloomery')}.getAttribute('aria-disabled') === 'true' && ${row('bloomery')}.innerText.includes('Not in this version of Nekko yet') && !${row('bloomery')}.querySelector('button')`);
       await check('llama.cpp is in use and marked Fastest; MLX is marked Most stable', `${row('llama')}.dataset.engineState === 'in-use' && ${row('llama')}.innerText.includes('Fastest') && !${row('llama')}.innerText.includes('Most stable') && ${row('mlx')}.innerText.includes('Most stable') && !${row('mlx')}.innerText.includes('Fastest')`);
       await check('An engine this Mac cannot run is disabled with the reason and no button', `${row('squid5090')}.getAttribute('aria-disabled') === 'true' && ${row('squid5090')}.innerText.includes('NVIDIA RTX 5090 only') && !${row('squid5090')}.querySelector('button') && ${row('basalt')}.innerText.includes('NVIDIA RTX 50 series only')`);
       await check('Image models have their own group', "document.querySelector('[data-engine-group=image] [data-engine=diffusion]').innerText.includes('stable-diffusion.cpp')");
@@ -82,11 +83,15 @@ app.whenReady().then(async () => {
       // Choosing another installed engine.
       const find = "[...document.querySelectorAll('[data-models-section=library] button')].find(b => b.textContent.trim() === 'Find new models')";
       const format = "document.querySelector('select[aria-label=\"Catalog format\"]')";
-      await run(`${find}.click()`);
-      await check('Find new models starts on GGUF while llama.cpp is in use', `${format} && ${format}.value === 'gguf'`);
+      // The library's Find new models button is gone from the Models page; its two checks run only where it still exists.
+      const hasFind = await run(`!!${find}`);
+      if (hasFind) {
+        await run(`${find}.click()`);
+        await check('Find new models starts on GGUF while llama.cpp is in use', `${format} && ${format}.value === 'gguf'`);
+      }
       await run(`[...${row('mlx')}.querySelectorAll('button')].find(b => b.textContent === 'Use').click()`);
       await check('Use puts MLX in use and saves the choice', `${row('mlx')}.dataset.engineState === 'in-use' && ${row('llama')}.dataset.engineState === 'installed' && JSON.stringify(fixture.saves()) === '[{"chatEngine":"mlx"}]'`);
-      await check('Find new models follows: MLX checkpoints first', `${format} && ${format}.value === 'mlx'`);
+      if (hasFind) await check('Find new models follows: MLX checkpoints first', `${format} && ${format}.value === 'mlx'`);
       await capture('mac-mlx-in-use-dark', 1280, 1100, 'dark');
       await machine('mac-no-mlx');
       await check('An engine not yet installed shows a download mark beside its size', `${row('mlx')}.querySelector('[data-engine-install]').getAttribute('aria-label') === 'Install MLX' && !!${row('mlx')}.querySelector('[data-engine-install] svg') && ${row('mlx')}.querySelector('[data-engine-meta]').textContent.includes('420')`);
@@ -122,6 +127,20 @@ app.whenReady().then(async () => {
       await check('Once installed, flyx is in use with its version, and llama.cpp offers Use', `${row('flyx')}.dataset.engineState === 'in-use' && ${row('flyx')}.innerText.includes('flyx 0.2.3') && [...${row('llama')}.querySelectorAll('button')].some(b => b.textContent === 'Use')`);
       await check('An installed flyx can be uninstalled', `[...${row('flyx')}.querySelectorAll('button')].some(b => b.textContent === 'Uninstall')`);
       await capture('windows5090-flyx-open-dark', 1280, 1100, 'dark');
+      // Bloomery (#4751): offered below flyx without the primary button, asks first, in use once installed.
+      await machine('windows5090');
+      const follows = (a, b) => `!!(${row(a)}.compareDocumentPosition(${row(b)}) & Node.DOCUMENT_POSITION_FOLLOWING)`;
+      await check('Bloomery sits between flyx and llama.cpp, with its unpacked size and a quiet download mark', `${follows('flyx', 'bloomery')} && ${follows('bloomery', 'llama')} && ${row('bloomery')}.querySelector('[data-engine-meta]').textContent.includes('94') && ${row('bloomery')}.querySelector('[data-engine-install]').getAttribute('aria-label') === 'Install Bloomery' && !${row('bloomery')}.querySelector('.btn-primary')`);
+      await run(`${row('bloomery')}.querySelector('[data-engine-install]').click()`);
+      const dialog = "document.querySelector('[data-engine-install-dialog]')";
+      await check('Bloomery asks first: one download, the build for this card, its size on disk', `!!${dialog} && ${dialog}.innerText.includes('Install Bloomery?') && ${dialog}.innerText.includes('bloomery-0.4.6-windows-x86_64-cuda-sm120a.zip') && /About 9\\d MB of disk space/.test(${dialog}.innerText) && ${dialog}.innerText.includes('One download')`);
+      await capture('windows5090-bloomery-confirm-dark', 1280, 1100, 'dark');
+      await capture('windows5090-bloomery-confirm-narrow-dark', 390, 900, 'dark', 'engines');
+      await run(`[...${dialog}.querySelectorAll('button')].find(b => b.textContent === 'Cancel').click()`);
+      await check('Cancel downloads nothing', `!${dialog} && JSON.stringify(fixture.installs()) === '[[null,"flyx"]]'`);
+      await machine('windows5090-bloomery');
+      await check('Once installed (flyx not), Bloomery is in use with its version; llama.cpp offers Use; it can be uninstalled', `${row('bloomery')}.dataset.engineState === 'in-use' && ${row('bloomery')}.innerText.includes('bloomery 0.4.6') && [...${row('llama')}.querySelectorAll('button')].some(b => b.textContent === 'Use') && [...${row('bloomery')}.querySelectorAll('button')].some(b => b.textContent === 'Uninstall')`);
+      await pair('windows5090-bloomery');
       await machine('windows3080');
       await check('An RTX 30 series card on an old driver says why flyx is off', `${row('flyx')}.getAttribute('aria-disabled') === 'true' && ${row('flyx')}.innerText.includes('Requires NVIDIA driver 580 or newer') && !${row('flyx')}.querySelector('button')`);
       await capture('windows3080-open-dark', 1280, 1100, 'dark');
@@ -130,7 +149,7 @@ app.whenReady().then(async () => {
       await capture('pc-open-dark', 1280, 1100, 'dark');
       // Basalt (#3495): a machine where it can be installed, then used.
       await machine('windows5090');
-      await check('Basalt on an RTX 5090 offers Install with the archive and the CUDA runtime in its size', `${row('basalt')}.dataset.engineState !== 'disabled' && [...${row('basalt')}.querySelectorAll('button')].some(b => b.textContent === 'Install') && ${row('basalt')}.querySelector('[data-engine-meta]').textContent.includes('497')`);
+      await check('Basalt on an RTX 5090 offers Install with the archive and the CUDA runtime in its size', `${row('basalt')}.dataset.engineState !== 'disabled' && ${row('basalt')}.querySelector('[data-engine-install]')?.getAttribute('aria-label') === 'Install Basalt' && ${row('basalt')}.querySelector('[data-engine-meta]').textContent.includes('497')`);
       await check('Basalt is not marked Fastest or Most stable, and llama.cpp stays in use', `!${row('basalt')}.innerText.includes('Fastest') && !${row('basalt')}.innerText.includes('Most stable') && ${row('llama')}.dataset.engineState === 'in-use'`);
       await run("[...document.querySelectorAll('[data-models-section=library] button')].find(b => b.textContent.includes('QUASAR')).click()");
       await wait("!!document.querySelector('[data-library-row=qwen-basalt]')");

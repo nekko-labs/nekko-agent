@@ -358,7 +358,21 @@ impl Api {
         path: &str,
         body: Option<Value>,
     ) -> Result<Value, HttpError> {
-        let mut req = self.http.request(method, self.url(path)).bearer_auth(token);
+        self.send_as(Some(token), method, path, body).await
+    }
+
+    /// `send`, signed in with `token`, or without any Authorization header when it is `None`.
+    pub async fn send_as(
+        &self,
+        token: Option<&str>,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> Result<Value, HttpError> {
+        let mut req = self.http.request(method, self.url(path));
+        if let Some(token) = token {
+            req = req.bearer_auth(token);
+        }
         if let Some(b) = body {
             req = req.json(&b);
         }

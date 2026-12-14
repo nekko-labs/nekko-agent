@@ -31,6 +31,8 @@ export interface IdleWorktree {
   projectName?: string;
   branch?: string | null;
   head: string;
+  /** Opaque identity for this repository, linked checkout incarnation, branch/head and eligibility reason. */
+  reviewKey?: string;
   /** From the last measurement; `null` when not measured yet. */
   bytes: number | null;
   /** Every commit is on a remote, or its branch's PR merged at this head. */
@@ -38,6 +40,18 @@ export interface IdleWorktree {
 }
 
 export interface IdlePreview { idle: IdleWorktree[]; kept: Partial<Record<KeptReason, number>> }
+
+export type IdleScanRequest = { action: 'start' } | { action: 'status' | 'cancel'; id: number };
+export interface IdleScanProgress {
+  id: number;
+  /** Null while discovering worktrees, not an estimate from the last measurement. */
+  total: number | null;
+  checked: number;
+  preview?: IdlePreview | null;
+}
+
+/** Use the reviewed target form to refuse deletion if the checkout or eligibility changed. */
+export type RemoveWorktreeTarget = string | { root: string; expectedReviewKey: string };
 
 export interface RemoveWorktreesResult { removed: string[]; freed: number; failed: { root: string; error: string }[] }
 

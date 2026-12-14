@@ -24,7 +24,7 @@ import type {
   OAuthStatus,
   SubscriptionLimits,
 } from '@nekko-agent/shared';
-import { AGENT_REPLAY, contextBundleOf, ENGINE_LAGGED, HTML_PREVIEW_CHANNELS, IpcChannels, IpcEvents, sessionGetArgs, LIBRARY_THUMBNAIL_CHANNELS } from '@nekko-agent/shared';
+import { AGENT_REPLAY, contextBundleOf, ENGINE_LAGGED, HTML_PREVIEW_CHANNELS, IpcChannels, IpcEvents, sessionGetArgs, LIBRARY_THUMBNAIL_CHANNELS, SHARED_FILE_CHANNELS } from '@nekko-agent/shared';
 import { ENGINE_ENDPOINT_CHANNEL, PICK_FOLDER_CHANNEL, SERVICE_CONTROL_CHANNEL } from '../engineChannels.js';
 import { createEngineSocket, type Listener } from './engine-socket.js';
 import { heldWhileHidden, pageHidden } from './hiddenReads.js';
@@ -69,8 +69,13 @@ const bus = {
 };
 
 const api: NekkoApi = {
-  getSettings: () => inv(IpcChannels.settingsGet),
-  updateSettings: (patch, expectedPrompts) => inv(IpcChannels.settingsUpdate, settingsPatchWithModeReset(patch), ...(expectedPrompts ? [expectedPrompts] : [])),
+  getSettings: (scope) => inv(IpcChannels.settingsGet, ...(scope ? [scope] : [])),
+  updateSettings: (patch, expectedPrompts, scope) =>
+    inv(
+      IpcChannels.settingsUpdate,
+      settingsPatchWithModeReset(patch),
+      ...(scope ? [expectedPrompts ?? null, scope] : expectedPrompts ? [expectedPrompts] : []),
+    ),
 
   listProviders: () => inv(IpcChannels.providersList),
   saveProvider: (p: ProviderConfig) => inv(IpcChannels.providersSave, p),
@@ -182,7 +187,9 @@ const api: NekkoApi = {
   engineDownloadModel: (modelId, quantLabel, choice) => inv(IpcChannels.engineDownloadModel, modelId, quantLabel, choice),
   engineDownloadCompanions: (modelId) => inv(IpcChannels.engineDownloadCompanions, modelId),
   engineImageCompanions: (modelId) => inv(IpcChannels.engineImageCompanions, modelId),
-  engineDownloadImageCompanions: (modelId) => inv(IpcChannels.engineDownloadImageCompanions, modelId),
+  engineDownloadImageCompanions: (modelId, options) => options === undefined
+    ? inv(IpcChannels.engineDownloadImageCompanions, modelId)
+    : inv(IpcChannels.engineDownloadImageCompanions, modelId, options),
   decisionsCatalog: () => inv(IpcChannels.decisionsCatalog),
   decisionsModels: () => inv(IpcChannels.decisionsModels),
   decisionsDownload: (catalogId, precision) => inv(IpcChannels.decisionsDownload, catalogId, precision),
@@ -229,7 +236,9 @@ const api: NekkoApi = {
   getSession: (id, opts) => inv(IpcChannels.sessionGet, ...sessionGetArgs(id, opts)),
   sessionPicture: (reference) => inv(IpcChannels.sessionBlob, reference),
   finderChatText: (ids) => inv(IpcChannels.sessionsFinderText, ids),
-  deleteSession: (id) => inv(IpcChannels.sessionDelete, id),
+  getComposerDraft: (id) => inv(IpcChannels.sessionGetComposerDraft, id),
+  setComposerDraft: (id, revision, draft) => inv(IpcChannels.sessionSetComposerDraft, id, revision, draft),
+  deleteSession: (id, opts) => inv(IpcChannels.sessionDelete, ...(opts ? [id, opts] : [id])),
   setSessionWorkspace: (sessionId, workspaceId) => inv(IpcChannels.sessionSetWorkspace, sessionId, workspaceId),
   setSessionSupportingWorkspaces: (sessionId, workspaceIds) => inv(IpcChannels.sessionSetSupportingWorkspaces, sessionId, workspaceIds),
   setSessionAttachments: (sessionId, paths) => inv(IpcChannels.sessionSetAttachments, sessionId, paths),
@@ -245,6 +254,7 @@ const api: NekkoApi = {
   dequeuePrompt: (sessionId, index) => inv(IpcChannels.chatDequeue, sessionId, index),
   steerChat: (sessionId, text) => inv(IpcChannels.chatSteer, sessionId, text),
   interruptQueuedPrompt: (sessionId, index, brain) => inv(IpcChannels.chatInterruptQueued, sessionId, index, brain),
+  sendQueuedPrompt: (sessionId, index, brain) => inv(IpcChannels.chatSendQueued, sessionId, index, brain),
   resourceQueue: (action, input) => inv(IpcChannels.resourceQueue, action, input),
   suggestReplies: (sessionId) => inv(IpcChannels.chatSuggest, sessionId),
   fillPromptPart: (sessionId, part, draft) => inv(IpcChannels.chatFillPrompt, sessionId, part, draft),
@@ -253,6 +263,7 @@ const api: NekkoApi = {
   provideSecret: (sessionId, callId, value) => inv(IpcChannels.chatProvideSecret, sessionId, callId, value),
   pendingInput: () => inv(IpcChannels.chatPending),
   runningSessions: () => inv(IpcChannels.chatRunning),
+  subscriptionLoad: (sessionId) => inv(IpcChannels.chatSubscriptionLoad, sessionId),
 
   listTerminals: (filter) => (filter ? inv(IpcChannels.terminalsList, filter) : inv(IpcChannels.terminalsList)),
   listShells: () => inv(IpcChannels.terminalShells),
@@ -309,6 +320,7 @@ const api: NekkoApi = {
   // sanctioned way to learn where a dropped or pasted file lives on disk.
   pathForFile: (file) => { try { return webUtils.getPathForFile(file); } catch { return ''; } },
   downloadsDir: () => `${homedir()}${process.platform === 'win32' ? '\\' : '/'}Downloads`,
+  normalizeHeic: process.platform === 'darwin' ? (dataUrl) => inv(IpcChannels.attachmentNormalizeHeic, dataUrl) : undefined,
   importAttachment: (sessionId, name, dataUrl) => inv(IpcChannels.attachmentImport, sessionId, name, dataUrl),
   openPath: (path) => inv(IpcChannels.openPath, path),
 
@@ -345,13 +357,14 @@ const api: NekkoApi = {
   getStorageUsage: (refresh) => inv(IpcChannels.storageUsage, { refresh: !!refresh }),
   getDiskSpace: () => inv(IpcChannels.storageDisk),
   hasOldMergedWorktrees: () => inv(IpcChannels.storageMergedReminder),
-  previewIdleWorktrees: () => inv(IpcChannels.storageIdleWorktrees),
+  scanIdleWorktrees: (request) => inv(IpcChannels.storageIdleWorktrees, request),
   removeWorktrees: (roots) => inv(IpcChannels.storageRemoveWorktrees, roots),
   listRunnerImages: () => inv(IpcChannels.storageRunnerImages),
   removeRunnerImage: (name) => inv(IpcChannels.storageRemoveRunnerImage, name),
   clearAppCaches: () => ipcRenderer.invoke(STORAGE_CLEAR_CACHES_CHANNEL),
 
   readFile: (path) => inv(IpcChannels.fileRead, path),
+  readImageThumbnail: (path) => inv(IpcChannels.fileImageThumbnail, path),
   // The main process serves these on loopback, not the engine (main/htmlPreview.ts).
   serveHtmlPreview: (path, options) => ipcRenderer.invoke(HTML_PREVIEW_CHANNELS.serve, path, options),
   releaseHtmlPreview: (id) => ipcRenderer.invoke(HTML_PREVIEW_CHANNELS.release, id),
@@ -361,6 +374,10 @@ const api: NekkoApi = {
   libraryThumbGet: (path, revision) => ipcRenderer.invoke(LIBRARY_THUMBNAIL_CHANNELS.get, path, revision),
   libraryThumbPut: (path, revision, data) => ipcRenderer.invoke(LIBRARY_THUMBNAIL_CHANNELS.put, path, revision, data),
   libraryThumbCapture: (url) => ipcRenderer.invoke(LIBRARY_THUMBNAIL_CHANNELS.capture, url),
+  // A file someone shared with you, kept once it is unlocked (main/sharedFiles.ts, #4720).
+  saveSharedCopy: (id, name, bytes, meta) => ipcRenderer.invoke(SHARED_FILE_CHANNELS.save, id, name, bytes, meta),
+  listSharedCopies: () => ipcRenderer.invoke(SHARED_FILE_CHANNELS.list),
+  removeSharedCopy: (id) => ipcRenderer.invoke(SHARED_FILE_CHANNELS.remove, id),
   writeFile: (path, content) => inv(IpcChannels.fileWrite, path, content),
   listDir: (path) => inv(IpcChannels.dirList, path),
   listScopedFiles: (root, relPath) => inv(IpcChannels.filesList, root, relPath),
@@ -433,6 +450,9 @@ const api: NekkoApi = {
   pluginCatalog: (refresh?: boolean) => inv(IpcChannels.pluginsCatalog, refresh ?? false),
   inspectCatalogPlugin: (id: string) => inv(IpcChannels.pluginsCatalogInspect, id),
   installCatalogPlugin: (id: string, approve?: string) => inv(IpcChannels.pluginsCatalogInstall, id, approve),
+  inspectGitPlugin: (url: string, ref?: string) => inv(IpcChannels.pluginsInspectGit, { url, ...(ref ? { ref } : {}) }),
+  installGitPlugin: (url: string, ref?: string, approve?: string) =>
+    inv(IpcChannels.pluginsInstallGit, { url, ...(ref ? { ref } : {}) }, approve),
   pluginSurfaces: () => inv(IpcChannels.pluginsSurfaces),
   pluginRunTool: (id, call) => inv(IpcChannels.pluginsRunTool, id, call),
   pluginToolAccess: (id) => inv(IpcChannels.pluginsToolAccess, id),

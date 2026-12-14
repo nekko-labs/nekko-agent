@@ -11,14 +11,15 @@
 //! [`Profiles::stores_of`] / [`Profiles::locate`], and what has to see every
 //! profile iterates [`Profiles::each`].
 //!
-//! Today there is exactly one scope and its folder is the data folder itself
-//! (the flat layout), so nothing moves on disk. A later migration moves the
-//! [`manifest::PROFILE_ENTRIES`] into `profiles/<id>/` and gives each profile
-//! its own scope.
+//! In the flat layout (layout 1) there is exactly one scope and its folder is
+//! the data folder itself. With Experimental > Profiles on, [`migrate`] moves
+//! the [`manifest::PROFILE_ENTRIES`] into `profiles/<id>/` (layout 2), and each
+//! profile gets its own scope and store set.
 
 pub mod manifest;
+pub mod migrate;
 mod registry;
 mod scope;
 
-pub use registry::{ProfileStores, Profiles};
+pub use registry::{ProfileStores, Profiles, ids_of as registry_ids};
 pub use scope::{MachineDir, ProfileScope};

@@ -1,14 +1,14 @@
 //! Other computers this one is connected to (Settings > Computers): one
 //! always-on relay link per computer, the way a phone reaches a computer, and
 //! `computers.json`, which holds no secrets. The room secret and the device's
-//! private key are in the OS key store (`scoped_vault`).
+//! private key are in the OS key store, in the profile's namespace (keys.rs).
 //!
 //! `computers:*` is answered for the desktop window only (wire.rs): an agent's
 //! tools, the CLI's API and the Local Web UI never reach a paired machine.
 
 use crate::federation;
 use crate::hub::Hub;
-use nekko_cloud::vault::{FileVault, Vault, scoped_vault};
+use nekko_cloud::vault::{FileVault, Vault};
 use nekko_remote::client::{Client, Config, SigningKey, State, Status};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -257,16 +257,22 @@ fn pair_refusal(state: &State, host: &str) -> String {
 }
 
 impl Computers {
-    pub fn new(dir: PathBuf, hub: Hub) -> Arc<Self> {
-        let file = dir.join("computers-secrets.json");
+    /// `scope`'s connected computers (decision 0131): their keys in the
+    /// profile's vault namespace (keys.rs), else its `computers-secrets.json`.
+    pub fn of_scope(
+        machine: &crate::profiles::MachineDir,
+        scope: &crate::profiles::ProfileScope,
+        hub: Hub,
+    ) -> Arc<Self> {
+        let file = scope.join("computers-secrets.json");
         let vault: Box<dyn Vault> = if cfg!(debug_assertions) && std::env::var("NEKKO_FILE_VAULT").as_deref() == Ok("1")
         {
             // Tests: a test run writes nothing to the login keychain.
             Box::new(FileVault::new(file))
         } else {
-            scoped_vault(&dir, "computers", file)
+            crate::keys::profile_keystore(machine, scope, "computers").unwrap_or_else(|| Box::new(FileVault::new(file)))
         };
-        Self::with_vault(dir, hub, vault)
+        Self::with_vault(scope.dir().to_path_buf(), hub, vault)
     }
 
     pub fn with_vault(dir: PathBuf, hub: Hub, vault: Box<dyn Vault>) -> Arc<Self> {

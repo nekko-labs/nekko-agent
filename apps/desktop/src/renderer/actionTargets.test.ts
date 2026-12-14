@@ -30,13 +30,13 @@ describe('comfortable action targets', () => {
 
   // Decision 0117: the composer bar's attach, dictation and send/stop follow .btn.
   it('keeps the composer bar icon buttons slim for a pointer and 44px for a finger', () => {
-    expect(cssRule(sheet, '.composer-bar .composer-bar-button')).toMatchObject({ 'min-width': '28px', 'min-height': '28px' });
+    expect(cssRule(sheet, ':is(.composer-bar, [data-composer-mode-row]) .composer-bar-button')).toMatchObject({ 'min-width': '28px', 'min-height': '28px', 'border-radius': '999px' });
     expect(cssRule(sheet, '.voice-island')['flex']).toBe('0 0 28px');
     const touch: Record<string, string> = {};
     sheet.walkAtRules('media', (media) => {
       if (!media.params.includes('pointer: coarse')) return;
       media.walkRules((rule) => {
-        if (rule.selector === '.composer-bar .composer-bar-button') rule.walkDecls((d) => { touch[d.prop] = d.value; });
+        if (rule.selector === ':is(.composer-bar, [data-composer-mode-row]) .composer-bar-button') rule.walkDecls((d) => { touch[d.prop] = d.value; });
         if (rule.selector === '.voice-island:not(.is-open)') rule.walkDecls((d) => { touch[`island-${d.prop}`] = d.value; });
       });
     });

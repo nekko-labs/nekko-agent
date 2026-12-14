@@ -37,9 +37,14 @@ describe('saved modes', () => {
   it('runs Local only in code mode, and a mode that sets no approach leaves the chat\'s', () => {
     expect(starter('local').options.toolApproach).toBe('code');
     expect(STARTER_MODES.filter((m) => m.options.toolApproach).map((m) => m.id)).toEqual(['local']);
-    expect(sessionModeOptions({}).toolApproach).toBe('list');
-    // An offline chat that still lists its tools has been changed from Local only.
-    expect(matchSavedMode(STARTER_MODES, sessionModeOptions({ executionMode: 'worktree', mode: 'guardrails', offline: true }))).toBeUndefined();
+    // A chat that never chose records no approach (#4764): a mode saved from it
+    // does not pin the tool list, which would turn code mode off on local models.
+    expect(sessionModeOptions({})).not.toHaveProperty('toolApproach');
+    expect(sessionModeOptions({ toolApproach: 'list' }).toolApproach).toBe('list');
+    // An offline chat that never chose runs code mode on its local model, so it is in Local only;
+    // one that chose the tool list has been changed from it.
+    expect(matchSavedMode(STARTER_MODES, sessionModeOptions({ executionMode: 'worktree', mode: 'guardrails', offline: true }))?.id).toBe('local');
+    expect(matchSavedMode(STARTER_MODES, sessionModeOptions({ executionMode: 'worktree', mode: 'guardrails', offline: true, toolApproach: 'list' }))).toBeUndefined();
     expect(sessionPatchForMode(starter('local').options, { cloudModel: false })).toMatchObject({ toolApproach: 'code', offline: true });
     expect(sessionPatchForMode(starter('cloud').options)).not.toHaveProperty('toolApproach');
     // Cloud only sets no approach, so a cloud chat in code mode is still in it.

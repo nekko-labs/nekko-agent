@@ -63,4 +63,11 @@ describe('updateChecks', () => {
   it('keeps the switch off once turned off', () => {
     expect(updateChecks({ ...base, updates: { whatsNew: false } }).whatsNew).toBe(false);
   });
+
+  it('updates from the weekly stable channel unless nightly is chosen', () => {
+    expect(updateChecks(base).channel).toBe('stable');
+    expect(updateChecks({ ...base, updates: { channel: 'nightly' } }).channel).toBe('nightly');
+    // An unknown value from an older or hand-edited settings file is stable.
+    expect(updateChecks({ ...base, updates: { channel: 'beta' as never } }).channel).toBe('stable');
+  });
 });

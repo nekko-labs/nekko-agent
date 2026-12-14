@@ -31,6 +31,7 @@ import { guardSession } from './connectionsGuard.js';
 import { registerArtifactPreview } from './artifactPreview.js';
 import { registerHtmlPreview } from './htmlPreview.js';
 import { registerLibraryThumbnails } from './libraryThumbnails.js';
+import { registerSharedFiles } from './sharedFiles.js';
 import { offerLegacyCleanup } from './legacyPrompt.js';
 import { createCloseIntent, readWParam, WM_CLOSE, WM_SYSCOMMAND } from './closeIntent.js';
 import { startMainNotifications, createNativeNotificationPoster } from './notifications.js';
@@ -726,6 +727,7 @@ app.whenReady().then(async () => {
   registerArtifactPreview((sender) => applicationWindows.has(sender.id));
   const isPreviewServedUrl = registerHtmlPreview((sender) => applicationWindows.has(sender.id));
   registerLibraryThumbnails((sender) => applicationWindows.has(sender.id), isPreviewServedUrl);
+  registerSharedFiles((sender) => applicationWindows.has(sender.id));
   // Main's console, teed to `<dataDir>/logs/app.log` (appLog.ts); nekkod serves it as `logs:read('app')`.
   startAppLog(dataDir);
   // The engine runs in its own processes (see engine-process.ts); the window

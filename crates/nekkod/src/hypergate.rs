@@ -479,7 +479,7 @@ pub async fn heal_saved(ctx: &crate::routes::Ctx) -> Healed {
         match crate::settings::update(ctx, json!({ "mcpServers": next })).await {
             Ok(saved) => {
                 eprintln!("[migrate] brought the saved Hypergate gateway entry forward");
-                ctx.mcp.sync(saved.get("mcpServers").unwrap_or(&json!([]))).await;
+                crate::routes::active_mcp(ctx).sync(saved.get("mcpServers").unwrap_or(&json!([]))).await;
             }
             Err(e) => eprintln!("[migrate] could not update the Hypergate entry: {e}"),
         }

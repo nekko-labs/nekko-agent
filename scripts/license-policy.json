@@ -21,6 +21,7 @@
     "Zlib"
   ],
   "exceptions": {
+    "Qwen Image 2.1 official VAE": "Philip approved an optional direct upstream download on 2026-12-12, only after explicit research-license confirmation. The VAE is not bundled, mirrored, or fetched by default.",
     "remotion": "Remotion License, not open source. Remotion gave Nekko Labs direct approval to use it (2026-11-03).",
     "@remotion/player": "Remotion License, not open source. Remotion gave Nekko Labs direct approval to use it (2026-11-03).",
     "Remotion": "The ASSETS.md row for the two packages above.",

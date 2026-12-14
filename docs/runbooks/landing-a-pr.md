@@ -105,6 +105,7 @@ Nekko Cloud: Sync: each chat belongs to the computer that started it
 | Profiles | App profiles |
 | Orchestrate | Mode → Orchestrate, delegating to local and hosted workers |
 | Automations | Scheduled Tasks and the Automations panel |
+| Kitt | The Kitt page: the always-on chat with Kitt, its Agents panel, To do, and the Kitt character |
 | Website | nekkoagent.com |
 | Docs | README, product docs, the spec as docs |
 | Dev Tooling | The development runtime, dev builds and local signing |

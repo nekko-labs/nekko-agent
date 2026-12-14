@@ -30,7 +30,7 @@ Status: implemented. The animated jump `[2026-10-23]` was checked in the same hi
 
 ## Optional sidebar shortcuts (issue #1178)
 
-**Superseded 2026-12-09** by [Code and More in the rail](rail-code-and-more-groups.md): Skills and Connectors left Settings for the rail's More group, show by default, and Customize > View settings became Appearance > Sidebar. What follows is the earlier behavior.
+**Superseded 2026-12-09** by [Code and Extras in the rail](rail-code-and-more-groups.md): Skills and Connectors left Settings for the rail's Extras group (then called More), show by default, and Customize > View settings became Appearance > Sidebar. What follows is the earlier behavior.
 
 Was implemented. Skills and Connectors were rows at the very top of the Settings rail, before the section navigation, and wrap in a narrow window. **Server** follows them (2026-11-20): unlike the two shortcuts it jumps to a section of the Settings page itself, the Agent server, which leads the page (see [Server, model browser and desktop tray](../models/server-model-browser-and-desktop-tray.md)).
 

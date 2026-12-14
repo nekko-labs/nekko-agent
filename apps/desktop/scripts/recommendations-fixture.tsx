@@ -54,7 +54,7 @@ function Fixture() {
     machine = opts.machine ?? 'm5max';
     library = opts.library ?? [];
     localStorage.clear();
-    useStore.setState({ view: 'modelserver', providers: [provider], models: [], activeProviderId: null, sessions: [], terminals: [], workspaces: [], activeWorkspaceId: null, activeSessionId: null, activeProjectId: null, settings: { providers: [provider], workspaceFolders: [], workspaces: [], monitors: {}, theme: 'dark', experimental: {}, agent: {}, ui: {} }, activeSkillBySession: {}, prsBySession: {}, installedSkillDefs: [], contextPanelOpen: false } as any);
+    useStore.setState({ view: 'modelserver', providers: [provider], models: [], activeProviderId: null, sessions: [], terminals: [], workspaces: [], activeWorkspaceId: null, activeSessionId: null, activeProjectId: null, settings: { providers: [provider], workspaceFolders: [], workspaces: [], monitors: {}, theme: 'dark', experimental: {}, agent: {}, ui: {} }, activeSkillsBySession: {}, prsBySession: {}, installedSkillDefs: [], contextPanelOpen: false } as any);
     setEpoch((e) => e + 1);
   };
   Object.assign(window, { integration: { reset, downloads, dismissed, data } });

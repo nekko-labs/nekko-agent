@@ -401,3 +401,37 @@ fn a_nekko_plugin_installs_from_the_official_catalog_and_reads_back() {
     assert_eq!(store.manifest(p).unwrap().id, "nekko.calm");
     assert_eq!(store.active(false).unwrap().len(), 1);
 }
+
+#[test]
+fn a_plugin_from_a_repository_url_remembers_where_it_came_from() {
+    use nekko_plugins::Source;
+    let store = Store::new(&scratch());
+    let pkg = package("1.0.0", THEME, &[("themes/calm.json", "{}")]);
+    let first = Source::git("https://github.com/acme/calm", Some("main"), &"a".repeat(40));
+
+    let fp = store.inspect(&pkg).unwrap().fingerprint;
+    let Outcome::Installed { plugin } = store.install_from(&pkg, Some(&fp), Some(first.clone())).unwrap() else {
+        panic!("expected installed")
+    };
+    assert_eq!(plugin.source, Some(first.clone()));
+    // It is kept across restarts, and shown as JSON for clients.
+    assert_eq!(store.list().unwrap()[0].source, Some(first.clone()));
+    let json = serde_json::to_value(&plugin).unwrap();
+    assert_eq!(json["source"]["kind"], "git");
+    assert_eq!(json["source"]["ref"], "main");
+    assert_eq!(json["source"]["url"], "https://github.com/acme/calm");
+
+    // The same bytes at a newer commit: nothing reinstalls, the place is updated.
+    let moved = Source::git("https://github.com/acme/calm", Some("main"), &"b".repeat(40));
+    let Outcome::Unchanged { plugin } = store.install_from(&pkg, None, Some(moved.clone())).unwrap() else {
+        panic!("expected unchanged")
+    };
+    assert_eq!(plugin.source, Some(moved.clone()));
+    assert_eq!(store.list().unwrap()[0].source, Some(moved));
+
+    // A plugin installed any other way has no source.
+    let other = Store::new(&scratch());
+    let Outcome::Installed { plugin } = other.install(&pkg, Some(&fp)).unwrap() else { panic!("expected installed") };
+    assert_eq!(plugin.source, None);
+    assert!(serde_json::to_value(&plugin).unwrap().get("source").is_none());
+}

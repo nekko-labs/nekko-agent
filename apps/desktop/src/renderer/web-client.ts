@@ -505,7 +505,9 @@ function makeWebClient(): NekkoApi {
     engineDownloadModel: (modelId, quantLabel, choice) => call(IpcChannels.engineDownloadModel, modelId, quantLabel, choice),
     engineDownloadCompanions: (modelId) => call(IpcChannels.engineDownloadCompanions, modelId),
     engineImageCompanions: (modelId) => call(IpcChannels.engineImageCompanions, modelId),
-    engineDownloadImageCompanions: (modelId) => call(IpcChannels.engineDownloadImageCompanions, modelId),
+    engineDownloadImageCompanions: (modelId, options) => options === undefined
+      ? call(IpcChannels.engineDownloadImageCompanions, modelId)
+      : call(IpcChannels.engineDownloadImageCompanions, modelId, options),
     decisionsCatalog: () => call(IpcChannels.decisionsCatalog),
     decisionsModels: () => call(IpcChannels.decisionsModels),
     decisionsDownload: (catalogId, precision) => call(IpcChannels.decisionsDownload, catalogId, precision),
@@ -556,7 +558,9 @@ function makeWebClient(): NekkoApi {
     getSession: (id, opts) => call(IpcChannels.sessionGet, ...sessionGetArgs(id, opts)),
     sessionPicture: (reference) => call(IpcChannels.sessionBlob, reference),
     finderChatText: (ids) => call(IpcChannels.sessionsFinderText, ids),
-    deleteSession: (id) => call(IpcChannels.sessionDelete, id),
+    getComposerDraft: (id) => call(IpcChannels.sessionGetComposerDraft, id),
+    setComposerDraft: (id, revision, draft) => call(IpcChannels.sessionSetComposerDraft, id, revision, draft),
+    deleteSession: (id, opts) => call(IpcChannels.sessionDelete, ...(opts ? [id, opts] : [id])),
     setSessionWorkspace: (sessionId, workspaceId) => call(IpcChannels.sessionSetWorkspace, sessionId, workspaceId),
     setSessionSupportingWorkspaces: (sessionId, workspaceIds) =>
       call(IpcChannels.sessionSetSupportingWorkspaces, sessionId, workspaceIds),
@@ -573,6 +577,7 @@ function makeWebClient(): NekkoApi {
     dequeuePrompt: (sessionId, index) => call(IpcChannels.chatDequeue, sessionId, index),
     steerChat: (sessionId, text) => call(IpcChannels.chatSteer, sessionId, text),
   interruptQueuedPrompt: (sessionId, index, brain) => call(IpcChannels.chatInterruptQueued, sessionId, index, brain),
+  sendQueuedPrompt: (sessionId, index, brain) => call(IpcChannels.chatSendQueued, sessionId, index, brain),
     resourceQueue: (action, input) => call(IpcChannels.resourceQueue, action, input),
   suggestReplies: (sessionId) => call(IpcChannels.chatSuggest, sessionId),
     fillPromptPart: (sessionId, part, draft) => call(IpcChannels.chatFillPrompt, sessionId, part, draft),
@@ -581,6 +586,7 @@ function makeWebClient(): NekkoApi {
     provideSecret: (sessionId, callId, value) => call(IpcChannels.chatProvideSecret, sessionId, callId, value),
     pendingInput: () => call(IpcChannels.chatPending),
     runningSessions: () => call(IpcChannels.chatRunning),
+    subscriptionLoad: (sessionId) => call(IpcChannels.chatSubscriptionLoad, sessionId),
 
     listTerminals: () => call(IpcChannels.terminalsList),
     openTerminalStream: (id, handlers) => openTerminalStream(id, handlers),
@@ -676,12 +682,13 @@ function makeWebClient(): NekkoApi {
     getStorageUsage: (refresh) => call(IpcChannels.storageUsage, { refresh: !!refresh }),
     getDiskSpace: () => call(IpcChannels.storageDisk),
     hasOldMergedWorktrees: () => call(IpcChannels.storageMergedReminder),
-    previewIdleWorktrees: () => call(IpcChannels.storageIdleWorktrees),
+    scanIdleWorktrees: (request) => call(IpcChannels.storageIdleWorktrees, request),
     removeWorktrees: (roots) => call(IpcChannels.storageRemoveWorktrees, roots),
     listRunnerImages: () => call(IpcChannels.storageRunnerImages),
     removeRunnerImage: (name) => call(IpcChannels.storageRemoveRunnerImage, name),
 
     readFile: (path) => call(IpcChannels.fileRead, path),
+    readImageThumbnail: (path) => call(IpcChannels.fileImageThumbnail, path),
     // The Local Web UI server serves pages on a port of its own, over plain
     // http. A relayed browser can't reach it, and a page behind an https proxy
     // can't frame it, so both keep the scriptless preview.
@@ -763,6 +770,9 @@ function makeWebClient(): NekkoApi {
     pluginCatalog: (refresh?: boolean) => call(IpcChannels.pluginsCatalog, refresh ?? false),
     inspectCatalogPlugin: (id: string) => call(IpcChannels.pluginsCatalogInspect, id),
     installCatalogPlugin: (id: string, approve?: string) => call(IpcChannels.pluginsCatalogInstall, id, approve),
+    inspectGitPlugin: (url: string, ref?: string) => call(IpcChannels.pluginsInspectGit, { url, ...(ref ? { ref } : {}) }),
+    installGitPlugin: (url: string, ref?: string, approve?: string) =>
+      call(IpcChannels.pluginsInstallGit, { url, ...(ref ? { ref } : {}) }, approve),
     pluginSurfaces: () => call(IpcChannels.pluginsSurfaces),
     pluginRunTool: (id, req) => call(IpcChannels.pluginsRunTool, id, req),
     pluginToolAccess: (id) => call(IpcChannels.pluginsToolAccess, id),

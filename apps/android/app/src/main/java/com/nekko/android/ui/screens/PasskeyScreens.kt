@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -196,6 +197,8 @@ fun PasskeySection(cloud: CloudSync) {
     val scope = rememberCoroutineScope()
     val account = remember(context) { PasskeyAccount(cloud, CredentialManagerPasskeys(context)) }
     val supported = remember { PasskeySupport.available(context) }
+    // Strings through the configuration-aware resources (lint: LocalContextGetResourceValueCall).
+    val resources = LocalResources.current
     val name = stringResource(R.string.passkey_default_name)
     val cancelledText = stringResource(R.string.passkey_cancelled)
     var state by remember { mutableStateOf<PasskeyState?>(null) }
@@ -222,7 +225,7 @@ fun PasskeySection(cloud: CloudSync) {
                 when (val r = account.add(name)) {
                     is PasskeyResult.Ok -> { reminderGone = true; load() }
                     is PasskeyResult.Cancelled -> neutral = cancelledText
-                    is PasskeyResult.Failed -> failure = r.message ?: context.getString(failureRes(r))
+                    is PasskeyResult.Failed -> failure = r.message ?: resources.getString(failureRes(r))
                 }
             } finally { adding = false }
         }

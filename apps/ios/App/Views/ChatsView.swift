@@ -42,6 +42,9 @@ struct ChatsView: View {
     @Environment(Prefs.self) private var prefs
     /// Pull to refresh, played by the toolbar mascot.
     @State private var pull = PawPull()
+    /// The slim bar's open composer: it grows from the bar in place, and Agents fades behind it.
+    @State private var morph = ComposerMorph()
+    private var phoneBar: Bool { UIDevice.current.userInterfaceIdiom == .phone && selection == nil }
 
     var body: some View {
         Group {
@@ -51,6 +54,11 @@ struct ChatsView: View {
                 List { rows.listRowSeparator(.hidden).listSectionSeparator(.hidden) }
             }
         }
+        // Agents gives way as the bar opens into the composer, and comes back as it minimizes.
+        .opacity(clamp01(1 - morph.p * 1.25))
+        .offset(y: -10 * clamp01(morph.p))
+        .scaleEffect(1 - 0.02 * clamp01(morph.p))
+        .allowsHitTesting(!morph.mounted)
         // Quiet surfaces (docs/design-system.md): flat rows straight on the
         // ground, kept apart by space and type, never a rule, on iPhone and iPad.
         .listStyle(.plain)
@@ -61,6 +69,7 @@ struct ChatsView: View {
         // Room for the floating pill under the large title, while it sits there.
         .contentMargins(.top, searching ? 0 : AgentPillLayer.room(prefs.pillPlacement, gauges: gauges), for: .scrollContent)
         .hidesPillOnScroll($pillHidden)
+        .modifier(PanelPull())
         .pawRefreshable(pull) {
             await store.refresh()
             await store.refreshFleet()
@@ -76,12 +85,25 @@ struct ChatsView: View {
         .navigationTitle("Agents")
         .toolbar {
             RootMascot(working: listActivity.values.contains(.running), pull: pull)
-            ToolbarItem(placement: .topBarLeading) { ComputerMenu(path: $path, feedback: $sendingFeedback, search: { searching = true }, newChat: { newChat() }) }
-            ToolbarItem(placement: .topBarTrailing) { viewMenu }
+            ToolbarItem(placement: .topBarLeading) {
+                ZStack {
+                    ComputerMenu(path: $path, feedback: $sendingFeedback, search: { searching = true }, newChat: { newChat() })
+                        .opacity(clamp01(1 - morph.p * 1.25)).allowsHitTesting(!morph.mounted)
+                    if morph.mounted {
+                        // The way back for anyone not swiping: the down arrow, in the place the menu was.
+                        Button { minimizeComposer() } label: { Image(systemName: "chevron.down").font(.body.weight(.semibold)) }
+                            .opacity(clamp01((morph.p - 0.5) * 2.5))
+                            .accessibilityLabel("Minimize to Agents")
+                            .accessibilityIdentifier("newChat.minimize")
+                    }
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) { viewMenu.opacity(clamp01(1 - morph.p * 1.25)).allowsHitTesting(!morph.mounted) }
             ToolbarItem(placement: .topBarTrailing) {
                 // Offline too: a chat started now begins when the computer is back.
                 Button { newChat() } label: { Image(systemName: "square.and.pencil") }
                     .accessibilityLabel("New chat")
+                    .opacity(clamp01(1 - morph.p * 1.25)).allowsHitTesting(!morph.mounted)
             }
         }
         // Search (from the computer menu) under the title; the pill steps aside meanwhile.
@@ -94,6 +116,40 @@ struct ChatsView: View {
         .onAppear { onScreen = true }
         .onDisappear { onScreen = false }
         .overlay(alignment: .top) { if store.summariesLoading && listSummaries.isEmpty && visibleNewDraft == nil { RowsSkeleton().padding(.horizontal, 20).padding(.top, 80) } }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if phoneBar && !searching && !morph.mounted {
+                // The slim bar: the closed composer. An unsent message waits in it.
+                let draft = store.drafts.draft(DraftStore.newChat).text.trimmingCharacters(in: .whitespacesAndNewlines)
+                HStack(spacing: 4) {
+                    Button { beginComposer(.photos) } label: {
+                        ComposerGlyph(name: "plus").frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("Add photos")
+                    .accessibilityIdentifier("agents.attach")
+                    Button { beginComposer(.text) } label: {
+                        Text(draft.isEmpty ? String(localized: "Ask anything") : draft).lineLimit(1)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityIdentifier("agents.compose")
+                }
+                .buttonStyle(.plain).foregroundStyle(palette.inkSoft)
+                .padding(.horizontal, 8).composerPanel(.glass, radius: 26)
+                .padding(.horizontal, 16).padding(.bottom, 4)
+            }
+        }
+        .overlay {
+            if morph.mounted {
+                NewChatView(path: $path, opened: { id in morph.finish(); open(.chat(id)) }, morph: morph)
+            }
+        }
+        .onChange(of: app.composerEntry, initial: true) { _, entry in
+            guard let entry, phoneBar else { return }
+            app.composerEntry = nil
+            morph.open(entry)
+        }
+        .onChange(of: reduceMotion, initial: true) { _, r in morph.reduceMotion = r }
+        .onChange(of: morph.mounted) { _, mounted in if mounted { searching = false } }
         .modifier(dialogs)
         .sheet(isPresented: $reorderingGroups) {
             ReorderGroupsSheet(groups: sections.filter { $0.key != ChatGroup.general }.map { GroupName(key: $0.key, name: $0.name) }) { setGroupOrder($0) }
@@ -128,6 +184,8 @@ struct ChatsView: View {
 
     private var visibleNewDraft: Draft? {
         guard filter == nil || filter == store.activeId else { return nil }
+        // On iPhone the slim bar holds the unsent message.
+        if phoneBar && !searching { return nil }
         return Self.newDraft(in: store.drafts, query: query)
     }
 
@@ -372,18 +430,15 @@ struct ChatsView: View {
                     Text(Self.sortName(view.sortBy))
                 }
                 .accessibilityIdentifier("chats.view.sortBy")
-                // Manual order has no direction: it is whatever was dragged on the computer.
-                if view.sortBy != .manual {
-                    Menu {
-                        Picker("Order", selection: bind(\.ascending)) {
-                            Text(orderName(ascending: true)).tag(true)
-                            Text(orderName(ascending: false)).tag(false)
-                        }
-                        .pickerStyle(.inline).labelsHidden()
-                    } label: {
-                        Text("Order")
-                        Text(orderName(ascending: view.ascending))
+                Menu {
+                    Picker("Order", selection: bind(\.ascending)) {
+                        Text(orderName(ascending: true)).tag(true)
+                        Text(orderName(ascending: false)).tag(false)
                     }
+                    .pickerStyle(.inline).labelsHidden()
+                } label: {
+                    Text("Order")
+                    Text(orderName(ascending: view.ascending))
                 }
             }
             Section {
@@ -455,7 +510,6 @@ struct ChatsView: View {
 
     static func sortName(_ s: ChatListView.SortBy) -> String {
         switch s {
-        case .manual: String(localized: "Manual")
         case .updated: String(localized: "Last updated")
         case .name: String(localized: "Name")
         }
@@ -587,10 +641,21 @@ struct ChatsView: View {
         return store.providers.first { $0.id == id }?.kind
     }
 
+    private func beginComposer(_ entry: AppModel.ComposerEntry) {
+        if let filter, filter != store.activeId, filter != PhoneProviders.computerId { store.connect(filter) }
+        morph.open(entry)
+    }
+
+    private func minimizeComposer() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        morph.close()
+    }
+
     /// New chat runs on the place in view; with every place in view, on the computer used last.
     private func newChat() {
         if let filter, filter != store.activeId, filter != PhoneProviders.computerId { store.connect(filter) }
-        open(.newChat)
+        // The pencil, the menus and the empty state open it with the bar's own motion.
+        if phoneBar { morph.open(.text) } else { open(.newChat) }
     }
 
     // A chat's actions, on the computer it runs on or on this iPhone.
@@ -695,6 +760,7 @@ struct ChatsView: View {
                 }
             }
         }
+        .modifier(ChatRowSwipe(pinned: s.pinned) { pin(s) })
         // Straight on the ground like the rest of the list, with the attention bar on a chat that needs you.
         // A chat with sub-agents meets their rows, so its tree line runs on into them.
         .listRowSeparator(.hidden)
@@ -712,11 +778,6 @@ struct ChatsView: View {
                 Button { archive(s) } label: { Label("Archive", systemImage: "archivebox") }
                     .tint(palette.success)
             }
-        }
-        .swipeActions(edge: .leading) {
-            Button { pin(s) } label: {
-                Label(s.pinned ? "Unpin" : "Pin", systemImage: s.pinned ? "pin.slash" : "pin")
-            }.tint(palette.warning)
         }
         .contextMenu {
             Button { renameText = s.title; renaming = s } label: { Label("Rename", systemImage: "pencil") }

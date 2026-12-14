@@ -255,7 +255,7 @@ export function SettingsView() {
     <div className="settings-panel" onWheel={(e) => forwardWheelToContent(e, scrollRef.current)}>
       <aside className="settings-rail">
         {!hasAppChrome && <h1 className="view-title">{tr('settings.title')}</h1>}
-        {/* Skills and Connectors moved to the rail's More group (2026-12-09). */}
+        {/* Skills and Connectors moved to the rail's Extras group (2026-12-09). */}
         <div aria-label="Shortcuts" className="settings-shortcuts">
           <button className="settings-nav-item" onClick={openCustomize}>Customize</button>
           <button type="button" className="settings-nav-item" aria-current={active === SERVER_GROUP.id ? 'page' : undefined} onClick={() => goTo(SERVER_GROUP.id)}>
@@ -1323,7 +1323,7 @@ export function UpdatesSection({ settings, update }: { settings: AppSettings; up
   const [catalogState, setCatalogState] = useState<'idle' | 'checking' | 'done' | 'failed'>('idle');
   // The app toggle also writes the legacy `autoUpdate` field: the main-process
   // startup check and the first-run prompt still read it.
-  const setCheck = (key: keyof UpdateCheckSettings, v: boolean) =>
+  const setCheck = (key: Exclude<keyof UpdateCheckSettings, 'channel'>, v: boolean) =>
     update({ updates: { ...settings.updates, [key]: v }, ...(key === 'app' ? { autoUpdate: v } : {}) });
   const runCatalogChecks = async () => {
     setCatalogState('checking');
@@ -1362,6 +1362,18 @@ export function UpdatesSection({ settings, update }: { settings: AppSettings; up
     >
       {licensesOpen && <OpenSourceLicenses onClose={() => setLicensesOpen(false)} />}
       <SettingRow title="App updates" detail="Connects to the internet to look for new versions." control={<Toggle aria-label="App updates" on={checks.app} onChange={(v) => void setCheck('app', v)} />} />
+      {!isWeb && (
+        <SettingRow
+          title="Update channel"
+          detail={checks.channel === 'nightly'
+            ? 'Every night\'s build, signed like a release. Newest features, and sometimes new bugs.'
+            : 'A tested release once a week. Each one ran as a nightly first.'}
+          control={<select id="update-channel" className="quiet-field w-[180px] py-1" aria-label="Update channel" value={checks.channel} onChange={(e) => update({ updates: { ...settings.updates, channel: e.target.value === 'nightly' ? 'nightly' : 'stable' } })}>
+            <option value="stable">Stable (weekly)</option>
+            <option value="nightly">Nightly</option>
+          </select>}
+        />
+      )}
       <div className="mt-(--q-tight) flex flex-wrap items-center gap-2">
         <button className="btn btn-ghost py-1 text-xs" onClick={() => void updater.check(true)} disabled={stage === 'checking' || stage === 'downloading' || stage === 'installing'}>
           {stage === 'checking' ? 'Checking…' : 'Check now'}

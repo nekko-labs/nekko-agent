@@ -344,7 +344,12 @@ async fn a_plugin_runs_tools_only_where_and_when_the_person_allows() {
     std::fs::write(work.join("notes.txt"), "hello from the folder").unwrap();
     std::fs::write(work.join(".env"), "TOKEN=secret").unwrap();
     std::fs::create_dir_all(&root).unwrap();
-    let d = start_with(&root);
+    // A home that is not the runner's: on Windows the temp folder sits under the real
+    // home's AppData, which a plugin may not be given.
+    let home = std::env::temp_dir().join(format!("nekkod-plugin-tools-home-{}", std::process::id()));
+    std::fs::create_dir_all(&home).unwrap();
+    let home_var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    let d = start_with_env(&root, json!({}), &[(home_var, Some(home.to_str().unwrap()))]);
     let id = "com.example.runner";
 
     let pkg = tools_plugin();
