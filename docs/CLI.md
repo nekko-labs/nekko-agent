@@ -35,6 +35,22 @@ nekko-agent --url http://127.0.0.1:1440 --token "$NEKKO_TOKEN" status --json
 `--url` can also be supplied as `NEKKO_URL`; `--token` can be supplied as
 `NEKKO_TOKEN`.
 
+### Profiles
+
+With more than one profile, the CLI works in one of them: it lists, reads and
+hears only that profile's chats, and uses that profile's settings and folders.
+Pick it with `--profile <name or id>` (or `NEKKO_PROFILE`):
+
+```bash
+nekko-agent sessions --profile Work
+```
+
+Without `--profile`, a CLI that started its own engine works in the active
+profile. Through the app, the token decides: the app's own token (the one the
+CLI finds by itself) opens the first profile, and a token minted for a profile
+opens that one (`--token`). Naming a different profile than the
+token's is refused.
+
 ### CLI commands from the Local Web UI package
 
 The self-hosted package also includes the same CLI. Run it with no arguments to
