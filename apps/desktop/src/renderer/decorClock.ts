@@ -56,10 +56,11 @@ const isDecor = (a: DecorAnimation): boolean => !!a.animationName && DECOR_ANIMA
 
 // Cache timing once, never read animation styles on a tick. CSS steps apply
 // separately to each keyframe interval, not uniformly to the entire iteration.
-function stepSampler(timing?: EffectTiming, keys?: ComputedKeyframe[]) {
+function stepSampler(name: string | undefined, timing?: EffectTiming, keys?: ComputedKeyframe[]) {
   const duration = timing?.duration;
+  const alternate = timing?.direction === 'alternate' && keys?.length === 2;
   if (!timing || typeof duration !== 'number' || duration <= 0 || timing.delay || timing.iterationStart
-    || (timing.direction ?? 'normal') !== 'normal' || timing.iterations !== Infinity || timing.easing !== 'linear'
+    || (!alternate && (timing.direction ?? 'normal') !== 'normal') || timing.iterations !== Infinity || timing.easing !== 'linear'
     || !keys || keys.length < 2 || keys[0].computedOffset !== 0 || keys[keys.length - 1].computedOffset !== 1) return;
   const intervals: { from: number; to: number; count: number }[] = [];
   for (let i = 0; i < keys.length - 1; i++) {
@@ -69,12 +70,18 @@ function stepSampler(timing?: EffectTiming, keys?: ComputedKeyframe[]) {
     if (!count || to <= from) return;
     intervals.push({ from, to, count });
   }
-  const total = intervals.reduce((sum, interval) => sum + interval.count, 0);
+  // Streak opacity has an intermediate keyframe; its transform runs
+  // uninterrupted from 0 to 1. Count both sets of step boundaries.
+  const extra = name === 'rocket-streak' ? intervals[0].count : 0;
+  const total = extra + intervals.reduce((sum, interval) => sum + interval.count, 0);
   return (elapsed: number) => {
     if (elapsed < 0) return NaN;
     const iteration = Math.floor(elapsed / duration);
     const progress = (elapsed % duration) / duration;
-    let step = 0;
+    // Alternate only with a single interval: reversing traverses the same
+    // boundaries. Sample exact turns and boundaries on both sides.
+    if (alternate && iteration % 2 && Number.isInteger(progress * total)) return NaN;
+    let step = Math.floor(progress * extra);
     for (const { from, to, count } of intervals) {
       if (progress < to) return iteration * total + step + Math.floor((progress - from) * count / (to - from) + 1e-9);
       step += count;
@@ -113,11 +120,9 @@ export function startDecorClock(doc: DecorDocument = document as unknown as Deco
     const effect = a.effect;
     const timing = effect?.getTiming?.();
     const keys = effect?.getKeyframes?.();
-    // The streak's opacity has a middle keyframe that its transform
-    // skips. Those properties do not share a single set of boundaries.
     // The mascot hop changes duration as its owner starts and stops work.
-    const sample = a.animationName === 'rocket-streak' || a.animationName === 'pixel-hop'
-      ? undefined : stepSampler(timing, keys);
+    const sample = a.animationName === 'pixel-hop'
+      ? undefined : stepSampler(a.animationName, timing, keys);
     a.pause();
     held.set(a, { start, target: effect?.target, sample, lastStep: NaN });
     if (timer === null) timer = timers.setInterval(tick, 1000 / DECOR_HZ);

@@ -80,10 +80,25 @@ describe('decorClock', () => {
     expect([33, 2700, 2800, 2880, 3000, 3040, 3120].map(at)).toEqual([33, 33, 2800, 2880, 2880, 3040, 3120]);
   });
 
-  it.each(['pixel-hop', 'rocket-streak', 'rocket-flame'])('keeps ticking %s with variable or mixed timing', name => {
+  it.each([
+    { name: 'rocket-flame', duration: 350, offsets: [0, 1], count: 4, direction: 'alternate',
+      times: [340, 350, 383, 416, 438, 471, 700], expected: [340, 350, 383, 383, 438, 438, 700] },
+    { name: 'rocket-streak', duration: 900, offsets: [0, .4, 1], count: 8, direction: 'normal',
+      times: [91, 110, 113, 130, 135], expected: [91, 91, 113, 113, 135] },
+  ])('samples all $name boundaries', ({ name, duration, offsets, count, direction, times, expected }) => {
     const animation = fakeAnimation(name, 0);
     Object.assign(animation.effect, {
-      getTiming: () => ({ duration: 1000, easing: 'linear', iterations: Infinity, direction: name === 'rocket-flame' ? 'alternate' : 'normal' }),
+      getTiming: () => ({ duration, easing: 'linear', iterations: Infinity, direction }),
+      getKeyframes: () => offsets.map(computedOffset => ({ computedOffset, easing: `steps(${count})` })),
+    });
+    const clock = setup([animation]);
+    expect(times.map(time => { clock.doc.timeline.currentTime = time; clock.tick(); return animation.currentTime; })).toEqual(expected);
+  });
+
+  it.each(['pixel-hop', 'pulse'])('keeps ticking %s with variable or mixed timing', name => {
+    const animation = fakeAnimation(name, 0);
+    Object.assign(animation.effect, {
+      getTiming: () => ({ duration: 1000, easing: 'linear', iterations: Infinity, direction: name === 'pulse' ? 'reverse' : 'normal' }),
       getKeyframes: () => [0, 1].map(computedOffset => ({ computedOffset, easing: 'steps(4)' })),
     });
     const clock = setup([animation]);
