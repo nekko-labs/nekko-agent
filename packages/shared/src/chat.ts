@@ -622,6 +622,8 @@ export interface Session {
   toolApproach?: ToolApproach;
   /** Opt this chat into coordinating work across agents. Only true enables it. */
   orchestrate?: boolean;
+  /** Overrides the delegation default for native turns. Global solo still wins. */
+  orchestrationMode?: import('./orchestration.js').OrchestrationStrategy;
   /** Offline: no tool calls, no connectors/internet (local models only). */
   offline?: boolean;
   /**

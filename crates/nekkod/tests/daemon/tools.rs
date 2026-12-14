@@ -701,11 +701,11 @@ async fn orchestrate_projects_exact_inferred_and_neutral_books_only_for_the_sele
 
 #[tokio::test(flavor = "multi_thread")]
 async fn swarm_lead_only_coordinates_and_child_can_write() {
-    for (approach, opt_in) in [("code", false), ("list", true)] {
+    for (approach, opt_in, chat_mode) in [("code", false, None), ("list", true, None), ("list", false, Some("swarm"))] {
         let rig = turn_rig(
             approach,
             json!({"id":"s_swarm", "title":"Named", "workspaceId":"w1", "messages":[],
-                "createdAt":1,"updatedAt":1,"orchestrate":opt_in,"toolApproach":approach}),
+                "createdAt":1,"updatedAt":1,"orchestrate":opt_in,"toolApproach":approach,"orchestrationMode":chat_mode}),
         );
         let forbidden = rig.workspace.join("lead.txt");
         let delegated = rig.workspace.join("worker.txt");
@@ -718,7 +718,8 @@ async fn swarm_lead_only_coordinates_and_child_can_write() {
         ])
         .await;
         let mut settings = scripted_settings(&rig, &model);
-        settings["orchestration"] = json!({"strategy":"swarm", "maxParallel":2,"maxDepth":2});
+        let default = if chat_mode.is_some() { "balanced" } else { "swarm" };
+        settings["orchestration"] = json!({"strategy":default, "maxParallel":2,"maxDepth":2});
         write_settings(&rig, settings).await;
         let (status, body) = post(
             rig.d.port,
@@ -815,6 +816,8 @@ async fn orchestrate_omits_roles_when_restricted_or_worker_fact_is_caller_suppli
         ("off", json!({"orchestrate": false}), json!({}), false),
         ("invalid-opt-in", json!({"orchestrate": "true"}), json!({}), false),
         ("solo", json!({}), json!({"strategy": "solo"}), false),
+        ("chat-solo", json!({"orchestrationMode":"solo"}), json!({"strategy":"swarm"}), false),
+        ("app-solo", json!({"orchestrationMode":"swarm"}), json!({"strategy":"solo"}), false),
         ("disabled", json!({"disabledTools": ["spawn_agent"]}), json!({}), false),
         ("no-tools", json!({}), json!({}), true),
         ("shielded", json!({"privacy": {"mode": "redact"}}), json!({}), false),
@@ -851,6 +854,10 @@ async fn orchestrate_omits_roles_when_restricted_or_worker_fact_is_caller_suppli
         let reqs = model.requests.lock().unwrap();
         assert_eq!(reqs.len(), 1, "{name}");
         assert!(role_data(&reqs[0]).is_empty(), "{name}");
+        if matches!(name, "chat-solo" | "app-solo") {
+            assert!(!reqs[0]["tools"].to_string().contains("spawn_agent"));
+            assert!(!reqs[0]["messages"][0]["content"].as_str().unwrap().contains("Only coordinate"));
+        }
         let system = reqs[0]["messages"][0]["content"].as_str().unwrap();
         assert!(!system.contains("Orchestrate coordinator:") && !system.contains("Orchestrate worker:"), "{name}");
         assert!(!system.contains("Built-in model playbook"), "{name}");

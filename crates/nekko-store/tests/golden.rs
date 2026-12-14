@@ -198,6 +198,13 @@ fn orchestrate_is_a_boolean_for_one_chat_and_survives_stale_turn_saves() {
     assert_eq!(store.get(&id).unwrap()["orchestrate"], false);
     assert_eq!(stale["toolApproach"], "code");
     assert!(store.get(other["id"].as_str().unwrap()).unwrap().get("orchestrate").is_none());
+    assert!(store.set_options(&id, &serde_json::json!({"orchestrationMode":"bad"})).is_err());
+    for mode in ["swarm", "balanced", "solo"] {
+        store.set_options(&id, &serde_json::json!({"orchestrationMode":mode})).unwrap();
+        let chat = store.get(&id).unwrap();
+        assert_eq!(chat["orchestrationMode"], mode);
+        assert!(chat.get("orchestrate").is_none());
+    }
     std::fs::remove_dir_all(&data).ok();
 }
 

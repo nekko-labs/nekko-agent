@@ -437,9 +437,9 @@ export function SettingsView() {
                   items={SPEC_METHODOLOGIES.map((m) => ({ value: m.id, label: m.label, detail: m.description }))}
                 />
               </SettingsSection>
-              <SettingsSection id="orchestration" title="Agent orchestration" help={<>How agents delegate to sub-agents: the system prompt and whether <code className="text-2xs">spawn_agent</code> is offered.</>}>
+              <SettingsSection id="orchestration" title="Orchestration mode" help="Default for chats. No subagents blocks delegation in all Nekko chats.">
                 <ChoiceList
-                  label="Agent orchestration"
+                  label="Orchestration mode"
                   value={(settings.orchestration ?? DEFAULT_ORCHESTRATION).strategy}
                   onChange={(strategy) => update({ orchestration: { ...(settings.orchestration ?? DEFAULT_ORCHESTRATION), strategy } })}
                   items={ORCHESTRATION_STRATEGIES.map((st) => ({ value: st.id, label: st.label, detail: st.description }))}
