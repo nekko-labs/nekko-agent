@@ -9,6 +9,12 @@ Issue [#4008](https://github.com/nekko-labs/nekko-agent/issues/4008), following 
 
 **User intent (Philip, 2026-12-03).** Users cannot tell which running programs are part of Nekko and which belong to other apps. In Task Manager an agent's build (esbuild at 688 MB, started by a Claude Code chat's script) is a bare `esbuild.exe`, the engine was an unnamed `nekkod.exe`, and the WSL VM (Docker Desktop's, as it turned out) looked like it might be Nekko's. Show the core (the app and its service) apart from what agents started, so it is easy to see. Then: unify the Automations and Local models monitors into this one, with sections that show only while something in them runs; move the Simulators here too; and make the chat behind each thing clickable, so the user can see what is causing it to run.
 
+## Process safety (#4935, implemented in branch, not released)
+
+A live local model process belongs in Running even before residency is reported. Show its executable, PID and process memory separately from model VRAM; do not offer Unload until resident. Show service processes even when a helper outweighs the daemon. Count each process once. Use the local daemon's actual ownership, never names alone or a different computer's inventory.
+
+Agent background jobs should not silently run for days after failure. Reading a specific job renews its one-hour lease; output and listing jobs do not. Stop finished jobs explicitly. Listing shows this chat's jobs and aggregate memory pressure, not other chats or foreign commands. Protect the machine at critical headroom even when optional model tuning is off. User terminals, externally launched servers and explicitly resident models are not expired by this lease. External agent shells do not use the built-in process tool.
+
 ## In Task Manager `[shipped 2026-12-03, #4007]`
 
 Task Manager groups only processes of the same executable, so the engine can never join the "Nekko Agent" group. `nekkod.exe` carries the Nekko icon and the name **Nekko Agent Service**, sorting directly under Nekko Agent. The programs agents run keep their own names there; the Running monitor is where they are tied to Nekko and to their chat. See [How it's built](../platform/how-its-built-the-window-and-the-engine-daemon.md).

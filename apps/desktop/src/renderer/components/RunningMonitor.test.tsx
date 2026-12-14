@@ -76,7 +76,7 @@ const isOpen = (el: Element) => el.querySelector('.running-fold')!.hasAttribute(
 describe('Running monitor', () => {
   it('starts folded: one line per kind, each with what it uses', () => {
     render();
-    expect(sections()).toEqual(['nekko', 'agents', 'browsers']);
+    expect(sections()).toEqual(['nekko', 'agents', 'localModels', 'browsers']);
     expect(host.querySelector('[data-running-total]')!.textContent).toBe('Total9.8 GB · 14% · GPU 44%');
     // Nekko is the app itself: the window, the service, terminals and connectors, not what agents run.
     expect(summary('nekko').textContent).toBe('Nekko2.2 GB · 0.5%');
@@ -160,7 +160,7 @@ describe('Running monitor', () => {
     const onOpenChat = vi.fn();
     useStore.setState({ sessions: [{ id: 'chat-a', title: 'Immersive artifacts' }, { id: 'chat-b', title: 'Phone composer refresh' }] as never });
     render({ onOpenChat, initial: { processes: ANDROID, engine: engine([]), runners: [] } });
-    expect(sections()).toEqual(['nekko', 'agents', 'builds', 'browsers']);
+    expect(sections()).toEqual(['nekko', 'agents', 'localModels', 'builds', 'browsers']);
     // The count and the numbers are separate spans: `Builds · 2` then `4.0 GB`.
     expect(summary('builds').textContent).toBe('Builds · 24.0 GB');
     const builds = section('builds');
@@ -187,12 +187,15 @@ describe('Running monitor', () => {
     expect(updateSettings).toHaveBeenCalledWith({ buildAutoStopMinutes: 0 });
   });
 
-  it('shows Local models only while a model is loaded, idle ones included, with Unload and no Recent list', async () => {
+  it('shows owned servers before residency, then adds Unload without duplicating the process', async () => {
     render();
-    expect(sections()).not.toContain('localModels');
+    expect(section('localModels').textContent).toContain('llama-server · 40');
+    expect(summary('localModels').textContent).toContain('6.0 GB RAM');
+    expect(host.querySelector('[data-local-model-unload]')).toBeNull();
     act(() => root!.unmount());
     render({ initial: { processes: PROCESSES, engine: engine([{ id: 'qwen', loadedOn: 'gpu', gpuLayers: 36, totalLayers: 36 }]), runners: [] } });
-    expect(summary('localModels').textContent).toBe('Local models · 16.0 GB VRAM · GPU 41%');
+    expect(summary('localModels').textContent).toBe('Local models · 16.0 GB RAM · GPU 41%');
+    expect(host.querySelectorAll('[data-model-process="40"]')).toHaveLength(1);
     const models = section('localModels');
     expect(models.textContent).toContain('Qwen3 8B');
     expect(models.textContent).toContain('on GPU · 36/36 layers');
@@ -204,7 +207,7 @@ describe('Running monitor', () => {
   it('shows Automations only while one runs, with its chat, and keeps that chat out of Agents', () => {
     const onOpenChat = vi.fn();
     render({ tasks: [TASK], running: new Set(['chat-auto']), onOpenChat, initial: { processes: PROCESSES, engine: engine([]), runners: [RUNNER] } });
-    expect(sections()).toEqual(['nekko', 'agents', 'automations', 'browsers']);
+    expect(sections()).toEqual(['nekko', 'agents', 'localModels', 'automations', 'browsers']);
     expect(summary('automations').textContent).toBe('Automations · 2200 MB · 1.0%');
     const auto = section('automations');
     expect(auto.textContent).toContain('Nightly tests');

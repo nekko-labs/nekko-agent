@@ -2885,6 +2885,7 @@ dependencies = [
  "ignore",
  "libc",
  "nekko-js",
+ "nekko-machine",
  "nekko-store",
  "regex-syntax",
  "regress",

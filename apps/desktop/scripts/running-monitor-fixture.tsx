@@ -26,6 +26,7 @@ const processes = (quiet: boolean) => ({
     window: { bytes: 1.7 * GB, cpu: 0.6, count: 5 },
     service: { bytes: 437 * MB, cpu: 0.2, count: 3, processes: [{ pid: 20, name: 'nekkod', bytes: 380 * MB, cpu: 0.2, root: false }, { pid: 21, name: 'Nekko Agent', bytes: 57 * MB, cpu: 0, root: false }] },
     groups: quiet ? [] : [
+      { owner: { kind: 'model', modelId: 'test-model' }, bytes: 2 * GB, cpu: 1, count: 1, processes: [{ pid: 41, name: 'bloomery-serve', bytes: 2 * GB, cpu: 1, root: true }] },
       { owner: { kind: 'chat', sessionId: 'chat-a' }, app: 'Claude Code', bytes: 1.46 * GB, cpu: 12.2, gpu: 2.4, count: 10, processes: [
         { pid: 34, name: 'esbuild', bytes: 688 * MB, cpu: 8.9, command: 'esbuild.exe --service=0.28.2 --ping', root: false },
         { pid: 31, name: 'claude', bytes: 267 * MB, cpu: 1.8, command: 'claude -p --input-format stream-json --output-format stream-json', root: false },

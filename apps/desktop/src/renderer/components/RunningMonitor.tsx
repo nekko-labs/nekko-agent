@@ -132,7 +132,13 @@ export function RunningMonitor({ tasks, running, now, onOpenChat, totalLabel = '
   const browsers = local && view ? runningBrowsers(view) : [];
   const builds = local && view ? runningBuilds(view) : [];
   const resident = engine.status?.running ? engine.status.resident : [];
-  const modelGroup = (id: string) => view?.groups.find((g) => g.owner.kind === 'model' && g.owner.modelId === id);
+  const groups = local ? view?.groups.filter((g) => g.owner.kind === 'model') ?? [] : [];
+  const modelGroup = (id: string) => groups.find((g) => g.owner.kind === 'model' && g.owner.modelId === id);
+  const otherModels = groups.filter((g) => {
+    const { owner } = g;
+    return owner.kind === 'model' && !resident.some((r) => r.id === owner.modelId);
+  });
+  const modelCount = resident.length + otherModels.length;
   const ownerTitle = (o?: ProcessOwner) => o?.kind === 'chat' ? title(o.sessionId) : o?.kind === 'terminal' || o?.kind === 'connector' ? o.name : 'Nekko';
   const openOwner = (o?: ProcessOwner) => o?.kind === 'chat' ? () => open(o.sessionId) : undefined;
 
@@ -149,11 +155,15 @@ export function RunningMonitor({ tasks, running, now, onOpenChat, totalLabel = '
       })}
     </Section>);
   }
-  if (resident.length) {
-    const vram = resident.reduce((t, r) => t + (r.vramBytes ?? r.sizeBytes ?? modelGroup(r.id)?.bytes ?? 0), 0);
-    const gpu = resident.reduce((t, r) => t + (modelGroup(r.id)?.gpu ?? 0), 0);
-    sections.push(<Section key="models" name="localModels" label="Local models" count={resident.length} summary={[vram ? `${formatBytes(vram)} VRAM` : '', formatProcessGpu(gpu)]}>
-      <LoadedModels computer={computer} status={engine.status!} models={engine.models} bytesOf={(id) => modelGroup(id)?.bytes} onChanged={engine.refresh} />
+  if (modelCount) {
+    const vram = resident.reduce((t, r) => t + (r.vramBytes ?? r.sizeBytes ?? 0), 0);
+    const { gpu, bytes } = sumTotals(groups);
+    sections.push(<Section key="models" name="localModels" label="Local models" count={modelCount} summary={[vram ? formatBytes(vram) + ' VRAM' : '', bytes && !vram ? formatBytes(bytes) + ' RAM' : '', formatProcessGpu(gpu)]}>
+      {resident.length > 0 && engine.status && <LoadedModels computer={computer} status={engine.status} models={engine.models} groupOf={modelGroup} onChanged={engine.refresh} />}
+      {otherModels.map((g) => g.owner.kind === 'model' && <div className="monitors-dock__local-model running-monitor__item" key={g.owner.modelId}>
+        <strong className="monitors-dock__provider-name">{g.owner.modelId}</strong>
+        <ModelProcesses group={g} />
+      </div>)}
     </Section>);
   }
   if (runningTasks.length || jobs.length) {
@@ -198,7 +208,7 @@ export function RunningMonitor({ tasks, running, now, onOpenChat, totalLabel = '
   }
 
   const total = view && local ? processesTotal(view) : null;
-  const quiet = !agentGroups.length && !resident.length && !runningTasks.length && !jobs.length && !browsers.length && !builds.length;
+  const quiet = !agentGroups.length && !modelCount && !runningTasks.length && !jobs.length && !browsers.length && !builds.length;
   return <div className="monitors-dock__metrics running-monitor" data-running-monitor>
     {total && <div className="running-monitor__total" data-running-total><span>{totalLabel}</span><Usage {...total} /></div>}
     <MonitorLiveRows key={computer ? `remote:${computer}` : 'local'}>{sections}</MonitorLiveRows>
@@ -246,15 +256,17 @@ export function useRunningSummary(): RunningSummary {
   const computer = useWatchedComputer();
   const { tasks, running } = useRunningInputs();
   const [processes] = useProcesses();
-  const [models, setModels] = useState(0);
+  const [models, setModels] = useState<string[]>([]);
   useVisibleInterval(async (live) => {
     const s = await (computer ? window.nekko.computerEngineStatus(computer) : window.nekko.engineStatus()).catch(() => null) as EngineStatus | null;
-    if (live()) setModels(s?.running ? s.resident.length : 0);
+    if (live()) setModels(s?.running ? s.resident.map((r) => r.id) : []);
   }, RUNNING_POLL_MS, { immediate: true, deps: [computer] });
   const view = !computer ? processes?.view : undefined;
   const automationChats = new Set(tasks.filter((t) => t.lastSessionId && running.has(t.lastSessionId)).map((t) => t.lastSessionId!));
   const agents = view ? view.groups.filter((g) => g.owner.kind === 'chat' && !automationChats.has(g.owner.sessionId)).length : 0;
-  return { bytes: view ? processesTotal(view).bytes : null, agents, models };
+  const ids = new Set(models);
+  for (const g of view?.groups ?? []) if (g.owner.kind === 'model') ids.add(g.owner.modelId);
+  return { bytes: view ? processesTotal(view).bytes : null, agents, models: ids.size };
 }
 
 /** The body under a line: height eases open and shut, and folded rows leave the tab order. */
@@ -286,12 +298,12 @@ function NekkoSection({ view }: { view: NonNullable<ProcessesState['view']> }) {
   const terminals = view.groups.filter((g) => g.owner.kind === 'terminal');
   const connectors = view.groups.filter((g) => g.owner.kind === 'connector');
   const names = (gs: ProcessGroup[]) => gs.map((g) => (g.owner.kind === 'terminal' || g.owner.kind === 'connector' ? g.owner.name : '')).filter(Boolean).join(', ');
-  const helpers = view.service.processes.slice(1).map((p) => p.name);
+  const service = view.service.processes;
   return <Section name="nekko" label="Nekko" usage={appTotal(view)}>
     {view.window && <div className="running-monitor__row running-monitor__item" data-running-core="window"><span className="running-monitor__name">App window</span><Usage {...view.window} /></div>}
-    <div className="running-monitor__row running-monitor__item" data-running-core="service" title={helpers.length ? `Also running: ${helpers.join(', ')}` : 'The engine: chats, tools, models and connectors'}>
-      <span className="running-monitor__name">Nekko Agent Service</span><Usage {...view.service} />
-    </div>
+    {service.map((p) => <div key={p.pid} className="running-monitor__row running-monitor__item" data-running-core="service" title={'PID ' + p.pid}>
+      <span className="running-monitor__name">{p.name === 'nekkod' ? 'Nekko Agent Service' : p.name + ' · ' + p.pid}</span><Usage {...p} />
+    </div>)}
     {terminals.length > 0 && <div className="running-monitor__row running-monitor__item" data-running-core="terminals" title={names(terminals)}><span className="running-monitor__name">Terminals · {terminals.length}</span><Usage {...sumTotals(terminals)} /></div>}
     {connectors.length > 0 && <div className="running-monitor__row running-monitor__item" data-running-core="connectors" title={names(connectors)}><span className="running-monitor__name">Connectors · {connectors.length}</span><Usage {...sumTotals(connectors)} /></div>}
   </Section>;
@@ -404,11 +416,17 @@ function BuildAutoStop() {
   </label>;
 }
 
+function ModelProcesses({ group }: { group?: ProcessGroup }) {
+  return <>{group?.processes.map((p) => <div key={p.pid} className="running-monitor__item flex flex-col items-start" data-model-process={p.pid}>
+    <span className="break-all">{p.name} · {p.pid}</span><Usage {...p} />
+  </div>)}</>;
+}
+
 /**
  * The models the engine holds, idle ones included: where each runs, Unload,
  * and a jump to its settings. Loading another is the Models page's job.
  */
-function LoadedModels({ computer, status, models, bytesOf, onChanged }: { computer: string | null; status: EngineStatus; models: LocalModel[]; bytesOf: (id: string) => number | undefined; onChanged: () => void }) {
+function LoadedModels({ computer, status, models, groupOf, onChanged }: { computer: string | null; status: EngineStatus; models: LocalModel[]; groupOf: (id: string) => ProcessGroup | undefined; onChanged: () => void }) {
   const [busy, setBusy] = useState<string | null>(null);
   const store = useStore.getState;
   const library = new Map(models.map((m) => [m.id, m]));
@@ -433,7 +451,7 @@ function LoadedModels({ computer, status, models, bytesOf, onChanged }: { comput
       const model = library.get(r.id);
       const name = model?.name ?? r.id;
       const kind = model?.modality && model.modality !== 'chat' ? MODALITY_LABELS[model.modality] : null;
-      const bytes = r.vramBytes ?? r.sizeBytes ?? bytesOf(r.id);
+      const bytes = r.vramBytes ?? r.sizeBytes;
       const rest = [kind, r.contextLength ? `${formatTokens(r.contextLength)} context` : null, bytes ? formatBytes(bytes) : null].filter((x): x is string => Boolean(x));
       return <div className="monitors-dock__local-model running-monitor__item" key={r.id} data-local-model={r.id}>
         <div className="monitors-dock__metric-row">
@@ -446,6 +464,7 @@ function LoadedModels({ computer, status, models, bytesOf, onChanged }: { comput
           {r.loadedOn && rest.length > 0 && ' · '}
           {rest.join(' · ')}
         </p>
+        <ModelProcesses group={groupOf(r.id)} />
       </div>;
     })}
     {resident.length > 1 && <button type="button" className="monitors-dock__text-button running-monitor__more" data-local-models-unload-all disabled={busy !== null} onClick={() => void unloadAll()}>{busy === '*' ? 'Unloading…' : 'Unload all'}</button>}
