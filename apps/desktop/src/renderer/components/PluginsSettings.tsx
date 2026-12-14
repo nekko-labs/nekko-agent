@@ -1,67 +1,25 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { PluginSlot } from '../mods/PluginSlot.js';
-import { PLUGIN_LEVELS, type CatalogPlugin, type ClaudeCodePlugin, type InstalledPlugin, type PluginCatalog, type PluginConnectorSummary, type PluginInspection, type PluginLevel, type PluginPackageRef } from '@nekko-agent/shared';
+import { type CatalogPlugin, type ClaudeCodePlugin, type InstalledPlugin, type PluginCatalog, type PluginConnectorSummary, type PluginInspection, type PluginLevel, type PluginPackageRef } from '@nekko-agent/shared';
 import { Modal } from './primitives/Modal.js';
-import { Toggle } from './primitives/Toggle.js';
-import { StatusDot } from './primitives/Badge.js';
 import { Row } from './primitives/Quiet.js';
+import { ConnectorWords, LevelWord } from './PluginWords.js';
+import { newer, PluginsBrowse } from './PluginsBrowse.js';
 import { SettingsSection } from './SettingsSection.js';
 import { useStore } from '../store.js';
 import { canRunTools, PluginToolFolders } from './PluginToolAccess.js';
 import { applyExportedTheme } from './StyleExport.js';
 
 /*
- * Settings › Plugins (#4326, decision 0157, design nekko-designs/plugins-settings-design.html).
+ * Settings › Plugins (#4326, decision 0157, designs nekko-designs/plugins-settings-design.html and -v2.html: the browse page, #4826).
  * The engine owns plugins: this page keeps no plugin state of its own and only
  * shows what `plugins:*` answers, so it could manage another engine's plugins too.
  */
 
+export { ConnectorWords, LevelWord };
+
 const toast = (kind: 'success' | 'error', message: string) => useStore.getState().pushToast(kind, message);
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
-
-/** Style neutral, Mod Petrol, Full access danger: a dot and a word. */
-const LEVEL_TONE: Record<PluginLevel, 'neutral' | 'info' | 'danger'> = { style: 'neutral', mod: 'info', full: 'danger' };
-
-export function LevelWord({ level, badge = false }: { level: PluginLevel; badge?: boolean }) {
-  const l = PLUGIN_LEVELS[level];
-  return (
-    <span className="inline-flex items-center gap-1.5" data-level={level}>
-      <StatusDot tone={LEVEL_TONE[level]} />
-      <span className={level === 'full' ? 'text-danger-text' : undefined}>{l.name}</span>
-      {badge && <span className="text-ink-faint">· {l.badge}</span>}
-    </span>
-  );
-}
-
-/**
- * The connector badges beside the level (decision 0157): connectors never raise
- * the level, so a plugin that brings one says so on its own. Local is in the
- * danger colour, like Full access; remote names the hosts it talks to.
- */
-export function ConnectorWords({ connectors, badge = false }: { connectors?: PluginConnectorSummary[]; badge?: boolean }) {
-  const list = connectors ?? [];
-  const local = list.some((c) => c.local);
-  const hosts = [...new Set(list.filter((c) => !c.local && c.host).map((c) => c.host!))];
-  if (!local && !hosts.length) return null;
-  return (
-    <>
-      {local && (
-        <span className="inline-flex items-center gap-1.5" data-connector-badge="local">
-          <StatusDot tone="danger" />
-          <span className="text-danger-text">Local connector</span>
-          {badge && <span className="text-ink-faint">· Runs a program on your computer</span>}
-        </span>
-      )}
-      {hosts.length > 0 && (
-        <span className="inline-flex items-center gap-1.5" data-connector-badge="remote">
-          <StatusDot tone="info" />
-          <span>Remote connector</span>
-          {badge && <span className="text-ink-faint">· Talks to {hosts.join(', ')}</span>}
-        </span>
-      )}
-    </>
-  );
-}
 
 /** A picked file as the engine wants it: its bytes, base64. */
 export async function fileToPackage(file: File): Promise<PluginPackageRef> {
@@ -135,13 +93,18 @@ export function PluginsSettings() {
     else await install({ pkg });
   };
 
-  /** A plugin from Nekko's catalog: its files are fetched and checked, then the same consent as any install. */
+  /**
+   * A plugin from Nekko's catalog: its files are fetched and checked first. A Style plugin that adds
+   * nothing but looks and asks for nothing installs at once (its button says Install); anything else
+   * shows the consent sheet (its button says Review & install).
+   */
   const addFromCatalog = async (c: CatalogPlugin) => {
     setBusy(true);
     try {
       const inspection = await window.nekko.inspectCatalogPlugin!(c.id);
-      if (inspection.needsApproval) setSheet({ kind: 'consent', source: { catalog: c.id }, inspection });
-      else await install({ catalog: c.id });
+      const quiet = inspection.manifest.level === 'style' && inspection.connectors.length === 0 && inspection.consent.asks.length === 0 && inspection.consent.runs.length === 0 && !inspection.imported;
+      if (inspection.needsApproval && !quiet) setSheet({ kind: 'consent', source: { catalog: c.id }, inspection });
+      else await install({ catalog: c.id }, quiet ? inspection.fingerprint : undefined);
     } catch (e) { setSheet({ kind: 'failed', reasons: errorText(e).split('\n') }); } finally { setBusy(false); }
   };
 
@@ -179,98 +142,32 @@ export function PluginsSettings() {
   };
 
   return (<>
-    <SettingsSection
-      id="plugins-installed"
-      title="Installed"
-      help="Add themes, panels, skills and more. Each one shows how much it can do."
-      actions={
+    <section id="plugins-browse" aria-label="Plugins" className="settings-section min-w-0" data-plugin-catalog>
+      <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+        <p className="min-w-0 flex-1 text-xs text-ink-faint">Themes, languages, panels, skills and connectors. Each one shows how much it can do.</p>
+        <div className="ml-auto flex shrink-0 flex-wrap items-center gap-2">
 <button type="button" className="btn btn-primary" disabled={busy} onClick={() => fileInput.current?.click()}>Install from file…</button>
-      }
-    >
+        </div>
+      </div>
       <input ref={fileInput} type="file" accept=".nekko,.zip" className="hidden" aria-hidden tabIndex={-1} onChange={(e) => void picked(e.target.files?.[0])} data-plugin-file />
       {loadError && <p className="mt-(--q-group) text-xs text-danger-text">Plugins could not be listed: {loadError}</p>}
-      {plugins && plugins.length === 0 && <p className="mt-(--q-group) text-xs text-ink-faint" data-plugins-empty>No plugins yet. Install one from a .nekko file.</p>}
-      {plugins && plugins.length > 0 && (
-        <div className="-mx-3 mt-(--q-group)" data-plugins-list>
-          {plugins.map((p) => (
-            <Row
-              key={p.id}
-              stacked
-              data-plugin={p.id}
-              title={p.name || p.id}
-              detail={<span className="inline-flex flex-wrap items-center gap-x-2">{p.showsLevel !== false && <LevelWord level={p.level} />}<ConnectorWords connectors={p.connectors} /><span>· {p.version}</span>{p.verified && <span className="text-info-text">· Verified by Nekko</span>}{p.blocked && <span className="text-danger-text" data-plugin-blocked>· Stopped by Nekko: {p.blocked.reason}</span>}</span>}
-              trailing={
-                <span className="flex items-center gap-4 pr-3">
-                  <button type="button" className="text-xs text-danger-text opacity-0 transition-opacity duration-(--dur-fast) group-hover/row:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100" onClick={() => setSheet({ kind: 'remove', plugin: p })}>Remove</button>
-                  <Toggle value={p.enabled} label={`${p.name} on`} onChange={(v) => void setEnabled(p, v)} />
-                </span>
-              }
-            />
-          ))}
-        </div>
-      )}
+      <PluginsBrowse
+        plugins={plugins}
+        catalog={catalog}
+        busy={busy}
+        onAdd={(c) => void addFromCatalog(c)}
+        onRefresh={() => void loadCatalog(true)}
+        onToggle={(p, enabled) => void setEnabled(p, enabled)}
+        onRemove={(p) => setSheet({ kind: 'remove', plugin: p })}
+      />
       {sheet?.kind === 'consent' && <ConsentSheet inspection={sheet.inspection} busy={busy} onCancel={() => setSheet(null)} onInstall={() => void install(sheet.source, sheet.inspection.fingerprint)} />}
       {sheet?.kind === 'failed' && <FailedSheet reasons={sheet.reasons} onClose={() => setSheet(null)} />}
       {sheet?.kind === 'remove' && <RemoveSheet plugin={sheet.plugin} busy={busy} onCancel={() => setSheet(null)} onRemove={() => void remove(sheet.plugin)} />}
-    </SettingsSection>
+    </section>
     {plugins?.filter((p) => p.enabled && canRunTools(p)).map((p) => <PluginToolFolders key={p.id} plugin={p} />)}
     <PluginSlot slot="settings.section" height={320} className="mt-(--q-section)" />
-    {catalog && catalog !== 'unavailable' && <CatalogList catalog={catalog} busy={busy} onAdd={(c) => void addFromCatalog(c)} onRefresh={() => void loadCatalog(true)} />}
     {claude.length > 0 && <ClaudeCodeList plugins={claude} busy={busy} onAdd={(c) => void addClaude(c)} />}
   </>);
-}
-
-/** A version as numbers, to tell an update from what is installed. */
-const newer = (a: string, b: string) => {
-  const n = (v: string) => v.split(/[.+-]/).map((x) => Number.parseInt(x, 10) || 0);
-  const [x, y] = [n(a), n(b)];
-  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);
-  return false;
-};
-
-/** Nekko's own plugins (#4339): each listed release is checked against its pinned files before the consent sheet. */
-export function CatalogList({ catalog, busy, onAdd, onRefresh }: { catalog: PluginCatalog; busy: boolean; onAdd: (p: CatalogPlugin) => void; onRefresh: () => void }) {
-  const plugins = catalog.catalog.plugins;
-  return (
-    <SettingsSection
-      id="plugins-catalog"
-      title="From Nekko"
-      help="Plugins made by Nekko Labs. Each one installs only the exact files Nekko listed, and shows what it can do first."
-      actions={<button type="button" className="btn" disabled={busy} onClick={onRefresh} data-catalog-refresh>Check again</button>}
-      data-plugin-catalog
-    >
-      {catalog.error && <p className="mt-(--q-group) text-xs text-ink-faint" data-catalog-offline>Showing the list from {new Date(catalog.fetchedAt).toLocaleString()}: it couldn't be checked now.</p>}
-      {plugins.length === 0 && <p className="mt-(--q-group) text-xs text-ink-faint" data-catalog-empty>No plugins from Nekko yet. They will show here.</p>}
-      {plugins.length > 0 && (
-        <div className="-mx-3 mt-(--q-group)">
-          {plugins.map((c) => {
-            const newest = c.available ?? c.releases[0];
-            const name = c.releases[0]?.name ?? c.id;
-            const action = c.blocked || !c.available ? null : !c.installed ? 'Install' : newer(c.available.version, c.installed) ? 'Update' : null;
-            const state = c.blocked
-              ? <span className="text-xs text-danger-text">Stopped by Nekko</span>
-              : !c.available
-                ? <span className="text-xs text-ink-faint">Needs a newer Nekko Agent</span>
-                : <span className="text-xs text-ink-faint">Installed</span>;
-            return (
-              <Row
-                key={c.id}
-                stacked
-                data-catalog-plugin={c.id}
-                title={name}
-                detail={<span className="inline-flex flex-wrap items-center gap-x-2">{newest && <LevelWord level={newest.level} />}<span>· {newest?.version}</span>{c.description && <span>· {c.description}</span>}</span>}
-                trailing={
-                  <span className="flex items-center gap-4 pr-3">
-                    {action ? <button type="button" className="btn" disabled={busy} onClick={() => onAdd(c)} data-catalog-add>{action}</button> : state}
-                  </span>
-                }
-              />
-            );
-          })}
-        </div>
-      )}
-    </SettingsSection>
-  );
 }
 
 /** Claude Code plugins on this computer: each can come in as a Nekko plugin, with its own level. */
