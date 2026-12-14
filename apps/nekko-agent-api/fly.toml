@@ -13,6 +13,9 @@
 # (a plain secret or an [env] line both work; the value is not sensitive).
 # Nekko Cloud machines also need: fly secrets set FLY_API_TOKEN=<deploy token
 # for nekko-cloud-machines> NEKKO_MACHINE_IMAGE=registry.fly.io/nekko-cloud-machines@sha256:<digest>
+# Atlassian connector sign-in (decision 0183): Philip sets the secrets
+#   fly secrets set NEKKO_ATLASSIAN_CLIENT_ID=<id> NEKKO_ATLASSIAN_CLIENT_SECRET=<secret>
+# Without them /v1/connector-oauth/atlassian/token answers 503.
 
 app = "nekko-agent-api"
 primary_region = "iad"   # next to Neon's aws-us-east-1

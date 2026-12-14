@@ -85,9 +85,14 @@ describe('Agent apps page rows', () => {
     expect(row('opencode', { installed: true })).not.toContain('data-agent-preview');
   });
 
-  it('shows Checking before detection and the generic mark for an app with no logo', () => {
-    const html = row('oh-my-pi', undefined);
-    expect(html).toContain('Checking');
+  it('offers a check before detection, reports pending and failure honestly, and keeps the generic mark', () => {
+    const onCheck = () => {};
+    const html = row('oh-my-pi', undefined, { onCheck });
+    expect(html).toContain('Check installation');
+    expect(html).not.toContain('Checking');
+    expect(row('oh-my-pi', undefined, { onCheck, checking: true })).toContain('Checking');
+    expect(row('oh-my-pi', undefined, { onCheck, failed: true })).toContain('Try again');
+    expect(row('oh-my-pi', { installed: false }, { onCheck })).toContain('Refresh');
     expect(html).toContain('data-agent-mark="generic"');
     expect(html).not.toContain('Open in terminal');
   });

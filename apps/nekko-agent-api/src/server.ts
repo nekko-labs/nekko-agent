@@ -1,5 +1,6 @@
 import rateLimit from "@fastify/rate-limit";
 import Fastify, { type FastifyError, type FastifyInstance } from "fastify";
+import { registerConnectorOAuth, type ConnectorOAuthOptions } from "./connector-oauth.js";
 import { registerAccount, type SignInConfig } from "./account.js";
 import { registerAccountManagement, type AccountManagementOptions } from "./account-management.js";
 import { registerBilling, StripeProvider, type Stripe } from "./billing.js";
@@ -128,6 +129,8 @@ export interface ServerOptions {
   webhookConfig?: WebhookConfig;
   /** Tests: GitHub API calls made by the webhook inbox and the offers routes. */
   githubFetch?: typeof fetch;
+  /** Client credentials for the connector token exchange (`POST /v1/connector-oauth/atlassian/token`); the route answers 503 without them. */
+  connectorOAuth?: ConnectorOAuthOptions;
   /** Lifecycle email sink; without it account events are silently dropped. */
   lifecycleSink?: LifecycleSink;
   /** Team dashboard (staff admin section); merged options. */
@@ -398,6 +401,7 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
     if (opts.relay) registerRelay(scope, opts.db, features, opts.relay);
     registerRunners(scope, opts.db, features, opts.runners);
   });
+  app.register(async (scope) => { await registerConnectorOAuth(scope, opts.connectorOAuth); });
   registerDonations(app, opts.db, opts.donationRateLimit ?? { max: 20, windowMs: 60 * 60 * 1000 });
   registerFeedback(app, opts.db, opts.feedbackRateLimit ?? { max: 10, windowMs: 60 * 60 * 1000 }, opts.feedbackScreenshotLimit, opts.pushDispatch);
   if (opts.machines) registerMachines(app, opts.db, opts.machines);
