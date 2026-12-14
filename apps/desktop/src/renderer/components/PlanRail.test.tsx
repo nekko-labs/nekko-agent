@@ -121,3 +121,10 @@ describe('timeline fill', () => {
     expect(lastFinished([s('done'), s('active'), s('skipped'), s('pending')])).toBe(2);
   });
 });
+
+it('lists every skill a queued prompt carries, not just the first', () => {
+  const queued = { queue: [{ text: 'then ship it', skill: { name: 'plan', names: ['plan', 'review'], input: '' } }, { text: 'older', skill: { name: 'tidy', input: '' } }] } as unknown as Session;
+  const markup = renderToStaticMarkup(<PlanRail sessionId="s" session={queued} />);
+  expect(markup).toContain('then ship it · /plan /review');
+  expect(markup).toContain('older · /tidy');
+});
