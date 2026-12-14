@@ -394,8 +394,8 @@ async fn wipe(ctx: &Ctx, opts: &Value) -> Result<Value, String> {
     }
     // Keys in the OS keystore: linked computers', Nekko Cloud's and the
     // sign-ins (the settings' own go with the reset below).
-    ctx.computers.forget_all().await?;
     for stores in ctx.profiles.each() {
+        stores.computers.forget_all().await?;
         stores.cloud.sign_out_and_forget().await?;
     }
     // Every profile's sign-ins, chats, files and settings.

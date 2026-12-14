@@ -545,6 +545,13 @@ const api: NekkoApi = {
   detectConnectors: () => inv(IpcChannels.connectorsDetect),
   connectorRepos: (kind) => inv(IpcChannels.connectorRepos, kind),
   excludeConnectorRepos: (kind, choice) => inv(IpcChannels.connectorExclude, kind, choice),
+  listConnectorAccounts: () => inv(IpcChannels.connectorAccountsList),
+  connectorAccountProviders: () => inv(IpcChannels.connectorAccountsProviders),
+  beginConnectorAccount: (provider, products, opts) => inv(IpcChannels.connectorAccountBegin, provider, products, opts),
+  cancelConnectorAccount: (sessionId) => inv(IpcChannels.connectorAccountCancel, sessionId),
+  connectorAccountChoices: (accountId, product, parent) => inv(IpcChannels.connectorAccountChoices, accountId, product, parent),
+  updateConnectorAccount: (accountId, patch) => inv(IpcChannels.connectorAccountUpdate, accountId, patch),
+  removeConnectorAccount: (accountId) => inv(IpcChannels.connectorAccountRemove, accountId),
   importConnectorCli: (kind: ConnectorKind) => inv(IpcChannels.connectorImportCli, kind),
 
   detectAgentTools: () => inv(IpcChannels.integrationsDetect),
@@ -679,6 +686,11 @@ const api: NekkoApi = {
     const listener = (_: unknown, s: OAuthStatus) => cb(s);
     bus.on(IpcEvents.oauthStatus, listener);
     return () => bus.removeListener(IpcEvents.oauthStatus, listener);
+  },
+  onConnectorAccountStatus: (cb) => {
+    const listener = (_: unknown, s: import('@nekko-agent/shared').AccountSignInStatus) => cb(s);
+    bus.on(IpcEvents.connectorAccountStatus, listener);
+    return () => bus.removeListener(IpcEvents.connectorAccountStatus, listener);
   },
   onIndexProgress: (cb: (s: IndexStatus) => void) => {
     const listener = (_: unknown, s: IndexStatus) => cb(s);

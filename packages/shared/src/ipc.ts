@@ -26,7 +26,7 @@ import type { AutomationTask, NewTask } from './tasks.js';
 import type { TrainingRun, NewTrainingRun } from './training.js';
 import type { NewWorkflow, Workflow, WorkflowEvent, WorkflowRun, WorkflowsSnapshot } from './workflows.js';
 import type { ConnectRequest, ForkApproval, GithubAccounts, GithubSetupView, GithubStartRequest, ImageBuildRequest, ImagePlan, ImageView, JobAction, LinuxImageView, RunnerSettings, RunnerView } from './runners.js';
-import type { ConnectorConfig, ConnectorKind, ConnectorResource, DetectedConnectors, RepoExclusions } from './connectors.js';
+import type { AccountBeginOptions, AccountChoice, AccountPatch, AccountProvider, AccountProviderAvailability, AccountSignInSession, AccountSignInStatus, ConnectorAccount, ConnectorConfig, ConnectorKind, ConnectorResource, DetectedConnectors, RepoExclusions } from './connectors.js';
 import type {
   AgentToolId,
   AgentToolStatus,
@@ -1786,6 +1786,18 @@ export interface NekkoApi {
   connectorRepos(kind: ConnectorKind): Promise<import('./workspace.js').RemoteRepoList>;
   /** Replace the repositories and owners a git connector leaves out of Add repository and chat context. */
   excludeConnectorRepos(kind: ConnectorKind, choice: RepoExclusions): Promise<ConnectorConfig[]>;
+  /** Connector accounts (#4973): every sign-in, without tokens. */
+  listConnectorAccounts(): Promise<ConnectorAccount[]>;
+  /** Which providers this build can sign in to. */
+  connectorAccountProviders(): Promise<AccountProviderAvailability[]>;
+  /** Start a sign-in for these products; open the returned `authUrl` in the browser. Desktop only. */
+  beginConnectorAccount(provider: AccountProvider, products: ConnectorKind[], opts?: AccountBeginOptions): Promise<AccountSignInSession>;
+  cancelConnectorAccount(sessionId: string): Promise<void>;
+  /** What can be chosen inside a product on an account: calendars, folders, sites, projects, teams, boards, servers. */
+  connectorAccountChoices(accountId: string, product: ConnectorKind, parent?: string): Promise<AccountChoice[]>;
+  updateConnectorAccount(accountId: string, patch: AccountPatch): Promise<ConnectorAccount[]>;
+  /** Forget an account and its token (revoking it where the service allows). */
+  removeConnectorAccount(accountId: string): Promise<ConnectorAccount[]>;
 
   /** Which agent CLIs are present and whether Nekko is installed as an MCP subagent. */
   detectAgentTools(): Promise<AgentToolStatus[]>;
@@ -1992,6 +2004,7 @@ export interface NekkoApi {
   /** Desktop only: the engine exited on its own and is back (main/engine-process.ts `onRecovered`). */
   onEngineRecovered?(cb: (crash: EngineCrash) => void): () => void;
   onOAuthStatus(cb: (s: OAuthStatus) => void): () => void;
+  onConnectorAccountStatus(cb: (s: AccountSignInStatus) => void): () => void;
   onIndexProgress(cb: (s: IndexStatus) => void): () => void;
   onUpdateEvent(cb: (u: UpdateInfo) => void): () => void;
   onTerminalEvent(cb: (e: import('./terminal.js').TerminalEvent) => void): () => void;
