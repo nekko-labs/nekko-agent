@@ -305,7 +305,7 @@ In the desktop and Local Web UI message box, multiline code can use a single bac
 
 Replies render Markdown: tables, code blocks with a copy button, images, and
 fenced ```` ```mermaid ```` diagrams drawn directly on the chat background.
-Flowcharts use rounded blocks and arrows in your theme’s accent color.
+Each diagram starts in **Smart**. Hover or tab to the palette beside Copy and Expand, or tap the palette on iPhone or Android. Choose **Fun** for plum and sunset gradients, **Colorful** to distinguish roles, or **Flat** for solid blocks without shadows. The choice applies to this diagram and its expanded view without changing the source or requesting another reply.
 Hover anywhere over a diagram or tab to its controls for **Copy**
 (the Mermaid source) and **Expand**, which opens it in a full window where the
 mouse wheel zooms, dragging pans, and a double-click resets; Escape or Close

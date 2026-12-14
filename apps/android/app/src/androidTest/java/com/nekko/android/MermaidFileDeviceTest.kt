@@ -66,11 +66,20 @@ class MermaidFileDeviceTest {
         shot("source")
     }
 
+    @OptIn(ExperimentalTestApi::class)
     @Test fun darkTheme() {
         show(dark = true)
         drawn()
         compose.waitForIdle()
         shot("dark")
+        // The same capture harness runs against the pre-picker baseline.
+        if (compose.onAllNodes(hasTestTag("mermaid.theme")).fetchSemanticsNodes().isNotEmpty()) {
+            compose.onNodeWithTag("mermaid.theme").performClick()
+            compose.waitForIdle()
+            shot("picker")
+            compose.onNodeWithText("Fun").performClick()
+            compose.waitUntilAtLeastOneExists(androidx.compose.ui.test.hasContentDescription("Diagram theme: Fun"), timeoutMillis = 20_000)
+        }
     }
 
     private fun shot(name: String) {
