@@ -146,6 +146,15 @@ pub struct Network {
 /// Colours a theme may set besides its accents, in the order the schema lists them.
 pub const THEME_TOKENS: &[&str] = &["paper", "surface", "surface2", "ink", "inkSoft", "inkFaint", "line"];
 
+/// The shape choices a theme may make besides colours: key, then the fixed values it accepts.
+/// The first value of each is what Nekko does today. Never free text, so a theme stays Style.
+pub const THEME_SHAPES: &[(&str, &[&str])] = &[
+    ("font", &["geist", "geist-mono"]),
+    ("corners", &["round", "small", "square"]),
+    ("density", &["comfortable", "compact"]),
+    ("panes", &["floating", "flat"]),
+];
+
 /// A theme preset, shown next to the built-in themes and applied like them.
 /// Every colour is a 6-digit hex value, so nothing else can reach the page's styles.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -161,6 +170,9 @@ pub struct Theme {
     /// Surface and ink colours, by token name (`paper`, `inkSoft`…).
     #[serde(flatten)]
     pub tokens: BTreeMap<String, String>,
+    /// Shape choices by key (`font`, `corners`, `density`, `panes`), from `THEME_SHAPES`.
+    #[serde(flatten)]
+    pub shape: BTreeMap<String, String>,
 }
 
 /// Whether `s` is a `#rrggbb` colour.
@@ -805,6 +817,7 @@ impl Reader {
         let mut seen = Vec::new();
         let mut keys = vec!["id", "label", "mode", "accent", "accent2", "swatch"];
         keys.extend(THEME_TOKENS);
+        keys.extend(THEME_SHAPES.iter().map(|(k, _)| *k));
         out.themes = self.list(c, "themes", &keys, |r, w, o| {
             let id = r.part_id(w, o, &mut seen);
             let label = r.label(w, o, "label");
@@ -831,6 +844,19 @@ impl Reader {
                     tokens.insert(t.to_string(), c);
                 }
             }
+            let mut shape = BTreeMap::new();
+            for (key, allowed) in THEME_SHAPES {
+                match o.get(*key) {
+                    None => {}
+                    Some(Value::String(v)) if allowed.contains(&v.as_str()) => {
+                        shape.insert(key.to_string(), v.clone());
+                    }
+                    _ => {
+                        let list: Vec<String> = allowed.iter().map(|a| format!("\"{a}\"")).collect();
+                        r.err(format!("{w}.{key} must be one of {}", list.join(", ")));
+                    }
+                }
+            }
             let swatch = match o.get("swatch") {
                 None => accent.iter().chain(accent2.iter()).cloned().collect(),
                 Some(Value::Array(list))
@@ -843,7 +869,16 @@ impl Reader {
                     Vec::new()
                 }
             };
-            Some(Theme { id: id?, label: label?, mode: mode?, accent: accent?, accent2: accent2?, swatch, tokens })
+            Some(Theme {
+                id: id?,
+                label: label?,
+                mode: mode?,
+                accent: accent?,
+                accent2: accent2?,
+                swatch,
+                tokens,
+                shape,
+            })
         });
 
         match c.get("pieces") {
@@ -1042,16 +1077,30 @@ mod tests {
         assert_eq!(
             errs(with(json!({
                 "id": "calm", "label": "Calm", "mode": "dim", "accent": "red", "accent2": "#c99bb3",
-                "surface": "url(x)", "swatch": [], "font": "x"
+                "surface": "url(x)", "swatch": [], "font": "x", "corners": "round", "panes": 3, "cursor": "x"
             }))),
             [
-                "unknown key \"contributes.themes[0].font\"",
+                "unknown key \"contributes.themes[0].cursor\"",
                 "contributes.themes[0].mode must be \"light\" or \"dark\"",
                 "contributes.themes[0].accent must be a colour like #5a2352",
                 "contributes.themes[0].surface must be a colour like #5a2352",
+                "contributes.themes[0].font must be one of \"geist\", \"geist-mono\"",
+                "contributes.themes[0].panes must be one of \"floating\", \"flat\"",
                 "contributes.themes[0].swatch must list 1 to 4 colours like #5a2352",
             ]
         );
+        let shaped = parse_manifest_value(&with(json!({
+            "id": "ide", "label": "IDE", "mode": "dark", "accent": "#4d9df8", "accent2": "#61afef",
+            "font": "geist-mono", "corners": "square", "density": "compact", "panes": "flat"
+        })))
+        .unwrap();
+        assert_eq!(shaped.level, Level::Style);
+        let t = &shaped.contributes.themes[0];
+        assert_eq!(t.shape.get("font").map(String::as_str), Some("geist-mono"));
+        assert_eq!(t.shape.len(), 4);
+        let json = serde_json::to_value(t).unwrap();
+        assert_eq!(json["panes"], "flat");
+        assert!(good.contributes.themes[0].shape.is_empty());
     }
 
     #[test]
@@ -1120,6 +1169,7 @@ mod tests {
                 accent2: "#000000".into(),
                 swatch: vec![],
                 tokens: BTreeMap::new(),
+                shape: BTreeMap::new(),
             }],
             skills: vec![Skill { path: "s".into() }],
             hooks: vec![Hook {

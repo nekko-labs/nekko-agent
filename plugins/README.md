@@ -36,6 +36,42 @@ release takes two pull requests:
    Add `"minimumNekko": "<version>"` to a release that needs a newer Nekko Agent, and keep the
    previous release listed below it for older ones.
 
+## Check and try a plugin before opening a pull request
+
+Run both on the plugin's folder, with Nekko Agent running on the same computer:
+
+```sh
+nekko-agent plugin validate --official plugins/<name>
+nekko-agent plugin dev --official plugins/<name>
+```
+
+`validate --official` reads the folder the way the catalog does (a `nekko.` id is accepted),
+installs nothing, and prints `OK` or every problem at once; it exits non-zero on problems. On top
+of the usual checks it applies the rules below, and the pictures: files under `images/` (a
+`preview.png`, and screenshots) must be png, jpeg or webp, at most 2 MB each, with at most 8
+screenshots.
+
+`dev --official` runs that check first and does not start on problems. Then it installs the
+folder as `dev.<id>` (for `nekko.ide`, `dev.nekko.ide`), shown as Dev · unverified, installs it
+again on each save, and removes it when you stop it (Ctrl+C). A copy left by a run that was
+killed is removed the next time Nekko Agent's engine starts. Only the catalog installs a real
+`nekko.` plugin.
+
+## Theme colours must be readable
+
+Every theme in `plugins/*/nekko.json` must set all of `paper`, `surface`, `surface2`, `ink`,
+`inkSoft`, `inkFaint`, `line` and `accent`, and pass a contrast check (WCAG ratios):
+
+| Colour | On | At least |
+| --- | --- | --- |
+| `ink`, `inkSoft` | `paper`, `surface`, `surface2` | 4.5:1 |
+| `inkFaint` | `paper` | 3:1 |
+| `accent` | `paper` | 3:1 |
+
+`cargo test -p nekko-plugins --test official_catalog` runs it on every folder, listed in
+`index.json` or not, and says which colour to change. The same code is
+`nekko_plugins::contrast`, which `validate --official` calls.
+
 ## What the browse page reads
 
 Beside `id`, `source`, `description`, `categories` and `releases`, an entry may carry these (all

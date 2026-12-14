@@ -3,7 +3,9 @@
 //! `tests/generated.rs` keeps the committed copies current.
 
 use crate::checks::{HOST_PATTERN, ID_PATTERN, PART_ID_PATTERN, PATH_PATTERN, SEMVER_PATTERN};
-use crate::manifest::{CONTRIBUTIONS, HOOK_EVENTS, HOOK_STDIN, LEVELS, Level, PERMISSIONS, PLATFORMS, THEME_TOKENS};
+use crate::manifest::{
+    CONTRIBUTIONS, HOOK_EVENTS, HOOK_STDIN, LEVELS, Level, PERMISSIONS, PLATFORMS, THEME_SHAPES, THEME_TOKENS,
+};
 use crate::surfaces::{KINDS, MONITOR_SLOTS, OFFICIAL, PANEL_SLOTS, SLOTS};
 use serde_json::{Value, json};
 
@@ -62,6 +64,9 @@ pub fn schema() -> Value {
     });
     for t in THEME_TOKENS {
         theme_props[*t] = colour.clone();
+    }
+    for (key, allowed) in THEME_SHAPES {
+        theme_props[*key] = json!({ "enum": allowed });
     }
     let theme = object(&["id", "label", "mode", "accent", "accent2"], theme_props);
     let contributes = object(
@@ -189,7 +194,7 @@ export const PLUGIN_LEVELS: Record<PluginLevel, {{ name: string; badge: string }
 export const PLUGIN_CONTRIBUTION_LEVELS: Record<keyof PluginContributes, PluginLevel | null> = {{\n{contribution_rows}}};\n\
 \n\
 /** A theme preset; every colour is `#rrggbb`. Surface and ink colours are optional. */\n\
-export interface PluginTheme {{ id: string; label: string; mode: 'light' | 'dark'; accent: string; accent2: string; swatch: string[]; paper?: string; surface?: string; surface2?: string; ink?: string; inkSoft?: string; inkFaint?: string; line?: string }}\n\
+export interface PluginTheme {{ id: string; label: string; mode: 'light' | 'dark'; accent: string; accent2: string; swatch: string[]; paper?: string; surface?: string; surface2?: string; ink?: string; inkSoft?: string; inkFaint?: string; line?: string; font?: 'geist' | 'geist-mono'; corners?: 'round' | 'small' | 'square'; density?: 'comfortable' | 'compact'; panes?: 'floating' | 'flat' }}\n\
 export interface PluginSurface {{ id: string; label: string; slots: string[]; entry: string }}\n\
 export interface PluginCommand {{ id: string; label: string; shortcut: string | null }}\n\
 export interface PluginLayout {{ id: string; label: string; entry: string }}\n\

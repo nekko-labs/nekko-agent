@@ -10,7 +10,7 @@ use crate::manifest::{
     ConnectorSummary, Level, LevelReason, MANIFEST_FILE, MAX_PACKAGE_BYTES, Manifest, connector_summary, level_reasons,
     shows_level,
 };
-use crate::package::package_from_files;
+use crate::package::{package_from_files, package_from_official_files};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -157,6 +157,37 @@ pub struct Report {
 
 /// Checks files read from a folder or zip (`Err`: they could not be read safely).
 pub fn validate(files: Result<BTreeMap<String, Vec<u8>>, Vec<String>>) -> Report {
+    validate_as(files, false)
+}
+
+/// [`validate`] for a folder meant for Nekko's official catalog (#4948): read with the
+/// catalog's rules, so a `nekko.` id is accepted, then the checks only the catalog makes:
+/// readable theme colours, every colour set, and the pictures. Installs nothing; installing a
+/// `nekko.` plugin stays possible only from the catalog.
+pub fn validate_official(files: Result<BTreeMap<String, Vec<u8>>, Vec<String>>) -> Report {
+    validate_as(files, true)
+}
+
+/// An official plugin's folder as a development copy (#4948): checked with
+/// [`validate_official`], then read as an ordinary package whose id is `dev.<id>`
+/// (`dev.nekko.ide`), unsigned and so unverified. A real `nekko.` id never gets past the
+/// ordinary reader, so this cannot install one; only the `dev.` copy exists.
+pub fn dev_package(files: Result<BTreeMap<String, Vec<u8>>, Vec<String>>) -> Result<crate::Package, Vec<String>> {
+    let report = validate_official(files.clone());
+    if !report.errors.is_empty() {
+        return Err(report.errors);
+    }
+    let mut files = files?;
+    let bytes = files.get(crate::manifest::MANIFEST_FILE).ok_or_else(|| vec!["nekko.json is missing".to_string()])?;
+    let mut v: Value = serde_json::from_slice(bytes).map_err(|e| vec![format!("nekko.json is not valid JSON: {e}")])?;
+    let id = v.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
+    v["id"] = Value::String(format!("dev.{id}"));
+    let text = serde_json::to_vec_pretty(&v).map_err(|e| vec![e.to_string()])?;
+    files.insert(crate::manifest::MANIFEST_FILE.to_string(), text);
+    package_from_files(files, &[])
+}
+
+fn validate_as(files: Result<BTreeMap<String, Vec<u8>>, Vec<String>>, official: bool) -> Report {
     let mut report = Report {
         ok: false,
         errors: Vec::new(),
@@ -179,10 +210,17 @@ pub fn validate(files: Result<BTreeMap<String, Vec<u8>>, Vec<String>>) -> Report
     report.bytes = files.values().map(|b| b.len() as u64).sum();
     let skills: Vec<(String, Vec<u8>)> =
         files.iter().filter(|(p, _)| p.ends_with("SKILL.md")).map(|(p, b)| (p.clone(), b.clone())).collect();
-    match package_from_files(files, &[]) {
+    let pictures: Vec<(String, u64)> =
+        if official { files.iter().map(|(p, b)| (p.clone(), b.len() as u64)).collect() } else { Vec::new() };
+    let read = if official { package_from_official_files(files) } else { package_from_files(files, &[]) };
+    match read {
         Err(errors) => report.errors = errors,
         Ok(package) => {
             let m = package.manifest;
+            if official {
+                report.errors.extend(m.contributes.themes.iter().flat_map(crate::contrast::theme_problems));
+                report.errors.extend(crate::catalog::picture_problems(pictures.iter().map(|(p, n)| (p.as_str(), *n))));
+            }
             report.level_reasons = level_reasons(&m.contributes, &m.permissions);
             report.shows_level = shows_level(&m.contributes, &m.permissions);
             report.connectors = connector_summary(&m.contributes);
@@ -570,5 +608,58 @@ mod tests {
         assert!(r.ok);
         assert_eq!(r.level_reasons[0].because, "skills");
         assert!(r.warnings.iter().any(|w| w.contains("has no description in its front matter")));
+    }
+
+    fn official_theme(id: &str, ink_soft: &str) -> BTreeMap<String, Vec<u8>> {
+        let manifest = format!(
+            r##"{{"format":2,"kind":"plugin","id":"{id}","name":"T","version":"1.0.0","contributes":{{"themes":[
+            {{"id":"t","label":"T","mode":"dark","accent":"#4d9df8","accent2":"#c792ea","paper":"#1e1f22","surface":"#26282c",
+            "surface2":"#2e3035","line":"#393b40","ink":"#dfe1e5","inkSoft":"{ink_soft}","inkFaint":"#868a92"}}]}}}}"##
+        );
+        BTreeMap::from([("nekko.json".to_string(), manifest.into_bytes())])
+    }
+
+    #[test]
+    fn official_validation_accepts_a_nekko_id_and_applies_the_catalog_checks() {
+        // The ordinary reader refuses the reserved id; the official one accepts it.
+        let r = validate(Ok(official_theme("nekko.ide", "#a9adb5")));
+        assert!(r.errors.iter().any(|e| e.contains("reserved for Nekko Labs")), "{:?}", r.errors);
+        let r = validate_official(Ok(official_theme("nekko.ide", "#a9adb5")));
+        assert!(r.ok, "{:?}", r.errors);
+
+        // A faint colour and bad pictures are named together.
+        let mut files = official_theme("nekko.ide", "#3a3c40");
+        files.insert("images/preview.png".into(), vec![0; 3 * 1024 * 1024]);
+        files.insert("images/shot.gif".into(), vec![1]);
+        for i in 0..9 {
+            files.insert(format!("images/screenshot-{i}.png"), vec![1]);
+        }
+        let r = validate_official(Ok(files));
+        assert!(!r.ok);
+        let all = r.errors.join("\n");
+        assert!(all.contains("inkSoft #3a3c40 on paper") && all.contains("too faint to read"), "{all}");
+        assert!(all.contains("images/preview.png is 3.0 MB"), "{all}");
+        assert!(all.contains("images/shot.gif is not a png, jpeg or webp"), "{all}");
+        assert!(all.contains("9 screenshots"), "{all}");
+
+        // A theme that leaves a colour out is named.
+        let mut files = official_theme("nekko.ide", "#a9adb5");
+        let text = String::from_utf8(files["nekko.json"].clone()).unwrap().replace("\"line\":\"#393b40\",", "");
+        files.insert("nekko.json".into(), text.into_bytes());
+        let r = validate_official(Ok(files));
+        assert!(r.errors.iter().any(|e| e.contains("must set \"line\"")), "{:?}", r.errors);
+    }
+
+    #[test]
+    fn a_dev_copy_is_a_dev_id_and_a_real_nekko_id_never_installs_from_a_folder() {
+        let pkg = dev_package(Ok(official_theme("nekko.ide", "#a9adb5"))).unwrap();
+        assert_eq!(pkg.manifest.id, "dev.nekko.ide");
+        assert!(!pkg.signature.verified);
+        // The folder as it is, read the ordinary way, is refused.
+        let refused = package_from_files(official_theme("nekko.ide", "#a9adb5"), &[]).map(|_| ()).unwrap_err();
+        assert!(refused.iter().any(|e| e.contains("reserved for Nekko Labs")), "{refused:?}");
+        // A folder that fails the catalog checks gets no dev copy either.
+        let errors = dev_package(Ok(official_theme("nekko.ide", "#3a3c40"))).map(|_| ()).unwrap_err();
+        assert!(errors.iter().any(|e| e.contains("too faint to read")), "{errors:?}");
     }
 }

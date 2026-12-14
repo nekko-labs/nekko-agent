@@ -452,6 +452,26 @@ describe('saved modes', () => {
     expect(modeButtonLabel({ ...session, toolApproach: 'code' }, store.settings).summary).toContain('code mode');
     expect(modeButtonLabel({ ...session, toolApproach: 'code' }, store.settings, { claudeAgent: true }).summary).not.toContain('code mode');
   });
+  it('names the mode the chat was put in, not an older one that leaves most settings unset', () => {
+    // A user's own list, kept from before the starters changed: Deep work pins only a few settings.
+    const deepWork = { id: 'deep-work', name: 'Deep work', icon: 'dial' as const, options: { executionMode: 'worktree' as const, mode: 'yolo' as const, offline: false, incognito: false, disabledTools: [], effort: 'high' as const } };
+    const everyday = { id: 'everyday', name: 'Everyday', icon: 'bolt' as const, options: { ...deepWork.options, approachSkills: [], disabledMcpServers: [], disabledConnectors: ['github'], memory: 'all' as const, guidance: 'rules' as const, toolApproach: 'code' as const } };
+    const listMode = { id: 'phils-mode', name: 'phils mode', icon: 'sparkle' as const, options: { ...everyday.options, toolApproach: 'list' as const } };
+    store.settings.savedModes = [everyday, deepWork, listMode];
+    const inEveryday = { ...session, id: 'fresh', mode: 'yolo', effort: 'high', disabledConnectors: ['github'], toolApproach: 'code' } as Session;
+    expect(modeButtonLabel(inEveryday, store.settings).name).toBe('Everyday');
+    expect(modeButtonLabel({ ...inEveryday, toolApproach: 'list' }, store.settings).name).toBe('phils mode');
+    // Claude Code runs its own tools, so code mode can't tell Everyday from a chat put in it there.
+    expect(modeButtonLabel({ ...inEveryday, toolApproach: 'list' }, { ...store.settings, savedModes: [everyday, deepWork] }, { claudeAgent: true }).name).toBe('Everyday');
+    expect(modeButtonLabel({ ...inEveryday, disabledConnectors: [] }, store.settings).name).toBe('Deep work');
+  });
+  it('stars a mode without rewriting a saved list that may hold modes synced in meanwhile', async () => {
+    await modePanelActions(deps()).toggleDefault('fusion');
+    expect(window.nekko.updateSettings).toHaveBeenLastCalledWith({ savedModes: STARTER_MODES, defaultSavedModeId: 'fusion' });
+    store.settings.savedModes = [starter('cloud')];
+    await modePanelActions(deps()).toggleDefault('cloud');
+    expect(window.nekko.updateSettings).toHaveBeenLastCalledWith({ defaultSavedModeId: 'cloud' });
+  });
   it('draws each chosen option as its Mode panel icon, and none for running locally', () => {
     const icons = modeButtonLabel({ ...session, mode: 'yolo', incognito: true }, store.settings).parts.map((p) => [p.key, !!summaryPartIcon(p)]);
     expect(icons).toEqual([['where', true], ['approvals', true], ['incognito', true]]);

@@ -170,6 +170,36 @@ describe('host composer draft lifecycle', () => {
     expect(set).not.toHaveBeenCalled();
   });
 
+  it('keeps the typed draft when a mode turns incognito on and then off again', async () => {
+    const { composer } = mount('mode-switch');
+    await composer.pending;
+    composer.update(contents('half a thought'));
+    await vi.advanceTimersByTimeAsync(400);
+    expect(host.draft).toEqual(portable('half a thought'));
+    // Private mode: the engine drops the stored payload under a fresh revision.
+    composer.allowedOnHost(false);
+    host = { revision: 'discarded', draft: null };
+    // Back to Everyday: draft sync comes back on.
+    composer.allowedOnHost(true);
+    await composer.pending;
+    expect(liveDraft('mode-switch')?.text).toBe('half a thought');
+    expect(loadDraft('mode-switch')?.text).toBe('half a thought');
+    expect(host.draft).toEqual(portable('half a thought'));
+  });
+
+  it('keeps text typed while incognito when draft sync comes back on', async () => {
+    const { composer } = mount('typed-private');
+    await composer.pending;
+    composer.allowedOnHost(false);
+    host = { revision: 'discarded', draft: null };
+    composer.update(contents('typed while private'));
+    await vi.advanceTimersByTimeAsync(400);
+    composer.allowedOnHost(true);
+    await composer.pending;
+    expect(liveDraft('typed-private')?.text).toBe('typed while private');
+    expect(host.draft).toEqual(portable('typed while private'));
+  });
+
   it('seeds acknowledged Run on media above the parking budget without rewriting the host', async () => {
     const draft = { ...portable('moved'), videos: [`data:video/mp4;base64,${'A'.repeat(4_100_000)}`] };
     host = { revision: 'moved', draft };
