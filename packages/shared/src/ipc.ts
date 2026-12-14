@@ -708,6 +708,8 @@ export const IpcChannels = {
   feedbackSend: 'feedback:send',
   // Setup's optional email: joins Nekko Cloud's `app` list (crates/nekkod/src/feedback.rs).
   updatesJoin: 'updates:join',
+  // Nekko Cloud's "Join the waitlist" form: joins the `cloud` list (crates/nekkod/src/feedback.rs).
+  waitlistJoin: 'waitlist:join',
   voiceStatus: 'voice:status',
   voiceInstall: 'voice:install',
   voiceCancelInstall: 'voice:cancel',
@@ -894,6 +896,8 @@ export interface NekkoApi {
   feedbackSend(message: string, includeAppInfo: boolean, screenshots?: import('./feedback.js').FeedbackScreenshot[]): Promise<{ ok: true }>;
   /** Setup's optional email (and the name given, if any) joins Nekko Cloud's update list; one confirmation email follows. */
   updatesJoin(email: string, name?: string): Promise<{ ok: true }>;
+  /** Nekko Cloud's waitlist: the address joins the `cloud` list, with product news only when `marketing`. */
+  waitlistJoin(email: string, marketing: boolean): Promise<{ ok: true }>;
   syncTurnOn(): Promise<import('./cloud.js').SyncTurnOnResult>;
   syncConfirmRecoveryKey(text: string): Promise<import('./cloud.js').CloudStatus>;
   syncRestore(text: string): Promise<import('./cloud.js').CloudStatus>;

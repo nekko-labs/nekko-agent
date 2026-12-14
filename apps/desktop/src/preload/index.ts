@@ -141,6 +141,7 @@ const api: NekkoApi = {
   feedbackInfo: () => inv(IpcChannels.feedbackInfo),
   feedbackSend: (message, includeAppInfo, screenshots) => inv(IpcChannels.feedbackSend, message, includeAppInfo, screenshots),
   updatesJoin: (email, name) => inv(IpcChannels.updatesJoin, email, name),
+  waitlistJoin: (email, marketing) => inv(IpcChannels.waitlistJoin, email, marketing),
   syncTurnOn: () => inv(IpcChannels.syncTurnOn),
   syncConfirmRecoveryKey: (text) => inv(IpcChannels.syncConfirmRecoveryKey, text),
   syncRestore: (text) => inv(IpcChannels.syncRestore, text),
