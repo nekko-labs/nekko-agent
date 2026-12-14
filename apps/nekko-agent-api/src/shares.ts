@@ -583,7 +583,7 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features, opts: 
     const notify = body(req).notify as { link?: unknown; title?: unknown; note?: unknown } | undefined;
     if (notify !== undefined) {
       const link = typeof notify?.link === "string" ? notify.link : "";
-      if (!link.startsWith(`${SHARE_SITE}${share.id}#`) || link.length > 400 || /\s/.test(link)) return reply.code(400).send({ error: "bad link" });
+      if (![SHARE_SITE, "https://app.nekkoagent.com/s/"].some(site => link.startsWith(`${site}${share.id}#`)) || link.length > 400 || /\s/.test(link)) return reply.code(400).send({ error: "bad link" });
       if (notify.title !== undefined && (typeof notify.title !== "string" || notify.title.length > NAME_MAX)) return reply.code(400).send({ error: "bad title" });
       if (notify.note !== undefined && (typeof notify.note !== "string" || notify.note.length > 500)) return reply.code(400).send({ error: "bad note" });
     }

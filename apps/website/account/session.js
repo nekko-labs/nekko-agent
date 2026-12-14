@@ -161,7 +161,7 @@ export function signIn(root, done, offerCallout, onError, page = {}) {
     if (!cfg) cfg = await api('/v1/auth/config');
     const host = new URL(cfg.supabaseUrl);
     if (local && ['127.0.0.1', 'localhost'].includes(host.hostname)) host.host = location.host;
-    else if (host.protocol !== 'https:' || !host.hostname.endsWith('.supabase.co'))
+    else if (host.protocol !== 'https:' || (host.origin !== 'https://auth.nekkoagent.com' && !host.hostname.endsWith('.supabase.co')))
       throw new Error('Sign-in provider is not configured.');
 
     const auth = async (route, body) => {

@@ -13,6 +13,15 @@ Why: the apps offer Google, GitHub and Apple, but those providers are off in Sup
 - **Invite-only gate.** `NEKKO_ACCOUNTS_ALLOWED_DOMAINS=nekkolabs.com` ([invite-only spec](../../spec/platform/nekko-cloud-invite-only.md)) still refuses any other address after a successful provider sign-in. To test with an outside address, add it first: `fly secrets set NEKKO_ACCOUNTS_ALLOWED_EMAILS=you@example.com -a nekko-agent-api`.
 - A provider the script has no values for is left alone, so you can do the providers one at a time and run the script after each.
 
+## App origin rollout (#5004)
+
+Keep production links on the current domain until the new host actually works. No object copy or key rotation: the same encrypted API objects back both hosts.
+
+1. Attach app.nekkoagent.com to the existing Vercel website. Use the exact project CNAME and verification records in Namecheap. Deploy dual-origin API support first. If ALLOWED_ORIGINS or PASSKEY_ORIGINS is set, add https://app.nekkoagent.com to it without dropping existing entries. Keep PASSKEY_RP_ID=nekkoagent.com. Check /account, /status, /open and /s/<synthetic id> with a test key, including the frame CSP, on both origins.
+2. Provision auth.nekkoagent.com as a Supabase custom domain on this project, using its verification TXT and CNAME. Register https://auth.nekkoagent.com/auth/v1/callback with each enabled provider, preserving old callbacks where possible. Keep SUPABASE_URL pointed at this project for signing keys and administrative calls. Run the URL-only dry run below with NEKKO_SITE_URL=https://app.nekkoagent.com/account; review all mobile, loopback and both account redirects before applying. Activate the custom domain and enable NEKKO_BRANDED_AUTH=1 on the API only after certificate and provider checks. Do not change the separate connector redirect URI without updating its provider registration.
+3. Verify mail.nekkoagent.com with the existing mail operator first. Never replace an existing return-path MX blindly. Confirm SPF, DKIM and DMARC alignment. Apply the SMTP and templates sections only with the scoped sender credential. Test first and returning sign-in, invitations and passkeys with test users. Verify the From address and delivery headers.
+4. Only then switch generated links and temporary root-to-app redirects. Never move the fragment to a query, middleware log or analytics. Check forwarded trial parameters and old links. Roll back by reverting the canonical switch, leaving both domains bound; turn off NEKKO_BRANDED_AUTH and restore provider callbacks together if required.
+
 ## 1. Google
 
 1. Open <https://console.cloud.google.com> signed in as the Nekko Labs Google account. Pick the project for Nekko (or **Select a project > New project**, name `Nekko Cloud`, **Create**).

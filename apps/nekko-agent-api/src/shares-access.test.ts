@@ -171,11 +171,13 @@ describe("people and invites", () => {
     expect(sent.map((e) => e.to)).toEqual(["a@acme.co"]);
     expect(sent[0].subject).toBe("Philip Ermish shared “Checkout design” with you");
     expect(sent[0].text).toContain(link);
+    const migrated = link.replace(SHARE_SITE, "https://app.nekkoagent.com/s/");
     const res = await call(philip.token, "PUT", `/v1/shares/${id}/people`, {
-      people: [{ email: "a@acme.co", role: "editor" }, { email: "b@acme.co" }], notify: { link, title: "Checkout <b>" },
+      people: [{ email: "a@acme.co", role: "editor" }, { email: "b@acme.co" }], notify: { link: migrated, title: "Checkout <b>" },
     });
     expect(res.json().emailed).toBe(1);
     expect(sent.map((e) => e.to)).toEqual(["a@acme.co", "b@acme.co"]);
+    expect(sent[1].text).toContain(migrated);
     expect(sent[1].html).toContain("Checkout &lt;b&gt;");
     expect(res.json().people.map((p: { email: string; role: string }) => `${p.email}:${p.role}`)).toEqual(["a@acme.co:editor", "b@acme.co:viewer"]);
     const removed = await call(philip.token, "PUT", `/v1/shares/${id}/people`, { people: [{ email: "b@acme.co" }] });

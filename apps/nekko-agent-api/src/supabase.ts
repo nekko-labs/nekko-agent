@@ -31,6 +31,8 @@ export class InvalidSession extends Error {}
 export interface SupabaseConfig {
   /** The project URL, e.g. https://abcd.supabase.co. Tokens must be issued by `${url}/auth/v1`. */
   url: string;
+  /** Accept the custom issuer only with the same pinned project signing keys. */
+  branded?: boolean;
   /**
    * Legacy HS256 projects only: the JWT secret. Projects on asymmetric signing
    * keys (the default since 2025) are verified against their public JWKS and
@@ -98,7 +100,7 @@ export function supabaseVerifier(cfg: SupabaseConfig): VerifyAccessToken {
   return async (token) => {
     let payload: JWTPayload & { email?: unknown; is_anonymous?: unknown; role?: unknown; user_metadata?: unknown; amr?: unknown };
     try {
-      ({ payload } = await jwtVerify(token, key as never, { issuer, audience: "authenticated", algorithms, clockTolerance: 30 }));
+      ({ payload } = await jwtVerify(token, key as never, { issuer: cfg.branded ? [issuer, "https://auth.nekkoagent.com/auth/v1"] : issuer, audience: "authenticated", algorithms, clockTolerance: 30 }));
     } catch {
       throw new InvalidSession("The sign-in didn't verify. Sign in again.");
     }
