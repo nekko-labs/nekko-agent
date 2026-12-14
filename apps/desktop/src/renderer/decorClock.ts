@@ -54,12 +54,41 @@ interface Timers {
 
 const isDecor = (a: DecorAnimation): boolean => !!a.animationName && DECOR_ANIMATIONS.has(a.animationName);
 
+// Cache timing once, never read animation styles on a tick. CSS steps apply
+// separately to each keyframe interval, not uniformly to the entire iteration.
+function stepSampler(timing?: EffectTiming, keys?: ComputedKeyframe[]) {
+  const duration = timing?.duration;
+  if (!timing || typeof duration !== 'number' || duration <= 0 || timing.delay || timing.iterationStart
+    || (timing.direction ?? 'normal') !== 'normal' || timing.iterations !== Infinity || timing.easing !== 'linear'
+    || !keys || keys.length < 2 || keys[0].computedOffset !== 0 || keys[keys.length - 1].computedOffset !== 1) return;
+  const intervals: { from: number; to: number; count: number }[] = [];
+  for (let i = 0; i < keys.length - 1; i++) {
+    const { computedOffset: from, easing } = keys[i];
+    const to = keys[i + 1].computedOffset;
+    const count = easing === 'step-end' ? 1 : Number(easing?.match(/^steps\((\d+)(?:,\s*(?:end|jump-end))?\)$/)?.[1]);
+    if (!count || to <= from) return;
+    intervals.push({ from, to, count });
+  }
+  const total = intervals.reduce((sum, interval) => sum + interval.count, 0);
+  return (elapsed: number) => {
+    if (elapsed < 0) return NaN;
+    const iteration = Math.floor(elapsed / duration);
+    const progress = (elapsed % duration) / duration;
+    let step = 0;
+    for (const { from, to, count } of intervals) {
+      if (progress < to) return iteration * total + step + Math.floor((progress - from) * count / (to - from) + 1e-9);
+      step += count;
+    }
+    return NaN;
+  };
+}
+
 /** Start the clock; returns a stop function that hands every decoration back to the browser. */
 export function startDecorClock(doc: DecorDocument = document as unknown as DecorDocument, timers: Timers = window as unknown as Timers): () => void {
   // Each animation's start time and element, read once: a CSS animation's
   // playState (or effect) brings the page's styles up to date when read, so
   // the tick touches neither.
-  const held = new Map<DecorAnimation, { start: number; target: Element | null | undefined; stepMs: number; lastStep: number }>();
+  const held = new Map<DecorAnimation, { start: number; target: Element | null | undefined; sample: ReturnType<typeof stepSampler>; lastStep: number }>();
   let timer: unknown = null;
   const now = () => Number(doc.timeline.currentTime ?? 0);
 
@@ -67,14 +96,12 @@ export function startDecorClock(doc: DecorDocument = document as unknown as Deco
     if (doc.hidden || doc.documentElement.hasAttribute('data-app-inactive')) return;
     const t = now();
     for (const [a, state] of held) {
-      const { start, target, stepMs } = state;
+      const { start, target, sample } = state;
       if (!target?.isConnected) { held.delete(a); continue; }
       // A parked pane keeps its frame: nobody sees it, and moving it would restyle it for nothing.
       if (target.closest?.('[data-pane-hidden]')) continue;
-      // The beam has only two keyframes. Between its discrete steps, another
-      // currentTime write invalidates styles without changing a single pixel.
-      const step = stepMs ? Math.floor((t - start) / stepMs + 1e-9) : NaN;
-      if (stepMs && step === state.lastStep) continue;
+      const step = sample?.(t - start) ?? NaN;
+      if (step === state.lastStep) continue;
       state.lastStep = step;
       a.currentTime = t - start;
     }
@@ -86,17 +113,13 @@ export function startDecorClock(doc: DecorDocument = document as unknown as Deco
     const effect = a.effect;
     const timing = effect?.getTiming?.();
     const keys = effect?.getKeyframes?.();
-    // CSS animation-timing-function is keyframe easing in Chromium; the
-    // effect's own easing stays linear.
-    const steps = keys?.[0]?.easing?.match(/^steps\((\d+)(?:,\s*(?:end|jump-end))?\)$/);
-    const stepMs = a.animationName === 'composer-beam-spin' && steps && Number(steps[1]) > 0
-      && typeof timing?.duration === 'number' && timing.duration > 0 && !timing.delay
-      && (timing.direction ?? 'normal') === 'normal' && timing.iterations === Infinity
-      && timing.easing === 'linear'
-      && keys?.length === 2 && keys[0].computedOffset === 0 && keys[1].computedOffset === 1
-      ? timing.duration / Number(steps[1]) : 0;
+    // The streak's opacity has a middle keyframe that its transform
+    // skips. Those properties do not share a single set of boundaries.
+    // The mascot hop changes duration as its owner starts and stops work.
+    const sample = a.animationName === 'rocket-streak' || a.animationName === 'pixel-hop'
+      ? undefined : stepSampler(timing, keys);
     a.pause();
-    held.set(a, { start, target: effect?.target, stepMs, lastStep: NaN });
+    held.set(a, { start, target: effect?.target, sample, lastStep: NaN });
     if (timer === null) timer = timers.setInterval(tick, 1000 / DECOR_HZ);
   };
   const onStart = (e: { animationName: string; target: EventTarget | null }) => {

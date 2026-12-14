@@ -58,6 +58,40 @@ describe('decorClock', () => {
     expect(time).toBe(1067);
   });
 
+  it('samples each step within its own interval, across iteration boundaries', () => {
+    const rocket = fakeAnimation('rocket-hover', 0);
+    Object.assign(rocket.effect, {
+      getTiming: () => ({ duration: 1200, easing: 'linear', iterations: Infinity }),
+      getKeyframes: () => [0, 0.5, 1].map(computedOffset => ({ computedOffset, easing: 'steps(10, end)' })),
+    });
+    const clock = setup([rocket]);
+    const at = (time: number) => { clock.doc.timeline.currentTime = time; clock.tick(); return rocket.currentTime; };
+    expect([540, 573, 600, 633, 660, 1199, 1200, 1233].map(at)).toEqual([540, 540, 600, 600, 660, 1199, 1200, 1200]);
+  });
+
+  it('skips unchanged eye frames but preserves nonuniform blink boundaries', () => {
+    const eyes = fakeAnimation('pixel-blink', 0);
+    Object.assign(eyes.effect, {
+      getTiming: () => ({ duration: 8000, easing: 'linear', iterations: Infinity }),
+      getKeyframes: () => [0, .35, .36, .38, .39, 1].map(computedOffset => ({ computedOffset, easing: 'step-end' })),
+    });
+    const clock = setup([eyes]);
+    const at = (time: number) => { clock.doc.timeline.currentTime = time; clock.tick(); return eyes.currentTime; };
+    expect([33, 2700, 2800, 2880, 3000, 3040, 3120].map(at)).toEqual([33, 33, 2800, 2880, 2880, 3040, 3120]);
+  });
+
+  it.each(['pixel-hop', 'rocket-streak', 'rocket-flame'])('keeps ticking %s with variable or mixed timing', name => {
+    const animation = fakeAnimation(name, 0);
+    Object.assign(animation.effect, {
+      getTiming: () => ({ duration: 1000, easing: 'linear', iterations: Infinity, direction: name === 'rocket-flame' ? 'alternate' : 'normal' }),
+      getKeyframes: () => [0, 1].map(computedOffset => ({ computedOffset, easing: 'steps(4)' })),
+    });
+    const clock = setup([animation]);
+    clock.tick();
+    clock.doc.timeline.currentTime = 1033; clock.tick();
+    expect(animation.currentTime).toBe(1033);
+  });
+
   it('pauses the decorations and steps them itself, DECOR_HZ times a second', () => {
     const beam = fakeAnimation('composer-beam-spin', 400);
     const other = fakeAnimation('pr-deck-pop');

@@ -12,6 +12,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: 4
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -23,32 +24,18 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo build -p nekkod --release --locked
       - run: npm run build:web
-      - name: Compare isolated effects with interleaved controls
+      - name: Compare stepped clock against unchanged production builds
         shell: bash
         run: |
-          cat > /tmp/status.css <<'CSS'
-          /* Diagnostic only: disable only rocket status animations, not other decoration. */
-          .status-rocket, .status-rocket svg, .status-rocket .rocket-flame, .status-rocket .rocket-streak { animation: none !important; }
-          .reply-activity-icon, .reply-activity-icon *, .wall-mascot .pixel-nekko, .wall-mascot .pixel-nekko *, .group-activity svg, .dots::after { animation-name: none !important; }
-          [data-reply-status] .pixel-nekko, [data-reply-status] .pixel-nekko * { animation-name: none !important; }
-          CSS
-          echo '.context-bar svg circle { transition: none !important; }' > /tmp/gauge.css
-          run() {
-            echo "case: $1"
-            local name=$1; shift
-            node scripts/perf/run.mjs --only frames --attempts 1 --no-gpu --report-only --out "results/$name" "$@"
-          }
-          echo '.status-rocket, .status-rocket * { animation-name:none !important; }' > /tmp/rocket.css
-          echo '.status-rocket { animation-name:none !important; }' > /tmp/color.css
-          echo '.status-rocket svg * { animation-name:none !important; }' > /tmp/parts.css
-          echo '.pixel-nekko,.pixel-nekko * { animation-name:none !important; }' > /tmp/cat.css
-          echo '.dots::after { animation-name:none !important; }' > /tmp/dots.css
-          echo '.reply-activity-icon, .reply-activity-icon *, .group-activity svg { animation-name:none !important; }' > /tmp/activity.css
-          echo '.status-rocket svg,.pixel-nekko,.reply-activity-icon,.group-activity svg { will-change:transform; }' > /tmp/layer.css
-          echo '.status-rocket,.pixel-nekko,.reply-activity-icon,.group-activity { contain: layout style; }' > /tmp/local.css
-          for name in base1 rocket1 color1 parts1 cat1 base2 dots1 activity1 layer1 local1 base3 local2 layer2 activity2 dots2 base4 cat2 parts2 color2 rocket2 base5; do
-            case $name in
-              base*) run "$name" ;;
-              *) run "$name" --extra-css "/tmp/${name%?}.css" ;;
-            esac
+          root=apps/desktop/out/renderer
+          cp -R "$root" /tmp/head
+          git show HEAD:apps/desktop/src/renderer/decorClock.ts > /tmp/candidate.ts
+          git show 36148cf70:apps/desktop/src/renderer/decorClock.ts > apps/desktop/src/renderer/decorClock.ts
+          npm run build:web
+          cp -R "$root" /tmp/base
+          cp /tmp/candidate.ts apps/desktop/src/renderer/decorClock.ts
+          for name in base1 head1 head2 base2 head3 base3 base4 head4; do
+            echo "case: $name"
+            rsync -a --delete /tmp/"${name%?}"/ "$root/"
+            node scripts/perf/run.mjs --only frames --attempts 1 --no-gpu --report-only --out "results/$name"
           done
