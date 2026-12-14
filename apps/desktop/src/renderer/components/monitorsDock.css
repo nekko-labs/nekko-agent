@@ -448,6 +448,8 @@
 .running-monitor__agent-text { display: grid; flex: 1; min-width: 0; gap: 0; }
 .running-monitor__agent-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .running-monitor__chat-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.running-monitor button.running-monitor__core { padding-left: 20px; color: var(--ink-soft); }
+.running-monitor__core .running-monitor__label { font-weight: 400; }
 .running-monitor__process { padding: 0 4px 0 40px; }
 .running-monitor__process .running-monitor__name { flex: 1 1 auto; min-width: 5em; font-size: var(--text-2xs); }
 /* In a narrow dock a process keeps a readable name; its numbers give way first. */
@@ -459,7 +461,7 @@
   .running-monitor__process { position: relative; }
   .running-monitor__process .running-monitor__stop { position: absolute; right: 4px; opacity: 0; pointer-events: none; }
   .running-monitor__process:hover .running-monitor__stop, .running-monitor__process:focus-within .running-monitor__stop { position: static; opacity: 1; pointer-events: auto; }
-  .running-monitor__process:hover .running-monitor__usage, .running-monitor__process:focus-within .running-monitor__usage { display: none; }
+  .running-monitor__process:has(.running-monitor__stop):hover .running-monitor__usage, .running-monitor__process:has(.running-monitor__stop):focus-within .running-monitor__usage { display: none; }
 }
 .running-monitor button.running-monitor__more { justify-self: start; padding-left: 40px; font-size: var(--text-2xs); color: var(--ink-faint); }
 .running-monitor button.running-monitor__open-chat { justify-self: start; margin: 0 0 4px 40px; font-size: var(--text-2xs); color: var(--accent); }
