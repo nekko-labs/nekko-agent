@@ -50,6 +50,11 @@ export interface PluginClient {
     pkg: PackageRef,
     approve?: string,
   ): Promise<PluginInstallOutcome>;
+  /** `plugin dev --official` (#4948): the folder installed as `dev.<id>`. */
+  pluginsInstallDev(
+    pkg: PackageRef,
+    approve?: string,
+  ): Promise<PluginInstallOutcome>;
   pluginsSetEnabled(id: string, enabled: boolean): Promise<InstalledPlugin>;
   pluginsRemove(id: string): Promise<InstalledPlugin>;
   pluginsContributions(): Promise<PluginContributions>;
@@ -91,14 +96,16 @@ export const PLUGINS_USAGE = `Usage:
   nekko-agent plugins layout [<layout id>|nekko]
   nekko-agent plugins create <folder> [--template theme|skills|mcp|panel|layout] [--id <id>] [--name <name>]
   nekko-agent plugins validate <folder|file.nekko>
-  nekko-agent plugins dev <folder>`;
+  nekko-agent plugins validate --official <folder>
+  nekko-agent plugins dev <folder>
+  nekko-agent plugins dev --official <folder>`;
 
 /** Packages are 20 MB at most; the engine checks again. */
 const MAX_BYTES = 20 * 1024 * 1024;
 
 /** A package as the engine takes it: bytes as base64, or a path on the engine's computer. */
 export type PackageRef =
-  { data: string } | { path: string; marketplace?: string };
+  { data: string } | { path: string; marketplace?: string; official?: boolean };
 
 /**
  * A file goes as data, so it works against a remote --url. A folder (a Claude
@@ -269,7 +276,31 @@ export function describeValidation(v: PluginValidation, target: string): string 
   return lines.join("\n");
 }
 
+/**
+ * `validate --official`'s report (#4948), as text: OK, or every problem at once. Nothing is
+ * installed, so it never says "it installs".
+ */
+export function describeOfficialValidation(v: PluginValidation, target: string): string {
+  const m = v.manifest;
+  const what = m ? `${m.name} ${m.version} (${m.id})` : target;
+  if (!v.ok) {
+    const n = v.errors.length;
+    return [
+      `${what}: ${n} problem${n === 1 ? "" : "s"} to fix before it goes in the catalog:`,
+      ...v.errors.map((e) => `  ${e}`),
+    ].join("\n");
+  }
+  const lines = [`OK: ${what} meets the official catalog's checks.`];
+  if (v.warnings.length) {
+    lines.push("Worth fixing:");
+    for (const w of v.warnings) lines.push(`  ${w}`);
+  }
+  return lines.join("\n");
+}
+
 export interface PluginFlags {
+  /** `--official` (#4948): the catalog's rules. */
+  official?: boolean;
   template?: string;
   id?: string;
   name?: string;
@@ -308,7 +339,7 @@ export async function pluginsCommand(
       output: list
         .map(
           (p) =>
-            `${p.enabled ? "on " : "off"}  ${p.id} ${p.version}  ${badges(p)}${p.verified ? "  Verified" : ""}`,
+            `${p.enabled ? "on " : "off"}  ${p.id} ${p.version}  ${badges(p)}${p.verified ? "  Verified" : ""}${p.dev ? "  Dev · unverified" : ""}`,
         )
         .join("\n"),
     };
@@ -486,6 +517,17 @@ export async function pluginsCommand(
       ].join("\n"),
     };
   }
+  if (sub === "validate" && flags.official) {
+    if (!target) return { usage: PLUGINS_USAGE };
+    const pkg = readPackage(target);
+    if (!("path" in pkg))
+      throw new Error(`${target} is not a folder. validate --official works on a plugin's folder.`);
+    const v = await client.pluginsValidate({ ...pkg, official: true });
+    return {
+      output: json ? v : describeOfficialValidation(v, target),
+      exitCode: v.ok ? undefined : 1,
+    };
+  }
   if (sub === "validate") {
     const v = await client.pluginsValidate(readPackage(target));
     return {
@@ -634,10 +676,26 @@ export function devLogLine(e: PluginLogEvent): string {
  * no one to ask it stops there. The approval is always for the exact files
  * shown, like `install --approve`.
  */
-export async function pluginsDev(client: PluginClient, target: string, io: DevIo): Promise<number> {
-  const pkg = readPackage(target);
-  if (!("path" in pkg))
+export async function pluginsDev(
+  client: PluginClient,
+  target: string,
+  io: DevIo,
+  opts: { official?: boolean } = {},
+): Promise<number> {
+  const official = opts.official === true;
+  const base = readPackage(target);
+  if (!("path" in base))
     throw new Error(`${target} is not a folder. plugin dev works on a plugin's folder.`);
+  // `--official` (#4948): the catalog's checks, and the folder installed as `dev.<id>`.
+  const pkg: PackageRef = official ? { ...base, official: true } : base;
+  if (official) {
+    const first = await client.pluginsValidate(pkg);
+    if (!first.ok) {
+      io.print(describeOfficialValidation(first, target));
+      io.print("Not started: fix these, then run it again.");
+      return 1;
+    }
+  }
   let id: string | null = null;
   let running = false;
   let again = false;
@@ -657,14 +715,20 @@ export async function pluginsDev(client: PluginClient, target: string, io: DevIo
       io.print(`${devTime(Date.now())}  not installed: fix the problems and save again`);
       return;
     }
-    id = v.manifest.id;
-    let out = await client.pluginsInstall(pkg);
+    id = official ? `dev.${v.manifest.id}` : v.manifest.id;
+    const install = (approve?: string) =>
+      official ? client.pluginsInstallDev(base, approve) : client.pluginsInstall(pkg, approve);
+    let out = await install();
     if (out.status === "needsApproval") {
       io.print(describeInspection(out.inspection, target).replace(/\n\nTo install it, approve[\s\S]*$/, ""));
       const what = out.inspection.installed ? "This version asks for more. Install it" : "Install it";
       if (!io.interactive) {
         refused = !out.inspection.installed;
-        io.print(`${devTime(Date.now())}  not installed: approve it with nekko-agent plugins install ${target} --approve ${out.inspection.fingerprint}`);
+        io.print(
+          official
+            ? `${devTime(Date.now())}  not installed: run nekko-agent plugins dev --official ${target} in a terminal to approve it`
+            : `${devTime(Date.now())}  not installed: approve it with nekko-agent plugins install ${target} --approve ${out.inspection.fingerprint}`,
+        );
         return;
       }
       if (!(await io.confirm(`${what}? [y/N] `))) {
@@ -672,13 +736,13 @@ export async function pluginsDev(client: PluginClient, target: string, io: DevIo
         io.print(`${devTime(Date.now())}  not installed: it wasn't approved`);
         return;
       }
-      out = await client.pluginsInstall(pkg, out.inspection.fingerprint);
+      out = await install(out.inspection.fingerprint);
     }
     if (out.status === "needsApproval") return;
     const p = out.plugin;
     const said =
       out.status === "unchanged" ? "unchanged" : out.status === "updated" ? `reinstalled ${p.version}` : `installed ${p.version}`;
-    io.print(`${devTime(Date.now())}  ${said}  ${p.name} (${p.id}), ${badges(p)}${p.enabled ? "" : ", off: turn it on with nekko-agent plugins enable " + p.id}`);
+    io.print(`${devTime(Date.now())}  ${said}  ${p.name} (${p.id}), ${badges(p)}${official ? ", Dev · unverified" : ""}${p.enabled ? "" : ", off: turn it on with nekko-agent plugins enable " + p.id}`);
   };
 
   const run = async () => {
@@ -720,6 +784,13 @@ export async function pluginsDev(client: PluginClient, target: string, io: DevIo
   stopWatch();
   clearInterval(ticker);
   if (timer) clearTimeout(timer);
+  // The development copy goes with the run; if this is killed, the engine removes it at its next start.
+  if (official && id) {
+    try {
+      await client.pluginsRemove(id);
+      io.print(`${devTime(Date.now())}  removed  ${id}`);
+    } catch { /* it was never installed, or already gone */ }
+  }
   return 0;
 }
 

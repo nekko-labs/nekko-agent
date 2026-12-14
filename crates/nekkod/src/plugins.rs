@@ -27,6 +27,11 @@
 //!   → every problem installing would refuse it for, warnings, and its level and
 //!   why, without installing anything. `plugins:template(kind, { id, name })` →
 //!   `{ files }`, a starting folder (`nekko_plugins::authoring`).
+//! - Official plugins (#4948), computer only (a phone is refused): `plugins:validate({ path,
+//!   official: true })` reads a folder with the catalog's rules and adds its checks (theme
+//!   colours, pictures); `plugins:installDev({ path }, approve?)` installs it as `dev.<id>`,
+//!   unverified, listed with `dev: true`, and recorded so that `plugins:remove` drops the record
+//!   and the next engine start removes a copy a killed `plugin dev --official` left.
 //!
 //! - The catalog (#4338): `plugins:catalog`, `plugins:catalogInspect`,
 //!   `plugins:catalogImage`, `plugins:catalogInstall`, `plugins:refreshKillList` (see `plugin_catalog`).
@@ -79,6 +84,7 @@ pub const CHANNELS: &[&str] = &[
     "plugins:toolAsks",
     "plugins:answerToolAsk",
     "plugins:validate",
+    "plugins:installDev",
     "plugins:template",
     "plugins:catalog",
     "plugins:catalogInspect",
@@ -164,11 +170,25 @@ fn package(arg: Option<&Value>) -> Result<Loaded, String> {
     Err("give the package as { path } or { data }".into())
 }
 
+/// The files of an official plugin's folder (`{ path }`), read for `--official`. `Err` holds what stops it reading.
+fn official_folder(path: Option<&Value>) -> Result<std::collections::BTreeMap<String, Vec<u8>>, Vec<String>> {
+    let path = path.and_then(Value::as_str).ok_or_else(|| vec!["--official works on a plugin's folder".to_string()])?;
+    let p = Path::new(path);
+    if !p.is_dir() {
+        return Err(vec![format!("{path} is not a folder: --official works on a plugin's folder")]);
+    }
+    claude_code::read_dir(p)
+}
+
 /// What `plugins:validate` reports. Problems with the package are the report,
 /// not an error: only an argument that names no package is one. A Claude Code
 /// plugin is checked as the package it becomes, its notes as warnings.
 pub(crate) fn validate(arg: Option<&Value>) -> Result<authoring::Report, String> {
     let obj = arg.and_then(Value::as_object).ok_or("give the package as { path } or { data }")?;
+    // The catalog's own rules (#4948): a folder only, and nothing is installed.
+    if obj.get("official").and_then(Value::as_bool) == Some(true) {
+        return Ok(authoring::validate_official(official_folder(obj.get("path"))));
+    }
     let files = if let Some(path) = obj.get("path").and_then(Value::as_str) {
         let p = Path::new(path);
         if p.is_dir() {
@@ -229,6 +249,9 @@ fn route_blocking(data_dir: &Path, channel: &str, args: &[Value]) -> Result<Valu
             let kill = store.kill_list();
             let mut list = to_value(store.list()?)?;
             for p in list.as_array_mut().into_iter().flatten() {
+                if store.is_dev(p["id"].as_str().unwrap_or_default()) {
+                    p["dev"] = Value::Bool(true);
+                }
                 if let Some(b) = kill.as_ref().and_then(|k| k.blocked(p["id"].as_str().unwrap_or_default())) {
                     p["blocked"] = to_value(b)?;
                 }
@@ -270,6 +293,18 @@ fn route_blocking(data_dir: &Path, channel: &str, args: &[Value]) -> Result<Valu
             // Off stops every tool run it started (decision 0033).
             if !on {
                 crate::plugin_tools::stop(&id()?);
+            }
+            Ok(out)
+        }
+        // A development copy of an official plugin's folder (#4948): `dev.<id>`, unverified,
+        // recorded so that it is removed when dev stops or at the next start.
+        "plugins:installDev" => {
+            let approve = args.get(1).and_then(Value::as_str);
+            let path = args.first().and_then(|a| a.get("path"));
+            let pkg = authoring::dev_package(official_folder(path)).map_err(|e| e.join("\n"))?;
+            let out = to_value(store.install(&pkg, approve)?)?;
+            if matches!(out.get("status").and_then(Value::as_str), Some("installed" | "updated" | "unchanged")) {
+                store.mark_dev(&pkg.manifest.id);
             }
             Ok(out)
         }
@@ -491,6 +526,11 @@ fn phone_may(
     args: &[Value],
     levels: impl FnOnce() -> Result<Vec<(String, nekko_plugins::Level)>, String>,
 ) -> Result<(), String> {
+    // Reading a folder for the catalog (#4948) is this computer's own disk, not a phone's to start.
+    let official_check = channel == "plugins:validate" && args.first().is_some_and(|a| a.get("official").is_some());
+    if channel == "plugins:installDev" || official_check {
+        return Err("Official plugins can only be checked and tried on the computer they are made on.".into());
+    }
     // Fetching a repository is this computer's own network and disk, not a phone's to start.
     if matches!(channel, "plugins:inspectGit" | "plugins:installGit") {
         return Err("A plugin can only be added from a Git URL on the computer it runs on.".into());
@@ -505,6 +545,15 @@ fn phone_may(
     Ok(())
 }
 
+/// At engine start: removes the development copies of official plugins a killed
+/// `plugin dev --official` left (#4948). Quiet unless it removed something.
+pub fn remove_dev_leftovers(data_dir: &Path) {
+    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    for id in Store::new(data_dir).remove_dev_leftovers() {
+        eprintln!("removed the development copy {id} left by a plugin dev run that did not stop cleanly");
+    }
+}
+
 /// The event every app follows when a plugin was installed, updated, turned on
 /// or off, or removed (#4342: `plugin dev` reinstalls on each save, and open
 /// windows load the new version): `{ id }`.
@@ -514,7 +563,7 @@ pub const CHANGED: &str = "plugins:changed";
 fn changed(channel: &str, out: &Value) -> Option<String> {
     let id = |v: &Value| v.get("id").and_then(Value::as_str).map(str::to_string);
     match channel {
-        "plugins:install" | "plugins:catalogInstall" | "plugins:installGit" => {
+        "plugins:install" | "plugins:installDev" | "plugins:catalogInstall" | "plugins:installGit" => {
             match out.get("status").and_then(Value::as_str) {
                 Some("installed" | "updated") => out.get("plugin").and_then(id),
                 _ => None,
@@ -549,6 +598,16 @@ mod tests {
     }
 
     #[test]
+    fn a_phone_cannot_check_or_try_an_official_plugin() {
+        let err = |c: &str, a: &[Value]| phone_may(c, a, || Ok(vec![])).unwrap_err();
+        assert!(err("plugins:installDev", &[json!({ "path": "/x" })]).contains("computer they are made on"));
+        assert!(
+            err("plugins:validate", &[json!({ "path": "/x", "official": true })]).contains("computer they are made on")
+        );
+        assert!(phone_may("plugins:validate", &[json!({ "path": "/x" })], || Ok(vec![])).is_ok());
+    }
+
+    #[test]
     fn a_phone_cannot_add_a_plugin_from_a_git_url() {
         for c in ["plugins:inspectGit", "plugins:installGit"] {
             let args = [json!({ "url": "https://github.com/acme/hello" })];
@@ -565,6 +624,71 @@ mod tests {
         let e = package(Some(&json!({ "path": dir.to_string_lossy() }))).err().unwrap();
         assert!(e.contains("reserved for Nekko Labs"), "{e}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn official_folder_on_disk(name: &str, id: &str, ink_soft: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("nekkod-official-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let manifest = json!({ "format": 2, "kind": "plugin", "id": id, "name": "T", "version": "1.0.0",
+            "contributes": { "themes": [{ "id": "t", "label": "T", "mode": "dark", "accent": "#4d9df8", "accent2": "#c792ea",
+            "paper": "#1e1f22", "surface": "#26282c", "surface2": "#2e3035", "line": "#393b40", "ink": "#dfe1e5",
+            "inkSoft": ink_soft, "inkFaint": "#868a92" }] } });
+        std::fs::write(dir.join("nekko.json"), manifest.to_string()).unwrap();
+        dir
+    }
+
+    #[test]
+    fn official_checks_and_a_dev_copy_never_install_a_real_nekko_id() {
+        let data = std::env::temp_dir().join(format!("nekkod-official-data-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let good = official_folder_on_disk("good", "nekko.ide", "#a9adb5");
+        let faint = official_folder_on_disk("faint", "nekko.ide", "#3a3c40");
+        let call = |channel: &str, args: Vec<Value>| route_blocking(&data, channel, &args);
+        let path = |d: &std::path::PathBuf| json!({ "path": d.to_string_lossy() });
+
+        // validate: ordinary reading refuses the id, official reading accepts it, and neither installs.
+        let plain = call("plugins:validate", vec![path(&good)]).unwrap();
+        assert_eq!(plain["ok"], false);
+        let mut official = path(&good);
+        official["official"] = json!(true);
+        let r = call("plugins:validate", vec![official]).unwrap();
+        assert_eq!(r["ok"], true, "{r}");
+        let mut official = path(&faint);
+        official["official"] = json!(true);
+        let r = call("plugins:validate", vec![official.clone()]).unwrap();
+        assert_eq!(r["ok"], false);
+        assert!(r["errors"][0].as_str().unwrap().contains("too faint to read"), "{r}");
+        assert_eq!(call("plugins:list", vec![]).unwrap(), json!([]));
+
+        // A `nekko.` id cannot be installed from a folder, by any channel.
+        for channel in ["plugins:install", "plugins:inspect"] {
+            let e = call(channel, vec![path(&good)]).unwrap_err();
+            assert!(e.contains("reserved for Nekko Labs"), "{channel}: {e}");
+        }
+        assert!(call("plugins:installDev", vec![official]).unwrap_err().contains("too faint to read"));
+        let mut not_a_folder = path(&good);
+        not_a_folder["path"] = json!(good.join("nekko.json").to_string_lossy());
+        assert!(call("plugins:installDev", vec![not_a_folder]).unwrap_err().contains("not a folder"));
+
+        // installDev installs `dev.nekko.ide`, flagged dev and unverified, never `nekko.ide`.
+        let first = call("plugins:installDev", vec![path(&good)]).unwrap();
+        let fingerprint = first["inspection"]["fingerprint"].as_str().unwrap().to_string();
+        let out = call("plugins:installDev", vec![path(&good), json!(fingerprint)]).unwrap();
+        assert_eq!(out["plugin"]["id"], "dev.nekko.ide", "{out}");
+        let list = call("plugins:list", vec![]).unwrap();
+        assert_eq!(list[0]["id"], "dev.nekko.ide");
+        assert_eq!(list[0]["dev"], true);
+        assert_eq!(list[0]["verified"], false);
+        assert_eq!(list.as_array().unwrap().len(), 1);
+
+        // Killed: the next start removes it; a normal remove also would.
+        remove_dev_leftovers(&data);
+        assert_eq!(call("plugins:list", vec![]).unwrap(), json!([]));
+        let _ = std::fs::remove_dir_all(&data);
+        for d in [good, faint] {
+            let _ = std::fs::remove_dir_all(d);
+        }
     }
 
     #[test]

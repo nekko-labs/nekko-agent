@@ -43,6 +43,7 @@ pub mod catalog;
 mod checks;
 pub mod claude_code;
 mod consent;
+pub mod contrast;
 mod generated;
 pub mod git;
 pub mod kill_list;
