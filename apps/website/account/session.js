@@ -153,7 +153,10 @@ export function signIn(root, done, offerCallout, onError, page = {}) {
     token = session.token;
     await done(session.account);
   };
-  const signInForm = form(root, 'Send code', [['email', 'Email address', 'email']], async ({email}) => {
+  const fields = [['email', 'Email address', 'email']];
+  if (page.guest) fields.unshift(['name', 'Name (optional)', 'text']);
+  const signInForm = form(root, 'Send code', fields, async ({email, name}) => {
+    const profile = page.guest ? {name, updates: signInForm.elements.namedItem('updates').checked, consent: 'guest-updates-v1'} : undefined;
     passkeyWait?.abort();
     if (!cfg) cfg = await api('/v1/auth/config');
     const host = new URL(cfg.supabaseUrl);
@@ -179,7 +182,7 @@ export function signIn(root, done, offerCallout, onError, page = {}) {
     el('p', 'Enter the code sent to ' + email + '.', root);
     const verify = form(root, 'Verify code', [['code', 'One-time code', 'text']], async ({code}) => {
       const verified = await (await auth('verify', {email, token: code, type: 'email'})).json();
-      if (page.verified) return page.verified(verified.access_token);
+      if (page.verified) return page.verified(verified.access_token, profile);
       let session;
       try {
         session = await api('/v1/auth/session', 'POST', {accessToken: verified.access_token, label: 'Nekko account web'});
@@ -194,6 +197,18 @@ export function signIn(root, done, offerCallout, onError, page = {}) {
     codeBlocks(verify.elements.namedItem('code'));
     action(root, 'Use another email', () => signIn(root, done, offerCallout, onError, page));
   });
+  if (page.guest) {
+    const name = signInForm.elements.namedItem('name');
+    name.required = false;
+    name.maxLength = 60;
+    name.autocomplete = 'name';
+    const label = el('label', null, signInForm);
+    label.className = 'updates-choice';
+    const updates = el('input', null, label);
+    updates.type = 'checkbox'; updates.name = 'updates';
+    label.append('Email me occasional Nekko Agent product updates (optional).');
+    signInForm.insertBefore(label, signInForm.querySelector('button'));
+  }
   if (!page.emailOnly) signInForm.querySelector('input[name=email]').autocomplete = 'username webauthn';
 
   // Show OAuth provider buttons once config is loaded

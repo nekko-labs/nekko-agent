@@ -49,6 +49,38 @@ const open = (id: string, body: object) => call(null, "POST", `/v1/s/${id}/open`
 const users = async (email: string) => (await db.query("select id from users where lower(email) = $1", [email])).rows.length;
 
 describe("POST /v1/s/:id/open", () => {
+  it("requires proof on hosted public links, keeps author and scopes access to this share", async () => {
+    await app.close();
+    app = buildServer({ db, allowedOrigins: [], hostedShares: true,
+      signIn: { supabaseUrl: "https://x.supabase.co", supabaseAnonKey: "anon", verify } });
+    const { id, owner } = await restrictedShare([], "link");
+    const url = "/v1/s/" + id;
+    const access = "/v1/shares/" + id + "/access";
+    expect((await call(null, "GET", url)).statusCode).toBe(401);
+    expect((await open(id, { accessToken: "bad" })).statusCode).toBe(401);
+    const proof = { accessToken: "guest-id|ana@example.com" };
+    const { token } = (await open(id, { ...proof, name: "Ana", email: "wrong@example.com" })).json();
+    expect(token).toMatch(/^guest_/);
+    expect((await call(token, "GET", url)).statusCode).toBe(200);
+    expect((await call(token, "PUT", access, {feedback:true})).statusCode).toBe(401);
+    const mark = { revision: 1, after: 0, sealed: "A".repeat(48), author: "Owner" };
+    const post = (t: string) => call(t, "POST", url + "/review", mark);
+    expect((await post(token)).statusCode).toBe(404);
+    expect((await call(owner, "PUT", access, { feedback: true })).json().feedback).toBe(true);
+    const result = await post(token);
+    expect(result.json().marks[0].author).toMatch(/^Ana .guest./);
+    expect(result.body).not.toContain("example.com");
+    const again = await open(id, proof);
+    expect((await post(again.json().token)).json().marks[1].author).toBe(result.json().marks[0].author);
+    expect((await db.query("select email, name, product_updates_at from library_guests")).rows).toEqual([{ email: "ana@example.com", name: "Ana", product_updates_at: null }]);
+    const other = (await call(owner, "POST", "/v1/shares", { blob: randomBytes(200).toString("base64url"), access: "link" })).json().id;
+    expect((await call(token, "GET", "/v1/s/" + other)).statusCode).toBe(401);
+    await call(owner, "PUT", access, { feedback: false });
+    expect((await post(token)).statusCode).toBe(404);
+    await call(owner, "PUT", access, { access: "people" });
+    expect((await call(token, "GET", url)).statusCode).toBe(403);
+  });
+
   it("asks someone without an account to choose, and makes nothing until they do", async () => {
     const { id } = await restrictedShare([{ email: "dan@client.com", role: "viewer" }]);
     const res = await open(id, { accessToken: "sub-dan|Dan@Client.com" });

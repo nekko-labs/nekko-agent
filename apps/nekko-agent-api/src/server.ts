@@ -47,6 +47,7 @@ export interface ServerOptions {
   /** Sync requests per IP per window before 429 (token checks included). */
   syncRateLimit?: { max: number; windowMs: number };
   /** Supabase Auth sign-in; without it the /v1/auth routes answer 503. */
+  hostedShares?: boolean;
   signIn?: SignInConfig;
   /** Passkeys for the account (#4646); without it the passkey routes are absent and /v1/auth/config says so. */
   passkeys?: PasskeyConfig;
@@ -378,6 +379,7 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
     registerSync(scope, opts.db, { hasBlobs: !!blobStore, blobStore: blobStore ?? undefined });
     registerBlobs(scope, opts.db, features, blobStore);
     registerShares(scope, opts.db, features, {
+      hosted: opts.hostedShares,
       mailer: opts.mailer,
       invites: opts.signIn ? { verify: opts.signIn.verify, deleteAuthUser: opts.deleteAuthUser, lifecycleSink: opts.lifecycleSink } : undefined,
     });

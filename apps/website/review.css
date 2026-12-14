@@ -1,0 +1,19 @@
+.share-message label.updates-choice { display:flex; align-items:center; gap:8px; text-align:left }
+.share-message .updates-choice input { width:18px; height:18px; flex:none; accent-color:var(--accent) }
+.review-layer { position:absolute; inset:0; pointer-events:none; overflow:hidden }
+.review-layer.marking { pointer-events:auto; touch-action:none; cursor:crosshair }
+.review-layer > div { pointer-events:none }
+.review-layer svg { position:absolute; inset:0; width:100%; height:100%; fill:none; stroke:var(--accent); stroke-width:3; stroke-linecap:round; stroke-linejoin:round }
+.review-tools,.review-compose { position:absolute; bottom:16px; left:0; right:0; display:flex; gap:4px; flex-wrap:wrap; align-items:center; justify-content:center; margin:auto; width:fit-content; max-width:96%; padding:8px; background:var(--bg); color:var(--ink); border-radius:16px; box-shadow:var(--shadow) }
+.review-tools span:empty { display:none }
+.share .review-tools button,.share .review-compose button { font-size:13px; padding:8px; min-height:36px }
+.share .review-tools button[aria-pressed=false] { background:transparent; color:var(--ink) }
+.review-compose { bottom:124px }
+.review-compose input { border:0; color:var(--ink); background:var(--glass); padding:8px; font-size:16px; min-width:0 }
+.review-pointer,.review-highlight,.review-by,.review-note { position:absolute; font-size:12px; line-height:1.4 }
+.review-pointer span,.review-by span,.review-highlight span,.review-note { display:block; border-radius:8px; padding:4px 8px; background:var(--ink); color:var(--bg); overflow-wrap:anywhere; max-width:min(200px,43vw); width:max-content }
+.review-pointer { z-index:1; border-left:12px solid var(--accent); border-bottom:12px solid transparent }
+.review-pointer span { margin:12px 0 0 4px }
+.review-highlight { outline:3px solid var(--accent); background:color-mix(in srgb,var(--accent) 24%,transparent); border-radius:6px }
+.review-note span { display:block; white-space:pre-wrap }
+.review-note.align-end { transform:translateX(-100%) }

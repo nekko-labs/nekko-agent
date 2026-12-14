@@ -8,7 +8,7 @@ import {
 } from '../shareService.js';
 import { openSettingsGroup } from '../settingsIndex.js';
 import { CopyIcon, LockIcon, UserIcon } from '../icons.js';
-import { GfGlobeIcon } from '../gentleface-icons.js';
+import { GfGlobeIcon, GfSendIcon } from '../gentleface-icons.js';
 import { useStore } from '../store.js';
 import { ContextAction, ContextMenu } from './ContextMenu.js';
 import { downloadTextFile } from './downloadTextFile.js';
@@ -132,7 +132,7 @@ const ago = (iso: string) => {
   return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(iso).toLocaleDateString();
 };
 
-type General = { access: Access; linkRole: Role; orgId: string | null };
+type General = { feedback?: boolean; access: Access; linkRole: Role; orgId: string | null };
 
 /** Pro and Team: people, general access, roles, Send and the one link. */
 function ShareWithPeople({ path, name, email, onClose }: { path: string; name: string; email: string | null; onClose: () => void }) {
@@ -150,7 +150,7 @@ function ShareWithPeople({ path, name, email, onClose }: { path: string; name: s
     void shareDetail(rec.id).then((d) => {
       if (d.deletedAt) { forgetShare(path); setRec(null); return; }
       setList(d.people);
-      setGeneral({ access: d.access, linkRole: d.linkRole, orgId: d.org?.id ?? null });
+      setGeneral({ feedback: d.feedback, access: d.access, linkRole: d.linkRole, orgId: d.org?.id ?? null });
     }).catch((e) => setError(said(e)));
     // Opening Share brings the shared copy up to the file as it is now.
     void refreshShare(path).then((r) => r && setRec(r)).catch((e) => setError(said(e)));
@@ -217,7 +217,7 @@ function ShareWithPeople({ path, name, email, onClose }: { path: string; name: s
 
   const org = orgs.find((o) => o.id === general.orgId) ?? orgs[0];
   const accessValue = general.access === 'org' ? `org:${general.orgId ?? org?.id}` : general.access;
-  const accessDetail = general.access === 'link' ? 'No sign-in. Anyone who has the link can open it'
+  const accessDetail = general.access === 'link' ? 'Anyone with the link. Hosted files require a verified email.'
     : general.access === 'org' ? `Signed in to Nekko Cloud as a member of ${orgs.find((o) => o.id === general.orgId)?.name ?? 'the organization'}`
     : 'Signed in to Nekko Cloud as an address above';
   return <>
@@ -258,6 +258,19 @@ function ShareWithPeople({ path, name, email, onClose }: { path: string; name: s
         {/* Can edit comes with opening a shared file in the app; until then nobody could use it. */}
         {general.access !== 'people' && <span className="text-2xs text-ink-faint">Can view</span>}
       </AccessRow>
+    </div>
+    <div className="flex items-center gap-2 text-xs text-ink">
+      <label className="flex items-center gap-2"><input type="checkbox" data-allow-feedback disabled={!!busy}
+        checked={!!general.feedback} onChange={e => {
+          const next = { ...general, feedback: e.currentTarget.checked };
+          if (!rec) return setGeneral(next);
+          void act('feedback', async () => {
+            const saved = await setAccess(rec.id, next);
+            if (saved.feedback !== next.feedback) throw new ShareError('This service does not support reviews yet.');
+            setGeneral(next);
+          });
+        }} />Allow feedback</label>
+      {rec && general.feedback && <a className="ml-auto text-accent" href={shareLink(rec)} target="_blank" rel="noopener noreferrer">Open review</a>}
     </div>
     {error && <p className="text-2xs text-danger-text" role="alert" data-share-error>{error}</p>}
     <div className="flex items-center gap-2">
@@ -357,33 +370,18 @@ const below = (el: HTMLElement | null) => {
   return r ? { x: r.right - 400, y: r.bottom + 6 } : null;
 };
 
-/** The visible Copy link button. Keep permissions reachable after the first share, too. */
-export function CopyLinkButton({ path, className = 'btn btn-ghost gap-2 py-1 text-xs', disabled = false, icon = true }: { path: string; className?: string; disabled?: boolean; icon?: boolean }) {
-  const ref = useRef<HTMLButtonElement>(null);
-  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
-  return <>
-    <button ref={ref} type="button" className={className} disabled={disabled} data-copy-link aria-expanded={!!at} title="Copy link or change who has access"
-      onClick={(e) => {
-        e.stopPropagation();
-        const open = () => setAt(below(ref.current));
-        if (at) setAt(null);
-        else if (shareRecord(path)) open();
-        else void copyArtifactLink(path, open);
-      }}>
-      {icon && <CopyIcon className="h-3.5 w-3.5" />}{icon ? " " : ""}Copy link
-    </button>
-    {at && <ContextMenu x={at.x} y={at.y} onClose={() => setAt(null)} wide>
-      <SharePanel path={path} onClose={() => setAt(null)} />
-    </ContextMenu>}
-  </>;
+/** One primary action for cards, standalone previews and the Library header. */
+export function CopyLinkButton({ path, disabled = false }: { path: string; className?: string; disabled?: boolean; icon?: boolean }) {
+  return <ShareButton path={path} disabled={disabled} />;
 }
 
-/** The header's Share button and the panel it opens under itself. */
-export function ShareButton({ path, title }: { path: string; title?: string }) {
+export function ShareButton({ path, title, disabled }: { path: string; title?: string; disabled?: boolean }) {
   const ref = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   return <>
-    <button ref={ref} type="button" className="btn btn-primary shrink-0 py-1 text-xs" data-share-open aria-expanded={!!at} onClick={() => setAt(at ? null : below(ref.current))}>Share</button>
+    <button ref={ref} type="button" disabled={disabled} className="btn btn-primary shrink-0 gap-2 py-1 text-xs" data-share-open aria-expanded={!!at} onClick={e => { e.stopPropagation(); setAt(at ? null : below(ref.current)); }}>
+      <GfSendIcon className="h-4 w-4" /> Share
+    </button>
     {at && <ContextMenu x={at.x} y={at.y} onClose={() => setAt(null)} wide>
       <SharePanel path={path} title={title} onClose={() => setAt(null)} />
     </ContextMenu>}

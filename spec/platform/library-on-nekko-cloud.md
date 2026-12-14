@@ -86,6 +86,12 @@ Implemented in Nekko Cloud (not yet in the app):
 - **Synced Library files:** each replaced revision of a `library` record is kept for 30 days (`GET /v1/sync/history/library/:objectId`, and each revision's sealed bytes). A delete is a sealed tombstone revision, so a deleted file comes back by restoring the revision before it, which a device re-seals as a new revision. Chats keep no history.
 - A purge every six hours removes revisions and versions replaced more than 30 days ago and shares stopped more than 30 days ago, and frees their storage. "Delete everything synced" also removes kept revisions; deleting the account removes shares too.
 
+### Hosted reviews (#5003)
+
+The desktop Share action opens permissions, with Allow feedback off by default. Owners can launch the same review page. Hosted public links ask visitors without an account session for a verified email and optional name, saved as a reusable guest profile. Verification is not consent to marketing. Product email permission is a separate unchecked choice. No guest form for self-hosted public links. Invited and Fleet-only files still check access.
+
+When enabled, authenticated web reviewers see cursors and can highlight, draw and leave comments with a server-assigned author. Only the browser can open the encrypted feedback. Marks belong to the displayed revision and never change the source. Live pointers expire and are not saved. No co-editing. Native review overlays and production rollout are not verified.
+
 ## Multiplayer (#2751)
 
 Planned, behind `library-multiplayer` (off). The switch exists in Nekko Cloud; the service reports the feature unavailable, whatever the switch says, until it runs the relay: a room per shared document over WebSocket that relays only sealed edits and cursor positions, edits merging as a CRDT, each person's caret and selection shown with their name and colour.
