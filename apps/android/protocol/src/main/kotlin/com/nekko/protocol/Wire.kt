@@ -417,6 +417,8 @@ data class SessionSummary(
     val createdAt: Long? = null,
     /** The profile it was made in (profiles, slice 4); null or unknown is the first ([PhoneProfiles]). */
     val profileId: String? = null,
+    /** An incognito chat: its row wears the incognito hat. */
+    val incognito: Boolean = false,
 ) {
     /** Real, top-level chats, active or archived: what the phone's list shows. */
     val isVisible: Boolean get() = parentSessionId == null && taskId == null && trainingRunId == null
@@ -451,6 +453,7 @@ data class SessionSummary(
                 phase = o.str("phase"),
                 createdAt = o.long("createdAt"),
                 profileId = o.str("profileId"),
+                incognito = o.bool("incognito"),
                 contextUsed = o["claudeCodeContext"].obj()?.takeIf { o.str("modelId") != null && it.str("modelId") == o.str("modelId") }?.long("used")?.takeIf { it >= 0 },
                 contextWindow = o["claudeCodeContext"].obj()?.takeIf { o.str("modelId") != null && it.str("modelId") == o.str("modelId") }?.long("window")?.takeIf { it > 0 },
             )
