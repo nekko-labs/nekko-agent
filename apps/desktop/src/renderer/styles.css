@@ -4920,6 +4920,7 @@ html[data-app-inactive] *, html[data-app-inactive] *::before, html[data-app-inac
 }
 @media (max-width: 719px) {
   .mode-panel { flex-direction: column; }
+  .mode-main { min-height: 0; }
   .mode-rail { width: auto; flex-direction: row; border-right: 0; border-bottom: 1px solid var(--line); }
   .mode-rail-list { flex-direction: row; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
   .mode-rail .mode-sec, .mode-rail-d { display: none; }
