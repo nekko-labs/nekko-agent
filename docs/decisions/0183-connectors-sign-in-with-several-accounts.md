@@ -134,5 +134,5 @@ wizard says sign-in is not set up in this build.
   reads Reconnect.
 - **The Local Web UI** has no loopback sign-in today (`signIn: false`); it
   shows key steps only, as model sign-in does.
-- Phones cannot start a sign-in or read a token; they see accounts and their
-  status.
+- Phones cannot start a sign-in or read a token. Seeing accounts and their
+  status opens to them with their screens (#4983).

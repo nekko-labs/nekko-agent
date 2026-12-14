@@ -158,9 +158,6 @@ export const PHONE_CHANNELS = [
   'chat:send',
   'chat:steer',
   'chat:suggest',
-  // Connector accounts (decision 0183): who is signed in and whether this build can sign in. Never a token.
-  'connectorAccounts:list',
-  'connectorAccounts:providers',
   'context:preview',
   'device:signOut',
   'engine:models',
@@ -328,6 +325,9 @@ export const PHONE_DENIED_FOR_NOW: Record<'files' | 'git' | 'terminal' | 'undeci
   terminal: { channels: [], prefixes: ['terminal:', 'terminals:'] },
   undecided: {
     channels: [
+      // Connector accounts without tokens (decision 0183): opens with the phone screens that show them (#4983).
+      'connectorAccounts:list',
+      'connectorAccounts:providers',
       // Makes this computer fetch an arbitrary URL; a phone shows remote images itself.
       'image:fetch',
       // Making, changing or deleting automations stays on the computer; a phone may run one.
@@ -409,9 +409,6 @@ export const PHONE_CHAT_READ_CHANNELS: readonly string[] = [
   'chat:pending',
   // The model's likely next message and follow-up choices, for the composer's placeholder (#4027).
   'chat:suggest',
-  // The connector accounts that are signed in, without tokens, and which services this build can sign in to (decision 0183).
-  'connectorAccounts:list',
-  'connectorAccounts:providers',
   'engine:models',
   // Each organization's computers that run CI runners, and their runners' state (decision 0064).
   'fleet:runners',
