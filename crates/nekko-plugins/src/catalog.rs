@@ -123,6 +123,35 @@ pub fn image_mime(path: &str) -> Option<&'static str> {
     }
 }
 
+/// What is wrong with the pictures in an official plugin's folder (#4948): every file under
+/// `images/` must be a png, jpeg or webp of at most 2 MB, and there may be a `preview` and at
+/// most [`MAX_SCREENSHOTS`] others. Empty when the folder has no pictures or they are fine.
+pub fn picture_problems<'a>(files: impl IntoIterator<Item = (&'a str, u64)>) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut shots = 0;
+    for (path, size) in files {
+        let Some(name) = path.strip_prefix("images/") else { continue };
+        if image_mime(path).is_none() {
+            out.push(format!("{path} is not a png, jpeg or webp, so the catalog could not show it"));
+            continue;
+        }
+        if size > MAX_IMAGE_BYTES {
+            out.push(format!(
+                "{path} is {:.1} MB: a catalog picture is at most {} MB",
+                size as f64 / (1024.0 * 1024.0),
+                MAX_IMAGE_BYTES / (1024 * 1024)
+            ));
+        }
+        if !name.starts_with("preview.") {
+            shots += 1;
+        }
+    }
+    if shots > MAX_SCREENSHOTS {
+        out.push(format!("images/ has {shots} screenshots: a catalog page shows at most {MAX_SCREENSHOTS}"));
+    }
+    out
+}
+
 impl CatalogEntry {
     /// The file of the newest release that is `path`, if `path` is one of this entry's pictures.
     pub fn image(&self, path: &str) -> Option<&ReleaseFile> {

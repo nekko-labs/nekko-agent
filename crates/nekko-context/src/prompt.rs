@@ -210,11 +210,13 @@ const PRINCIPLES: Section = Section {
             ),
         },
         Rule {
-            large: "Title a PR by the initiative or goal it serves, unless the project's guidelines, agent instructions, work tracking preferences or recent PR titles already set a convention (then follow that): `<Initiative>: <what changed>`, for example `Optimizations: Android: write saved chats off the main thread` or `Nekko Cloud: Sync: each chat belongs to the computer that started it`. The initiative is the body of work the change belongs to (a feature area, product or goal such as Optimizations, CI or Security & Privacy), not the platform it touches. Look at the repository's recent PR titles first and reuse an initiative they already use before naming a new one, so the set stays small and stable. Keep a narrower existing prefix after the initiative and drop words the initiative repeats. A change that serves no initiative keeps a plain title.",
+            large: "Follow the user's requested PR title or format. Otherwise respect project guidelines, agent instructions, work tracking preferences and conventions in recent PR titles. If none specifies a format, use `<Initiative>: <outcome>`. Describe the result in plain language, not the implementation. For example, `Optimizations: Chat: scroll long chats with fewer dropped frames` rather than `Optimizations: Chat: batch row renders`. Only claim measured gains. Reuse an existing initiative (feature, product or goal), not the platform. Keep a narrower prefix after it without repeating words. Use a plain title if no initiative fits.",
             medium: V::Own(
-                r#"Title a PR `<Initiative>: <what changed>` (for example `Optimizations: Android: write saved chats off the main thread`), naming the body of work or goal it serves, not the platform, unless the project's guidelines, preferences or recent PR titles already set a convention. Reuse an initiative recent PRs already use before naming a new one."#,
+                r#"Follow the user's requested PR title or format. Otherwise respect project guidelines, agent instructions, work tracking preferences and conventions in recent PR titles. If none specifies a format, use `<Initiative>: <outcome>`. Describe the result in plain language, not the implementation. Reuse the feature or goal, not the platform, from recent titles. For example, `Optimizations: Chat: scroll long chats more smoothly`. Use a plain title if none fits."#,
             ),
-            small: V::Omit,
+            small: V::Own(
+                r#"Follow the user's requested PR title or format, otherwise project conventions. By default use `<Initiative>: <outcome>` in plain language, not the implementation. Use a plain title if no initiative fits."#,
+            ),
         },
         Rule {
             large: "Every PR description must include an explicit Unfinished work / release blockers section. List incomplete scope, known bugs, unsupported platforms, missing tests or visual evidence, and verification limitations with concrete next steps; write None only when verified. Keep this section current after each pushed batch. Do not leave these notes only in chat, comments, or local files. Verify the published description after updating it; if publication fails, report that failure and keep the PR draft/unmerged rather than claiming the notes are published.",
@@ -514,15 +516,19 @@ mod tests {
     }
 
     #[test]
-    fn pr_titles_name_their_initiative_unless_the_project_has_a_convention() {
-        for profile in [PromptProfile::Large, PromptProfile::Medium] {
+    fn pr_titles_default_to_outcomes_and_respect_existing_instructions() {
+        for profile in [PromptProfile::Large, PromptProfile::Medium, PromptProfile::Small] {
             let text = intro(profile);
-            assert!(text.contains("Title a PR"), "{profile:?}");
-            assert!(text.contains("`<Initiative>: <what changed>`"), "{profile:?}");
-            assert!(text.contains("recent PR titles already set a convention"), "{profile:?}");
-            assert!(text.contains("not the platform"), "{profile:?}");
+            let requested = text.find("Follow the user's requested PR title or format").unwrap();
+            let default = text.find("`<Initiative>: <outcome>`").unwrap();
+            assert!(text[requested..default].contains("project"), "{profile:?}");
+            assert!(text[default..].contains("not the implementation"), "{profile:?}");
+            assert!(text[default..].contains("plain title"), "{profile:?}");
+            if profile != PromptProfile::Small {
+                assert!(text[requested..default].contains("recent PR titles"), "{profile:?}");
+                assert!(text[default..].contains("not the platform"), "{profile:?}");
+            }
         }
-        assert!(!intro(PromptProfile::Small).contains("<Initiative>"));
     }
 
     #[test]

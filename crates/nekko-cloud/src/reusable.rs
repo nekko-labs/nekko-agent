@@ -1,4 +1,5 @@
-//! Opt-in sync for what the composer can save for reuse: prompts, personal skills and saved modes. No paths,
+//! Opt-in sync for what the composer can save for reuse: prompts, personal skills, saved modes and which mode
+//! is starred for new chats. No paths,
 //! installation metadata, or unrelated settings are accepted from the wire.
 
 use super::{Cloud, e, lock, push_batches, records};
@@ -29,7 +30,15 @@ pub enum Item {
         icon: String,
         options: serde_json::Value,
     },
+    /// The saved mode new chats start in (the starred one). No record, or a deleted one, means none is starred.
+    /// Computers from before this kind refuse it as an unknown record and keep their own.
+    DefaultMode {
+        id: String,
+    },
 }
+
+/// The one key the starred mode syncs under.
+pub const DEFAULT_MODE_KEY: &str = "default:mode";
 
 fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 128 && id.bytes().all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c))
@@ -41,6 +50,7 @@ impl Item {
             Self::Prompt { id, .. } => format!("prompt:{id}"),
             Self::Skill { name, .. } => format!("skill:{name}"),
             Self::Mode { id, .. } => format!("mode:{id}"),
+            Self::DefaultMode { .. } => DEFAULT_MODE_KEY.into(),
         }
     }
 
@@ -65,6 +75,7 @@ impl Item {
                     && icon.bytes().all(|c| c.is_ascii_lowercase() || c == b'-')
                     && options.is_object()
             }
+            Self::DefaultMode { id } => valid_id(id),
         }
     }
 }
@@ -115,7 +126,7 @@ impl Cloud {
         }
         let Ok(Record { id, item }) = serde_json::from_slice::<Record>(plain) else { return Ok(()) };
         if id.len() > 135
-            || !["prompt:", "skill:", "mode:"].iter().any(|p| id.starts_with(p))
+            || !(["prompt:", "skill:", "mode:"].iter().any(|p| id.starts_with(p)) || id == DEFAULT_MODE_KEY)
             || object_id(keyring, COLLECTION, &id).as_deref() != Ok(oid)
             || item.as_ref().is_some_and(|v| !v.valid() || v.key() != id)
         {

@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Session } from '@nekko-agent/shared';
 import { STARTER_MODES } from '@nekko-agent/shared';
+import { OrchestrationGuide } from './OrchestrationGuide.js';
 import { CODE_MODE_DOCS, CodeModeRow, ModePanel, chatModeState, modeButtonLabel, modePanelActions, summaryPartIcon, toolApproachLock } from './ModePanel.js';
 import { chatEngine, dropCodeModeOnClaudeAgent } from './codeModeLock.js';
 
@@ -135,6 +136,19 @@ describe('Mode panel markup', () => {
     session = { ...base, toolApproach: 'code', providerId: 'cc' } as Session;
     expect(html()).toContain('role="switch" aria-checked="false" aria-label="Code mode"');
     store.providers = undefined;
+  });
+  it('lists the same three routes in the chooser and info guide', () => {
+    const panel = html();
+    const guide = renderToStaticMarkup(<OrchestrationGuide />);
+    const order = ['solo', 'swarm', 'balanced'];
+    expect([...panel.matchAll(/data-orchestration="([a-z]+)"/g)].map(m => m[1])).toEqual(order);
+    expect([...guide.matchAll(/data-flow="([a-z]+)"/g)].map(m => m[1])).toEqual(order);
+    for (const label of ['No subagents', 'Swarm only', 'Optimized (recommended)']) {
+      expect(panel).toContain(label);
+      expect(guide).toContain(label);
+    }
+    expect(guide).toContain('every task');
+    expect(guide).toContain('quick tasks');
   });
   it('shows one choice for native chats and explains externally managed subagents', () => {
     expect(html()).toMatch(/aria-checked="true"[^>]*data-orchestration="balanced"/);
@@ -451,6 +465,26 @@ describe('saved modes', () => {
     // A Claude Agent chat never runs in code mode, so its label doesn't claim it.
     expect(modeButtonLabel({ ...session, toolApproach: 'code' }, store.settings).summary).toContain('code mode');
     expect(modeButtonLabel({ ...session, toolApproach: 'code' }, store.settings, { claudeAgent: true }).summary).not.toContain('code mode');
+  });
+  it('names the mode the chat was put in, not an older one that leaves most settings unset', () => {
+    // A user's own list, kept from before the starters changed: Deep work pins only a few settings.
+    const deepWork = { id: 'deep-work', name: 'Deep work', icon: 'dial' as const, options: { executionMode: 'worktree' as const, mode: 'yolo' as const, offline: false, incognito: false, disabledTools: [], effort: 'high' as const } };
+    const everyday = { id: 'everyday', name: 'Everyday', icon: 'bolt' as const, options: { ...deepWork.options, approachSkills: [], disabledMcpServers: [], disabledConnectors: ['github'], memory: 'all' as const, guidance: 'rules' as const, toolApproach: 'code' as const } };
+    const listMode = { id: 'phils-mode', name: 'phils mode', icon: 'sparkle' as const, options: { ...everyday.options, toolApproach: 'list' as const } };
+    store.settings.savedModes = [everyday, deepWork, listMode];
+    const inEveryday = { ...session, id: 'fresh', mode: 'yolo', effort: 'high', disabledConnectors: ['github'], toolApproach: 'code' } as Session;
+    expect(modeButtonLabel(inEveryday, store.settings).name).toBe('Everyday');
+    expect(modeButtonLabel({ ...inEveryday, toolApproach: 'list' }, store.settings).name).toBe('phils mode');
+    // Claude Code runs its own tools, so code mode can't tell Everyday from a chat put in it there.
+    expect(modeButtonLabel({ ...inEveryday, toolApproach: 'list' }, { ...store.settings, savedModes: [everyday, deepWork] }, { claudeAgent: true }).name).toBe('Everyday');
+    expect(modeButtonLabel({ ...inEveryday, disabledConnectors: [] }, store.settings).name).toBe('Deep work');
+  });
+  it('stars a mode without rewriting a saved list that may hold modes synced in meanwhile', async () => {
+    await modePanelActions(deps()).toggleDefault('fusion');
+    expect(window.nekko.updateSettings).toHaveBeenLastCalledWith({ savedModes: STARTER_MODES, defaultSavedModeId: 'fusion' });
+    store.settings.savedModes = [starter('cloud')];
+    await modePanelActions(deps()).toggleDefault('cloud');
+    expect(window.nekko.updateSettings).toHaveBeenLastCalledWith({ defaultSavedModeId: 'cloud' });
   });
   it('draws each chosen option as its Mode panel icon, and none for running locally', () => {
     const icons = modeButtonLabel({ ...session, mode: 'yolo', incognito: true }, store.settings).parts.map((p) => [p.key, !!summaryPartIcon(p)]);

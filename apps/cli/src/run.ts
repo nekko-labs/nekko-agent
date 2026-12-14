@@ -74,7 +74,7 @@ Usage:
   nekko-agent workspace list|add|remove|index|search [opts]
   nekko-agent prompts|tasks|skills|tools|models [opts]
   nekko-agent plugins list|inspect <file>|install <file> [--approve <fingerprint>]|install --git <https url> [--ref <ref>]|enable|disable|remove <id>|contributions [<id>]|surfaces [<slot>]|log|claude-code
-  nekko-agent plugin create <folder> [--template theme|skills|mcp|panel|layout]|validate <folder|file>|dev <folder>
+  nekko-agent plugin create <folder> [--template theme|skills|mcp|panel|layout]|validate [--official] <folder|file>|dev [--official] <folder>
   nekko-agent connectors list [--json]
   nekko-agent scheduled-task list|run <name>|trigger <command>|runs [--json]   (alias: workflow)
   nekko-agent computer serve --relay <wss://…>|list|revoke <device>
@@ -438,13 +438,18 @@ export async function runCli(argv: string[]): Promise<void> {
       throw new CliError('Usage: nekko-agent scheduled-task list|run <name>|trigger <command>|runs', EXIT_CODES.usage);
     }
     if (cmd === 'plugins' || cmd === 'plugin') {
-      if (_[1] === 'dev') {
-        if (!_[2]) throw new CliError(PLUGINS_USAGE, EXIT_CODES.usage);
-        const code = await pluginsDev(client, _[2], nodeDevIo());
+      // `--official <folder>`: the parser takes the folder as the flag's value; it is the folder.
+      const official = flags.official !== undefined;
+      const args = _.slice(1);
+      if (typeof flags.official === 'string') args.splice(1, 0, flags.official);
+      if (args[0] === 'dev') {
+        if (!args[1]) throw new CliError(PLUGINS_USAGE, EXIT_CODES.usage);
+        const code = await pluginsDev(client, args[1], nodeDevIo(), { official });
         if (code) process.exitCode = code;
         return;
       }
-      const res = await pluginsCommand(client, _.slice(1), value(flags, 'approve'), json, {
+      const res = await pluginsCommand(client, args, value(flags, 'approve'), json, {
+        official,
         template: value(flags, 'template'),
         id: value(flags, 'id'),
         name: value(flags, 'name'),

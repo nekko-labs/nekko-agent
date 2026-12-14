@@ -6,7 +6,7 @@ import { ComputerGlyph, computerBlock, thisComputerName } from './ComputerChip.j
 import { canMoveChat, moveBlankChat, useRunOnShown } from './RunOnPicker.js';
 import type { ChatMode, EffortLevel, SavedModeSummaryPart, ExecutionMode, ModelScope, GuidanceLevel, ChatMemory, SavedMode, SavedModeIcon, Session, ToolApproach } from '@nekko-agent/shared';
 import {
-  CONNECTOR_CATALOG, ORCHESTRATION_STRATEGIES, type OrchestrationStrategy, chatStrategy, chatModelScope, defaultSavedMode, getExecutionMode, isStarterMode, matchSavedMode, newSavedModeId,
+  CONNECTOR_CATALOG, ORCHESTRATION_CHOICES, type OrchestrationStrategy, chatStrategy, chatModelScope, defaultSavedMode, getExecutionMode, isStarterMode, matchSavedMode, newSavedModeId,
   modePatchSkips, savedModeSummary, savedModeSummaryParts, savedModes, sessionModeOptions, sessionPatchForMode,
 } from '@nekko-agent/shared';
 import { useStore } from '../store.js';
@@ -18,6 +18,7 @@ import {
   RouteIcon, ServerIcon, ShieldCheckIcon, ShieldIcon, SparkleIcon, StarIcon, WorktreeIcon, WrenchIcon,
 } from '../icons.js';
 import { BrainCircuitIcon, CHAT_MODE_ICON, FusionIcon, GfLockIcon, ShieldQuestionIcon } from '../gentleface-icons.js';
+import { OrchestrationGuide, orchestrationSummary } from './OrchestrationGuide.js';
 import { HoverTip } from './HoverTip.js';
 import { SearchablePicker } from './SearchablePicker.js';
 import { pickInList, writeAfterPicks } from '../pickQueue.js';
@@ -224,7 +225,9 @@ export function modePanelActions({ session, isCloudModel, claudeAgent = false, o
     /** Star a mode as the start for new chats; starring the default again clears it. */
     async toggleDefault(id: string) {
       const s = settings();
-      try { await saveSettings({ savedModes: savedModes(s), defaultSavedModeId: s?.defaultSavedModeId === id ? undefined : id }); } catch (e) { toastError(e); }
+      // The starters are written down once, so a later starter set can't strand the star. Rewriting a list
+      // that is already saved could drop a mode that synced in meanwhile.
+      try { await saveSettings({ ...(s?.savedModes ? {} : { savedModes: savedModes(s) }), defaultSavedModeId: s?.defaultSavedModeId === id ? undefined : id }); } catch (e) { toastError(e); }
     },
   };
 }
@@ -275,6 +278,7 @@ export function ModePanel({
   const delegationLock = claudeAgent ? `${engine === 'claude-agent' ? 'Claude Code' : 'The agent app'} manages its own subagents.`
     : settings?.orchestration?.strategy === 'solo' ? 'No subagents is set in Settings → Agents.'
     : sandbox || session.incognito || session.offline || session.disabledTools?.includes('spawn_agent') ? 'Subagents are unavailable with these chat settings.' : null;
+  const orchestrationRow = useRef<HTMLDivElement>(null);
   const narrow = typeof window !== 'undefined' && window.innerWidth < 720;
 
   // A flyout sits out the panel's side when there is room, else beside its row.
@@ -536,13 +540,18 @@ export function ModePanel({
 
           <section className="mode-col" aria-label="Approach">
             <p className="mode-sec"><CompassIcon /> Approach</p>
-            <div className="mode-row is-stacked">
+            <div className="mode-row is-stacked" ref={orchestrationRow}>
               <span className="mode-ic"><RouteIcon /></span>
-              <span className="min-w-0 flex-1">{title('Orchestration mode', 'Work alone, let the lead delegate when useful, or have the lead coordinate workers in Swarm mode.')}
+              <span className="min-w-0 flex-1">
+                <span className="mode-t">Orchestration mode
+                  <HoverTip label={orchestrationSummary} content={<OrchestrationGuide />} side={narrow ? 'top' : 'left'} anchorRef={narrow ? undefined : orchestrationRow}>
+                    <button type="button" className="mode-info" aria-label="What orchestration mode does"><InfoIcon /></button>
+                  </HoverTip>
+                </span>
                 {delegationLock && <span className="mode-s">{delegationLock}</span>}
               </span>
               {!delegationLock && tiles<OrchestrationStrategy>('Orchestration mode', strategy.id,
-                ORCHESTRATION_STRATEGIES.map(({ id, label }) => [id, label, id === 'solo' ? <CloseIcon /> : id === 'balanced' ? <DialIcon /> : <RouteIcon />, { 'data-orchestration': id }]),
+                ORCHESTRATION_CHOICES.map(({ id, label }) => [id, label, id === 'solo' ? <CloseIcon /> : id === 'balanced' ? <DialIcon /> : <RouteIcon />, { 'data-orchestration': id }]),
                 (id) => void actions.setOrchestrationMode(id))}
             </div>
             <CodeModeRow on={approach === 'code'} locked={approachLock} onToggle={(on) => void actions.setToolApproach(on ? 'code' : 'list')} />
@@ -622,7 +631,8 @@ export function CodeModeRow({ on, locked = null, onToggle }: { on: boolean; lock
  * Agent chat never runs in code mode, so its summary leaves it out.
  */
 export function modeButtonLabel(session: Session, settings: Parameters<typeof chatModeState>[1], opts: { claudeAgent?: boolean } = {}) {
-  const { active, current } = chatModeState(session, settings);
+  // The same reading the panel makes, so the button never says Custom where the panel names a mode.
+  const { active, current } = chatModeState(session, settings, opts);
   const parts = savedModeSummaryParts(opts.claudeAgent ? { ...current, toolApproach: undefined } : current);
   const summary = parts.map((p) => p.label).join(' · ');
   return { name: active?.name ?? 'Custom', icon: active ? SAVED_MODE_GLYPH[active.icon] : SparkleIcon, summary, parts };

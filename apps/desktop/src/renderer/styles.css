@@ -295,6 +295,29 @@ html[data-app-inactive] .skeleton-group { animation-play-state: running !importa
 }
 
 /*
+  The shape a plugin theme may choose (#4956): fixed values only, set as
+  data-theme-* attributes by applyTheme while that theme is the chosen one, so
+  they are tokens here and never CSS a plugin wrote. The person's own font and
+  text size win: Settings > Style sets --font-sans inline, which beats this.
+*/
+:root[data-theme-font='geist-mono'] { --font-sans: var(--font-mono); }
+:root[data-theme-corners='small'] {
+  --radius-xs: 2px; --radius-sm: 2px; --radius-md: 3px; --radius-lg: 4px; --radius-xl: 4px; --radius-2xl: 4px; --radius-3xl: 4px;
+  --pane-radius: 4px; --pane-radius-inner: 3px;
+}
+:root[data-theme-corners='square'] {
+  --radius-xs: 0px; --radius-sm: 1px; --radius-md: 2px; --radius-lg: 2px; --radius-xl: 2px; --radius-2xl: 2px; --radius-3xl: 2px;
+  --pane-radius: 0px; --pane-radius-inner: 0px;
+}
+/* The few cards whose corner is written in px rather than on a token, so they follow the theme's corners too. */
+:root[data-theme-corners='small'] :is(.msg-user, .monitors-dock__monitor) { border-radius: 4px; }
+:root[data-theme-corners='square'] :is(.msg-user, .monitors-dock__monitor) { border-radius: 0; }
+/* Compact: the 4px spacing step becomes 3.5px, so padding, gaps and heights written on it tighten together. */
+:root[data-theme-density='compact'] { --spacing: 0.21875rem; }
+/* Flat: panes meet along one hairline (the 1px gap shows the line colour) instead of floating with 8px between. */
+:root[data-theme-panes='flat'] { --pane-gap: 1px; --pane-radius: 0px; --pane-radius-inner: 0px; }
+
+/*
   The default border color has changed to `currentcolor` in Tailwind CSS v4,
   so we've added these compatibility styles to make sure everything still
   looks the same as it did with Tailwind CSS v3.

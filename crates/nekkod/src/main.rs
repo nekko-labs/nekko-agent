@@ -790,6 +790,8 @@ async fn run(cfg: config::Config, layout_version: u64) -> anyhow::Result<()> {
         cfg.app_version.clone().unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string()),
     );
     plugin_catalog::start(ctx.clone());
+    // A `plugin dev --official` that was killed leaves its `dev.` copy behind (#4948): remove it.
+    plugins::remove_dev_leftovers(ctx.profiles.active_stores().1.scope.dir());
     // Claude Agent chats' idle Claude Code children are ended after 5 minutes.
     ctx.turns.harness.start_reaper();
     // Agent-app chats' idle app processes likewise, and the terminals they run commands in.

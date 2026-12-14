@@ -150,8 +150,8 @@ pub fn is_stock_quant(label: &str) -> bool {
 
 /// llama.cpp's `GGML_TYPE_COUNT`: it refuses a file with a tensor of any type
 /// at or past it ("invalid ggml type"). 44 in `ggml/include/ggml.h` at b12436
-/// and at b12464, b12470, b12478, b12499, b12556, b12670, b12751, b12757, b12811, b12969, b12992 and b13002, the release this app pins (the
-/// `ggml_type` enum and `type_traits` sizes are identical from b12670 to b13002). Recheck it, and the sizes in [`ggml_block`],
+/// and at b12464, b12470, b12478, b12499, b12556, b12670, b12751, b12757, b12811, b12969, b12992, b13002 and b13043, the release this app pins (the
+/// `ggml_type` enum and `type_traits` sizes are identical from b12670 to b13043). Recheck it, and the sizes in [`ggml_block`],
 /// whenever the pinned llama.cpp release changes (`builds::release_pin`).
 const GGML_TYPE_COUNT: u32 = 44;
 

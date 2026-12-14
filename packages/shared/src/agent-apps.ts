@@ -105,13 +105,15 @@ export interface AgentAppDef {
   plan?: string;
 }
 
-/** What the daemon found on this computer for one app (`agentapps:detect`). */
+/** What the daemon found on this computer for one app (`agentapps:metadata`). */
 export interface AgentAppDetection {
   id: string;
   installed: boolean;
   /** Where the binary is. */
   path?: string;
-  /** From `<bin> --version`; absent when the binary did not answer in time. */
+  /** Whether this installation can run a chat, including any adapter requirement. */
+  chat?: boolean;
+  /** From package metadata only. */
   version?: string | null;
 }
 
