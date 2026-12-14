@@ -7,6 +7,10 @@
 //! add their panels, monitors and commands to it from their contributions. An
 //! id nobody registers (a plugin that was turned off, say) draws a placeholder.
 //!
+//! The status bar along the bottom of the window has two slots,
+//! `statusbar.start` and `statusbar.end`; its official items are `statusitem.*`
+//! surfaces that sit in them, so a plugin's item can join them later.
+//!
 //! Ids are `<kind>.<name>` for official surfaces and `<plugin id>:<part>` for
 //! a plugin's, so the two can never collide.
 
@@ -19,6 +23,8 @@ pub const SLOTS: &[(&str, &str)] = &[
     ("rail", "The list of pages down the side of the window"),
     ("titlebar.start", "The left of the title bar"),
     ("titlebar.end", "The right of the title bar"),
+    ("statusbar.start", "The left of the status bar along the bottom of the window"),
+    ("statusbar.end", "The right of the status bar along the bottom of the window"),
     ("main", "The page area"),
     ("board.pane", "A window on the Agents wall"),
     ("board", "The Agents wall around its windows"),
@@ -42,7 +48,8 @@ pub fn is_slot(s: &str) -> bool {
 }
 
 /// What a surface is.
-pub const KINDS: &[&str] = &["view", "pane", "monitor", "panel", "control", "command", "overlay", "layout"];
+pub const KINDS: &[&str] =
+    &["view", "pane", "monitor", "panel", "control", "statusitem", "command", "overlay", "layout"];
 
 /// One official surface. Labels are English; the desktop translates views by id.
 pub struct Official {
@@ -74,6 +81,9 @@ const PANE: &[&str] = &["board.pane"];
 const MONITOR: &[&str] = &["dock.monitors"];
 const PALETTE: &[&str] = &["palette"];
 const OVERLAY: &[&str] = &["overlay"];
+/// A status bar item starts on one side and may be moved to the other.
+const STATUS_START: &[&str] = &["statusbar.start", "statusbar.end"];
+const STATUS_END: &[&str] = &["statusbar.end", "statusbar.start"];
 
 /// Every official surface, in the order the desktop shows them. Views keep the
 /// rail's default order; controls reuse the Simple-mode catalogue ids
@@ -144,6 +154,20 @@ pub const OFFICIAL: &[Official] = &[
     s("control.engine", "control", "Model server details", "", &["main"], D),
     s("control.set-tools", "control", "Advanced settings", "", &["settings.section"], D),
     s("control.ph-monitors", "control", "Monitors row", "", &["main"], P),
+    s("control.statusbar", "control", "Status bar", "", &["main"], D),
+    // Status bar items: what the bar along the bottom of the window shows for the current chat.
+    s("statusitem.branch", "statusitem", "Branch", "The Git branch the chat works on", STATUS_START, D),
+    s("statusitem.folder", "statusitem", "Folder", "The chat's main folder", STATUS_START, D),
+    s("statusitem.model", "statusitem", "Model", "The model the chat uses", STATUS_END, D),
+    s(
+        "statusitem.context",
+        "statusitem",
+        "Context used",
+        "How much of the model's context the chat has used",
+        STATUS_END,
+        D,
+    ),
+    s("statusitem.cpu", "statusitem", "CPU", "How busy this computer's processor is", STATUS_END, D),
     // Commands: the command palette's fixed entries.
     s("command.new-chat", "command", "New agent", "Start a new chat with an agent", PALETTE, D),
     s("command.new-terminal", "command", "New terminal", "Open a shell in a new pane", PALETTE, D),
@@ -210,7 +234,7 @@ pub const OFFICIAL: &[Official] = &[
 #[serde(rename_all = "camelCase")]
 pub struct SurfaceEntry {
     pub id: String,
-    /// `view`, `pane`, `monitor`, `panel`, `control`, `command`, `overlay` or `layout`.
+    /// `view`, `pane`, `monitor`, `panel`, `control`, `statusitem`, `command`, `overlay` or `layout`.
     pub kind: &'static str,
     pub label: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -318,6 +342,19 @@ mod tests {
         assert!(allowed(&r, "control.effort", "titlebar.end"));
         assert!(!allowed(&r, "control.effort", "rail"));
         assert!(!allowed(&r, "view.nothing", "main"));
+    }
+
+    #[test]
+    fn the_status_bar_has_two_slots_and_official_items_in_them() {
+        assert!(is_slot("statusbar.start") && is_slot("statusbar.end"));
+        let r = official_surfaces();
+        let first = |id: &str| r.iter().find(|e| e.id == id).and_then(|e| e.slots.first().cloned());
+        assert_eq!(first("statusitem.branch").as_deref(), Some("statusbar.start"));
+        assert_eq!(first("statusitem.cpu").as_deref(), Some("statusbar.end"));
+        assert!(allowed(&r, "statusitem.cpu", "statusbar.start"));
+        assert!(!allowed(&r, "statusitem.cpu", "rail"));
+        // A plugin can't fill the bar yet: panels and monitors stay out of its slots.
+        assert!(!PANEL_SLOTS.iter().chain(MONITOR_SLOTS).any(|s| s.starts_with("statusbar.")));
     }
 
     #[test]
