@@ -47,6 +47,15 @@ struct ReplyVoicesFixture: View {
     private static let researchLinks = #"Links: [{"title":"NEAR AI Cloud pricing","url":"https://cloud.near.ai/pricing"},{"title":"H200 prices compared","url":"https://www.llm24.net/h200"},{"title":"H200 rental","url":"https://www.getdeploying.com/h200"},{"title":"GPU prices","url":"https://www.runpod.io/pricing"}]"#
 
     private var blocks: [Block] {
+        if ProcessInfo.processInfo.arguments.contains("-uiTestCompaction") {
+            let marker = ChatMessage.from(.object([
+                "id": .string("cut"), "role": .string("assistant"), "content": .string("Both themes passed the contrast check."),
+                "compaction": .object(["summarized": .int(148), "completedAt": .int(1797257220000),
+                                       "tokensBefore": .int(96840), "tokensAfter": .int(13270), "estimated": .bool(true)])
+            ]))
+            return [.user(id: "ask", text: "Check both themes.", at: nil, images: 0)]
+                + Transcript.fromMessages([marker].compactMap { $0 })
+        }
         if streamingDemo {
             let writing = streamed < Self.researchReply.count
             return [

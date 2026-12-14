@@ -81,6 +81,7 @@ fun ChatMessage.savedJson(): JsonObject = buildJsonObject {
     }
     if (interrupted) put("interrupted", true)
     // The narrow projection only: counts and identifiers, never the provider's raw payload.
+    compaction?.let { put("compaction", it) }
     turnStats?.let { put("turnStats", it.json()) }
     if (role == "user") turnStrategy?.let { put("turnStrategy", it.json()) }
 }

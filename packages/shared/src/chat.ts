@@ -151,6 +151,10 @@ export interface ChatMessage {
     trigger?: 'auto' | 'manual';
     tokensBefore?: number;
     tokensAfter?: number;
+    /** Transcript estimates rather than provider measurements. */
+    estimated?: boolean;
+    /** Epoch ms. createdAt may instead be the cut point in history. */
+    completedAt?: number;
   };
   /**
    * Measurements for the reply this message ends, recorded by the host when the

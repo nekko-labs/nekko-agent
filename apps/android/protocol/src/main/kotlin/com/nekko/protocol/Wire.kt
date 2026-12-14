@@ -267,6 +267,7 @@ data class ChatMessage(
     val generated: GeneratedPicture? = null,
     /** The computer’s admitted strategy, present only on a persisted user message. */
     val turnStrategy: TurnStrategy? = null,
+    val compaction: JsonObject? = null,
 ) {
     val imageCount: Int get() = images.size
 
@@ -290,6 +291,7 @@ data class ChatMessage(
                 interrupted = o.bool("interrupted"),
                 turnStats = TurnStats.from(o["turnStats"]),
                 generated = if (role == "assistant") GeneratedPicture.from(o["generated"]) else null,
+                compaction = o["compaction"] as? JsonObject,
                 turnStrategy = if (role == "user") TurnStrategy.from(o["turnStrategy"]) else null,
             )
         }

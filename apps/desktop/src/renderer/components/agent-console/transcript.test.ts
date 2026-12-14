@@ -353,7 +353,9 @@ describe('compaction rows', () => {
     expect(rows.map((r) => r.kind)).toEqual(['msg', 'msg', 'compaction', 'msg', 'compaction', 'msg']);
     const summaries = rows.filter((r) => r.kind === 'compaction');
     expect(summaries.map((r) => r.kind === 'compaction' && r.latest)).toEqual([false, true]);
-    expect(estimateRowHeight(summaries[1], 600)).toBeGreaterThan(estimateRowHeight(summaries[0], 600));
+    // The latest and earlier sections both start closed, even for a long summary.
+    expect(estimateRowHeight(summaries[1], 600)).toBe(estimateRowHeight(summaries[0], 600));
+    expect(estimateRowHeight(summaries[1], 320)).toBeGreaterThan(estimateRowHeight(summaries[1], 600));
   });
 });
 
