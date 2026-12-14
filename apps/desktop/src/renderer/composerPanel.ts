@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
-import type { ComposerStyle } from '@nekko-agent/shared';
+import { THEME_ARRANGEMENTS, type ComposerStyle } from '@nekko-agent/shared';
+import { useArrangement } from './arrangement.js';
 
 /*
  * The message box as a panel (#4958): drawn like the terminal panel of a code
@@ -12,6 +13,10 @@ import type { ComposerStyle } from '@nekko-agent/shared';
  * this computer: it never syncs or exports. A copy stays here for the first
  * frame, as the layout's does. How tall the panel was dragged is remembered
  * across chats and runs; hidden and maximised last for this run.
+ *
+ * Two layers (#4960): the person's own choice, `card` or `panel` once they
+ * made one, and under it the arrangement the chosen plugin theme names. Their
+ * own wins; with none, the arrangement decides, else the card.
  *
  * Nothing here runs per keystroke: the state changes on a click, a drag's
  * release or a shortcut, and the pane subscribes only to what it draws.
@@ -26,10 +31,13 @@ export const PANEL_TRANSCRIPT_MIN_H = 160;
 /** Within this many px of the default (grows with the text) the drag snaps back to it. */
 const SNAP = 20;
 
-interface PanelState { style: ComposerStyle; height: number | null; hidden: boolean; maximised: boolean }
+interface PanelState { style: ComposerStyle | null; height: number | null; hidden: boolean; maximised: boolean }
 
-function readStyle(): ComposerStyle {
-  try { return window.localStorage.getItem(STYLE_KEY) === 'panel' ? 'panel' : 'card'; } catch { return 'card'; }
+function readStyle(): ComposerStyle | null {
+  try {
+    const v = window.localStorage.getItem(STYLE_KEY);
+    return v === 'panel' || v === 'card' ? v : null;
+  } catch { return null; }
 }
 function readHeight(): number | null {
   try {
@@ -52,21 +60,24 @@ function keep(key: string, value: string | null) {
 /** The engine's document arrived or changed (`customizations:changed`). */
 export function takeComposerStyle(next: unknown) {
   if (next === undefined) return; // an older engine: keep this computer's choice
-  const clean: ComposerStyle = next === 'panel' ? 'panel' : 'card';
+  const clean: ComposerStyle | null = next === 'panel' || next === 'card' ? next : null;
   if (clean === state.style) return;
-  keep(STYLE_KEY, clean === 'panel' ? 'panel' : null);
+  keep(STYLE_KEY, clean);
   set({ style: clean });
 }
 
-/** Draws the message box as today's card or as a panel. Kept on this computer. */
+/** Draws the message box as today's card or as a panel: the person's own choice. Kept on this computer. */
 export async function setComposerStyle(style: ComposerStyle): Promise<void> {
   takeComposerStyle(style);
   const doc = await window.nekko?.updateCustomizations?.({ composerStyle: style });
   if (doc) takeComposerStyle(doc.composerStyle);
 }
 
+/** What is drawn: the person's own choice, else the chosen theme's arrangement, else the card. */
 export function useComposerStyle(): ComposerStyle {
-  return useSyncExternalStore(subscribe, () => state.style, () => 'card' as const);
+  const mine = useSyncExternalStore(subscribe, () => state.style, () => null);
+  const arrangement = useArrangement();
+  return mine ?? (arrangement ? THEME_ARRANGEMENTS[arrangement].composerStyle : 'card');
 }
 /** Whether the panel is hidden down to its header, and whether it fills the chat. */
 export function useComposerPanel(): { height: number | null; hidden: boolean; maximised: boolean } {
@@ -159,6 +170,6 @@ export function startPanelResize(e: React.PointerEvent, box: HTMLElement, pane: 
 export function resetComposerPanelForTests() {
   keep(STYLE_KEY, null);
   keep(HEIGHT_KEY, null);
-  state = { style: 'card', height: null, hidden: false, maximised: false };
+  state = { style: null, height: null, hidden: false, maximised: false };
   listeners.forEach((l) => l());
 }

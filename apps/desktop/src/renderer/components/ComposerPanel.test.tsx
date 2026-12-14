@@ -9,6 +9,7 @@ import { __resetLiveRuns } from '../liveRuns.js';
 import { ChatPane } from './ChatPane.js';
 import { ComposerStyleSection } from './ComposerStyleSection.js';
 import * as panel from '../composerPanel.js';
+import * as arrangement from '../arrangement.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 class Observer { observe() {} unobserve() {} disconnect() {} }
@@ -52,7 +53,7 @@ async function mountPane(stored: Session) {
 }
 
 beforeEach(() => { update.mockClear(); act(() => panel.resetComposerPanelForTests()); });
-afterEach(() => { act(() => root?.unmount()); root = undefined; host?.remove(); __resetSessionCache(); __resetLiveRuns(); act(() => panel.resetComposerPanelForTests()); });
+afterEach(() => { act(() => root?.unmount()); root = undefined; host?.remove(); __resetSessionCache(); __resetLiveRuns(); act(() => { panel.resetComposerPanelForTests(); arrangement.setArrangement(undefined); }); });
 
 describe('the message box as a panel (#4958)', () => {
   it('stays the card by default and is drawn as a panel once chosen', async () => {
@@ -211,14 +212,33 @@ describe('the Look and layout setting', () => {
     expect(window.localStorage.getItem('nekko.composerStyle')).toBe('panel');
     await act(async () => { radio('card').click(); });
     expect(update).toHaveBeenLastCalledWith({ composerStyle: 'card' });
-    expect(window.localStorage.getItem('nekko.composerStyle')).toBeNull();
+    // Card is a choice too, so it wins over a plugin theme's arrangement.
+    expect(window.localStorage.getItem('nekko.composerStyle')).toBe('card');
   });
 
   it('follows the engine document, and an older engine without the field changes nothing', () => {
     act(() => panel.takeComposerStyle('panel'));
     act(() => panel.takeComposerStyle(undefined));
     expect(window.localStorage.getItem('nekko.composerStyle')).toBe('panel');
-    act(() => panel.takeComposerStyle('card'));
+    act(() => panel.takeComposerStyle(null));
     expect(window.localStorage.getItem('nekko.composerStyle')).toBeNull();
+  });
+
+  it('follows the editor arrangement until the person chooses, and their choice wins', async () => {
+    const Probe = () => <span data-style>{panel.useComposerStyle()}</span>;
+    host = document.createElement('div');
+    root = createRoot(host);
+    await act(async () => { root!.render(<Probe />); });
+    const shown = () => host.textContent;
+    expect(shown()).toBe('card');
+    act(() => arrangement.setArrangement('editor'));
+    expect(shown()).toBe('panel');
+    expect(window.localStorage.getItem('nekko.composerStyle')).toBeNull();
+    act(() => panel.takeComposerStyle('card'));
+    expect(shown()).toBe('card');
+    act(() => panel.takeComposerStyle(null));
+    expect(shown()).toBe('panel');
+    act(() => arrangement.setArrangement(undefined));
+    expect(shown()).toBe('card');
   });
 });
