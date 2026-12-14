@@ -224,7 +224,9 @@ export function modePanelActions({ session, isCloudModel, claudeAgent = false, o
     /** Star a mode as the start for new chats; starring the default again clears it. */
     async toggleDefault(id: string) {
       const s = settings();
-      try { await saveSettings({ savedModes: savedModes(s), defaultSavedModeId: s?.defaultSavedModeId === id ? undefined : id }); } catch (e) { toastError(e); }
+      // The starters are written down once, so a later starter set can't strand the star. Rewriting a list
+      // that is already saved could drop a mode that synced in meanwhile.
+      try { await saveSettings({ ...(s?.savedModes ? {} : { savedModes: savedModes(s) }), defaultSavedModeId: s?.defaultSavedModeId === id ? undefined : id }); } catch (e) { toastError(e); }
     },
   };
 }
@@ -622,7 +624,8 @@ export function CodeModeRow({ on, locked = null, onToggle }: { on: boolean; lock
  * Agent chat never runs in code mode, so its summary leaves it out.
  */
 export function modeButtonLabel(session: Session, settings: Parameters<typeof chatModeState>[1], opts: { claudeAgent?: boolean } = {}) {
-  const { active, current } = chatModeState(session, settings);
+  // The same reading the panel makes, so the button never says Custom where the panel names a mode.
+  const { active, current } = chatModeState(session, settings, opts);
   const parts = savedModeSummaryParts(opts.claudeAgent ? { ...current, toolApproach: undefined } : current);
   const summary = parts.map((p) => p.label).join(' · ');
   return { name: active?.name ?? 'Custom', icon: active ? SAVED_MODE_GLYPH[active.icon] : SparkleIcon, summary, parts };

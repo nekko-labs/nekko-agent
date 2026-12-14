@@ -142,6 +142,7 @@ export interface Client {
   pluginsList: PluginClient['pluginsList'];
   pluginsInspect: PluginClient['pluginsInspect'];
   pluginsInstall: PluginClient['pluginsInstall'];
+  pluginsInstallDev: PluginClient['pluginsInstallDev'];
   pluginsSetEnabled: PluginClient['pluginsSetEnabled'];
   pluginsRemove: PluginClient['pluginsRemove'];
   pluginsContributions: PluginClient['pluginsContributions'];
@@ -391,6 +392,7 @@ function httpClient(url: string, token?: string): Client {
     pluginsList: () => call('plugins:list'),
     pluginsInspect: (pkg) => call('plugins:inspect', pkg),
     pluginsInstall: (pkg, approve) => call('plugins:install', pkg, approve),
+    pluginsInstallDev: (pkg, approve) => call('plugins:installDev', pkg, approve),
     pluginsSetEnabled: (id, enabled) => call('plugins:setEnabled', id, enabled),
     pluginsRemove: (id) => call('plugins:remove', id),
     pluginsContributions: () => call('plugins:contributions'),
