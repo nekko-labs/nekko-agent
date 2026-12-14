@@ -1,3 +1,4 @@
+import { ChevronIcon } from '../../icons.js';
 import { ModelDownloadButton } from './ModelDownloadButton.js';
 import { useStore } from '../../store.js';
 import { useEffect, useState } from 'react';
@@ -59,7 +60,7 @@ export function RecommendedModels({ models, onQueued, nudgesOnly = false }: { mo
   return (
     <>
       <UpgradeNudges recs={recs} onDownload={download} onDismiss={dismiss} />
-      {!nudgesOnly && <RecommendationList recs={recs} models={models} checking={checking} onDownload={download} onRecheck={() => load(true)} />}
+      {!nudgesOnly && <RecommendationList recs={recs} models={models} firstModel={models.length === 0} checking={checking} onDownload={download} onRecheck={() => load(true)} />}
     </>
   );
 }
@@ -120,6 +121,7 @@ export function budgetPlace(placement: RecommendationPlacement): string {
 export function RecommendationList({
   recs,
   models,
+  firstModel = false,
   checking = false,
   queued = {},
   onDownload,
@@ -127,6 +129,7 @@ export function RecommendationList({
 }: {
   recs: Recommendations;
   models: Pick<LocalModel, 'path'>[];
+  firstModel?: boolean;
   checking?: boolean;
   /** Per task, what happened to its download request. */
   queued?: Record<string, string>;
@@ -134,9 +137,11 @@ export function RecommendationList({
   onRecheck: () => void;
 }) {
   const picked = recs.tasks.filter(t => t.pick);
+  const chat = firstModel ? picked.find(t => t.task === 'chat') : undefined;
+  const starter = chat?.pick;
   const pictures = (recs.imageTasks ?? []).filter(t => t.pick);
-  return (
-    <section className="min-w-0" data-recommendations aria-labelledby="recommendations-title">
+  const allPicks = (
+    <div>
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
         <h3 id="recommendations-title" className="quiet-group-label">Best for this machine</h3>
         <span className="text-xs text-ink-faint">{hardwareText(recs)}</span>
@@ -158,6 +163,36 @@ export function RecommendationList({
         <span className="inline-flex items-center gap-1.5"><span className="inline-block h-1.5 w-2.5 rounded-sm bg-meter-context" aria-hidden />context and working memory</span>
         <span>{feedText(recs)} Speeds are the average over a typical reply, reading included (hover one for its parts): ~ marks an estimate, "here" what this machine measured.</span>
       </div>
+    </div>
+  );
+  return (
+    <section className="min-w-0" data-recommendations aria-labelledby={starter ? 'starter-title' : 'recommendations-title'}>
+      {chat && starter ? <>
+        <h3 id="starter-title" className="quiet-group-label mb-(--q-heading)">Your first chat model</h3>
+        <details open className="fold-panel" data-first-model>
+          <summary className="fold-panel-head">
+            <span className="fold-panel-title"><span className="min-w-0 break-words">{starter.name}</span><ChevronIcon className="fold-panel-chevron" aria-hidden="true" /></span>
+            <span className="ml-auto text-xs text-ink-soft">{formatBytes(starter.downloadBytes)} download</span>
+          </summary>
+          <div className="fold-panel-body flex flex-wrap items-center gap-2">
+            <div className="min-w-0 flex-1 basis-64 text-sm">
+              <p>Nekko picked this model for your computer. Download it, then choose it in a new chat and ask it to explain a topic or draft an email.</p>
+              <p className={starter.fit === 'fits' ? 'mt-2 text-xs text-ink-soft' : 'mt-2 text-xs text-warning-text'} title={fitText(starter).title}>
+                {fitText(starter).text}{chat.belowTargetSpeed && ' · Replies may be slow on this computer.'}
+              </p>
+            </div>
+            {queued[chat.task] ? <span role="status">{queued[chat.task]}</span> : (
+              <ModelDownloadButton modelId={starter.repo} quant={starter.downloadLabel} onResult={res => onDownload(chat, res)} />
+            )}
+          </div>
+        </details>
+        <details className="fold-panel mt-(--q-group)" data-more-recommendations>
+          <summary className="fold-panel-head">
+            <span className="fold-panel-title">Compare models and sizes<ChevronIcon className="fold-panel-chevron" aria-hidden="true" /></span>
+          </summary>
+          <div className="fold-panel-body">{allPicks}</div>
+        </details>
+      </> : allPicks}
     </section>
   );
 }

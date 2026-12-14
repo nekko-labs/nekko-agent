@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import type { CatalogModel, DownloadJob, EngineBackend, EngineMemory, EngineOption, EngineSettings, ImageRecommendedOption, ModelFormat, Recommendations, ResidentModel } from '@nekko-agent/shared';
 import { modelKeyOf } from '@nekko-agent/shared';
 import { ModelLibrary } from './ModelLibrary.js';
+import { SupportedEngines } from './SupportedEngines.js';
 import { ModelSetup } from './ModelSetup.js';
 import { FoldSub } from './FoldSub.js';
 import { draftStem, stemMatches } from './draftModels.js';
@@ -9,14 +10,14 @@ import { RunOptionsSection } from './RunOptionsSection.js';
 import { ModelDetail } from './ModelDetail.js';
 import { RecommendedModels, imageFitText } from './RecommendedModels.js';
 import { CheckIcon, ChevronIcon, SearchIcon, WarningIcon } from '../../icons.js';
-import { StatusDot } from '../primitives/index.js';
+import { Badge, StatusDot } from '../primitives/index.js';
 import { DownloadRows, downloadMatches, listedDownloads } from './DownloadsPanel.js';
 import { familyKind, groupDraftDownloads, groupModelFamilies, gpuGuidance, modelFamilyName, MODEL_SORT_LABELS, setUpPictureModels, shelveCatalog, smallestVariant, sortModelFamilies, type FamilyKind, type LibraryModel, type ModelFamily, type ModelSort } from './modelFamilies.js';
-import { ModelRowActions, useModelRowActions } from './ModelRowActions.js';
+import { useModelRowActions } from './ModelRowActions.js';
 import { pictureModelBlurb, pictureTimeText } from './pictureModelText.js';
 import { useStore } from '../../store.js';
 import { formatBytes } from '../runtimes/verdict.js';
-import { familyProblem, localTypeLabel, paramsLabel, paramsText, sizeRangeText } from './modelFacts.js';
+import { familyProblem, localTypeLabel, paramsText, sizeRangeText } from './modelFacts.js';
 import { companionKind, installedCompanionPairs, unpairedCompanionReason } from './installedCompanions.js';
 import { ModelGpuFacts } from './ModelGpuFacts.js';
 
@@ -112,7 +113,7 @@ export function familyLine(f: ModelFamily, mode: ModelsMode, memory: EngineMemor
   const estimated = memory?.kind !== 'ram' && fit !== 'GPU fit unknown' ? ' (estimated)' : '';
   const range = sizeRangeText(sizes);
   return {
-    text: [params, quants ? `${quants} quant${quants === 1 ? '' : 's'}${range ? `, ${range}` : ''}` : null, `${fit.replace(/^Fits/, 'smallest fits')}${estimated}`].filter(Boolean).join(' · '),
+    text: [quants > 1 ? `${quants} versions${range ? `, ${range}` : ''}` : range, familyKind(f) === 'draft' ? 'Needs a base model' : `${quants > 1 ? fit.replace(/^Fits/, 'smallest fits') : fit}${estimated}`].filter(Boolean).join(' · '),
     tone: 'faint',
     title: 'Estimate from file size, not a measured context limit',
   };
@@ -150,7 +151,7 @@ function DraftDownload({ repo, models, memory, onChanged }: {
   const [open, setOpen] = useState(false);
   const sizes = repo.quants.flatMap(q => q.sizeBytes ? [q.sizeBytes] : []);
   return (
-    <FoldSub title={<span className="break-all">{repo.id}</span>} meta={sizes.length ? sizeRangeText(sizes) : undefined}
+    <FoldSub title={<span className="inline-flex flex-wrap items-center gap-2"><span className="break-all">{repo.id}</span><Badge tone="neutral" variant="soft">Draft model</Badge></span>} meta={sizes.length ? sizeRangeText(sizes) : undefined}
       onToggle={event => setOpen(event.currentTarget.open)}>
       {open && <ModelDetail modelId={repo.id} installed={models.filter(m => m.sourceRepo === repo.id || m.id.includes(repo.id.replace('/', '_')))}
         memory={memory} onBack={() => setOpen(false)} onQueued={onChanged} embedded runOptions={false} />}
@@ -317,32 +318,37 @@ export function ModelsHome({
     const problem = companionReason ? { text: 'Needs a base', detail: companionReason, tone: 'warning' } as const : installed ? familyProblem(f.local) : null;
     const loaded = f.local.some(m => m.loaded);
     const on = selected?.key === f.key;
-    const single = f.local.length === 1 ? f.local[0] : undefined;
+    const versions = f.local.length > 1 ? `${f.local.length} versions` : null;
     const types = [...new Set(f.local.map(localTypeLabel))];
     const type = familyKind(f) === 'video' ? 'Video generation' : types.length === 1 ? types[0] : 'Mixed types';
-    const facts = installed && [type, paramsLabel(f.name, f.local.find(m => m.parameterSize)?.parameterSize), sizeRangeText(f.local.map(m => m.sizeBytes).filter(n => n > 0))].filter(Boolean).join(' · ');
+    const facts = installed && [type, versions, sizeRangeText(f.local.map(m => m.sizeBytes).filter(n => n > 0))].filter(Boolean).join(' · ');
     const draftCount = draftDownloads.get(f.key)?.length;
     const smallest = installed ? smallestVariant(f.local) : undefined;
-    return <div key={f.key} data-model-family-row={installed ? 'installed' : 'new'} className={`-mx-2 flex items-center rounded-lg pr-1 transition-colors duration-(--dur-fast) ${on ? 'bg-accent-soft' : 'hover:bg-(--q-wash)'}`}>
-      <button type="button" data-model-family={f.key} className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-(--q-inline) text-left" aria-expanded={on} aria-controls={on ? detailId : undefined} onClick={() => selectFamily(on ? null : f.key)}>
-        <span className="min-w-0 flex-1">
-          <span className="block break-words text-sm font-medium">{setUp?.name ?? f.name}{f.local.some(actions.isDefault) && <span className="ml-2 text-2xs text-accent">Default</span>}</span>
-          {facts && <span className="mt-(--q-tight) block text-xs text-ink-soft" data-model-facts>{facts.replace(/(\d) (GB|MB|KB|B)\b/g, '$1\u00a0$2')}</span>}
-          <span className={`block ${facts ? 'mt-0.5' : 'mt-(--q-tight)'} text-xs ${companionReason ? 'text-warning-text' : LINE_TONE[line.tone]}`} title={companionReason ? undefined : line.title} data-model-line>{installed && !problem ? (loaded ? 'In memory' : gpuGuidance(smallest?.sizeBytes, memory, smallest)) : companionReason ?? line.text}{draftCount && <span className="text-ink-faint"> · {draftCount} draft add-on{draftCount === 1 ? '' : 's'}</span>}</span>
+    return <div key={f.key} className="fold-panel mt-(--q-group)" data-open={on || undefined} data-model-family-row={installed ? 'installed' : 'new'}>
+      <button type="button" data-model-family={f.key} className="fold-panel-head w-full text-left" aria-expanded={on} aria-controls={on ? detailId : undefined} onClick={() => selectFamily(on ? null : f.key)}>
+        <span className="fold-panel-title min-w-0">
+          <span className="min-w-0 break-words">{setUp?.name ?? f.name}</span>
+          <ChevronIcon className="fold-panel-chevron" aria-hidden="true" />
         </span>
-        {problem ? (
-          <span className={`shrink-0 ${problem.tone === 'danger' ? 'text-danger' : 'text-warning'}`} role="img" aria-label={`${problem.text}: ${problem.detail}`} title={problem.detail} data-family-problem><WarningIcon className="h-4 w-4" /></span>
-        ) : loaded ? (
-          <span className="shrink-0" role="img" aria-label="In memory" title="In memory"><StatusDot tone="success" size={6} /></span>
-        ) : smallest && (smallest.gpuFit === 'partial' || smallest.gpuFit === 'wont') ? (
-          <span className="shrink-0 text-warning-text" aria-hidden="true" title={line.title} data-model-fit={smallest.gpuFit}><WarningIcon className="h-4 w-4" /></span>
-        ) : smallest && (smallest.gpuFit === 'full' || smallest.gpuFit === 'cpu') ? (
-          <span className="shrink-0 text-success" aria-hidden="true" title={line.title} data-model-fit={smallest.gpuFit}><CheckIcon className="h-4 w-4" /></span>
-        ) : null}
-        <ChevronIcon className={`h-3.5 w-3.5 shrink-0 text-ink-faint transition-transform duration-(--dur-fast) motion-reduce:transition-none ${on ? 'rotate-90' : ''}`} aria-hidden="true" />
+        {f.local.some(actions.isDefault) && <span className="text-xs text-accent">Default</span>}
+        <span className="ml-auto flex min-w-0 flex-wrap items-center gap-2 text-xs">
+          {facts && !problem && <span className="text-ink-faint" data-model-facts>{facts}</span>}
+          <span className={companionReason ? 'text-warning-text' : LINE_TONE[line.tone]} title={companionReason ? undefined : line.title} data-model-line>
+            {installed && !problem ? (loaded ? 'In memory' : gpuGuidance(smallest?.sizeBytes, memory, smallest)) : companionReason ?? line.text}
+          </span>
+          {draftCount && <span className="text-ink-soft">{draftCount} add-on{draftCount === 1 ? '' : 's'}</span>}
+          {problem ? (
+            <span className={`shrink-0 ${problem.tone === 'danger' ? 'text-danger' : 'text-warning'}`} role="img" aria-label={`${problem.text}: ${problem.detail}`} title={problem.detail} data-family-problem><WarningIcon className="h-4 w-4" /></span>
+          ) : loaded ? (
+            <span className="shrink-0" role="img" aria-label="In memory" title="In memory"><StatusDot tone="success" size={6} /></span>
+          ) : smallest && (smallest.gpuFit === 'partial' || smallest.gpuFit === 'wont') ? (
+            <span className="shrink-0 text-warning-text" aria-hidden="true" title={line.title} data-model-fit={smallest.gpuFit}><WarningIcon className="h-4 w-4" /></span>
+          ) : smallest && (smallest.gpuFit === 'full' || smallest.gpuFit === 'cpu') ? (
+            <span className="shrink-0 text-success" aria-hidden="true" title={line.title} data-model-fit={smallest.gpuFit}><CheckIcon className="h-4 w-4" /></span>
+          ) : null}
+        </span>
       </button>
-      {single && <ModelRowActions model={single} label={setUp?.name ?? f.name} actions={actions} />}
-      {installed && !single && <span className="shrink-0 pr-2 text-2xs text-ink-faint">{f.local.length} variants</span>}
+      {on && openFamily(f)}
     </div>;
   };
 
@@ -363,23 +369,20 @@ export function ModelsHome({
     // A draft points at the base models in the list it is named for; a base offers the drafts for it.
     const bases = draftFamily ? families.filter(b => b.key !== f.key && familyKind(b) !== 'draft' && [b.name, ...b.catalog.map(m => m.id), ...b.local.map(m => m.sourceRepo ?? m.name)].some(n => stemMatches(stemOf(f), n))) : [];
     const drafts = draftDownloads.get(f.key);
-    const setup = installed && !draftFamily && <ModelSetup key={f.key} variants={f.local.filter(m => !companionKind(m)).sort((a, b) => Number(b.loaded) - Number(a.loaded) || b.sizeBytes - a.sizeBytes)} models={models} engines={engines} onChanged={onChanged} />;
+    const setup = installed && !draftFamily && <ModelSetup key={f.key} modelKey={waysKey} variants={f.local.filter(m => !companionKind(m)).sort((a, b) => Number(b.loaded) - Number(a.loaded) || b.sizeBytes - a.sizeBytes)} models={models} engines={engines} onChanged={onChanged} />;
     const worksWith = draftFamily && (
       <p className="text-xs text-ink-soft" data-draft-bases>
         {bases.length ? <>Speeds up {bases.map((b, i) => <span key={b.key}>{i > 0 && ', '}<button type="button" className="text-accent hover:underline" onClick={() => selectFamily(b.key)} data-draft-base={b.key}>{b.name}</button></span>)}. Pick it as the draft in that model's setup.</>
           : <>Its base model is not in this list yet. <button type="button" className="text-accent hover:underline" onClick={() => { setQuery(stemOf(f)); setSelectedKey(null); }} data-draft-find-base>Search for {stemOf(f)}</button></>}
       </p>
     );
+    const sourceRepo = f.catalog.find(m => m.id === selectedRepo);
     const picker = repositories.length > 1 && <select id="model-source" aria-label="Builds from" className="quiet-field mt-(--q-inline) w-full text-xs" value={selectedRepo} onChange={e => setRepoId(e.target.value)}>{repositories.map(id => <option key={id} value={id}>{id}</option>)}</select>;
     const builds = selectedRepo && <ModelDetail key={selectedRepo} modelId={selectedRepo} installed={f.local.filter(m => m.sourceRepo === selectedRepo || m.id.includes(selectedRepo.replace('/', '_')))} memory={memory} onBack={() => selectFamily(null)} onQueued={onChanged} embedded runOptions={!waysKey} />;
     return (
-      <section id={detailId} key={`${f.key}-open`} className="models-open-in mb-(--q-group) min-w-0 px-2 pb-(--q-inline)" aria-label={`${setUpModelOf(f, picks)?.name ?? f.name} details`} data-model-family-open={f.key}>
+      <section id={detailId} key={`${f.key}-open`} className="fold-panel-body min-w-0" aria-label={`${setUpModelOf(f, picks)?.name ?? f.name} details`} data-model-family-open={f.key}>
         {setup}
         {worksWith}
-        {drafts && <div className="my-(--q-group)" data-draft-addons>
-          <h5 className="quiet-group-label mb-(--q-heading)">Draft add-ons</h5>
-          {drafts.map(d => <DraftDownload key={d.id} repo={d} models={models} memory={memory} onChanged={onChanged} />)}
-        </div>}
         {waysKey && <div className={setup || worksWith ? 'mt-(--q-group)' : undefined}><RunOptionsSection modelKey={waysKey} engine={using && { id: using.id, name: using.name }} /></div>}
         {installed ? <>
           {firstVariant && <ModelGpuFacts className={waysKey ? undefined : 'mt-(--q-inline)'} key={firstVariant.id} providerId={providerId} model={firstVariant} resident={residentById.get(firstVariant.id)} others={residentNames(resident, models, firstVariant.id)} />}
@@ -395,11 +398,19 @@ export function ModelsHome({
           {picker}
           {builds}
         </div>}
+        {!installed && sourceRepo && !sourceRepo.dependent && familyKind(f) === 'chat' && (
+          <SupportedEngines key={sourceRepo.id} repo={sourceRepo} modelKey={waysKey} engines={engines} onChanged={onChanged} />
+        )}
+        {drafts && <div className="mt-(--q-group)" data-draft-addons>
+          <h5 className="quiet-group-label mb-(--q-heading)">Add-ons (speed boosters)</h5>
+          <p className="mb-(--q-inline) text-xs text-ink-soft">These optional draft models can help this model reply faster. Try the model on its own first.</p>
+          {drafts.map(d => <DraftDownload key={d.id} repo={d} models={models} memory={memory} onChanged={onChanged} />)}
+        </div>}
       </section>
     );
   };
 
-  const rows = (list: ModelFamily[]) => list.flatMap(f => selected?.key === f.key ? [row(f), openFamily(f)] : [row(f)]);
+  const rows = (list: ModelFamily[]) => list.map(row);
   const counts = [
     `${installedRows.length} on this machine`,
     !external && webQuery ? (searching ? 'Searching Hugging Face…' : `${newMain.length + extra.length} on Hugging Face`) : null,

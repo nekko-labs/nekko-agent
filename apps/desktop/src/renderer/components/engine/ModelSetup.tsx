@@ -1,17 +1,14 @@
 import { useState } from 'react';
-import type { ChatEngineId, EngineLoadPreset, EngineOption, LocalModel } from '@nekko-agent/shared';
+import type { EngineLoadPreset, EngineOption, LocalModel } from '@nekko-agent/shared';
 import { engineDraftsByDefault } from '@nekko-agent/shared';
 import { useStore } from '../../store.js';
 import { formatBytes } from '../runtimes/verdict.js';
-import { pickableEngines } from './EngineInUseLine.js';
+import { readsFormat, SupportedEngines } from './SupportedEngines.js';
 import { dflash2DraftName, draftModelCandidates, isStockDflash2Target, namedDraftsNotRunnable } from './draftModels.js';
 
 /** The engines that read a file of this format; the load picks between them. */
 export function enginesFor(model: Pick<LocalModel, 'format'>, engines: EngineOption[]): EngineOption[] {
-  const format = model.format ?? 'gguf';
-  if (format === 'gguf') return pickableEngines(engines).filter((e) => e.id === 'llama' || e.id === 'flyx' || e.id === 'bloomery');
-  const only: Partial<Record<string, ChatEngineId>> = { mlx: 'mlx', safetensors: 'airllm', basalt: 'basalt' };
-  return engines.filter((e) => e.id === only[format]);
+  return engines.filter(e => e.installed && e.state === 'usable' && readsFormat(e.id, model.format));
 }
 
 /** The engine a model loads on: its own choice when that is still installed, else the one in use. */
@@ -26,7 +23,8 @@ export function engineOf(model: Pick<LocalModel, 'format' | 'preset'>, engines: 
  * pick is saved to that variant's load settings, which every load uses (the
  * drawer below, a chat, the engine starting).
  */
-export function ModelSetup({ variants, models, engines, onChanged }: {
+export function ModelSetup({ variants, models, engines, onChanged, modelKey }: {
+  modelKey?: string | null;
   /** The family's runnable files, biggest loaded first. */
   variants: LocalModel[];
   /** Everything on disk, where drafts are found. */
@@ -40,7 +38,6 @@ export function ModelSetup({ variants, models, engines, onChanged }: {
   const variant = variants.find((m) => m.id === variantId) ?? variants[0];
   if (!variant) return null;
   const preset = variant.preset ?? {};
-  const options = enginesFor(variant, engines);
   const engine = engineOf(variant, engines);
   const drafts = draftModelCandidates(variant, models);
   const blocked = namedDraftsNotRunnable(variant, models);
@@ -61,44 +58,37 @@ export function ModelSetup({ variants, models, engines, onChanged }: {
   };
 
   return (
-    <div className="models-setup" data-model-setup>
-      {variants.length > 1 && (
+    <>
+      <div className="models-setup" data-model-setup>
+        {variants.length > 1 && (
+          <label className="models-setup-field">
+            <span>Variant</span>
+            <select className="quiet-field" value={variant.id} onChange={(e) => setVariantId(e.target.value)} aria-label="Variant to set up">
+              {variants.map((m) => <option key={m.id} value={m.id}>{m.quantization ?? m.name}</option>)}
+            </select>
+          </label>
+        )}
         <label className="models-setup-field">
-          <span>Variant</span>
-          <select className="quiet-field" value={variant.id} onChange={(e) => setVariantId(e.target.value)} aria-label="Variant to set up">
-            {variants.map((m) => <option key={m.id} value={m.id}>{m.quantization ?? m.name}</option>)}
-          </select>
+          <span>Draft model</span>
+          {drafts.length || blocked.length || draft ? (
+            <select className="quiet-field" value={draft} disabled={saving} aria-label="Draft model" data-model-setup-draft
+              onChange={(e) => {
+                const id = e.target.value || (byDefault ? '' : undefined);
+                void save({ draftModelId: id, speculative: id ? undefined : preset.speculative });
+              }}>
+              <option value="">None</option>
+              {draft && !drafts.some((m) => m.id === draft) && <option value={draft} disabled>Saved draft unavailable</option>}
+              {drafts.map((m) => <option key={m.id} value={m.id}>{draftLabel(m, drafts)}</option>)}
+              {blocked.map((m) => <option key={m.id} value={m.id} disabled>{m.name} (this pairing cannot load yet)</option>)}
+            </select>
+          ) : (
+            <span className="models-setup-value text-ink-faint" data-model-setup-draft>None on this machine</span>
+          )}
         </label>
-      )}
-      <label className="models-setup-field">
-        <span>Engine</span>
-        {options.length > 1 ? (
-          <select className="quiet-field" value={engine?.id ?? ''} disabled={saving} aria-label="Engine" data-model-setup-engine
-            onChange={(e) => void save({ engine: e.target.value as ChatEngineId })}>
-            {options.map((e) => <option key={e.id} value={e.id}>{e.name}{e.version ? ` ${e.version}` : ''}</option>)}
-          </select>
-        ) : (
-          <span className="models-setup-value" data-model-setup-engine>{engine ? `${engine.name}${engine.version ? ` ${engine.version}` : ''}` : 'No engine installed'}</span>
-        )}
-      </label>
-      <label className="models-setup-field">
-        <span>Draft model</span>
-        {drafts.length || blocked.length || draft ? (
-          <select className="quiet-field" value={draft} disabled={saving} aria-label="Draft model" data-model-setup-draft
-            onChange={(e) => {
-              const id = e.target.value || (byDefault ? '' : undefined);
-              void save({ draftModelId: id, speculative: id ? undefined : preset.speculative });
-            }}>
-            <option value="">None</option>
-            {draft && !drafts.some((m) => m.id === draft) && <option value={draft} disabled>Saved draft unavailable</option>}
-            {drafts.map((m) => <option key={m.id} value={m.id}>{draftLabel(m, drafts)}</option>)}
-            {blocked.map((m) => <option key={m.id} value={m.id} disabled>{m.name} (this pairing cannot load yet)</option>)}
-          </select>
-        ) : (
-          <span className="models-setup-value text-ink-faint" data-model-setup-draft>None on this machine</span>
-        )}
-      </label>
-    </div>
+      </div>
+      {variant.modality !== 'image' && <SupportedEngines key={variant.id} model={variant} modelKey={modelKey} engines={engines} selected={engine?.id}
+        onSelect={id => void save({ engine: id })} saving={saving} onChanged={onChanged} />}
+    </>
   );
 }
 
