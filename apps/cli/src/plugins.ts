@@ -376,7 +376,7 @@ export async function pluginsCommand(
     if (json) return { output: { ...reg, items } };
     const lines = items.map(
       (i) =>
-        `${i.kind.padEnd(8)} ${i.id.padEnd(28)} ${i.label}  [${i.slots.join(", ")}]${i.from ? `  from ${i.from.name}` : ""}`,
+        `${i.kind.padEnd(10)} ${i.id.padEnd(28)} ${i.label}  [${i.slots.join(", ")}]${i.from ? `  from ${i.from.name}` : ""}`,
     );
     if (reg.safeMode) lines.unshift("Safe mode: every plugin is off.");
     for (const p of reg.problems) lines.push(`Left out: ${p}`);

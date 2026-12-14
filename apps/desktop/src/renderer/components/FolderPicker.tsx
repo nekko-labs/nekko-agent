@@ -8,6 +8,7 @@ import { toggleDefaultFolder } from '../defaultFolders.js';
 import { addFolderToChat, addRepoToChat, applyFolderSelection, hasRepoProvider, withoutPrimary, withPrimary, withExcluded } from '../sessionFolders.js';
 import { MiddleTruncate } from './primitives/MiddleTruncate.js';
 import { RepoBrowser } from './RepoBrowser.js';
+import { OPEN_FOLDER_EVENT } from '../chatOpeners.js';
 
 type ChatFolders = Pick<SessionMeta, 'workspaceId' | 'supportingWorkspaceIds'>;
 const NO_DEFAULTS: string[] = [];
@@ -210,8 +211,15 @@ export function FolderPicker({ sessionId, session, disabled, onChange, selectedS
       setMode('repos');
       setOpen(true);
     };
+    // The status bar's folder item opens the folder list itself.
+    const showList = (e: Event) => {
+      if ((e as CustomEvent<{ sessionId?: string }>).detail?.sessionId !== sessionId || disabled) return;
+      setMode('list');
+      setOpen(true);
+    };
     window.addEventListener(ADD_REPO_EVENT, show);
-    return () => window.removeEventListener(ADD_REPO_EVENT, show);
+    window.addEventListener(OPEN_FOLDER_EVENT, showList);
+    return () => { window.removeEventListener(ADD_REPO_EVENT, show); window.removeEventListener(OPEN_FOLDER_EVENT, showList); };
   }, [sessionId, disabled]);
   const run = (work: () => Promise<Session | null>) => {
     setOpen(false);
