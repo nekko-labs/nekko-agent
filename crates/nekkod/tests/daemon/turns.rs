@@ -1280,6 +1280,16 @@ async fn wait_progress(rig: &TurnRig, session_id: &str, state: &str) -> Vec<Valu
     }
 }
 
+/// The marker a compaction leaves: what it summarized, when it finished, and
+/// the (estimated) context before and after, which is what the chat shows.
+fn assert_compaction_marker(marker: &Value) {
+    assert_eq!(marker["summarized"], 2, "{marker}");
+    assert!(marker["completedAt"].is_number(), "{marker}");
+    assert_eq!(marker["estimated"], true, "{marker}");
+    let (before, after) = (marker["tokensBefore"].as_u64().unwrap(), marker["tokensAfter"].as_u64().unwrap());
+    assert!(after < before, "{marker}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_daemon_compacts_a_chat_and_owns_its_state() {
     let rig = turn_rig("compact", compaction_chat("s_compact"));
@@ -1307,7 +1317,7 @@ async fn the_daemon_compacts_a_chat_and_owns_its_state() {
     assert_eq!(json!(messages[..2]), json!(original.as_array().unwrap()[..2]));
     assert_eq!(messages[2]["role"], "assistant");
     assert_eq!(messages[2]["content"], "Summary of decisions and next steps.");
-    assert_eq!(messages[2]["compaction"], json!({ "summarized": 2 }));
+    assert_compaction_marker(&messages[2]["compaction"]);
     assert_eq!(messages[2]["createdAt"], 2);
     assert!(messages[2]["id"].as_str().unwrap().starts_with("compact_"));
     assert_eq!(json!(messages[3..]), json!(original.as_array().unwrap()[2..]));
@@ -1345,7 +1355,7 @@ async fn the_daemon_compacts_a_chat_and_owns_its_state() {
     assert_ne!(new_id, "s_fresh");
     assert_eq!(next["title"], "Long chat (continued)");
     assert_eq!(next["workspaceId"], "w1");
-    assert_eq!(next["messages"][0]["compaction"], json!({ "summarized": 2 }));
+    assert_compaction_marker(&next["messages"][0]["compaction"]);
     assert_eq!(saved_session(&rig, &new_id)["messages"], next["messages"]);
     assert_eq!(saved_session(&rig, "s_fresh")["messages"], before);
     let progress = wait_progress(&rig, "s_fresh", "done").await;
