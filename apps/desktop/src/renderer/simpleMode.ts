@@ -1,6 +1,7 @@
 import { createContext, useContext, useSyncExternalStore } from 'react';
 import { takePlacements } from './placements.js';
 import { takeLayout } from './layouts.js';
+import { takeComposerStyle } from './composerPanel.js';
 import { takeAgentsView } from './agentsView.js';
 import { useStore } from './store.js';
 import { everyPieceOn, localModelHost, localModelRunning, migrateModeChoices, parseSimpleChoices, parseWorkingSteps, SIMPLE_ITEMS, simpleShown, stepsFolded, type Customizations, type SimpleChoices, type SimpleContext, type SimpleVisibility, type WorkingSteps } from '@nekko-agent/shared';
@@ -86,6 +87,8 @@ export function connectEngine() {
     takePlacements(doc?.placements);
     // The Agents page's layout on this computer (#4336).
     takeLayout(doc?.layout);
+    // How the message box is drawn on this computer (#4958).
+    takeComposerStyle(doc?.composerStyle);
     takeAgentsView(doc?.agentsView);
     if (!doc?.pieces) return;
     const raw = canonical(parseSimpleChoices(doc.pieces, true));
