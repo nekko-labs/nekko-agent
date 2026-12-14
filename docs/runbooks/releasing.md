@@ -26,6 +26,10 @@ The short form `v0.10` also works: `version-release.yml` adds `v0.10.1000` on th
 
 From the next night on, every platform counts from 1001: desktop 0.10.1001, iOS 0.10.1001 (build 101001), Android 0.10.1001 (versionCode 101001).
 
+## Highlight a performance upgrade
+
+For a measured improvement, put the user-visible result in the PR title and a **Performance upgrades** table in its description. Include before and after values, the workload and platform, a link to the benchmark and any trade-offs. Label the PR `release:performance`. GitHub uses the title and label, not the description, to list it under **Performance upgrades** in [generated notes](../../.github/release.yml). Nightly and stable each include only the PRs in their own release range. This does not edit a published release or the app's separate What's new sheet.
+
 ## The nightly and stable channels
 
 [Decision 0178](../decisions/0178-a-nightly-channel-and-a-weekly-stable-channel.md). Nothing here needs a person week to week:
