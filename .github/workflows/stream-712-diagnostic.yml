@@ -38,17 +38,17 @@ jobs:
             local name=$1; shift
             node scripts/perf/run.mjs --only frames --attempts 1 --no-gpu --report-only --out "results/$name" "$@"
           }
-          for name in base1 status1 gauge1 base2 gauge2 status2 base3; do
+          echo '.status-rocket, .status-rocket * { animation-name:none !important; }' > /tmp/rocket.css
+          echo '.status-rocket { animation-name:none !important; }' > /tmp/color.css
+          echo '.status-rocket svg * { animation-name:none !important; }' > /tmp/parts.css
+          echo '.pixel-nekko,.pixel-nekko * { animation-name:none !important; }' > /tmp/cat.css
+          echo '.dots::after { animation-name:none !important; }' > /tmp/dots.css
+          echo '.reply-activity-icon, .reply-activity-icon *, .group-activity svg { animation-name:none !important; }' > /tmp/activity.css
+          echo '.status-rocket svg,.pixel-nekko,.reply-activity-icon,.group-activity svg { will-change:transform; }' > /tmp/layer.css
+          echo '.status-rocket,.pixel-nekko,.reply-activity-icon,.group-activity { contain: layout style; }' > /tmp/local.css
+          for name in base1 rocket1 color1 parts1 cat1 base2 dots1 activity1 layer1 local1 base3 local2 layer2 activity2 dots2 base4 cat2 parts2 color2 rocket2 base5; do
             case $name in
               base*) run "$name" ;;
               *) run "$name" --extra-css "/tmp/${name%?}.css" ;;
             esac
           done
-          sed -i '/^export function useWordFade(.*: void {$/a\  return;' apps/desktop/src/renderer/components/agent-console/streamText.tsx
-          git diff --exit-code --quiet && exit 1
-          npm run build:web
-          run fade1
-          run fade2
-          git restore apps/desktop/src/renderer/components/agent-console/streamText.tsx
-          npm run build:web
-          run base4
