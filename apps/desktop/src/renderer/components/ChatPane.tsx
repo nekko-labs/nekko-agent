@@ -735,11 +735,18 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     else useStore.getState().openChatPane(fork.id);
   };
   const [liveConnectivity, setLiveConnectivity] = useState<import('@nekko-agent/shared').ConnectivityNotice[]>(() => rememberedConnectivityNotices(sessionId));
-  useEffect(() => { setLiveConnectivity(rememberedConnectivityNotices(sessionId)); }, [sessionId]);
+  useEffect(() => {
+    const notices = rememberedConnectivityNotices(sessionId);
+    setLiveConnectivity((current) => !current.length && !notices.length ? current : notices);
+  }, [sessionId]);
   const claudeBackground = useClaudeBackgroundTasks(sessionId);
   // Seed the composer from whatever was parked for this chat, so an unsent
   // message survives a tab switch or a restart.
-  const [draft, setDraft] = useState(() => loadDraft(sessionId)?.text ?? '');
+  // loadDraft parses the entire local draft store, including attachments.
+  // Read one snapshot for all four initial fields, without retaining it in a hook.
+  let initialDraft: ReturnType<typeof loadDraft> | undefined;
+  const parkedDraft = () => initialDraft === undefined ? (initialDraft = loadDraft(sessionId)) : initialDraft;
+  const [draft, setDraft] = useState(() => parkedDraft()?.text ?? '');
   // Voice edits the draft as the next render will see it, so "Fix it. Nekko,
   // erase that" or "... Nekko, send it" acts on the text dictated a moment before.
   const voiceDraft = useRef(draft);
@@ -801,14 +808,14 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   const [attachSection, setAttachSection] = useState<'prompts' | 'skills' | null>(null);
   const [attachInline, setAttachInline] = useState(false);
   const attachFlyTimer = useRef<number | null>(null);
-  const [pendingImages, setPendingImages] = useState<string[]>(() => loadDraft(sessionId)?.images ?? []);
-  const [pendingVideos, setPendingVideos] = useState<string[]>(() => loadDraft(sessionId)?.videos ?? []);
+  const [pendingImages, setPendingImages] = useState<string[]>(() => parkedDraft()?.images ?? []);
+  const [pendingVideos, setPendingVideos] = useState<string[]>(() => parkedDraft()?.videos ?? []);
   // Files pasted or picked whose bytes the model will not read (a PDF, a photo
   // for a text-only model) still show in the strip, with the reason.
   const [attachmentNotes, setAttachmentNotes] = useState<Record<string, string>>({});
   // Files attached since the last send. The chat keeps every attached file as
   // context, but only these make a message worth sending on their own.
-  const [freshPaths, setFreshPaths] = useState<string[]>(() => loadDraft(sessionId)?.paths ?? []);
+  const [freshPaths, setFreshPaths] = useState<string[]>(() => parkedDraft()?.paths ?? []);
   // The context panel toggle lives in the store so the ⌘\ shortcut and the
   // command palette's "Toggle context panel" act on this pane too.
   const ctxOpen = useStore((s) => s.contextPanelOpen);
@@ -883,12 +890,10 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // with its model already chosen instead of settling a render later.
   // (A chat that is not cached waits for its own record, as it always has.)
   const [providerId, setProviderId] = useState<string | null>(() => {
-    const cached = getCachedSession(sessionId);
-    return cached ? initialBrain(cached).providerId : null;
+    return session ? initialBrain(session).providerId : null;
   });
   const [modelId, setModelId] = useState<string | null>(() => {
-    const cached = getCachedSession(sessionId);
-    return cached ? initialBrain(cached).modelId : null;
+    return session ? initialBrain(session).modelId : null;
   });
   useEffect(() => {
     const changed = (event: Event) => {
@@ -1715,7 +1720,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     setDraft(next.text);
     setPendingImages((current) => restoredDraftImages(current, next.images));
     setPendingVideos((current) => restoredDraftImages(current, next.videos));
-    setFreshPaths(next.paths);
+    setFreshPaths((current) => restoredDraftImages(current, next.paths));
   }, []);
   // This runs before attach, so the incoming layout pass can't save its old
   // render over the snapshot that attach just restored.
@@ -2545,7 +2550,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
   // Reset the highlighted menu row whenever the query changes.
   useEffect(() => { setMenuSel(0); }, [slashQuery, atQuery]);
 
-  useEffect(() => { setAtFiles([]); }, [session?.workspaceId]);
+  useEffect(() => { setAtFiles((files) => files.length ? [] : files); }, [session?.workspaceId]);
   useEffect(() => {
     if (atQuery !== null && session?.workspaceId && atFiles.length === 0) {
       window.nekko.listFiles(session.workspaceId).then(setAtFiles).catch(() => {});
@@ -2608,7 +2613,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
     applyComposerEdit(slashCommitEdit(draft, bodies, caretAt));
   };
   // Staged picks belong to the chat they were made in.
-  useEffect(() => { setSlashPicks([]); setSlashTouched(false); }, [sessionId]);
+  useEffect(() => { setSlashPicks((picks) => picks.length ? [] : picks); setSlashTouched(false); }, [sessionId]);
   const toggleSlashIndex = (i: number) => {
     const sk = skillMatches[i];
     if (sk && sk.kind !== 'goal') {

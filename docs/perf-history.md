@@ -55,6 +55,34 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #4906 First page visits and six-zone switches (2026-12-14)
+Area: renderer | Result: mixed
+
+Windows, Ryzen 9 9950X3D, Chrome 156 headless at 1440x1000. Compared the production renderer at 36f5f2bf2 with the same build after the change. Same dev daemon (feae1fd6bc80b83f28bdfac2), synthetic Local Web UI data and scripted model. One full latency run per build, before then after. No budget changes. Terminal skipped (no pane).
+
+| Operation (sample count per build) | Before median / p95 ms | After median / p95 ms |
+| --- | --- | --- |
+| Warm switch (40) | 9.8 / 11.3 | 9.6 / 10.5 |
+| Cold frame (33) | 21.7 / 31.5 | 18.5 / 30.3 |
+| Cold newest history (33) | 23.0 / 40.0 | 21.9 / 39.5 |
+| Composer, streaming 1,000-message chat (150) | 4.9 / 9.8 | 4.8 / 9.4 |
+
+A cold replacement mounts a keyed ChatPane, including its composer. A separate quick baseline profile showed 10.1 to 14.3 ms click dispatch tasks and additional style/layout work. Reuse the initial session, parse the draft map once for four initial fields and avoid state updates for unchanged lists. No extra sessions retained. The previous 45.7 ms p95 did not reproduce on the newer baseline; small tail changes are not evidence of causality or enough to lower the CI threshold (#1998). An experiment deferring parked panes failed two stable-body tests and was discarded.
+
+Reverse order quick run, unrelated 2,000,000-character image draft, p95 before to after: cold frame 37.9 to 35.5 ms and history 49.3 to 48.0 ms (11), warm 10.0 to 11.0 ms (10), typing 6.4 to 8.6 ms (40). Mixed, not a general speedup.
+
+Two alternating fresh profiles per build, six laps each, DOM click to destination layout plus one frame after four seconds on the board. Directly render the idle-prefetched component instead of suspending on another import promise. First Settings 327/328 to 60/56 ms, first Models 317/319 to 22/18 ms. Repeat Agents 134-144 to 136-198 ms (excluding each profile's first lap). Still misses 50 ms; isolate board rebuild and layout next. Does not measure opening before prefetch, provider data readiness or native launch.
+
+Reproduce with the same harness against each built checkout using --app, separate --out folders and the same NEKKOD_PATH:
+
+~~~sh
+node scripts/perf/run.mjs --only latency --report-only
+node scripts/perf/run.mjs --only latency --quick --large-draft --report-only
+node scripts/perf/run.mjs --only startup --page-visits --report-only
+~~~
+
+Engine control only, no daemon changes: scripts/bench-chat-turn.mjs --fake --spawn --runs 7, timed session:create around the call in newSession after warmup. Median 1.79 ms to create, 55.50 ms send to scripted text, 762.02 ms approval through child completion. Not a real model or a measure of click to composer.
+
 ### #4891 Minify production renderer JavaScript (2026-12-14)
 Area: renderer | Result: mixed
 Conditions: Windows, Ryzen 9 9950X3D, Chrome 156 headless, Local Web UI on a2f58908d, same daemon and scripted provider. [Report and reproduction](../reports/performance-2026-12-14.md).
