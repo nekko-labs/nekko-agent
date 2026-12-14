@@ -32,7 +32,7 @@ Design: [connector-accounts-wizard-design.html](../../nekko-designs/connector-ac
 - An account whose sign-in expired or was revoked says so and offers Reconnect; nothing else on the page changes.
 - Removing an account forgets it and its token and, once Undo has passed, revokes the sign-in where the service allows it (Google). Chats keep what they already read.
 - When this build has no sign-in for a service, or sign-in is off (the Local Web UI), the service shows its key steps instead, and every service offers Use a key instead.
-- Phones list accounts and their state; adding, changing and removing happen on the computer.
+- Adding, changing and removing accounts happen on the computer; phones get none of those channels. Phones listing accounts and their state is planned with their screens (#4983); until then the two read channels stay closed to phones too.
 
 ## Privacy and security
 
