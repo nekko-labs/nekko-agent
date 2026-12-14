@@ -55,6 +55,37 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #4915 Windows desktop launch, memory and local requests (2026-12-14)
+Area: desktop | Result: mixed. No clear launch win. Sampled peak fell, but both idle snapshots and the local call count increased.
+
+[Baseline v0.11.1005 vs 030b3df78](https://github.com/nekko-labs/nekko-agent/compare/v0.11.1005...030b3df78). Windows 11 Pro, Ryzen 9 9950X3D. Four fresh processes and synthetic profiles per build in ABBA ABBA order. Production desktop bundles in a disposable Electron 45.0.0 packaged-mode shell, same dev daemon `feae1fd6bc80b83f28bdfac2` for both. Hidden, non-focusable, 1459 × 1011 content; tray, protocol registration and update checks suppressed. Not an installed binary or a visible-window benchmark.
+
+| Metric (median) | Baseline | Candidate |
+| --- | ---: | ---: |
+| Process creation to first editable composer | 490.0 ms | 492.4 ms |
+| Electron private memory before navigation | 525.5 MiB | 578.8 MiB |
+| Highest sampled private memory | 920.9 MiB | 866.2 MiB |
+| Private memory 3 s after returning | 772.4 MiB | 827.0 MiB |
+| Local calls before navigation | 127 | 133 |
+| Local calls through final snapshot | 620 | 648.5 |
+
+Use `scripts/perf/lib/seed.mjs` and the six-zone board from `scripts/perf/run.mjs` with one 1,000-message chat, twelve 400-message chats and a mock provider. Poll every 20 ms after load for a laid-out editable composer (`isContentEditable` or writable textarea), not first keystroke or model readiness. Wait four seconds, run three Settings → Models → Agents laps using `pageVisits` with a three-lap limit, then wait three seconds. Hidden frame pacing makes the page times unsuitable for navigation comparisons.
+
+Sum Electron `app.getAppMetrics()` private bytes every 100 ms from app ready plus both snapshots. Excludes the daemon; not resident RAM or a true continuous peak. Count outbound WebSocket frames with a channel via `Network.webSocketFrameSent`, including subscriptions. Each run used one loopback connection. This measures local app-to-engine traffic, not internet or provider requests.
+
+| Run | Composer (ms) | Initial / peak / final (KiB) | Calls |
+| --- | ---: | --- | ---: |
+| A1 | 486.016 | 535704 / 929068 / 792964 | 620 |
+| B1 | 481.509 | 588368 / 930612 / 930612 | 650 |
+| B2 | 485.360 | 597024 / 863276 / 838700 | 650 |
+| A2 | 513.162 | 542624 / 937380 / 788900 | 620 |
+| A3 | 493.840 | 539888 / 1023916 / 829536 | 617 |
+| B3 | 499.467 | 603708 / 865016 / 774744 | 647 |
+| B4 | 586.760 | 582640 / 908996 / 855068 | 647 |
+| A4 | 486.180 | 536360 / 948672 / 786084 | 620 |
+
+One separate diagnostic replay counted 617 vs 651 local calls. The changes were session:getComposerDraft (0 to 24), storage:worktreeOutputs (0 to 3), settings:update (0 to 3), appconfig:status (3 to 6) and acp:apps (3 to 4). Check which draft reads are needed and measure again after the ten-second board cache expires before drawing broader conclusions.
+
 ### #4928 Side windows take the screen without laying the agent out every frame (2026-12-14)
 Area: renderer
 Result: improvement (smoothness and main-thread time); worst frame on the Local Web UI probe unchanged
