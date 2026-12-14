@@ -26,7 +26,7 @@ import './chatTags.css';
 import { ProjectAvatar } from './ProjectAvatar.js';
 import { refreshProjectIcon } from '../useProjectIcon.js';
 import { useChatProject } from '../useChatProject.js';
-import { keptProject, projectOfChat, projectOfTerminal, type ProjectMatch } from '../projectOfChat.js';
+import { isContainer, keptProject, projectOfChat, projectOfTerminal, repositoryBadge, syncedRepository, type ProjectMatch } from '../projectOfChat.js';
 import { ProfileMark } from './profiles/ProfileMark.js';
 import { profileOfChat, profilesEnabled, profilesOf } from '../profiles.js';
 
@@ -285,22 +285,25 @@ function WorkspaceCardImpl({
   const parentChat = useStore((s) => (session?.parentSessionId ? s.sessions.find((c) => c.id === session.parentSessionId) : undefined));
   const [projectIconRevision, refreshChatIcon] = React.useReducer((revision: number) => revision + 1, 0);
   const codingChat = isCodingRequest(session?.firstUserText);
-  const asked = useChatProject(codingChat && session && !computer && !home && !session.sandbox && !session.sandboxRepos?.length && session.workspaceId ? session : undefined, projectIconRevision);
-  // What the chat keeps draws at once, and is all a chat synced from another computer has.
-  const checkout = asked ?? session?.chatProject ?? null;
+  const asked = useChatProject(session && !session.incognito && !computer && !home && !session.sandbox && !session.sandboxRepos?.length && session.workspaceId ? session : undefined, projectIconRevision);
+  // Older synced chats can recover an icon from the same source computer.
+  const recovered = useStore(s => session?.home && !computer ? syncedRepository(session, s.sessions) : undefined);
+  const checkout = asked ?? recovered ?? session?.chatProject ?? null;
   const projectMatch = useMemo<ProjectMatch | null>(() => {
     // A workspace group still owns the chat for dragging and filtering, but
     // a nested checkout isn't redundant with its parent folder's heading.
-    if (session && !codingChat) return null;
-    if (checkout && (checkout.nested !== false || checkout.repo)) {
+    if (repositoryBadge(checkout)) {
+      if (recovered) return { ...keptProject(recovered, false)!, how: 'Matched a repository from the same computer’s synced chats' };
+      if (checkout.nested === false && !codingChat) return null;
       if (!showProjectAvatar && checkout.nested === false) return null;
       return keptProject(checkout, !computer && !home && projects.some((p) => p.id === checkout.workspaceId));
     }
     if (!showProjectAvatar || computer || home) return null;
     if (!session) return projectOfTerminal(terminal, projects);
-    // A saved directory (for example `code`) isn't necessarily a repository.
-    return projectOfChat(session, projects.filter(p => p.repo), parentChat ? [parentChat] : []);
-  }, [checkout, showProjectAvatar, session, terminal, projects, parentChat, computer, home, codingChat]);
+    if (!codingChat && !session.sandboxRepos?.length && !session.gitStackParent && !Object.keys(session.gitWorktrees ?? {}).length) return null;
+    // A saved directory isn't necessarily a repository.
+    return projectOfChat(session, projects.filter(p => p.repo && !isContainer(p.name)), parentChat ? [parentChat] : []);
+  }, [checkout, recovered, showProjectAvatar, session, terminal, projects, parentChat, computer, home, codingChat]);
   // Only a locally resolved nested checkout can use the chat route. Never
   // substitute the parent folder or an identically named local repo for it.
   const publishTarget = !projectMatch || computer || home ? null

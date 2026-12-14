@@ -227,6 +227,8 @@ export interface ChatProject {
   nested?: boolean;
   /** Guessed from the chat's title, not seen in the commands it ran. */
   fromTitle?: boolean;
+  /** A standalone repository heading in the opening request. */
+  fromRequest?: boolean;
 }
 
 /** Only saved workspace IDs or local chats with a daemon-resolved nested checkout. */
