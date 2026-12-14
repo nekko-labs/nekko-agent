@@ -208,6 +208,31 @@
               "line": {
                 "type": "string",
                 "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              "font": {
+                "enum": [
+                  "geist",
+                  "geist-mono"
+                ]
+              },
+              "corners": {
+                "enum": [
+                  "round",
+                  "small",
+                  "square"
+                ]
+              },
+              "density": {
+                "enum": [
+                  "comfortable",
+                  "compact"
+                ]
+              },
+              "panes": {
+                "enum": [
+                  "floating",
+                  "flat"
+                ]
               }
             }
           },
