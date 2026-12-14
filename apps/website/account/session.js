@@ -61,6 +61,7 @@ export async function api(path, method = 'GET', body) {
     );
     err.status = res.status;
     err.code = data.error;
+    err.access = data.access;
     throw err;
   }
   return res.status === 204 ? null : res.json();
@@ -70,6 +71,44 @@ export function getToken() { return token; }
 /** Signs this page in with a token another route handed out (a share invite's open, decision 0177). */
 export function useToken(t) { token = t; }
 export function getBase() { return base; }
+
+// One native input keeps paste, keyboard selection and SMS/email autofill intact.
+function codeBlocks(input) {
+  input.autocomplete = 'one-time-code';
+  input.inputMode = 'numeric';
+  input.pattern = '[0-9]{6}([0-9]{2})?'; // Installed clients still use six-digit codes.
+  const wrap = el('span', null, input.parentNode);
+  wrap.className = 'email-code';
+  wrap.append(input);
+  const slots = Array.from({length: 8}, (_, i) => {
+    if (i === 4) el('span', '-', wrap).setAttribute('aria-hidden', 'true');
+    const digit = el('span', null, wrap);
+    digit.setAttribute('aria-hidden', 'true');
+    digit.className = 'code-digit';
+    return digit;
+  });
+  const paint = () => {
+    const start = input.selectionStart;
+    const digits = input.value.replace(/[^0-9]/g, '').slice(0, 8);
+    if (digits !== input.value) {
+      const pos = input.value.slice(0, start).replace(/[^0-9]/g, '').length;
+      input.value = digits;
+      input.setSelectionRange(pos, pos);
+    }
+    slots.forEach((slot, i) => {
+      slot.textContent = digits[i] || '';
+      slot.classList.toggle('current', i === Math.min(7, input.selectionStart) || (i >= input.selectionStart && i < input.selectionEnd));
+    });
+  };
+  for (const event of ['input', 'select', 'keyup', 'focus']) input.addEventListener(event, paint);
+  input.onclick = e => {
+    const i = slots.findIndex(s => e.clientX < s.getBoundingClientRect().right);
+    const pos = i < 0 ? input.value.length : i;
+    input.setSelectionRange(pos, pos);
+    paint();
+  };
+  input.focus();
+}
 
 /** Sign in with email code (and OAuth providers if configured). Calls done(account) on success.
  *  When onError is provided it is called with the thrown error; callers can redirect to Coming soon
@@ -138,7 +177,7 @@ export function signIn(root, done, offerCallout, onError, page = {}) {
     root.replaceChildren();
     el('h1', 'Check your email', root).className = 'sign-in-heading';
     el('p', 'Enter the code sent to ' + email + '.', root);
-    form(root, 'Verify code', [['code', 'One-time code', 'text']], async ({code}) => {
+    const verify = form(root, 'Verify code', [['code', 'One-time code', 'text']], async ({code}) => {
       const verified = await (await auth('verify', {email, token: code, type: 'email'})).json();
       if (page.verified) return page.verified(verified.access_token);
       let session;
@@ -152,6 +191,7 @@ export function signIn(root, done, offerCallout, onError, page = {}) {
       token = session.token;
       await done(session.account);
     });
+    codeBlocks(verify.elements.namedItem('code'));
     action(root, 'Use another email', () => signIn(root, done, offerCallout, onError, page));
   });
   if (!page.emailOnly) signInForm.querySelector('input[name=email]').autocomplete = 'username webauthn';

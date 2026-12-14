@@ -49,6 +49,10 @@ Implemented in Nekko Cloud, on the website ([the link's page](#the-links-page-44
 - **Invites.** `PUT /v1/shares/:id/people` with `notify` (`link`, `title`, optional `note`) emails each newly added person "<owner> shared “<title>” with you" with the link, through Resend. Only the share's own `https://nekkoagent.com/s/<id>#...` link is accepted. The link, key and title pass through and are not stored.
 - **Suggestions.** `GET /v1/shares/suggest?q=` offers up to 8 people whose email or name starts with what was typed, from the owner's orgs and from people the owner shared with before, and lists the owner's orgs for the Anyone in <org> choice.
 
+### Viewing now and Fleet links (#4998)
+
+The owner sees initial avatars in the open file header for active viewers, not a history of everyone invited. Visible browser previews and shared copies open in desktop Library renew a short lease. Restricted viewers are checked against current access, public visitors are anonymous. Only the owner can read the list. Presence is per API process, not collaborative editing. A missing invite endpoint must not be mistaken for a revoked share. The web email field groups eight digits as 1234-5678 and accepts existing six-digit codes. Production rollout and a real Fleet round trip are unverified.
+
 ### The link's page (#4485)
 
 `[implemented 2026-12-10; unit tests and a headless Chromium run under the site's real headers, against a stand-in for the API; not yet opened against the live service]` Design: frames 7, 8 and 10 of [artifact-sharing-design-v2.html](../../nekko-designs/artifact-sharing-design-v2.html).

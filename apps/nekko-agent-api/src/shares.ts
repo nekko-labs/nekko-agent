@@ -280,6 +280,44 @@ export function registerShares(app: FastifyInstance, db: Db, f: Features, opts: 
     return { shares: rows.map(summary), keptDays: HISTORY_DAYS };
   });
 
+  // Presence is transient, like Fleet leases. Bound memory even when visitors
+  // leave without closing cleanly. Never accept a display name from a client.
+  const viewers = new Map<string, { share: string; label: string; until: number }>();
+  const expire = setInterval(() => {
+    for (const [key, value] of viewers) if (value.until <= Date.now()) viewers.delete(key);
+  }, 15000);
+  expire.unref();
+  app.addHook("onClose", async () => clearInterval(expire));
+  app.post("/v1/s/:id/viewers", { config: { rateLimit: { max: 180, timeWindow: 60000 } } }, async (req, reply) => {
+    const share = await load((req.params as { id: string }).id);
+    if (!share || share.deleted_at) return reply.code(404).send({ error: "not-found" });
+    const visit = body(req).visit;
+    if (typeof visit !== "string" || !/^[a-f0-9-]{36}$/.test(visit)) return reply.code(400).send({ error: "bad visit" });
+    let key = "guest:" + visit, label = "Anonymous";
+    if (share.access !== "link") {
+      const caller = await authenticate(db, req);
+      if (!caller) return unauthenticated(reply);
+      if (caller.userId === share.user_id) return reply.code(204).send();
+      if (!await admitted(caller, share)) return reply.code(403).send({ error: "no-access" });
+      key = caller.userId;
+      const user = await db.query<{ name: string | null }>("select name from users where id = $1", [caller.userId]);
+      label = user.rows[0]?.name?.trim() || caller.email;
+    }
+    key = share.id + ":" + key;
+    if (viewers.size < 4096 || viewers.has(key)) viewers.set(key, { share: share.id, label, until: Date.now() + 15000 });
+    return reply.code(204).send();
+  });
+  app.get("/v1/shares/:id/viewers", async (req, reply) => {
+    reply.header("cache-control", "no-store");
+    const own = await owned(req, reply);
+    if (!own) return;
+    const names: string[] = [];
+    if (!own.share.deleted_at) {
+      for (const entry of viewers.values()) if (entry.share === own.share.id && entry.until > Date.now()) names.push(entry.label);
+    }
+    return { viewers: names };
+  });
+
   // The link's page reads this: sealed bytes only, to anyone with the id, from any site.
   app.get("/v1/s/:id", async (req, reply) => {
     reply.header("cache-control", "no-store");

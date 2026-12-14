@@ -12,6 +12,7 @@ import { detectLanguage, HIGHLIGHT_MAX_CHARS, highlightHtml, languageName, loadH
 import { SlideToggle } from './library/SlideToggle.js';
 import { fileListed, locateFile } from '../locateFile.js';
 import { LinesSkeleton } from './Skeleton.js';
+import { ShareViewers } from './ShareViewers.js';
 import { CopyLinkButton, useArtifactMenu } from './ArtifactLinkMenu.js';
 import { refreshSharesSoon } from '../shareService.js';
 import { downloadTextFile } from './downloadTextFile.js';
@@ -512,15 +513,6 @@ function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = fals
               </button>
             </>
           )}
-          {isHtml && !truncated && (
-            <button className="chip chip-action text-2xs" onClick={async () => {
-              const state = useStore.getState();
-              const workspaceId = state.activeProjectId ?? state.settings?.workspaces[0]?.id;
-              if (!workspaceId) { pushToast('error', 'Choose a project first.'); return; }
-              try { await window.nekko.addDesignPage(workspaceId, name, path); state.setView('design'); }
-              catch (e) { pushToast('error', (e as Error).message); }
-            }}>Add to design board</button>
-          )}
           {loaded && !truncated && !binary && !framed && (
             <button type="button" className="chip chip-action text-2xs" onClick={() => downloadTextFile(path, content)} title="Download a copy of this file">Download</button>
           )}
@@ -555,6 +547,7 @@ function HostFilePane({ path, readOnly, from = null, onUnreadable, framed = fals
             </button>
           )}
           {!framed && <>
+            <ShareViewers key={path} path={path} />
             <CopyLinkButton path={path} className="btn btn-ghost px-2 py-0.5 text-2xs" />
             <button className="rounded-sm p-1 text-ink-faint hover:text-ink" title="Reveal in OS"
               onClick={() => window.nekko.openPath(path)}><ExternalIcon className="h-3.5 w-3.5" /></button>
