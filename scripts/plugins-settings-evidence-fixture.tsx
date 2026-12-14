@@ -12,6 +12,7 @@ let installed: InstalledPlugin[] = [
   plugin('nekko.deep-sea', 'Deep sea', 'style', '1.0.0', true, false),
   plugin('nekko.review-kit', 'Review kit', 'mod', '0.4.1', true),
   plugin('com.example.status-bar', 'My status bar', 'full', '0.1.0', false),
+  { ...plugin('com.example.git-bar', 'Git bar', 'mod', '0.2.0', true), source: { kind: 'git', url: 'https://github.com/davide/git-bar', ref: 'main', commit: 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678' } },
 ];
 
 // The catalog as nekkod lists it: fixture pictures stand in for each plugin's preview.png.
@@ -32,6 +33,7 @@ const CATALOG: CatalogPlugin[] = [
   entry('nekko.focus', 'Focus', 'mod', ['layouts'], 'One chat in the middle of the Agents page, nothing else.', { added: day(8) }),
   entry('nekko.retro', 'Retro', 'style', ['themes'], 'Warm, low-contrast dark colours from old terminals.', { added: day(60), preview: 'preview.png' }),
 ];
+let gitFail = false;
 let catalogMode: 'ok' | 'offline' | 'empty' | 'unavailable' = 'ok';
 const THEMES: Record<string, [string, string, string, string, string, string]> = {
   'nekko.ide': ['#1e1f24', '#17181c', '#c9ccd3', '#4f9cf7', '#c792ea', '#9ccc65'],
@@ -62,6 +64,9 @@ Object.assign(window, {
       if (k === 'pluginContributions') return () => Promise.resolve({ items: [{ kind: 'panel', id: 'com.example.status-bar:bar', part: 'bar', label: 'Status bar', detail: {}, from: { plugin: 'com.example.status-bar', name: 'My status bar', version: '0.1.0', level: 'full', verified: false } }], problems: [], safeMode: false });
       if (k === 'pluginSurfaces') return () => Promise.resolve({ items: [], slots: [], problems: [], safeMode: false });
       if (k === 'listInstalledSkills' || k === 'listExternalSkills') return () => Promise.resolve([]);
+      if (k === 'inspectGitPlugin') return (url: string, ref?: string) => gitFail
+        ? Promise.reject(new Error("Error invoking remote method 'plugins:inspectGit': Error: that repository has no nekko.json, so it is not a Nekko plugin"))
+        : Promise.resolve({ ...SHEETS.mod, manifest: manifest('com.example.status-bar', 'Status bar', 'mod'), source: { kind: 'git', url, ...(ref ? { ref } : {}), commit: 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678' } });
       if (k === 'pluginCatalogImage') return (id: string, path: string) => Promise.resolve({ mime: 'image/png', dataUrl: picture(id, path) });
       if (k === 'inspectCatalogPlugin') return (id: string) => Promise.resolve({ consent: id === 'nekko.review-kit' ? { adds: ['A skill the agent can follow: review', 'A panel: Review queue'], asks: ['See your list of chats'], runs: [] } : { adds: ['2 themes: IDE Dark, IDE Light'], asks: [], runs: [] } });
       return k.startsWith('on') ? () => () => {} : () => Promise.resolve(null);
@@ -72,7 +77,7 @@ try { localStorage.clear(); } catch {}
 useStore.setState({ pushToast: () => {}, settings: {} } as any);
 
 // The app's own theme switch (Light Nekko or Dusk), not a bare attribute: loading the plugins applies the theme again.
-Object.assign(window, { __theme: (t: 'light' | 'dark') => { useStore.setState({ settings: { theme: t } } as any); useStore.getState().applyTheme(); } });
+Object.assign(window, { __gitFail: (f: boolean) => { gitFail = f; }, __theme: (t: 'light' | 'dark') => { useStore.setState({ settings: { theme: t } } as any); useStore.getState().applyTheme(); } });
 
 const manifest = (id: string, name: string, level: InstalledPlugin['level'], version = '1.0.0') =>
   ({ format: 2, kind: 'plugin', id, name, version, level, author: { name: 'Example Labs' }, platforms: [], permissions: [], network: { hosts: [] }, contributes: {} }) as unknown as PluginInspection['manifest'];

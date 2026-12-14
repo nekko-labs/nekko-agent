@@ -77,6 +77,12 @@ describe('a plugin page', () => {
     expect(html).not.toContain('github.com');
   });
 
+  it('a plugin read from Git shows its address, branch and short commit as its source', () => {
+    const html = view(undefined, mine({ id: 'com.example.mine', name: 'Mine', source: { kind: 'git', url: 'https://github.com/davide/mine', ref: 'main', commit } }), { status: 'none' });
+    expect(html).toContain('github.com/davide/mine @ main · abcdef1');
+    expect(html).toContain('From Git');
+  });
+
   it('a stopped plugin says why and can not be installed, one that needs a newer app says so', () => {
     const stopped = view(plugin({ blocked: { id: 'nekko.ide', reason: 'Broken colours' } }), undefined);
     expect(stopped).toContain('Stopped by Nekko: Broken colours');

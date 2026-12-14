@@ -3,7 +3,7 @@ import { PLUGIN_CATEGORIES, type CatalogPlugin, type InstalledPlugin, type Plugi
 import { CheckIcon, CubeIcon, DocTextIcon, GlobeIcon, LayoutIcon, PanelIcon, PlugIcon, SearchIcon, SunIcon } from '../icons.js';
 import { QuietTabs, Row } from './primitives/Quiet.js';
 import { Toggle } from './primitives/Toggle.js';
-import { ConnectorWords, LevelWord } from './PluginWords.js';
+import { ConnectorWords, LevelWord, gitSourceWords } from './PluginWords.js';
 
 /*
  * Settings › Plugins, the browse page (#4826, design nekko-designs/plugins-settings-design-v2.html,
@@ -176,7 +176,7 @@ export function PluginsBrowse({ plugins, catalog, busy, onAdd, onRefresh, onTogg
                     {p.showsLevel !== false && <LevelWord level={p.level} />}
                     <ConnectorWords connectors={p.connectors} />
                     <span>· {p.version}</span>
-                    <span>· {c ? "From Nekko's catalog" : 'Added from a file'}</span>
+                    <span>· {p.source ? <>From <span className="font-mono" data-plugin-source>{gitSourceWords(p.source)}</span></> : c ? "From Nekko's catalog" : 'Added from a file or folder'}</span>
                     {p.verified && <span className="text-info-text">· Verified by Nekko</span>}
                     {update && <span className="text-info-text" data-plugin-update-available>· {update.available!.version} available</span>}
                     {p.blocked && <span className="text-danger-text" data-plugin-blocked>· Stopped by Nekko: {p.blocked.reason}</span>}
@@ -196,7 +196,7 @@ export function PluginsBrowse({ plugins, catalog, busy, onAdd, onRefresh, onTogg
       )
       : plugins && (
         <p className="mt-(--q-group) text-xs text-ink-faint" data-plugins-empty>
-          {asking ? 'No installed plugin matches.' : 'No plugins installed yet. Browse All, or install one from a .nekko file.'}
+          {asking ? 'No installed plugin matches.' : 'No plugins installed yet. Browse All, or add one with Add plugin.'}
         </p>
       );
   } else {
