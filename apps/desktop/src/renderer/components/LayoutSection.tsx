@@ -1,5 +1,6 @@
 import React from 'react';
-import { SettingRow, SettingsSection } from './SettingsSection.js';
+import { ChoiceList, SettingRow, SettingsLabel, SettingsSection } from './SettingsSection.js';
+import { setAgentsView, useAgentsView } from '../agentsView.js';
 import { retryLayout, setLayout, useLayoutChoice, useLayouts } from '../layouts.js';
 
 /*
@@ -10,6 +11,7 @@ import { retryLayout, setLayout, useLayoutChoice, useLayouts } from '../layouts.
 
 export function LayoutSection() {
   const layouts = useLayouts();
+  const agentsView = useAgentsView();
   const { chosen, failed } = useLayoutChoice();
   const known = !!chosen && layouts.some((l) => l.id === chosen);
   const current = known ? chosen : null;
@@ -32,8 +34,19 @@ export function LayoutSection() {
     />
   );
   return (
-    <SettingsSection id="look-layout-custom" title="Layout" help="What draws the Agents page. A plugin's layout fills the page; the side bar and title bar stay Nekko's. Kept on this computer.">
-      <div className="mt-(--q-group)" data-layout-choices>
+    <SettingsSection id="look-layout-custom" title="Layout" help="What draws the Agents page. A plugin's layout fills the page and replaces Nekko's; the side bar and title bar stay Nekko's. Kept on this computer.">
+      <SettingsLabel>Open chats</SettingsLabel>
+      <ChoiceList
+        label="How the Agents page shows open chats"
+        value={agentsView}
+        onChange={(v) => void setAgentsView(v)}
+        items={[
+          { value: 'board', label: 'Board', detail: 'Windows on a wall, in zones.' },
+          { value: 'tabs', label: 'Tabs', detail: 'Open chats across the top, one fills the page.' },
+        ]}
+      />
+      <SettingsLabel>Drawn by</SettingsLabel>
+      <div data-layout-choices>
         {option(null, 'Nekko’s layout', 'Your chats and the Agents wall.')}
         {layouts.map((l) => option(
           l.id,
