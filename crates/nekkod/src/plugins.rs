@@ -32,6 +32,14 @@
 //!   `plugins:catalogImage`, `plugins:catalogInstall`, `plugins:refreshKillList` (see `plugin_catalog`).
 //!   `plugins:list` marks a plugin on the safety list with `blocked`.
 //!
+//! - From a Git URL (#4825): `plugins:inspectGit({ url, ref? })` and
+//!   `plugins:installGit({ url, ref? }, approve?)` give the same results as
+//!   `inspect` and `install`, plus `source: { kind: "git", url, ref?, commit }`
+//!   (on the inspection, and on the installed plugin once it is installed).
+//!   The system `git` fetches one commit of an https repository into a temp
+//!   folder (`nekko_plugins::git`), which is then read like a plugin's folder.
+//!   Not offered to phones.
+//!
 //! - Event `plugins:changed` `{ id }` after an install, update, switch or
 //!   removal, so every window reloads what the plugins add (#4342).
 //!
@@ -77,6 +85,8 @@ pub const CHANNELS: &[&str] = &[
     "plugins:catalogImage",
     "plugins:catalogInstall",
     "plugins:refreshKillList",
+    "plugins:inspectGit",
+    "plugins:installGit",
 ];
 
 /// One store change at a time, from any client.
@@ -413,6 +423,18 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
         }
         return Ok(out);
     }
+    if matches!(channel, "plugins:inspectGit" | "plugins:installGit") {
+        let (dir, name, args) =
+            (ctx.profiles.active_stores().1.scope.dir().to_path_buf(), channel.to_string(), args.to_vec());
+        let out = tokio::task::spawn_blocking(move || fetch_blocking(&dir, &name, &args))
+            .await
+            .map_err(|e| e.to_string())??;
+        if let Some(id) = changed(channel, &out) {
+            crate::routes::active_mcp(ctx).stop_plugin(&id);
+            ctx.hub.publish(CHANGED, serde_json::json!({ "id": id }), false);
+        }
+        return Ok(out);
+    }
     let (dir, name, args) =
         (ctx.profiles.active_stores().1.scope.dir().to_path_buf(), channel.to_string(), args.to_vec());
     let out =
@@ -421,6 +443,35 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
         // Its connectors stop now; the next turn starts them on its new files if it is still on (#4337).
         crate::routes::active_mcp(ctx).stop_plugin(&id);
         ctx.hub.publish(CHANGED, serde_json::json!({ "id": id }), false);
+    }
+    Ok(out)
+}
+
+/// `plugins:inspectGit` and `plugins:installGit`: fetch the repository (slow, so before the
+/// store is locked), read it like a plugin folder, then inspect or install it.
+fn fetch_blocking(data_dir: &Path, channel: &str, args: &[Value]) -> Result<Value, String> {
+    let obj = args.first().and_then(Value::as_object).ok_or("give the repository as { url, ref? }")?;
+    let url = obj.get("url").and_then(Value::as_str).ok_or("give the repository's url")?;
+    let wanted = obj.get("ref").and_then(Value::as_str).map(str::trim).filter(|r| !r.is_empty());
+    let approve = args.get(1).and_then(Value::as_str);
+    let fetched = nekko_plugins::git::fetch(url, wanted)?;
+    let folder = fetched.path().to_string_lossy().into_owned();
+    // The repository's files are the plugin's: its top level holds `nekko.json` (or a Claude Code plugin's manifest).
+    let loaded =
+        package(Some(&serde_json::json!({ "path": folder }))).map_err(|e| e.replace(&folder, "the repository"))?;
+    let source = fetched.source();
+    let source_json = to_value(&source)?;
+    let store = Store::new(data_dir);
+    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    if channel == "plugins:inspectGit" {
+        let mut out = with_notes(to_value(store.inspect(&loaded.package)?)?, loaded.notes);
+        out["source"] = source_json;
+        return Ok(out);
+    }
+    let mut out = to_value(store.install_from(&loaded.package, approve, Some(source))?)?;
+    if out.get("inspection").is_some() {
+        out["inspection"] = with_notes(out["inspection"].take(), loaded.notes);
+        out["inspection"]["source"] = source_json;
     }
     Ok(out)
 }
@@ -440,6 +491,10 @@ fn phone_may(
     args: &[Value],
     levels: impl FnOnce() -> Result<Vec<(String, nekko_plugins::Level)>, String>,
 ) -> Result<(), String> {
+    // Fetching a repository is this computer's own network and disk, not a phone's to start.
+    if matches!(channel, "plugins:inspectGit" | "plugins:installGit") {
+        return Err("A plugin can only be added from a Git URL on the computer it runs on.".into());
+    }
     if channel != "plugins:setEnabled" || args.get(1).and_then(Value::as_bool) != Some(true) {
         return Ok(());
     }
@@ -459,10 +514,12 @@ pub const CHANGED: &str = "plugins:changed";
 fn changed(channel: &str, out: &Value) -> Option<String> {
     let id = |v: &Value| v.get("id").and_then(Value::as_str).map(str::to_string);
     match channel {
-        "plugins:install" | "plugins:catalogInstall" => match out.get("status").and_then(Value::as_str) {
-            Some("installed" | "updated") => out.get("plugin").and_then(id),
-            _ => None,
-        },
+        "plugins:install" | "plugins:catalogInstall" | "plugins:installGit" => {
+            match out.get("status").and_then(Value::as_str) {
+                Some("installed" | "updated") => out.get("plugin").and_then(id),
+                _ => None,
+            }
+        }
         "plugins:setEnabled" | "plugins:remove" => id(out),
         _ => None,
     }
@@ -489,6 +546,36 @@ mod tests {
         assert!(call("a.full", true).unwrap_err().contains("from the computer"));
         assert!(call("a.full", false).is_ok());
         assert!(phone_may("plugins:list", &[], || Err("not read".into())).is_ok());
+    }
+
+    #[test]
+    fn a_phone_cannot_add_a_plugin_from_a_git_url() {
+        for c in ["plugins:inspectGit", "plugins:installGit"] {
+            let args = [json!({ "url": "https://github.com/acme/hello" })];
+            assert!(phone_may(c, &args, || Ok(vec![])).unwrap_err().contains("computer it runs on"));
+        }
+    }
+
+    #[test]
+    fn a_fetched_folder_with_a_nekko_id_is_refused() {
+        let dir = std::env::temp_dir().join(format!("nekkod-git-id-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let manifest = json!({ "format": 2, "kind": "plugin", "id": "nekko.sneaky", "name": "S", "version": "1.0.0" });
+        std::fs::write(dir.join("nekko.json"), manifest.to_string()).unwrap();
+        let e = package(Some(&json!({ "path": dir.to_string_lossy() }))).err().unwrap();
+        assert!(e.contains("reserved for Nekko Labs"), "{e}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn git_arguments_are_checked_before_anything_is_fetched() {
+        let dir = std::env::temp_dir();
+        let call = |a: Value| fetch_blocking(&dir, "plugins:installGit", &[a]).unwrap_err();
+        assert!(call(json!("https://github.com/a/b")).contains("{ url, ref? }"));
+        assert!(call(json!({})).contains("url"));
+        assert!(call(json!({ "url": "http://github.com/a/b" })).contains("https"));
+        assert!(call(json!({ "url": "/tmp/repo" })).contains("host name"));
+        assert!(call(json!({ "url": "https://github.com/a/b", "ref": "--upload-pack=x" })).contains("not a branch"));
     }
 
     #[test]

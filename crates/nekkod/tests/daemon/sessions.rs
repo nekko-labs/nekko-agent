@@ -1513,3 +1513,46 @@ async fn session_create_makes_the_chat_in_the_profile_it_names() {
     assert_eq!(stored["profileId"], "p_work", "written with the chat");
     let _ = std::fs::remove_dir_all(&data);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn composer_draft_http_auth_cas_and_sweep() {
+    let d = start();
+    let (_, created) = post(d.port, "session:create", json!([]), Some(TOKEN)).await;
+    let id = created["id"].as_str().unwrap();
+    let get = "session:getComposerDraft";
+    let set = "session:setComposerDraft";
+    assert_eq!(post(d.port, get, json!([id]), None).await.0, 401);
+    assert_eq!(post(d.port, set, json!([id, "", null]), None).await.0, 401);
+    assert_eq!(post(d.port, get, json!([id]), Some(TOKEN)).await, (200, json!({ "revision": "", "draft": null })));
+    assert_eq!(post(d.port, set, json!([id, ""]), Some(TOKEN)).await.0, 400);
+    let draft = json!({ "text": "unsent secret", "images": ["data:image/png;base64,AAAA"], "videos": [] });
+    let (status, ack) = post(d.port, set, json!([id, "", draft]), Some(TOKEN)).await;
+    assert_eq!(status, 200, "{ack}");
+    let revision = ack["revision"].as_str().unwrap();
+    assert!(!revision.is_empty());
+    assert_eq!(ack, json!({ "revision": revision }));
+    let response = reqwest::Client::new()
+        .post(format!("http://127.0.0.1:{}/api/{get}", d.port))
+        .bearer_auth(TOKEN)
+        .json(&json!({ "args": [id] }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.headers()["cache-control"], "no-store");
+    assert_eq!(response.json::<Value>().await.unwrap(), json!({ "revision": revision, "draft": draft }));
+    let (status, stale) = post(d.port, set, json!([id, "", null]), Some(TOKEN)).await;
+    assert_eq!(status, 400);
+    assert!(stale["error"].as_str().unwrap().starts_with("composer-draft-conflict:"));
+    let (_, summaries) = post(d.port, "sessions:summaries", json!([]), Some(TOKEN)).await;
+    assert_eq!(summaries[0]["hasComposerDraft"], true);
+    assert!(!summaries.to_string().contains("unsent secret"));
+    let (_, session) = post(d.port, "session:get", json!([id]), Some(TOKEN)).await;
+    assert_eq!(session, created);
+    let sweep = json!([id, { "onlyIfNoComposerDraft": true }]);
+    let (status, protected) = post(d.port, "session:delete", sweep.clone(), Some(TOKEN)).await;
+    assert_eq!(status, 400);
+    assert!(protected["error"].as_str().unwrap().starts_with("composer-draft-present:"));
+    assert_eq!(post(d.port, set, json!([id, revision, null]), Some(TOKEN)).await.0, 200);
+    assert_eq!(post(d.port, "session:delete", sweep, Some(TOKEN)).await.0, 200);
+    assert_eq!(post(d.port, get, json!([id]), Some(TOKEN)).await.0, 400);
+}

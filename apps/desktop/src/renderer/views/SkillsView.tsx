@@ -32,7 +32,8 @@ import {
   normalizeInstallTarget,
 } from '@nekko-agent/shared';
 import { useShallow } from 'zustand/react/shallow';
-import { useStore } from '../store.js';
+import { useStore, type SkillsTab } from '../store.js';
+import { SavedPromptsTab } from '../components/SavedPromptsTab.js';
 import { StarIcon, SendIcon, CloseIcon, BinocularsIcon, WrenchIcon, BranchIcon, BoltIcon, DownloadIcon, GridIcon } from '../icons.js';
 import { hasAppChrome } from '../chrome.js';
 import { formatCount } from '../components/runtimes/verdict.js';
@@ -78,31 +79,35 @@ function describeEdges(nodeId: string, workflow: SkillWorkflow): string[] {
   return notes;
 }
 
-type Tab = 'library' | 'market';
+type Tab = SkillsTab;
+const TAB_LABEL: Record<Tab, string> = { library: 'Library', market: 'Marketplace', prompts: 'Saved prompts' };
 
 export function SkillsView() {
-  const [tab, setTab] = useState<Tab>('library');
+  // The tab a jump from the Mode panel asked for; switching tabs by hand is local.
+  const requested = useStore((s) => s.skillsTab);
+  const [tab, setTab] = useState<Tab>(requested);
+  useEffect(() => setTab(requested), [requested]);
   const intro = usePageIntro('skills');
   return (
     <div className="flex h-full min-h-0 flex-col">
       {intro.show && <PageIntro guide={SKILLS_GUIDE} onClose={intro.close} />}
       <div className="settings-bar border-b border-line">
         <div className="mx-auto flex max-w-5xl items-center gap-1 px-4 py-2">
-          {(['library', 'market'] as Tab[]).map((k) => (
+          {(['library', 'market', 'prompts'] as Tab[]).map((k) => (
             <button
               key={k}
               className={`rounded-lg border px-3 py-1 text-xs transition ${tab === k ? 'border-transparent' : 'border-line text-ink-faint hover:text-ink'}`}
               style={tab === k ? { background: 'var(--accent-soft)', color: 'var(--accent)' } : undefined}
               onClick={() => setTab(k)}
             >
-              {k === 'library' ? 'Library' : 'Marketplace'}
+              {TAB_LABEL[k]}
             </button>
           ))}
           <span className="ml-auto" />
           <PageGuideButton name="Skills" onClick={intro.open} />
         </div>
       </div>
-      {tab === 'library' ? <LibraryTab /> : <MarketplaceTab />}
+      {tab === 'library' ? <LibraryTab /> : tab === 'market' ? <MarketplaceTab /> : <SavedPromptsTab />}
     </div>
   );
 }

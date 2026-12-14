@@ -25,3 +25,13 @@ Implemented: the closed model picker reserves the selected model name before the
 **User intent:** "effort shouldn't have a label. it should just be the gauge. Let's combine it with the model selection... similar to the phone version."
 
 Implemented: the composer's model chip reads `[effort gauge] model name ▾`, matching the phone's Model and effort button. There is no separate Effort control or "Effort" word on the bar. The chip opens the model menu, which now has an **Effort** section under the list: one compact row with a slider that steps through provider-advertised levels and shows the current level on the right. No inline level description or token explanation takes space from the model list. Provider default still offers an explicit first choice when needed. If the model has no reported choices, the row shows **Unavailable** instead of a slider. Hover the current value for context about inherited effort or why it is unavailable. The gauge's level is in its tooltip and the chip's accessible name. When Simple mode hides the model but keeps effort, the gauge stands alone on the bar, still without a label. The New agent window's picker keeps its standalone gauge, also without the label. Verified by unit tests and a hidden fixture capture of a wall window in Expert mode (menu open); the Local Web UI shares this renderer and was not captured separately.
+
+## Keep the model picker in view and models under their provider (#4858)
+
+**User intent:** See the full desktop picker in short windows, keep the model chip less raised, and find a model such as GPT-6.3 under OpenAI even after picking it from a shortcut.
+
+- Keep the picker within the viewport. Place it next to the trigger when the list has room; otherwise use the window's available height. The list scrolls to later rows without pushing Effort out of the popup. In extreme heights, the whole popup can also scroll.
+- Selecting or starring a catalog model never moves it out of its provider list. Recent and Starred are additional shortcuts, subject to the existing account and search filters. Older models not surfaced by these shortcuts can still be found under Show more or via search.
+- Soften the chip's shadow and top highlight without changing its height or open and focus states. The shorter composer control height is tracked separately in #4855.
+
+**Status:** Implemented in the shared desktop renderer. No change to provider catalog requests, saved selections, permissions, or telemetry. Packaged desktop and the Local Web UI are not independently verified.

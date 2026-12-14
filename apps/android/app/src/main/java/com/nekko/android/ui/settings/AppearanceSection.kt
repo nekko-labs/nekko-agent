@@ -30,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,7 +58,11 @@ import com.nekko.android.ui.components.SectionHeader
 import com.nekko.android.ui.theme.Nekko
 import com.nekko.android.ui.theme.ThemeChoice
 import com.nekko.android.ui.theme.ThemeIcons
+import com.nekko.android.ui.theme.PluginThemes
 import com.nekko.android.ui.theme.ThemePreset
+import com.nekko.protocol.Channels
+import com.nekko.protocol.PluginTheme
+import kotlinx.coroutines.CancellationException
 
 /**
  * Settings → Appearance (the iPhone's): the theme, picked from the desktop's
@@ -122,8 +127,19 @@ fun AppearanceSection(deps: SettingsDeps) {
             modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp),
         )
     }
+    val pluginThemes by themePrefs.pluginThemes.collectAsStateWithLifecycle()
+    // Read the computer's plugin themes when the picker opens; offline keeps the last ones.
+    LaunchedEffect(picking) {
+        if (!picking) return@LaunchedEffect
+        try {
+            themePrefs.setPluginThemes(PluginTheme.list(deps.repo.caller.call(Channels.PLUGINS_CONTRIBUTIONS)))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+    }
     if (picking) {
-        ThemeDialog(choice, onDismiss = { picking = false }) { themePrefs.set(it); picking = false }
+        ThemeDialog(choice, pluginThemes, onDismiss = { picking = false }) { themePrefs.set(it); picking = false }
     }
 }
 
@@ -171,7 +187,7 @@ private fun ThemeGlyph(icon: Int, preset: ThemePreset?, accent: Long?) {
 
 /** The desktop's themes: following this phone, Light, Dark, the named presets and the experimental families. */
 @Composable
-private fun ThemeDialog(choice: ThemeChoice, onDismiss: () -> Unit, onPick: (ThemeChoice) -> Unit) {
+private fun ThemeDialog(choice: ThemeChoice, pluginThemes: List<PluginTheme>, onDismiss: () -> Unit, onPick: (ThemeChoice) -> Unit) {
     val p = Nekko.palette
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -183,6 +199,12 @@ private fun ThemeDialog(choice: ThemeChoice, onDismiss: () -> Unit, onPick: (The
                 ChoiceRow(stringResource(R.string.appearance_dark), null, ThemePreset.find("dark"), null, choice == ThemeChoice.DARK, "theme.dark") { onPick(ThemeChoice.DARK) }
                 Heading(stringResource(R.string.appearance_presets))
                 ThemePreset.named.forEach { t -> ChoiceRow(t.label, null, t, null, choice.id == t.id, "theme.${t.id}") { onPick(ThemeChoice(t.id)) } }
+                if (pluginThemes.isNotEmpty()) {
+                    Heading(stringResource(R.string.appearance_from_plugins))
+                    pluginThemes.forEach { t ->
+                        ChoiceRow(t.label, t.pluginName, PluginThemes.preset(t), null, choice.id == t.id, "theme.${t.id}", icon = null) { onPick(ThemeChoice(t.id)) }
+                    }
+                }
                 Heading(stringResource(R.string.appearance_experimental))
                 ThemePreset.families.forEach { (family, versions) ->
                     Text(family, style = MaterialTheme.typography.labelMedium, color = p.inkSoft, modifier = Modifier.padding(start = 12.dp, top = 8.dp))

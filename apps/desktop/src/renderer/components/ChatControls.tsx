@@ -506,7 +506,7 @@ export function ChatControls({
         <button
           ref={modeButton}
           data-chat-mode-button
-          className="ctl-menu max-w-full overflow-hidden whitespace-nowrap"
+          className="ctl-menu lifted-chip max-w-full overflow-hidden whitespace-nowrap"
           onClick={() => setModeOpen((o) => !o)}
           aria-haspopup="dialog"
           aria-expanded={modeOpen}

@@ -480,6 +480,64 @@ async fn exact_model_guidance_follows_the_admitted_route_and_keeps_the_cache_pre
     assert_eq!(first, &second[..first.len()], "unchanged overlay leaves the prior request prefix intact");
 }
 
+/// A chat's picked skills and saved prompts reach the model in the system prompt, once each in pick
+/// order, from any send (this one is a plain `chat:send`, as a phone's or an automation's is), and a chat
+/// that picked nothing gets none of that text.
+#[tokio::test(flavor = "multi_thread")]
+async fn picked_skills_and_saved_prompts_ride_in_the_system_prompt_once() {
+    let session = |id: &str, extra: Value| {
+        let mut s = json!({
+            "id": id, "title": id, "workspaceId": "w1", "executionMode": "unified",
+            "messages": [], "createdAt": 1, "updatedAt": 1, "providerId": "p1", "modelId": "synthetic"
+        });
+        for (k, v) in extra.as_object().unwrap() {
+            s[k] = v.clone();
+        }
+        s
+    };
+    let rig = turn_rig(
+        "picked-in-system-prompt",
+        session(
+            "s_picked",
+            json!({ "approachSkills": ["plan", "gone", "plan"], "savedPromptIds": ["p1", "nope", "p1"] }),
+        ),
+    );
+    let model = scripted_model(vec![say_text("one"), say_text("two")]).await;
+    write_settings(
+        &rig,
+        json!({
+            "providers": [{ "id": "p1", "kind": "openai-compat", "label": "p1", "enabled": true, "baseUrl": format!("http://127.0.0.1:{}/v1", model.port) }],
+            "workspaces": [{"id": "w1", "name": "project", "path": rig.workspace.to_string_lossy()}],
+            "prompts": [{ "id": "p1", "name": "Brief", "body": "Answer in two sentences, no more." }, { "id": "p2", "name": "Other", "body": "This prompt was never picked." }]
+        }),
+    )
+    .await;
+    // A second chat that picked nothing, written beside the first.
+    std::fs::write(
+        rig.data.join("sessions").join("s_plain.json"),
+        serde_json::to_vec(&session("s_plain", json!({}))).unwrap(),
+    )
+    .unwrap();
+    for id in ["s_picked", "s_plain"] {
+        let opts = json!({"sessionId": id, "providerId": "p1", "modelId": "synthetic", "text": "hello"});
+        let (status, body) = post(rig.d.port, "chat:send", json!([opts]), Some(TOKEN)).await;
+        assert_eq!((status, body), (200, Value::Null));
+    }
+    let requests = turn_requests(&model);
+    assert_eq!(requests.len(), 2);
+    let picked = requests[0]["messages"][0]["content"].as_str().unwrap();
+    let plain = requests[1]["messages"][0]["content"].as_str().unwrap();
+    let plan = "Create a detailed, step-by-step implementation plan for:";
+    assert_eq!(picked.matches(plan).count(), 1, "the skill's text, once");
+    assert_eq!(picked.matches("Answer in two sentences, no more.").count(), 1, "the prompt's text, once");
+    assert!(picked.find(plan) < picked.find("Answer in two sentences"), "skills come before saved prompts");
+    assert!(!picked.contains("This prompt was never picked."), "only the picked prompts ride in the turn");
+    assert!(
+        !plain.contains(plan) && !plain.contains("Answer in two sentences"),
+        "a chat that picked nothing gets neither"
+    );
+}
+
 /// A model reply of `n` text chunks (`word0 word1 ...`), then a stop.
 fn slow_text(word: &str, n: usize) -> String {
     let mut chunks: Vec<Value> = (0..n)

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Translated from values/strings_plugins.xml. -->
+<resources>
+    <string name="plugins_title">プラグイン</string>
+    <string name="plugins_detail">一覧を見て、オン・オフを切り替えます</string>
+    <string name="plugins_connect">%1$s に接続すると、そのプラグインを表示できます。</string>
+    <string name="plugins_none">%1$s にはまだプラグインがありません。コンピューターで追加してください。</string>
+    <string name="plugins_level_style">スタイル</string>
+    <string name="plugins_level_mod">Mod</string>
+    <string name="plugins_level_full">フルアクセス</string>
+    <string name="plugins_turn_on_at_computer">コンピューターでオンにしてください</string>
+    <string name="plugins_blocked">Nekko により停止: %1$s</string>
+    <string name="plugins_blocked_no_reason">Nekko により停止</string>
+    <string name="plugins_load_failed">プラグインを読み込めませんでした。</string>
+    <string name="plugins_change_failed">プラグインを変更できませんでした。</string>
+    <string name="plugins_footer">プラグインのインストールと削除はコンピューターで行います。フルアクセスのプラグインはコンピューターでのみオンにできますが、ここでオフにできます。</string>
+    <string name="appearance_from_plugins">プラグインから</string>
+</resources>

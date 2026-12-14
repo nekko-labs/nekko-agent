@@ -33,7 +33,7 @@ let host: HTMLDivElement;
 afterEach(() => { act(() => root?.unmount()); root = undefined; __resetSessionCache(); __resetLiveRuns(); });
 
 /** Mount a pane whose transcript arrives when `answer` is called. */
-async function mountPane() {
+async function mountPane(sessionId = 'chat-1', computers: unknown[] = []) {
   let answer!: (s: Session | null) => void;
   const response = new Promise<Session | null>((resolve) => { answer = resolve; });
   const getSession = vi.fn((_id: string) => response);
@@ -46,13 +46,13 @@ async function mountPane() {
     getGitStatus: async () => ({ repo: false }),
   } as Record<string, unknown>, { get: (t, k: string) => (k in t ? t[k] : (k.startsWith('on') ? () => () => {} : async () => null)) });
   (window as unknown as { nekko: unknown }).nekko = bridge;
-  useStore.setState({ providers: [{ id: 'p', name: 'Local', kind: 'openai-compatible', baseUrl: 'http://127.0.0.1:1', enabled: true }] as never, models: [{ id: 'm', name: 'm', providerId: 'p' }] as never, sessions: [] });
+  useStore.setState({ providers: [{ id: 'p', name: 'Local', kind: 'openai-compatible', baseUrl: 'http://127.0.0.1:1', enabled: true }] as never, models: [{ id: 'm', name: 'm', providerId: 'p' }] as never, sessions: [], computers: computers as never });
   host = document.createElement('div');
   root = createRoot(host);
-  await act(async () => { root!.render(<ChatPane sessionId="chat-1" />); });
+  await act(async () => { root!.render(<ChatPane sessionId={sessionId} />); });
   const settle = (s: Session | null) => act(async () => {
     // The pane requests the transcript after paint. Don't reply before it asks.
-    await vi.waitFor(() => expect(getSession).toHaveBeenCalledWith('chat-1'), { interval: 10 });
+    await vi.waitFor(() => expect(getSession).toHaveBeenCalledWith(sessionId), { interval: 10 });
     answer(s);
   });
   return { settle };
@@ -82,5 +82,17 @@ describe('a chat loading its messages', () => {
     expect(skeleton()).not.toBeNull();
     await settle(null);
     expect(skeleton()).toBeNull();
+  });
+
+  it("says the chat waits for its computer, rather than a skeleton that never resolves, when that computer is offline", async () => {
+    await mountPane('@mac2:chat-1', [{ id: 'mac2', name: 'gomi', state: 'offline', route: null, read: true, change: true }]);
+    expect(skeleton()).toBeNull();
+    expect(host.querySelector('[data-chat-away]')?.textContent).toContain('on gomi');
+  });
+
+  it('keeps the skeleton while its computer is still connecting', async () => {
+    await mountPane('@mac2:chat-1', [{ id: 'mac2', name: 'gomi', state: 'connecting', route: null, read: true, change: true }]);
+    expect(skeleton()).not.toBeNull();
+    expect(host.querySelector('[data-chat-away]')).toBeNull();
   });
 });
