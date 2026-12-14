@@ -9,6 +9,7 @@
  */
 import {api, signIn, useToken} from './account/session.js';
 import {el} from './account/ui.js';
+import {startReview} from './review.js';
 
 const VERSION = 1, NONCE = 12, TAG = 16;
 
@@ -266,6 +267,7 @@ export function show(doc, root, file, link) {
     if (view.dataset.loaded != null) return;
     clearTimeout(fallback);
     view.dataset.loaded = '';
+    if (file.feedback) void startReview(view, link, file.revision);
     // A landing page or a downloaded file is not an active viewer.
     if (doc.defaultView.crypto.randomUUID) {
       const visit = doc.defaultView.crypto.randomUUID();
@@ -370,15 +372,16 @@ export async function run(doc, loc) {
       await wait(pace.step);
       await leave(root);
     }
-    ready(doc, root, link, file);
+    ready(doc, root, link, { ...file, feedback: sealed.feedback, revision: sealed.revision });
   };
+  let guest = false;
   const askToSignIn = () => {
     root.replaceChildren();
     const box = el('div', null, root);
     box.className = 'share-message';
     box.dataset.shareState = 'sign-in';
-    const open = (accessToken, as) => api('/v1/s/' + link.id + '/open', 'POST', {
-      accessToken, label: 'Nekko account web', ...(as ? {as} : {}), ...(as === 'account' ? {terms: TERMS_SHOWN} : {}),
+    const open = (accessToken, as, profile) => api('/v1/s/' + link.id + '/open', 'POST', {
+      accessToken, ...profile, label: 'Nekko account web', ...(as ? {as} : {}), ...(as === 'account' ? {terms: TERMS_SHOWN} : {}),
     });
     // An account signs in; someone invited without one chooses (decision 0177); the file opens either way.
     const opened = async (answer, accessToken) => {
@@ -387,14 +390,15 @@ export async function run(doc, loc) {
       return openFile(answer);
     };
     signIn(box, again, null, () => message(root, 'denied', {label: 'Use another account', run: askToSignIn}), {
-      title: 'Sign in to open this file',
-      detail: 'Enter the email address it was shared with. We’ll send you a code. No account yet? You can make one next.',
+      guest,
+      title: guest ? 'Help people know who you are' : 'Sign in to open this file',
+      detail: guest ? 'Verify your email to open this file. Nekko saves your email and optional name for future visits. Reviewers see your name or a guest label, not your email.' : 'Enter the email address it was shared with. We’ll send you a code. No account yet? You can make one next.',
       // A provider's round trip would come back without the link's key.
       emailOnly: true,
       newAddress: true,
-      verified: async (accessToken) => {
+      verified: async (accessToken, profile) => {
         try {
-          await opened(await open(accessToken), accessToken);
+          await opened(await open(accessToken, undefined, profile), accessToken);
         } catch (e) {
           if (e.status === 403) return message(root, 'denied', {label: 'Use another address', run: askToSignIn});
           if (e.status === 410) return message(root, 'gone');
@@ -428,7 +432,7 @@ export async function run(doc, loc) {
   try {
     sealed = await api('/v1/s/' + link.id);
   } catch (e) {
-    if (e.status === 401) return askToSignIn();
+    if (e.status === 401) { guest = e.access === 'link'; return askToSignIn(); }
     if (e.status === 403) return message(root, 'denied', {label: 'Use another account', run: askToSignIn});
     if (e.status === 404 || e.status === 410) return message(root, 'gone');
     return message(root, 'unavailable', {label: 'Try again', run: again});

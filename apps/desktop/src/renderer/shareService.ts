@@ -12,6 +12,7 @@ export type Role = 'viewer' | 'editor';
 export interface Person { email: string; name: string | null; role: Role; openedAt?: string | null }
 export interface Org { id: string; name: string }
 export interface ShareDetail {
+  feedback?: boolean; hosted?: boolean;
   id: string; revision: number; updatedAt: string; deletedAt: string | null;
   access: Access; linkRole: Role; org: Org | null; people: Person[]; emailed?: number;
 }
@@ -80,10 +81,10 @@ const api = <T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: 
   window.nekko.cloudApi(method, path, body) as Promise<T>;
 
 /** Shares `path` for the first time with the access chosen, and remembers it. */
-export async function createShare(path: string, general: { access: Access; linkRole: Role; orgId?: string | null }): Promise<ShareRecord> {
+export async function createShare(path: string, general: { feedback?: boolean; access: Access; linkRole: Role; orgId?: string | null }): Promise<ShareRecord> {
   const file = await readForShare(path);
   const { blob, key } = await sealFile(file);
-  const made = await api<{ id: string; revision: number }>('POST', '/v1/shares', { blob, access: general.access, linkRole: general.linkRole, ...(general.orgId ? { orgId: general.orgId } : {}) });
+  const made = await api<{ id: string; revision: number }>('POST', '/v1/shares', { blob, access: general.access, linkRole: general.linkRole, ...(general.feedback !== undefined ? { feedback: general.feedback } : {}), ...(general.orgId ? { orgId: general.orgId } : {}) });
   const rec = { id: made.id, key, revision: made.revision, digest: await digest(file.bytes), updatedAt: new Date().toISOString() };
   remember(path, rec);
   return rec;
@@ -138,8 +139,8 @@ export function startShareRefresh(): () => void {
 }
 
 export const shareDetail = (id: string) => api<ShareDetail>('GET', `/v1/shares/${id}`);
-export const setAccess = (id: string, general: { access: Access; linkRole: Role; orgId?: string | null }) =>
-  api<ShareDetail>('PUT', `/v1/shares/${id}/access`, { access: general.access, linkRole: general.linkRole, ...(general.orgId ? { orgId: general.orgId } : {}) });
+export const setAccess = (id: string, general: { feedback?: boolean; access: Access; linkRole: Role; orgId?: string | null }) =>
+  api<ShareDetail>('PUT', `/v1/shares/${id}/access`, { access: general.access, linkRole: general.linkRole, ...(general.feedback !== undefined ? { feedback: general.feedback } : {}), ...(general.orgId ? { orgId: general.orgId } : {}) });
 /** The whole people list; with `notify`, the newly added get an email with the link. */
 export const setPeople = (rec: ShareRecord, people: Array<{ email: string; role: Role }>, notify?: { title: string; note?: string }) =>
   api<ShareDetail>('PUT', `/v1/shares/${rec.id}/people`, { people, ...(notify ? { notify: { link: shareLink(rec), title: notify.title.slice(0, 120), ...(notify.note ? { note: notify.note } : {}) } } : {}) });

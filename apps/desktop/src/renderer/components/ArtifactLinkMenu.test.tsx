@@ -23,10 +23,11 @@ describe('copy link', () => {
     expect(toast).toHaveBeenCalledWith('error', expect.any(String));
   });
 
-  it('shows a visible Copy link button', () => {
+  it('shows a primary Share action', () => {
     const out = renderToStaticMarkup(<CopyLinkButton path="/a.html" />);
-    expect(out).toContain('Copy link');
-    expect(out).toContain('data-copy-link');
+    expect(out).toContain('Share');
+    expect(out).toContain('btn-primary');
+    expect(out).toContain('data-share-open');
   });
 });
 
