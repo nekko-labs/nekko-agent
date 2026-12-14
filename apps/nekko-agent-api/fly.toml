@@ -25,7 +25,7 @@ primary_region = "iad"   # next to Neon's aws-us-east-1
 
 [env]
   PORT = "8080"
-  ALLOWED_ORIGINS = "https://nekkoagent.com,https://www.nekkoagent.com"
+  ALLOWED_ORIGINS = "https://nekkoagent.com,https://www.nekkoagent.com,https://app.nekkoagent.com"
   FLY_MACHINES_APP = "nekko-cloud-machines"
   NEKKO_RELAY_URL = "wss://nekko-agent-relay.fly.dev"
   PUBLIC_URL = "https://nekko-agent-api.fly.dev"
