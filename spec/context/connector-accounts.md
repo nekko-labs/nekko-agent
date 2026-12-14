@@ -5,7 +5,7 @@ area: context
 
 # Connector accounts: sign in with the service, several accounts each
 
-`[engine implemented 2026-12-14, #4973: sign-in, several accounts, refresh, reads, unit-tested against stub services; the desktop wizard lands next; not yet checked against any live service, and no OAuth apps are registered yet]`
+`[implemented 2026-12-14, #4973: engine and desktop wizard, unit-tested and captured against stub services; not yet checked against any live service, and no OAuth apps are registered yet, so release builds show each service's key steps]`
 
 **User intent:** connect Google, Microsoft, Jira, Linear, Trello and Discord the way apps connect: sign in with the service in the browser, choose which of its products to connect, choose what inside each one, and add a second or third account (personal and work) the same way. No API keys to find and paste for these six.
 
