@@ -40,14 +40,16 @@ export interface Customizations {
   /**
    * How the message box is drawn on this computer (#4958): today's card, or a
    * panel docked at the bottom like a terminal panel. Never syncs or exports.
+   * null: never chosen here, so the arrangement a plugin theme names (#4960)
+   * may decide. The person's own choice always wins over it.
    */
-  composerStyle?: ComposerStyle;
+  composerStyle?: ComposerStyle | null;
   /**
    * How Nekko's own Agents page shows open chats on this computer: the board
    * (default) or tabs across the top. Never syncs or exports. A plugin layout
-   * replaces either.
+   * replaces either. null: never chosen here, as for `composerStyle`.
    */
-  agentsView?: AgentsView;
+  agentsView?: AgentsView | null;
 }
 
 export type ComposerStyle = 'card' | 'panel';
