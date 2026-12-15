@@ -67,6 +67,15 @@ it('keeps an unchanged provider list, so nothing re-renders for it', async () =>
   expect(useStore.getState().providers[0].enabled).toBe(false);
 });
 
+it('opens at once on a known provider while the provider list is still loading', async () => {
+  const listProviders = vi.fn(() => new Promise(() => {}));
+  window.nekko = { listProviders, createSession: vi.fn().mockResolvedValue(created) } as unknown as typeof window.nekko;
+  useStore.setState({ providersLoaded: true, providers: [{ id: 'p', kind: 'chatgpt', enabled: true }] as any, activeSessionId: null });
+  await useStore.getState().newChat();
+  expect(useStore.getState().activeSessionId).toBe(created.id);
+  expect(listProviders).toHaveBeenCalledOnce();
+});
+
 it('routes an unconfigured first agent to setup without creating an empty session', async () => {
   window.nekko = { listProviders: vi.fn().mockResolvedValue([{ id: 'nekko-engine', kind: 'llamacpp', enabled: true }]), listModels: vi.fn().mockResolvedValue([]), createSession: vi.fn() } as unknown as typeof window.nekko;
   await useStore.getState().newChat();
