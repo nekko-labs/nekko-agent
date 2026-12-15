@@ -43,6 +43,30 @@ describe('new-chat first frame', () => {
   });
 });
 
+it('lets go of the old message box before the new chat replaces it', () => {
+  const blur = vi.fn();
+  class FakeElement { closest(selector: string) { return selector === '.composer' ? this : null; } blur() { blur(); } }
+  vi.stubGlobal('HTMLElement', FakeElement);
+  vi.stubGlobal('document', { activeElement: new FakeElement() });
+  try {
+    useStore.getState().showNewChat(created.id);
+    expect(blur).toHaveBeenCalledOnce();
+    expect(useStore.getState().activeSessionId).toBe(created.id);
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it('keeps an unchanged provider list, so nothing re-renders for it', async () => {
+  const providers = [{ id: 'p', kind: 'chatgpt', enabled: true }];
+  window.nekko = { listProviders: vi.fn().mockResolvedValue(structuredClone(providers)), listModels: vi.fn().mockResolvedValue([]) } as unknown as typeof window.nekko;
+  useStore.setState({ providers: providers as any, models: [{ id: 'm' }] as any });
+  await useStore.getState().refreshProviders();
+  expect(useStore.getState().providers).toBe(providers);
+  window.nekko.listProviders = vi.fn().mockResolvedValue([{ ...providers[0], enabled: false }]);
+  await useStore.getState().refreshProviders();
+  expect(useStore.getState().providers).not.toBe(providers);
+  expect(useStore.getState().providers[0].enabled).toBe(false);
+});
+
 it('routes an unconfigured first agent to setup without creating an empty session', async () => {
   window.nekko = { listProviders: vi.fn().mockResolvedValue([{ id: 'nekko-engine', kind: 'llamacpp', enabled: true }]), listModels: vi.fn().mockResolvedValue([]), createSession: vi.fn() } as unknown as typeof window.nekko;
   await useStore.getState().newChat();

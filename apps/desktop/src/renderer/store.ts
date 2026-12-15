@@ -742,7 +742,8 @@ const createdAtSeq = new Map<string, number>();
  * shows.
  */
 function releaseComposerFocus(): void {
-  const active = typeof document === 'undefined' ? null : document.activeElement;
+  if (typeof document === 'undefined' || typeof HTMLElement !== 'function') return;
+  const active = document.activeElement;
   if (active instanceof HTMLElement && active.closest('.composer')) active.blur();
 }
 

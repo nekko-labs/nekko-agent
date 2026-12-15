@@ -135,7 +135,7 @@ export function PixelWaveBackground({ wave, visible = true }: { wave: PixelWave;
     };
     // One draw per frame at most, and never inside the commit that mounts the
     // pane: the first draw sizes the canvas and fills every dot, which held up
-    // a new chat's first frame (#5066). The dots fade in a frame later instead.
+    // a new chat's first frame (#5068). The dots fade in a frame later instead.
     let drawFrame = 0;
     const drawSoon = () => {
       if (!drawFrame) drawFrame = requestAnimationFrame(() => { drawFrame = 0; draw(); });

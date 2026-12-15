@@ -164,7 +164,6 @@ function readSidebarWidth(): number {
   return SIDEBAR_DEFAULT_W;
 }
 
-/** The project folder a workspace files under, read off whatever it is about. */
 /** Items by id; the first of a repeated id wins, as a search would find it. */
 function byId<T extends { id: string }>(items: T[]): Map<string, T> {
   const m = new Map<string, T>();
