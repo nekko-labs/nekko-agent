@@ -48,6 +48,8 @@ export interface TitleBarOverlayTheme {
   color: string;
   /** The glyphs themselves. */
   symbolColor: string;
+  /** The theme's `--paper`, for the next launch's window background (#5017). Not part of the overlay. */
+  paper?: string;
 }
 
 /** What the preload bridge exposes as `window.nekkoChrome`. */

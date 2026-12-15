@@ -17,7 +17,7 @@ interface WindowChrome {
   serviceControl: (action: import('../engineChannels.js').ServiceAction) => Promise<import('../engineChannels.js').ServiceStatus>;
   platform: string;
   titleBarHeight: number;
-  setTitleBarOverlay: (theme: { color: string; symbolColor: string }) => void;
+  setTitleBarOverlay: (theme: { color: string; symbolColor: string; paper?: string }) => void;
   /** Absent on a preload older than this page, as in a dev reload. */
   setPageZoom?: (factor: number) => void;
   onPageReloading: (listener: (fadeMs: number) => void) => void;
@@ -60,5 +60,6 @@ export function syncTitleBarOverlay(): void {
   // A theme whose title bar shows the field behind it sets its own overlay colour.
   const color = (css.getPropertyValue('--titlebar-overlay') || css.getPropertyValue('--paper')).trim();
   const symbolColor = css.getPropertyValue('--ink-soft').trim();
-  if (color && symbolColor) windowChrome.setTitleBarOverlay({ color, symbolColor });
+  const paper = css.getPropertyValue('--paper').trim();
+  if (color && symbolColor) windowChrome.setTitleBarOverlay({ color, symbolColor, paper });
 }
