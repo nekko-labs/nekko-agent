@@ -108,7 +108,7 @@ pub async fn gate_folders(
 
 async fn run(call: &ToolCall, ctx: &ToolContext) -> Outcome {
     match call.name.as_str() {
-        "read_file" => read_file(call, ctx),
+        "read_file" => read_file(call, ctx).await,
         "write_file" => write_file(call, ctx).await,
         "edit_file" => edit_file(call, ctx).await,
         "list_dir" => list_dir(call, ctx),
@@ -160,7 +160,7 @@ async fn record_original(ctx: &ToolContext, path: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn read_file(call: &ToolCall, ctx: &ToolContext) -> Outcome {
+async fn read_file(call: &ToolCall, ctx: &ToolContext) -> Outcome {
     let raw_path = arg(call, "path").and_then(|v| v.as_str()).unwrap_or_default();
     let p = resolve_path(arg(call, "path"), ctx)?;
     assert_readable(&p, ctx)?;
@@ -181,9 +181,15 @@ fn read_file(call: &ToolCall, ctx: &ToolContext) -> Outcome {
     // read it always had rather than becoming a note.
     let sniff = nodefs::read_bytes_head(&p, BINARY_SNIFF_BYTES)?;
     let utf16 = sniff.starts_with(&[0xFF, 0xFE]) || sniff.starts_with(&[0xFE, 0xFF]);
-    // A PDF reads as its text, page by page, so a long one can be read in line ranges.
+    // A PDF reads as its text, page by page, so a long one can be read in line
+    // ranges. A scan can take a minute (OCR), so it waits off the async threads.
     let pdf = if sniff.starts_with(b"%PDF-") {
-        match nekko_docs::read_pdf(&p) {
+        let path = p.clone();
+        let read = tokio::select! {
+            read = tokio::task::spawn_blocking(move || nekko_docs::read_document(&path)) => read.unwrap_or_else(|e| Err(e.to_string())),
+            _ = ctx.cancel.cancelled() => Err("Stopped before the PDF was read.".into()),
+        };
+        match read {
             Ok(pdf) => Some(pdf.to_text()),
             Err(e) => return Ok(ToolResult::err(call, e)),
         }

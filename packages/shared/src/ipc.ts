@@ -351,6 +351,11 @@ export const IpcChannels = {
   privacyPreview: 'privacy:preview',
   attachmentImport: 'attachment:import',
   attachmentInspect: 'attachment:inspect',
+  ocrStatus: 'ocr:status',
+  ocrInstall: 'ocr:install',
+  ocrCancelInstall: 'ocr:cancel',
+  ocrUninstall: 'ocr:uninstall',
+  ocrRead: 'ocr:read',
   attachmentNormalizeHeic: 'attachment:normalizeHeic',
   /** A phone's clip, in pieces (#2777); the daemon answers it. */
   attachmentUpload: 'attachment:upload',
@@ -1410,6 +1415,13 @@ export interface NekkoApi {
   importAttachment(sessionId: string, name: string, dataUrl: string): Promise<string>;
   /** What reading an attached PDF gives, for its chip; null for any other file. Never its contents. */
   inspectAttachment(path: string): Promise<import('./attachments.js').AttachmentInspection | null>;
+  ocrStatus(): Promise<import('./attachments.js').OcrStatus>;
+  /** Starts the download and answers at once. */
+  ocrInstall(): Promise<import('./attachments.js').OcrStatus>;
+  ocrCancelInstall(): Promise<void>;
+  ocrUninstall(): Promise<import('./attachments.js').OcrStatus>;
+  /** Read an attached scan or photo now, so the turn does not wait for it. */
+  ocrRead(path: string): Promise<import('./attachments.js').AttachmentInspection>;
   /** Decode supplied photo bytes on the local computer, with no arbitrary path reads. */
   normalizeHeic?(dataUrl: string): Promise<string>;
   /** Reveal/open a path with the OS (desktop) or a URL (web). */

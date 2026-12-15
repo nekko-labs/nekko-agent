@@ -76,6 +76,18 @@ describe('attachmentReading', () => {
   });
 });
 
+describe('attachmentReading with OCR installed', () => {
+  const read = (path: string, ocr: Parameters<typeof attachmentReading>[1]['ocr']) =>
+    attachmentReading(path, { support: blind, inspection: { state: 'scan', pages: 2 }, ocr });
+  it('says a scan is being read, then its pages, and a photo gives its text only', () => {
+    expect(read('/a/scan.pdf', 'reading')).toEqual({ reads: true, label: 'Reading…' });
+    expect(read('/a/scan.pdf', { state: 'text', pages: 2 })).toMatchObject({ reads: true, label: '2 pages', detail: expect.stringContaining('check names') });
+    expect(read('/a/shot.png', { state: 'text', pages: 1 })).toMatchObject({ reads: true, label: 'Text only' });
+    expect(read('/a/cat.jpg', { state: 'scan', pages: 1 })).toEqual({ reads: false, label: 'No clear text' });
+    expect(read('/a/shot.png', { state: 'unreadable', reason: 'Too slow' })).toEqual({ reads: false, label: "Can't read", detail: 'Too slow' });
+  });
+});
+
 describe('names', () => {
   it('names a nameless paste by time and type, and keeps a real name', () => {
     const at = new Date('2026-10-13T10:20:30.000Z');

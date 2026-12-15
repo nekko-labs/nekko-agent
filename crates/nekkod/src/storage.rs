@@ -27,7 +27,7 @@ pub const CACHE_DIRS: &[&str] = &[
 ];
 
 /// Data-folder entries another category counts (or, for `desktop`, splits).
-const COUNTED_ELSEWHERE: &[&str] = &["models", "engine", "runners", "sessions", "attachments"];
+const COUNTED_ELSEWHERE: &[&str] = &["models", "engine", "ocr", "runners", "sessions", "attachments"];
 
 /// Every category, in the page's order; one never measured has `bytes: null`.
 const CATEGORY_IDS: &[&str] = &["worktrees", "runners", "models", "history", "caches", "other"];
@@ -297,7 +297,7 @@ fn device(p: &Path) -> Option<u64> {
 
 /// Bytes of each category measured from the data folder alone: models, caches, other.
 pub fn data_categories(data: &Path, models_dir: Option<&Path>) -> Vec<Value> {
-    let mut models = dir_size(&data.join("models")) + dir_size(&data.join("engine"));
+    let mut models = ["models", "engine", "ocr"].iter().map(|d| dir_size(&data.join(d))).sum::<u64>();
     let (mut elsewhere, mut elsewhere_bytes) = (false, 0);
     if let Some(m) = models_dir.filter(|m| !m.starts_with(data)) {
         let bytes = dir_size(m);
@@ -397,7 +397,8 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let data = d.path();
         file(&data.join("models/m.gguf"), 5000);
-        file(&data.join("engine/mlx/lib.so"), 700);
+        file(&data.join("engine/mlx/lib.so"), 600);
+        file(&data.join("ocr/model.gguf"), 100);
         file(&data.join("desktop/Cache/c"), 300);
         file(&data.join("desktop/Code Cache/c"), 30);
         file(&data.join("desktop/Preferences"), 3);

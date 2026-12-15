@@ -5,6 +5,8 @@ area: models
 
 # System models: dictation on Apple's recognizer or Whisper
 
+The block also holds the optional model that reads scans and photos: see [Attached files](../chat/attached-files-and-what-the-model-reads.md#scans-and-photos-ocr).
+
 **Intent.** Dictation should work the moment someone clicks the microphone, with no download where the operating system already has a speech model. Speech recognizers are models too, but the OS or Nekko Voice runs them rather than the engine, so they get their own **System models** block on the Models page with install, remove and "use for dictation" instead of a Load button. Audio never leaves the computer.
 
 **What a person sees** `[implemented 2026-10-23; live-checked on macOS 27]`

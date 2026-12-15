@@ -1,8 +1,8 @@
-//! The few PDFium calls text extraction needs, bound at run time from the
+//! The few PDFium calls reading a document needs (its text, and a picture of a page), bound at run time from the
 //! library beside the executable. PDFium is not thread-safe: one lock holds
 //! the library for a whole document.
 
-use std::ffi::{c_char, c_int, c_ulong, c_void};
+use std::ffi::{c_char, c_float, c_int, c_ulong, c_void};
 use std::path::PathBuf;
 use std::sync::{LazyLock, Mutex};
 
@@ -19,6 +19,14 @@ struct Pdfium {
     close_text: unsafe extern "system" fn(Handle),
     count_chars: unsafe extern "system" fn(Handle) -> c_int,
     get_text: unsafe extern "system" fn(Handle, c_int, c_int, *mut u16) -> c_int,
+    page_width: unsafe extern "system" fn(Handle) -> c_float,
+    page_height: unsafe extern "system" fn(Handle) -> c_float,
+    bitmap: unsafe extern "system" fn(c_int, c_int, c_int) -> Handle,
+    fill: unsafe extern "system" fn(Handle, c_int, c_int, c_int, c_int, c_ulong),
+    render: unsafe extern "system" fn(Handle, Handle, c_int, c_int, c_int, c_int, c_int, c_int),
+    buffer: unsafe extern "system" fn(Handle) -> *const u8,
+    stride: unsafe extern "system" fn(Handle) -> c_int,
+    free_bitmap: unsafe extern "system" fn(Handle),
     /// Keeps the functions above valid.
     _library: libloading::Library,
 }
@@ -62,17 +70,63 @@ static PDFIUM: LazyLock<Result<Mutex<Pdfium>, String>> = LazyLock::new(|| {
             close_text: f!(b"FPDFText_ClosePage\0"),
             count_chars: f!(b"FPDFText_CountChars\0"),
             get_text: f!(b"FPDFText_GetText\0"),
+            page_width: f!(b"FPDF_GetPageWidthF\0"),
+            page_height: f!(b"FPDF_GetPageHeightF\0"),
+            bitmap: f!(b"FPDFBitmap_Create\0"),
+            fill: f!(b"FPDFBitmap_FillRect\0"),
+            render: f!(b"FPDF_RenderPageBitmap\0"),
+            buffer: f!(b"FPDFBitmap_GetBuffer\0"),
+            stride: f!(b"FPDFBitmap_GetStride\0"),
+            free_bitmap: f!(b"FPDFBitmap_Destroy\0"),
             _library: lib,
         }))
     }
 });
 
-/// The text of each page, at most `max_pages` of them and `max_chars` in all,
-/// with the document's real page count.
-pub fn page_texts(bytes: &[u8], max_pages: usize, max_chars: usize) -> Result<(Vec<String>, usize), String> {
+/// A page as RGB pixels with their size, at `dpi` unless its long side would pass `max_side`.
+pub fn page_pixels(bytes: &[u8], index: usize, dpi: f32, max_side: f32) -> Result<(Vec<u8>, u32, u32), String> {
+    const ANNOTATIONS: c_int = 1;
+    const WHITE: c_ulong = 0xFFFF_FFFF;
     let pdfium = PDFIUM.as_ref().map_err(Clone::clone)?.lock().unwrap_or_else(|e| e.into_inner());
-    // SAFETY: `bytes` outlives the document, every handle is checked before use
-    // and closed once, and the text buffer holds the count PDFium reported plus its NUL.
+    // SAFETY: as in `page_texts`; the bitmap is ours from creation to its one
+    // destroy, and rows are read within the height and stride PDFium reports.
+    unsafe {
+        let doc = open(&pdfium, bytes)?;
+        let page = (pdfium.load_page)(doc, index as c_int);
+        let out = if page.is_null() {
+            Err("This PDF has no such page.".to_string())
+        } else {
+            let (w, h) = ((pdfium.page_width)(page).max(1.0), (pdfium.page_height)(page).max(1.0));
+            let scale = (dpi / 72.0).min(max_side / w.max(h));
+            let (w, h) = (((w * scale) as c_int).max(1), ((h * scale) as c_int).max(1));
+            let bitmap = (pdfium.bitmap)(w, h, 0);
+            let out = if bitmap.is_null() {
+                Err("This page is too large to draw.".to_string())
+            } else {
+                (pdfium.fill)(bitmap, 0, 0, w, h, WHITE);
+                (pdfium.render)(bitmap, page, 0, 0, w, h, 0, ANNOTATIONS);
+                let (start, stride) = ((pdfium.buffer)(bitmap), (pdfium.stride)(bitmap).max(0) as usize);
+                let mut rgb = Vec::with_capacity((w * h) as usize * 3);
+                for y in 0..h as usize {
+                    // BGRx, as FPDFBitmap_Create makes without alpha.
+                    let row = std::slice::from_raw_parts(start.add(y * stride), w as usize * 4);
+                    rgb.extend(row.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0]]));
+                }
+                (pdfium.free_bitmap)(bitmap);
+                Ok((rgb, w as u32, h as u32))
+            };
+            (pdfium.close_page)(page);
+            out
+        };
+        (pdfium.close)(doc);
+        out
+    }
+}
+
+/// # Safety
+/// `bytes` must outlive the document, which the caller closes once.
+unsafe fn open(pdfium: &Pdfium, bytes: &[u8]) -> Result<Handle, String> {
+    // SAFETY: the pointer and length are one live slice; no password is a null pointer.
     unsafe {
         let doc = (pdfium.load)(bytes.as_ptr().cast(), bytes.len(), std::ptr::null());
         if doc.is_null() {
@@ -81,6 +135,18 @@ pub fn page_texts(bytes: &[u8], max_pages: usize, max_chars: usize) -> Result<(V
                 _ => "This PDF is damaged or is not a PDF.".into(),
             });
         }
+        Ok(doc)
+    }
+}
+
+/// The text of each page, at most `max_pages` of them and `max_chars` in all,
+/// with the document's real page count.
+pub fn page_texts(bytes: &[u8], max_pages: usize, max_chars: usize) -> Result<(Vec<String>, usize), String> {
+    let pdfium = PDFIUM.as_ref().map_err(Clone::clone)?.lock().unwrap_or_else(|e| e.into_inner());
+    // SAFETY: `bytes` outlives the document, every handle is checked before use
+    // and closed once, and the text buffer holds the count PDFium reported plus its NUL.
+    unsafe {
+        let doc = open(&pdfium, bytes)?;
         let total = (pdfium.page_count)(doc).max(0) as usize;
         let mut left = max_chars;
         let mut pages = Vec::new();
