@@ -17,6 +17,7 @@ import {
   ExternalIcon, FileIcon, FolderIcon, GaugeIcon, InfoIcon, ListIcon, GlobeIcon, GlobeOffIcon, IncognitoIcon, LaptopIcon, LockIcon, PlugIcon, PlusIcon,
   RouteIcon, ServerIcon, ShieldCheckIcon, ShieldIcon, SparkleIcon, StarIcon, WorktreeIcon, WrenchIcon,
 } from '../icons.js';
+import { aboutIncognito } from '../incognito.js';
 import { BrainCircuitIcon, CHAT_MODE_ICON, FusionIcon, GfLockIcon, ShieldQuestionIcon } from '../gentleface-icons.js';
 import { OrchestrationGuide, orchestrationSummary } from './OrchestrationGuide.js';
 import { HoverTip } from './HoverTip.js';
@@ -519,7 +520,7 @@ export function ModePanel({
             <p className="mode-sec"><GfLockIcon /> Privacy</p>
             <div className="mode-row">
               <span className="mode-ic"><IncognitoIcon /></span>
-              <span className="min-w-0 flex-1">{title('Incognito', 'This chat is not saved to your history.')}</span>
+              <span className="min-w-0 flex-1">{title('Incognito', aboutIncognito('This chat is not saved to your history.', isCloudModel))}</span>
               {sw(!!session.incognito, () => void actions.toggle('incognito'), 'Incognito')}
             </div>
             <div className="mode-row">

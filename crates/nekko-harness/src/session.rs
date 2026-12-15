@@ -95,7 +95,14 @@ pub struct LaunchSpec {
     pub config_dir: Option<PathBuf>,
     /// Environment changes for the child: set a variable, or remove it (`None`).
     pub env: Vec<(String, Option<String>)>,
+    /// Leave no trace of the conversation with Claude Code (an incognito
+    /// chat): no transcript on disk, and its auto-memory neither read nor
+    /// written. Nothing can resume such a session once its process ends.
+    pub private: bool,
 }
+
+/// Claude Code's switch for its auto-memory, set for a private launch.
+const NO_AUTO_MEMORY_ENV: &str = "CLAUDE_CODE_DISABLE_AUTO_MEMORY";
 
 /// The first Claude Code that takes every level Nekko offers on `--effort`
 /// (`xhigh` arrived here). An older one would refuse the turn over the flag.
@@ -122,6 +129,11 @@ pub fn launch_args(spec: &LaunchSpec) -> Vec<String> {
     match &spec.session {
         SessionStart::New(id) => a.extend(["--session-id".into(), id.clone()]),
         SessionStart::Resume(id) => a.extend(["--resume".into(), id.clone()]),
+    }
+    // Every Claude Code Nekko accepts (MIN_VERSION) takes it. With --resume it
+    // reads the saved conversation and adds nothing to it.
+    if spec.private {
+        a.push("--no-session-persistence".into());
     }
     if let Some(model) = spec.model.as_ref().filter(|m| !m.trim().is_empty()) {
         a.extend(["--model".into(), model.clone()]);
@@ -168,6 +180,11 @@ pub fn interrupt_line(request_id: &str) -> Value {
 /// Switch the live session's model (`None`: back to Claude Code's default).
 pub fn set_model_request(model: Option<&str>) -> Value {
     json!({ "subtype": "set_model", "model": model })
+}
+
+/// Switch the live session's effort (`None`: back to what it was launched with).
+pub fn set_effort_request(effort: Option<&str>) -> Value {
+    json!({ "subtype": "apply_flag_settings", "settings": { "effortLevel": effort } })
 }
 
 /// Switch the live session's permission mode.
@@ -356,6 +373,9 @@ impl Session {
                 Some(v) => cmd.env(name, v),
                 None => cmd.env_remove(name),
             };
+        }
+        if spec.private {
+            cmd.env(NO_AUTO_MEMORY_ENV, "1");
         }
         let mut child = cmd.spawn()?;
         let pid = child.id();
@@ -1073,6 +1093,18 @@ mod tests {
             add_dirs: vec!["D:/other".into()],
             config_dir: None,
             env: Vec::new(),
+            private: false,
+        }
+    }
+
+    #[test]
+    fn a_private_launch_saves_nothing() {
+        let saved = |s: &LaunchSpec| !launch_args(s).contains(&"--no-session-persistence".to_string());
+        for start in [SessionStart::New("u".into()), SessionStart::Resume("u".into())] {
+            let mut s = spec(start);
+            assert!(saved(&s));
+            s.private = true;
+            assert!(!saved(&s));
         }
     }
 

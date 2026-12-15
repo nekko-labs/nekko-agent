@@ -56,6 +56,7 @@ async fn signed_out_end_to_end() {
         add_dirs: Vec::new(),
         config_dir: None,
         env: Vec::new(),
+        private: false,
     })
     .expect("spawn");
     let (cancel, steering) = (Cancel::default(), Steering::default());

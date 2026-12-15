@@ -5,7 +5,7 @@ area: chat
 
 # Incognito chats: lifetime, where they run, and how far they reach
 
-`[planned 2026-12-12; only the in-memory transcript under "Today" is built (#4767)]` Tracking: [#4752](https://github.com/nekko-labs/nekko-agent/issues/4752) (lifetime), [#4753](https://github.com/nekko-labs/nekko-agent/issues/4753) (scenario 3), [#4754](https://github.com/nekko-labs/nekko-agent/issues/4754) (reach slider).
+`[planned 2026-12-12; only what is marked implemented is built (#4767, #5018)]` Tracking: [#4752](https://github.com/nekko-labs/nekko-agent/issues/4752) (lifetime), [#4753](https://github.com/nekko-labs/nekko-agent/issues/4753) (scenario 3), [#4754](https://github.com/nekko-labs/nekko-agent/issues/4754) (reach slider).
 
 ## User intent
 
@@ -36,6 +36,29 @@ Now, while the engine runs:
 `[implemented 2026-12-12; nekko-store unit tests and a daemon test that sends while the model hangs (as a load does), sends a queued retry at once, and checks reads, the next model call and the file. Not yet watched in the desktop app with a real local model.]`
 
 Still true until the planned work below lands: the held transcript is readable by any client of this engine that can read its chats (a paired phone included), and the chat's settings file stays in the sessions folder after the window closes.
+
+### Claude Code saves nothing either (#5018, 2026-12-15)
+
+`[implemented 2026-12-15; unit tests, a daemon test on a fake claude, and the flags tried on the real Claude Code 2.1.346. Not yet watched in the desktop app.]` ([decision 0184](../../docs/decisions/0184-incognito-claude-code-chats-run-unsaved.md))
+
+User report: an incognito chat on Claude Agent was still saved by Claude Code in its own projects folder, and Claude Code's auto-memory was still read.
+
+- An incognito chat's Claude Code runs with no saved session and no auto-memory. The user's `CLAUDE.md` files are instructions, not memory, and still load.
+- Its process holds the only copy of what Claude Code knows of the chat, so it is not ended after 5 idle minutes as other chats' are. Until now an incognito chat on a Claude plan forgot everything after that pause.
+- Model, permission mode and effort changes reach the running process. Turning Incognito on replaces a process that saves; what that one saved before stays on disk.
+- Turning Incognito off saves the chat in Nekko and keeps the process. Claude Code's own copy of the incognito part is never written.
+- Changing folders, worktree or Claude account, a crash or a new sign-in starts a new process. It gets the chat's latest turns where the Claude policy allows `context_note`, and nothing on a Claude plan.
+
+### The provider still keeps what it receives (#5018, 2026-12-15)
+
+`[implemented 2026-12-15 on desktop and the Local Web UI; unit test]` User intent (Philip, 2026-12-15): "I would add a recommendation to use a local model to avoid them retaining your data."
+
+- Claude Code has no per-chat equivalent of a provider's "temporary chat", so Nekko cannot ask for one.
+- On a cloud model, Incognito's explanation (its hover text, the Mode panel's info and the permissions menu's info) says: "Your model provider still receives what you send and keeps it under its own rules. To avoid that, use a local model." On a local model it says nothing about providers.
+- The phones show no explanation under Incognito yet ([#5019](https://github.com/nekko-labs/nekko-agent/issues/5019)).
+
+### Internet access and sync
+
 - Internet access is one switch: on, or off (Offline: local model, online tools, connectors and MCP off). A cloud model locks it on.
 - Whether a chat syncs is tied to Incognito and the per-chat Sync switch, not to whether it may use the internet.
 
