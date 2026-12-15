@@ -2017,11 +2017,11 @@ mod tests {
         }
     }
 
-    /// #3913: the chat list keeps every field but the two no phone reads, which made a long history too large to send.
+    /// #3913: the chat list keeps every field but the ones no phone reads; the plan made a long history too large to send.
     #[test]
-    fn a_phones_chat_list_drops_recent_turns_and_the_plan() {
+    fn a_phones_chat_list_drops_the_reply_mark_and_the_plan() {
         let raw = json!([
-            { "id": "s1", "title": "Fix login", "lastReplyText": "Done.", "recentTurns": [{ "text": "x" }], "agentPlan": [{ "step": "a" }] },
+            { "id": "s1", "title": "Fix login", "lastReplyText": "Done.", "latestReply": { "id": "a", "at": 1 }, "agentPlan": [{ "step": "a" }] },
             { "id": "s2", "title": "Docs" },
         ]);
         assert_eq!(

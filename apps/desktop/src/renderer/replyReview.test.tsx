@@ -2,28 +2,27 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { TurnExcerpt } from '@nekko-agent/shared';
+import type { ReplyMark } from '@nekko-agent/shared';
 import { latestReviewReply, markReplyViewed, observeReviewReply, useReplyNeedsReview } from './replyReview.js';
 
-const reply: TurnExcerpt = { id: 'a', role: 'assistant', text: 'Result', at: 200 };
+const reply: ReplyMark = { id: 'a', at: 200 };
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 afterEach(() => { localStorage.clear(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe('finished replies', () => {
-  it('uses the newest assistant result, not a prompt, and excludes interrupted, archived and private chats', () => {
-    const user: TurnExcerpt = { id: 'u', role: 'user', text: 'Follow up', at: 201 };
-    expect(latestReviewReply({ recentTurns: [reply, user] })).toBe(reply);
-    expect(latestReviewReply({ recentTurns: [user] })).toBeUndefined();
-    expect(latestReviewReply({ recentTurns: [reply, { ...reply, id: 'b', interrupted: true }] })).toBeUndefined();
-    expect(latestReviewReply({ recentTurns: [reply], incognito: true })).toBeUndefined();
-    expect(latestReviewReply({ recentTurns: [reply], archivedAt: 250 })).toBeUndefined();
+  it('uses the newest reply and excludes interrupted, archived and private chats', () => {
+    expect(latestReviewReply({ latestReply: reply })).toBe(reply);
+    expect(latestReviewReply({})).toBeUndefined();
+    expect(latestReviewReply({ latestReply: { ...reply, interrupted: true } })).toBeUndefined();
+    expect(latestReviewReply({ latestReply: reply, incognito: true })).toBeUndefined();
+    expect(latestReviewReply({ latestReply: reply, archivedAt: 250 })).toBeUndefined();
   });
 
   it('ignores existing history, persists a viewed reply and flags a different reply in the same chat', () => {
     vi.spyOn(Date, 'now').mockReturnValue(100);
     const host = document.createElement('div');
     let root = createRoot(host);
-    function Item({ result }: { result: TurnExcerpt }) {
+    function Item({ result }: { result: ReplyMark }) {
       return <span>{useReplyNeedsReview('chat-a', result) ? 'Needs review' : 'Normal'}</span>;
     }
     try {
