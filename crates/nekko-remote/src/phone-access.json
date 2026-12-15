@@ -461,7 +461,7 @@
  ],
  "summaryOmit": [
   "agentPlan",
-  "recentTurns"
+  "latestReply"
  ],
  "profiles": {
   "view": [

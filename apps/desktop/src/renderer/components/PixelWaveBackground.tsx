@@ -81,6 +81,12 @@ export function PixelWaveBackground({ wave, visible = true }: { wave: PixelWave;
   const [intersecting, setIntersecting] = React.useState(false);
   // The wave's clock and step count outlive a pause, so it resumes where it stopped.
   const clock = useRef({ t: 0, step: 0 });
+  // Read by the running loop, so showing or hiding the pane pauses or resumes
+  // the wave without tearing the canvas down and drawing it again from scratch.
+  const shown = useRef({ visible, intersecting });
+  shown.current = { visible, intersecting };
+  const resync = useRef<() => void>(() => {});
+  useEffect(() => resync.current(), [visible, intersecting]);
   useEffect(() => {
     const element = ref.current, canvas = canvasRef.current;
     if (!element || !canvas) return;
@@ -125,8 +131,16 @@ export function PixelWaveBackground({ wave, visible = true }: { wave: PixelWave;
       }
       ctx.globalAlpha = 1;
       canvas.dataset.step = String(clock.current.step);
+      if (!('drawn' in canvas.dataset)) canvas.dataset.drawn = '';
     };
-    const still = () => !visible || !intersecting || document.hidden || !document.hasFocus() || reduced.matches;
+    // One draw per frame at most, and never inside the commit that mounts the
+    // pane: the first draw sizes the canvas and fills every dot, which held up
+    // a new chat's first frame (#5068). The dots fade in a frame later instead.
+    let drawFrame = 0;
+    const drawSoon = () => {
+      if (!drawFrame) drawFrame = requestAnimationFrame(() => { drawFrame = 0; draw(); });
+    };
+    const still = () => !shown.current.visible || !shown.current.intersecting || document.hidden || !document.hasFocus() || reduced.matches;
     // Travis's original pace: 15 frames a second reads as a continuous flow.
     const FRAME_MS = 66;
     const loop = (now: number) => {
@@ -146,9 +160,10 @@ export function PixelWaveBackground({ wave, visible = true }: { wave: PixelWave;
       raf = requestAnimationFrame(loop);
     };
 
-    draw();
+    resync.current = sync;
     sync();
-    const resize = new ResizeObserver(() => draw());
+    // Its first callback, a frame after mounting, makes the first draw.
+    const resize = new ResizeObserver(drawSoon);
     resize.observe(element);
     const observer = new IntersectionObserver(([entry]) => setIntersecting(entry.isIntersecting));
     observer.observe(element);
@@ -157,7 +172,9 @@ export function PixelWaveBackground({ wave, visible = true }: { wave: PixelWave;
     document.addEventListener('visibilitychange', sync);
     reduced.addEventListener('change', sync);
     return () => {
+      resync.current = () => {};
       cancelAnimationFrame(raf);
+      cancelAnimationFrame(drawFrame);
       resize.disconnect();
       observer.disconnect();
       window.removeEventListener('focus', sync);
@@ -165,7 +182,7 @@ export function PixelWaveBackground({ wave, visible = true }: { wave: PixelWave;
       document.removeEventListener('visibilitychange', sync);
       reduced.removeEventListener('change', sync);
     };
-  }, [wave.from, wave.to, wave.peak, wave.speed, visible, intersecting]);
+  }, [wave.from, wave.to, wave.peak, wave.speed]);
   return <div ref={ref} className="pixel-wave-background" data-wave-paused={!visible || !intersecting || undefined} aria-hidden="true">
     <canvas ref={canvasRef} className="pixel-wave-canvas" />
   </div>;

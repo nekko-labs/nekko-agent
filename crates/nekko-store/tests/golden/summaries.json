@@ -12,38 +12,10 @@
     "lastReplyAt": 1790000000002,
     "transcriptTokens": 12,
     "stalled": false,
-    "recentTurns": [
-      {
-        "id": "u1",
-        "role": "user",
-        "text": "old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old old",
-        "at": 1790000000002
-      },
-      {
-        "id": "a1",
-        "role": "assistant",
-        "text": "old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old answer old ans…",
-        "at": 1790000000002
-      },
-      {
-        "id": "c1",
-        "role": "assistant",
-        "text": "Summary of the old work.",
-        "at": 1790000000002
-      },
-      {
-        "id": "u2",
-        "role": "user",
-        "text": "carry on",
-        "at": 1790000000002
-      },
-      {
-        "id": "a2",
-        "role": "assistant",
-        "text": "Carrying on.",
-        "at": 1790000000002
-      }
-    ],
+    "latestReply": {
+      "id": "a2",
+      "at": 1790000000002
+    },
     "prUrls": [],
     "imageCount": 0
   },
@@ -57,7 +29,6 @@
     "exchangeCount": 0,
     "transcriptTokens": 0,
     "stalled": false,
-    "recentTurns": [],
     "prUrls": [],
     "imageCount": 0
   },
@@ -88,14 +59,6 @@
     "firstUserText": "hi",
     "transcriptTokens": 1,
     "stalled": false,
-    "recentTurns": [
-      {
-        "id": "u1",
-        "role": "user",
-        "text": "hi",
-        "at": 1790000000002
-      }
-    ],
     "prUrls": [],
     "imageCount": 0
   },
@@ -121,48 +84,10 @@
     "lastReplyAt": 1790000000002,
     "transcriptTokens": 21,
     "stalled": false,
-    "recentTurns": [
-      {
-        "id": "u1",
-        "role": "user",
-        "text": "a lighthouse at sunset",
-        "at": 1790000000002
-      },
-      {
-        "id": "a1",
-        "role": "assistant",
-        "text": "1024×1024 image",
-        "at": 1790000000002,
-        "image": {
-          "width": 1024,
-          "height": 1024,
-          "seed": 1417088981
-        }
-      },
-      {
-        "id": "u2",
-        "role": "user",
-        "text": "same, in snow",
-        "at": 1790000000002
-      },
-      {
-        "id": "a2",
-        "role": "assistant",
-        "text": "768×1344 image",
-        "at": 1790000000002,
-        "image": {
-          "width": 768,
-          "height": 1344,
-          "seed": 836320352
-        }
-      },
-      {
-        "id": "a3",
-        "role": "assistant",
-        "text": "The image could not be generated: Missing vae",
-        "at": 1790000000002
-      }
-    ],
+    "latestReply": {
+      "id": "a3",
+      "at": 1790000000002
+    },
     "prUrls": [],
     "imageCount": 3
   },
@@ -179,26 +104,10 @@
     "lastReplyAt": 1790000000002,
     "transcriptTokens": 1877,
     "stalled": false,
-    "recentTurns": [
-      {
-        "id": "u1",
-        "role": "user",
-        "text": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
-        "at": 1790000000002
-      },
-      {
-        "id": "a1",
-        "role": "assistant",
-        "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…",
-        "at": 1790000000002
-      },
-      {
-        "id": "u2",
-        "role": "user",
-        "text": "short",
-        "at": 1790000000002
-      }
-    ],
+    "latestReply": {
+      "id": "a1",
+      "at": 1790000000002
+    },
     "prUrls": [],
     "imageCount": 0
   },
@@ -215,56 +124,10 @@
     "lastReplyAt": 1790000000003,
     "transcriptTokens": 46,
     "stalled": false,
-    "recentTurns": [
-      {
-        "id": "m10",
-        "role": "user",
-        "text": "turn 10 😀",
-        "at": 1790000000003
-      },
-      {
-        "id": "m11",
-        "role": "assistant",
-        "text": "turn 11 😀",
-        "at": 1790000000003
-      },
-      {
-        "id": "m12",
-        "role": "user",
-        "text": "turn 12 😀",
-        "at": 1790000000003
-      },
-      {
-        "id": "m13",
-        "role": "assistant",
-        "text": "turn 13 😀",
-        "at": 1790000000003
-      },
-      {
-        "id": "m15",
-        "role": "assistant",
-        "text": "turn 15 😀",
-        "at": 1790000000003
-      },
-      {
-        "id": "m16",
-        "role": "user",
-        "text": "turn 16 😀",
-        "at": 1790000000003
-      },
-      {
-        "id": "m17",
-        "role": "assistant",
-        "text": "turn 17 😀",
-        "at": 1790000000003
-      },
-      {
-        "id": "m18",
-        "role": "user",
-        "text": "turn 18 😀",
-        "at": 1790000000003
-      }
-    ],
+    "latestReply": {
+      "id": "m17",
+      "at": 1790000000003
+    },
     "prUrls": [],
     "imageCount": 0
   },
@@ -281,18 +144,9 @@
     "lastReplyAt": null,
     "transcriptTokens": 9,
     "stalled": false,
-    "recentTurns": [
-      {
-        "id": "x1",
-        "role": "user",
-        "text": "no timestamp"
-      },
-      {
-        "role": "assistant",
-        "text": "no id",
-        "at": null
-      }
-    ],
+    "latestReply": {
+      "at": null
+    },
     "prUrls": [],
     "imageCount": 0
   },
@@ -310,27 +164,11 @@
     "lastReplyAt": 1790000000002,
     "transcriptTokens": 4,
     "stalled": false,
-    "recentTurns": [
-      {
-        "id": "u1",
-        "role": "user",
-        "text": "go",
-        "at": 1790000000002
-      },
-      {
-        "id": "a1",
-        "role": "assistant",
-        "text": "partial",
-        "at": 1790000000002,
-        "interrupted": true
-      },
-      {
-        "id": "u2",
-        "role": "user",
-        "text": "again",
-        "at": 1790000000002
-      }
-    ],
+    "latestReply": {
+      "id": "a1",
+      "at": 1790000000002,
+      "interrupted": true
+    },
     "prUrls": [],
     "imageCount": 0
   },
@@ -347,20 +185,10 @@
     "lastReplyAt": 1790000000002,
     "transcriptTokens": 11,
     "stalled": false,
-    "recentTurns": [
-      {
-        "id": "u1",
-        "role": "user",
-        "text": "Refactor the parser",
-        "at": 1790000000002
-      },
-      {
-        "id": "a1",
-        "role": "assistant",
-        "text": "Done.\n\nAll   green.",
-        "at": 1790000000002
-      }
-    ],
+    "latestReply": {
+      "id": "a1",
+      "at": 1790000000002
+    },
     "prUrls": [],
     "imageCount": 0
   },
@@ -387,7 +215,6 @@
     "exchangeCount": 0,
     "transcriptTokens": 0,
     "stalled": false,
-    "recentTurns": [],
     "prUrls": [],
     "imageCount": 0
   },
@@ -404,20 +231,10 @@
     "lastReplyAt": 1790000000002,
     "transcriptTokens": 147,
     "stalled": false,
-    "recentTurns": [
-      {
-        "id": "u1",
-        "role": "user",
-        "text": "leading odd spaces",
-        "at": 1790000000002
-      },
-      {
-        "id": "a1",
-        "role": "assistant",
-        "text": "word  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tword  \tend",
-        "at": 1790000000002
-      }
-    ],
+    "latestReply": {
+      "id": "a1",
+      "at": 1790000000002
+    },
     "prUrls": [],
     "imageCount": 0
   },
@@ -434,21 +251,11 @@
     "lastReplyAt": 1790000000002,
     "transcriptTokens": 5,
     "stalled": true,
-    "recentTurns": [
-      {
-        "id": "u1",
-        "role": "user",
-        "text": "go",
-        "at": 1790000000002
-      },
-      {
-        "id": "a1",
-        "role": "assistant",
-        "text": "partial answer",
-        "at": 1790000000002,
-        "interrupted": true
-      }
-    ],
+    "latestReply": {
+      "id": "a1",
+      "at": 1790000000002,
+      "interrupted": true
+    },
     "prUrls": [],
     "imageCount": 0
   },
@@ -465,20 +272,10 @@
     "lastReplyAt": 1790000000002,
     "transcriptTokens": 85,
     "stalled": false,
-    "recentTurns": [
-      {
-        "id": "u1",
-        "role": "user",
-        "text": "Open a PR for https://github.com/nekko-labs/nekko-agent/pull/219 follow-up",
-        "at": 1790000000002
-      },
-      {
-        "id": "a2",
-        "role": "assistant",
-        "text": "Opened https://github.com/o/r/pull/8.",
-        "at": 1790000000002
-      }
-    ],
+    "latestReply": {
+      "id": "a2",
+      "at": 1790000000002
+    },
     "prUrls": [],
     "imageCount": 0,
     "phase": "shipping"

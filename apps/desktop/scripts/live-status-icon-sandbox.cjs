@@ -27,7 +27,11 @@ app.whenReady().then(async () => {
       const stepText = Math.round(document.querySelector('.msg-ai').getBoundingClientRect().left);
       const liveText = Math.round(document.querySelector('.live-activity-label').getBoundingClientRect().left);
       const row = document.querySelector('[data-reply-live]');
-      return JSON.stringify({ step, live, stepText, liveText, rowPaddingTop: getComputedStyle(row).paddingTop });
+      const px = (sel) => [...document.querySelectorAll(sel)].map((el) => parseFloat(getComputedStyle(el).fontSize));
+      const sizes = { notes: px('.msg-ai .msg-voice-icon + div, .msg-ai code'), steps: px('[data-activity-group]'), live: px('.live-activity-label') };
+      const mid = (el) => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; };
+      const iconOffsets = [...document.querySelectorAll('.msg-voice-icon')].map((el) => Math.round((mid(el) - mid(el.nextElementSibling)) * 10) / 10);
+      return JSON.stringify({ sizes, iconOffsets, step, live, stepText, liveText, rowPaddingTop: getComputedStyle(row).paddingTop });
     })()`));
     const file = path.join(out, 'live-status-icon.png');
     fs.writeFileSync(file, (await win.capturePage(undefined, { stayHidden: true })).toPNG()); report.captures.push(file);

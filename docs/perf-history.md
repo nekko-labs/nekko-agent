@@ -55,6 +55,110 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### The startup splash plays again on launch (2026-12-16)
+Area: desktop launch | Result: regression, deliberate. The app is fully revealed about 1.6 s later than with the quiet cover. The app frame reaches the DOM about 4 ms later at the median.
+
+Conditions: Apple Silicon Mac, Electron 45 (the installed binary), `electron-vite build` of this branch (splash) and of its base, commit 0b4ca509a (quiet cover). The real renderer and real preload load from `out/renderer/index.html`, in a hidden, off-screen, non-focusable window with an isolated profile, `showInactive` as the splash needs a visible document. The main process is not started: no engine, so the app mounts with its skeletons. One seeding launch, then 20 returning-user launches per build (two interleaved batches of 10, base and splash alternating). Harness: `apps/desktop/scripts/launch-timing-sandbox.cjs`. Not an installed or signed build, and no frames were compared on screen.
+
+| Metric (ms from navigation start, median over 20; min to max) | Quiet cover (base) | Splash (this change) |
+|---|---|---|
+| Launch screen first shown (`cover-added`) | 88 (79 to 95) | 91 (83 to 230) |
+| App frame in the DOM (`frame-in-dom`) | 119 (110 to 128) | 123 (113 to 262) |
+| First contentful paint | 108 (92 to 144) | 116 (100 to 248) |
+| Launch screen removed, app fully revealed | 328 (312 to 336) | 1928 (1918 to 2092) |
+| Launch screen on screen (removed minus shown) | 239 (228 to 244) | 1834 (1833 to 1866) |
+
+Why: the splash stays over the app until its zoom ends, which here is about 1.9 s after navigation start. The zoom is 1.05 s long, so the zoom starts near 0.8 s, earlier than the 1.25 s pixel build the code sets; the cause of that gap is not traced. The first-frame numbers differ by 4 to 8 ms at the median, inside the spread of the runs, so the cost is the animation, not the window or the page. The quiet cover was on screen for about 240 ms: a faint outline of the cat (opacity 0.16), then a fade. The timeline shows the splash's animations running from about 90 ms to 1.1 s, with the cover removed at about 1.9 s. Frames were not captured: the off-screen window never produced a capture, so the visual result is not verified here. Source: this change.
+
+### #5077 React's dev bookkeeping is off under `npm run dev` (2026-12-15)
+Area: dev build | Result: improvement (development only)
+
+Conditions: Windows 10.0.26300, Ryzen 9 9950X3D, Electron 45.0.0, the real desktop app in an off-screen window, the dev-daemon nekkod, mock provider, a local copy of a real profile with about 2,200 chats, a long chat open. Ctrl+N to the new message box holding focus, sampled per frame, no profiler. The machine was in normal use. Dev runs serve the renderer from Vite; on and off alternated, two launches of three new chats each.
+
+| Ready to type (ms, in run order) | Samples |
+|---|---|
+| Dev, bookkeeping on | 289, 271, 288, 303, 283, 222 |
+| Dev, bookkeeping off | 180, 155, 134, 162, 147, 137 |
+
+The longest frame went from 280, 262, 259, 286, 271, 214 ms to 168, 145, 126, 154, 137, 130 ms. A second frame of 57 to 74 ms, about 0.7 s after the key press, remains in both.
+
+Why (#5068): React's development build records an async stack for every element and writes every re-rendered component, with a diff of its props, to the Performance panel. A CPU profile of one new chat put most of the remaining pause there. Both are now off unless `localStorage.reactTracks` is `'1'`. Production React has neither.
+
+The same harness measured #5075 in the desktop app, which that entry could not. Before is main with #5076 but without #5075.
+
+| Ready to type (ms, in run order) | Before #5075 | With #5075 |
+|---|---|---|
+| Dev, two launches of three | 505, 442, 461, 518, 455, 459 | 408, 371, 350, 406, 341, 334 |
+| Optimized build, one launch of three (not an installed app) | 108, 83, 77 | 55, 47, 44 |
+
+With #5075 the optimized build had no frame over 50 ms. Correction to #5075: the provider-list wait it describes was not this profile's delay. `providers:list` took 2 ms on the running app (14 ms for the first of eight calls).
+
+### #5075 A new chat opens with a shorter pause (2026-12-15)
+Area: renderer | Result: improvement
+
+Conditions: Windows 10.0.26300, Ryzen 9 9950X3D, headless Chromium, 1440×1000, Local Web UI, same release nekkod, mock provider. Data: a local copy of a real profile with about 2,200 chats, a long chat open, Ctrl+N pressed once per fresh browser. Builds of main and of this branch alternated in three rounds of three (n=9 each). The machine was in normal use. A CPU profile and a timeline were recording in every run, so absolute times are high. "Ready" is the key press to the new message box holding focus, polled about every 10 ms.
+
+| Metric (median of 9, ms) | Before | After |
+|---|---:|---:|
+| Ready, no throttling | 134 | 93 |
+| Longest frame, no throttling | 79 | 64 |
+| Ready, 4x CPU throttling | 901 | 596 |
+| Longest frame, 4x CPU throttling | 580 | 394 |
+
+Samples, ready, no throttling: before 139, 99, 131, 122, 141, 144, 141, 134, 130; after 93, 93, 101, 86, 87, 88, 95, 79, 95. At 4x: before 969, 854, 907, 948, 847, 895, 901, 809, 929; after 846, 661, 629, 554, 587, 540, 630, 533, 596.
+
+Why (#5068): the Agents panel searched every chat once per window and filtered them once per group; it now files them in one pass. The dot wave's first draw moved out of the mounting frame, the focused message box lets go before it is removed (its removal forced a layout of the whole window), and an unchanged provider list no longer re-renders the window. One frame over 50 ms remains.
+
+Not measured: a new chat also waited for the provider list, which nekkod can hold for up to 4 s when a Claude login has never been read successfully, and for a model catalog when the list was empty. It no longer waits when a working provider is known. The mock provider answers at once, so these numbers do not show that wait, and the packaged desktop app was not measured.
+### #5056 Merged monitor, catalog and streaming results (2026-12-15)
+Area: renderer and engine daemon | Result: mixed
+
+[Baseline 1cfe0f9a2](https://github.com/nekko-labs/nekko-agent/commit/1cfe0f9a2e4db4ed6b54eb09228ea21823a84481) → [merged main b8ede085c](https://github.com/nekko-labs/nekko-agent/commit/b8ede085c9f1ba1c9c7f3dda9f6596703b95bc45) on 2026-12-15. Includes [monitor reads #5057](https://github.com/nekko-labs/nekko-agent/pull/5057), [streaming styles #5065](https://github.com/nekko-labs/nekko-agent/pull/5065) and [model catalog #5058](https://github.com/nekko-labs/nekko-agent/pull/5058). Other commits also landed between revisions. Earlier cleanup is already in the baseline; fewer lines are not a runtime result.
+
+Overlapping reads fell **96.9% per monitor transport at width 32** and **98.4% for the catalog at width 64**. Commands and single-consumer read counts stayed unchanged. This measures avoided work, not a proportional speedup or GPU serving capacity.
+
+Windows 10.0.26300, Ryzen 9 9950X3D, Node 26.14.0, Cargo 1.96.0. Values below are baseline → merged unless otherwise labeled.
+
+#### Monitor reads
+
+40 bursts of five snapshots per consumer, using simulated desktop IPC and web HTTP. Two cancellation commands per burst. Each transport is counted separately.
+
+| Consumers | Desktop reads | Web reads | Commands per transport |
+|---:|---:|---:|---:|
+| 1 | 200 → 200 | 200 → 200 | 80 → 80 |
+| 8 | 1,600 → 200 | 1,600 → 200 | 80 → 80 |
+| 32 | 6,400 → 200 | 6,400 → 200 | 80 → 80 |
+
+#### Headless model catalog
+
+Authenticated loopback GET /v1/models, release build, four Tokio workers. One warm-up and 40 measured bursts per width. The policy requests a 5 ms sleep and constructs 256 rows. Each revision served 4,200 timed requests with status 200 and identical bytes within its run. Nearest-rank latency includes body transfer; throughput includes the harness checks.
+
+| Width | Requests | Policy reads | p50 µs | p95 µs | p99 µs | Requests/s |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 40 | 40 → 40 | 15489 → 15447 | 16344 → 16498 | 16867 → 16646 | 64.0 → 64.2 |
+| 8 | 320 | 320 → 40 | 15318 → 15412 | 16152 → 16569 | 16659 → 16898 | 513.3 → 514.9 |
+| 32 | 1280 | 1280 → 40 | 14948 → 15092 | 16371 → 15999 | 16714 → 16231 | 2064.3 → 2069.8 |
+| 64 | 2560 | 2560 → 40 | 14774 → 14859 | 16742 → 15633 | 18329 → 15853 | 4082.5 → 4123.7 |
+
+At width 64 p99 fell 13.5%, but p50 rose at every width above one. At width 8 all three percentiles worsened; single-request p95 also rose. Throughput changed by at most about 1%. A single run per revision with timer-sensitive synthetic work does not establish a sustained throughput gain.
+
+#### Streaming frames
+
+Chromium 156.0.8078.4, 1440×1000, fresh profiles, no GPU, 300 tokens/s for six seconds per run. Both web builds used the same release nekkod from 1abbde502 to isolate rendering. Nearest-rank main-thread work in ms. All runs shown in order.
+
+| Build | Frames | p50 | p95 | p99 | Max |
+|---|---:|---:|---:|---:|---:|
+| Merged standalone 1 | 358 | 3.777 | 7.191 | 8.323 | 15.287 |
+| Merged standalone 2 | 355 | 4.197 | 8.623 | 11.246 | 16.725 |
+| Base A | 352 | 4.062 | 9.690 | 11.535 | 21.973 |
+| Merged A | 359 | 3.308 | 7.140 | 9.905 | 14.605 |
+| Merged B | 358 | 3.651 | 7.421 | 9.992 | 20.541 |
+| Base B | 360 | 3.452 | 7.943 | 10.683 | 17.727 |
+
+Both standalone p95s exceeded the earlier #5065 baseline (6.346 and 6.853 ms on 1abbde502). To control for session differences, the next four runs alternated the series baseline and merged build. Both pairs improved at p95 and p99, but the median and worst frame worsened in B. All six p95s passed the 14 ms gate; none met the 4 ms target. Do not attribute the full difference to one change.
+
+For headless serving, bound queue depth, bytes and deadlines per tenant, route to warm replicas and evaluate continuous batching. Benchmark sustained GPU traffic, queueing, time to first token, tokens/s and tail latency before sizing a fleet. No live model, native mobile or multi-tenant load was tested. [Reproduction and capacity planning](../reports/monitor-catalog-performance.md).
+
 ### #5063 Less style work while a reply streams (2026-12-15)
 Area: renderer | Result: mixed
 

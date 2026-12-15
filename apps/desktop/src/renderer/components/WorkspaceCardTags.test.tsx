@@ -12,7 +12,7 @@ vi.mock('../useGitStatus.js', () => ({ useGitStatus: () => gitStatus.current }))
 vi.mock('../compactionStatus.js', () => ({ useCompactionStore: () => false }));
 import { WorkspaceCard } from './WorkspaceCard.js';
 
-const base = { id: 's1', title: 'Chat', modelId: 'm', providerId: 'p', transcriptTokens: 0, messageCount: 2, exchangeCount: 1, stalled: false, recentTurns: [], prUrls: [], imageCount: 0, createdAt: 0 };
+const base = { id: 's1', title: 'Chat', modelId: 'm', providerId: 'p', transcriptTokens: 0, messageCount: 2, exchangeCount: 1, stalled: false, prUrls: [], imageCount: 0, createdAt: 0 };
 const pr = { url: 'https://github.com/o/r/pull/7', owner: 'o', repo: 'r', number: 7, title: 'PR', state: 'open', isDraft: false };
 const render = (patch: Partial<SessionSummary> = {}, props: Partial<React.ComponentProps<typeof WorkspaceCard>> = {}) => renderToStaticMarkup(
   <WorkspaceCard workspace={null} session={{ ...base, ...patch } as unknown as SessionSummary} terminal={null} status="done" isActive={false} now={0} projects={[]} onOpen={() => {}} onClose={() => {}} {...props} />,

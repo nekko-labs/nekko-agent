@@ -11,10 +11,6 @@ use crate::pr::collect_session_pr_urls as pr_urls;
 use nekko_js as js;
 use serde_json::{Map, Value, json};
 
-/// `SUMMARY_TURNS`.
-const SUMMARY_TURNS: usize = 8;
-/// `SUMMARY_TURN_CHARS`.
-const SUMMARY_TURN_CHARS: usize = 4_000;
 /// `FIRST_PROMPT_CHARS`.
 const FIRST_PROMPT_CHARS: usize = 2_000;
 /// `LAST_REPLY_CHARS`.
@@ -73,54 +69,23 @@ fn num_text(v: Option<&Value>) -> String {
     }
 }
 
-/// `recentTurns` (session-board.ts), then the summary's per-turn cap.
-fn recent_turns(messages: &[Value], limit: usize) -> Vec<Value> {
-    let mut out = Vec::new();
-    for m in messages.iter().rev() {
-        if out.len() >= limit {
-            break;
-        }
-        let r = role(m);
-        if r != "user" && r != "assistant" {
-            continue;
-        }
-        let text = js::trim(str_field(m, "content"));
+/// `latestReplyMark`: the newest assistant message with text or a generated
+/// picture, as its id, time and whether it was cut off.
+fn latest_reply_mark(messages: &[Value]) -> Option<Value> {
+    let m = messages.iter().rev().filter(|m| role(m) == "assistant").find(|m| {
         let has_images = m.get("images").and_then(Value::as_array).is_some_and(|a| !a.is_empty());
-        let generated = if r == "assistant" && has_images { m.get("generated").filter(|g| !g.is_null()) } else { None };
-        if text.is_empty() && generated.is_none() {
-            continue;
+        !js::trim(str_field(m, "content")).is_empty() || (has_images && js::truthy(m.get("generated")))
+    })?;
+    let mut t = Map::new();
+    for (from, to) in [("id", "id"), ("createdAt", "at")] {
+        if let Some(v) = m.get(from) {
+            t.insert(to.into(), v.clone());
         }
-        let text = if text.is_empty() {
-            let g = generated.expect("checked above");
-            format!("{}×{} image", num_text(g.get("width")), num_text(g.get("height")))
-        } else {
-            text.to_string()
-        };
-        let mut t = Map::new();
-        if let Some(id) = m.get("id") {
-            t.insert("id".into(), id.clone());
-        }
-        t.insert("role".into(), json!(r));
-        t.insert("text".into(), json!(js::cap(&text, SUMMARY_TURN_CHARS)));
-        if let Some(at) = m.get("createdAt") {
-            t.insert("at".into(), at.clone());
-        }
-        if js::truthy(m.get("interrupted")) {
-            t.insert("interrupted".into(), json!(true));
-        }
-        if let Some(g) = generated {
-            let mut image = Map::new();
-            for key in ["width", "height", "seed"] {
-                if let Some(v) = g.get(key) {
-                    image.insert(key.into(), v.clone());
-                }
-            }
-            t.insert("image".into(), Value::Object(image));
-        }
-        out.push(Value::Object(t));
     }
-    out.reverse();
-    out
+    if js::truthy(m.get("interrupted")) {
+        t.insert("interrupted".into(), json!(true));
+    }
+    Some(Value::Object(t))
 }
 
 /// `summarizeSession`. `None` where the TS function would throw (no
@@ -165,7 +130,9 @@ pub fn summarize(session: &Value) -> Option<Value> {
     out.insert("transcriptTokens".into(), json!(transcript_tokens(messages)));
     let stalled = messages.last().is_some_and(|m| role(m) == "assistant" && js::truthy(m.get("interrupted")));
     out.insert("stalled".into(), json!(stalled));
-    out.insert("recentTurns".into(), Value::Array(recent_turns(messages, SUMMARY_TURNS)));
+    if let Some(mark) = latest_reply_mark(messages) {
+        out.insert("latestReply".into(), mark);
+    }
     out.insert("prUrls".into(), json!(pr_urls(messages)));
     let images: usize = messages
         .iter()

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
-import type { SessionSummary, TurnExcerpt } from '@nekko-agent/shared';
+import type { ReplyMark, SessionSummary } from '@nekko-agent/shared';
 
 const PREFIX = 'nekko.replyReview.';
 const START = PREFIX + 'startedAt';
@@ -22,17 +22,15 @@ function initializeReview() {
   if (!(saved > 0 && Number.isFinite(saved))) set(START, String(Date.now()));
 }
 
-export function latestReviewReply(chat?: Pick<SessionSummary, 'recentTurns' | 'incognito' | 'archivedAt'> | null): TurnExcerpt | undefined {
+export function latestReviewReply(chat?: Pick<SessionSummary, 'latestReply' | 'incognito' | 'archivedAt'> | null): ReplyMark | undefined {
   if (!chat || chat.incognito || chat.archivedAt) return;
-  for (let i = (chat.recentTurns?.length ?? 0) - 1; i >= 0; i--) {
-    const turn = chat.recentTurns[i];
-    if (turn.role === 'assistant') return turn.interrupted ? undefined : turn;
-  }
+  const reply = chat.latestReply;
+  return reply && !reply.interrupted ? reply : undefined;
 }
 
-const replyStamp = (reply: TurnExcerpt) => JSON.stringify([reply.at, reply.id]);
+const replyStamp = (reply: ReplyMark) => JSON.stringify([reply.at, reply.id]);
 
-export function useReplyNeedsReview(sessionId?: string, reply?: TurnExcerpt) {
+export function useReplyNeedsReview(sessionId?: string, reply?: ReplyMark) {
   const key = PREFIX + 'seen.' + sessionId;
   const stamp = reply && replyStamp(reply);
   const replyAt = reply?.at;
@@ -57,7 +55,7 @@ export function useReplyNeedsReview(sessionId?: string, reply?: TurnExcerpt) {
   return useSyncExternalStore(subscribe, snapshot, () => false);
 }
 
-export function markReplyViewed(sessionId: string, reply: TurnExcerpt) {
+export function markReplyViewed(sessionId: string, reply: ReplyMark) {
   const key = PREFIX + 'seen.' + sessionId;
   const stamp = replyStamp(reply);
   if (get(key) !== stamp) set(key, stamp);
