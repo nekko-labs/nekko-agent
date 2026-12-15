@@ -64,7 +64,6 @@ Confirmation emails, account and billing emails, and a newsletter sender already
 | A newsletter with no recipients stayed "sending" and blocked the next | Finishes |
 | Test send said "sent" when it wasn't | Answers with an error |
 | A failed account email could never be sent again | Can be retried when the event is raised again |
-| Mail was sent from `mail.nekkoagent.com`, which has no Resend DKIM key | Sent from `nekkoagent.com` |
 | The Cloud waitlist confirmation talked about the beta | Has its own wording |
 
 For a new one-off email call `sendTransactional` (`src/emails/index.ts`; example in the API README).
@@ -74,7 +73,7 @@ For a new one-off email call `sendTransactional` (`src/emails/index.ts`; example
 | Name | Needed for | Where the value comes from |
 | --- | --- | --- |
 | `DATABASE_URL` | Everything | Neon, pooled string. Already set: the live service is running |
-| `RESEND_API_KEY` | Any email | Resend > API Keys, sending access for `nekkoagent.com`. **Check** |
+| `RESEND_API_KEY` | Any email | Resend > API Keys, sending access for `mail.nekkoagent.com`. **Check** |
 | `NEKKO_POSTAL_ADDRESS` | Newsletter and account email footers; US law requires one on marketing mail | Your business address. **Check**; unset, account emails say "[ADDRESS PENDING]" |
 | `ALERT_EMAIL` | Being told when sending breaks | Your address |
 | `NEKKO_ADMIN_EMAILS` | Optional: treats listed staff as admins | Comma-separated. They still need a `staff_members` row |
@@ -94,7 +93,7 @@ fly secrets set RESEND_API_KEY='...' NEKKO_POSTAL_ADDRESS='...' ALERT_EMAIL='...
 
 ## Before the first real send
 
-1. **Resend > Domains:** `nekkoagent.com` must say Verified. Its DKIM key is in public DNS at `resend._domainkey.nekkoagent.com`; `mail.nekkoagent.com` has none. The code used to send from `hello@mail.nekkoagent.com`, which Resend refuses unless that subdomain is verified separately, so it now sends from `hello@nekkoagent.com`.
+1. **Resend > Domains:** mail is sent from `mail.nekkoagent.com` on purpose, to keep app mail apart from the main domain's Google email. That exact subdomain must say Verified. Its DKIM key is in public DNS at `resend._domainkey.mail.nekkoagent.com` (checked 2026-12-15).
 2. **First newsletter admin:** sign in to Nekko Cloud once, then run in Neon's SQL editor:
    `insert into staff_members (user_id, role) select id, 'admin' from users where lower(email) = lower('you@…') and email_verified;`
 3. **Plan limit:** Resend's free plan sends 100 emails a day and 3,000 a month. A bigger newsletter pauses and continues the next day.
@@ -122,7 +121,6 @@ With `RESEND_API_KEY` set in the first terminal, the same request sends through 
 
 ## Still open
 
-- Sign-in code emails (`scripts/supabase-auth-config.mjs` and `docs/runbooks/cloud-sign-in-providers.md`) still use `no-reply@mail.nekkoagent.com` and need the same change.
 - Replies to feedback are recorded as sent even when the email fails.
 - The welcome email is raised once, so nothing retries it by itself after a failure.
 - `docs/runbooks/email-and-lifecycle-review.md` gives port 3000 and a migration script that don't exist; `npm run dev:local` on port 4330 is the working way.

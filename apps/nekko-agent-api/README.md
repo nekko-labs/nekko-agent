@@ -58,7 +58,7 @@ For loopback testing, generate design tokens with the website build, then start 
   valid input, new or repeat, so the form can't reveal who is on the list.
   Browser calls are accepted only from `ALLOWED_ORIGINS`; 5 per IP per hour.
   Double opt-in: a pending signup gets one "Confirm you want to join the Nekko
-  Agent beta" email (Resend, from `hello@nekkoagent.com`, reply-to
+  Agent beta" email (Resend, from `hello@mail.nekkoagent.com`, reply-to
   `hello@nekkoagent.com`), at most one per list row per day. The email never
   includes the name: anyone can sign up any address, so it carries no text the
   sender chose. Without `RESEND_API_KEY` the signup saves and the email is
@@ -242,7 +242,7 @@ For loopback testing, generate design tokens with the website build, then start 
 
 ## Sending email
 
-All mail goes through Resend (`resendMailer` in `src/confirmations.ts`), from `hello@nekkoagent.com`. Without `RESEND_API_KEY` nothing is sent.
+All mail goes through Resend (`resendMailer` in `src/confirmations.ts`), from `hello@mail.nekkoagent.com`. Without `RESEND_API_KEY` nothing is sent.
 
 | Kind | Use | Consent |
 | --- | --- | --- |

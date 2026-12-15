@@ -292,7 +292,7 @@ describe("resendMailer", () => {
     expect((calls[0].init.headers as Record<string, string>).authorization).toBe("Bearer re_test");
     const body = JSON.parse(String(calls[0].init.body));
     expect(body).toMatchObject({ from: CONFIRM_FROM, reply_to: CONFIRM_REPLY_TO, to: ["a@b.co"] });
-    expect(CONFIRM_FROM).toContain("hello@nekkoagent.com");
+    expect(CONFIRM_FROM).toContain("hello@mail.nekkoagent.com");
   });
 
   it("throws on a Resend error", async () => {

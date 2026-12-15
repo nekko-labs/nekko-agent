@@ -2,8 +2,8 @@ import { createHash, randomBytes } from "node:crypto";
 import type { Db } from "./db.js";
 import { emailHash, isSuppressed } from "./retention.js";
 
-/** The domain after the @ must be the one verified in Resend, exactly: nekkoagent.com does not cover mail.nekkoagent.com. */
-export const CONFIRM_FROM = "Nekko Agent <hello@nekkoagent.com>";
+/** Always the mail. subdomain, so complaints about app mail never hurt the Google mail on nekkoagent.com. It is its own verified domain in Resend. */
+export const CONFIRM_FROM = "Nekko Agent <hello@mail.nekkoagent.com>";
 export const CONFIRM_REPLY_TO = "hello@nekkoagent.com";
 export const CONFIRM_SUBJECT = "Confirm you want to join the Nekko Agent beta";
 
