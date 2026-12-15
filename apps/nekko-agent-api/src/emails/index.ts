@@ -1,11 +1,12 @@
 /**
  * Lifecycle email sending with idempotency and suppression checks.
  *
- * sendLifecycleEmail is the single entry point. It:
+ * sendTransactional sends any one-off email; sendLifecycleEmail is the entry
+ * point for the typed account and billing events on top of it. It:
  *   - renders the template for the event kind
  *   - checks the suppression list (except for account_deleted)
  *   - inserts a dedup log row; skips if one already exists for (kind, key)
- *   - sends via the mailer
+ *   - sends via the mailer, and gives the log row back if that fails
  *   - never throws into the caller (logs and carries on)
  *   - never logs the email address or message body
  *
@@ -22,8 +23,9 @@
  *   confirmation is sent must raise the event before suppression.
  */
 
+import { createHash } from "node:crypto";
 import type { Db } from "../db.js";
-import { emailHash, isSuppressed } from "../retention.js";
+import { isSuppressed } from "../retention.js";
 import type { LifecycleEvent } from "../lifecycle-events.js";
 import type { Mailer } from "../confirmations.js";
 import { DEFAULT_EMAIL_SETTINGS, type EmailSettings } from "./layout.js";
@@ -32,9 +34,60 @@ import { TEMPLATES } from "./templates.js";
 export { DEFAULT_EMAIL_SETTINGS, type EmailSettings } from "./layout.js";
 export { TEMPLATES, type EmailContent, type TemplateFn } from "./templates.js";
 
-/** From address for lifecycle (transactional) emails. */
-const FROM = "Nekko Agent <hello@mail.nekkoagent.com>";
-const REPLY_TO = "hello@nekkoagent.com";
+/** One transactional email: something the person did or asked for, never marketing. */
+export interface TransactionalEmail {
+  to: string;
+  /** What the email is, for the log: `team_invite`, `export_ready`. */
+  kind: string;
+  /** What happened, unique within the kind: an invoice id, an invite id. One email per (kind, key), ever. */
+  key: string;
+  /** The account it belongs to, if any. */
+  userId?: string | null;
+  subject: string;
+  html: string;
+  text: string;
+}
+
+export type SendResult = "sent" | "duplicate" | "suppressed" | "off";
+
+/**
+ * Sends any transactional email once. Use this for a new kind of email instead
+ * of calling the mailer: it skips addresses that asked never to be emailed,
+ * sends once per (kind, key), and gives the claim back when the send fails so
+ * the caller can try again. Throws when the send fails. Wrap the body in
+ * `htmlLayout` / `textLayout` (layout.ts). Marketing goes through newsletters,
+ * which check consent and carry an unsubscribe link.
+ */
+export async function sendTransactional(db: Db, mailer: Mailer | undefined, email: TransactionalEmail): Promise<SendResult> {
+  if (!mailer) return "off";
+  if (await isSuppressed(db, email.to)) return "suppressed";
+  // Claim first, so two callers at once can't both send. user_id is looked up
+  // by subquery so it becomes null when the user is gone (account_deleted),
+  // avoiding a foreign key violation on a stale id.
+  const { rows } = await db.query<{ id: number }>(
+    `insert into lifecycle_email_log (user_id, kind, key)
+     select (select id from users where id = $1::uuid), $2, $3
+     on conflict (kind, key) do nothing
+     returning id`,
+    [email.userId ?? null, email.kind, email.key],
+  );
+  if (!rows.length) return "duplicate";
+  try {
+    await mailer({
+      to: email.to,
+      subject: email.subject,
+      html: email.html,
+      text: email.text,
+      headers: {},
+      // A send that timed out may have gone through: the same key stops a second copy.
+      idempotencyKey: createHash("sha256").update(`${email.kind}:${email.key}`).digest("hex"),
+    });
+  } catch (e) {
+    await db.query("delete from lifecycle_email_log where id = $1", [rows[0].id]);
+    throw e;
+  }
+  return "sent";
+}
 
 /**
  * Sends a lifecycle email, idempotent per (kind, key).
@@ -50,41 +103,14 @@ export async function sendLifecycleEmail(
   event: LifecycleEvent,
   settings: EmailSettings = DEFAULT_EMAIL_SETTINGS,
 ): Promise<void> {
-  if (!mailer) return;
   try {
-    // Check suppression list. account_deleted is NOT bypassed here; see the
-    // module-level comment. Callers must raise the event before suppression
-    // if they need to guarantee delivery.
-    if (await isSuppressed(db, event.email)) return;
-
     const tpl = TEMPLATES[event.kind];
     if (!tpl) {
       console.warn(`lifecycle email: no template for kind "${event.kind}"`);
       return;
     }
-
-    // Idempotency: claim the slot first. If a row already exists for (kind, key),
-    // the insert returns nothing and we skip the send.
-    // user_id is looked up by subquery so it becomes null when the user is gone
-    // (account_deleted case), avoiding a FK violation on a stale UUID.
-    const { rows } = await db.query<{ id: number }>(
-      `insert into lifecycle_email_log (user_id, kind, key)
-       select (select id from users where id = $1::uuid), $2, $3
-       on conflict (kind, key) do nothing
-       returning id`,
-      [event.userId, event.kind, event.key],
-    );
-    if (!rows.length) return; // already sent
-
-    const content = tpl(event.data, settings);
-
-    await mailer({
-      to: event.email,
-      subject: content.subject,
-      html: content.html,
-      text: content.text,
-      headers: {},
-    });
+    // account_deleted does not bypass the suppression check; see the module comment.
+    await sendTransactional(db, mailer, { to: event.email, kind: event.kind, key: event.key, userId: event.userId, ...tpl(event.data, settings) });
   } catch (err) {
     // Never throw into the caller. Log the kind only, never the address or body.
     console.error(`lifecycle email failed (kind=${event.kind}, key=${event.key.slice(0, 20)}):`, err instanceof Error ? err.message : String(err));

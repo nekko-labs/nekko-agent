@@ -2,7 +2,7 @@ import { retryAuthDeletions } from "./account.js";
 import { sweepClosedAccounts } from "./account-management.js";
 import { parseList } from "./auth.js";
 import { type Alert, emailAlerter } from "./alerts.js";
-import { createLifecycleSink } from "./emails/index.js";
+import { createLifecycleSink, DEFAULT_EMAIL_SETTINGS } from "./emails/index.js";
 import { createPgDb } from "./db.js";
 import { expireDonations } from "./donations.js";
 import { migrate } from "./migrate.js";
@@ -232,7 +232,10 @@ if (githubApp) {
 }
 
 // Lifecycle emails: account welcome and billing events. Active only when the mailer is configured.
-const lifecycleSink = mailer ? createLifecycleSink(db, mailer) : undefined;
+// NEKKO_POSTAL_ADDRESS is the footer address of these and of newsletters.
+const lifecycleSink = mailer
+  ? createLifecycleSink(db, mailer, { ...DEFAULT_EMAIL_SETTINGS, postalAddress: process.env.NEKKO_POSTAL_ADDRESS || DEFAULT_EMAIL_SETTINGS.postalAddress })
+  : undefined;
 
 // Account closure grace period: hard-delete accounts past their 14-day window.
 // Defined after lifecycleSink so the deletion confirmation email can be sent
