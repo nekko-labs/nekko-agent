@@ -3166,6 +3166,14 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
   height: 16px;
   color: var(--ink-faint);
 }
+/* The live reply status row's icon, out in the same gutter column as the
+   step icons above it (.msg-voice-icon), centred on its line of text. */
+.reply-live-icon {
+  position: absolute;
+  inset-inline-start: -22px;
+  top: 50%;
+  translate: 0 -50%;
+}
 .msg-ai:is([data-voice='reply'], [data-voice='attention']) {
   width: calc(100% + 14px);
   margin-inline: -14px 0;

@@ -15,12 +15,13 @@ describe('reply measurements', () => {
   it('pins the live numbers to the right, after a larger label that ends in the dots', () => {
     const html = renderToStaticMarkup(<ReplyStatus streaming status="Running 1 tool" elapsed={25} tps={0} out={464} last={null} iconState="terminal" />);
     // The label reads at text-sm; the numbers keep the row's text-xs.
-    expect(html).toMatch(/<span class="flex min-w-0 items-center gap-2 text-sm text-ink-soft">/);
+    expect(html).toMatch(/<div class="flex items-center gap-3 pt-2 [^"]*"[^>]*data-reply-live="true"><span class="relative flex min-w-0 items-center text-sm text-ink-soft">/);
     expect(html.indexOf('>Running 1 tool<')).toBeLessThan(html.indexOf('class="dots"'));
     expect(html).not.toContain('dots-lead');
     expect(html).toMatch(/<span class="ml-auto[^"]*" data-reply-stats="true"><span>464 total tokens<\/span><span title="[^"]*">· 25s<\/span><\/span>/);
     // The icon takes the theme's primary colour.
-    expect(html).toMatch(/class="flex shrink-0 text-accent" data-reply-tint="true"><span[^>]*data-reply-icon="terminal"/);
+    // It hangs in the transcript's gutter, in line with the step icons (.reply-live-icon).
+    expect(html).toMatch(/class="reply-live-icon flex shrink-0 text-accent" data-reply-tint="true"><span[^>]*data-reply-icon="terminal"/);
   });
   it('adds each number once it has a value', () => {
     const live = { streaming: true, status: 'Working', elapsed: 5, last: null };

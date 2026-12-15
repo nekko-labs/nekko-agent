@@ -15,6 +15,7 @@ area: chat
 
 - The reply's only live status is the line under the conversation (`LiveReplyStatus` → `ReplyStatus`). Its label is `turnActivityLabel`, the observed state the steps report (Running N tools, Thinking, *Nekko is responding*, Waiting on N background tasks, Starting Claude Code, Finishing up, ...), naming the worker ("Claude Code" in a Claude Agent chat). Approval, questions and errors still take its place as before.
 - Its clock is the whole turn, as `48s`, `9m 32s` or `1h 4m`. A quiet wait adds **Last activity 4m 5s ago**.
+- Its icon hangs in the transcript's left gutter, in the same column as the step icons above it (the thinking bubble), and its words start on the text column like theirs. The line has 8px above it so it stands apart from the last step. `[2026-12-15]` Philip: "I want the active response line's icon moved over to the left to be vertically aligned with the other row's icons. add about 5px of padding on the top of the row too, so it stands out." Measured in the hidden `live-status-icon` fixture: both icons centred at the same x, both texts starting at the same x.
 - The turn no longer draws its own status line, and a step group no longer draws a live "Thinking" or "Tools finished. Nekko is working…" row: the group headline says what its steps did or are doing.
 
 ## Working steps: Smart, Always show, Always fold
