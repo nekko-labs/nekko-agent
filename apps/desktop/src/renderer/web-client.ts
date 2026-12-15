@@ -1,4 +1,5 @@
 import { engineCalls } from '../engineCalls.js';
+import { monitorReads } from '../monitorReads.js';
 import { setChatOptionsAndDefaults, settingsPatchWithModeReset } from '../chatDefaults.js';
 import { AGENT_REPLAY, contextBundleOf, ENGINE_LAGGED, HTML_PREVIEW_CHANNELS, IpcChannels, IpcEvents, sessionGetArgs, challengeIsGenuine, deriveKey, ephemeralKeys, publicKeyText, relayAuth, RELAY_PAIRING_VERSION, REMOTE_PROTOCOL_VERSION, helloProof, seal, sessionInfo, sessionKey, open, withApiServerDefaults, RELEASE_NOTES_URL, LOCAL_RELAY_PORT } from '@nekko-agent/shared';
 import type { AgentReplay, LocalRelayStatus, NetworkVisibilityStatus, AppSettings, AgentEvent, IndexStatus, NekkoApi, AppInfo, ClaudeCapabilityStatus, ClaudeCodeStatus, ClaudePlanUsageStatus, ClaudePolicyStatus, UpdateInfo, TerminalEvent, OAuthStatus, SubscriptionLimits } from '@nekko-agent/shared';
@@ -392,7 +393,7 @@ function makeWebClient(): NekkoApi {
   let stepUpHandler: StepUpHandler | null = null;
   const servesHtmlPreviews = !(relayUrl && room && key) && location.protocol === 'http:';
   const transport = call;
-  call = (channel, ...args) => withStepUpRetry(() => transport(channel, ...args), () => stepUpHandler);
+  call = monitorReads((channel, ...args) => withStepUpRetry(() => transport(channel, ...args), () => stepUpHandler), token);
 
   return {
     ...engineCalls(call),

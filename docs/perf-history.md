@@ -55,6 +55,19 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #5054 Share duplicate monitor reads in desktop and web (2026-12-15)
+Area: renderer | Result: improvement in call count
+
+Windows 11 (10.0.26300), Ryzen 9 9950X3D, Node 26.14.0. Same adapter workload on 1cfe0f9a2 and this change. Each transport ran 40 bursts of five simultaneous snapshot reads per consumer plus two separate commands per burst. Mock IPC and HTTP, not window or network latency.
+
+| Consumers | Desktop reads before / after | Web reads before / after | Commands per transport before / after |
+|---:|---:|---:|---:|
+| 1 | 200 / 200 | 200 / 200 | 80 / 80 |
+| 8 | 1,600 / 200 | 1,600 / 200 | 80 / 80 |
+| 32 | 6,400 / 200 | 6,400 / 200 | 80 / 80 |
+
+Source: `npx vitest run apps/desktop/src/renderer/monitor-bursts.test.ts`. Calls within one synchronous burst can share five named snapshots. Commands, other calls, credentials and later turns break the batch. This counts bridge calls, not external process spawns.
+
 ### #4968 Desktop idle samples by history length and image content (2026-12-14)
 Area: GPU/memory | Result: diagnostic baseline, not a speed gate or a claim of savings.
 
