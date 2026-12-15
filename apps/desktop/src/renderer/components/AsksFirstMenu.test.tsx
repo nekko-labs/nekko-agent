@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { ChatMode, Session } from '@nekko-agent/shared';
 import { CHAT_MODE_ICON } from '../gentleface-icons.js';
 import { ASKS_FIRST, ASKS_MENU_WIDTH, chatGrants, GrantRows, permissionMarks, PermissionRows, PRIVACY_SHIELD_DOCS, privacyToggles, revokeGrant } from './AsksFirstMenu.js';
+import { PROVIDER_KEEPS_NOTE } from '../incognito.js';
 
 describe('the approvals selector', () => {
   it('offers exactly the tool policy values, in plain words', () => {
@@ -74,6 +75,12 @@ describe('quiet permission rows', () => {
     }
     expect(html).not.toContain('role="switch"');
     expect(html).not.toContain('permission-detail');
+  });
+  it('recommends a local model for Incognito only where a provider receives the chat', () => {
+    const detail = (isCloudModel: boolean) => privacyToggles({ id: 's', incognito: true } as Session, { shieldOn: false, isCloudModel }).find((t) => t.key === 'incognito')!.detail;
+    expect(detail(true)).toContain(PROVIDER_KEEPS_NOTE);
+    expect(detail(true)).toContain('use a local model');
+    expect(detail(false)).toBe('This chat is not saved. Memory is neither read nor updated.');
   });
   it('leaves info enabled for locked cloud internet access', () => {
     const html = renderToStaticMarkup(<PermissionRows toggles={toggles.filter(t => t.key === 'internet')} onToggle={() => {}} />);

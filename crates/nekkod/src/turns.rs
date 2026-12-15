@@ -2432,6 +2432,7 @@ impl Turns {
             permission_mode: permission_mode(mode),
             config_dir,
             subagent_model,
+            private: incognito,
         };
         let same_account = |s: &Value| str_at(s, "claudeCodeAccount") == account.as_deref();
         let set_account = |obj: &mut serde_json::Map<String, Value>| match &account {
@@ -2512,8 +2513,11 @@ impl Turns {
             slot.session = None;
             return;
         }
+        // A private child's conversation ends with it: whatever is launched in
+        // its place has not seen it, even one that resumes an earlier session.
+        let mut unseen = false;
         if !reuse {
-            slot.session = None;
+            unseen = slot.session.take().is_some_and(|child| child.spec.private);
             let bin = match nekko_harness::locate(None).await {
                 Ok(bin) => bin,
                 Err(e) => return fail(&e, &history),
@@ -2542,7 +2546,9 @@ impl Turns {
                     Err(e) => return fail(&e, &history),
                 }
             }
-            if let SessionStart::New(id) = &spec.session {
+            if let SessionStart::New(id) = &spec.session
+                && !spec.private
+            {
                 // Saved before the launch, so a crash mid-turn still resumes.
                 if let Some(obj) = lock(session).as_object_mut() {
                     obj.insert("claudeCodeSessionId".into(), json!(id));
@@ -2638,6 +2644,7 @@ impl Turns {
         };
         let Some(child) = slot.session.as_mut() else { return };
         let resumed = matches!(child.spec.session, SessionStart::Resume(_));
+        let private = child.spec.private;
         let mut mapper = Mapper::new(session_id.clone());
         let subagents =
             crate::subagents::Sink { harness: self.harness.clone(), store: store.clone(), hub: hub.clone() };
@@ -2670,7 +2677,8 @@ impl Turns {
             {
                 // Keyed as the end of the turn saves it: the chat's Claude Code session.
                 let s = lock(session);
-                let id = str_at(&s, "claudeCodeSessionId").unwrap_or(child.spec.session.id()).to_string();
+                let own = child.spec.session.id();
+                let id = if private { own } else { str_at(&s, "claudeCodeSessionId").unwrap_or(own) }.to_string();
                 claude_attachments(&s, &id)
             }
         };
@@ -2682,7 +2690,7 @@ impl Turns {
         // chat switched Claude Code account, or came from another engine) has
         // seen none of them: under the same policy, its first message carries
         // the latest turns and where the whole chat is saved.
-        let handoff = if design_note && !command && !reuse && !resumed {
+        let handoff = if design_note && !command && !reuse && (!resumed || unseen) {
             let upto = history.iter().rposition(|m| str_at(m, "role") == Some("user")).unwrap_or(history.len());
             let saved_at = (!incognito).then(|| store.dir().join(format!("{session_id}.json")));
             claude_handoff(&history, upto, saved_at.as_deref())
@@ -2806,9 +2814,11 @@ impl Turns {
             (None, _) => stored.clone(),
         };
         let mut changed = false;
-        if next != stored {
+        // A private session cannot be resumed, so the chat never names it.
+        let keep = if private && next.is_some() { &stored } else { &next };
+        if *keep != stored {
             if let Some(obj) = lock(session).as_object_mut() {
-                match &next {
+                match keep {
                     Some(id) => obj.insert("claudeCodeSessionId".into(), json!(id)),
                     None => obj.shift_remove("claudeCodeSessionId"),
                 };
