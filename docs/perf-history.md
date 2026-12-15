@@ -55,6 +55,22 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #5063 Less style work while a reply streams (2026-12-15)
+Area: renderer | Result: mixed
+
+Windows 10.0.26300, Ryzen 9 9950X3D, Chromium 156.0.8078.4, Node 26.14.0. Alternated renderer builds from [1abbde502](https://github.com/nekko-labs/nekko-agent/commit/1abbde502) and the same checkout with only this CSS change. Same release nekkod, fresh synthetic profiles, 1440×1000, 6 seconds at 300 tokens/s per run. Command: `node scripts/perf/run.mjs --only frames --no-gpu --attempts 1 --report-only`. Nearest-rank main-thread work in ms from the raw samples, in run order.
+
+| Build | Frames | p50 | p95 | p99 | Max |
+|---|---:|---:|---:|---:|---:|
+| Base A | 359 | 2.541 | 6.346 | 7.675 | 14.506 |
+| Change A | 359 | 2.363 | 5.495 | 6.740 | 20.786 |
+| Change B | 359 | 2.629 | 6.203 | 8.058 | 16.747 |
+| Base B | 360 | 2.749 | 6.853 | 9.353 | 16.089 |
+
+Both pairs improved at p50, p95 and p99, but both worst frames took longer. All four local p95s passed 14 ms; none met the 4 ms target. An earlier standalone baseline measured 7.9 ms p95 (359 frames).
+
+The direct-child guard inside `:is()` lets Chromium reject nested Markdown before checking the adjacent activity group. Separate `--timeline --invalidation` traces recorded 7,530 vs 996 “Affected by :has()” events, but captured 46 vs 357 measured frames. Tracing perturbs the workload; these counts are diagnostic, not a speedup ratio. [The failing Linux baseline](https://github.com/nekko-labs/nekko-agent/issues/712#issuecomment-7734797055) needs independent CI verification.
+
 ### #5062 iPhone New chat fits the 1 MB main stack (2026-12-15)
 Area: GPU/memory | Result: improvement (crash fixed)
 
