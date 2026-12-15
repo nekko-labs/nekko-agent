@@ -12,6 +12,14 @@ split-from: SPEC.md (2026-10-22)
 - **Glass prism composer.** The round radial halo behind the clean-start composer is gone. The page gets a full-surface, static top-to-bottom gradient from dark teal through muted teal to gold, not separate corner orbs. A low-opacity, fixed-seed monochrome SVG noise layer sits over the gradient to reduce banding; it never intercepts pointer input, covers text, animates or fetches a remote resource. The composer itself is frosted glass: a translucent tint over a blur of that light, a top highlight, and a violet-cyan-teal-amber-pink prism hairline as its only edge, brighter while it has focus. Light themes use a whiter glass. `prefers-reduced-transparency` falls back to the solid window colour. The gradient and grain stay static. For themes with a pixel wave, that optional animation appears only inside the visible new-chat surface and unmounts when the chat starts or is parked. Settings > Appearance and reduced-motion behavior still apply. There is no app-wide pixel-wave canvas.
 - Renderer-only: no new settings keys, host calls, permissions or network use. A new chat is created only through the existing create-session path.
 
+## A new chat opens at once (issue #5068)
+
+`[implemented; unit-tested; measured in the Local Web UI with about 2,200 chats; the packaged desktop app was not measured]`
+
+- With a provider already known to work, a new chat opens without waiting for the provider list, which refreshes behind it. Only a setup that looks unfinished waits, because the answer decides whether to show Models instead.
+- The Agents panel files every chat in one pass, so a long chat list adds less to the pause. The dot wave draws a frame after the chat shows and fades in (no fade with reduced motion).
+- The new chat's message box takes focus, as before.
+
 ## Full static gradient (issue #1108)
 
 Implemented. Matching unchanged-base and working-tree Electron window captures in default dark at 1440×900 and 900×900 were inspected. The earlier full-surface diagonal gradient and fixed-seed grain leave the glass composer and its prism edge intact. Automated renderer checks confirm the linear gradient, embedded SVG grain, no grain animation, pointer pass-through, visible composer bounds and successful typing. The sandbox is hidden, off-screen, non-focusable, network-blocked and uses a separate profile. The shared full-App fixture emits the same unrelated missing app-info/list-data warnings on base and head. Other themes, Windows/Linux and packaged rendering are not visually verified. Reproduce with `NEKKO_LAYOUT_SANDBOX=new-chat-gradient-sandbox.cjs node apps/desktop/scripts/layout-evidence-integration.cjs`; point `NEKKO_TEST_SOURCE` at an unchanged archive for the baseline.

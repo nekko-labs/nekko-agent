@@ -31,7 +31,7 @@ import { WatchingActions } from '../components/WatchingActions.js';
 import { ModelPicker } from '../components/agent-console/ModelPicker.js';
 import { selectWorkspaceRows } from './workspaceSelection.js';
 import { sidebarWorkspaces, unopenedChats } from './unopenedChats.js';
-import { archivedDate, archivedInGroup } from './archivedChats.js';
+import { archivedByGroup, archivedDate, archivedInGroup } from './archivedChats.js';
 import { claimDragOver, dragOverClaimed, leftGroup, moveGroupBefore } from './groupDrag.js';
 import { AgentPanelViewMenu } from '../components/AgentPanelViewMenu.js';
 import { refreshAgentData } from './refreshAgentData.js';
@@ -164,11 +164,11 @@ function readSidebarWidth(): number {
   return SIDEBAR_DEFAULT_W;
 }
 
-/** The project folder a workspace files under, read off whatever it is about. */
-function projectOfWorkspace(w: Workspace, sessions: SessionSummary[], terminals: TerminalInfo[]): string | undefined {
-  if (w.anchor.kind === 'chat') return sessions.find((s) => s.id === w.anchor.refId)?.workspaceId;
-  if (w.anchor.kind === 'terminal') return terminals.find((t) => t.id === w.anchor.refId)?.workspaceId;
-  return undefined;
+/** Items by id; the first of a repeated id wins, as a search would find it. */
+function byId<T extends { id: string }>(items: T[]): Map<string, T> {
+  const m = new Map<string, T>();
+  for (const item of items) if (!m.has(item.id)) m.set(item.id, item);
+  return m;
 }
 
 /**
@@ -725,12 +725,16 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
   const toggleCollapse = (id: string) =>
     setCollapsed((c) => { const n = new Set(c); n.has(id) ? n.delete(id) : n.add(id); return n; });
 
+  // Looked up by id, not searched: the panel asks for every window on every
+  // render, and a search per window over a couple of thousand chats added up.
+  const sessionById = useMemo(() => byId(sessions), [sessions]);
+  const terminalById = useMemo(() => byId(terminals), [terminals]);
   const sessionOf = (w: Workspace) =>
-    (w.anchor.kind === 'chat' ? sessions.find((s) => s.id === w.anchor.refId) : undefined) ?? null;
+    (w.anchor.kind === 'chat' ? sessionById.get(w.anchor.refId) : undefined) ?? null;
   const terminalOf = (w: Workspace) =>
-    (w.anchor.kind === 'terminal' ? terminals.find((t) => t.id === w.anchor.refId) : undefined) ?? null;
+    (w.anchor.kind === 'terminal' ? terminalById.get(w.anchor.refId) : undefined) ?? null;
 
-  const projectOf = (w: Workspace): string => projectOfWorkspace(w, sessions, terminals) ?? '__none';
+  const projectOf = (w: Workspace): string => (sessionOf(w) ?? terminalOf(w))?.workspaceId ?? '__none';
 
   // Project buckets: a "General" bucket for project-less work (kept at the top,
   // hidden when empty), then one bucket per project folder.
@@ -742,20 +746,26 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
     ...remoteFolders.map((w) => ({ ws: w, key: w.id, name: `${w.name} · ${computers.find((c) => c.id === computerIdOf(w.id))?.name ?? ''}` })),
   ];
 
+  const folderIds = useMemo(() => new Set([...(settings?.workspaces ?? []), ...remoteFolders].map((p) => p.id)), [settings?.workspaces, remoteFolders]);
   const chatGroupOf = (s: SessionSummary): string =>
-    settings?.workspaces.some((p) => p.id === s.workspaceId) || remoteFolders.some((p) => p.id === s.workspaceId) ? (s.workspaceId as string) : '__none';
+    s.workspaceId && folderIds.has(s.workspaceId) ? s.workspaceId : '__none';
 
   /**
    * Every active agent in a bucket: open workspaces and chats that are not
    * open in one alike, unsorted (the view sorts what it shows). A chat stays in
    * this list until it is archived; closing its windows does not demote it to a
-   * second-class list.
+   * second-class list. Filed in one pass over the chats, not one per bucket.
    */
-  const bucketEntries = (key: string): Entry[] => [
-    ...listedWorkspaces.filter((w) => w.anchor.kind !== 'terminal' && projectOf(w) === key).map((w): Entry => ({ key: w.id, w, s: sessionOf(w), t: terminalOf(w) })),
-    ...terminals.filter((t) => !t.id.startsWith('agent_') && !t.agentSessionId && (buckets.some((b) => b.key === t.workspaceId) ? t.workspaceId : '__none') === key).map((t): Entry => ({ key: 'terminal:' + t.id, w: null, s: null, t })),
-    ...savedChats.filter((s) => chatGroupOf(s) === key).map((s): Entry => ({ key: CHAT_KEY + s.id, w: null, s, t: null })),
-  ];
+  const bucketKeys = new Set(buckets.map((b) => b.key));
+  const entriesByBucket = new Map<string, Entry[]>(buckets.map((b) => [b.key, []]));
+  for (const w of listedWorkspaces) {
+    if (w.anchor.kind !== 'terminal') entriesByBucket.get(projectOf(w))?.push({ key: w.id, w, s: sessionOf(w), t: terminalOf(w) });
+  }
+  for (const t of terminals) {
+    if (!t.id.startsWith('agent_') && !t.agentSessionId) entriesByBucket.get(t.workspaceId && bucketKeys.has(t.workspaceId) ? t.workspaceId : '__none')?.push({ key: 'terminal:' + t.id, w: null, s: null, t });
+  }
+  for (const s of savedChats) entriesByBucket.get(chatGroupOf(s))?.push({ key: CHAT_KEY + s.id, w: null, s, t: null });
+  const bucketEntries = (key: string): Entry[] => entriesByBucket.get(key) ?? [];
   const findEntry = (key: string): Entry | null =>
     buckets.flatMap((b) => bucketEntries(b.key)).find((e) => e.key === key) ?? null;
 
@@ -770,15 +780,18 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
   // manual order, so a chat that just finished is never held below older ones.
   const order = (items: Entry[]) => {
     const byView = compareCards(view);
-    return [...items].sort((a, b) => byView(sortable(a, a.s ? chatStatus(a.s) : undefined), sortable(b, b.s ? chatStatus(b.s) : undefined)));
+    // Each card's sort fields are read once, not on every comparison.
+    return items.map((e) => ({ e, card: sortable(e, e.s ? chatStatus(e.s) : undefined) }))
+      .sort((a, b) => byView(a.card, b.card)).map(({ e }) => e);
   };
   const allEntries = buckets.flatMap((b) => bucketEntries(b.key));
   const isPinned = (e: Entry) => !!e.s?.pinned && !e.s.archivedAt;
   const agentGroups = (): PanelGroup[] => {
     if (view.groupBy === 'project') {
+      const archivedBy = archivedByGroup(sessions, chatGroupOf);
       return buckets.flatMap((b): PanelGroup[] => {
         const items = order(bucketEntries(b.key).filter((e) => shown(e) && !isPinned(e)));
-        const archived = archivedInGroup(sessions, b.key, chatGroupOf).filter(shownArchived);
+        const archived = (archivedBy.get(b.key) ?? []).filter(shownArchived);
         const empty = items.length === 0 && archived.length === 0;
         // While a chat is dragged, every group shows, empty ones too, so there is
         // somewhere to drop it out of its project (General included).
@@ -823,9 +836,17 @@ export function AgentSidebar({ onOpenChat, onOpenTerminal, selectedId, onCreate,
       ? (e: Entry) => (e.t && !e.s ? terminalGroupOf(e.t) : statusGroupOf(e.s, e.s ? chatStatus(e.s) : undefined))
       : (e: Entry) => { const c = sortable(e, e.s ? chatStatus(e.s) : undefined); return dateGroupOf(view.sortBy === 'created' ? c.createdAt : c.updatedAt, now); };
     const defs = view.groupBy === 'status' ? ACTIVITY_GROUPS : DATE_GROUPS;
+    // Each card's group is worked out once, not once per group.
+    const byGroup = new Map<string, Entry[]>();
+    for (const e of all) {
+      const key = groupOf(e);
+      const list = byGroup.get(key);
+      if (list) list.push(e);
+      else byGroup.set(key, [e]);
+    }
     return [
       ...defs.flatMap((d): PanelGroup[] => {
-        const items = all.filter((e) => groupOf(e) === d.key);
+        const items = byGroup.get(d.key) ?? [];
         return items.length > 0 || (view.showEmptyGroups && d.key !== DRAFT_GROUP && d.key !== NEEDS_INPUT_GROUP && d.key !== IDLE_GROUP) ? [{ key: d.key, name: d.name, items, archived: [] }] : [];
       }),
       ...archivedGroups,

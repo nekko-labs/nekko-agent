@@ -166,13 +166,16 @@ const WATCH_FALLBACK_POLL_MS = 60_000;
 
 /** The provider::model keys of past chats, newest first, each once. */
 export function recentModelKeys(sessions: SessionSummary[]): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const s of sessions.filter((c) => c.modelId && c.providerId).sort((a, b) => b.updatedAt - a.updatedAt)) {
+  // One pass for each key's newest use, then sort the few keys: sorting every
+  // chat cost a new chat's first frame with a couple of thousand of them.
+  const newest = new Map<string, number>();
+  for (const s of sessions) {
+    if (!s.modelId || !s.providerId) continue;
     const key = `${s.providerId}::${s.modelId}`;
-    if (!seen.has(key)) { seen.add(key); out.push(key); }
+    const at = newest.get(key);
+    if (at === undefined || s.updatedAt > at) newest.set(key, s.updatedAt);
   }
-  return out;
+  return [...newest].sort((a, b) => b[1] - a[1]).map(([key]) => key);
 }
 
 const NO_SKILLS: SkillDef[] = []; // stable empty ref so the store selector doesn't churn
