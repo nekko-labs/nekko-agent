@@ -21,6 +21,8 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cargo build -p nekkod --release --locked \
     && mkdir -p /out \
     && cp target/release/nekkod /out/ \
+    # PDFium, which nekkod reads attached PDFs with, loads from beside the binary.
+    && cp target/release/libpdfium.so /out/ \
     # Shared libraries ONNX Runtime loads from beside the binary, when the build made any.
     && find target/release -maxdepth 1 -name 'libonnxruntime*.so*' -exec cp {} /out/ \;
 

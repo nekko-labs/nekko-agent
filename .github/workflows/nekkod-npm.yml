@@ -49,7 +49,7 @@ jobs:
           mkdir -p "$dest"
           for f in "$src"/*; do
             name=$(basename "$f")
-            if [[ "$name" == nekkod || "$name" == nekkod.exe || "$name" =~ ^(lib)?onnxruntime.*\.(dll|so(\.[0-9]+)*|dylib)$ ]]; then
+            if [[ "$name" == nekkod || "$name" == nekkod.exe || "$name" =~ ^(lib)?(onnxruntime.*|pdfium)\.(dll|so(\.[0-9]+)*|dylib)$ ]]; then
               cp "$f" "$dest/"
             fi
           done
