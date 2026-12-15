@@ -51,6 +51,18 @@ export function midTurnVoice(text: string): Voice {
   return speaksToUser(text) ? 'attention' : 'working';
 }
 
+/** Longer than this, or past one paragraph, text being written is taken for the reply. */
+const NOTE_MAX_CHARS = 400;
+
+/**
+ * Whether text still being written will most likely settle as a note, so it can
+ * stream at a note's size instead of shrinking when the next step starts. Only
+ * once the turn has used a tool: before that it may be a plain answer.
+ */
+export function likelyNote(text: string, usedTools: boolean): boolean {
+  return usedTools && text.length <= NOTE_MAX_CHARS && !/\n\s*\n/.test(text.trim()) && midTurnVoice(text) === 'working';
+}
+
 /** A render block of the transcript: a message bubble (user or the final
  *  assistant answer) or a grouped run of the model's working steps. */
 export type StreamBlock =

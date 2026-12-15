@@ -3154,14 +3154,22 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
    gutter is what marks it as thinking. A closing reply
    has only a colored left rule; attention mid-turn keeps its panel. Both grow
    into the gutter and keep their right edge on the row's, clear of swipe-left
-   times. Neither moves the text column, so settling a voice does not re-wrap. */
+   times. Neither moves the text column. */
 .msg-ai[data-voice='working'] {
   position: relative;
+}
+/* Notes and thoughts are the small print of a running turn: everything in them
+   sits at 12px, so the live status line under them (14px) is the largest row.
+   Re-pointing the steps covers the Markdown inside, code and headings too. */
+.msg-ai:is([data-voice='working'], [data-likely-note]) {
+  --text-sm: var(--text-xs);
+  --text-base: var(--text-xs);
+  font-size: var(--text-xs);
 }
 .msg-voice-icon {
   position: absolute;
   inset-inline-start: -22px;
-  top: 4px;
+  top: 2px;
   width: 16px;
   height: 16px;
   color: var(--ink-faint);
