@@ -19,8 +19,8 @@ describe('reply measurements', () => {
     expect(html.indexOf('>Running 1 tool<')).toBeLessThan(html.indexOf('class="dots"'));
     expect(html).not.toContain('dots-lead');
     expect(html).toMatch(/<span class="ml-auto[^"]*" data-reply-stats="true"><span>464 total tokens<\/span><span title="[^"]*">· 25s<\/span><\/span>/);
-    // The icon takes the working colour.
-    expect(html).toMatch(/class="flex shrink-0 text-success" data-reply-tint="true"><span[^>]*data-reply-icon="terminal"/);
+    // The icon takes the theme's primary colour.
+    expect(html).toMatch(/class="flex shrink-0 text-accent" data-reply-tint="true"><span[^>]*data-reply-icon="terminal"/);
   });
   it('adds each number once it has a value', () => {
     const live = { streaming: true, status: 'Working', elapsed: 5, last: null };
