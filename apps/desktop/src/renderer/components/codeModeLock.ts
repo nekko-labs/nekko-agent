@@ -5,8 +5,8 @@ import { useStore } from '../store.js';
 
 /**
  * What runs a chat's turns, as far as code mode cares: Claude Code or another
- * agent app (their own tools run, so it never applies), a local model (code
- * mode unless the chat chose the tool list, #4764), anything else, or not known yet.
+ * agent app (their own tools run, so it never applies), a local model,
+ * anything else, or not known yet.
  */
 export type ChatEngine = 'claude-agent' | 'agent-app' | 'local' | 'other' | 'unknown';
 
@@ -32,9 +32,13 @@ export function chatEngine(providers: Pick<ProviderConfig, 'id' | 'kind' | 'comp
   return providersLoaded ? 'other' : 'unknown';
 }
 
-/** How the chat's turns reach their tools: its own choice, else code mode on a local model (#4764). */
-export function effectiveToolApproach(session: Pick<Session, 'toolApproach'>, engine: ChatEngine): ToolApproach {
-  return session.toolApproach ?? (engine === 'local' ? 'code' : 'list');
+/**
+ * How the chat's turns reach their tools: its own choice, else code mode on
+ * every model. Claude Code, agent apps and sandboxes are the caller's to rule
+ * out (`toolApproachLock`).
+ */
+export function effectiveToolApproach(session: Pick<Session, 'toolApproach'>): ToolApproach {
+  return session.toolApproach ?? 'code';
 }
 
 /** The chat's engine, read from the store. */

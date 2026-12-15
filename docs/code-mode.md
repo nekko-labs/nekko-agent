@@ -21,7 +21,7 @@ Open the composer's **Mode** panel and turn on **Code mode** in the *Approach* c
 
 Code mode is separate from which tools are on. The **Tools** row still decides that: a tool you switch off there is left out of code mode too, and the script cannot call it.
 
-Code mode is on by default when a chat runs on a local model (one on this computer, or a connected computer's model server), as long as you have not turned it on or off for that chat yourself. Small local models are where long tool lists hurt most: every definition takes context the model needs for your work, and a model that writes a short loop is often more reliable than one making a dozen calls in a row. Turn the switch off and the chat keeps the tool list from then on, on any model. A chat on a cloud model uses the tool list unless you turn code mode on. The **Local only** starter mode turns code mode on too.
+Code mode is on by default for every chat, on any model, as long as you have not turned it off for that chat yourself. Long tool lists cost every model context and tokens, and hurt small local models most: every definition takes context the model needs for your work, and a model that writes a short loop is often more reliable than one making a dozen calls in a row. Turn the switch off and the chat keeps the tool list from then on. Chats run by Claude Code or another agent app use that app's own tools, so code mode does not apply to them.
 
 Sandbox chats always use the tool list. Their few tools already run in the container.
 

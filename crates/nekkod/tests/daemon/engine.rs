@@ -1176,7 +1176,7 @@ async fn a_chats_agent_starts_a_clip_and_its_watch_gets_the_news() {
     .unwrap();
     let workspace = data.join("project");
     std::fs::create_dir_all(&workspace).unwrap();
-    let chat = json!({ "id": "s_film", "title": "New chat", "workspaceId": "w1", "messages": [], "createdAt": 1, "updatedAt": 1 });
+    let chat = json!({ "id": "s_film", "title": "New chat", "toolApproach": "list", "workspaceId": "w1", "messages": [], "createdAt": 1, "updatedAt": 1 });
     std::fs::write(data.join("sessions/s_film.json"), chat.to_string()).unwrap();
     let d = start_with_env(&data, json!({}), &[]);
     let events = record_events(d.port);
@@ -1918,7 +1918,7 @@ async fn a_chats_agent_makes_a_picture_with_the_local_image_model() {
     .unwrap();
     let workspace = data.join("project");
     std::fs::create_dir_all(&workspace).unwrap();
-    let chat = json!({ "id": "s_art", "title": "New chat", "workspaceId": "w1", "messages": [], "createdAt": 1, "updatedAt": 1 });
+    let chat = json!({ "id": "s_art", "title": "New chat", "toolApproach": "list", "workspaceId": "w1", "messages": [], "createdAt": 1, "updatedAt": 1 });
     std::fs::write(data.join("sessions/s_art.json"), chat.to_string()).unwrap();
     let d = start_with_env(&data, json!({}), &[]);
     let events = record_events(d.port);
