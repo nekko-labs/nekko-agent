@@ -12,7 +12,7 @@ import { AgentSidebar } from '../views/WorkspacesView.js';
 export const PROJECT = { id: 'w', name: 'proj', path: '/p', addedAt: 0 };
 
 export function agentSummary(id: string, patch: Partial<SessionSummary> = {}): SessionSummary {
-  return { id, title: `Chat ${id}`, workspaceId: PROJECT.id, createdAt: 0, updatedAt: 0, messageCount: 1, exchangeCount: 1, transcriptTokens: 0, recentTurns: [], prUrls: [], imageCount: 0, stalled: false, ...patch } as SessionSummary;
+  return { id, title: `Chat ${id}`, workspaceId: PROJECT.id, createdAt: 0, updatedAt: 0, messageCount: 1, exchangeCount: 1, transcriptTokens: 0, prUrls: [], imageCount: 0, stalled: false, ...patch } as SessionSummary;
 }
 
 /** The chat list counts as arrived unless `sessionsLoaded` is false. */

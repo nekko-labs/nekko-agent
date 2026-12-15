@@ -28,7 +28,7 @@ const session = (extra: Partial<Session> = {}): Session => ({
 }) as Session;
 const summaryOf = (s: Session, extra: Record<string, unknown> = {}): SessionSummary => {
   const { messages, ...rest } = s;
-  return { ...rest, messageCount: messages.length, exchangeCount: messages.length, transcriptTokens: 1, stalled: false, recentTurns: [], prUrls: [], imageCount: 0, ...extra } as unknown as SessionSummary;
+  return { ...rest, messageCount: messages.length, exchangeCount: messages.length, transcriptTokens: 1, stalled: false, prUrls: [], imageCount: 0, ...extra } as unknown as SessionSummary;
 };
 
 let root: Root | undefined;
