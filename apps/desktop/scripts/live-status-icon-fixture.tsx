@@ -5,6 +5,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { ActivityGroup } from '../src/renderer/components/agent-console/ActivityGroup';
 import { ReplyStatus } from '../src/renderer/components/agent-console/ReplyStatus';
+import { Markdown } from '../src/renderer/components/Markdown';
 import { ThoughtIcon } from '../src/renderer/icons';
 import '../src/renderer/styles.css';
 import '@fontsource-variable/geist';
@@ -13,9 +14,11 @@ const items = [{ kind: 'tool', call: { id: 't1', name: 'bash', input: { command:
 createRoot(document.getElementById('root')!).render(
   <main style={{ padding: '24px 30px', background: 'var(--surface)', color: 'var(--ink)', minHeight: '100vh' }}>
     <div className="space-y-3">
-      <div className="msg-ai text-sm" data-voice="working"><ThoughtIcon className="msg-voice-icon" />Now the daemon store: accept and keep savedModeId.</div>
+      <div className="msg-ai" data-voice="working"><ThoughtIcon className="msg-voice-icon" /><Markdown text="Using the editor for that change instead of shell quoting." /></div>
+      <ActivityGroup items={items as never} streaming={false} />
+      <div className="msg-ai" data-voice="working"><ThoughtIcon className="msg-voice-icon" /><Markdown text={'Defining `releaseComposerFocus` beside the store\'s other helpers.'} /></div>
       <ActivityGroup items={items as never} streaming={false} />
     </div>
-    <ReplyStatus streaming status="Tools finished · Nekko is checking under the couch" elapsed={42} tps={0} out={0} last={null} iconState="thinking" />
+    <ReplyStatus streaming status="Running 1 tool" elapsed={42} tps={0} out={0} last={null} iconState="idle" />
   </main>,
 );
