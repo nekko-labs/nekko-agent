@@ -40,6 +40,7 @@ nekko-codemode = { path = "../nekko-codemode" }
 nekko-privacy = { path = "../nekko-privacy" }
 nekko-connectors = { path = "../nekko-connectors" }
 nekko-context = { path = "../nekko-context" }
+nekko-docs = { path = "../nekko-docs" }
 nekko-appconfig = { path = "../nekko-appconfig" }
 nekko-decide = { path = "../nekko-decide" }
 nekko-engine = { path = "../nekko-engine" }

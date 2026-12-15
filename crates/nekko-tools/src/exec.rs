@@ -181,7 +181,16 @@ fn read_file(call: &ToolCall, ctx: &ToolContext) -> Outcome {
     // read it always had rather than becoming a note.
     let sniff = nodefs::read_bytes_head(&p, BINARY_SNIFF_BYTES)?;
     let utf16 = sniff.starts_with(&[0xFF, 0xFE]) || sniff.starts_with(&[0xFE, 0xFF]);
-    if !utf16 && sniff.contains(&0) {
+    // A PDF reads as its text, page by page, so a long one can be read in line ranges.
+    let pdf = if sniff.starts_with(b"%PDF-") {
+        match nekko_docs::read_pdf(&p) {
+            Ok(pdf) => Some(pdf.to_text()),
+            Err(e) => return Ok(ToolResult::err(call, e)),
+        }
+    } else {
+        None
+    };
+    if pdf.is_none() && !utf16 && sniff.contains(&0) {
         let name = std::path::Path::new(&p).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(p.clone());
         return Ok(ToolResult::ok(
             call,
@@ -191,8 +200,12 @@ fn read_file(call: &ToolCall, ctx: &ToolContext) -> Outcome {
             ),
         ));
     }
-    let big = size > READ_WHOLE_MAX;
-    let content = if big { String::new() } else { nodefs::read_utf8(&p)? };
+    let big = pdf.is_none() && size > READ_WHOLE_MAX;
+    let content = match pdf {
+        Some(text) => text,
+        None if big => String::new(),
+        None => nodefs::read_utf8(&p)?,
+    };
     if arg(call, "start_line").is_some_and(|v| !v.is_null()) || arg(call, "end_line").is_some_and(|v| !v.is_null()) {
         let line_arg = |key: &str, default: u64| -> Option<u64> {
             match arg(call, key).filter(|v| !v.is_null()) {

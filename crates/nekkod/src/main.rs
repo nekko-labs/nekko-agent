@@ -164,6 +164,12 @@ fn main() -> std::process::ExitCode {
         // SAFETY: first thing in main, before any other thread exists.
         unsafe { std::env::remove_var(name) };
     }
+    // One attached PDF, read in a process of its own (nekko-docs): no config, no lock, no logs.
+    let mut args = std::env::args().skip(1);
+    if args.next().as_deref() == Some(nekko_docs::READ_PDF_ARG) {
+        nekko_docs::read_pdf_command(&args.next().unwrap_or_default());
+        return std::process::ExitCode::SUCCESS;
+    }
     machine::mark_started();
     let cfg = match config::load() {
         Ok(c) => c,

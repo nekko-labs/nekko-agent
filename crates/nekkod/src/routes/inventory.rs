@@ -187,6 +187,7 @@ pub const PROFILE: &[&str] = &[
     "agent:replay",
     "artifact:read",
     "attachment:import",
+    "attachment:inspect",
     "attachment:normalizeHeic",
     "attachment:upload",
     "audit:read",

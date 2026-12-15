@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { attachmentName, attachmentOnlyText, pastedFileName, planAttachment, readComposerImage, unreadableNote } from './composerAttachments.js';
+import { attachmentName, attachmentOnlyText, attachmentReading, pastedFileName, planAttachment, readComposerImage, unreadableNote } from './composerAttachments.js';
 
 const sighted = { image: 'yes', video: 'yes' } as const;
 const blind = { image: 'no', video: 'no' } as const;
@@ -29,17 +29,17 @@ describe('planAttachment', () => {
     expect(unreadableNote('Notes.GDOC')).toContain('shortcut');
   });
 
-  it('keeps a photo as a flagged file when the model is text-only', () => {
+  it('keeps a photo as a file when the model is text-only', () => {
     const png = new File([new Uint8Array([1])], 'shot.png', { type: 'image/png' });
-    expect(planAttachment(png, 'C:/shots/shot.png', blind)).toEqual({ kind: 'path', path: 'C:/shots/shot.png', note: "Attached as a file: this model can't view photos" });
-    expect(planAttachment(png, '', blind)).toMatchObject({ kind: 'import', note: "Attached as a file: this model can't view photos" });
+    expect(planAttachment(png, 'C:/shots/shot.png', blind)).toEqual({ kind: 'path', path: 'C:/shots/shot.png' });
+    expect(planAttachment(png, '', blind)).toEqual({ kind: 'import', file: png });
   });
 
   it('attaches other files by path when the OS says where they live, else imports them', () => {
     const md = new File(['# hi'], 'notes.md', { type: 'text/markdown' });
-    expect(planAttachment(md, '/home/p/notes.md', sighted)).toEqual({ kind: 'path', path: '/home/p/notes.md', note: undefined });
+    expect(planAttachment(md, '/home/p/notes.md', sighted)).toEqual({ kind: 'path', path: '/home/p/notes.md' });
     const pdf = new File([new Uint8Array([1])], 'paper.pdf', { type: 'application/pdf' });
-    expect(planAttachment(pdf, '', sighted)).toMatchObject({ kind: 'import', note: expect.stringContaining('PDF') });
+    expect(planAttachment(pdf, '', sighted)).toEqual({ kind: 'import', file: pdf });
   });
 });
 
@@ -47,10 +47,32 @@ describe('unreadableNote', () => {
   it('flags what the model will not read, and stays quiet for text', () => {
     expect(unreadableNote('a.md')).toBeNull();
     expect(unreadableNote('Makefile')).toBeNull();
+    expect(unreadableNote('a.pdf')).toBeNull();
     expect(unreadableNote('a.docx')).toContain('Office');
     expect(unreadableNote('a.zip')).toContain('Binary');
     expect(unreadableNote('a.mp3')).toContain('Audio');
     expect(unreadableNote('a.png', 'image/png')).toBeNull();
+  });
+});
+
+describe('attachmentReading', () => {
+  it('says how many pages of a PDF are read, and when there is nothing to read', () => {
+    const pdf = (inspection: Parameters<typeof attachmentReading>[1]['inspection'], opensFiles = false) => attachmentReading('C:/q/見積書.pdf', { support: blind, inspection, opensFiles });
+    expect(pdf(undefined)).toEqual({ reads: true });
+    expect(pdf({ state: 'text', pages: 2 })).toEqual({ reads: true, label: '2 pages' });
+    expect(pdf({ state: 'scan', pages: 1 })).toMatchObject({ reads: false, label: 'Scan, no text' });
+    // Claude Code opens the file itself, pictures included.
+    expect(pdf({ state: 'scan', pages: 1 }, true)).toEqual({ reads: true, label: '1 page' });
+    expect(pdf({ state: 'unreadable', reason: 'This PDF needs a password.' })).toMatchObject({ reads: false, detail: 'This PDF needs a password.' });
+  });
+
+  it('follows the selected model for a photo, and any other file is still attached', () => {
+    expect(attachmentReading('/a/shot.png', { support: blind }).detail).toContain("can't view photos");
+    expect(attachmentReading('/a/shot.png', { support: sighted }).detail).toContain('Attach it again');
+    expect(attachmentReading('/a/shot.png', { support: blind, opensFiles: true })).toEqual({ reads: true });
+    expect(attachmentReading('/a/notes.md', { support: blind })).toEqual({ reads: true });
+    expect(attachmentReading('/a/setup.exe', { support: sighted })).toMatchObject({ reads: false, label: 'Not read', detail: expect.stringContaining('inspect it') });
+    expect(attachmentReading('/a/clip.mp4', { support: sighted, note: 'Too large to preview' }).detail).toBe('Too large to preview');
   });
 });
 

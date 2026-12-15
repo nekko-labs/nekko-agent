@@ -36,7 +36,7 @@ import { ContextMenu, ContextAction } from './ContextMenu.js';
 import { measuredUsageCost } from './ChatPane.cost.js';
 import { chatPaneSettings, chatModelChoice, initialChatBrain } from './ChatPane.settings.js';
 import { BranchIcon, CopyIcon, ControlPanelIcon, PhotoIcon, FileIcon, FolderIcon, WandIcon } from '../icons.js';
-import { attachmentName, attachmentOnlyText, isHeicPhoto, MAX_ATTACHMENT_BYTES, MAX_INLINE_CHARS, readComposerImage, pastedFileName, planAttachment, unreadableNote } from '../composerAttachments.js';
+import { attachmentName, attachmentOnlyText, isHeicPhoto, MAX_ATTACHMENT_BYTES, MAX_INLINE_CHARS, readComposerImage, pastedFileName, planAttachment } from '../composerAttachments.js';
 import { needsProviderSetup } from './providers/providerSetup.js';
 import { revealEditorCaret } from './agent-console/editorCaret.js';
 import React, { Suspense, lazy, memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -114,6 +114,7 @@ import { PERSISTED_INTERRUPTION, shouldShowPersistedInterruption, reconcileInter
 import { ContinueAtReset } from './agent-console/ContinueAtReset.js';
 import { DockSignIn } from './MonitorsDock.js';
 import { ClaudeSignInAgain } from './claude/ClaudeSignInAgain.js';
+import { AttachmentChip } from './AttachmentChip.js';
 import { SUBSCRIPTION_KINDS } from './providers/AddProvider.js';
 import { cutPrompt, messageCuts, type MessageCuts } from './agent-console/messageCut.js';
 
@@ -2910,7 +2911,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         }
         const dataUrl = await readImage(file);
         const saved = await window.nekko.importAttachment(sessionId, pastedFileName(file), dataUrl);
-        paths.push({ path: saved, note: plan.note });
+        paths.push({ path: saved });
       } catch (e) {
         toast('error', `Couldn't attach ${file.name || 'file'}: ${(e as Error).message}`);
       }
@@ -4084,7 +4085,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                     a hairline. Floated above it they covered the instrument
                     strip. */}
                 {(pendingImages.length > 0 || pendingVideos.length > 0 || (session?.attachedPaths?.length ?? 0) > 0) && (
-                  <div className="flex shrink-0 items-center gap-2 overflow-x-auto border-b border-line px-3 py-2" data-composer-attachments>
+                  <div className="flex max-h-40 shrink-0 flex-wrap items-center gap-2 overflow-y-auto border-b border-line px-3 py-2" data-composer-attachments>
                     {pendingVideos.map((video, i) => (
                       <div key={`v-${video.slice(0, 24)}-${i}`} className="composer-media-in group relative shrink-0">
                         <video
@@ -4132,31 +4133,17 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                         </button>
                       </div>
                     ))}
-                    {/* Files attached to the chat: readable ones plain, the rest
-                        with the reason the model only sees their name. */}
-                    {(session?.attachedPaths ?? []).map((path) => {
-                      const note = attachmentNotes[path] ?? unreadableNote(attachmentName(path));
-                      return (
-                        <span
-                          key={path}
-                          className={`composer-media-in group inline-flex h-7 max-w-[220px] shrink-0 items-center gap-2 rounded-lg border px-2 text-xs ${note ? 'border-dashed border-line text-ink-faint' : 'border-line text-ink-soft'}`}
-                          title={note ? `${path}\n${note}` : path}
-                          data-composer-file
-                        >
-                          <FileIcon className="h-3.5 w-3.5 shrink-0" />
-                          <span className="truncate">{attachmentName(path)}</span>
-                          {note && <span className="shrink-0 text-xs">Name only</span>}
-                          <button
-                            className="ml-0.5 shrink-0 rounded opacity-60 hover:opacity-100"
-                            onClick={() => { void removeAttachedPath(path); }}
-                            title="Remove file"
-                            aria-label={`Remove ${attachmentName(path)}`}
-                          >
-                            <CloseIcon className="h-3 w-3" />
-                          </button>
-                        </span>
-                      );
-                    })}
+                    {/* Files attached to the chat, each saying what this model gets from it. */}
+                    {(session?.attachedPaths ?? []).map((path) => (
+                      <AttachmentChip
+                        key={path}
+                        path={path}
+                        support={mediaSupport}
+                        opensFiles={claudeCodeChat}
+                        note={attachmentNotes[path]}
+                        onRemove={() => { void removeAttachedPath(path); }}
+                      />
+                    ))}
                   </div>
                 )}
                 {activeSkills.length > 0 && (

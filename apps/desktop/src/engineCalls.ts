@@ -224,6 +224,7 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
     listTools: () => call(IpcChannels.toolsList),
 
     importAttachment: (sessionId, name, dataUrl) => call(IpcChannels.attachmentImport, sessionId, name, dataUrl),
+    inspectAttachment: (path) => call(IpcChannels.attachmentInspect, path),
 
     deleteMemory: (id) => call(IpcChannels.memoryDelete, id),
 
