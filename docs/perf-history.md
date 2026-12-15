@@ -55,6 +55,22 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #5063 Less style work while a reply streams (2026-12-15)
+Area: renderer | Result: mixed
+
+Windows 10.0.26300, Ryzen 9 9950X3D, Chromium 156.0.8078.4, Node 26.14.0. Alternated renderer builds from [1abbde502](https://github.com/nekko-labs/nekko-agent/commit/1abbde502) and the same checkout with only this CSS change. Same release nekkod, fresh synthetic profiles, 1440×1000, 6 seconds at 300 tokens/s per run. Command: `node scripts/perf/run.mjs --only frames --no-gpu --attempts 1 --report-only`. Nearest-rank main-thread work in ms from the raw samples, in run order.
+
+| Build | Frames | p50 | p95 | p99 | Max |
+|---|---:|---:|---:|---:|---:|
+| Base A | 359 | 2.541 | 6.346 | 7.675 | 14.506 |
+| Change A | 359 | 2.363 | 5.495 | 6.740 | 20.786 |
+| Change B | 359 | 2.629 | 6.203 | 8.058 | 16.747 |
+| Base B | 360 | 2.749 | 6.853 | 9.353 | 16.089 |
+
+Both pairs improved at p50, p95 and p99, but both worst frames took longer. All four local p95s passed 14 ms; none met the 4 ms target. An earlier standalone baseline measured 7.9 ms p95 (359 frames).
+
+The direct-child guard inside `:is()` lets Chromium reject nested Markdown before checking the adjacent activity group. Separate `--timeline --invalidation` traces recorded 7,530 vs 996 “Affected by :has()” events, but captured 46 vs 357 measured frames. Tracing perturbs the workload; these counts are diagnostic, not a speedup ratio. [The failing Linux baseline](https://github.com/nekko-labs/nekko-agent/issues/712#issuecomment-7734797055) needs independent CI verification.
+
 ### #5062 iPhone New chat fits the 1 MB main stack (2026-12-15)
 Area: GPU/memory | Result: improvement (crash fixed)
 
@@ -128,6 +144,20 @@ Windows 11, Electron 45 in packaged mode with the production renderer from 048e5
 **Retention:** the image run had six composers and five matching images still mounted just after leaving. After the ten-second park in App.tsx both counts hit zero, nodes fell from 7,122 to 4,325, heap from 26.0 to 23.8 MiB, GPU from 547 to 282 MiB. After returning, six composers and five images came back. Heap stayed at 28.0 MiB and renderer at 145 MiB across the two return samples. Daemon private fell from 30 to 27 MiB. The text-only runs returned to one visible composer, so discard their return samples for six-pane comparisons. DOM counts cannot identify which cache holds memory. Remote image fetching has a separate 60-entry cache in remoteImages.ts; local blobs do not exercise it.
 
 **Regression check:** require matching pane and displayed image counts and zero mounted board editors after expiry. Run at least five matched pairs before treating a change as a win. Compare post-GC heap and private memory independently. Next, keep the image board fixed across repeated switches and a longer idle interval, identify growing retainers and compare a development build. This short sample does not explain a large long-running desktop.
+
+### #5055 Read the model catalog once for overlapping requests (2026-12-15)
+Area: engine daemon | Result: mixed
+
+Windows 11 (10.0.26300), Ryzen 9 9950X3D. Release build on 1cfe0f9a2 and this change, localhost HTTP, authenticated, four Tokio workers, one warm-up burst per width, 40 measured bursts. A simulated policy waits a requested 5 ms then builds 256 rows. Real router and HTTP, no model or GPU. Values are before / after, latency in microseconds.
+
+| Concurrency | Requests | Catalog reads | p50 | p95 | p99 | Requests/s |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 40 | 40 / 40 | 15489 / 15809 | 16344 / 16173 | 16867 / 16351 | 64.0 / 64.0 |
+| 8 | 320 | 320 / 40 | 15318 / 15539 | 16152 / 16242 | 16659 / 16364 | 513.3 / 513.1 |
+| 32 | 1280 | 1280 / 40 | 14948 / 15528 | 16371 / 16107 | 16714 / 16363 | 2064.3 / 2036.4 |
+| 64 | 2560 | 2560 / 40 | 14774 / 15137 | 16742 / 15851 | 18329 / 16146 | 4082.5 / 4087.1 |
+
+Source: `cargo test --release -p nekko-infer --test catalog_bench -- --ignored --nocapture`. All 4,200 timed requests per revision returned matching bodies within their run. Overlap shares the read and JSON bytes per listener, not credentials or inference. No completed cache. Median latency rose at each width; throughput was mixed. This measures avoided work, not production capacity.
 
 ### #4915 Why the desktop reads drafts again and what the board retains (2026-12-14)
 Area: renderer | Result: mixed. Draft restoration explains most of the extra local calls. Board retention is temporary. No clear change in time to first input.
