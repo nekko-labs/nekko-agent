@@ -1,4 +1,5 @@
 import { engineCalls } from '../engineCalls.js';
+import { monitorReads } from '../monitorReads.js';
 import { setChatOptionsAndDefaults, settingsPatchWithModeReset } from '../chatDefaults.js';
 import { BILLING_NOTICE_CHANNEL } from '../billingNotifications.js';
 import { NOTIFICATION_VISIBILITY_CHANNEL } from '../notificationVisibility.js';
@@ -55,7 +56,7 @@ const engine = createEngineSocket((operation) => ipcRenderer.invoke(ENGINE_ENDPO
 let stepUpHandler: StepUpHandler | null = null;
 
 /** A call to the engine; a guarded one refused `step-up-required` opens the sheet and runs again once confirmed. */
-const inv = (channel: string, ...args: unknown[]): Promise<any> => withStepUpRetry(() => engine.call(channel, args), () => stepUpHandler);
+const inv = monitorReads((channel, ...args) => withStepUpRetry(() => engine.call(channel, args), () => stepUpHandler));
 
 /** Events: main's few from `ipcRenderer`, the rest from the engine. */
 const bus = {
