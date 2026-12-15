@@ -1,6 +1,7 @@
 // First, so every module below sees the real packaging state in dev.
 import './devRuntime.js';
 import { timeFirstWindow } from './launchTiming.js';
+import { readThemeMirror, writeThemeMirror } from './themeMirror.js';
 import { NOTIFICATION_VISIBILITY_CHANNEL, visibleNotificationSession, visibleNotificationView, notificationWindowContext, trustedNotificationReporter } from '../notificationVisibility.js';
 import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, powerMonitor, screen, session, shell, systemPreferences } from 'electron';
 import { clearAppCaches, STORAGE_CLEAR_CACHES_CHANNEL } from '../storageCaches.js';
@@ -272,6 +273,8 @@ function toastIconFile(): string | undefined {
  * preload, the navigation guards and the webview hardening.
  */
 function newAppWindow(bounds: { x?: number; y?: number; width: number; height: number }, displayId?: string): BrowserWindow {
+  // The last theme the page resolved (#5017), so the window is not the default colour while the page loads.
+  const saved = readThemeMirror(app.getPath('userData'));
   return new BrowserWindow({
     ...bounds,
     // A screen window starts as a thin strip and swipes open, so it cannot
@@ -279,7 +282,7 @@ function newAppWindow(bounds: { x?: number; y?: number; width: number; height: n
     minWidth: displayId ? undefined : MIN_WINDOW.width,
     minHeight: displayId ? undefined : MIN_WINDOW.height,
     show: false,
-    backgroundColor: DEFAULT_OVERLAY.color,
+    backgroundColor: saved?.paper ?? DEFAULT_OVERLAY.color,
     icon: resolveWindowIcon(),
     // One bar, not three. The app draws its own title strip (see
     // `windowChrome.ts`), so the OS contributes buttons and nothing else: no
@@ -291,7 +294,7 @@ function newAppWindow(bounds: { x?: number; y?: number; width: number; height: n
     // page rather than as a frame around it.
     ...(process.platform === 'darwin'
       ? { trafficLightPosition: { x: 14, y: (TITLEBAR_HEIGHT - 16) / 2 } }
-      : { titleBarOverlay: { ...DEFAULT_OVERLAY, height: TITLEBAR_HEIGHT } }),
+      : { titleBarOverlay: { color: saved?.color ?? DEFAULT_OVERLAY.color, symbolColor: saved?.symbolColor ?? DEFAULT_OVERLAY.symbolColor, height: TITLEBAR_HEIGHT } }),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false,
@@ -565,10 +568,12 @@ function macSpaces(): SpacesApi {
  */
 function registerTitleBarOverlaySync(): void {
   ipcMain.on(TITLEBAR_OVERLAY_CHANNEL, (e, theme: TitleBarOverlayTheme) => {
+    // Kept for the next launch's window colours; validated as hex before it is written.
+    void writeThemeMirror(app.getPath('userData'), theme);
     if (process.platform === 'darwin') return;
     const win = BrowserWindow.fromWebContents(e.sender);
     try {
-      win?.setTitleBarOverlay({ ...theme, height: TITLEBAR_HEIGHT });
+      win?.setTitleBarOverlay({ color: theme.color, symbolColor: theme.symbolColor, height: TITLEBAR_HEIGHT });
     } catch {
       /* the platform has no overlay to repaint */
     }
