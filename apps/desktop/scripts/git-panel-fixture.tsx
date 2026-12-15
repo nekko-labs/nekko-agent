@@ -106,7 +106,7 @@ Promise.all([
   const fixtureSession = {
     id: 'fixture-session-1', title: 'Fix daemon streaming', providerId: 'local', modelId: 'llama',
     workspaceId: 'ws1', createdAt: NOW - 10_000_000, updatedAt: NOW - 3_600_000,
-    messageCount: 4, exchangeCount: 2, transcriptTokens: 800, stalled: false, recentTurns: [], imageCount: 0,
+    messageCount: 4, exchangeCount: 2, transcriptTokens: 800, stalled: false, imageCount: 0,
     prUrls: [FAILING_PR_URL], gitWorktrees: {},
   };
   useStore.setState({

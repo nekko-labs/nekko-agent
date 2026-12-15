@@ -768,11 +768,11 @@ export function phoneProviderResultView(result: unknown): Obj {
  * personal plan and organization seat apart.
  */
 /**
- * Per-chat fields of `sessions:summaries` a phone never reads. `recentTurns` and
- * `agentPlan` were most of the list, so a long history passed the frame limit and
+ * Per-chat fields of `sessions:summaries` a phone never reads. `agentPlan` and
+ * the since-removed `recentTurns` were most of the list, so a long history passed the frame limit and
  * the phone lost its models with it (#3913). A phone reads a chat's plan from `session:get`.
  */
-export const PHONE_SUMMARY_OMIT = ['agentPlan', 'recentTurns'] as const;
+export const PHONE_SUMMARY_OMIT = ['agentPlan', 'latestReply'] as const;
 
 /**
  * Profiles on a phone (spec/platform/profiles.md, slice 4; #3680, #3681). With

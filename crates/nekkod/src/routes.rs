@@ -2056,10 +2056,10 @@ mod tests {
                 // #3914: the phone view drops the fields no phone reads from the list (`summaryOmit`) and
                 // keeps every other summary field exactly as the computer sends it.
                 let omit = &nekko_remote::phone::policy().summary_omit;
-                assert!(omit.iter().any(|k| k == "recentTurns"));
+                assert!(omit.iter().any(|k| k == "latestReply"));
                 let mut kept = got.clone();
                 for row in kept.as_array_mut().unwrap() {
-                    assert!(row["recentTurns"].is_array(), "the computer's own list still carries recentTurns");
+                    assert!(row.get("recentTurns").is_none(), "no list carries turn text any more");
                     for k in omit {
                         row.as_object_mut().unwrap().remove(k);
                     }

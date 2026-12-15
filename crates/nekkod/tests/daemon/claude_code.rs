@@ -1631,8 +1631,9 @@ async fn a_sub_agent_woken_by_send_message_reopens_its_chat_until_it_ends() {
     })
     .await;
     let reopened = children(&rig).into_iter().find(|c| c["id"] == json!(id)).unwrap();
-    let last = reopened["messages"].as_array().unwrap().last().unwrap().clone();
-    assert_eq!((last["role"].as_str(), last["content"].as_str()), (Some("user"), Some("Carry on from the tests.")));
+    // Its next step may already be there, so this is the last thing asked, not the last message.
+    let asked = reopened["messages"].as_array().unwrap().iter().rfind(|m| m["role"] == "user").unwrap().clone();
+    assert_eq!(asked["content"], "Carry on from the tests.");
     // Its steps stream while it works, not only once it ends and is filled.
     until("the woken sub-agent's step to stream", Duration::from_secs(30), || async {
         rig.events

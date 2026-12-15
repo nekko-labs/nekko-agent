@@ -82,7 +82,7 @@ export async function loadSession(id: string): Promise<Session | null> {
 /** What a summary carries beyond a session's own fields (session-summary.ts). */
 const SUMMARY_ONLY = new Set<string>([
   'activeWatchCount', 'backgroundWatchCount', 'messageCount', 'exchangeCount', 'firstUserText', 'lastReplyText',
-  'lastReplyAt', 'transcriptTokens', 'stalled', 'recentTurns', 'prUrls', 'imageCount', 'phase',
+  'lastReplyAt', 'transcriptTokens', 'stalled', 'latestReply', 'prUrls', 'imageCount', 'phase',
 ]);
 
 const sameValue = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);

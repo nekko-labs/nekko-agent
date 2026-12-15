@@ -13,7 +13,7 @@ import '@fontsource-variable/geist-mono';
 import './styles.css';
 import { useStore } from './store.js';
 import { syncDocumentLanguage } from './i18n.js';
-import { fadeInReloadCover, playReloadCover } from './splash.js';
+import { fadeInReloadCover, pageWasReloaded, playReloadCover, playSplash } from './splash.js';
 import { framePainted } from './framePainted.js';
 import { windowChrome } from './chrome.js';
 import { isScreenWindow } from './displays.js';
@@ -27,14 +27,13 @@ if (presenter) startPresenterMode(presenter);
 useStore.getState().applyTheme();
 syncDocumentLanguage();
 
-// A quiet cover in the app's own background hides the moment before React's
-// first render and lifts as soon as the app frame has painted. What is still
-// loading behind it (settings, the chat list, transcripts) shows as skeletons
-// in its own place, so the window is usable at once rather than held blank.
-// A launch and a reload get the same cover: the zooming splash left a
-// theme-coloured frame over the app on launch.
+// A launch plays the startup splash over the app: the logo builds up and zooms
+// through the cat once the app frame has painted (splash.ts). A reload gets a
+// quiet cover in the app's own background, which lifts as soon as the frame has
+// painted. What is still loading behind either shows as skeletons in its place.
 if (!isScreenWindow) {
-  playReloadCover(framePainted);
+  if (pageWasReloaded()) playReloadCover(framePainted);
+  else playSplash(framePainted);
   windowChrome?.onPageReloading(fadeInReloadCover);
 }
 
