@@ -33,10 +33,18 @@ describe('CompactionSummary', () => {
     const marker = render({ summarized: 2, estimated: true, completedAt: 123456, tokensBefore: 900, tokensAfter: 43 });
     expect(marker).toContain('Estimated context: 900 → 43 tokens');
     expect(marker).toContain(new Date(123456).toISOString());
-    expect(marker).toContain('<pattern');
+    expect(marker).toContain('paper-cut-table');
+    expect(marker).not.toContain('data-fresh');
     const empty = render({ summarized: 0, tokensAfter: 83 }, '  ');
     expect(empty).toContain('New context: 83 tokens');
     expect(empty).not.toContain('<button');
+  });
+  it('pulls apart only the latest compaction, and only as it finishes', () => {
+    const at = (completedAt: number, latest = true) => renderToStaticMarkup(
+      <CompactionSummary message={{ ...message, compaction: { summarized: 2, completedAt } }} latest={latest} />);
+    expect(at(Date.now())).toContain('data-fresh');
+    expect(at(Date.now(), false)).not.toContain('data-fresh');
+    expect(at(Date.now() - 60_000)).not.toContain('data-fresh');
   });
   it("says when Claude Code compacted a Claude Agent chat itself, and how far the context fell", () => {
     const auto = { ...message, compaction: { summarized: 40, by: 'claude-code', trigger: 'auto', tokensBefore: 968_000, tokensAfter: 41_250 } } as ChatMessage;
