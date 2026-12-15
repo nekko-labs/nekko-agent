@@ -976,6 +976,7 @@ impl Table {
                         let data = stores.sessions.dir().parent().unwrap_or_else(|| std::path::Path::new(""));
                         stores.sessions.delete_tree_without_composer_draft(&id, |id| {
                             crate::audit::delete(data, id);
+                            remove_chat_data(data, id);
                             delete_agent_log(Some(&stores.agent_logs), id)
                         })
                     })
@@ -1653,6 +1654,15 @@ pub async fn create_session_in(
     .map_err(|e| e.to_string())?
 }
 
+/// A chat's plugin chat data (its file in every plugin's chats folder, #5069) goes
+/// with the chat when it is deleted or turned incognito. A failure is logged, never
+/// a reason to keep the chat.
+fn remove_chat_data(data: &Path, chat: &str) {
+    if let Err(e) = nekko_plugins::chat_store::remove_chat_everywhere(data, chat) {
+        eprintln!("nekkod: could not remove the plugin chat data of {chat}: {e}");
+    }
+}
+
 /// `deleteAgentLog` for a chat being removed, from a blocking caller.
 pub fn delete_agent_log(logs: Option<&crate::agent_logs::AgentLogs>, id: &str) -> Result<(), String> {
     match logs {
@@ -1767,6 +1777,7 @@ async fn session_op(
         let data = store.dir().parent().map(std::path::Path::to_path_buf).unwrap_or_default();
         let delete_log = |id: &str| {
             crate::audit::delete(&data, id);
+            remove_chat_data(&data, id);
             delete_agent_log(logs.as_deref(), id)
         };
         let or_null = |r: Result<Option<Value>, String>| r.map(|v| v.unwrap_or(Value::Null));
@@ -1863,7 +1874,15 @@ async fn session_op(
                 Ok(Value::Null)
             }
             // The execution-mode rules and the sandbox refusal are the store's (`setSessionOptions`).
-            "session:setOptions" => or_null(store.set_options(id, arg(&args, 1))),
+            "session:setOptions" => {
+                let out = or_null(store.set_options(id, arg(&args, 1)));
+                // An incognito chat keeps no plugin chat data (#5069): turning it on removes what it had.
+                if out.is_ok() && store.get(id).and_then(|s| s.get("incognito").and_then(Value::as_bool)) == Some(true)
+                {
+                    remove_chat_data(&data, id);
+                }
+                out
+            }
             "session:setWorkspace" => or_null(store.set_workspace(id, str_arg(&args, 1))),
             "session:setSupportingWorkspaces" => or_null(store.set_supporting(id, arg(&args, 1))),
             "session:setAttachments" => or_null(store.set_attachments(id, arg(&args, 1))),
@@ -2128,6 +2147,42 @@ mod tests {
         // Deleting a sub-agent leaves its parent.
         session_op(store.clone(), None, None, None, None, "session:delete", vec![json!("s_other_kid")]).await.unwrap();
         assert!(exists("s_other") && !exists("s_other_kid"));
+    }
+
+    #[tokio::test]
+    async fn deleting_or_going_incognito_removes_the_chats_plugin_chat_data() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Arc::new(nekko_store::SessionStore::new(tmp.path()));
+        std::fs::create_dir_all(store.dir()).unwrap();
+        for id in ["s_gone", "s_private", "s_kept"] {
+            let chat = json!({ "id": id, "updatedAt": 1, "messages": [] });
+            std::fs::write(store.dir().join(format!("{id}.json")), chat.to_string()).unwrap();
+        }
+        // A plugin's chat files for each chat, in two plugins.
+        let chats = |plugin: &str| tmp.path().join("plugins").join(plugin).join("data").join("chats");
+        for plugin in ["com.example.notes", "com.example.other"] {
+            std::fs::create_dir_all(chats(plugin)).unwrap();
+            for id in ["s_gone", "s_private", "s_kept"] {
+                std::fs::write(chats(plugin).join(format!("{id}.json")), b"{\"n\":1}").unwrap();
+            }
+        }
+        session_op(store.clone(), None, None, None, None, "session:delete", vec![json!("s_gone")]).await.unwrap();
+        session_op(
+            store.clone(),
+            None,
+            None,
+            None,
+            None,
+            "session:setOptions",
+            vec![json!("s_private"), json!({ "incognito": true })],
+        )
+        .await
+        .unwrap();
+        for plugin in ["com.example.notes", "com.example.other"] {
+            assert!(!chats(plugin).join("s_gone.json").exists(), "a deleted chat's chat data is removed");
+            assert!(!chats(plugin).join("s_private.json").exists(), "an incognito chat keeps no chat data");
+            assert!(chats(plugin).join("s_kept.json").exists(), "another chat's chat data is kept");
+        }
     }
 
     #[tokio::test]

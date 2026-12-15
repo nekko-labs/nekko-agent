@@ -12,16 +12,22 @@
 //! totals at most [`MAX_PLUGIN_BYTES`]. Symlinks in the folder are refused.
 //!
 //! Removing a plugin deletes its data folder with the plugin ([`Store::remove`]);
-//! turning it off keeps the data.
+//! turning it off keeps the data. Deleting a chat, or turning it incognito, removes
+//! its chat file from every plugin ([`remove_chat_everywhere`]).
+//!
+//! Files are private: the chats folder is 0700 and each chat file 0600 (unix).
+//! Writes and deletes of one plugin's chats are serialized inside this process.
 
 use crate::store::Store;
 use serde_json::{Map, Value};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// The most JSON one value may be.
 pub const MAX_VALUE_BYTES: usize = 64 * 1024;
 /// The most JSON one chat's file may be.
-pub const MAX_CHAT_BYTES: usize = 256 * 1024;
+pub const MAX_CHAT_BYTES: usize = 1024 * 1024;
 /// The most keys one chat holds.
 pub const MAX_KEYS: usize = 100;
 /// The most chat data one plugin keeps, across all its chats.
@@ -77,6 +83,8 @@ impl Store {
     pub fn chat_set(&self, plugin: &str, chat: &str, key: &str, value: Value) -> Result<(), String> {
         let file = self.chat_file(plugin, chat)?;
         check_key(key)?;
+        let lock = plugin_lock(&self.data_dir_of(plugin));
+        let _held = hold(&lock);
         if value.is_null() {
             return self.chat_delete_file(&file, key);
         }
@@ -103,6 +111,8 @@ impl Store {
     pub fn chat_delete(&self, plugin: &str, chat: &str, key: &str) -> Result<(), String> {
         let file = self.chat_file(plugin, chat)?;
         check_key(key)?;
+        let lock = plugin_lock(&self.data_dir_of(plugin));
+        let _held = hold(&lock);
         self.chat_delete_file(&file, key)
     }
 
@@ -155,19 +165,104 @@ fn read_chat(file: &Path) -> Result<Map<String, Value>, String> {
 }
 
 /// Writes through a temporary file and a rename, so a crash never leaves half a chat.
+/// The temporary file is created 0600 (unix), so the chat is never readable by others.
 fn write_chat(file: &Path, bytes: &[u8]) -> Result<(), String> {
     let dir = file.parent().ok_or("no chats folder")?;
     refuse_link(dir)?;
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    set_mode(dir, 0o700)?;
     refuse_link(file)?;
     let name = file.file_name().and_then(|n| n.to_str()).ok_or("no chat file")?;
     // A leading dot is never a chat id, so the temporary file can't be mistaken for one.
     let tmp = dir.join(format!(".{name}.tmp"));
-    std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_file(&tmp);
+    if let Err(e) = write_private(&tmp, bytes) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
     std::fs::rename(&tmp, file).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
         e.to_string()
     })
+}
+
+/// A new file with the owner-only mode set at creation (unix), then written.
+fn write_private(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut f = opts.open(path).map_err(|e| e.to_string())?;
+    f.write_all(bytes).map_err(|e| e.to_string())
+}
+
+/// Sets a folder's mode (unix). Other platforms keep their defaults.
+fn set_mode(path: &Path, mode: u32) -> Result<(), String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(unix))]
+    let _ = (path, mode);
+    Ok(())
+}
+
+/// The write lock of one plugin's data folder: chat writes and deletes of a plugin
+/// take it, so two at once can't lose each other's keys. Process-wide, keyed by folder.
+fn plugin_lock(data: &Path) -> Arc<Mutex<()>> {
+    static LOCKS: OnceLock<Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>> = OnceLock::new();
+    LOCKS
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry(data.to_path_buf())
+        .or_default()
+        .clone()
+}
+
+/// Holds `lock` until the guard is dropped (a poisoned lock is still taken).
+fn hold(lock: &Mutex<()>) -> std::sync::MutexGuard<'_, ()> {
+    lock.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Removes one chat's data from every plugin's chats folder (#5069): called when
+/// the chat is deleted or turned incognito. A no-op where nothing exists. A symlink
+/// at a plugin folder, the chats folder or the chat file is refused and left alone;
+/// the other plugins are still cleaned, and the first refusal is returned.
+pub fn remove_chat_everywhere(data_dir: &Path, chat: &str) -> Result<(), String> {
+    if !is_chat_id(chat) {
+        return Ok(());
+    }
+    let Ok(entries) = std::fs::read_dir(Store::new(data_dir).root()) else { return Ok(()) };
+    let mut first_error = None;
+    for entry in entries.flatten() {
+        // A plugin's folder (or a symlink, refused below); the state file beside them is not one.
+        if !entry.file_type().is_ok_and(|t| t.is_dir() || t.is_symlink()) {
+            continue;
+        }
+        let plugin_dir = entry.path();
+        let data = plugin_dir.join("data");
+        let lock = plugin_lock(&data);
+        let _held = hold(&lock);
+        let file = data.join("chats").join(format!("{chat}.json"));
+        let result = refuse_link(&plugin_dir)
+            .and_then(|()| refuse_link(&data))
+            .and_then(|()| refuse_link(&data.join("chats")))
+            .and_then(|()| refuse_link(&file))
+            .and_then(|()| match std::fs::remove_file(&file) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+                _ => Ok(()),
+            });
+        if let Err(e) = result {
+            first_error.get_or_insert(e);
+        }
+    }
+    first_error.map_or(Ok(()), Err)
 }
 
 /// Refuses a symlink at `path` (the folder or a chat file).

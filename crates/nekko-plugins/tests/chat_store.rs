@@ -131,10 +131,14 @@ fn a_chat_holds_at_most_its_key_and_byte_limits() {
     // Replacing an existing key is still allowed at the limit.
     store.chat_set(PLUGIN, "chatA", "k0", json!("again")).unwrap();
 
-    // Many values that each fit, together over one chat's byte limit.
+    // Values that each fit, together under one chat's byte limit (1 MB), are kept...
     let (store, _dir) = installed(OTHER);
-    let mut refused = false;
     for i in 0..10 {
+        store.chat_set(OTHER, "chatB", &format!("v{i}"), json!("y".repeat(MAX_VALUE_BYTES - 1000))).unwrap();
+    }
+    // ...and more than that in one chat is refused.
+    let mut refused = false;
+    for i in 10..40 {
         let v = json!("y".repeat(MAX_VALUE_BYTES - 1000));
         if let Err(e) = store.chat_set(OTHER, "chatB", &format!("v{i}"), v) {
             assert_eq!(e, "this chat's data is too large");
@@ -143,6 +147,72 @@ fn a_chat_holds_at_most_its_key_and_byte_limits() {
         }
     }
     assert!(refused, "a chat over {MAX_CHAT_BYTES} bytes must be refused");
+    assert_eq!(MAX_CHAT_BYTES, 1024 * 1024);
+}
+
+#[cfg(unix)]
+#[test]
+fn chat_files_and_their_folder_are_private_to_the_owner() {
+    use std::os::unix::fs::PermissionsExt;
+    let (store, _dir) = installed(PLUGIN);
+    store.chat_set(PLUGIN, "chatA", "counter", json!(3)).unwrap();
+    let chats = store.data_dir_of(PLUGIN).join("chats");
+    let file = chats.join("chatA.json");
+    assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+    assert_eq!(std::fs::metadata(&chats).unwrap().permissions().mode() & 0o777, 0o700);
+    assert!(!chats.join(".chatA.json.tmp").exists(), "the temporary file is renamed away");
+    // A rewrite keeps the mode.
+    store.chat_set(PLUGIN, "chatA", "counter", json!(4)).unwrap();
+    assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+}
+
+#[test]
+fn two_threads_writing_different_keys_to_one_chat_lose_neither() {
+    let (store, _dir) = installed(PLUGIN);
+    std::thread::scope(|s| {
+        for prefix in ["a", "b"] {
+            let store = &store;
+            s.spawn(move || {
+                for i in 0..40 {
+                    store.chat_set(PLUGIN, "chatA", &format!("{prefix}{i}"), json!(i)).unwrap();
+                }
+            });
+        }
+    });
+    let keys = store.chat_keys(PLUGIN, "chatA").unwrap();
+    assert_eq!(keys.len(), 80, "every key from both threads survives: {keys:?}");
+}
+
+#[test]
+fn deleting_a_chat_removes_its_chat_file_in_every_plugin_and_keeps_the_others() {
+    let (store, dir) = installed_all(&[PLUGIN, OTHER]);
+    for plugin in [PLUGIN, OTHER] {
+        store.chat_set(plugin, "chatA", "counter", json!(3)).unwrap();
+        store.chat_set(plugin, "chatB", "counter", json!(5)).unwrap();
+    }
+    nekko_plugins::chat_store::remove_chat_everywhere(&dir, "chatA").unwrap();
+    for plugin in [PLUGIN, OTHER] {
+        assert_eq!(store.chat_get(plugin, "chatA", "counter").unwrap(), json!(null), "chat A is gone");
+        assert_eq!(store.chat_get(plugin, "chatB", "counter").unwrap(), json!(5), "chat B is kept");
+    }
+    // Nothing left to remove: a no-op, and a bad chat id is too.
+    nekko_plugins::chat_store::remove_chat_everywhere(&dir, "chatA").unwrap();
+    nekko_plugins::chat_store::remove_chat_everywhere(&dir, "../chatB").unwrap();
+    nekko_plugins::chat_store::remove_chat_everywhere(&scratch(), "chatA").unwrap();
+    assert_eq!(store.chat_get(PLUGIN, "chatB", "counter").unwrap(), json!(5));
+}
+
+#[cfg(unix)]
+#[test]
+fn removing_a_chat_refuses_a_symlinked_chat_file_and_leaves_it_alone() {
+    let (store, dir) = installed(PLUGIN);
+    let outside = dir.join("outside.json");
+    std::fs::write(&outside, b"{}").unwrap();
+    let chats = store.data_dir_of(PLUGIN).join("chats");
+    std::fs::create_dir_all(&chats).unwrap();
+    std::os::unix::fs::symlink(&outside, chats.join("chatA.json")).unwrap();
+    assert!(nekko_plugins::chat_store::remove_chat_everywhere(&dir, "chatA").is_err());
+    assert!(outside.is_file(), "the link's target is never touched");
 }
 
 #[test]
