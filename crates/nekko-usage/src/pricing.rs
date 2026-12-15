@@ -1,12 +1,13 @@
 //! `getModelPrice` and `estimateCost` (`packages/shared/src/limits.ts`).
 //!
-//! The price tables are the TS ones, embedded from `pricing.json`, which
-//! packages/shared's `engine-data.golden.test.ts` writes from `MODEL_PRICING`
-//! and `MODEL_PRICING_SNAPSHOT` (and fails on when stale).
+//! Both runtimes read the same snapshot and hand-maintained family fallbacks.
 
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::OnceLock;
+
+const SNAPSHOT: &str = include_str!("../../../packages/shared/src/model-pricing-snapshot.json");
+const FAMILIES: &str = include_str!("../../../packages/shared/src/model-pricing-families.json");
 
 /// The rates `estimateCost` reads off a price entry, USD per million tokens.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -43,20 +44,18 @@ struct Tables {
 fn tables() -> &'static Tables {
     static T: OnceLock<Tables> = OnceLock::new();
     T.get_or_init(|| {
-        let raw: Value = serde_json::from_str(include_str!("pricing.json")).unwrap_or(Value::Null);
+        let snapshot: Value = serde_json::from_str(SNAPSHOT).unwrap_or(Value::Null);
         let mut published = HashMap::new();
-        for p in raw.get("published").and_then(Value::as_array).into_iter().flatten() {
+        for p in snapshot["models"].as_array().into_iter().flatten() {
             let (Some(id), Some(price)) = (p.get("id").and_then(Value::as_str), Price::from(p)) else { continue };
             let unprefixed = id.split('/').skip(1).collect::<Vec<_>>().join("/");
             for key in [id.to_string(), unprefixed] {
                 published.entry(key).or_insert(price);
             }
         }
-        let mut family: Vec<(String, Price)> = raw
-            .get("family")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
+        let mut family: Vec<(String, Price)> = serde_json::from_str::<Vec<Value>>(FAMILIES)
+            .unwrap_or_default()
+            .iter()
             .filter_map(|p| Some((p.get("match")?.as_str()?.to_string(), Price::from(p)?)))
             .collect();
         // Stable, as Array.prototype.sort is: equal lengths keep table order.
@@ -173,6 +172,26 @@ pub fn estimate_cost(model_id: Option<&Value>, usage: Tokens) -> Result<Option<f
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_shared_rate_is_readable_and_first_route_wins() {
+        let snapshot: Value = serde_json::from_str(SNAPSHOT).unwrap();
+        let models = snapshot["models"].as_array().unwrap();
+        assert!(!models.is_empty());
+        let mut seen = std::collections::HashSet::new();
+        for row in models {
+            let price = Price::from(row).unwrap();
+            let id = row["id"].as_str().unwrap();
+            for key in [id, id.split_once('/').unwrap().1] {
+                if seen.insert(key) {
+                    assert_eq!(tables().published[key], price, "{key}");
+                }
+            }
+        }
+        let families: Vec<Value> = serde_json::from_str(FAMILIES).unwrap();
+        assert!(!families.is_empty());
+        assert_eq!(tables().family.len(), families.len());
+    }
 
     #[test]
     fn dated_claude_ids_and_local_tags_find_their_prices() {

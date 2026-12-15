@@ -1,5 +1,4 @@
-// Published standard text-token rates. Refresh with scripts/update-model-pricing.mjs.
-export const MODEL_PRICING_SNAPSHOT = {
+{
   "source": "https://openrouter.ai/api/v1/models",
   "checkedAt": "2026-12-04",
   "models": [
@@ -2387,4 +2386,4 @@ export const MODEL_PRICING_SNAPSHOT = {
       "output": 0
     }
   ]
-} as const;
+}
