@@ -24,7 +24,7 @@ Nekko does not install, update or sign in to any of these. Install the app the w
 
 ## Start a chat
 
-The model picker lists models only, so it no longer offers agent apps, and a new chat cannot be moved onto one for now. To use an app today, open it from its row on **Models > Agent apps** with **Open in terminal**.
+The model picker lists models only, so it no longer offers agent apps, and a new chat cannot be moved onto one for now. To use an app today, run it in its own terminal.
 
 A chat that already runs on an app keeps running on it, and the picker's chip shows the app's name. Send a message and the app's replies, tool calls and plan appear in the transcript and plan sheet.
 

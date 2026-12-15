@@ -440,7 +440,7 @@ interface UiState {
   /** `gemini`: the Gemini card (a Google AI plan or an AI Studio key), which has no provider kind of its own. */
   addProviderKind: ProviderKind | 'gemini' | null;
   openAddProvider: (kind: ProviderKind | 'gemini') => void;
-  /** A section of the Models page to scroll to once it shows (the Agent apps page, #3775), consumed once. */
+  /** A section of the Models page to scroll to once it shows, consumed once. */
   modelsJump: string | null;
   openModelsSection: (section: string) => void;
   clearModelsJump: () => void;

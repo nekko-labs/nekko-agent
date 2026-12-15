@@ -28,6 +28,13 @@ describe('compact providers', () => {
     for (const name of ['Ollama', 'LM Studio', 'vLLM']) expect(html).toContain(`Add ${name}`);
     expect(html).not.toContain('More providers');
   });
+  it('says which local server Add is looking for, and holds the strip while it looks', () => {
+    const html = renderToStaticMarkup(<ProviderShortcuts localOnly onAdd={() => {}} checking="lmstudio" />);
+    expect(html).toMatch(/aria-label="Add LM Studio"[^>]*aria-busy="true"/);
+    expect(html).toContain('>Looking for LM Studio…</span>');
+    expect(html.match(/disabled=""/g)).toHaveLength(3);
+    expect(renderToStaticMarkup(<ProviderShortcuts localOnly onAdd={() => {}} />)).not.toContain('disabled');
+  });
   it('uses the same brand colors and icons for shortcuts, cards, and compatible vendors', () => {
     expect(providerColor('claude-code')).toBe(providerColor('anthropic'));
     expect(providerMarkKind({ kind: 'openai-compat', baseUrl: 'https://ollama.com/v1' })).toBe('ollama-cloud');
