@@ -6,7 +6,7 @@ use std::time::Duration;
 
 /// The GraphQL search query that fetches all open PRs authored by the
 /// signed-in account with every field the panel needs.
-const GH_SEARCH_QUERY: &str = r#"
+pub(super) const GH_SEARCH_QUERY: &str = r#"
 query {
   search(query: "is:pr is:open author:@me archived:false", type: ISSUE, first: 50) {
     nodes {
@@ -101,24 +101,24 @@ pub async fn fetch_prs(ctx: &crate::routes::Ctx, token: Option<&str>) -> Result<
         return Ok((vec![], provider));
     }
 
-    let nodes = match &result {
-        Some(v) => v.pointer("/data/search/nodes").and_then(Value::as_array).cloned().unwrap_or_default(),
-        None => return Err("GitHub did not respond. Check your GitHub connection.".into()),
-    };
+    let result = result.ok_or("GitHub did not respond. Check your GitHub connection.")?;
+    Ok((search_prs(&result, "github"), provider))
+}
 
-    let viewer = viewer_login.as_deref().unwrap_or("");
-    let mut prs = Vec::new();
-    for node in &nodes {
-        if let Some(pr) = map_gh_pr(node, viewer) {
-            prs.push(pr);
-        }
-    }
-
-    Ok((prs, provider))
+/// GitHub.com and Enterprise return the same nodes. Keep provider-prefixed
+/// IDs distinct even when two connections report the same URL.
+pub(super) fn search_prs(result: &Value, provider: &str) -> Vec<Value> {
+    result
+        .pointer("/data/search/nodes")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|node| map_gh_pr(node, provider))
+        .collect()
 }
 
 /// Map one GitHub GraphQL PullRequest node to a `GitPr` JSON object.
-fn map_gh_pr(node: &Value, viewer: &str) -> Option<Value> {
+fn map_gh_pr(node: &Value, provider: &str) -> Option<Value> {
     let url = node.get("url")?.as_str()?;
     let number = node.get("number")?.as_u64()?;
     let title = node.get("title").and_then(Value::as_str).unwrap_or("").to_string();
@@ -194,13 +194,11 @@ fn map_gh_pr(node: &Value, viewer: &str) -> Option<Value> {
     let unresolved = thread_nodes.iter().filter(|t| t.get("isResolved") != Some(&json!(true))).count() as u64;
 
     let can_admin = node.get("viewerCanMergeAsAdmin").and_then(Value::as_bool).unwrap_or(false);
-    let auto_merge = !js::nullish(node.get("autoMergeRequest").filter(|v| !v.is_null()).as_ref().map(|v| *v));
-
-    let id = format!("github:{url}");
+    let auto_merge = !js::nullish(node.get("autoMergeRequest"));
 
     let mut pr = json!({
-        "id": id,
-        "provider": "github",
+        "id": format!("{provider}:{url}"),
+        "provider": provider,
         "url": url,
         "org": org,
         "repo": name_with_owner,
@@ -225,9 +223,6 @@ fn map_gh_pr(node: &Value, viewer: &str) -> Option<Value> {
     if let Some(c) = checks {
         pr["checks"] = c;
     }
-
-    // Unused viewer param (kept to avoid changing signature when we add `mine` checks).
-    let _ = viewer;
 
     Some(pr)
 }
@@ -523,7 +518,7 @@ async fn merge_graphql(
 
 /// Repository role is necessary for ordinary merges. The host still enforces the
 /// token's permissions, branch rules, and the current PR state at submission.
-pub(super) fn viewer_can_merge(repo: &Value) -> Option<bool> {
+fn viewer_can_merge(repo: &Value) -> Option<bool> {
     match repo.get("viewerPermission").and_then(Value::as_str) {
         Some("ADMIN" | "MAINTAIN" | "WRITE") => Some(true),
         Some("TRIAGE" | "READ") => Some(false),
@@ -751,8 +746,9 @@ mod tests {
                 "rebaseMergeAllowed": false,
             }
         });
-        let pr = map_gh_pr(&node, "acme").unwrap();
+        let pr = map_gh_pr(&node, "github").unwrap();
         assert_eq!(pr["provider"], json!("github"));
+        assert_eq!(pr["id"], "github:https://github.com/acme/widget/pull/42");
         assert_eq!(pr["number"], json!(42u64));
         assert_eq!(pr["review"], json!("approved"));
         assert_eq!(pr["mergeable"], json!("clean"));
@@ -785,7 +781,7 @@ mod tests {
                 "rebaseMergeAllowed": true,
             }
         });
-        let pr = map_gh_pr(&node, "").unwrap();
+        let pr = map_gh_pr(&node, "github").unwrap();
         assert_eq!(pr["draft"], json!(true));
         assert_eq!(pr["mergeable"], json!("blocked"));
     }

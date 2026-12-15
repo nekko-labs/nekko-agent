@@ -7,60 +7,7 @@
 use serde_json::{Value, json};
 use std::time::Duration;
 
-use crate::git_panel::github::{gh_headers, map_ci_status, parse_iso_ms};
-
-/// The GraphQL query reused from github.rs, parameterized for GHE.
-const GHE_SEARCH_QUERY: &str = r#"
-query {
-  search(query: "is:pr is:open author:@me archived:false", type: ISSUE, first: 50) {
-    nodes {
-      ... on PullRequest {
-        url
-        number
-        title
-        isDraft
-        headRefName
-        baseRefName
-        updatedAt
-        repository {
-          nameWithOwner
-          owner { login }
-          squashMergeAllowed
-          mergeCommitAllowed
-          rebaseMergeAllowed
-          viewerDefaultMergeMethod
-          viewerPermission
-          autoMergeAllowed
-        }
-        reviewDecision
-        mergeable
-        mergeStateStatus
-        viewerCanMergeAsAdmin
-        autoMergeRequest { enabledAt }
-        totalCommentsCount
-        reviewThreads(first: 100) { nodes { isResolved } }
-        commits(last: 1) {
-          nodes {
-            commit {
-              statusCheckRollup {
-                state
-                contexts(first: 100) {
-                  nodes {
-                    __typename
-                    ... on CheckRun { status conclusion }
-                    ... on StatusContext { state }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-  viewer { login }
-}
-"#;
+use super::github::{GH_SEARCH_QUERY, gh_headers, search_prs};
 
 /// Find the GHE connector from settings: returns (token, site) or None.
 pub fn ghe_connector(settings: &Value) -> Option<(String, String)> {
@@ -94,7 +41,7 @@ pub async fn fetch_prs(_ctx: &crate::routes::Ctx, settings: &Value) -> Result<(V
     let headers = gh_headers(&token);
 
     let res =
-        nekko_net::send("ghe", http.post(&graphql_url).headers(headers).json(&json!({ "query": GHE_SEARCH_QUERY })))
+        nekko_net::send("ghe", http.post(&graphql_url).headers(headers).json(&json!({ "query": GH_SEARCH_QUERY })))
             .await
             .map_err(|_| "GitHub Enterprise Server request failed.".to_string())?;
 
@@ -117,123 +64,7 @@ pub async fn fetch_prs(_ctx: &crate::routes::Ctx, settings: &Value) -> Result<(V
         provider["account"] = json!(viewer_login);
     }
 
-    let nodes = result.pointer("/data/search/nodes").and_then(Value::as_array).cloned().unwrap_or_default();
-
-    let mut prs = Vec::new();
-    for node in &nodes {
-        if let Some(pr) = map_ghe_pr(node, &viewer_login, &site) {
-            prs.push(pr);
-        }
-    }
-
-    Ok((prs, provider))
-}
-
-/// Map a GHE GraphQL PullRequest node to a `GitPr` JSON object.
-fn map_ghe_pr(node: &Value, _viewer: &str, site: &str) -> Option<Value> {
-    let url = node.get("url")?.as_str()?;
-    let number = node.get("number")?.as_u64()?;
-    let title = node.get("title").and_then(Value::as_str).unwrap_or("").to_string();
-    let draft = node.get("isDraft").and_then(Value::as_bool).unwrap_or(false);
-    let head = node.get("headRefName").and_then(Value::as_str).unwrap_or("").to_string();
-    let base = node.get("baseRefName").and_then(Value::as_str).unwrap_or("").to_string();
-    let updated_at = parse_iso_ms(node.get("updatedAt").and_then(Value::as_str).unwrap_or(""));
-
-    let repo = node.get("repository")?;
-    let name_with_owner = repo.get("nameWithOwner").and_then(Value::as_str).unwrap_or("");
-    let org = repo.get("owner").and_then(|o| o.get("login")).and_then(Value::as_str).unwrap_or("").to_string();
-
-    let squash_ok = repo.get("squashMergeAllowed").and_then(Value::as_bool).unwrap_or(false);
-    let merge_ok = repo.get("mergeCommitAllowed").and_then(Value::as_bool).unwrap_or(false);
-    let rebase_ok = repo.get("rebaseMergeAllowed").and_then(Value::as_bool).unwrap_or(false);
-    let mut methods: Vec<&str> = Vec::new();
-    if squash_ok {
-        methods.push("squash");
-    }
-    if merge_ok {
-        methods.push("merge");
-    }
-    if rebase_ok {
-        methods.push("rebase");
-    }
-
-    let viewer_default = repo.get("viewerDefaultMergeMethod").and_then(Value::as_str).unwrap_or("");
-    let default_method = match viewer_default.to_uppercase().as_str() {
-        "SQUASH" if squash_ok => "squash",
-        "MERGE" if merge_ok => "merge",
-        "REBASE" if rebase_ok => "rebase",
-        _ => methods.first().copied().unwrap_or("merge"),
-    };
-
-    let review_decision = node.get("reviewDecision").and_then(Value::as_str).unwrap_or("");
-    let review = match review_decision.to_uppercase().as_str() {
-        "APPROVED" => "approved",
-        "CHANGES_REQUESTED" => "changesRequested",
-        "REVIEW_REQUIRED" => "required",
-        _ => "none",
-    };
-
-    let gh_mergeable = node.get("mergeable").and_then(Value::as_str).unwrap_or("").to_uppercase();
-    let merge_state = node.get("mergeStateStatus").and_then(Value::as_str).unwrap_or("").to_uppercase();
-    let mergeable = if gh_mergeable == "CONFLICTING" {
-        "conflicts"
-    } else {
-        match merge_state.as_str() {
-            "CLEAN" | "HAS_HOOKS" | "UNSTABLE" => "clean",
-            "BLOCKED" | "BEHIND" => "blocked",
-            _ => {
-                if gh_mergeable == "MERGEABLE" {
-                    "clean"
-                } else {
-                    "unknown"
-                }
-            }
-        }
-    };
-
-    let commit = node.pointer("/commits/nodes/0/commit");
-    let rollup = commit.and_then(|c| c.get("statusCheckRollup"));
-    let (ci, checks) = map_ci_status(rollup);
-
-    let comments = node.get("totalCommentsCount").and_then(Value::as_u64).unwrap_or(0);
-    let thread_nodes =
-        node.pointer("/reviewThreads/nodes").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
-    let unresolved = thread_nodes.iter().filter(|t| t.get("isResolved") != Some(&json!(true))).count() as u64;
-
-    let can_admin = node.get("viewerCanMergeAsAdmin").and_then(Value::as_bool).unwrap_or(false);
-    let auto_merge = !nekko_js::nullish(node.get("autoMergeRequest").filter(|v| !v.is_null()).as_ref().map(|v| *v));
-
-    let _ = site;
-
-    let mut pr = json!({
-        "id": format!("ghe:{url}"),
-        "provider": "ghe",
-        "url": url,
-        "org": org,
-        "repo": name_with_owner,
-        "number": number,
-        "title": title,
-        "head": head,
-        "base": base,
-        "draft": draft,
-        "ci": ci,
-        "review": review,
-        "comments": comments,
-        "unresolved": unresolved,
-        "mergeable": mergeable,
-        "canAdminMerge": can_admin,
-        "canMerge": super::github::viewer_can_merge(repo),
-        "canAutoMerge": repo.get("autoMergeAllowed").and_then(Value::as_bool),
-        "autoMerge": auto_merge,
-        "methods": methods,
-        "defaultMethod": default_method,
-        "updatedAt": updated_at,
-    });
-    if let Some(c) = checks {
-        pr["checks"] = c;
-    }
-
-    Some(pr)
+    Ok((search_prs(&result, "ghe"), provider))
 }
 
 /// Merge a GHE PR via GraphQL.
@@ -375,7 +206,11 @@ mod tests {
             "reviewThreads": { "nodes": [] },
             "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "state": "SUCCESS", "contexts": { "nodes": [{ "__typename": "CheckRun", "status": "COMPLETED", "conclusion": "SUCCESS" }] } } } }] },
         });
-        let pr = map_ghe_pr(&node, "", "https://github.example.com").unwrap();
+        let result = json!({ "data": { "search": { "nodes": [null, {}, node] } } });
+        let prs = search_prs(&result, "ghe");
+        assert_eq!(prs.len(), 1);
+        let pr = &prs[0];
+        assert_eq!(pr["id"], "ghe:https://github.example.com/acme/app/pull/5");
         assert_eq!(pr["provider"], serde_json::json!("ghe"));
         assert_eq!(pr["number"], serde_json::json!(5u64));
         assert_eq!(pr["ci"], serde_json::json!("passing"));
