@@ -113,7 +113,7 @@ export function ReplyStatus({ streaming, status, elapsed, tps, out, last, done, 
     return (
       <div className="flex items-center gap-3 pt-1 text-xs text-ink-faint" role="status" data-reply-status data-reply-live>
         <span className="flex min-w-0 items-center gap-2 text-sm text-ink-soft">
-          <span className="flex shrink-0 text-success" data-reply-tint><ReplyActivityIcon state={iconState} /></span>
+          <span className="flex shrink-0 text-accent" data-reply-tint><ReplyActivityIcon state={iconState} /></span>
           <span className="flex min-w-0 items-baseline">
             <span className="live-activity-label truncate">{status || 'Working'}</span>
             <span className="dots" aria-hidden="true" />

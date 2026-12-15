@@ -82,6 +82,8 @@ Agents show their status with our glyphs, never a generic dot:
 | Done, reply needs review | dashed check-circle, `--warning`, and bold title in the Agents panel | no change |
 | Done | check-circle in the Agents panel, plain check elsewhere, `--ink-faint` | Nekko smiling, check badge |
 
+Inside a chat, the live reply row under the transcript (the thought bubble or terminal before "Thinking", "Running 1 tool") is tinted `--accent`, the theme's primary colour, not `--success`: it is the chat's own activity, the same plum as the live activity group above it.
+
 Everything else (connected, expiring, offline) is a dot and a word: `StatusDot` and the word in `--ink-soft`, or in the state's `-text` colour when it needs attention.
 
 ## Icons
