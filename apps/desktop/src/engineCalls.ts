@@ -225,6 +225,11 @@ export function engineCalls(call: (channel: string, ...args: unknown[]) => Promi
 
     importAttachment: (sessionId, name, dataUrl) => call(IpcChannels.attachmentImport, sessionId, name, dataUrl),
     inspectAttachment: (path) => call(IpcChannels.attachmentInspect, path),
+    ocrStatus: () => call(IpcChannels.ocrStatus),
+    ocrInstall: () => call(IpcChannels.ocrInstall),
+    ocrCancelInstall: () => call(IpcChannels.ocrCancelInstall),
+    ocrUninstall: () => call(IpcChannels.ocrUninstall),
+    ocrRead: (path) => call(IpcChannels.ocrRead, path),
 
     deleteMemory: (id) => call(IpcChannels.memoryDelete, id),
 

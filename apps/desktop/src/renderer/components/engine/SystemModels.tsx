@@ -1,7 +1,8 @@
+import { OcrSettings } from '../OcrSettings.js';
 import { VoiceSettings } from '../VoiceSettings.js';
 import { ChevronIcon } from '../../icons.js';
 
-/** The OS or Nekko Voice runs these, independently of the local model server. Folded until asked for. */
+/** Speech and OCR models, each run on its own and not by the local model server. Folded until asked for. */
 export function SystemModels() {
   return <details data-models-section="system" className="fold-panel">
     <summary className="fold-panel-head">
@@ -9,10 +10,11 @@ export function SystemModels() {
         System models
         <ChevronIcon className="fold-panel-chevron" aria-hidden="true" />
       </span>
-      <span className="ml-auto text-xs text-ink-faint" data-fold-summary>Speech and voice</span>
+      <span className="ml-auto text-xs text-ink-faint" data-fold-summary>Speech, scans and photos</span>
     </summary>
     <div className="fold-panel-body">
       <VoiceSettings compact showHeading={false} />
+      <OcrSettings />
     </div>
   </details>;
 }

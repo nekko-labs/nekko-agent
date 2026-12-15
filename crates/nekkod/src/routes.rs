@@ -43,6 +43,8 @@ pub struct Ctx {
     /// Usage, reply and limit accounting (`usage:summary`, `limits:*`).
     /// Nekko Voice (`voice:*`).
     pub voice: Arc<crate::voice::Voice>,
+    /// Reading scans and photos (`ocr:*`).
+    pub ocr: Arc<crate::ocr::Ocr>,
     /// Sign-in and tokens.json (`oauth:*`).
     /// `chat:send` admitted here.
     pub admission: Arc<crate::admission::Admission>,
@@ -901,6 +903,7 @@ impl Table {
             nekko_cloud::CHANNELS,
             handler!(|ctx, channel, args| crate::profile_cloud::active(ctx).route(channel, &args).await),
         );
+        t.add(crate::ocr::CHANNELS, handler!(|ctx, channel, args| ctx.ocr.route(channel, &args).await));
         t.add(crate::voice::CHANNELS, handler!(|ctx, channel, args| ctx.voice.route(channel, &args).await));
         // What the agent linked in a chat, for a phone (#1095).
         register_routes!(t, artifacts);

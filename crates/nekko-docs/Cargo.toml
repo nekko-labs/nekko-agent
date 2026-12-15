@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 libloading = "0.8"
+png = "0.18"
 serde.workspace = true
 serde_json.workspace = true
 

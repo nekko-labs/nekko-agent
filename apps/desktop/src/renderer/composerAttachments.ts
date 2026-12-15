@@ -46,12 +46,14 @@ export interface AttachmentReading {
 /**
  * What the selected model gets from an attached file. `inspection` is the
  * PDF check, undefined until it answers. `opensFiles` is an engine that opens
- * photos and PDFs from their path itself (Claude Code).
+ * photos and PDFs from their path itself (Claude Code). `ocr` is what the
+ * installed OCR model read in a scan or photo, or that it is still reading.
  */
 export function attachmentReading(path: string, opts: {
   support: ModelMediaSupport;
   inspection?: AttachmentInspection | null;
   opensFiles?: boolean;
+  ocr?: AttachmentInspection | 'reading';
   note?: string;
 }): AttachmentReading {
   const name = attachmentName(path);
@@ -61,10 +63,12 @@ export function attachmentReading(path: string, opts: {
     if (found.state === 'unreadable') return { reads: false, label: "Can't read", detail: found.reason };
     const pages = `${found.pages} ${found.pages === 1 ? 'page' : 'pages'}`;
     if (found.state === 'text' || opts.opensFiles) return { reads: true, label: pages };
-    return { reads: false, label: 'Scan, no text', detail: `${pages} of pictures with no text to read. Attach them as photos to a model that can see.` };
+    if (opts.ocr) return recognizedReading(opts.ocr, pages, 'Read from pictures of the pages: check names, numbers and dates.');
+    return { reads: false, label: 'Scan, no text', detail: `${pages} of pictures with no text to read. Install OCR from Models, or attach them as photos to a model that can see.` };
   }
   const media = mediaKindOf(name);
   if (media === 'image' && opts.opensFiles) return { reads: true };
+  if (media === 'image' && opts.ocr) return recognizedReading(opts.ocr, 'Text only', 'This model gets the text in the photo, not the picture.');
   const detail = opts.note ?? (media === 'image'
     ? opts.support.image === 'no'
       ? "This model can't view photos. Pick a model with vision, then attach it again."
@@ -73,6 +77,12 @@ export function attachmentReading(path: string, opts: {
       ? `Attached as a file: ${BY_PATH}`
       : unreadableNote(name) ?? undefined);
   return detail ? { reads: false, label: 'Not read', detail } : { reads: true };
+}
+
+function recognizedReading(ocr: AttachmentInspection | 'reading', label: string, detail: string): AttachmentReading {
+  if (ocr === 'reading') return { reads: true, label: 'Reading…' };
+  if (ocr.state === 'unreadable') return { reads: false, label: "Can't read", detail: ocr.reason };
+  return ocr.state === 'text' ? { reads: true, label, detail } : { reads: false, label: 'No clear text' };
 }
 
 const HEIC_NAME = /\.hei[cf]$/i;

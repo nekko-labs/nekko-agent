@@ -114,7 +114,7 @@ import { PERSISTED_INTERRUPTION, shouldShowPersistedInterruption, reconcileInter
 import { ContinueAtReset } from './agent-console/ContinueAtReset.js';
 import { DockSignIn } from './MonitorsDock.js';
 import { ClaudeSignInAgain } from './claude/ClaudeSignInAgain.js';
-import { AttachmentChip } from './AttachmentChip.js';
+import { AttachedFiles } from './AttachedFiles.js';
 import { SUBSCRIPTION_KINDS } from './providers/AddProvider.js';
 import { cutPrompt, messageCuts, type MessageCuts } from './agent-console/messageCut.js';
 
@@ -4134,16 +4134,13 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
                       </div>
                     ))}
                     {/* Files attached to the chat, each saying what this model gets from it. */}
-                    {(session?.attachedPaths ?? []).map((path) => (
-                      <AttachmentChip
-                        key={path}
-                        path={path}
-                        support={mediaSupport}
-                        opensFiles={claudeCodeChat}
-                        note={attachmentNotes[path]}
-                        onRemove={() => { void removeAttachedPath(path); }}
-                      />
-                    ))}
+                    <AttachedFiles
+                      paths={session?.attachedPaths ?? []}
+                      support={mediaSupport}
+                      opensFiles={claudeCodeChat}
+                      notes={attachmentNotes}
+                      onRemove={(path) => { void removeAttachedPath(path); }}
+                    />
                   </div>
                 )}
                 {activeSkills.length > 0 && (

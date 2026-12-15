@@ -100,6 +100,7 @@ pub const MACHINE_ENTRIES: &[&str] = &[
     "models",
     "engine",
     "voice",
+    "ocr",
     "catalog",
     "machine-profile.json",
     "measured-speeds.json",

@@ -9,6 +9,9 @@ const catalogs: Record<string, any[]> = {
   claude: [{ id: 'claude-opus-5-5', providerId: 'claude', name: 'Claude Opus 5.5', contextLength: 200000 }],
 };
 const claude = location.hash === '#claude';
+// OCR: #local offers it, #installing downloads it, #installed has read the files, #system is its row in Models.
+const ocr: any = { installed: location.hash === '#installed', installing: location.hash === '#installing', progress: location.hash === '#installing' ? 0.42 : 0, bytes: 1_016_830_848 };
+const calls: string[] = [];
 const files: Record<string, any> = {
   'C:/files/見積書.pdf': { state: 'text', pages: 2 },
   'C:/files/receipt-scan.pdf': { state: 'scan', pages: 1 },
@@ -23,6 +26,12 @@ const bridge: any = {
   listProviders: async () => providers, listModels: async (id: string) => catalogs[id] ?? [],
   getSession: async () => record, setSessionOptions: async (_: string, patch: any) => Object.assign(record, patch),
   inspectAttachment: async (path: string) => files[path],
+  ocrStatus: async () => ({ ...ocr }),
+  ocrInstall: async () => { calls.push('install'); ocr.installing = true; return { ...ocr }; },
+  ocrCancelInstall: async () => { calls.push('cancel'); ocr.installing = false; },
+  ocrUninstall: async () => { calls.push('uninstall'); ocr.installed = false; return { ...ocr }; },
+  ocrRead: async (path: string) => { calls.push(`read ${path}`); return path.endsWith('.pdf') ? { state: 'text', pages: 1 } : { state: 'text', pages: 1 }; },
+  voiceStatus: async () => ({ installed: false, installing: false, progress: 0, running: false, supported: true, engine: 'whisper', apple: { supported: false, installed: false, installing: false }, whisper: { installed: false, installing: false, progress: 0 } }),
   setSessionAttachments: async (_: string, paths: string[]) => { record.attachedPaths = paths; },
   listSessionSummaries: async () => [], listTools: async () => [], listInstalledSkills: async () => [], listExternalSkills: async () => [], listSkills: async () => [], listFiles: async () => [], listChanges: async () => [], listShells: async () => [],
   runningSessions: async () => [], pendingInput: async () => ({}), getMcpStatus: async () => [],
@@ -35,6 +44,7 @@ Promise.all([import('react'), import('react-dom/client'), import('../src/rendere
   await import('../src/renderer/styles.css');
   putCachedSession(record);
   useStore.setState({ providers, models: catalogs[record.providerId], settings, sessions: [record], activeSessionId: record.id } as any);
-  createRoot(document.getElementById('root')!).render(React.createElement('div', { style: { height: '100vh', padding: 16 } }, React.createElement(ChatPane, { sessionId: record.id, cleanStart: true })));
-  (window as any).chipsFixture = { record };
+  const system = location.hash === '#system' ? (await import('../src/renderer/components/engine/SystemModels')).SystemModels : null;
+  createRoot(document.getElementById('root')!).render(React.createElement('div', { style: { height: '100vh', padding: 16 } }, system ? React.createElement(system) : React.createElement(ChatPane, { sessionId: record.id, cleanStart: true })));
+  (window as any).chipsFixture = { record, calls };
 });

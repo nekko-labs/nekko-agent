@@ -13,23 +13,52 @@ app.whenReady().then(async () => {
   session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
   let failed = null;
   try {
-    for (const engine of ['local', 'claude']) for (const theme of ['dark', 'light']) {
+    for (const engine of before ? ['local', 'claude', 'system'] : ['local', 'installing', 'installed', 'claude', 'system']) for (const theme of ['dark', 'light']) {
       const win = new BrowserWindow({ width: 1180, height: 480, useContentSize: true, show: false, focusable: false, skipTaskbar: true, x: -5000, y: -5000, webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false } });
       const run = (s) => win.webContents.executeJavaScript(s, true);
       // A hidden window never finishes a theme change's colour transitions, so each theme is a fresh page.
       const page = path.join(out, `index-${theme}.html`);
       fs.writeFileSync(page, fs.readFileSync(path.join(out, 'index.html'), 'utf8').replace('data-theme="dark"', `data-theme="${theme}"`));
       await win.loadFile(page, { hash: engine });
+      if (engine === 'system') {
+        for (let i = 0; i < 60 && !await run('!!document.querySelector("[data-models-section=system]")'); i++) await sleep(200);
+        await run('document.querySelector("[data-models-section=system]").open = true');
+        await sleep(900);
+        if (!before) {
+          const row = () => run('document.querySelector("[data-ocr-row]").innerText.replace(/\\s+/g, " ").trim()');
+          const press = async (name) => { await run(`Array.from(document.querySelectorAll('[data-ocr-row] button')).find((b) => b.innerText === '${name}').click()`); await sleep(400); };
+          assert.match(await row(), /OvisOCR3 .*1 GB Install$/);
+          await press('Install');
+          assert.match(await row(), /Downloading… 0% Cancel download$/);
+          await press('Cancel download');
+          assert.match(await row(), /Install$/);
+          assert.deepEqual(await run('chipsFixture.calls'), ['install', 'cancel']);
+        }
+        win.webContents.invalidate();
+        await sleep(200);
+        fs.writeFileSync(path.join(out, `${before ? 'before' : 'after'}-system-${theme}.png`), (await win.capturePage(undefined, { stayHidden: true })).toPNG());
+        win.destroy();
+        continue;
+      }
       for (let i = 0; i < 60 && await run('document.querySelectorAll("[data-composer-file]").length') < 5; i++) await sleep(200);
       await sleep(900);
       const chips = await run('Array.from(document.querySelectorAll("[data-composer-file]")).map((e) => e.innerText.replace(/\\s+/g, " ").trim())');
       console.log(engine, theme, JSON.stringify(chips));
-      if (!before) assert.deepEqual(chips, engine === 'local'
+      const offer = await run('document.querySelector("[data-ocr-offer]")?.innerText.replace(/\\s+/g, " ").trim() ?? null');
+      if (!before) assert.equal(offer, { local: 'Nekko can read the text in scans and photos on this computer. 1 GB download. Install', installing: 'Downloading… 42% Cancel' }[engine] ?? null);
+      if (!before) assert.deepEqual(chips, engine === 'installed'
+        ? ['見積書.pdf 2 pages', 'receipt-scan.pdf 1 page', 'notes.md', 'photo.jpg Text only', 'setup.exe Not read']
+        : engine !== 'claude'
         ? ['見積書.pdf 2 pages', 'receipt-scan.pdf Scan, no text', 'notes.md', 'photo.jpg Not read', 'setup.exe Not read']
         : ['見積書.pdf 2 pages', 'receipt-scan.pdf 1 page', 'notes.md', 'photo.jpg', 'setup.exe Not read']);
       if (!before) assert.equal(await run('(() => { const row = document.querySelector("[data-composer-attachments]"); return row.scrollWidth <= row.clientWidth && Array.from(row.children).every((c) => c.getBoundingClientRect().right <= row.getBoundingClientRect().right); })()'), true, 'every chip is in view');
+      // A hidden window can hand back the frame before the last change: ask for a second one.
       win.webContents.invalidate();
-      await sleep(200);
+      await sleep(300);
+      await win.capturePage(undefined, { stayHidden: true });
+      win.webContents.invalidate();
+      await sleep(300);
+      assert.deepEqual(await run('Array.from(document.querySelectorAll("[data-composer-file]")).map((e) => e.innerText.replace(/\\s+/g, " ").trim())'), chips, 'the chips hold still');
       fs.writeFileSync(path.join(out, `${before ? 'before' : 'after'}-chips-${engine}-${theme}.png`), (await win.capturePage(undefined, { stayHidden: true })).toPNG());
       win.destroy();
     }

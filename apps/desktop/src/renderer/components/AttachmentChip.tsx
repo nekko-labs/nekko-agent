@@ -1,27 +1,12 @@
-import { useEffect, useState } from 'react';
-import type { AttachmentInspection, ModelMediaSupport } from '@nekko-agent/shared';
-import { attachmentName, attachmentReading, isPdf } from '../composerAttachments.js';
+import { attachmentName, type AttachmentReading } from '../composerAttachments.js';
 import { CloseIcon, FileIcon } from '../icons.js';
 
 /** A file attached to the chat, and what the selected model gets from it. */
-export function AttachmentChip({ path, support, opensFiles, note, onRemove }: {
+export function AttachmentChip({ path, reading: { reads, label, detail }, onRemove }: {
   path: string;
-  support: ModelMediaSupport;
-  /** The engine opens photos and PDFs from their path itself (Claude Code). */
-  opensFiles: boolean;
-  /** Why this file was attached by path (too large to preview). */
-  note?: string;
+  reading: AttachmentReading;
   onRemove: () => void;
 }) {
-  const [inspection, setInspection] = useState<AttachmentInspection | null>();
-  useEffect(() => {
-    if (!isPdf(path)) return;
-    let live = true;
-    // A check that fails leaves the chip plain; the turn says what went wrong.
-    window.nekko.inspectAttachment(path).then((found) => { if (live) setInspection(found); }, () => {});
-    return () => { live = false; };
-  }, [path]);
-  const { reads, label, detail } = attachmentReading(path, { support, inspection, opensFiles, note });
   const name = attachmentName(path);
   return (
     <span

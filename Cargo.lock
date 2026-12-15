@@ -2575,6 +2575,7 @@ version = "0.10.1004"
 dependencies = [
  "flate2",
  "libloading",
+ "png 0.18.1",
  "serde",
  "serde_json",
  "sha2",
