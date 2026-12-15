@@ -161,7 +161,6 @@ export const OFFICIAL_SURFACES: readonly SurfaceEntry[] = [
   { id: 'command.go-skills', kind: 'command', label: 'Go to Skills', hint: 'Installed skills and the skill catalog', slots: ['palette'], platforms: ['desktop'] },
   { id: 'command.go-models', kind: 'command', label: 'Go to Models', hint: 'Local and cloud models, providers and downloads', slots: ['palette'], platforms: ['desktop'] },
   { id: 'command.go-modelserver', kind: 'command', label: 'Go to Model Server', hint: 'Run local models for other apps on this machine', slots: ['palette'], platforms: ['desktop'] },
-  { id: 'command.go-agent-apps', kind: 'command', label: 'Go to Agent apps', hint: 'Find, install and open Codex, OpenCode, Hermes and the other coding agents', slots: ['palette'], platforms: ['desktop'] },
   { id: 'command.go-connectors', kind: 'command', label: 'Go to Connectors', hint: 'MCP servers and app integrations', slots: ['palette'], platforms: ['desktop'] },
   { id: 'command.go-plugins', kind: 'command', label: 'Go to Plugins', hint: 'Installed plugins and their access', slots: ['palette'], platforms: ['desktop'] },
   { id: 'command.go-memory', kind: 'command', label: 'Go to Memory', hint: 'Global and per-project memory', slots: ['palette'], platforms: ['desktop'] },

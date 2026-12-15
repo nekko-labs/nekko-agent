@@ -97,37 +97,48 @@ export function ModelsView({ localOnly = false }: { localOnly?: boolean }) {
     reveal.current = false;
     setupRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
   }, [adding]);
-  const [discovering, setDiscovering] = useState(false);
+  // The local server being looked for, while Add checks what is already running.
+  const [checking, setChecking] = useState<ProviderSetupKind | undefined>();
 
   useEffect(() => {
     refreshProviders();
   }, [refreshProviders]);
 
-  const discover = async () => {
-    setDiscovering(true);
-    const before = providers.length;
-    const after = await window.nekko.discoverProviders();
-    await refreshProviders();
-    setDiscovering(false);
-    const added = after.length - before;
-    pushToast(added > 0 ? 'success' : 'info', added > 0
-      ? `Found ${added} local server${added === 1 ? '' : 's'}.`
-      : 'No new local servers found on localhost. Running on another host/port? Add it manually.');
-  };
-
   const visible = providers.filter((p) => p.kind !== 'llamacpp' && isLocal(p.kind) === localOnly);
   const openAdd = (kind?: ProviderSetupKind) => { setConnectedKind(undefined); setAddKind(kind); setAdding((open) => !(open && kind === addKind)); };
+  /**
+   * Adding a local server first looks for what is running on this computer
+   * (the only time Nekko looks: nothing is scanned when the page opens). A
+   * server of that kind that answers is connected as it is; otherwise the form
+   * opens to enter its address by hand.
+   */
+  const addLocal = async (kind: ProviderSetupKind) => {
+    if (checking) return;
+    if (adding && kind === addKind) { setAdding(false); return; }
+    setChecking(kind);
+    const before = new Set(providers.map((p) => p.id));
+    const found = await window.nekko.discoverProviders()
+      .then((after) => after.filter((p) => !before.has(p.id)))
+      .catch(() => [] as ProviderConfig[]);
+    await refreshProviders();
+    setChecking(undefined);
+    const same = found.filter((p) => p.kind === kind);
+    const others = found.filter((p) => p.kind !== kind);
+    if (others.length) pushToast('success', `Also found ${others.map((p) => p.label).join(', ')} running, and connected ${others.length === 1 ? 'it' : 'them'}.`);
+    if (same.length) {
+      pushToast('success', `Found ${same.map((p) => p.label).join(', ')} running on this computer and connected it.`);
+      return;
+    }
+    openAdd(kind);
+  };
 
   if (firstSetup && !localOnly) return <div className="h-full overflow-y-auto"><FirstProviderSetup /></div>;
 
   return (
     <section className="models-providers" aria-label={localOnly ? 'Connected local servers' : 'Cloud providers'}>
       <div className="models-provider-bar">
-        <div ref={shortcutsRef}><ProviderShortcuts localOnly={localOnly} onAdd={openAdd} open={adding ? addKind : undefined} /></div>
+        <div ref={shortcutsRef}><ProviderShortcuts localOnly={localOnly} onAdd={localOnly ? (kind) => { void addLocal(kind); } : openAdd} open={adding ? addKind : undefined} checking={checking} /></div>
       </div>
-      {localOnly && <button className="btn mb-4" onClick={discover} disabled={discovering}>
-        {discovering ? 'Scanning…' : 'Discover local servers'}
-      </button>}
       {adding && <div ref={setupRef} className="provider-setup" data-provider-setup={addKind ?? 'any'}>
         <button type="button" className="provider-setup-close" aria-label="Close provider setup" title="Close" onClick={() => setAdding(false)}><CloseIcon className="h-4 w-4" /></button>
         <AddProvider scope={localOnly ? 'local' : 'cloud'} key={addKind ?? 'any'} fixedKind={addKind === 'gemini' ? undefined : addKind} initialKind={addKind === 'gemini' ? 'gemini' : undefined} onDone={() => { setConnectedKind(addKind); setAdding(false); setAddKind(undefined); refreshProviders(); }} />
@@ -170,7 +181,11 @@ const LOCAL_SHORTCUTS: { kind: ProviderSetupKind; label: string }[] = [
  * The add-a-provider strip: each provider as its mark and name, quiet until
  * hovered. The one whose setup is open reads as selected.
  */
-export function ProviderShortcuts({ localOnly = false, onAdd, open }: { localOnly?: boolean; onAdd: (kind: ProviderSetupKind) => void; open?: ProviderSetupKind }) {
+export function ProviderShortcuts({ localOnly = false, onAdd, open, checking }: {
+  localOnly?: boolean; onAdd: (kind: ProviderSetupKind) => void; open?: ProviderSetupKind;
+  /** The local server Add is looking for on this computer: its button says so and the strip waits. */
+  checking?: ProviderSetupKind;
+}) {
   const [expanded, setExpanded] = useState(false);
   const firstRevealed = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (expanded) firstRevealed.current?.focus({ preventScroll: true }); }, [expanded]);
@@ -180,9 +195,9 @@ export function ProviderShortcuts({ localOnly = false, onAdd, open }: { localOnl
   return <div className="models-add-strip" role="group" aria-label="Add provider">
     {choices.map(({ kind, label }, index) => {
       const revealed = !localOnly && index >= CLOUD_SHORTCUTS.length;
-      return <button key={kind} ref={!localOnly && index === CLOUD_SHORTCUTS.length ? firstRevealed : undefined} type="button" className={`models-add-provider${revealed ? ' models-add-revealed' : ''}`} style={revealed ? { animationDelay: `${(index - CLOUD_SHORTCUTS.length) * 35}ms` } : undefined} title={`Add ${label}`} aria-label={`Add ${label}`} aria-pressed={open === kind} onClick={() => onAdd(kind)}>
+      return <button key={kind} ref={!localOnly && index === CLOUD_SHORTCUTS.length ? firstRevealed : undefined} type="button" className={`models-add-provider${revealed ? ' models-add-revealed' : ''}`} style={revealed ? { animationDelay: `${(index - CLOUD_SHORTCUTS.length) * 35}ms` } : undefined} title={`Add ${label}`} aria-label={`Add ${label}`} aria-pressed={open === kind} aria-busy={checking === kind || undefined} disabled={!!checking} onClick={() => onAdd(kind)}>
         <ProviderMark kind={kind} tile />
-        <span>{label}</span>
+        <span>{checking === kind ? `Looking for ${label}…` : label}</span>
       </button>;
     })}
     {!localOnly && !showMore && <button type="button" className="models-add-provider models-add-more" title="More providers" aria-label="More providers" aria-expanded={false} onClick={() => setExpanded(true)}>More</button>}

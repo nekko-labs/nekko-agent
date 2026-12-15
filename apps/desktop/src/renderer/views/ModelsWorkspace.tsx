@@ -3,8 +3,6 @@ import { isLocalProvider, type ProviderConfig } from '@nekko-agent/shared';
 import { useStore } from '../store.js';
 import { hasAppChrome } from '../chrome.js';
 import { CloudIcon, ComputerIcon } from '../icons.js';
-import { GfBotsIcon } from '../gentleface-icons.js';
-import { AgentApps } from '../components/agentapps/AgentApps.js';
 import { ModelsView } from './ModelsView.js';
 import { ModelServerView } from './ModelServerView.js';
 import { SystemModels } from '../components/engine/SystemModels.js';
@@ -25,7 +23,6 @@ export const MODELS_SECTIONS = [
   { id: 'system', label: 'System models', parent: 'local' },
   { id: 'library', label: 'Models', parent: 'local' },
   { id: 'connections', label: 'Connected servers', parent: 'local' },
-  { id: 'apps', label: 'Agent apps', Icon: GfBotsIcon },
 ] as const;
 export type ModelsSectionId = (typeof MODELS_SECTIONS)[number]['id'];
 
@@ -87,7 +84,7 @@ export function ModelsWorkspace() {
     if (shown.current !== view) goTo(view === 'modelserver' ? 'local' : 'cloud');
     shown.current = view;
   }, [view, goTo]);
-  // A request from elsewhere (the command palette) for one section, such as Agent apps.
+  // A request from elsewhere (Developer settings, the engine line) for one section.
   const modelsJump = useStore((s) => s.modelsJump);
   useEffect(() => {
     if (!modelsJump) return;
@@ -137,10 +134,6 @@ export function ModelsWorkspace() {
             <ModelsView localOnly />
           </div>
         </>}
-      </section>
-      <section data-models-section="apps" className="models-section models-section-apps" aria-labelledby="models-apps-title">
-        <h2 id="models-apps-title" className="models-section-heading"><GfBotsIcon className="h-6 w-6 shrink-0" /> Agent apps</h2>
-        <AgentApps />
       </section>
     </div>
   </div>;
