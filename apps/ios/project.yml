@@ -40,6 +40,11 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         # The seasonal themes' limited icons, Spooky and Winter (App/Platform/SeasonalIcon.swift).
         ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "AppIcon-Spooky AppIcon-Winter"
+        # The simulator gives the main thread 8 MB of stack; an iPhone gives it 1 MB. Link the
+        # simulator app with 1 MB so a view too deep for a phone crashes in tests too (#5051).
+        # -stack_size applies to a main executable only, so no separate debug dylib (no previews here).
+        "OTHER_LDFLAGS[sdk=iphonesimulator*]": "$(inherited) -Wl,-stack_size,0x100000"
+        "ENABLE_DEBUG_DYLIB[sdk=iphonesimulator*]": NO
     dependencies:
       - package: NekkoProtocol
         product: NekkoProtocol
