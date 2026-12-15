@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.DataUsage
-import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Schedule
@@ -34,13 +33,6 @@ fun AutomationsUsageSection(deps: SettingsDeps) {
                     ?: stringResource(R.string.settings_providers_none),
                 icon = Icons.Outlined.Key,
                 onClick = { deps.open(Routes.PROVIDERS) },
-            )
-            HorizontalDivider(color = Nekko.palette.line)
-            SettingsRow(
-                title = stringResource(R.string.plugins_title),
-                detail = stringResource(R.string.plugins_detail),
-                icon = Icons.Outlined.Extension,
-                onClick = { deps.open(Routes.PLUGINS) },
             )
             HorizontalDivider(color = Nekko.palette.line)
             SettingsRow(

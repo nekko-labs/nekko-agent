@@ -97,7 +97,7 @@ class FakeConnection: RemoteConnection, @unchecked Sendable {
 
     func status(_ s: RelayStatus) { onStatus?(s) }
     func event(_ payload: JSONValue) { onEvent?(Events.agentEvent, payload) }
-    /// Any other event the computer relays (`plugins:changed`, ...).
+    /// Any other event the computer relays.
     func emit(_ channel: String, _ payload: JSONValue) { onEvent?(channel, payload) }
     func appearance(_ payload: JSONValue) { onEvent?(Events.appearanceUpdated, payload) }
 }

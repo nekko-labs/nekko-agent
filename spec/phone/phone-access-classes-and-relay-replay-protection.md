@@ -75,11 +75,11 @@ The computer decides; neither phone app is trusted to class its own calls. The c
 - The daemon still pins the clone URL to the connected provider's https origin for that repository, reuses a copy already on the computer, keeps a sandbox chat's repository in its sandbox, and answers `needsFolder` while no repositories folder is chosen. `repoCloneDir` is not phone-settable, so the folder is chosen on the computer.
 - **Privacy boundary:** a clone downloads code onto the computer and saves it as a folder, so confirming it grants folder access as `workspace:addByPath` does. Paired computers are refused `repos:clone` (`COMPUTER_ACCESS.refused`).
 
-## Plugins from a phone
+## Plugins are desktop only
 
-`[gate implemented 2026-12-11, #4340, #4341, decision 0179; shared and Rust unit-tested]` User intent: from a paired phone, see the computer's plugins, turn one off (or a Style or Mod one on), and use the themes they bring.
+`[reversed 2026-12-15, decision 0185; the phone gate refuses every plugin channel]` User intent: plugins are desktop only. A phone has no plugin list, no on/off switch and no plugin themes, and no plugin colours. Decision 0179 (#4340, #4341) had let phones do the first three; that part is removed.
 
-- `plugins:list` is read-class. Each plugin is cut to `PHONE_PLUGIN_VIEW`: `id`, `name`, `version`, `level`, `enabled`, `showsLevel`, `verified`, `blocked.reason`.
-- `plugins:contributions` is read-class and returns only the themes, flattened to `id`, `plugin`, `pluginName` and `PHONE_PLUGIN_THEME_VIEW` (label, mode and colours). No paths, problems or other kinds.
-- `plugins:setEnabled [id, on]` is change-class: Change on, a fresh signed proof per call, logged. Only a non-empty id and a boolean. The computer refuses turning a Full access plugin on from a phone; turning any plugin off is allowed. Paired computers are refused it (`COMPUTER_ACCESS.refused`).
-- `plugins:changed { id }` is relayed. `appearance:updated` may carry a plugin theme's `themePreset` (`<plugin id>:<theme id>`), so Match my computer follows it.
+- `plugins:list`, `plugins:setEnabled` and `plugins:contributions` are not phone channels. A phone's call is refused as `channel-denied`, and `phoneChannelAllowed` is false for each.
+- `plugins:changed` is not relayed to phones. The phone's `PHONE_PLUGIN_VIEW` and `PHONE_PLUGIN_THEME_VIEW` are gone from `phone-access.json`.
+- `appearance:updated` may still name a plugin theme (`<plugin id>:<theme id>`). The iPhone's `Appearance.from` drops that id, so Match my computer draws the phone's default, and no plugin colours reach a phone.
+- A paired computer is still refused `plugins:setEnabled` (`COMPUTER_ACCESS.refused`).
