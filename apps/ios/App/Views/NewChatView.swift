@@ -201,10 +201,17 @@ struct NewChatView: View {
         morph?.close()
     }
 
-    var body: some View {
-        Group {
+    /// Erased so `body`'s modifiers wrap a small box, not the whole tree. Optimized code puts every
+    /// intermediate modifier layer on the stack at full size; inline, the tree overflowed an iPhone's
+    /// 1 MB main stack (#5051).
+    private var content: AnyView {
+        AnyView(Group {
             if let morph { anchoredBody(morph) } else { pushedBody }
-        }
+        })
+    }
+
+    var body: some View {
+        content
         .sheet(isPresented: $firstPromptIntro, onDismiss: { app.prefs.firstPromptIntroSeen = true }) { FirstPromptIntroView() }
         .task(id: "\(onPhone) \(store.summariesLoaded)") { checkFirstPromptIntro() }
         .sheet(isPresented: $pickingPhoneModel) {
@@ -370,8 +377,11 @@ struct NewChatView: View {
     }
 
     /// The photos, message, actions and compact options, in the desktop composer's panel.
-    @ViewBuilder private var composer: some View {
-        if let morph { morphComposer(morph) } else { pushedComposer }
+    /// Erased for the same reason as `content`.
+    private var composer: AnyView {
+        AnyView(Group {
+            if let morph { morphComposer(morph) } else { pushedComposer }
+        })
     }
 
     /// The phone's one panel: the slim bar grows into it as `p` runs 0 to 1. The text slides left, the +
