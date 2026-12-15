@@ -55,6 +55,55 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #5056 Merged monitor, catalog and streaming results (2026-12-15)
+Area: renderer and engine daemon | Result: mixed
+
+[Baseline 1cfe0f9a2](https://github.com/nekko-labs/nekko-agent/commit/1cfe0f9a2e4db4ed6b54eb09228ea21823a84481) → [merged main b8ede085c](https://github.com/nekko-labs/nekko-agent/commit/b8ede085c9f1ba1c9c7f3dda9f6596703b95bc45) on 2026-12-15. Includes [monitor reads #5057](https://github.com/nekko-labs/nekko-agent/pull/5057), [streaming styles #5065](https://github.com/nekko-labs/nekko-agent/pull/5065) and [model catalog #5058](https://github.com/nekko-labs/nekko-agent/pull/5058). Other commits also landed between revisions. Earlier cleanup is already in the baseline; fewer lines are not a runtime result.
+
+Overlapping reads fell **96.9% per monitor transport at width 32** and **98.4% for the catalog at width 64**. Commands and single-consumer read counts stayed unchanged. This measures avoided work, not a proportional speedup or GPU serving capacity.
+
+Windows 10.0.26300, Ryzen 9 9950X3D, Node 26.14.0, Cargo 1.96.0. Values below are baseline → merged unless otherwise labeled.
+
+#### Monitor reads
+
+40 bursts of five snapshots per consumer, using simulated desktop IPC and web HTTP. Two cancellation commands per burst. Each transport is counted separately.
+
+| Consumers | Desktop reads | Web reads | Commands per transport |
+|---:|---:|---:|---:|
+| 1 | 200 → 200 | 200 → 200 | 80 → 80 |
+| 8 | 1,600 → 200 | 1,600 → 200 | 80 → 80 |
+| 32 | 6,400 → 200 | 6,400 → 200 | 80 → 80 |
+
+#### Headless model catalog
+
+Authenticated loopback GET /v1/models, release build, four Tokio workers. One warm-up and 40 measured bursts per width. The policy requests a 5 ms sleep and constructs 256 rows. Each revision served 4,200 timed requests with status 200 and identical bytes within its run. Nearest-rank latency includes body transfer; throughput includes the harness checks.
+
+| Width | Requests | Policy reads | p50 µs | p95 µs | p99 µs | Requests/s |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 40 | 40 → 40 | 15489 → 15447 | 16344 → 16498 | 16867 → 16646 | 64.0 → 64.2 |
+| 8 | 320 | 320 → 40 | 15318 → 15412 | 16152 → 16569 | 16659 → 16898 | 513.3 → 514.9 |
+| 32 | 1280 | 1280 → 40 | 14948 → 15092 | 16371 → 15999 | 16714 → 16231 | 2064.3 → 2069.8 |
+| 64 | 2560 | 2560 → 40 | 14774 → 14859 | 16742 → 15633 | 18329 → 15853 | 4082.5 → 4123.7 |
+
+At width 64 p99 fell 13.5%, but p50 rose at every width above one. At width 8 all three percentiles worsened; single-request p95 also rose. Throughput changed by at most about 1%. A single run per revision with timer-sensitive synthetic work does not establish a sustained throughput gain.
+
+#### Streaming frames
+
+Chromium 156.0.8078.4, 1440×1000, fresh profiles, no GPU, 300 tokens/s for six seconds per run. Both web builds used the same release nekkod from 1abbde502 to isolate rendering. Nearest-rank main-thread work in ms. All runs shown in order.
+
+| Build | Frames | p50 | p95 | p99 | Max |
+|---|---:|---:|---:|---:|---:|
+| Merged standalone 1 | 358 | 3.777 | 7.191 | 8.323 | 15.287 |
+| Merged standalone 2 | 355 | 4.197 | 8.623 | 11.246 | 16.725 |
+| Base A | 352 | 4.062 | 9.690 | 11.535 | 21.973 |
+| Merged A | 359 | 3.308 | 7.140 | 9.905 | 14.605 |
+| Merged B | 358 | 3.651 | 7.421 | 9.992 | 20.541 |
+| Base B | 360 | 3.452 | 7.943 | 10.683 | 17.727 |
+
+Both standalone p95s exceeded the earlier #5065 baseline (6.346 and 6.853 ms on 1abbde502). To control for session differences, the next four runs alternated the series baseline and merged build. Both pairs improved at p95 and p99, but the median and worst frame worsened in B. All six p95s passed the 14 ms gate; none met the 4 ms target. Do not attribute the full difference to one change.
+
+For headless serving, bound queue depth, bytes and deadlines per tenant, route to warm replicas and evaluate continuous batching. Benchmark sustained GPU traffic, queueing, time to first token, tokens/s and tail latency before sizing a fleet. No live model, native mobile or multi-tenant load was tested. [Reproduction and capacity planning](../reports/monitor-catalog-performance.md).
+
 ### #5063 Less style work while a reply streams (2026-12-15)
 Area: renderer | Result: mixed
 
