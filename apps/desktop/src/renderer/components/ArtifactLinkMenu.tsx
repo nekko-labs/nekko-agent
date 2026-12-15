@@ -76,7 +76,10 @@ export async function downloadCopy(path: string): Promise<void> {
   try {
     const file = await window.nekko.readFile(path);
     if (/\.pdf$/i.test(path)) {
-      if (file.truncated) return toast('error', 'PDFs over 8 MB can’t be downloaded here. Open the original file instead.');
+      if (file.truncated) {
+        toast('error', 'PDFs over 8 MB can’t be downloaded here. Open the original file instead.');
+        return;
+      }
       if (!file.pdfBase64) throw new Error('Missing PDF');
       return downloadBlob(path, pdfBlob(file.pdfBase64));
     }
