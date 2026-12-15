@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-15
 ---
 
@@ -27,4 +27,4 @@ Notes are an optional `notes` list on the session record. The desktop saves the 
 - **Browser local storage, keyed by chat id**, as the companion width is kept. Rejected: notes are chat content, so they would not follow the chat to another profile or be in the engine's backups.
 - **A new notes file per chat.** Rejected: a second store to keep in step with the chat's deletion, archive and purge.
 
-Open: whether the caps above are right. This record is proposed until that is settled.
+The caps above (200 notes, 200-character titles, 4,000-character bodies) were approved by Davide on 2026-12-15.
