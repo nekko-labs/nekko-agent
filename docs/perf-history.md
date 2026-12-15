@@ -55,6 +55,24 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #5075 A new chat opens with a shorter pause (2026-12-15)
+Area: renderer | Result: improvement
+
+Conditions: Windows 10.0.26300, Ryzen 9 9950X3D, headless Chromium, 1440×1000, Local Web UI, same release nekkod, mock provider. Data: a local copy of a real profile with about 2,200 chats, a long chat open, Ctrl+N pressed once per fresh browser. Builds of main and of this branch alternated in three rounds of three (n=9 each). The machine was in normal use. A CPU profile and a timeline were recording in every run, so absolute times are high. "Ready" is the key press to the new message box holding focus, polled about every 10 ms.
+
+| Metric (median of 9, ms) | Before | After |
+|---|---:|---:|
+| Ready, no throttling | 134 | 93 |
+| Longest frame, no throttling | 79 | 64 |
+| Ready, 4x CPU throttling | 901 | 596 |
+| Longest frame, 4x CPU throttling | 580 | 394 |
+
+Samples, ready, no throttling: before 139, 99, 131, 122, 141, 144, 141, 134, 130; after 93, 93, 101, 86, 87, 88, 95, 79, 95. At 4x: before 969, 854, 907, 948, 847, 895, 901, 809, 929; after 846, 661, 629, 554, 587, 540, 630, 533, 596.
+
+Why (#5068): the Agents panel searched every chat once per window and filtered them once per group; it now files them in one pass. The dot wave's first draw moved out of the mounting frame, the focused message box lets go before it is removed (its removal forced a layout of the whole window), and an unchanged provider list no longer re-renders the window. One frame over 50 ms remains.
+
+Not measured: a new chat also waited for the provider list, which nekkod can hold for up to 4 s when a Claude login has never been read successfully, and for a model catalog when the list was empty. It no longer waits when a working provider is known. The mock provider answers at once, so these numbers do not show that wait, and the packaged desktop app was not measured.
+
 ### #5063 Less style work while a reply streams (2026-12-15)
 Area: renderer | Result: mixed
 
