@@ -8,10 +8,10 @@ import {
 } from '../shareService.js';
 import { openSettingsGroup } from '../settingsIndex.js';
 import { CopyIcon, LockIcon, UserIcon } from '../icons.js';
-import { GfGlobeIcon, GfSendIcon } from '../gentleface-icons.js';
+import { GfDownloadIcon, GfGlobeIcon, GfSendIcon } from '../gentleface-icons.js';
 import { useStore } from '../store.js';
 import { ContextAction, ContextMenu } from './ContextMenu.js';
-import { downloadTextFile } from './downloadTextFile.js';
+import { downloadBlob, downloadTextFile, pdfBlob } from './downloadTextFile.js';
 
 const fileName = (path: string) => path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path;
 const toast = (kind: 'success' | 'error' | 'info', message: string, action?: { label: string; run: () => void }) =>
@@ -64,10 +64,22 @@ async function copyLinkText(text: string): Promise<void> {
   }
 }
 
-/** Saves a copy of a text file through the browser (the Local Web UI has no Open file). */
+export function DownloadButton({ path, text }: { path: string; text?: string }) {
+  return <button type="button" className="shrink-0 rounded-sm p-1 text-ink-soft hover:text-ink"
+    title="Download a copy of this file" aria-label="Download a copy"
+    onClick={() => text === undefined ? void downloadCopy(path) : downloadTextFile(path, text)}>
+    <GfDownloadIcon className="h-4 w-4" />
+  </button>;
+}
+
 export async function downloadCopy(path: string): Promise<void> {
   try {
     const file = await window.nekko.readFile(path);
+    if (/\.pdf$/i.test(path)) {
+      if (file.truncated) return toast('error', 'PDFs over 8 MB can’t be downloaded here. Open the original file instead.');
+      if (!file.pdfBase64) throw new Error('Missing PDF');
+      return downloadBlob(path, pdfBlob(file.pdfBase64));
+    }
     if (file.truncated || file.binary) throw new Error('Not a complete text file');
     downloadTextFile(path, file.content);
   } catch {
