@@ -6,13 +6,12 @@
 const { app, BrowserWindow, session } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Launch through layout-evidence-integration.cjs');
+const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir();
 app.commandLine.appendSwitch('force-device-scale-factor', '1');
-app.setPath('userData', path.join(out, 'profile'));
+useProfile(app, out);
 const unsafe = new RegExp('[<>/' + String.fromCharCode(0x2028, 0x2029) + ']', 'g');
 const js = (v) => JSON.stringify(v).replace(unsafe, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const report = { captures: [], checks: [], errors: [] };
 
 const sync = { enabled: false, recoveryConfirmed: true, keyEpoch: null, lastSyncAt: null, error: null, progress: null, chats: 0, pushed: 0, pulled: 0, skipped: {}, fingerprint: null, joinCode: null, devices: [], usage: null };
@@ -37,8 +36,7 @@ const fleet = { orgId: 'org1', orgKeyId: 1, computers: [
 ] };
 
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file:|data:|blob:|devtools:)/.test(d.url) }));
-  session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
+  isolate(session, { devtools: true });
   const win = new BrowserWindow({ width: 1280, height: 900, useContentSize: true, x: -10000, y: -10000, show: false, focusable: false, skipTaskbar: true, webPreferences: { offscreen: true, sandbox: true, contextIsolation: true, backgroundThrottling: false } });
   win.on('focus', () => report.errors.push('took focus'));
   win.webContents.on('console-message', (e) => { if (e.level === 'error') console.error(e.message.slice(0, 500)); });

@@ -2,19 +2,16 @@
 const { app, BrowserWindow, session } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Use agent-window-controls-integration.cjs');
+const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir('Use agent-window-controls-integration.cjs');
 const dir = path.join(out, 'plum');
 fs.mkdirSync(dir, { recursive: true });
-app.setPath('userData', path.join(dir, 'profile'));
-app.setPath('sessionData', path.join(dir, 'profile'));
+useProfile(app, dir, { sessionData: true });
 app.disableHardwareAcceleration();
 const report = { checks: [], captures: [], errors: [] };
 const base = !!process.env.NEKKO_TEST_REVISION;
-const sleep = ms => new Promise(r => setTimeout(r, ms));
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file:|data:|blob:)/.test(d.url) }));
-  session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
+  isolate(session);
   const win = new BrowserWindow({ width: 1400, height: 900, useContentSize: true, show: false, focusable: false, skipTaskbar: true, title: 'Agent plum synthetic evidence', webPreferences: { contextIsolation: true, sandbox: true, backgroundThrottling: false } });
   win.webContents.on('console-message', e => { if(e.level === 'error') console.error('Fixture:', e.message); });
   const run = async s => { try { return await win.webContents.executeJavaScript(s, true); } catch(e) { throw Error('Fixture command failed: '+s+'\n'+String(e)); } };

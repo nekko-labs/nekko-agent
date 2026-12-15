@@ -9,13 +9,11 @@
 const { app, BrowserWindow, session } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Use layout-evidence-integration.cjs');
+const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir('Use layout-evidence-integration.cjs');
 const before = !!process.env.NEKKO_TEST_SOURCE;
 app.commandLine.appendSwitch('force-device-scale-factor', '2');
-app.setPath('userData', path.join(out, 'profile'));
-app.setPath('sessionData', path.join(out, 'profile'));
-const sleep = ms => new Promise(r => setTimeout(r, ms));
+useProfile(app, out, { sessionData: true });
 const js = (v) => JSON.stringify(v).replace(/[<>/\u2028\u2029]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 const report = { before, checks: [], captures: [], metrics: {}, errors: [] };
 const DESK = { id: 'desk', name: 'Desktop', color: 1, icon: 'desktop', state: 'online', route: 'lan', read: true, change: true };
@@ -29,8 +27,7 @@ const THEMES = [{ name: 'dark', theme: 'dark', preset: 'x-plum-dark' }, { name: 
 const STILL = '*,*::before,*::after{transition:none!important;animation:none!important}';
 
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file:|data:|blob:|devtools:)/.test(d.url) }));
-  session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
+  isolate(session, { devtools: true });
   const win = new BrowserWindow({ width: 1000, height: 760, useContentSize: true, show: false, focusable: false, skipTaskbar: true, x: -10000, y: -10000, webPreferences: { offscreen: true, sandbox: true, contextIsolation: true, backgroundThrottling: false } });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.on('show', () => report.errors.push('Became visible'));

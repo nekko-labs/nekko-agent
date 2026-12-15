@@ -3,17 +3,14 @@
 const { app, BrowserWindow, session } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Launch through chat-search-integration.cjs');
+const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir('Launch through chat-search-integration.cjs');
 const base = !!process.env.NEKKO_TEST_REVISION;
 const dir = path.join(out, base ? 'direction-before' : 'direction-after');
 fs.mkdirSync(dir, { recursive: true });
-app.setPath('userData', path.join(dir, 'profile'));
-app.setPath('sessionData', path.join(dir, 'profile'));
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+useProfile(app, dir, { sessionData: true });
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((r, done) => done({ cancel: !/^(file:|data:|blob:)/.test(r.url) }));
-  session.defaultSession.setPermissionRequestHandler((_c, _p, done) => done(false));
+  isolate(session);
   const win = new BrowserWindow({ width: 1100, height: 760, useContentSize: true, show: false, focusable: false, skipTaskbar: true, x: -3000, y: -2000, title: 'Timestamp swipe verification', webPreferences: { contextIsolation: true, sandbox: true, backgroundThrottling: false } });
   const report = { checks: [], errors: [], measures: {}, background: {} };
   win.on('focus', () => report.errors.push('Fixture took focus'));

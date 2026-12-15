@@ -6,15 +6,13 @@
 const { app, BrowserWindow, session, screen } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Launch through transcript-scroll-integration.cjs');
+const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir('Launch through transcript-scroll-integration.cjs');
 const base = !!process.env.NEKKO_TEST_REVISION;
 const dir = path.join(out, base ? 'before' : 'after');
 fs.rmSync(dir, { recursive: true, force: true });
 fs.mkdirSync(dir, { recursive: true });
-app.setPath('userData', path.join(dir, 'profile'));
-app.setPath('sessionData', path.join(dir, 'profile'));
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+useProfile(app, dir, { sessionData: true });
 
 // dirn 1 is up (Chromium's positive wheel deltaY scrolls up), -1 is down.
 // Scrolling up, the content moves down the screen; a "jump" is any sample where
@@ -37,8 +35,7 @@ function analyse(trace, frames, dirn, viewHeight) {
 }
 
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((request, done) => done({ cancel: !/^(file:|data:|blob:)/.test(request.url) }));
-  session.defaultSession.setPermissionRequestHandler((_contents, _permission, done) => done(false));
+  isolate(session);
   const left = Math.min(...screen.getAllDisplays().map(d => d.bounds.x));
   const win = new BrowserWindow({
     width: 1100, height: 720, useContentSize: true, show: false, focusable: false, skipTaskbar: true,
