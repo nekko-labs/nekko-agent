@@ -45,6 +45,8 @@ Provider cards in Models label **Subscription** versus **API**. Claude Code uses
 
 ## Can I undo an AI edit or recover after a restart?
 
+**Notes sit beside a chat.** Open **Notes** in the chat's header to keep short cards for that chat: a title and text, pinned to the top or moved up and down, with Undo on delete. Each chat has its own notes, and they stay with the chat after a restart. The panel opens in the same column as Changes.
+
 **The Changes view lets you inspect and undo native text-tool changes.** Builds containing the new [file recovery implementation](/docs/file-recovery) also retain the saved chat's first original across restart. Incognito originals are memory-only. Accepting a change discards its original, and deleting the chat removes its recovery sidecars. This is separate from saved conversation history and does not capture arbitrary shell or external-editor changes.
 
 ## Does Nekko Agent prevent tool loops and recover interrupted chats?

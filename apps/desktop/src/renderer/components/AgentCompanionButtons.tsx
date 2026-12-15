@@ -1,13 +1,14 @@
 import React from 'react';
 import { useStore } from '../store.js';
 import { useWallLogs } from '../wallLogs.js';
-import { DiffIcon, FolderIcon, GlobeIcon } from '../icons.js';
+import { DiffIcon, FolderIcon, GlobeIcon, NotesIcon } from '../icons.js';
 import { useShown } from '../simpleMode.js';
 
-export type CompanionKind = 'diff' | 'browser' | 'files';
+export type CompanionKind = 'diff' | 'browser' | 'files' | 'notes';
 
 const KINDS: Array<{ kind: CompanionKind; label: string; title: string; Icon: (p: { className?: string }) => React.JSX.Element }> = [
   { kind: 'diff', label: 'Changes', title: "Review this agent's file changes", Icon: DiffIcon },
+  { kind: 'notes', label: 'Notes', title: 'Keep notes for this chat beside it', Icon: NotesIcon },
   { kind: 'files', label: 'Files', title: "Browse this agent's working folder", Icon: FolderIcon },
   { kind: 'browser', label: 'Browser', title: 'Open a browser beside this agent', Icon: GlobeIcon },
 ];

@@ -3,7 +3,8 @@ import { TerminalPane } from './TerminalPane.js';
 import { DiffPane } from './DiffPane.js';
 import { ExplorerPane } from './ExplorerPane.js';
 import { BrowserPane } from './BrowserPane.js';
-import { CloseIcon, DiffIcon, ExternalIcon, FolderIcon, GlobeIcon, TerminalIcon } from '../icons.js';
+import { CloseIcon, DiffIcon, ExternalIcon, FolderIcon, GlobeIcon, NotesIcon, TerminalIcon } from '../icons.js';
+import { NotesPane } from './NotesPane.js';
 import { chatFolderPath, useStore } from '../store.js';
 import { useWallLogs, type Rect, type WallDrawerKind } from '../wallLogs.js';
 import { reducedMotionQuery } from '../motion.js';
@@ -13,6 +14,7 @@ const HEADS: Record<WallDrawerKind, { label: string; Icon: (p: { className?: str
   diff: { label: 'Changes', Icon: DiffIcon },
   files: { label: 'Files', Icon: FolderIcon },
   browser: { label: 'Browser', Icon: GlobeIcon },
+  notes: { label: 'Notes', Icon: NotesIcon },
 };
 
 /** The drawer's body for one kind. Keyed by kind so switching remounts cleanly. */
@@ -22,6 +24,7 @@ function DrawerBody({ sessionId, kind }: { sessionId: string; kind: WallDrawerKi
     case 'diff': return <DiffPane sessionId={sessionId} />;
     case 'files': return <ExplorerPane paneId={`drawer_${sessionId}`} root={folder} />;
     case 'browser': return <BrowserPane url="about:blank" />;
+    case 'notes': return <NotesPane sessionId={sessionId} />;
     default: return <TerminalPane terminalId={`agent_${sessionId}`} />;
   }
 }

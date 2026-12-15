@@ -25,7 +25,8 @@ const FIRST_PROMPT_CHARS = 2_000;
 const LAST_REPLY_CHARS = 200;
 
 /** A session's own fields, which a summary and a full session both carry. */
-export type SessionMeta = Omit<Session, 'messages'>;
+/** A chat's summary carries every field but its transcript and its notes (read with the chat itself, never in a list). */
+export type SessionMeta = Omit<Session, 'messages' | 'notes'>;
 
 /**
  * Where a chat is in the agent loop, as the Agents panel groups it. Reading and
@@ -75,7 +76,7 @@ const cap = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s)
 
 /** Work a session's summary out of its transcript. */
 export function summarizeSession(session: Session): SessionSummary {
-  const { messages, ...rest } = session;
+  const { messages, notes: _notes, ...rest } = session;
   let exchangeCount = 0;
   let firstUser: ChatMessage | undefined;
   let lastReply: ChatMessage | undefined;

@@ -104,7 +104,7 @@ export function pruneLayout(
   removePane: (root: WbNode | null, paneId: string) => WbNode | null,
 ): Workspace[] {
   const dead = (kind: string, refId: string) =>
-    (kind === 'chat' || kind === 'diff') ? !liveChatIds.has(refId)
+    (kind === 'chat' || kind === 'diff' || kind === 'notes') ? !liveChatIds.has(refId)
       : kind === 'terminal' ? terminalIds !== null && !terminalIds.has(refId)
       : false;
   const out: Workspace[] = [];

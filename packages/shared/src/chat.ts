@@ -195,6 +195,14 @@ export interface TurnStats {
   codeMode?: CodeModeSavings;
 }
 
+/** One card in a chat's notes panel. `title` and `body` are plain text. */
+export interface ChatNote {
+  id: string;
+  title: string;
+  body: string;
+  pinned?: boolean;
+}
+
 /** Per-session Context Inspector preferences (which provenance items the user
  *  excluded or pinned), keyed by context item id. Persisted with the session. */
 export interface ContextPrefs {
@@ -534,6 +542,8 @@ export interface Session {
    */
   claudeCodeAttached?: { session: string; paths: string[] };
   messages: ChatMessage[];
+  /** The notes panel's cards for this chat, in manual order (pinned ones are shown first). Persisted with the chat. */
+  notes?: ChatNote[];
   contextPrefs?: ContextPrefs;
   /** Files explicitly attached to this chat's context (absolute paths). */
   attachedPaths?: string[];

@@ -2,7 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Direction, PaneKind } from '../layout.js';
 import { MAX_ACROSS } from '../layout.js';
-import { BoltIcon, ChatIcon, CloseIcon, ExternalIcon, FileIcon, FolderIcon, LayoutIcon, PlusIcon, TerminalIcon } from '../icons.js';
+import { BoltIcon, ChatIcon, CloseIcon, ExternalIcon, FileIcon, FolderIcon, LayoutIcon, NotesIcon, PlusIcon, TerminalIcon } from '../icons.js';
 
 /**
  * Where a new window goes, asked as a picture.
@@ -41,6 +41,7 @@ const CENTRE_ICON: Record<PaneKind, (p: { className?: string }) => React.JSX.Ele
   files: FolderIcon,
   file: FileIcon,
   diff: FileIcon,
+  notes: NotesIcon,
   pr: FileIcon,
   browser: ExternalIcon,
   hypergate: ExternalIcon,

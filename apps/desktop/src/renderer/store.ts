@@ -470,12 +470,12 @@ interface UiState {
   /** Open the diff/approve review for a session's changed files. */
   openDiffPane: (sessionId: string) => void;
   /**
-   * Give a chat a companion window (Changes, Browser or Files) in its own
+   * Give a chat a companion window (Changes, Browser, Files or Notes) in its own
    * workspace, where the Agent board shows it under the chat's window.
    * Unlike the open*Pane actions this stays on the current view. Returns false
    * when the chat's workspace has no room left to split.
    */
-  openCompanion: (sessionId: string, kind: 'diff' | 'browser' | 'files') => boolean;
+  openCompanion: (sessionId: string, kind: 'diff' | 'browser' | 'files' | 'notes') => boolean;
 
   /** Switch to a workspace (and to the chat it is about). */
   setActiveWorkspace: (id: string) => void;
@@ -1568,9 +1568,11 @@ export const useStore = create<UiState>((set, get) => ({
       }
       const ws = hit && workspaces.find((w) => w.id === hit!.workspaceId);
       if (!hit || !ws?.root) return {};
-      const refId = kind === 'diff' ? sessionId : kind === 'browser' ? 'about:blank' : chatFolderPath(s, sessionId);
+      // Changes and Notes belong to one chat, so their refId is the chat's id.
+      const ofChat = kind === 'diff' || kind === 'notes';
+      const refId = ofChat ? sessionId : kind === 'browser' ? 'about:blank' : chatFolderPath(s, sessionId);
       // One of each per chat: asking again just keeps the one already there.
-      if (allPanes(ws.root).some((p) => p.kind === kind && (kind !== 'diff' || p.refId === sessionId))) {
+      if (allPanes(ws.root).some((p) => p.kind === kind && (!ofChat || p.refId === sessionId))) {
         opened = true;
         return workspaces === s.workspaces ? {} : { workspaces };
       }

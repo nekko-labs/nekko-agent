@@ -67,6 +67,7 @@ import { wakeSourcesOf } from '../views/agentPanelView.js';
 import { WallMascot, WallNumber } from './WallMascot.js';
 import { BrowserPane } from './BrowserPane.js';
 import { DiffPane } from './DiffPane.js';
+import { NotesPane } from './NotesPane.js';
 
 
 /** Read the owning workspace, never synthesize or persist a second layout. */
@@ -77,7 +78,7 @@ export function workspaceCompanions(workspaces: Workspace[], sessionId: string):
       return w.anchor.kind !== 'chat' && chats.length === 1 && chats[0].refId === sessionId;
     });
   return allPanes(workspace?.root ?? null).filter((p) =>
-    p.kind === 'file' || p.kind === 'files' || p.kind === 'browser' || (p.kind === 'diff' && p.refId === sessionId));
+    p.kind === 'file' || p.kind === 'files' || p.kind === 'browser' || ((p.kind === 'diff' || p.kind === 'notes') && p.refId === sessionId));
 }
 
 /** A Files window's title: the folder's own name. */
@@ -179,6 +180,7 @@ function CompanionBody({ pane }: { pane: WbPane }) {
     case 'files': return <ExplorerPane paneId={pane.id} root={pane.refId} />;
     case 'browser': return <BrowserPane url={pane.refId} />;
     case 'diff': return <DiffPane sessionId={pane.refId} />;
+    case 'notes': return <NotesPane sessionId={pane.refId} />;
     default: return null;
   }
 }
@@ -1104,7 +1106,7 @@ export function CommandWall({
             <div className="command-wall-companions" inert={!showCompanions || !rect} aria-hidden={!showCompanions || !rect || undefined}>
               {/* Kept mounted while folded so a browser keeps its page; see the stable-bodies test. */}
               {companions.map((companion) => {
-                const label = companion.kind === 'file' ? companion.refId : officialSurface(`pane.${companion.kind}`)?.label ?? companion.refId;
+                const label = companion.kind === 'file' ? companion.refId : companion.kind === 'notes' ? 'Notes' : officialSurface(`pane.${companion.kind}`)?.label ?? companion.refId;
                 return <section key={companion.id} className="command-wall-companion" data-companion-kind={companion.kind}>
                   <header><span title={companion.refId}>{label}</span><button type="button" className="command-wall-companion-close" aria-label={`Close ${label}`} title={`Close ${label}`} onClick={() => useStore.getState().closePane(companion.id)}><CloseIcon className="h-4 w-4" /></button></header>
                   <div className="command-wall-companion-body"><CompanionBody pane={companion} /></div>

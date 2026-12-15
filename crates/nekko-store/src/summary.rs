@@ -129,8 +129,10 @@ pub fn summarize(session: &Value) -> Option<Value> {
     let obj = session.as_object()?;
     let messages = obj.get("messages")?.as_array()?;
     let mut out = Map::new();
+    // Notes are read with the chat, not in every list: a long notes list would
+    // otherwise ride in each summary (and on to paired phones).
     for (k, v) in obj {
-        if k != "messages" {
+        if k != "messages" && k != "notes" {
             out.insert(k.clone(), v.clone());
         }
     }
@@ -185,6 +187,20 @@ pub fn summarize(session: &Value) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_summary_carries_the_chat_but_not_its_notes() {
+        let session = json!({
+            "id": "s1",
+            "title": "Chat",
+            "messages": [{ "role": "user", "content": "hi" }],
+            "notes": [{ "id": "n1", "title": "Parser", "body": "Check UTF-8." }]
+        });
+        let s = summarize(&session).unwrap();
+        assert_eq!(s["title"], "Chat");
+        assert!(s.get("notes").is_none());
+        assert!(s.get("messages").is_none());
+    }
 
     #[test]
     fn only_created_prs_attach() {

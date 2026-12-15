@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 
 /** What a wall drawer shows: the agent's command log, or one of its companions. */
-export type WallDrawerKind = 'logs' | 'diff' | 'files' | 'browser';
+export type WallDrawerKind = 'logs' | 'diff' | 'files' | 'browser' | 'notes';
 
 /**
  * Which agent's drawer is out on the Agents wall, and what it shows (Logs,

@@ -73,6 +73,7 @@ export const PhotoIcon = (p: P) => (<S {...p}><g transform="rotate(-8 12 12)"><r
 /** A prompt and cursor, no frame: a terminal. */
 /** Changes: a plus over a minus in a square, the usual diff glyph. */
 export const DiffIcon = (p: P) => (<S {...p}><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M12 7v6M9 10h6M9 16h6" /></S>);
+export const NotesIcon = (p: P) => (<S {...p}><path d="M5 3h14v13l-5 5H5z" /><path d="M14 16v5M9 8h6M9 12h4" /></S>);
 /** More: three dots stacked, for an overflow menu. */
 export const MoreVerticalIcon = (p: P) => (<S {...p}><circle cx="12" cy="5" r="1.4" fill="currentColor" /><circle cx="12" cy="12" r="1.4" fill="currentColor" /><circle cx="12" cy="19" r="1.4" fill="currentColor" /></S>);
 export const SplitIcon = (p: P) => (<S {...p}><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M12 4v16" /></S>);

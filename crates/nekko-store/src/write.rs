@@ -56,6 +56,7 @@ pub(crate) const OPTION_KEYS: &[&str] = &[
     "privacy",
     "allowedMcpTools",
     "knownRecipients",
+    "notes",
 ];
 
 /// What Move to profile drops from a chat (spec/platform/profiles.md,
@@ -76,6 +77,30 @@ pub const MOVE_DROPS: &[&str] = &[
 
 /// The most skills or saved prompts one chat can pick.
 pub(crate) const MAX_PICKED: usize = 50;
+
+/// The most notes one chat's notes panel can hold.
+pub(crate) const MAX_NOTES: usize = 200;
+
+/// A chat's notes (`notes`, `ChatNote` in packages/shared/src/chat.ts): at most
+/// `MAX_NOTES` cards, each with an id, a title and a body within their limits,
+/// and an optional `pinned` flag.
+pub(crate) fn check_notes(v: &Value) -> Result<(), String> {
+    let Some(list) = v.as_array() else { return Err("notes must be a list".into()) };
+    if list.len() > MAX_NOTES {
+        return Err(format!("notes can hold at most {MAX_NOTES} cards"));
+    }
+    for note in list {
+        let text = |key: &str, max: usize| note.get(key).and_then(Value::as_str).filter(|t| t.chars().count() <= max);
+        let ok = text("id", 64).is_some_and(|t| !t.is_empty())
+            && text("title", 200).is_some()
+            && text("body", 4000).is_some()
+            && note.get("pinned").is_none_or(Value::is_boolean);
+        if !ok {
+            return Err("each note needs an id, a title and a body within their limits".into());
+        }
+    }
+    Ok(())
+}
 
 /// A per-chat pick list (`approachSkills`, `savedPromptIds`): at most `MAX_PICKED`
 /// names, none empty, none repeated.
@@ -1489,6 +1514,9 @@ impl SessionStore {
         if patch.contains_key("sandbox") {
             return Err("Sandbox setup requires the setup route".into());
         }
+        if let Some(v) = patch.get("notes") {
+            check_notes(v)?;
+        }
         self.update_if(id, |s| {
             let current = execution_mode(Some(s));
             let next = match patch.get("executionMode") {
@@ -2135,6 +2163,27 @@ mod tests {
         assert_eq!(again["approachSkills"], json!(["mine", "plan"]), "twice adds nothing");
         let off = store.set_options(&id, &json!({ "workMode": "default" })).unwrap().unwrap();
         assert_eq!(off["approachSkills"], json!(["mine", "plan"]), "default is a no-op");
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_chat_keeps_its_notes_across_a_reopen_and_refuses_malformed_ones() {
+        let dir = std::env::temp_dir().join(format!("nekko-notes-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sessions")).unwrap();
+        let store = SessionStore::new(&dir);
+        let id = store.create(None).unwrap()["id"].as_str().unwrap().to_string();
+        let notes = json!([
+            { "id": "n1", "title": "Parser", "body": "Check UTF-8.", "pinned": true },
+            { "id": "n2", "title": "Test", "body": "Empty line." }
+        ]);
+        store.set_options(&id, &json!({ "notes": notes })).unwrap();
+        let reopened = SessionStore::new(&dir);
+        assert_eq!(reopened.get(&id).unwrap()["notes"], notes);
+        assert!(store.set_options(&id, &json!({ "notes": [{ "id": "", "title": "t", "body": "b" }] })).is_err());
+        assert!(store.set_options(&id, &json!({ "notes": "not a list" })).is_err());
+        let too_long = json!([{ "id": "n3", "title": "t", "body": "x".repeat(4001) }]);
+        assert!(store.set_options(&id, &json!({ "notes": too_long })).is_err());
+        assert_eq!(reopened.get(&id).unwrap()["notes"], notes, "a refused write changes nothing");
         std::fs::remove_dir_all(dir).ok();
     }
 

@@ -104,7 +104,8 @@ export function withSummaryFields(session: Session, summary: SessionSummary): Se
     if (!sameValue(next[key], value)) { next[key] = value; changed = true; }
   }
   for (const key of Object.keys(session)) {
-    if (key === 'messages' || SUMMARY_ONLY.has(key) || key in summary) continue;
+    // Notes never come in a summary (summarizeSession leaves them out), so a summary keeps the copy's own.
+    if (key === 'messages' || key === 'notes' || SUMMARY_ONLY.has(key) || key in summary) continue;
     delete next[key];
     changed = true;
   }
