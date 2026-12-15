@@ -13,7 +13,7 @@ import { isolatedDocument, SERVED_PREVIEW_SANDBOX } from './ArtifactPreview.js';
 import { useDevLink, useServedAlive } from '../servedPreviewHooks.js';
 import { pageUnderFolder, restartRequest, staticFallbackPath, startProgress, type DevLinkPhase } from '../previewLiveness.js';
 import { ContextAction, ContextMenu } from './ContextMenu.js';
-import { CopyLinkButton, useArtifactMenu } from './ArtifactLinkMenu.js';
+import { CopyLinkButton, DownloadButton, useArtifactMenu } from './ArtifactLinkMenu.js';
 
 const HTML_EXT = /\.html?$/i;
 /** The page is laid out at a desktop size, then scaled down to the card. */
@@ -172,6 +172,7 @@ function FileCard({ artifact, sessionId, sandbox }: { artifact: ChatArtifact; se
       <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium text-ink">{artifact.title}</span><span className="block truncate text-2xs text-ink-soft">{artifact.filename}</span></span>
       <span className="artifact-card-open shrink-0 text-xs" aria-hidden>↗</span>
     </button>
+    {!sandbox && <DownloadButton path={artifact.path} />}
     {!sandbox && <CopyLinkButton path={artifact.path} className="artifact-card-action shrink-0 px-2 py-1 text-xs" icon={false} />}
     {menu}
   </div>;

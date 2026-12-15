@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const toast = vi.hoisted(() => vi.fn());
 vi.mock('../store.js', () => ({ useStore: { getState: () => ({ pushToast: toast }) } }));
-import { CopyLinkButton, copyArtifactLink } from './ArtifactLinkMenu.js';
+import { CopyLinkButton, copyArtifactLink, downloadCopy } from './ArtifactLinkMenu.js';
 
 afterEach(() => { vi.clearAllMocks(); vi.unstubAllGlobals(); });
 
@@ -71,4 +71,22 @@ describe('one link for a shared file', () => {
     expect(writeText).toHaveBeenCalledWith('https://nekkoagent.com/s/AAAAAAAAAAAAAAAAAAAAAA#k=k');
     vi.doUnmock('../shareService.js');
   });
+});
+
+it('downloads the original PDF bytes and filename rather than the empty text field', async () => {
+  const link = { download: '', click: vi.fn() };
+  const createObjectURL = vi.fn().mockReturnValue('blob:preview');
+  vi.stubGlobal('URL', { createObjectURL, revokeObjectURL: vi.fn() });
+  vi.stubGlobal('document', { createElement: () => link });
+  vi.stubGlobal('window', { nekko: { readFile: async () => ({ binary: true, content: '', pdfBase64: 'JVBERi0A/w==' }) } });
+  vi.useFakeTimers();
+  try {
+    await downloadCopy('C:/demo/report.PDF');
+    expect(link.download).toBe('report.PDF');
+    expect(link.click).toHaveBeenCalledOnce();
+    const blob = createObjectURL.mock.calls[0][0] as Blob;
+    expect(blob.type).toBe('application/pdf');
+    expect([...new Uint8Array(await blob.arrayBuffer())]).toEqual([37, 80, 68, 70, 45, 0, 255]);
+    vi.runAllTimers();
+  } finally { vi.useRealTimers(); }
 });
