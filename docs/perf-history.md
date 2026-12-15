@@ -55,6 +55,23 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #5062 iPhone New chat fits the 1 MB main stack (2026-12-15)
+Area: GPU/memory | Result: improvement (crash fixed)
+
+Apple M5 Max, macOS 27.2.1, Xcode 27.2, iPhone 17 simulator on iOS 27.2. Release (`-O`, whole module) with the debug fixtures (`SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG`), launched with `-uiTestPhoneParity` (a connected Fixture Mac), the pencil tapped once. Stack per frame is the `sp` delta read in LLDB: before at the fault, after at a breakpoint inside the open composer (`closure #1 in NewChatView.morphComposer`).
+
+| Metric | Before | After |
+|---|---:|---:|
+| `NewChatView.body.getter` (bytes) | 750,800 | 71,680 |
+| `anchoredBody` (bytes) | 45,552 | 4,768 |
+| `anchoredBody`'s `ZStack` closure (bytes) | 80,080 | 17,712 |
+| Main thread stack in use (bytes) | 1,041,024 (fault) | 149,792 (still building) |
+| 1 MB main stack | crash | opens |
+| 512 KB main stack | not run | opens |
+| 256 KB main stack | not run | crash in `ChatsView.body.getter`, before New chat |
+
+Why (#5051): SwiftUI types are resilient, so optimized code stack-allocates every intermediate `ModifiedContent` at its runtime size. `body` chained 43 modifiers over the whole New chat tree, each layer holding it inline again. Erasing that tree and the composer to `AnyView` leaves the layers small. Source: this PR; the before numbers match the issue's own LLDB table. The Agents list (`ChatsView`) is the next frame to fit under 256 KB; nothing in this PR measures it.
+
 ### #5048 The first frame uses the saved theme (2026-12-15)
 Area: desktop launch | Result: no effect demonstrated. The pooled median is 8 ms slower, inside the run-to-run noise, so a small slowdown is not ruled out.
 

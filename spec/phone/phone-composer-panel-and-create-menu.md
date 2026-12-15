@@ -84,7 +84,7 @@ While the keyboard is up, both phones show a small hide-keyboard button just abo
 
 ## The slim bar opens into the composer (#4551, design v2)
 
-**Status `[implemented on the phones' feature branch 2026-12-10; iPhone built and driven in the simulator, Android in the emulator; haptic feel not verified on hardware]`.** Philip chose this layout from [phone-anchored-composer-design-v2.html](../../nekko-designs/phone-anchored-composer-design-v2.html) ("new chat looks good, let's ship it"), which settles the earlier question of centring New chat: it is anchored.
+**Status `[implemented on the phones' feature branch 2026-12-10; iPhone built and driven in the simulator, Android in the emulator; haptic feel not verified on hardware; on iPhone, TestFlight 0.11.1007 and 0.11.1008 crashed opening it (pencil or slim bar) because New chat outgrew the phone's 1 MB main stack, fixed 2026-12-15 (#5051) and verified in the simulator at that stack size, not yet on a physical iPhone]`.** Philip chose this layout from [phone-anchored-composer-design-v2.html](../../nekko-designs/phone-anchored-composer-design-v2.html) ("new chat looks good, let's ship it"), which settles the earlier question of centring New chat: it is anchored.
 
 Agents offers a slim bar at the bottom (**+** and **Ask anything**). The bar is the composer and grows in place:
 
