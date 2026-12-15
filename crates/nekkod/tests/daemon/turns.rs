@@ -232,7 +232,7 @@ async fn chatgpt_subscription_sends_the_closed_edit_file_schema() {
     let rig = turn_rig(
         "chatgpt-edit-schema",
         json!({
-            "id":"s_edit_schema", "title":"Named", "titleAuto":false, "workspaceId":"w1",
+            "id":"s_edit_schema", "title":"Named", "titleAuto":false, "toolApproach":"list", "workspaceId":"w1",
             "messages":[], "createdAt":1, "updatedAt":1
         }),
     );
@@ -770,7 +770,7 @@ async fn a_secret_reaches_commands_and_never_the_model_or_the_chat() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_daemon_turn_asks_runs_tools_and_saves_every_step() {
     let session = json!({
-        "id": "s_turn_q", "title": "New chat", "workspaceId": "w1", "messages": [], "createdAt": 1, "updatedAt": 1
+        "id": "s_turn_q", "title": "New chat", "toolApproach": "list", "workspaceId": "w1", "messages": [], "createdAt": 1, "updatedAt": 1
     });
     let rig = turn_rig("ask", session);
     let model = scripted_model(vec![
