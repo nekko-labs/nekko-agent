@@ -55,7 +55,7 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
-### #5017 The first frame uses the saved theme (2026-12-15)
+### #5021 The first frame uses the saved theme (2026-12-15)
 Area: desktop launch | Result: no effect demonstrated. The pooled median is 8 ms slower, inside the run-to-run noise, so a small slowdown is not ruled out.
 
 Conditions: Apple Silicon Mac, macOS 27.2, Electron 45.0.0, `electron-vite build` bundles of cc27e45f5 (A) and of this branch (B), same development daemon for both. One launch per fresh copy of a disposable profile (saved theme Terminal, setup finished, one empty draft chat), A and B alternating, order swapped every pair. Windows never shown: a wrapper (not committed) fakes show/focus so the main process runs unmodified but nothing appears on a display. Not an installed or signed build, not a visible window, not a presented frame. The engine daemon starts in every run.
