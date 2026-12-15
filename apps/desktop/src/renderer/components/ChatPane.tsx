@@ -4523,7 +4523,7 @@ function ChatPaneImpl({ sessionId, onRunningChange, readOnly = false, commandCen
         </div>
         )}
         {/* Plugin panels placed under the chat (#4336). */}
-        {surface !== 'transcript' && !cleanStart && <PluginSlot slot="chat.footer" height={160} className="shrink-0 px-4 pb-2" />}
+        {surface !== 'transcript' && !cleanStart && <PluginSlot slot="chat.footer" height={160} className="shrink-0 px-4 pb-2" chatId={session?.incognito ? null : sessionId} />}
         {surface !== 'transcript' && titleBarEffortSlot && createPortal(<span data-titlebar-effort><EffortSlider {...effortProps} /></span>, titleBarEffortSlot)}
         {/* Open PRs show their status and actions on their own PR card in the
             transcript, and on the plan sheet's PR chip. */}

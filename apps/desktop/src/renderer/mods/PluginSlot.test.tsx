@@ -28,16 +28,43 @@ beforeAll(async () => {
 });
 afterEach(() => { act(() => root?.unmount()); root = undefined; host?.remove(); act(() => placements.takePlacements({})); });
 
-function mount(slot: string) {
+function mount(slot: string, chatId?: string | null) {
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
-  act(() => root!.render(<PluginSlot slot={slot} height={120} />));
+  act(() => root!.render(<PluginSlot slot={slot} height={120} chatId={chatId} />));
   return host;
 }
 const shown = (el: HTMLElement) => [...el.querySelectorAll('[data-plugin-surface]')].map((n) => n.getAttribute('data-plugin-surface'));
 
 describe('PluginSlot', () => {
+  it('gives the chat id to a chat.footer panel and to no other slot (#5069)', () => {
+    const footerNotes: SurfaceEntry = { ...notes, slots: ['chat.footer'] };
+    act(() => useStore.setState({ pluginSurfaces: [footerNotes, page], pluginGrants: { 'com.example.gpu': [] } }));
+    const handshake = (el: HTMLElement) => {
+      const frame = el.querySelector('iframe')!;
+      const post = vi.fn();
+      Object.defineProperty(frame, 'contentWindow', { configurable: true, value: { postMessage: post } });
+      act(() => { frame.dispatchEvent(new Event('load')); });
+      return post.mock.calls[0][0] as Record<string, unknown>;
+    };
+    expect(handshake(mount('chat.footer', 'chatA'))).toMatchObject({ type: 'nekko-bridge', version: 1, chatId: 'chatA' });
+    act(() => root!.unmount());
+    root = undefined;
+    host.remove();
+    expect(handshake(mount('main', 'chatA'))).not.toHaveProperty('chatId');
+  });
+
+  it('gives a chat.footer panel null when there is no chat to sit under', () => {
+    const footerNotes: SurfaceEntry = { ...notes, slots: ['chat.footer'] };
+    act(() => useStore.setState({ pluginSurfaces: [footerNotes], pluginGrants: { 'com.example.gpu': [] } }));
+    const frame = mount('chat.footer', null).querySelector('iframe')!;
+    const post = vi.fn();
+    Object.defineProperty(frame, 'contentWindow', { configurable: true, value: { postMessage: post } });
+    act(() => { frame.dispatchEvent(new Event('load')); });
+    expect(post.mock.calls[0][0]).toMatchObject({ chatId: null });
+  });
+
   it('draws each plugin surface in the first slot it declares, titled with its plugin, in a frame', () => {
     act(() => useStore.setState({ pluginSurfaces: [monitor, notes, page, wallOnly], pluginGrants: { 'com.example.gpu': [] } }));
     const dock = mount('dock.monitors');

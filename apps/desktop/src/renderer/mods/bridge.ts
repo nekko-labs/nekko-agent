@@ -12,6 +12,11 @@ export const METHOD_PERMISSIONS: Readonly<Record<string, PluginPermission | null
   'view.open': null,
   'storage.get': null,
   'storage.set': null,
+  // A chat panel's own data for the chat it sits under (#5069): only a chat.footer frame is handed these.
+  'chatStore.get': null,
+  'chatStore.set': null,
+  'chatStore.delete': null,
+  'chatStore.keys': null,
   'chats.list': 'chats:read',
   'chats.messages': 'chats:content',
   'chats.start': 'chats:write',

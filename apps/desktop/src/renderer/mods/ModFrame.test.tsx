@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { SurfaceEntry } from '@nekko-agent/shared';
@@ -77,5 +77,90 @@ describe('ModFrame', () => {
     expect(mount()).toBeNull();
     act(() => root!.render(<ModFrame surface={{ ...surface, entry: undefined }} />));
     expect(host.querySelector('[data-missing-surface="com.example.gpu:wall"]')).not.toBeNull();
+  });
+});
+
+/** A frame loaded with `props`: its handshake and the port the page holds. */
+function loadWith(props: { chatId?: string | null }) {
+  act(() => root!.render(<ModFrame surface={surface} {...props} />));
+  const frame = host.querySelector('iframe')!;
+  const post = vi.fn();
+  Object.defineProperty(frame, 'contentWindow', { configurable: true, value: { postMessage: post } });
+  act(() => { frame.dispatchEvent(new Event('load')); });
+  const [msg, , ports] = post.mock.calls[0];
+  return { frame, msg: msg as Record<string, unknown>, page: ports[0] as MessagePort };
+}
+/** Lets the bridge answer what the page asked. */
+const settle = () => new Promise((r) => setTimeout(r, 5));
+
+/** A new, empty host for the next frame, so each case starts with a fresh page. */
+function fresh() {
+  act(() => root?.unmount());
+  host?.remove();
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+}
+
+describe('ModFrame chat panels (#5069)', () => {
+  const nekko: Record<string, ReturnType<typeof vi.fn>> = {};
+  beforeEach(() => {
+    act(() => useStore.setState({ pluginGrants: { 'com.example.gpu': [] } }));
+    for (const k of Object.keys(nekko)) delete nekko[k];
+    nekko.pluginChatGet = vi.fn(async () => 3);
+    nekko.pluginChatKeys = vi.fn(async () => ['counter']);
+    (window as unknown as { nekko: unknown }).nekko = nekko;
+    fresh();
+  });
+
+  it('tells a chat.footer panel the chat it sits under, and no other panel', () => {
+    expect(loadWith({ chatId: 'chatA' }).msg).toMatchObject({ type: 'nekko-bridge', version: 1, chatId: 'chatA' });
+    fresh();
+    expect(loadWith({}).msg).not.toHaveProperty('chatId');
+  });
+
+  it('tells the page when the chat changes, without reloading it', async () => {
+    const { frame, page } = loadWith({ chatId: 'chatA' });
+    const got: unknown[] = [];
+    page.onmessage = (e: MessageEvent) => got.push(e.data);
+    act(() => root!.render(<ModFrame surface={surface} chatId="chatB" />));
+    expect(host.querySelector('iframe')).toBe(frame);
+    await settle();
+    expect(got).toContainEqual({ type: 'chat', chatId: 'chatB' });
+  });
+
+  it('serves the chat store for the chat the panel sits under', async () => {
+    const { page } = loadWith({ chatId: 'chatA' });
+    const replies: unknown[] = [];
+    page.onmessage = (e: MessageEvent) => replies.push(e.data);
+    page.postMessage({ id: 1, method: 'chatStore.get', params: { key: 'counter' } });
+    page.postMessage({ id: 2, method: 'chatStore.keys' });
+    page.postMessage({ id: 3, method: 'chatStore.get', params: { key: '../escape' } });
+    await settle();
+    expect(replies).toContainEqual({ id: 1, result: 3 });
+    expect(replies).toContainEqual({ id: 2, result: ['counter'] });
+    expect(replies).toContainEqual({ id: 3, error: { code: 'failed', message: 'chatStore.get failed' } });
+    expect(nekko.pluginChatGet).toHaveBeenCalledWith('com.example.gpu', 'chatA', 'counter');
+    expect(nekko.pluginChatKeys).toHaveBeenCalledWith('com.example.gpu', 'chatA');
+    expect(nekko.pluginChatGet).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives no chat store to another slot, and refuses it when there is no chat', async () => {
+    const other = loadWith({}).page;
+    const replies: unknown[] = [];
+    other.onmessage = (e: MessageEvent) => replies.push(e.data);
+    other.postMessage({ id: 1, method: 'chatStore.get', params: { key: 'counter' } });
+    await settle();
+    expect(replies).toEqual([{ id: 1, error: { code: 'unknown', message: 'chatStore.get is not available' } }]);
+    expect(nekko.pluginChatGet).not.toHaveBeenCalled();
+
+    fresh();
+    const noChat = loadWith({ chatId: null }).page;
+    const none: unknown[] = [];
+    noChat.onmessage = (e: MessageEvent) => none.push(e.data);
+    noChat.postMessage({ id: 2, method: 'chatStore.keys' });
+    await settle();
+    expect(none).toEqual([{ id: 2, error: { code: 'failed', message: 'chatStore.keys failed' } }]);
+    expect(nekko.pluginChatKeys).not.toHaveBeenCalled();
   });
 });

@@ -438,6 +438,11 @@ export const IpcChannels = {
   pluginsSetToolAccess: 'plugins:setToolAccess',
   pluginsToolAsks: 'plugins:toolAsks',
   pluginsAnswerToolAsk: 'plugins:answerToolAsk',
+  /** A chat panel's data for one chat (#5069): the engine keeps it in the plugin's data folder. */
+  pluginsChatGet: 'plugins:chatData:get',
+  pluginsChatSet: 'plugins:chatData:set',
+  pluginsChatDelete: 'plugins:chatData:delete',
+  pluginsChatKeys: 'plugins:chatData:keys',
   /** One customizations document (#4335): what shows, theme, rail, placements; and its export as a Style plugin. */
   customizationsGet: 'customizations:get',
   customizationsUpdate: 'customizations:update',
@@ -1666,6 +1671,11 @@ export interface NekkoApi {
   setPluginToolAccess(id: string, access: import('./plugins.js').PluginToolAccess): Promise<import('./plugins.js').PluginToolAccess>;
   pluginToolAsks(): Promise<import('./plugins.js').PluginToolAsk[]>;
   answerPluginToolAsk(id: string, approved: boolean): Promise<void>;
+  /** A chat panel's own data for one chat (#5069). The renderer names the plugin and the chat its panel sits under; the engine checks both. */
+  pluginChatGet(id: string, chat: string, key: string): Promise<unknown>;
+  pluginChatSet(id: string, chat: string, key: string, value: unknown): Promise<void>;
+  pluginChatDelete(id: string, chat: string, key: string): Promise<void>;
+  pluginChatKeys(id: string, chat: string): Promise<string[]>;
   /** A plugin's question arrived or went away: re-read `pluginToolAsks()`. */
   onPluginToolAsks?(cb: () => void): () => void;
   /** A plugin was installed, updated, switched or removed, from any app (`plugin dev` too). */

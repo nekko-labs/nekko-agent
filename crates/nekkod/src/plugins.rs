@@ -93,6 +93,10 @@ pub const CHANNELS: &[&str] = &[
     "plugins:refreshKillList",
     "plugins:inspectGit",
     "plugins:installGit",
+    "plugins:chatData:get",
+    "plugins:chatData:set",
+    "plugins:chatData:delete",
+    "plugins:chatData:keys",
 ];
 
 /// One store change at a time, from any client.
@@ -308,6 +312,27 @@ fn route_blocking(data_dir: &Path, channel: &str, args: &[Value]) -> Result<Valu
             }
             Ok(out)
         }
+        // [plugin, chat, key] or [plugin, chat, key, value]: a plugin's data for one chat (#5069).
+        // The desktop names the chat the panel sits under; a null value deletes the key.
+        "plugins:chatData:get" => {
+            let (plugin, chat, key) = chat_args(args)?;
+            store.chat_get(&plugin, &chat, &key)
+        }
+        "plugins:chatData:set" => {
+            let (plugin, chat, key) = chat_args(args)?;
+            store.chat_set(&plugin, &chat, &key, args.get(3).cloned().unwrap_or(Value::Null))?;
+            Ok(serde_json::json!({ "ok": true }))
+        }
+        "plugins:chatData:delete" => {
+            let (plugin, chat, key) = chat_args(args)?;
+            store.chat_delete(&plugin, &chat, &key)?;
+            Ok(serde_json::json!({ "ok": true }))
+        }
+        // [plugin, chat]
+        "plugins:chatData:keys" => {
+            let (plugin, chat, _) = chat_args(args)?;
+            Ok(Value::Array(store.chat_keys(&plugin, &chat)?.into_iter().map(Value::String).collect()))
+        }
         "plugins:remove" => {
             let out = to_value(store.remove(&id()?)?)?;
             crate::plugin_tools::stop(&id()?);
@@ -480,6 +505,19 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &[Value]) -> Result<Value, St
         ctx.hub.publish(CHANGED, serde_json::json!({ "id": id }), false);
     }
     Ok(out)
+}
+
+/// The plugin, chat and key a `plugins:chatData:*` call names (the key is
+/// checked by the store; `keys` names none).
+fn chat_args(args: &[Value]) -> Result<(String, String, String), String> {
+    let text = |i: usize, what: &str| {
+        args.get(i).and_then(Value::as_str).map(str::to_string).ok_or(format!("give the {what}"))
+    };
+    Ok((
+        text(0, "plugin's id")?,
+        text(1, "chat's id")?,
+        args.get(2).and_then(Value::as_str).unwrap_or_default().to_string(),
+    ))
 }
 
 /// `plugins:inspectGit` and `plugins:installGit`: fetch the repository (slow, so before the
@@ -826,6 +864,53 @@ mod tests {
 
         store.set_enabled("com.example.fmt", false).unwrap();
         assert_eq!(hook_rules(&data, &settings).as_array().unwrap().len(), 1);
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn a_chat_panels_data_is_the_plugins_own_per_chat_and_goes_with_it() {
+        let data = std::env::temp_dir().join(format!("nekkod-chat-data-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let store = Store::new(&data);
+        let manifest = json!({
+            "format": 2, "kind": "plugin", "id": "com.example.notes", "name": "Notes", "version": "1.0.0",
+            "contributes": { "themes": [{ "id": "calm", "label": "Calm", "mode": "light", "accent": "#5a2352", "accent2": "#8a4a7f" }] }
+        });
+        let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        w.start_file("nekko.json", zip::write::SimpleFileOptions::default()).unwrap();
+        std::io::Write::write_all(&mut w, manifest.to_string().as_bytes()).unwrap();
+        w.start_file("themes/calm.json", zip::write::SimpleFileOptions::default()).unwrap();
+        std::io::Write::write_all(&mut w, b"{}").unwrap();
+        let pkg = nekko_plugins::read_package(std::io::Cursor::new(w.finish().unwrap().into_inner()), &[]).unwrap();
+        let fp = store.inspect(&pkg).unwrap().fingerprint;
+        store.install(&pkg, Some(&fp)).unwrap();
+
+        let call = |channel: &str, args: Vec<Value>| route_blocking(&data, channel, &args);
+        let id = "com.example.notes";
+        call("plugins:chatData:set", vec![json!(id), json!("chatA"), json!("counter"), json!(3)]).unwrap();
+        assert_eq!(call("plugins:chatData:get", vec![json!(id), json!("chatA"), json!("counter")]).unwrap(), json!(3));
+        assert_eq!(
+            call("plugins:chatData:get", vec![json!(id), json!("chatB"), json!("counter")]).unwrap(),
+            json!(null)
+        );
+        assert_eq!(call("plugins:chatData:keys", vec![json!(id), json!("chatA")]).unwrap(), json!(["counter"]));
+        // A chat id that could be a path, a key with a slash, and a plugin that is not installed are refused.
+        assert!(call("plugins:chatData:set", vec![json!(id), json!("../chatA"), json!("counter"), json!(1)]).is_err());
+        assert!(call("plugins:chatData:get", vec![json!(id), json!("chatA"), json!("a/b")]).is_err());
+        assert!(
+            call("plugins:chatData:get", vec![json!("com.example.other"), json!("chatA"), json!("counter")]).is_err()
+        );
+        // Too large is refused; nothing changes.
+        let big = json!("x".repeat(nekko_plugins::chat_store::MAX_VALUE_BYTES));
+        assert!(call("plugins:chatData:set", vec![json!(id), json!("chatA"), json!("big"), big]).is_err());
+        assert_eq!(call("plugins:chatData:keys", vec![json!(id), json!("chatA")]).unwrap(), json!(["counter"]));
+        // Off keeps the data; removal deletes it.
+        call("plugins:setEnabled", vec![json!(id), json!(false)]).unwrap();
+        assert!(call("plugins:chatData:get", vec![json!(id), json!("chatA"), json!("counter")]).is_err());
+        call("plugins:setEnabled", vec![json!(id), json!(true)]).unwrap();
+        assert_eq!(call("plugins:chatData:get", vec![json!(id), json!("chatA"), json!("counter")]).unwrap(), json!(3));
+        call("plugins:remove", vec![json!(id)]).unwrap();
+        assert!(!store.data_dir_of(id).exists());
         let _ = std::fs::remove_dir_all(&data);
     }
 }

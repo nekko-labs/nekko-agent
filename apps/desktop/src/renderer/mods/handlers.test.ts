@@ -140,3 +140,35 @@ describe('mod bridge handlers', () => {
     await expect(h['tools.run']({ input: {} })).rejects.toThrow();
   });
 });
+
+describe('chat panel store (#5069)', () => {
+  it('is given only to a chat panel, and reaches the engine with its plugin and its own chat', async () => {
+    expect(h).not.toHaveProperty('chatStore.get');
+    const chat: { id: string | null } = { id: 'chatA' };
+    const panel = modHandlers({ id: 'com.example.gpu', name: 'GPU kit' }, () => chat.id);
+    nekko.pluginChatGet = vi.fn(async () => 3);
+    nekko.pluginChatSet = vi.fn(async () => undefined);
+    nekko.pluginChatKeys = vi.fn(async () => ['counter']);
+    expect(await panel['chatStore.get']({ key: 'counter' })).toBe(3);
+    expect(nekko.pluginChatGet).toHaveBeenCalledWith('com.example.gpu', 'chatA', 'counter');
+    await panel['chatStore.set']({ key: 'counter', value: 4 });
+    expect(nekko.pluginChatSet).toHaveBeenCalledWith('com.example.gpu', 'chatA', 'counter', 4);
+    await panel['chatStore.set']({ key: 'counter' });
+    expect(nekko.pluginChatSet).toHaveBeenLastCalledWith('com.example.gpu', 'chatA', 'counter', null);
+    expect(await panel['chatStore.keys']({})).toEqual(['counter']);
+    // The panel moved to another chat: its next call is for that chat.
+    chat.id = 'chatB';
+    await panel['chatStore.get']({ key: 'counter' });
+    expect(nekko.pluginChatGet).toHaveBeenLastCalledWith('com.example.gpu', 'chatB', 'counter');
+  });
+
+  it('refuses a bad key and a panel with no chat, and sends nothing', () => {
+    const chat: { id: string | null } = { id: null };
+    const panel = modHandlers({ id: 'com.example.gpu', name: 'GPU kit' }, () => chat.id);
+    nekko.pluginChatGet = vi.fn(async () => 1);
+    expect(() => panel['chatStore.keys']({})).toThrow('this panel is not under a chat');
+    chat.id = 'chatA';
+    expect(() => panel['chatStore.get']({ key: '../x' })).toThrow('bad key');
+    expect(nekko.pluginChatGet).not.toHaveBeenCalled();
+  });
+});
