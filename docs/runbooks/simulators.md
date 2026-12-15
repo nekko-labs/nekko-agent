@@ -30,6 +30,25 @@ Boot with `xcrun simctl boot <udid>` and do not open Simulator.app unless the us
 to watch: a shown Simulator window costs WindowServer time on top of the device's own.
 The chat's Simulator panel in Nekko Agent shows the screen without it.
 
+## The simulator app has an iPhone's stack
+
+An iPhone gives the app's main thread 1 MB of stack; the simulator gives it 8 MB. So
+`apps/ios/project.yml` links the simulator app with `-Wl,-stack_size,0x100000`, and a SwiftUI
+view too deep for a phone crashes in the simulator and in CI too (#5051). The linker allows
+that flag on a main executable only, so simulator builds have no separate debug dylib.
+
+To read stack use per frame after such a crash (`KERN_PROTECTION_FAILURE` in the stack guard):
+
+1. Build Release with the fixtures, as TestFlight's optimizer lays out the stack:
+   `xcodebuild -configuration Release SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG ...`.
+2. Launch it with a fixture (`xcrun simctl launch <udid> dev.nekkolabs.nekkoagent -uiTestPhoneParity`),
+   attach `lldb -p <pid>`, `continue`, and do what crashes.
+3. At the fault, the difference between one frame's `sp` and the next older frame's is that
+   frame's stack. One SwiftUI `body` taking hundreds of KB is a long modifier chain over a big
+   tree: erase the tree (`AnyView`) or split it into its own `View`.
+
+To find the headroom, link with a smaller `-stack_size` (`0x80000` is 512 KB) and try again.
+
 ## Name the device in your commands
 
 Nekko Agent ties a simulator to the chat whose commands name it (by UDID or name, or

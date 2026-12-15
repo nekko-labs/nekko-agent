@@ -55,6 +55,63 @@ single sequential runs or compare different machines as a time-series speedup.
 Link durable reports where possible: CI artifacts can expire, so retain the key
 numbers and conditions here even when raw traces are linked elsewhere.
 
+### #5062 iPhone New chat fits the 1 MB main stack (2026-12-15)
+Area: GPU/memory | Result: improvement (crash fixed)
+
+Apple M5 Max, macOS 27.2.1, Xcode 27.2, iPhone 17 simulator on iOS 27.2. Release (`-O`, whole module) with the debug fixtures (`SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG`), launched with `-uiTestPhoneParity` (a connected Fixture Mac), the pencil tapped once. Stack per frame is the `sp` delta read in LLDB: before at the fault, after at a breakpoint inside the open composer (`closure #1 in NewChatView.morphComposer`).
+
+| Metric | Before | After |
+|---|---:|---:|
+| `NewChatView.body.getter` (bytes) | 750,800 | 71,680 |
+| `anchoredBody` (bytes) | 45,552 | 4,768 |
+| `anchoredBody`'s `ZStack` closure (bytes) | 80,080 | 17,712 |
+| Main thread stack in use (bytes) | 1,041,024 (fault) | 149,792 (still building) |
+| 1 MB main stack | crash | opens |
+| 512 KB main stack | not run | opens |
+| 256 KB main stack | not run | crash in `ChatsView.body.getter`, before New chat |
+
+Why (#5051): SwiftUI types are resilient, so optimized code stack-allocates every intermediate `ModifiedContent` at its runtime size. `body` chained 43 modifiers over the whole New chat tree, each layer holding it inline again. Erasing that tree and the composer to `AnyView` leaves the layers small. Source: this PR; the before numbers match the issue's own LLDB table. The Agents list (`ChatsView`) is the next frame to fit under 256 KB; nothing in this PR measures it.
+
+### #5048 The first frame uses the saved theme (2026-12-15)
+Area: desktop launch | Result: no effect demonstrated. The pooled median is 8 ms slower, inside the run-to-run noise, so a small slowdown is not ruled out.
+
+Conditions: Apple Silicon Mac, macOS 27.2, Electron 45.0.0, `electron-vite build` bundles of cc27e45f5 (A) and of this branch (B), same development daemon for both. One launch per fresh copy of a disposable profile (saved theme Terminal, setup finished, one empty draft chat), A and B alternating, order swapped every pair. Windows never shown: a wrapper (not committed) fakes show/focus so the main process runs unmodified but nothing appears on a display. Not an installed or signed build, not a visible window, not a presented frame. The engine daemon starts in every run.
+
+The editable composer was not reachable in this profile (an empty draft board has no composer, and `launchTiming.ts` printed `composerMs: null` after 15 s), so the number below is two proxies from the same process: `loadedMs` is `did-finish-load` from process creation, and `shellMs` is the first poll (every 20 ms) where `main` shows the board and no modal is open. Both are time from process creation, in ms. Not the metric the speed contract names.
+
+| Metric (median, ms) | A (before) | B (after) | Paired difference B - A (median) | Pairs where B was slower |
+|---|---|---|---|---|
+| `loadedMs`, 20 pairs, run 2 | 463.1 | 474.5 | +14.5 | 15 of 20 |
+| `loadedMs`, 24 pairs, run 4 | 480.9 | 482.6 | +3.8 | 13 of 24 |
+| `loadedMs`, runs 2 and 4 pooled, 44 pairs | 474.0 | 479.9 | +8.1 | 28 of 44 |
+| `shellMs`, run 2 / run 4 | 516.8 / 536.4 | 528.0 / 536.1 | +14.0 / +2.8 | 15 of 20 / 13 of 24 |
+
+Each run discards its first pair. Two other batches are not pooled. Run 1 (12 pairs, A always first, an earlier B that rewrote the mirror file on every launch): `loadedMs` 461.0 vs 477.5, +7.5. Run 3 (17 rounds, A, B and a broken third build in rotating order, so B usually ran before A): 470 vs 459, B 11 ms faster. The sign of the difference changed between batches, so this harness cannot resolve a difference under about 15 ms. Raw run times ranged 432 to 529 in the balanced batches.
+
+What was measured directly: `themeBoot.js` is 1,695 bytes (856 gzipped) and runs in about 0.0015 ms warm (2,000 runs in a hidden window, Chromium's coarse timer, so a cold first run is larger but not measured); reading and checking `theme-mirror.json` is about 0.009 ms (same operations, Node, warm). Neither explains 8 ms. The one structural cost that could is the extra request for a blocking script in `<head>` (the Content Security Policy allows no inline script), which this harness cannot separate from noise; a build with only that file removed could not be made in time.
+
+First frame, same wrapper, hidden window, module bundle blocked so only `index.html`, its CSS and `themeBoot.js` can paint, saved themes seeded in the profile (Terminal and Nebula through Settings, so the app wrote the snapshot and mirror itself; IDE Dark by writing the snapshot and the mirror file directly, since the plugin was not installed in the scratch engine):
+
+| Saved theme | Window background A / B | Page paper A / B |
+|---|---|---|
+| Terminal | #0B0C14 / #080A08 | #fbfbfd, no `data-theme` / #080a08, `data-preset=terminal` |
+| Nebula (light) | #0B0C14 / #FBFBFD | #fbfbfd, no `data-theme` / #fbfbfd, `data-preset=nebula` |
+| IDE Dark (plugin snapshot) | #0B0C14 / #1E1F22 | #fbfbfd / #1e1f22 |
+
+Why: before this change the window and the page both started in the default colours and the saved theme arrived with the JavaScript. Source: this PR; the wrapper and raw runs are not committed.
+### #5054 Share duplicate monitor reads in desktop and web (2026-12-15)
+Area: renderer | Result: improvement in call count
+
+Windows 11 (10.0.26300), Ryzen 9 9950X3D, Node 26.14.0. Same adapter workload on 1cfe0f9a2 and this change. Each transport ran 40 bursts of five simultaneous snapshot reads per consumer plus two separate commands per burst. Mock IPC and HTTP, not window or network latency.
+
+| Consumers | Desktop reads before / after | Web reads before / after | Commands per transport before / after |
+|---:|---:|---:|---:|
+| 1 | 200 / 200 | 200 / 200 | 80 / 80 |
+| 8 | 1,600 / 200 | 1,600 / 200 | 80 / 80 |
+| 32 | 6,400 / 200 | 6,400 / 200 | 80 / 80 |
+
+Source: `npx vitest run apps/desktop/src/renderer/monitor-bursts.test.ts`. Calls within one synchronous burst can share five named snapshots. Commands, other calls, credentials and later turns break the batch. This counts bridge calls, not external process spawns.
+
 ### #4968 Desktop idle samples by history length and image content (2026-12-14)
 Area: GPU/memory | Result: diagnostic baseline, not a speed gate or a claim of savings.
 
