@@ -1,3 +1,4 @@
+import './quietReactDev.js';
 import React from 'react';
 import { startTelemetry } from './telemetry.js';
 import { createRoot } from 'react-dom/client';
