@@ -63,6 +63,7 @@ MCP servers are **Connectors**, next to the built-in connectors (GitHub, Slack, 
 - **The way back.** Holding Shift at launch, or `--safe-mode`, starts with every plugin off. A custom layout that fails to draw falls back to the default one.
 - **Privacy.** A synced Style choice holds only preferences: no chat titles, folder paths, keys or machine names. A synced list of plugins never installs anything; it only offers Install on other devices.
 - **Scope.** Mod surfaces and custom layouts are desktop only at first. The phones list the computer's plugins, turn them on or off and use Style themes (#4340, #4341). Custom layouts stay on the computer where they were made; sharing them is undecided.
+- **Phones, decided 2026-12-15 (Davide).** A phone only lists the computer's plugins, turns them on or off (a signed change), and shows the colours of Style themes. A plugin's look beyond colours (font, corners, density, panes, a built-in arrangement such as `editor`) stays on the computer, and Mod and Full access parts never run on a phone. A new plugin therefore needs no phone work beyond this. Anything more on a phone is its own issue.
 
 ## Acceptance
 
