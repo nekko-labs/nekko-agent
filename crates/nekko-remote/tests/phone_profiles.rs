@@ -1,7 +1,7 @@
 //! Profiles on a paired phone (spec/platform/profiles.md, slice 4): the
 //! computer's side of `golden/phone-profiles.json`. The iPhone
 //! (`ProfilesTests.swift`) and Android (`ProfilesTest.kt`) protocol tests read
-//! the same cases from their own copies, which must stay this file.
+//! one shared fixture, which must stay identical to this file.
 
 use nekko_remote::phone;
 use serde_json::{Map, Value, json};
@@ -21,12 +21,8 @@ fn copy(rel: &str) -> String {
 
 #[test]
 fn the_phones_read_the_same_file() {
-    for rel in [
-        "apps/ios/Protocol/Tests/NekkoProtocolTests/Fixtures/phone-profiles.json",
-        "apps/android/protocol/src/test/resources/phone-profiles.json",
-    ] {
-        assert_eq!(copy(rel), GOLDEN, "copy crates/nekko-remote/tests/golden/phone-profiles.json to {rel} as is");
-    }
+    let rel = "apps/ios/Protocol/Tests/NekkoProtocolTests/Fixtures/phone-profiles.json";
+    assert_eq!(copy(rel), GOLDEN, "copy crates/nekko-remote/tests/golden/phone-profiles.json to {rel} as is");
 }
 
 #[test]
