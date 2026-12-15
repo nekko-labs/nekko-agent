@@ -63,6 +63,126 @@
           ]
         }
       ]
+    },
+    {
+      "id": "nekko.ambra",
+      "source": {
+        "repo": "nekko-labs/nekko-agent",
+        "path": "plugins/ambra"
+      },
+      "description": "Warm amber colours: a dark night theme and a light paper theme. Colours only.",
+      "categories": [
+        "themes"
+      ],
+      "added": "2026-12-15",
+      "preview": "images/preview.png",
+      "screenshots": [
+        "images/screenshot-dark.png",
+        "images/screenshot-light.png"
+      ],
+      "license": "MIT",
+      "releases": [
+        {
+          "version": "1.0.0",
+          "commit": "527f20e2dade742fed0d16d6e16f3e3345ec0f4d",
+          "contentHash": "a44e5f44b3f6383eb5ebd394a6effd9fbe3d46b218884290bf01c4603dc176b6",
+          "level": "style",
+          "name": "Amber",
+          "permissions": [],
+          "files": [
+            {
+              "path": "LICENSE",
+              "sha256": "813cae72927ce8a9a74b534facf8d8d1999d7cda07fdedbfd34aa3550ac0e6cb",
+              "size": 1067
+            },
+            {
+              "path": "README.md",
+              "sha256": "5960f8bc1d695f3e44250c41bde4d9c3725ab3f26a364c9a96cfb86bb2fb842c",
+              "size": 831
+            },
+            {
+              "path": "images/preview.png",
+              "sha256": "ef40ebac16ce3d4c56400d5220da83f64b77d8b3465f56b7120d1af6b4d74bfd",
+              "size": 201798
+            },
+            {
+              "path": "images/screenshot-dark.png",
+              "sha256": "197da638c4abbb9c54da3a7420cf9649d2a5bfa5a5e75df9ab64f377bb1df540",
+              "size": 345780
+            },
+            {
+              "path": "images/screenshot-light.png",
+              "sha256": "a741d0345ed2522d3a2b7aec79a16fea33ee8be4836cf09632aa7534f18bfcac",
+              "size": 346510
+            },
+            {
+              "path": "nekko.json",
+              "sha256": "2db448c0ca44047f928f50e7f462231ef92e1f7a50ef6da1f6fde6d9bd4c5b92",
+              "size": 1092
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "nekko.alto-contrasto",
+      "source": {
+        "repo": "nekko-labs/nekko-agent",
+        "path": "plugins/alto-contrasto"
+      },
+      "description": "High contrast colours for easier reading: yellow on black, and black and blue on white. Colours only.",
+      "categories": [
+        "themes"
+      ],
+      "added": "2026-12-15",
+      "preview": "images/preview.png",
+      "screenshots": [
+        "images/screenshot-dark.png",
+        "images/screenshot-light.png"
+      ],
+      "license": "MIT",
+      "releases": [
+        {
+          "version": "1.0.0",
+          "commit": "527f20e2dade742fed0d16d6e16f3e3345ec0f4d",
+          "contentHash": "75d615b004fee76e67bf9396821f533f74be08f6d06e9d7aed4e64e211cb56a7",
+          "level": "style",
+          "name": "High contrast",
+          "permissions": [],
+          "files": [
+            {
+              "path": "LICENSE",
+              "sha256": "813cae72927ce8a9a74b534facf8d8d1999d7cda07fdedbfd34aa3550ac0e6cb",
+              "size": 1067
+            },
+            {
+              "path": "README.md",
+              "sha256": "e77cae13c44fce82f489e17849bc9dff326af744e160ec82a5adf15f75e162e4",
+              "size": 987
+            },
+            {
+              "path": "images/preview.png",
+              "sha256": "28ef7c30917552eab5f75b6a64a1b9e58790e6d185ef364d4c895f4304127458",
+              "size": 204251
+            },
+            {
+              "path": "images/screenshot-dark.png",
+              "sha256": "7c695e8fb5ec71d2e54db183deeb47df791c76d0568037fd06d3b6070fca4a94",
+              "size": 342308
+            },
+            {
+              "path": "images/screenshot-light.png",
+              "sha256": "734ba936a8c3fdb903c3bd346e5c4794b72822229caab8cdbb32c66d2a735697",
+              "size": 321482
+            },
+            {
+              "path": "nekko.json",
+              "sha256": "d2915596c60aea234aea94c384c4d035ac5c79dd51d649c470222c59ed847e22",
+              "size": 1143
+            }
+          ]
+        }
+      ]
     }
   ]
 }
