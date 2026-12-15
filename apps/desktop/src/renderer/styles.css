@@ -3281,9 +3281,10 @@ select.models-inline-select:not([multiple]):not([size]):hover { color: var(--ink
   margin-bottom: 0;
 }
 /* A live turn (the column's footer) and multi-part rows: working-steps lines sit close to the text
-   around them, like finished rows (ACTIVITY_GAP in transcript.ts). The history list above keeps its own gap. */
+   around them, like finished rows (ACTIVITY_GAP in transcript.ts). The history list above keeps its own gap.
+   Keep the parent check inside :is() so Blink skips the sibling check on nested markdown. */
 :is(.vt-row, .transcript-column) > [data-activity-group]:not(:last-child),
-:is(.vt-row, .transcript-column) > :not(.vt-list):has(+ [data-activity-group]) {
+:is(.vt-row > *, .transcript-column > *):not(.vt-list):has(+ [data-activity-group]) {
   margin-bottom: 6px;
 }
 /* Swipe-left times (useSwipeToRevealTimes): a pseudo-element, so the margin
