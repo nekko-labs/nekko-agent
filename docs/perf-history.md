@@ -145,6 +145,20 @@ Windows 11, Electron 45 in packaged mode with the production renderer from 048e5
 
 **Regression check:** require matching pane and displayed image counts and zero mounted board editors after expiry. Run at least five matched pairs before treating a change as a win. Compare post-GC heap and private memory independently. Next, keep the image board fixed across repeated switches and a longer idle interval, identify growing retainers and compare a development build. This short sample does not explain a large long-running desktop.
 
+### #5055 Read the model catalog once for overlapping requests (2026-12-15)
+Area: engine daemon | Result: mixed
+
+Windows 11 (10.0.26300), Ryzen 9 9950X3D. Release build on 1cfe0f9a2 and this change, localhost HTTP, authenticated, four Tokio workers, one warm-up burst per width, 40 measured bursts. A simulated policy waits a requested 5 ms then builds 256 rows. Real router and HTTP, no model or GPU. Values are before / after, latency in microseconds.
+
+| Concurrency | Requests | Catalog reads | p50 | p95 | p99 | Requests/s |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 40 | 40 / 40 | 15489 / 15809 | 16344 / 16173 | 16867 / 16351 | 64.0 / 64.0 |
+| 8 | 320 | 320 / 40 | 15318 / 15539 | 16152 / 16242 | 16659 / 16364 | 513.3 / 513.1 |
+| 32 | 1280 | 1280 / 40 | 14948 / 15528 | 16371 / 16107 | 16714 / 16363 | 2064.3 / 2036.4 |
+| 64 | 2560 | 2560 / 40 | 14774 / 15137 | 16742 / 15851 | 18329 / 16146 | 4082.5 / 4087.1 |
+
+Source: `cargo test --release -p nekko-infer --test catalog_bench -- --ignored --nocapture`. All 4,200 timed requests per revision returned matching bodies within their run. Overlap shares the read and JSON bytes per listener, not credentials or inference. No completed cache. Median latency rose at each width; throughput was mixed. This measures avoided work, not production capacity.
+
 ### #4915 Why the desktop reads drafts again and what the board retains (2026-12-14)
 Area: renderer | Result: mixed. Draft restoration explains most of the extra local calls. Board retention is temporary. No clear change in time to first input.
 
