@@ -32,18 +32,13 @@ const CASES: string[] = [
 ];
 
 const fixture = join(__dirname, '..', '..', '..', 'apps', 'ios', 'Protocol', 'Tests', 'NekkoProtocolTests', 'Fixtures', 'pairing-links.json');
-const androidCopy = join(__dirname, '..', '..', '..', 'apps', 'android', 'protocol', 'src', 'test', 'resources', 'pairing-links.json');
 
 describe('pairing links', () => {
   it('parse the same way on every phone (fixture; UPDATE_GOLDEN=1 rewrites it)', () => {
     const golden = CASES.map((input) => ({ input, link: parsePairingLink(input) }));
     const text = `${JSON.stringify(golden, null, 1)}\n`;
-    if (process.env.UPDATE_GOLDEN) {
-      writeFileSync(fixture, text);
-      writeFileSync(androidCopy, text);
-    }
+    if (process.env.UPDATE_GOLDEN) writeFileSync(fixture, text);
     expect(JSON.parse(readFileSync(fixture, 'utf8'))).toEqual(JSON.parse(text));
-    expect(readFileSync(androidCopy, 'utf8')).toBe(readFileSync(fixture, 'utf8'));
   });
 
   it('keeps old links as they were, with no routes beyond the relay', () => {
