@@ -1,16 +1,14 @@
 const { app, BrowserWindow, session } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Use first-workflow-integration.cjs');
+const { outputDir, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir('Use first-workflow-integration.cjs');
 const profile = fs.mkdtempSync(path.join(out, 'profile-'));
 app.setPath('userData', profile);
 app.setPath('sessionData', profile);
-const sleep = ms => new Promise(r => setTimeout(r, ms));
 app.whenReady().then(async () => {
   const report = { checks: [], errors: [], captures: [] };
-  session.defaultSession.webRequest.onBeforeRequest((r, done) => done({ cancel: !/^(file:|data:|blob:)/.test(r.url) }));
-  session.defaultSession.setPermissionRequestHandler((_c, _p, done) => done(false));
+  isolate(session);
   const win = new BrowserWindow({ width: 1280, height: 900, useContentSize: true, show: false, focusable: false, x: -5000, y: -3000, webPreferences: { contextIsolation: true, sandbox: true, backgroundThrottling: false } });
   win.on('focus', () => report.errors.push('Fixture took focus'));
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));

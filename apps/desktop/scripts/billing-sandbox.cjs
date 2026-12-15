@@ -5,11 +5,10 @@
 const { app, BrowserWindow, session } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Launch through layout-evidence-integration.cjs');
-app.setPath('userData', path.join(out, 'profile'));
+const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir();
+useProfile(app, out);
 const js = (v) => JSON.stringify(v).replace(/[<>/\u2028\u2029]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
-const sleep = ms => new Promise(r => setTimeout(r, ms));
 const report = { captures: [], checks: [], errors: [] };
 const sync = { phase: 'needs-plan', enabled: false, recoveryConfirmed: false, keyEpoch: null, lastSyncAt: null, error: null, progress: null, chats: 0, pushed: 0, pulled: 0, skipped: {}, fingerprint: null, joinCode: null, devices: [], usage: null };
 const status = (account) => ({ signedIn: true, account: { email: 'philip@nekkolabs.com', canSync: account.plan !== 'free', ...account }, oauthPending: false, keysStoredIn: 'macOS Keychain', orgs: null, sync: { ...sync, phase: account.plan === 'free' ? 'needs-plan' : 'off' } });
@@ -19,8 +18,7 @@ const scenarios = [
   ['billing-pro', status({ plan: 'pro', staff: false, features: { billing: true } })],
 ];
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file:|data:|blob:|devtools:)/.test(d.url) }));
-  session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
+  isolate(session, { devtools: true });
   const win = new BrowserWindow({ width: 1200, height: 900, useContentSize: true, show: false, focusable: false, skipTaskbar: true, webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false } });
   win.on('focus', () => report.errors.push('took focus'));
   win.webContents.on('console-message', e => { if (e.level === 'error') console.error(e.message.slice(0, 500)); });

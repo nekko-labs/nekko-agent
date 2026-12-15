@@ -2,11 +2,10 @@
 const { app, BrowserWindow, session } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Launch through layout-evidence-integration.cjs');
+const { outputDir, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir();
 app.setPath('userData', path.join(out, 'profile-' + Date.now()));
 const baseline = process.env.NEKKO_LIBRARY_BASELINE === '1';
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const report = { checks: {}, errors: [], captures: [] };
 const files = [
   ['Landing report', '/work/reports/landing-report.md'],
@@ -18,8 +17,7 @@ const files = [
   ['Vector sample', '/work/art/sample.svg'],
 ];
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file:|data:|blob:|devtools:)/.test(d.url) }));
-  session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
+  isolate(session, { devtools: true });
   const win = new BrowserWindow({ width: 1440, height: 900, useContentSize: true, show: false, focusable: false, skipTaskbar: true, webPreferences: { offscreen: true, sandbox: true, contextIsolation: true, backgroundThrottling: false } });
   win.on('focus', () => report.errors.push('Window took focus'));
   win.webContents.on('console-message', e => { if (e.level === 'error') report.errors.push(e.message); });

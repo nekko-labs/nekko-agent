@@ -3,19 +3,16 @@
 const { app, BrowserWindow, session, screen } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Launch through agent-window-controls-integration.cjs');
+const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir('Launch through agent-window-controls-integration.cjs');
 const runDir = path.join(out, 'focus-strip-' + new Date().toISOString().replace(/[:.]/g, '-'));
 fs.mkdirSync(runDir, { recursive: true });
-app.setPath('userData', path.join(runDir, 'profile'));
-app.setPath('sessionData', path.join(runDir, 'profile'));
+useProfile(app, runDir, { sessionData: true });
 const report = { checks: [], captures: [], errors: [] };
 const js = (v) => JSON.stringify(v).replace(/[<>/\u2028\u2029]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
-const sleep = ms => new Promise(r => setTimeout(r, ms));
 app.disableHardwareAcceleration();
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file:|data:|blob:)/.test(d.url) }));
-  session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
+  isolate(session);
   const displays = screen.getAllDisplays().map(d => d.bounds);
   const win = new BrowserWindow({ width: 1400, height: 900, useContentSize: true, show: false, focusable: false, skipTaskbar: true, x: Math.min(...displays.map(d => d.x)) - 3000, y: Math.min(...displays.map(d => d.y)) - 2000, title: 'Focus strip synthetic sandbox', webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, backgroundThrottling: false } });
   win.on('focus', () => report.errors.push('Sandbox took OS focus'));

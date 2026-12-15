@@ -4,8 +4,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Run via composer-stop-recovery-fixture-runner.cjs');
+const { outputDir, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir('Run via composer-stop-recovery-fixture-runner.cjs');
 const profile = fs.mkdtempSync(path.join(out, 'profile-'));
 app.setName('Composer recovery evidence sandbox');
 app.setPath('userData', profile);
@@ -16,7 +16,6 @@ const baseline = process.env.NEKKO_COMPOSER_RECOVERY_BASELINE === '1';
 const source = process.env.NEKKO_TEST_SOURCE || process.cwd();
 const git = (...args) => execFileSync('git', ['-C', source, ...args], { encoding: 'utf8' }).trim();
 const report = { source, revision: git('rev-parse', 'HEAD'), rendererDiff: git('diff', 'HEAD', '--stat', '--', 'apps/desktop/src/renderer'), baseline, electron: process.versions.electron, os: `${os.platform()} ${os.release()}`, viewport: [1200, 800], background: [], scenarios: {}, assertions: [], captures: [], errors: [], warnings: [], failures: [] };
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 function check(name, pass) {
   report.assertions.push({ name, pass: !!pass });
   if (!pass) report.failures.push(name);
@@ -31,8 +30,7 @@ async function waitFor(fn, label) {
 }
 
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file:|data:|blob:)/.test(d.url) }));
-  session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
+  isolate(session);
   session.defaultSession.setPermissionCheckHandler(() => false);
   const displays = screen.getAllDisplays().map(d => d.bounds);
   const win = new BrowserWindow({ width: 1200, height: 800, useContentSize: true, x: Math.min(...displays.map(d => d.x)) - 10000, y: Math.min(...displays.map(d => d.y)) - 10000, show: false, focusable: false, skipTaskbar: true,

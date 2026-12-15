@@ -5,18 +5,16 @@ const { app, BrowserWindow, session, screen } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Launch through layout-evidence-integration.cjs');
+const { outputDir, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir();
 const profile = path.join(out, 'profile');
 app.setPath('userData', profile);
 app.setPath('sessionData', profile);
 const js = value => JSON.stringify(value).replace(/[<>/\u2028\u2029]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 const baseline = process.env.NEKKO_FOCUS_BASELINE === '1';
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const report = { baseline, checks: [], captures: [], errors: [] };
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((details, done) => done({ cancel: !/^(file:|data:|blob:|devtools:)/.test(details.url) }));
-  session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
+  isolate(session, { devtools: true });
   const displays = screen.getAllDisplays();
   const win = new BrowserWindow({ width: 1100, height: 760, useContentSize: true, show: false, focusable: false, skipTaskbar: true,
     x: Math.min(...displays.map(d => d.bounds.x)) - 4000, y: Math.min(...displays.map(d => d.bounds.y)) - 4000,

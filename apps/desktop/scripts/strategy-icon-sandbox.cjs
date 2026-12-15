@@ -6,14 +6,13 @@ const { app, BrowserWindow, session, screen } = require('electron');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Launch through strategy-icon-integration.cjs');
+const { outputDir, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir('Launch through strategy-icon-integration.cjs');
 const modules = process.env.NEKKO_TEST_MODULES;
 const { PNG } = require(path.join(modules, 'pngjs'));
 const { GifWriter } = require(path.join(modules, 'omggif'));
 const motionEnd = Number(process.env.NEKKO_MOTION_END || 1);
 app.setPath('userData', fs.mkdtempSync(path.join(out, 'profile-')));
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ZOOM = 3;
 
 // Palette from the frames' own most common colours (a fixed cube washes pale tints out).
@@ -50,8 +49,7 @@ function writeGif(file, frames, delayCs) {
 
 app.whenReady().then(async () => {
   const report = { captures: [], checks: [], errors: [] };
-  session.defaultSession.webRequest.onBeforeRequest((req, done) => done({ cancel: !/^(file:|data:|blob:)/.test(req.url) }));
-  session.defaultSession.setPermissionRequestHandler((_c, _p, done) => done(false));
+  isolate(session);
   session.defaultSession.setPermissionCheckHandler(() => false);
   const displays = screen.getAllDisplays().map((d) => d.bounds);
   const x = Math.min(...displays.map((d) => d.x));

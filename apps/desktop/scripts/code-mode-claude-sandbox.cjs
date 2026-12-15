@@ -6,23 +6,20 @@
 const { app, BrowserWindow, session } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const out = process.env.NEKKO_INTEGRATION_OUT;
-if (!out) throw Error('Use layout-evidence-integration.cjs');
+const { outputDir, useProfile, isolate, sleep } = require('./evidence-runtime.cjs');
+const out = outputDir('Use layout-evidence-integration.cjs');
 const before = !!process.env.NEKKO_TEST_SOURCE;
 const prefix = before ? 'before-' : 'after-';
 const shots = path.resolve(out, '../../../.shots/code-mode-claude');
 fs.mkdirSync(shots, { recursive: true });
-app.setPath('userData', path.join(out, 'profile'));
-app.setPath('sessionData', path.join(out, 'profile'));
+useProfile(app, out, { sessionData: true });
 app.disableHardwareAcceleration();
-const sleep = ms => new Promise(r => setTimeout(r, ms));
 const js = (v) => JSON.stringify(v).replace(/[<>/\u2028\u2029]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 const report = { before, checks: [], captures: [], errors: [], notes: {} };
 const CLAUDE_PROVIDER = { id: 'cc', kind: 'claude-code', name: 'Claude', label: 'Claude Agent', enabled: true, claudeCode: {} };
 
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(file:|data:|blob:)/.test(d.url) }));
-  session.defaultSession.setPermissionRequestHandler((_w, _p, done) => done(false));
+  isolate(session);
   const win = new BrowserWindow({ width: 1300, height: 900, useContentSize: true, show: false, focusable: false, skipTaskbar: true, x: -10000, y: -10000, webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false } });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.on('show', () => report.errors.push('Became visible'));
