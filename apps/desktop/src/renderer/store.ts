@@ -734,6 +734,20 @@ async function openUsableChat(get: () => UiState, set: (p: Partial<UiState>) => 
 let sessionListSeq = 0;
 const createdAtSeq = new Map<string, number>();
 
+/**
+ * Let go of the message box before a new chat replaces the one it belongs to.
+ * Removing the focused box made the browser move focus and re-lay out the
+ * whole window in the middle of that change: about a quarter of the pause when
+ * a new chat opened from the keyboard. The new chat's box takes focus once it
+ * shows.
+ */
+function releaseComposerFocus(): void {
+  const active = typeof document === 'undefined' ? null : document.activeElement;
+  if (active instanceof HTMLElement && active.closest('.composer')) active.blur();
+}
+
+const sameJson = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
+
 /** Put a chat the host just created at the top of the list, safe from a stale in-flight refresh. */
 export function addCreatedSession(s: Session): void {
   createdAtSeq.set(s.id, sessionListSeq);
@@ -853,6 +867,7 @@ export const useStore = create<UiState>((set, get) => ({
   },
   openInLibrary: (path, sessionId) => set({ libraryRequest: { path, sessionId }, view: 'artifacts' }),
   showNewChat: (sessionId) => {
+    releaseComposerFocus();
     // The wall is where chats live: a new chat must be the selected window
     // there, not one auto-added behind the current one.
     set({ activeSessionId: sessionId });
@@ -1083,8 +1098,11 @@ export const useStore = create<UiState>((set, get) => ({
 
   refreshProviders: async () => {
     try {
-      const providers = await window.nekko.listProviders();
-      set({ providers });
+      const listed = await window.nekko.listProviders();
+      // An unchanged list keeps its identity: every new chat asks for it, and a
+      // fresh copy re-rendered the whole window just before the chat opened.
+      const providers = sameJson(listed, get().providers) ? get().providers : listed;
+      if (providers !== get().providers) set({ providers });
       // Known as soon as the list is, because the model list below can be a
       // network call to the provider. Only a local setup needs it to tell.
       if (!needsProviderSetup(providers, get().activeModelId)) set({ providersLoaded: true });

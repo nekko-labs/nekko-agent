@@ -11,6 +11,10 @@
 }
 /* Drawn at device pixels by PixelWaveBackground; its timer, not CSS, moves it. */
 .pixel-wave-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* Its first draw lands a frame after the chat opens, so the dots fade in rather than pop. */
+.pixel-wave-canvas:not([data-drawn]) { opacity: 0; }
+.pixel-wave-canvas[data-drawn] { transition: opacity var(--dur-slow) var(--ease-out); }
+@media (prefers-reduced-motion: reduce) { .pixel-wave-canvas[data-drawn] { transition: none; } }
 /* Loading placeholder (HairlineSkeleton): a 1px outline, the mask cutting the fill down to its ring. Each piece types in
    left to right, lights up in the accent as it starts, settles, holds, then clears; --i staggers a group's pieces in reading order. */
 .hairline-skeleton {
