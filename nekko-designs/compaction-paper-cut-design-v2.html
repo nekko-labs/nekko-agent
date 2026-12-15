@@ -1,0 +1,58 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Compaction: paper cut, fewer teeth</title><style>
+:root{--paper:#2c2337;--ink:#fff;--ink-soft:#bdb3c9;--accent:#e9a3d8;--shadow-ink:color-mix(in srgb,var(--paper) 40%,#000);
+  --cut-table:color-mix(in srgb,var(--shadow-ink) 78%,transparent);--cut-rim:color-mix(in srgb,var(--ink) 16%,transparent);--cut-shade:color-mix(in srgb,var(--shadow-ink) 85%,transparent);
+  --ease-out:cubic-bezier(.22,1,.36,1);--dur-slow:260ms}
+.night{--paper:#0b0c14;--ink:#eaeaf4;--ink-soft:#a3a4b6}
+.light{--paper:#fbfbfd;--ink:#17171d;--ink-soft:#52525e;--accent:#8f4fc2;--shadow-ink:var(--ink);
+  --cut-table:color-mix(in srgb,var(--shadow-ink) 10%,transparent);--cut-rim:transparent;--cut-shade:color-mix(in srgb,var(--shadow-ink) 24%,transparent)}
+*{box-sizing:border-box}
+body{margin:0;padding:40px;background:#141019;color:#fff;font:14px/1.45 system-ui}
+main{display:flex;gap:40px;align-items:flex-start;flex-wrap:wrap}
+h2{font-size:12px;color:#a59cb3;font-weight:500;margin:0 0 12px}h2 b{color:#fff;font-weight:600}
+.frame{width:820px}.frame.narrow{width:360px}
+.pane{--shadow-ink:color-mix(in srgb,var(--paper) 40%,#000);background:linear-gradient(160deg,color-mix(in srgb,var(--paper) 94%,var(--accent)),var(--paper) 60%);color:var(--ink);border-radius:14px;overflow:hidden;padding:16px 32px}
+.pane.light{--shadow-ink:var(--ink)}
+.msg{padding:6px 0}.soft{color:var(--ink-soft);font-size:13px}
+
+/* The gap is the table under the sheet, cut to a sawtooth top and bottom. The
+   chat itself is the paper, so it works over any chat background. */
+.paper-cut{--tooth:64px;--depth:22px;--half:55.5deg;position:relative;margin:14px -32px;padding:calc(var(--depth) + 14px) 32px}
+.paper-cut-table{position:absolute;inset:0;background:var(--cut-table);
+  --up:conic-gradient(from calc(180deg - var(--half)) at top,#000 calc(2*var(--half)),#0000 0);
+  --down:conic-gradient(from calc(0deg - var(--half)) at bottom,#000 calc(2*var(--half)),#0000 0);
+  mask:var(--up) 50% 0/var(--tooth) var(--depth) repeat-x,linear-gradient(#000 0 0) 0 50%/100% calc(100% - 2*var(--depth) + 1px) no-repeat,var(--down) calc(50% + var(--tooth)/2) 100%/var(--tooth) var(--depth) repeat-x}
+.paper-cut-edge{position:absolute;inset-inline:0;height:var(--depth)}
+.paper-cut-edge>i{display:block;height:100%;background:var(--paper)}
+.paper-cut-edge.upper{top:0;filter:drop-shadow(0 1px 0 var(--cut-rim)) drop-shadow(0 2px 2px var(--cut-shade)) drop-shadow(0 12px 12px var(--cut-shade))}
+.paper-cut-edge.upper>i{mask:var(--down) calc(50% + var(--tooth)/2) 0/var(--tooth) 100% repeat-x}
+.paper-cut-edge.lower{bottom:0;filter:drop-shadow(0 -1px 0 var(--cut-rim)) drop-shadow(0 -2px 4px var(--cut-shade))}
+.paper-cut-edge.lower>i{mask:var(--up) 50% 0/var(--tooth) 100% repeat-x}
+.note{position:relative;display:grid;gap:4px}
+.head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+.title{font-weight:500}time,.sub{font-size:12px;color:var(--ink-soft)}.size{font-size:12px;font-variant-numeric:tabular-nums}
+button.t{justify-self:start;background:none;border:0;padding:0;color:var(--accent);font:500 12px system-ui;cursor:pointer;display:flex;gap:4px;align-items:center}
+button.t:hover{text-decoration:underline}button.t[aria-expanded=true] svg{transform:rotate(90deg)}
+.summary{color:var(--ink-soft);font-size:13px;padding-top:8px}.summary p{margin:0 0 6px}.summary p:first-child{font-size:12px;font-weight:500}
+.play .paper-cut-table{animation:part var(--dur-slow) var(--ease-out)}.play .note{animation:show var(--dur-slow) var(--ease-out)}
+@keyframes part{from{transform:scaleY(.35)}}@keyframes show{from{opacity:0}}
+@media(prefers-reduced-motion:reduce){.play *{animation:none!important}}
+.replay{margin:0 0 10px;font:12px system-ui;color:#fff;background:#2f2840;border:0;border-radius:99px;padding:4px 12px;cursor:pointer}
+</style><body><main>
+<template id="t"><div class="msg soft">✓ Done.</div><div class="msg soft">Copied the run log to the PR thread.</div>
+<div class="paper-cut"><div class="paper-cut-table" aria-hidden="true"><div class="paper-cut-edge upper"><i></i></div><div class="paper-cut-edge lower"><i></i></div></div>
+<div class="note"><div class="head"><span class="title">Conversation compacted</span><time>Dec 15, 2026, 8:46 PM</time></div>
+<span class="sub">Automatically, near the context limit · 518 earlier messages summarized</span><span class="size">Estimated context: 237,542 → 19,796 tokens</span>
+<button class="t" type="button" aria-expanded="false" onclick="tog(this)"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M3 1.5 6.5 5 3 8.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Show summary</span></button>
+<div class="summary" hidden><p>Summary the model continues from</p><p>The same-runner comparison was started on the base and PR head. Next: read the failure annotation and the job timeout.</p></div></div></div>
+<div class="msg">I'll check the diagnostic run and compare the failed metric on the base and PR head before deciding what to do next.</div><div class="msg">The same-runner comparison is still running.</div></template>
+<section class="frame"><h2><b>A, fewer teeth.</b> 64 px wide, 22 px deep: half as many as v1</h2><div class="pane"></div></section>
+<section class="frame"><h2><b>Summary open</b></h2><div class="pane" data-open></div></section>
+<section class="frame"><h2><b>Just compacted.</b> The halves pull apart once (260 ms)</h2><button class="replay" type="button" onclick="replay()">Replay</button><div class="pane play" id="m"></div></section>
+<section class="frame"><h2><b>Near-black theme.</b> A faint rim keeps the edge visible</h2><div class="pane night"></div></section>
+<section class="frame narrow"><h2><b>Narrow pane</b></h2><div class="pane"></div></section>
+<section class="frame narrow"><h2><b>Light theme</b></h2><div class="pane light"></div></section>
+</main><script>
+for(const p of document.querySelectorAll('.pane')){p.append(document.getElementById('t').content.cloneNode(true));if('open' in p.dataset)tog(p.querySelector('.t'))}
+function tog(b){const s=b.parentElement.querySelector('.summary');s.hidden=!s.hidden;b.setAttribute('aria-expanded',String(!s.hidden));b.querySelector('span').textContent=s.hidden?'Show summary':'Hide summary'}
+function replay(){const m=document.getElementById('m');m.classList.remove('play');void m.offsetWidth;m.classList.add('play')}
+</script></body></html>

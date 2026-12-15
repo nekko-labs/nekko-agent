@@ -1,0 +1,110 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Compaction: paper cut</title><style>
+/* Palette: the purple dark theme in the request screenshot, and the light preset. */
+:root{--paper:#2c2337;--ink:#fff;--ink-soft:#bdb3c9;--ink-faint:#8f86a0;--accent:#e9a3d8;--table:color-mix(in srgb,var(--paper) 52%,#000);
+  --tooth:32px;--depth:16px;--gap:104px;--lift:0 12px 14px rgb(0 0 0/.5);--contact:0 2px 2px rgb(0 0 0/.4);--rim:0 -2px 4px rgb(0 0 0/.35);
+  --dur-slow:520ms;--ease-out:cubic-bezier(.16,1,.3,1)}
+.light{--paper:#fbfbfd;--ink:#1c1a22;--ink-soft:#5d5868;--ink-faint:#8a8496;--accent:#8f4fc2;--table:color-mix(in srgb,var(--paper) 84%,#3a2a4a);
+  --lift:0 10px 12px rgb(40 20 60/.22);--contact:0 1px 2px rgb(40 20 60/.25);--rim:0 -1px 3px rgb(40 20 60/.18)}
+*{box-sizing:border-box}
+body{margin:0;padding:40px;background:#141019;color:#fff;font:14px/1.45 system-ui}
+main{display:flex;gap:40px;align-items:flex-start;flex-wrap:wrap}
+h2{font-size:12px;color:#a59cb3;font-weight:500;margin:0 0 12px}
+h2 b{color:#fff;font-weight:600}
+.frame{width:820px}.frame.narrow{width:360px}
+.pane{background:var(--paper);color:var(--ink);border-radius:14px;overflow:hidden}
+.msg{padding:6px 24px;color:var(--ink)}.msg.soft{color:var(--ink-soft);font-size:13px}
+.msg code{font:12px ui-monospace,monospace;background:color-mix(in srgb,var(--ink) 10%,transparent);padding:1px 5px;border-radius:5px}
+.pad{height:16px}
+
+/* The cut. The gap is the table under the sheet; each half is a paper strip with
+   its own shadow, cut so the teeth mesh: closed, the two would fit back together. */
+.cut{position:relative;background:var(--table);min-height:var(--gap);display:grid;align-content:center;padding:calc(var(--depth) + 14px) 24px;
+  box-shadow:inset 0 10px 18px -10px rgb(0 0 0/.55),inset 0 -6px 12px -8px rgb(0 0 0/.4)}
+.edge{position:absolute;left:0;right:0;height:calc(var(--depth) + 2px);pointer-events:none}
+.edge>i{display:block;height:100%;background:var(--paper)}
+.edge.top{top:-1px;filter:drop-shadow(var(--lift)) drop-shadow(var(--contact));z-index:2}
+.edge.top>i{-webkit-mask:conic-gradient(from -45deg at bottom,#0000,#000 1deg 89deg,#0000 90deg) 50% 0/var(--tooth) 100%;mask:conic-gradient(from -45deg at bottom,#0000,#000 1deg 89deg,#0000 90deg) 50% 0/var(--tooth) 100%}
+.edge.bottom{bottom:-1px;filter:drop-shadow(var(--rim));z-index:1}
+.edge.bottom>i{-webkit-mask:conic-gradient(from 135deg at top,#0000,#000 1deg 89deg,#0000 90deg) calc(50% + var(--tooth)/2) 0/var(--tooth) 100%;mask:conic-gradient(from 135deg at top,#0000,#000 1deg 89deg,#0000 90deg) calc(50% + var(--tooth)/2) 0/var(--tooth) 100%}
+.note{position:relative;z-index:3;display:grid;gap:3px}
+.note .head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+.note .title{font-weight:600;font-size:15px}
+.note time,.note .sub{font-size:12px;color:var(--ink-soft)}
+.note .size{font-size:12px;font-variant-numeric:tabular-nums}
+.note button{justify-self:start;margin-top:4px;background:none;border:0;padding:0;color:var(--accent);font:500 12px system-ui;cursor:pointer;display:flex;gap:4px;align-items:center}
+.note button:hover{text-decoration:underline}
+.note button svg{transition:transform 200ms var(--ease-out)}
+.note button[aria-expanded=true] svg{transform:rotate(90deg)}
+.summary{margin-top:10px;padding:12px 14px;border-radius:10px;background:color-mix(in srgb,var(--paper) 55%,var(--table));color:var(--ink-soft);font-size:13px}
+.summary p{margin:0 0 6px}.summary p:first-child{font-size:11px;font-weight:600;color:var(--ink-faint)}
+
+/* Option B: the lower half slid sideways, so the teeth no longer line up. */
+.askew .edge.bottom>i{-webkit-mask-position:calc(50% + var(--tooth)/2 + 11px) 0;mask-position:calc(50% + var(--tooth)/2 + 11px) 0}
+
+/* Option C: smaller teeth, narrower gap, notice on one line. */
+.slim{--tooth:20px;--depth:10px;--gap:64px}
+.slim .note{grid-auto-flow:column;justify-content:space-between;align-items:center}
+
+/* Motion: the sheet starts whole and the two halves pull apart. */
+.play .cut{animation:part var(--dur-slow) var(--ease-out) both}
+.play .note{animation:show 260ms 260ms ease-out both}
+@keyframes part{from{min-height:0;padding-block:var(--depth) 0}}
+@keyframes show{from{opacity:0;transform:translateY(4px)}}
+@media(prefers-reduced-motion:reduce){.play .cut,.play .note{animation:none}}
+.replay{margin:0 0 10px;font:12px system-ui;color:#fff;background:#2f2840;border:0;border-radius:99px;padding:4px 12px;cursor:pointer}
+.specs{font-size:12px;color:#a59cb3;margin:10px 0 0;padding-left:16px}
+</style><body><main>
+
+<template id="note"><div class="note">
+  <div class="head"><span class="title">Conversation compacted</span><time datetime="2026-12-15T20:46">Dec 15, 2026, 8:46 PM</time></div>
+  <span class="sub">Automatically, near the context limit · 518 earlier messages summarized</span>
+  <span class="size">Estimated context: 237,542 → 19,796 tokens</span>
+  <button type="button" aria-expanded="false" onclick="toggleSummary(this)"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M3 1.5 6.5 5 3 8.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Show summary</span></button>
+  <div class="summary" hidden><p>Summary the model continues from</p><p>Investigating #5058's perf regression. The same-runner comparison was started on the base and PR head; perf-report is not yet published. Next: read the failure annotation and the job timeout.</p></div>
+</div></template>
+
+<template id="before"><div class="pad"></div>
+  <div class="msg soft">✓ Done.</div>
+  <div class="msg soft">Copied the run log to the PR thread.</div><div class="pad"></div></template>
+<template id="after"><div class="after"><div class="pad"></div>
+  <div class="msg soft">Watch triggered · Deadline reached</div>
+  <div class="msg">I'll check #5058's diagnostic run and compare the failed metric on the base and PR head before deciding what to do next.</div>
+  <div class="msg">The same-runner comparison is still running, and GitHub hasn't published <code>perf-report</code> yet.</div><div class="pad"></div></div></template>
+
+<section class="frame"><h2><b>A. Recommended: pulled apart.</b> Large teeth (32 px), the halves mesh, each casts its own shadow onto the table</h2>
+  <div class="pane" data-cut></div>
+  <ul class="specs"><li>Tooth 32 × 16 px at any pane width; gap 104 px, the notice sits on the table between the halves.</li><li>Upper half: long soft shadow + a tight contact shadow. Lower half: a short rim shadow along its teeth, so it reads as a second piece lying lower.</li><li>The table is the paper mixed toward black (a token mix, no new colour); the halves are the transcript's own --paper.</li></ul></section>
+
+<section class="frame"><h2><b>A, expanded.</b> Show summary opens on the table and the halves part further</h2>
+  <div class="pane" data-cut data-open></div></section>
+
+<section class="frame"><h2><b>A, motion.</b> On compaction the sheet starts whole and pulls apart (520 ms ease-out; none with reduced motion)</h2>
+  <button class="replay" type="button" onclick="replay()">Replay</button>
+  <div class="pane play" id="motion" data-cut></div></section>
+
+<section class="frame"><h2><b>B. Offset.</b> Same cut, the lower half slid 11 px so the teeth no longer fit, reading as two loose scraps</h2>
+  <div class="pane askew" data-cut></div></section>
+
+<section class="frame"><h2><b>C. Slim.</b> Teeth 20 px, gap 64 px, notice on one line (for earlier compactions above the latest)</h2>
+  <div class="pane slim" data-cut data-short></div></section>
+
+<section class="frame narrow"><h2><b>A in a narrow split pane.</b> Teeth keep their size; the notice wraps</h2>
+  <div class="pane" data-cut></div></section>
+
+<section class="frame narrow"><h2><b>A, light theme</b></h2>
+  <div class="pane light" data-cut></div></section>
+
+</main><script>
+const t=id=>document.getElementById(id).content.cloneNode(true);
+for(const pane of document.querySelectorAll('[data-cut]')){
+  pane.append(t('before'));
+  const cut=document.createElement('div');cut.className='cut';
+  cut.innerHTML='<div class="edge top"><i></i></div><div class="edge bottom"><i></i></div>';
+  const note=t('note');
+  if(pane.hasAttribute('data-short')){note.querySelector('.sub').remove();note.querySelector('.size').remove();note.querySelector('time').remove()}
+  cut.append(note);pane.append(cut);pane.append(t('after'));
+  if(pane.hasAttribute('data-open'))toggleSummary(pane.querySelector('.note button'));
+}
+function toggleSummary(b){const s=b.parentElement.querySelector('.summary');s.hidden=!s.hidden;b.setAttribute('aria-expanded',String(!s.hidden));b.querySelector('span').textContent=s.hidden?'Show summary':'Hide summary'}
+function replay(){const m=document.getElementById('motion');m.classList.remove('play');void m.offsetWidth;m.classList.add('play')}
+</script></body></html>
